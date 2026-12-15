@@ -18,14 +18,18 @@ still proven by a footprint gate.
   the README; one screen still means at most about 60). Each part opts in with an
   argument to `web::run`, as `web::https` and `web::mdns` do, so `hello_web`'s
   existing footprint gates still say what each part costs, and an application that
-  asks for none of it pays nothing. One decision record for the three parts comes
-  first: it is a proposal until the owner accepts it. The plan's order stands, and
+  asks for none of it pays nothing. The decision record for the parts is decision 0108,
+  `design/decisions/0108-hello-web-full-demo.md`, accepted 2026-12-14 with amendments
+  A1 to A3. The plan's order stands, and
   hello-web grows incrementally (the owner, 2026-12-14): each part, and each step
   within (c), lands in hello.cpp as soon as what it needs is finished, without waiting
   for the others. In practice (b) and (c)'s h1, TLS and h2 come first; (a) follows
   `json`; h3 follows phase 11. Parts:
   - [ ] (a) JSON in and out. It needs 12d's `json` (its reader and writer). Then
-    `web`'s JSON binding:
+    `web`'s JSON binding, in the adapter target `vtr::web-json` (decision 0108,
+    items 1 to 7: a parameter is a bare described type; a 400 body is RFC
+    9457 `application/problem+json` naming the first bad member by an RFC 6901 JSON
+    Pointer):
     - A type says how it maps to JSON without reflection (C++23 has none), in a
       single declaration beside its members: a constexpr list of names and member
       pointers. The record compares that with aggregate decomposition plus names,
@@ -52,6 +56,17 @@ still proven by a footprint gate.
     the host's resolver, polled on RFC 5905's schedule with the discipline in
     `libraries/net/ntp`). A handler takes `web::wall_clock&`, which reads the
     disciplined time, or reports "not synchronized" before the first good sample.
+    `web::wall_clock` is a class (decision 0108, items 8 to 12).
+    - [ ] The existing concept named `web::wall_clock` (the Date source) is renamed
+      `web::date_source`, with its callers: `router.hpp`, the Linux host's
+      `realtime_clock`, and the web-app's `front`; a source returning `std::optional`
+      sends no Date while it is empty (0108 item 10).
+    - [ ] A1: a pool name as independent sources, in the `ntp` library (replacement
+      of unreachable, DENY/RSTR and falseticker sources; one association per address;
+      the twin's rotating-pool DNS cases).
+    - [ ] A2: an `/ntp` page with the time's quality (offset, jitter, frequency,
+      stratum, root delay/dispersion, per-source reach/offset/delay/selection state),
+      from `ntp`'s statistics as a value type.
     - `/now` answers the time with its offset and the time since the last sync (as
       JSON once (a) lands). Before synchronization it answers 503 with `Retry-After`.
     - It works on every host: the UEFI images and the twin (`sim_network`, a scripted
@@ -92,6 +107,22 @@ still proven by a footprint gate.
       `web_host::https_server`); phase 11's HTTP/3 with QPACK, which waits for 11b's
       verdict (the owner's order, 2026-12-13); phase 11's Alt-Svc item. So h1, TLS
       and h2 land first, and h3 follows phase 11.
+    - [ ] The options `web::h2{}` (ALPN `h2` on TCP 443) and `web::h3{}` (QUIC on UDP
+      443, ALPN `h3`), each requiring `web::https` (decision 0108, items 14
+      and 15); `https_server` dispatches on `alpn()`.
+    - [ ] `http2`'s server gains `http`'s awaited handler kind (decision 0102): each
+      stream's handler a child task of the connection, at most
+      `SETTINGS_MAX_CONCURRENT_STREAMS` at once, with 13j's per-stream failure table
+      (0108 item 16).
+    - [ ] `server_settings::always_fields` in `http` and `http2`: a prepared field
+      appended to every response, which carries the host's `Alt-Svc` (0108 item 17;
+      no Alt-Svc parser).
+    - [ ] A3: HTTP/2 ALTSVC frames (RFC 7838 section 4): the server sends one on
+      stream 0 with `web::h3{}`.
+    - [ ] Verify before relying on it: 0108 item 18 says reissuing the certificate on
+      an address change is safe because a handshake reads the chain only inside one
+      synchronous write; read `tls::server` to confirm (its author did not), or keep
+      the old chain alive until every handshake that took it completes.
   - [ ] (d) A color-coded, scrolling event log (the owner, 2026-12-14). It shows on
     the QEMU display at whatever size the host gives, and on the console on Linux.
     Typical events: a DHCP lease, DNS queries and answers, NTP syncs and steps, each
@@ -140,7 +171,13 @@ still proven by a footprint gate.
       - A fixed palette that reads in every pixel format GOP offers (RGB, BGR, a
         bit mask).
       - Its library home is decided by the record: the framebuffer access is `hal/`,
-        the text grid and font portable.
+        the text grid and font portable. Decision 0108 places them: the
+        `log` library in libraries/core/log, the grid and font in
+        libraries/media/text-grid, and the framebuffer in `hal/uefi`'s gop.hpp (items
+        20, 26 and 28).
+    - [ ] `ntp::full_client` gains an `on_event` callback for association events,
+      shaped as `on_adjust` (decision 0108, item 24: the one library
+      change the log needs).
     - [ ] hello-web logs through it: the console and display sinks on the images,
       the colored console on Linux, and a recording sink in the twin. hello.cpp
       gains at most a line (a sink is the host's choice, an argument to `web::run`
@@ -165,6 +202,9 @@ still proven by a footprint gate.
     - mDNS: `web::mdns("vtr")` in hello.cpp, answering for `vtr.local` with A and AAAA
       records and advertising `_http._tcp` and `_https._tcp`. The self-signed
       certificate names `vtr.local` ((c)).
+    - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
+      one per family, the resolver asking AAAA; on Linux, listeners per family over
+      11b's IPv6 hosted sockets (decision 0108, item 29).
   - [ ] (f) One example, everything at once (the owner, 2026-12-14). When (c)'s TLS
     and (e)'s mDNS are both in hello.cpp, the separate `hello_web_https`
     (`examples/hello-web/https/`) and `hello_web_mdns` (`examples/hello-web/mdns/`)
@@ -173,7 +213,9 @@ still proven by a footprint gate.
     app.
     - Pay-for-use still needs its evidence once the example selects everything. A
       minimal route table (no TLS, mDNS, IPv6, NTP, JSON or log) moves to `web`'s
-      tests or `tests/`, not `examples/`. It keeps the footprint gates now on
+      tests or `tests/`, not `examples/`. Decision 0108, item 31, makes it
+      tests/hello-minimal (plain text, `hello_minimal`), and it moves first, before
+      (f); each part adds its `hello_minimal_footprint_no_<part>` gate with the part. It keeps the footprint gates now on
       `hello_web` (`hello_web_footprint_no_tls`, `hello_web_footprint_no_trace`,
       and the rest) and gains one per new part, so each part's absence is still
       proven. hello_web's own gates change to `--require` for what it selects.
@@ -207,10 +249,11 @@ still proven by a footprint gate.
     - [ ] `throw_trace_bench`'s numbers were taken with the capture at `raise`;
       remeasure on a quiet machine (`measure` skill), with a throw without the capture
       beside it.
-- [ ] HTTP/2 on the host's HTTPS as an opt-in `.h2` field of `web::https` (an empty
-  tag by default), after checking `http2::serve_connection` can dispatch to a route
-  table; it retires `examples/https`'s copy of the TLS slots (M; its `.text` was
-  never measured, its bss about 3.5 MiB at 24 slots);
+- HTTP/2 on the host's HTTPS: decision 0108, item 14, replaces the opt-in
+  `.h2` field of `web::https` with the option `web::h2{}` ((c)'s sub-item above). What
+  the field's item also said stays true of the option: it retires `examples/https`'s
+  copy of the TLS slots (M; its `.text` was never measured, its bss about 3.5 MiB at 24
+  slots).
   - The same item, as filed under the TLS item:
     - HTTP/2 (ALPN h2) on the host's HTTPS: `examples/https` keeps its own server
       for it; `web_host::https_server` offers no ALPN.
@@ -223,6 +266,8 @@ still proven by a footprint gate.
     `--interface` and `--hostname`, an address poll (no lease event on Linux), port
     5353 shared with avahi, a refusal message (not a panic) for the privileged ports
     9 and 19, and a ready line; decide whether `web::mdns` takes a runtime interface.
+    Decision 0108, item 30, settles it: `web::mdns` takes no runtime
+    interface (the interface is the host's).
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.
@@ -230,7 +275,8 @@ still proven by a footprint gate.
   application whose table takes no fetcher.
 - [ ] An X.509 DER writer in `x509`, fuzzed through a write-then-parse round trip
   (split from (c)'s "Self-signed certificate"): the certificate needs it, and it
-  doesn't exist yet.
+  doesn't exist yet. Its scope is decision 0108, items 18 and 19:
+  `der_writer`, `issue` for exactly the item 18 profile, and `x509_write_fuzz`.
 
 Exit criteria: (f) holds on every host, the twin and `hello_web_qemu` show each part,
 and every part's absence is still proven by a footprint gate.

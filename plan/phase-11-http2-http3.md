@@ -92,7 +92,12 @@
 - [ ] Protocol negotiation and pooled connections across versions, with per-core shards.
   - [ ] Finding HTTP/3: `Alt-Svc` (RFC 7838) in both roles, and HTTPS/SVCB resource
         records (RFC 9460) in `dns`. Without one of these, negotiation stops at ALPN,
-        which covers only HTTP/1.1 and HTTP/2 (gap review GAP-4).
+        which covers only HTTP/1.1 and HTTP/2 (gap review GAP-4). The server half is
+        12g's fixed host field (decision 0108 item 17: `server_settings::always_fields`,
+        no parser); the client half stays here.
+        - [ ] 0108 A3: the client parses ALTSVC frames (stream 0 with origin, and per
+              stream) into the same alternative-service cache as the header, and
+              upgrades by them; fuzzed.
   - [ ] Happy Eyeballs (RFC 8305) as the pool's policy for establishing connections
         (GAP-16).
 - [ ] BBR-family congestion control, WebSockets; WebTransport as standards mature.
