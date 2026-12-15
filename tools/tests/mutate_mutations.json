@@ -223,5 +223,20 @@
   "cmd": "python3 -m unittest -q tools/tests/test_mutate_cli.py"},
  {"file": "tools/mutate/cli.py", "why": "--check with several specs checks only the first",
   "from": "        checked = specs.check_specs([os.path.relpath(os.path.abspath(s), root)\n                                     for s in spec_list], root,", "to": "        checked = specs.check_specs([os.path.relpath(os.path.abspath(s), root)\n                                     for s in spec_list[:1]], root,",
-  "cmd": "python3 -m unittest -q tools/tests/test_mutate_cli.py"}
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_cli.py"},
+ {"file": "tools/mutate/cli.py", "why": "a run without --compile does not compile its mutants first",
+  "from": "    if not a.no_compile:", "to": "    if a.compile:",
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_cli.py"},
+ {"file": "tools/mutate/cli.py", "why": "--compile with --no-compile is taken",
+  "from": "        ap.error('--compile and --no-compile contradict each other')", "to": "        pass",
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_cli.py"},
+ {"file": "tools/mutate/compile.py", "why": "a mutant whose unit does not build unmutated either is called invalid",
+  "from": "                verdict = 'unchecked'", "to": "                pass",
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_compile.py"},
+ {"file": "tools/mutate/compile.py", "why": "every C++ mutant that does not build is called unchecked",
+  "from": "            if compile_check(path, dbs[p], m.get('test'), tree.root)[0] == 'invalid':", "to": "            if True:",
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_compile.py"},
+ {"file": "tools/mutate/compile.py", "why": "a .py mutant's original is compiled again for nothing (a cost, not a verdict: the original of a .py entry compiles, so the verdict stands)",
+  "from": "        if got and verdict == 'invalid' and not m['file'].endswith('.py'):", "to": "        if got and verdict == 'invalid':",
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_compile.py", "expect": "survives"}
 ]

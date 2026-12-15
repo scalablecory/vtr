@@ -221,6 +221,16 @@ class CommandLine(unittest.TestCase):
         self.assertIn('2 of 2 killed', p.stdout)
         self.assertEqual(Path(self.file).read_text(), 'keep alpha here\n')
 
+    def test_a_mutant_that_cannot_be_written_never_reaches_an_oracle(self):
+        log = Path(self.dir.name, 'log')
+        self.spec_of(entry(file=self.file, **{'from': 'absent'},
+                           cmd='echo run >> %s; false' % log))
+        for extra in ([], ['--no-compile']):  # the compile pass, or the check before it
+            p = self.run_tool('--spec', self.spec, *extra)
+            self.assertEqual(p.returncode, 1, p.stdout)
+            self.assertIn('[INVALID] #0 ', p.stdout)
+            self.assertFalse(log.exists(), p.stdout)
+
     def test_a_passing_baseline_lets_the_run_go(self):
         self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file))
         p = self.run_tool('--spec', self.spec)
@@ -249,6 +259,27 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(p.returncode, 1, p.stdout)
         self.assertIn('1 of 2 killed', p.stdout)
         self.assertIn('1 invalid', p.stdout)
+
+    def test_a_run_compiles_its_mutants_before_any_oracle(self):
+        mod = Path(self.dir.name, 'm.py')
+        mod.write_text('x = (1)\n')
+        # The oracle prints a mark per run: the broken mutant must not reach it.
+        log = Path(self.dir.name, 'log')
+        oracle = 'echo run >> %s; grep -q "(1)" %s' % (log, mod)
+        self.spec_of(entry(file=str(mod), **{'from': '(1)', 'to': '(1'}, cmd=oracle),
+                     entry(file=str(mod), **{'from': '(1)', 'to': '(2)'}, cmd=oracle))
+        p = self.run_tool('--spec', self.spec, '--since', 'HEAD')
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn('2 mutant(s), 1 built, 1 did not', p.stdout)
+        self.assertLess(p.stdout.index('mutate: compile:'), p.stdout.index('[killed]'))
+        self.assertEqual(log.read_text().count('run'), 2)  # the baseline and one mutant
+        log.unlink()
+        p = self.run_tool('--spec', self.spec, '--no-compile', '--since', 'HEAD')
+        self.assertNotIn('mutate: compile:', p.stdout)
+        self.assertIn('[INVALID]', p.stdout)  # the oracle's own compile of a .py mutant
+        p = self.run_tool('--spec', self.spec, '--compile', '--no-compile')
+        self.assertEqual(p.returncode, 2)
+        self.assertIn('contradict', p.stderr)
 
     def test_quiet_prints_what_was_not_killed_and_the_summary(self):
         self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='a kill'),

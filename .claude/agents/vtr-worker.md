@@ -187,13 +187,12 @@ after it) is the `merge-worker` skill.
     `kvm-x86_64-1core` to the no-OS presets (2026-12-14: the interrupt hook broke its
     single-core atomics gate, and the five-preset build-tests never ran it);
   - `tools/ci.sh deps` (if it reports dependency errors on files you did not touch,
-    reconfigure linux-gcc first: `cmake --preset linux-gcc`, and rerun);
-  - `tools/decisions.py check` when your branch or the merge added or changed a decision
-    record, or text that cites one;
+    reconfigure linux-gcc first: `cmake --preset linux-gcc`, and rerun); it runs
+    `tools/decisions.py check`, so a decision record or a citation of one needs nothing
+    more;
   - `tools/ci.sh compliance` only when your branch or the merge changed a matrix
     (`research/protocols/compliance/`), a file one cites (grep the matrices for its
-    path), text that cites a decision record (its Governs line must cover the file), or
-    renamed, removed or moved the definition of a `TEST_CASE` or a ctest test (a matrix
+    path), or renamed, removed or moved the definition of a `TEST_CASE` or a ctest test (a matrix
     may name it) (2026-12-13: two comment-only workers spent 150 s each on it;
     2026-12-14: two merges broke rows this way);
   - when you removed or renamed an API, grep again for it: the merge may bring new
@@ -221,7 +220,7 @@ The lead reads only your final message. Make it complete and checkable:
 For a text-only item, the tests, QEMU runs and mutations lines say "none: text only"
 once, and the report gives in their place: the paths, commands and names you checked
 exist, the older text you found and replaced or left (with where), and the checks run
-(`ci.sh deps`, `decisions.py check`, a header compile).
+(`ci.sh deps`, which runs `decisions.py check`; a header compile).
 
 ## After the merge: your self-review
 

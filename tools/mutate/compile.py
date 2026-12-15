@@ -132,6 +132,12 @@ def compile_pass(muts, preset, tree):
         got, why = apply.with_mutant(m, tree, lambda path: compile_check(
             path, dbs[p], m.get('test'), tree.root))
         verdict, detail = got if got else ('invalid', why)
+        if got and verdict == 'invalid' and not m['file'].endswith('.py'):
+            # The unit may not build unmutated either (a generated header not yet made, a
+            # stale database): then the pass knows nothing, and the oracle's build decides.
+            path = apply.entry_path(m, tree.root)[1]
+            if compile_check(path, dbs[p], m.get('test'), tree.root)[0] == 'invalid':
+                verdict = 'unchecked'
         if verdict == 'invalid':
             print('[INVALID] %s: %s' % (apply.label_of(m, tree.root, i), detail))
             invalid += 1

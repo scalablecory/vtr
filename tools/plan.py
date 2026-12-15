@@ -5,6 +5,9 @@
     tools/plan.py left [PHASE...] [--milestone M] [--depth N]
     tools/plan.py check      # in tools/ci.sh deps
     tools/plan.py write      # regenerates PLAN.md's "What's left" section
+    tools/plan.py find "FIRST LINE" [--done]
+    tools/plan.py move "FIRST LINE" --to PHASE --section HEADING [--label L] [--under P]
+                       [--write]
 
 `left` prints, for each open phase file (`plan/phase-*.md`) in the order of PLAN.md's
 status table, its counts (open top-level items, open sub-items, ticked items) and its
@@ -27,8 +30,26 @@ items are ticked says so there. Run it in the commit that ticks or adds items.
 plan/rules.md, "Closing a phase"), unless it waits on the owner's approval (WAITING in
 tools/plan/report.py, printed as a note), and when the generated section is stale.
 
-The modules are in tools/plan/: `items` (parsing), `report` (listing, section, checks)
-and `cli`.
+`find` prints each item whose first line holds FIRST LINE (or whose first paragraph,
+as plain text, holds it), in the open phase files, plan/upkeep.md and plan/tools.md
+(--done: plan/done/ and plan/adhoc/ too): its file and line, tick, phase, section and
+open sub-items, then each parent item outermost first. A repeated first line lists each
+with its parents. Exit 1 when none matches.
+
+`move` moves the one item FIRST LINE finds (--under PARENT picks among several), with
+its sub-items, word for word to the end of the section of the target phase file whose
+heading holds HEADING, under a bullet `- From phase N, <old parent>:` (the parent
+item's first sentence, or the section heading for a top-level item; --label replaces
+it; an existing bullet of the same text in the section takes it). It verifies, as a
+multiset of lines, that the source lost and the target gained exactly the item's lines
+(and the bullet), and refuses a move that changes a review id between fixed, placed and
+not cited (.claude/rules/plan.md, "Moving items between phases": the bullet cites an id
+only if it was open before); an id whose place alone changes is listed. It is a dry run
+unless --write; then run `write`, and `tools/indexes.py write reviews` when a place
+changed.
+
+The modules are in tools/plan/: `items` (parsing), `report` (listing, section, checks),
+`move` (find and move) and `cli`.
 """
 import os
 import sys

@@ -344,7 +344,7 @@ spaces). Ticked items stay as the record.
 - [ ] From the 13j E4 self-review (2026-12-13):
       - `mutate.py` gets a compile-only pre-pass, so a mutant that doesn't build shows
         up in seconds (done 2026-12-14: `--compile`; a header's mutant in a partition
-        entry: 4 s);
+        entry: 4 s; on in every run since 2026-12-15, `--no-compile` to skip);
       - tools/footprint/by_library.py, a library's share of an image from the link
         map;
       - `check.py lint` routes tidy for a source missing from linux-clang's compile
@@ -689,7 +689,8 @@ spaces). Ticked items stay as the record.
       - [ ] From the reorganization self-review: `plan.py sections PHASE` (open and
             ticked per heading); `plan.py find "FIRST LINE"` (wanted twice: the 0108
             self-review asked for it as `show`, after its item moved mid-task) (an item's phase, parents
-            and open sub-items); `plan.py moves FILE` (a proposal's anchors unique, and
+            and open sub-items; done 2026-12-15, `tools/plan/move.py`, tests
+            `tools/tests/test_plan_move.py`); `plan.py moves FILE` (a proposal's anchors unique, and
             each phase's count after its moves).
 - [ ] Research tooling, from the three research self-reviews of 2026-12-13:
       - tools/research/fetch.py (new): downloads files at a pinned revision and keeps
@@ -709,14 +710,25 @@ spaces). Ticked items stay as the record.
       properties for the pinned build. `-cpu host,help` prints no `hv-*` properties,
       so the research worker had to grep QEMU's source for them.
 - [ ] From the plan reorganization self-review (2026-12-14):
-      - tools/plan/split.py (its scratch split and verify scripts promoted): moves a
-        fully ticked subtree to `plan/done/` with its stub, verified by a line multiset,
-        writing into the checkout as `plan.py write` does;
-      - tools/plan/move.py: a labelled, word-for-word move of an item (by first line)
-        to a phase's section, with the "From phase N, <old parent>:" bullet (with
-        `plan.py find`, asked for three times now);
-      - `tools/indexes.py diff REV`: each review id's state before and after, so a move
-        that changes an id's state shows before the commit;
+      - [ ] tools/plan/split.py (its scratch split and verify scripts promoted): moves a
+            fully ticked subtree to `plan/done/` with its stub, verified by a line
+            multiset, writing into the checkout as `plan.py write` does;
+      - [x] tools/plan/move.py: a labelled, word-for-word move of an item (by first line)
+            to a phase's section, with the "From phase N, <old parent>:" bullet (with
+            `plan.py find`, asked for three times now). Done 2026-12-15 as `plan.py move`
+            and `plan.py find` (one entry point beside `left` and `write`, sharing
+            `tools/plan/items.py`'s parser): a dry run unless `--write`, the moved lines
+            checked as a multiset, a move refused when it changes an id between fixed,
+            placed and not cited; tests `tools/tests/test_plan_move.py`, mutations
+            `tools/tests/plan_move_mutations.json`.
+        - [ ] `move --write` leaves `tools/plan.py write` and `tools/indexes.py write
+              reviews` to the caller (it prints them); a move into a section ending in
+              a fenced block, or whose item holds one at its own indentation, is
+              untested.
+      - [x] `tools/indexes.py diff REV`: each review id's state before and after, so a move
+            that changes an id's state shows before the commit. Done 2026-12-15 (plan/
+            read at REV by `git archive`; only changed ids printed, a report on one side
+            in one line); tests `Diff` in `tools/tests/test_indexes.py`.
       - the owner's call, not a tool's: `tools/hooks/no_shell_edits.py` judging an
         inline script's write target rather than its use of `open` (it blocked a
         read-only script writing only to the scratchpad, and 4,200 verified lines went
@@ -737,9 +749,13 @@ spaces). Ticked items stay as the record.
       - `check.py components --changed --since main`: the changed components, split
         into library code and tests only (20 gates ran for 4 real library changes,
         about 94 minutes);
-      - `mutate.py --since` runs its compile check first by default, so an entry that
-        doesn't build shows in seconds;
-      - `ci.sh deps` also runs `decisions.py check` (fast; a citation outside a Governs
-        line showed up only in compliance);
+      - [x] `mutate.py --since` runs its compile check first by default, so an entry that
+            doesn't build shows in seconds. Done 2026-12-15 for every run, not only
+            `--since` (`--no-compile` skips it); a unit that does not build unmutated
+            either leaves its mutant `unchecked` rather than `[INVALID]`.
+      - [x] `ci.sh deps` also runs `decisions.py check` (fast; a citation outside a Governs
+            line showed up only in compliance). Done 2026-12-15: moved from `compliance`
+            to `deps` (about 2 s), not kept in both: `deps` runs first in every tier and
+            gate, and the worker brief, `merge-worker` and `.claude/README.md` now say so;
       - code, later: one `bridge_receive` helper for the web-app twin's board bridges
         when a fourth board arrives, and the forked accept test on `in_bounded_child`.
