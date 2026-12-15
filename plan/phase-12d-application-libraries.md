@@ -377,6 +377,9 @@ are the first application that uses phase 12's storage.
         footprint.py's new `--no-larger`); hello_web_https has no wrap
         (`hello_web_footprint_no_trace`) and is 1,066 bytes smaller on linux-gcc, 1,608
         in its kvm-x86_64 image (decision 0105, Evidence).
+        - [ ] no Cortex-M or RV32 image links the capture: the wrap under their GCC
+          toolchains' linkers, and the walk through `__wrap___cxa_throw` on the EHABI, are
+          untried (the UEFI images on x86-64 and AArch64 run it in `hello_web_qemu`).
         - [ ] `throw_trace_bench`'s numbers were taken with the capture at `raise`;
           remeasure on a quiet machine (`measure` skill), with a throw without the capture
           beside it.

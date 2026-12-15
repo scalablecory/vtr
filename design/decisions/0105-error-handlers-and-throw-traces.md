@@ -38,7 +38,8 @@ an image) are open in the plan and add their items here.
   - The linker's `--wrap=__cxa_throw` in a program that opts in (chosen): every throw is
     traced (a raise, an application's own `throw`, the standard library's), and nothing
     is compiled into `raise` or the runtime. Both the hosted link (lld) and the image link
-    (ld.lld-20, without LTO; GNU ld for the Arm and RV32 toolchains) support it.
+    (ld.lld-20, without LTO) support it; the Cortex-M and RV32 images link with their GCC
+    toolchains, where no image opts in yet (GNU ld has `--wrap` too, untried here).
   - `std::stacktrace`: libstdc++'s needs `-lstdc++exp` and allocates; not in an image.
 - **Where a record lives.** In the exception (no: a `vtr::failure` owns nothing and is at
   most 32 bytes, item 9); in thread-local storage (no threads in an image); in a fixed ring
