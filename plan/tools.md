@@ -28,7 +28,9 @@ spaces). Ticked items stay as the record.
             and configures again (80 s once, then 8 s).
       - [ ] `tools/probe.py --headers H...` compiles each header alone, and `--like
             TARGET` takes a test target's include paths (A2 workers wrote loops; a twin
-            header could not be compiled alone).
+            header could not be compiled alone). Also `--include DIR`, for a header no
+            configured component owns yet (the 12g font header was compiled by hand
+            with g++-14 and clang++-20).
       - [ ] `tools/review_rows.py REPORT`: each row of a review table with the current
             text at its cited lines, so rows a later merge fixed show at once (A2 areas
             05 and 07: 8 of 18 rows were already fixed, found one at a time).

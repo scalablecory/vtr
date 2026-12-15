@@ -51,7 +51,10 @@ in `<path>`: change both" comment on each copied block.
   component whose headers open no `namespace vtr::x`, or share their contract's, goes in
   the registry's `footprint.untracked` or `footprint.shared`. A new area goes in the
   registry's `areas` and the area lists of `CLAUDE.md`, this skill and
-  `libraries/README.md`.
+  `libraries/README.md`. A new directory under `libraries/<area>/` needs its name in
+  `libraries/README.md`'s area row in the same commit, even before it is a component
+  (`docs_check` fails without it); the area README's table row waits for the README it
+  links.
 - Before naming the component, a public type or a header, run `tools/check.py list
   NAME` and pick another if it is taken (`pool_stats`, `lease`, `secret` and
   `address.hpp` each mean two things today).

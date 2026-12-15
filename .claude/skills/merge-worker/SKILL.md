@@ -29,7 +29,10 @@ between workers instead of only at reviews.
   a line number (a first line that repeats in its file names its parent too), and gives
   the owner's current priority. A design-record brief lists the facts to establish
   (a name clash, whether a handler kind exists), not a reading list of whole documents.
-  A proposal's text fixes go in its move table, not a separate paragraph (one was missed
+  An example path in a brief is marked as a guess when a record names the real one
+  (the font brief's path contradicted 0108's). A brief for visual work asks for a
+  zoomed preview (scale 4, chosen text) beside the overview. A proposal's text fixes go
+  in its move table, not a separate paragraph (one was missed
   that way). A brief for a mechanical pass over the plan lists, at its top, the moves
   already approved but not applied.
 - **Merge, then self-review, then file.** Section 2 below: the self-review comes after
