@@ -23,17 +23,46 @@ NUMBERING = ('mutate: #N is an entry\'s 0-based index in its spec (the first ent
 SAYS_SURVIVES = re.compile(r'(?:^|[(:.;,]\s*)(?:expected survivor|surviv(?:es|ing)\b)', re.I)
 
 
-def spec_problems(spec, entries, root, tests=None, stats=None):
+def patch_cases(text):
+    """The TEST_CASE names a unified diff adds (its '+' lines)."""
+    added = '\n'.join(line[1:] for line in text.splitlines()
+                      if line.startswith('+') and not line.startswith('+++'))
+    return [c for _, c in cmake_tests.case_names(added)]
+
+
+def review_patch(spec, m, root, with_patch=None):
+    """(the patch path, relative to `root`, whose added cases an entry's filter may name, or
+    None; a problem or None). `with_patch` (--with-patch) applies to every entry; an entry's
+    `"needs_patch": true` names the patch beside its review spec (`X-mutations.json`'s
+    `X.patch`), a string names one by path."""
+    need = m.get('needs_patch')
+    if with_patch:
+        return with_patch, None
+    if need is None or need is False:
+        return None, None
+    if need is True:
+        name = os.path.basename(spec)
+        if not name.endswith('-mutations.json'):
+            return None, '"needs_patch": true, but the spec is not a review\'s X-mutations.json'
+        return os.path.join(os.path.dirname(spec), name[:-len('-mutations.json')] + '.patch'), None
+    if isinstance(need, str):
+        return need, None
+    return None, '"needs_patch" is %r: true or a path' % (need,)
+
+
+def spec_problems(spec, entries, root, tests=None, stats=None, with_patch=None):
     """One line per problem in `entries` (a spec's parsed list), found without building.
     `tests(preset)` gives {ctest name: sources or None} for a preset (None: unreadable,
     the test and filter go unchecked); without it they are not checked. `stats` (a
     collections.Counter), when given, counts the entries per oracle ('oracle cmd',
     'oracle PRESET') and the tests and filters checked or not ('test checked', 'test
-    unchecked', 'filter checked', 'filter skipped')."""
+    unchecked', 'filter checked', 'filter skipped'). A filter may also name a case that
+    the entry's review patch adds (`review_patch`; `with_patch` for every entry)."""
     stats = stats if stats is not None else collections.Counter()
     if not isinstance(entries, list):
         return ['[STALE] %s: not a JSON list' % spec]
     out = []
+    patches = {}
     for i, m in enumerate(entries):
         where = '%s#%d' % (spec, i)
 
@@ -60,8 +89,22 @@ def spec_problems(spec, entries, root, tests=None, stats=None):
             stats['oracle cmd'] += 1
         elif m.get('test'):
             stats['oracle ' + (m.get('preset') or 'linux-gcc')] += 1
+        patch, problem = review_patch(spec, m, root, with_patch)
+        if problem:
+            bad(problem)
+        extra = None
+        if patch:
+            if patch not in patches:
+                try:
+                    patches[patch] = patch_cases(read_text(os.path.join(root, patch)))
+                except (OSError, UnicodeDecodeError):
+                    patches[patch] = None
+            extra = patches[patch]
+            if extra is None:
+                bad('its review patch %s cannot be read' % patch)
+                extra = []
         if m.get('test') and not m.get('cmd') and tests:
-            for why in test_problems(m, tests, root, stats):
+            for why in test_problems(m, tests, root, stats, extra):
                 bad(why)
         elif m.get('test') and not m.get('cmd'):
             stats['test unchecked'] += 1
@@ -123,9 +166,10 @@ def moved_to(rel, text, root, limit=4):
     return found
 
 
-def test_problems(m, tests, root, stats=None):
+def test_problems(m, tests, root, stats=None, patch_cases_=None):
     """The problems of an entry's "test" and "filter" against the preset's ctest names;
-    `stats` counts as spec_problems says."""
+    `stats` counts as spec_problems says. `patch_cases_` are case names a review's patch
+    adds, which the filter may name too."""
     stats = stats if stats is not None else collections.Counter()
     preset = m.get('preset') or 'linux-gcc'
     known = tests(preset)
@@ -156,8 +200,10 @@ def test_problems(m, tests, root, stats=None):
             pass
     # No TEST_CASE found in the sources (a name built by a macro): nothing to check against.
     stats['filter checked' if cases else 'filter skipped'] += 1
-    if cases and not any(flt in c for c in cases):
-        out.append('"filter" %r is in no TEST_CASE name of %s' % (flt[:60], names[0]))
+    if cases and not any(flt in c for c in cases + list(patch_cases_ or ())):
+        out.append('"filter" %r is in no TEST_CASE name of %s%s' % (
+            flt[:60], names[0], ' (nor of its review patch)' if patch_cases_ is not None else
+            ' (a case only a review\'s patch adds: "needs_patch": true, or --with-patch)'))
     return out
 
 
@@ -226,11 +272,11 @@ def touched_specs(files, root):
     return out
 
 
-def check_specs(specs, root, tests=None, stats=False, numbering=True):
+def check_specs(specs, root, tests=None, stats=False, numbering=True, with_patch=None):
     """Validates each spec; prints its problems and one summary line (with `stats`, two
     more: the entries per oracle, and the tests and filters checked). 0 if none. With
     `numbering`, a problem is followed by the NUMBERING note (a run that printed it
-    already passes False)."""
+    already passes False). `with_patch`: as spec_problems takes it."""
     problems, count, counts = [], 0, collections.Counter()
     for spec in specs:
         try:
@@ -239,7 +285,7 @@ def check_specs(specs, root, tests=None, stats=False, numbering=True):
             problems.append('[STALE] %s: cannot be read as JSON: %s' % (spec, e))
             continue
         count += len(entries) if isinstance(entries, list) else 0
-        problems += spec_problems(spec, entries, root, tests, counts)
+        problems += spec_problems(spec, entries, root, tests, counts, with_patch)
     for p in problems:
         print(p)
     if problems and numbering:
@@ -277,6 +323,46 @@ def new_entries(entries, old_text):
     except ValueError:
         old = []
     return [m for m in entries if m not in old]
+
+
+def parse_only(text, count, new=None):
+    """The entry indices `--only` names among `count` entries: comma-separated N, A-B (both
+    ends included) and `new` (the indices in `new`, a set, given when the word is used).
+    ValueError naming the word it cannot read, or an index out of range."""
+    out = set()
+    for word in (w.strip() for w in text.split(',')):
+        if not word:
+            continue
+        if word == 'new':
+            if new is None:
+                raise ValueError('new: no entries to compare with')
+            out |= set(new)
+            continue
+        m = re.fullmatch(r'(\d+)(?:-(\d+))?', word)
+        if not m:
+            raise ValueError('%r is not N, A-B or new' % word)
+        lo, hi = int(m.group(1)), int(m.group(2) or m.group(1))
+        if lo > hi:
+            raise ValueError('%r: a range runs low to high' % word)
+        if hi >= count:
+            raise ValueError('the spec has entries 0 to %d' % (count - 1))
+        out |= set(range(lo, hi + 1))
+    return out
+
+
+def ranges(indices):
+    """Sorted `indices` as `--only` takes them: '0-3,7'; 'none' when empty."""
+    out, run = [], []
+    for i in sorted(indices):
+        if run and i == run[-1] + 1:
+            run.append(i)
+            continue
+        if run:
+            out.append('%d-%d' % (run[0], run[-1]) if len(run) > 1 else str(run[0]))
+        run = [i]
+    if run:
+        out.append('%d-%d' % (run[0], run[-1]) if len(run) > 1 else str(run[0]))
+    return ','.join(out) or 'none'
 
 
 def select(entries, only=None, match=None, keep=None):

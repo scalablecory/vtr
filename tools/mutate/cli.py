@@ -61,8 +61,19 @@ def parse_args(doc, argv=None):
     ap.add_argument('--since', metavar='REV',
                     help='only entries added since REV, or whose file or oracle changed '
                     'since; without --spec, of every tracked spec')
+    ap.add_argument('--ignore-added', action='store_true',
+                    help='with --since: a file added since REV changes no old entry\'s '
+                    'oracle (a new source of its test); entries added since still run')
+    ap.add_argument('--indices', action='store_true',
+                    help='print each spec\'s selected entry indices on one line, as --only '
+                    'takes them, and run nothing')
+    ap.add_argument('--with-patch', metavar='PATCH',
+                    help='with --check-spec or --check: a filter may name a TEST_CASE '
+                    'that PATCH adds (a review\'s; per entry: "needs_patch": true)')
     ap.set_defaults(all_specs=False)
-    ap.add_argument('--only', metavar='N[,N...]', help='with --spec: only these entries')
+    ap.add_argument('--only', metavar='N[,A-B,new...]',
+                    help='with --spec: only these entries; A-B a range, new those not in '
+                    'HEAD\'s copy of the spec')
     ap.add_argument('--match', metavar='REGEX', help='with --spec: only entries it finds')
     ap.add_argument('--compile', action='store_true',
                     help='with --check: compile every mutant, and run no oracle (a run '
@@ -102,6 +113,8 @@ def load_selection(ap, a, root, since_state=None):
     if (a.only or a.match) and not a.spec:
         ap.error('--only and --match need --spec')
     if a.spec:
+        if not os.path.isfile(a.spec):
+            ap.error('no spec %s' % a.spec)
         muts = json.loads(specs.read_text(a.spec))
         for m in muts:
             if not m.get('test') and not m.get('cmd'):
@@ -121,12 +134,14 @@ def load_selection(ap, a, root, since_state=None):
                                     'y' if len(keep) == 1 else 'ies', a.since, len(added),
                                     len(old)))
         if a.only:
+            new = None
+            if 'new' in [w.strip() for w in a.only.split(',')]:
+                fresh = specs.entries_since(a.spec, muts, 'HEAD', root)
+                new = {i for i, m in enumerate(muts) if m in fresh}
             try:
-                only = {int(x) for x in a.only.split(',') if x}
-            except ValueError:
-                ap.error('--only takes entry indices: %s' % a.only)
-            if any(not 0 <= i < len(muts) for i in only):
-                ap.error('--only: %s has entries 0 to %d' % (a.spec, len(muts) - 1))
+                only = specs.parse_only(a.only, len(muts), new)
+            except ValueError as e:
+                ap.error('--only %s: %s: %s' % (a.only, os.path.basename(a.spec), e))
         if a.match:
             try:
                 match = re.compile(a.match)
@@ -155,14 +170,20 @@ def main(doc, argv=None, root=ROOT):
     # once, a summary line per spec as it finishes and one for the run.
     spec_list = [s for arg in a.spec or [] for s in arg.split(',') if s]
     a.spec = None  # load_selection's: the spec being read
-    if len(spec_list) > 1 and a.only:
-        ap.error('--only takes one spec (its indices are that spec\'s); use --match')
+    if len(spec_list) > 1 and a.only and any(w.strip() != 'new' for w in a.only.split(',')
+                                             if w.strip()):
+        ap.error('--only takes one spec (its indices are that spec\'s); use --match, or '
+                 '--only new')
     if a.changed is not None and a.check_spec is None:
         ap.error('--changed goes with --check-spec')
-    if (a.list or a.estimate) and (a.check or a.check_spec is not None or a.append_to
-                                   or a.restore or a.union):
-        ap.error('--list and --estimate show what a run would do: not with --check, '
-                 '--check-spec, --append-to, --restore or --union')
+    if a.ignore_added and not a.since:
+        ap.error('--ignore-added goes with --since')
+    if a.with_patch and a.check_spec is None and not a.check:
+        ap.error('--with-patch goes with --check-spec or --check')
+    if (a.list or a.estimate or a.indices) and (a.check or a.check_spec is not None
+                                                or a.append_to or a.restore or a.union):
+        ap.error('--list, --indices and --estimate show what a run would do: not with '
+                 '--check, --check-spec, --append-to, --restore or --union')
     # VTR_MUTATE_SAVE moves the originals' directory (the unit tests: a run of theirs must
     # not restore the files of a real run in progress).
     tree = apply.Tree(root, os.environ.get('VTR_MUTATE_SAVE'))
@@ -192,10 +213,12 @@ def main(doc, argv=None, root=ROOT):
               'changed' % (len(chosen), a.changed))
         if not chosen:
             return 0
-        return specs.check_specs(chosen, root, specs.ctest_tables(root), a.stats)
+        return specs.check_specs(chosen, root, specs.ctest_tables(root), a.stats,
+                                 with_patch=patch_arg(a, root))
     if a.check_spec is not None:
         return specs.check_specs(a.check_spec or specs.tracked_specs(root), root,
-                                 specs.ctest_tables(root), a.stats)
+                                 specs.ctest_tables(root), a.stats,
+                                 with_patch=patch_arg(a, root))
     if a.check and not spec_list:
         ap.error('--check needs --spec')
     if a.compile and a.no_compile:
@@ -204,18 +227,25 @@ def main(doc, argv=None, root=ROOT):
     if a.check:
         checked = specs.check_specs([os.path.relpath(os.path.abspath(s), root)
                                      for s in spec_list], root, specs.ctest_tables(root),
-                                    a.stats)
+                                    a.stats, with_patch=patch_arg(a, root))
         if not a.compile:
             return checked
     if a.append_to and (spec_list or not a.why):
         ap.error('--append-to takes a single mutation (not --spec) and --why')
+    showing = a.list or a.estimate or a.indices
     if a.at:
         if a.append_to:
             ap.error('--append-to records what this checkout kills, not --at')
         at = checkout_at(a.at, root)
         if at is None:
             ap.error('--at: %s is not a commit' % a.at)
-        spec_list = [os.path.abspath(s) for s in spec_list]
+        if showing:
+            # Shown, not run: the specs as REV has them, selected in REV's tree (a
+            # selection before and after a change, in one call each).
+            spec_list = [os.path.join(at, os.path.relpath(os.path.abspath(s), root))
+                         for s in spec_list]
+        else:
+            spec_list = [os.path.abspath(s) for s in spec_list]
         if a.file and os.path.isabs(a.file):
             a.file = os.path.relpath(a.file, root)
         tree = apply.Tree(at)
@@ -223,7 +253,6 @@ def main(doc, argv=None, root=ROOT):
     # and a leftover original is restored only by the run that holds the lock, so never
     # while the run that saved it is alive. `lock` stays open until main returns. --list
     # and --estimate write nothing, and run beside a live run.
-    showing = a.list or a.estimate
     lock, holder = (True, None) if showing else apply.take_lock(tree)
     if lock is None:
         print('mutate: refused: another mutate.py run (PID %s) holds %s; wait for it to end, '
@@ -243,12 +272,21 @@ def main(doc, argv=None, root=ROOT):
             if a.file:
                 ap.error('--since selects entries of specs: give --spec, or no mutation')
             # --since alone: every tracked spec (after a merge, every entry it may affect).
-            spec_list = [os.path.join(root, s) for s in specs.tracked_specs(root)]
+            home = tree.root if a.at and showing else root  # shown at REV: REV's specs
+            spec_list = [os.path.join(home, s) for s in specs.tracked_specs(home)]
             a.all_specs = True
         changed = since.changed_files(a.since, tree.root)
         # An oracle input changed only in its comments changes no verdict.
-        since_state = (tables, changed, since.code_changed(a.since, tree.root, changed))
+        code = since.code_changed(a.since, tree.root, changed)
+        if a.ignore_added:
+            # Nor, by choice, a file it gained (a new test source: 12g (f) self-review).
+            code -= since.added_files(a.since, tree.root)
+        since_state = (tables, changed, code)
     groups = selection_groups(ap, a, spec_list, tree.root, since_state)
+    if a.indices:
+        for name, sel in groups:
+            print('%s: %s' % (name, specs.ranges(index_of(i) for i, _ in sel)))
+        return 0
     noted = bool(spec_list and (a.list or not showing) and any(sel for _, sel in groups))
     if noted:
         print(specs.NUMBERING)
@@ -342,6 +380,18 @@ def selection_groups(ap, a, spec_list, root, since_state):
         if sel or not a.all_specs:
             groups.append((os.path.basename(s), sel))
     return groups
+
+
+def index_of(label):
+    """An entry's index from its label: N, or 'SPEC#N' in a run of several specs."""
+    return label if isinstance(label, int) else int(label.rsplit('#', 1)[1])
+
+
+def patch_arg(a, root):
+    """--with-patch's path relative to `root` (as an entry's needs_patch is), or None."""
+    if not a.with_patch:
+        return None
+    return os.path.relpath(os.path.abspath(a.with_patch), root)
 
 
 def is_commit(rev, root):

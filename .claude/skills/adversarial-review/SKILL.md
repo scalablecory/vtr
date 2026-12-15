@@ -99,7 +99,9 @@ Repro test cases go in a `.patch` beside the report (make the edits with Edit an
 then `tools/review_patch.py REPORT.md PATH...` writes the changes under each PATH,
 new files included, as the report's `.patch` and restores the files), and a repro of a bug that must pass once fixed is written so it fails
 now and passes then (a concept check, not a call that stops compiling). Mutants killed
-only with the patch belong in the review's spec. Surviving mutants go in a
+only with the patch belong in the review's spec, each marked `"needs_patch": true` when
+its filter names a case the patch adds (`mutate.py --check-spec SPEC` then reads that
+case from the `.patch` beside the spec). Surviving mutants go in a
 `-mutations.json` beside it; `mutate.py --check-spec` does not scan `plan/`, so the fix
 moves them into the component's spec. A hosted library or program is also run as
 shipped with its outputs blocked or closed (stderr unread, a reader that exits): that is

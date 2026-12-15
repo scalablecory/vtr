@@ -35,6 +35,12 @@
                                                  after) and built here;
                                                  two builds of TARGET, the base one cold: a
                                                  medium-load step. Exits 2 when one fails
+  footprint.py probe BINARY REGEX... [--top N]   per REGEX, the symbols it matches in an
+                                                 existing image (as check's patterns
+                                                 search), their bytes and the N largest;
+                                                 exits 1 when one matches nothing (a
+                                                 --require that would be vacuous). Builds
+                                                 nothing: probe before writing a gate
   footprint.py consumer BINARY --component C --manifest M
                                                  a library's minimal consumer (its example)
                                                  links nothing from libraries outside C's
@@ -272,6 +278,56 @@ def check(binary, forbid, require, no_init_array, atomics_only_in=(), max_size=(
             print('footprint: %s has a non-empty .init_array (%d bytes)' % (binary, s['.init_array']))
     print('footprint: %s: %s' % (binary, 'ok' if not bad else '%d violation(s)' % bad))
     return 1 if bad else 0
+
+
+def parse_listing(listing):
+    """[(name, size, nm type)] of `nm -C -S --defined-only` output; a symbol nm gives no
+    size has size 0."""
+    out = []
+    for line in listing.splitlines():
+        words = line.split(' ', 3)
+        if len(words) == 4 and re.fullmatch(r'[0-9a-fA-F]+', words[1]) and len(words[2]) == 1:
+            out.append((words[3], int(words[1], 16), words[2]))
+            continue
+        words = line.split(' ', 2)
+        if len(words) == 3 and len(words[1]) == 1:
+            out.append((words[2], 0, words[1]))
+    return out
+
+
+def probe_lines(syms, patterns, top=5):
+    """Lines saying, per pattern, how many of `syms` ((name, size, type)) it matches (as
+    --forbid, --require, --max-size and --max-text search: anywhere in the demangled name),
+    their bytes in all, and the `top` largest; 'matches nothing' where a --require or a
+    limit would be vacuous."""
+    out = []
+    for pattern in patterns:
+        rx = re.compile(pattern)
+        found = sorted({s for s in syms if rx.search(s[0])}, key=lambda s: (-s[1], s[0]))
+        if not found:
+            out.append('probe %r: matches nothing (a --require or a limit on it is vacuous)'
+                       % pattern)
+            continue
+        code = sum(s for _, s, t in found if t in CODE_TYPES)
+        out.append('probe %r: %d symbol%s, %d bytes (%d of code)' % (
+            pattern, len(found), '' if len(found) == 1 else 's', sum(s for _, s, _ in found),
+            code))
+        out += ['    %6d %s %s' % (s, t, n[:160]) for n, s, t in found[:top]]
+        if len(found) > top:
+            out.append('    (%d more)' % (len(found) - top))
+    return out
+
+
+def probe(binary, patterns, top=5):
+    """`probe BINARY REGEX...`: which symbols a gate's patterns would match in an existing
+    image or object, before the gate is written (12g (f) self-review: two required patterns
+    matched nothing). Builds nothing. 1 when a pattern matches nothing."""
+    listing = subprocess.run([NM, '-C', '-S', '--defined-only', binary], capture_output=True,
+                             text=True, check=True).stdout
+    lines = probe_lines(parse_listing(listing), patterns, top)
+    for line in lines:
+        print(line)
+    return 1 if any(': matches nothing' in line for line in lines) else 0
 
 
 # Each component's symbol namespace is derived from its headers (tools/registry.py); only
@@ -531,6 +587,10 @@ def main(argv=None):
                    help='with --symbols: list the zero-byte changes too (only a count differs)')
     d.add_argument('--same', action='store_true',
                    help='with --symbols: exit 1 when any name differs (a pure move\'s check)')
+    pr = sub.add_parser('probe')
+    pr.add_argument('binary')
+    pr.add_argument('patterns', nargs='+', metavar='REGEX')
+    pr.add_argument('--top', type=int, default=5, help='the largest matches listed per REGEX')
     u = sub.add_parser('consumer')
     u.add_argument('binary')
     u.add_argument('--component', required=True)
@@ -543,6 +603,8 @@ def main(argv=None):
     if args.cmd == 'report':
         report(args.binaries)
         return 0
+    if args.cmd == 'probe':
+        return probe(args.binary, args.patterns, args.top)
     if args.cmd == 'check':
         return check(args.binary, args.forbid, args.require, args.no_init_array,
                      args.atomics_only_in, args.max_size, args.alias, args.max_text,

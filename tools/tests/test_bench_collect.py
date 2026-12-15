@@ -5,7 +5,6 @@ replaced by a no-op. Mutations: tools/tests/bench_collect_mutations.json."""
 import contextlib
 import importlib.util
 import io
-import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -42,7 +41,8 @@ class Collect(unittest.TestCase):
         cases = '\n'.join('  %d) printf "%s";;' % (
             i, ''.join('%s  100 iters  %.1f ns/op\\n' % r for r in run))
             for i, run in enumerate(runs))
-        p.write_text('#!/bin/sh\nn=$(cat %s 2>/dev/null || echo 0)\necho $(( (n + 1) %% %d )) > %s\n'
+        p.write_text('#!/bin/sh\nn=$(cat %s 2>/dev/null || echo 0)\n'
+                     'echo $(( (n + 1) %% %d )) > %s\n'
                      'echo "# machine: test"\ncase $n in\n%s\nesac\n'
                      % (state, len(runs), state, cases))
         p.chmod(0o755)

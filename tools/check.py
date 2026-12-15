@@ -6,9 +6,11 @@
   tools/check.py test  [-p PRESET] [--timeout S] [--skip-missing] TEST[,TEST...] [FILTER]
   tools/check.py test  [-p PRESET] [--like WORD] [--component-set A,B] [TEST,...]
                                                      build what the tests need, run them
+  tools/check.py test  --plan [-p PRESET] TEST[,TEST...]   the build steps each needs now
   tools/check.py lint  [--fix] [--all] [--changed [REV]] [FILE ...]
                                                      clang-format + clang-tidy on changed files,
-                                                     check-spec on the mutation specs they touch
+                                                     check-spec on the mutation specs they touch,
+                                                     tools/lint/py_lint.py on changed .py files
   tools/check.py gate  [--no-fix] [--only STEP[,STEP]] [--standalone] COMPONENT[,COMPONENT...]
                                                      all new-library gates for each component
                                                      (lint, deps and the link probe once)
@@ -30,7 +32,11 @@ tools/cmake_tests.py), only those the preset registers; neither takes FILTER. Wi
 either, or `--skip-missing`, a TEST the preset does not register is left out with a
 `[skip]` line (after one configure) instead of failing the run. `build --lib A,B` builds
 those components' libraries (`vtr_<name>`, what `probe.py --link` reads). `lint --changed`
-lints what the branch changed since main's merge base (or REV's), as `--base main`. A
+lints what the branch changed since main's merge base (or REV's), as `--base main`; its
+changed `.py` files must compile and import nothing unused, and the lines added to them
+are at most 100 characters. `test --plan` prints, per TEST, the build steps `ninja -n`
+finds for its targets (a whole tree for a test with none), and the total for them all,
+and builds and runs nothing: a name that would rebuild half the tree shows first. A
 harness run in which no test case ran fails, and so does a test that was skipped.
 `build -k` keeps going and lists every distinct compiler error (after a move or rename).
 `gate` formats the changed files first (`--no-fix` only checks them): re-read a file it
@@ -560,22 +566,54 @@ def cmd_test(args):
             return 1
         infos.append((n, info))
     build_dir = os.path.join(ROOT, 'build', preset)
-    targets, whole_tree = set(), False
-    for _, (command, props) in infos:
+    per_test = {}
+    for name, (command, props) in infos:
         try:
-            needed = test_build_targets(command, props, build_dir)
+            per_test[name] = test_build_targets(command, props, build_dir)
         except ValueError as e:
             print('[FAIL] ' + str(e))
             return 1
-        if needed is None:
-            whole_tree = True
-        else:
-            targets.update(needed)
+    whole_tree = any(t is None for t in per_test.values())
+    targets = set().union(*(t for t in per_test.values() if t is not None))
+    if getattr(args, 'plan', False):
+        return print_plan(build_dir, per_test)
     if not build(preset, [] if whole_tree else sorted(targets)):
         return 1
     status = 0
     for name, (command, props) in infos:
         status |= run_one_test(args, preset, build_dir, name, command, props)
+    return status
+
+
+def planned_steps(build_dir, targets):
+    """The number of steps `ninja -n` would run for `targets` (the whole tree when None),
+    or an error line. A dry run: nothing is built."""
+    cmd = ['ninja', '-C', build_dir, '-n'] + sorted(targets or [])
+    p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if p.returncode:
+        tail = (p.stdout + p.stderr).strip().splitlines() or ['exit %d' % p.returncode]
+        return 'ninja -n failed: ' + tail[-1][:200]
+    return len(STEP_RX.findall(p.stdout))
+
+
+def print_plan(build_dir, per_test):
+    """`test --plan`: per test, the build steps its targets need now, and for them all
+    together (steps tests share count once), from `ninja -n`; nothing is built or run (12g
+    h2 pool self-review: one name added 1,556 steps). 1 when a dry run fails."""
+    status = 0
+    for name, targets in per_test.items():
+        n = planned_steps(build_dir, targets)
+        what = 'the whole tree' if targets is None else ', '.join(sorted(targets))
+        if isinstance(n, str):
+            print('[FAIL] plan %s: %s' % (name, n))
+            status = 1
+            continue
+        print('plan %s: %d step%s (%s)' % (name, n, '' if n == 1 else 's', what))
+    if len(per_test) > 1 and not status:
+        whole = any(t is None for t in per_test.values())
+        n = planned_steps(build_dir, None if whole else
+                          set().union(*per_test.values()))
+        print('plan: %d step%s for all %d tests' % (n, '' if n == 1 else 's', len(per_test)))
     return status
 
 
@@ -731,6 +769,30 @@ def check_touched_specs(files):
     return st == 0
 
 
+def lint_python(files, base=None):
+    """tools/lint/py_lint.py on the `.py` files among the changed ones: each compiles and
+    imports nothing unused, and the lines added since `base`'s merge base (or HEAD) are at
+    most 100 characters. True when there is none or every one passes."""
+    files = [f for f in files if os.path.isfile(os.path.join(ROOT, f))]
+    if not files:
+        return True
+    start = time.monotonic()
+    since = 'HEAD'
+    if base:
+        mb = subprocess.run(['git', 'merge-base', base, 'HEAD'], cwd=ROOT, capture_output=True,
+                            text=True).stdout.strip()
+        since = mb or base
+    found = py_lint.check(files, since, ROOT)
+    secs = time.monotonic() - start
+    lines = ['%s:%d: %s' % p for p in found]
+    log = log_path('lint-python')
+    with open(log, 'w') as f:
+        f.write(''.join(line + '\n' for line in lines))
+    report(not found, 'python checks (%d files)' % len(files), secs, log,
+           lines[:15] + (['(%d more)' % (len(lines) - 15)] if len(lines) > 15 else []))
+    return not found
+
+
 def cmd_lint(args):
     # --changed [REV]: what this branch changed since its merge base with REV (main), as
     # --base does, without naming the files.
@@ -739,6 +801,7 @@ def cmd_lint(args):
     files = [f for f in picked if f.endswith(('.cpp', '.hpp')) and f.startswith(SOURCE_DIRS)]
     checked = [f for f in picked if source_lint.lintable(f)]
     specs_ok = check_touched_specs(picked)
+    specs_ok &= lint_python([f for f in picked if f.endswith('.py')], base)
     if not files:
         if checked and not lint_source(checked):
             return 1
@@ -808,6 +871,7 @@ import registry  # noqa: E402  cmake/registry.json
 import cmake_tests  # noqa: E402  test names without a configure
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
+import py_lint  # noqa: E402  the Python checks (tools/lint/)
 from mutate import spec as spec_tools  # noqa: E402  mutation specs (the package tools/mutate/)
 
 LIBRARY_AREAS = registry.AREAS  # decisions 0024, 0031, 0033
@@ -1308,6 +1372,9 @@ def main():
                    help='every test these components add, of those the preset registers')
     t.add_argument('--skip-missing', action='store_true',
                    help='leave out, with a [skip] line, a TEST the preset does not register')
+    t.add_argument('--plan', action='store_true',
+                   help='print the build steps each test needs now (ninja -n); build and '
+                   'run nothing')
     t.add_argument('test', nargs='?', help='a ctest name, or several separated by commas '
                    '(exact names; --like takes a substring)')
     t.add_argument('filter', nargs='?', help='a substring of TEST_CASE names, not a glob or '
