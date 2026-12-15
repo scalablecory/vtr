@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A request's head says HTTP/2 (`version_major` 2), so a handler's access log names it.
 - A connection that finds the pool dry waits for its two buffers (back-pressure, counted
   in `server_stats::buffer_waits`) until `idle_timeout`, instead of closing at once.
 - The server takes http's awaited handler kind (decisions 0102, 0108 item 16): each

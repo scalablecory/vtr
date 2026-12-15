@@ -164,20 +164,21 @@ public:
 
   void request(const http::request_head& head, std::uint16_t status, time::duration took) noexcept {
     ++requests_;
+    const std::string_view version = head.version_text();
     if (status >= 500)
-      lg_.template warning<log::cat::http, request_text>(head.method, head.target,
-                                                         head.version_minor, status, took);
+      lg_.template warning<log::cat::http, request_text>(head.method, head.target, version, status,
+                                                         took);
     else if (status >= 400)
-      lg_.template notice<log::cat::http, request_text>(head.method, head.target,
-                                                        head.version_minor, status, took);
+      lg_.template notice<log::cat::http, request_text>(head.method, head.target, version, status,
+                                                        took);
     else
-      lg_.template info<log::cat::http, request_text>(head.method, head.target, head.version_minor,
-                                                      status, took);
+      lg_.template info<log::cat::http, request_text>(head.method, head.target, version, status,
+                                                      took);
   }
   void request_failed(const http::request_head& head, time::duration took) noexcept {
     ++requests_;
-    lg_.template error<log::cat::http, "{method} {target} HTTP/1.{minor} threw: 500 {took}">(
-        head.method, head.target, head.version_minor, took);
+    lg_.template error<log::cat::http, "{method} {target} {version} threw: 500 {took}">(
+        head.method, head.target, head.version_text(), took);
   }
 
   // `server_name` is tls::server's: the configured name the client asked for, always empty
@@ -352,8 +353,7 @@ private:
       sink.set_utc_offset(utc);
   }
 
-  static constexpr log::message_text request_text{
-      "{method} {target} HTTP/1.{minor} {status} {took}"};
+  static constexpr log::message_text request_text{"{method} {target} {version} {status} {took}"};
 
   // A record in category ntp at L whose first field is `server`'s address (IPv4 when
   // mapped).

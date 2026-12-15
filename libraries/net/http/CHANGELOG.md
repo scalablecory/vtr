@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `request_head::version_major` (1; http2's server sets 2) and `version_text()`
+  ("HTTP/1.0", "HTTP/1.1", "HTTP/2", "HTTP/3"), so an access log names the version that
+  carried the request.
 - A handler's `always_fields()` (`fielded_handler`, decision 0108 item 17): a prepared
   field set put on every response head, error answers included, for the host's fields
   (Alt-Svc); `handler_fields_ok` refuses a set holding a status line, Server or

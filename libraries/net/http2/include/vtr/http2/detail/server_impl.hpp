@@ -285,6 +285,7 @@ server_connection<Stream, Timers, Handler, Storage, Arenas>::store_head(stream_c
     return 431;
   }
   auto* head = ::new (at) http::request_head;
+  head->version_major = 2;
   head->method = copy(ev.method);
   head->target = copy(ev.path);
   head->host = copy(ev.authority);

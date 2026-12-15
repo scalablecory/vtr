@@ -31,6 +31,7 @@
 
 #include "../../web-app/test_credentials.hpp"
 #include "ipv6_link.hpp"
+#include "logged.hpp"
 #include "ntp_servers.hpp"
 
 using namespace vtr;
@@ -313,6 +314,16 @@ struct twin {
       *alpn = chosen;
     return out;
   }
+  // The event log's lines so far that start with `prefix` (the drain given a millisecond
+  // to run), each "LEVEL CATEGORY MESSAGE".
+  std::vector<std::string> logged(std::string_view prefix) {
+    (void)sim.run_until([] { return false; }, milliseconds(1));
+    std::vector<std::string> out;
+    for (std::string& line : hello_twin::logged_lines(env.log))
+      if (line.starts_with(prefix))
+        out.push_back(std::move(line));
+    return out;
+  }
 
   // The pools and the environment (which owns the application's pools) before the
   // network: its stacks hold buffers until they are destroyed.
@@ -374,6 +385,19 @@ TEST_CASE("hello-web https twin: one table answers on HTTP, HTTPS/1.1 and HTTPS/
   // Each scheme was admitted under the one budget.
   CHECK_EQ(host.env.https_budget->peak[0], 1u);
   CHECK_EQ(host.env.https_budget->peak[1], 1u);
+}
+
+TEST_CASE("hello-web https twin: the event log names each request's version, HTTP/2 on h2") {
+  twin t;
+  REQUIRE(t.started == 0);
+  CHECK_EQ(t.request_secure("/items/2").code, 200);
+  const auto h2 = t.request_h2({"/items/1", "/items/7"});
+  REQUIRE(h2.size() == 2);
+  CHECK_EQ(t.logged("I tls handshake, ALPN h2").size(), 1u);
+  CHECK_EQ(t.logged("I http GET /items/2 HTTP/1.1 200 ").size(), 1u);
+  CHECK_EQ(t.logged("I http GET /items/1 HTTP/2 200 ").size(), 1u);
+  CHECK_EQ(t.logged("N http GET /items/7 HTTP/2 404 ").size(), 1u);
+  CHECK(t.logged("I http GET /items/1 HTTP/1").empty()); // not also as HTTP/1.x
 }
 
 TEST_CASE("hello-web https twin: /now over HTTPS is 503 until the NTP clock is set, then its "

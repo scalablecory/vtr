@@ -19,7 +19,7 @@
 //     handler ends, and its slot is held until then (a new stream past the slots is
 //     refused, REFUSED_STREAM).
 // Either is called with the head rebuilt as an http::request_head (pseudo fields as method,
-// target and host) and the whole body. The response it builds goes out as HEADERS
+// target and host, version_major 2) and the whole body. The response it builds goes out as HEADERS
 // (:status, then content-type, server, date, the handler's always_fields, content-length,
 // the prepared set, the added fields) and DATA under flow control; the responses of every
 // open stream are interleaved by RFC 9218 priority. The handler gets an http2::response,
