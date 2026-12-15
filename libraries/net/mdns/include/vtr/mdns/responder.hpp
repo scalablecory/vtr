@@ -34,6 +34,7 @@
 #include <span>
 #include <type_traits>
 #include <vtr/allocators/single_instance.hpp>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/dns/message.hpp>
 #include <vtr/io/address.hpp>

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A renamed host's `-N` and a renamed instance's ` (N)` are written with
+  `charconv::format_integer`: `mdns` depends on `charconv`.
 - `responder.hpp` keeps the declarations and their contracts; the member functions'
   bodies moved, unchanged, into `detail/responder_impl.hpp` and
   `detail/responder_answer.hpp`, which it includes. No change in behaviour or API. The

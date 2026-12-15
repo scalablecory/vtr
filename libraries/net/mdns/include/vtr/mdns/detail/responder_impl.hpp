@@ -317,13 +317,9 @@ void responder<Socket, Timers, Observer, Frames, MaxServices>::set_label(unsigne
   std::size_t i = std::strlen(cfg_.hostname);
   std::memcpy(label_, cfg_.hostname, i);
   if (n > 0) {
-    char digits[12];
-    int d = 0;
-    for (unsigned v = n + 1; v; v /= 10)
-      digits[d++] = static_cast<char>('0' + v % 10);
     label_[i++] = '-';
-    while (d)
-      label_[i++] = digits[--d];
+    i += charconv::format_integer(std::uint64_t{n} + 1,
+                                  std::span<char>(label_ + i, sizeof label_ - 1 - i));
   }
   label_[i] = '\0';
   char full[72];
@@ -377,16 +373,12 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Observer, 
 void responder<Socket, Timers, Observer, Frames, MaxServices>::rename_service(
     detail::service_entry& e) noexcept {
   ++e.renames;
-  char suffix[16];
-  int d = 0;
-  char digits[12];
-  for (unsigned v = e.renames + 1; v; v /= 10)
-    digits[d++] = static_cast<char>('0' + v % 10);
+  char suffix[16]; // " (" and up to 10 digits and ")"
   std::size_t k = 0;
   suffix[k++] = ' ';
   suffix[k++] = '(';
-  while (d)
-    suffix[k++] = digits[--d];
+  k += charconv::format_integer(std::uint64_t{e.renames} + 1,
+                                std::span<char>(suffix + k, sizeof suffix - 1 - k));
   suffix[k++] = ')';
   std::size_t base = std::strlen(e.def->instance);
   if (base + k > 63) {
