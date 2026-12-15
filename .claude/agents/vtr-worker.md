@@ -170,7 +170,10 @@ after it) is the `merge-worker` skill.
   Read the log the check names, or its summary, whole.
 - Rules load from the main checkout, so they can name a tool your branch lacks: when one
   does, merge main before you start the work it applies to (2026-12-14: a split did nine
-  moves by hand that `move_entries.py`, landed meanwhile, would have done).
+  moves by hand that `move_entries.py`, landed meanwhile, would have done). Likewise when
+  the brief says another worker is moving plan files: merge main before you read the plan,
+  and again before you cite an item (2026-12-14: 0108's item moved from 12d to 12g
+  mid-task).
 - Before you report, merge main into your branch. Main gains checks and conventions while
   you work (2026-12-13: three branches failed on ones added after their base). Then:
   - rebuild and retest what the merge touches, and run the preset-wide checks the brief

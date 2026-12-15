@@ -685,7 +685,8 @@ spaces). Ticked items stay as the record.
             that disagree with the counts; `left --ids` takes the review-id prefixes
             from `indexes.py`'s report declarations, so only real ids are listed.
       - [ ] From the reorganization self-review: `plan.py sections PHASE` (open and
-            ticked per heading); `plan.py find "FIRST LINE"` (an item's phase, parents
+            ticked per heading); `plan.py find "FIRST LINE"` (wanted twice: the 0108
+            self-review asked for it as `show`, after its item moved mid-task) (an item's phase, parents
             and open sub-items); `plan.py moves FILE` (a proposal's anchors unique, and
             each phase's count after its moves).
 - [ ] Research tooling, from the three research self-reviews of 2026-12-13:
