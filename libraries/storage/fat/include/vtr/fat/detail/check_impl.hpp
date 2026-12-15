@@ -1,15 +1,14 @@
 // The bodies of fat::checker's walk: erase and set_entry, chain, scan (one directory's
 // slots) and run (the tree, the FAT, its copies and FSInfo). Their declarations and
 // contracts are in `../check.hpp`, which includes this file at its end; included first,
-// it includes check.hpp, which then finishes this file's definitions. The definitions
-// say `typename V`: tools/size/size_check.py takes a head with `class` in it for a type.
+// it includes check.hpp, which then finishes this file's definitions.
 #pragma once
 
 #include <vtr/fat/check.hpp> // IWYU pragma: keep
 
 namespace vtr::fat {
 
-template <typename V>
+template <class V>
 task<result<void>> checker<V>::erase(std::span<const slot_pos> slots) {
   for (const slot_pos& p : slots) {
     auto s = co_await slot(p);
@@ -20,7 +19,7 @@ task<result<void>> checker<V>::erase(std::span<const slot_pos> slots) {
   co_return result<void>{};
 }
 
-template <typename V>
+template <class V>
 task<result<void>> checker<V>::set_entry(slot_pos p, std::uint32_t first, std::uint32_t size) {
   auto s = co_await slot(p);
   if (!s)
@@ -31,7 +30,7 @@ task<result<void>> checker<V>::set_entry(slot_pos p, std::uint32_t first, std::u
   co_return result<void>{};
 }
 
-template <typename V>
+template <class V>
 auto checker<V>::chain(std::uint32_t first, std::uint32_t limit) -> task<result<walked>> {
   const layout& l = v.l_;
   walked w;
@@ -79,7 +78,7 @@ auto checker<V>::chain(std::uint32_t first, std::uint32_t limit) -> task<result<
   }
 }
 
-template <typename V>
+template <class V>
 task<result<void>> checker<V>::scan(const frame& d, std::array<frame, max_check_depth>& stack,
                                     std::size_t& top, std::size_t depth) {
   const layout& l = v.l_;
@@ -280,7 +279,7 @@ task<result<void>> checker<V>::scan(const frame& d, std::array<frame, max_check_
   co_return result<void>{};
 }
 
-template <typename V>
+template <class V>
 task<result<check_report>> checker<V>::run() {
   const layout& l = v.l_;
   if (bits.size() < check_bitmap_words(l))

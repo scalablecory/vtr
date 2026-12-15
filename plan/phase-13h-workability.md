@@ -557,6 +557,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       - [ ] `a64_stack_overflow_qemu` (qemu-aarch64) took 177 s and missed its "vtr panic:
             unhandled exception" line in a six-preset `ci.sh build-test` under load; alone
             it passes in 6.2 s. Find what the run waits on under load and bound it.
+      - [ ] `coro_exceptions_detached_qemu` (qemu-aarch64) timed out at 175 s in a
+            four-preset `ci.sh build-test` under load (2026-12-14), with no line after
+            the UEFI firmware banner ("coro chain ok", "coro scope ok" and the panic line
+            missing); alone it passes in 6.7 s. Likely the UEFI boot stall filed under
+            phase 13h's QEMU load failures (AAVMF stops before "BdsDxe: loading"); check
+            that before looking in `libraries/core/coro`.
       - [ ] `kernel_smp_raspi4b_qemu` (qemu-aarch64-kernel) timed out at 357 s in the
             same build-test, stuck after "smp: 4 of 4 cores started" with no handoff line;
             alone it passes in 0.5 s. A run stuck for minutes is not slowness: it looks
@@ -1083,29 +1089,71 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - a registry query listing the namespaces a component owns and the header that
           opened each (a forward declaration of `vtr::alloc` once made `http` own it).
   - [ ] From the 12d error-handler self-review (2026-12-14):
-        - a footprint gate can fail on size (`--max-text`), not only on symbol names, so
-          a change to a shared header that grows every program is caught (the `raise`
-          hook added 1 to 1.6 KB to programs that never opted in, and no gate saw it);
-          the text-delta before and after is `footprint.py diff` above;
-        - `check.py build` takes comma-separated targets, as `check.py test` does;
+        - [x] a footprint gate can fail on size (`--max-text`), not only on symbol names,
+              so a change to a shared header that grows every program is caught (the
+              `raise` hook added 1 to 1.6 KB to programs that never opted in, and no gate
+              saw it); the text-delta before and after is `footprint.py diff` above.
+              `footprint.py check --max-text BYTES` bounds an image's `.text` sections,
+              `--max-text REGEX=BYTES` the code symbols a pattern matches
+              (`tools/tests/test_footprint.py`, mutations in
+              `tools/tests/footprint_mutations.json`).
+              - [ ] No gate passes it yet: a `--max-text` budget on a program that opts
+                    out of the `raise` hook (hello-web's images, an example's), set from
+                    its measured `.text` plus a margin. The images were off limits to
+                    this worker and a budget needs them built.
+        - [x] `check.py build` takes comma-separated targets, as `check.py test` does
+              (`tools/tests/test_check_build.py`; mutations in `check_mutations.json`);
         - the web tests' run-loop fixture, now copied four times, is extracted (with
           12d's run-loop item).
         The vtr-worker brief: measure what an opted-out program pays while choosing a
         design, not after it lands.
-  - [ ] From the 13h storage-splits self-review (2026-12-14):
-        - tools/footprint/symdiff.py: a per-symbol size delta of two builds of one image,
-          names folded, the check a split runs (or `footprint.py diff --symbols`);
-        - tools/lint/move_entries.py: moves ratchet, size-exception and mutation-spec
-          entries with the code they name when a body moves to another file;
-        - `check.py list --exact NAME`, and `size_check.py --prune --paths P...` so a
-          prune leaves other components' entries alone.
+  - [x] From the 13h storage-splits self-review (2026-12-14):
+        - [x] tools/footprint/symdiff.py: a per-symbol size delta of two builds of one
+              image, names folded, the check a split runs (or `footprint.py diff
+              --symbols`). Landed as `footprint.py diff A B --symbols [--top N] [--ignore
+              REGEX] [--same]` (`tools/tests/test_footprint.py`, `SymbolDiff`; mutations
+              in `tools/tests/footprint_mutations.json`); `.claude/rules/headers.md` names
+              it as a split's check.
+        - [x] `tools/lint/move_entries.py`: moves ratchet, size-exception and
+              mutation-spec entries with the code they name when a body moves to another
+              file. `--from OLD --to NEW [--dry-run]`, decided by what each file yields
+              now; `.claude/rules/headers.md` names it for a split
+              (`tools/tests/test_move_entries.py`; mutations in
+              `tools/tests/move_entries_mutations.json`).
+              - [ ] Not yet run on a real split: the next header split is its first use.
+        - [x] `check.py list --exact NAME`, and `size_check.py --prune --paths P...` so a
+              prune leaves other components' entries alone (`tools/tests/test_check_list.py`,
+              `tools/tests/test_source_lint.py`; mutations in `check_mutations.json` and
+              `source_lint_mutations.json`). The vtr-worker file's "run every test" line
+              uses `--exact`.
+              - [ ] `source_lint.py --prune` is tree-wide still; a `--paths` for it is
+                    open.
+  - [ ] From the 13h driver-splits self-review (2026-12-14), more split tooling (two
+        workers asked; before the remaining headers):
+        - tools/lint/split_header.py: moves a header's out-of-line bodies to
+          `detail/<file>_impl.hpp` without `inline` on templates, then calls
+          `move_entries.py` (landed above) for the specs and lint findings;
+        - `footprint.py diff --symbols` against a revision (`--base REV`), building the
+          base in its own directory;
+        - `check.py gate A,B,C`, several components in one call.
   - [ ] From the 13j Packet devices self-review (2026-12-14):
         - `check.py test` passes a case filter through to a test run inside a network
           namespace wrapper (the TAP tests);
-        - `check.py lint` runs `mutate.py --check-spec` on the specs of the components a
-          change touches, so a moved `from` line is found before the mutation run;
-        - `ci.sh build-test` reruns a QEMU test that timed out alone and reports a
-          timeout that passes alone as a load timeout, apart from failures;
+        - [x] `check.py lint` runs `mutate.py --check-spec` on the specs of the components
+              a change touches, so a moved `from` line is found before the mutation run.
+              It checks a changed spec and every spec with an entry quoting a changed
+              file (`tools/tests/test_check_lint.py`; mutations in
+              `tools/tests/check_mutations.json`); about 2 s when specs are touched.
+        - [x] `ci.sh build-test` reruns a QEMU test that timed out alone and reports a
+              timeout that passes alone as a load timeout, apart from failures. When
+              every failure of the run is a `qemu`-labelled test's timeout, `run.py
+              ctest` reruns each alone; one passing is a `load timeout (passed alone in N
+              s)` line under the preset's `[ok]`, one failing alone fails it. A run with
+              any other failure is left as it is (`tools/tests/test_ci_labels.py`,
+              `LoadTimeouts`; `tools/tests/test_ci_sh.py`, `LoadTimeout`; mutations in
+              `check_mutations.json` and `ci_sh_mutations.json`).
+              - [ ] The outer and last-line tiers' preset stages (`stage_preset`) do not
+                    rerun a timed-out QEMU test alone; only `build-test` does.
         - the caller census before a family conversion is `check.py users NAME` above;
           the vtr-worker brief for a conversion asks for it first.
   - [ ] Research tooling, from the three research self-reviews of 2026-12-13:
@@ -1145,6 +1193,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               once, and 0 in 9 runs of the preset's whole ctest. The test now prints what
               a failed fetch received (an empty, cut-off or 503 answer), so the next
               failure says which.
+              - [ ] It failed again on 2026-12-14, in a four-preset `ci.sh build-test`
+                    under load (10.9 s), by another path: the fetches passed ("96 of 96
+                    answered, ... 15 answered 503 and retried"), but its wrk phase got
+                    one non-2xx answer among 22,022 ("Non-2xx or 3xx responses: 1").
+                    Alone it passed in 12.2 s. Find whether wrk's non-2xx is a 503 the
+                    test should accept under load, or a lost answer.
         - [ ] qemu-aarch64 UEFI boots stall under load: AAVMF stops after its
               clear-screen, before "BdsDxe: loading", until something wakes QEMU's main
               loop. A monitor command sent after 180 s let the boot go on at once, and the
@@ -1376,13 +1430,15 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
             kvm-x86_64, qemu-aarch64-kernel and qemu-aarch64 (with `inline`, kvm-x86_64's
             virtio images grew by 240 to 1,280 bytes). Compared by section totals, not
             per symbol.
-      - [ ] Rerunning the drivers' moved mutation entries (`--match detail/`) found five
-            not killed, none caused by the move (code and tests unchanged; the survivors
-            were not rerun at the base): xhci #3 and #15 are INVALID (their `to` leaves
-            `iface` and `usable` unused, an error under -Werror; checked against the base
-            header), xhci #4 (SET_CONFIGURATION marks every endpoint stale) and usb #33
-            (`bounced_`) survive, and lan95xx #3 survives as its `why` says but lacks
-            `"expect": "survives"`. Fix the `to`s, add the tests or the expectation.
+      - [x] Rerunning the drivers' moved mutation entries (`--match detail/`) found five
+            not killed, none caused by the move. Three fixed in the specs: xhci #3 and
+            #15 were INVALID (their `to` left `iface` and `usable` unused, an error under
+            -Werror); with `(void)iface;` and `&& false` both are killed. lan95xx #3 has
+            `"expect": "survives"` (its `why` gives the equivalence) and runs as an
+            expected survivor.
+      - [ ] Two of the drivers' mutation entries survive (not rerun at the base; code
+            and tests unchanged by the move): xhci #4 (SET_CONFIGURATION marks every
+            endpoint stale) and usb #33 (`bounced_`). Add the tests that kill them.
       - [x] The storage headers on the `header-bodies` ratchet, each a pure move into
             `detail/`: `partition.hpp`, `sd/card.hpp`, `sd/testing/sim_card.hpp`,
             `sdhci.hpp`, `nvme.hpp`, `fat/check.hpp`, `fat/fat.hpp` (three detail files)
@@ -1393,19 +1449,31 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
             `sd_test` and `sdhci_test` objects are about 1.1 KB larger (no GCC image
             includes those headers). Every changed component's tests pass on linux-gcc
             and linux-clang.
-      - [ ] The other 24 headers on the `header-bodies` ratchet (`source_lint.py`),
-            `mdns/responder` and `http/pipeline` among them, and `class stack` grouped by
-            protocol.
-      - [ ] The header rule says how a split is checked: no `inline` on template
+      - [ ] The other 30 headers on the `header-bodies` ratchet (`source_lint.py`; six of
+            them recorded by the size_check scanner fix below), `mdns/responder` and
+            `http/pipeline` among them, and `class stack` grouped by protocol.
+      - [x] The header rule says how a split is checked: no `inline` on template
             definitions in `detail/`, and the clang images that include the header are
             compared per symbol with main's (`.claude/rules/headers.md`, "What goes
             where"). A script could do the comparison: a split's images, at main and
-            at the branch, per symbol.
-      - [ ] `tools/check.py build -p PRESET TARGET` reported `[ok]` in 0.2 s for the image
+            at the branch, per symbol. The rule names the commands: two `check.py build`
+            runs, then `footprint.py diff MAIN BRANCH --symbols --same`.
+            - [ ] Building the images at main as well is by hand (a `git switch` or a
+                  second worktree); a script that builds both and compares is open.
+      - [x] `tools/check.py build -p PRESET TARGET` reported `[ok]` in 0.2 s for the image
             targets `storage_demo_uefi`, `rpi_3b_sd` and their `.elf` paths while
             `ninja -n -d explain` found them dirty, and left the ELF stale; `ninja -C
             build/PRESET TARGET` rebuilt them. Find why and make it build what it names.
-      - [ ] `tools/size/size_check.py` reads a `template <class V>` head before an
+            Found: it had built them. The session's transcript shows the dirty
+            `ninja -n` ran right after a `git switch`, before any build; the 0.2 s builds
+            were ccache hits (the presets' compiler launcher), and the ELF `check.py`
+            left matched the one `ninja` rebuilt, byte for byte. The images differed from
+            main for a real reason (the `inline` hint). So the line now says what ninja
+            did (`N steps`, `up to date`), and a dry run after the build fails it when a
+            compile or link step of a named target is still out of date
+            (`tools/tests/test_check_build.py`, a hand-written build.ninja; mutations in
+            `tools/tests/check_mutations.json`).
+      - [x] `tools/size/size_check.py` reads a `template <class V>` head before an
             out-of-line definition as a class scope and does not measure the functions
             under it; `fat/detail/check_impl.hpp` writes `typename V` to get around it. A
             scanner fix changed results tree-wide, so it needs its own item. A member
@@ -1414,7 +1482,18 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
             `xhci_events.hpp` the size and short-name checks see almost none of the
             bodies (12 of the 13 short-name locals listed for `xhci.hpp` went unseen there
             and were pruned as fixed, though the code is unchanged). Fix the scope
-            classifier and record what it then finds.
+            classifier and record what it then finds. Done: the
+            class-key test skips `template <...>` lists (nested ones whole), and
+            `check_impl.hpp` says `class V` again. The scanner now finds 531 more
+            function bodies, all member or out-of-line templates; what they hold was
+            already in the tree and is now recorded, not new debt: one function over
+            the size limit (`http_test.cpp`'s `stream_handler::stream`, 164 lines, in
+            `tools/size/exceptions.json`), six headers over the `header-bodies` limit,
+            and `short-name` findings in 44 files: 63 items recorded, 20 of them renamed
+            from an unknown (`?`) or wrong function (`requested`, `empty`), so 43 more
+            (`tools/lint/ratchet.json`).
+            Tests: `tools/tests/test_source_lint.py` (`Size`); mutations in
+            `tools/tests/source_lint_mutations.json`.
 - [ ] D6: one address-family-parameterized listener and cookie path in netstack.
 - [ ] D8: a `native_composition` for every board; board CMake in `platforms/<board>/`.
 

@@ -27,6 +27,7 @@
   "hal/cadence/fuzz/gem_fuzz.cpp:run": 159,
   "hal/dwc2/tests/sim_dwc2.hpp:step_channel": 203,
   "hal/rp2350/tests/pio_model.hpp:execute": 351,
+  "libraries/net/http/tests/http_test.cpp:stream": 164,
   "libraries/net/http2/src/hpack.cpp:decoder::decode": 156,
   "libraries/net/http2/tests/http2_connection_test.cpp:TEST_CASE(\"h2 frames: errors of every frame type are connection or stream errors (5.4)\")": 199,
   "libraries/net/mdns/include/vtr/mdns/responder.hpp:handle": 290,

@@ -19,5 +19,11 @@
   "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"},
  {"file": "tools/ci.sh", "why": "a failing citation scan does not fail deps",
   "from": "    python3 tools/compliance/compliance.py cases &&\n", "to": "    { python3 tools/compliance/compliance.py cases || true; } &&\n",
+  "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"},
+ {"file": "tools/ci.sh", "why": "a load timeout under [ok] is hidden in the log",
+  "from": "    grep '^run.py ctest: load timeout' \"$log\" | sed 's/^run.py ctest: /    /' || true\n", "to": "",
+  "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"},
+ {"file": "tools/ci.sh", "why": "a passing stage with no load timeout fails on grep's status",
+  "from": "| sed 's/^run.py ctest: /    /' || true\n", "to": "| sed 's/^run.py ctest: /    /'\n    grep -q '^run.py ctest: load timeout' \"$log\"\n",
   "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"}
 ]

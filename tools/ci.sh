@@ -8,7 +8,9 @@
 # their deadline over to the next run. The GitHub workflow runs single stages in full:
 # Stages:
 #   build-test [--keep-going] <preset>...  configure, build, ctest for each preset in
-#                         turn; the first failure stops, unless --keep-going
+#                         turn; the first failure stops, unless --keep-going. A QEMU
+#                         test that timed out runs again alone: passing alone, it is a
+#                         "load timeout" line under [ok], not a failure
 #   deps                  dependency rules, includes of other components' private
 #                         directories, __GXX_MERGED_TYPEINFO_NAMES on every no-OS
 #                         compile command, the documents' rows, links, paths and ticks, the
@@ -199,6 +201,9 @@ run_stage() {
   secs=$(( $(date +%s) - start ))
   if [ "$status" -eq 0 ]; then
     echo "ci: [ok] $label (${secs} s)"
+    # A QEMU test that timed out beside the others and passed alone (tools/ci/run.py
+    # ctest): not a failure, and not hidden either.
+    grep '^run.py ctest: load timeout' "$log" | sed 's/^run.py ctest: /    /' || true
     return 0
   fi
   echo "ci: [FAIL] $label (${secs} s)"
