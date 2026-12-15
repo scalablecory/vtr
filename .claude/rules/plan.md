@@ -24,6 +24,11 @@ are in `plan/rules.md`; this file is where things are recorded.
 
 - Tick its checkbox in the phase file in the same commit as the work. A gap left is an
   unticked sub-item under it, never `partial:` or `untested` text under a tick.
+- Run `tools/plan.py write` in the commit that ticks or adds items: it regenerates
+  `PLAN.md`'s "What's left" section (a line per open phase, so two branches conflict
+  there only when both tick in one phase), and `ci.sh deps` fails when it is stale. A
+  conflict there is resolved by taking either side and running it again, never by hand.
+  `tools/plan.py left [PHASE...]` lists what is left; never count by hand.
 - Update the status row and the "Last updated" date in `PLAN.md`.
 - Add a line to `plan/history.md` when a phase or milestone changes status; move a
   finished phase's file to `plan/done/`.
