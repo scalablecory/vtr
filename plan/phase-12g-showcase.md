@@ -59,6 +59,12 @@ still proven by a footprint gate.
     - [ ] `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the
       server's `max_body` is the only limit.
     - [ ] `web_json_bench`'s first numbers, on a quiet machine (the `measure` skill).
+    - [ ] `json_bench_smoke` takes 112 s, and timed out at its 120 s limit, in the -O0
+      standalone build (`gate web-json`'s standalone step): a test over a minute is a
+      defect; shrink or split it.
+    - [ ] A body cut off right after a member's value (`{"name":"a"`) is refused with that
+      member's pointer (`/name`) rather than the empty pointer: `json::read`'s failure
+      takes the reader's path as it stands at the error.
   - [ ] (b) Time from NTP, not from an upstream HTTP server. The host runs an NTP sync
     loop as a service (`web::ntp("pool.ntp.org")`, the server's name resolved through
     the host's resolver, polled on RFC 5905's schedule with the discipline in
