@@ -111,7 +111,7 @@ Standards: RFC 9110 (HTTP semantics: 9.3.2 HEAD, 9.3.7 OPTIONS, 12.5.1 Accept, 1
 Untrusted input: request targets, methods and fields from HTTP clients; fuzzed by
 `web_match_fuzz`.
 Footprint gate: `web_footprint`.
-Compliance matrices (`research/protocols/compliance/`): `rfc9110.md`.
+Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.md`.
 
 ## Files
 - `include/vtr/web/routes.hpp`: `route` and its method aliases, `group`, `routes`,
@@ -297,10 +297,12 @@ is no conversion boundary in this component.
   otherwise, target forms, the Date source (an optional one too), `unavailable`'s 503 and
   Retry-After rounded up to a power of two (36 cases).
 - `web_wall_clock_test`: no time before the first adjustment, a step and a slew over the
-  raw clock, the holdover, the service's hooks, the router's Date over it (5 cases).
+  raw clock, the holdover, the service's hooks, the router's Date over it, a seed from an
+  RTC and its refusals (7 cases).
 - `web_time_page_test`: the time in RFC 3339 form (before 1970, leap days), the status
   page's system lines, columns, replacements and counters, a page cut at a line, the
-  handler in the arena (6 cases).
+  handler in the arena, a full arena thrown as `out_of_space`, "synchronized" from the
+  clock once a step set it (8 cases).
 - `web_bind_test`: each binding, query defaults and refusals (control bytes included),
   `takes_any_bytes`, the arena's rewind, results, response overflow, lambdas,
   controllers, nested groups, derived tables, a handler's throw and `on_failure`,
