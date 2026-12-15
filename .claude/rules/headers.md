@@ -39,6 +39,11 @@ The rest of this file is advice.
   `tools/footprint/footprint.py diff --symbols --base main IMAGE -p PRESET --same` builds
   main in its own worktree and the branch here (a medium-load step: two builds of the
   image), and exits 1 when any symbol's size differs.
+- A header that is mostly `constexpr` kernels its own `static_assert`s, default arguments
+  or other `constexpr` functions use (`fmath.hpp`) can't move them to a `detail/` file
+  included at its end: a constant expression needs the definition first, and
+  `split_header.py` refuses them. Split it by topic into public headers of about 400
+  lines, with the original header including them; never exempt it or raise its entry.
 - `detail/` is the component's own: another component never includes it.
 
 ## What is public

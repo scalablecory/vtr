@@ -1215,6 +1215,21 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               items are left as they were.
         The lead's brief: a fix to what a check sees lands before work that prunes
         against it, and a scanner fix re-prunes tree-wide, never one component.
+  - [ ] From the 13h split-tooling self-review (2026-12-14):
+        - `split_header.py --try`: after the split, in a temporary copy, compiles the
+          header's test sources and reports what moved and the line counts;
+        - `mutate.py --check-spec --touching FILE...`: the specs in other components that
+          quote an edited file (a `split_header` spec quoted `move_entries.py` and only
+          `ci.sh deps` found it stale);
+        - tools/lint/scanner_diff.py: the size_check-against-`cxx` comparison above, kept,
+          for when `cxx` is fixed;
+        - `split_header.py` reuses `cxx`'s declaration scan instead of its own (six scanner
+          bugs came from the rebuild);
+        - `test_check_build.py` runs real `ninja -n -d explain` on its fixture, so a change
+          in ninja's wording fails loudly;
+        - a kernels mode in `split_header.py` (refused `constexpr` bodies to a
+          `detail/<file>_kernels.hpp` included first), only if more of D7's headers are
+          like fmath; fmath itself splits by topic (`.claude/rules/headers.md`).
   - [ ] From the 13j Packet devices self-review (2026-12-14):
         - `check.py test` passes a case filter through to a test run inside a network
           namespace wrapper (the TAP tests);
