@@ -84,8 +84,9 @@
   "from": "    return gap > 0 ? static_cast<std::uint32_t>(gap) : 0;",
   "to": "    return static_cast<std::uint32_t>(gap);",
   "test": "log_cores_test",
-  "why": "drops an idle report already counted are not reported again at the next record",
-  "filter": "once its ring is empty"
+  "why": "defensive: the stamp is below the reported count only when an idle report read drops a producer on another core made after committing a record the drain had not yet seen (the multicore race the ring's header comment names); on one core every record committed after an idle report carries at least the reported total, so no deterministic test makes the gap negative",
+  "filter": "once its ring is empty",
+  "expect": "survives"
  },
  {
   "file": "libraries/core/log/include/vtr/log/ring.hpp",

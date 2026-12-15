@@ -61,7 +61,7 @@
  {
   "file": "hal/linux/throw-trace-linux/src/interpose.cpp",
   "from": "  if (found == nullptr)\n    no_runtime(name);\n  return found;",
-  "to": "  (void)0;\n  return found;",
+  "to": "  if (found == nullptr && false)\n    no_runtime(name);\n  return found;",
   "test": "throw_trace_linux_test",
   "filter": "with no runtime definition the lookup writes its line and aborts",
   "why": "with no runtime definition the capture returns null and calls it, instead of writing its line and aborting"
