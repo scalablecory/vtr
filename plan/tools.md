@@ -924,6 +924,25 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the charconv review self-review (2026-12-15):
+      - `mutate.py --check-spec` on a review spec: entries whose filter names a case
+        only the review's patch adds (`--with-patch PATCH`, or a `needs_patch` marker);
+      - tools/size/stack_usage.py: per-function stack frames at a preset's flags, to
+        back READMEs' stack claims;
+      - one shared exact-double reference module for tests and reviews (the second
+        review to write one).
+- [ ] From the 12g h2 pool self-review (2026-12-15):
+      - `check.py test --plan`: how many build steps each named test adds (one name
+        added 1,556 steps);
+      - `perf/lock.py status --watch N`: the load and builds while a lock wait runs;
+      - code: an http2 benchmark case that takes long frames in pieces.
+- [ ] From the charconv self-review (2026-12-15):
+      - `perf/lock.py status` reports a lock whose holder process is dead as free;
+      - `mutate.py --since REV` over several specs, one summary line per spec;
+      - a `vtr_compile_fail` helper that takes DEPS, so `*_refused` include lists are
+        not written by hand;
+      - code: an out-of-line `std::uint64_t` `charconv::format_integer` for writers
+        with many call sites (inlined at thirty calls it cost hello_web 5.7 KB).
 - [ ] From the 12g (f) self-review (2026-12-15):
       - `mutate.py --since`: a mode that skips entries whose oracle only gained new source
         files (83 selected where 34 mattered), and a way to print only the selected

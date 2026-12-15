@@ -52,7 +52,7 @@ public:
     context.env.https = &server_.stats();
     context.env.https_budget = &server_.budget();
     if constexpr (Context::template has<web::h2>)
-      context.env.h2_buffers = &server_.versions().buffers.stats();
+      context.env.h2 = &server_.versions().stats;
     context.env.identity = identity_ ? &*identity_ : nullptr;
   }
   option_part(const option_part&) = delete;

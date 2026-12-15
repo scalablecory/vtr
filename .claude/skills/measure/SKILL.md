@@ -20,6 +20,8 @@ which waits for a quiet machine and refuses rather than measure a busy one.
   one run, same load) at `--max-load 2.0`, say so beside the numbers, and leave absolute
   figures for a README to a quiet-machine rerun.
 - Don't build while your own measurement runs, and build everything it needs first.
+  Take a README's numbers before the build-heavy part of your work (gates, sweeps), not
+  after it: your own builds keep the lock from being granted.
 - Record the machine and the load with every number (the tools print both).
 
 ## 2. Micro-benchmarks

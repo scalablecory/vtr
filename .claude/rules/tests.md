@@ -48,12 +48,15 @@ concept's refusal is tested at run time (`CHECK(!concept<T>)`), not by `static_a
 a mutated concept must build and fail, or the entry counts as invalid, not killed. A
 mutant that empties an `if` body uses `(void)0;`, not `;` (`-Werror` rejects an empty
 body), and never deletes a name's only use or leaves a local set but unused (GCC
-rejects that where Clang does not; write `(void)name;`). To disable a call, guard it
+rejects that where Clang does not; write `(void)name;`); a self-assignment (`x = x;`)
+fails Clang's `-Wself-assign`. To disable a call, guard it
 (`if (false) f();` or `&& false`) rather than delete it: deleting a static function's
 only call trips the unused-function warning. A mutant of a wait's deadline
 keeps the bound finite (`idle_timeout * 720`, not `|| false`): an unbounded pause spins,
 and the hang counts as invalid, not killed. Format a file before writing its mutation entries,
-or their `from` text goes stale. Each
+or their `from` text goes stale. Before writing an entry, trace the path its test's
+input takes to the mutated line: a test that an earlier check rejects passes for the
+wrong reason. Each
 mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Write and run
 each entry right after the test it proves (`--match` for the new entries alone), and rerun
 an entry as soon as its test, filter or oracle changes, not in a batch at the end: weak tests surface while their code is fresh. Keep the
@@ -160,7 +163,10 @@ the same minute.
 Every parser of network, device or file input has `fuzz/<x>_fuzz.cpp` (see
 `libraries/net/http/fuzz/parser_fuzz.cpp`) and a seed corpus in `fuzz/corpus/`, or
 `fuzz/<target>_corpus/` for each target when the component has several. Ordinary
-builds run it as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real.
+builds run it as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real. A fuzz target's
+checking logic (an oracle beyond "does not crash") lives in a `fuzz/` header that a test
+of the same component includes and unit-tests (`json_fuzz_check_test`); other
+components never include it.
 
 A buffer sized from the input or the state under test is allocated on the heap at
 exactly that size, never as a fixed array sized for the largest case: ASan reports only

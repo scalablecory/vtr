@@ -5,7 +5,16 @@
 // server, the client preface first) and returns at most one event per call, with what it
 // consumed. DATA payloads and decoded fields in an event are borrowed: from the input
 // (DATA) and from the connection's decode buffer (fields), valid until the next receive().
-// receive() never needs more than max_frame_size + 9 bytes of input to make progress.
+// A caller whose buffer holds max_frame_size + 9 octets always has a whole frame to give.
+// One with a smaller buffer (at least min_full_input) says when it is full (`in_full`):
+// a frame longer than the input is then taken in pieces as its octets arrive, its header
+// checked first. DATA's payload comes as several data events (END_STREAM with the last; the
+// windows and Content-Length are charged for the whole frame at its start), a field block
+// fragment is copied into the block storage, SETTINGS is applied entry by entry (its
+// acknowledgement owed after the last), GOAWAY's debug data and an unknown type's payload
+// are dropped, and a PRIORITY_UPDATE whose value is longer than the input is ignored once
+// its stream is checked (a priority signal is a hint: RFC 9218 2). PING, RST_STREAM,
+// WINDOW_UPDATE and PRIORITY are never that long: their length is a FRAME_SIZE_ERROR.
 //
 // Output: frames the protocol owes the peer (the initial SETTINGS, SETTINGS and PING
 // acknowledgements, WINDOW_UPDATE, RST_STREAM, GOAWAY) are kept as bounded state and
@@ -198,7 +207,13 @@ public:
   connection(const config& cfg, storage_view st, stats& s) noexcept;
 
   // --- input --------------------------------------------------------------------------
-  receive_result receive(std::span<const std::byte> in) noexcept;
+  // The fewest octets of input a caller that says `in_full` gives: a frame header and
+  // the longest fixed part a frame taken in pieces needs first.
+  static constexpr std::size_t min_full_input = 64;
+  // `in_full`: `in` is all the caller can hold now, at least min_full_input octets, so a
+  // frame longer than it is taken in pieces (the header comment, "Input"). Without it a
+  // frame is taken only whole.
+  receive_result receive(std::span<const std::byte> in, bool in_full = false) noexcept;
   // Returns `n` received DATA bytes of `stream` to the flow-control windows (WINDOW_UPDATE
   // when half of a window is used). Call once the bytes have been handled.
   void consume(std::uint32_t stream, std::size_t n) noexcept;
@@ -267,14 +282,46 @@ private:
   bool spend_control() noexcept;
   void progress() noexcept { control_left_ = cfg_->control_frame_budget; }
 
+  // Whether `h` may come now: the peer's first frame is its SETTINGS (3.4), and only
+  // CONTINUATION continues a field block (6.10). True when it may not (a PROTOCOL_ERROR).
+  [[nodiscard]] bool out_of_order(const frame_header& h) const noexcept;
   event on_frame(const frame_header& h, std::span<const std::byte> p) noexcept;
+  // A frame longer than the input (receive's in_full): checks its header and what `p` (the
+  // input after it) holds of its fixed part, takes that part (`taken`), and sets piece_.
+  event start_piece(const frame_header& h, std::span<const std::byte> p,
+                    std::size_t& taken) noexcept;
+  // The next octets of piece_'s frame from `p` (`taken` of them); an event for them, or none.
+  event take_piece(std::span<const std::byte> p, std::size_t& taken) noexcept;
   event on_data(const frame_header& h, std::span<const std::byte> p) noexcept;
+  // A DATA frame's checks and flow control for its whole length, `data_size` octets of it
+  // the payload without padding. `deliver` says whether its payload goes to the stream
+  // (else it is dropped); the event is an error's, or none.
+  event start_data(const frame_header& h, std::size_t data_size, stream_slot*& to,
+                   bool& deliver) noexcept;
+  // The data event for `data` of stream `id` (`to`: its slot, or null once it is closed),
+  // ending the remote side with `end`.
+  event data_event(stream_slot* to, std::uint32_t id, std::span<const std::byte> data,
+                   bool end) noexcept;
   event on_headers(const frame_header& h, std::span<const std::byte> p) noexcept;
+  // A HEADERS frame's checks; its fragment's offset in the payload (`prefix`) and padding,
+  // and a field block started; the event is an error's, or none.
+  event start_headers(const frame_header& h, std::span<const std::byte> p, std::size_t& prefix,
+                      std::size_t& pad) noexcept;
+  event start_continuation(const frame_header& h) noexcept;
+  void append_block(std::span<const std::byte> fragment) noexcept;
   event on_continuation(const frame_header& h, std::span<const std::byte> p) noexcept;
   event on_block() noexcept;
   event on_priority(const frame_header& h, std::span<const std::byte> p) noexcept;
   event on_rst_stream(const frame_header& h, std::span<const std::byte> p) noexcept;
   event on_settings(const frame_header& h, std::span<const std::byte> p) noexcept;
+  // SETTINGS in three steps: its header's checks (`first`: the peer's first SETTINGS),
+  // whole entries, and the end (the acknowledgement owed).
+  event start_settings(const frame_header& h, bool& first) noexcept;
+  event settings_entries(std::span<const std::byte> entries, bool first) noexcept;
+  event end_settings(bool first) noexcept;
+  // A PRIORITY_UPDATE's checks on its first four octets; the stream it names in `id`.
+  event priority_update_target(const frame_header& h, std::span<const std::byte> p,
+                               std::uint32_t& id) noexcept;
   event on_ping(const frame_header& h, std::span<const std::byte> p) noexcept;
   event on_goaway(const frame_header& h, std::span<const std::byte> p) noexcept;
   event on_window_update(const frame_header& h, std::span<const std::byte> p) noexcept;
@@ -317,6 +364,18 @@ private:
   std::uint64_t served_counter_ = 0;
   std::uint8_t prefer_incremental_ = 0; // per urgency, alternation (bit per level)
   bool windows_owed_ = false;           // a stream's WINDOW_UPDATE is due
+
+  // A frame taken in pieces (receive's in_full), set by start_piece and taken down by
+  // take_piece: which kind of payload, the frame's header, its octets still to come and,
+  // of those, the trailing padding (dropped). kind none: no frame in pieces.
+  enum class piece_kind : std::uint8_t { none, data, block, settings, skip };
+  struct frame_piece {
+    piece_kind kind = piece_kind::none;
+    bool first_settings = false; // settings: the peer's first SETTINGS
+    frame_header header{};
+    std::uint32_t left = 0, pad = 0;
+  };
+  frame_piece piece_{};
 
   // A field block in progress (HEADERS then CONTINUATION).
   bool in_block_ = false;

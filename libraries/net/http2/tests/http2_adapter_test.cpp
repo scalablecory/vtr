@@ -315,6 +315,43 @@ TEST_CASE("h2 twin: an idle connection is closed after idle_timeout with GOAWAY"
   CHECK_EQ(f.sstats.timeouts, 1u);
 }
 
+TEST_CASE("h2 twin: an idle peer gets GOAWAY(NO_ERROR) at idle_timeout, the output buffer "
+          "taken again for it") {
+  fixture f;
+  f.scfg.idle_timeout = seconds(5);
+  auto s = f.serve();
+  struct probe {
+    static task<void> run(sim::legacy::stream& s, std::string* got) {
+      static std::byte buf[64];
+      const std::string_view preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+      std::memcpy(buf, preface.data(), preface.size());
+      buf[preface.size() + 3] = std::byte{0x4}; // an empty SETTINGS frame after it
+      const std::size_t n = preface.size() + 9;
+      lease out = lease::borrow(std::span(buf, n));
+      out.commit(static_cast<std::uint32_t>(n));
+      auto w = co_await io::write_all(s, std::move(out));
+      (void)w;
+      static std::byte in[512];
+      lease r = lease::borrow(in);
+      r.clear();
+      for (;;) {
+        auto c = co_await s.read(std::move(r), {});
+        r = std::move(c.buffer);
+        if (!c.status || *c.status == 0)
+          break;
+      }
+      got->assign(reinterpret_cast<const char*>(r.bytes().data()), r.size());
+    }
+  };
+  std::string got;
+  REQUIRE(f.run(probe::run(s, &got)));
+  CHECK_EQ(f.sstats.timeouts, 1u);
+  // SETTINGS, its ack, then GOAWAY(NO_ERROR) (its buffer given back while the read waited).
+  REQUIRE(got.size() >= 17u);
+  CHECK_EQ(static_cast<int>(got[got.size() - 14]), 0x7); // the GOAWAY type octet
+  CHECK_EQ(got.substr(got.size() - 4), std::string(4, '\0'));
+}
+
 TEST_CASE("h2 twin: an HTTP/1.1 request on the h2 server is a PROTOCOL_ERROR GOAWAY") {
   fixture f;
   auto s = f.serve();

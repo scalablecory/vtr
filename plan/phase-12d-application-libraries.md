@@ -57,7 +57,32 @@ are the first application that uses phase 12's storage.
         `new-library` gates.
     - [ ] The benchmark's absolute numbers on a quiet machine: the README's were taken
           at a 1-minute load of 1.98 to 6.50 (`--max-load 2.0`) and are labelled so.
-  - [ ] An adversarial review of `charconv` in a fresh session.
+  - [x] An adversarial review of `charconv` in a fresh session
+        (`plan/reviews/2026-12-15-charconv.md`: no wrong value against an exact-rational
+        reference; the findings below, with the repro patch and mutation spec beside it).
+    - [ ] CCV-1: `format_double`'s interval ends are untested (an even significand's
+          inclusive lower end, an odd one's exclusive upper end: two mutants survive
+          `charconv_test`); land the report's case with eighteen doubles whose interval
+          ends on a short decimal ("7e+22"), and the review spec's entries in
+          `tests/mutations.json`.
+    - [ ] CCV-2: the double tests' verdicts are glibc's `strtod`/`snprintf` and
+          libstdc++'s `std::to_chars`, not a higher-precision reference: land the
+          report's exact-rational oracle (`exact_oracle.py` with its probe, 11.5 s) as a
+          ctest test.
+    - [ ] CCV-3: the README's stack figures (0.9 and 2.5 KiB) are under the measured
+          frames (`format_double` 2,720 bytes alone at `-O2`, callees extra): state
+          measured figures, callees and debug builds included.
+    - [ ] CCV-4: the README's "about 8 µs" for a text read twice is 28 to 34 µs at the
+          ends of the range (805 bytes): correct the hazard's figure.
+    - [ ] CCV-5: no test runs the double conversions on a no-OS target (libgcc's 64-bit
+          division and soft-float doubles on `qemu-riscv32` and `qemu-cortex-m`): a QEMU
+          run of fixed cases.
+    - [ ] CCV-6: the fuzz target's oracle (`double_grammar`, `integer_grammar`, the
+          expectations) is in `fuzz/charconv_fuzz.cpp`, not in a `fuzz/` header a test
+          unit-tests.
+  - [ ] One shared test helper for the forked panic check, `panics()`, now copied
+        between `json`'s `tests/json_writer_test.cpp` and `charconv`'s
+        `tests/charconv_format_test.cpp` (each marked "mirrored in").
   - [x] Tests the json fixes left (self-review 2026-12-15): one that fails when
         `to_double`'s `half_window` margin is too small (texts whose dropped digits sit
         just inside it), and a unit test of `json_read_fuzz`'s skip checker.
