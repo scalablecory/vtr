@@ -162,8 +162,12 @@ split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its b
   in the same commit as the work.
 - **Commit** each coherent unit of work with its plan tick; say so when it does not build
   or pass. Never commit build output; pushing needs the user's go-ahead.
-- **Delegated work** goes to the `vtr-worker` agent in a worktree; the brief, the merge
-  and its checks are the `merge-worker` skill. Remove a worktree only after its worker's
+- **The process** (the owner, 2026-12-14): the lead session plans, briefs, merges and
+  files; `vtr-worker` agents build, each in its own worktree, two build-heavy at once with
+  light ones beside. After each merge the worker writes a self-review, and the lead files
+  its lessons into the rules, the worker brief, the skills or the plan's tool list in the
+  same turn, so the next worker starts from them. The loop, the brief, the merge and its
+  checks are the `merge-worker` skill. Remove a worktree only after its worker's
   self-review is merged: a removed worktree cannot be resumed.
 - **Skills:** `new-library`, `add-board`, `debug-network`, `adversarial-review`,
   `merge-worker`, `upkeep`, `session-review`, `measure`.

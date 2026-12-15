@@ -186,6 +186,11 @@ milestones, open findings go into the next phase, hardware is last.
   Errors`. Every build has exceptions and RTTI (E6), and the kinds and `vtr::raise` are in
   `vtr/core/failure.hpp` (E8): new code throws. Code written before them returns
   failures as values, classified by item 4, until 13j's E9 converts it (item 22).
+- **The development process** (the owner, 2026-12-14): work runs as the lead's loop in
+  the `merge-worker` skill (section 0): two build-heavy `vtr-worker` agents in worktrees
+  with light ones beside, each merged by the lead, each followed by a self-review whose
+  lessons the lead files into the rules, the worker brief, the skills or phase 13h's
+  tool list before the next brief. A change to the process itself is the owner's.
 - **Compilers as they are** (the owner, 2026-12-14): no compiler is patched and no
   feature is proposed to a compiler project; designs work with the released toolchains
   the tree uses. A design that needs a compiler change is out of scope.
