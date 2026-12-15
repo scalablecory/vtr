@@ -35,7 +35,11 @@ A hot-path library's `benchmarks/<name>_bench.cpp` (`.claude/rules/tests.md`,
 ```sh
 tools/check.py build -p linux-clang <name>_bench
 tools/bench/collect.py --runs 5 <name>_bench      # under the lock; fastest median per benchmark
+tools/bench/collect.py --ab SAVED/<name>_bench <name>_bench   # a saved base copy against the build
 ```
+
+Rows are keyed by binary and benchmark, so a saved copy (a path) and the build (a name)
+stay apart; `--ab A B` alternates their runs and prints both columns and B/A.
 
 It prints a markdown table with the machine and load, for the README's benchmark
 section. `--filter TEXT` and `--cpu K` pass through to the binary

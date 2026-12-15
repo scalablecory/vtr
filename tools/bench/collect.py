@@ -3,7 +3,12 @@
 a markdown table, with the machine and its load. Each binary already reports the median
 of its own repeated runs (`--repeat`, default 5; `--cpu K` pins it, `--filter TEXT`
 selects benchmarks: tools/bench/include/vtr/bench/bench.hpp); the minimum over binary
-runs filters out residual noise.
+runs filters out residual noise. Results are keyed by binary and benchmark: two binaries
+of one name (a saved base copy beside the new build) stay two rows.
+
+`--ab A B` compares two binaries (names under the build tree, or paths): their runs
+alternate, so a load change hits both, and the table holds A's and B's ns/op and B/A per
+benchmark either reports.
 
 Measurement happens under the machine lock (tools/perf/lock.py): it waits for the load
 to drop below --max-load with no build running, and refuses (exit 75) after --wait
@@ -11,6 +16,8 @@ seconds rather than measuring a busy machine. Build the preset before calling it
 
     tools/bench/collect.py                       # every *_bench in build/linux-clang
     tools/bench/collect.py --runs 7 tcp_bench http_bench
+    tools/bench/collect.py build/base/json_bench json_bench   # a path and a name
+    tools/bench/collect.py --ab build/base/json_bench json_bench
 """
 import argparse
 import os
@@ -26,61 +33,126 @@ import lock  # noqa: E402
 LINE = re.compile(r'^(.*?)\s+(\d+) iters\s+([\d.]+) ns/op$')
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('benches', nargs='*', help='benchmark names (default: all)')
+def parse(out):
+    """[(benchmark, ns/op)] from one binary run's output."""
+    found = []
+    for line in out.splitlines():
+        m = LINE.match(line.strip())
+        if m:
+            found.append((m.group(1).strip(), float(m.group(3))))
+    return found
+
+
+def resolve(args, build):
+    """[(label, path)] for the binaries named: a word holding '/' is a path, others are
+    names under `build`; with no names, every *_bench there. Exits on one not found."""
+    built = sorted(p for p in build.glob('*/*_bench') if p.is_file() and os.access(p, os.X_OK))
+    if not args:
+        if not built:
+            sys.exit('no benchmark binaries under %s (build the preset first)' % build)
+        return [(p.name, p) for p in built]
+    out, missing = [], []
+    for arg in args:
+        if '/' in arg:
+            p = pathlib.Path(arg)
+            if p.is_file() and os.access(p, os.X_OK):
+                out.append((arg, p))
+            else:
+                missing.append(arg)
+            continue
+        hits = [p for p in built if p.name == arg]
+        if hits:
+            out.extend((arg, p) for p in hits)
+        else:
+            missing.append(arg)
+    if missing:
+        sys.exit('not built under %s: %s' % (build, ', '.join(missing)))
+    labels = [label for label, _ in out]
+    if len(set(labels)) != len(labels):  # one name built twice: tell them apart by path
+        out = [(str(p) if labels.count(label) > 1 else label, p) for label, p in out]
+    return out
+
+
+def measure(binaries, runs, env, load):
+    """Runs each binary `runs` times, alternating between them; returns (header lines,
+    {(label, benchmark): fastest ns/op}, the keys in first-seen order)."""
+    header, best, order = None, {}, []
+    for _ in range(runs):
+        for label, p in binaries:
+            load.append(os.getloadavg()[0])
+            out = subprocess.run([str(p)], capture_output=True, text=True, check=True,
+                                 env=env).stdout
+            if header is None:
+                header = [line for line in out.splitlines()
+                          if line.startswith('#') and 'load average' not in line]
+            for name, ns in parse(out):
+                key = (label, name)
+                if key not in best:
+                    order.append(key)
+                    best[key] = ns
+                else:
+                    best[key] = min(best[key], ns)
+    return header or [], best, order
+
+
+def table(best, order):
+    lines = ['| Binary | Benchmark | ns/op |', '|---|---|---|']
+    lines += ['| `%s` | %s | %.1f |' % (label, name, best[(label, name)])
+              for label, name in order]
+    return lines
+
+
+def ab_table(best, order, a, b):
+    """Rows for each benchmark of A or B: both columns and B/A ('-' where one lacks it)."""
+    names = []
+    for _, name in order:
+        if name not in names:
+            names.append(name)
+    lines = ['A: `%s`, B: `%s`' % (a, b), '',
+             '| Benchmark | A ns/op | B ns/op | B/A |', '|---|---|---|---|']
+    for name in names:
+        x, y = best.get((a, name)), best.get((b, name))
+        ratio = '%.3f' % (y / x) if x and y is not None else '-'
+        lines.append('| %s | %s | %s | %s |' % (
+            name, '-' if x is None else '%.1f' % x, '-' if y is None else '%.1f' % y, ratio))
+    return lines
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('benches', nargs='*', help='benchmark names or paths (default: all)')
+    ap.add_argument('--ab', nargs=2, metavar=('A', 'B'),
+                    help='compare two binaries: both columns and B/A')
     ap.add_argument('--preset', default='linux-clang')
     ap.add_argument('--runs', type=int, default=5)
     ap.add_argument('--max-load', type=float, default=1.0)
     ap.add_argument('--wait', type=float, default=600)
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
+    if a.ab and a.benches:
+        sys.exit('collect.py: --ab takes its two binaries; name no others')
     build = ROOT / 'build' / a.preset / 'vtr'
-    found = sorted(p for p in build.glob('*/*_bench') if p.is_file() and os.access(p, os.X_OK))
-    if a.benches:
-        found = [p for p in found if p.name in a.benches]
-        missing = set(a.benches) - {p.name for p in found}
-        if missing:
-            sys.exit('not built under %s: %s' % (build, ', '.join(sorted(missing))))
-    if not found:
-        sys.exit('no benchmark binaries under %s (build the preset first)' % build)
-    header = None
-    best = {}
-    order = []
+    binaries = resolve(a.ab or a.benches, build)
+    if a.ab and (len(binaries) != 2 or binaries[0][0] == binaries[1][0]):
+        sys.exit('collect.py: --ab needs two different binaries; %s name %d'
+                 % (' and '.join(a.ab), len({lb for lb, _ in binaries})))
     load = []
     try:
-        with lock.measuring('collect.py ' + ' '.join(p.name for p in found)[:100], a.max_load,
-                            a.wait) as held:
+        with lock.measuring('collect.py ' + ' '.join(lb for lb, _ in binaries)[:100],
+                            a.max_load, a.wait) as held:
             env = dict(os.environ, VTR_PERF_LOCK='held, load %.2f at start' % held['load_start'])
-            for p in found:
-                for _ in range(a.runs):
-                    load.append(os.getloadavg()[0])
-                    out = subprocess.run([str(p)], capture_output=True, text=True, check=True,
-                                         env=env).stdout
-                    if header is None:
-                        header = [l for l in out.splitlines()
-                                  if l.startswith('#') and 'load average' not in l]
-                    for line in out.splitlines():
-                        m = LINE.match(line.strip())
-                        if not m:
-                            continue
-                        name, ns = m.group(1).strip(), float(m.group(3))
-                        if name not in best:
-                            order.append((p.name, name))
-                            best[name] = ns
-                        else:
-                            best[name] = min(best[name], ns)
+            header, best, order = measure(binaries, a.runs, env, load)
     except lock.Busy as e:
         print('[lock] refused: %s' % e, file=sys.stderr)
         return lock.EX_TEMPFAIL
-    for h in header or []:
+    for h in header:
         print(h)
     print('# runs: %d, fastest kept; 1-minute load average %.2f to %.2f on %d hardware threads'
           % (a.runs, min(load), max(load), os.cpu_count()))
     print()
-    print('| Binary | Benchmark | ns/op |')
-    print('|---|---|---|')
-    for binary, name in order:
-        print('| `%s` | %s | %.1f |' % (binary, name, best[name]))
+    rows = (ab_table(best, order, binaries[0][0], binaries[1][0]) if a.ab
+            else table(best, order))
+    print('\n'.join(rows))
     return 0
 
 

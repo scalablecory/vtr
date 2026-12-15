@@ -1,0 +1,125 @@
+"""tools/bench/collect.py: results keyed by binary and benchmark (a saved base copy beside
+the new build stays its own row), and `--ab A B` with both columns and B/A. The
+binaries are the test's own scripts in a fixture build tree; the machine lock is
+replaced by a no-op. Mutations: tools/tests/bench_collect_mutations.json."""
+import contextlib
+import importlib.util
+import io
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+TOOLS = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location('bench_collect', TOOLS / 'bench' / 'collect.py')
+collect = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(collect)
+
+
+@contextlib.contextmanager
+def no_lock(*_args, **_kw):
+    yield {'load_start': 0.0}
+
+
+class Collect(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = Path(self.dir.name)
+        for p in (mock.patch.object(collect, 'ROOT', self.root),
+                  mock.patch.object(collect.lock, 'measuring', no_lock)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def bench(self, rel, rows):
+        """An executable at `rel` printing `rows` [(name, ns)] as a bench binary does; a
+        list of rows per run cycles through them."""
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        runs = rows if isinstance(rows[0], list) else [rows]
+        state = p.with_suffix('.n')
+        cases = '\n'.join('  %d) printf "%s";;' % (
+            i, ''.join('%s  100 iters  %.1f ns/op\\n' % r for r in run))
+            for i, run in enumerate(runs))
+        p.write_text('#!/bin/sh\nn=$(cat %s 2>/dev/null || echo 0)\necho $(( (n + 1) %% %d )) > %s\n'
+                     'echo "# machine: test"\ncase $n in\n%s\nesac\n'
+                     % (state, len(runs), state, cases))
+        p.chmod(0o755)
+        return p
+
+    def run_main(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = collect.main(list(argv))
+        return code, out.getvalue()
+
+    def built(self, name, rows):
+        return self.bench('build/linux-clang/vtr/%s/%s' % (name.split('_')[0], name), rows)
+
+    def test_every_binary_by_default_with_the_fastest_run(self):
+        self.built('tcp_bench', [[('send', 30.0)], [('send', 20.0)], [('send', 25.0)]])
+        self.built('http_bench', [('parse', 12.5)])
+        code, out = self.run_main('--runs', '3')
+        self.assertEqual(code, 0, out)
+        self.assertIn('# machine: test\n', out)
+        self.assertIn('| `tcp_bench` | send | 20.0 |\n', out)
+        self.assertIn('| `http_bench` | parse | 12.5 |\n', out)
+
+    def test_a_base_copy_and_the_build_stay_two_rows(self):
+        base = self.bench('saved/json_bench', [('parse', 40.0)])
+        self.built('json_bench', [('parse', 30.0)])
+        code, out = self.run_main('--runs', '2', str(base), 'json_bench')
+        self.assertEqual(code, 0, out)
+        self.assertIn('| `%s` | parse | 40.0 |\n' % base, out)
+        self.assertIn('| `json_bench` | parse | 30.0 |\n', out)
+
+    def test_one_name_built_twice_is_told_apart_by_path(self):
+        a = self.bench('build/linux-clang/vtr/a/x_bench', [('op', 1.0)])
+        b = self.bench('build/linux-clang/vtr/b/x_bench', [('op', 2.0)])
+        code, out = self.run_main('--runs', '1', 'x_bench')
+        self.assertEqual(code, 0, out)
+        self.assertIn('| `%s` | op | 1.0 |\n' % a, out)
+        self.assertIn('| `%s` | op | 2.0 |\n' % b, out)
+
+    def test_ab_prints_both_columns_and_the_ratio(self):
+        base = self.bench('saved/json_bench', [('parse', 40.0), ('old only', 5.0)])
+        self.built('json_bench', [('parse', 30.0), ('new only', 7.0)])
+        code, out = self.run_main('--runs', '2', '--ab', str(base), 'json_bench')
+        self.assertEqual(code, 0, out)
+        self.assertIn('A: `%s`, B: `json_bench`\n' % base, out)
+        self.assertIn('| Benchmark | A ns/op | B ns/op | B/A |\n', out)
+        self.assertIn('| parse | 40.0 | 30.0 | 0.750 |\n', out)
+        self.assertIn('| old only | 5.0 | - | - |\n', out)
+        self.assertIn('| new only | - | 7.0 | - |\n', out)
+
+    def test_ab_ratio_of_a_zero_b_is_zero(self):
+        self.built('a_bench', [('folded', 2.0)])
+        self.built('b_bench', [('folded', 0.0)])
+        code, out = self.run_main('--runs', '1', '--ab', 'a_bench', 'b_bench')
+        self.assertIn('| folded | 2.0 | 0.0 | 0.000 |\n', out)
+
+    def test_ab_runs_alternate(self):
+        log = self.root / 'order'
+        for name in ('a_bench', 'b_bench'):
+            p = self.built(name, [('op', 1.0)])
+            p.write_text(p.read_text().replace('echo "# machine',
+                                               'echo %s >> %s\necho "# machine' % (name, log)))
+        self.run_main('--runs', '2', '--ab', 'a_bench', 'b_bench')
+        self.assertEqual(log.read_text().split(), ['a_bench', 'b_bench', 'a_bench', 'b_bench'])
+
+    def test_ab_refuses_the_same_binary_twice(self):
+        self.built('json_bench', [('parse', 30.0)])
+        with self.assertRaises(SystemExit) as e:
+            self.run_main('--ab', 'json_bench', 'json_bench')
+        self.assertIn('--ab needs two different binaries', str(e.exception))
+
+    def test_a_missing_binary_is_named(self):
+        self.built('json_bench', [('parse', 30.0)])
+        with self.assertRaises(SystemExit) as e:
+            self.run_main('nope_bench', 'saved/x_bench')
+        self.assertIn(': nope_bench, saved/x_bench', str(e.exception))
+
+
+if __name__ == '__main__':
+    unittest.main()

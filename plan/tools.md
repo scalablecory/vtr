@@ -967,10 +967,12 @@ spaces). Ticked items stay as the record.
       - `readme_image.py`: code instantiated in the application's own object (about
         9 KB of templates in hello.cpp's object) placed by the symbol's namespace rather
         than left in Other.
-- [ ] From the json review fixes self-review (2026-12-15):
-      - `bench/collect.py` keys results by binary and benchmark, not benchmark alone (a
-        saved base copy beside the new build merged into one table and the base was
-        lost), with an A/B mode printing both columns and the ratio;
+- [x] From the json review fixes self-review (2026-12-15):
+      - [x] `bench/collect.py` keys results by binary and benchmark, not benchmark alone
+            (a saved base copy beside the new build merged into one table and the base
+            was lost), with an A/B mode printing both columns and the ratio. Done
+            2026-12-15: arguments are names or paths, runs alternate between binaries,
+            `--ab A B` prints A, B and B/A (`tools/tests/test_bench_collect.py`);
       - [x] `perf/lock.py` or `wait.py`: one call that waits for a queued lock run to
             finish (today about 25 calls of 100 s). Done 2026-12-15: `lock.py wait PID
             [--every N] [--timeout S]`, a status line every N seconds until PID exits
