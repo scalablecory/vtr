@@ -66,8 +66,10 @@ struct graphics_output {
   gop_mode* mode;
 };
 
-// A linear framebuffer as the firmware left it: physical `base`, `size` bytes, `height`
-// lines of `width` pixels `stride` pixels apart, in `format`.
+// A linear framebuffer as the firmware left it: physical `base`, `height` lines of `width`
+// pixels `stride` pixels apart, in `format`; `size` is the bytes those lines span (to
+// the last line's last pixel), what the platform maps and reserves, not the firmware's
+// FrameBufferSize (which may be a whole BAR, and is only checked to hold them).
 struct framebuffer {
   std::uint64_t base = 0, size = 0;
   std::uint32_t width = 0, height = 0, stride = 0;
@@ -147,15 +149,16 @@ constexpr std::expected<framebuffer, display_absent> read_mode(const gop_mode& m
   default:
     return std::unexpected(display_absent::unknown_format);
   }
-  const framebuffer fb{mode.frame_buffer_base,     mode.frame_buffer_size,
-                       info.horizontal_resolution, info.vertical_resolution,
-                       info.pixels_per_scan_line,  format};
+  framebuffer fb{mode.frame_buffer_base,     0,
+                 info.horizontal_resolution, info.vertical_resolution,
+                 info.pixels_per_scan_line,  format};
   if (fb.width == 0 || fb.height == 0 || fb.stride < fb.width || fb.base == 0)
     return std::unexpected(display_absent::bad_geometry);
   const std::uint64_t needed =
       ((std::uint64_t{fb.height} - 1) * fb.stride + fb.width) * format.bytes;
-  if (fb.size < needed || fb.base + needed < fb.base)
+  if (mode.frame_buffer_size < needed || fb.base + needed < fb.base)
     return std::unexpected(display_absent::short_buffer);
+  fb.size = needed; // the span drawn, not FrameBufferSize (framebuffer's comment)
   return fb;
 }
 
@@ -173,16 +176,15 @@ struct gop_candidate {
 
 // The framebuffer to use among `candidates`: the first usable one on a console output
 // handle, else the first usable one, else the reason the first candidate is not usable
-// (no_gop when there is none).
+// (no_mode for a protocol with a null Mode; no_gop when there is no candidate).
 template <class Candidates>
 constexpr std::expected<framebuffer, display_absent>
 choose_framebuffer(const Candidates& candidates) noexcept {
   std::expected<framebuffer, display_absent> first = std::unexpected(display_absent::no_gop);
   bool have_first = false;
   for (const gop_candidate& c : candidates) {
-    if (c.mode == nullptr)
-      continue;
-    const auto fb = read_mode(*c.mode);
+    const std::expected<framebuffer, display_absent> fb =
+        c.mode != nullptr ? read_mode(*c.mode) : std::unexpected(display_absent::no_mode);
     if (fb && c.console)
       return fb;
     if (!have_first || (!first && fb)) {
@@ -227,10 +229,10 @@ inline std::expected<framebuffer, display_absent> locate_framebuffer(boot_servic
   return choose_framebuffer(list{found, found + n});
 }
 
-// Keeps [fb.base, fb.base + fb.size) out of conventional memory: allocates it at its
-// address as reserved memory, so the memory map after ExitBootServices never lists it as
-// free and no allocator is given it. A framebuffer in device memory (a PCI BAR, as QEMU's
-// VGA) or already reserved (ramfb) is not conventional, and the call fails harmlessly.
+// Keeps [fb.base, fb.base + fb.size) (the span drawn) out of conventional memory: allocates it at
+// its address as reserved memory, so the memory map after ExitBootServices never lists it as free
+// and no allocator is given it. A framebuffer in device memory (a PCI BAR, as QEMU's VGA) or
+// already reserved (ramfb) is not conventional, and the call fails harmlessly.
 inline void reserve_framebuffer(boot_services& bs, const framebuffer& fb) noexcept {
   std::uint64_t at = fb.base & ~std::uint64_t{0xfff};
   const std::uint64_t pages = (fb.base + fb.size - at + 0xfff) >> 12;

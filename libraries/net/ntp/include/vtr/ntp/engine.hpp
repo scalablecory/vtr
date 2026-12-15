@@ -23,7 +23,8 @@
 //
 // The clock: stored offsets move with it. Before each reply is used, every filter is
 // shifted by the discipline's frequency estimate over the time since the last event, and
-// by each step, so offsets taken at different times are compared at one time.
+// by each step, so offsets taken at different times are compared at one time. A step
+// moves every time kept (sample times, the last event and update) with the clock.
 #pragma once
 
 #include <array>
@@ -149,7 +150,8 @@ public:
   constexpr void set_own_reference_id(std::uint32_t id) noexcept { cfg_.own_reference_id = id; }
 
   // State for a server built on this clock (RFC 5905's system variables): synchronized
-  // once the discipline has an update and a system peer, stratum one more than the
+  // once the discipline has an update and a system peer (none from the request that finds
+  // the system peer's reach register empty until a selection picks one), stratum one more than the
   // peer's, the root delay and dispersion through it, its reference ID as given by
   // set_reference_id (the driver gives the peer's IPv4 address).
   [[nodiscard]] constexpr server_status status(instant now) const noexcept;

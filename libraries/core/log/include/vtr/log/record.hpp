@@ -127,10 +127,10 @@ struct field_view {
 
 // One log event. 192 bytes: the ring holds `ring_records` of them per core.
 struct record {
-  time::instant at;                 // the producer's clock, read when the call was made
-  const site* where = nullptr;      // the call site; never null in a record a sink sees
-  field_value values[max_fields];   // the first `where->field_count` are live
-  std::uint32_t dropped_before = 0; // records this core dropped since its previous record
+  time::instant at;               // the producer's clock, read when the call was made
+  const site* where = nullptr;    // the call site; never null in a record a sink sees
+  field_value values[max_fields]; // the first `where->field_count` are live
+  std::uint32_t drops = 0; // its core's ring's drop total when committed (low 32 bits; ring.hpp)
   field_type types[max_fields] = {};
   std::uint8_t core = 0;      // the core that made the record
   std::uint8_t text_used = 0; // bytes of `texts` in use

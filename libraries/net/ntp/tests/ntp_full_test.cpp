@@ -480,6 +480,42 @@ TEST_CASE("ntp filter: the least-delay sample is chosen; jitter is the RMS diffe
   CHECK(std::abs(f.jitter() - std::sqrt((1e-6 + 4e-6) / 2)) < 1e-12);
 }
 
+TEST_CASE("ntp filter: moving the times by a step keeps every sample's age and dispersion") {
+  ntp::clock_filter f;
+  f.set_poll_hint(64);
+  (void)f.add({0.001, 0.030, 1e-3, after(0)}, 1e-6);  // offsets alike: no popcorn hold
+  (void)f.add({0.001, 0.010, 1e-3, after(64)}, 1e-6); // the least delay: chosen
+  const double before = f.dispersion(after(128));
+  const ntp::duration by = ntp::from_seconds(1e8); // about three years
+  f.move_times(by);
+  CHECK(f.time() == after(64) + by);               // the chosen sample's time
+  CHECK_EQ(f.dispersion(after(128) + by), before); // grown from the update
+  // A later sample of more delay: the chosen one stays, at its moved time, not new.
+  const auto out = f.add({0.002, 0.020, 1e-3, after(128) + by}, 1e-6);
+  CHECK(out.time == after(64) + by);
+  CHECK(!out.fresh);
+  CHECK_EQ(f.offset(), 0.001);
+}
+
+// A step after the clock was slewed is the system's last update, at the new time.
+TEST_CASE("ntp engine: a step after slews is the last update, on the stepped clock") {
+  xleave_rig<false, false> r(true);
+  double t = 0;
+  for (; t < 64 && r.eng.discipline().updates() == 0; t += 2)
+    CHECK(r.exchange(t).what == ntp::verdict::accepted);
+  REQUIRE(r.steps == 0u);
+  REQUIRE(r.eng.discipline().updates() > 0u);
+  r.server_error = 10.0; // persists past the stepout: stepped
+  for (; t < 4000 && r.steps == 0; t += 64)
+    (void)r.exchange(t);
+  REQUIRE(r.steps == 1u);
+  const double t4 = t - 64 + r.one_way + 1e-3 + r.late + r.one_way; // the step's reply
+  const auto sys = r.eng.system(r.local(t4));
+  REQUIRE(sys.since_update.has_value());
+  CHECK(*sys.since_update >= 0.0);
+  CHECK(*sys.since_update < 1.0);
+}
+
 TEST_CASE("ntp filter: a large departure soon after the last output waits (popcorn)") {
   ntp::clock_filter f;
   f.set_poll_hint(64);

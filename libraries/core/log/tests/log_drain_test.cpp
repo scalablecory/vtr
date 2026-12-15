@@ -111,6 +111,24 @@ TEST_CASE("log drain: stop ends an idle drain and leaves later records in the ri
 }
 
 namespace {
+// A logger as waker_guard sees it: only the waker.
+struct waker_logger {
+  io::cancel_source* waker = nullptr;
+  void set_waker(io::cancel_source* src) noexcept { waker = src; }
+};
+} // namespace
+
+TEST_CASE("log drain: the waker guard takes the waker back when the wait ends") {
+  waker_logger lg;
+  io::cancel_source src;
+  {
+    const log::detail::waker_guard<waker_logger> guard(lg, src);
+    CHECK(lg.waker == &src);
+  }
+  CHECK(lg.waker == nullptr); // a later record cannot wake a source that is gone
+}
+
+namespace {
 
 // A sending sink the test steers: each send waits for `release` (a sleep until the
 // clock reaches it), then throws when `fail_next` is set.
@@ -209,11 +227,13 @@ TEST_CASE("log drain: while a send waits, callers are never held; a full ring dr
     f.lg.info<log::cat::app, "{i}">(i);
   CHECK_EQ(f.lg.stats().dropped, 100u - log::config::ring_records);
   f.advance_to(10);
-  CHECK_EQ(f.sent.size(), log::config::ring_records);
+  // The ring empties, and the drops no record follows are reported then.
+  REQUIRE(f.sent.size() == log::config::ring_records + 1);
+  CHECK_EQ(f.sent[log::config::ring_records], std::string("dropped 36 records on core 0"));
   f.lg.info<log::cat::app, "next">();
   settle(f.ex);
   REQUIRE(f.sent.size() == log::config::ring_records + 2);
-  CHECK_EQ(f.sent[log::config::ring_records], std::string("dropped 36 records on core 0"));
+  CHECK_EQ(f.sent[log::config::ring_records + 1], std::string("next"));
 }
 
 TEST_CASE("log drain: stop cancels a send that is waiting") {

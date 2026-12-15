@@ -102,7 +102,11 @@ runtime for it.
 
 Turning on HTTPS (`web::https`, the project's own TLS 1.3) or mDNS (`web::mdns("vtr")`)
 is one more argument to `web::run`. An application that doesn't ask for a feature
-carries none of its code: footprint gates in the build check this.
+carries none of its code: footprint gates in the build check this. HTTP/2 (`web::h2`)
+adds a frame pool of 16 buffers of 16,393 bytes (262 KB, in the HTTPS server's
+buffers). That is four connections' worth, each holding its two frames and two request
+bodies. curl's load held at most 3 of them, and the twin's 2. A further connection
+waits for buffers rather than being refused.
 
 ## The project
 

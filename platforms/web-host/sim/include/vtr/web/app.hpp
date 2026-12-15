@@ -115,6 +115,9 @@ struct environment {
   // Set by run when the application asks for HTTPS: the TLS server's counters and budget.
   const web_host::https_stats* https = nullptr;
   const web_host::connection_budget* https_budget = nullptr;
+  // Set by run when the application asks for web::h2: its frame pool's counters (what the
+  // HTTP/2 connections held at most, in high_water_live).
+  const pool_stats* h2_buffers = nullptr;
   // Set by run when the application asks for HTTPS without credentials: the self-signed
   // identity the host made (its certificate, fingerprint and pin).
   const web_host::self_signed* identity = nullptr;

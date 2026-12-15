@@ -89,13 +89,25 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 vtr::task<void>
 server_connection<Stream, Timers, Handler, Storage, Arenas>::run(io::cancel_token stop) {
   ++stats_->connections;
-  if (!cfg_->valid()) {
+  if (!cfg_->valid() || !http::handler_fields_ok(*h_)) {
     ++stats_->invalid_config;
     s_->close();
     co_return;
   }
-  in_ = conn_pool_->try_acquire();
-  out_ = conn_pool_->try_acquire();
+  // Its two buffers. A dry pool is back-pressure, not a failure: the connection waits, the
+  // client's preface left in the transport, trying again every accept_backoff until
+  // idle_timeout or `stop`, then closes (counted in no_buffer). It holds both or neither
+  // while it waits, so waiting connections cannot split the last buffers between them.
+  const time::instant give_up = t_->now() + cfg_->idle_timeout;
+  for (;;) {
+    in_ = conn_pool_->try_acquire();
+    out_ = conn_pool_->try_acquire();
+    if (!out_.empty() || stop.requested() || t_->now() >= give_up)
+      break;
+    in_.reset();
+    ++stats_->buffer_waits;
+    co_await io::pause_until(*t_, std::min(t_->now() + cfg_->accept_backoff, give_up), stop);
+  }
   if (in_.empty() || out_.empty() || in_.capacity() < pcfg_.max_frame_size + frame_header_size ||
       out_.capacity() < response_room + 64) {
     ++stats_->no_buffer;
@@ -603,10 +615,14 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::answer(
     if (!dated.empty())
       f[count++] = {"date", dated};
   }
-  // The host's fields (decision 0108 item 17), on error answers too; at most 56 leaves
-  // room for content-length, and the added fields are checked against 64 below.
-  if (!cfg_->always_fields.empty() && !detail::split_lines(cfg_->always_fields.image, f, count, 56))
-    overflow = true;
+  // The host's fields (decision 0108 item 17: http::fielded_handler), on error answers too;
+  // at most 56 leaves room for content-length, and the added fields are checked against 64
+  // below.
+  if constexpr (http::fielded_handler<Handler>) {
+    const http::prepared_view set = h_->always_fields();
+    if (!set.empty() && !detail::split_lines(set.image, f, count, 56))
+      overflow = true;
+  }
   if (!no_content)
     f[count++] = {"content-length", std::string_view(length, length_size)};
   if (rs)

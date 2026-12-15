@@ -43,30 +43,45 @@ const record* logger<Config, Sinks>::next() noexcept {
       best_core = c;
     }
   }
-  if (best == nullptr)
+  if (best == nullptr) {
+    // Every ring empty: drops with no record after them are reported now.
+    for (std::size_t c = 0; c < cores; ++c) {
+      const std::uint64_t n = rings_[c].unreported();
+      if (n != 0)
+        return drop_warning(c, clock_.now(), n);
+    }
     return nullptr;
+  }
+  const std::uint32_t gap = rings_[best_core].unreported_before(*best);
+  if (gap != 0) // the gap is before `best`: report it first, at best's instant
+    return drop_warning(best_core, best->at, gap);
   taken_ = static_cast<std::uint8_t>(best_core);
-  taken_warning_ = best->dropped_before != 0;
-  if (!taken_warning_)
-    return best;
-  // The gap is before `best`: report it first, at best's instant.
-  warning_.at = best->at;
+  warning_count_ = 0;
+  return best;
+}
+
+template <class Config, class Sinks>
+const record* logger<Config, Sinks>::drop_warning(std::size_t core, time::instant at,
+                                                  std::uint64_t count) noexcept {
+  taken_ = static_cast<std::uint8_t>(core);
+  warning_count_ = count;
+  warning_.at = at;
   warning_.where = &drop_site;
-  warning_.core = best->core;
+  warning_.core = static_cast<std::uint8_t>(core);
   warning_.text_used = 0;
-  warning_.dropped_before = 0;
-  detail::put_field(warning_, 0, std::uint64_t{best->dropped_before});
-  detail::put_field(warning_, 1, std::uint64_t{best->core});
+  warning_.drops = 0;
+  detail::put_field(warning_, 0, count);
+  detail::put_field(warning_, 1, std::uint64_t{core});
   return &warning_;
 }
 
 template <class Config, class Sinks>
 void logger<Config, Sinks>::consume() noexcept {
   ++stats_.written;
-  if (taken_warning_) {
+  if (warning_count_ != 0) {
     ++stats_.drop_reports;
-    rings_[taken_].front()->dropped_before = 0;
-    taken_warning_ = false;
+    rings_[taken_].reported(warning_count_);
+    warning_count_ = 0;
     return;
   }
   rings_[taken_].pop();

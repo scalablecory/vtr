@@ -222,6 +222,45 @@ TEST_CASE("log: two separate gaps are reported separately, each where it happene
   CHECK_EQ(message(s[10]), std::string("c"));
 }
 
+TEST_CASE("log: drops with no record after them are reported once every ring is empty") {
+  manual_clock clock;
+  using L = log::logger<small_ring, log::sinks<rec_sink>>;
+  L lg(time::clock_ref(clock), log::sinks<rec_sink>(rec_sink{}));
+  for (int i = 0; i < 6; ++i) // 4 kept, 2 dropped: the end of a burst
+    lg.info<log::cat::app, "a {i}">(i);
+  clock.at.ns = 50;
+  CHECK_EQ(lg.drain_some(10), 5u); // a 0 to a 3, then the warning
+  const rec_sink& s = lg.sinks().get<0>();
+  REQUIRE(s.size() == 5);
+  CHECK_EQ(message(s[4]), std::string("dropped 2 records on core 0"));
+  CHECK_EQ(s[4].at.ns, 50); // when the drain found the rings empty
+  CHECK_EQ(lg.drain_some(10), 0u);
+  // The next record carries the same drops: they are not reported again.
+  lg.info<log::cat::app, "b">();
+  CHECK_EQ(lg.drain_some(10), 1u);
+  REQUIRE(s.size() == 6);
+  CHECK_EQ(message(s[5]), std::string("b"));
+  CHECK_EQ(lg.stats().drop_reports, 1u);
+  CHECK_EQ(lg.stats().dropped, 2u);
+}
+
+TEST_CASE("log: a reused slot's text area starts empty") {
+  manual_clock clock;
+  using L = log::logger<small_ring, log::sinks<rec_sink>>;
+  L lg(time::clock_ref(clock), log::sinks<rec_sink>(rec_sink{}));
+  const std::string t(40, 't');
+  for (int i = 0; i < 12; ++i) { // three times round the four slots
+    lg.info<log::cat::app, "{t}">(std::string_view(t));
+    CHECK_EQ(lg.drain_some(1), 1u);
+  }
+  const rec_sink& s = lg.sinks().get<0>();
+  REQUIRE(s.size() == 12);
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    CHECK_EQ(s[i].field(0).text.size(), 40u);
+    CHECK(!s[i].field(0).truncated);
+  }
+}
+
 TEST_CASE("log: the ring keeps order across many wraps of its indices") {
   manual_clock clock;
   using L = log::logger<small_ring, log::sinks<rec_sink>>;

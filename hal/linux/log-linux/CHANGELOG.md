@@ -4,5 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A failed write drops the rest of its line, not only of its piece, and a line cut after
+  some of it went out is ended (SGR 0 on a terminal, and a newline).
 - Experimental: `fd_out`, the log console's output to a file descriptor (stderr by
   default), and the colour rule from isatty and NO_COLOR (decision 0108 item 23).

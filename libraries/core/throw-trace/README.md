@@ -68,9 +68,14 @@ thrown or whose record is gone.
 - The counters are 32-bit and wrap; at the wrap `find` looks at fewer records once.
 
 ## Known hazards
-- Several cores throwing at once share the ring: a record another core overwrites while
-  `find` copies it is skipped (counted as torn), so a catch may find none; two cores
-  writing one slot at once (more than `slots` throws in flight) may leave it mixed.
+- In an image, several cores throwing at once share the ring (13j's T5 makes it per
+  core): a record another core overwrites while `find` copies it is skipped (counted as
+  torn), so a catch may find none; two cores writing one slot at once (more than `slots`
+  throws in flight) may leave it mixed. Hosted, each thread has its own ring.
+- Hosted, `find` on a thread that did not throw the exception (one carried over as a
+  `std::exception_ptr`) answers from its own ring: none, or the record of an object that
+  thread threw at the same address among its last `slots` throws (the allocation wrap
+  forgets records only in the allocating thread's ring).
 - A coroutine's trace is the machine stack: resumed by an executor, it shows the resume
   path, not who awaited it.
 - On Linux, a C++ runtime that binds its own throws inside the library (built with
