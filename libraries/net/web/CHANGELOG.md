@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A handler takes the version-neutral `http::request` and `http::response`: one naming a
+  version's own type (`http2::response&`, a type derived from either) is a compile error
+  saying so (decision 0108 item 13).
+- A table with coroutine routes is served by `http2`'s server too, which now awaits
+  http's awaited kind (`web_h2_test`).
 - Error handlers (decision 0105): a state object satisfying `web::error_handler` answers a
   handler's failure through http's `failure_response`; `basic_error_page<Symbols>` is the
   standard 500 page with the exception and the trace of its throw (throw-trace, any

@@ -209,8 +209,8 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/server.hpp",
-  "from": "           accept_backoff > zero && reject_timeout > zero;",
-  "to": "           reject_timeout > zero;",
+  "from": "           accept_backoff > zero && reject_timeout > zero &&",
+  "to": "           reject_timeout > zero &&",
   "test": "http_client_test",
   "filter": "server_config: valid",
   "why": "an accept backoff of 0 (a spin) is accepted"
@@ -403,5 +403,9 @@
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    lost = c.status ? *c.status == 0 : c.status.error() != io::error::canceled;", "to": "    lost = c.status ? *c.status == 0 : false;", "test": "http_awaited_test", "filter": "resets while it waits", "why": "a failed read (a reset) does not stop the handler"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    lost = c.status ? *c.status == 0 : c.status.error() != io::error::canceled;", "to": "    lost = c.status ? *c.status == 0 : true;", "test": "http_awaited_test", "expect": "survives", "why": "equivalent: the watch's own cancel comes after the handler ended, so the stop it then requests reaches nothing, and the buffer comes back with the canceled read"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    if (!at_once && b.body_size == 0 && in.tailroom() != 0) {", "to": "    if (!at_once && in.tailroom() != 0) {", "test": "http_awaited_test", "filter": "with a body is not watched", "why": "a request with a body is watched: a failed read would give its body back to the pool"},
- {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "    if (!d_ || d_->detached || d_->in->empty()) {", "to": "    if (!d_ || d_->detached) {", "test": "http_awaited_test", "filter": "cannot detach its request while the peer is watched", "expect": "survives", "why": "defensive: without it the empty buffer's size less the consumed head underflows, and the fresh buffer's tailroom check refuses by accident; the explicit test says why"}
+ {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "    if (!d_ || d_->detached || d_->in->empty()) {", "to": "    if (!d_ || d_->detached) {", "test": "http_awaited_test", "filter": "cannot detach its request while the peer is watched", "expect": "survives", "why": "defensive: without it the empty buffer's size less the consumed head underflows, and the fresh buffer's tailroom check refuses by accident; the explicit test says why"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_response.hpp", "from": "  if (!cfg_->always_fields.empty())\n    put(cfg_->always_fields.image);", "to": "  if (!cfg_->always_fields.empty() && false)\n    put(cfg_->always_fields.image);", "test": "http_always_fields_test", "filter": "go on every response head", "why": "always_fields do not reach the response heads"},
+ {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "reject_timeout > zero && always_fields_ok(always_fields);", "to": "reject_timeout > zero;", "test": "http_always_fields_test", "filter": "are refused", "why": "valid() accepts any always_fields"},
+ {"file": "libraries/net/http/include/vtr/http/prepared.hpp", "from": "set.status == 0 &&\n", "to": "true &&\n", "test": "http_always_fields_test", "filter": "are refused", "why": "a set with a status line is accepted as always_fields"},
+ {"file": "libraries/net/http/include/vtr/http/prepared.hpp", "from": "(set.flags & (has_server | has_content_type)) == 0);", "to": "true);", "test": "http_always_fields_test", "filter": "are refused", "why": "a set with Server or Content-Type is accepted as always_fields"}
 ]

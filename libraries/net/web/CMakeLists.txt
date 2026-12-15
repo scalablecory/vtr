@@ -12,6 +12,8 @@ vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp DEPS web)
 # went back is reported.
 vtr_test(NAME web_arena_test SOURCES tests/web_arena_test.cpp DEPS web)
 vtr_test(NAME web_serve_test SOURCES tests/web_serve_test.cpp DEPS web executor simulation)
+# The same kind of table served by http2's server (one table for every version).
+vtr_test(NAME web_h2_test SOURCES tests/web_h2_test.cpp DEPS web http2 executor simulation)
 # Error handlers through http's boundary: the default page (HTML, text, escaping, the
 # trace) and an application's own handler.
 vtr_test(NAME web_error_test SOURCES tests/web_error_test.cpp DEPS web executor simulation)
@@ -71,6 +73,24 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     if(NOT n EQUAL 0)
       list(GET web_refused_expect ${n} expect)
       set_tests_properties(web_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
+    endif()
+  endforeach()
+  # A handler that names an HTTP version (a type derived from http::request or
+  # http::response) does not compile (decision 0108 item 13); case 0 compiles. The router
+  # needs these components' headers; http2 brings http2::response.
+  set(web_version_includes "")
+  foreach(d net/web net/http net/http2 net/uri net/dns core/core core/allocators core/coro
+          core/time core/pools core/buffer core/throw-trace io/async-io)
+    list(APPEND web_version_includes -I${VTR_ROOT}/libraries/${d}/include)
+  endforeach()
+  foreach(n 0 1 2)
+    add_test(NAME web_version_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
+      -DVTR_CASE=${n} ${web_version_includes} ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_version_refused.cpp)
+    set_tests_properties(web_version_refused_${n} PROPERTIES LABELS "build-target:web_test"
+      TIMEOUT 60)
+    if(NOT n EQUAL 0)
+      set_tests_properties(web_version_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "a handler names no HTTP version")
     endif()
   endforeach()
 endif()

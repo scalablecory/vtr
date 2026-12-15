@@ -3,23 +3,16 @@
 // bodies past the flow-control windows, limits (413, 431, 503), priorities, graceful
 // shutdown, idle timeout, and a peer that is not HTTP/2; the requests' and responses'
 // arenas, with peers driven by hand for request and response trailers.
+#include "adapter_fixture.hpp"
 #include <array>
 #include <cstring>
 #include <string>
 #include <vector>
 #include <vtr/allocators/testing/arenas.hpp>
-#include <vtr/coro/detached.hpp>
-#include <vtr/exec/executor.hpp>
-#include <vtr/http2/client.hpp>
-#include <vtr/http2/server.hpp>
 #include <vtr/io/testing/failing.hpp>
-#include <vtr/sim/devices.hpp>
-#include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
 
-using namespace vtr;
-using namespace vtr::time;
-using client_t = http2::client<sim::legacy::stream, exec::executor>;
+using namespace http2_twin;
 
 namespace {
 
@@ -72,97 +65,7 @@ struct echo {
   }
 };
 
-struct fixture {
-  explicit fixture(sim::legacy::stream_config sc = {}, std::uint64_t seed = 1)
-      : w(seed), b(w), clock(w), ex(clock_ref(clock)), stream_cfg(sc) {
-    scfg.limits.max_body = 30000;
-  }
-  sim::world w;
-  sim::io_backend b;
-  sim::virtual_clock clock;
-  exec::executor ex;
-  sim::legacy::stream_config stream_cfg;
-  fixed_buffer_pool<32768, 12> conn_pool;
-  fixed_buffer_pool<65536, 6> resp_pool;
-  fixed_buffer_pool<32768, 2> client_pool;
-  http2::server_config scfg;
-  http2::server_stats sstats;
-  http2::client_config ccfg;
-  http2::client_stats cstats;
-  echo h;
-  io::cancel_source stop;
-
-  ~fixture() {
-    stop.request_cancel();
-    run_until([this] { return ex.stats().live_tasks == 0; }, seconds(60));
-  }
-  bool run(task<void> t, duration limit = seconds(600)) {
-    struct hook_t : detached_hook {
-      bool done = false;
-    } hook;
-    hook.on_done = [](detached_hook* hk) noexcept { static_cast<hook_t*>(hk)->done = true; };
-    start_detached(std::move(t), &hook);
-    return run_until([&] { return hook.done; }, limit);
-  }
-  template <class Done>
-  bool run_until(Done&& done, duration limit) {
-    const instant end = w.now() + limit;
-    while (!done()) {
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(64) > 0;
-      progress |= w.poll();
-      if (progress)
-        continue;
-      const instant d = std::min(ex.next_timer(), w.next_event());
-      if (d == instant::max() || d > end)
-        return false;
-      w.wait(d);
-    }
-    return true;
-  }
-  sim::legacy::stream serve() {
-    auto [client, server] = sim::legacy::make_stream_pair(b, stream_cfg);
-    ex.spawn(http2::serve_connection(std::move(server), ex, conn_pool, resp_pool, h, scfg, sstats,
-                                     stop.token()));
-    return std::move(client);
-  }
-};
-
-// A response's storage: its body, and the arena its fields and trailers go into. Not moved
-// once built (the response refers to both).
-struct slot {
-  explicit slot(std::size_t arena_bytes = 4096) : room(arena_bytes), arena(room) {
-    r.body_storage = body;
-    r.arena = arena;
-  }
-  slot(const slot&) = delete;
-  std::vector<std::byte> body = std::vector<std::byte>(250000);
-  std::vector<std::byte> room;
-  alloc::span_arena arena;
-  http2::client_response r;
-  [[nodiscard]] std::string text() const {
-    return {reinterpret_cast<const char*>(body.data()), r.body_size};
-  }
-};
-
-// "name: value\n" per field of `r`, then per trailer.
-std::string head(const http2::client_response& r) {
-  std::string out;
-  for (const auto list : {r.fields, r.trailers})
-    for (const http::field& f : list)
-      out.append(f.name).append(": ").append(f.value).append("\n");
-  return out;
-}
-
-task<void> exchange(client_t& c, std::span<const http2::client_request> rq,
-                    std::span<http2::client_response> rs, bool* ok) {
-  *ok = co_await c.exchange(rq, rs);
-}
-task<void> close(client_t& c) { co_await c.close(); }
-
-std::span<const std::byte> as_bytes(std::string_view s) {
-  return std::as_bytes(std::span(s.data(), s.size()));
-}
+using fixture = fixture_t<echo>;
 
 } // namespace
 
@@ -571,47 +474,6 @@ sim::legacy::stream serve_with(fixture& f, arena_probe& h, test_arenas& src) {
   f.ex.spawn(http2::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, h, f.scfg,
                                      f.sstats, f.stop.token(), src));
   return std::move(client);
-}
-
-// A peer driven by hand: an http2::connection of one side over a simulated stream, for
-// what the client adapter cannot send (request trailers) or the server adapter does not
-// (response trailers).
-struct raw_peer {
-  raw_peer(sim::legacy::stream& s, http2::role side) : stream(&s), cfg(make(side)) {}
-  static http2::config make(http2::role side) {
-    http2::config c;
-    c.side = side;
-    return c;
-  }
-  sim::legacy::stream* stream;
-  http2::config cfg;
-  http2::stats st;
-  http2::connection_storage<> store;
-  http2::connection c{cfg, store.view(), st};
-  std::vector<std::byte> out = std::vector<std::byte>(65536), in = std::vector<std::byte>(65536);
-  std::size_t used = 0, have = 0;
-  std::span<std::byte> spare() { return std::span(out).subspan(used); }
-  void take(std::size_t n) {
-    std::memmove(in.data(), in.data() + n, have - n);
-    have -= n;
-  }
-};
-
-task<bool> flush(raw_peer& p) {
-  p.used += p.c.write_control(p.spare());
-  lease bytes = lease::borrow(std::span(p.out.data(), p.used));
-  bytes.commit(static_cast<std::uint32_t>(p.used));
-  p.used = 0;
-  auto w = co_await io::write_all(*p.stream, std::move(bytes));
-  co_return w.status.has_value();
-}
-task<bool> read_some(raw_peer& p, io::cancel_token stop) {
-  lease r = lease::borrow(std::span(p.in).subspan(p.have));
-  auto c = co_await p.stream->read(std::move(r), stop);
-  if (!c.status || *c.status == 0)
-    co_return false;
-  p.have += *c.status;
-  co_return true;
 }
 
 // A raw client: POST /t with a field, a 3-octet body and a trailer; records the response's

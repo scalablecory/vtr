@@ -410,7 +410,7 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   `io::converted_t` (the inverse of `legacy_stream`; it goes when
                   `legacy.hpp` goes), at the start of E9's http item (the tls_stream
                   self-review, 2026-12-14).
-            - [ ] HTTP/2's per-stream table (500 before HEADERS, `RST_STREAM` after):
+            - [x] HTTP/2's per-stream table (500 before HEADERS, `RST_STREAM` after):
                   `http2::server` calls the buffered handler with no catch (E9's http
                   sub-item, its first part): a throwing route escapes into a detached task
                   and the executor panics, so one bad request takes an HTTP/2 image down.
@@ -420,6 +420,10 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   `plan/phase-12d-application-libraries.md` (web's review): `web`'s
                   plain table throwing under `http2`, and a coroutine table's
                   `awaited_response`, which `http2` must await or refuse at compile time.
+                  Landed with 12g (c)'s awaited kind: the catch at both kinds' call,
+                  `on_failure` and `failure_response` as http's (`http2_awaited_test`,
+                  `web_h2_test`). Both kinds buffer the response, so a throw always comes
+                  before HEADERS: the `RST_STREAM` row has no case until a streaming kind.
       - [x] Whether `io::byte_stream` gains an abort operation (TCP RST) for item 19's
             aborted stream. Decided: a refinement, `io::abortable_stream` (`abort()
             noexcept`: queues the reset, never awaits; the peer reads `connection_reset`,

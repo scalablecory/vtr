@@ -100,18 +100,25 @@ struct server_config {
   // 503 itself and closes at once (the hazard in the README). Size `frames` and the
   // timer heap for max_connections + this.
   unsigned lingering_rejections = 0;
+  // Fields on every response, the host's own (decision 0108 item 17: Alt-Svc): a field set
+  // prepared once (http::prepare or prepare_into, no status line), its lines copied into
+  // each head after Server and Date, error answers included. It may not hold Server or
+  // Content-Type (the response's own), nor what a set may never hold (prepared.hpp). Its
+  // image must outlive the server. Empty: none.
+  prepared_view always_fields{};
 
   // Refuses limits with no head budget; a timeout, the accept backoff (0 would spin on a
   // failing accept) or the reject timeout that is not positive; a negative linger; no
   // requests per connection; a server name that is not a valid field value (CR, LF or NUL
-  // would inject a field). serve() returns at once, and a connection closes its stream at
-  // once (counted in invalid_config), when the config is not valid.
+  // would inject a field); always_fields that are not a response field set (a status line,
+  // Server or Content-Type in it). serve() returns at once, and a connection closes its
+  // stream at once (counted in invalid_config), when the config is not valid.
   [[nodiscard]] constexpr bool valid() const noexcept {
     const time::duration zero{};
     return limits.max_head > 0 && idle_timeout > zero && head_timeout > zero &&
            body_timeout > zero && write_timeout > zero && linger >= zero &&
            max_requests_per_connection > 0 && detail::prepared_value_ok(server_name) &&
-           accept_backoff > zero && reject_timeout > zero;
+           accept_backoff > zero && reject_timeout > zero && always_fields_ok(always_fields);
   }
 };
 

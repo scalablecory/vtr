@@ -24,6 +24,7 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND http_frames_key)
 endif()
 # The awaited kind's connection (its own instantiation) against tests/frames_awaited.json.
 vtr_test(NAME http_awaited_test SOURCES tests/http_awaited_test.cpp DEPS http executor simulation)
+vtr_test(NAME http_always_fields_test SOURCES tests/http_always_fields_test.cpp DEPS http executor simulation)
 if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND http_frames_key)
   add_test(NAME http_frames_awaited COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/frames/frames.py check ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames_awaited.json

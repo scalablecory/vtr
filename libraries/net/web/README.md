@@ -252,7 +252,7 @@ is no conversion boundary in this component.
 ## Not supported
 
 - A coroutine handler that streams its response: the response is buffered until it
-  finishes. An `http2` server takes plain tables only (it does not await the router).
+  finishes.
 - Capture type annotations in the pattern (`{id:u32}`): refused as an invalid capture
   name; the type is the handler's parameter.
 - Group filters (before and after a group's handlers).
@@ -291,6 +291,9 @@ is no conversion boundary in this component.
   a dropped or half-closed peer stopping its handler, a request pipelined behind one, an
   upstream fetch through the `http` client in the state; Date sent only over a wall
   clock, a served `OPTIONS *` and 501 (10 cases).
+- `web_h2_test`: one table served by `http2`'s server: plain and coroutine routes on one
+  connection at once, a coroutine handler's throw a 500 with the connection kept, the
+  server's stop reaching an awaiting handler (3 cases).
 - `web_error_test`: error handlers through `http`'s boundary: the default page's kind,
   code, domain, escaped what() and named trace as HTML, plain text by Accept, a
   std::exception with the trace of its throw, one never thrown (no trace), a non-std
@@ -298,6 +301,9 @@ is no conversion boundary in this component.
   failure, an application's own handler, a router without one (10 cases).
 - `web_refused_0` to `web_refused_15`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic.
+- `web_version_refused_0` to `web_version_refused_2`: one table serves every HTTP version
+  (decision 0108 item 13), so a handler naming a version's own request or response type
+  (`http2::response&`) fails with its diagnostic.
 - `web_match_fuzz`: the router against a reference matcher on 21 routes (an `accepts`
   group, a HEAD route, a `from_text` capture); its seeds reach negotiation and each
   refusal. 300 s, 13.1 million runs, clean, on the 17-route table.

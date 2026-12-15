@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The server takes http's awaited handler kind (decisions 0102, 0108 item 16): each
+  stream's handler a child task with its frame from the default pool, at most
+  SETTINGS_MAX_CONCURRENT_STREAMS at once, stopped on RST_STREAM, the connection's end
+  and the server's stop; a reset stream's answer is dropped, and a stream past the slots
+  is refused (`refused_no_slot`). No frame is a 503 (`no_frame`). Reads have no deadline
+  while a handler runs.
+- The handler boundary (decision 0096 item 19) for both kinds: a throw is answered 500,
+  or by `failure_response`, after `on_failure`; counted in `handler_failures`.
+- `server_config::always_fields` (decision 0108 item 17): http's prepared set, on every
+  response.
+- `server.hpp`'s template bodies moved to `detail/server_impl.hpp`.
 - `default_arenas` is built from the `server_config` and adds `limits.handler_room`
   (1024 bytes by default) for the handler (decision 0100 item 6). The tests' arena
   sources are `vtr/allocators/testing/arenas.hpp`'s.

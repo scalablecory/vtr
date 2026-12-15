@@ -489,6 +489,8 @@ void connection<Stream, Timers, Handler, Frames, Arenas>::format_head(
     put(date);
     put("\r\n");
   }
+  if (!cfg_->always_fields.empty())
+    put(cfg_->always_fields.image); // valid() keeps a status line, Server and Content-Type out
   // 1xx, 204 and 304 have no content to describe (RFC 9110 15.4.5: a 304 carries only the
   // listed metadata), so no Content-Type either.
   if (!rs.without_content() && !p.has(has_content_type)) {

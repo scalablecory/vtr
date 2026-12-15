@@ -40,7 +40,15 @@ consteval param_kind classify() noexcept {
     return param_kind::response;
   else if constexpr (std::same_as<A, io::cancel_token>)
     return param_kind::stop;
-  else if constexpr ((std::same_as<U, State> || ...) && std::is_lvalue_reference_v<A>) {
+  else if constexpr ((std::derived_from<U, http::request> && !std::same_as<U, http::request>) ||
+                     (std::derived_from<U, http::response> && !std::same_as<U, http::response>)) {
+    // Decision 0108 item 13: one table serves every version, so a handler takes the
+    // version-neutral types; the request's version stays readable as data.
+    static_assert(sizeof(A) == 0,
+                  "web: a handler names no HTTP version: it takes const http::request& and "
+                  "http::response&, not a version's own type (http2::response, ...)");
+    return param_kind::state;
+  } else if constexpr ((std::same_as<U, State> || ...) && std::is_lvalue_reference_v<A>) {
     static_assert(((std::same_as<U, State> ? 1 : 0) + ...) == 1,
                   "web::router: two state objects of one type");
     return param_kind::state;
