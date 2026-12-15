@@ -130,6 +130,13 @@ is an unticked sub-item under the item, never `partial:` or `untested` text unde
 tick. Phase files hold open work: a finished phase's file, and the ticked body of a
 phase still open, move to `plan/done/`, with a one-line stub where the body was.
 
+Closing a phase (the owner, 2026-12-14): a phase closes when its goal is met, not when
+its last item is. Its leftover items move, word for word, into the phase that will do
+them (or a "Carried over" section of the next one), and the file moves to `plan/done/`.
+Each closure's list (the phase, and where each leftover goes) is the owner's to approve,
+as any move of scope is. A phase file with no open item is in `plan/done/`, and the
+open work is the generated "What's left" section of `PLAN.md`, never a hand count.
+
 ## Resource policies
 
 One policy each, so that components do not choose locally (review
