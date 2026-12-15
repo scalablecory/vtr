@@ -22,7 +22,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
     - [x] P10C-4: keyUsage with trailing zero bits... (done: plan/done/phase-10-tls-m4.md)
     - [x] P10C-5: pathLenConstraint without cA is `bad_extension` (`x509_certificate_test`);
     - [x] P10C-6: the verifier on `vtr::crypto` is... (done: plan/done/phase-10-tls-m4.md)
-    - [x] P10C-7: `crypto_ct_test_O2`, `_Os` and... (done: plan/done/phase-10-tls-m4.md)
+    - [x] P10C-7: `crypto_ct_test_O2`, `_Os` and `_limb32` (32-bit limbs at -O3) beside... (done: plan/done/phase-10-tls-m4.md)
           - [ ] the AArch64, Cortex-M33 and RV32 builds checked, once valgrind or an
                 equivalent runs on them;
     - [x] P10C-8: with AES and carry-less... (done: plan/done/phase-10-tls-m4.md)
@@ -32,7 +32,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
     - [ ] P10C-12: benchmark numbers, on a quiet machine (2026-12-11: load 30 to 65 all
           session, not measured; `x509_crypto_bench` added);
     - [x] P10C-13 and P10C-14: tests that kill... (done: plan/done/phase-10-tls-m4.md)
-- [x] An entropy source on each native target.... (done: plan/done/phase-10-tls-m4.md)
+- [x] An entropy source on each native target. (done: plan/done/phase-10-tls-m4.md)
       - [ ] The constrained profiles, which have no TRNG under QEMU (the AN505 has none;
             Hazard3 has no Zkr): the RP2350 TRNG driver against its register model, moved
             to phase 13f's TRNG item on 2026-12-13 (the owner), so this phase does not
@@ -47,7 +47,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
   - [x] Handshake message codec and reassembly... (done: plan/done/phase-10-tls-m4.md)
   - [x] Client and server state machines over a... (done: plan/done/phase-10-tls-m4.md)
   - [x] Adversarial review of `tls`, `tls-stream`... (done: plan/done/phase-10-tls-m4.md)
-  - [x] Fixes for that review, each with the test... (done: plan/done/phase-10-tls-m4.md)
+  - [x] Fixes for that review, each with the test that failed first (placed by Claude... (done: plan/done/phase-10-tls-m4.md)
     - P10T-5: tests that fail when a secret is not wiped (client `c_hs_`, server
       `master_`). Done (2026-12-11): the secrets are read through pointers to member of
       a test-only derived class (no accessor in the library), the ECDHE key found by
@@ -77,18 +77,18 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
   - The `ntp_full_interop_chrony` miss under load (an NTP discipline bug) moved to
     phase 13 on 2026-12-13 (the owner): it is not about HTTPS. The test passes at its
     50 s size, so the tiers below do not wait for the fix.
-  - [x] Fit the test tiers (the owner, 2026-12-12; `tools/ci/run.py`).... (done: plan/done/phase-10-tls-m4.md)
+  - [x] Fit the test tiers (the owner, 2026-12-12; `tools/ci/run.py`). (done: plan/done/phase-10-tls-m4.md)
         - [ ] The GitHub workflows run: not pushed (pushing is the owner's), so neither
               has run.
         - [ ] `tools/ci.sh status last-line` shows everything passed at one tree. The
               stages passed at different trees; the owner moved the last-line validation
               to once M5 is done, because the runs took too long.
 
-- [x] M4 itself (declared 2026-12-13): the M1 web... (done: plan/done/phase-10-tls-m4.md)
+- [x] M4 itself (declared 2026-12-13): the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3... (done: plan/done/phase-10-tls-m4.md)
   - [ ] The AArch64 TLS image tested (no test runs it).
   - [x] M4R-1 (blocker): peers that stop... (done: plan/done/phase-10-tls-m4.md)
   - [x] M4R-2: `accept_plain` in TLS builds... (done: plan/done/phase-10-tls-m4.md)
-  - [x] M4R-3: `linux_tls.hpp` wipes the key... (done: plan/done/phase-10-tls-m4.md)
+  - [x] M4R-3: `linux_tls.hpp` wipes the key scalar with `crypto::wipe` (the `memset` is... (done: plan/done/phase-10-tls-m4.md)
         - [ ] A test that observes these wipes (none can today: they are `crypto::wipe`'s
               volatile stores).
   - [x] M4R-4: the plaintext footprint gates... (done: plan/done/phase-10-tls-m4.md)
@@ -96,7 +96,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
   - [x] M4R-7: a shipped/test split for the TLS... (done: plan/done/phase-10-tls-m4.md)
   - [x] M4R-8: intermediates in the image's... (done: plan/done/phase-10-tls-m4.md)
   - [x] M4R-9: follows P10T-1's fix... (done: plan/done/phase-10-tls-m4.md)
-  - [x] M4R-10, M4R-11: the timer and frame sizing... (done: plan/done/phase-10-tls-m4.md)
+  - [x] M4R-10, M4R-11: the timer and frame sizing comments for TLS builds; `abort()` for... (done: plan/done/phase-10-tls-m4.md)
         - [ ] `abort()` on those platforms exercised: no TLS build on them yet.
   - [x] M4RR-1 (blocker): closed connections a... (done: plan/done/phase-10-tls-m4.md)
   - [x] M4RR-2: with SYN cookies on, a SYN on a... (done: plan/done/phase-10-tls-m4.md)
@@ -107,7 +107,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
   - [x] M4RR-7: `tools/mutate.py` took a test's... (done: plan/done/phase-10-tls-m4.md)
 - [ ] From the gap review (`plan/reviews/2026-12-11-gaps/`; placed by Claude under the
       delegation, 2026-12-11):
-  - [x] TLS exporters (RFC 8446 7.5, the RFC 5705 interface)... (done: plan/done/phase-10-tls-m4.md)
+  - [x] TLS exporters (RFC 8446 7.5, the RFC 5705 interface) in `tls`, needed by NTS in... (done: plan/done/phase-10-tls-m4.md)
         - [ ] The other half of this item, AEAD_AES_SIV_CMAC_256 (RFC 5297) in `crypto`:
               moved to phase 13's NTS item on 2026-12-13 (the owner), since only NTS
               uses it.

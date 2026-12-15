@@ -10,9 +10,7 @@ virtual machines. Everything here runs on QEMU on the development machine.
       - ACPI on Arm (`virt` with `acpi=on`: MADT, GTDT, MCFG, SPCR) through `acpi`;
       - an entropy fallback for cores without FEAT_RNG (virtio-rng, or EFI_RNG_PROTOCOL
         before ExitBootServices);
-      - [x] `pl011` and `gicv2` moved to their own components (`hal/arm/<block>`) when the
-        `raspi3b` platform becomes their second consumer. Done (decision 0059): one
-        component, `hal/arm` (`vtr::arm`, target `arm`), holding both.
+      - [x] `pl011` and `gicv2` moved... (done: plan/done/phase-13g-virtual-machines.md)
       - The entropy fallback is also needed on `xlnx-zcu102` (A53, no FEAT_RNG, no
         BCM2835 RNG). Done there (decision 0066, proposed): `board_entropy` falls back to
         `/chosen/rng-seed`, which QEMU fills with random bytes when it loads the tree
