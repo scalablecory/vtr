@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A buffered or awaited handler may answer its own failures (decision 0105): its
+  `failure_response(head, thrown, rs) noexcept`, called inside the boundary's catch after
+  `on_failure` with the response emptied to a 500, writes the response in place of the
+  bare 500 (web's error handlers).
+
 - The awaited kind watches the peer (decision 0102 item 8): while a request without a
   body waits on its awaitable, the connection reads its buffer (`watch_peer`), and the
   peer's end of stream or a failed read requests `request::stop()`; `detach()` is refused

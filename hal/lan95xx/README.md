@@ -24,8 +24,8 @@ over CDC-ECM. It does not drive the LAN78xx (Pi 3B+) and uses none of the chip's
   `gone()`), and `idle()` before a `start()` again.
 - Recovery after a USB loss with `cdc::ecm_device`'s interface, so the USB library's
   supervisor (`usb::cdc::supervisor`, `recovery.hpp`) keeps it up behind
-  `usb::cdc::hub_path` with `function_finder`: `detach()` (the link down, receives
-  `not_connected` until the next start, every transfer canceled and completed, bounded
+  `usb::cdc::hub_path` with `function_finder`: `detach()` (the link down, sends and
+  receives `not_connected` until the next start, every transfer canceled and completed, bounded
   by `detach_limit`), `start()` again with the address the device had, and `run()` going
   on across the loss (it reads nothing while the device is down). The Pi 3B's LAN9514
   build uses it (`examples/web-app/rpi_usb.hpp`).
@@ -58,19 +58,45 @@ until the controller completes it. Each send has a deadline (`tx_limit`, as CDC-
 at it the slot's own cancel source cancels the transfer, and the slot and its lease come
 back only at the transfer's terminal completion. Cancelling a receive cancels its
 transfer. `stop()`
-(and a disconnect, and `detach()`) refuses new sends and receives with `closed`
-(receives get `not_connected` after a disconnect or a detach, also those it canceled, so
-a receive loop retries) and cancels every transfer of the device's (`run()`'s read and
+(and a disconnect, and `detach()`) refuses new sends and receives (below) and cancels
+every transfer of the device's (`run()`'s read and
 its register requests too); each completes, and returns its
 lease, when the host completes it, after which `idle()` is true and `start()` may run
 again (it refuses with `invalid_argument` before). `start()` keeps the scratch lease it
 is given for the register requests of `run()`. Nothing allocates; the device object
 holds `Slots` TX transfers, one halt-clear transfer and a 64-byte interrupt buffer.
 
+### Errors
+
+`device`'s packet operations are converted (decision 0096; `io::packet_device`'s
+comment, `vtr/io/packet.hpp`), as `cdc::ecm_device`'s are; `start()`, `detach()` and the
+register requests keep their `io::result` codes. A receive throws from its awaiter's
+`await_resume` (the completion callbacks stay `noexcept`), with the caller's lease back
+in its pool first; `try_transmit` throws before taking the frame, which goes back to its
+pool during unwinding.
+
+- `io_failure` (`not_connected`): every receive and send after a disconnect (`gone()`) or
+  `detach()`, a receive the loss canceled included, until the next `start()`. The code
+  is kept, so `net::receive_loop` backs off and retries rather than ending.
+- `io_failure` (`unsupported`): a receive whose bulk IN stalled again after its halt was
+  cleared, or whose clear stalled; `io_failure` with the controller's code for a receive
+  whose transfer failed otherwise.
+- `state_conflict` (`closed`): after `stop()`, or before `start()`.
+- `invalid_argument` (`invalid_argument`): a frame that is empty or longer than the MTU
+  and header, 4 bytes more with a VLAN tag (`io::frame_fits`); a frame whose lease has
+  no room for the TX command words; a receive lease short of `receive_room()`.
+
+Values: a received frame's size; `canceled`; `no_buffer_space` from `try_transmit` when
+the slots it needs are taken. A malformed bulk IN transfer is dropped and counted, never
+reported (line-rate input). A send that fails or times out after `try_transmit` returned
+is counted, not reported to the sender. The callers' conversion boundary is netstack's
+`attach_device` and receive loops (`libraries/net/netstack`, README, Errors).
+
 ## Limits and frames
 
-- Frames of 14 to 1514 bytes (no VLAN tag); a receive lease needs `receive_room()` (1600
-  bytes at full speed, 2048 at high speed).
+- Frames received of 14 to 1514 bytes (a VLAN-tagged one longer than that is dropped);
+  frames sent of 1 to 1514 bytes, 1518 with an 802.1Q tag the stack wrote; a receive
+  lease needs `receive_room()` (1600 bytes at full speed, 2048 at high speed).
 - `Slots` transfers in flight (default 16), else `no_buffer_space`; a frame whose
   transfer is whole packets takes two (its zero-length packet).
 - A send waits at most `tx_limit` (`transmit_limit`, 2 s) from `try_transmit` for the

@@ -249,6 +249,13 @@ alive:
 | By a buffered or awaited handler, or a streaming one before its head went out | what it wrote and set is discarded: `500 Internal Server Error`, `Content-Length: 0`, the server's own fields; `what()` never reaches the client | kept by the usual rules: a streamed body is drained first, and a client still waiting for `100 Continue` gets `Connection: close` |
 | By a streaming handler after its head went out | none: no last chunk | reset when the stream is an `io::abortable_stream` (native TCP, io_uring TCP, the simulator), closed otherwise; pipelined requests behind it are not served |
 
+A buffered or awaited handler may answer its failures itself (decision 0105): a member
+`void failure_response(const request_head&, const std::exception*, response&) noexcept` is
+called inside the catch, after `on_failure`, with the response already emptied to the
+500 above; what it writes and sets goes out instead (web's error handlers and error page).
+It must not throw or suspend. A handler without one pays nothing; a streaming handler's
+failures keep the table's answers (`http_failure_test`).
+
 The request's arena goes back after the catch has ended (item 21): `on_failure` may read
 what the request allocated, and an exception pointing into it is destroyed first. An
 arena a handler took into one of its locals is not covered: it goes back while the

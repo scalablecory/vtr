@@ -1,0 +1,201 @@
+// The default error page (errors.hpp): the standard 500 page, HTML or plain text, with the
+// exception's information and the stack trace of its raise. Linked only by a program that
+// names basic_error_page (its call to throw_trace::find links the capture too).
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <span>
+#include <string_view>
+#include <typeinfo>
+#include <vtr/core/failure.hpp>
+#include <vtr/throw_trace/trace.hpp>
+#include <vtr/web/errors.hpp>
+#include <vtr/web/negotiate.hpp>
+
+namespace vtr::web::detail {
+namespace {
+
+constexpr std::string_view title = "500 Internal Server Error";
+// One line's longest text before escaping, and its longest escaped (6 bytes per '"').
+constexpr std::size_t line_room = 160;
+
+// The readable name of a vtr kind, or empty for another type.
+std::string_view kind_name(const std::type_info& type) noexcept {
+  if (type == typeid(io_failure))
+    return "vtr::io_failure";
+  if (type == typeid(connection_failure))
+    return "vtr::connection_failure";
+  if (type == typeid(protocol_failure))
+    return "vtr::protocol_failure";
+  if (type == typeid(malformed_data))
+    return "vtr::malformed_data";
+  if (type == typeid(authentication_failure))
+    return "vtr::authentication_failure";
+  if (type == typeid(state_conflict))
+    return "vtr::state_conflict";
+  if (type == typeid(invalid_argument))
+    return "vtr::invalid_argument";
+  if (type == typeid(out_of_space))
+    return "vtr::out_of_space";
+  return {};
+}
+
+// The page being written into the response, escaped for HTML when `html`. A piece that
+// does not fit is dropped (response::write is all or nothing): errors.hpp bounds the page
+// to fit a 4 KB response buffer.
+struct page {
+  http::response& rs;
+  bool html;
+
+  void raw(std::string_view s) noexcept { (void)rs.write(s); }
+  // `s` cut at line_room bytes, escaped when html (RFC: the five characters HTML 5 reserves).
+  void text(std::string_view s) noexcept {
+    if (s.size() > line_room)
+      s = s.substr(0, line_room);
+    if (!html) {
+      raw(s);
+      return;
+    }
+    std::size_t from = 0;
+    for (std::size_t i = 0; i < s.size(); ++i) {
+      std::string_view entity;
+      switch (s[i]) {
+      case '&':
+        entity = "&amp;";
+        break;
+      case '<':
+        entity = "&lt;";
+        break;
+      case '>':
+        entity = "&gt;";
+        break;
+      case '"':
+        entity = "&quot;";
+        break;
+      case '\'':
+        entity = "&#39;";
+        break;
+      default:
+        continue;
+      }
+      raw(s.substr(from, i - from));
+      raw(entity);
+      from = i + 1;
+    }
+    raw(s.substr(from));
+  }
+  void line(std::string_view label, std::string_view value) noexcept {
+    raw(label);
+    text(value);
+    raw("\n");
+  }
+};
+
+// `value` in base 16 (with "0x") or 10 into `out`; the digits written. (No printf: an
+// image has none.)
+std::string_view number(std::uintmax_t value, unsigned base, std::span<char, 24> out) noexcept {
+  constexpr char digits[] = "0123456789abcdef";
+  std::size_t at = out.size();
+  do {
+    out[--at] = digits[value % base];
+    value /= base;
+  } while (value != 0);
+  if (base == 16) {
+    out[--at] = 'x';
+    out[--at] = '0';
+  }
+  return {out.data() + at, out.size() - at};
+}
+
+// Whether the request prefers HTML: unless its Accept rates text/plain above text/html,
+// or refuses text/html (q=0). Without Accept, HTML.
+bool wants_html(const http::request_head& head) noexcept {
+  const std::string_view accept = head.find("accept");
+  if (accept.empty())
+    return true;
+  const accept_match as_html = match_accept(accept, "text/html");
+  const accept_match as_text = match_accept(accept, "text/plain");
+  if (as_html.specificity != 0 && as_html.value == 0)
+    return false;
+  return as_html.value >= as_text.value;
+}
+
+void write_trace(page& p, const std::exception& thrown, page_symbols symbols) noexcept {
+  const auto trace = throw_trace::find(thrown);
+  if (!trace) {
+    p.raw("trace: none (not thrown through vtr::raise)\n");
+    return;
+  }
+  p.raw("trace (the raise first):\n");
+  char name[line_room];
+  char digits[24];
+  for (std::uint8_t i = 0; i < trace->count; ++i) {
+    const std::uintptr_t pc = trace->frames[i];
+    p.raw("  #");
+    p.raw(number(i, 10, digits));
+    p.raw(" ");
+    p.raw(number(pc, 16, digits));
+    std::uintptr_t offset = 0;
+    const std::string_view fn = symbols.function_at(pc, std::span<char>(name), offset);
+    if (!fn.empty()) {
+      p.raw(" ");
+      p.text(fn);
+      p.raw("+");
+      p.raw(number(offset, 16, digits));
+    }
+    p.raw("\n");
+  }
+  if (trace->truncated)
+    p.raw("  (deeper frames not kept)\n");
+}
+
+} // namespace
+
+void write_error_page(const http::request_head& head, const std::exception* thrown,
+                      http::response& rs, page_symbols symbols) noexcept {
+  page out{rs, wants_html(head)};
+  rs.status = 500;
+  if (out.html) {
+    rs.content_type = "text/html; charset=utf-8";
+    out.raw("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>");
+    out.raw(title);
+    out.raw("</title></head>\n<body><h1>");
+    out.raw(title);
+    out.raw("</h1>\n<pre>");
+  } else {
+    rs.content_type = "text/plain; charset=utf-8";
+    out.raw(title);
+    out.raw("\n\n");
+  }
+  out.raw("request: ");
+  out.text(head.method);
+  out.raw(" ");
+  out.line("", head.target);
+  if (thrown == nullptr) {
+    out.raw("exception: a type not derived from std::exception\n");
+  } else {
+    const std::type_info& type = typeid(*thrown);
+    std::string_view name = kind_name(type);
+    char readable[line_room];
+    if (name.empty())
+      name = symbols.type_name(type.name(), std::span<char>(readable));
+    out.line("exception: ", name);
+    if (const auto* f = dynamic_cast<const failure*>(thrown)) {
+      out.line("code: ", errc_name(f->code()));
+      if (f->domain() != nullptr) {
+        char digits[24];
+        out.raw("domain: ");
+        out.text(f->domain()->name);
+        out.raw(" (detail ");
+        out.raw(number(f->detail(), 10, digits));
+        out.raw(")\n");
+      }
+    }
+    out.line("what: ", thrown->what());
+    write_trace(out, *thrown, symbols);
+  }
+  if (out.html)
+    out.raw("</pre></body></html>\n");
+}
+
+} // namespace vtr::web::detail

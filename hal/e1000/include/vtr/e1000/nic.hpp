@@ -53,6 +53,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/packet.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/regs/regs.hpp>
@@ -70,7 +71,9 @@ inline constexpr std::uint32_t ring_align = 128;
 // The receive buffer size the device is programmed with, and the capacity a posted lease
 // needs: the device may write this many bytes into any receive buffer.
 inline constexpr std::uint32_t rx_buffer_bytes = 2048;
-inline constexpr std::uint32_t max_frame = 1514; // without FCS; no jumbo frames, no VLAN tag
+// A sent frame is at most the MTU and header, 4 bytes more with a VLAN tag (io::frame_fits),
+// without FCS: no jumbo frames.
+inline constexpr std::uint32_t removed_status = 0xffffffff; // STATUS with no device answering
 // Bounded register waits. Each read is an MMIO exit under a hypervisor (microseconds), so
 // the bounds are seconds; on hardware every one of these completes in microseconds.
 inline constexpr std::uint32_t reset_polls = 1'000'000;
@@ -135,7 +138,8 @@ struct nic_stats {
       rx_copied = 0,         // frames copied into a caller lease too small to post
       rx_too_long = 0,       // frames larger than that lease: dropped
       dma_map_failures = 0,  // sends refused and receive buffers held back
-      link_changes = 0, master_disable_timeouts = 0, interrupt_rearms = 0;
+      link_changes = 0, master_disable_timeouts = 0, interrupt_rearms = 0,
+                removals = 0; // STATUS read all ones at link_changed(): the device is gone
 };
 
 enum class init_error : std::uint8_t {
@@ -222,6 +226,7 @@ public:
   std::expected<void, init_error> init(B bus, Dma& dma, std::span<std::byte> mem,
                                        buffer_pool& rx_pool, const nic_config& cfg) noexcept {
     shutdown();
+    failed_ = false;
     if (!valid_ring(cfg.rx_ring) || !valid_ring(cfg.tx_ring) || !valid_vector(cfg.rx_vector) ||
         !valid_vector(cfg.link_vector))
       return std::unexpected(init_error::bad_config);
@@ -318,12 +323,19 @@ public:
   [[nodiscard]] bool link_up() const noexcept { return link_up_; }
   // Call on the link interrupt (cfg.link_vector) or periodically: acknowledges the link
   // status change cause (so the next change interrupts again), reads STATUS.LU and
-  // returns the new state if it changed since the last call.
+  // returns the new state if it changed since the last call. STATUS reading all ones (a
+  // removed device) stops the driver as failed: README, Errors.
   std::optional<bool> link_changed() noexcept {
     if (!ready_)
       return std::nullopt;
     Chip::ack_link(r_, cfg_);
-    const bool up = (r_.template read<reg::status>().raw() & bits::status_lu) != 0;
+    const std::uint32_t status = r_.template read<reg::status>().raw();
+    if (status == removed_status) {
+      ++stats_.removals;
+      failed_ = true;
+      ready_ = false;
+    }
+    const bool up = ready_ && (status & bits::status_lu) != 0;
     if (up == link_up_)
       return std::nullopt;
     link_up_ = up;
@@ -332,13 +344,13 @@ public:
   }
 
   // Resets the device (its DMA stops), then releases every buffer and the ring memory; a
-  // waiting receive completes with error::closed at the next poll. A device that does not
+  // waiting receive throws at the next poll (README, Errors). A device that does not
   // reset may still write the buffers it holds: that is fatal (a panic), never a quiet
-  // use after free.
+  // use after free. A removed device is not reset: it is gone from the bus.
   void shutdown() noexcept {
     if (!started_)
       return;
-    if (!reset_device())
+    if (!failed_ && !reset_device())
       panic("e1000: the controller did not reset; its buffers cannot be released");
     release_all();
   }
@@ -349,16 +361,14 @@ public:
     return {this, std::move(l), tok};
   }
 
-  // Takes ownership of `l` (one frame, 1 to max_frame bytes) and queues it. Fails with
-  // closed when the device is not running, message_too_long for a size out of range,
-  // no_buffer_space when the ring is full or the domain cannot map the lease; the lease
-  // is released then.
-  io::result<void> try_transmit(vtr::lease l) noexcept {
+  // Takes ownership of `l` (one frame) and queues it. no_buffer_space when the ring is full
+  // or the domain cannot map the lease, which is released then. Throws: README, Errors.
+  io::outcome<void> try_transmit(vtr::lease l) {
     if (!ready_)
-      return std::unexpected(io::error::closed);
+      io::raise_packet_failure(stop_code());
     reclaim_tx();
-    if (l.size() == 0 || l.size() > max_frame)
-      return std::unexpected(io::error::message_too_long);
+    if (!io::frame_fits(capabilities().mtu, l.bytes()))
+      io::raise_packet_failure(io::error::invalid_argument);
     if (tx_in_flight() + 1 >= txn_) {
       ++stats_.tx_full;
       return std::unexpected(io::error::no_buffer_space);
@@ -394,7 +404,7 @@ public:
         if (!r) // only dropped write-backs: keep waiting
           return true;
       } else if (!w->canceled_) {
-        r = io::completion<std::size_t>{std::unexpected(io::error::closed), std::move(w->l_)};
+        r = io::completion<std::size_t>{std::unexpected(stop_code()), std::move(w->l_)};
       }
       waiter_ = nullptr;
       w->reg_.unregister();
@@ -447,10 +457,12 @@ public:
         static_cast<hook*>(r)->self->canceled_ = true;
       });
     }
-    io::completion<std::size_t> await_resume() noexcept {
+    // Throws: io::raise_packet_failure's kinds for a code that is not a value (README).
+    io::completion<std::size_t> await_resume() {
       if (done_ && !canceled_)
-        return std::move(result_);
-      return {std::unexpected(canceled_ ? io::error::canceled : io::error::closed), std::move(l_)};
+        return io::packet_received(std::move(result_));
+      return io::packet_received(
+          {std::unexpected(canceled_ ? io::error::canceled : d_->stop_code()), std::move(l_)});
     }
 
   private:
@@ -688,8 +700,14 @@ private:
   io::mac_address mac_{};
   bool started_ = false; // the device was reset by init: shutdown resets it again
   bool ready_ = false;
+  bool failed_ = false;     // removed (link_changed saw it) until the next init; ready_ false
   bool discarding_ = false; // inside a frame without EOP: drop through its last descriptor
   bool link_up_ = false;
+
+  // Not ready: io_failure once removed, else closed (shut down, not started).
+  [[nodiscard]] io::error stop_code() const noexcept {
+    return failed_ ? io::error::io_failure : io::error::closed;
+  }
 };
 
 } // namespace vtr::e1000

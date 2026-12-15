@@ -34,6 +34,10 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   methods.
 - A wall clock among the state objects (`web::wall_clock`) gives the server its `Date`
   field; a table without one has no clock code.
+- Error handlers (decision 0105): a state object that is a `web::error_handler` answers a
+  handler's failure in place of the bare 500; the default, `basic_error_page`, is the
+  standard 500 page (HTML or text by Accept, escaped) with the exception and the stack
+  trace of its raise (throw-trace). Opt-in: without one nothing of it is linked.
 - Fetching from another web server by name, for a coroutine handler: resolve, connect,
   one request on a fresh `http` client, the status, Date field and body in the arena, and
   every way it ends a `fetch_status` value.
@@ -45,7 +49,8 @@ API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`
 (`arena`, `query`, `required_query`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
 `vtr/web/results.hpp` (`status`, `status_of`, `result`, `not_found`, ...),
 `vtr/web/negotiate.hpp` (`match_accept`, `accept_weight`, `media_type_of`),
-`vtr/web/handler_task.hpp` (`handler_task`, `awaited_response`).
+`vtr/web/handler_task.hpp` (`handler_task`, `awaited_response`), `vtr/web/errors.hpp`
+(`error_handler`, `basic_error_page`, `symbol_source`, `no_symbols`).
 
 ```cpp
 web::result<todo_view, web::not_found_t> find(store& db, std::uint32_t id);
@@ -122,6 +127,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9110.md`.
   methods.
 - `src/negotiate.cpp`: Accept parsing and media-type comparison.
 - `src/respond.cpp`: status reasons, the response writers, `Allow`, the standard methods.
+- `include/vtr/web/errors.hpp`: `error_handler`, `symbol_source`, `no_symbols`,
+  `basic_error_page`.
+- `src/error_page.cpp`: the default error page (HTML or text, escaping, the trace).
 
 ## Ownership, cancellation, allocation
 
@@ -173,8 +181,12 @@ mark before the route's bindings. A coroutine handler whose frame or arena handl
 arena cannot hold is not run: 500, a value, the arena rewound likewise. What a coroutine
 handler lets escape is kept in its promise until the server's await rethrows it (with
 no suspension between), after the router records its route, so `on_failure` names it
-though other requests ran meanwhile; the server answers 500 before the head. A body
-larger than the response buffer is 500. `basic_fetcher::get` throws nothing of its
+though other requests ran meanwhile; the server answers 500 before the head. A router
+whose state holds an error handler (`errors.hpp`, decision 0105) has `failure_response`,
+which `http` calls after `on_failure` with the response emptied: the handler writes the
+500 (`web::error_page`, the default, shows the exception and the trace of its raise; an
+application's own may log or answer JSON). It is opt-in: without one the 500 is bare and
+nothing of the exception reaches the client. A body larger than the response buffer is 500. `basic_fetcher::get` throws nothing of its
 own: every failure of the lookup, connection or response is a `fetch_status` (item 4.1,
 an outcome the handler branches on); it passes through what its connector throws. There
 is no conversion boundary in this component.
@@ -278,6 +290,11 @@ is no conversion boundary in this component.
   a dropped or half-closed peer stopping its handler, a request pipelined behind one, an
   upstream fetch through the `http` client in the state; Date sent only over a wall
   clock, a served `OPTIONS *` and 501 (10 cases).
+- `web_error_test`: error handlers through `http`'s boundary: the default page's kind,
+  code, domain, escaped what() and named trace as HTML, plain text by Accept, a
+  std::exception and a non-std throw, a line cut at its room, a trace cut at the record's
+  size, a coroutine handler's failure, an application's own handler, a router without one
+  (9 cases).
 - `web_refused_0` to `web_refused_15`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic.
 - `web_match_fuzz`: the router against a reference matcher on 21 routes (an `accepts`
@@ -285,7 +302,8 @@ is no conversion boundary in this component.
   refusal. 300 s, 13.1 million runs, clean, on the 17-route table.
 - `web_footprint`, `web_footprint_unused`, `web_footprint_absent`: the example links
   nothing outside web's closure, no predicate code when the table has none, none of the
-  awaited path when it has no coroutine route, and no static
+  awaited path when it has no coroutine route, none of the error page or throw-trace's
+  capture when its state has no error handler, and no static
   initializer of its own; `http`'s example holds nothing of web.
 - `web_bench_smoke` checks the generated and hand-written dispatchers agree on every
   request.

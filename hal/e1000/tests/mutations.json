@@ -145,5 +145,10 @@
   "to": "",
   "test": "e1000_test",
   "why": "refilled descriptors ordered before RDT"
- }
+ },
+ {"file": "hal/e1000/include/vtr/e1000/nic.hpp", "from": "      ++stats_.removals;\n      failed_ = true;", "to": "      ++stats_.removals;", "test": "e1000_test", "why": "STATUS all ones at link_changed fails the device"},
+ {"file": "hal/e1000/include/vtr/e1000/nic.hpp", "from": "    return failed_ ? io::error::io_failure : io::error::closed;", "to": "    return io::error::closed;", "test": "e1000_test", "why": "a removed device's operations carry io_failure, not closed"},
+ {"file": "hal/e1000/include/vtr/e1000/nic.hpp", "from": "    if (!failed_ && !reset_device())", "to": "    if (!reset_device())", "test": "e1000_test", "why": "shutdown of a removed device skips the reset it cannot answer (else the panic)"},
+ {"file": "hal/e1000/include/vtr/e1000/nic.hpp", "from": "    failed_ = false;", "to": "    (void)0;", "test": "e1000_test", "why": "init clears the failure"},
+ {"file": "hal/e1000/include/vtr/e1000/nic.hpp", "from": "    if (!io::frame_fits(capabilities().mtu, l.bytes()))", "to": "    if (l.size() == 0 || l.size() > capabilities().mtu + 14u)", "test": "e1000_test", "why": "an 802.1Q-tagged frame of the MTU is sent (frame_fits)"}
 ]

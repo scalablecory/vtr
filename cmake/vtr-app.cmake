@@ -1,4 +1,4 @@
-# vtr_app(NAME n SOURCES ... [DEPS ...])
+# vtr_app(NAME n SOURCES ... [DEPS ...] [HOSTS ...] [TRACE_NAMES])
 # An application on a web host (platforms/web-host/README.md): the SOURCES, which include
 # <vtr/web/app.hpp> and define vtr::platform::app_main(), built for the preset in use.
 # - A hosted preset: the Linux process `n` on io_uring (the host's main parses --port),
@@ -9,9 +9,13 @@
 # - Any other platform: nothing (it has no web host).
 # DEPS are the components the SOURCES use beyond web and the host's. HOSTS (default: linux
 # sim uefi) limits the builds to those hosts, for SOURCES that ask for a host option a host
-# does not serve (web::mdns and web::test_services have no Linux part yet).
+# does not serve (web::mdns and web::test_services have no Linux part yet). TRACE_NAMES, for
+# SOURCES that pass web::error_page, links the Linux process with its symbols exported
+# (-rdynamic), so the page's trace names the program's own functions (web_host::
+# hosted_symbols, decision 0105); a twin test that shows them sets ENABLE_EXPORTS on its
+# executable. Without it the program exports nothing of its own.
 function(vtr_app)
-  cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS;HOSTS" ${ARGN})
+  cmake_parse_arguments(A "TRACE_NAMES" "NAME" "SOURCES;DEPS;HOSTS" ${ARGN})
   if(NOT A_HOSTS)
     set(A_HOSTS linux sim uefi)
   endif()
@@ -24,6 +28,9 @@ function(vtr_app)
       vtr_example(NAME ${A_NAME} SOURCES ${A_SOURCES} ${host}/linux/src/main.cpp
         DEPS web http dns uring executor pools random random-linux ${A_DEPS})
       target_include_directories(${A_NAME} PRIVATE ${host}/linux/include ${host}/common/include)
+      if(A_TRACE_NAMES)
+        set_target_properties(${A_NAME} PROPERTIES ENABLE_EXPORTS ON)
+      endif()
     endif()
     if(NOT "sim" IN_LIST A_HOSTS)
       return()

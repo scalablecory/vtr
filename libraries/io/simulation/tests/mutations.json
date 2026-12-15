@@ -153,16 +153,16 @@
  },
  {
   "file": "libraries/io/simulation/src/devices.cpp",
-  "from": "  if (l.size() == 0 || l.size() > std::size_t{capabilities().mtu} + 14)",
-  "to": "  if (l.size() > std::size_t{capabilities().mtu} + 14)",
+  "from": "  if (!io::frame_fits(capabilities().mtu, l.bytes()))",
+  "to": "  if (!io::frame_fits(capabilities().mtu, l.bytes()) && !l.bytes().empty())",
   "test": "simulation_contracts_test",
   "filter": "a frame the port cannot carry",
   "why": "an empty frame throws invalid_argument"
  },
  {
   "file": "libraries/io/simulation/src/devices.cpp",
-  "from": "  if (l.size() == 0 || l.size() > std::size_t{capabilities().mtu} + 14)",
-  "to": "  if (l.size() == 0 || l.size() > std::size_t{capabilities().mtu} + 15)",
+  "from": "  if (!io::frame_fits(capabilities().mtu, l.bytes()))",
+  "to": "  if (l.bytes().empty())",
   "test": "simulation_contracts_test",
   "filter": "a frame the port cannot carry",
   "why": "a frame one byte over the MTU and its Ethernet header throws invalid_argument"
@@ -174,5 +174,6 @@
   "test": "simulation_contracts_test",
   "filter": "a read into a full lease and a write after shutdown",
   "why": "a read into a full lease throws invalid_argument instead of waiting"
- }
+ },
+ {"file": "libraries/io/simulation/include/vtr/net/testing/sim_network.hpp", "from": "      io::raise_packet_failure(io::error::invalid_argument);\n    ++frames_segmented;", "to": "      return std::unexpected(io::error::invalid_argument);\n    ++frames_segmented;", "test": "netstack_tso_test", "filter": "segmentation contract on the simulator's offload port", "why": "the offload port's refusal of a frame it cannot segment throws invalid_argument (the converted segmentation contract)"}
 ]

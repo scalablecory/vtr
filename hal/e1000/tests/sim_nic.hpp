@@ -15,7 +15,9 @@
 //    is longer than the buffer size, EOP on the last) and writes the descriptors back; a
 //    write of TDT sends every descriptor up to it (frames into `sent`) and writes DD back
 //    where RS asks; with VTR_BARRIER_TRACE, a tail that moves with no dma_wmb since the
-//    last one is a violation.
+//    last one is a violation;
+//  - surprise removal (options::removed): STATUS reads all ones and the rings stop; the
+//    other registers still answer (a real removed function answers every read so).
 // Device addresses are host pointers (host_dma). Every DMA the model makes is checked
 // against the mappings the driver holds; a rule the driver breaks is recorded in
 // `violations` (the tests require none).
@@ -126,6 +128,9 @@ public:
     bool queue_never_enables = false; // 82576: RXDCTL/TXDCTL.ENABLE never reads back
     bool cable = true;
     bool record_tx = true; // keep sent frames in `sent` (the benchmark does not)
+    // Surprise removal: STATUS reads all ones (a PCIe read with no device answering), and
+    // the device takes no frame and sends none.
+    bool removed = false;
   };
 
   explicit sim_nic(host_dma& d, options o = options()) : dma_(&d), o_(o) {
@@ -150,7 +155,8 @@ public:
   // --- the wire side ---------------------------------------------------------------------
   // A frame arrives (without FCS). False if the device dropped it.
   bool deliver(std::span<const std::byte> f) {
-    if (!(rctl() & bits::rctl_en) || !link_up() || !rx_queue_enabled() || f.size() < 14) {
+    if (o_.removed || !(rctl() & bits::rctl_en) || !link_up() || !rx_queue_enabled() ||
+        f.size() < 14) {
       ++rx_dropped;
       return false;
     }
@@ -349,7 +355,7 @@ private:
   }
 
   void process_tx() {
-    if (!(reg32(reg::tctl::offset) & bits::tctl_en) || !tx_queue_enabled())
+    if (o_.removed || !(reg32(reg::tctl::offset) & bits::tctl_en) || !tx_queue_enabled())
       return;
     const std::uint32_t n = tdlen() / desc_bytes;
     const std::uint32_t tail = reg32(Chip::tdt::offset);
@@ -589,6 +595,8 @@ private:
     });
     add<reg::status>([](void* c, slot&) noexcept -> std::uint64_t {
       auto& m = self(c);
+      if (m.o_.removed)
+        return 0xffffffffu;
       std::uint32_t v = bits::status_lu * m.lu_;
       if (m.o_.master_never_stops || !(m.reg32(reg::ctrl::offset) & bits::ctrl_gio_master_disable))
         v |= bits::status_gio_master_enable;

@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- 13j E8 Packet devices: `packet.hpp` (`frame_fits`: an 802.1Q or 802.1ad tag adds 4
+  bytes over the MTU and header; `is_packet_outcome`, `raise_packet_failure`,
+  `packet_failures`, `packet_received`, `transmit_failed`). The packet suite's converted
+  cases (`transmit_refuses`, `tagged_frame`, `failed_device_throws`, kinds only) run
+  under `guarded` (moved to `testing/report.hpp`: a throw a case did not expect fails
+  it); the segmentation suite takes a thrown refusal (`segmented_refuses`).
+  `testing/failing.hpp`'s `failing_packet_device`; `testing/thrown.hpp`'s `caught` and
+  `caught_from`; `packet_contract.hpp`'s `receive_caught` for implementations' tests.
 - 13j E8 Block devices: `block.hpp`'s `raise_block_failure` and `block_failures` (a
   device's own codes are `io_failure`); `check_block_write` refuses a write to a read-only
   device with `read_only` (was `unsupported`), before its range. A `slot_awaiter` policy

@@ -518,7 +518,7 @@ io::outcome<void> packet_port::try_transmit(vtr::lease l) {
   auto& w = b_->w();
   if (p_->failed)
     vtr::raise<vtr::io_failure>(io::error::io_failure);
-  if (l.size() == 0 || l.size() > std::size_t{capabilities().mtu} + 14)
+  if (!io::frame_fits(capabilities().mtu, l.bytes()))
     vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
   if (p_->in_flight >= seg->cfg.tx_queue) {
     ++p_->stats.tx_dropped;

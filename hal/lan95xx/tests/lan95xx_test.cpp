@@ -112,9 +112,13 @@ struct fixture {
   static task<void> run_nic(nic_t& n, io::cancel_token t) { co_await n.run(t); }
   void start_run() { start_detached(run_nic(nic, stop.token()), nullptr); }
 
-  // packet contract
+  // packet contract: converted (decision 0096), failures throw and leases go back
   using device_type = nic_t;
+  static constexpr bool throws_failures = true;
   nic_t& device() { return nic; }
+  std::size_t buffers_free() const noexcept { return pool.available(); }
+  // The adapter is unplugged: its transfers fail with not_connected from now on.
+  void fail_device() { hc.detach(); }
   task<void> inject(std::span<const std::byte> f) {
     fn.to_host.emplace_back(f.begin(), f.end());
     co_return;
@@ -131,29 +135,43 @@ struct fixture {
   }
   lease buffer() { return pool.try_acquire(); }
 
-  static task<void> receive_for(exec::executor& ex, nic_t& dev, lease l, time::duration limit,
-                                io::completion<std::size_t>& out) {
+  // One receive within `limit`: its completion, or (its status the code, its lease back in
+  // its pool) what it threw in `out_caught`.
+  static task<void> receive_for(exec::executor& ex, nic_t& dev, lease buffer, time::duration limit,
+                                io::completion<std::size_t>& out, io::testing::caught& out_caught) {
     io::cancel_source src;
     exec::executor::deadline dl(ex, src, ex.now() + limit);
-    out = co_await dev.receive(std::move(l), src.token());
+    out_caught = {};
+    co_await io::testing::receive_caught(dev, std::move(buffer), &out, &out_caught, src.token());
+    if (out_caught.kind != io::testing::thrown::none)
+      out = {std::unexpected(out_caught.code), {}};
   }
   io::completion<std::size_t> receive_now(time::duration limit = time::milliseconds(50)) {
     io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
-    REQUIRE(run(receive_for(ex, nic, pool.try_acquire(), limit, out)));
+    REQUIRE(run(receive_for(ex, nic, pool.try_acquire(), limit, out, thrown)));
     return out;
   }
+  io::testing::caught thrown; // what the last receive_now or send threw
   static usb::testing::bytes frame(std::size_t n, std::uint8_t k) {
     usb::testing::bytes f(n);
     for (std::size_t i = 0; i < n; ++i)
       f[i] = static_cast<std::byte>(k + i);
     return f;
   }
+  // A send: no_buffer_space as a value, or a thrown failure's code (its kind in `thrown`).
   io::result<void> send(std::size_t n, std::uint8_t k, std::uint32_t headroom = 0) {
-    lease l = pool.try_acquire();
-    l.clear(headroom);
+    lease out = pool.try_acquire();
+    out.clear(headroom);
     auto f = frame(n, k);
-    std::memcpy(l.append(static_cast<std::uint32_t>(n)).data(), f.data(), n);
-    return nic.try_transmit(std::move(l));
+    std::memcpy(out.append(static_cast<std::uint32_t>(n)).data(), f.data(), n);
+    return transmit(std::move(out));
+  }
+  io::result<void> transmit(lease out) {
+    io::result<void> r{};
+    thrown = io::testing::caught_from([&] { r = nic.try_transmit(std::move(out)); });
+    if (thrown.kind != io::testing::thrown::none)
+      r = std::unexpected(thrown.code);
+    return r;
   }
 };
 
@@ -433,10 +451,11 @@ TEST_CASE("lan95xx: a lease short of receive_room is refused with invalid_argume
   REQUIRE(f.ok);
   std::array<std::byte, 1024> small{};
   io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
-  REQUIRE(
-      f.run(fixture::receive_for(f.ex, f.nic, lease::borrow(small), time::milliseconds(10), out)));
-  REQUIRE(!out.status.has_value());
-  CHECK(out.status.error() == io::error::invalid_argument);
+  io::testing::caught thrown;
+  REQUIRE(f.run(fixture::receive_for(f.ex, f.nic, lease::borrow(small), time::milliseconds(10), out,
+                                     thrown)));
+  CHECK(thrown ==
+        io::testing::caught{io::testing::thrown::invalid_argument, io::error::invalid_argument});
 }
 
 TEST_CASE("lan95xx: a frame goes out behind its TX command words") {
@@ -485,21 +504,24 @@ TEST_CASE("lan95xx: a send that needs a zero-length packet needs two free slots"
   f.settle();
 }
 
-TEST_CASE("lan95xx: a frame with no room for its command words is message_too_long") {
+TEST_CASE("lan95xx: a frame with no room for its command words throws invalid_argument") {
   fixture f;
   REQUIRE(f.ok);
+  const io::testing::caught refused{io::testing::thrown::invalid_argument,
+                                    io::error::invalid_argument};
+  const auto free_before = f.pool.available();
   std::array<std::byte, 64> mem{};
-  lease l = lease::borrow(std::span(mem).first(60));
-  l.append(60);
-  auto r = f.nic.try_transmit(std::move(l));
-  REQUIRE(!r.has_value());
-  CHECK(r.error() == io::error::message_too_long);
-  CHECK(!f.nic.try_transmit(f.pool.try_acquire()).has_value()); // empty
+  lease cramped = lease::borrow(std::span(mem).first(60));
+  cramped.append(60);
+  CHECK(!f.transmit(std::move(cramped)).has_value());
+  CHECK(f.thrown == refused);
+  CHECK(!f.transmit(f.pool.try_acquire()).has_value()); // empty
+  CHECK(f.thrown == refused);
   lease big = f.pool.try_acquire();
-  big.append(1515);
-  r = f.nic.try_transmit(std::move(big));
-  REQUIRE(!r.has_value());
-  CHECK(r.error() == io::error::message_too_long);
+  big.append(1515); // untagged: one byte past the MTU and header
+  CHECK(!f.transmit(std::move(big)).has_value());
+  CHECK(f.thrown == refused);
+  CHECK_EQ(f.pool.available(), free_before);
 }
 
 TEST_CASE("lan95xx: every slot in flight refuses a send with no_buffer_space") {
@@ -585,14 +607,14 @@ TEST_CASE("lan95xx: a send canceled by stop is not a timeout") {
   CHECK_EQ(f.pool.available(), f.pool.count() - 1); // the scratch lease, kept
 }
 
-TEST_CASE("lan95xx: requests before start are refused with closed") {
+TEST_CASE("lan95xx: requests before start throw state_conflict (closed)") {
   fixture f({}, {}, false);
-  auto r = f.send(60, 1);
-  REQUIRE(!r.has_value());
-  CHECK(r.error() == io::error::closed);
-  auto c = f.receive_now();
-  REQUIRE(!c.status.has_value());
-  CHECK(c.status.error() == io::error::closed);
+  const io::testing::caught closed{io::testing::thrown::state_conflict, io::error::closed};
+  CHECK(!f.send(60, 1).has_value());
+  CHECK(f.thrown == closed);
+  (void)f.receive_now();
+  CHECK(f.thrown == closed);
+  CHECK_EQ(f.pool.available(), f.pool.count());
 }
 
 // --- link ----------------------------------------------------------------------------------
@@ -672,11 +694,11 @@ TEST_CASE("lan95xx: a halted bulk IN is cleared within the receive") {
   CHECK_EQ(f.fn.halts_cleared, 1u);
   CHECK_EQ(f.nic.stats().halts, 1u);
   // A halt whose clear is refused (the control request stalls too) fails the receive with
-  // the clear's error: no loop.
+  // the clear's error, the device's io_failure: no loop.
   f.fn.halted_in = true;
   f.fn.stall_everything = true;
   c = f.receive_now();
-  CHECK(!c.status && c.status.error() == io::error::unsupported);
+  CHECK(f.thrown == io::testing::caught{io::testing::thrown::io_failure, io::error::unsupported});
   CHECK_EQ(f.fn.halts_cleared, 1u);
   f.fn.stall_everything = false;
   f.fn.halted_in = false;
@@ -768,15 +790,16 @@ TEST_CASE("lan95xx: a device gone from the bus stops the driver") {
   REQUIRE(f.ok);
   f.start_run();
   f.hc.detach();
-  auto c = f.receive_now();
-  REQUIRE(!c.status.has_value());
-  CHECK(c.status.error() == io::error::not_connected);
+  const io::testing::caught lost{io::testing::thrown::io_failure, io::error::not_connected};
+  (void)f.receive_now();
+  CHECK(f.thrown == lost);
   CHECK(f.nic.disconnected());
   CHECK(!f.nic.ready());
   CHECK_EQ(f.nic.stats().disconnects, 1u);
-  CHECK(f.send(60, 1).error() == io::error::closed);
-  auto again = f.receive_now();
-  CHECK(!again.status && again.status.error() == io::error::not_connected);
+  CHECK(!f.send(60, 1).has_value());
+  CHECK(f.thrown == lost);
+  (void)f.receive_now();
+  CHECK(f.thrown == lost);
   f.settle(time::milliseconds(300));
   CHECK(f.nic.idle());
   f.hc.attach(&f.fn); // for the fixture's teardown
@@ -790,7 +813,11 @@ task<void> receive_loop(fixture& f, std::uint64_t& frames, std::uint64_t& not_co
                         std::uint64_t& ended) {
   const io::cancel_token stop = f.stop.token();
   while (!stop.requested()) {
-    auto c = co_await f.nic.receive(f.pool.try_acquire(), stop);
+    io::completion<std::size_t> c{std::unexpected(io::error::io_failure), {}};
+    io::testing::caught thrown; // net::receive_loop's rule: a thrown failure is its code
+    co_await io::testing::receive_caught(f.nic, f.pool.try_acquire(), &c, &thrown, stop);
+    if (thrown.kind != io::testing::thrown::none)
+      c.status = std::unexpected(thrown.code);
     if (c.status) {
       ++frames;
       continue;
@@ -865,9 +892,11 @@ TEST_CASE("lan95xx: detach cancels the notification read and returns once all co
   CHECK(f.nic.idle());
   CHECK_EQ(f.hc.running(), 0u);
   CHECK_EQ(f.pool.available(), f.pool.count() - 1); // the scratch lease, kept
-  CHECK(f.send(60, 2).error() == io::error::closed);
-  auto c = f.receive_now();
-  CHECK(!c.status && c.status.error() == io::error::not_connected);
+  const io::testing::caught lost{io::testing::thrown::io_failure, io::error::not_connected};
+  CHECK(!f.send(60, 2).has_value());
+  CHECK(f.thrown == lost);
+  (void)f.receive_now();
+  CHECK(f.thrown == lost);
   f.hc.hang = false;
 }
 

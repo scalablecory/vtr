@@ -215,8 +215,8 @@ public:
   // Copies the frame and frees the lease at once, delivering to every other port after the
   // latency. no_buffer_space (counted in tx_dropped) with tx_queue frames in flight.
   // Throws: invalid_argument (invalid_argument) for an empty frame or one longer than the
-  // MTU and the Ethernet header; io_failure (io_failure) once the port has failed. The
-  // lease is released either way.
+  // MTU and the Ethernet header (and a VLAN tag: io::frame_fits); io_failure (io_failure)
+  // once the port has failed. The lease is released either way.
   io::outcome<void> try_transmit(vtr::lease l);
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept { return {}; }
@@ -242,7 +242,7 @@ private:
 
 // The slot_awaiter policy of packet_port::receive: converted (decision 0096), so only
 // is_outcome's codes are values.
-struct packet_port::recv_ops {
+struct packet_port::recv_ops : io::packet_failures {
   using backend_type = io_backend;
   using table_type = io_backend::table_type;
   using params_type = detail::port_impl*;
@@ -254,7 +254,6 @@ struct packet_port::recv_ops {
   static result_type fail(io::error e, vtr::lease&& buffer) {
     return {std::unexpected(e), std::move(buffer)};
   }
-  static constexpr bool outcome(io::error) noexcept { return false; }
 };
 
 namespace legacy {

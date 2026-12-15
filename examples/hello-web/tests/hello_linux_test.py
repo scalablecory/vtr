@@ -7,7 +7,9 @@ hello_web_https_linux), in an unprivileged network namespace so its ports are it
    Date field (an IMF-fixdate within a minute of now: the host's realtime clock);
 3. with --https CA: the same three, Date included, over HTTPS on 8443 (TLS 1.3, the chain verified to the
    root in CA for vtr.local), from the same table;
-4. SIGTERM: the process exits 0.
+4. GET /fail is 500: hello_web's error page (the failure and its trace by function name),
+   hello_web_https's bare 500 (it does not opt in); then GET / is still served;
+5. SIGTERM: the process exits 0.
 
 /now is not asked: the namespace has no name server.
 
@@ -69,6 +71,27 @@ def get(port, path, tls=None):
         c.close()
 
 
+def check_fail(error_page):
+    """GET /fail on 8080, then GET / on a new connection: why it is wrong, or None. hello_web
+    passes web::error_page: the 500 is the page, its trace naming the raise and the handler
+    (the process exports its symbols). hello_web_https does not: a bare 500."""
+    status, body, _ = get(8080, '/fail')
+    if status != 500:
+        return 'GET /fail: %r, wanted 500' % status
+    if error_page:
+        for part in ('<title>500 Internal Server Error</title>', 'exception: vtr::state_conflict',
+                     'what: closed', 'vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x',
+                     ' fail()+0x'):
+            if part not in body:
+                return 'GET /fail: the page lacks %r:\n%s' % (part, body)
+    elif body:
+        return 'GET /fail: a body %r without the error page' % body[:200]
+    print('hello_linux: GET /fail 500 (%s)' % ('the page' if error_page else 'bare'))
+    if get(8080, '/')[0] != 200:
+        return 'GET / after /fail: not 200'
+    return None
+
+
 def main():
     binary = sys.argv[1]
     tls = None
@@ -106,6 +129,9 @@ def main():
                 if dated:
                     raise RuntimeError('GET %s (%s): %s' % (path, name, dated))
                 print('hello_linux: GET %s %d (%s)' % (path, status, name))
+        fail_problem = check_fail(tls is None)
+        if fail_problem:
+            raise RuntimeError(fail_problem)
         proc.send_signal(signal.SIGTERM)
         code = proc.wait(timeout=10)
         if code != 0:

@@ -8,7 +8,8 @@
 // next mapping: the device's thread running concurrently). The first byte chooses the
 // ring sizes, whether interrupts are wired, the priority queues and whether the interrupt
 // status clears on write. The driver must not crash or read past a buffer, every
-// completed receive must hold the length it reports (at most a buffer), the register
+// completed receive must hold the length it reports (at most a buffer), a refused send
+// throws only invalid_argument and a receive nothing (the transmitter always stops), the register
 // model must see no access the hardware refuses, the device must still take and the
 // driver deliver a frame after the program (liveness; unless forged used bits broke the
 // device's rules), and after shutdown every buffer is back in its pool and every mapping
@@ -74,6 +75,19 @@ struct reader {
   std::uint32_t dword() noexcept { return word() | (std::uint32_t{word()} << 16); }
 };
 
+// Sends a frame of `size` bytes if `pool` has a buffer; a refused size throws
+// invalid_argument (decision 0096), the documented kind, and nothing else may escape.
+void send_any(driver& drv, buffer_pool& pool, std::uint32_t size) {
+  lease out = pool.try_acquire();
+  if (out.empty())
+    return;
+  out.append(size);
+  try {
+    (void)drv.try_transmit(std::move(out));
+  } catch (const invalid_argument&) {
+  }
+}
+
 void run(reader& in, std::uint8_t setup) {
   alignas(64) static std::byte rings[driver::memory_needed(32, 32)];
   static fixed_buffer_pool<2048, 48> rx_pool;
@@ -135,14 +149,9 @@ void run(reader& in, std::uint8_t setup) {
       dev.forge_used((op & 0x10) != 0, in.byte() % ((op & 0x10) ? c.rx_ring : c.tx_ring));
       forged = true;
       break;
-    case 4: { // a frame sent (0 to 1600 bytes: some refused)
-      lease l = tx_pool.try_acquire();
-      if (!l.empty()) {
-        l.append(in.word() % 1601);
-        (void)drv.try_transmit(std::move(l));
-      }
+    case 4: // a frame sent (0 to 1600 bytes: some refused)
+      send_any(drv, tx_pool, in.word() % 1601u);
       break;
-    }
     case 5:
       for (unsigned i = 0, k = in.byte() % 8 + 1; i < k; ++i)
         drv.poll();

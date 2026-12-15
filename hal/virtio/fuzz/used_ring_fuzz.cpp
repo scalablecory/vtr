@@ -6,8 +6,8 @@
 // (VIRTIO_NET_F_MQ with a device of one to four pairs, and a max_virtqueue_pairs forged
 // to 0, 0x8000 or 0xffff: review P9D-9). Sub-operations start the second pair, send
 // frames for the device to segment (HOST_TSO) and make the device need a reset. The driver
-// must not crash, must not hand out a buffer twice, and after shutdown every buffer is
-// back in its pool.
+// must not crash, must throw only the kinds its README's Errors names (caught here), must
+// not hand out a buffer twice, and after shutdown every buffer is back in its pool.
 #include "sim_device.hpp"
 
 #include <cstdint>
@@ -26,18 +26,36 @@ template <class Queue>
 struct receiver {
   Queue* q;
   buffer_pool* pool;
+  bool (*device_ready)(const void*); // whether the device still runs (not stopped)
+  const void* device;
   io::cancel_source stop;
   std::uint64_t frames = 0;
+  [[nodiscard]] bool ready() const { return device_ready(device); }
 };
+template <class Drv>
+bool driver_ready(const void* d) {
+  return static_cast<const Drv*>(d)->ready();
+}
 
+// Receives until stopped. A dropped packet consumed used entries and the receive goes on:
+// one too long is a value (message_too_long), one of only bad entries throws io_failure.
+// The device's stop ends it: io_failure after DEVICE_NEEDS_RESET, state_conflict (closed)
+// after shutdown. Any other kind escapes and crashes the run.
 template <class Queue>
 task<void> receive_loop(receiver<Queue>& r) {
   while (!r.stop.requested()) {
-    auto c = co_await r.q->receive(r.pool->try_acquire(), r.stop.token());
+    io::completion<std::size_t> c{std::unexpected(io::error::canceled), {}};
+    try {
+      c = co_await r.q->receive(r.pool->try_acquire(), r.stop.token());
+    } catch (const vtr::io_failure&) {
+      c.status = std::unexpected(io::error::io_failure);
+    } catch (const vtr::state_conflict&) {
+      co_return;
+    }
     if (!c.status) {
-      // A dropped packet (too long, or only bad entries) consumed used entries: go on.
-      if (c.status.error() == io::error::message_too_long ||
-          c.status.error() == io::error::io_failure)
+      if (c.status.error() == io::error::message_too_long)
+        continue;
+      if (c.status.error() == io::error::io_failure && r.ready())
         continue;
       co_return;
     }
@@ -60,6 +78,22 @@ void tcp_frame(lease& l, std::uint32_t payload) {
   f[23] = std::byte{6};
   f[46] = std::byte{0x50};
   f[47] = std::byte{0x18}; // PSH, ACK
+}
+
+// Sends `frame` (segmented when `segment_size` is not 0). What a transmit throws (decision 0096)
+// is caught here, kind by kind: a frame refused (invalid_argument), a stopped device
+// (state_conflict, closed) or one that failed (io_failure); any other kind crashes the run.
+template <class Queue>
+void transmit(Queue& q, lease frame, std::uint32_t segment_size) {
+  try {
+    if (segment_size != 0)
+      (void)q.try_transmit_segmented(std::move(frame), segment_size);
+    else
+      (void)q.try_transmit(std::move(frame));
+  } catch (const vtr::invalid_argument&) {
+  } catch (const vtr::state_conflict&) {
+  } catch (const vtr::io_failure&) {
+  }
 }
 
 template <unsigned Pairs>
@@ -89,8 +123,8 @@ void run(const std::uint8_t* data, std::size_t size) {
     if (drv.pairs() > Pairs || (Pairs > 1 && (mode & 0x10) && drv.pairs() != 1))
       __builtin_trap(); // a forged pair count is never taken
     queue_t& q0 = drv.queue(0);
-    receiver<queue_t> r{&q0, &pool, {}};
-    receiver<queue_t> r1{&drv.queue(Pairs - 1), &pool, {}};
+    receiver<queue_t> r{&q0, &pool, &driver_ready<drv_t>, &drv, {}};
+    receiver<queue_t> r1{&drv.queue(Pairs - 1), &pool, &driver_ready<drv_t>, &drv, {}};
     bool started1 = false;
     start_detached(receive_loop(r));
     std::byte frame[1600]{};
@@ -124,7 +158,7 @@ void run(const std::uint8_t* data, std::size_t size) {
         lease l = pool.try_acquire();
         if (!l.empty()) {
           l.append(static_cast<std::uint32_t>(14 + a % 1500));
-          (void)q.try_transmit(std::move(l));
+          transmit(q, std::move(l), 0);
         }
         break;
       }
@@ -159,7 +193,7 @@ void run(const std::uint8_t* data, std::size_t size) {
           lease l = pool.try_acquire();
           if (!l.empty()) {
             tcp_frame(l, a % 1900);
-            (void)q.try_transmit_segmented(std::move(l), 1 + b * 8u);
+            transmit(q, std::move(l), 1 + b * 8u);
           }
           break;
         }

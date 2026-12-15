@@ -1,7 +1,8 @@
 # hello-web: the one-screen REST hello world (hello.cpp) on every web host
 # (platforms/web-host): a Linux process on io_uring, a UEFI image, and its simulated twin.
 include(${VTR_ROOT}/cmake/vtr-app.cmake)
-vtr_app(NAME hello_web SOURCES hello.cpp)
+# TRACE_NAMES: hello.cpp passes web::error_page, whose trace names its functions.
+vtr_app(NAME hello_web SOURCES hello.cpp TRACE_NAMES)
 
 if(TARGET hello_web_sim)
   # The twin: hello.cpp on the simulated host, with DNS, an upstream and link faults.
@@ -9,6 +10,8 @@ if(TARGET hello_web_sim)
     DEPS web dns netstack simulation executor pools)
   if(TARGET hello_web_twin)
     target_link_libraries(hello_web_twin PRIVATE hello_web_sim)
+    # Exported symbols: the error page's trace names hello.cpp's functions (decision 0105).
+    set_target_properties(hello_web_twin PROPERTIES ENABLE_EXPORTS ON)
   endif()
 endif()
 
@@ -63,7 +66,15 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
   set(hello_no_mdns --forbid "vtr::mdns::" --forbid "native_mdns")
   set(hello_no_test_services --forbid "serve_bulk" --forbid "bulk_session"
     --forbid "native_test_services" --forbid "tso_pool")
+  # The error page (decision 0105): hello_web passes web::error_page and links the page and
+  # throw-trace's capture (web_footprint_unused holds a table without one to none of them;
+  # hello_web_https and _mdns include hello.cpp, its app_main renamed, so they link it too).
   if(TARGET hello_web)
+    add_test(NAME hello_web_footprint_error_page COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
+      --require "write_error_page" --require "vtr_failure_raised" --require "throw_trace::find")
+    set_tests_properties(hello_web_footprint_error_page PROPERTIES
+      LABELS "footprint;build-target:hello_web" TIMEOUT 60)
     foreach(option tls mdns test_services)
       add_test(NAME hello_web_footprint_no_${option} COMMAND ${Python3_EXECUTABLE}
         ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>

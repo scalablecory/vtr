@@ -21,6 +21,13 @@ host with a wall clock passes it as the last state object (the Linux host's
 `linux_host::realtime_clock`, a `web::wall_clock`), so responses carry Date; the UEFI
 and simulated hosts have none and send no Date.
 
+Each host also names `web::error_page`, the error page an application opts into by
+passing it among its state (decision 0105): on the Linux and simulated hosts over
+`web_host::hosted_symbols`, which names a trace's frames with dladdr (`vtr_app(... TRACE_NAMES)`
+links the Linux program with exported symbols, which only an application passing the page
+asks for: they made hello_web_https's text 940 KB larger; a twin that shows names sets ENABLE_EXPORTS on its
+executable); in the image over `web::no_symbols`, so the trace is addresses.
+
 ### Host options
 
 An application asks the host for more than the table on its HTTP port by passing options
@@ -104,6 +111,8 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/application.hpp`: `application`, `handler_room`,
   `server_config()`.
 - `common/include/vtr/web_host/limits.hpp`: `max_connections`.
+- `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names by
+  dladdr and the demangler (Linux and simulated hosts).
 - `common/include/vtr/web/https.hpp`, `mdns.hpp`, `test_services.hpp`: what an application
   includes to ask for an option (the host's `run` and its part for the option).
 - `common/include/vtr/web_host/options.hpp`: `option_needs`, `web::host_option`,

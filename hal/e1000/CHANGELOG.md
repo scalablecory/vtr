@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- 13j E8 Packet devices (decision 0096): `nic_device` throws its failures
+  (`io::packet_failures`): after `shutdown()` `state_conflict` (`closed`), a refused frame
+  `invalid_argument` (was `message_too_long`); a removed device (STATUS all ones at
+  `link_changed()`, counted in `removals`) stops the driver with `io_failure` until the
+  next init, and `shutdown()` does not reset it. `max_frame` is gone: a sent frame fits
+  `io::frame_fits`, so an 802.1Q-tagged frame of the MTU (1518 bytes) is sent. The model
+  gains `options::removed`; the packet contract's converted cases run on both chips.
 - DMA ordering through `hal/barrier` (decision 0095): the C++ fences (`dmb ish*` on
   AArch64) become outer-shareable `dma_wmb`/`dma_rmb`; the zeroed rings before their
   registers, a transmitted buffer's DD before it is handed on, and the write-backs read

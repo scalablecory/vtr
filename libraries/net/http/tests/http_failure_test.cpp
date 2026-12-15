@@ -49,6 +49,21 @@ struct buffered_thrower {
   }
 };
 
+// buffered_thrower that answers its own failures: what failure_response writes goes out,
+// none of what the handler left before it threw.
+struct answering_thrower : buffered_thrower {
+  int answered = 0;
+  bool emptied = false; // whether failure_response was given an emptied 500
+  void failure_response(const http::request_head& head, const std::exception* what,
+                        http::response& rs) noexcept {
+    ++answered;
+    emptied = rs.status == 500 && rs.body_size() == 0 && rs.content_type != "x/secret";
+    rs.content_type = "text/plain";
+    (void)rs.add_field("X-Failed", head.target);
+    (void)rs.write(what != nullptr ? "failed: std\n" : "failed: other\n");
+  }
+};
+
 // Buffered, with no on_failure: the boundary still answers and counts.
 struct quiet_thrower {
   void operator()(const http::request& rq, http::response& rs) {
@@ -171,6 +186,25 @@ TEST_CASE("http boundary: a buffered handler's throw is a 500 with an empty body
   CHECK_EQ(f.h.log.without_std, 0);
   CHECK(f.h.log.last_target == "/boom");
   CHECK(f.h.log.last_what == vtr::to_string(vtr::errc::exists));
+}
+
+TEST_CASE("http boundary: a handler's failure_response answers its throw, given an emptied "
+          "500, after on_failure, and the connection serves the next request") {
+  fixture_t<answering_thrower> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f, get("/boom") + get("/odd") + std::string(get_fine), &seen)));
+  CHECK_EQ(count(seen.bytes, status_500), 2u);
+  CHECK_EQ(count(seen.bytes, "X-Failed: /boom\r\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "X-Failed: /odd\r\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "failed: std\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "failed: other\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "never sent"), 0u);
+  CHECK_EQ(count(seen.bytes, "X-Leak"), 0u);
+  CHECK(seen.bytes.ends_with("fine"));
+  CHECK(f.h.emptied);
+  CHECK_EQ(f.h.answered, 2);
+  CHECK_EQ(f.h.log.failures, 2);
+  CHECK_EQ(f.stats.handler_failures, 2u);
 }
 
 TEST_CASE("http boundary: a buffered handler throwing a type not derived from std::exception "

@@ -5,7 +5,9 @@ answers example.com with the host's address, where a test HTTP server answers wi
 Date field. In order:
 
 1. boot: the serial console's ready line, its time since power-on recorded (the boot
-   time); GET / is the greeting, GET /items/1 an item, GET /items/9 404;
+   time); GET / is the greeting, GET /items/1 an item, GET /items/9 404; GET /fail is
+   500 (hello_web: the error page, its trace as addresses; the HTTPS and mDNS images: bare),
+   and the image serves the next request on that connection and on a new one;
 2. GET /now: 200 with the upstream's Date, fetched by name through the lease's DNS server;
 3. the upstream stopped: GET /now is 502 (the connection refused);
 4. dnsmasq stopped too: GET /now is 504 (the resolver's server never answers).
@@ -83,6 +85,43 @@ def get(addr, path, tls=None):
         c.close()
 
 
+PAGE_PARTS = ('<title>500 Internal Server Error</title>', 'exception: vtr::state_conflict\n',
+              'what: closed\n', 'trace (the raise first):\n  #0 0x')
+
+
+def check_fail(addr, error_page):
+    """GET /fail then GET /items/0 on one connection, then GET / on a new one: why it is
+    wrong, or None. hello_web passes web::error_page: /fail is the page, its trace as
+    addresses (an image has no symbol table); the HTTPS and mDNS images do not: a bare 500."""
+    c = http.client.HTTPConnection(addr, 80, timeout=20)
+    try:
+        c.request('GET', '/fail', headers={'Host': 'vtr.local'})
+        r = c.getresponse()
+        status, body = r.status, r.read().decode('utf-8', 'replace')
+        c.request('GET', '/items/0', headers={'Host': 'vtr.local'})
+        r = c.getresponse()
+        after = r.status, r.read().decode('utf-8', 'replace')
+    except (OSError, http.client.HTTPException) as e:
+        return 'GET /fail, then /items/0 on its connection: %s' % e
+    finally:
+        c.close()
+    if status != 500:
+        return 'GET /fail: %r, wanted 500' % status
+    if error_page:
+        for part in PAGE_PARTS:
+            if part not in body:
+                return 'GET /fail: the page lacks %r:\n%s' % (part, body)
+    elif body:
+        return 'GET /fail: a body %r without the error page' % body[:200]
+    if after != (200, 'boot'):
+        return 'GET /items/0 after /fail on its connection: %r' % (after,)
+    if get(addr, '/')[0] != 200:
+        return 'GET / on a new connection after /fail: not 200'
+    print('hello_qemu: GET /fail 500 (%s), then served on the same and a new connection' %
+          ('the page' if error_page else 'bare'))
+    return None
+
+
 def output(out):
     out.seek(0)
     return out.read()
@@ -154,6 +193,9 @@ def main():
                     raise RuntimeError('GET %s (%s): %r, wanted %r %r' %
                                        (path, name, got, status, body))
                 print('hello_qemu: GET %s %d (%s)' % (path, status, name))
+        fail_problem = check_fail(addr, tls is None and mdns is None)
+        if fail_problem:
+            raise RuntimeError(fail_problem)
         upstream.shutdown()
         upstream.server_close()
         got = get(addr, '/now')

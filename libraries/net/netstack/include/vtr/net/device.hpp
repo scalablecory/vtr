@@ -9,23 +9,32 @@
 
 namespace vtr::net {
 
+// The stack's transmit hook is noexcept and takes a code (stack::transmit_fn): a device's
+// thrown failure (decision 0096: a refused frame, a failed device) becomes its code here,
+// the frame dropped. This and the receive loops' catch are netstack's conversion boundary
+// for packet devices (README, Errors).
 template <io::packet_device D>
 void attach_device(stack& s, D& d) noexcept {
   s.attach(
-      [](void* ctx, vtr::lease f, [[maybe_unused]] std::uint32_t segment_size) noexcept {
-        if constexpr (io::segmenting_packet_device<D>)
-          if (segment_size != 0)
-            return static_cast<D*>(ctx)->try_transmit_segmented(std::move(f), segment_size);
-        return static_cast<D*>(ctx)->try_transmit(std::move(f));
+      [](void* ctx, vtr::lease f,
+         [[maybe_unused]] std::uint32_t segment_size) noexcept -> io::result<void> {
+        try {
+          if constexpr (io::segmenting_packet_device<D>)
+            if (segment_size != 0)
+              return static_cast<D*>(ctx)->try_transmit_segmented(std::move(f), segment_size);
+          return static_cast<D*>(ctx)->try_transmit(std::move(f));
+        } catch (const vtr::failure& failed) {
+          return std::unexpected(failed.code());
+        }
       },
       &d, d.capabilities());
 }
 
-// Receives frames until canceled or the device is closed (shut down, for example after
-// VirtIO DEVICE_NEEDS_RESET: it gives no more frames). `rx_pool` supplies receive buffers.
-// An empty pool waits 1 ms, doubling to 64 ms while it stays empty; any other receive
-// failure waits out the stack's device backoff (1 ms doubling to 1 s). Neither spins the
-// core: a failure is not a timeout.
+// Receives frames until canceled or the device is closed (shut down by its owner: it gives
+// no more frames). `rx_pool` supplies receive buffers. An empty pool waits 1 ms, doubling to
+// 64 ms while it stays empty; any other receive failure, thrown (a failed device's
+// io_failure) or a value, waits out the stack's device backoff (1 ms doubling to 1 s).
+// Neither spins the core: a failure is not a timeout.
 template <io::packet_device D>
 vtr::task<void> receive_loop(stack& s, D& d, buffer_pool& rx_pool, io::cancel_token t) {
   time::duration pool_wait = detail::rx_retry_delay;
@@ -37,7 +46,12 @@ vtr::task<void> receive_loop(stack& s, D& d, buffer_pool& rx_pool, io::cancel_to
       continue;
     }
     pool_wait = detail::rx_retry_delay;
-    auto c = co_await d.receive(std::move(l), t);
+    io::completion<std::size_t> c{std::unexpected(io::error::io_failure), {}};
+    try {
+      c = co_await d.receive(std::move(l), t);
+    } catch (const vtr::failure& f) { // the device's failure (decision 0096): its code
+      c.status = std::unexpected(f.code());
+    }
     if (!c.status) {
       if (c.status.error() == io::error::canceled || c.status.error() == io::error::closed ||
           t.requested())
@@ -81,9 +95,14 @@ vtr::task<void> steered_receive_loop(stack& s, D& d, buffer_pool& rx_pool, const
       continue;
     }
     pool_wait = detail::rx_retry_delay;
-    auto c = co_await d.receive(std::move(l), t);
-    if (!c.status) {
-      if (c.status.error() == io::error::canceled || c.status.error() == io::error::closed ||
+    io::completion<std::size_t> got{std::unexpected(io::error::io_failure), {}};
+    try {
+      got = co_await d.receive(std::move(l), t);
+    } catch (const vtr::failure& f) { // as receive_loop
+      got.status = std::unexpected(f.code());
+    }
+    if (!got.status) {
+      if (got.status.error() == io::error::canceled || got.status.error() == io::error::closed ||
           t.requested())
         co_return;
       co_await s.device_backoff();
@@ -92,7 +111,7 @@ vtr::task<void> steered_receive_loop(stack& s, D& d, buffer_pool& rx_pool, const
     bool csum_ok = false;
     if constexpr (requires { d.rx_checksum_ok(); })
       csum_ok = d.rx_checksum_ok();
-    const std::span<const std::byte> frame = c.buffer.bytes();
+    const std::span<const std::byte> frame = got.buffer.bytes();
     const steer_result r = steer(fs, frame);
     if (r.to == steer_to::drop) {
       ++stats.dropped;
@@ -109,7 +128,7 @@ vtr::task<void> steered_receive_loop(stack& s, D& d, buffer_pool& rx_pool, const
         if (i != self)
           forward(i, frame, csum_ok);
     }
-    s.input(std::move(c.buffer), csum_ok);
+    s.input(std::move(got.buffer), csum_ok);
   }
 }
 

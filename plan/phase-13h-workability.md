@@ -554,6 +554,15 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             passed before a commit and found 29 problems after).
       - [ ] `fat_test` (80 s at load 20, 42 s quieter) and `gpsdo_test` (48 s) are near
             or past the one-minute limit: split or shrink their scenarios.
+      - [ ] `a64_stack_overflow_qemu` (qemu-aarch64) took 177 s and missed its "vtr panic:
+            unhandled exception" line in a six-preset `ci.sh build-test` under load; alone
+            it passes in 6.2 s. Find what the run waits on under load and bound it.
+      - [ ] `kernel_smp_raspi4b_qemu` (qemu-aarch64-kernel) timed out at 357 s in the
+            same build-test, stuck after "smp: 4 of 4 cores started" with no handoff line;
+            alone it passes in 0.5 s. A run stuck for minutes is not slowness: it looks
+            like a lost wakeup in the cross-core handoff or its doorbell under host load
+            (a core waiting on an event already signalled). Reproduce under load (`stress`
+            beside a loop of runs) and find the race.
       - [ ] `.clang-tidy`'s `HeaderFilterRegex` names `drivers/`, which does not exist,
             so tidy never reports in `hal/` headers: name `hal/` and ratchet the backlog
             it surfaces.
@@ -1073,6 +1082,25 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
           the lister understands;
         - a registry query listing the namespaces a component owns and the header that
           opened each (a forward declaration of `vtr::alloc` once made `http` own it).
+  - [ ] From the 12d error-handler self-review (2026-12-14):
+        - a footprint gate can fail on size (`--max-text`), not only on symbol names, so
+          a change to a shared header that grows every program is caught (the `raise`
+          hook added 1 to 1.6 KB to programs that never opted in, and no gate saw it);
+          the text-delta before and after is `footprint.py diff` above;
+        - `check.py build` takes comma-separated targets, as `check.py test` does;
+        - the web tests' run-loop fixture, now copied four times, is extracted (with
+          12d's run-loop item).
+        The vtr-worker brief: measure what an opted-out program pays while choosing a
+        design, not after it lands.
+  - [ ] From the 13j Packet devices self-review (2026-12-14):
+        - `check.py test` passes a case filter through to a test run inside a network
+          namespace wrapper (the TAP tests);
+        - `check.py lint` runs `mutate.py --check-spec` on the specs of the components a
+          change touches, so a moved `from` line is found before the mutation run;
+        - `ci.sh build-test` reruns a QEMU test that timed out alone and reports a
+          timeout that passes alone as a load timeout, apart from failures;
+        - the caller census before a family conversion is `check.py users NAME` above;
+          the vtr-worker brief for a conversion asks for it first.
   - [ ] Research tooling, from the three research self-reviews of 2026-12-13:
         - tools/research/fetch.py (new): downloads files at a pinned revision and keeps
           a manifest of what was fetched;

@@ -31,7 +31,9 @@
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/web/errors.hpp>
 #include <vtr/web_host/application.hpp>
+#include <vtr/web_host/hosted_symbols.hpp>
 #include <vtr/web_host/options.hpp>
 
 namespace vtr::platform {
@@ -61,6 +63,9 @@ using connector_type =
 
 // What an application's handler names to fetch from another web server (fetch.hpp).
 using fetcher = basic_fetcher<sim_host::connector_type, exec::executor>;
+// The error page an application opts into by passing one among its state (errors.hpp,
+// decision 0105): its trace named by the test process's exported symbols.
+using error_page = basic_error_page<web_host::hosted_symbols>;
 
 namespace sim_host {
 

@@ -60,6 +60,32 @@ be mapped. The reset waits are bounded: a device whose CTRL.RST never clears fai
 with `reset_timeout`, and at shutdown it is fatal (a panic), since its buffers may still
 be written.
 
+### Errors
+
+`nic_device` is converted (decision 0096; `io::packet_device`'s comment,
+`vtr/io/packet.hpp`). A receive throws from its awaiter's `await_resume`, never from
+`poll()`, `link_changed()` or `shutdown()` (all `noexcept`), with the caller's lease back
+in its pool first; `try_transmit` throws before taking the frame, which goes back to its
+pool during unwinding.
+
+- `io_failure` (`io_failure`): every receive and send once the device was removed. A
+  surprise-removed PCIe function answers every read with all ones; `link_changed()` sees
+  STATUS read so (`removals`), stops the driver and reports the link down. `shutdown()`
+  then releases the buffers without resetting the device (it is gone from the bus, so its
+  DMA is too), and the failure holds until the next `init()`. The composition calls
+  `link_changed()` on the link interrupt, which a removed device does not raise: a
+  composition that must notice removal calls it periodically too.
+- `state_conflict` (`closed`): after `shutdown()`, or before `init()`.
+- `invalid_argument` (`invalid_argument`): a frame that is empty or longer than the MTU
+  and header, 4 bytes more with a VLAN tag (`io::frame_fits`).
+
+Values: a received frame's size; `canceled`; `message_too_long` for a frame longer than
+a caller's lease too small to post (dropped, counted in `rx_too_long`: the peer chose its
+length); `no_buffer_space` from a second receive while one waits, and from `try_transmit`
+for a full ring or a lease the DMA domain cannot map. `init()` is not converted: it
+returns `std::expected<void, init_error>`. The callers' conversion boundary is netstack's
+`attach_device` and receive loops (`libraries/net/netstack`, README, Errors).
+
 ## Cancellation
 A canceled receive completes with `error::canceled` at the next `poll()`; its lease is
 returned to the caller. One receive waits at a time: a second while one waits completes
@@ -106,8 +132,9 @@ address 1, bounded waits; a PHY that never answers fails init with `phy_timeout`
 ## Limits and frames
 None allocated. DMA memory for the rings (`memory_needed(rx_ring, tx_ring)`: 16 bytes per
 descriptor, 128-byte aligned) and the receive pool are supplied by the caller. Fixed
-limits: rings of 8 to `max_ring` (256) descriptors, a multiple of 8; frames of 1 to
-`max_frame` (1514) bytes without FCS (no jumbo frames, no VLAN tag insertion); receive
+limits: rings of 8 to `max_ring` (256) descriptors, a multiple of 8; sent frames of 1 to
+1514 bytes without FCS, 1518 with an 802.1Q tag the stack wrote (no jumbo frames, no
+VLAN tag insertion); receive
 buffers of 2048 bytes; register waits bounded by `reset_polls` (one million reads),
 `master_disable_polls`, `mdic_polls` and `queue_enable_polls` (100,000 each). No
 coroutines: receive is an awaiter and takes no frame.
@@ -151,8 +178,8 @@ the 82576's legacy descriptors (QEMU's igb does not model them), MSI and INTx in
   and 82576 datasheets (`tests/sim_nic.hpp`), which record any access or ring rule the
   hardware refuses: init and its every failure, polled mode, the shared packet contract,
   ring wrap and full rings, receive errors and forged write-backs, DMA refusals, small
-  caller leases, the interrupts and link changes, shutdown with buffers in flight, and
-  the PCI probe.
+  caller leases, the interrupts and link changes, shutdown with buffers in flight, a
+  removed device (STATUS all ones), and the PCI probe.
 - `e1000_writeback_fuzz`: a hostile device; every buffer and mapping comes back.
 - QEMU (`kvm-x86_64`): `m1_uefi_e1000e` and `m1_uefi_igb` run the web application with a
   link flap; the simulated twins `m1_sim_e1000e` and `m1_sim_igb` run its link fault

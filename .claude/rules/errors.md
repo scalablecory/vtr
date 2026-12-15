@@ -109,7 +109,9 @@ returns `std::optional`; one that acts on its target throws `state_conflict`
 
 - A service loop (accept, `run`, a connection) catches `vtr::failure` at its top,
   counts it and suspends before retrying: what escapes a detached task panics unless its
-  starter's `detached_hook::on_failure` takes it.
+  starter's `detached_hook::on_failure` takes it. A demo, simulation or test task that
+  drives a device or stream directly is such a loop too: it catches what it drives, or
+  a device failure panics from it (the Packet devices conversion left seven such sites).
 - Cancellation is a value (`canceled` in the completion), never thrown.
 - Nothing is thrown across cores: a cross-core request completes with a value (`errc`
   and detail) and the requester may raise the same kind.

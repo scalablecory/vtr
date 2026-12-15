@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr::raise` calls `vtr_failure_raised` (a weak function, undefined unless throw-trace
+  is linked; decision 0105) just before it throws, so a trace can be captured at the raise.
+
 - `vtr/core/failure.hpp` (decision 0096 items 9 to 11): `vtr::errc` (the I/O codes,
   moved from async-io, which keeps `io::error` as its alias, plus `malformed`,
   `protocol_violation`, `authentication`, `not_found`, `exists`, `not_empty`,

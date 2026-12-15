@@ -25,8 +25,8 @@
  },
  {
   "file": "hal/linux/uring/include/vtr/uring/net.hpp",
-  "from": "    if (s.payload.fd_closed) {",
-  "to": "    if (s.payload.fd_closed && false) {",
+  "from": "  if (s.payload.fd_closed) {",
+  "to": "  if (s.payload.fd_closed && false) {",
   "test": "uring_test",
   "filter": "a closed end's operations throw closed",
   "why": "an operation canceled by its stream's close throws state_conflict (closed), not a canceled value"
@@ -89,5 +89,11 @@
   "why": "SURVIVES, an equivalent mutant: without the check, setsockopt on the closed handle's -1 fails with EBADF, which from_errno maps to closed, so set_ttl throws the same state_conflict (closed); the check only spares the syscall"
  },
  {"file": "hal/linux/uring/include/vtr/uring/block.hpp", "from": "struct block_read_ops : ops_base, io::block_failures {", "to": "struct block_read_ops : ops_base {", "test": "uring_block_test", "why": "block_file's read and write failures throw (decision 0096), with their kinds"},
- {"file": "hal/linux/uring/src/block.cpp", "from": "  } else {\n    vtr::raise<vtr::invalid_argument>(io::error::unsupported);", "to": "  } else {\n    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);", "test": "uring_block_test", "filter": "refuses bad options", "why": "a path that is neither a regular file nor a block device is unsupported"}
+ {"file": "hal/linux/uring/src/block.cpp", "from": "  } else {\n    vtr::raise<vtr::invalid_argument>(io::error::unsupported);", "to": "  } else {\n    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);", "test": "uring_block_test", "filter": "refuses bad options", "why": "a path that is neither a regular file nor a block device is unsupported"},
+ {"file": "hal/linux/uring/src/tap.cpp", "from": "  if (!io::frame_fits(mtu_, frame.bytes()))", "to": "  if (frame.bytes().empty())", "test": "uring_tap_netns", "why": "the plain TAP refuses a frame over the MTU with invalid_argument (the contract's transmit_refuses)"},
+ {"file": "hal/linux/uring/src/tap.cpp", "from": "  if (shared_->failed)\n    vtr::raise<vtr::io_failure>(io::error::io_failure);", "to": "  if (false)\n    vtr::raise<vtr::io_failure>(io::error::io_failure);", "test": "uring_tap_netns", "why": "a failed TAP's try_transmit throws io_failure"},
+ {"file": "hal/linux/uring/src/tap.cpp", "from": "  if (read_failed_device(c))\n    state_->failed = true;\n  return io::packet_received(std::move(c));", "to": "  return io::packet_received(std::move(c));", "test": "uring_tap_netns", "why": "a read that finds the interface gone fails the device"},
+ {"file": "hal/linux/uring/src/tap.cpp", "from": "    sh->failed = sh->failed || interface_gone(res);", "to": "    (void)res;", "test": "uring_tap_netns", "why": "a write that finds the interface gone fails the device"},
+ {"file": "hal/linux/uring/src/tap.cpp", "from": "  if (st.failed)\n    vtr::raise<vtr::io_failure>(io::error::io_failure);", "to": "  if (false)\n    vtr::raise<vtr::io_failure>(io::error::io_failure);", "test": "uring_tap_netns", "why": "a failed segmenting TAP's try_transmit throws io_failure"},
+ {"file": "hal/linux/uring/src/tap.cpp", "from": ": !io::frame_fits(mtu_, f))", "to": ": f.empty())", "test": "uring_tap_netns", "why": "the segmenting TAP refuses an unsegmented frame over the MTU with invalid_argument"}
 ]
