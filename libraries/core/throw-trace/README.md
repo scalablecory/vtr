@@ -76,7 +76,8 @@ record is gone.
   linux-clang (optimized), linux-asan.
 - The example runs, and the footprint gate holds it to throw-trace's closure.
 - Through web: `web_error_test`, `hello_web_twin`, `hello_web_linux`, `hello_web_qemu`.
-- Mutations: `tests/mutations.json`.
+- Mutations: `tests/mutations.json`; three survive by design (the walk's one-lap bound,
+  the null check of a non-failure, the torn-record check that needs a second core).
 
 ## Benchmarks
 None: the capture runs only on a raise, never on a hot path.
