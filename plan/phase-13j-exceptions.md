@@ -76,7 +76,7 @@ What the measurements say, and so what the design must respect:
    - the executor loop and everything an ISR calls.
 
    These are checked by `static_assert(std::is_nothrow_invocable_v<...>)` in the
-   concepts that accept them (13h's D23). An exception escaping a detached task is a
+   concepts that accept them (D23, under "Items"). An exception escaping a detached task is a
    panic with the task's name.
 7. **The freestanding rule changes** from "no exceptions, RTTI" to "exceptions and RTTI
    through the in-tree runtime" (13i retires the heap part). The rule text in `CLAUDE.md`,
@@ -1091,6 +1091,9 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       `tools/interim.py variants` the wording that misses the marker;
       `tools/tests/test_interim.py`, 9 of 9 mutations killed
       (`tools/tests/interim_mutations.json`).
+- [ ] D23 (phase 13j's first boundary): `noexcept` checks for callbacks and handlers, with
+      `static_assert(std::is_nothrow_invocable_v<...>)` in the concepts that accept them,
+      in `io`, `executor`, `timer`, `http` and `http2`.
 - [ ] E9. Library conversion, by layer, each with its gates, CHANGELOG and benchmarks
       before and after:
       - [ ] core and io
@@ -1112,4 +1115,4 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       on and off and with and without the capture (so the model's whole price is in one
       place, 2026-12-14).
 
-13h's D23 (`noexcept` checks) lands before M5 and is this phase's first boundary.
+D23 (`noexcept` checks; moved here from 13h on 2026-12-14) lands before M5 and is this phase's first boundary.

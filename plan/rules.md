@@ -206,8 +206,8 @@ milestones, open findings go into the next phase, hardware is last.
 - **The development process** (the owner, 2026-12-14): work runs as the lead's loop in
   the `merge-worker` skill (section 0): two build-heavy `vtr-worker` agents in worktrees
   with light ones beside, each merged by the lead, each followed by a self-review whose
-  lessons the lead files into the rules, the worker brief, the skills or phase 13h's
-  tool list before the next brief. A change to the process itself is the owner's.
+  lessons the lead files into the rules, the worker brief, the skills or the tool list
+  (`plan/tools.md`) before the next brief. A change to the process itself is the owner's.
 - **Compilers as they are** (the owner, 2026-12-14): no compiler is patched and no
   feature is proposed to a compiler project; designs work with the released toolchains
   the tree uses. A design that needs a compiler change is out of scope.

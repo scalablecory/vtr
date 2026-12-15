@@ -204,7 +204,8 @@ The lead reads only your final message. Make it complete and checkable:
 - the shared index files you edited (READMEs' tables, the registry, `rules.json`), so the
   lead can expect the conflicts;
 - the decision records you added, with their numbers;
-- the upkeep items (`plan/upkeep.md`, phase 13h's D items) your work completes;
+- the upkeep items (`plan/upkeep.md`, `plan/tools.md`, phase 13h's D items) your work
+  completes;
 - open gaps, and anything the lead may hit after merging (a slow test, a size warning, a
   changed shared API);
 - the branch name and its final commit.

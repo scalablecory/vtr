@@ -38,17 +38,17 @@ phase 13h by backlog item).
 | [2026-12-11-audio-model.md](2026-12-11-audio-model.md) | The software-only audio model | 2026-12-11 | 2 (AM-) | 0 |
 | [2026-12-11-conditioning-boundaries.md](2026-12-11-conditioning-boundaries.md) | The conditioning search boundary | 2026-12-11 | 3 (CB-) | 0 |
 | [2026-12-11-eq-profile.md](2026-12-11-eq-profile.md) | The first EQ profile design | 2026-12-11 | 4 (EQ-) | 4: EQ-01 to 04 (phase 13d) |
-| [2026-12-11-gaps/](2026-12-11-gaps/README.md) | Gaps: protocols, radio, io_uring, I/O backends, buffers, streams, parsing, testing | 2026-12-11 | 37 (GAP-) | 36: GAP-5, 6, 8 (phase 10); GAP-3, 4, 16, 27, 35 to 37 (phase 11); GAP-26, 28 to 30 (phase 11b); GAP-31 to 34 (phase 11c); GAP-7 (phase 12); GAP-18, 19 (phase 12b); GAP-11 to 14 (phase 12c); GAP-9, 10 (phase 12d); GAP-1, 2 (phase 13); GAP-17, 21 to 23, 25 (phase 13c); GAP-15, 20 (phase 13g) |
+| [2026-12-11-gaps/](2026-12-11-gaps/README.md) | Gaps: protocols, radio, io_uring, I/O backends, buffers, streams, parsing, testing | 2026-12-11 | 37 (GAP-) | 35: GAP-3 to 5, 16, 27, 35 to 37 (phase 11); GAP-26, 28 to 30 (phase 11b); GAP-31 to 34 (phase 11c); GAP-6, 7, 18, 19 (phase 12b); GAP-11 to 15 (phase 12c); GAP-9, 10 (phase 12d); GAP-1, 2 (phase 13); GAP-17, 21 to 23, 25 (phase 13c); GAP-20 (phase 13g) |
 | [2026-12-11-navigability.md](2026-12-11-navigability.md) | How well an agent finds its way in the code base (7 findings numbered 1 to 7; open: 1, the remaining splits, phase 13h D3 and D7; 4 and 5, `## Files` in phase 13h D17 and the short opening in `plan/upkeep.md`) | 2026-12-11 | unnumbered | not counted |
-| [2026-12-11-p10-crypto-x509.md](2026-12-11-p10-crypto-x509.md) | Phase 10: crypto and x509 | 2026-12-11 | 14 (P10C-) | 1: P10C-12 (phase 10) |
-| [2026-12-11-p10-tls.md](2026-12-11-p10-tls.md) | Phase 10: TLS 1.3, `tls-stream` and HTTPS | 2026-12-11 | 6 (P10T-) | 1: P10T-5 (phase 10) |
+| [2026-12-11-p10-crypto-x509.md](2026-12-11-p10-crypto-x509.md) | Phase 10: crypto and x509 | 2026-12-11 | 14 (P10C-) | 1: P10C-12 (phase 13k) |
+| [2026-12-11-p10-tls.md](2026-12-11-p10-tls.md) | Phase 10: TLS 1.3, `tls-stream` and HTTPS | 2026-12-11 | 6 (P10T-) | 1: P10T-5 (phase 12b) |
 | [2026-12-11-p12-storage.md](2026-12-11-p12-storage.md) | Phase 12: block, virtio-blk, nvme, partition, fat, exfat | 2026-12-11 | 23 (P12S-) | 0 |
 | [2026-12-11-p13-time.md](2026-12-11-p13-time.md) | Phase 13: precision time | 2026-12-11 | 15 (P13T-) | 0 |
 | [2026-12-11-p13b-devices.md](2026-12-11-p13b-devices.md) | Phase 13b: devices and boards | 2026-12-11 | 14 (P13B-) | 6: P13B-2, 3, 5 to 8 (phase 15) |
-| [2026-12-11-p9-apps.md](2026-12-11-p9-apps.md) | Phase 9: DNS, mDNS, DHCP, HTTP | 2026-12-11 | 19 (P9A-) | 1: P9A-16 (phase 10) |
-| [2026-12-11-p9-devices.md](2026-12-11-p9-devices.md) | Phase 9: virtio-net and flow steering | 2026-12-11 | 13 (P9D-) | 1: P9D-13 (phase 10) |
-| [2026-12-11-p9-ipv6.md](2026-12-11-p9-ipv6.md) | Phase 9: IPv6 | 2026-12-11 | 20 (P9V6-) | 1: P9V6-16 (phase 10) |
-| [2026-12-11-p9-rules.md](2026-12-11-p9-rules.md) | Phase 9: the architectural rules across the phase | 2026-12-11 | 18 (P9R-) | 3: P9R-3, 10, 14 (phase 10) |
+| [2026-12-11-p9-apps.md](2026-12-11-p9-apps.md) | Phase 9: DNS, mDNS, DHCP, HTTP | 2026-12-11 | 19 (P9A-) | 1: P9A-16 (phase 12c) |
+| [2026-12-11-p9-devices.md](2026-12-11-p9-devices.md) | Phase 9: virtio-net and flow steering | 2026-12-11 | 13 (P9D-) | 1: P9D-13 (phase 13k) |
+| [2026-12-11-p9-ipv6.md](2026-12-11-p9-ipv6.md) | Phase 9: IPv6 | 2026-12-11 | 20 (P9V6-) | 1: P9V6-16 (phase 12c) |
+| [2026-12-11-p9-rules.md](2026-12-11-p9-rules.md) | Phase 9: the architectural rules across the phase | 2026-12-11 | 18 (P9R-) | 3: P9R-3, 10 (phase 12c); P9R-14 (phase 13k) |
 | [2026-12-11-p9-tcp.md](2026-12-11-p9-tcp.md) | Phase 9: TCP | 2026-12-11 | 12 (P9T-) | 0 |
 | [2026-12-11-section-refactor.md](2026-12-11-section-refactor.md) | Section extraction and transitions in the audio model | 2026-12-11 | 3 (RF-) | 1: RF-03 (not cited) |
 | [2026-12-11-wav-composition.md](2026-12-11-wav-composition.md) | WAV and file-audio composition | 2026-12-11 | unnumbered | not counted |

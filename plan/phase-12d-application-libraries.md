@@ -574,12 +574,8 @@ are the first application that uses phase 12's storage.
         before, 3,072 after (the splitter 1,656, `is_ipv6` 1,069, the character table
         256, `valid_chars` 91); the exact IP-literal check costs about 1.2 KB over a
         characters-only check.
-    - [ ] `m1_uefi_idle` under a minute (67 s; two 30 s counter dumps): a 20 s
-      `dump_period` in one place, `check_idle` taking its window from two dumps'
-      `vtr.uptime_ms` (about 45 s, the claim unchanged); the GEM image's PHY-poll bound
-      follows the same period.
-    - [ ] `m1_sim_week` under a minute (68 s on linux-gcc): shrink or split it (the web
-      router fixes' self-review, 2026-12-14).
+    - `m1_uefi_idle` and `m1_sim_week` under a minute moved to `plan/upkeep.md`'s "Slow
+      and load-sensitive tests" (2026-12-14).
     - [ ] `uri`: `parse_target` built on `split_absolute_target` plus a host parse, so the
       grammar has one implementation (today the fuzz differential holds the two equal);
       when `uri` next changes.
