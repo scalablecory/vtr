@@ -78,15 +78,42 @@ MDNS_READY = r'ready: %s\.local serving HTTP at (\d+) ms since power-on'
 # ipv6_console_line: change both); the SLAAC one is on the lab's prefix.
 SLAAC_LINE = re.compile(r'IPv6 address (fd00:76:74:0:[0-9a-f:]+) at (\d+) ms since power-on')
 # The display's status line: web_host::format_status
-# (platforms/web-host/common/include/vtr/web_host/event_log.hpp): change both.
-#   The run reads it at the end, after the clock was set: the stratum at the last
-#   adjustment (none just after a step), the clock's offset after it, bounded under a
+# (platforms/web-host/common/include/vtr/web_host/status_line.hpp): change both.
+#   The run reads it at the end, after the clock was set: the clock's UTC (the uptime
+#   before), checked against the host's (TimedStatus), the stratum at the last
+#   adjustment, the clock's offset after it, bounded under a
 #   second (chronyd on the host is the only source, so it is near zero: a step's size here
 #   is the bug of showing the adjustment, not the offset), and its age.
 STATUS_LINE = re.compile(
-    r'vtr  192\.168\.100\.\d+  up \d+:[0-5]\d:[0-5]\d  requests (\d+)  '
+    r'vtr  192\.168\.100\.\d+  (?P<utc>[0-2]\d:[0-5]\d:[0-5]\d) UTC  requests (\d+)  '
     r'ntp(?: stratum \d+)?  offset -?(?:\d{1,3} ns|\d{1,3}\.\d{3} (?:us|ms))  '
     r'synced \d+ s ago$')
+# How far the status line's UTC may be behind the host's when read: the paint task's status
+# period (1 s), the console's quiet wait and the screendump.
+STATUS_BEHIND_S = 15
+
+
+class TimedStatus:
+    """STATUS_LINE whose UTC is the host's (chronyd serves the host's clock), at most
+    STATUS_BEHIND_S behind it: what screen_text.check matches the status line with."""
+    pattern = STATUS_LINE.pattern
+
+    def __init__(self):
+        self.problem = None
+
+    def match(self, text):
+        found = STATUS_LINE.match(text)
+        if not found:
+            return None
+        now = time.gmtime()
+        h, m, s = (int(v) for v in found.group('utc').split(':'))
+        behind = (now.tm_hour * 3600 + now.tm_min * 60 + now.tm_sec - (h * 3600 + m * 60 + s)) \
+            % 86400
+        if behind > STATUS_BEHIND_S and behind < 86400 - 2:
+            self.problem = 'the status line\'s %s UTC is %d s behind the host\'s' % (
+                found.group('utc'), behind)
+            return None
+        return found
 NOW_503_LINE = r' W http GET /now HTTP/1\.1 503 '  # wanted when the run saw a 503
 # The event log's lines the run must have put on the console (SGR codes removed); the
 # pool's source is HOST_ADDR, or with --ipv6 HOST_ADDR6 (its AAAA record asked first).
@@ -344,9 +371,14 @@ def check_screen(out, tmp, image, display, save, wanted):
         targets.append(os.path.join(os.environ['VTR_SAVE_SCREEN_DIR'], name))
     for target in targets:
         save_screen(ppm, target)
+    status = TimedStatus()
     if not st.check(before, ppm, out=lambda s: print('hello_qemu: ' + s), console=True,
-                    status=STATUS_LINE):
-        return 'the screendump is not the event log the console shows'
+                    status=status):
+        return status.problem or 'the screendump is not the event log the console shows'
+    # After the clock was set, the console's lines show UTC, as the display's do.
+    if not re.search(r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} I http GET /ntp HTTP/1\.1 200 ', plain,
+                     re.MULTILINE):
+        return 'no GET /ntp line in UTC on the console after the clock was set'
     return None
 
 

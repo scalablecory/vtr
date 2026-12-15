@@ -923,6 +923,14 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the 12g host review fixes self-review (2026-12-15):
+      - `mutate.py --check-spec` reports an entry whose `from` text now lives in another
+        file of the component (a split left entries pointing at the old file);
+      - `footprint.py diff --symbols` hides zero-size renames by default;
+      - `plan.py resolve`: settles a PLAN.md "What's left" conflict (take either side,
+        regenerate, stage);
+      - code: the Linux host warns once when `never_blocking` falls back to a blocking
+        write.
 - [ ] From the tools batch 3 self-review (2026-12-15):
       - `mutate.py --since`: a `cmd` entry that runs `tools/check.py test NAME` takes the
         named test's sources as its inputs, not every path-like word of the command (133

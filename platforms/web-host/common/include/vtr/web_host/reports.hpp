@@ -7,6 +7,7 @@
 //   handshake(server_name, alpn)                a TLS handshake that completed
 //   handshake_failed(has_alert, alert, from_peer)   one that did not
 //   ntp_adjusted(adjustment, offset_s, stratum) the NTP client's adjustment of its clock
+//   ntp_wall_time(unix_ns)                      the clock's UTC just after it (when set)
 //   ntp_association(event, server)              an association's state change or kiss
 //   ntp_pool(event, server)                     a pool source added or replaced
 //   ntp_seeded(seed)                            the clock seeded from the RTC (rtc_seed.hpp)
@@ -46,6 +47,8 @@ struct no_reports {
   template <class... Args>
   void ntp_adjusted(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
+  void ntp_wall_time(const Args&... /*unused*/) const noexcept {}
+  template <class... Args>
   void ntp_association(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
   void ntp_pool(const Args&... /*unused*/) const noexcept {}
@@ -79,6 +82,10 @@ struct events_reports {
   template <class... Args>
   void ntp_adjusted(const Args&... args) const noexcept {
     events->ntp_adjusted(args...);
+  }
+  template <class... Args>
+  void ntp_wall_time(const Args&... args) const noexcept {
+    events->ntp_wall_time(args...);
   }
   template <class... Args>
   void ntp_association(const Args&... args) const noexcept {

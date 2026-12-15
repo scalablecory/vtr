@@ -18,7 +18,12 @@
 // their rows dirty; paint draws the dirty rows (every log row after a scroll) and nothing
 // else. Painting only writes the framebuffer, never reads it (it may be write-combining or
 // uncached, where reads are slow), and the caller decides how often it runs: a log sink
-// coalesces many lines into one paint.
+// coalesces many lines into one paint. A paint is made of passes (paint_pass), each
+// drawing at most paint_pass_pixels pixels (pass_rows() rows, or before the first paint
+// that many rows' pixel lines of background), so a caller on a shared core can yield
+// between passes: how long one holds the core is bounded by the constant, not by the
+// framebuffer's size. Between two passes the screen may show rows from both sides of a
+// scroll; the next passes draw them over.
 //
 // Cells live in storage the caller gives (cells_needed(view) of them): the grid
 // allocates nothing. One core: the grid is not safe to use from two at once, nor from an
@@ -64,6 +69,10 @@ inline constexpr std::uint32_t min_columns = 8, min_rows = 2;
 // The resolution the scale is counted in: a framebuffer s times this size in both
 // directions draws each font pixel as s by s.
 inline constexpr std::uint32_t scale_width = 1280, scale_height = 720;
+// The most pixels one paint pass draws (but one row, when a row holds more): about 0.3 ms
+// of stores at 32 bits a pixel to write-back RAM on the README's machine, at any
+// framebuffer size.
+inline constexpr std::size_t paint_pass_pixels = std::size_t{1} << 17;
 
 // The layout of the grid over `view`; all zero if the view is not valid or holds fewer
 // than min_columns by min_rows cells.
@@ -119,7 +128,8 @@ struct grid_stats {
   std::uint64_t wraps = 0;        // rows begun because a line was longer than a row
   std::uint64_t scrolls = 0;      // rows begun with the log full (the top row dropped)
   std::uint64_t replaced = 0;     // code points drawn as U+FFFD (ill-formed, controls, absent)
-  std::uint64_t paints = 0;       // paint calls that drew anything
+  std::uint64_t paints = 0;       // whole paints: passes that left nothing dirty
+  std::uint64_t passes = 0;       // paint passes that drew anything (background or rows)
   std::uint64_t rows_painted = 0; // rows drawn by them
 };
 
@@ -157,8 +167,24 @@ public:
 
   // Whether a paint would draw anything.
   [[nodiscard]] bool dirty() const noexcept { return !painted_ || dirty_first_ < dirty_end_; }
-  // Draws the dirty rows into the framebuffer (the first paint: the whole view).
+  // Draws the dirty rows into the framebuffer (the first paint: the whole view): passes
+  // until nothing is dirty.
   void paint() noexcept;
+  // Draws one pass (the header comment): before the first paint is done, the background
+  // over the view's next pass_rows() rows of pixel lines (the margins included); then the
+  // topmost pass_rows() dirty rows. Returns dirty(): whether another pass has work.
+  bool paint_pass() noexcept;
+  // Rows one pass draws: as many as paint_pass_pixels holds, at least one.
+  [[nodiscard]] std::uint32_t pass_rows() const noexcept { return pass_rows_; }
+  // Passes that draw the whole view once: every row, or before the first paint, the
+  // background (whose lines include the margins below the last row).
+  [[nodiscard]] std::uint32_t passes_per_screen() const noexcept {
+    const std::uint32_t lines =
+        pass_rows_ * static_cast<std::uint32_t>(font_8x16::height) * layout_.scale;
+    return (view_.height + lines - 1) / lines;
+  }
+  // Whether the first paint (the background, then every row) is done.
+  [[nodiscard]] bool painted() const noexcept { return painted_; }
 
   // The cell at screen row `row` (0: the status line), column `column`; both must be in
   // the layout.
@@ -171,18 +197,20 @@ private:
   void begin_row(std::uint32_t indent) noexcept;
   void put(glyph_id glyph, std::uint8_t colors) noexcept;
   void mark(std::uint32_t first, std::uint32_t end) noexcept;
-  void fill_view() noexcept;
+  void fill_lines(std::uint32_t first, std::uint32_t end) noexcept;
   void paint_row(std::uint32_t row) noexcept;
 
   framebuffer_view view_;
   grid_layout layout_;
   cell* cells_; // layout_.rows rows of layout_.columns: the status line, then the log ring
   std::array<std::uint32_t, palette_size> pixels_{}; // the palette in the view's format
-  std::uint32_t head_ = 0;   // the ring row shown at the top of the log; write moves it
-  std::uint32_t used_ = 0;   // log rows begun so far, at most log_rows(); write grows it
-  std::uint32_t column_ = 0; // where the next character of the open line goes
-  bool line_open_ = false;   // a line has a row: write began it, end_line closes it
-  bool painted_ = false;     // paint has filled the view once
+  std::uint32_t head_ = 0;      // the ring row shown at the top of the log; write moves it
+  std::uint32_t used_ = 0;      // log rows begun so far, at most log_rows(); write grows it
+  std::uint32_t column_ = 0;    // where the next character of the open line goes
+  bool line_open_ = false;      // a line has a row: write began it, end_line closes it
+  bool painted_ = false;        // paint has filled the view once
+  std::uint32_t filled_ = 0;    // pixel lines the first paint's passes have filled so far
+  std::uint32_t pass_rows_ = 1; // pass_rows(): set by the constructor
   std::uint32_t dirty_first_ = 0, dirty_end_ = 0; // screen rows to paint, [first, end)
   grid_stats stats_;
 };

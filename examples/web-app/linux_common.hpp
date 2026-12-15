@@ -93,6 +93,9 @@ inline ::sigset_t stop_signals() {
   return s;
 }
 inline void install_signals() {
+  // A reader of stdout or stderr that goes makes a write fail with EPIPE instead of
+  // ending the server.
+  std::signal(SIGPIPE, SIG_IGN);
   const ::sigset_t s = stop_signals();
   if (::sigprocmask(SIG_BLOCK, &s, nullptr) != 0 ||
       (signal_fd = ::signalfd(-1, &s, SFD_CLOEXEC)) < 0) {

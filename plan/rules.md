@@ -242,6 +242,14 @@ milestones, open findings go into the next phase, hardware is last.
   every protocol and application library that allocates per request or response.
 - **Coroutine frames** (the owner, 2026-12-13): a frame carries no byte buffers or large
   tables; those come from the buffer pool or an arena. Large frames are not encouraged.
+- **Pools do not limit; protocol limits do** (the owner, 2026-12-15): object pools,
+  buffer pools and arenas have no ceiling of their own. Where a growing allocator exists
+  they grow until the system runs out of memory; memory use is bounded at a different
+  layer, by the limits that govern the work (concurrent connections, concurrent streams,
+  maximum header size, body size, flow-control windows), which are configured and
+  enforced by the protocol and server code. No per-protocol fixed cache sized to a guess
+  (HTTP/2's frame cache, 12g (c)). Without a growing allocator a pool holds what memory
+  it was given, and running dry is back-pressure, not a failure.
 
 ## External test evidence
 

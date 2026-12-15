@@ -281,3 +281,76 @@ TEST_CASE("text_grid: malformed text, controls and absent characters draw as U+F
                                  U"e\xfffd");
   CHECK(f.screen.stats().replaced == 5);
 }
+
+namespace {
+// A scroll on `f`'s grid (the log full, then one more line): every log row dirty.
+void scroll(fixture& f) {
+  for (std::uint32_t i = 0; i <= f.screen.log_rows(); ++i)
+    f.screen.write("line\n", attribute{});
+}
+} // namespace
+
+TEST_CASE("text_grid: a paint pass draws at most paint_pass_pixels, at any framebuffer size") {
+  // AAVMF's 800x600, q35's 1024x768, 1920x1080, and 3840x2160 at scale 3.
+  const std::uint32_t sizes[][2] = {{800, 600}, {1024, 768}, {1920, 1080}, {3840, 2160}};
+  for (const auto& size : sizes) {
+    fixture f(size[0], size[1]);
+    const grid_layout& at = f.screen.layout();
+    const std::size_t row_pixels = std::size_t{size[0]} * 16 * at.scale;
+    const std::uint32_t pass = f.screen.pass_rows();
+    CHECK(pass >= 1);
+    CHECK(std::size_t{pass} * row_pixels <= paint_pass_pixels || pass == 1);
+    CHECK((std::size_t{pass} + 1) * row_pixels > paint_pass_pixels); // as many as fit
+    f.screen.paint();                                                // the first paint, in passes
+    REQUIRE(!f.screen.dirty());
+    scroll(f);
+    const std::uint64_t before = f.screen.stats().rows_painted;
+    CHECK(f.screen.paint_pass()); // more to do: the log is more than a pass
+    CHECK_EQ(f.screen.stats().rows_painted - before, std::uint64_t{pass});
+    // The rest, a pass at a time: the log rows, each once.
+    std::uint32_t passes = 1;
+    while (f.screen.paint_pass() && passes < 1000) // bounded
+      ++passes;
+    ++passes; // the last, which returned false
+    CHECK_EQ(f.screen.stats().rows_painted - before, std::uint64_t{f.screen.log_rows()});
+    CHECK_EQ(passes, (f.screen.log_rows() + pass - 1) / pass);
+    CHECK(passes <= f.screen.passes_per_screen());
+  }
+}
+
+TEST_CASE("text_grid: the first paint fills the background a pass at a time, then the rows") {
+  fixture f(1024, 768);
+  const std::uint32_t lines = f.screen.pass_rows() * 16 * f.screen.layout().scale;
+  CHECK(f.screen.paint_pass());
+  CHECK(!f.screen.painted());
+  CHECK_EQ(f.screen.stats().rows_painted, 0u);
+  CHECK_EQ(f.screen.stats().passes, 1u);
+  std::uint32_t passes = 1;
+  while (!f.screen.painted() && passes < 1000) { // bounded
+    CHECK(f.screen.paint_pass());
+    ++passes;
+  }
+  CHECK_EQ(passes, (768 + lines - 1) / lines);
+  CHECK_EQ(passes, f.screen.passes_per_screen());
+  CHECK(f.screen.dirty()); // every row is left to draw
+  f.screen.paint();
+  CHECK_EQ(f.screen.stats().rows_painted, std::uint64_t{f.screen.layout().rows});
+  CHECK_EQ(f.screen.stats().paints, 1u);
+}
+
+TEST_CASE("text_grid: a paint in passes leaves the framebuffer as one paint does") {
+  fixture whole(1024, 768), passes(1024, 768);
+  for (fixture* f : {&whole, &passes}) {
+    f->screen.status("status", attribute{color::bright_white, color::blue});
+    scroll(*f);
+  }
+  whole.screen.paint();
+  while (passes.screen.paint_pass()) {
+    // Between two passes a write marks more rows: they are drawn too.
+    if (passes.screen.stats().passes == 8)
+      passes.screen.write("late\n", attribute{color::red, color::black});
+  }
+  whole.screen.write("late\n", attribute{color::red, color::black});
+  whole.screen.paint();
+  CHECK(whole.pixels == passes.pixels);
+}

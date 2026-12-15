@@ -121,6 +121,17 @@ std::string status_offset(const std::string& line) {
   return line.substr(from + 9, to - from - 9);
 }
 
+// The status line's UTC ("vtr  10.0.0.2  10:20:30 UTC  requests ...") as seconds of the
+// day; -1 when it shows none.
+std::int64_t status_utc_s(const std::string& line) {
+  const auto at = line.find(" UTC  requests ");
+  int hour = 0, minute = 0, second = 0;
+  if (at == std::string::npos || at < 8 ||
+      std::sscanf(line.c_str() + at - 8, "%2d:%2d:%2d", &hour, &minute, &second) != 3)
+    return -1;
+  return (hour * 60 + minute) * 60 + second;
+}
+
 // /now's body ("2026-12-15T10:20:30.123Z\n") as Unix milliseconds; -1 when it is not one.
 std::int64_t unix_ms_of(const std::string& body) {
   int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0, ms = 0;
@@ -219,6 +230,32 @@ constexpr std::initializer_list<ntp_role> four = {ntp_role::answer, ntp_role::an
 
 } // namespace
 
+TEST_CASE("hello-web twin: web::ntp takes a host name and refuses empty, long or hyphen-ended "
+          "labels") {
+  using web_host::pool_name_problem;
+  CHECK(pool_name_problem("pool.ntp.org") == nullptr);
+  CHECK(pool_name_problem("a") == nullptr);
+  CHECK(pool_name_problem("0.de.pool.ntp.org") == nullptr);
+  CHECK(pool_name_problem("time-a.example") == nullptr);
+  const std::string label63(63, 'a');
+  CHECK(pool_name_problem((label63 + ".org").c_str()) == nullptr);
+  CHECK(pool_name_problem((label63 + "a.org").c_str()) != nullptr); // 64 bytes
+  CHECK(pool_name_problem("") != nullptr);
+  CHECK(pool_name_problem("a..b") != nullptr);
+  CHECK(pool_name_problem(".a") != nullptr);
+  CHECK(pool_name_problem("a.") != nullptr);
+  CHECK(pool_name_problem("-a.org") != nullptr);
+  CHECK(pool_name_problem("a-.org") != nullptr);
+  CHECK(pool_name_problem("a.org-") != nullptr);
+  CHECK(pool_name_problem("a_b.org") != nullptr);
+  std::string long_name;
+  for (int i = 0; i < 64; ++i)
+    long_name += "abc.";
+  long_name += "a"; // 257 bytes of valid labels
+  CHECK(pool_name_problem(long_name.c_str()) != nullptr);
+  CHECK(pool_name_problem(long_name.substr(4).c_str()) == nullptr); // 253
+}
+
 TEST_CASE("hello-web twin: the greeting and the items answer, an unknown item is 404") {
   twin t;
   REQUIRE(t.started == 0);
@@ -306,7 +343,11 @@ TEST_CASE("hello-web twin: /now stays 503 while the pool's name does not resolve
   REQUIRE(t.sim.run_until([&] { return t.status().pool.lookup_failures >= 2; }, seconds(300)));
   const auto now = t.request("/now");
   CHECK_EQ(now.code, 503);
-  CHECK(std::stoi(now.field("Retry-After")) >= 1);
+  // Retry-After is the pool's next lookup, two failures into its backoff (min_retry, 64 s,
+  // then 128 s; rounded up to a power of two): not a poll a second.
+  const int retry = std::stoi(now.field("Retry-After"));
+  CHECK(retry >= 64);
+  CHECK(retry <= 128);
   CHECK_EQ(t.status().source_count, 0u);
   // The failed lookups wait min_retry and then twice that: not a spin.
   CHECK(t.script.queries <= 6u);
@@ -493,10 +534,17 @@ TEST_CASE("hello-web twin: the status line shows the NTP state, unsynchronized a
   CHECK(before.ends_with("  requests 0  ntp not synchronized"));
   // The step: the clock's offset after it, under a millisecond (the step's size, the time
   // since the epoch, is in its log line only), and the stratum at once (the step moved the
-  // kept samples with the clock, so the sources are selected in the same instant).
+  // kept samples with the clock, so the sources are selected in the same instant). The
+  // time is the clock's UTC now, the servers' to a second, no longer the uptime.
   REQUIRE(t.synchronize());
   const std::string stepped(t.env.status_line(t.env.status_part, out));
-  CHECK(stepped.find("  requests 0  ntp stratum 2  offset ") != std::string::npos);
+  CHECK(stepped.starts_with("vtr  10.0.0.2  "));
+  CHECK(stepped.find("  up ") == std::string::npos);
+  const std::int64_t shown = status_utc_s(stepped);
+  const std::int64_t servers_s = t.servers_ms() / 1000 % 86'400;
+  CHECK(shown >= 0);
+  CHECK(shown - servers_s <= 1 && servers_s - shown <= 1);
+  CHECK(stepped.find(" UTC  requests 0  ntp stratum 2  offset ") != std::string::npos);
   CHECK(stepped.ends_with("  synced 0 s ago"));
   const std::string offset = status_offset(stepped);
   CHECK(offset.ends_with(" ns") || offset.ends_with(" us"));
@@ -510,6 +558,11 @@ TEST_CASE("hello-web twin: the status line shows the NTP state, unsynchronized a
   const std::string later(t.env.status_line(t.env.status_part, out));
   const std::int64_t age = (t.sim.ex.now() - stepped_at).ns / 1'000'000'000;
   CHECK(later.ends_with("  synced " + std::to_string(age) + " s ago"));
+  // The time counts on with the clock: the servers' still.
+  const std::int64_t later_shown = status_utc_s(later);
+  const std::int64_t later_servers = t.servers_ms() / 1000 % 86'400;
+  CHECK(later_shown - later_servers <= 1 && later_servers - later_shown <= 1);
+  CHECK(later_shown != shown);
   // The next slew: the combined offset, below a second, the stratum, the age.
   REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews > slews_at_step; }, seconds(600)));
   CHECK_EQ(t.request("/").code, 200);
@@ -538,6 +591,25 @@ TEST_CASE("hello-web twin: an RTC two seconds slow seeds the clock; /now waits f
   REQUIRE(now.code == 200);
   const std::int64_t got = unix_ms_of(now.body);
   CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
+}
+
+TEST_CASE("hello-web twin: from the first step /now answers and /ntp says synchronized, with "
+          "the clock's stratum one more than its source's") {
+  for (const std::optional<rtc_reading>& rtc :
+       {std::optional<rtc_reading>{}, std::optional<rtc_reading>(hello_twin::start_unix - 2)}) {
+    twin t(1, {}, four, rtc);
+    REQUIRE(t.synchronize());
+    // The step, before the discipline's first update, gave the clock its system peer's
+    // stratum plus one (the slew that follows in the same instant gives the same).
+    CHECK_EQ(t.env.ntp->stepped_stratum, 2);
+    REQUIRE(t.env.clock != nullptr);
+    const auto wall = t.env.clock->now();
+    REQUIRE(wall.has_value());
+    CHECK_EQ(wall->stratum, 2); // the servers' 1, plus one: never 1, the default status's
+    CHECK_EQ(t.request("/now").code, 200);
+    const auto page = t.request("/ntp");
+    CHECK(page.body.find("synchronized yes  stratum 2  leap 0") != std::string::npos);
+  }
 }
 
 TEST_CASE("hello-web twin: an RTC on the servers' time seeds the clock, and NTP sets it with a "

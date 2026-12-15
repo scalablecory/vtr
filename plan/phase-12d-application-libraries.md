@@ -225,6 +225,26 @@ are the first application that uses phase 12's storage.
     - [ ] `--host uefi-aarch64` is not booted by a test (its command line is unit-tested):
       add `run_serve_uefi` to the `qemu-aarch64` preset once a TCG boot fits its minute.
     - [x] The hello-web example's entry... (done: plan/done/phase-12d-application-libraries.md)
+  - [ ] Responses use prepared heads (the owner, 2026-12-15; decisions 0028 and 0048). Today
+        neither `web` nor the web-host sets a prepared set, so every head is built per
+        request (status digits by a `% 10` loop, the reason phrase looked up, `Server` and
+        `Content-Type` written field by field), on HTTP/1.1 and HTTP/2 alike. The route
+        table is a type and each handler's result type lists every outcome, so the heads
+        are known at compile time:
+    - [ ] per (handler, outcome), a `constexpr` `http::prepare_response` image (status
+          line, `Content-Type`, `Server` when the name is a constant, the host's always
+          fields) and its `http2::prepare_response` HPACK image, one shared image per
+          distinct (status, content type, fields) across the table;
+    - [ ] at run time only what varies: `Date` (formatted once a second and shared),
+          `Content-Length` (through `charconv`), per-request fields such as
+          `Retry-After`, and the body; the built-in refusals (400, 404, 405 with `Allow`
+          for the path's routes, 406, 415, 501) prepared the same way;
+    - [ ] evidence: `http_bench`/`web` benchmark requests per second and bytes written
+          per head before and after, on a quiet machine; `footprint.py diff --symbols` on
+          hello_web and hello_web_https (the read-only images against the head-building
+          code removed); the twin and curl tests unchanged byte for byte on the wire;
+    - [ ] after HTTPS and HTTP/2 are in hello.cpp (12g (f)), since it changes the same
+          server paths.
   - [ ] filters on routes and groups, as a compile-time chain (S to M);
   - [ ] an OpenAPI document generated at compile time from the route types (M, optional);
   - [ ] static files on `fat`, with conditional (RFC 9110 13) and range (RFC 9110 14)

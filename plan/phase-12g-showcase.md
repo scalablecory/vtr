@@ -104,11 +104,15 @@ still proven by a footprint gate.
             returns within the hour after eight more are replaced; don't overwrite an
             entry still inside `hold_out` (the patch's held case). Landed: a full table
             counts `unheld` rather than overwrite a live hold; matrix row 17c `met`.
-      - [ ] NTPR-3: `ntp_service` gives `wall_clock` stratum 1 (the default
+      - [x] NTPR-3: `ntp_service` gives `wall_clock` stratum 1 (the default
             `server_status`) at the first step, before the discipline's first update;
             guard it as the report path does, and fix the comment that blames the step
             for clearing the associations. NTPR-7 (`/ntp` "synchronized no" while `/now`
-            answers until the first slew) is decided with it.
+            answers until the first slew) is decided with it. Landed: before the first
+            update the clock's stratum is the system peer's plus one (none, 16, with no
+            peer); `/ntp`'s "synchronized" line is the clock's, so it says yes exactly
+            while `/now` answers, with the clock's stratum and leap until the system's
+            first update; the Linux test's comment corrected.
       - [x] NTPR-4: a step leaves the filters' times and `event_` on the old time, so
             after the Linux host's first step of years every source reads `unfit` until
             its next reply (an event-log line each): move them with the step. Landed:
@@ -116,14 +120,25 @@ still proven by a footprint gate.
         - [ ] No case kills the mutant that leaves `event_` on the old time: it shows
               only as the frequency correction over a later step's span, which needs a
               learned frequency error before a step (an engine rig case).
-      - [ ] NTPR-5: `/now`'s Retry-After is 1 s while the pool has no source (DNS
+      - [x] NTPR-5: `/now`'s Retry-After is 1 s while the pool has no source (DNS
             failing, backing off to 1024 s): answer the pool's next lookup instead.
+            Landed: `ntp::pool::next_lookup()`, which Retry-After follows with no source.
       - [x] NTPR-6: the snapshot stays synchronized while every source is unreachable
             (`have_peer_` cleared only by a removal or a reply's selection). Landed: the
             system peer is dropped at the request that empties its reach register.
-      - [ ] NTPR-8: `time_status::sources` and `web::ntp::max_servers` agree only by
+      - [x] NTPR-8: `time_status::sources` and `web::ntp::max_servers` agree only by
             value (a `static_assert`); `web::ntp`'s name check accepts empty and 64-byte
-            labels; `/now` and `/ntp` answer 200 empty when the arena is full.
+            labels; `/now` and `/ntp` answer 200 empty when the arena is full. Landed:
+            the `static_assert` in `ntp_service`; `web_host::pool_name_problem` (labels
+            of 1 to 63 letters, digits and inner hyphens, names to 253 bytes); a full
+            arena throws `out_of_space` (500).
+        - [ ] web's `tests/mutations.json` entry #138 (the version-refusal mutant of
+              `detail/invoke.hpp`, `false && (...) ||`) does not build under GCC
+              (`-Werror=parentheses`): parenthesize its `to` and rerun it.
+        - [ ] `platforms/web-host` has no gate (`check.py gate web-host`: no component
+              under the paths it searches), so its headers' README, release and lint
+              checks run only through hello-web's tests: give the host a gate or a
+              `ci.sh inner` entry.
       - [x] NTPR-9: cases for six surviving mutants (`2026-12-15-ntp-mutations.json`):
             the pool's "in a row", `added_at`, two replacements in the ring, a
             snapshot's RATE-floored poll and `kisses`, `unreachable` only after
@@ -226,6 +241,30 @@ still proven by a footprint gate.
         hello_web_https on kvm-x86_64 is 789,504 bytes smaller. Peaks are checked by
         `hello_web_https_twin` (2) and `hello_web_https_linux` under curl (3). http2's
         connection waits for a pair (`http2_pool_test`).
+      - [ ] No fixed cache of frame buffers (the owner, 2026-12-15): HTTP/2 takes its memory
+        from the same pools, buffer pools and arenas as the rest of the server, each
+        where it fits, so it scales with the load instead of reserving a count of
+        16 KiB frames per connection:
+        - frames read and written as leases from the host's shared `pools::buffer_pool`
+          (a frame larger than one buffer is a `buffer::chain`, not a contiguous
+          `SETTINGS_MAX_FRAME_SIZE` buffer), returned as soon as the frame is parsed or
+          sent;
+        - per-connection state (the stream table, HPACK's dynamic tables, flow-control
+          windows) from an `object_pool` of connections, sized with HTTP/1.1's
+          connection budget rather than an h2-only count;
+        - a request's head, body and handler frame in its request arena, as HTTP/1.1's
+          are, released when its stream ends;
+        - growth with load: the pools have no ceiling of their own; where the composition
+          has a growing allocator (the general heap, phase 13i) they grow from it until
+          the system is out of memory and give memory back when idle. What bounds memory
+          is the protocol layer's limits, not the pools: concurrent connections,
+          `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_MAX_HEADER_LIST_SIZE`, the
+          flow-control windows, the body limit (the owner, 2026-12-15). Without a growing
+          allocator a pool is only as large as the memory it was given, and running dry
+          stays back-pressure (a connection or stream waits, it is not refused);
+        - `https_server`'s `h2_buffers`, `h2_connections` and `h2_request_buffers` go;
+          the twin and curl tests check the memory held per idle and per busy
+          connection, and hello_web_https's .bss shrinks by the frame cache.
     - [x] A handler naming a version does not compile: `web`'s parameter check refuses a
       type derived from `http::request` or `http::response` (`web_version_refused_*`),
       and `web_h2_test` serves one table's plain and coroutine routes over HTTP/2.
@@ -352,14 +391,20 @@ still proven by a footprint gate.
                     Neither hello-web image fetches.
       - [x] The adversarial review of `log` and `log-linux` (new-library skill):
         `plan/reviews/2026-12-15-log.md`, repros in its `.patch`.
-        - [ ] LOG-1: the Linux web host does not ignore SIGPIPE, so `hello_web 2>&1 |
+        - [x] LOG-1: the Linux web host does not ignore SIGPIPE, so `hello_web 2>&1 |
               head` kills the server at its next log line (`fd_out`'s EPIPE is never
-              reached); ignore it at start, with a `hello_web_linux` case.
-        - [ ] LOG-2: a stderr nobody reads stops the Linux web server (1,631 requests,
+              reached); ignore it at start, with a `hello_web_linux` case. Landed: both
+              Linux hosts' `install_signals` ignore SIGPIPE; `hello_web_linux` step 11
+              (stderr's reader closed: requests answered, SIGTERM exits 0).
+        - [x] LOG-2: a stderr nobody reads stops the Linux web server (1,631 requests,
               then none): the drain's blocking `write(2)` runs on the server's only
               executor. A console that never blocks the core (an awaited io_uring write,
               or a non-blocking descriptor that drops), and the "the drain, not the call
-              site, waits" lines corrected.
+              site, waits" lines corrected. Landed: `fd_out::never_blocking` (a
+              non-blocking description of its own from `/proc/self/fd`; `send` with
+              `MSG_DONTWAIT` on a socket), dropped lines counted and noted before the next
+              line written; the Linux host's log uses it; `hello_web_linux` step 10 (a
+              one-page pipe nobody reads: 300 requests answered, then the notice).
         - [ ] LOG-3: the images' serial console polls the UART per byte, about 9 ms a
               line and 70 ms a drain batch at 115,200 baud on hardware: state it in the
               hazards now; an interrupt-driven transmit or a byte budget per resumption
@@ -432,15 +477,27 @@ still proven by a footprint gate.
               `tests/mutations.json`, 13 killed and one that survives).
         - [x] Adversarial review of `text-grid` and the GOP path:
               `plan/reviews/2026-12-15-text-grid.md`.
-          - [ ] TG-1: a scroll repaints every pixel in one synchronous `paint()` on the
+          - [x] TG-1: a scroll repaints every pixel in one synchronous `paint()` on the
                 network's core (1.2 ms at 800x600, 1.9 ms at 1024x768, 5.2 ms at
                 1920x1080, 10.7 ms at 3840x2160, once per 50 ms while the log scrolls):
                 bound the rows a pass paints and yield between passes, with a test that
-                bounds one step.
-          - [ ] TG-2: no host calls `set_utc_offset` on the console or the display
+                bounds one step. Landed: `grid::paint_pass` draws at most
+                `paint_pass_pixels` (2^17; one row when a row is more), the first paint's
+                background too; the paint task yields after each pass. Measured with the
+                review's probe (load 7): the longest pass 0.21, 0.22, 0.22, 0.10 and
+                0.18 ms at 800x600, 1024x768, 1920x1080, 2560x1440 s2 and 3840x2160 s3,
+                where the whole repaint is 0.75 to 6.8 ms.
+            - [ ] The text-grid README's Benchmarks still give the whole repaint only:
+                  add the longest pass per framebuffer size, taken on a quiet machine
+                  under the `measure` skill (the numbers above were at load 7).
+          - [x] TG-2: no host calls `set_utc_offset` on the console or the display
                 sink, so lines show uptime after NTP has set the clock: call it on the
                 first adjustment, or drop the promise from `log_sink.hpp` and
-                `console.hpp`.
+                `console.hpp`. Landed: the NTP service reports the clock's UTC after
+                each adjustment (`ntp_wall_time`), the event log sets every sink's
+                offset (console, display), and the status line shows `HH:MM:SS UTC` in
+                place of the uptime; checked by the twin, `hello_web_linux` and
+                `hello_web_qemu`'s screen.
           - [ ] TG-3: AArch64 maps the framebuffer Normal Non-cacheable with no clean
                 and invalidate of lines the firmware wrote through write-back: `DC CIVAC`
                 over the range before the first paint, or the assumption recorded in the

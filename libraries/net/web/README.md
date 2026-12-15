@@ -111,7 +111,7 @@ Standards: RFC 9110 (HTTP semantics: 9.3.2 HEAD, 9.3.7 OPTIONS, 12.5.1 Accept, 1
 Untrusted input: request targets, methods and fields from HTTP clients; fuzzed by
 `web_match_fuzz`.
 Footprint gate: `web_footprint`.
-Compliance matrices (`research/protocols/compliance/`): `rfc9110.md`.
+Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.md`.
 
 ## Files
 - `include/vtr/web/routes.hpp`: `route` and its method aliases, `group`, `routes`,
@@ -210,7 +210,10 @@ whose state holds an error handler (`errors.hpp`, decision 0105) has `failure_re
 which `http` calls after `on_failure` with the response emptied: the handler writes the
 500 (`web::error_page`, the default, shows the exception and the trace of its throw; an
 application's own may log or answer JSON). It is opt-in: without one the 500 is bare and
-nothing of the exception reaches the client. A body larger than the response buffer is 500. `basic_fetcher::get` throws nothing of its
+nothing of the exception reaches the client. A body larger than the response buffer is 500.
+`time_status_page` and the arena form of `format_time` throw `vtr::out_of_space`
+(`errc::no_space`) when the request's arena has no room for their text (the host's
+handler room too small: a 500, not an empty 200). `basic_fetcher::get` throws nothing of its
 own: every failure of the lookup, connection or response is a `fetch_status` (item 4.1,
 an outcome the handler branches on); it passes through what its connector throws. There
 is no conversion boundary in this component.
@@ -294,10 +297,12 @@ is no conversion boundary in this component.
   otherwise, target forms, the Date source (an optional one too), `unavailable`'s 503 and
   Retry-After rounded up to a power of two (36 cases).
 - `web_wall_clock_test`: no time before the first adjustment, a step and a slew over the
-  raw clock, the holdover, the service's hooks, the router's Date over it (5 cases).
+  raw clock, the holdover, the service's hooks, the router's Date over it, a seed from an
+  RTC and its refusals (7 cases).
 - `web_time_page_test`: the time in RFC 3339 form (before 1970, leap days), the status
   page's system lines, columns, replacements and counters, a page cut at a line, the
-  handler in the arena (6 cases).
+  handler in the arena, a full arena thrown as `out_of_space`, "synchronized" from the
+  clock once a step set it (8 cases).
 - `web_bind_test`: each binding, query defaults and refusals (control bytes included),
   `takes_any_bytes`, the arena's rewind, results, response overflow, lambdas,
   controllers, nested groups, derived tables, a handler's throw and `on_failure`,

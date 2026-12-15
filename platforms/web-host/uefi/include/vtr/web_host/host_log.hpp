@@ -6,10 +6,11 @@
 // text grid over it in cells from platform::memory(), and text_grid::log_sink, painted by
 // its task at most once per text_grid::paint_interval, with the status line
 // (web_host::format_status: the address, IPv4 or without one, with web::ipv6, the global
-// IPv6 one; the uptime, the requests served, the last NTP adjustment) refreshed every
-// second. Without a display (none, PixelBltOnly, or an image
-// without the display's entry) the console alone is used, with no error; the console says
-// which: `display: WxH, ...` or `display: none (why)`.
+// IPv6 one; the uptime, UTC once web::ntp's clock is set; the requests served, the last NTP
+// adjustment) refreshed every second. Both sinks print each line's time as UTC once the
+// clock is set (host_events::ntp_wall_time), the uptime since power-on before. Without a display
+// (none, PixelBltOnly, or an image without the display's entry) the console alone is used, with no
+// error; the console says which: `display: WxH, ...` or `display: none (why)`.
 //
 // The part is the set's address and link watcher (the lease and the carrier, logged); the
 // set points the other parts' reports (DNS, NTP, TLS, mDNS) at its events, and serves its
@@ -40,6 +41,11 @@ struct display_out {
   void write(const log::record& rec) noexcept {
     if (sink != nullptr)
       sink->write(rec);
+  }
+  // Lines show UTC from now on (host_events::ntp_wall_time).
+  void set_utc_offset(time::duration utc_minus_monotonic) noexcept {
+    if (sink != nullptr)
+      sink->set_utc_offset(utc_minus_monotonic);
   }
 };
 

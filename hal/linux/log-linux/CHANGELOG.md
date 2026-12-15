@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `fd_out::never_blocking`: a pipe, FIFO or terminal written through a non-blocking
+  description of its own, a socket with `MSG_DONTWAIT | MSG_NOSIGNAL`; `blocks()`.
+  `fd_out` is movable and counts the lines it drops (`dropped_lines()`), writing a notice
+  of them before the next line that goes out.
+
 - A failed write drops the rest of its line, not only of its piece, and a line cut after
   some of it went out is ended (SGR 0 on a terminal, and a newline).
 - Experimental: `fd_out`, the log console's output to a file descriptor (stderr by

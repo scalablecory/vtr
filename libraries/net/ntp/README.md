@@ -74,8 +74,8 @@ pieces (`to_binary_fixed<32>` and `<16>`), as the `ntp-math` branch arranged.
   refused one for the pool's life, any other replaced one for `hold_out`, in a table of
   `Held` entries that a refusal may take from an older hold, and nothing else overwrites
   while live); it looks the name up again when short, at the answer's TTL, and after a failed
-  lookup waits `min_retry` doubling to `max_retry`. The name comes from any `resolve_all`
-  (dns's `named_pool`).
+  lookup waits `min_retry` doubling to `max_retry` (`next_lookup()` says when). The name
+  comes from any `resolve_all` (dns's `named_pool`).
 
 Example: `examples/ntp_example.cpp` (one exchange without a network: a request, a server's reply, the client's offset and delay). `examples/sntp-tool` (top level) queries and serves on io_uring.
 

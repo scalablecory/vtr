@@ -24,6 +24,12 @@ grid::grid(const framebuffer_view& view, std::span<cell> storage)
     vtr::raise<vtr::invalid_argument>(error::storage_too_small);
   for (std::size_t i = 0; i < palette_size; ++i)
     pixels_[i] = view.format.encode(palette[i]);
+  const std::size_t row_pixels =
+      std::size_t{view.width} * font_8x16::height * layout_.scale; // a row's pixel lines
+  const std::size_t rows = paint_pass_pixels / row_pixels;
+  pass_rows_ = rows == 0             ? 1
+               : rows < layout_.rows ? static_cast<std::uint32_t>(rows)
+                                     : layout_.rows;
   const cell blank{space, pack(attribute{})};
   for (std::size_t i = 0; i < cells_needed(view); ++i)
     cells_[i] = blank;
