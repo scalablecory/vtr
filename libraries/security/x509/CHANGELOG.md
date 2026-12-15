@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: a DER writer (`der_writer.hpp`, `der::writer`) and `issue` (`issue.hpp`), which
+  writes one profile, the self-signed TLS server leaf of decision 0108 item 18, with the
+  caller's signer, SubjectPublicKeyInfo (`p256_spki`) and key identifier; `leaf_bound`
+  sizes its buffer. Both throw (decision 0096): `out_of_space`, `invalid_argument`.
+  Fuzzed by `x509_write_fuzz` (write, then parse, every field equal).
+
 - Removed `decode_ecdsa_signature`: nothing outside its tests called it. The verifier
   hands crypto the DER signature, and crypto decodes it strictly.
 - Other implementations' tests (`surveys/x509.md`, 2026-12-13): its 27 gaps closed, each

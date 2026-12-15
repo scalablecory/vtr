@@ -1,0 +1,2 @@
+@ the common name and nothing else in the subjectAltName; the rest is the serial, the key
+identifier, the point and the signature, then two times taken from the remaining octets.

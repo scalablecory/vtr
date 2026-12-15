@@ -1,8 +1,28 @@
 # x509 tests
 
-The evidence behind the Verification summary in `../README.md`. The mutations run so far
-are summarized under "Mutations not in mutations.json" below: no spec of them is in the
-tree.
+The evidence behind the Verification summary in `../README.md`. The reader's and the
+parser's mutations run so far are summarized under "Mutations not in mutations.json"
+below: no spec of them is in the tree. The writer's and `issue`'s are in
+`mutations.json`.
+
+## x509_der_writer_test
+
+Each element type's encoding byte for byte; lengths at 0, 127, 128, 255, 256, 65535 and
+65536, written at once and backpatched by close (the content moved right); nesting; INTEGER
+minimality (leading zeros, a set top bit, zero, 2^64 - 1); the time forms at 1949, 1950,
+2049, 2050, 2400-02-29, 9999 and years 0 and 1, each read back to the same second, and
+`invalid_argument` past them; `out_of_space` for each kind of write one octet short, and
+what a writer holds after it.
+
+## x509_issue_test
+
+An issued leaf parsed field by field (version, serial with its top bit cleared, issuer
+and subject, validity, key, the five extensions and their criticality, the SAN names in
+order, the signature); host-name and address matches; a leaf signed with a generated
+P-256 key verifying under its own key through `x509_crypto::verifier`, cross-checked with
+OpenSSL, and failing on a changed TBS byte; no subjectAltName without names; each refusal
+(`invalid_argument`); `out_of_space` for every buffer shorter than the certificate; and
+`leaf_bound` at most 8 octets over the largest profiles of each shape.
 
 ## x509_der_test
 
@@ -59,6 +79,15 @@ validation time is checked at the suite's commit date.
 `research/protocols/compliance/surveys/x509.md`: the behaviours BoringSSL, rustls-webpki,
 OpenSSL, s2n-tls and Go test, 144 rows, each covered by a test of ours (named
 "(survey N)" where it was added for the survey) or out of scope by decision.
+
+## x509_write_fuzz
+
+Fuzz bytes become a leaf profile (a common name, an LDH host name or raw bytes, up to
+eight addresses, the serial, key identifier, point, signature bytes and two times from
+year 0 to 9999), written by `issue` into a buffer of exactly `leaf_bound`'s size or a
+shorter one, then parsed: every field must equal the profile's. `invalid_argument` must
+come exactly for the profiles the fuzz target independently judges invalid, and
+`out_of_space` only for a shorter buffer. Seeds in `fuzz/corpus/write/`.
 
 ## x509_parse_fuzz, x509_path_fuzz
 
