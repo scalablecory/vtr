@@ -16,6 +16,7 @@ structure the invariants below protect: the core concepts, the layers, the build
 - `PLAN.md` is the roadmap and the source of truth for scope and order; work items are in
   `plan/phase-*.md`, the every-phase rules in `plan/rules.md`. `tools/ci.sh status outer`
   says what a tier has left at this tree.
+- What's left in the plan: `tools/plan.py left [PHASE...] [--milestone M5] [--depth 2]`.
 - M4 is declared (2026-12-13). The owner moved the last-line validation to once M5 is
   done, and that one run stands for both milestones: until then don't run the last line;
   gate work on the inner and outer tiers.

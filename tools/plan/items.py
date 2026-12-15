@@ -50,8 +50,12 @@ def plain(text):
     return ' '.join(text.replace('`', '').replace('**', '').split())
 
 
+LABEL = 12  # a stop this close to the start ends a label (`E3.`, `json:`), not a sentence
+
+
 def first_sentence(text):
-    """text up to its first `.` or `:` outside parentheses that ends a word."""
+    """text up to its first `.` or `:` outside parentheses that ends a word, past a
+    leading label."""
     depth = 0
     for k, ch in enumerate(text):
         if ch == '(':
@@ -59,7 +63,7 @@ def first_sentence(text):
         elif ch == ')':
             depth = max(0, depth - 1)
         elif ch in '.:' and depth == 0 and (k + 1 == len(text) or text[k + 1] == ' '):
-            if not text[:k + 1].endswith(('e.g.', 'i.e.')):
+            if k >= LABEL and not text[:k + 1].endswith(('e.g.', 'i.e.')):
                 return text[:k + 1]
     return text
 

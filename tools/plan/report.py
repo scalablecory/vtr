@@ -98,14 +98,14 @@ def section(root):
         c = P.counts(its)
         total = [a + b for a, b in zip(total, c)]
         note = drift(status, c)
-        body.append('- [%s](%s): %s%s' % (pid, rel, count_text(c), '; ' + note if note else ''))
         shown = [it for it in its if it.has_open()]
+        more = ' (the first %d of %d below)' % (SHOWN, len(shown)) if len(shown) > SHOWN else ''
+        body.append('- [%s](%s): %s%s%s' % (pid, rel, count_text(c), more,
+                                             '; ' + note if note else ''))
         for it in shown[:SHOWN]:
             body.append(item_line(it, '  ', P.one_line(it.text, SECTION_WIDTH),
                                   ('- (ticked) ', '- ')))
-        if len(shown) > SHOWN:
-            body.append('  - and %d more: `tools/plan.py left %s`' % (len(shown) - SHOWN, pid))
-    head = ('%d open phases: %s. Each phase lists its first %d open items (a ticked one '
+    head = ('%d phase files open: %s. Each lists its first %d open items (a ticked one '
             'has open gaps); `tools/plan.py left [PHASE...] [--depth 2]` lists them all.'
             % (len(rows), count_text(total), SHOWN))
     return '\n'.join([head, ''] + body)
