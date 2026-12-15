@@ -91,6 +91,12 @@ every include directory and the project's flags; `--link tcp,netstack` for compi
 libraries). Otherwise it is `plausible`, with the reasoning. Don't report what you could
 not explain from the code. A search harness written for the review (a worst-case
 argument search, a fuzz driver) is kept: it goes into the library's tests or `tools/`.
+Repro test cases go in a `.patch` beside the report, surviving mutants in a
+`-mutations.json` beside it; `mutate.py --check-spec` does not scan `plan/`, so the fix
+moves them into the component's spec. A hosted library or program is also run as
+shipped with its outputs blocked or closed (stderr unread, a reader that exits): that is
+how the log's SIGPIPE death and stall were found. A review brief gives each fork its own
+preset, so their builds don't collide.
 
 ## 4. Report, don't fix
 - The report is a file: `plan/reviews/<date>-<subject>.md`, committed before any fix

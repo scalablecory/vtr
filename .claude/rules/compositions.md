@@ -11,6 +11,11 @@ that may depend on everything. The invariants that bind them most are in `CLAUDE
 every composition has a simulated twin, and secrets and seeds come from entropy (a
 config field for one has no default).
 
+A host's output sink (a log drain, a console) never blocks the executor: its writes are
+non-blocking, dropping and counting when the reader stalls, and a host writing to a pipe
+ignores SIGPIPE. On a single-core host the drain's core runs everything, so a blocked
+`write(2)` stops the server (review LOG-1 and LOG-2).
+
 ## The twin
 
 - A composition's image and its simulated twin share one composition class; the twin
