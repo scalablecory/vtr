@@ -4,6 +4,9 @@
 // error named; an i_ text (RFC 8259 lets a parser choose) gets the choice decision 0109
 // records, named per case. The i_number cases (the reader accepts them all: the grammar
 // holds) are in json_number_test, where the conversion decides.
+#include <cstring>
+#include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vtr/json/number.hpp>
@@ -21,11 +24,15 @@ struct outcome {
 };
 
 // Reads `text` through, decoding every string and member name and converting every
-// number to a double, as a consumer would.
+// number to a double, as a consumer would. The text and each decoding buffer are heap
+// copies of exactly their size, with no terminating NUL, so under ASan a read or write
+// one byte past either is reported.
 template <reader_options Options = reader_options{}>
-outcome read_through(std::string_view text) {
-  basic_reader<Options> r(text);
-  std::string scratch;
+outcome read_through(std::string_view source) {
+  const std::unique_ptr<char[]> copy(new char[source.size()]);
+  if (!source.empty())
+    std::memcpy(copy.get(), source.data(), source.size());
+  basic_reader<Options> r(std::string_view(copy.get(), source.size()));
   for (int steps = 0; steps < 1'000'000; ++steps) {
     const token t = r.next();
     if (t == token::end)
@@ -33,8 +40,8 @@ outcome read_through(std::string_view text) {
     if (t == token::error)
       return {false, *r.failure()};
     if (t == token::key || t == token::string) {
-      scratch.resize(r.text().size());
-      CHECK(r.string_value(scratch).has_value());
+      const std::unique_ptr<char[]> scratch(new char[r.text().size()]);
+      CHECK(r.string_value(std::span<char>(scratch.get(), r.text().size())).has_value());
     }
     if (t == token::number)
       (void)to_double(r.text());

@@ -28,13 +28,16 @@ struct decimal {
   std::uint8_t digits[capacity + shift_slack + 1];
   int nd = 0;
   int dp = 0;
+  // The most digits kept, at most `capacity`: fewer make every shift cheaper and the
+  // value a lower bound of the exact one (to_double.cpp's first attempt).
+  int limit = capacity;
   bool negative = false;
-  // Non-zero digits were dropped past `capacity`: the value is a little over the digits.
+  // Non-zero digits were dropped past `limit`: the value is a little over the digits.
   bool truncated = false;
 
   // Sets the value to the integer `v` (positive).
   void assign(std::uint64_t v) noexcept;
-  // Multiplies by 2^k (k > 0) or divides by 2^-k (k < 0), exactly up to `capacity`.
+  // Multiplies by 2^k (k > 0) or divides by 2^-k (k < 0), exactly up to `limit` digits.
   void shift(int k) noexcept;
   // The integer part, rounded to nearest (ties to even); all ones past 20 digits.
   [[nodiscard]] std::uint64_t rounded_integer() const noexcept;

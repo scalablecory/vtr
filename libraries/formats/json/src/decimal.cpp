@@ -56,12 +56,13 @@ void decimal::right_shift(int k) noexcept {
     acc = acc * 10 + digits[read_at];
   }
   while (acc > 0) {
+    if (write_at == limit) { // a remainder is left: some digit past the limit is not 0
+      truncated = true;
+      break;
+    }
     const std::uint64_t digit = acc >> k;
     acc &= mask;
-    if (write_at < capacity)
-      digits[write_at++] = static_cast<std::uint8_t>(digit);
-    else if (digit > 0)
-      truncated = true;
+    digits[write_at++] = static_cast<std::uint8_t>(digit);
     acc *= 10;
   }
   nd = write_at;
@@ -87,11 +88,11 @@ void decimal::left_shift(int k) noexcept {
   const int added = shift_slack - write_at; // digits more than before
   int count = nd + added;
   std::memmove(digits, digits + write_at, static_cast<std::size_t>(count));
-  if (count > capacity) {
-    for (int i = capacity; i < count; ++i)
+  if (count > limit) {
+    for (int i = limit; i < count; ++i)
       if (digits[i] != 0)
         truncated = true;
-    count = capacity;
+    count = limit;
   }
   nd = count;
   dp += added;

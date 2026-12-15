@@ -19,7 +19,8 @@
 //   limit nesting); one more is `error::too_deep`. One bit of state per level.
 // - `track_path`: keep, per level, the member name or array index of the current value,
 //   so `path()` names where the reader is (an error's location as an RFC 6901 JSON
-//   Pointer: `pointer.hpp`). 16 or 24 bytes per level; without it, none.
+//   Pointer: `pointer.hpp`). A `path_element` per level (a view and an index: 24 bytes
+//   on 64-bit targets, 12 on 32-bit ones); without it, none.
 //
 // Duplicate member names are not detected (RFC 8259 4 leaves them to the application);
 // a binding that maps names to members detects them by marking each member it fills.
@@ -51,6 +52,7 @@ enum class token : std::uint8_t {
   null,
   end,   // the one top-level value was read and only whitespace followed
   error, // the text is not valid JSON: `failure()` says why, `offset()` where
+  none,  // no token yet: `current()` before the first `next()`
 };
 
 // The reader's compile-time options (see the header comment).
@@ -78,13 +80,14 @@ public:
 
   // Reads `text`, which must outlive the reader and every view it returns.
   explicit constexpr basic_reader(std::string_view text) noexcept
-      : begin_(text.data()), pos_(text.data()), end_(text.data() + text.size()) {}
+      : begin_(text.data()), pos_(text.data()), end_(text.data() + text.size()),
+        token_begin_(text.data()) {}
 
   // Reads the next token. After `token::end` or `token::error`, returns it again.
   token next() noexcept;
 
-  // The token `next()` last returned (`token::error` before the first call is not
-  // possible: it is `token::end` only after the text is done).
+  // The token `next()` last returned; `token::none` before the first call (when
+  // `failure()` is empty, `offset()` is 0 and `skip()` reads nothing).
   [[nodiscard]] constexpr token current() const noexcept { return current_; }
 
   // Skips a whole value: after `token::key`, the member's value; after `begin_object` or
@@ -114,7 +117,7 @@ public:
   }
 
   // The byte offset of the current token in the text (of the offending byte after an
-  // error).
+  // error; 0 before the first `next()`).
   [[nodiscard]] constexpr std::size_t offset() const noexcept {
     return static_cast<std::size_t>(token_begin_ - begin_);
   }
@@ -174,7 +177,7 @@ private:
   const char* begin_;
   const char* pos_; // the next byte to read
   const char* end_;
-  const char* token_begin_ = nullptr; // set by every next()
+  const char* token_begin_; // begin_ until the first next(), then set by every next()
   std::string_view text_;
   std::size_t depth_ = 0;
   // One bit per open level: 1 for an object, 0 for an array. Changed by open and close.
@@ -182,9 +185,9 @@ private:
   // Per open level, the current member name or index (track_path only): set when a
   // member name or array element is read, cleared when the level opens.
   [[no_unique_address]] path_storage path_{};
-  token current_ = token::error;
+  token current_ = token::none;
   state state_ = state::value;
-  error failure_ = error::unexpected_end;
+  error failure_ = error::unexpected_end; // meaningful only while current_ is token::error
   bool escaped_ = false;
 };
 

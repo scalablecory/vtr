@@ -15,28 +15,29 @@ are the first application that uses phase 12's storage.
   - [x] An adversarial review of `json` in a fresh session (the `adversarial-review`
         skill): `plan/reviews/2026-12-15-json.md`, repros in its `.patch`, mutants in its
         `-mutations.json`.
-    - [ ] JSR-1: a 5-byte double (`8e307`) takes about 25 µs to read, about 4 µs a byte;
+    - [x] JSR-1: a 5-byte double (`8e307`) takes about 25 µs to read, about 4 µs a byte;
           a 64 KiB body of them 270 ms, five times the README's "about 50 ms": correct
           "Known hazards" and the faster-exact-path item's numbers, add the benchmark case.
-    - [ ] JSR-2: `writer::value` takes a `char`, `char8_t` or `wchar_t` through
+    - [x] JSR-2: `writer::value` takes a `char`, `char8_t` or `wchar_t` through
           `value(double)` and writes its code (`[97,98,99]`): delete the overload for
           character types, before 12g (a)'s binding maps a `char` member.
-    - [ ] JSR-3: before the first `next()` the reader says `token::error` and
+    - [x] JSR-3: before the first `next()` the reader says `token::error` and
           `unexpected_end` for a valid text, and `offset()` subtracts from a null pointer.
-    - [ ] JSR-4: four wrong comments and README lines (the review's table), the
+    - [x] JSR-4: four wrong comments and README lines (the review's table), the
           `track_path` cost per level among them.
-    - [ ] JSR-5: seven surviving mutants (the decimal's `truncated` flags, the exponent's
+    - [x] JSR-5: seven surviving mutants (the decimal's `truncated` flags, the exponent's
           saturation, escapes and UTF-8 cut off by the end of the text, `buffer_sink`'s
           exact bound): apply the patch's cases and move the review's spec entries into
           `tests/mutations.json`.
-    - [ ] JSR-6: a dead store of `need_comma_` in `key()`.
-    - [ ] JSR-7: `json_read_fuzz` never calls `skip()`.
+    - [x] JSR-6: a dead store of `need_comma_` in `key()`.
+    - [x] JSR-7: `json_read_fuzz` never calls `skip()`.
   - [ ] JSONTestSuite's files run as they are, from a checkout outside the tree, with
         the results compared with `json_conformance_test`'s cases (the tests here are
         written from the files' names).
-  - [ ] A double near the ends of the range or subnormal takes 18 to 31 µs to read or
-        write (README, "Known hazards"): a faster exact path (Eisel-Lemire before the big
-        decimal, Ryu-style shortest digits) if a peer's body of such numbers matters.
+  - [ ] A double near the ends of the range or subnormal takes up to 4.4 µs to read
+        (about 0.9 µs a byte, "8e294") and 21 to 31 µs to write (README, "Known
+        hazards"): a faster path (Eisel-Lemire before the decimal, Ryu-style shortest
+        digits) if a peer's body of such numbers matters.
 - [ ] `charconv` (the owner, 2026-12-15): number to and from text as one generic,
       freestanding library, libraries/core/charconv (`vtr::charconv`), so no component
       writes its own. The hosted `std::to_chars`/`std::from_chars` for floating point are

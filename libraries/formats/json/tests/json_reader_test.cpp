@@ -321,3 +321,31 @@ TEST_CASE("json reader: without track_path the reader carries no path storage") 
   CHECK(sizeof(reader) <= 96); // pointers, the token's view, depth, 64 bits of kinds, flags
   CHECK(sizeof(path_reader) >= 64 * sizeof(path_element));
 }
+
+// Each text is a view into a longer buffer whose next bytes would complete what the text
+// cuts off: a reader that looks past the end of its text reads them.
+TEST_CASE("json reader: an escape or UTF-8 sequence cut off by the end of the text is refused") {
+  const auto failure_of = [](std::string_view text) {
+    reader r(text);
+    while (r.next() != token::error && r.current() != token::end) {
+    }
+    return r.failure();
+  };
+  // \x5c is the backslash: escapes written as JSON text, not decoded by C++.
+  const std::string_view surrogate_then_backslash = "\"\x5cud800\x5cx\"";
+  CHECK(failure_of(surrogate_then_backslash.substr(0, 8)) == error::unexpected_end);
+  const std::string_view short_hex = "\"\x5cu1234\"";
+  CHECK(failure_of(short_hex.substr(0, 5)) == error::unexpected_end);
+  const std::string_view euro = "\"\xe2\x82\xac\"";
+  CHECK(failure_of(euro.substr(0, 3)) == error::invalid_utf8);
+}
+
+TEST_CASE("json reader: before the first next() there is no token and no failure") {
+  reader r("[1]");
+  CHECK(r.current() == token::none);
+  CHECK(!r.failure().has_value());
+  CHECK_EQ(r.offset(), std::size_t{0});
+  CHECK(r.skip() == token::none); // reads nothing
+  CHECK(r.next() == token::begin_array);
+  CHECK_EQ(r.offset(), std::size_t{0});
+}
