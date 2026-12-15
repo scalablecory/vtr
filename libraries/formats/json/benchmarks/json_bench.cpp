@@ -104,9 +104,36 @@ BENCHMARK("json: to_double \"0.12345678901234567890\" (exact path)", n) {
     vtr::bench::do_not_optimize(to_double("0.12345678901234567890"));
 }
 
-BENCHMARK("json: to_double \"2.2250738585072011e-308\" (exact path, worst case)", n) {
+BENCHMARK("json: to_double \"2.2250738585072011e-308\" (exact path, smallest normal)", n) {
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(to_double("2.2250738585072011e-308"));
+}
+
+BENCHMARK("json: to_double \"8e307\" (exact path, near the top)", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(to_double("8e307"));
+}
+
+BENCHMARK("json: to_double \"1e-323\" (exact path, subnormal)", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(to_double("1e-323"));
+}
+
+BENCHMARK("json: read a 64 KiB body of 8e307, converting every number", n) {
+  static const std::string body = [] {
+    std::string text = "[8e307";
+    while (text.size() + 7 < 65536)
+      text += ",8e307";
+    return text + "]";
+  }();
+  for (std::uint64_t i = 0; i < n; ++i) {
+    reader r(body);
+    double sum = 0;
+    for (token t = r.next(); t != token::end; t = r.next())
+      if (t == token::number)
+        sum += *to_double(r.text());
+    vtr::bench::do_not_optimize(sum);
+  }
 }
 
 BENCHMARK("reference: strtod \"0.12345678901234567890\"", n) {

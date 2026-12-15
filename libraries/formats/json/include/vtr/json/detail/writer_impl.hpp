@@ -157,8 +157,7 @@ void basic_writer<Sink, Options>::key(std::string_view name) noexcept {
     put(",");
   write_string(name);
   put(":");
-  after_key_ = true;
-  need_comma_ = true;
+  after_key_ = true; // need_comma_ stays: the value's after_value() (or close()) sets it
 }
 
 template <sink Sink, writer_options Options>
