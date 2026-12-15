@@ -7,6 +7,13 @@
 // in WFI and wakes on it, the cause register is read and the line rearmed, so the frames
 // arrive by interrupt. Then a ring's worth of frames goes around twice (the device's
 // receive pointer wraps), and the PHY's ID is printed.
+// Every receive and try_transmit outside the contract's own checks is caught, as a service
+// loop's is (decision 0096 item 16): the failure is printed with its kind and code and the
+// demo ends as failed. Two checks show the catches work on the device: a frame longer than
+// the MTU is refused (invalid_argument), and a receive after shutdown() throws
+// state_conflict (closed).
+#include "catching.hpp"
+
 #include <cstring>
 #include <vtr/cadence/gem.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -31,6 +38,12 @@ fixed_buffer_pool<2048, 64> pool;
 alignas(64) std::byte rings[nic_type::memory_needed(ring, ring)];
 nic_type nic;
 
+// The NIC's receive and try_transmit through catching.hpp's catches.
+bool transmit(lease frame) { return demo::transmit("gem", nic, std::move(frame)); }
+task<io::completion<std::size_t>> receive(lease buffer) {
+  return demo::receive("gem", nic, std::move(buffer));
+}
+
 // The line (level): read and clear the causes, then unmask it; the work is in poll().
 task<void> service(exec::interrupt_source& irq, io::cancel_token stop) {
   while (co_await irq.wait(gem_line, stop)) {
@@ -46,6 +59,9 @@ task<void> deadline(exec::executor& ex, bool& expired, io::cancel_token stop) {
 
 struct fixture {
   using device_type = nic_type;
+  // QEMU's GEM cannot be made to fail: the contract's failed_device_throws runs on the
+  // register model (gem_test).
+  static constexpr bool no_fault_switch = true;
   exec::executor& ex;
   exec::interrupt_source& irq;
   platform::idle_source& idle;
@@ -53,17 +69,18 @@ struct fixture {
   task<void> inject(std::span<const std::byte> f) {
     lease l = pool.try_acquire();
     std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
-    (void)nic.try_transmit(std::move(l)); // looped back by the PHY
+    (void)transmit(std::move(l)); // looped back by the PHY
     co_return;
   }
   task<std::size_t> capture(std::span<std::byte> out) {
-    auto c = co_await nic.receive(pool.try_acquire());
+    auto c = co_await receive(pool.try_acquire());
     if (!c.status)
       co_return 0;
     std::memcpy(out.data(), c.buffer.bytes().data(), *c.status);
     co_return *c.status;
   }
   lease buffer() { return pool.try_acquire(); }
+  std::size_t buffers_free() const noexcept { return pool.available(); }
   bool run(task<void> t) {
     io::cancel_source stop;
     ex.spawn(service(irq, stop.token()));
@@ -90,11 +107,11 @@ task<void> wrap_rings(int& bad) {
     std::memset(s.data(), 0xff, 6);
     for (std::size_t i = 6; i < n; ++i)
       s[i] = static_cast<std::byte>(k + i);
-    if (!nic.try_transmit(std::move(l))) {
+    if (!transmit(std::move(l))) {
       ++bad;
       co_return;
     }
-    auto c = co_await nic.receive(pool.try_acquire());
+    auto c = co_await receive(pool.try_acquire());
     if (!c.status || *c.status != n || c.buffer.bytes()[n - 1] != static_cast<std::byte>(k + n - 1))
       ++bad;
   }
@@ -111,7 +128,7 @@ bool send_marked(unsigned k) {
   auto s = l.append(64);
   std::memset(s.data(), 0xff, 6);
   s[14] = static_cast<std::byte>(k);
-  return nic.try_transmit(std::move(l)).has_value(); // QEMU sends at once
+  return transmit(std::move(l)); // QEMU sends at once
 }
 task<void> fill_ring(int& bad) {
   for (unsigned k = 0; k < overfill; ++k)
@@ -120,7 +137,7 @@ task<void> fill_ring(int& bad) {
       co_return;
     }
   for (unsigned k = 0; k < ring; ++k) {
-    auto c = co_await nic.receive(pool.try_acquire());
+    auto c = co_await receive(pool.try_acquire());
     if (!c.status || c.buffer.bytes()[14] != static_cast<std::byte>(k))
       ++bad;
   }
@@ -128,10 +145,13 @@ task<void> fill_ring(int& bad) {
     ++bad;
     co_return;
   }
-  auto c = co_await nic.receive(pool.try_acquire());
+  auto c = co_await receive(pool.try_acquire());
   if (!c.status || c.buffer.bytes()[14] != std::byte{0xab})
     ++bad;
 }
+
+// After shutdown(): one receive, which must throw (caught by receive()).
+task<void> receive_after_shutdown() { (void)co_await receive(pool.try_acquire()); }
 } // namespace
 
 int vtr::platform::app_main() noexcept {
@@ -181,10 +201,10 @@ int vtr::platform::app_main() noexcept {
                   mac.bytes[2], mac.bytes[3], mac.bytes[4], mac.bytes[5], *addr, id->raw);
 
   platform::idle_source idle;
-  fixture f{ex, irq, idle};
+  fixture cases{ex, irq, idle};
   int failed = 0;
   for (const char* name : io::testing::packet_case_names) {
-    const auto r = io::testing::run_packet_case(f, name);
+    const auto r = io::testing::run_packet_case(cases, name);
     if (r.ok()) {
       platform::print("contract %s: ok\n", name);
     } else {
@@ -193,7 +213,7 @@ int vtr::platform::app_main() noexcept {
     }
   }
   int bad = 0;
-  if (!f.run(wrap_rings(bad)) || bad != 0) {
+  if (!cases.run(wrap_rings(bad)) || bad != 0) {
     platform::print("gem: ring wrap FAILED (%d)\n", bad);
     ++failed;
   } else {
@@ -201,7 +221,7 @@ int vtr::platform::app_main() noexcept {
   }
   bad = 0;
   const auto restarts = nic.stats().rx_restarts;
-  if (!f.run(fill_ring(bad)) || bad != 0 || nic.stats().rx_restarts == restarts) {
+  if (!cases.run(fill_ring(bad)) || bad != 0 || nic.stats().rx_restarts == restarts) {
     platform::print("gem: full ring FAILED (%d bad, %llu restarts)\n", bad,
                     static_cast<unsigned long long>(nic.stats().rx_restarts - restarts));
     ++failed;
@@ -222,8 +242,27 @@ int vtr::platform::app_main() noexcept {
     platform::print("gem: no interrupt taken\n");
     ++failed;
   }
+  using io::testing::thrown;
+  if (demo::device_threw.kind != thrown::none) {
+    ++failed; // printed where it was caught
+    demo::device_threw = {};
+  }
+  // The catches on the device: a frame one byte over the MTU and header is refused.
+  lease too_long = pool.try_acquire();
+  std::memset(too_long.append(nic.capabilities().mtu + 15u).data(), 0xff, 6);
+  const bool refused = !transmit(std::move(too_long)) &&
+                       demo::caught_once(thrown::invalid_argument, vtr::errc::invalid_argument);
   (void)p.set_loopback(false);
   nic.shutdown();
+  // And a receive after shutdown() throws state_conflict (closed).
+  const bool closed = cases.run(receive_after_shutdown()) &&
+                      demo::caught_once(thrown::state_conflict, vtr::errc::closed);
+  if (refused && closed) {
+    platform::print("gem: caught a refused frame and a receive after shutdown\n");
+  } else {
+    platform::print("gem: catches FAILED (refused %d, closed %d)\n", refused, closed);
+    ++failed;
+  }
   if (rx_pool.available() != rx_pool.count() || pool.available() != pool.count()) {
     platform::print("gem: buffers not returned (%u, %u)\n", rx_pool.available(), pool.available());
     ++failed;

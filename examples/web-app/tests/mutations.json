@@ -88,5 +88,12 @@
   "from": "  if (!key_matches_leaf(credentials.chain, *key))",
   "to": "  if (false)",
   "test": "m1_sim_https_key", "expect": "survives",
-  "why": "the server's own refusal is a panic at construction: every composition's credentials reach it already checked (the Linux loader, m1_tls_startup_refused) or compiled in, and no test builds a server over a mismatched key"}
+  "why": "the server's own refusal is a panic at construction: every composition's credentials reach it already checked (the Linux loader, m1_tls_startup_refused) or compiled in, and no test builds a server over a mismatched key"},
+ {"file": "examples/web-app/sim/host.hpp", "from": "    ++failed.sends;", "to": "    (void)failed;", "test": "m1_sim_port", "why": "a frame the port threw for is counted as dropped"},
+ {"file": "examples/web-app/sim/host.hpp", "from": "    ++failed.receives;", "to": "    (void)failed;", "test": "m1_sim_port", "why": "a receive that threw is counted"},
+ {"file": "examples/web-app/sim/host.hpp", "from": "  return code == vtr::errc::canceled || code == vtr::errc::closed;", "to": "  return (void)code, true;", "test": "m1_sim_port", "why": "a receive loop waits out a failed port instead of ending on it"},
+ {"file": "examples/web-app/sim/peers.cpp", "from": "    (void)co_await io::pause_until(n.ex, n.ex.now() + port_retry, stop);", "to": "    (void)n;", "test": "m1_sim_port", "filter": "a failed raw port", "why": "the drain suspends after a failed receive: without it, a spin (the child's alarm)"},
+ {"file": "examples/web-app/sim/board_nic.cpp", "from": "      (void)co_await io::pause_until(*h.ex, h.ex->now() + port_retry, stop);", "to": "      (void)stop;", "test": "m1_sim_port", "filter": "a failed segment port", "why": "the virtio and Intel bridges suspend after a failed receive"},
+ {"file": "examples/web-app/sim/board_gem.cpp", "from": "      (void)co_await io::pause_until(h.own_ex, h.own_ex.now() + port_retry, stop);", "to": "      (void)stop;", "test": "m1_sim_gem_port", "filter": "a failed segment port", "why": "the GEM bridge suspends after a failed receive"},
+ {"file": "examples/web-app/sim/board_rpi.cpp", "from": "      (void)co_await io::pause_until(h.own_ex, h.own_ex.now() + port_retry, stop);", "to": "      (void)stop;", "test": "m1_sim_rpi_3b_port", "filter": "a failed segment port", "why": "the Pi bridge suspends after a failed receive"}
 ]

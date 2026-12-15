@@ -434,12 +434,17 @@ devices, firmware or KVM.
   minute on the GEM (the PHY), 720 on the Pi boards (the ECM device reads the function's
   interrupt endpoint every 100 ms and the supervisor checks it every 250 ms; they fall
   together twice a second).
+- `m1_sim_port` and the boards' `_port`: a segment port that fails
+  (`sim::packet_port::fail()`) under the board's bridge and under the flood's drain; each
+  failed receive is counted and waited out (`port_retry`, so about 100 a second, not a
+  spin, which a forked child's alarm would catch), and each frame sent to it is dropped
+  and counted (`sim/host.hpp`'s `port_failures`).
 - The boards' twins (`m1_sim_e1000e`, `m1_sim_igb`, `m1_sim_gem`, `m1_sim_rpi_3b`,
   `m1_sim_rpi_zero_2w`, `m1_sim_rpi_3b_lan` for the 3B's LAN9514 build; CMake's
   `m1_sim_board`) run what depends on the device path: the
   fault matrix (with the link flap through the board's link path: an interrupt, the
   PHY poll, ECM's notification; no vouched row where the device vouches for no
-  checksum), `/stats` with the board's own groups, `_idle`, the shortages of what the
+  checksum), `/stats` with the board's own groups, `_idle`, `_port`, the shortages of what the
   driver touches (`_exhausted_transmit_buffer`, `_receive_swap`, `_device_transmit_ring`;
   `_device_receive` on the Intel NICs, `_usb_request_pool` on the Pi
   boards with CDC-ECM; the LAN9514 build has neither that nor `_device_transmit_ring`),

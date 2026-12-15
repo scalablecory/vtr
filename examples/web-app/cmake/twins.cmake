@@ -34,6 +34,7 @@ if(TARGET m1_sim)
   m1_sim_props(m1_sim_week "m1;sim;long" 1800)
   add_test(NAME m1_sim_idle COMMAND m1_sim "an idle app wakes")
   m1_sim_props(m1_sim_idle "m1;sim" 60)
+  m1_sim_port_failure(m1_sim)
 endif()
 # The TLS build's twin (here, beside m1_sim, as both use the virtio model): the same app
 # serving HTTP on 80 and HTTPS on 443 under one budget, 40 HTTPS clients beside the 1,000

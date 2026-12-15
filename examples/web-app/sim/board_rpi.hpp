@@ -224,6 +224,7 @@ struct app_host {
   bool& usb_up = c.usb_up;
   bool vouch_all = false;    // ECM vouches for no checksum: unused
   std::uint64_t bridged = 0; // frames from the segment handed to the function
+  port_failures port_failed; // the bridge's sends and receives `port` threw for
 };
 
 // The app's tasks: the bridge from the segment and the image's serve.

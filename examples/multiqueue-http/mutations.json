@@ -1,0 +1,4 @@
+[
+ {"file": "examples/multiqueue-http/sim.cpp", "from": "      ++feed_drops;", "to": "", "test": "mq_http_sim", "filter": "a failed feed drops the frame", "why": "a feed that throws drops the frame, counted, and the distributor goes on"},
+ {"file": "examples/multiqueue-http/sim.cpp", "from": "      ++distributor_failures;", "to": "", "test": "mq_http_sim", "filter": "a failed feed drops the frame", "why": "a receive that throws ends the distributor, counted"}
+]

@@ -470,7 +470,7 @@ task<void> flood(network& n, sim::packet_port& port, buffer_pool& pool, io::ipv4
     if (l.empty())
       return;
     std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
-    (void)port.try_transmit(std::move(l));
+    (void)send_frame(port, std::move(l), as.port);
   };
   for (std::uint32_t tick = 0; !stop.requested(); ++tick) {
     // Spoofed sources in .150 to .249, which nobody answers ARP for.
@@ -509,11 +509,15 @@ task<void> flood(network& n, sim::packet_port& port, buffer_pool& pool, io::ipv4
   }
 }
 
-task<void> drain(sim::packet_port& port, buffer_pool& pool, io::cancel_token stop) {
+task<void> drain(network& n, sim::packet_port& port, buffer_pool& pool, attack_stats& as,
+                 io::cancel_token stop) {
   while (!stop.requested()) {
-    auto r = co_await port.receive(pool.try_acquire(), stop);
-    if (!r.status && r.status.error() == io::error::canceled)
+    auto r = co_await receive_frame(port, pool.try_acquire(), stop, as.port);
+    if (r.status)
+      continue;
+    if (ends_receive_loop(r.status.error()))
       co_return;
+    (void)co_await io::pause_until(n.ex, n.ex.now() + port_retry, stop);
   }
 }
 } // namespace m1_sim

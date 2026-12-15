@@ -838,11 +838,37 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                 - [ ] The segmenting TAP's packet contract skips `tagged_frame` (its
                       capture reads the kernel's virtio_net_hdr socket without the
                       VLAN auxdata the plain TAP's uses).
-                - [ ] Callers that call a converted packet device's `receive` or
+                - [x] Callers that call a converted packet device's `receive` or
                       `try_transmit` directly, without a catch: a device failure now
                       escapes their detached task and panics. Each needs a catch as
                       `.claude/rules/errors.md` ("Coroutines") says: record the failure,
-                      leave the handler, then act.
+                      leave the handler, then act. Done, as listed below: the demos
+                      through `demo/catching.hpp` (QEMU: a refused frame and a refused
+                      receive on USB and xHCI ECM, a refused frame and a receive after
+                      `shutdown()` on the GEM); the web-app twin through `sim/host.hpp`'s
+                      `send_frame`, `receive_frame` and `port_failures` (the boards'
+                      bridges too, which the list missed: `m1_sim_port` and each board's
+                      `_port`); `mq_http_sim`'s "a failed feed drops the frame";
+                      `tcp_differential`'s "a failed native port ends the capture".
+                      Mutations in `examples/web-app/tests/mutations.json`,
+                      `examples/multiqueue-http/mutations.json`,
+                      `tests/interoperability/mutations.json` and
+                      `platforms/aarch64-kernel/tests/mutations.json`.
+                - [ ] The demos' device failures (a failed GEM, a detached USB
+                      function) cannot be caused on QEMU: the catches' failure paths
+                      run there only for refusals and `closed`. The hal tests'
+                      `fail_device()` cases cover the devices' throws.
+                - [ ] The simulated `packet_port` has no `closed` state, so the twin's
+                      receive loops end on `closed` (`ends_receive_loop`) by code only;
+                      no test reaches it.
+                - [ ] The drivers' own examples and benchmarks call `receive` and
+                      `try_transmit` without a catch (a model's failure would panic
+                      them; none injects one): `hal/cadence` (`gem_example`,
+                      `gem_bench`), `hal/dwc2` (`dwc2_example`), `hal/e1000`
+                      (`e1000_example`, `e1000_bench`), `hal/lan95xx`
+                      (`lan95xx_example`, `lan95xx_bench`), `hal/virtio`
+                      (`virtio_example`, `virtio_bench`), `hal/xhci` (`xhci_example`).
+                      An example shows the catch the README's Errors asks for.
                       - `platforms/aarch64-kernel/demo/gem_demo.cpp`,
                         `usb_demo.cpp`, `xhci_demo.cpp`: catch `vtr::failure` around
                         each `receive` and `try_transmit`, print the kind and code, and
@@ -924,12 +950,21 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                       `read_only`.
                 - [ ] fat, exfat and partition still take the old form through the
                       aliases (E9's storage item removes the aliases with them).
-            - [ ] Clock and memory provider: the item-4 sentences of `timer.hpp` moved
+            - [x] Clock and memory provider: the item-4 sentences of `timer.hpp` moved
                   into `vtr::time::clock`'s comment (`libraries/core/time`) and the
                   memory provider concept's (`allocators`); `provider_contract` checks
                   `deallocate` is `noexcept`; every clock's `now()` `noexcept` (two run
                   `clock_contract`, which now checks it; the TSC and the board clocks
-                  do not).
+                  do not). Done: the `clock` concept requires a `noexcept` `now()` and
+                  `memory_provider` a `noexcept` `deallocate`, so every clock and
+                  provider is checked where it is used (each already was; `time_test`
+                  and `allocators_test` show a throwing one is refused); the board
+                  clocks (TSC, Arm generic timer, RV32 machine timer, Cortex-M timer) run
+                  `clock_contract` on QEMU (`clock_contract_qemu`, `tests/freestanding/`).
+                - [ ] A provider's `bad_size` and `bad_alignment` (arguments it refuses)
+                      stay values beside `out_of_memory`; item 4 would make them
+                      `invalid_argument`. Every caller of `allocate` handles the empty
+                      form, so this is E9's, with the provider's callers.
             - [ ] Order (the core step's self-review, 2026-12-14): Streams first (about two
                   sessions), with Packet devices or Block devices beside it; Datagrams
                   after Streams; Clock and memory provider last, removing the suites'
@@ -945,6 +980,34 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   pass; converting `close()` audits every detached task awaiting the object
                   (fuzzers, benchmarks, compositions included); `kvm-x86_64-1core` in the
                   build-tests, as these families link into images.
+                - [x] The sweep, where no caller needs the old form: every contract
+                      fixture was converted (a census build with `converted_fixture`
+                      required failed only in `dwc2_test`'s and `xhci_test`'s ECM
+                      fixtures, which gained `fail_device()` (the function detached),
+                      `buffers_free()` and `refuses_vlan_tag`), so the stream, datagram,
+                      packet, segmentation, block, socket source and stream source
+                      suites lost their unconverted branches, `report.hpp` lost
+                      `converted_fixture`, and the fixtures their `throws_failures`.
+                      The packet suite needs `fail_device()` unless a fixture declares
+                      `no_fault_switch` (`gem_demo.cpp`: QEMU's GEM cannot fail; the
+                      register model's `gem_test` runs the case).
+                - [ ] `byte_stream`'s `io::result<void>` `shutdown_write()` and the
+                      `converted_stream` concept that refuses it stay: `io::legacy_stream`
+                      gives that form, and its callers are E9's. They, through
+                      `legacy_stream`, `legacy_listener`, `legacy_stream_source`,
+                      `sim::legacy::stream` or `net::legacy::tcp_*`: `http`'s tests
+                      (`http_test`, `http_client_test`, `http_entries_test`,
+                      `http_failure_test`, `http_pipeline_test`, `http_fixture.hpp`),
+                      `pipeline_fuzz` and `pipeline_client`; `http2_adapter_test`;
+                      `web`'s `web_error_test`, `web_fetch_test`, `web_serve_test`;
+                      `dns`'s `resolver.hpp`, `dns_test`, `dns_connect_test`;
+                      `tls_stream_test`; `platforms/web-host` (common, linux, sim and
+                      uefi hosts); `tests/freestanding/http_exceptions.cpp`,
+                      `tests/integration/http_failure_test.cpp`; the examples
+                      `web-app` (images and `sim/`), `hello-web/sim`, `https`,
+                      `hosted-http-client`, `multicore-http`, `multiqueue-http`,
+                      `reverse-proxy`. `scripted_stream.hpp` and `stream_util.hpp`
+                      serve both forms. Removing the form goes with the last of them.
             - [ ] An adversarial review of the per-concept choices once Streams lands,
                   testing at least: a read pending at a stream's own `close()` throwing
                   `state_conflict` (one exception per orderly shutdown with a separate

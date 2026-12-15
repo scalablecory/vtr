@@ -152,6 +152,7 @@ task<void> hog(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address s
 
 struct attack_stats {
   std::uint64_t slow_opened = 0, slow_failed = 0, syns = 0, queries = 0, pings = 0;
+  port_failures port; // the flood's and the drain's, on the raw port
 };
 
 // Opens connections and sends a request head one byte at a time, five seconds apart, until
@@ -164,8 +165,10 @@ task<void> slowloris(network& n, net::stack& st, buffer_pool& pool, io::ipv4_add
 task<void> flood(network& n, sim::packet_port& port, buffer_pool& pool, io::ipv4_address server,
                  io::mac_address server_mac, attack_stats& as, io::cancel_token stop);
 
-// Reads and drops what the segment delivers to the raw port.
-task<void> drain(sim::packet_port& port, buffer_pool& pool, io::cancel_token stop);
+// Reads and drops what the segment delivers to the raw port; a receive that fails is
+// counted in `as.port` and waited out (port_retry).
+task<void> drain(network& n, sim::packet_port& port, buffer_pool& pool, attack_stats& as,
+                 io::cancel_token stop);
 
 // --- the world ---------------------------------------------------------------------------
 
@@ -253,7 +256,7 @@ struct sim_world {
   void start_floods() {
     n->ex.spawn(flood(*n, *flood_port, flood_pool, app->st->interface().address, app->mac, attack,
                       attack_stop.token()));
-    n->ex.spawn(drain(*flood_port, flood_pool, attack_stop.token()));
+    n->ex.spawn(drain(*n, *flood_port, flood_pool, attack, attack_stop.token()));
   }
   void stop_attack() {
     attack_stop.request_cancel();

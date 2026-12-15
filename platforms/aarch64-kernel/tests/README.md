@@ -30,8 +30,14 @@ runs were not recorded; there is no `mutations.json` yet.
   is read).
 - The Cadence GEM on xlnx-zcu102: `kernel_gem_zcu102_qemu` (`demo/gem_demo.cpp`: the
   packet contract with the PHY in loopback, frames by interrupt on GIC SPI 57, 67 frames
-  around rings of 32) and the M1 web app (`examples/web-app/kernel.cpp`,
-  `m1_kernel_zcu102`).
+  around rings of 32, a frame over the MTU refused and a receive after `shutdown()`
+  caught as `state_conflict` (`closed`)) and the M1 web app
+  (`examples/web-app/kernel.cpp`, `m1_kernel_zcu102`).
+- The demos that drive a packet device themselves (`gem_demo.cpp`, `usb_demo.cpp`,
+  `xhci_demo.cpp`) do it through `demo/catching.hpp`, which catches what the device
+  throws, prints its kind and code, and fails the image; `kernel_usb_raspi3b_qemu` and
+  `kernel_xhci_{net,hub}_virt_qemu` show a refused frame and a refused receive caught
+  before their ARP exchange.
 
 ## Footprint gates
 
