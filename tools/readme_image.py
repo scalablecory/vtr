@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+"""Keep the root README's hello-web section true to the tree.
+
+  readme_image.py sources
+      The README's first `cpp` block is examples/hello-web/hello.cpp byte for byte, and its
+      first `cmake` block is that directory's `vtr_app(NAME hello_web ...)` call. Exit 1
+      naming each mismatch (`ci.sh deps` runs it).
+  readme_image.py measure [--build] [--elf ELF] [--efi EFI] [--check] [--date YYYY-MM-DD]
+      Measures the kvm-x86_64 hello_web image: the size of hello_web.efi, the .text,
+      .rodata, .data and .bss of hello_web.elf, and its code by part from the symbol table
+      through tools/readme_image_parts.json (each part's regex is matched against a code
+      symbol's qualified name; the first match wins, an empty one takes the rest). Rewrites
+      the README's "What is in the image" block between its generated markers, dated today
+      (--date to set it). --check writes nothing and exits 1 when the numbers drifted (the
+      block's own date is kept for the comparison). --build builds the image first
+      (`tools/check.py build -p kvm-x86_64 hello_web`); without it the image must exist.
+
+A name the demangler leaves mangled is placed by the namespace its mangling starts with.
+"""
+import argparse
+import datetime
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import textwrap
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import generated_block  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOOL = 'tools/readme_image.py'
+APP_DIR = 'examples/hello-web'
+APP = 'hello_web'
+PRESET = 'kvm-x86_64'
+PARTS = os.path.join(ROOT, 'tools', 'readme_image_parts.json')
+NM = 'llvm-nm-20'
+SIZE = 'llvm-size-20'
+CXXFILT = 'llvm-cxxfilt-20'
+CODE_TYPES = frozenset('tTwW')
+SECTIONS = ('.text', '.rodata', '.data', '.bss')
+WIDTH = 88
+
+
+def fenced_blocks(text):
+    """[(language, body)] of text's fenced code blocks, in order; body keeps its newlines."""
+    return [(m.group(1), m.group(2))
+            for m in re.finditer(r'^```(\w*)\n(.*?)^```$', text, re.M | re.S)]
+
+
+def first_block(text, language):
+    """The body of text's first block in language, or None."""
+    return next((body for lang, body in fenced_blocks(text) if lang == language), None)
+
+
+def app_call(cmake, name):
+    """The `vtr_app(NAME name ...)` call in cmake through its closing parenthesis, followed
+    by a newline, or None."""
+    m = re.search(r'^vtr_app\(NAME ' + re.escape(name) + r'\b[^)]*\)', cmake, re.M)
+    return m.group(0) + '\n' if m else None
+
+
+def source_problems(root=ROOT):
+    """A line for each way the README's hello-web blocks differ from the example."""
+    with open(os.path.join(root, 'README.md')) as f:
+        readme = f.read()
+    with open(os.path.join(root, APP_DIR, 'hello.cpp')) as f:
+        source = f.read()
+    with open(os.path.join(root, APP_DIR, 'CMakeLists.txt')) as f:
+        call = app_call(f.read(), APP)
+    problems = []
+    cpp = first_block(readme, 'cpp')
+    if cpp != source:
+        problems.append('README.md: the first cpp block is not %s/hello.cpp%s'
+                        % (APP_DIR, first_difference(cpp, source)))
+    if call is None:
+        problems.append('%s/CMakeLists.txt: no vtr_app(NAME %s ...) call' % (APP_DIR, APP))
+    elif first_block(readme, 'cmake') != call:
+        problems.append('README.md: the first cmake block is not %s/CMakeLists.txt\'s %s'
+                        % (APP_DIR, call.strip()))
+    return problems
+
+
+def first_difference(shown, source):
+    """' (line N differs)' for the first line where shown and source differ."""
+    if shown is None:
+        return ' (the README has none)'
+    a, b = shown.splitlines(), source.splitlines()
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            return ' (line %d differs)' % (i + 1)
+    return ' (%d lines against %d)' % (len(a), len(b))
+
+
+def load_parts(path=PARTS):
+    with open(path) as f:
+        return json.load(f)
+
+
+def code_symbols(elf):
+    """[(mangled name, size)] of elf's defined code symbols with a size."""
+    out = subprocess.run([NM, '-S', '--defined-only', elf], capture_output=True, text=True,
+                         check=True).stdout
+    rows = []
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 4 and parts[2] in CODE_TYPES:
+            rows.append((parts[3], int(parts[1], 16)))
+    return rows
+
+
+def demangle(names):
+    """names demangled in one call; a name the demangler cannot read comes back as is."""
+    if not names:
+        return []
+    out = subprocess.run([CXXFILT], input='\n'.join(names) + '\n', capture_output=True,
+                         text=True, check=True).stdout.splitlines()
+    return out if len(out) == len(names) else list(names)
+
+
+def qualified(name):
+    """A demangled function's qualified name without its return type, template arguments
+    and parameters: `vtr::task<int> vtr::tcp::f<x>(int)` is `vtr::tcp::f`; an anonymous
+    namespace is `{anonymous}`."""
+    depth = 0
+    flat = []
+    for ch in name.replace('(anonymous namespace)', '{anonymous}'):
+        if ch in '<(':
+            if depth == 0 and ch == '(':
+                break
+            depth += 1
+        elif ch in '>)':
+            depth -= 1
+        elif depth == 0:
+            flat.append(ch)
+    s = ''.join(flat).strip()
+    return s.split(' ')[-1]
+
+
+MANGLED_NS = re.compile(r'_ZZ?(?:N[rVKRO]*)?(\d+)')
+
+
+def from_mangling(raw):
+    """The first two components of a mangled name (`_ZN3vtr3tcp...` is `vtr::tcp`), for a
+    name the demangler left alone; '' when it does not start with a source name."""
+    m = MANGLED_NS.match(raw)
+    if not m:
+        return ''
+    names = []
+    pos = m.start(1)
+    while len(names) < 2:
+        n = re.match(r'\d+', raw[pos:])
+        if not n:
+            break
+        start = pos + n.end()
+        names.append(raw[start:start + int(n.group(0))])
+        pos = start + int(n.group(0))
+    return '::'.join(names)
+
+
+def part_of(name, parts):
+    """The part whose regex matches name first (an empty regex matches anything)."""
+    for p in parts:
+        if not p['match'] or re.search(p['match'], name):
+            return p['part']
+    return None
+
+
+def part_sizes(rows, parts):
+    """{part: bytes} of [(mangled, size)] rows: each name demangled, or read from its
+    mangling when the demangler could not; a name no part takes is 'Other'."""
+    sums = {p['part']: 0 for p in parts}
+    sums.setdefault('Other', 0)
+    for (raw, size), shown in zip(rows, demangle([r for r, _ in rows])):
+        name = from_mangling(raw) if shown == raw and raw.startswith('_Z') else qualified(shown)
+        sums[part_of(name, parts) or 'Other'] += size
+    return sums
+
+
+def section_sizes(elf):
+    """{section: bytes} of SECTIONS in elf, each with its `.NAME.*` subsections."""
+    out = subprocess.run([SIZE, '-A', elf], capture_output=True, text=True, check=True).stdout
+    found = {}
+    for line in out.splitlines()[2:]:
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].startswith('.') and parts[1].isdigit():
+            found[parts[0]] = int(parts[1])
+    return {s: sum(v for k, v in found.items() if k == s or k.startswith(s + '.'))
+            for s in SECTIONS}
+
+
+def compiler(build_dir):
+    """'Clang 20' from the build tree's CMake compiler record, or '' when it has none."""
+    for path in glob.glob(os.path.join(build_dir, 'CMakeFiles', '*', 'CMakeCXXCompiler.cmake')):
+        with open(path) as f:
+            text = f.read()
+        cid = re.search(r'CMAKE_CXX_COMPILER_ID "(\w+)"', text)
+        ver = re.search(r'CMAKE_CXX_COMPILER_VERSION "(\d+)', text)
+        if cid and ver:
+            return '%s %s' % (cid.group(1), ver.group(1))
+    return ''
+
+
+def measure(elf, efi, parts):
+    """The numbers the README shows: file size, sections and code by part."""
+    return {'file': os.path.getsize(efi), 'sections': section_sizes(elf),
+            'parts': part_sizes(code_symbols(elf), parts)}
+
+
+def kb(n):
+    return '%.1f KB' % (n / 1000)
+
+
+def fill(text):
+    return textwrap.fill(text, WIDTH, break_on_hyphens=False)
+
+
+def render(m, parts, date, compiled_by):
+    """The generated block's Markdown."""
+    s = m['sections']
+    lines = [fill(
+        '`%s.efi` for x86-64 is **%s bytes**: %s bytes of code, %s of read-only data and %s '
+        'of data. Its buffers and pools, which take no space in the file, are %.1f MB. '
+        'Grouped by role, the code is:' % (APP, format(m['file'], ','), format(s['.text'], ','),
+                                           format(s['.rodata'], ','), format(s['.data'], ','),
+                                           s['.bss'] / 1e6)),
+        '', '| Part | Libraries | Code |', '|---|---|---|']
+    for p in parts:
+        lines.append('| %s | %s | %s |' % (p['part'], p['libraries'], kb(m['parts'][p['part']])))
+    if not any(p['part'] == 'Other' for p in parts):
+        lines.append('| Other | | %s |' % kb(m['parts']['Other']))
+    by = ' (%s)' % compiled_by if compiled_by else ''
+    lines += ['', fill(
+        'These figures were measured on %s by `%s`, from the symbol table of the %s build%s, '
+        'with every option above selected.' % (date, TOOL, PRESET, by))]
+    return '\n'.join(lines)
+
+
+def current_block(readme):
+    """The generated block's body in readme, or None."""
+    start = generated_block.begin(TOOL).search(readme)
+    end = readme.find(generated_block.END, start.end()) if start else -1
+    return readme[start.end():end].strip('\n') if start and end >= 0 else None
+
+
+def drift(old, new):
+    """The lines of new that old lacks, for --check's report."""
+    have = set(old.splitlines())
+    return [line for line in new.splitlines() if line not in have]
+
+
+def cmd_measure(a, root=ROOT, out=print):
+    build_dir = os.path.join(root, 'build', PRESET)
+    elf = a.elf or os.path.join(build_dir, 'vtr', 'hello-web', APP + '.elf')
+    efi = a.efi or os.path.splitext(elf)[0] + '.efi'
+    if a.build:
+        subprocess.run([sys.executable, os.path.join(root, 'tools', 'check.py'), 'build', '-p',
+                        PRESET, APP], check=True)
+    for path in (elf, efi):
+        if not os.path.exists(path):
+            out('readme_image: %s does not exist; pass --build to build it' % path)
+            return 2
+    parts = load_parts(a.parts)
+    readme_path = os.path.join(root, 'README.md')
+    with open(readme_path) as f:
+        readme = f.read()
+    old = current_block(readme)
+    if old is None:
+        out('readme_image: README.md has no `<!-- generated by %s -->` block' % TOOL)
+        return 2
+    kept = re.search(r'measured on (\d{4}-\d{2}-\d{2})', old)
+    date = a.date or (kept.group(1) if a.check and kept else datetime.date.today().isoformat())
+    new = render(measure(elf, efi, parts), parts, date, compiler(build_dir))
+    if a.check:
+        if old == new:
+            out('readme_image: README.md matches %s' % os.path.relpath(elf, root))
+            return 0
+        out('readme_image: README.md\'s image numbers drifted; run %s measure to rewrite '
+            'them. Now:' % TOOL)
+        for line in drift(old, new):
+            out('  ' + line)
+        return 1
+    text = generated_block.splice(readme, new, 'README.md', TOOL, 'README.md')
+    if text != readme:
+        with open(readme_path, 'w') as f:
+            f.write(text)
+    out('readme_image: README.md %s' % ('rewritten' if text != readme else 'unchanged'))
+    return 0
+
+
+def main(argv=None, root=ROOT, out=print):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    sub.add_parser('sources', help='the README shows hello.cpp and its vtr_app call')
+    m = sub.add_parser('measure', help='measure the image and rewrite the README block')
+    m.add_argument('--build', action='store_true', help='build the kvm-x86_64 image first')
+    m.add_argument('--elf', help='the image ELF (default: the kvm-x86_64 build tree\'s)')
+    m.add_argument('--efi', help='the PE image (default: the ELF\'s name with .efi)')
+    m.add_argument('--parts', default=PARTS, help='the map of name regexes to parts')
+    m.add_argument('--check', action='store_true', help='report drift and write nothing')
+    m.add_argument('--date', help='the date the block names (default: today)')
+    a = ap.parse_args(argv)
+    if a.cmd == 'sources':
+        problems = source_problems(root)
+        for p in problems:
+            out('readme_image: ' + p)
+        return 1 if problems else 0
+    return cmd_measure(a, root, out)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

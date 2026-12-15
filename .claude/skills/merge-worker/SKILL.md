@@ -191,9 +191,11 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
 - **The root README's hello-web section** (the owner, 2026-12-15): after a merge that
   changes `examples/hello-web/hello.cpp`, its CMake line, its options or anything the
   image links, update the root `README.md` in the same turn: the code block is the file
-  verbatim, the feature bullets and the test paragraph say what it does now, and "What is
-  in the image" is remeasured on kvm-x86_64 (size, sections, code by part) with the
-  date. Commit it before pushing.
+  verbatim (`ci.sh deps` runs `tools/readme_image.py sources`), the feature bullets and
+  the test paragraph say what it does now, and "What is in the image" is remeasured:
+  `tools/readme_image.py measure --build` (one kvm-x86_64 build of `hello_web`; `--check`
+  reports drift without writing; a new namespace goes into
+  `tools/readme_image_parts.json` when "Other" grows). Commit it before pushing.
 - **Push main** once the checks pass (the owner, 2026-12-15): `git push origin main`,
   after each worker merge, each self-review merge and the lead's own commits that
   follow. Only `main`: never a `worktree-agent-*` branch, never a force push. A push

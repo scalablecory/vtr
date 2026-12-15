@@ -923,14 +923,22 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
-- [ ] The root README's hello-web section kept current (the owner, 2026-12-15):
-      - a check in `ci.sh deps` that the README's `cpp` block equals
-        `examples/hello-web/hello.cpp` and its `cmake` block the `vtr_app` line of
-        `examples/hello-web/CMakeLists.txt`;
-      - a script that measures the kvm-x86_64 image (file size, `.text`, `.rodata`,
-        `.data`, buffers in `.bss`) and its code by part from the symbol table, with a
-        checked-in map from namespaces and files to the parts, and rewrites the README's
-        "What is in the image" between markers, dated.
+- [x] The root README's hello-web section kept current (the owner, 2026-12-15). Done
+      2026-12-15: `tools/readme_image.py sources` (in `ci.sh deps`) and `measure [--build]
+      [--check]`, the map `tools/readme_image_parts.json` (tests
+      `tools/tests/test_readme_image.py`, mutations
+      `tools/tests/readme_image_mutations.json`):
+      - [x] a check in `ci.sh deps` that the README's `cpp` block equals
+            `examples/hello-web/hello.cpp` and its `cmake` block the `vtr_app` line of
+            `examples/hello-web/CMakeLists.txt`;
+      - [x] a script that measures the kvm-x86_64 image (file size, `.text`, `.rodata`,
+            `.data`, buffers in `.bss`) and its code by part from the symbol table, with a
+            checked-in map from namespaces to the parts, and rewrites the README's "What is
+            in the image" between markers, dated;
+      - [ ] the map has no file-based rule: functions in anonymous namespaces (the UEFI
+            stack switch, `dynamic_cast`'s walker, about 3 KB) and static initializers
+            land in "Other"; placing them needs the object file each came from (a link
+            map), which the symbol table does not give.
 - [ ] From the 12d json self-review (2026-12-15):
       - a fuzz-run helper: a 10 s smoke run, then the long run, with executions and
         new-coverage counts printed;
