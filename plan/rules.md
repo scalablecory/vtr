@@ -230,6 +230,12 @@ milestones, open findings go into the next phase, hardware is last.
     root on the development machine) moves to phase 15's "The owner's items", so M5
     waits on nothing the owner must do (the owner, 2026-12-13). Anything Claude can do
     without root (a per-user build, unpacked -dev packages) is done, not moved.
+  - The 13f, 13k and 15 boundary (the owner, 2026-12-14): a driver whose device QEMU
+    models or whose registers are public is 13f's; a part known only from references
+    (device trees, other systems' drivers), a board composition, a bring-up image, or a
+    measurement that needs no board is 13k's; anything that needs a board, a unit or the
+    owner is 15's. A README's "To verify on hardware" list is walked by phase 15, not
+    filed as an item in 13f.
 - **Per-request arenas** (the owner, 2026-12-13): every request or response has an
   arena, specified by the caller, for any allocation made for it, so the caller controls
   the lifetime of what it holds. `http` first (13h's caller-specified arenas item), then

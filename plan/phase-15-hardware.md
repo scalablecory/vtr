@@ -21,7 +21,7 @@ and are done as hardware becomes available.
 - [ ] The compositions and contract suites on the board, and the DMA, cache-coherency,
       interrupt and reset tests (13k item 3) run on it.
 - [ ] Verify what emulation could not show (moved from 13b on 2026-12-13):
-      - PL011 DMA (13k item 5);
+      - PL011 DMA (13f's item 5, from 13k);
       - P13BG-7: the GEM's outer-shareable barriers for rings and doorbells (TCG does not
         reorder; ZynqMP and the Pi 5's GEM);
       - P13BS-7: whether the LAN9514 sends its RX zero-length packet (decision 0081);
@@ -80,6 +80,11 @@ and are done as hardware becomes available.
       in its components' READMEs: AS6500, Si534x, the PIO timing, the LC99T's qErr sign
       and pulse, and the salvage OCXO's output and control range. Measure its stability
       against the twin's predictions.
+      - From 13e's "For phase 15 (the bench)" (moved 2026-12-14): The datasheet
+        questions in each component's README (AS6500, Si534x, the RP2350's PIO
+        timing, the LC99T's qErr sign and pulse) stay open until the bench or the
+        vendors answer. So do the OCXO's output type and control range on real
+        salvage units.
 - [ ] ESP32 on a real part (13k item 22's port).
 - [ ] SPI NOR flash on a real part (13f's driver), and SD on real cards.
 
@@ -130,6 +135,8 @@ was done in its phase.
 - [ ] Wi-Fi peer (13k item 19): the owner loads `mac80211_hwsim radios=0` once (root),
       and to keep it, a modules-load.d entry with `options mac80211_hwsim radios=0`.
       Then the hostapd peer test, which skips until then, runs and passes.
+- From 13f's "QEMU 11 in CI" (moved 2026-12-14):
+  - [ ] The workflows run on GitHub (they need the owner's push).
 - From phase 10, "Fit the test tiers" (moved at its close, 2026-12-14):
   - [ ] The GitHub workflows run: not pushed (pushing is the owner's), so neither
         has run.

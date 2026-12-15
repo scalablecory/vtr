@@ -77,7 +77,6 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
       - [x] The I²C controller check: `kernel_bus_raspi3b_qemu` drives QEMU 11.1.4's
             `bcm2835_i2c` (BSC1, `at24c-eeprom` on `i2c-bus.1`) through `hal/bcm2835`'s
             `bsc` driver (decision 0094).
-      - [ ] The workflows run on GitHub (they need the owner's push).
 - [ ] P13BG-12: a test of the PHY poll backoff's use in `examples/web-app/kernel.cpp`
       (`phy::poll_backoff` is tested in `phy_test`; the composition's use is not, since
       QEMU's MDIO does not stick).
@@ -157,8 +156,8 @@ QEMU models the blocks of the first six items; the last has register models.
             and reports another board (`rpi_3b_no_function_qemu`: the board it was
             built for; `rpi_zero_2w_no_function_qemu`: another board with its SoC).
             The customer OTP rows come through the firmware.
-            - Moved to phase 15 (Claude, 2026-12-13, under the owner's delegation): the
-              raw OTP registers. They have no public description, QEMU stubs every
+            - Moved out (Claude, 2026-12-13, under the owner's delegation; now 13k's
+              item 23, written there and run in phase 15): the raw OTP registers. They have no public description, QEMU stubs every
               one, and the firmware owns the block, so a model would only restate a
               guess (M5 condition 3: only what needs a board). Board and SoC detection
               stays here, through the documented mailbox channel.
@@ -234,6 +233,8 @@ QEMU models the blocks of the first six items; the last has register models.
       - [ ] PWM: a driver and register model for the PWM block (the `pwm` concept).
       - [ ] GPCLK: GP0 to GP2 as a clock output (CPRMAN's `set_rate` programs them; the
             pin groups are in `pins.hpp`).
+- [ ] 5. PL011 DMA through the BCM DMA engine, against a register model of the engine
+      (moved from 13b's hardware list).
 
 ## Portable buses and protocols
 
@@ -308,9 +309,29 @@ QEMU models the blocks of the first six items; the last has register models.
 - [ ] PMU cycle and event counting for measurement, as a counter concept of its own (a
       cycle count is not a `time::clock`; research/drivers-13f.md).
 
+## Precision-time hardware
+
+Moved from 13k on 2026-12-14 (the owner; the 13f, 13k and 15 boundary in
+`plan/rules.md`): GPIO PPS capture and the GEM's TSU are public registers (UG1085, the
+RP1 datasheet).
+
+- [ ] 6. Precision-time hardware drivers behind the timestamp-source HAL, against register
+      models:
+      - GPIO PPS capture on each board;
+      - the GEM's PTP timestamps (ZynqMP, and RP1's GEM on the Pi 5).
+
+      Moved from phase 13's "hardware timestamps come in phase 15".
+
 ## RP1 against register models (Pi 5)
 
 RP1's peripheral specification is public, so its blocks get models.
+
+- [ ] From 13k's item 16 (**5, RP1:**, moved 2026-12-14; PIO stays in 13k):
+      - the GEM behind RP1, with PTP timestamps (item 6): ETH_CFG's TSU registers are in
+        the public RP1 datasheet, and the GEM's 1588 registers in UG1085;
+      - RP1's two USB controllers, DWC3 v3.30b in host mode. The DWC3 path runs first on
+        QEMU `xlnx-zcu102`, whose DWC3 with xHCI sits at 0xfe200000. vtr's zcu102 tree
+        gains its USB node for that;
 
 - [x] RP1 endpoint layer, against a simulated RP1 on the simulated PCIe bus:
       - its BARs, and its sub-devices given out through the resource model;
@@ -332,7 +353,6 @@ RP1's peripheral specification is public, so its blocks get models.
       - [ ] `platform::pci_dma` offering RP1's translating, non-coherent DMA domain, for
             RP1's own DMA and USB to reach host memory; the BCM2712 MIP as the lines is
             13k item 15.
-      - [ ] The README's "To verify on hardware" list checked on a Pi 5 (phase 15).
       - [ ] Benchmark numbers on a quiet machine.
       - [ ] The adversarial review.
 - [x] RP1 GPIO, pin mux and pads.
@@ -351,7 +371,6 @@ RP1's peripheral specification is public, so its blocks get models.
       - [ ] GPIO banks 1 and 2: "reserved for internal use" (3.1), not driven.
       - [ ] Filtered and debounced interrupts (F_M counts IO_BANK0 ticks: needs the TICKS
             block, 3.8).
-      - [ ] The README's GPIO "To verify on hardware" items checked on a Pi 5 (phase 15).
       - [ ] Benchmark numbers on a quiet machine.
       - [ ] The adversarial review.
       - [ ] A `level_input` concept in decision 0088 (a one-shot wait for a level, its
@@ -377,8 +396,6 @@ RP1's peripheral specification is public, so its blocks get models.
       `designware_ssi_test` (16), `rp1_i2c_test` (8), `rp1_spi_test` (9): both contracts
       against both models, polled and by interrupt or MSI; `designware_fuzz` with seeds;
       mutations in `hal/designware/tests/mutations.json` and `hal/rp1/tests/mutations.json`.
-      - [ ] The README's "To verify on hardware" lists (designware, rp1) checked on a Pi 5
-            (phase 15).
       - [x] DMA for SSI: landed with the RP1 DMA item (`ssi_dma.hpp`).
       - [ ] DMA for I²C (IC_DMA_CR, IC_DMA_TDLR, IC_DMA_RDLR and the model's handshakes).
       - [ ] `rp2350`'s synchronous `i2c_master` ported onto `designware::i2c_controller`
@@ -413,8 +430,6 @@ RP1's peripheral specification is public, so its blocks get models.
       `designware_i2s_test` (21), GPCLK in `rp1_test`; `rp1_adc_fuzz` and `designware_fuzz`
       with seeds; mutations in the `tests/mutations.json` of rp1, designware, adc and
       async-io, all killed.
-      - [ ] The README's "To verify on hardware" lists (rp1, and designware's DW_apb_i2s entries)
-            checked on a Pi 5 (phase 15).
       - [ ] PWM's other modes (leading edge, phase-correct, PDM, PPM, the serialisers), the
             duty FIFO and its DMA, BIND and COMMON_RANGE, the sigma-delta modulator, PHASE
             offsets between channels.
@@ -450,8 +465,6 @@ RP1's peripheral specification is public, so its blocks get models.
             frames; about the size of the SSI DMA part.
       - [ ] Host memory: `platform::pci_dma`'s translating, non-coherent domain (13k item
             15), then `dma_block` over it as well as the SRAM.
-      - [ ] The README's "To verify on hardware" entries for DW_axi_dmac, DW_apb_ssi's DMA
-            handshake and RP1's DREQ table, checked on a Pi 5 (phase 15).
       - [ ] One DMA engine concept shared by `bcm2835::dma` and `designware::axi_dmac` (the
             queues are mirrored in shape), with a contract suite: a `dma_engine` concept in
             `libraries/platform` beside `machine::dma_domain`, and a `dma_queue<Engine,

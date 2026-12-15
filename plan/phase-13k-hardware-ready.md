@@ -77,14 +77,8 @@ the `measure` skill, not their phase's code.
 
 ## Every board
 
-- [ ] 5. PL011 DMA through the BCM DMA engine, against a register model of the engine
-      (moved from 13b's hardware list).
-- [ ] 6. Precision-time hardware drivers behind the timestamp-source HAL, against register
-      models:
-      - GPIO PPS capture on each board;
-      - the GEM's PTP timestamps (ZynqMP, and RP1's GEM on the Pi 5).
-
-      Moved from phase 13's "hardware timestamps come in phase 15".
+- Items 5 (PL011 DMA) and 6 (precision-time hardware drivers) moved to 13f on
+  2026-12-14 (public registers; the boundary in `plan/rules.md`).
 
 ## x86-64
 
@@ -185,12 +179,8 @@ the `measure` skill, not their phase's code.
       The STB root complex (item 12's driver) to RP1 and to the external connector, with
       its three MSI schemes (its own, MIP1 with 8 vectors, MIP0 with 64), and NVMe on the
       connector (phase 12's `nvme`), all against models.
-- [ ] 16. **5, RP1:**
-      - the GEM behind RP1, with PTP timestamps (item 6): ETH_CFG's TSU registers are in
-        the public RP1 datasheet, and the GEM's 1588 registers in UG1085;
-      - RP1's two USB controllers, DWC3 v3.30b in host mode. The DWC3 path runs first on
-        QEMU `xlnx-zcu102`, whose DWC3 with xHCI sits at 0xfe200000. vtr's zcu102 tree
-        gains its USB node for that;
+- [ ] 16. **5, RP1:** (the GEM with PTP and the DWC3 USB controllers moved to 13f's RP1
+      section on 2026-12-14)
       - PIO as a service of RP1's Cortex-M3 firmware: a 256-byte buffer in shared SRAM
         at 0x4040ff00, a doorbell in SYSCFG, and GET_FEATURE("PIO ") returning the base
         operation number at run time; the state-machine FIFOs through DMA. Tested against

@@ -135,8 +135,4 @@ and quiet-machine benchmark (above); the extra gaps are listed.
       over SWD, update the LC99T). It refuses an image for the wrong board.
 - [ ] U9. A UF2 file beside the A/B slot image. A vtr USB device stack is not in v1.
 
-## For phase 15 (the bench)
-
-The datasheet questions in each component's README (AS6500, Si534x, the RP2350's PIO
-timing, the LC99T's qErr sign and pulse) stay open until the bench or the vendors answer.
-So do the OCXO's output type and control range on real salvage units.
+The bench questions moved to phase 15's GPSDO HAT item (2026-12-14).
