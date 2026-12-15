@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build, test and lint with short, predictable output (for people and agents).
 
-  tools/check.py build [-p PRESET] [-k] [TARGET ...]  build (configures the preset if needed)
+  tools/check.py build [-p PRESET] [-k] [TARGET[,TARGET...] ...]
+                                                     build (configures the preset if needed)
   tools/check.py test  [-p PRESET] [--timeout S] TEST[,TEST...] [FILTER]
                                                      build what the tests need, run them
   tools/check.py lint  [--fix] [--all] [FILE ...]    clang-format + clang-tidy on changed files,
@@ -328,7 +329,9 @@ def summary_line(out):
 
 
 def cmd_build(args):
-    return 0 if build(args.preset, args.targets, args.keep_going) else 1
+    # Targets as `check.py test` takes tests: separated by commas, by spaces, or both.
+    targets = [t for arg in args.targets for t in arg.split(',') if t]
+    return 0 if build(args.preset, targets, args.keep_going) else 1
 
 
 def find_test(preset, name):

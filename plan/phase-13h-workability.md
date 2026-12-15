@@ -1095,7 +1095,8 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
                     out of the `raise` hook (hello-web's images, an example's), set from
                     its measured `.text` plus a margin. The images were off limits to
                     this worker and a budget needs them built.
-        - `check.py build` takes comma-separated targets, as `check.py test` does;
+        - [x] `check.py build` takes comma-separated targets, as `check.py test` does
+              (`tools/tests/test_check_build.py`; mutations in `check_mutations.json`);
         - the web tests' run-loop fixture, now copied four times, is extracted (with
           12d's run-loop item).
         The vtr-worker brief: measure what an opted-out program pays while choosing a

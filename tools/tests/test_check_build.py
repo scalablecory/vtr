@@ -107,6 +107,13 @@ class Build(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("ninja -n failed: ninja: error: unknown target 'nosuch'", out)
 
+    def test_targets_may_be_separated_by_commas(self):
+        import argparse
+        with patch.object(check, 'build', return_value=True) as build:
+            args = argparse.Namespace(preset='p', targets=['a,b', 'c', 'd,,'], keep_going=False)
+            self.assertEqual(check.cmd_build(args), 0)
+        build.assert_called_once_with('p', ['a', 'b', 'c', 'd'], False)
+
     def test_a_failed_build_shows_its_errors(self):
         ok, out = self.build(['img'], fake_build=lambda cmd: (1, 'a.cpp:1:1: error: boom\n', 1.0))
         self.assertFalse(ok)
