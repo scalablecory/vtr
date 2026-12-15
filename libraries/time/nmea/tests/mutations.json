@@ -173,5 +173,8 @@
   "to": "if (!require_fields(p, 26, r))",
   "test": "nmea_test",
   "why": "$PSTMPPSDATA has 27 fields"
- }
+ },
+ {"file": "libraries/time/nmea/include/vtr/nmea/fields.hpp", "from": "// nine digits always fit\n  if (!v.has_value())\n    return std::unexpected(errc::bad_value);", "to": "// nine digits always fit\n  if (!v.has_value())\n    return std::unexpected(errc::out_of_range);", "test": "nmea_test", "filter": "integers: digit limits", "why": "a parse_uint text with a non-digit is bad_value"},
+ {"file": "libraries/time/nmea/include/vtr/nmea/fields.hpp", "from": "const auto v = charconv::to_integer<std::uint64_t>(s);", "to": "const auto v = charconv::to_integer<std::uint64_t>(s.substr(1));", "test": "nmea_test", "filter": "integers: digit limits", "why": "parse_uint64 reads every digit"},
+ {"file": "libraries/time/nmea/include/vtr/nmea/writer.hpp", "from": "const std::size_t length = charconv::format_integer(v, tmp, n);", "to": "const std::size_t length = charconv::format_integer(v, tmp, 1 + 0 * n);", "test": "nmea_test", "why": "a time's fields and a decimal's fraction keep their leading zeros"}
 ]
