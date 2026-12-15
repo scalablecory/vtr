@@ -239,9 +239,13 @@ still proven by a footprint gate.
           connection budget rather than an h2-only count;
         - a request's head, body and handler frame in its request arena, as HTTP/1.1's
           are, released when its stream ends;
-        - growth with load: where the composition has a growing allocator (the general
-          heap, phase 13i), the pools grow from it up to a configured ceiling and give
-          memory back when idle; without one they stay fixed-capacity, and running dry
+        - growth with load: the pools have no ceiling of their own; where the composition
+          has a growing allocator (the general heap, phase 13i) they grow from it until
+          the system is out of memory and give memory back when idle. What bounds memory
+          is the protocol layer's limits, not the pools: concurrent connections,
+          `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_MAX_HEADER_LIST_SIZE`, the
+          flow-control windows, the body limit (the owner, 2026-12-15). Without a growing
+          allocator a pool is only as large as the memory it was given, and running dry
           stays back-pressure (a connection or stream waits, it is not refused);
         - `https_server`'s `h2_buffers`, `h2_connections` and `h2_request_buffers` go;
           the twin and curl tests check the memory held per idle and per busy
