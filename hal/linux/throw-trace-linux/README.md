@@ -1,0 +1,84 @@
+# throw-trace-linux
+
+Status: experimental (0.1.0). Decision 0107 (item 7).
+
+Names: target `vtr::throw-trace-linux`, include `<vtr/throw_trace/linux.hpp>`, namespace
+`vtr::throw_trace::linux_runtime`: throw-trace's capture on Linux.
+
+throw-trace (`libraries/core/throw-trace`) records the stack of every throw in a program
+that opts in (`vtr::throw-trace-capture`). In an image the linker's `--wrap` sends
+`__cxa_throw` through the capture; on Linux the C++ runtime is libstdc++.so, whose own
+throws a wrap cannot reach, so the program interposes instead: it defines `__cxa_throw`
+and `__cxa_allocate_exception` as the capture's entry points, and this component calls the
+runtime's definitions, found with `dlsym(RTLD_NEXT)`. Nothing else uses it: an
+application opts in through `vtr::throw-trace-capture` (`vtr_app(... TRACES)`), never by
+linking this alone.
+
+- Every throw reaches the capture: the program's own, and libstdc++.so's (`vector::at`'s
+  `out_of_range`, `operator new`'s `bad_alloc`), with libstdc++ linked as a shared object.
+- The runtime's definitions are looked up at the first call and kept: a throw during
+  static initialization works.
+- A sanitizer's interceptor of the throw (compiler-rt's ASan and TSan) stays in the path.
+
+API: `vtr/throw_trace/linux.hpp` (`linux_runtime::next_definition`). Linking it is
+`vtr::throw-trace-capture` on a hosted preset (`vtr_throw_trace_linux_capture` in
+CMakeLists.txt): `--defsym=__cxa_throw=__wrap___cxa_throw` and the same for
+`__cxa_allocate_exception`, both exported, and this library linked whole.
+
+```cmake
+target_link_libraries(my_server PRIVATE vtr::throw-trace-capture)  # every throw traced
+```
+
+Example: `examples/interpose_example.cpp` (a `vector::at` throw caught with its trace, and
+where the runtime's `__cxa_throw` was found).
+
+Untrusted input: none (it looks up names in the dynamic linker).
+Footprint gate: `throw-trace-linux_footprint`.
+
+## Files
+- `include/vtr/throw_trace/linux.hpp`: the interposition's contract and `next_definition`.
+- `src/interpose.cpp`: `next_definition`, `__real___cxa_throw` and
+  `__real___cxa_allocate_exception`.
+
+## Ownership, cancellation, allocation
+Two atomic pointers, written once each at the first call (racing threads store the same
+value). Nothing allocates of its own; the dynamic linker's lookup may.
+
+### Errors
+`next_definition` is `noexcept` and answers `nullptr` when no other definition is loaded.
+`__real___cxa_throw` throws what it is given; `__real___cxa_allocate_exception` allocates
+as the runtime does (it terminates when the emergency pool is gone too). When the runtime
+has no definition to forward to (a program whose C++ runtime is linked statically), the
+first throw or allocation writes `throw-trace: no C++ runtime definition of ...` to
+standard error and aborts: nothing can be thrown, and calling the program's own definition
+would recurse.
+
+## Limits and frames
+No limits; no coroutines.
+
+## Known hazards
+- A C++ runtime built with `-Bsymbolic`, or with its throw bound inside the library,
+  keeps its own throws from the program's definition: they are thrown untraced.
+  `throw_trace_linux_test`'s `vector::at` and `bad_alloc` cases fail on such a runtime.
+
+## Not supported
+- A statically linked C++ runtime (`-static-libstdc++`, `-static`): the program's
+  definitions collide with the runtime's at link time, or the first throw aborts (above).
+- Throws in a shared library the program loads: they reach the program's definition only
+  if that library calls `__cxa_throw` through its PLT, as libstdc++.so does.
+
+## Verification
+- `throw_trace_linux_test` (7 cases): the runtime's `__cxa_throw` and
+  `__cxa_allocate_exception` found in libstdc++.so, a name defined only before the caller
+  found by the default search, the caller's own definition never answered, an unknown
+  name not found, `vector::at`'s and `bad_alloc`'s throws from inside libstdc++.so caught
+  with their traces. linux-gcc, linux-clang, linux-asan.
+- throw-trace's `throw_trace_test` runs with this capture on every hosted preset.
+- Mutations: `tests/mutations.json`; the one that survives by design says why there.
+
+## Benchmarks
+`throw_trace_linux_bench` (linux-clang, i7-4810MQ, 2026-12-14, load average 9.5 from other
+builds, lock not held: indicative only): `vector::at`'s throw from inside libstdc++.so
+and its catch, interposed and traced, 12.3 us; one `next_definition` lookup of
+`__cxa_throw`, 222 ns (paid once per program and function). A throw without the capture
+is not measured beside it.

@@ -1,16 +1,17 @@
 # throw-trace
 
-Status: experimental (0.1.0). Decision 0105.
+Status: experimental (0.1.0). Decisions 0105 and 0107 (item 7).
 
 Names: target `vtr::throw-trace` (and the opt-in `vtr::throw-trace-capture`), include
 `<vtr/throw_trace/...>`, namespace `vtr::throw_trace`.
 
 The stack trace of a thrown exception, captured where it was thrown and found again by
-the catch. The capture is the link-time wrap of the C++ runtime's `__cxa_throw`, so it
-sees every throw (a `vtr::raise`, an application's own `throw`, the standard library's),
-and only a program linked with `vtr::throw-trace-capture` has it: every other program,
-and `vtr::raise` itself, holds nothing of it. It holds return addresses; naming them is
-the host's (web's error page, decision 0105).
+the catch. The capture replaces the C++ runtime's `__cxa_throw` at link time (the
+linker's wrap in an image, ELF interposition on Linux), so it sees every throw (a
+`vtr::raise`, an application's own `throw`, the standard library's), and only a program
+linked with `vtr::throw-trace-capture` has it: every other program, and `vtr::raise`
+itself, holds nothing of it. It holds return addresses; naming them is the host's (web's
+error page, decision 0105).
 
 - A trace per throw, taken with the Itanium ABI's `_Unwind_Backtrace` (libgcc hosted,
   `libraries/core/unwind` in an image), the frame that threw first.
@@ -21,10 +22,12 @@ the host's (web's error page, decision 0105).
 - A fixed ring of records: no heap, no lock; a record being overwritten is skipped.
 
 API: `vtr/throw_trace/trace.hpp` (`record`, `find`, `counters`). To opt in, link
-`vtr::throw-trace-capture` (`vtr_app(... TRACES)` does for a web application): it adds
-`-Wl,--wrap=__cxa_throw,--wrap=__cxa_allocate_exception`, and in a hosted program
-`-static-libstdc++`, so the throws inside the standard library are wrapped too. A program
-that calls `find` without it fails to link (`undefined symbol:
+`vtr::throw-trace-capture` (`vtr_app(... TRACES)` does for a web application). In an
+image it adds `-Wl,--wrap=__cxa_throw,--wrap=__cxa_allocate_exception`; on Linux it links
+`hal/linux/throw-trace-linux`, which makes the program's own `__cxa_throw` and
+`__cxa_allocate_exception` the capture's and calls libstdc++.so's through
+`dlsym(RTLD_NEXT)`, so the throws inside the standard library reach the capture too. A
+program that calls `find` without it fails to link (`undefined symbol:
 __real___cxa_allocate_exception`) rather than finding no trace.
 
 ```cpp
@@ -70,12 +73,15 @@ thrown or whose record is gone.
   writing one slot at once (more than `slots` throws in flight) may leave it mixed.
 - A coroutine's trace is the machine stack: resumed by an executor, it shows the resume
   path, not who awaited it.
-- A hosted program that opts in links libstdc++ statically (its throws are otherwise
-  inside libstdc++.so, where the wrap does not reach).
+- On Linux, a C++ runtime that binds its own throws inside the library (built with
+  `-Bsymbolic`) throws them untraced; `throw_trace_test`'s `vector::at` case fails on one.
 
 ## Not supported
 - Names: the record holds addresses only.
-- Throws in a shared library the program loads (hosted): outside the link, not wrapped.
+- Throws in a shared library the program loads (hosted) other than the C++ runtime: traced
+  only if it calls `__cxa_throw` through its PLT, as libstdc++.so does.
+- A hosted program that opts in and links libstdc++ statically (`throw-trace-linux`'s
+  README).
 
 ## Verification
 - `throw_trace_test` (12 cases): a raise through two named functions, an application's
@@ -83,7 +89,8 @@ thrown or whose record is gone.
   another address, truncation at 16, `throw;` and a copied `exception_ptr` rethrown (the
   original throw's trace), a caught exception replaced by another (the replacement's), a
   newer throw caught inside a catch, `make_exception_ptr` (none, at a reused address), a
-  record overwritten, the counter. linux-gcc, linux-clang (optimized), linux-asan.
+  record overwritten, the counter. linux-gcc, linux-clang (optimized), linux-asan; on
+  Linux the standard library's throw is libstdc++.so's own, reached by interposition.
 - `throw_trace_needs_capture`: a program that calls `find` without the capture does not
   link.
 - The example runs, and the footprint gate holds it to throw-trace's closure.

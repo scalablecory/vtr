@@ -12,7 +12,8 @@ hello.cpp passes `web::error_page{}` to `run` (decision 0105), so a failure is a
 the standard 500 page: HTML, or plain text when Accept asks for it, with the exception's
 type, code and what() (escaped), and the stack trace of its throw: `/fail`'s raise and
 `/fail/plain`'s own `throw` alike. `hello_web` is built with `vtr_app(... TRACES)`, which
-links throw-trace's capture (the wrap of the runtime's throw) into every build of it. On
+links throw-trace's capture (the runtime's throw wrapped in the image, interposed on Linux
+with libstdc++ kept a shared library, decision 0107 item 7) into every build of it. On
 the Linux host and in the twin the trace names functions
 (`vtr::raise<vtr::state_conflict>(vtr::errc)`, `fail()`, `fail_plain()`; the Linux
 process and the twin export their symbols); in the image it is addresses. It is opt-in:

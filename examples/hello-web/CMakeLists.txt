@@ -72,10 +72,18 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
   # table without one to none of them). hello_web_https and _mdns include hello.cpp with its
   # app_main renamed and never called: they link none of it (hello_web_footprint_no_trace).
   if(TARGET hello_web)
+    # On Linux the capture interposes on libstdc++.so's throw (decision 0107 item 7):
+    # libstdc++ stays a shared library, so the program defines none of its runtime.
+    set(hello_shared_runtime "")
+    if(NOT VTR_FREESTANDING)
+      set(hello_shared_runtime --require "__real___cxa_throw" --forbid "__cxa_begin_catch"
+        --forbid "__cxa_rethrow")
+    endif()
     add_test(NAME hello_web_footprint_error_page COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
       --require "write_error_page" --require "__wrap___cxa_throw"
-      --require "__wrap___cxa_allocate_exception" --require "throw_trace::find")
+      --require "__wrap___cxa_allocate_exception" --require "throw_trace::find"
+      ${hello_shared_runtime})
     set_tests_properties(hello_web_footprint_error_page PROPERTIES
       LABELS "footprint;build-target:hello_web" TIMEOUT 60)
     foreach(option tls mdns test_services)
@@ -105,7 +113,8 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
     # the capture (decision 0105); vtr::raise's size is core_raise_footprint's.
     add_test(NAME hello_web_footprint_no_trace COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_https>
-      --forbid "__wrap___cxa_" --forbid "throw_trace" --forbid "write_error_page")
+      --forbid "__wrap___cxa_" --forbid "__real___cxa_" --forbid "throw_trace"
+      --forbid "write_error_page")
     set_tests_properties(hello_web_footprint_no_trace PROPERTIES
       LABELS "footprint;build-target:hello_web_https" TIMEOUT 60)
   endif()

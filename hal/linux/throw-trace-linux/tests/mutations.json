@@ -1,0 +1,61 @@
+[
+ {
+  "file": "hal/linux/throw-trace-linux/src/interpose.cpp",
+  "from": "  void* found = dlsym(RTLD_NEXT, name);",
+  "to": "  void* found = dlsym(RTLD_DEFAULT, name);",
+  "test": "throw_trace_linux_test",
+  "filter": "found in the shared C++ runtime",
+  "why": "the lookup starts at the program, whose __cxa_throw is the capture's own: no runtime definition is found, and the first throw aborts"
+ },
+ {
+  "file": "hal/linux/throw-trace-linux/src/interpose.cpp",
+  "from": "  void* found = dlsym(RTLD_NEXT, name);",
+  "to": "  void* found = dlsym(RTLD_DEFAULT, name);",
+  "test": "throw_trace_test",
+  "filter": "vector::at",
+  "why": "the forwarding: without RTLD_NEXT the capture's throw finds no runtime throw to call, so no throw reaches its catch"
+ },
+ {
+  "file": "hal/linux/throw-trace-linux/src/interpose.cpp",
+  "from": "  if (found == nullptr)\n    found = dlsym(RTLD_DEFAULT, name);",
+  "to": "  if (found == nullptr && false)\n    found = dlsym(RTLD_DEFAULT, name);",
+  "test": "throw_trace_linux_test",
+  "filter": "found by the default search",
+  "why": "a definition loaded before the caller's object (the capture linked into a shared object after libstdc++.so) is not found"
+ },
+ {
+  "file": "hal/linux/throw-trace-linux/src/interpose.cpp",
+  "from": "  return found == self ? nullptr : found;",
+  "to": "  (void)self;\n  return found;",
+  "test": "throw_trace_linux_test",
+  "filter": "caller's own definition",
+  "why": "a lookup that finds only the program's own definition answers it, and the capture's throw calls itself forever"
+ },
+ {
+  "file": "hal/linux/throw-trace-linux/src/interpose.cpp",
+  "from": "  return resolved(runtime_allocate, \"__cxa_allocate_exception\",",
+  "to": "  return resolved(runtime_allocate, \"__cxa_allocate_exceptio\",",
+  "test": "throw_trace_linux_test",
+  "filter": "vector::at",
+  "why": "the allocation is not forwarded to the runtime's: the first exception aborts"
+ },
+ {
+  "file": "hal/linux/throw-trace-linux/src/interpose.cpp",
+  "from": "  F found = cache.load(std::memory_order_acquire);\n  if (found != nullptr)\n    return found;",
+  "to": "  F found = cache.load(std::memory_order_acquire);\n  if (found != nullptr && false)\n    return found;",
+  "test": "throw_trace_linux_test",
+  "filter": "throw-trace-linux",
+  "expect": "survives",
+  "why": "the kept definition only saves the lookup's time: looking up every time answers the same address (throw_trace_linux_bench measures it)"
+ },
+ {
+  "file": "hal/linux/throw-trace-linux/src/interpose.cpp",
+  "from": "  if (__interceptor___cxa_throw != nullptr)\n    __interceptor___cxa_throw(object, type, destroy);\n  else",
+  "to": "  if (__interceptor___cxa_throw != nullptr && false)\n    __interceptor___cxa_throw(object, type, destroy);\n  else",
+  "test": "throw_trace_linux_test",
+  "filter": "throw-trace-linux",
+  "preset": "linux-asan",
+  "expect": "survives",
+  "why": "ASan's interceptor only unpoisons the stack before the runtime's throw, which instrumented callers of noreturn functions do already; no test observes the difference"
+ }
+]
