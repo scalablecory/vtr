@@ -6,8 +6,8 @@ library (decision 0048), which reuses this one's handler types; HTTP/3 in Phase 
 Names: target `vtr::http`, include `<vtr/http/...>`, namespace `vtr::http`.
 
 HTTP client and server, intended to stand on its own on conventional operating systems. The
-library depends only on `core`, `coro`, `time`, `buffer`, `pools` and the `async-io`
-concepts: no executor, TCP, `uring`, TLS or platform code.
+library depends only on `core`, `coro`, `time`, `buffer`, `pools`, `charconv` and the
+`async-io` concepts: no executor, TCP, `uring`, TLS or platform code.
 
 - `vtr/http/parser.hpp` (`src/parser.cpp`): sans-I/O request head parser, chunked decoder
   (reporting the trailer section), `parse_trailers` (and, for a user agent,

@@ -211,6 +211,7 @@ head_state head_parser::request_line(std::string_view line, request_head& out) n
     return fail(400, "malformed HTTP version");
   if (version[5] != '1')
     return fail(505, "unsupported HTTP version");
+  // HTTP-version is "HTTP/" DIGIT "." DIGIT (RFC 9112 2.3): one digit, checked above.
   out.version_minor = static_cast<std::uint8_t>(version[7] - '0');
   out.keep_alive = out.version_minor >= 1;
   return head_state::complete;
@@ -373,6 +374,7 @@ chunked_decoder::result chunked_decoder::feed(std::span<char> buf, const limits&
     const char c = buf[in];
     switch (state_) {
     case st::size: {
+      // chunk-size is HEXDIG, a byte at a time (`charconv` reads only whole decimal text).
       int v = -1;
       if (c >= '0' && c <= '9')
         v = c - '0';
@@ -634,6 +636,9 @@ head_state response_parser::parse(std::string_view head, const limits& lim, bool
   if (line.size() < 12 || !line.starts_with("HTTP/1.") || line[7] < '0' || line[7] > '9' ||
       line[8] != ' ' || (line.size() > 12 && line[12] != ' '))
     return fail("malformed status line");
+  // The version's one minor DIGIT and status-code's exact 3DIGIT (RFC 9112 2.3, 4): fixed
+  // positions in the line, read in place rather than through `charconv`, whose grammar
+  // takes any number of digits.
   out.version_minor = static_cast<std::uint8_t>(line[7] - '0');
   std::uint16_t status = 0;
   for (std::size_t i = 9; i < 12; ++i) {

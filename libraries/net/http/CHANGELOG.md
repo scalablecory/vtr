@@ -9,7 +9,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   carried the request.
 - The parser reads Content-Length and the Host field's port with
   `charconv::to_integer` (still at most 19 digits), and both clients write a request's
-  Content-Length with `charconv::format_integer`: `http` depends on `charconv`.
+  Content-Length with `charconv::format_integer`: `http` depends on `charconv`. The
+  server's head (status and Content-Length) and `response::write_number` write with it
+  too; the fixed-width fields (the Date's two-digit parts, a prepared set's status, the
+  parser's version and status digits) keep their in-place code.
 - A handler's `always_fields()` (`fielded_handler`, decision 0108 item 17): a prepared
   field set put on every response head, error answers included, for the host's fields
   (Alt-Svc); `handler_fields_ok` refuses a set holding a status line, Server or
