@@ -164,7 +164,9 @@ split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its b
   they bind every session. **Instructions can be wrong:** fix one that fails in practice
   in the same commit as the work.
 - **Commit** each coherent unit of work with its plan tick; say so when it does not build
-  or pass. Never commit build output; pushing needs the user's go-ahead.
+  or pass. Never commit build output. The lead pushes `main` to `origin` after each
+  merge whose checks pass (the owner, 2026-12-15; `merge-worker` section 3); any other
+  push (another branch, a force push) needs the user's go-ahead, and workers never push.
 - **The process** (the owner, 2026-12-14): the lead session plans, briefs, merges and
   files; `vtr-worker` agents build, each in its own worktree, two build-heavy at once with
   light ones beside. After each merge the worker writes a self-review, and the lead files
