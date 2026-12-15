@@ -389,7 +389,9 @@ still proven by a footprint gate.
     drawn:
     - the event log screen working: the QEMU display after boot and a few requests
       (the DHCP lease, DNS, NTP syncs, requests over each HTTP version, a TLS
-      handshake), colors and the status line visible;
+      handshake), colors and the status line visible. The screenshot run drives a
+      readable mix of traffic, not the QEMU test's `/now` poll (today's test screen is
+      mostly a column of 503 warnings while NTP syncs);
     - the standard exception page: `/fail` and `/fail/plain` as a browser shows them,
       with the exception's type, what() and the trace (with (b)'s async frames and
       (c)'s names in the image once they land).
