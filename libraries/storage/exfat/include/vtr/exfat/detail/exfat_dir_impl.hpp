@@ -10,9 +10,8 @@
 namespace vtr::exfat {
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<std::size_t>>
-volume<D, CacheSectors>::write_bytes(file& f, std::uint64_t offset,
-                                     std::span<const std::byte> data) {
+task<result<std::size_t>> volume<D, CacheSectors>::write_bytes(file& f, std::uint64_t offset,
+                                                               std::span<const std::byte> data) {
   if (!f.writable)
     co_return std::unexpected(error::read_only);
   if (auto w = may_write(); !w)
@@ -86,7 +85,7 @@ volume<D, CacheSectors>::write_bytes(file& f, std::uint64_t offset,
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline file volume<D, CacheSectors>::to_file(const entry_info& e) const noexcept {
+file volume<D, CacheSectors>::to_file(const entry_info& e) const noexcept {
   file f;
   f.first_cluster = e.first_cluster;
   f.size = e.size;
@@ -104,7 +103,7 @@ inline file volume<D, CacheSectors>::to_file(const entry_info& e) const noexcept
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>>
+task<result<void>>
 volume<D, CacheSectors>::gather(const std::array<slot_pos, max_set_entries>& slots,
                                 std::uint8_t count, set_bytes& buf) {
   for (int attempt = 0; attempt < 8; ++attempt) {
@@ -126,7 +125,7 @@ volume<D, CacheSectors>::gather(const std::array<slot_pos, max_set_entries>& slo
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>>
+task<result<void>>
 volume<D, CacheSectors>::put_entries(const std::array<slot_pos, max_set_entries>& slots,
                                      std::uint8_t from, std::uint8_t to, const set_bytes& buf) {
   for (std::uint8_t i = from; i < to; ++i) {
@@ -143,7 +142,7 @@ volume<D, CacheSectors>::put_entries(const std::array<slot_pos, max_set_entries>
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline void volume<D, CacheSectors>::fill_stream(std::byte* st, const file& f) const noexcept {
+void volume<D, CacheSectors>::fill_stream(std::byte* st, const file& f) const noexcept {
   std::uint8_t flags = 1; // AllocationPossible
   if (f.contiguous && f.first_cluster != 0)
     flags |= 2; // NoFatChain
@@ -154,7 +153,7 @@ inline void volume<D, CacheSectors>::fill_stream(std::byte* st, const file& f) c
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::update_entry(file& f) {
+task<result<void>> volume<D, CacheSectors>::update_entry(file& f) {
   if (f.root || f.system)
     co_return result<void>{};
   set_bytes buf;
@@ -171,7 +170,7 @@ inline task<result<void>> volume<D, CacheSectors>::update_entry(file& f) {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::delete_set(const entry_info& e) {
+task<result<void>> volume<D, CacheSectors>::delete_set(const entry_info& e) {
   for (std::uint8_t i = 0; i < e.slot_count; ++i) {
     std::byte* s = fast(e.slots[i].lba, kind::dir, access::write);
     if (s == nullptr) {
@@ -186,8 +185,8 @@ inline task<result<void>> volume<D, CacheSectors>::delete_set(const entry_info& 
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline auto volume<D, CacheSectors>::dir_step(dir_cursor& c, slot_pos& p,
-                                              std::uint64_t& miss) noexcept -> step {
+auto volume<D, CacheSectors>::dir_step(dir_cursor& c, slot_pos& p, std::uint64_t& miss) noexcept
+    -> step {
   if (c.done)
     return step::end;
   if (c.index >= c.dir.size / 32)
@@ -203,8 +202,7 @@ inline auto volume<D, CacheSectors>::dir_step(dir_cursor& c, slot_pos& p,
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<entry_info>> volume<D, CacheSectors>::search(const file& dir,
-                                                                const name16& want) {
+task<result<entry_info>> volume<D, CacheSectors>::search(const file& dir, const name16& want) {
   if (!dir.is_dir())
     co_return std::unexpected(error::not_dir);
   dir_cursor c = list(dir);
@@ -233,8 +231,7 @@ inline task<result<entry_info>> volume<D, CacheSectors>::search(const file& dir,
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<entry_info>> volume<D, CacheSectors>::find(const file& dir,
-                                                              std::string_view name) {
+task<result<entry_info>> volume<D, CacheSectors>::find(const file& dir, std::string_view name) {
   name16 want;
   if (!to_utf16(name, want) || want.size == 0 || name == "." || name == "..")
     co_return std::unexpected(error::invalid_name);
@@ -244,7 +241,7 @@ inline task<result<entry_info>> volume<D, CacheSectors>::find(const file& dir,
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<bool>> volume<D, CacheSectors>::dir_is_empty(const file& dir) {
+task<result<bool>> volume<D, CacheSectors>::dir_is_empty(const file& dir) {
   dir_cursor c = list(dir);
   auto e = co_await next(c);
   if (e)
@@ -255,9 +252,9 @@ inline task<result<bool>> volume<D, CacheSectors>::dir_is_empty(const file& dir)
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::walk_to_parent(std::string_view path, file& dir,
-                                                                  std::string_view& leaf,
-                                                                  std::uint32_t forbid, file* up) {
+task<result<void>> volume<D, CacheSectors>::walk_to_parent(std::string_view path, file& dir,
+                                                           std::string_view& leaf,
+                                                           std::uint32_t forbid, file* up) {
   dir = root();
   if (up != nullptr)
     *up = root();
@@ -294,9 +291,9 @@ inline task<result<void>> volume<D, CacheSectors>::walk_to_parent(std::string_vi
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<bool>>
-volume<D, CacheSectors>::free_run(file& dir, const file* up, std::uint8_t total,
-                                  std::array<slot_pos, max_set_entries>& slots, bool may_grow) {
+task<result<bool>> volume<D, CacheSectors>::free_run(file& dir, const file* up, std::uint8_t total,
+                                                     std::array<slot_pos, max_set_entries>& slots,
+                                                     bool may_grow) {
   const bool one_sector = std::uint32_t{total} * 32 <= ss_;
   dir_cursor c = list(dir);
   std::uint8_t run = 0;
@@ -369,7 +366,7 @@ volume<D, CacheSectors>::free_run(file& dir, const file* up, std::uint8_t total,
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::move_set(file& d, const file* up) {
+task<result<void>> volume<D, CacheSectors>::move_set(file& d, const file* up) {
   if (up == nullptr)
     co_return co_await update_entry(d);
   set_bytes buf;
@@ -402,9 +399,9 @@ inline task<result<void>> volume<D, CacheSectors>::move_set(file& d, const file*
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<entry_info>>
-volume<D, CacheSectors>::create_entry(const file& dir, const file* up, std::string_view name,
-                                      const new_entry& ne) {
+task<result<entry_info>> volume<D, CacheSectors>::create_entry(const file& dir, const file* up,
+                                                               std::string_view name,
+                                                               const new_entry& ne) {
   name16 n;
   if (!to_utf16(name, n) || !valid_name(n.view()))
     co_return std::unexpected(error::invalid_name);

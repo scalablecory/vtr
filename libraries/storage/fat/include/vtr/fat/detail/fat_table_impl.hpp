@@ -9,7 +9,7 @@
 namespace vtr::fat {
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<std::uint32_t>> volume<D, CacheSectors>::fat_get(std::uint32_t n) {
+task<result<std::uint32_t>> volume<D, CacheSectors>::fat_get(std::uint32_t n) {
   if (n >= l_.cluster_count + 2)
     co_return std::unexpected(error::corrupt);
   for (;;) {
@@ -23,7 +23,7 @@ inline task<result<std::uint32_t>> volume<D, CacheSectors>::fat_get(std::uint32_
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline std::byte* volume<D, CacheSectors>::fast(std::uint64_t lba, kind k, access a) noexcept {
+std::byte* volume<D, CacheSectors>::fast(std::uint64_t lba, kind k, access a) noexcept {
   ++clock_;
   for (std::size_t i = 0; i < CacheSectors; ++i) {
     cache_entry& e = cache_[i];
@@ -64,7 +64,7 @@ inline std::byte* volume<D, CacheSectors>::fast(std::uint64_t lba, kind k, acces
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::write_back(std::size_t i) {
+task<result<void>> volume<D, CacheSectors>::write_back(std::size_t i) {
   cache_entry& e = cache_[i];
   const std::uint64_t copies = e.k == kind::fat && l_.mirrored ? l_.num_fats : 1;
   for (std::uint64_t c = 0; c < copies; ++c) {
@@ -92,8 +92,7 @@ inline task<result<void>> volume<D, CacheSectors>::write_back(std::size_t i) {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<std::byte*>> volume<D, CacheSectors>::sector(std::uint64_t lba, kind k,
-                                                                access a) {
+task<result<std::byte*>> volume<D, CacheSectors>::sector(std::uint64_t lba, kind k, access a) {
   if (dev_ == nullptr)
     co_return std::unexpected(error::invalid_argument);
   if (a != access::read && ro_)
@@ -121,7 +120,7 @@ inline task<result<std::byte*>> volume<D, CacheSectors>::sector(std::uint64_t lb
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<std::size_t>> volume<D, CacheSectors>::victim() {
+task<result<std::size_t>> volume<D, CacheSectors>::victim() {
   std::size_t best = CacheSectors;
   for (int pass = 0; pass < 2; ++pass) {
     for (std::size_t i = 0; i < CacheSectors; ++i) {
@@ -154,7 +153,7 @@ inline task<result<std::size_t>> volume<D, CacheSectors>::victim() {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<bool>> volume<D, CacheSectors>::dirty_flag() {
+task<result<bool>> volume<D, CacheSectors>::dirty_flag() {
   if (l_.type == fat_type::fat12) {
     auto s = co_await sector(0, kind::boot, access::read);
     if (!s)
@@ -168,7 +167,7 @@ inline task<result<bool>> volume<D, CacheSectors>::dirty_flag() {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::set_dirty_flag(bool dirty) {
+task<result<void>> volume<D, CacheSectors>::set_dirty_flag(bool dirty) {
   if (l_.type != fat_type::fat12) {
     auto f1 = co_await fat_get(1);
     if (!f1)
@@ -194,8 +193,8 @@ inline task<result<void>> volume<D, CacheSectors>::set_dirty_flag(bool dirty) {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline bool volume<D, CacheSectors>::fat_peek(std::uint32_t n, std::uint32_t& v,
-                                              std::uint64_t& miss) noexcept {
+bool volume<D, CacheSectors>::fat_peek(std::uint32_t n, std::uint32_t& v,
+                                       std::uint64_t& miss) noexcept {
   const std::uint64_t byte = fat_offset(n);
   const std::uint64_t lba = fat_lba(byte);
   const std::uint32_t off = static_cast<std::uint32_t>(byte % ss_);
@@ -231,8 +230,8 @@ inline bool volume<D, CacheSectors>::fat_peek(std::uint32_t n, std::uint32_t& v,
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline bool volume<D, CacheSectors>::fat_poke(std::uint32_t n, std::uint32_t v,
-                                              std::uint64_t& miss) noexcept {
+bool volume<D, CacheSectors>::fat_poke(std::uint32_t n, std::uint32_t v,
+                                       std::uint64_t& miss) noexcept {
   const std::uint64_t byte = fat_offset(n);
   const std::uint64_t lba = fat_lba(byte);
   const std::uint32_t off = static_cast<std::uint32_t>(byte % ss_);
@@ -267,7 +266,7 @@ inline bool volume<D, CacheSectors>::fat_poke(std::uint32_t n, std::uint32_t v,
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::fat_put(std::uint32_t n, std::uint32_t v) {
+task<result<void>> volume<D, CacheSectors>::fat_put(std::uint32_t n, std::uint32_t v) {
   if (n >= l_.cluster_count + 2)
     co_return std::unexpected(error::corrupt);
   if (ro_)
@@ -282,8 +281,8 @@ inline task<result<void>> volume<D, CacheSectors>::fat_put(std::uint32_t n, std:
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline auto volume<D, CacheSectors>::alloc_step(std::uint32_t prev, std::uint32_t& out,
-                                                std::uint64_t& miss) noexcept -> step {
+auto volume<D, CacheSectors>::alloc_step(std::uint32_t prev, std::uint32_t& out,
+                                         std::uint64_t& miss) noexcept -> step {
   std::uint32_t c = next_free_;
   for (; alloc_tried_ < l_.cluster_count; ++alloc_tried_, ++c) {
     if (!l_.valid_cluster(c))
@@ -324,8 +323,7 @@ inline auto volume<D, CacheSectors>::alloc_step(std::uint32_t prev, std::uint32_
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<std::uint32_t>> volume<D, CacheSectors>::allocate(std::uint32_t prev,
-                                                                     bool zero) {
+task<result<std::uint32_t>> volume<D, CacheSectors>::allocate(std::uint32_t prev, bool zero) {
   if (ro_)
     co_return std::unexpected(error::read_only);
   std::uint32_t c = 0;
@@ -350,7 +348,7 @@ inline task<result<std::uint32_t>> volume<D, CacheSectors>::allocate(std::uint32
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::free_chain(std::uint32_t first) {
+task<result<void>> volume<D, CacheSectors>::free_chain(std::uint32_t first) {
   std::uint32_t c = first;
   for (std::uint32_t steps = 0; l_.valid_cluster(c); ++steps) {
     if (steps > l_.cluster_count)
@@ -376,8 +374,8 @@ inline task<result<void>> volume<D, CacheSectors>::free_chain(std::uint32_t firs
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline auto volume<D, CacheSectors>::cluster_step(file& f, std::uint32_t index, bool extend,
-                                                  std::uint32_t& out, std::uint64_t& miss) noexcept
+auto volume<D, CacheSectors>::cluster_step(file& f, std::uint32_t index, bool extend,
+                                           std::uint32_t& out, std::uint64_t& miss) noexcept
     -> step {
   if (f.first_cluster == 0) {
     if (!extend)
@@ -418,8 +416,8 @@ inline auto volume<D, CacheSectors>::cluster_step(file& f, std::uint32_t index, 
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<std::uint32_t>> volume<D, CacheSectors>::cluster_at(file& f, std::uint32_t index,
-                                                                       bool extend) {
+task<result<std::uint32_t>> volume<D, CacheSectors>::cluster_at(file& f, std::uint32_t index,
+                                                                bool extend) {
   for (;;) {
     std::uint32_t c = 0;
     std::uint64_t m = 0;
@@ -438,8 +436,8 @@ inline task<result<std::uint32_t>> volume<D, CacheSectors>::cluster_at(file& f, 
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<std::uint32_t>> volume<D, CacheSectors>::chain_reach(const file& f,
-                                                                        std::uint32_t want) {
+task<result<std::uint32_t>> volume<D, CacheSectors>::chain_reach(const file& f,
+                                                                 std::uint32_t want) {
   if (f.first_cluster == 0 || want == 0)
     co_return 0u;
   std::uint32_t index = f.cached_index, c = f.cached_cluster;
@@ -467,7 +465,7 @@ inline task<result<std::uint32_t>> volume<D, CacheSectors>::chain_reach(const fi
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<std::uint32_t>> volume<D, CacheSectors>::chain_length(std::uint32_t first) {
+task<result<std::uint32_t>> volume<D, CacheSectors>::chain_length(std::uint32_t first) {
   std::uint32_t n = 0;
   for (std::uint32_t c = first; c != 0;) {
     if (!l_.valid_cluster(c) || n > l_.cluster_count)

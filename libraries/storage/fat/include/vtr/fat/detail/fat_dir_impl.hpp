@@ -10,9 +10,9 @@
 namespace vtr::fat {
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<std::size_t>>
-volume<D, CacheSectors>::write_bytes(file& f, std::uint64_t offset, std::span<const std::byte> data,
-                                     bool zeros_only) {
+task<result<std::size_t>> volume<D, CacheSectors>::write_bytes(file& f, std::uint64_t offset,
+                                                               std::span<const std::byte> data,
+                                                               bool zeros_only) {
   if (!f.writable)
     co_return std::unexpected(error::read_only);
   if (auto w = may_write(); !w)
@@ -100,8 +100,8 @@ volume<D, CacheSectors>::write_bytes(file& f, std::uint64_t offset, std::span<co
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::undo_extend(file& f, std::uint32_t old_first,
-                                                               std::uint32_t had) {
+task<result<void>> volume<D, CacheSectors>::undo_extend(file& f, std::uint32_t old_first,
+                                                        std::uint32_t had) {
   f.cached_index = f.cached_cluster = 0;
   if (had == 0) {
     const std::uint32_t first = f.first_cluster;
@@ -124,9 +124,9 @@ inline task<result<void>> volume<D, CacheSectors>::undo_extend(file& f, std::uin
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline void volume<D, CacheSectors>::write_short(std::byte* p, const short_name& n,
-                                                 std::uint8_t attributes, std::uint32_t cluster,
-                                                 std::uint32_t size) const noexcept {
+void volume<D, CacheSectors>::write_short(std::byte* p, const short_name& n,
+                                          std::uint8_t attributes, std::uint32_t cluster,
+                                          std::uint32_t size) const noexcept {
   std::memset(p, 0, 32);
   for (int i = 0; i < 11; ++i)
     p[i] = std::byte{n[i]};
@@ -142,7 +142,7 @@ inline void volume<D, CacheSectors>::write_short(std::byte* p, const short_name&
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline file volume<D, CacheSectors>::to_file(const entry_info& e) const noexcept {
+file volume<D, CacheSectors>::to_file(const entry_info& e) const noexcept {
   file f;
   f.first_cluster = e.first_cluster;
   f.size = e.is_dir() ? 0 : e.size;
@@ -152,7 +152,7 @@ inline file volume<D, CacheSectors>::to_file(const entry_info& e) const noexcept
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::update_entry(const file& f) {
+task<result<void>> volume<D, CacheSectors>::update_entry(const file& f) {
   if (f.root)
     co_return result<void>{};
   std::byte* s = fast(f.entry.lba, kind::dir, access::write);
@@ -173,8 +173,8 @@ inline task<result<void>> volume<D, CacheSectors>::update_entry(const file& f) {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline auto volume<D, CacheSectors>::dir_step(dir_cursor& c, slot_pos& p,
-                                              std::uint64_t& miss) noexcept -> step {
+auto volume<D, CacheSectors>::dir_step(dir_cursor& c, slot_pos& p, std::uint64_t& miss) noexcept
+    -> step {
   if (c.done)
     return step::end;
   if (c.fixed_root) {
@@ -208,8 +208,8 @@ inline auto volume<D, CacheSectors>::dir_step(dir_cursor& c, slot_pos& p,
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline auto volume<D, CacheSectors>::scan_step(dir_cursor& c, scan_state& s, std::uint64_t& miss,
-                                               kind& mk) noexcept -> step {
+auto volume<D, CacheSectors>::scan_step(dir_cursor& c, scan_state& s, std::uint64_t& miss,
+                                        kind& mk) noexcept -> step {
   for (;;) {
     const dir_cursor before = c;
     slot_pos p;
@@ -311,8 +311,8 @@ inline auto volume<D, CacheSectors>::scan_step(dir_cursor& c, scan_state& s, std
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<entry_info>> volume<D, CacheSectors>::search(const file& dir, const name16* name,
-                                                                const short_name* sn) {
+task<result<entry_info>> volume<D, CacheSectors>::search(const file& dir, const name16* name,
+                                                         const short_name* sn) {
   if (!dir.is_dir())
     co_return std::unexpected(error::not_dir);
   dir_cursor c = list(dir);
@@ -347,7 +347,7 @@ inline task<result<entry_info>> volume<D, CacheSectors>::search(const file& dir,
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<bool>> volume<D, CacheSectors>::dir_is_empty(const file& dir) {
+task<result<bool>> volume<D, CacheSectors>::dir_is_empty(const file& dir) {
   dir_cursor c = list(dir);
   auto e = co_await next(c);
   if (e)
@@ -358,8 +358,8 @@ inline task<result<bool>> volume<D, CacheSectors>::dir_is_empty(const file& dir)
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::walk_to_parent(std::string_view path, file& dir,
-                                                                  std::string_view& leaf) {
+task<result<void>> volume<D, CacheSectors>::walk_to_parent(std::string_view path, file& dir,
+                                                           std::string_view& leaf) {
   dir = root();
   leaf = {};
   std::size_t i = 0;
@@ -390,7 +390,7 @@ inline task<result<void>> volume<D, CacheSectors>::walk_to_parent(std::string_vi
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<entry_info>>
+task<result<entry_info>>
 volume<D, CacheSectors>::create_entry(const file& dir, std::string_view name,
                                       std::uint8_t attributes, std::uint32_t cluster) {
   name16 n;
@@ -493,7 +493,7 @@ volume<D, CacheSectors>::create_entry(const file& dir, std::string_view name,
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::write_fsinfo() {
+task<result<void>> volume<D, CacheSectors>::write_fsinfo() {
   // Cleared first: the sector call may evict, and an eviction may sync, which must not
   // come back here.
   fsinfo_dirty_ = false;

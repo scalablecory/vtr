@@ -9,7 +9,7 @@
 namespace vtr::sd {
 
 template <host_controller H, io::timer_service T>
-inline io::block_geometry card<H, T>::geometry() const noexcept {
+io::block_geometry card<H, T>::geometry() const noexcept {
   io::block_geometry g;
   g.block_size = block_bytes;
   g.block_count = info_.blocks;
@@ -22,7 +22,7 @@ inline io::block_geometry card<H, T>::geometry() const noexcept {
 }
 
 template <host_controller H, io::timer_service T>
-inline task<io::result<void>> card<H, T>::init(io::cancel_token stop) {
+task<io::result<void>> card<H, T>::init(io::cancel_token stop) {
   if (busy_) { // refused: nothing changes, the running request goes on
     ++stats_.refused_busy;
     co_return std::unexpected(io::error::no_buffer_space);
@@ -37,8 +37,8 @@ inline task<io::result<void>> card<H, T>::init(io::cancel_token stop) {
 }
 
 template <host_controller H, io::timer_service T>
-inline task<io::completion<std::size_t>>
-card<H, T>::read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease l, io::cancel_token t) {
+task<io::completion<std::size_t>> card<H, T>::read_blocks(std::uint64_t lba, std::uint32_t count,
+                                                          vtr::lease l, io::cancel_token t) {
   if (t.requested())
     co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(l)};
   if (!ready_) // before the geometry check: no card, no geometry
@@ -83,8 +83,8 @@ card<H, T>::read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease l, io
 }
 
 template <host_controller H, io::timer_service T>
-inline task<io::completion<std::size_t>>
-card<H, T>::write_blocks(std::uint64_t lba, vtr::lease l, io::cancel_token t, io::block_write) {
+task<io::completion<std::size_t>> card<H, T>::write_blocks(std::uint64_t lba, vtr::lease l,
+                                                           io::cancel_token t, io::block_write) {
   if (t.requested())
     co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(l)};
   if (!ready_)
@@ -123,7 +123,7 @@ card<H, T>::write_blocks(std::uint64_t lba, vtr::lease l, io::cancel_token t, io
 }
 
 template <host_controller H, io::timer_service T>
-inline task<io::result<void>> card<H, T>::flush(io::cancel_token t) {
+task<io::result<void>> card<H, T>::flush(io::cancel_token t) {
   if (t.requested())
     co_return std::unexpected(io::error::canceled);
   if (auto e = enter(); !e)
@@ -140,7 +140,7 @@ inline task<io::result<void>> card<H, T>::flush(io::cancel_token t) {
 }
 
 template <host_controller H, io::timer_service T>
-inline io::result<void> card<H, T>::enter() noexcept {
+io::result<void> card<H, T>::enter() noexcept {
   if (!ready_)
     return std::unexpected(io::error::closed);
   if (busy_) {
@@ -152,7 +152,7 @@ inline io::result<void> card<H, T>::enter() noexcept {
 }
 
 template <host_controller H, io::timer_service T>
-inline task<io::result<void>> card<H, T>::run(request& q, io::cancel_token stop) {
+task<io::result<void>> card<H, T>::run(request& q, io::cancel_token stop) {
   io::linked_cancel_source src(stop);
   typename T::deadline dl(*timers_, src.source(), timers_->now() + command_limit);
   q.token = src.token();
@@ -181,7 +181,7 @@ inline task<io::result<void>> card<H, T>::run(request& q, io::cancel_token stop)
 }
 
 template <host_controller H, io::timer_service T>
-inline task<io::result<void>> card<H, T>::find_card(io::cancel_token stop) {
+task<io::result<void>> card<H, T>::find_card(io::cancel_token stop) {
   if (!lost_)
     co_return io::result<void>{};
   if (!h_->card_present()) {
@@ -205,9 +205,8 @@ inline task<io::result<void>> card<H, T>::find_card(io::cancel_token stop) {
 }
 
 template <host_controller H, io::timer_service T>
-inline task<io::result<std::uint32_t>> card<H, T>::command(std::uint8_t index, std::uint32_t arg,
-                                                           response_type rt,
-                                                           io::cancel_token stop) {
+task<io::result<std::uint32_t>> card<H, T>::command(std::uint8_t index, std::uint32_t arg,
+                                                    response_type rt, io::cancel_token stop) {
   request& q = req_;
   q.cmd = {index, arg, rt};
   q.data = data_direction::none;
@@ -218,9 +217,8 @@ inline task<io::result<std::uint32_t>> card<H, T>::command(std::uint8_t index, s
 }
 
 template <host_controller H, io::timer_service T>
-inline task<io::result<std::uint32_t>> card<H, T>::app_command(std::uint8_t index,
-                                                               std::uint32_t arg, response_type rt,
-                                                               io::cancel_token stop) {
+task<io::result<std::uint32_t>> card<H, T>::app_command(std::uint8_t index, std::uint32_t arg,
+                                                        response_type rt, io::cancel_token stop) {
   auto a = co_await command(cmd::app_cmd, std::uint32_t{info_.rca} << 16, response_type::r1, stop);
   if (!a)
     co_return a;
@@ -234,7 +232,7 @@ inline task<io::result<std::uint32_t>> card<H, T>::app_command(std::uint8_t inde
 }
 
 template <host_controller H, io::timer_service T>
-inline task<io::result<std::uint32_t>> card<H, T>::send_status(io::cancel_token stop) {
+task<io::result<std::uint32_t>> card<H, T>::send_status(io::cancel_token stop) {
   auto s =
       co_await command(cmd::send_status, std::uint32_t{info_.rca} << 16, response_type::r1, stop);
   if (s && (*s & status::errors)) {
@@ -245,8 +243,8 @@ inline task<io::result<std::uint32_t>> card<H, T>::send_status(io::cancel_token 
 }
 
 template <host_controller H, io::timer_service T>
-inline task<io::result<void>> card<H, T>::finish_transfer(io::result<void> r, bool multi,
-                                                          bool write, io::cancel_token stop) {
+task<io::result<void>> card<H, T>::finish_transfer(io::result<void> r, bool multi, bool write,
+                                                   io::cancel_token stop) {
   if (!r && (r.error() == io::error::not_connected || r.error() == io::error::closed))
     co_return r;
   if (!r)
@@ -302,7 +300,7 @@ inline task<io::result<void>> card<H, T>::finish_transfer(io::result<void> r, bo
 }
 
 template <host_controller H, io::timer_service T>
-inline task<io::result<void>> card<H, T>::identify(io::cancel_token stop) {
+task<io::result<void>> card<H, T>::identify(io::cancel_token stop) {
   info_ = {};
   if (!h_->card_present()) {
     ++stats_.removed;

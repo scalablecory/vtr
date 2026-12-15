@@ -89,8 +89,8 @@ constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::ui
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> cache,
-                                                         mount_options o) {
+task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> cache,
+                                                  mount_options o) {
   if (dev_ != nullptr)
     co_return std::unexpected(error::invalid_argument);
   const io::block_geometry g = dev.geometry();
@@ -177,7 +177,7 @@ inline task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::unmount() {
+task<result<void>> volume<D, CacheSectors>::unmount() {
   if (dev_ == nullptr)
     co_return std::unexpected(error::invalid_argument);
   if (!ro_) {
@@ -193,7 +193,7 @@ inline task<result<void>> volume<D, CacheSectors>::unmount() {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::sync() {
+task<result<void>> volume<D, CacheSectors>::sync() {
   if (ro_ || dev_ == nullptr)
     co_return result<void>{};
   ++stats_.syncs;
@@ -223,7 +223,7 @@ inline task<result<void>> volume<D, CacheSectors>::sync() {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<entry_info>> volume<D, CacheSectors>::stat(std::string_view path) {
+task<result<entry_info>> volume<D, CacheSectors>::stat(std::string_view path) {
   file dir = root();
   std::string_view leaf;
   if (auto r = co_await walk_to_parent(path, dir, leaf); !r)
@@ -234,7 +234,7 @@ inline task<result<entry_info>> volume<D, CacheSectors>::stat(std::string_view p
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<file>> volume<D, CacheSectors>::open(std::string_view path, open_mode m) {
+task<result<file>> volume<D, CacheSectors>::open(std::string_view path, open_mode m) {
   if (m.create || m.truncate)
     if (auto w = may_write(); !w)
       co_return std::unexpected(w.error());
@@ -264,7 +264,7 @@ inline task<result<file>> volume<D, CacheSectors>::open(std::string_view path, o
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<file>> volume<D, CacheSectors>::mkdir(std::string_view path) {
+task<result<file>> volume<D, CacheSectors>::mkdir(std::string_view path) {
   if (auto w = may_write(); !w)
     co_return std::unexpected(w.error());
   file dir = root();
@@ -298,7 +298,7 @@ inline task<result<file>> volume<D, CacheSectors>::mkdir(std::string_view path) 
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::remove(std::string_view path) {
+task<result<void>> volume<D, CacheSectors>::remove(std::string_view path) {
   if (auto w = may_write(); !w)
     co_return w;
   file dir = root();
@@ -336,7 +336,7 @@ inline task<result<void>> volume<D, CacheSectors>::remove(std::string_view path)
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<entry_info>> volume<D, CacheSectors>::next(dir_cursor& c) {
+task<result<entry_info>> volume<D, CacheSectors>::next(dir_cursor& c) {
   scan_state s;
   for (;;) {
     std::uint64_t m = 0;
@@ -360,7 +360,7 @@ inline task<result<entry_info>> volume<D, CacheSectors>::next(dir_cursor& c) {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<std::pair<result<std::size_t>, vtr::lease>>
+task<std::pair<result<std::size_t>, vtr::lease>>
 volume<D, CacheSectors>::read(file& f, std::uint64_t offset, vtr::lease l) {
   if (f.is_dir())
     co_return std::pair{result<std::size_t>(std::unexpected(error::is_dir)), std::move(l)};
@@ -407,7 +407,7 @@ volume<D, CacheSectors>::read(file& f, std::uint64_t offset, vtr::lease l) {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-inline task<result<void>> volume<D, CacheSectors>::truncate(file& f, std::uint64_t size) {
+task<result<void>> volume<D, CacheSectors>::truncate(file& f, std::uint64_t size) {
   if (!f.writable)
     co_return std::unexpected(error::read_only);
   if (auto w = may_write(); !w)

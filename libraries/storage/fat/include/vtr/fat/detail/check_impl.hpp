@@ -10,7 +10,7 @@
 namespace vtr::fat {
 
 template <typename V>
-inline task<result<void>> checker<V>::erase(std::span<const slot_pos> slots) {
+task<result<void>> checker<V>::erase(std::span<const slot_pos> slots) {
   for (const slot_pos& p : slots) {
     auto s = co_await slot(p);
     if (!s)
@@ -21,8 +21,7 @@ inline task<result<void>> checker<V>::erase(std::span<const slot_pos> slots) {
 }
 
 template <typename V>
-inline task<result<void>> checker<V>::set_entry(slot_pos p, std::uint32_t first,
-                                                std::uint32_t size) {
+task<result<void>> checker<V>::set_entry(slot_pos p, std::uint32_t first, std::uint32_t size) {
   auto s = co_await slot(p);
   if (!s)
     co_return std::unexpected(s.error());
@@ -33,7 +32,7 @@ inline task<result<void>> checker<V>::set_entry(slot_pos p, std::uint32_t first,
 }
 
 template <typename V>
-inline auto checker<V>::chain(std::uint32_t first, std::uint32_t limit) -> task<result<walked>> {
+auto checker<V>::chain(std::uint32_t first, std::uint32_t limit) -> task<result<walked>> {
   const layout& l = v.l_;
   walked w;
   std::uint32_t prev = 0;
@@ -81,9 +80,8 @@ inline auto checker<V>::chain(std::uint32_t first, std::uint32_t limit) -> task<
 }
 
 template <typename V>
-inline task<result<void>> checker<V>::scan(const frame& d,
-                                           std::array<frame, max_check_depth>& stack,
-                                           std::size_t& top, std::size_t depth) {
+task<result<void>> checker<V>::scan(const frame& d, std::array<frame, max_check_depth>& stack,
+                                    std::size_t& top, std::size_t depth) {
   const layout& l = v.l_;
   file dir;
   dir.root = d.root;
@@ -283,7 +281,7 @@ inline task<result<void>> checker<V>::scan(const frame& d,
 }
 
 template <typename V>
-inline task<result<check_report>> checker<V>::run() {
+task<result<check_report>> checker<V>::run() {
   const layout& l = v.l_;
   if (bits.size() < check_bitmap_words(l))
     co_return std::unexpected(error::invalid_argument);

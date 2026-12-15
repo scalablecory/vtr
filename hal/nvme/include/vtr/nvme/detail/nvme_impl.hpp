@@ -72,9 +72,9 @@ constexpr completion_entry decode_completion(std::uint32_t dw0, std::uint32_t dw
 }
 
 template <registers R, machine::dma_domain Dma, std::size_t QueueDepth>
-inline std::expected<void, init_error>
-device<R, Dma, QueueDepth>::init(R& r, Dma& dma, std::span<std::byte> mem,
-                                 const config& cfg) noexcept {
+std::expected<void, init_error> device<R, Dma, QueueDepth>::init(R& r, Dma& dma,
+                                                                 std::span<std::byte> mem,
+                                                                 const config& cfg) noexcept {
   if (r_ != nullptr)
     shutdown();
   cfg_ = cfg;
@@ -196,7 +196,7 @@ device<R, Dma, QueueDepth>::init(R& r, Dma& dma, std::span<std::byte> mem,
 }
 
 template <registers R, machine::dma_domain Dma, std::size_t QueueDepth>
-inline bool device<R, Dma, QueueDepth>::poll() noexcept {
+bool device<R, Dma, QueueDepth>::poll() noexcept {
   if (!running_)
     return false;
   bool any = false;
@@ -222,7 +222,7 @@ inline bool device<R, Dma, QueueDepth>::poll() noexcept {
 }
 
 template <registers R, machine::dma_domain Dma, std::size_t QueueDepth>
-inline bool device<R, Dma, QueueDepth>::check_device() noexcept {
+bool device<R, Dma, QueueDepth>::check_device() noexcept {
   if (!running_)
     return false;
   const std::uint32_t csts = r_->read32(reg::csts);
@@ -234,10 +234,9 @@ inline bool device<R, Dma, QueueDepth>::check_device() noexcept {
 }
 
 template <registers R, machine::dma_domain Dma, std::size_t QueueDepth>
-inline auto device<R, Dma, QueueDepth>::sqe(std::uint8_t opcode, std::uint32_t nsid,
-                                            std::uint64_t prp1, std::uint64_t prp2,
-                                            std::uint32_t cdw10, std::uint32_t cdw11,
-                                            std::uint32_t cdw12) noexcept -> command {
+auto device<R, Dma, QueueDepth>::sqe(std::uint8_t opcode, std::uint32_t nsid, std::uint64_t prp1,
+                                     std::uint64_t prp2, std::uint32_t cdw10, std::uint32_t cdw11,
+                                     std::uint32_t cdw12) noexcept -> command {
   command c;
   c.b[0] = static_cast<std::byte>(opcode);
   detail::put32(c.b + 4, nsid);
@@ -250,7 +249,7 @@ inline auto device<R, Dma, QueueDepth>::sqe(std::uint8_t opcode, std::uint32_t n
 }
 
 template <registers R, machine::dma_domain Dma, std::size_t QueueDepth>
-inline std::optional<init_error> device<R, Dma, QueueDepth>::wait_ready(bool ready) noexcept {
+std::optional<init_error> device<R, Dma, QueueDepth>::wait_ready(bool ready) noexcept {
   for (std::uint32_t i = 0; i < cfg_.ready_polls; ++i) {
     const std::uint32_t csts = r_->read32(reg::csts);
     if (csts == ~0u)
@@ -264,8 +263,7 @@ inline std::optional<init_error> device<R, Dma, QueueDepth>::wait_ready(bool rea
 }
 
 template <registers R, machine::dma_domain Dma, std::size_t QueueDepth>
-inline std::expected<std::uint32_t, init_error>
-device<R, Dma, QueueDepth>::admin(command c) noexcept {
+std::expected<std::uint32_t, init_error> device<R, Dma, QueueDepth>::admin(command c) noexcept {
   const std::uint16_t cid = ++admin_cid_;
   set_cid(c, cid);
   std::memcpy(at(asq_at) + std::size_t{asq_tail_} * 64, c.b, 64);
@@ -303,7 +301,7 @@ device<R, Dma, QueueDepth>::admin(command c) noexcept {
 }
 
 template <registers R, machine::dma_domain Dma, std::size_t QueueDepth>
-inline io::result<bool> device<R, Dma, QueueDepth>::submit(slot& s, const params& p) noexcept {
+io::result<bool> device<R, Dma, QueueDepth>::submit(slot& s, const params& p) noexcept {
   s.payload.k = p.k;
   if (!running_)
     return std::unexpected(io::error::closed);
@@ -378,8 +376,8 @@ inline io::result<bool> device<R, Dma, QueueDepth>::submit(slot& s, const params
 }
 
 template <registers R, machine::dma_domain Dma, std::size_t QueueDepth>
-inline std::uint64_t device<R, Dma, QueueDepth>::prp2(std::uint16_t tag, std::uint64_t data,
-                                                      std::uint32_t bytes) noexcept {
+std::uint64_t device<R, Dma, QueueDepth>::prp2(std::uint16_t tag, std::uint64_t data,
+                                               std::uint32_t bytes) noexcept {
   const std::uint32_t first = page_size - static_cast<std::uint32_t>(data % page_size);
   if (bytes <= first)
     return 0;
@@ -395,7 +393,7 @@ inline std::uint64_t device<R, Dma, QueueDepth>::prp2(std::uint16_t tag, std::ui
 }
 
 template <registers R, machine::dma_domain Dma, std::size_t QueueDepth>
-inline void device<R, Dma, QueueDepth>::complete(const completion_entry& c) noexcept {
+void device<R, Dma, QueueDepth>::complete(const completion_entry& c) noexcept {
   if (c.sq_id != io_queue_id) {
     ++stats_.bad_sq_id;
     return;
@@ -440,7 +438,7 @@ inline void device<R, Dma, QueueDepth>::complete(const completion_entry& c) noex
 }
 
 template <registers R, machine::dma_domain Dma, std::size_t QueueDepth>
-inline void device<R, Dma, QueueDepth>::stop(io::error e) noexcept {
+void device<R, Dma, QueueDepth>::stop(io::error e) noexcept {
   running_ = false;
   const std::uint32_t csts = r_->read32(reg::csts);
   if (csts != ~0u && (csts & csts_bits::ready) && !mem_.empty()) {
@@ -479,7 +477,7 @@ inline void device<R, Dma, QueueDepth>::stop(io::error e) noexcept {
 }
 
 template <registers R, machine::dma_domain Dma, std::size_t QueueDepth>
-inline std::unexpected<init_error> device<R, Dma, QueueDepth>::fail(init_error e) noexcept {
+std::unexpected<init_error> device<R, Dma, QueueDepth>::fail(init_error e) noexcept {
   (void)disable();
   r_->stop_dma();
   if (!mem_.empty())
@@ -492,8 +490,8 @@ inline std::unexpected<init_error> device<R, Dma, QueueDepth>::fail(init_error e
 template <pci::config_access C>
 template <class Map>
   requires machine::mmio_mapper<std::remove_cvref_t<Map>>
-inline bool pci_registers<C>::probe(pci::device<C>& dev, const pci::host_bridge& bridge,
-                                    Map&& map) noexcept {
+bool pci_registers<C>::probe(pci::device<C>& dev, const pci::host_bridge& bridge,
+                             Map&& map) noexcept {
   if (!is_nvme(dev))
     return false;
   const pci::bar b = dev.read_bar(0);
