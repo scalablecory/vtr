@@ -783,3 +783,10 @@ spaces). Ticked items stay as the record.
         framebuffer-view header so `uefi` stops depending on `text-grid` for two view
         types (before a second framebuffer source exists); a test that
         `screen_text.py`'s palette copy matches `pixel.hpp`'s table.
+- [ ] From the 12g event-log self-review (2026-12-15):
+      - `mutate.py` takes a lock file and refuses a second run in the same tree (two
+        runs collided: one restored the other's live mutant and it crashed);
+      - `footprint.py diff --base` takes several targets from one build of main;
+      - `check.py test --show REGEX` prints matching lines from a passing test's log;
+      - the QMP screendump and "wait for the console to go quiet" code move from
+        `examples/hello-web/tests/hello_qemu_test.py` into `qemu_run.py`.

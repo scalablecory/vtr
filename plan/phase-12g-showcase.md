@@ -175,7 +175,10 @@ still proven by a footprint gate.
         - [ ] The DNS hook costs an image without the log its null checks:
               `hello_web_mdns` grew 162 bytes on kvm-x86_64 (`lease_resolver::resolve`
               +129, the hook's 16 bytes, the set's constructor and serve +17). Strict
-              pay-for-use would pass the events to the resolver statically.
+              pay-for-use would pass the events to the resolver statically. Do it for
+              the DNS and TLS hooks together (`web_host/reports.hpp`'s program-wide
+              globals also let two hosts in one process fight over them), with the NTP
+              wiring.
       - [ ] The adversarial review of `log` and `log-linux` (new-library skill), not
         run.
       - [ ] Their benchmark numbers in the READMEs, taken on a quiet machine (the
