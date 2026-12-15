@@ -1346,7 +1346,10 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
             `cdc_ecm.hpp` and `testing/sim_host.hpp`, each a pure move into `detail/`:
             their `header-bodies` entries and the two size exceptions are gone, the
             short-name and history findings moved with the bodies, and the mutation
-            entries point at the detail files.
+            entries point at the detail files. Out-of-line template members carry no
+            `inline` (it gives clang an inline hint an in-class body lacks, which changed
+            `.text`), so `.text` is identical to the base on kvm-x86_64,
+            qemu-aarch64-kernel and qemu-aarch64.
       - [ ] `tools/size/size_check.py`'s `functions()` (which `source_lint.py` uses)
             takes a member template's head (`template <class F> void doom(...)`) or a
             class template's `class L` parameter for a class scope, so it misses the
