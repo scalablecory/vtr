@@ -400,6 +400,82 @@ are the first application that uses phase 12's storage.
       - [x] exported symbols only where the page is: `vtr_app(... TRACES)` (first
         `TRACE_NAMES`), given by hello_web alone (ENABLE_EXPORTS had made every Linux
         app's text 940 KB larger in hello_web_https).
+    - [ ] hello-web, the full demo (the owner, 2026-12-14): every HTTP version, time from
+      NTP, and JSON in and out, all in the same one-screen `hello.cpp` (count its lines in
+      the README; one screen still means at most about 60). Each part opts in with an
+      argument to `web::run`, as `web::https` and `web::mdns` do, so `hello_web`'s
+      existing footprint gates still say what each part costs, and an application that
+      asks for none of it pays nothing. One decision record for the three parts comes
+      first: it is a proposal until the owner accepts it. Parts, in order:
+      - [ ] (a) JSON in and out. It needs 12d's `json` (the reader and writer above),
+        which waits for 13i's `pmr` resource (PLAN.md's order). Then `web`'s JSON
+        binding:
+        - A type says how it maps to JSON without reflection (C++23 has none), in a
+          single declaration beside its members: a constexpr list of names and member
+          pointers. The record compares that with aggregate decomposition plus names,
+          and with a macro, and picks one.
+        - A handler that returns such a type answers 200 with `application/json`,
+          written straight into the response's lease with no intermediate document.
+        - A handler parameter of such a type is read from the request body.
+          `Content-Type` other than JSON is 415. A body that isn't JSON, or doesn't match
+          the type (a missing member, a wrong type, an unknown member when the type
+          refuses them, a number out of range), is 400 with the path of the first bad
+          member. Too large a body is 413. These are values, not exceptions (decision
+          0096: input a peer sends).
+        - Nested types, arrays (`std::span` out, bounded containers in), optional
+          members, strings with escapes and surrogate pairs, and integers and doubles that
+          survive a round trip.
+        - hello.cpp: `GET /items/{id}` returns an `item` object (`{"id":1,"name":"serve"}`),
+          and `POST /items` reads one and answers 201 with it. Its state stays bounded
+          (a fixed number of slots; full is 507). The twin tests the round trip and each
+          400, 413 and 415.
+        - Untrusted input: the binding's fuzz target (`web_json_fuzz`), plus JSONTestSuite
+          through `json` (the external-evidence item below).
+      - [ ] (b) Time from NTP, not from an upstream HTTP server. The host runs an NTP sync
+        loop as a service (`web::ntp("pool.ntp.org")`, the server's name resolved through
+        the host's resolver, polled on RFC 5905's schedule with the discipline in
+        `libraries/net/ntp`). A handler takes `web::wall_clock&`, which reads the
+        disciplined time, or reports "not synchronized" before the first good sample.
+        - `/now` answers the time with its offset and the time since the last sync (as
+          JSON once (a) lands). Before synchronization it answers 503 with `Retry-After`.
+        - It works on every host: the UEFI images and the twin (`sim_network`, a scripted
+          NTP server with a set offset) on the native stack, and the Linux process on
+          io_uring UDP.
+        - Kiss-o'-Death (RATE, DENY), unreachable servers, a falseticker among several
+          addresses, and a step against a slew are tested in the twin, with fixed seeds
+          and loss.
+        - `hello_web_qemu` runs chronyd in the netns lab as the upstream, and checks
+          `/now` against it.
+        - The upstream-HTTP example it replaces (`web::fetcher`) stays tested in `web`'s
+          own tests and the web-app; hello.cpp no longer uses it.
+      - [ ] (c) Every HTTP version from one route table: HTTP/1.1 cleartext on 80;
+        HTTP/1.1 and HTTP/2 over TLS on 443 (ALPN `http/1.1` and `h2`); HTTP/3 over QUIC
+        on UDP 443 (ALPN `h3`).
+        - A handler is the same function whichever version carries the request: the
+          router's request and response types are version-neutral, and a handler that
+          names a version doesn't compile.
+        - Discovery: responses on 443/TCP carry `Alt-Svc: h3=":443"; ma=...` (RFC 7838).
+          Neither the plain-text upgrade to HTTP/2 nor `Upgrade: h2c` is offered (RFC
+          9113 deprecates it). Cleartext 80 serves HTTP/1.1 only, and announces 443 in
+          `Alt-Svc` too (RFC 7838 section 2.1).
+        - Self-signed certificate: the host makes it at boot. That means a P-256 key from
+          the entropy source and an X.509 v3 certificate signed with it, its subject
+          alternative names the host name (`vtr.local` with mDNS) and the leased
+          addresses. This needs an X.509 DER writer in `x509` (fuzzed through a
+          write-then-parse round trip), which doesn't exist yet. The serial console and
+          `/cert` print the certificate's SHA-256 fingerprint, so a client can pin it.
+          `web::https{}` with no credentials asks for this; given credentials, it uses
+          them. The test credentials stay for the web-app.
+        - Tests:
+          - the twin over every version (with HTTP/3 on the simulated UDP);
+          - `hello_web_qemu`: curl `--http1.1`, `--http2` and `--http3-only` (where the
+            lab's curl has HTTP/3; otherwise aioquic's client, as `quic_interop` uses),
+            each pinning the certificate's fingerprint;
+          - a client that follows `Alt-Svc` from h2 to h3 (curl's `--alt-svc` cache).
+        - Depends on: the HTTP/2 sub-item of the host's HTTPS above (ALPN h2 on
+          `web_host::https_server`); phase 11's HTTP/3 with QPACK, which waits for 11b's
+          verdict (the owner's order, 2026-12-13); phase 11's Alt-Svc item. So h1, TLS
+          and h2 land first, and h3 follows phase 11.
     - [ ] The web app rewritten on the router and on the UEFI host (absorbing
       `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services). The split
       (the hello-web self-review, 2026-12-14; about 3.7k lines and 87 CMake tests, images
