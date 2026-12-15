@@ -40,6 +40,10 @@ and what the repository does not hold:
   on main after the ones other running workers hold (2026-12-13: two branches both
   committed 0092). A drafted record's plan item is ticked citing the number, without its
   status (`plan/rules.md`), with an unticked sub-item for the owner's acceptance;
+- where the brief prescribes a mechanism (a link option on a target, a hook site), the
+  invariant behind it and whether the lead verified it; an unverified mechanism is a
+  suggestion the worker checks first (2026-12-14: a `--wrap` on throw-trace's own target
+  would have reached every web program);
 - for a brief with several items (a tool batch), the smallest first, each committed when
   done, so a compaction or a stop loses the least;
 - the goal of a check rather than only its tier ("format, and prove the diff is comments

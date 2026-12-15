@@ -36,7 +36,8 @@ the file.
 
 ## Test labels
 
-A script test with known build prerequisites declares `build-target:<target>` labels
+A script test with known build prerequisites (including one whose command reads a
+library or object file, which the gate cannot build from its path) declares `build-target:<target>` labels
 (one per target), so `check.py test` builds only those (`tools/README.md`); the
 `vtr_test`, `vtr_benchmark`, `vtr_example` and `vtr_fuzz` helpers add their own. Every
 test so carries a label holding a target's name: select by whole label,

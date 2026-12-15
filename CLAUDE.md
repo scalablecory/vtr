@@ -118,7 +118,7 @@ clang-18 cannot compile libstdc++ 14's `<expected>`. Cross targets, UEFI and QEM
 
 ```sh
 tools/check.py test core_test[,tcp_test] ["case"] [-p PRESET]  # build and run tests
-tools/check.py build [-p PRESET] [-k]      # -k lists every compile error
+tools/check.py build -p PRESET TARGET[,..] [-k]  # name targets: none builds the whole tree
 tools/check.py lint [--fix] [--format-only F...]
 tools/check.py gate NAME                   # every new-library gate for one component
 tools/mutate.py F --from A --to B TEST     # does TEST fail when A becomes B?
