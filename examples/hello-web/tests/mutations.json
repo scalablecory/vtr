@@ -159,7 +159,7 @@
   "why": "a connection that chose h2 is served by HTTP/2's server, not HTTP/1.1's"},
  {"file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
   "from": "    tls_cfg_.alpn = Versions::alpn;",
-  "to": "    ;",
+  "to": "    tls_cfg_.alpn = {};",
   "test": "hello_web_https_twin", "filter": "one table answers on HTTP, HTTPS/1.1",
   "why": "with web::h2 the server offers h2 by ALPN"},
  {"file": "platforms/web-host/common/include/vtr/web_host/detail/self_signed.hpp",
@@ -200,7 +200,7 @@
   "why": "defence only: a handshake reads the chain only in the synchronous step answering its ClientHello (0108 item 18, verified), so rewriting the one buffer between tasks is never seen; the second buffer keeps a reissue safe if that ever changes"},
  {"file": "platforms/web-host/uefi/include/vtr/web_host/uefi_https.hpp",
   "from": "    identity_->issue(std::span(&address, 1));",
-  "to": "    ;",
+  "to": "    (void)address;",
   "test": "hello_web_https_qemu", "preset": "kvm-x86_64",
   "why": "the leaf is reissued for the leased address, which the client verifies"}
 ]
