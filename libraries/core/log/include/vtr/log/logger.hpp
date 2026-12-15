@@ -92,7 +92,7 @@ public:
   // Whether a call at level L in category C makes a record.
   template <level L, category C>
   static constexpr bool active =
-      Sinks::count > 0 && L >= Config::min_level&& Config::template enabled<C>;
+      (Sinks::count > 0) && (L >= Config::min_level) && Config::template enabled<C>;
 
   // `clock` stamps records; it must outlive the logger.
   logger(time::clock_ref clock, Sinks targets) noexcept

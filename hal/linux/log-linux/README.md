@@ -23,7 +23,7 @@ console c(lx::fd_out{}, lx::stderr_options(clock.now()));
 
 Example: `examples/stderr_log.cpp` (four records on stderr: coloured on a terminal).
 
-Untrusted input: none parsed here (the field texts are escaped by `log`).
+Untrusted input: none (the field texts are escaped by `log`).
 Footprint gate: `log-linux_footprint`.
 
 ## Files

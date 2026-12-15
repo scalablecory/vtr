@@ -1,0 +1,321 @@
+[
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
+  "from": "    ring.drop();",
+  "to": "    (void)ring;",
+  "test": "log_test",
+  "why": "a record refused by a full ring is counted",
+  "filter": "a full ring drops"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/ring.hpp",
+  "from": "slots_[tail & (N - 1)].dropped_before = pending_drops_;",
+  "to": "slots_[tail & (N - 1)].dropped_before = 0;",
+  "test": "log_test",
+  "why": "the next record carries the drop count, so the gap is reported",
+  "filter": "a full ring drops"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/ring.hpp",
+  "from": "if (tail - load_other(head_) == N)",
+  "to": "if (tail - load_other(head_) == N + 1)",
+  "test": "log_test",
+  "why": "a full ring refuses the record instead of overwriting the oldest",
+  "filter": "a full ring drops"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
+  "from": "(best == nullptr || r->at < best->at)",
+  "to": "(best == nullptr || r->at <= best->at)",
+  "test": "log_cores_test",
+  "why": "equal instants go to the lower core first",
+  "filter": "merges the rings"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
+  "from": "(best == nullptr || r->at < best->at)",
+  "to": "(best == nullptr)",
+  "test": "log_cores_test",
+  "why": "the merge takes the earliest head, not the first non-empty ring",
+  "filter": "merges the rings"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
+  "from": "taken_warning_ = best->dropped_before != 0;",
+  "to": "taken_warning_ = false;",
+  "test": "log_test",
+  "why": "the drop warning is written before the record that carries the gap",
+  "filter": "two separate gaps"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
+  "from": "    rings_[taken_].front()->dropped_before = 0;",
+  "to": "    (void)taken_;",
+  "test": "log_test",
+  "why": "a gap is reported once",
+  "filter": "a full ring drops"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
+  "from": "warning_.at = best->at;",
+  "to": "warning_.at = {};",
+  "test": "log_test",
+  "why": "the warning is stamped with the gap's instant",
+  "filter": "a full ring drops"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
+  "from": "if (core == 0 && waker_ != nullptr)",
+  "to": "if (core == 0 && waker_ != nullptr && false)",
+  "test": "log_drain_test",
+  "why": "a record wakes the idle drain",
+  "filter": "wakes on a record"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/logger.hpp",
+  "from": "(Sinks::count > 0) && (L >= Config::min_level) && Config::template enabled<C>;",
+  "to": "(Sinks::count > 0) && Config::template enabled<C>;",
+  "test": "log_call_site_footprint",
+  "why": "a level below min_level costs no code at the call site"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/logger.hpp",
+  "from": "(Sinks::count > 0) && (L >= Config::min_level) && Config::template enabled<C>;",
+  "to": "(L >= Config::min_level) && Config::template enabled<C>;",
+  "test": "log_call_site_footprint",
+  "why": "a logger without sinks costs no code at the call site"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/logger.hpp",
+  "from": "(Sinks::count > 0) && (L >= Config::min_level) && Config::template enabled<C>;",
+  "to": "(Sinks::count > 0) && (L >= Config::min_level);",
+  "test": "log_call_site_footprint",
+  "why": "a disabled category costs no code at the call site"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/logger.hpp",
+  "from": "return C::ring_records >= 2 && std::has_single_bit(C::ring_records) && C::cores >= 1 &&",
+  "to": "return C::ring_records >= 2 && C::cores >= 1 &&",
+  "test": "log_test",
+  "why": "valid refuses a ring size that is not a power of two",
+  "filter": "valid refuses"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/drain.hpp",
+  "from": "if (++since_yield == drain_batch) {",
+  "to": "if (++since_yield == drain_batch * 100) {",
+  "test": "log_drain_test",
+  "why": "the drain yields after every drain_batch records",
+  "filter": "a burst is written"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/drain.hpp",
+  "from": "      if (!ok)",
+  "to": "      if (!ok && false)",
+  "test": "log_drain_test",
+  "why": "a failed send is followed by a pause, not the next send at once",
+  "filter": "a failed send"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/drain.hpp",
+  "from": "      lg.count_sink_failure();",
+  "to": "      (void)lg;",
+  "test": "log_drain_test",
+  "why": "a failed send is counted",
+  "filter": "a failed send"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/drain.hpp",
+  "from": "    if (!pending.valid())\n      continue;",
+  "to": "    if (true)\n      continue;",
+  "test": "log_drain_test",
+  "why": "a sending sink's send is awaited",
+  "filter": "a sending sink is awaited"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
+  "from": "if (b >= 0x20 && b < 0x7f) {",
+  "to": "if (b >= 0x20 && b <= 0x7f) {",
+  "test": "log_text_test",
+  "why": "DEL is escaped",
+  "filter": "control bytes"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
+  "from": "if (b >= 0x20 && b < 0x7f) {",
+  "to": "if (b != 0x1b) {",
+  "test": "log_text_test",
+  "why": "every control byte is escaped, not only ESC",
+  "filter": "control bytes"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
+  "from": "if (cp < min || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))",
+  "to": "if ((cp < min && false) || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))",
+  "test": "log_text_test",
+  "why": "an overlong form is malformed",
+  "filter": "malformed sequences"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
+  "from": "if (cp < min || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))",
+  "to": "if (cp < min || cp > 0x10ffff)",
+  "test": "log_text_test",
+  "why": "a surrogate is malformed",
+  "filter": "malformed sequences"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
+  "from": "if (cp < min || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))",
+  "to": "if (cp < min || (cp >= 0xd800 && cp <= 0xdfff))",
+  "test": "log_text_test",
+  "why": "a code point past U+10FFFF is malformed",
+  "filter": "malformed sequences"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
+  "from": "(cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069);",
+  "to": "(cp >= 0x2066 && cp <= 0x2069);",
+  "test": "log_text_test",
+  "why": "the bidirectional overrides are escaped",
+  "filter": "C1 controls"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
+  "from": "return (cp >= 0x80 && cp <= 0x9f) ||",
+  "to": "return false ||",
+  "test": "log_text_test",
+  "why": "C1 controls (CSI) are escaped",
+  "filter": "C1 controls"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
+  "from": "auto digits = static_cast<std::uint64_t>(m + 0.5);",
+  "to": "auto digits = static_cast<std::uint64_t>(m);",
+  "test": "log_text_test",
+  "why": "the sixth digit is rounded, not truncated",
+  "filter": "reals print as"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
+  "from": "  if (lead >= -4 && lead < 6) {",
+  "to": "  if (lead >= -5 && lead < 6) {",
+  "test": "log_text_test",
+  "why": "below 1e-4 is the exponent form",
+  "filter": "reals print as"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
+  "from": "    per = 1'000;",
+  "to": "    per = 1;",
+  "test": "log_text_test",
+  "why": "milliseconds print with three decimals of a millisecond",
+  "filter": "durations pick"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
+  "from": "      out.write(\"...\");",
+  "to": "      (void)0;",
+  "test": "log_test",
+  "why": "a truncated text is marked",
+  "filter": "truncated, flagged"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/message.hpp",
+  "from": "while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xc0) == 0x80)",
+  "to": "while (false && (static_cast<unsigned char>(s[n]) & 0xc0) == 0x80)",
+  "test": "log_test",
+  "why": "truncation never cuts a UTF-8 sequence",
+  "filter": "truncated, flagged"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/message.hpp",
+  "from": "static_cast<std::uint8_t>(n), n < s.size()};",
+  "to": "static_cast<std::uint8_t>(n), false};",
+  "test": "log_test",
+  "why": "truncation is flagged",
+  "filter": "truncated, flagged"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/message.hpp",
+  "from": "      if (out.name(k) == name) {",
+  "to": "      if (out.name(k) == name && false) {",
+  "test": "log_text_test",
+  "why": "a name used twice is refused",
+  "filter": "the template grammar"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/message.hpp",
+  "from": "    if (out.field_count == max_fields) {",
+  "to": "    if (out.field_count == max_fields + 1) {",
+  "test": "log_text_test",
+  "why": "more than max_fields placeholders is refused",
+  "filter": "the template grammar"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/console.hpp",
+  "from": "    ~line() { flush(); }",
+  "to": "    ~line() {}",
+  "test": "log_text_test",
+  "why": "the line's last piece goes out",
+  "filter": "in console_chunk pieces"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/console.hpp",
+  "from": "const std::uint64_t day_ms = ms % 86'400'000;",
+  "to": "const std::uint64_t day_ms = ms;",
+  "test": "log_text_test",
+  "why": "UTC shows the time of day",
+  "filter": "uptime before a wall clock"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/console.hpp",
+  "from": "for (std::size_t pad = name.size(); pad < 4; ++pad)",
+  "to": "for (std::size_t pad = name.size(); pad < 3; ++pad)",
+  "test": "log_text_test",
+  "why": "the category is padded to four columns",
+  "filter": "uptime before a wall clock"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/console.hpp",
+  "from": "  if (loud)\n    sgr(ln, 0);",
+  "to": "  if (false)\n    sgr(ln, 0);",
+  "test": "log_text_test",
+  "why": "a coloured message is reset before the newline",
+  "filter": "colours by level"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/console.hpp",
+  "from": "  if (!opts_.colors)\n    return;",
+  "to": "  if (false)\n    return;",
+  "test": "log_text_test",
+  "why": "no colour codes unless asked for",
+  "filter": "uptime before a wall clock"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/recording.hpp",
+  "from": "const std::uint64_t first = total_ - size();",
+  "to": "const std::uint64_t first = 0;",
+  "test": "log_test",
+  "why": "a full recording keeps the last N, oldest first",
+  "filter": "many wraps"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/ring.hpp",
+  "from": "    if (pending_drops_ != UINT32_MAX)",
+  "to": "    if (true)",
+  "test": "log_test",
+  "why": "the per-gap count saturates at 2^32 - 1; reaching it takes 4 billion drops in one gap, which no test makes",
+  "filter": "a full ring drops",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/ring.hpp",
+  "from": "      return c.load(std::memory_order_acquire);",
+  "to": "      return c.load(std::memory_order_relaxed);",
+  "test": "log_cores_test",
+  "why": "the consumer reads a slot only after acquiring the producer's tail (a race TSan reports)",
+  "filter": "two producer threads",
+  "preset": "linux-tsan"
+ }
+]

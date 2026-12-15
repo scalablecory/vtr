@@ -46,9 +46,7 @@ Example: `examples/log_example.cpp` (a console and a recording, a burst larger t
 ring, the drop report). On Linux, stderr with colours on a terminal is
 `hal/linux/log-linux`.
 
-Untrusted input: the field texts a peer controls (a request path, an SNI, a DNS name),
-escaped on their way to a console, and message templates parsed by the grammar; fuzzed
-by `log_text_fuzz`.
+Untrusted input: field texts a peer controls (a request path, an SNI), escaped for a console; fuzzed by `log_text_fuzz`.
 Footprint gate: `log_footprint`.
 
 ## Files

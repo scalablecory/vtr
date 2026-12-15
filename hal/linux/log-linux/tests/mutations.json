@@ -1,0 +1,50 @@
+[
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "if (n < 0 && errno == EINTR)",
+  "to": "if (n < 0 && errno == EINTR && false)",
+  "test": "log_linux_test",
+  "why": "a write interrupted by a signal is retried, not dropped",
+  "filter": "interrupted by a signal"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "      piece.remove_prefix(static_cast<std::size_t>(n));\n      continue;",
+  "to": "      piece.remove_prefix(static_cast<std::size_t>(n));\n      return;",
+  "test": "log_linux_test",
+  "why": "a partial write is finished",
+  "filter": "partial writes"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "    ++failures_; // an error, or a write of nothing: drop the rest rather than spin",
+  "to": "    (void)failures_;",
+  "test": "log_linux_test",
+  "why": "a failed write is counted",
+  "filter": "closed reader"
+ },
+ {
+  "file": "hal/linux/log-linux/include/vtr/log/linux.hpp",
+  "from": "return is_terminal && (no_color == nullptr || no_color[0] == '\\0');",
+  "to": "return is_terminal && no_color == nullptr;",
+  "test": "log_linux_test",
+  "why": "an empty NO_COLOR leaves colours on",
+  "filter": "colours only on a terminal"
+ },
+ {
+  "file": "hal/linux/log-linux/include/vtr/log/linux.hpp",
+  "from": "return is_terminal && (no_color == nullptr || no_color[0] == '\\0');",
+  "to": "return (is_terminal || true) && (no_color == nullptr || no_color[0] == '\\0');",
+  "test": "log_linux_test",
+  "why": "no colours on a pipe",
+  "filter": "options_for reads"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "colors_wanted(::isatty(fd) == 1, std::getenv(\"NO_COLOR\"))",
+  "to": "colors_wanted(::isatty(fd) == 1, nullptr)",
+  "test": "log_linux_test",
+  "why": "options_for reads NO_COLOR",
+  "filter": "options_for reads"
+ }
+]

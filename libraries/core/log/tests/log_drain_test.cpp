@@ -130,8 +130,11 @@ struct remote_sink {
     sent->push_back(message(r));
   }
 };
-static_assert(log::sending_sink<remote_sink>);
-static_assert(!log::writing_sink<remote_sink>);
+
+// A type with no write and no send is not a sink.
+struct not_a_sink {
+  void write(const log::record&) {} // not noexcept
+};
 
 struct remote_fixture {
   manual_clock clock;
@@ -157,6 +160,16 @@ struct remote_fixture {
 };
 
 } // namespace
+
+TEST_CASE("log drain: the sink concepts tell a sending sink, a writing one and neither apart") {
+  CHECK(log::sending_sink<remote_sink>);
+  CHECK(!log::writing_sink<remote_sink>);
+  CHECK(log::writing_sink<rec_sink>);
+  CHECK(!log::sending_sink<rec_sink>);
+  CHECK(!log::sink<not_a_sink>); // a write that may throw does not qualify
+  CHECK(log::sinks<rec_sink, remote_sink>::any_sending);
+  CHECK(!log::sinks<rec_sink>::any_sending);
+}
 
 TEST_CASE("log drain: a sending sink is awaited; the record stays valid until it completes") {
   remote_fixture f;

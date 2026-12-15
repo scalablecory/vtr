@@ -67,20 +67,39 @@ TEST_CASE("log-linux: a line is written whole") {
 TEST_CASE("log-linux: a write larger than the pipe is finished across partial writes") {
   pipe_pair pipes;
   ::fcntl(pipes.write_fd, F_SETPIPE_SZ, 4096);
-  const std::string big(64 * 1024, 'x');
+  // A blocking pipe write returns short only when a signal interrupts it after part of
+  // it went in: the writer fills the pipe, blocks, and a signal cuts that write short.
+  struct sigaction sa{};
+  sa.sa_handler = &on_signal; // no SA_RESTART
+  sigemptyset(&sa.sa_mask);
+  struct sigaction old{};
+  REQUIRE(::sigaction(SIGUSR1, &sa, &old) == 0);
+  signals_seen = 0;
+  const std::string big(16 * 1024, 'x');
   lx::fd_out out(pipes.write_fd);
-  std::string got;
-  std::thread reader([&] {
-    char buf[1000];
-    while (got.size() < big.size()) {
-      const ssize_t n = ::read(pipes.read_fd, buf, sizeof buf);
-      if (n <= 0)
-        break;
-      got.append(buf, static_cast<std::size_t>(n));
-    }
+  std::atomic<bool> wrote{false};
+  std::thread writer([&] {
+    out.write(big);
+    wrote = true;
   });
-  out.write(big);
-  reader.join();
+  std::this_thread::sleep_for(std::chrono::milliseconds(100)); // let it fill and block
+  ::pthread_kill(writer.native_handle(), SIGUSR1);
+  ::fcntl(pipes.read_fd, F_SETFL, ::fcntl(pipes.read_fd, F_GETFL) | O_NONBLOCK);
+  std::string got;
+  char buf[4096];
+  for (int step = 0; step < 5000 && got.size() < big.size(); ++step) { // bounded
+    const ssize_t n = ::read(pipes.read_fd, buf, sizeof buf);
+    if (n > 0) {
+      got.append(buf, static_cast<std::size_t>(n));
+      continue;
+    }
+    if (wrote.load())
+      break; // the writer gave up with the pipe drained
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  writer.join();
+  ::sigaction(SIGUSR1, &old, nullptr);
+  CHECK_EQ(signals_seen.load(), 1);
   CHECK_EQ(got.size(), big.size());
   CHECK_EQ(out.failures(), 0u);
 }

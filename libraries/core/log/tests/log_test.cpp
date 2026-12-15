@@ -151,8 +151,8 @@ TEST_CASE("log: a level below min_level makes no record") {
   CHECK_EQ(f.lg.drain_some(10), 2u);
   CHECK_EQ(message(f.sink()[0]), std::string("shown"));
   CHECK_EQ(message(f.sink()[1]), std::string("loud"));
-  static_assert(!rec_logger::active<log::level::debug, log::cat::app>);
-  static_assert(rec_logger::active<log::level::info, log::cat::app>);
+  CHECK(!rec_logger::active<log::level::debug, log::cat::app>);
+  CHECK(rec_logger::active<log::level::info, log::cat::app>);
 }
 
 TEST_CASE("log: a category the config disables makes no record") {
@@ -163,7 +163,7 @@ TEST_CASE("log: a category the config disables makes no record") {
   lg.info<log::cat::dhcp, "lease">();
   CHECK_EQ(lg.drain_some(10), 1u);
   CHECK(lg.sinks().get<0>()[0].cat().text() == "dhcp");
-  static_assert(!decltype(lg)::active<log::level::error, log::cat::dns>);
+  CHECK(!decltype(lg)::active<log::level::error, log::cat::dns>);
 }
 
 TEST_CASE("log: a logger without sinks is never active") {
@@ -172,7 +172,7 @@ TEST_CASE("log: a logger without sinks is never active") {
   lg.error<log::cat::app, "nowhere {n}">(1);
   CHECK_EQ(lg.drain_some(10), 0u);
   CHECK_EQ(lg.stats().dropped, 0u);
-  static_assert(!decltype(lg)::active<log::level::error, log::cat::app>);
+  CHECK(!decltype(lg)::active<log::level::error, log::cat::app>);
 }
 
 TEST_CASE("log: a full ring drops, counts, and reports the gap before the next record") {

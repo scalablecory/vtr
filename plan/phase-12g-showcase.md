@@ -129,7 +129,7 @@ still proven by a footprint gate.
     request (method, path, version, status, duration), TLS handshakes and failures.
     It needs nothing the other parts wait for, so it can land first. A decision
     record first, as part of the record above or its own.
-    - [ ] A `log` library (libraries/core/log, standalone, freestanding):
+    - [x] A `log` library (libraries/core/log, standalone, freestanding):
       - A record holds the time, a level, a category (`dhcp`, `dns`, `ntp`, `http`,
         `tls`, the application's own) and a message with typed fields. It is
         formatted by the sink, not at the call site, so a sink that sends structure
@@ -156,6 +156,15 @@ still proven by a footprint gate.
         they have).
       - Tests: the ring's bounds and drops, every sink against a recording fake, the
         ordering across cores, and a fuzz target if it parses anything.
+      - [ ] The hosts' events through it (the bullet above): `platforms/web-host`'s
+        DHCP, DNS, NTP, HTTP and TLS hooks, and the image's serial console as a
+        `console_sink` output, are the wiring part of (d).
+      - [ ] The adversarial review of `log` and `log-linux` (new-library skill), not
+        run.
+      - [ ] Their benchmark numbers in the READMEs, taken on a quiet machine (the
+        `measure` skill).
+      - [ ] Decision 0108 item 31's `hello_minimal_footprint_no_log` gate, once an image
+        selects the log.
     - [ ] The display sink:
       - On the UEFI hosts: the Graphics Output Protocol's linear framebuffer, kept
         after ExitBootServices, in the mode the firmware chose. That is the QEMU
