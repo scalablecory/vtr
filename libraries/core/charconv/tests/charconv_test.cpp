@@ -366,6 +366,27 @@ TEST_CASE("a tie's digits cut short, and one unit over, read correctly rounded")
   CHECK_EQ(mismatches, 0);
 }
 
+// The first attempt keeps 60 digits; the shifts that scale it drop a little each, so its
+// bits past the 53rd sit up to about 10^-40 under the exact ones. A tie's digits cut to
+// 54 to 64 and one unit added read a hair over the tie, by about as much as that error:
+// the first attempt sees "a 4 and nines" for them, and must count enough of those nines
+// as too close to call (`half_window`). A midpoint at every binary exponent, since the
+// number of shifts, and so the error, grows towards the ends of the range.
+TEST_CASE("texts a hair over a tie at every binary exponent read correctly rounded") {
+  splitmix rng{6};
+  int mismatches = 0;
+  for (int biased = 1; biased < 2047; ++biased) {
+    const auto bits = (static_cast<std::uint64_t>(biased) << 52) | (rng.next() >> 12);
+    const auto [digits, exponent] = midpoint_digits(std::bit_cast<double>(bits));
+    for (std::size_t length = 54; length <= 64 && length < digits.size(); ++length) {
+      const std::string text = number_text(plus_one_unit(digits.substr(0, length)), exponent);
+      if (!same_bits(read(text), reference_read(text)) && ++mismatches <= 5)
+        CHECK_EQ(text.substr(0, 40) + "...", std::string("(read differently)"));
+    }
+  }
+  CHECK_EQ(mismatches, 0);
+}
+
 // Long texts at the bottom of the range: the significand scales to under 1 (a decimal
 // with leading zeros past its point) with digits dropped, the first attempt's case that
 // looks at the digit after the point.

@@ -6,6 +6,8 @@
 //   leading zeros allowed ("007" is 7), no `+`, no spaces, no other base. Exact; a value
 //   outside `T` is `out_of_range`, and any other text `invalid` (which wins when both
 //   hold: "99999999999999999999x" is `invalid`).
+// - `format_integer`: decimal, `-` first when negative, zero-padded to a minimum number
+//   of digits on request (fixed-width fields: "07" for an hour).
 #pragma once
 
 #include <concepts>
@@ -13,6 +15,7 @@
 #include <cstdint>
 #include <expected>
 #include <limits>
+#include <span>
 #include <string_view>
 #include <type_traits>
 #include <vtr/charconv/error.hpp>
@@ -71,6 +74,50 @@ constexpr std::expected<T, error> to_integer(std::string_view text) noexcept {
   } else {
     return std::unexpected(error::invalid); // not reached: no sign for an unsigned T
   }
+}
+
+// The longest text `format_integer` writes for a `T` without padding: every digit of its
+// widest value, and a sign for a signed `T` ("-9223372036854775808" is 20).
+template <integer T>
+inline constexpr std::size_t max_integer_chars =
+    static_cast<std::size_t>(std::numeric_limits<T>::digits10) + 1 + (std::is_signed_v<T> ? 1 : 0);
+
+// Writes `value` in decimal to the start of `out`, `-` first when negative, with at least
+// `min_digits` digits (zeros in front; the sign not counted): -7 with 3 is "-007".
+// Returns the length; 0, writing nothing, when `out` is too small.
+template <integer T>
+constexpr std::size_t format_integer(T value, std::span<char> out,
+                                     std::size_t min_digits = 1) noexcept {
+  bool negative = false;
+  std::uint64_t magnitude = 0;
+  if constexpr (std::is_signed_v<T>) {
+    negative = value < 0;
+    // The magnitude of min() too: negate in 64 unsigned bits.
+    magnitude = negative ? 0 - static_cast<std::uint64_t>(static_cast<std::int64_t>(value))
+                         : static_cast<std::uint64_t>(value);
+  } else {
+    magnitude = value;
+  }
+  char reversed[20]; // the digits of the largest 64-bit value
+  std::size_t count = 0;
+  do {
+    reversed[count++] = static_cast<char>('0' + magnitude % 10);
+    magnitude /= 10;
+  } while (magnitude != 0);
+  if (min_digits > out.size())
+    return 0;
+  const std::size_t width = count < min_digits ? min_digits : count;
+  const std::size_t length = (negative ? 1 : 0) + width;
+  if (length > out.size())
+    return 0;
+  std::size_t at = 0;
+  if (negative)
+    out[at++] = '-';
+  for (std::size_t i = count; i < width; ++i)
+    out[at++] = '0';
+  while (count > 0)
+    out[at++] = reversed[--count];
+  return length;
 }
 
 } // namespace vtr::charconv

@@ -157,6 +157,8 @@ second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to
   sink at every length, `buffer_sink` at its exact size, misuse panicking, a round trip.
 - `json_read_fuzz`: strings decoded, numbers against strtod and strtoll, `skip()`
   against a full read, the text rewritten and read back the same.
+- `json_fuzz_check_test` (3 cases): the fuzz target's `skip()` oracle
+  (`fuzz/read_fuzz_skip.hpp`) on hand-built token lists.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks

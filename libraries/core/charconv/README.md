@@ -11,37 +11,50 @@ are not in an image, which is why this exists. It is not a locale-aware or `prin
 formatter, and it reads no other base.
 
 - Integers of every standard width to and from decimal text, exact, a value outside the
-  type an `out_of_range` value.
+  type an `out_of_range` value; written zero-padded to a minimum width on request.
 - Text to double, correctly rounded (ties to even) for any number of digits and any
   exponent.
 - Double to its shortest text that reads back, in `std::to_chars`'s layout.
+- Double to a given number of fraction digits, correctly rounded, as `printf("%.*f")`.
+- An integer-only program links no floating-point code: the integer conversions are
+  header templates, each double conversion an object file of its own.
 
-API: `vtr/charconv/integer.hpp` (`to_integer`, the `integer` concept),
-`vtr/charconv/floating.hpp` (`to_double`, `format_double`, `max_double_chars`),
+API: `vtr/charconv/integer.hpp` (`to_integer`, `format_integer`, `max_integer_chars`,
+the `integer` concept), `vtr/charconv/floating.hpp` (`to_double`, `format_double`,
+`max_double_chars`, `format_fixed`, `max_fixed_chars`, `max_fraction_digits`),
 `vtr/charconv/error.hpp` (`error`, `describe`).
 
 ```cpp
 namespace cc = vtr::charconv;
 const auto port = cc::to_integer<std::uint16_t>("8080");  // std::expected: invalid, out_of_range
+char hh[2];
+cc::format_integer(7, hh, 2);                              // "07"
 const auto x = cc::to_double("0.1");                       // the double nearest 0.1
 char out[cc::max_double_chars];
 const std::size_t n = cc::format_double(*x, out);          // "0.1"
+char fixed[cc::max_fixed_chars(3)];
+cc::format_fixed(2.0 / 3, 3, fixed);                       // "0.667"
 ```
+
+Example: `examples/integer_only.cpp` (a field read with its range checked and written
+back padded, linking no double code).
 
 Untrusted input: number text from any peer (a header field, a JSON body, a sentence);
 fuzzed by `charconv_fuzz`.
-Footprint gate: none yet.
+Footprint gate: `charconv_footprint`.
 
 ## Files
 
-- `include/vtr/charconv/integer.hpp`: `to_integer` (constexpr, in the header).
-- `include/vtr/charconv/floating.hpp`: `to_double`, `format_double`.
+- `include/vtr/charconv/integer.hpp`: `to_integer` and `format_integer` (constexpr, in
+  the header).
+- `include/vtr/charconv/floating.hpp`: `to_double`, `format_double`, `format_fixed`.
 - `include/vtr/charconv/error.hpp`: `error`, `describe`, its error domain.
 - `include/vtr/charconv/detail/decimal.hpp`, `src/decimal.cpp`: the exact decimal (800
   digits) the double conversions use; not part of the API.
 - `src/to_double.cpp`: reading a double: the grammar, the short path, the first attempt
   at 60 digits, and the exact one when the first is too close to a half to call.
 - `src/format_double.cpp`: writing a double: whole numbers, shortest digits, layout.
+- `src/format_fixed.cpp`: writing a double to a number of fraction digits.
 
 ## Ownership, cancellation, allocation
 
@@ -55,7 +68,11 @@ shared state).
 Nothing throws. `to_integer` and `to_double` return `std::expected<T, error>`: `invalid`
 for a text outside the grammar, `out_of_range` for a value the type cannot hold. Both
 are values because number text comes from peers at line rate (decision 0096 item 4).
-`format_double` given a NaN or an infinity panics (`VTR_ASSERT`): the caller's bug.
+`format_integer` and `format_fixed` return 0 and write nothing when the buffer is too
+small (an outcome the caller sizes away with `max_integer_chars` or `max_fixed_chars`).
+Misuse panics (`VTR_ASSERT`), the caller's bug: `format_double` given a NaN or an
+infinity (`format_fixed` writes them), `format_fixed` given fraction digits outside 0
+to `max_fraction_digits`.
 `domain_of` and `to_errc` let a caller raise a code as a vtr failure; no conversion
 boundary.
 
@@ -66,8 +83,11 @@ boundary.
   stops growing once it reaches 10^8 (so it saturates somewhere from 10^8 to just under
   10^9); a number whose counts reach that is over 100 MB of text, and any such exponent
   is already out of range or zero.
-- Stack: `to_double` up to 0.9 KiB (one 820-byte decimal), `format_double` up to 2.5
-  KiB (three), on the caller's stack.
+- Fixed doubles: up to `max_fraction_digits` (1074, every digit a double's exact value
+  has); up to `max_fixed_chars(digits)` characters.
+- Stack: `to_double` and `format_fixed` up to 0.9 KiB (one 820-byte decimal),
+  `format_double` up to 2.5 KiB (three), `format_integer` 20 bytes, on the caller's
+  stack.
 - No coroutines, no frames.
 
 ## Known hazards
@@ -80,6 +100,8 @@ boundary.
   digits reads twice (about 8 µs for 800 digits) but is long. So a peer's text costs at
   most about 0.9 µs per byte: a caller that reads doubles from a peer bounds the text it
   accepts.
+- `format_fixed` of a large value with many digits expands the whole exact value (up to
+  767 significant digits): microseconds, like `format_double` near the ends of the range.
 
 ## Not supported
 
@@ -89,15 +111,23 @@ boundary.
   (the `integer` concept).
 - `float` and `long double`: a `float` converts through `double` (exact for a `float`
   read from its shortest text, not always shortest when written).
+- Scientific notation to a given precision (`%e`, `%g`): only the shortest form
+  (`format_double`) and fixed fraction digits.
 
 ## Verification
 
-- `charconv_test` (16 cases): integer limits and grammar, the double grammar, ties, 50
-  midpoints read at, cut short of and one unit off in up to 800 digits, powers of two,
-  and 200,000 random doubles and texts, against libstdc++'s `std::to_chars` and glibc's
-  `strtod`.
+- `charconv_test` (17 cases): integer limits and grammar, the double grammar, ties, 50
+  midpoints read at, cut short of and one unit off in up to 800 digits, texts a hair
+  over a tie at every binary exponent (the first attempt's `half_window`), powers of
+  two, and 200,000 random doubles and texts, against libstdc++'s `std::to_chars` and
+  glibc's `strtod`.
+- `charconv_format_test` (9 cases): every width's integers against `std::to_chars`,
+  padding, buffers one short; fixed doubles against glibc's `snprintf("%.*f")` (ties at
+  every place, 40,000 random doubles, the extremes, NaN and infinities), misuse panics.
 - `charconv_fuzz`: texts against an independent grammar, strtod, strtoll and strtoull;
-  doubles' bits written as `std::to_chars` writes them and read back.
+  doubles' bits written as `std::to_chars` writes them and read back, fixed as
+  `snprintf` writes them, and as integers.
+- `charconv_integer_only_footprint`: the example links no double conversion.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks

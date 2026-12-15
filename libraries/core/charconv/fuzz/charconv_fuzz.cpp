@@ -4,12 +4,16 @@
 //   and `to_integer` with strtoll / strtoull where it succeeds, refusing a text with a
 //   byte that is not a digit (after a leading `-` for a signed type);
 // - the first eight bytes as a double's bits: `format_double` writes what std::to_chars
-//   writes, within `max_double_chars`, and `to_double` reads it back to the same bits.
+//   writes, within `max_double_chars`, and `to_double` reads it back to the same bits;
+//   `format_fixed` with the ninth byte's fraction digits (up to 63) writes what glibc's
+//   snprintf("%.*f") writes; and the bits as integers are written as std::to_chars
+//   writes them, each into an exact-size buffer.
 // Nothing here throws: the conversions return values.
 #include <bit>
 #include <cerrno>
 #include <charconv>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -108,6 +112,26 @@ void check_double(double v) {
   check(back.has_value() && std::bit_cast<std::uint64_t>(*back) == std::bit_cast<std::uint64_t>(v));
 }
 
+void check_fixed(double v, int digits) {
+  std::string reference(max_fixed_chars(digits) + 1, '\0');
+  reference.resize(static_cast<std::size_t>(
+      std::snprintf(reference.data(), reference.size(), "%.*f", digits, v)));
+  std::vector<char> out(reference.size()); // exact size
+  check(format_fixed(v, digits, out) == out.size());
+  check(std::string_view(out.data(), out.size()) == reference);
+  if (!out.empty()) // one byte short writes nothing
+    check(format_fixed(v, digits, std::span<char>(out.data(), out.size() - 1)) == 0);
+}
+
+template <class T>
+void check_integer(T v) {
+  char reference[32];
+  const auto r = std::to_chars(reference, reference + sizeof reference, v);
+  std::vector<char> out(max_integer_chars<T>);
+  const std::size_t n = format_integer(v, out);
+  check(std::string_view(out.data(), n) == std::string_view(reference, r.ptr));
+}
+
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -117,6 +141,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     std::uint64_t bits = 0;
     std::memcpy(&bits, data, 8);
     check_double(std::bit_cast<double>(bits));
+    check_fixed(std::bit_cast<double>(bits), size > 8 ? data[8] % 64 : 0);
+    check_integer(bits);
+    check_integer(static_cast<std::int64_t>(bits));
+    check_integer(static_cast<std::int8_t>(bits));
+    check_integer(static_cast<std::uint16_t>(bits));
   }
   return 0;
 }
