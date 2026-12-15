@@ -26,7 +26,8 @@ between workers instead of only at reviews.
   A split brief names the linux-gcc executables to compare as well as the clang images
   (`.claude/rules/headers.md`). A brief that moves plan items names destinations by the
   receiving phase's section heading, and anchors items by their quoted first line, never
-  a line number.
+  a line number (a first line that repeats in its file names its parent too), and gives
+  the owner's current priority.
 - **Merge, then self-review, then file.** Section 2 below: the self-review comes after
   the merge, and its recommendations are filed in the same turn (step 7), so the next
   brief already carries them.

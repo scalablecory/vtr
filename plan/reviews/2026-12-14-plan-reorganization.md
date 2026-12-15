@@ -2,6 +2,9 @@
 
 Index: ids none. Subject: A showcase phase first, 13h's standing work out of the phases, the 13f/13k/15 boundary, 12e's design document, 12b's misfits, and the ordering that serves the owner's priority.
 
+Approved by the owner (2026-12-14): all eleven questions as recommended, applied with the
+phase-closure proposal (`plan/reviews/2026-12-14-phase-closures.md`).
+
 The owner's priority (2026-12-14): first the hello-web demo, complete; then everything
 else before hardware; then hardware. This proposal reorganizes the open items to serve
 that order. It moves nothing: each move is the owner's to approve, and the approved text
