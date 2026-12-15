@@ -1114,8 +1114,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
   - [ ] From the 13j Packet devices self-review (2026-12-14):
         - `check.py test` passes a case filter through to a test run inside a network
           namespace wrapper (the TAP tests);
-        - `check.py lint` runs `mutate.py --check-spec` on the specs of the components a
-          change touches, so a moved `from` line is found before the mutation run;
+        - [x] `check.py lint` runs `mutate.py --check-spec` on the specs of the components
+              a change touches, so a moved `from` line is found before the mutation run.
+              It checks a changed spec and every spec with an entry quoting a changed
+              file (`tools/tests/test_check_lint.py`; mutations in
+              `tools/tests/check_mutations.json`); about 2 s when specs are touched.
         - `ci.sh build-test` reruns a QEMU test that timed out alone and reports a
           timeout that passes alone as a load timeout, apart from failures;
         - the caller census before a family conversion is `check.py users NAME` above;

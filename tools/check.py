@@ -4,7 +4,8 @@
   tools/check.py build [-p PRESET] [-k] [TARGET ...]  build (configures the preset if needed)
   tools/check.py test  [-p PRESET] [--timeout S] TEST[,TEST...] [FILTER]
                                                      build what the tests need, run them
-  tools/check.py lint  [--fix] [--all] [FILE ...]    clang-format + clang-tidy on changed files
+  tools/check.py lint  [--fix] [--all] [FILE ...]    clang-format + clang-tidy on changed files,
+                                                     check-spec on the mutation specs they touch
   tools/check.py gate  [--no-fix] COMPONENT          all new-library gates for one component
   tools/check.py list  [SUBSTR]                      components, tests, test cases, headers
 
@@ -538,16 +539,53 @@ def lint_source(files):
     return False
 
 
+def touched_specs(files):
+    """The tracked mutation specs that `files` concern: a spec among them, and one with an
+    entry whose `file` is among them (its `from` may no longer be found there)."""
+    picked = set(files)
+    out = []
+    for spec in spec_tools.tracked_specs(ROOT):
+        if spec in picked:
+            out.append(spec)
+            continue
+        try:
+            entries = json.loads(spec_tools.read_text(os.path.join(ROOT, spec)))
+        except (OSError, ValueError):
+            out.append(spec)  # --check-spec reports what is wrong with it
+            continue
+        if isinstance(entries, list) and any(isinstance(e, dict) and e.get('file') in picked
+                                             for e in entries):
+            out.append(spec)
+    return out
+
+
+def check_touched_specs(files):
+    """`mutate.py --check-spec` on touched_specs(files), so a mutation whose quoted code a
+    change moved fails here, before a mutation run (a moved `from` line once surfaced only
+    at the run). True when there is none or every one is valid."""
+    specs = touched_specs(files)
+    if not specs:
+        return True
+    log = log_path('lint-specs')
+    st, out, secs = run([sys.executable, 'tools/mutate.py', '--check-spec'] + specs, log)
+    lines = [l for l in out.splitlines()[1:] if l.strip()]
+    report(st == 0, 'mutation specs (%d touched)' % len(specs), secs, log, lines[:15])
+    return st == 0
+
+
 def cmd_lint(args):
     picked = args.files or (all_sources() if args.all else changed_files(args.base))
     files = [f for f in picked if f.endswith(('.cpp', '.hpp')) and f.startswith(SOURCE_DIRS)]
     checked = [f for f in picked if source_lint.lintable(f)]
+    specs_ok = check_touched_specs(picked)
     if not files:
         if checked and not lint_source(checked):
             return 1
+        if not specs_ok:
+            return 1
         print('[ok] lint: no changed C++ sources')
         return 0
-    ok = True
+    ok = specs_ok
     log = log_path('lint-format')
     if args.fix:
         before = {f: open(os.path.join(ROOT, f), 'rb').read() for f in files}
@@ -609,6 +647,7 @@ import registry  # noqa: E402  cmake/registry.json
 import cmake_tests  # noqa: E402  test names without a configure
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
+from mutate import spec as spec_tools  # noqa: E402  mutation specs (the package tools/mutate/)
 
 LIBRARY_AREAS = registry.AREAS  # decisions 0024, 0031, 0033
 HAL_BACKENDS = registry.HAL_BACKENDS  # decision 0025: hal/<backend>/<name>, or hal/<name>

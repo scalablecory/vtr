@@ -221,7 +221,7 @@ two places names the second as a pointer.
 | No git outside your worktree; the brief names the busy files | enforced for git | a harness hook |
 | A named test that fails without the behaviour; mutations in `tests/mutations.json` (`mutate.py --spec`); for tools, `--cmd` | advice | `mutate.py` runs the spec |
 | A surviving mutant on a defensive line no model reaches is recorded in Verification | advice | `"expect": "survives"` in the spec, which `mutate.py --spec` holds to |
-| A mutation spec still applies after the code moves | enforced | `mutate.py --check-spec` in `ci.sh deps` |
+| A mutation spec still applies after the code moves | enforced | `mutate.py --check-spec` in `ci.sh deps`, and in `check.py lint` on the specs a change touches |
 | No `-fno-exceptions` or `-fno-rtti` outside `cmake/` without a reason (decision 0096) | enforced | `exception_flags.py` in `ci.sh deps` |
 | Parsers ship a fuzz target | enforced when declared | `check_release.py` |
 | Waits suspend on failure; arming cannot fail | see the invariants | |

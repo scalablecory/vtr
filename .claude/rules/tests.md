@@ -56,7 +56,8 @@ break code by editing, running and editing back.
 A spec must still apply after the code moves: a change that moves or rewrites a line an
 entry's `from` names updates the entry in the same commit, and reruns it (`--spec F
 --since main` runs only the changed entries). Checked: `ci.sh deps` runs
-`tools/mutate.py --check-spec`, which fails when an entry's `from` no longer occurs
+`tools/mutate.py --check-spec` (and `check.py lint` on the specs a change touches),
+which fails when an entry's `from` no longer occurs
 exactly once, its `test` is not a ctest name of its preset, or its `filter` is in no
 `TEST_CASE` name of that test. A mutant on a defensive line no test can reach stays in
 the spec with `"expect": "survives"` and its reason in `why`; `--spec` then passes on
