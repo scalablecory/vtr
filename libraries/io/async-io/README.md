@@ -26,6 +26,10 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `is_accept_outcome`), `raise_failure` (a code's kind), and what an accept loop does
   after a failure.
 - `gather.hpp`: the `io::gather` table of a gather write.
+- `packet.hpp`: the frame length a packet device sends (`frame_fits`, an 802.1Q or
+  802.1ad tag 4 bytes more), a receive's values (`is_packet_outcome`), and
+  `raise_packet_failure`, `packet_failures`, `packet_received`, `transmit_failed`: a
+  converted packet device's kinds.
 - `op_table.hpp`: operation slots with generation IDs for completion-based backends.
 - `op_queue.hpp`: an `op_table` with its operations in submission order, for a driver
   that serializes them on one bus (the BCM2835 and DesignWare bus drivers).
@@ -47,7 +51,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   for sources of fresh datagram sockets and of TCP connections.
 - `testing/scripted_stream.hpp`: a byte-stream test double driven one operation at a time.
 - `testing/failing.hpp`: I/O objects whose every operation fails at once, to test that a
-  retry loop suspends on failure (`failing_block_device` among them).
+  retry loop suspends on failure (`failing_block_device` and `failing_packet_device`
+  among them).
 - `testing/thrown.hpp`: `thrown` and `kind_of`, a caught failure's kind as a value a test
   records in its handler and checks after it.
 
@@ -91,7 +96,7 @@ concept, with the class (4.n) behind each choice. In short:
 | `byte_stream::shutdown_write()` | returns `void` | `state_conflict` (`closed`) on a closed stream |
 | `stream_listener::accept` | the stream; `closed` (the listener's end, 4.2); `connection_aborted`, `connection_reset` (R3) | `io_failure` |
 | `datagram_socket` receive, send | info, size; ICMP-derived `connection_refused`, `host_unreachable`, `network_unreachable` (4.3, forgeable) | `invalid_argument` (`message_too_long`); `state_conflict` (`closed`); `io_failure` |
-| `packet_device` receive, `try_transmit` | size; a malformed frame is delivered (4.3) | `io_failure` once the device failed; `invalid_argument` for a frame it cannot carry |
+| `packet_device` receive, `try_transmit` | size; a malformed frame is delivered (4.3); `message_too_long` for a frame longer than the lease (4.3) | `io_failure` once the device failed, the code kept (`not_connected` for a removed USB function); `state_conflict` (`closed`) once stopped; `invalid_argument` for a frame it cannot carry (`frame_fits`: an 802.1Q-tagged frame of the MTU fits) or a lease it cannot use (`raise_packet_failure`) |
 | `block_device` read, write, flush | bytes | `invalid_argument` (`invalid_argument`: range, size, alignment; `unsupported`); `state_conflict` (`read_only`, `closed`); `io_failure` for every device fault, the code kept (`timed_out`, `not_connected`: `raise_block_failure`) |
 | `timer_service`, clocks, memory providers | success or `canceled`; `now()` is `noexcept`; a provider's empty form (4.4) | nothing |
 | opening (bind, listen, connect, a device's start) | | `state_conflict`, `invalid_argument`, `connection_failure`, `io_failure` |
@@ -116,7 +121,9 @@ catch each thrown `vtr::failure` at `await_resume`, returning its code; a failed
 operation's lease comes back empty (the converted operation released it while throwing),
 and a write after the shutdown reports `closed`. `legacy_open` and `legacy_connect` do the
 same for opening (`legacy_open` of a socket gives its legacy form). A legacy socket's
-`set_ttl`, where `S` has one, returns a refusal's code rather than throwing it.
+`set_ttl`, where `S` has one, returns a refusal's code rather than throwing it. Packet
+devices need no legacy form: `try_transmit` was already `io::outcome<void>`, and
+netstack's `attach_device` and receive loops are their callers' conversion boundary.
 
 Block devices are converted (memory, virtio-blk, NVMe, SD, io_uring's `block_file`): a
 device's policy derives from `block_failures`, whose `raise` is `raise_block_failure`, so
