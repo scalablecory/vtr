@@ -11,6 +11,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cmake_tests  # noqa: E402  test names and sources without a configure
 
 
+# Said wherever entries are shown as `#N` (a `[STALE]` line, a run, `--list`): an index is
+# 0-based, and a reader counting from 1 rewrote the wrong entry (12d json review
+# self-review).
+NUMBERING = ('mutate: #N is an entry\'s 0-based index in its spec (the first entry is #0), '
+             'as --only takes it')
+
 # A why that records a survivor: "Survives: ...", "(survives: ...)", "SURVIVES on ...",
 # "expected survivor": at the start, or after punctuation. A why describing the tool's own
 # handling of survivors ("an expected survivor fails the run") has no such punctuation.
@@ -67,8 +73,54 @@ def spec_problems(spec, entries, root, tests=None, stats=None):
             continue
         n = text.count(m['from'])
         if n != 1:
-            bad('"from" occurs %d times (must be once): %r' % (n, m['from'][:60]))
+            moved = moved_to(m['file'], m['from'], root) if n == 0 else []
+            bad('"from" occurs %d times (must be once): %r%s'
+                % (n, m['from'][:60], '; it is in %s (moved: point "file" there)'
+                   % ', '.join(moved) if moved else ''))
     return out
+
+
+# Directories a component search does not enter (build output, a VCS's own).
+SKIP_DIRS = {'build', '.git', '__pycache__', 'node_modules'}
+
+
+def component_dir(rel, root):
+    """The directory (relative to `root`) of the component holding `rel`: the nearest one
+    above it with a CMakeLists.txt, else `rel`'s own directory (a tool's package)."""
+    d = os.path.dirname(rel)
+    while d:
+        if os.path.isfile(os.path.join(root, d, 'CMakeLists.txt')):
+            return d
+        d = os.path.dirname(d)
+    return os.path.dirname(rel)
+
+
+def moved_to(rel, text, root, limit=4):
+    """The files of `rel`'s component, other than `rel`, that hold `text` (a split moved
+    an entry's code there and left the entry pointing at the old file; 12g host review
+    fixes self-review), sorted, at most `limit`; [] for text of less than 8 characters,
+    which would be found by chance."""
+    if len(text.strip()) < 8:
+        return []
+    rel = os.path.normpath(rel)
+    base = component_dir(rel, root)
+    found = []
+    for d, subdirs, files in os.walk(os.path.join(root, base)):
+        subdirs[:] = sorted(s for s in subdirs if s not in SKIP_DIRS
+                            and not s.startswith('.'))
+        for f in sorted(files):
+            path = os.path.join(d, f)
+            other = os.path.relpath(path, root)
+            if other == rel or os.path.getsize(path) > 1 << 20:
+                continue
+            try:
+                if text in read_text(path):
+                    found.append(other)
+            except (OSError, UnicodeDecodeError):
+                continue
+            if len(found) == limit:
+                return found
+    return found
 
 
 def test_problems(m, tests, root, stats=None):
@@ -109,20 +161,36 @@ def test_problems(m, tests, root, stats=None):
     return out
 
 
-def ctest_tables(root):
-    """tests(preset) for spec_problems: tools/cmake_tests.py's reading, once per preset."""
-    cache = {}
+class CtestTables:
+    """tests(preset) for spec_problems: {ctest name: sources or None}, tools/cmake_tests.py's
+    reading, once per preset; `.dirs(preset)` gives {ctest name: the directory whose CMake
+    files add it} from the same reading. Each is None when the preset cannot be read."""
 
-    def tests(preset):
-        if preset not in cache:
+    def __init__(self, root):
+        self.root, self.cache = root, {}
+
+    def read(self, preset):
+        if preset not in self.cache:
             try:
-                cache[preset] = cmake_tests.test_sources(preset, root)
+                it = cmake_tests.interpret(preset, self.root)
+                self.cache[preset] = (cmake_tests.sources_of(it),
+                                      cmake_tests.dirs_of(it, self.root))
             except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError) as e:
                 print('mutate: check-spec: tests of %s unchecked (tools/cmake_tests.py: %s)'
                       % (preset, str(e)[:120]))
-                cache[preset] = None
-        return cache[preset]
-    return tests
+                self.cache[preset] = (None, None)
+        return self.cache[preset]
+
+    def __call__(self, preset):
+        return self.read(preset)[0]
+
+    def dirs(self, preset):
+        return self.read(preset)[1]
+
+
+def ctest_tables(root):
+    """A CtestTables for `root`."""
+    return CtestTables(root)
 
 
 def read_text(path):
@@ -158,9 +226,11 @@ def touched_specs(files, root):
     return out
 
 
-def check_specs(specs, root, tests=None, stats=False):
+def check_specs(specs, root, tests=None, stats=False, numbering=True):
     """Validates each spec; prints its problems and one summary line (with `stats`, two
-    more: the entries per oracle, and the tests and filters checked). 0 if none."""
+    more: the entries per oracle, and the tests and filters checked). 0 if none. With
+    `numbering`, a problem is followed by the NUMBERING note (a run that printed it
+    already passes False)."""
     problems, count, counts = [], 0, collections.Counter()
     for spec in specs:
         try:
@@ -172,6 +242,8 @@ def check_specs(specs, root, tests=None, stats=False):
         problems += spec_problems(spec, entries, root, tests, counts)
     for p in problems:
         print(p)
+    if problems and numbering:
+        print(NUMBERING)
     if stats:
         print(stats_lines(counts))
     print('mutate: check-spec: %d spec(s), %d entries, %d problem(s)'

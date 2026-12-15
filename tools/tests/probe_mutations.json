@@ -1,0 +1,17 @@
+[
+ {"file": "tools/probe.py", "why": "-- is left to argparse, which refuses it after an option",
+  "from": "    if '--' in argv:", "to": "    if False:",
+  "cmd": "python3 -m unittest -q tools/tests/test_probe.py"},
+ {"file": "tools/probe.py", "why": "the words after -- are dropped",
+  "from": "    a.args += rest", "to": "    a.args += []",
+  "cmd": "python3 -m unittest -q tools/tests/test_probe.py"},
+ {"file": "tools/probe.py", "why": "-- itself is passed to the program",
+  "from": "argv[:k], argv[k + 1:]", "to": "argv[:k], argv[k:]",
+  "cmd": "python3 -m unittest -q tools/tests/test_probe.py"},
+ {"file": "tools/probe.py", "why": "the split is at the last --, so a -- the program takes is lost",
+  "from": "        k = argv.index('--')", "to": "        k = len(argv) - 1 - argv[::-1].index('--')",
+  "cmd": "python3 -m unittest -q tools/tests/test_probe.py"},
+ {"file": "tools/probe.py", "why": "main ignores the arguments it is given",
+  "from": "    a = parse_args(sys.argv[1:] if argv is None else argv)", "to": "    a = parse_args(sys.argv[1:])",
+  "cmd": "python3 -m unittest -q tools/tests/test_probe.py"}
+]

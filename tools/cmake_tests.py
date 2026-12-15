@@ -822,7 +822,11 @@ def test_sources(preset='linux-gcc', root=ROOT):
     """{ctest name: its executable's source paths, or None when its command is not an
     executable target here (a script, a QEMU runner)}, for every test the preset would
     register."""
-    it = interpret(preset, root)
+    return sources_of(interpret(preset, root))
+
+
+def sources_of(it):
+    """test_sources' table, from an interpreter that ran (`interpret`)."""
     out = {}
     for name in it.tests:
         cmd = it.commands.get(name, '')
@@ -835,7 +839,11 @@ def test_dirs(preset='linux-gcc', root=ROOT):
     """{ctest name: the source directory, relative to `root`, whose CMake files added it}
     for every test the preset would register (a component's tests are added in its
     directory or one below it)."""
-    it = interpret(preset, root)
+    return dirs_of(interpret(preset, root), root)
+
+
+def dirs_of(it, root=ROOT):
+    """test_dirs' table, from an interpreter that ran (`interpret`)."""
     return {name: os.path.relpath(it.dirs[name], root) for name in it.tests}
 
 

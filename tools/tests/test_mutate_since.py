@@ -125,6 +125,44 @@ class Touched(Repo):
         self.write('lib/a/tests/a_script.py', 'print(2)\n')
         self.assertTrue(self.touched(m))
 
+    def dirs_of(self, preset):
+        return {'a_test': 'lib/a/tests', 'a_script': 'lib/a/tests', 'q_qemu': 'lib/q'}
+
+    def touched_cmd(self, cmd, **kw):
+        m = dict({'file': 'tools/t.py', 'cmd': cmd}, **kw)
+        return since.touched(m, since.changed_files('HEAD', self.root), self.root,
+                             self.table, dirs_of=self.dirs_of)
+
+    def test_a_check_py_test_command_is_its_tests_not_check_py(self):
+        self.write('tools/check.py', 'print(1)\n')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'check.py')
+        cmd = 'python3 tools/check.py test a_test -p linux-gcc'
+        self.write('tools/check.py', 'print(2)\n')
+        self.assertFalse(self.touched_cmd(cmd), 'tools/check.py is not the oracle')
+        self.write('lib/a/tests/a_test.cpp', 'TEST_CASE("a2") {}\n')
+        self.assertTrue(self.touched_cmd(cmd))
+
+    def test_a_check_py_test_without_sources_is_its_cmake_directory(self):
+        cmd = 'tools/check.py test -p kvm-x86_64 b_test,q_qemu'
+        self.write('lib/a/tests/a_test.cpp', 'TEST_CASE("a2") {}\n')
+        self.assertFalse(self.touched_cmd(cmd))
+        # Every file of a script test's directory counts, a .cpp too (an image's source).
+        self.write('lib/q/image.cpp', 'int main() {}\n')
+        self.assertTrue(self.touched_cmd(cmd))
+
+    def test_words_after_a_check_py_test_still_count(self):
+        cmd = 'tools/check.py test a_test && python3 -m unittest tools/tests/test_t.py'
+        self.write('tools/tests/test_t.py', 'import unittest  # changed\n')
+        self.assertTrue(self.touched_cmd(cmd))
+
+    def test_check_py_test_words(self):
+        calls, used = since.check_py_tests(
+            ['python3', 'tools/check.py', 'test', '-p', 'qemu-riscv32', 'x_qemu,y', 'case',
+             ';', 'tools/check.py', 'test', 'z', '--preset=kvm', '&&', 'echo', 'a/b'])
+        self.assertEqual(calls, [(['x_qemu', 'y'], 'qemu-riscv32'), (['z'], 'kvm')])
+        self.assertEqual(used, {1, 2, 3, 4, 5, 6, 8, 9, 10, 11})
+
 
 class Comments(Repo):
     """An oracle input changed only in its comments changes no verdict."""
@@ -271,6 +309,24 @@ class EveryTrackedSpec(Repo):
         self.assertIn('one_mutations.json: 1 entry since HEAD (0 added, 1 whose', p.stdout)
         self.assertIn('mutate: one_mutations.json: 1 entry (cmd 1), 1 oracle(s), ~20 s',
                       p.stdout)
+
+    def test_a_check_py_test_entry_follows_its_test_s_cmake_directory(self):
+        self.write('CMakePresets.json', json.dumps({'configurePresets': [{'name': 'linux-gcc'}]}))
+        self.write('CMakeLists.txt', 'add_subdirectory(lib/q)\n')
+        self.write('lib/q/CMakeLists.txt', 'add_test(NAME q_qemu COMMAND python3 run.py)\n')
+        self.write('lib/q/image.cpp', 'int main() {}\n')
+        self.write('one_mutations.json', json.dumps([
+            {'file': 'tools/t.py', 'from': 'X = 1', 'to': 'X = 0',
+             'cmd': 'python3 tools/check.py test q_qemu', 'why': 'q'}]))
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'specs')
+        self.write('tools/check.py', 'print(2)\n')
+        p = self.run_tool('--since', 'HEAD', '--list')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn('one_mutations.json', p.stdout, 'tools/check.py is not the oracle')
+        self.write('lib/q/image.cpp', 'int main() { return 1; }\n')
+        p = self.run_tool('--since', 'HEAD', '--list')
+        self.assertIn('one_mutations.json: 1 entry since HEAD (0 added, 1 whose', p.stdout)
 
     def test_check_spec_changed_checks_the_specs_a_branch_touched(self):
         self.write('one_mutations.json', json.dumps([
