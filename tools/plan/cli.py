@@ -2,7 +2,7 @@
 import argparse
 import os
 
-from . import move, report
+from . import move, report, resolve
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 
@@ -22,6 +22,8 @@ def main(doc, argv=None, root=ROOT):
                     help='levels of items shown (1: top-level only)')
     sub.add_parser('check', help='fail on a phase file with no open item or a stale section')
     sub.add_parser('write', help="regenerate PLAN.md's What's left section")
+    sub.add_parser('resolve', help="settle a merge conflict in PLAN.md's What's left section "
+                   '(take a side, regenerate, git add); refuses one anywhere else')
     fp = sub.add_parser('find', help='where an item is, by its first line')
     fp.add_argument('needle', metavar='FIRST_LINE')
     fp.add_argument('--done', action='store_true', help='plan/done/ and plan/adhoc/ too')
@@ -44,6 +46,11 @@ def main(doc, argv=None, root=ROOT):
         if a.cmd == 'move':
             code, lines = move.move(root, a.needle, a.to, a.section, a.label, a.under,
                                     a.write)
+            for line in lines:
+                print(line)
+            return code
+        if a.cmd == 'resolve':
+            code, lines = resolve.resolve(root)
             for line in lines:
                 print(line)
             return code

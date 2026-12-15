@@ -16,15 +16,18 @@
                                                  most BYTES; exits 1 on violation (BINARY
                                                  may be an object file)
   footprint.py diff A B                          symbols present in one binary only
-  footprint.py diff A B --symbols [--top N] [--ignore REGEX] [--same]
+  footprint.py diff A B --symbols [--top N] [--ignore REGEX] [--same] [--all]
                                                  per-symbol size delta of two builds of one
                                                  program, names demangled and template
                                                  arguments folded; a line of section sizes
                                                  (.text, .rodata, .data, .bss, each with
                                                  its subsections: before -> after
                                                  (delta)), the totals, then the N
-                                                 largest changes; --same exits 1 when any
-                                                 name differs (a header split's check)
+                                                 largest changes; a change of zero bytes
+                                                 (a size-0 label renamed) is counted, not
+                                                 listed, unless --all; --same exits 1 when
+                                                 any name differs, those included (a
+                                                 header split's check)
   footprint.py diff --symbols --base REV TARGET [-p PRESET] [--workdir DIR] [--same] ...
                                                  the same for TARGET built at REV (in a git
                                                  worktree and build directory of its own
@@ -397,10 +400,12 @@ def section_line(a, b):
                                     for g in SECTION_GROUPS)
 
 
-def symbol_diff(a, b, top=20, ignore=None, out=print):
+def symbol_diff(a, b, top=20, ignore=None, out=print, show_all=False):
     """Prints the per-symbol size delta of two builds of one program (names demangled and
-    folded): the section sizes, the totals, then the `top` largest changes. Returns the
-    changed rows."""
+    folded): the section sizes, the totals, then the `top` largest changes. A change of
+    zero bytes (only a name's count differs: `GCC_except_tableN` labels of size 0 renamed,
+    86 of them in one diff; 12g host review fixes self-review) is counted, not listed,
+    unless `show_all`. Returns every changed row, the hidden ones too (`--same`)."""
     out(section_line(a, b))
     before = folded_sizes(sized_symbols(a), ignore)
     after = folded_sizes(sized_symbols(b), ignore)
@@ -409,11 +414,15 @@ def symbol_diff(a, b, top=20, ignore=None, out=print):
     total_a = sum(v[0] for v in after.values())
     out('symbols: %d -> %d bytes (%+d) in %d -> %d names; %d names differ' % (
         total_b, total_a, total_a - total_b, len(before), len(after), len(rows)))
-    for delta, sb, sa, name, cb, ca in rows[:top]:
+    shown = rows if show_all else [r for r in rows if r[0] != 0]
+    for delta, sb, sa, name, cb, ca in shown[:top]:
         count = '' if cb == ca else ' (x%d -> x%d)' % (cb, ca)
         out('%+8d %8d -> %-8d %s%s' % (delta, sb, sa, name[:150], count))
-    if len(rows) > top:
-        out('(%d more; --top N)' % (len(rows) - top))
+    if len(shown) > top:
+        out('(%d more; --top N)' % (len(shown) - top))
+    if len(shown) < len(rows):
+        out('(%d zero-byte change(s) not listed: only a count differs; --all lists them)'
+            % (len(rows) - len(shown)))
     return rows
 
 
@@ -445,7 +454,8 @@ def build_target(tree, target, preset):
     return path if os.path.exists(path) else None
 
 
-def base_diff(rev, target, preset, workdir=None, top=20, ignore=None, root=ROOT):
+def base_diff(rev, target, preset, workdir=None, top=20, ignore=None, root=ROOT,
+              show_all=False):
     """symbol_diff of `target` built at `rev` (in a git worktree and build directory of its
     own, under a temporary directory in `workdir`, removed after) against `target` built in
     `root`. Returns the changed rows, or None when a build failed. `workdir` is made when
@@ -476,7 +486,7 @@ def base_diff(rev, target, preset, workdir=None, top=20, ignore=None, root=ROOT)
         if head is None:
             print('footprint: %s did not build here' % target)
             return None
-        return symbol_diff(base, head, top, ignore)
+        return symbol_diff(base, head, top, ignore, show_all=show_all)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -517,6 +527,8 @@ def main(argv=None):
                    help='per-symbol size delta, names demangled and template arguments folded')
     d.add_argument('--top', type=int, default=20, help='with --symbols: the changes shown')
     d.add_argument('--ignore', metavar='REGEX', help='with --symbols: names left out')
+    d.add_argument('--all', action='store_true',
+                   help='with --symbols: list the zero-byte changes too (only a count differs)')
     d.add_argument('--same', action='store_true',
                    help='with --symbols: exit 1 when any name differs (a pure move\'s check)')
     u = sub.add_parser('consumer')
@@ -540,11 +552,11 @@ def main(argv=None):
     if args.symbols:
         if args.base:
             rows = base_diff(args.base, args.a, args.preset, args.workdir, args.top, args.ignore,
-                             root=ROOT)
+                             root=ROOT, show_all=args.all)
             if rows is None:
                 return 2
         else:
-            rows = symbol_diff(args.a, args.b, args.top, args.ignore)
+            rows = symbol_diff(args.a, args.b, args.top, args.ignore, show_all=args.all)
         return 1 if args.same and rows else 0
     diff(args.a, args.b)
     return 0

@@ -877,7 +877,7 @@ spaces). Ticked items stay as the record.
             (their oracles are QEMU images and a load-dependent uring case);
       - code: `https_server`'s four template parameters become one policy struct at its
         next change; base64 and hex writers move to core if a third user appears.
-- [ ] From the 12g adversarial reviews self-review (2026-12-15):
+- [x] From the 12g adversarial reviews self-review (2026-12-15):
       - [x] `check.py build --lib COMPONENT`, or `probe.py --link` builds a missing library
             itself (today it needs a ninja target name found in `build.ninja`). Done
             2026-12-15 as `build --lib A,B` (`vtr_<name>`; a header-only one is skipped),
@@ -885,7 +885,8 @@ spaces). Ticked items stay as the record.
             (`tools/tests/test_check_select.py`);
       - [x] `check.py test` filters: say in the usage that they are substrings, not globs.
             Done 2026-12-15, in the docstring and the `filter` help;
-      - a helper that turns scratch repro files into a `.patch` beside a review.
+      - [x] a helper that turns scratch repro files into a `.patch` beside a review. Done
+            2026-12-15 as `tools/review_patch.py` (the 12d json review entry below).
 - [ ] From the 12g review-fixes self-review (2026-12-15):
       - [x] `check.py lint --changed` and `mutate.py --check-spec --changed`: the files and
             specs a branch changed, without naming them. Done 2026-12-15: both take an
@@ -930,24 +931,45 @@ spaces). Ticked items stay as the record.
       - `perf/lock.py` or `wait.py`: one call that waits for a queued lock run to finish
         (today about 25 calls of 100 s).
 - [ ] From the 12g host review fixes self-review (2026-12-15):
-      - `mutate.py --check-spec` reports an entry whose `from` text now lives in another
-        file of the component (a split left entries pointing at the old file);
-      - `footprint.py diff --symbols` hides zero-size renames by default;
-      - `plan.py resolve`: settles a PLAN.md "What's left" conflict (take either side,
-        regenerate, stage);
+      - [x] `mutate.py --check-spec` reports an entry whose `from` text now lives in another
+            file of the component (a split left entries pointing at the old file). Done
+            2026-12-15: a `from` found nowhere in its file is looked for in its component
+            (the nearest directory with a CMakeLists.txt, else the file's own; build
+            directories left out; 8 characters or more), and the `[STALE]` line ends `; it
+            is in F (moved: point "file" there)` (`tools/tests/test_mutate_spec.py`);
+      - [x] `footprint.py diff --symbols` hides zero-size renames by default. Done
+            2026-12-15: a change of zero bytes is counted in a closing line, not listed,
+            unless `--all`; `--same` still counts it (`tools/tests/test_footprint.py`);
+      - [x] `plan.py resolve`: settles a PLAN.md "What's left" conflict (take either side,
+            regenerate, stage). Done 2026-12-15: it refuses a conflict elsewhere in
+            PLAN.md and an unmerged plan file (`tools/tests/test_plan_resolve.py`, on real
+            merges in a fixture repository);
       - code: the Linux host warns once when `never_blocking` falls back to a blocking
         write.
-- [ ] From the tools batch 3 self-review (2026-12-15):
-      - `mutate.py --since`: a `cmd` entry that runs `tools/check.py test NAME` takes the
-        named test's sources as its inputs, not every path-like word of the command (133
-        QEMU entries were selected because `tools/check.py` changed).
-- [ ] From the 12d json review self-review (2026-12-15):
-      - `tools/probe.py` accepts `--` before program arguments, as its docstring shows;
-      - a path-prefix rename for mutation specs, with an area-rename dry run;
-      - tools/review_patch.py: saves the test edits as the review's `.patch` and restores
-        the files;
-      - `mutate.py` output numbers entries as the spec file does, or says they are
-        0-based (one wrong entry was overwritten).
+- [x] From the tools batch 3 self-review (2026-12-15):
+      - [x] `mutate.py --since`: a `cmd` entry that runs `tools/check.py test NAME` takes the
+            named test's sources as its inputs, not every path-like word of the command (133
+            QEMU entries were selected because `tools/check.py` changed). Done 2026-12-15:
+            `NAME[,NAME] [-p PRESET]` are read as a test entry's would be; a test with no
+            executable (a script, a QEMU runner) counts every file of the directory whose
+            CMake files add it; the command's other words still count
+            (`tools/tests/test_mutate_since.py`). Against HEAD~40, 11 such entries are
+            selected instead of 133.
+- [x] From the 12d json review self-review (2026-12-15):
+      - [x] `tools/probe.py` accepts `--` before program arguments, as its docstring shows.
+            Done 2026-12-15: everything after the first `--` is the program's
+            (`tools/tests/test_probe.py`);
+      - [x] a path-prefix rename for mutation specs, with an area-rename dry run. Done
+            2026-12-15: `mutate.py --rename-prefix OLD NEW [--spec F] [--write]`, every
+            entry's `file` and `cmd` path under OLD (`tools/tests/test_mutate_rename.py`);
+      - [x] tools/review_patch.py: saves the test edits as the review's `.patch` and restores
+            the files. Done 2026-12-15: `tools/review_patch.py REPORT.md PATH... [--keep]
+            [--force]`, new files included, checked to apply in reverse before the restore
+            (`tools/tests/test_review_patch.py`); the adversarial-review skill names it;
+      - [x] `mutate.py` output numbers entries as the spec file does, or says they are
+            0-based (one wrong entry was overwritten). Done 2026-12-15: 0-based kept (as
+            `--only` takes them); a run, `--list` and a `[STALE]` report print one line
+            saying so (`tools/tests/test_mutate_cli.py`).
 - [x] The root README's hello-web section kept current (the owner, 2026-12-15). Done
       2026-12-15: `tools/readme_image.py sources` (in `ci.sh deps`) and `measure [--build]
       [--check]`, the map `tools/readme_image_parts.json` (tests
@@ -960,10 +982,21 @@ spaces). Ticked items stay as the record.
             `.data`, buffers in `.bss`) and its code by part from the symbol table, with a
             checked-in map from namespaces to the parts, and rewrites the README's "What is
             in the image" between markers, dated;
-      - [ ] the map has no file-based rule: functions in anonymous namespaces (the UEFI
+      - [x] the map has no file-based rule: functions in anonymous namespaces (the UEFI
             stack switch, `dynamic_cast`'s walker, about 3 KB) and static initializers
             land in "Other"; placing them needs the object file each came from (a link
-            map), which the symbol table does not give.
+            map), which the symbol table does not give. Done 2026-12-15: `measure` reads
+            `hello_web.map` (or `--map`) and places a name no regex takes by its object's
+            library, `libvtr_NAME.a` as `vtr::NAME` (`tools/tests/test_readme_image.py`
+            links an image with ld.lld-20). On the main checkout's kvm-x86_64 image,
+            Other fell from 17.8 to 10.9 KB (Boot +4.4 KB, Exceptions +2.5 KB, HTTP
+            +0.1 KB);
+            - [ ] the README's block is not remeasured here (the 12g (f) worker holds
+                  README.md): the next `readme_image.py measure` changes its numbers;
+            - [ ] the 9.3 KB left in Other comes from `hello.cpp`'s own object (templates
+                  instantiated there: std:: algorithms, formatting) and 1.6 KB from
+                  web-host's `host.cpp`; an object of the application has no library to
+                  name, so placing it needs a rule by symbol, not by file.
 - [ ] From the 12d json self-review (2026-12-15):
       - a fuzz-run helper: a 10 s smoke run, then the long run, with executions and
         new-coverage counts printed;

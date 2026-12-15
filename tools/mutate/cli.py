@@ -11,6 +11,7 @@ from . import apply
 from . import compile as compile_
 from . import estimate
 from . import oracle
+from . import rename
 from . import since
 from . import spec as specs
 
@@ -74,6 +75,10 @@ def parse_args(doc, argv=None):
     ap.add_argument('--append-to', metavar='SPEC',
                     help='write a single killed mutation into SPEC (needs --why)')
     ap.add_argument('--why', help="the entry's why, for --append-to")
+    ap.add_argument('--rename-prefix', nargs=2, metavar=('OLD', 'NEW'),
+                    help='every entry\'s file and cmd path under directory OLD moves under '
+                    'NEW (a dry run; --write writes)')
+    ap.add_argument('--write', action='store_true', help='with --rename-prefix: write')
     ap.add_argument('--union', nargs='+', metavar='SPEC',
                     help='merge the other specs (and conflict sides) into the first')
     ap.add_argument('--cmd', help='a shell command as the oracle, in place of TEST')
@@ -106,7 +111,7 @@ def load_selection(ap, a, root, since_state=None):
         if a.since:
             tables, changed, code = since_state
             added, old = since.select_since(a.spec, muts, a.since, root, tables, changed,
-                                            code)
+                                            code, tables.dirs)
             keep = added + old
             # With every tracked spec (--since and no --spec), one that selects nothing
             # stays silent.
@@ -163,6 +168,13 @@ def main(doc, argv=None, root=ROOT):
     tree = apply.Tree(root, os.environ.get('VTR_MUTATE_SAVE'))
     if a.self_test:
         return oracle.self_test()
+    if a.write and not a.rename_prefix:
+        ap.error('--write goes with --rename-prefix')
+    if a.rename_prefix:
+        # Specs only: no mutant, so no lock. --spec names the specs, else every tracked one.
+        return rename.main(a.rename_prefix[0], a.rename_prefix[1], a.write, root,
+                           [os.path.relpath(os.path.abspath(s), root) for s in spec_list]
+                           or None)
     if a.union:
         n = specs.union(a.union[0], a.union[1:])
         print('mutate: union: %d entr%s added to %s' % (n, 'y' if n == 1 else 'ies',
@@ -237,6 +249,9 @@ def main(doc, argv=None, root=ROOT):
         # An oracle input changed only in its comments changes no verdict.
         since_state = (tables, changed, since.code_changed(a.since, tree.root, changed))
     groups = selection_groups(ap, a, spec_list, tree.root, since_state)
+    noted = bool(spec_list and (a.list or not showing) and any(sel for _, sel in groups))
+    if noted:
+        print(specs.NUMBERING)
     if showing:
         if a.list:
             for _, sel in groups:
@@ -253,7 +268,8 @@ def main(doc, argv=None, root=ROOT):
     whole = 0
     if spec_list and (a.only or a.match or a.since) and not a.check:
         whole = specs.check_specs([os.path.relpath(os.path.abspath(s), tree.root)
-                                   for s in spec_list], tree.root, tables)
+                                   for s in spec_list], tree.root, tables,
+                                   numbering=not noted)
         if whole:
             print('mutate: the whole spec has problems (above); the selected entries run, '
                   'and the exit status is 1')

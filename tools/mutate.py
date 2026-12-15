@@ -16,6 +16,7 @@
     tools/mutate.py --check-spec --changed [REV]       the specs a branch touched
     tools/mutate.py FILE --from OLD --to NEW TEST|--cmd C --append-to SPEC --why TEXT
     tools/mutate.py --union SPEC [OTHER...]
+    tools/mutate.py --rename-prefix OLD NEW [--spec F] [--write]   after a directory moved
     tools/mutate.py --restore [--at REV]
     tools/mutate.py --self-test    the verdict rules on sample outputs (ci.sh deps)
 
@@ -52,7 +53,11 @@ survives ("Survives:", "(survives: ...)", "SURVIVES on ...", "expected survivor"
 start or after punctuation); its "test" (each of a comma list)
 is a ctest name its preset registers, and its "filter" is part of a TEST_CASE name in
 that test's sources (both read from the CMake files by tools/cmake_tests.py; a preset it
-cannot read is noted, not failed). One `[STALE]` line per problem, exit 1 on any. With
+cannot read is noted, not failed). One `[STALE]` line per problem, exit 1 on any; a
+`from` found in no place of its file is looked for in the other files of its component
+(the nearest directory above it with a CMakeLists.txt, else its own directory; build
+directories left out; text of 8 characters or more), and the line names where it is
+now (`; it is in F (moved: point "file" there)`: a split left the entry behind). With
 no SPEC it checks every tracked `*mutations.json` outside `plan/` (review records there
 are snapshots of the code they reviewed); `ci.sh deps` runs it. `--changed [REV]` (REV
 main by default) checks only the specs changed since the merge base of REV and HEAD, or
@@ -66,19 +71,28 @@ Selection, for --spec: `--since REV` runs the entries whose verdict may differ f
 one they had at REV: those not in the spec's copy at REV (all of them when the spec did
 not exist then), and those whose "file", or whose oracle's inputs, changed since the
 merge base of REV and HEAD (uncommitted and untracked files count). A "cmd" oracle's
-inputs are the files its words name (globs expanded); a "test"'s are its executable's
-sources (tools/cmake_tests.py) and the non-source files beside them, or for a test it
-cannot map, the tests/ directory of the entry's component. An oracle input whose change
+inputs are the files its words name (globs expanded), except that a `tools/check.py test
+NAME[,NAME] [-p PRESET]` in it stands for those tests (not tools/check.py: 133 QEMU
+entries were selected once because it changed); a "test"'s are its executable's
+sources (tools/cmake_tests.py) and the non-source files beside them, or for a test with
+no executable (a script, a QEMU runner) every file of the directory whose CMake files add
+it, else the tests/ directory of the entry's component. An oracle input whose change
 is only to comments and blank lines (a C, C++ or Python file) does not count; the
 mutated file counts whatever changed. `--since REV` with no --spec
 selects so from every tracked spec (after a merge: `--since HEAD^1`). `--only N[,N...]` the
-entries at those indices (0-based, as `[STALE] SPEC#N` and each line's `#N` count);
+entries at those indices (0-based, as `[STALE] SPEC#N` and each line's `#N` count: the
+first entry is #0, and a run, `--list` and a `[STALE]` report say so in a line);
 `--match REGEX` those whose file, why, test, filter, cmd or from REGEX finds. They
 combine. A selection first checks the whole spec as `--check-spec` does: its problems are
 printed, the selected entries still run, and the exit status is 1. `--append-to SPEC` writes a single mutation's entry (with `--why`) at the end of
 SPEC once it is killed, creating SPEC if needed. `--union SPEC [OTHER...]` merges specs
 into SPEC: a SPEC holding git conflict markers is split into its sides, and the entries
 of the later sides and of each OTHER that the first side lacks are appended to it.
+`--rename-prefix OLD NEW`, after a directory moved (an area rename), rewrites every
+entry's "file" under OLD and every path word under OLD in its "cmd" to NEW, in every
+tracked spec (or the --spec ones): a dry run printing `SPEC#N FIELD: OLD -> NEW` per
+change, and with `--write` the specs written (each keeps its layout; only the changed
+values are replaced) and checked as `--check-spec` does.
 
 `--list` prints each selected entry (its label and oracle), and `--estimate` (or
 `--dry-run`) only the counts: per spec, the entries by oracle kind (cmd; host: a linux-*
@@ -124,7 +138,7 @@ session, and one leftover diff).
 The code is the package in tools/mutate/: `apply` (writing a mutant and restoring the
 file, the lock), `since` (`--since`'s selection), `oracle` (running the oracle, the baseline and the verdicts), `compile` (the
 compile pre-pass), `spec` (checking, selecting, appending and merging specs), `estimate`
-(`--list` and `--estimate`) and `cli`
+(`--list` and `--estimate`), `rename` (`--rename-prefix`) and `cli`
 (this command line). This file is the entry point every document and spec names.
 """
 import os

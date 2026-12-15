@@ -48,18 +48,31 @@ def libraries(names, preset):
     return out
 
 
-def main():
+def parse_args(argv):
+    """The options; everything after the first `--` is the program's, word for word
+    (argparse alone refused `FILE --no-run -- -x`: an option before `--` made it take
+    `--` as an unknown argument)."""
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n\n', 1)[1])
     ap.add_argument('file')
-    ap.add_argument('args', nargs='*')
+    ap.add_argument('args', nargs='*', help='the program\'s arguments (or after --)')
     ap.add_argument('--link', default='', help='components whose static libraries to link')
     ap.add_argument('--cxx', choices=sorted(COMPILERS), default='gcc')
     ap.add_argument('--flags', default='', help='extra compiler flags')
     ap.add_argument('-p', '--preset', default='linux-gcc', help='where --link finds libraries')
     ap.add_argument('--no-run', action='store_true')
-    a = ap.parse_args()
+    rest = []
+    if '--' in argv:
+        k = argv.index('--')
+        argv, rest = argv[:k], argv[k + 1:]
+    a = ap.parse_args(argv)
+    a.args += rest
+    return a
+
+
+def main(argv=None):
+    a = parse_args(sys.argv[1:] if argv is None else argv)
     src = os.path.abspath(a.file)
     out_dir = os.path.join(ROOT, 'build', 'probe')
     os.makedirs(out_dir, exist_ok=True)

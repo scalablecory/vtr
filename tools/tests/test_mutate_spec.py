@@ -58,6 +58,30 @@ class SpecCheck(unittest.TestCase):
         self.assertIn('s.json#0', p[0])
         self.assertIn('occurs 0 times', p[0])
 
+    def test_text_that_moved_to_another_file_of_the_component_names_it(self):
+        for path, text in {'lib/c/CMakeLists.txt': '\n',
+                           'lib/c/src/old.cpp': 'int old_value;\n',
+                           'lib/c/include/c/new.hpp': 'return parse_header(x);\n',
+                           'lib/c/build/gen.cpp': 'return parse_header(x);\n',
+                           'lib/d/src/d.cpp': 'return parse_header(x);\n'}.items():
+            Path(self.root, path).parent.mkdir(parents=True, exist_ok=True)
+            Path(self.root, path).write_text(text)
+        p = self.problems([entry(file='lib/c/src/old.cpp', **{'from': 'parse_header(x)'})])
+        self.assertEqual(len(p), 1)
+        self.assertIn("occurs 0 times (must be once): 'parse_header(x)'; it is in "
+                      'lib/c/include/c/new.hpp (moved', p[0])
+        # Short text is found anywhere by chance: not looked for.
+        p = self.problems([entry(file='lib/c/src/old.cpp', **{'from': 'return'})])
+        self.assertNotIn('it is in', p[0])
+        # A file with no CMakeLists.txt above it: its own directory is searched.
+        Path(self.root, 'tools/pkg').mkdir(parents=True)
+        Path(self.root, 'tools/pkg/a.py').write_text('x = 1\n')
+        Path(self.root, 'tools/pkg/b.py').write_text('def helper_name():\n')
+        Path(self.root, 'tools/c.py').write_text('def helper_name():\n')
+        self.assertEqual(spec.moved_to('tools/pkg/a.py', 'def helper_name', self.root),
+                         ['tools/pkg/b.py'])
+        self.assertEqual(spec.moved_to('lib/c/src/old.cpp', 'int old_value;', self.root), [])
+
     def test_text_that_occurs_twice_is_stale(self):
         p = self.problems([entry(), entry(**{'from': 'beta'})])
         self.assertEqual(len(p), 1)

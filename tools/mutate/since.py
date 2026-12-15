@@ -101,45 +101,95 @@ def component_tests_dir(rel, root):
     return None
 
 
-def oracle_inputs(m, root, tests):
-    """(files, directories) whose change changes the entry's oracle. A "cmd" oracle: the
-    files its words name (globs expanded). A "test": each test's executable's sources, as
-    tools/cmake_tests.py reads them (`tests(preset)`), and the directories holding them;
-    for a test it cannot map (a script, a QEMU runner, a preset it cannot read), the tests/
-    directory of the entry's component."""
-    files, dirs = set(), set()
+CHECK_PY = ('tools/check.py', './tools/check.py')
+
+
+def check_py_tests(words):
+    """([(test names, preset or None)] of each `tools/check.py test NAME[,NAME]` among
+    `words` (a command's words, `&&` and `;` kept as words), the indices of the words they
+    used). Its other options' values (`-p` aside) and filters are not inputs."""
+    calls, used = [], set()
+    i = 0
+    while i < len(words):
+        if words[i] in CHECK_PY and i + 1 < len(words) and words[i + 1] == 'test':
+            names, preset, j = None, None, i + 2
+            used |= {i, i + 1}
+            while j < len(words) and words[j] not in ('&&', '||', ';', '|'):
+                w = words[j]
+                used.add(j)
+                if w in ('-p', '--preset') and j + 1 < len(words):
+                    preset = words[j + 1]
+                    used.add(j + 1)
+                    j += 2
+                    continue
+                if w.startswith('--preset='):
+                    preset = w.split('=', 1)[1]
+                elif names is None and not w.startswith('-'):
+                    names = [n for n in w.split(',') if n]
+                j += 1
+            calls.append((names or [], preset))
+            i = j
+            continue
+        i += 1
+    return calls, used
+
+
+def oracle_inputs(m, root, tests, dirs_of=None):
+    """(files, directories, whole directories) whose change changes the entry's oracle. A
+    "cmd" oracle: the files its words name (globs expanded), except that a `tools/check.py
+    test NAME[,NAME]` in it stands for the named tests, as a "test" entry's would (the 133
+    QEMU entries of one batch were selected because tools/check.py changed). A "test": each
+    test's executable's sources, as tools/cmake_tests.py reads them (`tests(preset)`), and
+    the directories holding them; for a test it cannot map (a script, a QEMU runner), the
+    directory whose CMake files add it (`dirs_of(preset)`), every file in it counting, else
+    the tests/ directory of the entry's component."""
+    files, dirs, trees = set(), set(), set()
+
+    def add_tests(names, preset):
+        known = tests(preset) if tests else None
+        where = dirs_of(preset) if dirs_of else None
+        for name in names:
+            sources = known.get(name) if known else None
+            if sources:
+                for s in sources:
+                    files.add(relative(s, root))
+                    dirs.add(os.path.dirname(relative(s, root)))
+                continue
+            if where and where.get(name):
+                trees.add(relative(where[name], root))
+                continue
+            fallback = component_tests_dir(relative(m['file'], root), root)
+            if fallback:
+                dirs.add(fallback)
     if m.get('cmd'):
         try:
-            words = shlex.split(m['cmd'])
+            lexer = shlex.shlex(m['cmd'], posix=True, punctuation_chars=';&|')
+            lexer.whitespace_split = True
+            words = list(lexer)
         except ValueError:
             words = m['cmd'].split()
-        for w in words:
-            if '/' in w:
+        calls, used = check_py_tests(words)
+        for names, preset in calls:
+            add_tests(names, preset or m.get('preset') or 'linux-gcc')
+        for k, w in enumerate(words):
+            if '/' in w and k not in used:
                 files |= {relative(p, root) for p in glob.glob(os.path.join(root, w))}
-        return files, dirs
-    known = tests(m.get('preset') or 'linux-gcc') if tests else None
-    for name in [n for n in m.get('test', '').split(',') if n]:
-        sources = known.get(name) if known else None
-        if sources:
-            for s in sources:
-                files.add(relative(s, root))
-                dirs.add(os.path.dirname(relative(s, root)))
-            continue
-        fallback = component_tests_dir(relative(m['file'], root), root)
-        if fallback:
-            dirs.add(fallback)
-    return files, dirs
+        return files, dirs, trees
+    add_tests([n for n in m.get('test', '').split(',') if n], m.get('preset') or 'linux-gcc')
+    return files, dirs, trees
 
 
-def touched(m, changed, root, tests, oracle_changed=None):
+def touched(m, changed, root, tests, oracle_changed=None, dirs_of=None):
     """Whether the entry's mutated file is in `changed`, or an input of its oracle in
     `oracle_changed` (`changed` without the comment-only changes: code_changed; by
-    default `changed`)."""
+    default `changed`). `dirs_of` as oracle_inputs takes it."""
     if relative(m['file'], root) in changed:
         return True
-    files, dirs = oracle_inputs(m, root, tests)
+    files, dirs, trees = oracle_inputs(m, root, tests, dirs_of)
     for c in changed if oracle_changed is None else oracle_changed:
         if c in files:
+            return True
+        if any(c.startswith(d + '/') for d in trees):
             return True
         if not c.endswith(SOURCE_EXTENSIONS) and any(
                 c.startswith(d + '/') for d in dirs):
@@ -147,10 +197,11 @@ def touched(m, changed, root, tests, oracle_changed=None):
     return False
 
 
-def select_since(spec, entries, rev, root, tests, changed, oracle_changed=None):
+def select_since(spec, entries, rev, root, tests, changed, oracle_changed=None,
+                 dirs_of=None):
     """(the entries added since `rev`, the old entries `touched` by `changed` and
     `oracle_changed`)."""
     added = specs.entries_since(spec, entries, rev, root)
     old = [m for m in entries
-           if m not in added and touched(m, changed, root, tests, oracle_changed)]
+           if m not in added and touched(m, changed, root, tests, oracle_changed, dirs_of)]
     return added, old
