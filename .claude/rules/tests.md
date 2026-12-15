@@ -55,8 +55,8 @@ keeps the bound finite (`idle_timeout * 720`, not `|| false`): an unbounded paus
 and the hang counts as invalid, not killed. Format a file before writing its mutation entries,
 or their `from` text goes stale. Each
 mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Write and run
-each entry right after the test it proves (`--match` for the new entries alone), not in a
-batch at the end: weak tests surface while their code is fresh. Keep the
+each entry right after the test it proves (`--match` for the new entries alone), and rerun
+an entry as soon as its test, filter or oracle changes, not in a batch at the end: weak tests surface while their code is fresh. Keep the
 mutations in `tests/mutations.json` (a list of `file`, `from`, `to`, `test`, `filter`,
 `why`, and `preset` for one only another compiler kills, such as Clang's frame elision
 in `libraries/core/coro/tests/mutations.json`, or whose test only a cross preset

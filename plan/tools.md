@@ -924,6 +924,14 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the 12g (f) self-review (2026-12-15):
+      - `mutate.py --since`: a mode that skips entries whose oracle only gained new source
+        files (83 selected where 34 mattered), and a way to print only the selected
+        indices;
+      - `footprint.py probe`: shows which symbols a gate's patterns match in an image
+        before the gate is written (two required patterns matched nothing);
+      - `plan.py resolve` (the lead): when PLAN.md is still unmerged but already holds no
+        markers (a `plan.py write` ran first), stage it rather than report "no conflict".
 - [ ] From the tools batch 4 self-review (2026-12-15):
       - one shared helper for mutation-spec `entry_spans` and `rewrite_entry`, used by
         `tools/lint/move_entries.py` and `tools/mutate/rename.py` (today a copy);
