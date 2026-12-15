@@ -33,15 +33,16 @@ inline platform::entropy& image_entropy() noexcept {
 }
 
 // The image's TLS server over `credentials` (which must live as the image), its connections'
-// frames from `Frames`, the versions over TLS `Versions` (web_host::tls_versions); built at
-// the first call, panicking when the entropy fails or the key is not the leaf's
-// (web_host::https_server). Called once per image.
-template <class Frames = alloc::default_pool, class Versions = web_host::h1_only>
-web_host::https_server<net::legacy::tcp_listener, Frames, Versions>&
+// frames from `Frames`, its handshakes reported to `Reports`, the versions over TLS
+// `Versions` (web_host::tls_versions); built at the first call, panicking when the entropy
+// fails or the key is not the leaf's (web_host::https_server). Called once per image.
+template <class Frames = alloc::default_pool, class Reports = web_host::no_reports,
+          class Versions = web_host::h1_only>
+web_host::https_server<net::legacy::tcp_listener, Frames, Reports, Versions>&
 https_server_for(machine& running, const tls_credentials& credentials) noexcept {
   // The server reads the clock: it lives as the image.
   static web_host::uptime_clock<exec::executor> clock{&running.ex}; // since power-on
-  static web_host::https_server<net::legacy::tcp_listener, Frames, Versions> server(
+  static web_host::https_server<net::legacy::tcp_listener, Frames, Reports, Versions> server(
       credentials, random::entropy_ref(image_entropy()), tls::clock_ref(clock));
   return server;
 }
@@ -71,16 +72,18 @@ inline void print_identity(const web_host::self_signed& identity) noexcept {
 template <class Context>
 class option_part<https, Context> {
 public:
+  using reports_type = reports_of<Context>;
   using versions_type = typename web_host::tls_versions<Context::template has<web::h2>>::type;
-  using server_type = web_host::https_server<net::legacy::tcp_listener,
-                                             typename Context::frames_type, versions_type>;
+  using server_type =
+      web_host::https_server<net::legacy::tcp_listener, typename Context::frames_type, reports_type,
+                             versions_type>;
 
   // The option's credentials must live as the image (run's argument does).
   explicit option_part(const Context& context)
       : machine_(&context.running), frames_(&context.frames),
         listener_(listen_or_panic(context.running.stack, context.template option<https>().port)),
         identity_(identity_of(context)),
-        server_(&https_server_for<typename Context::frames_type, versions_type>(
+        server_(&https_server_for<typename Context::frames_type, reports_type, versions_type>(
             context.running, credentials_of(context, identity_))) {
     if constexpr (Context::template has<mdns>) {
       if (identity_ == nullptr)
@@ -92,6 +95,13 @@ public:
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
+
+  // Where the handshakes are reported (the set, with web::event_log).
+  void report_to(const reports_type& reports) noexcept
+    requires web_host::reports_anything<reports_type>
+  {
+    server_->report_to(reports);
+  }
 
   // Both accept loops (`plain` on port 80), until `stop`.
   template <class Handler>

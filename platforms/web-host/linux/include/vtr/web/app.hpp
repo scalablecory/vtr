@@ -50,8 +50,11 @@ struct h2;    // <vtr/web/h2.hpp>
 
 namespace linux_host {
 using resolver_type = dns::resolver<uring::legacy::udp_socket_source, exec::executor, 4>;
-using connector_type = dns::connector<web_host::reported_resolver<resolver_type>,
-                                      uring::legacy::tcp_stream_source, exec::executor>;
+// The fetcher's resolver: its answers reported through a hook (reports.hpp), since
+// web::fetcher's type cannot depend on the options.
+using fetch_resolver_type = web_host::reported_resolver<resolver_type, web_host::dns_hook>;
+using connector_type =
+    dns::connector<fetch_resolver_type, uring::legacy::tcp_stream_source, exec::executor>;
 
 // The host's options, from the command line (main sets them before app_main).
 struct options {
@@ -110,7 +113,7 @@ struct fetch_parts {
   uring::legacy::udp_socket_source sockets;
   uring::legacy::tcp_stream_source streams;
   resolver_type resolver;
-  web_host::reported_resolver<resolver_type> reported; // the event log's DNS hook
+  fetch_resolver_type reported; // the event log's DNS hook, set by run_with
   connector_type connector;
   fetcher fetch;
 };
@@ -131,6 +134,9 @@ struct plain_server {
   // Nothing more to open.
   bool open(uring::ring&) noexcept { return true; }
   void announce() const noexcept {}
+  // Nothing of its own to report.
+  template <class Reports>
+  void report_to(const Reports& /*reports*/) noexcept {}
   template <class Router>
   vtr::task<void> serve(uring::ring& ring, exec::executor& ex,
                         uring::legacy::tcp_listener& listener, Router& router,
@@ -149,10 +155,12 @@ struct no_ntp_part {
   no_ntp_part(uring::ring& /*ring*/, exec::executor& /*ex*/, const Options& /*options*/) noexcept {}
   web_host::no_clock* clock() noexcept { return nullptr; }
   void start(exec::executor& /*ex*/, io::cancel_token /*stop*/) noexcept {}
+  template <class Reports>
+  void report_to(const Reports& /*reports*/) noexcept {}
 };
-// The NTP part for host clock `Clock` (web_host::clock_for): <vtr/web_host/host_ntp.hpp>
-// gives web::wall_clock's.
-template <class Clock>
+// The NTP part for host clock `Clock` (web_host::clock_for) reporting to `Reports`:
+// <vtr/web_host/host_ntp.hpp> gives web::wall_clock's.
+template <class Clock, class Reports>
 struct ntp_part_for {
   using type = no_ntp_part;
 };
@@ -201,8 +209,9 @@ int run_with(Server& server, const Options& options, State&&... state) {
       requires(const typename application_type::router_type& r) { r.unix_time(); },
       "the router has the host's wall clock, so responses carry Date");
   using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
-  using ntp_type = typename ntp_part_for<Clock>::type;
   using log_type = typename log_part_for<LogOption>::type;
+  using reports_type = web_host::reports_for<typename log_type::events_type>;
+  using ntp_type = typename ntp_part_for<Clock, reports_type>::type;
   using served_type = web_host::served_handler<typename application_type::router_type,
                                                typename log_type::events_type>;
   install_signals();
@@ -226,6 +235,13 @@ int run_with(Server& server, const Options& options, State&&... state) {
   if constexpr (application_type::fetches)
     fetch = &parts.fetch;
   ntp_type time(ring, ex, options);
+  if constexpr (web_host::reports_anything<reports_type>) {
+    const reports_type reports{log.events()};
+    server.report_to(reports);
+    time.report_to(reports);
+    if constexpr (application_type::fetches)
+      parts.reported.report_to(web_host::dns_hook::to(*log.events()));
+  }
   // Built in place (a prvalue): the application is neither copied nor moved.
   auto app = [&] {
     if constexpr (application_type::clocked)
@@ -251,16 +267,22 @@ int run_with(Server& server, const Options& options, State&&... state) {
 }
 
 // The server for the host options: plain_server unless they ask for HTTPS (`Secure`), whose
-// server <vtr/web_host/host_https.hpp> gives, with HTTP/2 when they ask for it too (`H2`).
-// The event log and NTP are the run's, not a server's.
-template <bool Secure, bool H2>
-
+// server <vtr/web_host/host_https.hpp> gives, with HTTP/2 when they ask for it too (`H2`),
+// reporting its handshakes to `Reports`. The event log and NTP are the run's, not a
+// server's.
+template <bool Secure, bool H2, class Reports>
 struct server_for;
 // Plain HTTP (web::h2 without web::https is refused by run).
-template <bool H2>
-struct server_for<false, H2> {
+template <bool H2, class Reports>
+struct server_for<false, H2, Reports> {
   using type = plain_server;
 };
+
+// The reports of a run with the host options `Options...` (reports.hpp: its event log's
+// events, or none).
+template <class... Options>
+using reports_of = web_host::reports_for<
+    typename log_part_for<web_host::event_log_of<Options...>>::type::events_type>;
 
 } // namespace linux_host
 
@@ -279,7 +301,8 @@ int run(Args&&... args) {
         constexpr bool secure = web_host::has_option<https, Options...>;
         constexpr bool h2_too = web_host::has_option<h2, Options...>;
         static_assert(secure || !h2_too, "web::h2 needs web::https in the same set");
-        typename linux_host::server_for<secure, h2_too>::type server(options);
+        typename linux_host::server_for<secure, h2_too, linux_host::reports_of<Options...>>::type
+            server(options);
         return linux_host::run_with<Api, web_host::clock_for<Options...>,
                                     web_host::event_log_of<Options...>>(
             server, options, std::forward<State>(state)...);

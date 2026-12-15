@@ -3,6 +3,8 @@
 // and executor, resolving the pool's name through a resolver of its own that follows the
 // lease's DNS server (lease_resolver), both keyed from the root generator. The pool starts
 // once a lease names a DNS server: until then it would only fail its lookups and back off.
+// With web::event_log the service's events and each answer go to the log (the set points
+// the part at it, report_to).
 #pragma once
 
 #include <vtr/dns/resolver.hpp>
@@ -23,8 +25,10 @@ namespace vtr::web::uefi_host {
 template <class Context>
 class option_part<web::ntp, Context> {
 public:
-  using service_type =
-      web_host::ntp_service<net::legacy::udp_socket_source, exec::executor, resolver_type>;
+  using reports_type = reports_of<Context>;
+  using lookup_type = lease_resolver<base_resolver, reports_type>;
+  using service_type = web_host::ntp_service<net::legacy::udp_socket_source, exec::executor,
+                                             lookup_type, reports_type>;
   // How often the part looks for the first lease's DNS server before it starts the pool.
   static constexpr time::duration lease_check = time::milliseconds(250);
 
@@ -37,6 +41,14 @@ public:
                  context.running.new_key()) {}
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
+
+  // Where the service's events and the answers go (the set, with web::event_log).
+  void report_to(const reports_type& reports) noexcept
+    requires web_host::reports_anything<reports_type>
+  {
+    following_.report_to(reports);
+    service_.report_to(reports);
+  }
 
   // The client's polls from the start (it has no server until the pool adds one), and the
   // pool's upkeep once a lease names a DNS server, until `stop`.
@@ -56,7 +68,7 @@ private:
   fixed_buffer_pool<2048, 4> resolver_pool_;
   net::legacy::udp_socket_source sockets_;
   base_resolver base_;
-  resolver_type following_;
+  lookup_type following_;
   service_type service_; // after the resolver it refers to
 };
 

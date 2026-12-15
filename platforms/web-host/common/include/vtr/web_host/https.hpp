@@ -269,11 +269,12 @@ tls_signer signer_or_panic(const web::tls_credentials& credentials) noexcept;
 
 // Serves a handler on a plain and a TLS listener (the header comment). `Frames` is the
 // frame source its connections' coroutines take (the composition's, or the platform
-// default); `Versions` the HTTP versions over TLS (tls_versions). Built once and never
+// default); each handshake's end is reported to `Reports` (reports.hpp: a host's event log,
+// or nothing); `Versions` is the HTTP versions over TLS (tls_versions). Built once and never
 // moved: the TLS memory is inside it, so a host makes it static (an image's .bss) or owns
 // it.
 template <io::stream_listener Listener, class Frames = alloc::default_pool,
-          class Versions = h1_only>
+          class Reports = no_reports, class Versions = h1_only>
 class https_server {
 public:
   using stream_type = typename Listener::stream_type;
@@ -290,6 +291,9 @@ public:
                tls::clock_ref clock, time::duration handshake_timeout = time::seconds(10)) noexcept;
   https_server(const https_server&) = delete;
   https_server& operator=(const https_server&) = delete;
+
+  // Where the handshakes are reported from now on (the host, once its event log is built).
+  void report_to(const Reports& reports) noexcept { reports_ = reports; }
 
   [[nodiscard]] const connection_budget& budget() const noexcept { return budget_; }
   [[nodiscard]] const https_stats& stats() const noexcept { return stats_; }
@@ -371,6 +375,7 @@ private:
   time::duration timeout_;
   connection_budget budget_{};
   https_stats stats_{};
+  [[no_unique_address]] Reports reports_{}; // set by report_to
   std::array<slot_type, max_https_connections> slots_{};
   [[no_unique_address]] Versions versions_{}; // their configs, buffers and counters
 };

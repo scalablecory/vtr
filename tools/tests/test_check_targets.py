@@ -192,10 +192,12 @@ class GateSeveral(unittest.TestCase):
                    patch.object(check, 'drop_foreign_cache'),
                    patch.object(check, 'run', return_value=(0, '', 0.0)),
                    patch.object(check, 'component_tests', return_value=([], True)),
-                   patch.object(check, 'build', return_value=True)]
+                   patch.object(check, 'build', return_value=True),
+                   # The standalone step runs as if a CMake file changed.
+                   patch.object(check, 'standalone_skip', return_value=None)]
         if verdicts is not None:
             patches.append(patch.object(check, 'gate_component',
-                                        side_effect=lambda n, d, p: verdicts[n]))
+                                        side_effect=lambda n, *_: verdicts[n]))
         out = io.StringIO()
         with contextlib.ExitStack() as stack:
             mocks = [stack.enter_context(p) for p in patches]

@@ -39,12 +39,23 @@ The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web hos
 
 hello.cpp also passes `web::event_log{}` (decision 0108 items 23 to 28;
 `platforms/web-host/README.md`, "The event log"): every request with its status and
-time, each DNS answer of the NTP pool's lookups, and on the image the lease and the carrier, at
-info and above. On Linux they go to stderr, coloured on a terminal and plain otherwise
-(or with `NO_COLOR`); on the image to the serial console in colour, and when the firmware
-has a display, to the screen too: the same lines in the same colours under a status line
-(the address, uptime, requests served). `hello_web` is built with `vtr_app(... EVENT_LOG
-DISPLAY)`; `hello_web_https` and `hello_web_mdns` link none of the log.
+time, each DNS answer of the NTP pool's lookups, the pool's sources added and replaced,
+their kisses and selection, the clock's step, and on the image the lease and the
+carrier, at info and above. On Linux they go to stderr, coloured on a terminal and plain
+otherwise (or with `NO_COLOR`); on the image to the serial console in colour, and when the
+firmware has a display, to the screen too: the same lines in the same colours under a
+status line (the address, uptime, requests served, and "ntp not synchronized" or the last
+adjustment's stratum, offset and age). `hello_web` is built with `vtr_app(... EVENT_LOG
+DISPLAY)`; `hello_web_https` and `hello_web_mdns` link none of the log, and their report
+calls cost nothing: against the program-wide hooks they replaced, `footprint.py diff
+--symbols` on kvm-x86_64 shows `hello_web_mdns` 57 bytes and `hello_web_https` 239 bytes
+smaller, and with the remaining report call deleted by hand the two images are equal
+symbol for symbol.
+
+`tests/events_app.cpp` (`hello_web_events`, Linux and simulated hosts) is a test program,
+not a demo: `web::https` and `web::event_log` without `web::ntp`, an awaited route that
+fetches, and one that throws after its await, for the host wiring hello.cpp does not
+reach.
 
 ### HTTPS
 
@@ -94,8 +105,13 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   trace naming the raise and `fail()`, then the next request served on that connection and
   on a new one; `/fail/plain` escaped in HTML and as is in text, its trace naming
   `fail_plain()`; the event log's lines: each request at its level, a throw as an error,
-  the pool's DNS answer and its NXDOMAIN, the hooks cleared when the host ends (17 cases,
+  the pool's DNS answer and its NXDOMAIN, the pool's sources, kiss, replacement, step and
+  selection, the status line before and after the clock is set (19 cases,
   `router_stats::no_room == 0` in each).
+- `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
+  (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged
+  once, the fetcher's lookup, a TLS handshake and a refused one in the log; on Linux the
+  realtime clock's Date on both schemes.
 - `hello_web_qemu` (`tests/hello_qemu_test.py`, labels netns and qemu): the image in a
   network namespace, dnsmasq leasing the address and answering `pool.ntp.org` with the
   host, where chronyd serves its clock (`tests/ntp_peer.py`); the routes, `/fail`'s and
@@ -117,7 +133,8 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   127.0.0.1, curl pinning its key over HTTP/1.1 and HTTP/2 (`tests/self_signed_check.py`),
   and `/cert`; `/fail`'s and `/fail/plain`'s pages with their traces by function name
   (the second: bare 500s), each then `/` again; SIGTERM's exit 0;
-  `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup among the lines),
+  `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup, the source added
+  and the step among the lines),
   coloured on a pty, plain on a pty with `NO_COLOR`.
 - `hello_web_https_twin` (`sim/https_twin_test.cpp`): `hello_web_https` on the simulated
   host; the same routes over HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key the

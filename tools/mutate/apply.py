@@ -1,4 +1,5 @@
 """Writing a mutant into its file and putting the original back, byte for byte."""
+import fcntl
 import glob
 import os
 
@@ -31,6 +32,33 @@ def write_bytes(path, data):
     with open(path, 'wb') as f:
         f.write(data)
     drop_bytecode(path)
+
+
+def lock_path(tree):
+    return os.path.join(tree.save, 'lock')
+
+
+def take_lock(tree):
+    """Takes the tree's lock (an exclusive flock on `save`/lock, which holds the holder's
+    PID): (an open file that holds it until it is closed or the process ends, None), or
+    (None, the holder's PID, or '?' when it has not written it yet). The kernel drops the
+    lock of a process that died, so a lock file left by one is taken over as it stands.
+    Two runs in one tree once collided: one restored the other's live mutant as a leftover
+    and the other crashed (12g event-log self-review)."""
+    os.makedirs(tree.save, exist_ok=True)
+    f = open(lock_path(tree), 'a+')
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.seek(0)
+        holder = f.read().strip() or '?'
+        f.close()
+        return None, holder
+    f.seek(0)
+    f.truncate()
+    f.write('%d\n' % os.getpid())
+    f.flush()
+    return f, None
 
 
 def restore_all(tree):

@@ -20,6 +20,8 @@
 //   vtr::task<void> run(io::cancel_token)   spawned beside the server
 //   void address_changed() noexcept, void link_changed(bool up) noexcept   the host's hooks
 //   static constexpr bool reports_ready = true   it prints the ready line, not the host
+//   void report_to(const reports_of<Context>&) noexcept   with web::event_log, called once
+//                                    every part is built: where its events go
 // and the HTTPS part `serve(plain_listener, handler, cfg, stats, stop)`, which serves the
 // handler on port 80 and on its own port in place of http::serve. With web::event_log
 // (<vtr/web_host/host_log.hpp>) the handler served is the application's wrapped in
@@ -52,6 +54,7 @@ struct part_context {
   template <class O>
   static constexpr bool has = web_host::has_option<O, Options...>;
   static constexpr bool secure = has<https>;
+  using log_option = web_host::event_log_of<Options...>; // void: no event log
 
   nic_machine<Nic>& running;
   Frames& frames;
@@ -97,7 +100,20 @@ template <class Part>
 concept address_watcher = requires(Part& p) { p.address_changed(); };
 template <class Part>
 concept link_watcher = requires(Part& p) { p.link_changed(true); };
+
+// Points `part` at `reports`, when it reports.
+template <class Part, class Reports>
+void report_to(Part& part, const Reports& reports) noexcept {
+  if constexpr (requires { part.report_to(reports); })
+    part.report_to(reports);
+}
 } // namespace detail
+
+// What a part over `Context` reports to (web_host::reports_for its event log's events): the
+// option_services set points every part that has `report_to` at the log once all are built.
+template <class Context>
+using reports_of =
+    web_host::reports_for<typename detail::events_of<typename Context::log_option, Context>::type>;
 
 // `App` on port 80 with the parts of `Options...` (the header comment), on `Nic`.
 template <class App, class Nic, class... Options>
@@ -128,6 +144,10 @@ public:
     (void)options; // unused when there is no option
     if constexpr (secure)
       std::get<part_type<https>>(parts_).connect(app_);
+    if constexpr (!std::is_void_v<log_option>) {
+      const web_host::reports_for<events_type> reports{events()};
+      std::apply([&](auto&... part) { (detail::report_to(part, reports), ...); }, parts_);
+    }
   }
   option_services(const option_services&) = delete;
   option_services& operator=(const option_services&) = delete;
@@ -167,6 +187,13 @@ public:
     else
       return vtr::default_frames;
   }
+  // The event log's events, or null without one (the application's fetcher reports there).
+  events_type* events() noexcept {
+    if constexpr (std::is_void_v<log_option>)
+      return nullptr;
+    else
+      return &std::get<part_type<log_option>>(parts_).events();
+  }
 
 private:
   static constexpr bool owns_frames = !std::is_same_v<frames_type, alloc::default_pool>;
@@ -176,13 +203,6 @@ private:
   context_type context_of(nic_machine<Nic>& running,
                           std::tuple<const Options&...> options) noexcept {
     return context_type{running, frames(), options};
-  }
-  // The event log's events, or null without one.
-  events_type* events() noexcept {
-    if constexpr (std::is_void_v<log_option>)
-      return nullptr;
-    else
-      return &std::get<part_type<log_option>>(parts_).events();
   }
   static http::server_config config_of(const App& app) noexcept {
     if constexpr (requires { app.server_config(); })

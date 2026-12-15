@@ -142,7 +142,7 @@ void print_ready(const char* hostname, bool https) noexcept {
                   https ? "HTTP and HTTPS" : "HTTP", now);
 }
 
-fetcher& fetcher_for(machine& m) noexcept {
+fetcher& fetcher_for(machine& m, web_host::dns_hook reports) noexcept {
   static fixed_buffer_pool<2048, 8> resolver_pool;
   static fixed_buffer_pool<8192, 16> client_pool; // two per get: request and response
   static net::legacy::udp_socket_source sockets(net::udp_socket_source{&m.stack});
@@ -151,6 +151,7 @@ fetcher& fetcher_for(machine& m) noexcept {
   static resolver_type following(resolver, m.host);
   static connector_type connector(following, streams, m.ex);
   static fetcher fetch(connector, m.ex, client_pool);
+  following.report_to(reports);
   return fetch;
 }
 

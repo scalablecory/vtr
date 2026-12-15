@@ -47,6 +47,30 @@ if(TARGET hello_web_mdns_sim)
   endif()
 endif()
 
+# A test program (tests/events_app.cpp): the hosts' wiring hello.cpp does not reach, on the
+# Linux and simulated hosts. An awaited route and a fetch, web::https and web::event_log,
+# no web::ntp.
+vtr_app(NAME hello_web_events SOURCES tests/events_app.cpp DEPS tls tls-stream crypto x509 random
+  telemetry HOSTS linux sim EVENT_LOG)
+if(TARGET hello_web_events_sim)
+  # The twin: the awaited answers and throws, the fetcher's lookups and the TLS handshakes
+  # in the event log.
+  vtr_test(NAME hello_web_events_twin SOURCES sim/events_twin_test.cpp LABELS "sim"
+    DEPS web dns netstack simulation executor pools tls tls-stream crypto x509 random log)
+  if(TARGET hello_web_events_twin)
+    target_link_libraries(hello_web_events_twin PRIVATE hello_web_events_sim)
+  endif()
+endif()
+if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_web_events)
+  # Without web::ntp the realtime clock is the Date source, on both schemes; the event log
+  # on stderr.
+  add_test(NAME hello_web_events_linux COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/events_linux_test.py $<TARGET_FILE:hello_web_events>
+    ${VTR_ROOT}/examples/web-app/tests/test_ca.pem)
+  set_tests_properties(hello_web_events_linux PROPERTIES
+    LABELS "netns;build-target:hello_web_events" TIMEOUT 60)
+endif()
+
 if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   # The Linux host's processes in a network namespace: /now and /ntp from chronyd named
   # pool.ntp.org (77, skipped, without chronyd), the routes over HTTP (and HTTPS on
@@ -81,10 +105,11 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
   set(hello_no_test_services --forbid "serve_bulk" --forbid "bulk_session"
     --forbid "native_test_services" --forbid "tso_pool")
   # web::event_log (decision 0108 item 23): hello_web asks for it and links the logger, its
-  # console and, on UEFI, the display's sink; hello_web_https and _mdns don't and link none
-  # (the DNS and TLS hooks' null checks are their whole cost).
+  # console and, on UEFI, the display's sink; hello_web_https and _mdns don't and link none,
+  # and their parts report to web_host::no_reports, whose calls are empty (no
+  # events_reports anywhere).
   set(hello_no_log --forbid "vtr::log::" --forbid "vtr::text_grid::" --forbid "host_events"
-    --forbid "logged_handler")
+    --forbid "logged_handler" --forbid "events_reports")
   set(hello_log --require "vtr::log::console_sink<" --require "host_events<")
   if(VTR_FREESTANDING)
     list(APPEND hello_log --require "vtr::text_grid::log_sink::write")

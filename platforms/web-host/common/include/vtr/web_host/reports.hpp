@@ -1,20 +1,30 @@
-// Where a host's resolver and TLS server report to the event log (decision 0108 item 24),
-// without a dependency on `log`: two hooks, each a context and function pointers, which the
-// host's event-log part sets for the time it runs and clears when it ends. A resolver or
-// server calls a hook's function only when it is set; with no event log the hooks stay
-// empty (zero-initialized, so no initializer runs), and only the test of the pointer
-// remains in the resolver's and the server's paths.
+// How a host's parts report to the event log (decision 0108 item 24) without a dependency
+// on `log`, chosen at compile time: a resolver, the NTP service, the HTTPS server and the
+// mDNS responder each hold a `Reports` value, set by their host after its parts are built
+// (`report_to`), and call it for each event:
 //
-// The resolver's type is part of `web::fetcher`'s, which application handlers name, so it
-// cannot depend on whether the event log is selected; the hooks are how it reports anyway.
-// One process or image runs one host, so the hooks are per program; a twin test that runs
-// several environments runs them one after another, each part clearing the hooks it set.
-// Called on the host's core only. reported_resolver.hpp is the Linux and simulated hosts'
-// resolver that reports through the DNS hook.
+//   answered(name, type, answer)                a lookup's answer (dns::result)
+//   handshake(server_name, alpn)                a TLS handshake that completed
+//   handshake_failed(has_alert, alert, from_peer)   one that did not
+//   ntp_adjusted(adjustment, offset_s, stratum) the NTP client's adjustment of its clock
+//   ntp_association(event, server)              an association's state change or kiss
+//   ntp_pool(event, server)                     a pool source added or replaced
+//   mdns_state(state, hostname)                 the mDNS responder's state change
+//
+// `Reports` is `no_reports` in a host without web::event_log: empty, each call does nothing,
+// so such a host compiles no report and holds no pointer. With the event log it is
+// `events_reports<Events>`, a pointer to the log's events; `reports_for<Events>` picks one
+// (Events void: none). Every call is noexcept and on the host's core.
+//
+// The one exception is the fetcher's resolver: `web::fetcher` is a type an application's
+// handler names, so it cannot depend on the options, and its resolver reports through a
+// `dns_hook` (a context and a function pointer, tested before each call) that the host sets
+// when it has the event log. reported_resolver.hpp is the Linux and simulated hosts'
+// resolver that reports; the UEFI host's lease_resolver reports itself.
 #pragma once
 
 #include <cstdint>
-#include <string_view>
+#include <type_traits>
 
 namespace vtr::dns {
 struct result; // <vtr/dns/resolver.hpp>
@@ -22,33 +32,86 @@ struct result; // <vtr/dns/resolver.hpp>
 
 namespace vtr::web_host {
 
-// A lookup's answer, from the host's resolver: `name` as asked, `type` its record type.
-struct dns_reports {
-  void* context = nullptr;
-  void (*answered)(void* context, const char* name, std::uint16_t type,
-                   const dns::result& answer) noexcept = nullptr;
+// No event log: nothing reported, nothing held.
+struct no_reports {
+  template <class... Args>
+  void answered(const Args&... /*unused*/) const noexcept {}
+  template <class... Args>
+  void handshake(const Args&... /*unused*/) const noexcept {}
+  template <class... Args>
+  void handshake_failed(const Args&... /*unused*/) const noexcept {}
+  template <class... Args>
+  void ntp_adjusted(const Args&... /*unused*/) const noexcept {}
+  template <class... Args>
+  void ntp_association(const Args&... /*unused*/) const noexcept {}
+  template <class... Args>
+  void ntp_pool(const Args&... /*unused*/) const noexcept {}
+  template <class... Args>
+  void mdns_state(const Args&... /*unused*/) const noexcept {}
 };
 
-// A TLS handshake's end, from the host's HTTPS server: the server name and ALPN protocol
-// the client chose (empty when none), or the alert that ended it (`alert` 0 and
-// `has_alert` false when it ended without one: a timeout, the transport, a stop).
-struct tls_reports {
-  void* context = nullptr;
-  void (*handshake)(void* context, std::string_view server_name,
-                    std::string_view alpn) noexcept = nullptr;
-  void (*failed)(void* context, bool has_alert, std::uint8_t alert,
-                 bool from_peer) noexcept = nullptr;
+// Each report passed to `Events` (the event log's host_events), which must outlive it.
+template <class Events>
+struct events_reports {
+  Events* events = nullptr; // set by report_to before the host serves
+
+  template <class... Args>
+  void answered(const Args&... args) const noexcept {
+    events->answered(args...);
+  }
+  template <class... Args>
+  void handshake(const Args&... args) const noexcept {
+    events->handshake(args...);
+  }
+  template <class... Args>
+  void handshake_failed(const Args&... args) const noexcept {
+    events->handshake_failed(args...);
+  }
+  template <class... Args>
+  void ntp_adjusted(const Args&... args) const noexcept {
+    events->ntp_adjusted(args...);
+  }
+  template <class... Args>
+  void ntp_association(const Args&... args) const noexcept {
+    events->ntp_association(args...);
+  }
+  template <class... Args>
+  void ntp_pool(const Args&... args) const noexcept {
+    events->ntp_pool(args...);
+  }
+  template <class... Args>
+  void mdns_state(const Args&... args) const noexcept {
+    events->mdns_state(args...);
+  }
 };
 
-// The program's hooks (the header comment). Set and cleared by the host's event-log part.
-inline dns_reports dns_hook{};
-inline tls_reports tls_hook{};
+// The reports of a host whose event log's events are `Events` (void: no event log).
+template <class Events>
+using reports_for = std::conditional_t<std::is_void_v<Events>, no_reports, events_reports<Events>>;
 
-// Tells the DNS hook of an answer, when it is set.
-inline void report_answer(const char* name, std::uint16_t type,
-                          const dns::result& answer) noexcept {
-  if (dns_hook.answered != nullptr)
-    dns_hook.answered(dns_hook.context, name, type, answer);
-}
+// Whether `Reports` reports anything (a host with the event log).
+template <class Reports>
+inline constexpr bool reports_anything = !std::is_same_v<Reports, no_reports>;
+
+// The fetcher's resolver's report (the header comment): unset, nothing is reported.
+struct dns_hook {
+  void* context = nullptr;
+  void (*answered_fn)(void* context, const char* name, std::uint16_t type,
+                      const dns::result& answer) noexcept = nullptr;
+
+  void answered(const char* name, std::uint16_t type, const dns::result& answer) const noexcept {
+    if (answered_fn != nullptr)
+      answered_fn(context, name, type, answer);
+  }
+
+  // The hook to `events` (a host_events), which must outlive every lookup.
+  template <class Events>
+  static dns_hook to(Events& events) noexcept {
+    return {&events, [](void* self, const char* name, std::uint16_t type,
+                        const dns::result& answer) noexcept {
+              static_cast<Events*>(self)->answered(name, type, answer);
+            }};
+  }
+};
 
 } // namespace vtr::web_host

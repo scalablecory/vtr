@@ -125,17 +125,23 @@ for HTTP/3.
 host's sinks and reports to it through `web_host::host_events` (`event_log.hpp`): each
 request with its status and time (`logged_handler` around the application's handler:
 info below 400, notice for 4xx, warning for 5xx, error when the handler threw), each DNS
-answer of the fetcher's resolver (`reported_resolver`, `lease_resolver`), each TLS
-handshake and its failure, and on UEFI the lease and the carrier. The sinks: on Linux
-the console on stderr, coloured on a terminal unless `NO_COLOR` is set; on UEFI the
-serial console coloured, and the GOP display when the firmware gives one
-(`text_grid::log_sink`, with a status line of the address, uptime and requests, painted
+answer of the NTP service's and the fetcher's resolvers (`reported_resolver`,
+`lease_resolver`), each TLS handshake and its failure, the NTP pool's sources added and
+replaced, each source's state change and kiss, each step and slew of the clock, each
+mDNS state change, and on UEFI the lease and the carrier. The sinks: on Linux the
+console on stderr, coloured on a terminal unless `NO_COLOR` is set; on UEFI the serial
+console coloured, and the GOP display when the firmware gives one (`text_grid::log_sink`,
+with a status line of the address, uptime, requests and the last NTP adjustment, painted
 at most once per 50 ms); in the twin a `log::recording_sink` the test reads through
-`environment::log`. `dns`, `http` and `tls` do not depend on `log`: the TLS and DNS
-reports go through two program-wide hooks (`reports.hpp`), set by the event-log part and
-cleared when it ends. An application without the option has no log code; the hooks'
-calls (a null check each) are its whole cost. `vtr_app(... EVENT_LOG [DISPLAY])` links
-`log` (and `log-linux`, `text-grid`) and the display's entry.
+`environment::log`. `dns`, `http`, `ntp`, `mdns` and `tls` do not depend on `log`: each
+part that reports takes a `Reports` parameter (`reports.hpp`): `no_reports`, whose calls
+are empty, or `events_reports`, a pointer to the host's `host_events`, which the host
+sets once every part is built (`report_to`). An application without the option has no
+log code and no report calls. The exception is the fetcher, whose type handlers name:
+its resolver holds a `dns_hook` (a function and its context), null in a program without
+the log, so a program that fetches without the log pays one null check per lookup.
+`vtr_app(... EVENT_LOG [DISPLAY])` links `log` (and `log-linux`, `text-grid`) and the
+display's entry.
 
 ### The UEFI host's service sets
 
@@ -189,8 +195,10 @@ an image on this host for a file that calls `run_services` itself.
   messages, levels and categories), `format_status`.
 - `common/include/vtr/web_host/request_log.hpp`: `request_events`, `logged_handler`,
   `served_handler`.
-- `common/include/vtr/web_host/reports.hpp`: `dns_hook`, `tls_hook`, `report_answer`.
-- `common/include/vtr/web_host/reported_resolver.hpp`: `reported_resolver`.
+- `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,
+  `reports_for`, `reports_anything`, `dns_hook`.
+- `common/include/vtr/web_host/reported_resolver.hpp`: `reported_resolver`, `reported_t`,
+  `reporter_t`, `unreported`.
 - `common/include/vtr/web_host/mdns_option.hpp`: `web::mdns`.
 - `common/include/vtr/web_host/ntp_option.hpp`: `web::ntp`, `web::ntp_settings`.
 - `common/include/vtr/web_host/ntp_service.hpp`: `ntp_service`, the NTP client, pool and
@@ -281,8 +289,8 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   from `app_main`.
 - aarch64-kernel, the Raspberry Pi boards and the constrained profiles: `vtr_app` builds
   nothing there.
-- In the event log: mDNS events and NTP synchronizations (the status line says "ntp not
-  synchronized"), the Linux host's address, and a log level chosen at run time.
+- In the event log: the name the TLS client asked for (the hosts' servers accept any
+  name and keep none), the Linux host's address, and a log level chosen at run time.
 
 ## Verification
 
@@ -322,7 +330,12 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   `hello_web`, `hello_web_mdns_footprint` requires the responder; web-app's UEFI tests
   run the mDNS, test-services and HTTPS parts. Mutations:
   `examples/hello-web/tests/mutations.json`.
-- The event log: `hello_web_twin` (levels, a throw, DNS answers and failures, the hooks
-  cleared), `hello_web_linux` (stderr plain on a pipe, coloured on a pty, plain with
-  `NO_COLOR`), `hello_web_qemu` (the console's lines, and the screendump equal to them
-  pixel for pixel with the status line read back, on q35's VGA and AArch64's ramfb).
+- The event log: `hello_web_twin` (levels, a throw, DNS answers and failures, the NTP
+  pool, kisses, step and selection, the status line before and after synchronizing),
+  `hello_web_events_twin` (an awaited answer and throw, the fetcher's lookups, a TLS
+  handshake and its failure), `hello_web_linux` (stderr plain on a pipe, coloured on a
+  pty, plain with `NO_COLOR`, the NTP lines), `hello_web_events_linux` (the realtime
+  Date without `web::ntp`, the TLS line), `hello_web_qemu` (the console's lines, and the
+  screendump equal to them pixel for pixel with the status line read back, on q35's VGA
+  and AArch64's ramfb). The report calls' cost without the log: none, by
+  `footprint.py diff --symbols` (`examples/hello-web/README.md`).

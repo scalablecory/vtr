@@ -23,7 +23,8 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
 
 With --event-log (hello_web: it passes web::event_log), the event log on stderr too:
 7. stderr a pipe: a plain line per request, its level by its status (I for 200, N for 404,
-   E for /fail's throw), the pool's lookup, and no ANSI escape anywhere;
+   E for /fail's throw), the pool's lookup, the source it added and the clock's step, and
+   no ANSI escape anywhere;
 8. stderr a terminal (a pty), in a second run with GET / alone: the same line coloured (the
    level letter in its SGR colour, then SGR 0);
 9. a terminal with NO_COLOR=1, in a third: plain again (no-color.org).
@@ -178,6 +179,8 @@ PLAIN_LINES = [
     r'^\+\d+\.\d{3} N http GET /items/9 HTTP/1\.1 404 ',
     r'^\+\d+\.\d{3} E http GET /fail HTTP/1\.1 threw: 500 ',
     r'^\+\d+\.\d{3} I dns  pool\.ntp\.org → 127\.0\.0\.1$',
+    r'^\+\d+\.\d{3} I ntp  127\.0\.0\.1 added from the pool$',
+    r'^\+\d+\.\d{3} I ntp  clock stepped by -?\d+\.\d{3} (?:us|ms|s)$',
 ]
 # GET /'s line on a terminal: the letter in the info colour (SGR 37), the category in
 # http's (37), each followed by SGR 0; the message plain.

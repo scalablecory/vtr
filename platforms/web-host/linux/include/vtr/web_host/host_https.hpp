@@ -28,11 +28,15 @@ inline web_host::self_signed& self_signed_identity() noexcept {
   return identity;
 }
 
-// HTTP and HTTPS: the second listener, then both accept loops with the signal watcher.
-// `Versions` are the HTTP versions over TLS (web_host::tls_versions).
-template <class Versions>
+// HTTP and HTTPS: the second listener, then both accept loops with the signal watcher; the
+// handshakes reported to `Reports`. `Versions` are the HTTP versions over TLS
+// (web_host::tls_versions).
+template <class Reports, class Versions>
 class secure_server {
 public:
+  using server_type =
+      web_host::https_server<uring::legacy::tcp_listener, alloc::default_pool, Reports, Versions>;
+
   // The https option (its credentials) must outlive the server; the others are the run's.
   template <class... Options>
   explicit secure_server(std::tuple<const Options&...> options) noexcept
@@ -55,11 +59,15 @@ public:
     }
     static random::getrandom_source entropy; // the DRBG reseeds from it
     static unix_clock wall;
-    static web_host::https_server<uring::legacy::tcp_listener, alloc::default_pool, Versions> tls(
-        identity_ != nullptr ? identity_->credentials() : *secure_->credentials,
-        random::entropy_ref(entropy), tls::clock_ref(wall));
+    static server_type tls(identity_ != nullptr ? identity_->credentials() : *secure_->credentials,
+                           random::entropy_ref(entropy), tls::clock_ref(wall));
     server_ = &tls;
     return true;
+  }
+  // Where the handshakes are reported (run_with, after open, with web::event_log).
+  void report_to(const Reports& reports) noexcept {
+    if constexpr (web_host::reports_anything<Reports>)
+      server_->report_to(reports);
   }
   void announce() const {
     std::printf("serving on https://127.0.0.1:%u/\n", unsigned{listener_->local_endpoint().port()});
@@ -91,14 +99,13 @@ private:
   const https* secure_;
   std::optional<uring::legacy::tcp_listener> listener_; // the HTTPS port's, from open
   web_host::self_signed* identity_ = nullptr;           // without credentials, from open
-  web_host::https_server<uring::legacy::tcp_listener, alloc::default_pool, Versions>* server_ =
-      nullptr;
+  server_type* server_ = nullptr;
 };
 
 // web::https: the secure server, with HTTP/2 when the set has web::h2.
-template <bool H2>
-struct server_for<true, H2> {
-  using type = secure_server<typename web_host::tls_versions<H2>::type>;
+template <bool H2, class Reports>
+struct server_for<true, H2, Reports> {
+  using type = secure_server<Reports, typename web_host::tls_versions<H2>::type>;
 };
 
 } // namespace linux_host

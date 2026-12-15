@@ -25,7 +25,9 @@ to 4). This file is how tests are written here.
 
 - One behaviour per `TEST_CASE`, named for it as a sentence, so a matrix row can cite it
   and a failure says what broke. A count in output is asserted as a whole line or word,
-  never a substring ("1 item(s)" also matches "11 item(s)"). No review ids, phases or dates in names (ratcheted:
+  never a substring ("1 item(s)" also matches "11 item(s)"). A check of a displayed
+  number bounds its value, not only its form: a status line's NTP offset of
+  314,104,570 s passed a form-only regex on two architectures (2026-12-15). No review ids, phases or dates in names (ratcheted:
   the `history` check of `tools/check.py lint`).
 - A scenario records what it saw; a `TEST_CASE` checks the observable fields with
   `CHECK_EQ`, so a failure prints the values.
@@ -60,7 +62,8 @@ break code by editing, running and editing back.
 
 A spec must still apply after the code moves: a change that moves or rewrites a line an
 entry's `from` names updates the entry in the same commit, and reruns it (`--spec F
---since main` runs only the changed entries). Checked: `ci.sh deps` runs
+--since main` runs the entries added since main and those whose file or oracle changed;
+`--since main` alone does that over every spec in the tree). Checked: `ci.sh deps` runs
 `tools/mutate.py --check-spec` (and `check.py lint` on the specs a change touches),
 which fails when an entry's `from` no longer occurs
 exactly once, its `test` is not a ctest name of its preset, or its `filter` is in no
@@ -76,7 +79,8 @@ unmodified tree and refuses to go on if one fails: a failing oracle would count 
 mutant as killed. `--spec F --check --compile` does only the compile pass, no test run;
 `--only N` or `--match REGEX` reruns the entries you fixed. `--quiet` prints
 only the lines that are not `[killed]`, and the summary: use it for a run whose output
-an agent reads.
+an agent reads. One run at a time per tree: a second refuses and names the running one's
+PID.
 
 A tool's own mutation spec runs its tests under that tool (`tools/mutate.py`'s spec runs
 `mutate.py` inside `mutate.py`): keep its environment and its verdict markers out of the
@@ -92,6 +96,10 @@ that deletes a parameter's only use writes `(void)name;` in its `to`, or `-Werro
 it INVALID rather than killed. To disable a condition, write `&& false` (or `& 0` for a
 mask) rather than deleting what it reads, which trips unused-variable and
 tautological-compare warnings.
+
+A tool's own tests run the tool on a fixture tree, never on the checkout: a mutant of
+the tool can widen what the inner run writes, and a timeout's SIGKILL skips its restore
+(a leaked mutant of `tools/mutate/spec.py`, 2026-12-15).
 
 ## Shared helpers
 

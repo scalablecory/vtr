@@ -2,7 +2,8 @@
 // native stack's responder (<vtr/web_host/native_mdns.hpp>) on the machine, keyed from the
 // root generator, told of each lease and carrier change by the host's hooks, advertising
 // the set's HTTP port (and HTTPS port with web::https). It prints the image's ready line
-// when the name is first announced, so the host prints none at the lease.
+// when the name is first announced, so the host prints none at the lease; with
+// web::event_log each state change is logged too (native_mdns's reports).
 #pragma once
 
 #include <vtr/web_host/mdns_option.hpp>
@@ -21,18 +22,22 @@ struct ready_line {
   }
 };
 
+// The responder of the mDNS part over `Context`.
+template <class Context>
+using mdns_part_base =
+    web_host::native_mdns<typename Context::frames_type, ready_line, reports_of<Context>>;
+
 // The mDNS part of a service set over `Context` (<vtr/web_host/uefi_services.hpp>).
 template <class Context>
-class option_part<mdns, Context>
-    : public web_host::native_mdns<typename Context::frames_type, ready_line> {
+class option_part<mdns, Context> : public mdns_part_base<Context> {
 public:
   static constexpr bool reports_ready = true; // ready_line, once the name is announced
 
   explicit option_part(const Context& context)
-      : web_host::native_mdns<typename Context::frames_type, ready_line>(
-            context.running.stack, context.running.ex, context.template option<mdns>(),
-            context.running.new_key(), ports(context), context.frames,
-            ready_line{.https = Context::secure}) {}
+      : mdns_part_base<Context>(context.running.stack, context.running.ex,
+                                context.template option<mdns>(), context.running.new_key(),
+                                ports(context), context.frames,
+                                ready_line{.https = Context::secure}) {}
 
 private:
   static web_host::served_ports ports(const Context& context) noexcept {

@@ -34,6 +34,7 @@ between workers instead of only at reviews.
   A fallback requirement says the outcome it rules out ("a defined outcome, never
   recursion"), not one that may not exist. A brief asking for `ci.sh build-test` on both
   linux-gcc and linux-clang budgets about 45 minutes of the machine.
+  A brief that asks for a log or status line names the getter whose value fills it.
   An example path in a brief is marked as a guess when a record names the real one
   (the font brief's path contradicted 0108's). A brief for visual work asks for a
   zoomed preview (scale 4, chosen text) beside the overview. A proposal's text fixes go
@@ -173,6 +174,11 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   run the tool's `--prune` on the merged tree. Never hand-merge entries. A finding the
   branch added that is still new fails, which is the point.
 - `tools/ci.sh compliance` when the branch changed a matrix or a file one cites.
+- When the merge joined two branches that both changed code (a conflict, or main moved
+  under the worker), `tools/mutate.py --since HEAD^1 --quiet` reruns every entry whose
+  file or oracle the other side changed; it takes the tree's mutate lock, so not while a
+  worker runs mutations in the main checkout. Skip it for a merge with no code on one
+  side.
 - The worker's removed or renamed APIs (its report): grep main for the old names, since
   a branch merged meanwhile may call them.
 - `tools/ci.sh outer` in the background after the merges of a batch, and `tools/ci.sh

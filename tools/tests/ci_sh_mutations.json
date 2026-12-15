@@ -34,5 +34,14 @@
   "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"},
  {"file": "tools/ci.sh", "why": "a passing stage with no load timeout fails on grep's status",
   "from": "| sed 's/^run.py ctest: /    /' || true\n", "to": "| sed 's/^run.py ctest: /    /'\n    grep -q '^run.py ctest: load timeout' \"$log\"\n",
+  "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"},
+ {"file": "tools/ci.sh", "why": "no arguments start the outer tier instead of printing the usage",
+  "from": "if [ $# -eq 0 ]; then", "to": "if false; then",
+  "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"},
+ {"file": "tools/ci.sh", "why": "no arguments print the usage but pass",
+  "from": "  echo \"ci: give a tier or a stage (above)\" >&2\n  exit 2", "to": "  echo \"ci: give a tier or a stage (above)\" >&2\n  exit 0",
+  "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"},
+ {"file": "tools/ci.sh", "why": "the usage prints the shell code after the comment block",
+  "from": "print; next } NR > 1 { exit }'", "to": "print; next }'",
   "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"}
 ]
