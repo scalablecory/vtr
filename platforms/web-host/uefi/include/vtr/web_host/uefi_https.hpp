@@ -18,13 +18,14 @@ namespace vtr::web::uefi_host {
 // frames from `Frames`, its handshakes reported to `Reports`; built at the first call,
 // panicking when the entropy fails or the key is not the leaf's (web_host::https_server).
 // Called once per image.
-template <class Frames = alloc::default_pool, class Reports = web_host::no_reports>
-web_host::https_server<net::legacy::tcp_listener, Frames, Reports>&
+template <class Frames = alloc::default_pool, class Reports = web_host::no_reports,
+          class Listener = net::legacy::tcp_listener>
+web_host::https_server<Listener, Frames, Reports>&
 https_server_for(machine& running, const tls_credentials& credentials) noexcept {
   // The DRBG reseeds from the source, and the server reads the clock: both live as the image.
   static platform::entropy entropy;
   static web_host::uptime_clock<exec::executor> clock{&running.ex}; // since power-on
-  static web_host::https_server<net::legacy::tcp_listener, Frames, Reports> server(
+  static web_host::https_server<Listener, Frames, Reports> server(
       credentials, random::entropy_ref(entropy), tls::clock_ref(clock));
   return server;
 }
@@ -37,14 +38,15 @@ template <class Context>
 class option_part<https, Context> {
 public:
   using reports_type = reports_of<Context>;
-  using server_type = web_host::https_server<net::legacy::tcp_listener,
-                                             typename Context::frames_type, reports_type>;
+  using listener_type = typename Context::listener_type; // both families with web::ipv6
+  using server_type =
+      web_host::https_server<listener_type, typename Context::frames_type, reports_type>;
 
   // The option's credentials must live as the image (run's argument does).
   explicit option_part(const Context& context)
       : machine_(&context.running), frames_(&context.frames),
-        listener_(listen_or_panic(context.running.stack, context.template option<https>().port)),
-        server_(&https_server_for<typename Context::frames_type, reports_type>(
+        listener_(Context::listen(context.running.stack, context.template option<https>().port)),
+        server_(&https_server_for<typename Context::frames_type, reports_type, listener_type>(
             context.running, context.template option<https>().credentials)) {
     if constexpr (Context::template has<mdns>)
       web_host::require_leaf_covers(context.template option<https>().credentials,
@@ -62,9 +64,8 @@ public:
 
   // Both accept loops (`plain` on port 80), until `stop`.
   template <class Handler>
-  vtr::task<void> serve(net::legacy::tcp_listener& plain, Handler& handler,
-                        const http::server_config& cfg, http::server_stats& stats,
-                        io::cancel_token stop) {
+  vtr::task<void> serve(listener_type& plain, Handler& handler, const http::server_config& cfg,
+                        http::server_stats& stats, io::cancel_token stop) {
     return server_->serve(plain, listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
                           handler, cfg, stats, stop, *frames_);
   }
@@ -75,7 +76,7 @@ public:
 private:
   machine* machine_;
   typename Context::frames_type* frames_;
-  net::legacy::tcp_listener listener_; // https::port
+  listener_type listener_; // https::port
   server_type* server_;
 };
 

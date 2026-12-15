@@ -1,6 +1,6 @@
 # hello-web
 
-The one-screen REST hello world: `hello.cpp` (41 lines) serves a greeting, items by id
+The one-screen REST hello world: `hello.cpp` (44 lines) serves a greeting, items by id
 (404 for an unknown one), `/now`, the time of day from NTP (`web::ntp("pool.ntp.org")`,
 decision 0108: 503 with Retry-After, the seconds to the next poll, until the host's clock
 is set), `/ntp`, the NTP service's state (offset, jitter, frequency, stratum, root delay
@@ -69,13 +69,20 @@ includes hello.cpp unchanged (with its `app_main` renamed) and serves the web-ap
 public TEST credentials (a vtr.local leaf; never deploy them). It builds as
 `hello_web_https` on every host (the Linux process takes `--https-port N`).
 
-### mDNS
+### mDNS and IPv6
 
-`mdns/hello_mdns.cpp` asks for mDNS the same way (decision 0104): it includes
-`<vtr/web/mdns.hpp>` and calls `web::run<api>(store{}, web::mdns("vtr"))`; the host
-answers for vtr.local, advertises `_http._tcp` and prints the ready line once the name is
-announced. It builds as `hello_web_mdns` on the UEFI and simulated hosts (the Linux host
-has no mDNS part).
+hello.cpp passes `web::mdns("vtr")` and `web::ipv6{}` too (decision 0108 items 29 and 30;
+`platforms/web-host/README.md`, "IPv6"): on the image and in the twin the host forms a
+SLAAC address from the router's advertisements, takes DNS servers from stateless DHCPv6,
+serves HTTP on IPv4 and IPv6 from one dual-stack listener, asks pool.ntp.org's AAAA records
+first, answers for vtr.local with its A and AAAA records on both mDNS groups, advertises
+`_http._tcp`, and prints the ready line once the name is announced (which no longer waits
+for the lease: a link-local address is enough). Each address, DHCPv6's DNS server and the
+responder's states are in the event log; the image prints each usable IPv6 address on the
+console. The Linux host serves neither and says so on stderr at start.
+
+`mdns/hello_mdns.cpp` asks for mDNS alone (decision 0104): `web::run<api>(store{},
+web::mdns("vtr"))`. It builds as `hello_web_mdns` on the UEFI and simulated hosts.
 
 `hello_https.cpp` and `hello_mdns.cpp` pass `web::ntp("pool.ntp.org")` too: hello.cpp's
 `/now` takes the NTP clock, which only that option binds.
@@ -101,18 +108,28 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   selection, the status line before and after the clock is set (its offset after a step
   under a millisecond); the clock seeded from an RTC two seconds slow, one right (a slew,
   no step), one failing and one implausible (23 cases,
-  `router_stats::no_room == 0` in each).
+  `router_stats::no_room == 0` in each). `sim/twin_ipv6.cpp` (10 cases): a dual-stack and
+  an IPv6-only segment, a router advertising the prefix and a DHCPv6 server
+  (`sim/ipv6_link.hpp`): the SLAAC address and DHCPv6's DNS server, GET over IPv6 and
+  over IPv4 to the one listener, the pool's AAAA records and NTP over IPv6, the log's
+  address, DNS server and mDNS state lines, the status line's IPv6 address without IPv4,
+  vtr.local's AAAA (and A only with IPv4), no DHCPv6 server (no lookup, no spin), three
+  seeds of link faults, and the stack limits web::ipv6 adds.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
   (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged
   once, the fetcher's lookup, a TLS handshake and a refused one in the log; on Linux the
   realtime clock's Date on both schemes.
 - `hello_web_qemu` (`tests/hello_qemu_test.py`, labels netns and qemu): the image in a
-  network namespace, dnsmasq leasing the address and answering `pool.ntp.org` with the
-  host, where chronyd serves its clock (`tests/ntp_peer.py`); the routes, `/fail`'s and
+  network namespace, dnsmasq leasing the address, sending RAs, answering stateless DHCPv6
+  and `pool.ntp.org` (A and AAAA) with the host, where chronyd serves its clock on both
+  families (`tests/ntp_peer.py`); the address found as vtr.local; the routes, `/fail`'s and
   `/fail/plain`'s pages (their traces as addresses), each then a request on that
-  connection and on a new one; `/now` 503 then the time within 2 s with Date, `/ntp`; with
-  chronyd and dnsmasq stopped, `/now` still the time (holdover); it prints the ready time
-  since power-on (kvm-x86_64: about 12 s, most of it OVMF and the DHCP address probe). On
+  connection and on a new one; `/now` the time within 2 s with Date (503 before, when the
+  run asks before the clock is set), `/ntp` with the IPv6 source; the SLAAC address from
+  the console, GET / with curl -6 to it, vtr.local's AAAA records holding it and its A
+  record the lease, asked over IPv4 and IPv6; with chronyd and dnsmasq stopped, `/now`
+  still the time (holdover); it prints the ready time since power-on (kvm-x86_64: 7 to
+  17 s on a loaded machine, most of it OVMF and the link). On
   a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the event log's lines are
   on the console and the QMP screendump equals, pixel for pixel, the grid those coloured
   lines draw (`tools/test-runner/screen_text.py --console`), its status line read back
@@ -126,7 +143,7 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   second) over HTTPS from the same table; `/fail`'s and `/fail/plain`'s pages with their
   traces by function name (the second: bare 500s), each then `/` again; SIGTERM's exit 0;
   `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup, the source added
-  and the step among the lines),
+  and the step among the lines, and the notices for mDNS and IPv6),
   coloured on a pty, plain on a pty with `NO_COLOR`.
 - `hello_web_https_twin` (`sim/https_twin_test.cpp`): `hello_web_https` on the simulated
   host; the same routes over HTTP and over HTTPS (the chain verified to the test root for
@@ -138,11 +155,14 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   GET /; another name unanswered; three seeds of loss and duplication (3 cases).
 - `hello_web_mdns_qemu`: the image in the namespace lab; the ready line names vtr.local,
   which resolves to the leased address.
-- `hello_web_footprint_no_tls`, `_no_mdns`, `_no_test_services`: `hello_web` holds no
-  TLS, X.509, cryptographic or DRBG code and no HTTPS server, no mDNS responder, and no
-  discard or chargen; `hello_web_https_footprint`: `hello_web_https` holds the TLS server,
-  the DRBG and the host's server, and no TLS client; `hello_web_mdns_footprint`:
-  `hello_web_mdns` holds the responder and no TLS or test services;
+- `hello_web_footprint_no_tls`, `_no_test_services`: `hello_web` holds no TLS, X.509,
+  cryptographic or DRBG code and no HTTPS server, and no discard or chargen;
+  `hello_web_footprint_mdns_ipv6`: the image holds the responder, the DHCPv6 client, the
+  address watch and the stack's IPv6; `_no_mdns` and `_no_ipv6`: the Linux process holds
+  none of them; `hello_web_https_footprint`: `hello_web_https` holds the TLS server,
+  the DRBG and the host's server, and no TLS client, responder or IPv6;
+  `hello_web_mdns_footprint`: `hello_web_mdns` holds the responder and no TLS, test
+  services or IPv6;
   `hello_web_footprint_ntp`: `hello_web` holds the NTP client, pool, service and clock
   (`web_footprint_unused` holds a program without `web::ntp` to none of them);
   `hello_web_footprint_event_log`: `hello_web` holds the logger, its console sink and on

@@ -6,7 +6,8 @@
 // beside it: a part is `option_part<Option, Context>`, which the option's header defines
 // (<vtr/web_host/host_https.hpp>, host_mdns.hpp, host_test_services.hpp), so an image that
 // passes no option holds no part's code. The stack's tables are default_limits plus every
-// option's needs (options.hpp), summed at compile time.
+// option's needs (options.hpp), summed at compile time. With web::ipv6 the stack has IPv6
+// and every listener is a dual-stack one.
 //
 // The application `App` is built after the parts, from (nic_machine<Nic>&, const set&,
 // state...), and gives `handler()`, the HTTP handler served. Optional members:
@@ -22,6 +23,9 @@
 //   static constexpr bool reports_ready = true   it prints the ready line, not the host
 //   void report_to(const reports_of<Context>&) noexcept   with web::event_log, called once
 //                                    every part is built: where its events go
+//   void use_ipv6(const web_host::ipv6_view&) noexcept   with web::ipv6, likewise: the
+//                                    IPv6 part's view of the addresses and DNS servers
+//   void ipv6_changed() noexcept     with web::ipv6: after each change of that view
 // and the HTTPS part `serve(plain_listener, handler, cfg, stats, stop)`, which serves the
 // handler on port 80 and on its own port in place of http::serve. With web::event_log
 // (<vtr/web_host/host_log.hpp>) the handler served is the application's wrapped in
@@ -40,7 +44,12 @@
 namespace vtr::web {
 struct https; // <vtr/web/https.hpp>
 struct mdns;  // <vtr/web/mdns.hpp>
+struct ipv6;  // <vtr/web/ipv6.hpp>
 } // namespace vtr::web
+
+namespace vtr::web_host {
+struct ipv6_view; // <vtr/web_host/native_ipv6.hpp>
+} // namespace vtr::web_host
 
 namespace vtr::web::uefi_host {
 
@@ -54,7 +63,19 @@ struct part_context {
   template <class O>
   static constexpr bool has = web_host::has_option<O, Options...>;
   static constexpr bool secure = has<https>;
+  // web::ipv6: every listener is the stack's dual-stack one (both families on its port).
+  static constexpr bool dual = has<ipv6>;
+  using listener_type =
+      std::conditional_t<dual, net::legacy::tcp6_listener, net::legacy::tcp_listener>;
   using log_option = web_host::event_log_of<Options...>; // void: no event log
+
+  // Listens on `port` in the set's families; panics when it cannot (listen_or_panic).
+  static listener_type listen(net::stack& st, std::uint16_t port) noexcept {
+    if constexpr (dual)
+      return listen6_or_panic(st, port);
+    else
+      return listen_or_panic(st, port);
+  }
 
   nic_machine<Nic>& running;
   Frames& frames;
@@ -100,6 +121,8 @@ template <class Part>
 concept address_watcher = requires(Part& p) { p.address_changed(); };
 template <class Part>
 concept link_watcher = requires(Part& p) { p.link_changed(true); };
+template <class Part>
+concept ipv6_watcher = requires(Part& p) { p.ipv6_changed(); };
 
 // Points `part` at `reports`, when it reports.
 template <class Part, class Reports>
@@ -126,6 +149,7 @@ public:
   template <class O>
   static constexpr bool has = context_type::template has<O>;
   static constexpr bool secure = context_type::secure;
+  using listener_type = typename context_type::listener_type;
   static constexpr net::stack_limits stack_limits =
       web_host::with_needs(default_limits, web_host::needs_of<Options...>);
   static constexpr bool reports_ready = (detail::ready_reporter<part_type<Options>> || ...);
@@ -137,7 +161,7 @@ public:
   template <class... State>
   option_services(nic_machine<Nic>& running, std::tuple<const Options&...> options,
                   State&&... state)
-      : machine_(&running), listener_(listen_or_panic(running.stack, 80)),
+      : machine_(&running), listener_(context_type::listen(running.stack, 80)),
         parts_(context_of<Options>(running, options)...),
         app_(running, *this, std::forward<State>(state)...), cfg_(config_of(app_)),
         served_(app_.handler(), events()) {
@@ -145,6 +169,12 @@ public:
     if constexpr (!std::is_void_v<log_option>) {
       const web_host::reports_for<events_type> reports{events()};
       std::apply([&](auto&... part) { (detail::report_to(part, reports), ...); }, parts_);
+    }
+    if constexpr (has<ipv6>) {
+      // The IPv6 part's view to the parts that read it, and its changes to those that watch.
+      auto& watch = std::get<part_type<ipv6>>(parts_);
+      std::apply([&](auto&... part) { (use_ipv6(part, watch.view()), ...); }, parts_);
+      watch.watch(&ipv6_changed, this);
     }
   }
   option_services(const option_services&) = delete;
@@ -219,6 +249,21 @@ private:
       part.link_changed(up);
   }
   template <class Part>
+  static void use_ipv6(Part& part, const web_host::ipv6_view& view) noexcept {
+    if constexpr (requires { part.use_ipv6(view); })
+      part.use_ipv6(view);
+  }
+  template <class Part>
+  static void tell_ipv6(Part& part) noexcept {
+    if constexpr (detail::ipv6_watcher<Part>)
+      part.ipv6_changed();
+  }
+  // The IPv6 part's watch saw a change (`set` is this): to every part that watches.
+  static void ipv6_changed(void* set) noexcept {
+    std::apply([](auto&... part) { (tell_ipv6(part), ...); },
+               static_cast<option_services*>(set)->parts_);
+  }
+  template <class Part>
   void start(Part& part, io::cancel_token stop) {
     if constexpr (requires { part.run(stop); })
       machine_->ex.spawn(part.run(stop));
@@ -238,7 +283,7 @@ private:
 
   nic_machine<Nic>* machine_;
   [[no_unique_address]] std::conditional_t<owns_frames, frames_type, no_frames> frames_{};
-  net::legacy::tcp_listener listener_; // port 80
+  listener_type listener_; // port 80, both families with web::ipv6
   http::server_stats stats_{};
   std::tuple<part_type<Options>...> parts_; // before the application, which reads them
   App app_;

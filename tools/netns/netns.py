@@ -56,18 +56,23 @@ def _shim(tmp, name='nosetgroups'):
     return so
 
 
-def mdns_query(name, timeout=1.0):
-    """One legacy unicast mDNS query (RFC 6762 6.7) for `<name>.local` A, from an
-    unconnected socket, so replies from the responder's unicast address are accepted (dig
-    connects its socket to the group address and so never sees them). Returns the address
-    as a string, or None."""
+def mdns_query(name, timeout=1.0, qtype=1, iface=None, every=False):
+    """One legacy unicast mDNS query (RFC 6762 6.7) for `<name>.local`'s records of `qtype`
+    (1, A; 28, AAAA), from an unconnected socket, so replies from the responder's unicast
+    address are accepted (dig connects its socket to the group address and so never sees
+    them). Sent to 224.0.0.251, or with `iface` to ff02::fb on that interface. Returns the
+    first answer's addresses of that type, as strings, or None; with `every`, the list,
+    else the first."""
     qid = 0x5a5a
     q = struct.pack('!HHHHHH', qid, 0, 1, 0, 0, 0)
     for label in (name + '.local').split('.'):
         q += bytes([len(label)]) + label.encode()
-    q += b'\x00' + struct.pack('!HH', 1, 1)
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    q += b'\x00' + struct.pack('!HH', qtype, 1)
+    s = socket.socket(socket.AF_INET6 if iface else socket.AF_INET, socket.SOCK_DGRAM)
     s.settimeout(timeout)
+    group = (('ff02::fb', 5353, 0, socket.if_nametoindex(iface)) if iface else
+             ('224.0.0.251', 5353))
+    size = 16 if qtype == 28 else 4
 
     def skip_name(data, p):
         while True:
@@ -78,7 +83,7 @@ def mdns_query(name, timeout=1.0):
                 return p + 1
             p += 1 + n
     try:
-        s.sendto(q, ('224.0.0.251', 5353))
+        s.sendto(q, group)
         while True:
             data, _ = s.recvfrom(2048)
             rid, flags, qd, an = struct.unpack('!HHHH', data[:8])
@@ -87,13 +92,17 @@ def mdns_query(name, timeout=1.0):
             pos = 12
             for _ in range(qd):
                 pos = skip_name(data, pos) + 4
+            found = []
             for _ in range(an):
                 pos = skip_name(data, pos)
                 typ, _cls, _ttl, rdlen = struct.unpack('!HHIH', data[pos:pos + 10])
                 pos += 10
-                if typ == 1 and rdlen == 4:
-                    return socket.inet_ntoa(data[pos:pos + 4])
+                if typ == qtype and rdlen == size:
+                    found.append(socket.inet_ntop(
+                        socket.AF_INET6 if size == 16 else socket.AF_INET, data[pos:pos + size]))
                 pos += rdlen
+            if found:
+                return found if every else found[0]
     except (socket.timeout, OSError):
         return None
     finally:

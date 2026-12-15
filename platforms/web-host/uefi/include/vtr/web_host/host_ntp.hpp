@@ -20,6 +20,8 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/time/time.hpp>
+#include <vtr/web_host/ipv6_option.hpp>
+#include <vtr/web_host/listed_resolver.hpp>
 #include <vtr/web_host/ntp_option.hpp>
 #include <vtr/web_host/ntp_service.hpp>
 #include <vtr/web_host/rtc_seed.hpp>
@@ -29,22 +31,31 @@
 
 namespace vtr::web::uefi_host {
 
-// The NTP part of a service set over `Context` (<vtr/web_host/uefi_services.hpp>).
+// The NTP part of a service set over `Context` (<vtr/web_host/uefi_services.hpp>). With
+// web::ipv6 in the set its sockets are dual-stack: the resolver asks the lease's DNS server
+// (mapped) and DHCPv6's (web_host::listed_resolver over the IPv6 part's view), the pool
+// takes AAAA then A records (dns::named_pool), and the sources are polled over either
+// family.
 template <class Context>
 class option_part<web::ntp, Context> {
 public:
+  static constexpr bool dual = Context::template has<ipv6>;
   using reports_type = reports_of<Context>;
-  using lookup_type = lease_resolver<base_resolver, reports_type>;
-  using service_type = web_host::ntp_service<net::legacy::udp_socket_source, exec::executor,
-                                             lookup_type, reports_type>;
-  // How often the part looks for the first lease's DNS server before it starts the pool.
+  using sockets_type =
+      std::conditional_t<dual, net::legacy::udp6_socket_source, net::legacy::udp_socket_source>;
+  using base_type = dns::resolver<sockets_type, exec::executor, 4>;
+  using lookup_type = std::conditional_t<dual, web_host::listed_resolver<base_type, reports_type>,
+                                         lease_resolver<base_type, reports_type>>;
+  using service_type =
+      web_host::ntp_service<sockets_type, exec::executor, lookup_type, reports_type>;
+  // How often the part looks for the first DNS server before it starts the pool.
   static constexpr time::duration lease_check = time::milliseconds(250);
 
   explicit option_part(const Context& context)
-      : running_(&context.running), sockets_(net::udp_socket_source{&context.running.stack}),
+      : running_(&context.running), sockets_(source(context.running.stack)),
         base_(sockets_, context.running.ex, resolver_pool_,
               dns::config{.seed = context.running.new_key()}),
-        following_(base_, context.running.host),
+        following_(lookup(base_, context.running.host)),
         service_(sockets_, context.running.ex, following_, context.template option<web::ntp>(),
                  context.running.new_key()) {
     // The firmware's RTC as the clock's start (rtc_seed.hpp): the first step is then its
@@ -68,11 +79,18 @@ public:
     reports.ntp_seeded(seed_);
   }
 
+  // With web::ipv6: where DHCPv6's DNS servers are (the set, once every part is built).
+  void use_ipv6(const web_host::ipv6_view& view) noexcept
+    requires dual
+  {
+    view_ = &view;
+  }
+
   // The client's polls from the start (it has no server until the pool adds one), and the
-  // pool's upkeep once a lease names a DNS server, until `stop`.
+  // pool's upkeep once a lease (or with web::ipv6, DHCPv6) names a DNS server, until `stop`.
   vtr::task<void> run(io::cancel_token stop) {
     running_->ex.spawn(service_.poll(stop));
-    while (!stop.requested() && running_->host.dns_server() == io::ipv4_address{})
+    while (!stop.requested() && !has_server())
       co_await io::pause_until(running_->ex, running_->ex.now() + lease_check, stop);
     if (!stop.requested())
       co_await service_.keep(stop);
@@ -82,15 +100,55 @@ public:
   [[nodiscard]] const service_type& service() const noexcept { return service_; }
 
 private:
+  static sockets_type source(net::stack& st) noexcept {
+    if constexpr (dual)
+      return sockets_type(net::udp6_socket_source{&st});
+    else
+      return sockets_type(net::udp_socket_source{&st});
+  }
+  lookup_type lookup(base_type& base, const console_dhcp_host& host) noexcept {
+    if constexpr (dual) {
+      (void)host;
+      return lookup_type(base, &servers, this);
+    } else {
+      return lookup_type(base, host);
+    }
+  }
+  // The DNS servers now (web_host::server_list_fn): the lease's, mapped, then DHCPv6's.
+  static std::size_t servers(const void* self,
+                             std::span<io::ipv6_address, web_host::max_listed_servers> out) noexcept
+    requires dual
+  {
+    const auto* part = static_cast<const option_part*>(self);
+    std::size_t count = 0;
+    const io::ipv4_address leased = part->running_->host.dns_server();
+    if (leased != io::ipv4_address{})
+      out[count++] = io::ipv6_address::mapped(leased);
+    if (part->view_ != nullptr)
+      for (const auto& server : part->view_->dns_servers())
+        if (count < out.size())
+          out[count++] = server;
+    return count;
+  }
+  [[nodiscard]] bool has_server() const noexcept {
+    if constexpr (dual)
+      return following_.has_servers();
+    else
+      return running_->host.dns_server() != io::ipv4_address{};
+  }
+  struct no_view {};
+
   machine* running_;
   fixed_buffer_pool<2048, 4> resolver_pool_;
-  net::legacy::udp_socket_source sockets_;
-  base_resolver base_;
+  sockets_type sockets_;
+  base_type base_;
   lookup_type following_;
   service_type service_; // after the resolver it refers to
   // How the clock was seeded, for report_to (only with the event log).
   [[no_unique_address]] std::conditional_t<web_host::reports_anything<reports_type>,
                                            web_host::rtc_seed, web_host::no_rtc_seed> seed_{};
+  // With web::ipv6: the IPv6 part's view (DHCPv6's DNS servers), set by use_ipv6.
+  [[no_unique_address]] std::conditional_t<dual, const web_host::ipv6_view*, no_view> view_{};
 };
 
 } // namespace vtr::web::uefi_host

@@ -44,7 +44,8 @@ options from the state.
 | Option | Header | What the host does | Hosts |
 |---|---|---|---|
 | `web::https{.credentials = ...}` | `<vtr/web/https.hpp>` | the table on HTTPS too (below) | all |
-| `web::mdns("vtr")` | `<vtr/web/mdns.hpp>` | answers for vtr.local, DNS-SD `_http._tcp` (`_https._tcp`), probes again after a carrier change, the ready line once announced; with `https` the leaf must cover vtr.local | uefi, sim |
+| `web::mdns("vtr")` | `<vtr/web/mdns.hpp>` | answers for vtr.local, DNS-SD `_http._tcp` (`_https._tcp`), probes again after a carrier change, the ready line once announced; with `https` the leaf must cover vtr.local; with `ipv6` AAAA records too, on both groups | uefi, sim (linux: a notice) |
+| `web::ipv6{}` | `<vtr/web/ipv6.hpp>` | dual stack (decision 0108 item 29, below): SLAAC, stateless DHCPv6 for DNS servers, one dual-stack listener per port, NTP and its lookups over either family | uefi, sim (linux: a notice) |
 | `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own | uefi, sim |
 | `web::ntp("pool.ntp.org")` | `<vtr/web/ntp.hpp>` | the time from NTP (decision 0108 items 8 to 12): up to `.servers` (4) sources from the name as a pool, replaced when unreachable, refused or unselected (`ntp::pool`), polled by `ntp::full_client` on one UDP socket, disciplining `web::wall_clock` (a handler's state, the router's Date); `.holdover_s` (1 day) | all |
 | `web::event_log{}` (`event_log_at<level>`) | `<vtr/web/log.hpp>` | logs each request, DNS answer, TLS handshake, lease and carrier change (below) | all |
@@ -64,10 +65,29 @@ The label of `web::mdns` and the name of `web::ntp` are checked at compile time
 (`consteval`). On a host with the
 native stack the stack's tables are the host's own plus every option's `needs`, summed at
 compile time, so an option's sockets always bind. Each host defines its parts in
-`<vtr/web_host/host_https.hpp>`, `host_mdns.hpp` and `host_test_services.hpp`; the UEFI and
-sim ones wrap the native-stack parts in `common` (`native_mdns.hpp`,
-`native_test_services.hpp`); the Linux host's mDNS and test-services headers refuse to
-compile, and `vtr_app(... HOSTS sim uefi)` builds such an application on the others only.
+`<vtr/web_host/host_https.hpp>`, `host_mdns.hpp`, `host_ipv6.hpp` and
+`host_test_services.hpp`; the UEFI and sim ones wrap the native-stack parts in `common`
+(`native_mdns.hpp`, `native_ipv6.hpp`, `native_test_services.hpp`). The Linux host's
+test-services header refuses to compile, and `vtr_app(... HOSTS sim uefi)` builds such an
+application on the others only; it accepts `web::mdns` and `web::ipv6` and serves neither,
+saying so on stderr at start, so `hello.cpp` builds and runs there unchanged.
+
+### IPv6
+
+With `web::ipv6` the native stack has an IPv6 address table (`web::ipv6::addresses`; none
+without it) and an RFC 7217 stable secret drawn from entropy (per boot on UEFI, which keeps
+no storage; from the environment's seed in the twin). The part (`native_ipv6`) runs the
+stateless DHCPv6 client (`dhcp6::client`, RFC 8415 18.2.6, its mode from the router's
+M and O flags) and reads the usable addresses and DHCPv6's DNS servers once a second (the
+stack has no hook for an address change): each change is logged (`IPv6 address`, `DHCPv6
+DNS server`), printed on the UEFI console, and passed to the parts that read it
+(`use_ipv6`: the NTP part's servers, the status line) or watch it (`ipv6_changed`: the mDNS
+responder, which probes and announces again with its AAAA set). The HTTP and HTTPS
+listeners are dual-stack (`tcp6_listen`), one per port, IPv4 clients seen as mapped
+addresses. The NTP part's resolver asks over a dual-stack socket the lease's server
+(mapped) and DHCPv6's (`listed_resolver`), and its pool takes AAAA records before A
+(`dns::named_pool`); on an IPv6-only link its first lookup waits for DHCPv6's server. The
+status line shows the IPv4 address, or without one the first global IPv6 address.
 
 ### HTTPS
 
@@ -152,8 +172,15 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/limits.hpp`: `max_connections`.
 - `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names by
   dladdr and the demangler (Linux and simulated hosts).
-- `common/include/vtr/web/https.hpp`, `mdns.hpp`, `test_services.hpp`, `ntp.hpp`: what an
-  application includes to ask for an option (the host's `run` and its part for the option).
+- `common/include/vtr/web/https.hpp`, `mdns.hpp`, `test_services.hpp`, `ntp.hpp`,
+  `ipv6.hpp`: what an application includes to ask for an option (the host's `run` and its
+  part for the option).
+- `common/include/vtr/web_host/ipv6_option.hpp`: `web::ipv6`, `ipv6_view` (the usable
+  addresses and DHCPv6's DNS servers).
+- `common/include/vtr/web_host/native_ipv6.hpp`: `native_ipv6`, the DHCPv6 client and the
+  address watch on a native stack; `no_ipv6_observer`.
+- `common/include/vtr/web_host/listed_resolver.hpp`: `listed_resolver`, a resolver asking
+  the servers a function lists at each lookup.
 - `common/include/vtr/web_host/options.hpp`: `option_needs`, `web::host_option`,
   `web::test_services`, `bulk_sessions`, `needs_of`, `has_option`, `split_options`,
   `event_log_of`.
@@ -187,7 +214,8 @@ an image on this host for a file that calls `run_services` itself.
 - `linux/include/vtr/web_host/host_ntp.hpp`: `ntp_part`, the service on kernel sockets
   with resolv.conf's servers.
 - `linux/include/vtr/web_host/host_https.hpp`: the Linux host's HTTPS server
-  (`server_for<https>`); `host_mdns.hpp` and `host_test_services.hpp` refuse to compile.
+  (`server_for<https>`); `host_mdns.hpp` and `host_ipv6.hpp` declare the options it
+  accepts and does not serve; `host_test_services.hpp` refuses to compile.
 - `linux/include/vtr/web_host/linux_tls.hpp`: credentials from files (`--tls-chain`,
   `--tls-key`, `--https-port`), checked at startup, and `https_server_for`.
 - `linux/include/vtr/web_host/linux_options.hpp`: `parse_port`.
@@ -199,7 +227,8 @@ an image on this host for a file that calls `run_services` itself.
 - `uefi/include/vtr/web_host/uefi_services.hpp`: `option_services`, `part_context`, the
   primary `option_part`.
 - `uefi/include/vtr/web_host/host_https.hpp`, `host_mdns.hpp` (`ready_line`),
-  `host_test_services.hpp` (`use_segmentation`), `host_ntp.hpp`: the UEFI host's parts.
+  `host_test_services.hpp` (`use_segmentation`), `host_ntp.hpp`, `host_ipv6.hpp`
+  (`ipv6_console_line`): the UEFI host's parts.
 - `uefi/include/vtr/web_host/uefi_https.hpp`: `https_server_for` (the image's server, its
   DRBG and clock) and the HTTPS part.
 - `uefi/include/vtr/web_host/uefi_routes.hpp`: `route_app`, `lease_resolver`,
@@ -217,7 +246,7 @@ an image on this host for a file that calls `run_services` itself.
 - `sim/include/vtr/web/app.hpp`: the simulated host's `run`, `environment`, `bundle` and
   `part_context`.
 - `sim/include/vtr/web_host/host_https.hpp`, `host_mdns.hpp`, `host_test_services.hpp`,
-  `host_ntp.hpp`: the simulated host's parts.
+  `host_ntp.hpp`, `host_ipv6.hpp`: the simulated host's parts.
 
 ## Ownership and lifetime
 
@@ -242,9 +271,13 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 
 ## Not supported
 
-- `/stats`, a static address, IPv6: none is wired by a host for a route table
+- `/stats` and a static address: neither is wired by a host for a route table
   (`web::run`); on UEFI an `App` serves `/stats` itself (`examples/web-app/uefi.cpp`).
-- mDNS and the test services on the Linux host (its headers refuse them).
+- On the Linux host: mDNS and IPv6 (accepted with a notice: its sockets are IPv4 only)
+  and the test services (its header refuses them).
+- With `web::ipv6`: the fetcher's resolver (A records over IPv4 alone), HTTP/3, DHCPv6
+  address leases (the client takes only DNS servers in the hosts' sets), a stable secret
+  kept across boots, and IPv6 addresses in the HTTPS leaf (the application's chain).
 - HTTP/2 or ALPN over the host's HTTPS (`examples/https` has them), TLS session tickets,
   and on Linux a route table's credentials from files (the application gives them).
 - A service set that cannot bind its sockets: `listen_or_panic` and the mDNS part panic
@@ -260,9 +293,10 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 - `hello_web_twin` (`examples/hello-web`): the sim host on a simulated segment with DNS,
   simulated NTP servers as a rotating pool (DENY, RSTR, unreachable and falseticker
   sources replaced, 503 before the clock is set, step then slews) and link faults.
-- `hello_web_qemu`: the UEFI host in a network namespace with dnsmasq (DHCP and DNS) and
-  chronyd named pool.ntp.org, the routes, `/now`'s 503 then the time, `/ntp`, the
-  holdover, and the boot time; `hello_web_serve_uefi`: the same image through
+- `hello_web_qemu`: the UEFI host in a network namespace with dnsmasq (DHCP, DNS, RAs and
+  stateless DHCPv6) and chronyd named pool.ntp.org on both families, the routes, `/now`
+  and `/ntp` (the source over IPv6), the holdover, the boot time, vtr.local's A and AAAA
+  records over both groups, curl -6 to the SLAAC address; `hello_web_serve_uefi`: the same image through
   `tools/run.py`'s serve mode.
 - The service sets: `examples/web-app`'s UEFI images run on this host, so `m1_uefi`
   (`_shipped`, `_idle`), `m1_uefi_https` (`_shipped`), `interop_uefi` and
@@ -285,9 +319,13 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   `hello_web_https`; the web-app's TLS tests run the host's server.
 - Options: `hello_web_mdns_twin` (vtr.local by query, another name unanswered, a lossy
   link) and `hello_web_mdns_qemu` (the ready line, resolved through the namespace);
-  `hello_web_footprint_no_mdns` and `_no_test_services` forbid each option's code in
-  `hello_web`, `hello_web_mdns_footprint` requires the responder; web-app's UEFI tests
-  run the mDNS, test-services and HTTPS parts. Mutations:
+  `hello_web_twin`'s IPv6 cases (`sim/twin_ipv6.cpp`: a dual-stack and an IPv6-only
+  segment with a router and a DHCPv6 server, SLAAC, AAAA lookups, NTP and HTTP over IPv6,
+  vtr.local's AAAA, no DHCPv6 server, link faults); `hello_web_footprint_mdns_ipv6`
+  requires the responder, DHCPv6 and the stack's IPv6 in the UEFI `hello_web`,
+  `_no_mdns` and `_no_ipv6` forbid them in the Linux one, `_no_test_services` forbids
+  that option's code, `hello_web_mdns_footprint` and `hello_web_https_footprint` forbid
+  IPv6; web-app's UEFI tests run the mDNS, test-services and HTTPS parts. Mutations:
   `examples/hello-web/tests/mutations.json`.
 - The event log: `hello_web_twin` (levels, a throw, DNS answers and failures, the NTP
   pool, kisses, step and selection, the status line before and after synchronizing, the

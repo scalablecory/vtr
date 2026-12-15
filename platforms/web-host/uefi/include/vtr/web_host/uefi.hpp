@@ -171,6 +171,10 @@ const nic_wiring* start_platform() noexcept;
 net::stack_config stack_config(io::mac_address mac) noexcept;
 time::clock_ref stack_clock() noexcept;
 buffer_pool& tx_buffers() noexcept;
+// An IPv6 stack's own configuration (web::ipv6): the RFC 7217 secret, drawn from the root
+// generator at each boot (the image keeps nothing across restarts, so its stable addresses
+// are stable for one boot), and the reassembly pool, IPv4's too.
+net::ipv6_config ipv6_config() noexcept;
 // Enables reassembly on `st` (the NIC already attached), binds the DHCP socket and builds
 // the DHCP client for `mac`; null when the socket cannot be bound.
 machine* finish_start(net::stack& st, io::mac_address mac) noexcept;
@@ -221,8 +225,14 @@ nic_machine<Nic>* start() noexcept {
   if (nic.device == nullptr)
     return nullptr;
   alignas(64) static std::byte tcp_memory[stack_type::tcp_memory_needed(tcp_rx, tcp_tx)];
-  static stack_type st(detail::stack_config(nic.device->mac()), detail::stack_clock(),
-                       detail::tx_buffers(), tcp_memory);
+  static stack_type st = [&] {
+    if constexpr (Limits.ipv6_addresses > 0)
+      return stack_type(detail::stack_config(nic.device->mac()), detail::ipv6_config(),
+                        detail::stack_clock(), detail::tx_buffers(), tcp_memory);
+    else
+      return stack_type(detail::stack_config(nic.device->mac()), detail::stack_clock(),
+                        detail::tx_buffers(), tcp_memory);
+  }();
   net::attach_device(st, *nic.device);
   machine* base = detail::finish_start(st, nic.device->mac());
   if (base == nullptr)
@@ -286,6 +296,9 @@ int run_services(Args&&... args) {
 
 // Binds a listener a service set serves; panics when it cannot (the header comment).
 net::legacy::tcp_listener listen_or_panic(net::stack& st, std::uint16_t port) noexcept;
+// The same for a dual-stack listener (IPv6 connections, and IPv4 ones seen mapped) on a
+// stack with IPv6.
+net::legacy::tcp6_listener listen6_or_panic(net::stack& st, std::uint16_t port) noexcept;
 
 // The ready line of a service set that reports its own (reports_ready): "ready:
 // <hostname>.local serving HTTP[ and HTTPS] at <ms> ms since power-on", printed once

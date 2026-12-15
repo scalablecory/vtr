@@ -12,8 +12,9 @@
 // port), web::ntp (<vtr/web/ntp.hpp>: the service on kernel UDP sockets, its name resolved
 // through resolv.conf's servers; it sets no system clock) and web::event_log (<vtr/web/log.hpp>:
 // the host's events on stderr, coloured when it is a terminal and NO_COLOR is unset; each request
-// and DNS answer, and each TLS handshake with web::https); web::mdns and web::test_services are not
-// served here (their headers do not compile on it).
+// and DNS answer, and each TLS handshake with web::https). web::mdns and web::ipv6 are
+// accepted and not served (a line on stderr says so); web::test_services is not served
+// (its header does not compile on it).
 #pragma once
 
 #include <cstdint>
@@ -46,6 +47,8 @@ int app_main() noexcept;
 namespace vtr::web {
 
 struct https; // <vtr/web/https.hpp>
+struct mdns;  // <vtr/web/mdns.hpp>
+struct ipv6;  // <vtr/web/ipv6.hpp>
 
 namespace linux_host {
 using resolver_type = dns::resolver<uring::legacy::udp_socket_source, exec::executor, 4>;
@@ -274,6 +277,20 @@ struct server_for<false, Reports> {
   using type = plain_server;
 };
 
+// web::mdns and web::ipv6, which this host accepts and does not serve: each says so on
+// stderr once at start, so the same application file builds and runs here (hello.cpp asks
+// for both). mDNS needs the host's part (an IPv4 responder on io_uring sockets), and IPv6
+// the hosted sockets' sockaddr_in6. The texts are hello_linux_test.py's (PLAIN_LINES):
+// change both.
+template <class Mdns>
+void unserved_mdns(const Mdns& option) noexcept {
+  std::fprintf(stderr, "mdns: %s.local is not announced: the Linux host has no mDNS part\n",
+               option.name);
+}
+inline void unserved_ipv6() noexcept {
+  std::fprintf(stderr, "ipv6: not served: the Linux host's sockets are IPv4 only\n");
+}
+
 // The reports of a run with the host options `Options...` (reports.hpp: its event log's
 // events, or none).
 template <class... Options>
@@ -290,10 +307,15 @@ int run(Args&&... args) {
       []<class... Options, class... State>(std::tuple<const Options&...> options,
                                            State&&... state) {
         static_assert(((std::is_same_v<Options, https> || std::is_same_v<Options, ntp> ||
+                        std::is_same_v<Options, mdns> || std::is_same_v<Options, ipv6> ||
                         web_host::event_log_option<Options>) &&
                        ...),
-                      "web::run on Linux: of the host options, only web::https, web::ntp "
-                      "and web::event_log are served here");
+                      "web::run on Linux: of the host options, web::https, web::ntp and "
+                      "web::event_log are served here, web::mdns and web::ipv6 accepted");
+        if constexpr (web_host::has_option<mdns, Options...>)
+          linux_host::unserved_mdns(std::get<const mdns&>(options));
+        if constexpr (web_host::has_option<ipv6, Options...>)
+          linux_host::unserved_ipv6();
         typename linux_host::server_for<web_host::has_option<https, Options...>,
                                         linux_host::reports_of<Options...>>::type server(options);
         return linux_host::run_with<Api, web_host::clock_for<Options...>,

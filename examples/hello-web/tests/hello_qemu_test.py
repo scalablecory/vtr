@@ -6,8 +6,8 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
 
 1. boot: the serial console's ready line, its time since power-on recorded (the boot
    time); GET / is the greeting, GET /items/1 an item, GET /items/9 404; GET /fail and
-   /fail/plain are 500 (hello_web: the error page, the trace of the throw as addresses;
-   the HTTPS and mDNS images: bare),
+   /fail/plain are 500 (with --error-page the page, the trace of the throw as addresses;
+   else bare),
    and the image serves the next request on that connection and on a new one;
 2. GET /now: 503 with Retry-After until the image's NTP clock is set from chronyd, then
    200 with the time within 2 s of the host's, and a Date field; GET /ntp shows the source
@@ -23,6 +23,16 @@ mDNS ready line instead ("ready: NAME.local serving HTTP at ..."), and finds the
 resolving NAME.local with an mDNS query (cross-checked with dig to port 5353), not from the
 console.
 
+With --ipv6 (hello_web_qemu: hello.cpp passes web::ipv6), tap0 has HOST_ADDR6 too and
+dnsmasq advertises its prefix for SLAAC with the Other flag and answers stateless DHCPv6
+with itself as the DNS server; pool.ntp.org has an AAAA record of HOST_ADDR6 (asked first)
+and chronyd serves there too. The image's SLAAC address is read from its console line;
+GET / with curl -6 to it is the greeting; the mDNS name's AAAA records hold it (asked
+over IPv4 and over IPv6) and its A record is the lease; /now's source is HOST_ADDR6.
+
+With --error-page (hello_web_qemu: hello.cpp passes web::error_page), /fail and
+/fail/plain are the error page; without it a bare 500.
+
 With --display DEVICE (hello_web_qemu: hello.cpp passes web::event_log), QEMU has that
 display device (q35's `VGA,xres=W,yres=H`, AArch64's `ramfb`), and at the end, with the
 console quiet: the event log's lines are on the console (the lease, each request, the
@@ -33,8 +43,8 @@ pixel for pixel, its status line read back and matched to STATUS_LINE (the clock
 under a second shown, not "ntp not synchronized"). --save-screen PNG
 (or $VTR_SAVE_SCREEN_DIR) keeps the screendump, and a copy zoomed twice beside it.
 
-usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https CA] [--mdns NAME]
-                          [--display DEVICE] [--save-screen PNG]
+usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https CA] [--mdns NAME] [--ipv6]
+                          [--error-page] [--display DEVICE] [--save-screen PNG]
 """
 import http.client
 import os
@@ -57,8 +67,13 @@ import ntp_peer  # noqa: E402
 import qemu_run  # noqa: E402
 
 HOST_ADDR = '192.168.100.1'
+HOST_ADDR6 = 'fd00:76:74::1'  # a unique local prefix (RFC 4193) for the lab's /64
+NET6 = 'fd00:76:74::/64'
 READY = re.compile(r'ready: serving HTTP on http://([0-9.]+)/ at (\d+) ms since power-on')
 MDNS_READY = r'ready: %s\.local serving HTTP at (\d+) ms since power-on'
+# The UEFI host's line for each IPv6 address that became usable (host_ipv6.hpp's
+# ipv6_console_line: change both); the SLAAC one is on the lab's prefix.
+SLAAC_LINE = re.compile(r'IPv6 address (fd00:76:74:0:[0-9a-f:]+) at (\d+) ms since power-on')
 # The display's status line: web_host::format_status
 # (platforms/web-host/common/include/vtr/web_host/event_log.hpp): change both.
 #   The run reads it at the end, after the clock was set: the stratum at the last
@@ -69,19 +84,27 @@ STATUS_LINE = re.compile(
     r'vtr  192\.168\.100\.\d+  up \d+:[0-5]\d:[0-5]\d  requests (\d+)  '
     r'ntp(?: stratum \d+)?  offset -?(?:\d{1,3} ns|\d{1,3}\.\d{3} (?:us|ms))  '
     r'synced \d+ s ago$')
-# The event log's lines the run must have put on the console (SGR codes removed).
+NOW_503_LINE = r' W http GET /now HTTP/1\.1 503 '  # wanted when the run saw a 503
+# The event log's lines the run must have put on the console (SGR codes removed); the
+# pool's source is HOST_ADDR, or with --ipv6 HOST_ADDR6 (its AAAA record asked first).
 LOG_LINES = [
     r' I dhcp address 192\.168\.100\.\d+, DNS server 192\.168\.100\.1$',
     r' I http GET / HTTP/1\.1 200 ',
     r' N http GET /items/9 HTTP/1\.1 404 ',
     r' E http GET /fail HTTP/1\.1 threw: 500 ',
-    r' I dns  pool\.ntp\.org → 192\.168\.100\.1$',
-    r' I ntp  192\.168\.100\.1 added from the pool$',
+    r' I dns  pool\.ntp\.org → %(source)s$',
+    r' I ntp  %(source)s added from the pool$',
     r' I ntp  clock seeded from the RTC: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$',
-    r' W http GET /now HTTP/1\.1 503 ',
+    NOW_503_LINE,
     r' I http GET /now HTTP/1\.1 200 ',
     r' I http GET /ntp HTTP/1\.1 200 ',
 ]
+# With --mdns, the responder's states; with --ipv6, the addresses and DHCPv6's DNS server.
+MDNS_LOG_LINES = [r' I mdns vtr\.local probing$', r' I mdns vtr\.local announcing$',
+                  r' I mdns vtr\.local serving$']
+IPV6_LOG_LINES = [r' I net  IPv6 address fe80::[0-9a-f:]+$',
+                  r' I net  IPv6 address fd00:76:74:0:[0-9a-f:]+$',
+                  r' I dhcp DHCPv6 DNS server fd00:76:74::1$']
 # The clock starts at the firmware's RTC (UTC, QEMU's default), which counts whole seconds:
 # NTP's first adjustment is that truncation, a step under 3 s, or a slew when it is under
 # the step threshold (128 ms; the slew's line is debug, below the log's level).
@@ -118,9 +141,17 @@ def _get(addr, path, tls):
         c.close()
 
 
-def check_time(addr, tls):
+# The schemes check_time saw /now answer 503 on: an image whose ready line comes after its
+# clock is set (hello_web's mDNS ready line waits out probing, the NTP pool does not) never
+# answers 503 to the run, and its log has no such line.
+UNSYNCED_SEEN = []
+
+
+def check_time(addr, tls, source):
     """GET /now until the image's NTP clock is set (503 with Retry-After until then), then
-    the time with Date, and /ntp: why it is wrong, or None."""
+    the time with Date, and /ntp, whose source is `source` (an address): why it is wrong,
+    or None."""
+    shown = ('[%s]:123' if ':' in source else '%s:123') % source
     name = 'https' if tls else 'http'
     deadline = time.monotonic() + 30
     while True:
@@ -133,6 +164,7 @@ def check_time(addr, tls):
                 name, (status, body), fields)
         if time.monotonic() > deadline:
             return 'GET /now (%s): still 503 after 30 s' % name
+        UNSYNCED_SEEN.append(name)
         time.sleep(0.5)
     late = ntp_peer.time_problem(body)
     if late:
@@ -142,10 +174,10 @@ def check_time(addr, tls):
     status, page = get(addr, '/ntp', tls)
     # The clock seeded from the RTC: one small step, or none (a slew set it).
     if (status != 200 or not re.search(r'  steps [01]  ', page) or
-            '\n%s:123 ' % HOST_ADDR not in page):
+            '\n%s ' % shown not in page):
         return 'GET /ntp (%s): %r' % (name, (status, page))
     print('hello_qemu: GET /now 200 %s (%s); /ntp shows the source %s, %s' %
-          (body.strip(), name, HOST_ADDR, re.search(r'steps \d+', page).group(0)))
+          (body.strip(), name, shown, re.search(r'steps \d+', page).group(0)))
     return None
 
 
@@ -196,6 +228,44 @@ def check_fail(addr, error_page):
     return None
 
 
+def check_ipv6(out, mdns, lease):
+    """The SLAAC address from the console (waiting up to 20 s for it), GET / to it with
+    curl -6, and with `mdns` the name's AAAA records (asked over IPv4 and over IPv6, as
+    legacy unicast queries) holding it and its A record the lease: why not, or None."""
+    deadline = time.monotonic() + 20
+    found = None
+    while not found and time.monotonic() < deadline:
+        found = SLAAC_LINE.search(output(out))
+        if not found:
+            time.sleep(0.2)
+    if not found:
+        return 'no SLAAC address on the console'
+    slaac, at_ms = found.group(1), int(found.group(2))
+    print('hello_qemu: SLAAC address %s at %d ms since power-on' % (slaac, at_ms))
+    got = subprocess.run(['curl', '-6', '-sS', '-g', '--max-time', '10',
+                          'http://[%s]/' % slaac], capture_output=True, text=True)
+    if got.returncode != 0 or got.stdout != 'Hello from vtr!\n':
+        return 'curl -6 http://[%s]/: %r %r' % (slaac, got.stdout, got.stderr)
+    print('hello_qemu: curl -6 GET / over IPv6 to %s: the greeting' % slaac)
+    if not mdns:
+        return None
+    for iface in (None, 'tap0'):
+        family = 'IPv6' if iface else 'IPv4'
+        aaaa, a = None, None
+        while time.monotonic() < deadline + 10:
+            aaaa = netns.mdns_query(mdns, qtype=28, iface=iface, every=True) or []
+            if slaac in aaaa:
+                break
+            time.sleep(0.2)
+        if slaac not in aaaa:
+            return '%s.local AAAA over %s: %r, not %s' % (mdns, family, aaaa, slaac)
+        a = netns.mdns_query(mdns, iface=iface)
+        if a != lease:
+            return '%s.local A over %s: %r, not the lease %s' % (mdns, family, a, lease)
+        print('hello_qemu: %s.local over %s: AAAA %s, A %s' % (mdns, family, ' '.join(aaaa), a))
+    return None
+
+
 def output(out):
     out.seek(0)
     return out.read()
@@ -239,9 +309,9 @@ def save_screen(ppm, target):
     print('hello_qemu: screendump saved as %s and %s' % (target, zoomed))
 
 
-def check_screen(out, tmp, image, display, save):
-    """With the console quiet, the log's lines are on it and the screendump is their grid:
-    why not, or None."""
+def check_screen(out, tmp, image, display, save, wanted):
+    """With the console quiet, the log's lines `wanted` (regular expressions) are on it and
+    the screendump is their grid: why not, or None."""
     st = qemu_run.screen_text_module()
     ppm = os.path.join(tmp, 'screen.ppm')
     for _ in range(5):
@@ -256,14 +326,14 @@ def check_screen(out, tmp, image, display, save):
     else:
         return 'the console never went quiet for a screendump'
     plain = st.SGR.sub('', before)
-    for want in LOG_LINES:
+    for want in wanted:
         if not re.search(want, plain, re.MULTILINE):
             return 'no log line matching %r on the console' % want
     steps = re.findall(r' I ntp  clock stepped by .*$', plain, re.MULTILINE)
     for line in steps:
         if not SMALL_STEP.search(line):
             return 'a step that is not the RTC\'s error: %r' % line
-    print('hello_qemu: the event log on the console has the %d lines wanted' % len(LOG_LINES))
+    print('hello_qemu: the event log on the console has the %d lines wanted' % len(wanted))
     targets = [save] if save else []
     if os.environ.get('VTR_SAVE_SCREEN_DIR'):
         name = '%s_%s.png' % (os.path.splitext(os.path.basename(image))[0],
@@ -287,19 +357,34 @@ def main():
     mdns = sys.argv[sys.argv.index('--mdns') + 1] if '--mdns' in sys.argv else None
     display = sys.argv[sys.argv.index('--display') + 1] if '--display' in sys.argv else None
     save = sys.argv[sys.argv.index('--save-screen') + 1] if '--save-screen' in sys.argv else None
+    ipv6 = '--ipv6' in sys.argv
+    error_page = '--error-page' in sys.argv
     ready_line = re.compile(MDNS_READY % re.escape(mdns)) if mdns else READY
+    source = HOST_ADDR6 if ipv6 else HOST_ADDR
+    wanted = [line % {'source': re.escape(source)} for line in LOG_LINES]
+    wanted += (MDNS_LOG_LINES if mdns else []) + (IPV6_LOG_LINES if ipv6 else [])
     if not ntp_peer.available():
         print('SKIP: chronyd not installed')
         sys.exit(77)
     netns.reexec_in_netns(mount=True)
     netns.setup_tap('tap0', HOST_ADDR + '/24')
+    six = []
+    if ipv6:
+        # nodad: the address is usable at once (no other node on the link can hold it).
+        netns.sh('ip', '-6', 'addr', 'add', HOST_ADDR6 + '/64', 'dev', 'tap0', 'nodad')
+        # RAs for SLAAC with the Other flag, stateless DHCPv6 naming the host's DNS server
+        # (RFC 4861, 4862, 8415 18.3.6), and pool.ntp.org's AAAA record.
+        six = ['--enable-ra', '--dhcp-range=::,constructor:tap0,ra-stateless,64,10m',
+               '--dhcp-option=option6:dns-server,[%s]' % HOST_ADDR6,
+               '--address=/pool.ntp.org/' + HOST_ADDR6]
     ntp_peer.own_run_chrony()
-    peer = ntp_peer.Chronyd(HOST_ADDR, '192.168.100.0/24')
+    peer = ntp_peer.Chronyd(HOST_ADDR, '192.168.100.0/24', *(
+        (HOST_ADDR6, NET6) if ipv6 else ()))
     # DHCP as the other tests have it, and DNS on the same address: pool.ntp.org is the
     # host, and nothing is forwarded.
     dns = netns.Dnsmasq('tap0', dns_port=53, extra=[
         '--no-resolv', '--no-hosts', '--address=/pool.ntp.org/' + HOST_ADDR,
-        '--dhcp-option=option:dns-server,' + HOST_ADDR, '--log-queries'])
+        '--dhcp-option=option:dns-server,' + HOST_ADDR, '--log-queries'] + six)
     tmp = tempfile.mkdtemp(prefix='vtr-hello-')
     out = qemu_run.output_file()
     guest = subprocess.Popen(boot_command(image, arch, tmp, display), stdout=out,
@@ -338,15 +423,20 @@ def main():
                     raise RuntimeError('GET %s (%s): %r, wanted %r %r' %
                                        (path, name, got, status, body))
                 print('hello_qemu: GET %s %d (%s)' % (path, status, name))
-        fail_problem = check_fail(addr, tls is None and mdns is None)
+        fail_problem = check_fail(addr, error_page)
         if fail_problem:
             raise RuntimeError(fail_problem)
         synced = time.monotonic()
         for scheme in schemes:
-            time_problem = check_time(addr, scheme)
+            time_problem = check_time(addr, scheme, source)
             if time_problem:
                 raise RuntimeError(time_problem)
         print('hello_qemu: the clock set %.1f s after the routes' % (time.monotonic() - synced))
+        # After /now's 503: these take seconds, in which the clock would be set.
+        if ipv6:
+            six_problem = check_ipv6(out, mdns, addr)
+            if six_problem:
+                raise RuntimeError(six_problem)
         peer.stop()
         dns.stop()
         got = get(addr, '/now')
@@ -355,7 +445,10 @@ def main():
             raise RuntimeError('with the NTP server and DNS gone: ' + late)
         print('hello_qemu: GET /now 200 with the NTP server and DNS gone (holdover)')
         if display:
-            screen_problem = check_screen(out, tmp, image, display, save)
+            if not UNSYNCED_SEEN:
+                wanted.remove(NOW_503_LINE)
+                print('hello_qemu: the clock was set before the first GET /now (no 503 line)')
+            screen_problem = check_screen(out, tmp, image, display, save, wanted)
             if screen_problem:
                 raise RuntimeError(screen_problem)
     except RuntimeError as e:

@@ -22,6 +22,7 @@
 #include <vtr/web/app.hpp>
 #include <vtr/web_host/ntp_service.hpp>
 
+#include "ipv6_link.hpp"
 #include "ntp_servers.hpp"
 
 using namespace vtr;
@@ -204,11 +205,11 @@ struct twin {
   fixed_buffer_pool<2048, 4> dns_pool;
   fixed_buffer_pool<4096, 32> client_pool;
   web::sim_host::environment env;
-  net::testing::sim_network sim;
+  hello_twin::twin_network sim; // IPv6 on every host (hello.cpp passes web::ipv6), no router
   std::optional<net::udp_socket> dns_socket;
   dns::testing::server_script script;
   io::cancel_source stop;
-  std::optional<hello_twin::ntp_servers> servers;
+  std::optional<hello_twin::basic_ntp_servers<hello_twin::twin_network>> servers;
   int started = -1;
 };
 
@@ -435,7 +436,9 @@ TEST_CASE("hello-web twin: a handler's throw is logged as an error, and later re
 TEST_CASE("hello-web twin: the NTP pool's lookup is logged with the address it found") {
   twin t(1, {}, four);
   REQUIRE(t.synchronize());
-  CHECK_EQ(t.logged_line("I dns "), "I dns pool.ntp.org → 10.0.0.10"sv);
+  // With web::ipv6 the pool asks AAAA first: the names have none (no data, an answer), then A.
+  CHECK_EQ(t.logged_line("I dns pool.ntp.org: "), "I dns pool.ntp.org: no records of the type"sv);
+  CHECK_EQ(t.logged_line("I dns pool.ntp.org → "), "I dns pool.ntp.org → 10.0.0.10"sv);
   CHECK_EQ(t.request("/now").code, 200);
   CHECK(!t.logged_line("I http GET /now HTTP/1.1 200 ").empty());
   CHECK(t.logged_line("E http ").empty());

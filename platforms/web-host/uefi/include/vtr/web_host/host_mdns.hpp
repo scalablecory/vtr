@@ -1,6 +1,7 @@
 // The UEFI host's part for web::mdns (decision 0104), which <vtr/web/mdns.hpp> includes: the
 // native stack's responder (<vtr/web_host/native_mdns.hpp>) on the machine, keyed from the
-// root generator, told of each lease and carrier change by the host's hooks, advertising
+// root generator, told of each lease and carrier change by the host's hooks (and with
+// web::ipv6 of each change of the usable IPv6 addresses, answering AAAA too), advertising
 // the set's HTTP port (and HTTPS port with web::https). It prints the image's ready line
 // when the name is first announced, so the host prints none at the lease; with
 // web::event_log each state change is logged too (native_mdns's reports).
@@ -23,9 +24,10 @@ struct ready_line {
 };
 
 // The responder of the mDNS part over `Context`.
+// With web::ipv6 in the set, the dual-stack responder (AAAA beside A).
 template <class Context>
-using mdns_part_base =
-    web_host::native_mdns<typename Context::frames_type, ready_line, reports_of<Context>>;
+using mdns_part_base = web_host::native_mdns<typename Context::frames_type, ready_line,
+                                             reports_of<Context>, Context::template has<ipv6>>;
 
 // The mDNS part of a service set over `Context` (<vtr/web_host/uefi_services.hpp>).
 template <class Context>

@@ -95,6 +95,11 @@ time::clock_ref stack_clock() noexcept { return time::clock_ref(*clock_in_use); 
 
 buffer_pool& tx_buffers() noexcept { return tx_pool; }
 
+net::ipv6_config ipv6_config() noexcept {
+  // reasm_pool's 9216-byte leases are over net::ipv6_min_reassembly_lease (the stack checks).
+  return net::ipv6_config{.stable_secret = new_key(), .reassembly = reasm_pool};
+}
+
 machine* finish_start(net::stack& st, io::mac_address mac) noexcept {
   st.enable_reassembly(reasm_pool);
   // Kept where it was bound: the image's life.
@@ -129,6 +134,15 @@ net::legacy::tcp_listener listen_or_panic(net::stack& st, std::uint16_t port) no
   auto listener = net::legacy::tcp_listen(st, port);
   if (!listener) {
     platform::print("cannot listen on port %u\n", static_cast<unsigned>(port));
+    vtr::panic("web host: a service's listener (the stack's listener table is too small)");
+  }
+  return std::move(*listener);
+}
+
+net::legacy::tcp6_listener listen6_or_panic(net::stack& st, std::uint16_t port) noexcept {
+  auto listener = net::legacy::tcp6_listen(st, port);
+  if (!listener) {
+    platform::print("cannot listen on port %u (IPv6)\n", static_cast<unsigned>(port));
     vtr::panic("web host: a service's listener (the stack's listener table is too small)");
   }
   return std::move(*listener);

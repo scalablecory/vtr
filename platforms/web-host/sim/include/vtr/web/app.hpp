@@ -56,7 +56,12 @@ namespace vtr::web_host {
 struct https_stats;       // <vtr/web_host/https.hpp>
 struct connection_budget; // likewise
 struct ntp_events;        // <vtr/web_host/ntp_service.hpp>
+struct ipv6_view;         // <vtr/web_host/ipv6_option.hpp>
 } // namespace vtr::web_host
+
+namespace vtr::dhcp6 {
+struct client_stats; // <vtr/dhcp6/dhcp6.hpp>
+} // namespace vtr::dhcp6
 
 namespace vtr::mdns {
 struct responder_stats; // <vtr/mdns/responder.hpp>
@@ -70,6 +75,7 @@ class recording_sink; // <vtr/log/recording.hpp>
 namespace vtr::web {
 
 struct https; // <vtr/web/https.hpp>
+struct ipv6;  // <vtr/web/ipv6.hpp>
 
 namespace sim_host {
 using resolver_type = dns::resolver<net::legacy::udp_socket_source, exec::executor, 4>;
@@ -110,6 +116,10 @@ struct environment {
   const web_host::connection_budget* https_budget = nullptr;
   // Set by run when the application asks for mDNS: the responder's counters.
   const vtr::mdns::responder_stats* mdns = nullptr;
+  // Set by run when the application asks for IPv6 (`stack` must then have IPv6): the
+  // addresses and DHCPv6 DNS servers the host's watch last read, and DHCPv6's counters.
+  const web_host::ipv6_view* ipv6 = nullptr;
+  const dhcp6::client_stats* dhcp6 = nullptr;
   // Set by run when the application asks for NTP: the disciplined clock (its status page's
   // values) and the service's counters.
   const wall_clock* clock = nullptr;
@@ -179,7 +189,19 @@ struct part_context {
   template <class O>
   static constexpr bool has = web_host::has_option<O, Options...>;
   static constexpr bool secure = has<https>;
+  // web::ipv6: every listener is the stack's dual-stack one (both families on its port).
+  static constexpr bool dual = has<ipv6>;
+  using listener_type =
+      std::conditional_t<dual, net::legacy::tcp6_listener, net::legacy::tcp_listener>;
   using log_option = web_host::event_log_of<Options...>; // void: no event log
+
+  // Listens on `port` in the set's families.
+  static io::result<listener_type> listen(net::stack& st, std::uint16_t port) {
+    if constexpr (dual)
+      return net::legacy::tcp6_listen(st, port);
+    else
+      return net::legacy::tcp_listen(st, port);
+  }
 
   environment& env;
   buffer_pool& conn_pool;
@@ -247,6 +269,28 @@ struct bundle<Api, std::tuple<Options...>, State...> {
       if constexpr (application_type::fetches)
         parts.reported.report_to(web_host::dns_hook::to(*events()));
     }
+    if constexpr (context_type::template has<ipv6>) {
+      // The IPv6 part's view to the parts that read it, and its changes to those that watch.
+      auto& watch = part<ipv6>();
+      std::apply([&](auto&... each) { (use_ipv6(each, watch.view()), ...); }, options_parts);
+      watch.watch(&ipv6_changed, this);
+    }
+  }
+
+  template <class Part>
+  static void use_ipv6(Part& each, const web_host::ipv6_view& view) noexcept {
+    if constexpr (requires { each.use_ipv6(view); })
+      each.use_ipv6(view);
+  }
+  template <class Part>
+  static void tell_ipv6(Part& each) noexcept {
+    if constexpr (requires { each.ipv6_changed(); })
+      each.ipv6_changed();
+  }
+  // The IPv6 part's watch saw a change (`self` is this): to every part that watches.
+  static void ipv6_changed(void* self) noexcept {
+    std::apply([](auto&... each) { (tell_ipv6(each), ...); },
+               static_cast<bundle*>(self)->options_parts);
   }
 
   // The event log's events, or null without one.
@@ -291,11 +335,10 @@ struct bundle<Api, std::tuple<Options...>, State...> {
 };
 
 // The accept loop, owning its listener: the listener closes when the server stops.
-template <class Router>
-vtr::task<void> serve(net::legacy::tcp_listener listener, exec::executor& ex,
-                      buffer_pool& conn_pool, buffer_pool& resp_pool, Router& router,
-                      const http::server_config& cfg, http::server_stats& stats,
-                      io::cancel_token stop) {
+template <class Listener, class Router>
+vtr::task<void> serve(Listener listener, exec::executor& ex, buffer_pool& conn_pool,
+                      buffer_pool& resp_pool, Router& router, const http::server_config& cfg,
+                      http::server_stats& stats, io::cancel_token stop) {
   co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats,
                        web_host::max_connections, stop);
 }
@@ -315,7 +358,7 @@ int start(Bundle& built, environment& env) {
   env.router = &built.app.stats();
   if constexpr (Bundle::application_type::fetches)
     env.fetches = &built.parts.fetch.stats();
-  auto listener = net::legacy::tcp_listen(*env.stack, env.port);
+  auto listener = Bundle::context_type::listen(*env.stack, env.port);
   if (!listener)
     return 1;
   std::apply([&](auto&... part) { (start_part(part, env), ...); }, built.options_parts);
