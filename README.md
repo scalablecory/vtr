@@ -195,7 +195,7 @@ file, are 11.2 MB. Grouped by role, the code is:
 
 | Part | Libraries | Code |
 |---|---|---|
-| Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 24.6 KB |
+| Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 28.9 KB |
 | Network driver | virtio-net | 16.5 KB |
 | TCP/IP | Ethernet, ARP, IPv4, IPv6 with SLAAC, UDP, ICMP, ICMPv6, TCP | 137.6 KB |
 | Address and name services | DHCPv4 and DHCPv6 clients, DNS resolver | 59.3 KB |
@@ -204,13 +204,13 @@ file, are 11.2 MB. Grouped by role, the code is:
 | TLS | TLS 1.3 server, its handshake and record layer, the stream over TCP | 134.5 KB |
 | Cryptography | TLS 1.3's AEAD ciphers, key exchange and signatures, SHA-2, HMAC, the DRBG | 71.7 KB |
 | X.509 | certificate parsing, and the writer of the certificate issued at boot | 21.0 KB |
-| HTTP/2 | HTTP/2 server, HPACK | 52.8 KB |
+| HTTP/2 | HTTP/2 server, HPACK | 53.0 KB |
 | HTTP | HTTP/1.1 server, URI parsing | 60.8 KB |
 | The web framework | routing, parameter binding, error pages, the host's services | 90.3 KB |
 | Event log and screen | the log, its serial and screen sinks, the text grid and font | 49.2 KB |
-| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 28.5 KB |
+| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 31.0 KB |
 | Runtime | cooperative executor, allocators and pools, buffers, entropy, clocks | 27.0 KB |
-| Other | sorting, formatting, memory copies, compiler support | 22.1 KB |
+| Other | sorting, formatting, memory copies, compiler support | 15.0 KB |
 
 The same greeting and items with no option, `hello_minimal.efi` (tests/hello-minimal),
 is **312,832 bytes**.
