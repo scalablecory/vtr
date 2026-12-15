@@ -739,7 +739,13 @@ still proven by a footprint gate.
       image under QEMU, drives the requests, takes the display with QMP `screendump`
       and converts it to PNG; the error page is rendered from the image's HTML (a
       headless browser if the lab has one, else a documented fixed render) at a set
-      width. The images live under examples/hello-web/docs/ (sized to keep the
+      width. The console is captured at a small display (the owner, 2026-12-15: today's
+      1280x800 shown at 2x leaves most of the screen empty): pick the resolution and
+      font scale so the status line and a screenful of log lines fill the image with
+      little empty space (for example 800x480 or 640x400 at scale 1, set through the
+      QEMU display's xres/yres), and drive enough traffic to fill it. The root README
+      shows the console screenshot beside its walk-through of `web::event_log{}` and the
+      error page beside `fail`/`fail_plain`, each captioned. The images live under examples/hello-web/docs/ (sized to keep the
       repository small, a few hundred KB at most), each named and captioned with what
       it shows and the build it came from.
     - Every image goes through the best PNG optimizer available before it is committed
