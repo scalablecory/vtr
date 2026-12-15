@@ -8,6 +8,21 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phases 10, 12 and 13b closed (2026-12-14)
+
+The owner approved `plan/reviews/2026-12-14-phase-closures.md` (all six questions).
+- Phase 10 closed: M4 was declared on 2026-12-13. Its leftovers moved word for word to
+  12b (the secret-wipe and constant-time remainders, the independent security review),
+  12c (the phase 9 hazards), 13g (the AArch64 TLS image), 13k (benchmark numbers,
+  M4R-11's `abort()`) and 15 (the GitHub workflows' run); the last-line run, the
+  constrained TRNG and AES-SIV were dropped as carried elsewhere.
+- Phase 12 closed: every storage library done; raw flash moved to 13f after its SPI NOR
+  item, `nvme`'s interrupts and queues to 13g, exFAT in an image to 12b, the exFAT and
+  FAT numbers to 13k.
+- Phase 13b closed: its stub removed; its last-line and review conditions are M5's own.
+- The ticked items of the open phases moved to `plan/done/` (`plan/rules.md`, "What a
+  tick claims"), each leaving a one-line stub.
+
 ## Phase 12f, proxies, added (2026-12-14)
 
 - The owner: HTTP and SOCKS proxies that implement streams, one connection factory

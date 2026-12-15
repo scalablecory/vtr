@@ -46,7 +46,8 @@ Placed by Claude under the delegation, 2026-12-11.
         receive, headers and send (187fc336).
   - [x] `examples/web-app/sim.cpp` into `examples/web-app/sim/` (14a90d6b).
   - [ ] `class stack` in `net/stack.hpp`, and `mdns/responder.hpp`, `http/pipeline.hpp`
-        and `virtio/net.hpp`: carried by phase 13h (D7).
+        and `virtio/net.hpp`: carried by "Code structure" below (13h's D7 until
+        2026-12-14).
   - [ ] `exfat.hpp` and `fat.hpp`: carried by phase 13h (D3).
 - [ ] A `## Files` section in the README template, one line per file saying what lives
       there. It is required by the release check (`check_release.py`) for components with
@@ -99,7 +100,121 @@ Placed by Claude under the delegation, 2026-12-11.
       them; `libraries/README.md`'s "Names that differ" maps directory, target, include
       path and namespace for the sixteen components that differ.
 
+## Code structure
+
+Ratcheted backlogs: each shrinks as files are next opened and is never done. Moved from
+phase 13h on 2026-12-14 with the owner's approval (the reorganization, change 2), each
+under a line naming its old parent; `tools/lint/backlog.py` counts them.
+
+- From phase 13h, `check_release.py` (B2, B5, B18):
+  - [ ] The ratcheted backlog: READMEs without the `Names:` line, headings outside
+        the fixed set or out of order, test files not named for their component,
+        config structs without `valid()` (`tools/lint/backlog.py names-line headings
+        test-files config-valid` counts them). Convert a component when it is next
+        opened (AW-25), or in a D-item pass.
+- From phase 13h, `check_deps.py` and the `deps` stage (B1, B6 to B8, B10):
+  - [ ] The 47 paths in `missing-paths.json` (future components, paths relative to
+        a component the text does not name, moved files) corrected or unquoted;
+        `docs_check.py --prune` drops the fixed ones.
+- From phase 13h, lint (`tools/check.py lint`: B3, B4, B9, B14 to B16):
+  - [ ] The ratcheted backlog of every check (short names, undocumented public types,
+        history citations, headers of bodies for D7, out-parameter names, header
+        comments for D11, size outliers): `tools/lint/backlog.py` counts it now.
+        Convert a file when it is next opened, or in a D-item pass.
+- From phase 13h, F4 (`<memory>` out of three hot headers):
+  - [ ] The backlog: `<memory>` in `allocators/std_adapter.hpp`, `<chrono>`,
+        `<fstream>` and `<thread>` in `bench/bench.hpp`.
+- From phase 13h, D7 (header splits by the header rule):
+  - [ ] The other headers on the `header-bodies` ratchet (`tools/lint/backlog.py
+        header-bodies` counts them; `tools/lint/split_header.py` splits one; six of
+        them recorded by the size_check scanner fix below),
+        `http/pipeline` among them, and `class stack` grouped by protocol.
+- From phase 13h, D7's "The header rule says how a split is checked":
+  - [ ] Building the images at main as well is by hand (a `git switch` or a
+        second worktree); a script that builds both and compares is open.
+
+## Slow and load-sensitive tests
+
+Tests over the one-minute limit, and tests that fail only under load: found one at a
+time, forever. A test that fails only under load is a defect, not a timeout to raise.
+Moved from phase 13h on 2026-12-14 with the owner's approval (the reorganization,
+change 2), each under a line naming its old parent.
+
+- From phase 13h, the tool gaps of the workers' self-reviews (2026-12-13):
+  - [ ] `fat_test` (80 s at load 20, 42 s quieter) and `gpsdo_test` (48 s) are near
+        or past the one-minute limit: split or shrink their scenarios.
+  - [ ] `run_serve_uefi` (kvm-x86_64) got no ready line within its 40 s (41.4 s, load
+        about 25) in `ci.sh build-test` during the network-headers split; alone it
+        passed in 15.3 s at load 23, with `web_app_uefi` identical per symbol to the
+        base. The fifth QEMU test with a load timeout: the ready-line wait may need
+        the load-scaled timeout the others want.
+  - [ ] `a64_stack_overflow_qemu` (qemu-aarch64) took 177 s and missed its "vtr panic:
+        unhandled exception" line in a six-preset `ci.sh build-test` under load; alone
+        it passes in 6.2 s. Find what the run waits on under load and bound it.
+  - [ ] `coro_exceptions_detached_qemu` (qemu-aarch64) timed out at 175 s in a
+        four-preset `ci.sh build-test` under load (2026-12-14), with no line after
+        the UEFI firmware banner ("coro chain ok", "coro scope ok" and the panic line
+        missing); alone it passes in 6.7 s. Likely the UEFI boot stall filed under
+        phase 13h's QEMU load failures (AAVMF stops before "BdsDxe: loading"); check
+        that before looking in `libraries/core/coro`.
+  - [ ] `kernel_smp_raspi4b_qemu` (qemu-aarch64-kernel) timed out at 357 s in the
+        same build-test, stuck after "smp: 4 of 4 cores started" with no handoff line;
+        alone it passes in 0.5 s. A run stuck for minutes is not slowness: it looks
+        like a lost wakeup in the cross-core handoff or its doorbell under host load
+        (a core waiting on an event already signalled). Reproduce under load (`stress`
+        beside a loop of runs) and find the race.
+  - [ ] `test_wait.py`'s `test_waits_for_every_matching_process` saw 1 process, not 2,
+        twice at load 17 to 30 in a worktree (it passes on main at load 15): find
+        the race and make the test wait for both processes to exist.
+- From phase 13h, Q1's "Two network tests fail under load":
+  - [ ] `mq_http_uefi_more_pairs` "a fetch failed" did not reproduce: 0 of 123 runs
+        at load 7 to 24, with QEMU pinned to one busy CPU and with 64 fetches at
+        once, and 0 in 9 runs of the preset's whole ctest. The test now prints what
+        a failed fetch received (an empty, cut-off or 503 answer), so the next
+        failure says which.
+        - [ ] It failed again on 2026-12-14, in a four-preset `ci.sh build-test`
+              under load (10.9 s), by another path: the fetches passed ("96 of 96
+              answered, ... 15 answered 503 and retried"), but its wrk phase got
+              one non-2xx answer among 22,022 ("Non-2xx or 3xx responses: 1").
+              Alone it passed in 12.2 s. Find whether wrk's non-2xx is a 503 the
+              test should accept under load, or a lost answer.
+  - [ ] qemu-aarch64 UEFI boots stall under load: AAVMF stops after its
+        clear-screen, before "BdsDxe: loading", until something wakes QEMU's main
+        loop. A monitor command sent after 180 s let the boot go on at once, and the
+        image then served normally. It hit 4 of 123 `mq_http_uefi_more_pairs` runs
+        and, in 1 of 8 runs of the preset's ctest, both `a64_null_deref_qemu` (one
+        vCPU, no MTTCG) and `m1_uefi_https_shipped`. It looks like a timer wakeup
+        that QEMU 11.1.4's main loop missed, not vtr code: find it in QEMU's main
+        loop and timer code, then report it upstream or work around it.
+  - [ ] `examples/web-app/tests/interop_test.py`, `examples/https/tlsfuzzer_test.py`
+        and `examples/https/testssl_test.py` read a child's output file with
+        `seek(0)` while the child writes to it: the same race. They move to
+        `qemu_run.output_file()`.
+  - [ ] `ci.sh build-test` keeps each run's log (a timestamped name, or the
+        previous one rotated) instead of overwriting it: the two failures this
+        item started from were lost when the next run overwrote their logs.
+  - [ ] `kernel_bcm_raspi3b_qemu` (qemu-aarch64-kernel) failed 1 of 2
+        `ci.sh build-test` runs under load: "system timer: a compare landed after
+        its time", 4 of 5 matches, status 1. The demo arms a 20 ms compare
+        (`platforms/aarch64-kernel/demo/bcm_demo.cpp:30`) and counts a compare the
+        time already passed as a failure, so a vCPU stall over 20 ms fails it. It
+        passed 5 of 5 runs alone (0.4 s). The demo retries a passed compare, or
+        arms one far enough ahead that a stall cannot pass it.
+- From phase 13h, F6 (optimization levels for the debug presets):
+  - [ ] Finding: `ntp_full_interop_chrony` takes 100 to 103 s on linux-gcc at either
+        level (it waits on chrony), over the one-minute limit; it failed in the `-O0`
+        run (load 12).
+- From phase 12d, "the host compositions and `vtr_app`":
+  - [ ] `m1_uefi_idle` under a minute (67 s; two 30 s counter dumps): a 20 s
+    `dump_period` in one place, `check_idle` taking its window from two dumps'
+    `vtr.uptime_ms` (about 45 s, the claim unchanged); the GEM image's PHY-poll bound
+    follows the same period.
+  - [ ] `m1_sim_week` under a minute (68 s on linux-gcc): shrink or split it (the web
+    router fixes' self-review, 2026-12-14).
+
 ## Upkeep passes
+
+- [ ] E3: the `upkeep` pass (C7) after each batch of merges, its counts kept as a trend.
 
 One row per pass (the `upkeep` skill, step 4): the tree scanned and each scan's count.
 The trend says whether the tree drifts. Size: failures / files and functions excepted.

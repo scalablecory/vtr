@@ -204,7 +204,7 @@ two places names the second as a pointer.
 |---|---|---|
 | Classify by decision 0096 item 4; failures through `vtr::raise`; a library's domain, `domain_of` and `to_errc` beside its enum | advice | `failure_kind` holds a kind's shape at compile time |
 | One signature per operation; `Throws:` lines; README `### Errors` | advice | E9's gates |
-| `noexcept` required, expected and forbidden | advice | E9's gates: `bugprone-exception-escape`; 13h's D23 for the callback concepts |
+| `noexcept` required, expected and forbidden | advice | E9's gates: `bugprone-exception-escape`; 13j's D23 for the callback concepts |
 | No `co_await` in a handler; a retry suspends after a failure | enforced for `co_await` (the compiler); advice for the retry | |
 | `catch (...)` only at the named conversion boundaries | advice | E9's lint (R13) |
 | No `exception_ptr` held across a suspension in library code (the four-slot pool) | advice | the pool panics when exhausted |

@@ -24,7 +24,7 @@ reviews (plan/reviews/README.md): one row per report (`*.md`, or a directory's
   A prefix belongs to one report. An id is the prefix, capital letters, then a number
   (`C-NTP2`, `P9V6-16`); `SF-01` and `SF-1` are one id. The report's findings are the
   ids that lead a heading, a table row, a list item or a bold paragraph in it. The plan
-  (`plan/phase-*.md`, `plan/upkeep.md`, `plan/done/*.md`, `plan/adhoc/*.md`) cites an id in
+  (`plan/phase-*.md`, `plan/upkeep.md`, `plan/tools.md`, `plan/done/*.md`, `plan/adhoc/*.md`) cites an id in
   a checkbox item's own text (its sub-items are items of their own), in any of the forms
   `X-1`, `X-01`, `X-1 to 12`, `X-1 to X-12`, `X-1..11`, `X-7, -8`, `X-5, 7, 10`. A
   finding is fixed when a ticked item cites it and no unticked item does; open when an
@@ -110,7 +110,7 @@ def compliance_index(root):
 REVIEWS = 'plan/reviews'
 DECLARATION = re.compile(r'^Index: ids (none|`[^`]+`(?:, `[^`]+`)*)( \(not counted\))?\. '
                          r'Subject: (.+?)\.?$', re.M)
-PLAN_FILES = re.compile(r'plan/(phase-[^/]*|upkeep|done/[^/]*|adhoc/[^/]*)\.md$')
+PLAN_FILES = re.compile(r'plan/(phase-[^/]*|upkeep|tools|done/[^/]*|adhoc/[^/]*)\.md$')
 
 
 def reports(root):
