@@ -9,6 +9,7 @@
 #include <ctime>
 #include <string_view>
 #include <sys/signalfd.h>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/mdns/names.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -32,22 +33,14 @@ struct options {
 // DNS-SD, and 70000 for 4464). Mirrored in
 // platforms/web-host/linux/include/vtr/web_host/linux_options.hpp: change both.
 inline std::uint16_t parse_port(std::string_view option, std::string_view text) {
-  unsigned v = 0;
-  bool ok = !text.empty() && text.size() <= 5;
-  for (char c : text) {
-    if (c < '0' || c > '9') {
-      ok = false;
-      break;
-    }
-    v = v * 10 + static_cast<unsigned>(c - '0');
-  }
-  if (!ok || v == 0 || v > 65535) {
+  const auto value = vtr::charconv::to_integer<std::uint16_t>(text);
+  if (text.size() > 5 || !value.has_value() || *value == 0) {
     std::fprintf(stderr, "%.*s: not a port number (1 to 65535): %.*s\n",
                  static_cast<int>(option.size()), option.data(), static_cast<int>(text.size()),
                  text.data());
     std::exit(2);
   }
-  return static_cast<std::uint16_t>(v);
+  return *value;
 }
 
 inline options parse(int argc, char** argv) {

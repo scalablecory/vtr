@@ -10,6 +10,7 @@
 #include <expected>
 #include <optional>
 #include <string_view>
+#include <vtr/charconv/integer.hpp>
 
 #include <vtr/nmea/framer.hpp>
 
@@ -295,7 +296,8 @@ struct coordinate {
 namespace detail {
 constexpr bool is_digit(char c) noexcept { return c >= '0' && c <= '9'; }
 
-// Exactly `n` digits at `s[at]`.
+// Exactly `n` digits at `s[at]`: the fixed-width parts of a time or date ("hhmmss"),
+// read in place inside the field.
 constexpr bool digits(std::string_view s, std::size_t at, std::size_t n, unsigned& out) noexcept {
   if (at + n > s.size())
     return false;
@@ -311,7 +313,9 @@ constexpr bool digits(std::string_view s, std::size_t at, std::size_t n, unsigne
 } // namespace detail
 
 // A decimal number: optional '-', digits, optional '.' and digits; at least one digit,
-// at most 18 in all. No '+', spaces or exponent.
+// at most 18 in all. No '+', spaces or exponent. Read a digit at a time: the value is
+// the digits on both sides of the dot as one exact integer, which no `charconv`
+// conversion gives.
 constexpr field_value<decimal> parse_decimal(std::string_view s) noexcept {
   if (s.empty())
     return std::nullopt;
@@ -353,15 +357,12 @@ constexpr field_value<std::uint32_t> parse_uint(std::string_view s,
     return std::nullopt;
   if (s.size() > 9)
     return std::unexpected(errc::out_of_range);
-  std::uint32_t v = 0;
-  for (char c : s) {
-    if (!detail::is_digit(c))
-      return std::unexpected(errc::bad_value);
-    v = v * 10 + static_cast<std::uint32_t>(c - '0');
-  }
-  if (v > max)
+  const auto v = charconv::to_integer<std::uint32_t>(s); // nine digits always fit
+  if (!v.has_value())
+    return std::unexpected(errc::bad_value);
+  if (*v > max)
     return std::unexpected(errc::out_of_range);
-  return v;
+  return *v;
 }
 
 // An unsigned decimal integer of at most 18 digits.
@@ -370,13 +371,10 @@ constexpr field_value<std::uint64_t> parse_uint64(std::string_view s) noexcept {
     return std::nullopt;
   if (s.size() > 18)
     return std::unexpected(errc::out_of_range);
-  std::uint64_t v = 0;
-  for (char c : s) {
-    if (!detail::is_digit(c))
-      return std::unexpected(errc::bad_value);
-    v = v * 10 + static_cast<std::uint64_t>(c - '0');
-  }
-  return v;
+  const auto v = charconv::to_integer<std::uint64_t>(s); // eighteen digits always fit
+  if (!v.has_value())
+    return std::unexpected(errc::bad_value);
+  return *v;
 }
 
 // A decimal number with an optional exponent ("5.191e-09", "1.5E-8", "2e3"), kept exact:

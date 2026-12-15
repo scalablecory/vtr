@@ -642,20 +642,13 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::answer(
     fwd = rs->take_forwarded();
     content = fwd ? fwd.bytes() : body->bytes();
   }
+  // :status is exactly three digits (RFC 9113 8.3.2, RFC 9110 15): written in place.
   char digits[3] = {static_cast<char>('0' + status / 100),
                     static_cast<char>('0' + status / 10 % 10),
                     static_cast<char>('0' + status % 10)};
-  char length[20];
-  std::size_t length_size = 0;
-  {
-    std::uint64_t v = content.size();
-    char d[20];
-    do
-      d[length_size++] = static_cast<char>('0' + v % 10);
-    while (v /= 10);
-    for (std::size_t i = 0; i < length_size; ++i)
-      length[i] = d[length_size - 1 - i];
-  }
+  char length[charconv::max_integer_chars<std::uint64_t>];
+  const std::size_t length_size =
+      charconv::format_integer(static_cast<std::uint64_t>(content.size()), length);
   // Fields: content-type, server, date, content-length, an HTTP/1.1 prepared set's lines,
   // the added ones. (An HPACK prepared set goes as it is.)
   http::field f[64];

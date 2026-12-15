@@ -48,7 +48,7 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq, int* got) {
 // broken one). Lines are <core:number:the core's digit 32 times>.
 std::atomic<unsigned> console_done{0};
 void console_work(unsigned core) noexcept {
-  char digits[33];
+  char digits[33]; // one digit, the core's last, repeated: not a number's text
   for (int i = 0; i < 32; ++i)
     digits[i] = static_cast<char>('0' + core % 10);
   digits[32] = 0;

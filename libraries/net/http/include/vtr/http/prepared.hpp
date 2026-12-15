@@ -127,6 +127,7 @@ constexpr std::expected<prepared_meta, prepare_error> build_prepared(std::span<c
     m.size += s.size();
   };
   if (status != 0) {
+    // status-code is exactly 3DIGIT (RFC 9112 4): written in place.
     const char digits[3] = {static_cast<char>('0' + status / 100),
                             static_cast<char>('0' + status / 10 % 10),
                             static_cast<char>('0' + status % 10)};

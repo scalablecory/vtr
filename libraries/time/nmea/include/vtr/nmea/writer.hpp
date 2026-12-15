@@ -13,6 +13,7 @@
 #include <span>
 #include <string_view>
 #include <type_traits>
+#include <vtr/charconv/integer.hpp>
 
 #include <vtr/nmea/fields.hpp>
 #include <vtr/nmea/framer.hpp>
@@ -197,24 +198,13 @@ private:
     }
     out_[len_++] = c;
   }
-  constexpr void put_uint(std::uint64_t v) noexcept {
-    char tmp[20] = {};
-    std::size_t n = 0;
-    do {
-      tmp[n++] = static_cast<char>('0' + v % 10);
-      v /= 10;
-    } while (v != 0);
-    while (n > 0)
-      put(tmp[--n]);
-  }
-  // Exactly `n` digits (n <= 19), with leading zeros.
+  constexpr void put_uint(std::uint64_t v) noexcept { put_digits(v, 1); }
+  // `v` with at least `n` digits (1 <= n <= 19), leading zeros first; every caller's `v`
+  // has at most `n`, so the field is exactly `n` wide.
   constexpr void put_digits(std::uint64_t v, std::uint8_t n) noexcept {
-    char tmp[19] = {};
-    for (std::uint8_t i = 0; i < n; ++i) {
-      tmp[n - 1 - i] = static_cast<char>('0' + v % 10);
-      v /= 10;
-    }
-    for (std::uint8_t i = 0; i < n; ++i)
+    char tmp[charconv::max_integer_chars<std::uint64_t>] = {};
+    const std::size_t length = charconv::format_integer(v, tmp, n);
+    for (std::size_t i = 0; i < length; ++i)
       put(tmp[i]);
   }
   static constexpr std::uint64_t pow10(std::uint8_t n) noexcept {

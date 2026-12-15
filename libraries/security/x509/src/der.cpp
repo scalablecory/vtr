@@ -8,7 +8,8 @@ std::uint8_t u8(std::byte b) { return static_cast<std::uint8_t>(b); }
 
 bool is_constructed(std::uint8_t t) { return (t & tag::constructed) != 0; }
 
-// Two decimal digits at p.
+// Two decimal digits at p: UTCTime and GeneralizedTime are fixed-width fields
+// (RFC 5280 4.1.2.5.1, 4.1.2.5.2), read in place.
 int two_digits(bytes c, std::size_t p) {
   const auto a = u8(c[p]), b = u8(c[p + 1]);
   if (a < '0' || a > '9' || b < '0' || b > '9')

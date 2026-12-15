@@ -131,6 +131,7 @@ void write_duration(O& out, std::int64_t ns) noexcept {
   }
   const std::uint64_t thousandths = mag / per;
   write_unsigned(out, thousandths / 1000);
+  // The fraction is always three digits after the dot: a fixed-width field, in place.
   const auto frac = static_cast<unsigned>(thousandths % 1000);
   const char f[4] = {'.', static_cast<char>('0' + frac / 100),
                      static_cast<char>('0' + frac / 10 % 10), static_cast<char>('0' + frac % 10)};

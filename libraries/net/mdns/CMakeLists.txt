@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-mdns VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME mdns KIND portable HEADER_ONLY DEPS core dns random allocators coro time async-io pools)
+vtr_library(NAME mdns KIND portable HEADER_ONLY DEPS core dns random allocators coro time async-io pools
+  charconv)
 vtr_test(NAME mdns_test SOURCES tests/mdns_test.cpp DEPS mdns netstack executor simulation TIMEOUT 300)
 vtr_test(NAME mdns6_test SOURCES tests/mdns6_test.cpp DEPS mdns netstack executor simulation TIMEOUT 300)
 vtr_test(NAME mdns_sd_test SOURCES tests/mdns_sd_test.cpp DEPS mdns netstack executor simulation TIMEOUT 300)

@@ -381,5 +381,6 @@
   "test": "log_text_test",
   "why": "an instant before 1970 prints as midnight",
   "filter": "an instant before 1970 prints as midnight"
- }
+ },
+ {"file": "libraries/core/log/include/vtr/log/text.hpp", "from": "out.write(std::string_view(digits, charconv::format_integer(value, digits)));", "to": "out.write(std::string_view(digits, charconv::format_integer(value / 10, digits)));", "test": "log_text_test", "why": "an integer field prints every digit"}
 ]

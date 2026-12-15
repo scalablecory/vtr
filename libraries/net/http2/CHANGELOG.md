@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Content-Length read (still at most 19 digits) and the server's written with
+  `charconv`: `http2` depends on `charconv`. `:status` keeps its three in-place digits.
 - A request's head says HTTP/2 (`version_major` 2), so a handler's access log names it.
 - `connection::receive(in, in_full)` takes a frame longer than the caller's full input in
   pieces (DATA as several data events, field blocks gathered, SETTINGS entry by entry,

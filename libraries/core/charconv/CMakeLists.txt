@@ -14,12 +14,14 @@ vtr_benchmark(NAME charconv_bench SOURCES benchmarks/charconv_bench.cpp DEPS cha
 vtr_example(NAME charconv_example SOURCES examples/integer_only.cpp DEPS charconv RUN
   FOOTPRINT charconv)
 # The integer conversions link no floating-point code: an integer-only program holds none
-# of the double conversions' symbols.
+# of the double conversions' symbols. Its integers are written by the one shared writer,
+# not inlined at each call.
 if(TARGET charconv_example AND VTR_BUILD_TESTS)
   add_test(NAME charconv_integer_only_footprint COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:charconv_example>
     --forbid "charconv::to_double" --forbid "charconv::format_double"
-    --forbid "charconv::format_fixed" --forbid "charconv::detail::decimal")
+    --forbid "charconv::format_fixed" --forbid "charconv::detail::decimal"
+    --require "charconv::detail::format_decimal")
   set_tests_properties(charconv_integer_only_footprint PROPERTIES
     LABELS "footprint;build-target:charconv_example" TIMEOUT 60)
 endif()

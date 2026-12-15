@@ -13,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/hatproto/error.hpp>
 #include <vtr/hatproto/payloads.hpp>
 
@@ -112,17 +113,12 @@ public:
       ch(c);
   }
   constexpr void comma() noexcept { ch(','); }
+  // `v` in decimal with at least `min_digits` digits (1 to 20), zeros in front.
   constexpr void uint(std::uint64_t v, int min_digits = 1) noexcept {
-    char d[20];
-    int n = 0;
-    do {
-      d[n++] = static_cast<char>('0' + v % 10);
-      v /= 10;
-    } while (v != 0);
-    for (int i = n; i < min_digits; ++i)
-      ch('0');
-    while (n > 0)
-      ch(d[--n]);
+    char d[charconv::max_integer_chars<std::uint64_t>];
+    const std::size_t n = charconv::format_integer(v, d, static_cast<std::size_t>(min_digits));
+    for (std::size_t i = 0; i < n; ++i)
+      ch(d[i]);
   }
   constexpr void hex32(std::uint32_t v) noexcept {
     for (int s = 28; s >= 0; s -= 4)

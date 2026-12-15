@@ -136,6 +136,24 @@ TEST_CASE("an integer is zero-padded to its minimum digits, the sign in front") 
   CHECK_EQ(integer_text(std::int64_t{-9223372036854775807 - 1}, 20), "-09223372036854775808");
 }
 
+// An integer's text computed in constant evaluation, which takes the writer's own branch.
+struct constant_text {
+  char bytes[24]{};
+  std::size_t size = 0;
+};
+constexpr constant_text constant_integer(std::int64_t value, std::size_t min_digits) {
+  constant_text text;
+  text.size = format_integer(value, text.bytes, min_digits);
+  return text;
+}
+
+TEST_CASE("an integer formats the same in constant evaluation, padded and signed") {
+  constexpr constant_text padded = constant_integer(-7, 3);
+  constexpr constant_text plain = constant_integer(1234567890123, 1);
+  CHECK_EQ(std::string_view(padded.bytes, padded.size), "-007");
+  CHECK_EQ(std::string_view(plain.bytes, plain.size), "1234567890123");
+}
+
 TEST_CASE("an integer that does not fit writes nothing and returns 0") {
   char out[4] = {'x', 'x', 'x', 'x'};
   CHECK_EQ(format_integer(-1000, out), std::size_t{0}); // needs 5

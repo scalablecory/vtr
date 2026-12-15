@@ -18,7 +18,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
+#include <vtr/charconv/integer.hpp>
 
 #include <vtr/stability/streaming.hpp>
 #include <vtr/telemetry/counters.hpp>
@@ -72,13 +74,7 @@ private:
       out[n++] = prefix[i];
     out[n++] = '_';
     out[n++] = 'm';
-    char d[20];
-    int k = 0;
-    do
-      d[k++] = static_cast<char>('0' + m % 10);
-    while (m /= 10);
-    while (k)
-      out[n++] = d[--k];
+    n += charconv::format_integer(m, std::span<char>(out + n, 20));
     if (terms)
       for (const char c : std::string_view("_terms"))
         out[n++] = c;

@@ -47,7 +47,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md` (its number
 ## Files
 
 - `include/vtr/charconv/integer.hpp`: `to_integer` and `format_integer` (constexpr, in
-  the header).
+  the header); every `format_integer` calls one writer the compiler never inlines
+  (`detail::format_decimal`), so a program holds one copy however many places format
+  an integer (`charconv_integer_only_footprint` requires it).
 - `include/vtr/charconv/floating.hpp`: `to_double`, `format_double`, `format_fixed`.
 - `include/vtr/charconv/error.hpp`: `error`, `describe`, its error domain.
 - `include/vtr/charconv/detail/decimal.hpp`, `src/decimal.cpp`: the exact decimal (800
