@@ -21,7 +21,9 @@ takes about 11 ms.
   uncached (call it before `start_cores`) and goes through ECAM for its buses and the
   ports for others; without an MCFG (i440FX), or a window it cannot map (it warns), ports
   alone (`pci_config_qemu` on q35 with a root port, `pci_config_nomcfg_qemu` on `pc`).
-- `src/entry.cpp`: `efi_main`, the boot order, the memory provider and heap, `finish()`.
+- `src/entry.cpp`: `efi_main`, the boot order, the memory provider and heap, `finish()`,
+  `rtc_seconds()` (GetTime through the runtime services the platform keeps mapped; linked
+  only into an image that calls it).
 - `../uefi-common/src/runtime.cpp` (shared with `aarch64-uefi`): `memcpy` and the other C
   functions, coroutine frame pools, `vtr_panic_handler`, `std::terminate`.
 - `../uefi-common/src/display.cpp` (shared with `aarch64-uefi`): `display()`, the

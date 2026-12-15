@@ -3,7 +3,7 @@
 Status: experimental (0.1.0). Decisions 0025, 0036, 0059.
 
 Arm IP blocks that Arm boards share, whatever the CPU around them: the GICv2 (GIC-400)
-and its v2m MSI frame, and the PL011 UART. Header-only templates over a `regs::block`
+and its v2m MSI frame, the PL011 UART and the PL031 RTC's counter. Header-only templates over a `regs::block`
 bus: `regs::mmio_bus` on a board, `regs::sim_space` in the tests. Every address,
 interrupt and clock comes from the device tree; nothing here knows a board. The machine
 code that runs them (vectors, the cores, the doorbell) is `hal/aarch64`'s; the boards
@@ -21,7 +21,8 @@ raspi4b, virt, xlnx-zcu102).
 
 API: `vtr/arm/gicv2.hpp` (`gicv2`, `take_pending`, `decode_spi`, `msi_frame`),
 `vtr/arm/pl011.hpp` (`uart`, `baud_divisor`), `vtr/arm/pl011_stream.hpp` (`port`, its
-`stream`); each header's comments are the contract.
+`stream`), `vtr/arm/pl031.hpp` (`read_seconds`: the PL031 RTC's count, read only, or why
+not: another part, a stopped counter); each header's comments are the contract.
 
 Example: `examples/arm_example.cpp` (a PL011 line and an SGI over the models).
 
@@ -75,6 +76,8 @@ None. A `port` is its rings (512 bytes each by default) plus a few words.
 - `arm_test` drives the GIC and PL011 against register models (`tests/pl011_model.hpp`,
   written from DDI 0183, counts misuse); two ports back to back pass the shared byte
   stream contract, BREAK as end of stream, with level and edge receive interrupts.
+- `arm_pl031_test`: the PL031's count read with no write, a stopped counter and another
+  part refused; booted on `qemu-aarch64` by `hello_web_qemu` (the clock seeded from it).
 - Booted on `qemu-aarch64-kernel`: loopback, typed input and bulk transfers through the
   receive and transmit interrupts on raspi3b, raspi4b, virt and xlnx-zcu102
   (`kernel_uart_*_qemu`), and the SGI doorbell (`kernel_doorbell_*_qemu`,

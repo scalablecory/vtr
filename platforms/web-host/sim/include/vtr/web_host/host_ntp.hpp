@@ -4,9 +4,11 @@
 // its own at the environment's DNS server, keyed from its seed. With web::event_log the
 // service's events and each answer go to the log (reported_resolver.hpp; the set points the
 // part at it, report_to). The environment's `clock` and `ntp` point at the service's clock
-// and counters.
+// and counters. With the environment's `rtc` set, the clock is seeded from it as the UEFI
+// hosts seed theirs from the firmware's (rtc_seed.hpp).
 #pragma once
 
+#include <optional>
 #include <span>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/net/host_adapters.hpp>
@@ -16,6 +18,7 @@
 #include <vtr/web_host/ntp_option.hpp>
 #include <vtr/web_host/ntp_service.hpp>
 #include <vtr/web_host/reported_resolver.hpp>
+#include <vtr/web_host/rtc_seed.hpp>
 
 namespace vtr::web::sim_host {
 
@@ -41,6 +44,8 @@ public:
     }
     context.env.clock = &service_.clock();
     context.env.ntp = &service_.events();
+    if (context.env.rtc)
+      seed_ = web_host::seed_clock(service_.clock(), *context.env.rtc);
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
@@ -51,6 +56,8 @@ public:
   {
     reporter_.report_to(reports);
     service_.report_to(reports);
+    if (seed_)
+      reports.ntp_seeded(*seed_);
   }
 
   // The pool's upkeep beside the client's polls until `stop`, then the socket closed: the
@@ -82,7 +89,8 @@ private:
   net::legacy::udp_socket_source sockets_;
   resolver_type resolver_;
   [[no_unique_address]] web_host::reporter_t<resolver_type, reports_type> reporter_;
-  service_type service_; // after the resolver it refers to
+  service_type service_;                   // after the resolver it refers to
+  std::optional<web_host::rtc_seed> seed_; // how the clock was seeded; empty: no RTC
 };
 
 } // namespace vtr::web::sim_host

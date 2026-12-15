@@ -34,7 +34,7 @@
  {
   "file": "hal/arm/include/vtr/arm/pl011.hpp",
   "from": "const std::uint32_t want = (rx_full_ ? 0 : int_receive) | (more ? int_tx : 0);",
-  "to": "const std::uint32_t want = (rx_full_ ? 0 : int_receive) | int_tx;",
+  "to": "const std::uint32_t want = (rx_full_ ? 0 : int_receive) | (more || true ? int_tx : 0);",
   "test": "arm_test",
   "why": "the transmit interrupt is masked when nothing waits to be sent"
  },
@@ -131,5 +131,21 @@
   "test": "arm_test",
   "filter": "a stopped port fails what waits",
   "why": "shutdown_write on a closed handle throws state_conflict (closed)"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl031.hpp",
+  "from": "  if (rtc.template get<start>() == 0)",
+  "to": "  if (false)",
+  "test": "arm_pl031_test",
+  "filter": "a stopped counter and another part",
+  "why": "a stopped counter's value is given as the time"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl031.hpp",
+  "from": "  if ((rtc.template read<periph_id0>().raw() & 0xff) != id0 ||",
+  "to": "  if (false ||",
+  "test": "arm_pl031_test",
+  "filter": "a stopped counter and another part",
+  "why": "another part's register is read as a PL031's count"
  }
 ]

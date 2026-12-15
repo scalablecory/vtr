@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- `pl031.hpp`: the PL031 RTC's seconds counter, read only (`read_seconds`), for
+  aarch64-uefi's `rtc_seconds()`.
 - The PL011 stream throws its failures (decision 0096, phase 13j E8): `state_conflict`
   (`closed`) for a closed handle and for a write after the shutdown (which returned
   `invalid_argument`), `invalid_argument` for a read into a full lease;

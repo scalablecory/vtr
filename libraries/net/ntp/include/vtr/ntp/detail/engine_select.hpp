@@ -103,6 +103,8 @@ engine<N, Interleaved>::clock_select(instant now, std::size_t from, const observ
   switch (adj.what) {
   case adjustment::kind::stepped:
     ++stats_.steps;
+    // The combined offset was measured on the old time: what is left of it after the step.
+    sys_offset_ -= adj.step;
     for (auto& a : a_)
       if (a.used) {
         a.filter.shift(-adj.step);

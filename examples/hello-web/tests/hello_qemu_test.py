@@ -10,8 +10,8 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    the HTTPS and mDNS images: bare),
    and the image serves the next request on that connection and on a new one;
 2. GET /now: 503 with Retry-After until the image's NTP clock is set from chronyd, then
-   200 with the time within 2 s of the host's, and a Date field; GET /ntp shows the step
-   and the source;
+   200 with the time within 2 s of the host's, and a Date field; GET /ntp shows the source
+   and at most one step (the clock started at the firmware's RTC);
 3. chronyd and dnsmasq stopped: GET /now is still the time (the clock's holdover).
 
 With --https CA (hello_web_https_qemu: the image that asks for HTTPS), step 1 also GETs /,
@@ -26,10 +26,11 @@ console.
 With --display DEVICE (hello_web_qemu: hello.cpp passes web::event_log), QEMU has that
 display device (q35's `VGA,xres=W,yres=H`, AArch64's `ramfb`), and at the end, with the
 console quiet: the event log's lines are on the console (the lease, each request, the
-NTP pool's lookup, the source added and the clock's step), and QEMU's screendump (through its monitor) is the text grid
+NTP pool's lookup, the source added and the clock seeded from the RTC; a step, if any,
+under 3 s), and QEMU's screendump (through its monitor) is the text grid
 those coloured console lines draw (tools/test-runner/screen_text.py's console replay),
-pixel for pixel, its status line read back and matched to STATUS_LINE (the clock's last
-adjustment shown, not "ntp not synchronized"). --save-screen PNG
+pixel for pixel, its status line read back and matched to STATUS_LINE (the clock's offset
+under a second shown, not "ntp not synchronized"). --save-screen PNG
 (or $VTR_SAVE_SCREEN_DIR) keeps the screendump, and a copy zoomed twice beside it.
 
 usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https CA] [--mdns NAME]
@@ -60,11 +61,14 @@ READY = re.compile(r'ready: serving HTTP on http://([0-9.]+)/ at (\d+) ms since 
 MDNS_READY = r'ready: %s\.local serving HTTP at (\d+) ms since power-on'
 # The display's status line: web_host::format_status
 # (platforms/web-host/common/include/vtr/web_host/event_log.hpp): change both.
-#   The run reads it at the end, after the clock was set: the last adjustment's stratum
-#   (none just after a step), offset and age.
+#   The run reads it at the end, after the clock was set: the stratum at the last
+#   adjustment (none just after a step), the clock's offset after it, bounded under a
+#   second (chronyd on the host is the only source, so it is near zero: a step's size here
+#   is the bug of showing the adjustment, not the offset), and its age.
 STATUS_LINE = re.compile(
     r'vtr  192\.168\.100\.\d+  up \d+:[0-5]\d:[0-5]\d  requests (\d+)  '
-    r'ntp(?: stratum \d+)?  offset -?(?:\d+ ns|\d+\.\d{3} (?:us|ms|s))  synced \d+ s ago$')
+    r'ntp(?: stratum \d+)?  offset -?(?:\d{1,3} ns|\d{1,3}\.\d{3} (?:us|ms))  '
+    r'synced \d+ s ago$')
 # The event log's lines the run must have put on the console (SGR codes removed).
 LOG_LINES = [
     r' I dhcp address 192\.168\.100\.\d+, DNS server 192\.168\.100\.1$',
@@ -73,11 +77,16 @@ LOG_LINES = [
     r' E http GET /fail HTTP/1\.1 threw: 500 ',
     r' I dns  pool\.ntp\.org → 192\.168\.100\.1$',
     r' I ntp  192\.168\.100\.1 added from the pool$',
-    r' I ntp  clock stepped by -?\d+\.\d{3} (?:us|ms|s)$',
+    r' I ntp  clock seeded from the RTC: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$',
     r' W http GET /now HTTP/1\.1 503 ',
     r' I http GET /now HTTP/1\.1 200 ',
     r' I http GET /ntp HTTP/1\.1 200 ',
 ]
+# The clock starts at the firmware's RTC (UTC, QEMU's default), which counts whole seconds:
+# NTP's first adjustment is that truncation, a step under 3 s, or a slew when it is under
+# the step threshold (128 ms; the slew's line is debug, below the log's level).
+SMALL_STEP = re.compile(r' I ntp  clock stepped by -?(?:\d{1,3} ns|\d{1,3}\.\d{3} (?:us|ms)|'
+                        r'[0-2]\.\d{3} s)$')
 
 
 def get(addr, path, tls=None, fields=()):
@@ -131,10 +140,12 @@ def check_time(addr, tls):
     if fields['Date'] is None:
         return 'GET /now (%s): no Date with the clock set' % name
     status, page = get(addr, '/ntp', tls)
-    if status != 200 or 'steps 1' not in page or '\n%s:123 ' % HOST_ADDR not in page:
+    # The clock seeded from the RTC: one small step, or none (a slew set it).
+    if (status != 200 or not re.search(r'  steps [01]  ', page) or
+            '\n%s:123 ' % HOST_ADDR not in page):
         return 'GET /ntp (%s): %r' % (name, (status, page))
-    print('hello_qemu: GET /now 200 %s (%s); /ntp shows the step from %s' %
-          (body.strip(), name, HOST_ADDR))
+    print('hello_qemu: GET /now 200 %s (%s); /ntp shows the source %s, %s' %
+          (body.strip(), name, HOST_ADDR, re.search(r'steps \d+', page).group(0)))
     return None
 
 
@@ -248,6 +259,10 @@ def check_screen(out, tmp, image, display, save):
     for want in LOG_LINES:
         if not re.search(want, plain, re.MULTILINE):
             return 'no log line matching %r on the console' % want
+    steps = re.findall(r' I ntp  clock stepped by .*$', plain, re.MULTILINE)
+    for line in steps:
+        if not SMALL_STEP.search(line):
+            return 'a step that is not the RTC\'s error: %r' % line
     print('hello_qemu: the event log on the console has the %d lines wanted' % len(LOG_LINES))
     targets = [save] if save else []
     if os.environ.get('VTR_SAVE_SCREEN_DIR'):

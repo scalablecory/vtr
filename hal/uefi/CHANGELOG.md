@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `rtc.hpp`: GetTime's EFI_TIME as UTC seconds since 1970 (`unix_seconds`, `read_rtc`),
+  or why there is none (`rtc_absent`), fuzzed by `uefi_rtc_fuzz`. The component now
+  depends on `timebase` for the civil calendar.
 - `gop.hpp`: the Graphics Output Protocol's framebuffer, found before ExitBootServices,
   described for `text_grid` (decision 0108 item 28). The component now depends on
   `text-grid` for the description's types. Boot services: AllocatePages,

@@ -18,7 +18,8 @@ up the CPU, switches to its own stack and calls `vtr::platform::app_main()`.
 - `src/entry.cpp`: `efi_main`; `describe()`, which takes the UART (`stdout-path`, else the
   first PL011), the GIC and its v2m frame, the timer interrupt, PSCI's conduit, the ECAM
   window and the CPU count from the tree and refuses a tree without a GICv2; the memory
-  provider and heap; `finish()`.
+  provider and heap; `finish()`; `rtc_seconds()`, the device tree's PL031 (AAVMF's RTC)
+  mapped on first use, linked only into an image that calls it.
 - `../uefi-common/src/runtime.cpp` (shared with `x86_64-uefi`): the C functions, frame
   pools, the panic handler.
 - `../uefi-common/src/display.cpp` (shared with `x86_64-uefi`): `display()` and the
@@ -62,7 +63,7 @@ statuses); without semihosting the trap is skipped and PSCI SYSTEM_OFF ends the 
 
 ACPI boot (the tree is required), GICv3, more than eight cores (`start_cores`, decision
 0037, starts the device tree's `cpu` nodes with the PSCI enable method), EL2 entry, UEFI runtime
-services after ExitBootServices, Secure Boot; of the display, mode setting, a Blt-only
+services after ExitBootServices (the RTC is read from its PL031 instead), Secure Boot; of the display, mode setting, a Blt-only
 GOP (virtio-gpu) and a framebuffer that overlaps RAM the platform mapped cacheable
 (`unmappable`).
 

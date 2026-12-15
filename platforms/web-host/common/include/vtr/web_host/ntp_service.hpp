@@ -124,12 +124,12 @@ private:
       ++self->events_.steps;
     else
       ++self->events_.slews;
-    // The offset as the clock keeps it (the step, or the combined offset); the stratum only
-    // once the engine has a system peer again (a step clears the associations: 0).
+    // The clock's offset now (the combined offset, less the step when it stepped: about
+    // zero), not the adjustment's size, which the report carries; the stratum only once the
+    // engine has a system peer again (a step clears the associations: 0).
     if constexpr (reports_anything<Reports>)
-      self->reports_.ntp_adjusted(
-          a, a.what == ntp::adjustment::kind::stepped ? a.step : engine.system_offset(),
-          st.synchronized ? st.stratum : std::uint8_t{0});
+      self->reports_.ntp_adjusted(a, engine.system_offset(),
+                                  st.synchronized ? st.stratum : std::uint8_t{0});
   }
   static void heard(void* ctx, const ntp::association_event& e) noexcept {
     auto* self = static_cast<ntp_service*>(ctx);

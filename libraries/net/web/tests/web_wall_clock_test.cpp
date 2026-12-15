@@ -95,6 +95,39 @@ TEST_CASE("wall clock: no time after the holdover without an adjustment") {
   CHECK(clock.now().has_value());
 }
 
+TEST_CASE("wall clock: a seed starts the clock at the RTC's time, still unset until a step") {
+  raw_clock raw{.ns = 3 * s};
+  web::wall_clock clock(&raw_clock::read, &raw, leaps, 86400);
+  // The RTC's reading (a December morning, as Unix seconds), 3 s after the raw clock's zero.
+  constexpr std::int64_t rtc = 1797330030;
+  CHECK(clock.seed(rtc));
+  CHECK_EQ(clock.tai_now().seconds(), rtc + 37);
+  CHECK(!clock.now().has_value()); // a seed is not a time source
+  CHECK(!clock.unix_time().has_value());
+  // The raw clock runs on from the seed.
+  raw.ns += 2 * s;
+  CHECK_EQ(clock.tai_now().seconds(), rtc + 37 + 2);
+  // The first step corrects what is left: 0.25 s.
+  clock.adjust(step(0.25), 0.0, 2, 0);
+  const auto t = clock.now();
+  REQUIRE(t.has_value());
+  CHECK_EQ(t->unix_ns, (rtc + 2) * s + s / 4);
+  // After an adjustment a seed changes nothing.
+  CHECK(!clock.seed(rtc + 1000));
+  CHECK_EQ(clock.now()->unix_ns, (rtc + 2) * s + s / 4);
+}
+
+TEST_CASE("wall clock: a seed before the leap table's last change, or an era past it, is refused") {
+  raw_clock raw{};
+  web::wall_clock clock(&raw_clock::read, &raw, leaps, 86400);
+  CHECK(!clock.seed(epoch_unix - 1));                       // the RTC's battery ran out: 2000-01-01
+  CHECK(!clock.seed(epoch_unix + (std::int64_t{1} << 31))); // NTP's era would be misread
+  CHECK_EQ(clock.tai_now().seconds(), epoch_unix + 37);     // unchanged
+  CHECK(clock.seed(epoch_unix));
+  CHECK(clock.seed(epoch_unix + (std::int64_t{1} << 31) - 1));
+  CHECK_EQ(clock.tai_now().seconds(), epoch_unix + (std::int64_t{1} << 31) - 1 + 37);
+}
+
 namespace {
 struct service {
   std::uint32_t poll = 0;
