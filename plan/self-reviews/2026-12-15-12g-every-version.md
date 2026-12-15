@@ -142,3 +142,39 @@ run passed (22 s), so it cost nothing this time. On a device item it would have.
   changing behaviour.
 - [skill] Fork briefs for a library change end with `check_release.py COMPONENT` and
   `tools/check.py lint` on the files.
+
+## Follow-up: the two costs (always_fields, the h2 frame pool)
+
+Done after the merge, in commits `0348fb9a`, `2b7026b6` and `32eef4bf`.
+
+**The fix for always_fields.** It became the handler's `always_fields()` member
+(`http::fielded_handler`), read under `if constexpr`.
+- `footprint.py diff --symbols --same --base 9605ec85^1 hello_web` gave +0, 0 names
+  differ. The proof took about 20 s once the base had been built.
+- This is the design I should have chosen first. A handler concept is the pattern
+  `dated_handler` had already set, one file away.
+
+**The h2 frame pool.** About 40 minutes of work.
+- 16 frames instead of 64; hello_web_https is 789,504 bytes smaller.
+- A dry pool now makes a connection wait (`http2_pool_test`).
+- Measured peaks are checked in tests: the twin's 2, and curl's 3 from the Linux host's
+  exit line.
+
+**Rework.**
+- A pool test's second client shared the fixture's two-buffer client pool, so it failed
+  at once. One rerun.
+- Two mutation entries were wrong.
+  - One deleted a parameter's only use, so it was INVALID. The rule already says to
+    write `(void)name;`, and I missed it again.
+  - One disabled the wait's deadline and made the pause spin. A mutant has to keep the
+    bound finite, not remove it: `idle_timeout * 720` was killed, while `|| false` hung.
+  - Each cost a mutate round of 2 to 5 minutes, and one round timed out.
+- I also found an old http entry whose `why` says it survives but which had no
+  `expect` field. Fixed.
+
+**Recommendations.**
+- [rule] A mutant of a loop's exit condition keeps the loop suspending. Disabling a
+  deadline whose pause is `min(next, deadline)` turns the pause into a spin, which
+  `mutate.py` reports as INVALID (a hang) rather than killed.
+- [script] `mutate.py --check-spec` could flag an entry whose `why` contains
+  "survives" but has no `expect`.
