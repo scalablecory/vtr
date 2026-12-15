@@ -5,7 +5,10 @@ are listed in prose under "Mutations not in mutations.json" below: they have not
 written as `tools/mutate.py` specs.
 
 Vectors are in `tests/vectors/`: the CAVP `.rsp` files as published and Wycheproof JSON
-converted with `tools/crypto-vectors/wycheproof.py`.
+converted with `tools/crypto-vectors/wycheproof.py`. The CAVP files are NIST's, in the
+public domain. The `wycheproof_*` files are derived from Project Wycheproof (now
+C2SP/wycheproof), licensed under the Apache License 2.0: its text is
+`tests/vectors/LICENSE-wycheproof`, and the conversion is the only change.
 
 ## crypto_hash_test
 

@@ -15,7 +15,11 @@ committed so the board can be opened and reviewed without running anything.
   - `board.py`: the board, built with KiCad's `pcbnew` module.
 - `gpsdo-hat.kicad_sym` and `gpsdo-hat.pretty/` are the project's own libraries. Every
   symbol and footprint the board uses is in them: copies of KiCad's, and the ones drawn
-  for this project. So the project opens without KiCad's global library tables.
+  for this project. So the project opens without KiCad's global library tables. The
+  copies come from the KiCad symbol and footprint libraries (the KiCad library
+  contributors), licensed under CC-BY-SA 4.0 with KiCad's design exception; the license
+  is `LICENSE-kicad-libraries.md`, and the copied entries keep their library names and
+  generator fields.
 
 ## KiCad
 KiCad 10 from Flathub, installed for the user (decision D6):

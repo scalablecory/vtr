@@ -1,6 +1,6 @@
 # 08: Documentation and planning system as an agent's map
 
-Read-only audit of `/home/cory/.worktrees/vtr/agent-workability`. Base commit 730e3108; during the audit HEAD moved to a1c940ab, which only adds `plan/adhoc/agent-workability.md` and its index row. Nothing was built, configured or run from the tree's tools. Scripts are in `/tmp/claude-1000/s/743111708365/scratchpad/s/` (`links.py`, `paths2.py`, `anchors.py`, `comps.py`, `dec.py`, `dec2.py`, `ver.py`, `readme.py`, `plan.py`, `partial.py`, `matrix.py`, `growth.sh`).
+Read-only audit of the `agent-workability` worktree. Base commit 730e3108; during the audit HEAD moved to a1c940ab, which only adds `plan/adhoc/agent-workability.md` and its index row. Nothing was built, configured or run from the tree's tools. Scripts are in `/tmp/claude-1000/s/743111708365/scratchpad/s/` (`links.py`, `paths2.py`, `anchors.py`, `comps.py`, `dec.py`, `dec2.py`, `ver.py`, `readme.py`, `plan.py`, `partial.py`, `matrix.py`, `growth.sh`).
 
 ## Coverage
 

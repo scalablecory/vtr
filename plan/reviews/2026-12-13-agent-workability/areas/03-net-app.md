@@ -1,6 +1,6 @@
 # net application protocols (http, http2, quic, dns, mdns, dhcp, dhcp6, ntp): agent-workability notes
 
-Checkout `/home/cory/.worktrees/vtr/agent-workability` at 730e3108. Paths below are relative
+Checkout the `agent-workability` worktree at 730e3108. Paths below are relative
 to `libraries/net/` unless they start with another top-level directory. Nothing was built
 or run; every count is from `rg`/`awk` over the tree.
 
