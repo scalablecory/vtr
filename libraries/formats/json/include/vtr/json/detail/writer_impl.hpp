@@ -241,8 +241,8 @@ void basic_writer<Sink, Options>::value(double d) noexcept {
     after_value();
     return;
   }
-  char text[max_double_chars];
-  const std::size_t length = format_double(d, text);
+  char text[charconv::max_double_chars];
+  const std::size_t length = charconv::format_double(d, text);
   write_scalar(std::string_view(text, length));
 }
 

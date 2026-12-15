@@ -1,34 +1,26 @@
-// JSON numbers (RFC 8259 6) to and from C++ arithmetic types, exactly.
+// JSON numbers (RFC 8259 6) to C++ arithmetic types, exactly.
 //
-// The reader hands a number token over as its text; these turn that text into a value:
+// The reader hands a number token over as its text; these check RFC 8259 6's grammar (no
+// leading zeros, no `+`, no `inf`, `nan` or hex) and have `charconv` convert the value:
 // - `to_integer<T>`: the integer grammar alone (`-?(0|[1-9][0-9]*)`), exact, any width
 //   and signedness. A fraction or exponent is `not_integer`, even when the value is whole
 //   ("1.0", "1e2"); a value outside `T` is `out_of_range` (decision 0108 item 5).
-// - `to_double`: correctly rounded (round to nearest, ties to even) for any number of
-//   digits and any exponent. A magnitude over the largest double is `out_of_range` (JSON
-//   has no infinities); one under the smallest subnormal rounds to a signed zero.
-// - `format_double`: the shortest text that reads back to the same double, formatted as
-//   `std::to_chars(char*, char*, double)` formats it (fixed or scientific, whichever is
-//   shorter; fixed on a tie; "1e+22", "5e-324", "-0"). The caller refuses NaN and
-//   infinities first (the writer does).
-// Both conversions of doubles are exact big-decimal arithmetic in `src/` (decision 0109):
-// freestanding, no tables, a short path for the common cases, and they use stack, not
-// heap (see the README's "Limits and frames").
+// - `to_double`: correctly rounded (`charconv::to_double`). A magnitude over the largest
+//   double is `out_of_range` (JSON has no infinities); one under the smallest subnormal
+//   rounds to a signed zero.
+// The writer writes a double with `charconv::format_double`.
 #pragma once
 
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <limits>
-#include <span>
 #include <string_view>
+#include <type_traits>
+#include <vtr/charconv/floating.hpp>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/json/error.hpp>
 
 namespace vtr::json {
-
-// The longest text `format_double` writes: a sign, 17 digits, a point and "e-308".
-inline constexpr std::size_t max_double_chars = 24;
 
 namespace detail {
 
@@ -83,49 +75,35 @@ constexpr number_extent scan_number(std::string_view text) noexcept {
 // `text` (a whole number token, nothing around it) as a `T`. `invalid_number` when the
 // text is not RFC 8259 6's grammar, `not_integer` when it has a fraction or exponent,
 // `out_of_range` when the value does not fit `T`. "-0" is 0 for every `T`.
-template <std::integral T>
-  requires(!std::same_as<T, bool>)
+template <charconv::integer T>
 constexpr std::expected<T, error> to_integer(std::string_view text) noexcept {
   const detail::number_extent extent = detail::scan_number(text);
   if (extent.end != text.size() || text.empty())
     return std::unexpected(error::invalid_number);
   if (extent.integer_end != extent.end)
     return std::unexpected(error::not_integer);
-  const bool negative = text[0] == '-';
-  std::uint64_t magnitude = 0;
-  for (std::size_t i = negative ? 1 : 0; i < text.size(); ++i) {
-    const auto digit = static_cast<std::uint64_t>(text[i] - '0');
-    if (magnitude > (std::numeric_limits<std::uint64_t>::max() - digit) / 10)
-      return std::unexpected(error::out_of_range);
-    magnitude = magnitude * 10 + digit;
-  }
-  if (!negative) {
-    if (magnitude > static_cast<std::uint64_t>(std::numeric_limits<T>::max()))
-      return std::unexpected(error::out_of_range);
-    return static_cast<T>(magnitude);
-  }
-  if (magnitude == 0)
-    return T{0};
   if constexpr (std::is_unsigned_v<T>) {
-    return std::unexpected(error::out_of_range);
-  } else {
-    // -min() as an unsigned magnitude, computed without overflowing T.
-    const std::uint64_t limit =
-        static_cast<std::uint64_t>(-(std::numeric_limits<T>::min() + 1)) + 1;
-    if (magnitude > limit)
-      return std::unexpected(error::out_of_range);
-    return static_cast<T>(-static_cast<T>(magnitude - 1) - 1);
+    if (text[0] == '-') // the grammar's only negative zero is "-0"
+      return text.size() == 2 && text[1] == '0' ? std::expected<T, error>(T{0})
+                                                : std::unexpected(error::out_of_range);
   }
+  const std::expected<T, charconv::error> value = charconv::to_integer<T>(text);
+  if (!value.has_value()) // the grammar is checked: only the range is left
+    return std::unexpected(error::out_of_range);
+  return *value;
 }
 
 // `text` (a whole number token) as the nearest double, ties to even. `invalid_number`
 // when the text is not RFC 8259 6's grammar; `out_of_range` when its magnitude rounds
 // past the largest finite double.
-[[nodiscard]] std::expected<double, error> to_double(std::string_view text) noexcept;
-
-// Writes the shortest text that `to_double` reads back as `value`, in `std::to_chars`'s
-// form, to the start of `out`; returns its length. Precondition: `value` is finite
-// (panics otherwise).
-std::size_t format_double(double value, std::span<char, max_double_chars> out) noexcept;
+[[nodiscard]] inline std::expected<double, error> to_double(std::string_view text) noexcept {
+  const detail::number_extent extent = detail::scan_number(text);
+  if (extent.end == 0 || extent.end != text.size())
+    return std::unexpected(error::invalid_number);
+  const std::expected<double, charconv::error> value = charconv::to_double(text);
+  if (!value.has_value()) // the grammar is checked: only the range is left
+    return std::unexpected(error::out_of_range);
+  return *value;
+}
 
 } // namespace vtr::json

@@ -1,0 +1,132 @@
+# charconv
+
+Status: experimental (0.1.0). Decision 0109 (item 6, the number conversions).
+
+Names: target `vtr::charconv`, include `<vtr/charconv/...>`, namespace `vtr::charconv`.
+
+Numbers to and from decimal text, exactly, for every component that reads or writes one:
+integers of every width and doubles. Portable and freestanding (it needs only `core`),
+with no tables and no heap. The hosted `std::from_chars` and `std::to_chars` for doubles
+are not in an image, which is why this exists. It is not a locale-aware or `printf`-style
+formatter, and it reads no other base.
+
+- Integers of every standard width to and from decimal text, exact, a value outside the
+  type an `out_of_range` value.
+- Text to double, correctly rounded (ties to even) for any number of digits and any
+  exponent.
+- Double to its shortest text that reads back, in `std::to_chars`'s layout.
+
+API: `vtr/charconv/integer.hpp` (`to_integer`, the `integer` concept),
+`vtr/charconv/floating.hpp` (`to_double`, `format_double`, `max_double_chars`),
+`vtr/charconv/error.hpp` (`error`, `describe`).
+
+```cpp
+namespace cc = vtr::charconv;
+const auto port = cc::to_integer<std::uint16_t>("8080");  // std::expected: invalid, out_of_range
+const auto x = cc::to_double("0.1");                       // the double nearest 0.1
+char out[cc::max_double_chars];
+const std::size_t n = cc::format_double(*x, out);          // "0.1"
+```
+
+Untrusted input: number text from any peer (a header field, a JSON body, a sentence);
+fuzzed by `charconv_fuzz`.
+Footprint gate: none yet.
+
+## Files
+
+- `include/vtr/charconv/integer.hpp`: `to_integer` (constexpr, in the header).
+- `include/vtr/charconv/floating.hpp`: `to_double`, `format_double`.
+- `include/vtr/charconv/error.hpp`: `error`, `describe`, its error domain.
+- `include/vtr/charconv/detail/decimal.hpp`, `src/decimal.cpp`: the exact decimal (800
+  digits) the double conversions use; not part of the API.
+- `src/to_double.cpp`: reading a double: the grammar, the short path, the first attempt
+  at 60 digits, and the exact one when the first is too close to a half to call.
+- `src/format_double.cpp`: writing a double: whole numbers, shortest digits, layout.
+
+## Ownership, cancellation, allocation
+
+Nothing is owned: every function reads the caller's text or writes the caller's buffer
+and returns. Nothing allocates, nothing suspends, there is nothing to cancel; every
+function may be called from any context, an interrupt handler included (they touch no
+shared state).
+
+### Errors
+
+Nothing throws. `to_integer` and `to_double` return `std::expected<T, error>`: `invalid`
+for a text outside the grammar, `out_of_range` for a value the type cannot hold. Both
+are values because number text comes from peers at line rate (decision 0096 item 4).
+`format_double` given a NaN or an infinity panics (`VTR_ASSERT`): the caller's bug.
+`domain_of` and `to_errc` let a caller raise a code as a vtr failure; no conversion
+boundary.
+
+## Limits and frames
+
+- Integers: up to 64 bits; any number of digits (leading zeros do not count).
+- Doubles read: the counts of leading zeros and digits saturate at 10^8, and the exponent
+  stops growing once it reaches 10^8 (so it saturates somewhere from 10^8 to just under
+  10^9); a number whose counts reach that is over 100 MB of text, and any such exponent
+  is already out of range or zero.
+- Stack: `to_double` up to 0.9 KiB (one 820-byte decimal), `format_double` up to 2.5
+  KiB (three), on the caller's stack.
+- No coroutines, no frames.
+
+## Known hazards
+
+- **The slowest numbers are a hundred times slower than the usual ones.** A double
+  near the ends of the range takes the decimal path: up to about 4.4 µs to read
+  ("8e294", the slowest of every `dEn` from 1e280 to 9e308 and 1e-324 to 9e-290, under
+  the lock at load 1.9) and up to 30 µs to write, against 26 to 500 ns for ordinary ones
+  (see "Benchmarks"). A text that agrees with a midpoint between doubles to about 54
+  digits reads twice (about 8 µs for 800 digits) but is long. So a peer's text costs at
+  most about 0.9 µs per byte: a caller that reads doubles from a peer bounds the text it
+  accepts.
+
+## Not supported
+
+- Bases other than 10, hexadecimal floating point, `inf` and `nan` as text, a leading
+  `+`, digit separators, locales: `invalid`.
+- Integers wider than 64 bits, `bool` and the character types: refused at compile time
+  (the `integer` concept).
+- `float` and `long double`: a `float` converts through `double` (exact for a `float`
+  read from its shortest text, not always shortest when written).
+
+## Verification
+
+- `charconv_test` (16 cases): integer limits and grammar, the double grammar, ties, 50
+  midpoints read at, cut short of and one unit off in up to 800 digits, powers of two,
+  and 200,000 random doubles and texts, against libstdc++'s `std::to_chars` and glibc's
+  `strtod`.
+- `charconv_fuzz`: texts against an independent grammar, strtod, strtoll and strtoull;
+  doubles' bits written as `std::to_chars` writes them and read back.
+- Mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+2026-12-15, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads), linux-clang (clang 20,
+optimized), not pinned, under the measurement lock (1-minute load 0.99 to 2.26), when
+the code was `json`'s; `tools/bench/collect.py --runs 5 json_bench`, fastest median of
+five:
+
+| Benchmark | ns/op |
+|---|---|
+| `to_integer<int64_t>` "1234567" | 6.4 |
+| `to_double` "12.25" (short path) | 26.0 |
+| `to_double` "0.12345678901234567890" (exact path) | 331.3 |
+| `to_double` "2.2250738585072011e-308" (decimal path, smallest normal) * | 3,875 |
+| `to_double` "8e307" (decimal path, near the top) * | 2,177 |
+| `to_double` "1e-323" (decimal path, subnormal) * | 3,707 |
+| glibc `strtod` "0.12345678901234567890", for scale | 170.5 |
+| `format_double` 1234.0 (whole number) | 26.2 |
+| `format_double` 12.25 | 106.2 |
+| `format_double` 0.1 | 505.7 |
+| `format_double` 1.7976931348623157e308 (largest) | 20,751 |
+| `format_double` 4.9406564584124654e-324 (smallest) | 30,279 |
+| libstdc++ `std::to_chars` 0.1, for scale | 81.3 |
+
+\* Taken later the same day with the 60-digit first attempt, under the lock at a
+1-minute load of 1.92 to 4.58.
+
+The decimal paths shift a decimal by powers of two: correct for every input, and two to
+six times slower than glibc and libstdc++ on ordinary numbers. Reading tries 60 digits
+first and needs all 800 only for a text that agrees with a midpoint between two doubles
+to about 54 significant digits.

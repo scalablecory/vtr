@@ -1,7 +1,8 @@
 // Fuzzes the number conversions two ways:
 // - the input as a number's text: `to_double` agrees with glibc's strtod (correctly
-//   rounded) on every text RFC 8259 6's grammar accepts and refuses every other text, and
-//   `to_integer` with strtoll / strtoull where it succeeds;
+//   rounded) on every text floating.hpp's grammar accepts and refuses every other text,
+//   and `to_integer` with strtoll / strtoull where it succeeds, refusing a text with a
+//   byte that is not a digit (after a leading `-` for a signed type);
 // - the first eight bytes as a double's bits: `format_double` writes what std::to_chars
 //   writes, within `max_double_chars`, and `to_double` reads it back to the same bits.
 // Nothing here throws: the conversions return values.
@@ -14,9 +15,10 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/json/number.hpp>
+#include <vtr/charconv/floating.hpp>
+#include <vtr/charconv/integer.hpp>
 
-using namespace vtr::json;
+using namespace vtr::charconv;
 
 namespace {
 
@@ -25,28 +27,69 @@ void check(bool ok) {
     __builtin_trap();
 }
 
-void check_text(std::string_view text) {
-  const auto extent = vtr::json::detail::scan_number(text);
-  const bool valid = !text.empty() && extent.end == text.size();
-  const auto d = to_double(text);
-  if (!valid) {
-    check(!d.has_value() && d.error() == error::invalid_number);
-    check(to_integer<std::int64_t>(text).error() == error::invalid_number);
-    return;
+bool digit(char c) { return c >= '0' && c <= '9'; }
+
+// The double grammar, written apart from to_double.cpp's scanner:
+// `-?(D+(\.D*)?|\.D+)([eE][+-]?D+)?`.
+bool double_grammar(std::string_view s) {
+  std::size_t i = 0;
+  if (i < s.size() && s[i] == '-')
+    ++i;
+  bool any = false;
+  for (; i < s.size() && digit(s[i]); ++i)
+    any = true;
+  if (i < s.size() && s[i] == '.')
+    for (++i; i < s.size() && digit(s[i]); ++i)
+      any = true;
+  if (!any)
+    return false;
+  if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) {
+    ++i;
+    if (i < s.size() && (s[i] == '+' || s[i] == '-'))
+      ++i;
+    if (i == s.size() || !digit(s[i]))
+      return false;
+    while (i < s.size() && digit(s[i]))
+      ++i;
   }
+  return i == s.size();
+}
+
+// Digits only, after a `-` when `sign` allows one.
+bool integer_grammar(std::string_view s, bool sign) {
+  if (sign && !s.empty() && s[0] == '-')
+    s.remove_prefix(1);
+  if (s.empty())
+    return false;
+  for (const char c : s)
+    if (!digit(c))
+      return false;
+  return true;
+}
+
+void check_text(std::string_view text) {
+  const auto d = to_double(text);
   const std::string copy(text);
-  const double reference = std::strtod(copy.c_str(), nullptr);
-  if (d.has_value())
-    check(std::bit_cast<std::uint64_t>(*d) == std::bit_cast<std::uint64_t>(reference));
-  else
-    check(d.error() == error::out_of_range && reference - reference != 0);
+  if (!double_grammar(text)) {
+    check(!d.has_value() && d.error() == error::invalid);
+  } else {
+    const double reference = std::strtod(copy.c_str(), nullptr);
+    if (d.has_value())
+      check(std::bit_cast<std::uint64_t>(*d) == std::bit_cast<std::uint64_t>(reference));
+    else
+      check(d.error() == error::out_of_range && reference - reference != 0);
+  }
   const auto i = to_integer<std::int64_t>(text);
+  check(i.has_value() ||
+        i.error() == (integer_grammar(text, true) ? error::out_of_range : error::invalid));
   if (i.has_value()) {
     errno = 0;
     check(std::strtoll(copy.c_str(), nullptr, 10) == *i && errno == 0);
   }
   const auto u = to_integer<std::uint64_t>(text);
-  if (u.has_value() && text[0] != '-') {
+  check(u.has_value() ||
+        u.error() == (integer_grammar(text, false) ? error::out_of_range : error::invalid));
+  if (u.has_value()) {
     errno = 0;
     check(std::strtoull(copy.c_str(), nullptr, 10) == *u && errno == 0);
   }

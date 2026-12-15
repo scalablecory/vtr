@@ -1,4 +1,4 @@
-// `to_double`: a JSON number's text as the nearest double (number.hpp).
+// `to_double`: a number's text as the nearest double (floating.hpp).
 //
 // Short path (Clinger 1990): at most 19 significant digits whose integer is at most 2^53,
 // and a decimal exponent within the exactly representable powers of ten (10^0 to 10^22):
@@ -12,11 +12,43 @@
 // undecided agrees with a midpoint between two doubles to about 54 significant digits.
 #include <bit>
 #include <cstring>
-#include <vtr/json/detail/decimal.hpp>
-#include <vtr/json/number.hpp>
+#include <vtr/charconv/detail/decimal.hpp>
+#include <vtr/charconv/floating.hpp>
 
-namespace vtr::json {
+namespace vtr::charconv {
 namespace {
+
+constexpr bool is_digit(char c) noexcept { return c >= '0' && c <= '9'; }
+
+// Whether `text` is the whole of floating.hpp's grammar:
+// `-?(D+(\.D*)?|\.D+)([eE][+-]?D+)?`.
+bool valid_text(std::string_view text) noexcept {
+  std::size_t at = 0;
+  const std::size_t size = text.size();
+  const auto digits = [&] { // how many, from `at`
+    const std::size_t start = at;
+    while (at < size && is_digit(text[at]))
+      ++at;
+    return at - start;
+  };
+  if (at < size && text[at] == '-')
+    ++at;
+  std::size_t mantissa_digits = digits();
+  if (at < size && text[at] == '.') {
+    ++at;
+    mantissa_digits += digits();
+  }
+  if (mantissa_digits == 0)
+    return false;
+  if (at < size && (text[at] == 'e' || text[at] == 'E')) {
+    ++at;
+    if (at < size && (text[at] == '+' || text[at] == '-'))
+      ++at;
+    if (digits() == 0)
+      return false;
+  }
+  return at == size;
+}
 
 // IEEE 754 binary64.
 constexpr int mantissa_bits = 52;
@@ -87,7 +119,7 @@ parsed read_digits(std::string_view text, detail::decimal& dec) noexcept {
       dec.dp = view.significant_digits;
       continue;
     }
-    if (!detail::is_digit(c))
+    if (!is_digit(c))
       break;
     if (saw_point && fraction_digits < exponent_clamp)
       ++fraction_digits;
@@ -211,9 +243,8 @@ bits_outcome to_bits(detail::decimal& dec, std::uint64_t& out_bits) noexcept {
 } // namespace
 
 std::expected<double, error> to_double(std::string_view text) noexcept {
-  const detail::number_extent extent = detail::scan_number(text);
-  if (extent.end == 0 || extent.end != text.size())
-    return std::unexpected(error::invalid_number);
+  if (!valid_text(text))
+    return std::unexpected(error::invalid);
   detail::decimal dec;
   dec.limit = first_attempt_digits;
   const parsed p = read_digits(text, dec);
@@ -236,4 +267,4 @@ std::expected<double, error> to_double(std::string_view text) noexcept {
   return from_bits(bits);
 }
 
-} // namespace vtr::json
+} // namespace vtr::charconv

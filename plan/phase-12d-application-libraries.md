@@ -34,20 +34,20 @@ are the first application that uses phase 12's storage.
   - [ ] JSONTestSuite's files run as they are, from a checkout outside the tree, with
         the results compared with `json_conformance_test`'s cases (the tests here are
         written from the files' names).
-  - [ ] A double near the ends of the range or subnormal takes up to 4.4 µs to read
-        (about 0.9 µs a byte, "8e294") and 21 to 31 µs to write (README, "Known
-        hazards"): a faster path (Eisel-Lemire before the decimal, Ryu-style shortest
-        digits) if a peer's body of such numbers matters.
 - [ ] `charconv` (the owner, 2026-12-15): number to and from text as one generic,
       freestanding library, libraries/core/charconv (`vtr::charconv`), so no component
       writes its own. The hosted `std::to_chars`/`std::from_chars` for floating point are
       not in an image, which is why `json` carries its own.
-  - [ ] The move, after the JSR fixes land: `json`'s `to_integer`, `to_double`,
+  - [x] The move, after the JSR fixes land: `json`'s `to_integer`, `to_double`,
         `format_double` and the big decimal (`detail/decimal.hpp`, `src/to_double.cpp`,
         `src/format_double.cpp`) with their tests, fuzz target, benchmark cases, mutation
-        entries and the open speed item above, as a pure move in its own commit. `json`
+        entries and the open speed item below, as a pure move in its own commit. `json`
         keeps only its number grammar (no leading zeros, no `+`, no `inf`, `nan` or hex)
         and calls `charconv` for the value.
+  - [ ] A double near the ends of the range or subnormal takes up to 4.4 µs to read
+        (about 0.9 µs a byte, "8e294") and 21 to 31 µs to write (`charconv`'s README,
+        "Known hazards"): a faster path (Eisel-Lemire before the decimal, Ryu-style
+        shortest digits) if a peer's body of such numbers matters.
   - [ ] The API: integers of every width to and from decimal text (range errors as
         values); text to double, correctly rounded; double to its shortest round-trip
         text; double to fixed precision (a given number of fraction digits, correctly

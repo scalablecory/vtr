@@ -4,7 +4,8 @@
 - Date: 2026-12-15
 - Phase: 12d
 - Governs: `libraries/formats/`, `libraries/formats/json/`, `libraries/formats/README.md`,
-  `research/protocols/compliance/rfc8259.md`, `research/protocols/compliance/rfc6901.md`
+  `research/protocols/compliance/rfc8259.md`, `research/protocols/compliance/rfc6901.md`,
+  `libraries/core/charconv/`
 
 ## Context
 

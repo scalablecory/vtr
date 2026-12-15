@@ -1,8 +1,8 @@
 // The exact decimal's arithmetic: shifts by powers of two and rounding (decimal.hpp).
 #include <cstring>
-#include <vtr/json/detail/decimal.hpp>
+#include <vtr/charconv/detail/decimal.hpp>
 
-namespace vtr::json::detail {
+namespace vtr::charconv::detail {
 
 void decimal::trim() noexcept {
   while (nd > 0 && digits[nd - 1] == 0)
@@ -167,4 +167,4 @@ void decimal::round(int n) noexcept {
     round_down(n);
 }
 
-} // namespace vtr::json::detail
+} // namespace vtr::charconv::detail

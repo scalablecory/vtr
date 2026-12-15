@@ -6,8 +6,8 @@ Names: target `vtr::json`, include `<vtr/json/...>`, namespace `vtr::json`.
 
 JSON (RFC 8259) read and written in document order, with no document tree and no
 allocation: a pull reader over a text in caller memory and a writer into a caller's
-sink, with exact numbers. Portable and freestanding (it needs only `core`), and useful
-without HTTP; `web`'s JSON binding is built on it. It is not a DOM, a schema validator
+sink, with exact numbers. Portable and freestanding (it needs only `core`, and
+`charconv` for the numbers' values), and useful without HTTP; `web`'s JSON binding is built on it. It is not a DOM, a schema validator
 or a JSON Pointer evaluator.
 
 - One token per `next()`: begin and end of objects and arrays, member names, strings,
@@ -22,12 +22,13 @@ or a JSON Pointer evaluator.
 - A writer that places commas, colons and brackets, escapes strings, refuses ill-formed
   UTF-8 and non-finite numbers, and reports a full sink, all as values.
 - Integers exact to 64 bits in any integer type; doubles read correctly rounded and
-  written as the shortest text that reads back.
+  written as the shortest text that reads back (`charconv` converts, after RFC 8259's
+  number grammar is checked here).
 
 API: `vtr/json/reader.hpp` (`basic_reader`, `reader`, `reader_options`, `token`,
 `path_element`), `vtr/json/writer.hpp` (`basic_writer`, `writer`, `writer_options`,
-`sink`, `buffer_sink`), `vtr/json/number.hpp` (`to_integer`, `to_double`,
-`format_double`, `max_double_chars`), `vtr/json/string.hpp` (`unescape`, `raw_equals`),
+`sink`, `buffer_sink`), `vtr/json/number.hpp` (`to_integer`, `to_double`),
+`vtr/json/string.hpp` (`unescape`, `raw_equals`),
 `vtr/json/pointer.hpp` (`format_pointer`), `vtr/json/error.hpp` (`error`, `describe`).
 
 ```cpp
@@ -48,8 +49,8 @@ order, an unknown member skipped and a bad one named by its pointer; a response 
 Standards: RFC 8259 (JSON); RFC 6901 (JSON Pointer, writing only); Unicode 15.0 section
 3.9 (UTF-8 well-formedness, Table 3-7).
 
-Untrusted input: JSON text and number text from any peer; fuzzed by `json_read_fuzz`
-and `json_number_fuzz`.
+Untrusted input: JSON text from any peer; fuzzed by `json_read_fuzz` (number text
+alone by `charconv_fuzz`).
 Footprint gate: `json_footprint`.
 Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc6901.md`.
 
@@ -74,17 +75,12 @@ the writer takes the response lease's payload as a `buffer_sink`; `failure()` is
   `buffer_sink`.
 - `include/vtr/json/detail/writer_impl.hpp`: the writer's template bodies and string
   escapes.
-- `include/vtr/json/number.hpp`: `to_integer` (in the header, constexpr), `to_double`,
-  `format_double`, and the number grammar's scanner.
+- `include/vtr/json/number.hpp`: the number grammar's scanner, and `to_integer` and
+  `to_double`, which check it and call `charconv`.
 - `include/vtr/json/string.hpp`: escape parsing, `unescape` and `raw_equals`.
 - `include/vtr/json/pointer.hpp`: `format_pointer`.
 - `include/vtr/json/error.hpp`: `error`, `describe`, its error domain.
 - `include/vtr/json/detail/utf8.hpp`: UTF-8 well-formedness and encoding.
-- `include/vtr/json/detail/decimal.hpp`, `src/decimal.cpp`: the exact decimal (800
-  digits) both double conversions use; not part of the API.
-- `src/to_double.cpp`: reading a double: the short path, the first attempt at 60 digits,
-  and the exact one when the first is too close to a half to call.
-- `src/format_double.cpp`: writing a double: whole numbers, shortest digits, layout.
 - `src/pointer.cpp`: `format_pointer`.
 
 ## Ownership, cancellation, allocation
@@ -110,8 +106,7 @@ at line rate (decision 0096 item 4) or the outcome is the caller's to map:
   nothing more is written, and the calls go on being checked.
 Misuse that is the caller's bug panics (`VTR_ASSERT`): a writer call out of structure
 (a value with no member name, a member name in an array, a wrong or extra close, a
-second top-level value, nesting past `max_depth`) and `format_double` given a NaN or an
-infinity. `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr failure
+second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr failure
 (a configuration file it cannot start without); no conversion boundary.
 
 ## Limits and frames
@@ -121,24 +116,16 @@ infinity. `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr
   64-bit targets, 12 on 32-bit ones). `sizeof(reader)` is at
   most 96 bytes on x86-64 (checked by `json_reader_test`).
 - Texts and strings: no limit but the caller's buffers; offsets are `std::size_t`.
-- Numbers: the counts of leading zeros and digits saturate at 10^8, and the exponent
-  stops growing once it reaches 10^8 (so it saturates somewhere from 10^8 to just under
-  10^9); a number whose counts reach that is over 100 MB of text, and any such exponent
-  is already out of range or zero.
-- Stack: `to_double` up to 0.9 KiB (one 820-byte decimal), `format_double` up to 2.5
-  KiB (three), on the caller's stack; the reader and writer under 100 bytes besides
-  themselves.
+- Numbers: `charconv`'s limits (its README's "Limits and frames").
+- Stack: the reader and writer under 100 bytes besides themselves; a number read or
+  written takes `charconv`'s stack (up to 2.5 KiB to write a double).
 - No coroutines, no frames.
 
 ## Known hazards
 
-- **The slowest numbers are a hundred times slower than the usual ones.** A double
-  near the ends of the range takes the decimal path: up to about 4.4 µs to read
-  ("8e294", the slowest of every `dEn` from 1e280 to 9e308 and 1e-324 to 9e-290, under
-  the lock at load 1.9) and up to 30 µs to write, against 26 to 500 ns for ordinary ones
-  (see "Benchmarks"). A text that agrees with a midpoint between doubles to about 54
-  digits reads twice (about 8 µs for 800 digits) but is long. So a peer's body costs
-  at most about 0.9 µs per byte against about 3 ns for ordinary JSON: a 64 KiB body of
+- **The slowest numbers are a hundred times slower than the usual ones** (`charconv`'s
+  README, "Known hazards"): a peer's body of doubles near the ends of the range costs
+  up to about 0.9 µs per byte against about 3 ns for ordinary JSON, a 64 KiB body of
   "8e294" about 50 ms of one core (of "8e307", measured: 24 ms). A route that reads
   doubles from a peer bounds it by the body size it accepts (16 KiB is about 12 ms), or
   reads such members as integers.
@@ -160,17 +147,16 @@ infinity. `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr
 
 ## Verification
 
-- `json_number_test` (15 cases): integer limits, ties, 50 midpoints read at, cut short
-  of and one unit off in up to 800 digits, powers of two, and 200,000 random doubles and
-  texts, against libstdc++'s `std::to_chars` and glibc's `strtod`.
+- `json_number_test` (5 cases): RFC 8259's number grammar checked before `charconv`
+  converts, and the error codes (the conversions are `charconv_test`'s).
 - `json_conformance_test` (5 cases): JSONTestSuite's categories written from its file
   names (72 y_, 128 n_, 23 i_), each read from an exact-size heap copy.
 - `json_reader_test` (17 cases): tokens, offsets, the state before `next()`, Table 3-7's
   UTF-8, texts cut off inside longer buffers, strings, `skip`, depth and paths.
 - `json_writer_test` (15 cases): structure, escapes, numbers, characters refused, a full
   sink at every length, `buffer_sink` at its exact size, misuse panicking, a round trip.
-- `json_read_fuzz`, `json_number_fuzz`: strings decoded, numbers against strtod and
-  strtoll, `skip()` against a full read, the text rewritten and read back the same.
+- `json_read_fuzz`: strings decoded, numbers against strtod and strtoll, `skip()`
+  against a full read, the text rewritten and read back the same.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks
@@ -184,28 +170,9 @@ optimized), not pinned, under the measurement lock (1-minute load 0.99 to 2.26);
 | read 1000 items (89 KB), tokens only | 219,080 (about 410 MB/s) |
 | read 1000 items, decoding strings and converting numbers | 301,359 (about 300 MB/s) |
 | write 1000 items (89 KB) | 335,923 (about 265 MB/s) |
-| `to_integer<int64_t>` "1234567" | 6.4 |
-| `to_double` "12.25" (short path) | 26.0 |
-| `to_double` "0.12345678901234567890" (exact path) | 331.3 |
-| `to_double` "2.2250738585072011e-308" (decimal path, smallest normal) * | 3,875 |
-| `to_double` "8e307" (decimal path, near the top) * | 2,177 |
-| `to_double` "1e-323" (decimal path, subnormal) * | 3,707 |
 | read a 64 KiB body of "8e307", converting every number * | 24,142,323 |
-| glibc `strtod` "0.12345678901234567890", for scale | 170.5 |
-| `format_double` 1234.0 (whole number) | 26.2 |
-| `format_double` 12.25 | 106.2 |
-| `format_double` 0.1 | 505.7 |
-| `format_double` 1.7976931348623157e308 (largest) | 20,751 |
-| `format_double` 4.9406564584124654e-324 (smallest) | 30,279 |
-| libstdc++ `std::to_chars` 0.1, for scale | 81.3 |
 
-\* Taken later the same day with the 60-digit first attempt, under the lock at a
-1-minute load of 1.92 to 4.58 (the machine did not get under 1 in an hour; another
-worker was building). Before it, the same texts took 18,200, 24,300 to 25,600 and
-16,600 to 17,000 ns, and the body 270 ms (the adversarial review's probe, load 3.5 to
-4.3).
+\* Taken later the same day, under the lock at a 1-minute load of 1.92 to 4.58 (the
+machine did not get under 1 in an hour; another worker was building).
 
-The decimal paths shift a decimal by powers of two: correct for every input, and two to
-six times slower than glibc and libstdc++ on ordinary numbers. Reading tries 60 digits
-first and needs all 800 only for a text that agrees with a midpoint between two doubles
-to about 54 significant digits.
+One number each way, against libstdc++ and glibc: `charconv`'s README, "Benchmarks".
