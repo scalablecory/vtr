@@ -923,6 +923,10 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the tools batch 3 self-review (2026-12-15):
+      - `mutate.py --since`: a `cmd` entry that runs `tools/check.py test NAME` takes the
+        named test's sources as its inputs, not every path-like word of the command (133
+        QEMU entries were selected because `tools/check.py` changed).
 - [ ] From the 12d json review self-review (2026-12-15):
       - `tools/probe.py` accepts `--` before program arguments, as its docstring shows;
       - a path-prefix rename for mutation specs, with an area-rename dry run;
