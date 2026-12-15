@@ -209,6 +209,8 @@ still proven by a footprint gate.
         - [ ] The display sink adapter over `log`'s sink concept, painting at most
               once per 50 ms (item 26): waits for the `log` library.
         - [ ] Adversarial review of `text-grid` and the GOP path (not run).
+        - [ ] `text_grid_bench`'s numbers in the README retaken on a quiet machine
+              under the `measure` skill (the first ones were taken at load 5.3).
       - [x] A fixed palette that reads in every pixel format GOP offers (RGB, BGR, a
         bit mask up to 8 bits a channel, 1 to 4 bytes a pixel): `text_grid::palette`.
       - Its library home is decided by the record: the framebuffer access is `hal/`,
