@@ -553,6 +553,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             passed before a commit and found 29 problems after).
       - [ ] `fat_test` (80 s at load 20, 42 s quieter) and `gpsdo_test` (48 s) are near
             or past the one-minute limit: split or shrink their scenarios.
+      - [ ] `run_serve_uefi` (kvm-x86_64) got no ready line within its 40 s (41.4 s, load
+            about 25) in `ci.sh build-test` during the network-headers split; alone it
+            passed in 15.3 s at load 23, with `web_app_uefi` identical per symbol to the
+            base. The fifth QEMU test with a load timeout: the ready-line wait may need
+            the load-scaled timeout the others want.
       - [ ] `a64_stack_overflow_qemu` (qemu-aarch64) took 177 s and missed its "vtr panic:
             unhandled exception" line in a six-preset `ci.sh build-test` under load; alone
             it passes in 6.2 s. Find what the run waits on under load and bound it.
