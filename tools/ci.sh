@@ -258,7 +258,21 @@ build_test() {
   fi
 }
 
-case "${1:-outer}" in
+usage() {
+  # The comment block at the top of this file, without its `# `.
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
+}
+
+# No arguments prints the usage and fails rather than starting a tier (a bare `ci.sh` once
+# began a 20-minute outer run; 12g display self-review).
+if [ $# -eq 0 ]; then
+  usage >&2
+  echo "ci: give a tier or a stage (above)" >&2
+  exit 2
+fi
+
+case "$1" in
+  -h|--help|help) usage ;;
   build-test)
     shift
     build_test "$@" ;;
