@@ -669,6 +669,13 @@ still proven by a footprint gate.
       over IPv4 and IPv6 on HTTP/1.1 and HTTP/2, and the handshake log lines.
       `hello_web_footprint_https` requires the TLS server, DRBG, issuer, HTTP/2 and
       `/cert` in `hello_web`.
+      - [ ] The TLS client helpers (connect, handshake, pinned GET over HTTP/1.1 and
+        HTTP/2) are mirrored between `sim/twin_https.cpp` and `sim/events_twin_test.cpp`:
+        extract one shared helper.
+      - [ ] Rerun the older entries of examples/hello-web/tests/mutations.json (the NTP,
+        event-log and IPv6 ones, about 45) that `mutate.py --spec ... --since main`
+        selected only because the twin's sources changed; the fold reran the 34 whose
+        test or file it changed.
     - [x] The root README shows the new hello.cpp and `vtr_app` call, bullets for
       `web::https{}` and `web::h2{}` and `/cert`, and the table remeasured with TLS,
       Cryptography, X.509 and HTTP/2 rows and `hello_minimal.efi`'s size
