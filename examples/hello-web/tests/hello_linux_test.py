@@ -71,18 +71,18 @@ def date_problem(value):
     return None
 
 
-def get(port, path, tls=None, field='Date'):
+def get(port, path, tls=None, field='Date', name='vtr.local'):
     """(status, body, `field`) of GET path on 127.0.0.1, over HTTPS when `tls` is an ssl
-    context, or (None, error, None)."""
+    context (the certificate verified for `name`: the self-signed one names 127.0.0.1, the
+    test credentials vtr.local), or (None, error, None)."""
     if tls is None:
         c = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
     else:
         c = http.client.HTTPSConnection('127.0.0.1', port, timeout=10, context=tls)
     try:
         if tls is not None:
-            # The self-signed certificate names 127.0.0.1: verified as that address.
             raw = socket.create_connection(('127.0.0.1', port), timeout=10)
-            c.sock = tls.wrap_socket(raw, server_hostname='127.0.0.1')
+            c.sock = tls.wrap_socket(raw, server_hostname=name)
         c.request('GET', path, headers={'Host': 'vtr.local'})
         r = c.getresponse()
         return r.status, r.read().decode('utf-8', 'replace'), r.getheader(field)
@@ -299,14 +299,14 @@ def main():
                 lambda s: print('hello_linux: ' + s))
             if problem is None:
                 problem = self_signed_check.check_cert_route(
-                    fingerprint, pin, lambda path: get(8443, path, tls))
+                    fingerprint, pin, lambda path: get(8443, path, tls, name='127.0.0.1'))
             if problem:
                 raise RuntimeError(problem)
         ports = [(8080, None)] + ([] if tls is None else [(8443, tls)])
         for port, scheme in ports:
             name = 'https' if scheme else 'http'
             for path, status, body in CHECKS:
-                got = get(port, path, scheme)
+                got = get(port, path, scheme, name='127.0.0.1')
                 if got[0] != status or (body is not None and got[1] != body):
                     raise RuntimeError('GET %s (%s): %r, wanted %r %r' %
                                        (path, name, got[:2], status, body))
