@@ -61,6 +61,9 @@ struct sf_parser {
   constexpr bool bare(sf_item& it) noexcept {
     const char c = peek();
     if (c == '-' || sf_digit(c)) { // 4.2.4
+      // Read a digit at a time, not through `charconv`: the grammar bounds the digits on
+      // each side of the dot, and the number ends at the first byte that is neither, inside
+      // a longer text.
       bool neg = false;
       if (c == '-') {
         neg = true;

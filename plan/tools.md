@@ -924,6 +924,18 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the charconv callers self-review (2026-12-15):
+      - `mutate.py --since`: a header every oracle includes (charconv's `integer.hpp`)
+        reselected about 4.5 hours of entries; narrow the selection to entries whose
+        mutated file or test changed, the header only when the mutant is in it;
+      - `mutate.py --batch`: several specs' entries run in one build per preset;
+      - `footprint.py diff`: a cached base build per preset and target, reused until
+        main moves.
+- [ ] From the 12g (a) JSON self-review (2026-12-15):
+      - `check.py lint --since REV`: every file the branch touched, not only the
+        working tree's changes;
+      - `tools/wait.py`: a log waiter that knows each tool's summary line (mutate,
+        gate, test) and returns when it appears.
 - [ ] From the charconv review self-review (2026-12-15):
       - [x] `mutate.py --check-spec` on a review spec: entries whose filter names a case
             only the review's patch adds (`--with-patch PATCH`, or a `needs_patch`
@@ -933,8 +945,10 @@ spaces). Ticked items stay as the record.
             charconv review's two CCV-1 entries carry the marker;
       - tools/size/stack_usage.py: per-function stack frames at a preset's flags, to
         back READMEs' stack claims;
-      - one shared exact-double reference module for tests and reviews (the second
-        review to write one).
+      - [x] one shared exact-double reference module for tests and reviews (the second
+            review to write one). Done 2026-12-15: `tools/reference/exact_double.py`
+            (`tools/tests/test_exact_double.py`, 12 mutations killed), used by charconv's
+            `exact_oracle.py` and `tests/freestanding/charconv_cases.py`.
 - [ ] From the 12g h2 pool self-review (2026-12-15):
       - [x] `check.py test --plan`: how many build steps each named test adds (one name
             added 1,556 steps). Done 2026-12-15: per test and in all, from `ninja -n` on

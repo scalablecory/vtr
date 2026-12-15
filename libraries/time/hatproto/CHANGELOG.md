@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A text sentence's integers are written with `charconv::format_integer`: `hatproto`
+  depends on `charconv`.
 - Experimental: the GPSDO HAT's host protocol (item L2 of `plan/adhoc/gpsdo-hat.md`):
   CRC-32C (slice-by-8), the SPI frame encoder and an incremental, resynchronizing frame
   decoder with drop counters; payload codecs for every frame type (layouts written into

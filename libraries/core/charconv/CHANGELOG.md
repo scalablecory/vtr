@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Doubles are checked against exact rational arithmetic (`charconv_exact_oracle`), on
+  the no-OS presets' own arithmetic (`charconv_values_qemu`), and at the interval ends
+  of doubles whose midpoints are short decimals; the fuzz target's grammar oracle moved
+  to `fuzz/charconv_fuzz_grammar.hpp` with a unit test. The README's stack figures are
+  measured (up to 3.0 KiB for `format_double`) and its read-twice timing remeasured.
+
+- `format_integer` writes through one never-inlined writer, `detail::format_decimal`,
+  shared by every type and call site: inlined, it grew hello_web by about 5 KB once
+  the callers moved onto it.
 - Experimental: number to and from text for every component, freestanding. Moved from
   `json` (decision 0109's numbers): `to_integer` exact for every integer type up to 64
   bits, `to_double` correctly rounded and `format_double` shortest, by exact decimal

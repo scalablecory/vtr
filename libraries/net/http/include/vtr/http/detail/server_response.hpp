@@ -456,12 +456,8 @@ void connection<Stream, Timers, Handler, Frames, Arenas>::format_head(
     Put&& put, const response_fields& rs, body_kind kind, std::uint64_t length, bool keep,
     std::string_view date) const noexcept {
   auto put_num = [&](std::uint64_t v) {
-    char d[20];
-    int k = 20;
-    do
-      d[--k] = static_cast<char>('0' + v % 10);
-    while (v /= 10);
-    put(std::string_view(d + k, static_cast<std::size_t>(20 - k)));
+    char d[charconv::max_integer_chars<std::uint64_t>];
+    put(std::string_view(d, charconv::format_integer(v, d)));
   };
   const prepared_view& p = rs.prepared_;
   // A prepared response's image starts with its status line: used as it is while the

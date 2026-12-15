@@ -99,5 +99,7 @@
   "cmd": "python3 tools/check.py test fat_fuzz_replay -p linux-asan",
   "timeout": 600,
   "why": "the fuzz target reaches the range check (seeds *_dir_cluster_past_volume; ASan reports the read past its bitmap)"
- }
+ },
+ {"file": "libraries/storage/fat/include/vtr/fat/name.hpp", "from": "const std::size_t keep = len < 8 - 1 - nd ? len : 8 - 1 - nd;", "to": "const std::size_t keep = len < 8 - nd ? len : 8 - nd;", "test": "fat_test", "why": "the basis is cut so ~k fits in 8 (TH~12345FOX)"},
+ {"file": "libraries/storage/fat/include/vtr/fat/name.hpp", "from": "const std::size_t nd = charconv::format_integer(k, digits);", "to": "const std::size_t nd = charconv::format_integer(k / 10, digits);", "test": "fat_test", "why": "the tail is every digit of k"}
 ]

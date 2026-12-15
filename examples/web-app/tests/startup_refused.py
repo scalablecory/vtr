@@ -70,6 +70,8 @@ def main():
             ('--https-port 443x', nowhere + tls + ['--https-port', '443x'], 2,
              'not a port number'),
             ('--port -1', nowhere + tls + ['--port', '-1'], 2, 'not a port number'),
+            ('--https-port 008443', nowhere + tls + ['--https-port', '008443'], 2,
+             'not a port number'),
             ('the control', nowhere + tls + ['--https-port', '8443'], 1, None),
         ]
         failed = 0

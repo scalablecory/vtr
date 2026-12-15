@@ -627,20 +627,13 @@ bool server_connection<Stream, Timers, Handler, Storage, Arenas>::write_head(
     std::uint32_t id, std::uint16_t status, stream_ctx* c, const R* rs,
     const std::uint64_t* content_length, bool end) noexcept {
   const bool no_content = status < 200 || status == 204 || status == 304;
+  // :status is exactly three digits (RFC 9113 8.3.2, RFC 9110 15): written in place.
   char digits[3] = {static_cast<char>('0' + status / 100),
                     static_cast<char>('0' + status / 10 % 10),
                     static_cast<char>('0' + status % 10)};
-  char length[20];
-  std::size_t length_size = 0;
-  if (content_length != nullptr) {
-    std::uint64_t v = *content_length;
-    char d[20];
-    do
-      d[length_size++] = static_cast<char>('0' + v % 10);
-    while (v /= 10);
-    for (std::size_t i = 0; i < length_size; ++i)
-      length[i] = d[length_size - 1 - i];
-  }
+  char length[charconv::max_integer_chars<std::uint64_t>];
+  const std::size_t length_size =
+      content_length != nullptr ? charconv::format_integer(*content_length, length) : 0;
   // Fields: content-type, server, date, content-length, an HTTP/1.1 prepared set's lines,
   // the added ones. (An HPACK prepared set goes as it is.)
   http::field f[64];

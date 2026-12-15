@@ -80,6 +80,7 @@
 #include <utility>
 #include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/pool.hpp>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/server.hpp>

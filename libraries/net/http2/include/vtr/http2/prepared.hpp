@@ -85,6 +85,8 @@ build_block(std::span<const http::field> fields, std::uint16_t status, http::pre
     return std::unexpected(http::prepare_error::too_many);
   block_meta m;
   if (status != 0) {
+    // :status is exactly three digits (RFC 9113 8.3.2), and this runs in constant
+    // evaluation for a prepared set: written in place.
     const char digits[3] = {static_cast<char>('0' + status / 100),
                             static_cast<char>('0' + status / 10 % 10),
                             static_cast<char>('0' + status % 10)};

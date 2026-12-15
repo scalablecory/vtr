@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `with_tail` writes the `~k` digits with `charconv::format_integer`: `fat` depends on
+  `charconv`.
 - The bodies of `volume` move to `detail/fat_impl.hpp`, `fat_table_impl.hpp` and
   `fat_dir_impl.hpp`, and the checker's to `detail/check_impl.hpp` (a pure move: the
   public headers keep the declarations and their contracts).

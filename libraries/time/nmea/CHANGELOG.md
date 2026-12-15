@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `parse_uint` and `parse_uint64` read with `charconv::to_integer` (their digit bounds and
+  errors unchanged), and the writer's integers with `charconv::format_integer`: `nmea`
+  depends on `charconv`.
 - Experimental: NMEA 0183 sentence framer (split-anywhere feeding, checksum, length limit,
   recovery and rejection counters), field splitting and exact value parsers, decoders for
   RMC, GGA, ZDA, GSA, GSV, GNS and GBS, generic proprietary sentences, ST's $PSTMPPSDATA,

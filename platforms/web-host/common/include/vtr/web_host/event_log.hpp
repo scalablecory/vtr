@@ -322,6 +322,7 @@ private:
     const timebase::civil_date d = timebase::civil_from_days(days);
     if (d.year < 0 || d.year > 9999)
       return "?";
+    // Every part is a fixed two-digit field (RFC 3339 5.6), written in place.
     const auto two = [](char* at, std::int64_t v) {
       at[0] = static_cast<char>('0' + v / 10);
       at[1] = static_cast<char>('0' + v % 10);

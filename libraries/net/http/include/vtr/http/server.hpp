@@ -74,6 +74,7 @@
 #include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/allocators/single_instance.hpp>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/prepared.hpp>
@@ -435,15 +436,8 @@ public:
   }
   // Appends an unsigned decimal.
   bool write_number(std::uint64_t v) noexcept {
-    char d[20];
-    int n = 0;
-    do
-      d[n++] = static_cast<char>('0' + v % 10);
-    while (v /= 10);
-    char out[20];
-    for (int i = 0; i < n; ++i)
-      out[i] = d[n - 1 - i];
-    return write({out, static_cast<std::size_t>(n)});
+    char d[charconv::max_integer_chars<std::uint64_t>];
+    return write({d, charconv::format_integer(v, d)});
   }
   // Drops the body written so far (a writer that could not finish its body answers
   // something else instead). A forwarded body stays.

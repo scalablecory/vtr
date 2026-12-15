@@ -82,6 +82,45 @@ template <integer T>
 inline constexpr std::size_t max_integer_chars =
     static_cast<std::size_t>(std::numeric_limits<T>::digits10) + 1 + (std::is_signed_v<T> ? 1 : 0);
 
+namespace detail {
+
+// `format_integer`'s writer, for every type: `magnitude` in decimal, `-` first when
+// `negative`. Never inlined, so a program holds one copy of it however many places
+// format an integer: inlined, its loops add a few hundred bytes to every call site.
+[[gnu::noinline]] constexpr std::size_t format_decimal(bool negative, std::uint64_t magnitude,
+                                                       std::span<char> out,
+                                                       std::size_t min_digits) noexcept {
+  char digits[20]; // room for the largest 64-bit value, filled from the end
+  std::size_t first = sizeof digits;
+  do {
+    digits[--first] = static_cast<char>('0' + magnitude % 10);
+    magnitude /= 10;
+  } while (magnitude != 0);
+  const std::size_t count = sizeof digits - first;
+  if (min_digits > out.size())
+    return 0;
+  const std::size_t width = count < min_digits ? min_digits : count;
+  const std::size_t length = (negative ? 1 : 0) + width;
+  if (length > out.size())
+    return 0;
+  std::size_t at = 0;
+  if (negative)
+    out[at++] = '-';
+  if consteval {
+    for (std::size_t i = count; i < width; ++i)
+      out[at++] = '0';
+    for (std::size_t i = first; i < sizeof digits; ++i)
+      out[at++] = digits[i];
+  } else {
+    // At run time a fill and a copy: as loops, unrolled, they triple the writer's size.
+    __builtin_memset(out.data() + at, '0', width - count);
+    __builtin_memcpy(out.data() + at + (width - count), digits + first, count);
+  }
+  return length;
+}
+
+} // namespace detail
+
 // Writes `value` in decimal to the start of `out`, `-` first when negative, with at least
 // `min_digits` digits (zeros in front; the sign not counted): -7 with 3 is "-007".
 // Returns the length; 0, writing nothing, when `out` is too small.
@@ -98,26 +137,7 @@ constexpr std::size_t format_integer(T value, std::span<char> out,
   } else {
     magnitude = value;
   }
-  char reversed[20]; // the digits of the largest 64-bit value
-  std::size_t count = 0;
-  do {
-    reversed[count++] = static_cast<char>('0' + magnitude % 10);
-    magnitude /= 10;
-  } while (magnitude != 0);
-  if (min_digits > out.size())
-    return 0;
-  const std::size_t width = count < min_digits ? min_digits : count;
-  const std::size_t length = (negative ? 1 : 0) + width;
-  if (length > out.size())
-    return 0;
-  std::size_t at = 0;
-  if (negative)
-    out[at++] = '-';
-  for (std::size_t i = count; i < width; ++i)
-    out[at++] = '0';
-  while (count > 0)
-    out[at++] = reversed[--count];
-  return length;
+  return detail::format_decimal(negative, magnitude, out, min_digits);
 }
 
 } // namespace vtr::charconv

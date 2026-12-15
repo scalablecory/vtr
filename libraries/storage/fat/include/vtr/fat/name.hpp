@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vtr/charconv/integer.hpp>
 
 namespace vtr::fat {
 
@@ -237,20 +238,18 @@ constexpr short_name basis_name(std::u16string_view n, bool& lossy) noexcept {
 }
 
 // The basis name with a numeric tail ~k (6.2 step 8): the base cut so "~k" fits in 8.
+// `k` has at most 7 digits (the caller tries up to 999999).
 constexpr short_name with_tail(const short_name& basis, std::uint32_t k) noexcept {
-  char digits[8]{};
-  int nd = 0;
-  for (std::uint32_t v = k; v != 0 || nd == 0; v /= 10)
-    digits[nd++] = static_cast<char>('0' + v % 10);
+  char digits[7]{};
+  const std::size_t nd = charconv::format_integer(k, digits);
   short_name s = basis;
   std::size_t len = 0;
   while (len < 8 && s[len] != ' ')
     ++len;
-  const std::size_t keep =
-      len < 8 - 1 - static_cast<std::size_t>(nd) ? len : 8 - 1 - static_cast<std::size_t>(nd);
+  const std::size_t keep = len < 8 - 1 - nd ? len : 8 - 1 - nd;
   std::size_t at = keep;
   s[at++] = '~';
-  for (int i = nd - 1; i >= 0; --i)
+  for (std::size_t i = 0; i < nd; ++i)
     s[at++] = static_cast<std::uint8_t>(digits[i]);
   while (at < 8)
     s[at++] = ' ';

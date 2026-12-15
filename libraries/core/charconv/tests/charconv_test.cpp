@@ -185,6 +185,36 @@ TEST_CASE("an even significand's shortest text may lie on its rounding boundary"
   CHECK(same_bits(read("1e+23"), 1e23));
 }
 
+// Pairs of adjacent doubles whose midpoint is a short decimal (d * 10^n, d of at most four
+// digits; found with exact rationals): the even one of each pair is written as that
+// decimal, through the end of its interval (its lower end for the upper double, its upper
+// end for the lower one); the odd one may not use it, since it reads as the even one.
+// Random doubles almost never land on such an end.
+TEST_CASE("a double whose rounding interval ends on a short decimal is written shortest") {
+  constexpr std::uint64_t lower_doubles[] = {
+      0x44600326cd894301, 0x4460069efb362cda, 0x44600a1728e316b3, // 2363e18, 2365e18, 2367e18
+      0x4470069efb362cda, 0x447017f7df96be17, 0x44702950c3f74f54, // 473e19, 475e19, 477e19
+      0x448017f7df96be17, 0x44806eb455799448, 0x4480c570cb5c6a79, // 95e20, 97e20, 99e20
+      0x449017f7df96be17, 0x4491c9a62d04ed0c, 0x44937b547a731c01, // 19e21, 21e21, 23e21
+      0x44a52d02c7e14af6, 0x44ada56a4b0835bf, 0x44bda56a4b0835bf, // 5e22, 7e22, 14e22
+      0x44b52d02c7e14af6, 0x44c52d02c7e14af6, 0x44d52d02c7e14af6, // 1e23, 2e23, 4e23
+  };
+  int mismatches = 0;
+  for (const std::uint64_t lower : lower_doubles) {
+    for (const std::uint64_t bits : {lower, lower + 1}) {
+      const double v = std::bit_cast<double>(bits);
+      if (formatted(v) != reference(v) && ++mismatches <= 5)
+        CHECK_EQ(formatted(v), reference(v));
+      if (!same_bits(read(formatted(v)), v) && ++mismatches <= 5)
+        CHECK_EQ(formatted(v), std::string("(does not read back)"));
+    }
+  }
+  CHECK_EQ(mismatches, 0);
+  CHECK_EQ(formatted(std::bit_cast<double>(std::uint64_t{0x44ada56a4b0835c0})), "7e+22");
+  CHECK_EQ(formatted(std::bit_cast<double>(std::uint64_t{0x44ada56a4b0835bf})),
+           "6.9999999999999996e+22");
+}
+
 TEST_CASE("powers of two, whose lower neighbour is half as far, are written shortest") {
   int mismatches = 0;
   for (int k = -1074; k <= 1023; ++k) {

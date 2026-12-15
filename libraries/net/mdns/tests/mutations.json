@@ -127,5 +127,7 @@
   "test": "mdns_sd_test",
   "filter": "a hostname of max_hostname bytes",
   "why": "run() sends nothing without a label"
- }
+ },
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "charconv::format_integer(std::uint64_t{n} + 1,", "to": "charconv::format_integer(std::uint64_t{n} + 2,", "test": "mdns_sd_test", "filter": "a host rename moves the SRV target", "why": "a renamed host's suffix is the rename count plus one (box-2 first)"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "charconv::format_integer(std::uint64_t{e.renames} + 1,", "to": "charconv::format_integer(std::uint64_t{e.renames} + 2,", "test": "mdns_sd_test", "filter": "renames it to Web (2)", "why": "a renamed instance's suffix is the rename count plus one (Web (2) first)"}
 ]

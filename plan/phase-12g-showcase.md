@@ -8,14 +8,15 @@ items moved here word for word from phase 12d's `web` item; `compress`, `json` a
 `web` the library stay in 12d, and each dependency stays in its own phase, run right
 before the showcase step that needs it (`PLAN.md`, "Ordering").
 
-Goal: (f) holds, one `hello.cpp` of about 60 lines with every part, each part's absence
-still proven by a footprint gate.
+Goal: (f) holds, one `hello.cpp` with every part (80 lines in the owner's layout once
+JSON is in, accepted by the owner on 2026-12-15; what is left, h3, should add about a
+line), each part's absence still proven by a footprint gate.
 
 ## Items
 
 - [ ] hello-web, the full demo (the owner, 2026-12-14): every HTTP version, time from
   NTP, and JSON in and out, all in the same one-screen `hello.cpp` (count its lines in
-  the README; one screen still means at most about 60). Each part opts in with an
+  the README; the owner accepted 80 lines in their layout, 2026-12-15). Each part opts in with an
   argument to `web::run`, as `web::https` and `web::mdns` do, so `hello_web`'s
   existing footprint gates still say what each part costs, and an application that
   asks for none of it pays nothing. The decision record for the parts is decision 0108,
@@ -53,12 +54,19 @@ still proven by a footprint gate.
       through `json` (the external-evidence item below).
     - Landed 2026-12-15: decision 0110 (proposed: names and member pointers),
       `json::fields`, `json::read` and `json::write`, `json::bounded`, and the adapter
-      `vtr::web-json`; hello.cpp grew from 64 to 80 lines for it.
+      `vtr::web-json`; hello.cpp grew from 64 to 80 lines for it, which the owner
+      accepted (2026-12-15).
     - [ ] The adversarial review of `web-json` and `json`'s binding (`fields.hpp`,
       `bind.hpp`), not yet run.
     - [ ] `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the
       server's `max_body` is the only limit.
     - [ ] `web_json_bench`'s first numbers, on a quiet machine (the `measure` skill).
+    - [ ] `json_bench_smoke` takes 112 s, and timed out at its 120 s limit, in the -O0
+      standalone build (`gate web-json`'s standalone step): a test over a minute is a
+      defect; shrink or split it.
+    - [ ] A body cut off right after a member's value (`{"name":"a"`) is refused with that
+      member's pointer (`/name`) rather than the empty pointer: `json::read`'s failure
+      takes the reader's path as it stands at the error.
   - [ ] (b) Time from NTP, not from an upstream HTTP server. The host runs an NTP sync
     loop as a service (`web::ntp("pool.ntp.org")`, the server's name resolved through
     the host's resolver, polled on RFC 5905's schedule with the discipline in
@@ -777,9 +785,22 @@ still proven by a footprint gate.
       (c)'s names in the image once they land).
     - How: a script (in `tools/`, e.g. a screenshot mode of `tools/run.py`) boots the
       image under QEMU, drives the requests, takes the display with QMP `screendump`
-      and converts it to PNG; the error page is rendered from the image's HTML (a
-      headless browser if the lab has one, else a documented fixed render) at a set
-      width. The console is captured at a small display (the owner, 2026-12-15: today's
+      and converts it to PNG; the error page is the page the image serves for
+      `GET /fail`, fetched from the booted image and rendered by a real headless
+      browser at a set width (this machine has Playwright's headless Chromium in
+      `~/.cache/ms-playwright` and `firefox --headless --screenshot`; a dev tool, so
+      name it in `tools/README.md`). The root README shows it beside the `fail` and
+      `fail_plain` walk-through (the owner, 2026-12-15: "the beautiful error handler
+      with stack traces"): the exception's type, its what() escaped, and the stack
+      trace with function names, cropped to the page's content. The console is an animated
+      GIF (the owner, 2026-12-15): frames taken by QMP `screendump` at a steady interval
+      from boot through the traffic (the lease, NTP's step to UTC, HTTP/1.1 and HTTP/2
+      requests scrolling in), a pause on the last frame, looping. No GIF tool is
+      installed, and the log screen's fixed palette needs no color reduction, so the
+      script writes the GIF itself (in Python: the palette as the global color table,
+      each frame only the rectangle that changed, LZW), exact to what QEMU drew; under
+      about 1 MB, with the frame count and interval chosen to fit; a still PNG of the
+      last frame beside it for places that do not animate. The console is captured at a small display (the owner, 2026-12-15: today's
       1280x800 shown at 2x leaves most of the screen empty): pick the resolution and
       font scale so the status line and a screenful of log lines fill the image with
       little empty space (for example 800x480 or 640x400 at scale 1, set through the

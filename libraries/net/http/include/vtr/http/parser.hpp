@@ -417,6 +417,9 @@ inline void format_http_date(std::int64_t t, char (&out)[29]) noexcept {
   const unsigned d = doy - (153 * mp + 2) / 5 + 1;
   const unsigned m = mp < 10 ? mp + 3 : mp - 9;
   const std::int64_t y = static_cast<std::int64_t>(yoe) + era * 400 + (m <= 2 ? 1 : 0);
+  // Fixed-width fields of IMF-fixdate (RFC 9110 5.6.7: 2DIGIT day, hour, minute,
+  // second): two digits in place, not `charconv`, which writes to a span and returns a
+  // length this layout does not need.
   auto two = [](char* p, unsigned v) {
     p[0] = static_cast<char>('0' + v / 10);
     p[1] = static_cast<char>('0' + v % 10);
