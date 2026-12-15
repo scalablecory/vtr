@@ -82,9 +82,10 @@ an image) are open in the plan and add their items here.
   overwriting. `find(e)` takes the newest record whose kind, code, domain and detail are
   e's.
 - **6. Linux names**: `web_host::hosted_symbols` names a return address with dladdr and
-  `__cxa_demangle` (copied into the page's buffer, the demangler's allocation freed). Every
-  Linux host program is linked with exported symbols (`vtr_app` sets ENABLE_EXPORTS; a
-  twin that shows names sets it on its executable).
+  `__cxa_demangle` (copied into the page's buffer, the demangler's allocation freed). A
+  Linux host program that passes the page is linked with exported symbols
+  (`vtr_app(... TRACE_NAMES)`, ENABLE_EXPORTS; a twin that shows names sets it on its
+  executable); the others export nothing of their own.
 
 ## Consequences
 - hello-web's `/fail` shows the page on Linux, in the twin and on QEMU; hello.cpp stays
@@ -96,6 +97,17 @@ an image) are open in the plan and add their items here.
 - Two raises of the same kind and code between a throw and its catch (a raise caught
   inside the handler, then the same raised again) make `find` answer the newer, which is
   the one that escaped. A record older than four raises is gone.
+- Not strict pay-for-use: the hook in `raise` is code in every program, traced or not
+  (Evidence: about 30 to 40 bytes per instantiation, 1 to 1.6 KB in hello_web_https). No
+  link-time choice removes it: the test (or, with a strong no-op default in core that
+  throw-trace replaces, an unconditional call) is compiled into each instantiation before
+  the link; a build-selected macro would give one inline template two bodies across
+  separately built libraries (an ODR violation). What would make it zero: the capture in
+  the throw path instead of in `raise`, recording the thrown object's address in
+  `__cxa_throw` (`-Wl,--wrap=__cxa_throw` linked only into a program that opts in on
+  Linux; one weak test in cxxabi's `__cxa_throw` per image), with `find` matching by
+  address, which also traces throws that bypass `raise`. Open in the plan (12d), for the
+  owner to weigh against the 1 to 1.6 KB.
 - Revisit if applications throw their own types often enough to want a `__cxa_throw`
   hook, or if a host's handler needs the trace of a failure after the head.
 
@@ -105,3 +117,13 @@ an image) are open in the plan and add their items here.
   overwriting, a plain throw), linux-gcc and linux-clang; `web_error_test` (9 cases), `http_failure_test`'s failure_response case;
   `hello_web_twin` and `hello_web_linux` name `vtr::raise<vtr::state_conflict>(vtr::errc)`
   and `fail()` in the page; `hello_web_qemu` on kvm-x86_64 shows the page with addresses.
+- 2026-12-14, the hook's cost in a program that does not trace (hello_web_https, which
+  links no throw-trace; 11 `raise` instantiations), `raise` without the hook against with
+  it, `llvm-size` text: linux-gcc 502,392 to 503,454 bytes (+1,062; data +24);
+  kvm-x86_64 `hello_web_https.elf` 697,883 to 699,471 (+1,588; data +8). Per
+  instantiation (a probe TU, the presets' flags): `raise<state_conflict>(errc)` 86 to 120
+  bytes on GCC 14, 62 to 91 on Clang 20 (kvm-x86_64); the domain form 88 to 123, 64 to 101.
+- 2026-12-14, exported symbols: with ENABLE_EXPORTS on every Linux app (as first merged)
+  hello_web_https's text was 1,443,328 bytes against 502,392 without (its dynamic symbol
+  table); now only hello_web (`TRACE_NAMES`, 916 exported symbols) has it, and
+  hello_web_https exports 4.

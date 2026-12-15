@@ -23,8 +23,9 @@ and simulated hosts have none and send no Date.
 
 Each host also names `web::error_page`, the error page an application opts into by
 passing it among its state (decision 0105): on the Linux and simulated hosts over
-`web_host::hosted_symbols`, which names a trace's frames with dladdr (`vtr_app` links the
-Linux program with exported symbols; a twin that shows names sets ENABLE_EXPORTS on its
+`web_host::hosted_symbols`, which names a trace's frames with dladdr (`vtr_app(... TRACE_NAMES)`
+links the Linux program with exported symbols, which only an application passing the page
+asks for: they made hello_web_https's text 940 KB larger; a twin that shows names sets ENABLE_EXPORTS on its
 executable); in the image over `web::no_symbols`, so the trace is addresses.
 
 ### Host options
