@@ -767,9 +767,14 @@ line), each part's absence still proven by a footprint gate.
       (c)'s names in the image once they land).
     - How: a script (in `tools/`, e.g. a screenshot mode of `tools/run.py`) boots the
       image under QEMU, drives the requests, takes the display with QMP `screendump`
-      and converts it to PNG; the error page is rendered from the image's HTML (a
-      headless browser if the lab has one, else a documented fixed render) at a set
-      width. The console is captured at a small display (the owner, 2026-12-15: today's
+      and converts it to PNG; the error page is the page the image serves for
+      `GET /fail`, fetched from the booted image and rendered by a real headless
+      browser at a set width (this machine has Playwright's headless Chromium in
+      `~/.cache/ms-playwright` and `firefox --headless --screenshot`; a dev tool, so
+      name it in `tools/README.md`). The root README shows it beside the `fail` and
+      `fail_plain` walk-through (the owner, 2026-12-15: "the beautiful error handler
+      with stack traces"): the exception's type, its what() escaped, and the stack
+      trace with function names, cropped to the page's content. The console is captured at a small display (the owner, 2026-12-15: today's
       1280x800 shown at 2x leaves most of the screen empty): pick the resolution and
       font scale so the status line and a screenful of log lines fill the image with
       little empty space (for example 800x480 or 640x400 at scale 1, set through the
