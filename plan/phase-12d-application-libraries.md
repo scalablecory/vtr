@@ -309,16 +309,17 @@ are the first application that uses phase 12's storage.
         by the executor, so the machine stack at a throw shows the resume path (the
         executor loop, the I/O completion) and not who `co_await`ed whom. The trace shows
         the logical chain too: each awaiting coroutine up to the handler and the server's
-        connection task, marked as async frames, beside the machine frames. That needs
-        support on top of the unwinder (as folly's async stack frames do): `vtr::task`'s
-        promise (and `web::handler_task`'s, `when_all`'s) records its awaiter's frame and
-        the `co_await` site's return address, so the chain can be walked from the frame
-        that threw; the walk is captured with the machine trace. Settle first, by probe:
-        what the machine trace shows today from a throw inside a resumed coroutine under
-        GCC 14 and Clang 20 (both inline and elide frames: decision 0096's E7 elision);
-        the cost per frame (one pointer and one address: `tools/frames/frames.py` budgets and
-        the footprint gates); and whether it is opt-in with the trace option (preferred,
-        pay-for-use) or always on. The record goes in the same decision;
+        connection task, marked as async frames, beside the machine frames, for every
+        throw and with nothing at throw or call sites (the owner, 2026-12-14). Settled by
+        probe and research (`research/exception-traces.md`, decision 0107, proposed): every
+        vtr promise starts with one async frame header whose link is the continuation it
+        already stores (zero bytes, zero instructions); the first coroutine an exception
+        leaves attaches the chain to the exception's record (no cost on the success
+        path); a build option adds a per-core current frame so throws caught where
+        thrown, panics, `std::terminate` and debuggers see the chain too, with each
+        `co_await`'s line. Clang's elided frames keep their own header, so the chain is
+        the same with and without HALO. The work is phase 13j's T1 to T9; the page's part
+        is (b) and (c) below;
       - detail is opt-in and off by default: capturing traces costs every throw and a
         page with internals must not reach every client in a shipped server. Without the
         opt-in the default handler answers a bare 500 and no trace is captured; a
@@ -351,11 +352,24 @@ are the first application that uses phase 12's storage.
         (trace naming `fail()`), `hello_web_qemu` (the page, addresses, the next request on
         the same and a new connection); gates `web_footprint_unused` (none of it without a
         handler) and `hello_web_footprint_error_page`.
-      - [ ] (b) async frames: the `co_await` chain in the trace (the note above); a throw
-        in a resumed coroutine shows only the resume path today.
-      - [ ] (c) names in an image: `hello_web_qemu`'s trace is addresses (`no_symbols`);
-        an embedded symbol table or the build id and an offline tool, decided and
-        recorded in 0105, then the QEMU check names `fail()`.
+      - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
+        `basic_error_page` prints the record's async frames after its machine frames,
+        each marked as awaited and named by its `Symbols` (the destroy function's name
+        stripped of its clone suffix), and its causes (13j's T6) under "caused by".
+        Done when `hello_web_twin` and `hello_web_linux` (GCC and Clang) show `fail()`'s
+        coroutine and its awaiters up to the connection task, `hello_web_qemu` the same
+        frames as addresses (names are (c)), and `web_error_test` checks the order and
+        marking from a handler two awaits deep, elided under Clang; a table without the
+        page still links none of it (`web_footprint_unused`). With the full tier on
+        (13j's T3) the page also shows each `co_await`'s line on Linux.
+      - [ ] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
+        a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
+        log's or a panic's addresses from the image's ELF (function and line); hello_web,
+        which shows names itself, links the embedded front-coded function table
+        (`TRACE_NAMES` in its image), whose size is gated. Done when `hello_web_qemu`'s
+        page names `fail()` on kvm-x86_64 and qemu-aarch64, the symbolizer names a
+        `coro_exceptions_qemu` panic's frames in its test, and an image without
+        `TRACE_NAMES` carries no table (a footprint gate).
       - [x] a throw that bypasses `vtr::raise` (an application's own `throw`) has a trace:
         the capture is the link-time wrap of `__cxa_throw` (below), so every throw is
         recorded, the standard library's too (a hosted program that opts in links
