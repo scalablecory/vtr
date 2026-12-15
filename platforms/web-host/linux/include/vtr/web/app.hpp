@@ -46,6 +46,7 @@ int app_main() noexcept;
 namespace vtr::web {
 
 struct https; // <vtr/web/https.hpp>
+struct h2;    // <vtr/web/h2.hpp>
 
 namespace linux_host {
 using resolver_type = dns::resolver<uring::legacy::udp_socket_source, exec::executor, 4>;
@@ -248,6 +249,8 @@ int run_with(Server& server, const Options& options, State&&... state) {
     else
       return application_type(fetch, time.clock(), std::forward<State>(state)..., realtime_clock{});
   }();
+  if constexpr (requires { server.connect(app); })
+    server.connect(app); // the application's web::tls_identity, if it passed one
   served_type served(app.handler(), log.events());
   std::printf("serving on http://127.0.0.1:%u/\n", unsigned{listener->local_endpoint().port()});
   server.announce();
@@ -264,13 +267,14 @@ int run_with(Server& server, const Options& options, State&&... state) {
 }
 
 // The server for the host options: plain_server unless they ask for HTTPS (`Secure`), whose
-// server <vtr/web_host/host_https.hpp> gives, reporting its handshakes to `Reports`. The
-// event log and NTP are the run's, not a server's.
-template <bool Secure, class Reports>
+// server <vtr/web_host/host_https.hpp> gives, with HTTP/2 when they ask for it too (`H2`),
+// reporting its handshakes to `Reports`. The event log and NTP are the run's, not a
+// server's.
+template <bool Secure, bool H2, class Reports>
 struct server_for;
-// Plain HTTP.
-template <class Reports>
-struct server_for<false, Reports> {
+// Plain HTTP (web::h2 without web::https is refused by run).
+template <bool H2, class Reports>
+struct server_for<false, H2, Reports> {
   using type = plain_server;
 };
 
@@ -289,13 +293,16 @@ int run(Args&&... args) {
   return web_host::split_options(
       []<class... Options, class... State>(std::tuple<const Options&...> options,
                                            State&&... state) {
-        static_assert(((std::is_same_v<Options, https> || std::is_same_v<Options, ntp> ||
-                        web_host::event_log_option<Options>) &&
+        static_assert(((std::is_same_v<Options, https> || std::is_same_v<Options, h2> ||
+                        std::is_same_v<Options, ntp> || web_host::event_log_option<Options>) &&
                        ...),
-                      "web::run on Linux: of the host options, only web::https, web::ntp "
-                      "and web::event_log are served here");
-        typename linux_host::server_for<web_host::has_option<https, Options...>,
-                                        linux_host::reports_of<Options...>>::type server(options);
+                      "web::run on Linux: of the host options, only web::https, web::h2, "
+                      "web::ntp and web::event_log are served here");
+        constexpr bool secure = web_host::has_option<https, Options...>;
+        constexpr bool h2_too = web_host::has_option<h2, Options...>;
+        static_assert(secure || !h2_too, "web::h2 needs web::https in the same set");
+        typename linux_host::server_for<secure, h2_too, linux_host::reports_of<Options...>>::type
+            server(options);
         return linux_host::run_with<Api, web_host::clock_for<Options...>,
                                     web_host::event_log_of<Options...>>(
             server, options, std::forward<State>(state)...);

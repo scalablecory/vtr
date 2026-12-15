@@ -2,7 +2,10 @@
 // includes: `web::run<Api>(web::https{...}, state...)` serves the table on the host's port
 // and on HTTPS (the application's port, or `--https-port N`), one router and one budget
 // (web_host::https_server), until a signal. The server's DRBG comes from getrandom(2), its
-// clock is the wall clock; both, and the server with its TLS memory, are static.
+// clock is the wall clock; both, and the server with its TLS memory, are static. Without
+// credentials (`web::https{}`) the host makes a key and a self-signed certificate naming
+// 127.0.0.1 (commonName "vtr"; the Linux host has no mDNS) at start and prints its
+// fingerprint and key pin on stdout. With web::h2 the server offers HTTP/2 by ALPN.
 #pragma once
 
 #include <cstdio>
@@ -12,18 +15,27 @@
 #include <vtr/web/app.hpp>
 #include <vtr/web_host/https.hpp>
 #include <vtr/web_host/linux_tls.hpp>
+#include <vtr/web_host/self_signed.hpp>
 
 namespace vtr::web {
 
 namespace linux_host {
 
+// The process's self-signed identity, made at the first call.
+inline web_host::self_signed& self_signed_identity() noexcept {
+  static random::getrandom_source entropy; // the DRBG reseeds from it
+  static web_host::self_signed identity(random::entropy_ref(entropy), nullptr);
+  return identity;
+}
+
 // HTTP and HTTPS: the second listener, then both accept loops with the signal watcher; the
-// handshakes reported to `Reports`.
-template <class Reports>
+// handshakes reported to `Reports`. `Versions` are the HTTP versions over TLS
+// (web_host::tls_versions).
+template <class Reports, class Versions>
 class secure_server {
 public:
   using server_type =
-      web_host::https_server<uring::legacy::tcp_listener, alloc::default_pool, Reports>;
+      web_host::https_server<uring::legacy::tcp_listener, alloc::default_pool, Reports, Versions>;
 
   // The https option (its credentials) must outlive the server; the others are the run's.
   template <class... Options>
@@ -40,10 +52,15 @@ public:
       return false;
     }
     listener_.emplace(std::move(*listener));
+    if (!secure_->credentials) {
+      identity_ = &self_signed_identity();
+      const io::ipv4_address loopback = io::ipv4_address::from_octets(127, 0, 0, 1);
+      identity_->issue(std::span(&loopback, 1));
+    }
     static random::getrandom_source entropy; // the DRBG reseeds from it
     static unix_clock wall;
-    static server_type tls(secure_->credentials, random::entropy_ref(entropy),
-                           tls::clock_ref(wall));
+    static server_type tls(identity_ != nullptr ? identity_->credentials() : *secure_->credentials,
+                           random::entropy_ref(entropy), tls::clock_ref(wall));
     server_ = &tls;
     return true;
   }
@@ -54,6 +71,18 @@ public:
   }
   void announce() const {
     std::printf("serving on https://127.0.0.1:%u/\n", unsigned{listener_->local_endpoint().port()});
+    if (identity_ != nullptr) {
+      const auto fingerprint = identity_->fingerprint();
+      const auto pin = identity_->pin();
+      std::printf("certificate: self-signed, sha256 fingerprint %.*s\n",
+                  static_cast<int>(fingerprint.size()), fingerprint.data());
+      std::printf("certificate: key pin %.*s\n", static_cast<int>(pin.size()), pin.data());
+    }
+  }
+  // Points the application's web::tls_identity, if it has one, at the identity.
+  template <class App>
+  void connect(App& app) const noexcept {
+    web_host::connect_identity(app, identity_);
   }
   template <class Router>
   vtr::task<void> serve(uring::ring& ring, exec::executor& ex,
@@ -69,13 +98,14 @@ public:
 private:
   const https* secure_;
   std::optional<uring::legacy::tcp_listener> listener_; // the HTTPS port's, from open
+  web_host::self_signed* identity_ = nullptr;           // without credentials, from open
   server_type* server_ = nullptr;
 };
 
-// web::https: the secure server.
-template <class Reports>
-struct server_for<true, Reports> {
-  using type = secure_server<Reports>;
+// web::https: the secure server, with HTTP/2 when the set has web::h2.
+template <bool H2, class Reports>
+struct server_for<true, H2, Reports> {
+  using type = secure_server<Reports, typename web_host::tls_versions<H2>::type>;
 };
 
 } // namespace linux_host

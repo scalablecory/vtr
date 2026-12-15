@@ -43,7 +43,8 @@ options from the state.
 
 | Option | Header | What the host does | Hosts |
 |---|---|---|---|
-| `web::https{.credentials = ...}` | `<vtr/web/https.hpp>` | the table on HTTPS too (below) | all |
+| `web::https{.credentials = ...}`, `web::https{}` | `<vtr/web/https.hpp>` | the table on HTTPS too, on given credentials or a self-signed certificate made at start (below) | all |
+| `web::h2{}` (with `https`) | `<vtr/web/h2.hpp>` | HTTP/2 beside HTTP/1.1 on HTTPS, by ALPN (below) | all |
 | `web::mdns("vtr")` | `<vtr/web/mdns.hpp>` | answers for vtr.local, DNS-SD `_http._tcp` (`_https._tcp`), probes again after a carrier change, the ready line once announced; with `https` the leaf must cover vtr.local | uefi, sim |
 | `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own | uefi, sim |
 | `web::ntp("pool.ntp.org")` | `<vtr/web/ntp.hpp>` | the time from NTP (decision 0108 items 8 to 12): up to `.servers` (4) sources from the name as a pool, replaced when unreachable, refused or unselected (`ntp::pool`), polled by `ntp::full_client` on one UDP socket, disciplining `web::wall_clock` (a handler's state, the router's Date); `.holdover_s` (1 day) | all |
@@ -85,11 +86,38 @@ instantiates the server's HMAC-DRBG from its entropy: getrandom(2), RDSEED/RDRAN
 RNDR, the environment's seed in the twin. The server is
 `web_host::https_server` (`common/include/vtr/web_host/https.hpp`): two accept loops, the
 budget (`max_connections` over both ports, `listener_reserve` guaranteed to each), a
-fixed set of TLS slots (no heap), the handshake deadline, HTTP/1.1 only (no ALPN). An
-application that does not include `<vtr/web/https.hpp>` has no TLS code. A composition that
-serves more than a route table uses the server through the UEFI host's set (below) or
-itself (`examples/web-app`'s other compositions), and on Linux the file credentials of
-`linux_tls.hpp`.
+fixed set of TLS slots (no heap), the handshake deadline, HTTP/1.1 without `web::h2` (no
+ALPN offered). An application that does not include `<vtr/web/https.hpp>` has no TLS code.
+A composition that serves more than a route table uses the server through the UEFI host's
+set (below) or itself (`examples/web-app`'s other compositions), and on Linux the file
+credentials of `linux_tls.hpp`.
+
+```cpp
+return web::run<api>(web::https{}, web::h2{}, store{}, web::tls_identity{});
+```
+
+Without credentials (decision 0108 items 18 and 19) the host makes a P-256 key from the
+same entropy at start and a self-signed leaf over it (`web_host::self_signed`,
+`self_signed.hpp`, written by x509's `issue`): commonName the mDNS label (or `vtr`), a
+dNSName `<label>.local` with `web::mdns`, and the host's address as an iPAddress (the
+lease on UEFI, reissued after each lease bound or given up; the stack's in the twin;
+127.0.0.1 on Linux). Each host prints the certificate's SHA-256 fingerprint and the key's
+pin (`sha256//...`, curl's `--pinnedpubkey`) on its console (UEFI's serial, Linux's
+stdout), and points a `web::tls_identity` state the application passes at them, so a route
+can serve them (hello-web's `/cert`). A reissue writes the other of two buffers and then
+points the chain at it: a handshake reads the chain only in the synchronous step that
+answers its ClientHello (`tls::server`'s `answer`), so none in flight sees it change. The
+choice is made at run time (`https::credentials` is a `std::optional`), so an image with
+credentials links the self-signed path too.
+
+With `web::h2{}` (decision 0108 item 14; `https_h2.hpp`, `h1_h2`) the server offers ALPN
+`h2` then `http/1.1`, serves a connection that chose `h2` with `http2`'s server (the same
+handler: one table for both versions, coroutine routes included) and any other with
+`http`'s; a client offering only other protocols gets `no_application_protocol`. HTTP/2's
+frame buffers come from a pool of its own inside the server (`h2_buffers` of a frame
+each), its connection storage (`h2_streams` streams) from the default pool with the
+connection's frame. Neither host announces another version in `Alt-Svc` yet: that waits
+for HTTP/3.
 
 ### The event log
 
@@ -152,8 +180,14 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/limits.hpp`: `max_connections`.
 - `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names by
   dladdr and the demangler (Linux and simulated hosts).
-- `common/include/vtr/web/https.hpp`, `mdns.hpp`, `test_services.hpp`, `ntp.hpp`: what an
-  application includes to ask for an option (the host's `run` and its part for the option).
+- `common/include/vtr/web/https.hpp`, `h2.hpp`, `mdns.hpp`, `test_services.hpp`, `ntp.hpp`:
+  what an application includes to ask for an option (the host's `run` and its part for the
+  option).
+- `common/include/vtr/web_host/https_h2.hpp`: `web::h2`, `h1_h2` (the HTTP/2 side of
+  `https_server`), `h2_alpn`, `h2_streams`, `h2_buffers`.
+- `common/include/vtr/web_host/self_signed.hpp`: `self_signed` (the key, the two
+  certificate buffers, `issue`, the fingerprint and pin), `write_pin`,
+  `write_fingerprint`; `detail/self_signed.hpp` holds the bodies and `web::tls_identity`'s.
 - `common/include/vtr/web_host/options.hpp`: `option_needs`, `web::host_option`,
   `web::test_services`, `bulk_sessions`, `needs_of`, `has_option`, `split_options`,
   `event_log_of`.
@@ -173,9 +207,9 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/ntp_service.hpp`: `ntp_service`, the NTP client, pool and
   clock over a host's sockets, timers and resolver; `ntp_events`.
 - `common/include/vtr/web_host/https.hpp`: `web::https`, `web::tls_credentials`,
-  `https_server`, `connection_budget`, `key_matches_leaf`, `leaf_covers`,
-  `require_leaf_covers`, `uptime_clock`; `detail/https_server.hpp` holds the server's
-  bodies.
+  `web::tls_identity`, `connect_identity`, `h1_only`, `tls_versions`, `https_server`,
+  `connection_budget`, `key_matches_leaf`, `leaf_covers`, `require_leaf_covers`,
+  `uptime_clock`; `detail/https_server.hpp` holds the server's bodies.
 - `common/include/vtr/web_host/native_mdns.hpp`: `native_mdns`, the responder on a native
   stack, its socket and services.
 - `common/include/vtr/web_host/native_test_services.hpp`: `native_test_services`, discard
@@ -187,7 +221,8 @@ an image on this host for a file that calls `run_services` itself.
 - `linux/include/vtr/web_host/host_ntp.hpp`: `ntp_part`, the service on kernel sockets
   with resolv.conf's servers.
 - `linux/include/vtr/web_host/host_https.hpp`: the Linux host's HTTPS server
-  (`server_for<https>`); `host_mdns.hpp` and `host_test_services.hpp` refuse to compile.
+  (`secure_server`, `server_for<true, H2>`) and its self-signed identity; `host_h2.hpp`
+  brings HTTP/2's side; `host_mdns.hpp` and `host_test_services.hpp` refuse to compile.
 - `linux/include/vtr/web_host/linux_tls.hpp`: credentials from files (`--tls-chain`,
   `--tls-key`, `--https-port`), checked at startup, and `https_server_for`.
 - `linux/include/vtr/web_host/linux_options.hpp`: `parse_port`.
@@ -198,10 +233,12 @@ an image on this host for a file that calls `run_services` itself.
 - `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on virtio-net.
 - `uefi/include/vtr/web_host/uefi_services.hpp`: `option_services`, `part_context`, the
   primary `option_part`.
-- `uefi/include/vtr/web_host/host_https.hpp`, `host_mdns.hpp` (`ready_line`),
-  `host_test_services.hpp` (`use_segmentation`), `host_ntp.hpp`: the UEFI host's parts.
-- `uefi/include/vtr/web_host/uefi_https.hpp`: `https_server_for` (the image's server, its
-  DRBG and clock) and the HTTPS part.
+- `uefi/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`
+  (`ready_line`), `host_test_services.hpp` (`use_segmentation`), `host_ntp.hpp`: the UEFI
+  host's parts.
+- `uefi/include/vtr/web_host/uefi_https.hpp`: `image_entropy`, `https_server_for` (the
+  image's server, its DRBG and clock), `self_signed_for`, `print_identity` and the HTTPS
+  part (its reissue on `address_changed`).
 - `uefi/include/vtr/web_host/uefi_routes.hpp`: `route_app`, `lease_resolver`,
   `fetcher_for`, whatever the NIC.
 - `uefi/include/vtr/web_host/uefi.hpp`: the NIC contract (`nic_wiring`, `started_nic`),
@@ -216,8 +253,8 @@ an image on this host for a file that calls `run_services` itself.
   it).
 - `sim/include/vtr/web/app.hpp`: the simulated host's `run`, `environment`, `bundle` and
   `part_context`.
-- `sim/include/vtr/web_host/host_https.hpp`, `host_mdns.hpp`, `host_test_services.hpp`,
-  `host_ntp.hpp`: the simulated host's parts.
+- `sim/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`,
+  `host_test_services.hpp`, `host_ntp.hpp`: the simulated host's parts.
 
 ## Ownership and lifetime
 
@@ -245,8 +282,11 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 - `/stats`, a static address, IPv6: none is wired by a host for a route table
   (`web::run`); on UEFI an `App` serves `/stats` itself (`examples/web-app/uefi.cpp`).
 - mDNS and the test services on the Linux host (its headers refuse them).
-- HTTP/2 or ALPN over the host's HTTPS (`examples/https` has them), TLS session tickets,
-  and on Linux a route table's credentials from files (the application gives them).
+- HTTP/3, `Alt-Svc` announcements (`http`'s and `http2`'s `always_fields` carry them once
+  a host has another version to announce), TLS session tickets, and on Linux a route
+  table's credentials from files (the application gives them, or none: self-signed).
+- A self-signed certificate naming more than the configured mDNS label (a name the
+  responder takes after a conflict) or an IPv6 address.
 - A service set that cannot bind its sockets: `listen_or_panic` and the mDNS part panic
   (the stack is fresh and sized from the options, so it is a sizing bug) rather than return
   from `app_main`.
@@ -279,10 +319,14 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   compile time that the router has a Date source. Pay-for-use of `web::ntp`:
   `hello_web_footprint_ntp` requires the service in `hello_web`, `web_footprint_unused`
   forbids the clock in a program without it.
-- HTTPS (`examples/hello-web`): `hello_web_https_twin` (one table on both schemes, the
-  chain verified, a refused name, link faults); `hello_web_footprint_no_tls` forbids TLS
-  in `hello_web`, `hello_web_https_footprint` requires the server side in
-  `hello_web_https`; the web-app's TLS tests run the host's server.
+- HTTPS (`examples/hello-web`): `hello_web_https_twin` (one table on HTTP, HTTPS/1.1 and
+  HTTPS/2, the self-signed leaf's names and pin, `/cert`, a wrong pin and an unknown
+  protocol refused, link faults); `hello_web_https_linux` and `hello_web_https_qemu` (the
+  printed fingerprint is the served certificate's, it verifies for the address, curl
+  pinning the key over HTTP/1.1 and HTTP/2); `hello_web_footprint_no_tls` and `_no_h2`
+  forbid TLS and HTTP/2 in `hello_web`, `hello_web_https_footprint` requires the server
+  side and HTTP/2 in `hello_web_https`; the web-app's TLS tests run the host's server with
+  credentials.
 - Options: `hello_web_mdns_twin` (vtr.local by query, another name unanswered, a lossy
   link) and `hello_web_mdns_qemu` (the ready line, resolved through the namespace);
   `hello_web_footprint_no_mdns` and `_no_test_services` forbid each option's code in

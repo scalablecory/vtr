@@ -18,16 +18,18 @@ if(TARGET hello_web_sim)
   endif()
 endif()
 
-# hello.cpp's table on HTTP and HTTPS (https/hello_https.cpp: a web::https argument to
-# run, decision 0103), on every host as hello_web is, with the web-app's TEST credentials.
+# hello.cpp's table on HTTP and HTTPS (https/hello_https.cpp: web::https{} and web::h2{}
+# arguments to run, decisions 0103 and 0108), on every host as hello_web is: HTTP/1.1 and
+# HTTP/2 over TLS on a self-signed certificate the host makes at start, and /cert.
 # EVENT_LOG for hello.cpp's include of <vtr/web/log.hpp>: this file's run passes no
 # web::event_log, so it links none of the log (hello_web_https_footprint).
 vtr_app(NAME hello_web_https SOURCES https/hello_https.cpp DEPS tls tls-stream crypto x509 random
-  telemetry EVENT_LOG)
+  telemetry http2 EVENT_LOG)
 if(TARGET hello_web_https_sim)
-  # The twin: both schemes from one router, the chain verified by the client, link faults.
+  # The twin: both schemes and both versions from one router, the self-signed leaf checked
+  # by the client (its names, its pin against /cert), link faults.
   vtr_test(NAME hello_web_https_twin SOURCES sim/https_twin_test.cpp LABELS "sim"
-    DEPS web dns netstack simulation executor pools tls tls-stream crypto x509 random)
+    DEPS web dns netstack simulation executor pools tls tls-stream crypto x509 random http2)
   if(TARGET hello_web_https_twin)
     target_link_libraries(hello_web_https_twin PRIVATE hello_web_https_sim)
   endif()
@@ -77,7 +79,7 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
     if(TARGET ${app})
       set(tls_args "")
       if(app STREQUAL "hello_web_https")
-        set(tls_args --https ${VTR_ROOT}/examples/web-app/tests/test_ca.pem)
+        set(tls_args --https) # the self-signed certificate, checked by its printed pin
       else()
         set(tls_args --event-log) # hello.cpp passes web::event_log: stderr's log checked
       endif()
@@ -95,7 +97,10 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
   # that does not ask for mDNS no responder; one that does not ask for the test services no
   # discard, chargen or segmentation pool. The ones that ask link what they asked for alone.
   set(hello_no_tls --forbid "vtr::tls::" --forbid "vtr::x509::" --forbid "vtr::crypto::"
-    --forbid "hmac_drbg" --forbid "https_server" --forbid "connection_budget")
+    --forbid "hmac_drbg" --forbid "https_server" --forbid "connection_budget"
+    --forbid "self_signed")
+  # web::h2 (decision 0108 item 14): hello_web_https asks for it; the others link no HTTP/2.
+  set(hello_no_h2 --forbid "vtr::http2::" --forbid "h1_h2")
   set(hello_no_mdns --forbid "vtr::mdns::" --forbid "native_mdns")
   set(hello_no_test_services --forbid "serve_bulk" --forbid "bulk_session"
     --forbid "native_test_services" --forbid "tso_pool")
@@ -141,7 +146,7 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
       --require "wall_clock::now" --require "time_status_page" ${hello_rtc})
     set_tests_properties(hello_web_footprint_ntp PROPERTIES
       LABELS "footprint;build-target:hello_web" TIMEOUT 60)
-    foreach(option tls mdns test_services)
+    foreach(option tls h2 mdns test_services)
       add_test(NAME hello_web_footprint_no_${option} COMMAND ${Python3_EXECUTABLE}
         ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
         ${hello_no_${option}})
@@ -156,7 +161,7 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
   if(TARGET hello_web_mdns)
     add_test(NAME hello_web_mdns_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_mdns>
-      --require "vtr::mdns::responder<" --require "native_mdns<" ${hello_no_tls}
+      --require "vtr::mdns::responder<" --require "native_mdns<" ${hello_no_tls} ${hello_no_h2}
       ${hello_no_test_services} ${hello_no_log})
     set_tests_properties(hello_web_mdns_footprint PROPERTIES
       LABELS "footprint;build-target:hello_web_mdns" TIMEOUT 60)
@@ -165,6 +170,7 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
     add_test(NAME hello_web_https_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_https>
       --require "vtr::tls::server<" --require "web_host::https_server<" --require "hmac_drbg"
+      --require "vtr::http2::" --require "self_signed::issue"
       --forbid "vtr::tls::client<" ${hello_no_log})
     set_tests_properties(hello_web_https_footprint PROPERTIES
       LABELS "footprint;build-target:hello_web_https" TIMEOUT 60)
@@ -195,12 +201,13 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
     $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --display ${hello_display})
   set_tests_properties(hello_web_qemu PROPERTIES
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120 SKIP_RETURN_CODE 77)
-  # The same on hello_web_https, and every route over HTTPS on 443 too (the test root).
+  # The same on hello_web_https, and every route over HTTPS on 443 too: the self-signed
+  # certificate the image made, its printed fingerprint and pin, curl over HTTP/1.1 and
+  # HTTP/2 pinning the key.
   if(TARGET hello_web_https)
     add_test(NAME hello_web_https_qemu COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
-      $<TARGET_FILE_DIR:hello_web_https>/hello_web_https.img --arch ${VTR_UEFI_ARCH}
-      --https ${VTR_ROOT}/examples/web-app/tests/test_ca.pem)
+      $<TARGET_FILE_DIR:hello_web_https>/hello_web_https.img --arch ${VTR_UEFI_ARCH} --https)
     set_tests_properties(hello_web_https_qemu PROPERTIES
       LABELS "netns;qemu;build-target:hello_web_https" TIMEOUT 120 SKIP_RETURN_CODE 77)
   endif()

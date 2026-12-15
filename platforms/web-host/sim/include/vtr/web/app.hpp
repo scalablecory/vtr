@@ -55,6 +55,7 @@ int app_main() noexcept;
 namespace vtr::web_host {
 struct https_stats;       // <vtr/web_host/https.hpp>
 struct connection_budget; // likewise
+class self_signed;        // <vtr/web_host/self_signed.hpp>
 struct ntp_events;        // <vtr/web_host/ntp_service.hpp>
 } // namespace vtr::web_host
 
@@ -108,6 +109,9 @@ struct environment {
   // Set by run when the application asks for HTTPS: the TLS server's counters and budget.
   const web_host::https_stats* https = nullptr;
   const web_host::connection_budget* https_budget = nullptr;
+  // Set by run when the application asks for HTTPS without credentials: the self-signed
+  // identity the host made (its certificate, fingerprint and pin).
+  const web_host::self_signed* identity = nullptr;
   // Set by run when the application asks for mDNS: the responder's counters.
   const vtr::mdns::responder_stats* mdns = nullptr;
   // Set by run when the application asks for NTP: the disciplined clock (its status page's
@@ -323,6 +327,7 @@ int start(Bundle& built, environment& env) {
     auto& secure = built.template part<https>();
     if (!secure.listening())
       return 1;
+    secure.connect(built.app);
     env.ex->spawn(secure.serve(std::move(*listener), built.conn_pool, built.resp_pool,
                                built.served.get(), built.cfg, built.stats));
   } else {

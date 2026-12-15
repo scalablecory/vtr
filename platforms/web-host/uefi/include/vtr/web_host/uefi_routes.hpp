@@ -96,6 +96,11 @@ public:
   [[nodiscard]] typename application_type::router_type& handler() noexcept {
     return app_.handler();
   }
+  // The application's state object of type `T`, or null (web_host::application::state).
+  template <class T>
+  [[nodiscard]] T* state() noexcept {
+    return app_.template state<T>();
+  }
 
 private:
   // The fetcher, its answers reported to the set's event log when it has one.

@@ -151,7 +151,7 @@
   "filter": "what we send is validated"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "if (buffered < cfg_->max_request_buffers)",
   "to": "if (true)",
   "test": "http2_adapter_test",
@@ -159,7 +159,7 @@
   "filter": "max_request_buffers"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "c->req.size() + ev.data.size() > cfg_->limits.max_body",
   "to": "false",
   "test": "http2_adapter_test",
@@ -208,8 +208,8 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/server.hpp",
-  "from": "accept_backoff > zero && max_request_buffers > 0;",
-  "to": "max_request_buffers > 0;",
+  "from": "accept_backoff > zero && max_request_buffers > 0 &&",
+  "to": "max_request_buffers > 0 &&",
   "test": "http2_adapter_test",
   "why": "an accept backoff of 0 (a spin) is accepted",
   "filter": "valid refuses what the loops"
@@ -223,7 +223,7 @@
   "filter": "valid refuses what the loops"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "  head->fields = fields.data();",
   "to": "  head->fields = nullptr;",
   "test": "http2_adapter_test",
@@ -231,7 +231,7 @@
   "filter": "concurrent requests"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "  c->head->trailer_fields = trailers.data();",
   "to": "  c->head->trailer_fields = nullptr;",
   "test": "http2_adapter_test",
@@ -239,7 +239,7 @@
   "filter": "live in an arena from the composition's source"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "  if (!c.arena) {\n    ++stats_->no_arena;",
   "to": "  if (false) {\n    ++stats_->no_arena;",
   "test": "http2_adapter_test",
@@ -247,7 +247,7 @@
   "filter": "no arena from the source"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "  if (at == nullptr || !http::copy_fields(arena, ev.fields, fields)) {",
   "to": "  if (!http::copy_fields(arena, ev.fields, fields)) {",
   "test": "http2_adapter_test",
@@ -255,7 +255,7 @@
   "filter": "too small for any part of a request"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "  if (at == nullptr || !http::copy_fields(arena, ev.fields, fields)) {",
   "to": "  if (at == nullptr) {",
   "test": "http2_adapter_test",
@@ -263,7 +263,7 @@
   "filter": "too small for any part of a request"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "  if (head->method.size() != ev.method.size() || head->target.size() != ev.path.size() ||",
   "to": "  if (false || false ||",
   "test": "http2_adapter_test",
@@ -271,7 +271,7 @@
   "filter": "too small for any part of a request"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "      head->host.size() != ev.authority.size()) {",
   "to": "      false) {",
   "test": "http2_adapter_test",
@@ -279,7 +279,7 @@
   "filter": "too small for any part of a request"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "      !http::copy_fields(c->arena, ev.fields, trailers)) {",
   "to": "      (http::copy_fields(c->arena, ev.fields, trailers) && false)) {",
   "test": "http2_adapter_test",
@@ -287,9 +287,9 @@
   "filter": "too small for any part of a request"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
-  "from": "  c->head = nullptr;\n  c->arena.release();\n}",
-  "to": "  c->head = nullptr;\n}",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "  c.head = nullptr;\n  c.arena.release();\n}",
+  "to": "  c.head = nullptr;\n}",
   "test": "http2_adapter_test",
   "why": "the arena is kept while the response's body is sent, not given back once its HEADERS are written",
   "filter": "given back while its response's body"
@@ -327,7 +327,7 @@
   "filter": "valid refuses what the loops"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "  if (!cfg_->valid()) {\n    ++stats_->invalid_config;",
   "to": "  if (false) {\n    ++stats_->invalid_config;",
   "test": "http2_adapter_test",
@@ -335,7 +335,7 @@
   "filter": "invalid server_config"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "  if (!cfg.valid()) // nothing accepted: every connection would be closed at once\n    co_return;",
   "to": "  if (false) // nothing accepted: every connection would be closed at once\n    co_return;",
   "test": "http2_adapter_test",
@@ -359,11 +359,124 @@
   "filter": "the default arenas keep the limits' handler_room"
  },
  {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "    wake_.reading->request_cancel();",
+  "to": "    (void)0;",
+  "test": "http2_awaited_test",
+  "why": "a handler's end does not wake the reading loop: its answer waits for the peer's next bytes",
+  "filter": "handlers of one connection run at once"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "  if (!handlers_running)",
+  "to": "  if (true)",
+  "test": "http2_awaited_test",
+  "why": "the read deadline runs while a handler does, so a handler past read_timeout loses its connection",
+  "filter": "runs past read_timeout"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "        c->run.orphaned = true;",
+  "to": "        c->run.orphaned = false;",
+  "test": "http2_awaited_test",
+  "why": "a reset stream's handler is answered on the closed stream",
+  "filter": "a reset stream's handler is stopped"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "          c->run.stop->request_cancel();",
+  "to": "          (void)0;",
+  "test": "http2_awaited_test",
+  "why": "a reset stream's handler is not stopped",
+  "filter": "a reset stream's handler is stopped"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "    ++stats_->refused_no_slot;\n    c_->reset(ev.stream, error_code::refused_stream);",
+  "to": "    ++stats_->refused_no_slot;\n    c_->reset(ev.stream, error_code::internal_error);",
+  "test": "http2_awaited_test",
+  "why": "a stream past the slots is reset as an error, not refused (retryable)",
+  "filter": "past the slots is refused"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "    if (c.run.orphaned) { // reset while it ran: nothing to answer",
+  "to": "    if (false) { // reset while it ran: nothing to answer",
+  "test": "http2_awaited_test",
+  "why": "a reset stream's ended handler is answered instead of dropped",
+  "filter": "a reset stream's handler is stopped"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "      c.run.stop->request_cancel();",
+  "to": "      (void)0;",
+  "test": "http2_awaited_test",
+  "why": "the connection's end does not stop its running handlers",
+  "filter": "the peer closing its connection"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "    while (wake_.running != 0)",
+  "to": "    while (false)",
+  "test": "http2_awaited_test",
+  "why": "the connection ends without waiting for its handlers, destroying them suspended",
+  "filter": "the peer closing its connection"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "  rs.discard(rb); // a bare 500, unless failure_response answers",
+  "to": "  (void)rb;",
+  "test": "http2_awaited_test",
+  "why": "a throwing handler's status, fields and body go out",
+  "filter": "throws from its await is answered 500"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "      handler_failed(*c->head, &e, rs, rb);",
+  "to": "      (void)e;",
+  "test": "http2_awaited_test",
+  "why": "a buffered handler's throw is not answered 500",
+  "filter": "h2 buffered: a handler that throws"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "    h_->failure_response(head, what, rs);",
+  "to": "    (void)what;",
+  "test": "http2_awaited_test",
+  "why": "failure_response is not called",
+  "filter": "failure_response answers its throw"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "    h_->on_failure(head, what);",
+  "to": "    (void)what;",
+  "test": "http2_awaited_test",
+  "why": "on_failure is not called",
+  "filter": "throws from its await is answered 500"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "  ++stats_->handler_failures;",
+  "to": "  (void)0;",
+  "test": "http2_awaited_test",
+  "why": "a handler's throw is not counted",
+  "filter": "throws from its await is answered 500"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "  if (!cfg_->always_fields.empty() &&",
+  "to": "  if (false &&",
+  "test": "http2_awaited_test",
+  "why": "always_fields do not reach the responses",
+  "filter": "always_fields go on every response"
+ },
+ {
   "file": "libraries/net/http2/include/vtr/http2/server.hpp",
-  "from": "    if (!dated.empty())",
-  "to": "    if (true)",
-  "test": "http2_adapter_test",
-  "why": "an empty Date source sends an empty date field",
-  "filter": "a Date source sends date only while it has a time"
- }
+  "from": "           http::always_fields_ok(always_fields);",
+  "to": "           true;",
+  "test": "http2_awaited_test",
+  "why": "always_fields holding Server, Content-Type or a status line are accepted",
+  "filter": "always_fields holding a status line"
+ },
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (!dated.empty())", "to": "    if (true)", "test": "http2_adapter_test", "why": "an empty Date source sends an empty date field", "filter": "a Date source sends date only while it has a time"}
 ]

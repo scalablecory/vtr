@@ -135,22 +135,62 @@ still proven by a footprint gate.
       `web_host::https_server`); phase 11's HTTP/3 with QPACK, which waits for 11b's
       verdict (the owner's order, 2026-12-13); phase 11's Alt-Svc item. So h1, TLS
       and h2 land first, and h3 follows phase 11.
-    - [ ] The options `web::h2{}` (ALPN `h2` on TCP 443) and `web::h3{}` (QUIC on UDP
+    - [x] The options `web::h2{}` (ALPN `h2` on TCP 443) and `web::h3{}` (QUIC on UDP
       443, ALPN `h3`), each requiring `web::https` (decision 0108, items 14
-      and 15); `https_server` dispatches on `alpn()`.
-    - [ ] `http2`'s server gains `http`'s awaited handler kind (decision 0102): each
+      and 15); `https_server` dispatches on `alpn()`. `web::h2{}` landed on every host
+      (`https_h2.hpp`'s `h1_h2`: ALPN `h2` then `http/1.1`, `http2`'s server on the
+      same handler, its frame pool inside the server); `hello_web_footprint_no_h2`
+      proves its absence.
+      - [ ] `web::h3{}`: waits for phase 11's HTTP/3.
+      - [ ] `examples/https` still keeps its own copy of the TLS slots for HTTP/2; retire
+        it onto `https_server` with `h1_h2` (the item below).
+    - [x] Self-signed certificate (0108 items 18 and 19): `web::https{}` without
+      credentials makes a P-256 key from the host's entropy and a v3 leaf
+      (`web_host::self_signed`): commonName the mDNS label or `vtr`, dNSName
+      `<label>.local` with `web::mdns`, the host's IPv4 address (the lease on UEFI,
+      reissued after each lease; the stack's in the twin; 127.0.0.1 on Linux). Each host
+      prints its SHA-256 fingerprint and key pin; `hello_web_https` serves them at
+      `/cert`. The web-app keeps its test credentials.
+      - [ ] IPv6 addresses in the leaf (no host leases one yet: (e)), and the name the
+        mDNS responder takes after a conflict (the leaf keeps the configured label).
+      - [ ] An image with credentials links the self-signed path too
+        (`https::credentials` is a runtime `std::optional`): measure the web-app's
+        https image and make the choice static if it is worth the bytes.
+    - [x] Tests without HTTP/3: `hello_web_https_twin` over HTTP, HTTPS/1.1 and
+      HTTPS/2 (the client pinning the key; a wrong pin and an `h3`-only client refused;
+      link faults), `hello_web_https_qemu` and `hello_web_https_linux` with curl
+      `--http1.1` and `--http2` each `--pinnedpubkey`, the printed fingerprint checked
+      against the served certificate.
+      - [ ] HTTP/3 in the twin and `--http3-only` in `hello_web_qemu`; a client that
+        follows `Alt-Svc` from h2 to h3.
+    - [x] `http2`'s server gains `http`'s awaited handler kind (decision 0102): each
       stream's handler a child task of the connection, at most
       `SETTINGS_MAX_CONCURRENT_STREAMS` at once, with 13j's per-stream failure table
-      (0108 item 16).
-    - [ ] `server_settings::always_fields` in `http` and `http2`: a prepared field
-      appended to every response, which carries the host's `Alt-Svc` (0108 item 17;
-      no Alt-Svc parser).
+      (0108 item 16). The task's frame comes from the default pool, not the request's
+      arena as item 16 says: a handler may give the arena back while its task runs.
+    - [x] `server_config::always_fields` in `http` and `http2` (the plan's
+      `server_settings` is `server_config` in both): a prepared field set appended to
+      every response, error answers included, which carries the host's `Alt-Svc` (0108
+      item 17; no Alt-Svc parser).
+      - [ ] A host sets it: no host announces anything yet. 443's `h3` waits for
+        `web::h3{}`; port 80's announcement of 443 comes with it, so a client is never
+        sent to a version the host does not serve.
+    - [x] A handler naming a version does not compile: `web`'s parameter check refuses a
+      type derived from `http::request` or `http::response` (`web_version_refused_*`),
+      and `web_h2_test` serves one table's plain and coroutine routes over HTTP/2.
     - [ ] A3: HTTP/2 ALTSVC frames (RFC 7838 section 4): the server sends one on
       stream 0 with `web::h3{}`.
-    - [ ] Verify before relying on it: 0108 item 18 says reissuing the certificate on
+    - [x] Verify before relying on it: 0108 item 18 says reissuing the certificate on
       an address change is safe because a handshake reads the chain only inside one
       synchronous write; read `tls::server` to confirm (its author did not), or keep
-      the old chain alive until every handshake that took it completes.
+      the old chain alive until every handshake that took it completes. Confirmed:
+      each connection copies its `server_config` (the chain's span, not the bytes) and
+      reads the certificates only in the step that answers a ClientHello
+      (`detail/server_impl.hpp`'s `answer`), which copies them into the connection's
+      output buffer and the transcript hash before it returns; nothing keeps a view
+      across a suspension. So a reissue between tasks on the host's core is safe, as
+      long as the array of spans the config names stays where it is (the host
+      rewrites its element to the other buffer).
   - [ ] (d) A color-coded, scrolling event log (the owner, 2026-12-14). It shows on
     the QEMU display at whatever size the host gives, and on the console on Linux.
     Typical events: a DHCP lease, DNS queries and answers, NTP syncs and steps, each
@@ -437,8 +477,8 @@ still proven by a footprint gate.
     page names `fail()` on kvm-x86_64 and qemu-aarch64, the symbolizer names a
     `coro_exceptions_qemu` panic's frames in its test, and an image without
     `TRACE_NAMES` carries no table (a footprint gate).
-  - [ ] the streaming kind keeps the bare 500 (no `failure_response`), and HTTP/2's
-    per-stream boundary does not call it yet (13j).
+  - [ ] the streaming kind keeps the bare 500 (no `failure_response`); HTTP/2's
+    per-stream boundary calls it (`http2_awaited_test`).
   - From its "strict pay-for-use" sub-item:
     - [ ] no Cortex-M or RV32 image links the capture: the wrap under their GCC
       toolchains' linkers, and the walk through `__wrap___cxa_throw` on the EHABI, are
@@ -470,7 +510,7 @@ still proven by a footprint gate.
   TLS item; `/now` through a resolver is not tested on Linux.
 - [ ] A footprint gate for hello-web: no resolver, connector or client in an
   application whose table takes no fetcher.
-- [ ] An X.509 DER writer in `x509`, fuzzed through a write-then-parse round trip
+- [x] An X.509 DER writer in `x509`, fuzzed through a write-then-parse round trip
   (split from (c)'s "Self-signed certificate"): the certificate needs it, and it
   doesn't exist yet. Its scope is decision 0108, items 18 and 19:
   `der_writer`, `issue` for exactly the item 18 profile, and `x509_write_fuzz`.

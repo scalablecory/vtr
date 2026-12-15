@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-14
 - Phase: 12d
-- Governs: `libraries/net/web/`, `libraries/net/http/`
+- Governs: `libraries/net/web/`, `libraries/net/http/`, `libraries/net/http2/`
 
 ## Context
 A route handler must be able to await I/O before it answers (the hello-web example fetches
