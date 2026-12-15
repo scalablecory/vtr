@@ -10,6 +10,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
+#include <type_traits>
 #include <vtr/core/panic.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/mdns/responder.hpp>
@@ -17,6 +19,7 @@
 #include <vtr/net/stack.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/web_host/mdns_option.hpp>
+#include <vtr/web_host/reports.hpp>
 
 namespace vtr::web_host {
 
@@ -34,25 +37,57 @@ inline io::ipv4_address stack_address(void* stack) noexcept {
 inline bool stack_on_link(void* stack, io::ipv4_address a) noexcept {
   return static_cast<const net::stack*>(stack)->interface().on_link(a);
 }
+// What the event log calls a responder state.
+constexpr std::string_view describe(vtr::mdns::state now) noexcept {
+  switch (now) {
+  case vtr::mdns::state::waiting_address:
+    return "waits for an address";
+  case vtr::mdns::state::probing:
+    return "probing";
+  case vtr::mdns::state::announcing:
+    return "announcing";
+  case vtr::mdns::state::serving:
+    return "serving";
+  }
+  return "unknown";
+}
+
+// `Inner` (an mDNS observer) with each state change also reported to `*reports`: whether
+// the hostname is the one asked for (`wanted`) says whether a conflict renamed it.
+template <class Inner, class Reports>
+struct reported_states {
+  Inner inner;
+  const Reports* reports; // the native_mdns's own, which it sets by report_to
+  const char* wanted;     // the option's name
+  void state_changed(vtr::mdns::state now, const char* hostname) noexcept {
+    inner.state_changed(now, hostname);
+    reports->mdns_state(describe(now), std::string_view(hostname),
+                        std::string_view(hostname) != std::string_view(wanted));
+  }
+};
 } // namespace detail
 
 // The responder over the native stack `st`: `Observer` is told of its state changes (the
-// host's ready line), its coroutine frames come from `Frames`. Built once and never moved
-// (the responder refers to the socket and the service list).
-template <class Frames, class Observer = vtr::mdns::no_observer>
+// host's ready line), and so is `Reports` (reports.hpp: the host's event log, or nothing);
+// its coroutine frames come from `Frames`. Built once and never moved (the responder
+// refers to the socket and the service list, its observer to the reports).
+template <class Frames, class Observer = vtr::mdns::no_observer, class Reports = no_reports>
 class native_mdns {
 public:
   static constexpr std::size_t max_services = 2; // _http._tcp, _https._tcp
   using socket_type = net::legacy::udp_socket;
+  using observer_type = std::conditional_t<reports_anything<Reports>,
+                                           detail::reported_states<Observer, Reports>, Observer>;
   using responder_type =
-      vtr::mdns::responder<socket_type, exec::executor, Observer, Frames, max_services>;
+      vtr::mdns::responder<socket_type, exec::executor, observer_type, Frames, max_services>;
 
   // `st`, `ex`, `frames` and `option.name` must outlive this. Binds port 5353 on `st` and
   // joins the group; panics when it cannot (the host sized the stack for it: a bug).
   native_mdns(net::stack& st, exec::executor& ex, const web::mdns& option, random::key seed,
               served_ports ports, Frames& frames, Observer observer = {})
-      : socket_(bind_or_panic(st)), responder_(socket_, ex, pool_, &detail::stack_address, &st,
-                                               config(option, seed), observer, frames) {
+      : socket_(bind_or_panic(st)),
+        responder_(socket_, ex, pool_, &detail::stack_address, &st, config(option, seed),
+                   observer_of(observer, option), frames) {
     if (!st.join_group(vtr::mdns::group))
       vtr::panic("web host: mDNS cannot join 224.0.0.251");
     std::size_t count = 0;
@@ -64,6 +99,10 @@ public:
   }
   native_mdns(const native_mdns&) = delete;
   native_mdns& operator=(const native_mdns&) = delete;
+
+  // Where the state changes are reported from now on (the host, once its event log is
+  // built, before run).
+  void report_to(const Reports& reports) noexcept { reports_ = reports; }
 
   // Probes, announces and answers until `stop`.
   vtr::task<void> run(io::cancel_token stop) { return responder_.run(stop); }
@@ -88,6 +127,14 @@ private:
       vtr::panic("web host: mDNS cannot bind UDP port 5353");
     return std::move(*socket);
   }
+  observer_type observer_of(Observer observer, const web::mdns& option) const noexcept {
+    if constexpr (reports_anything<Reports>)
+      return {observer, &reports_, option.name};
+    else {
+      (void)option;
+      return observer;
+    }
+  }
   static vtr::mdns::config config(const web::mdns& option, random::key seed) noexcept {
     vtr::mdns::config c{.seed = seed};
     c.hostname = option.name;
@@ -104,7 +151,8 @@ private:
   fixed_buffer_pool<2048, 16> pool_; // queries in, answers out; the largest message fits
   socket_type socket_;               // port 5353
   std::array<vtr::mdns::service, max_services> services_{};
-  responder_type responder_; // after the socket, pool and services it refers to
+  [[no_unique_address]] Reports reports_{}; // set by report_to; the observer points here
+  responder_type responder_; // after the socket, pool, services and reports it refers to
 };
 
 } // namespace vtr::web_host

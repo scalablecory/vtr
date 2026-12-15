@@ -25,6 +25,8 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -69,8 +71,11 @@ struct https; // <vtr/web/https.hpp>
 
 namespace sim_host {
 using resolver_type = dns::resolver<net::legacy::udp_socket_source, exec::executor, 4>;
-using connector_type = dns::connector<web_host::reported_resolver<resolver_type>,
-                                      net::legacy::tcp_stream_source, exec::executor>;
+// The fetcher's resolver: its answers reported through a hook (reports.hpp), since
+// web::fetcher's type cannot depend on the options.
+using fetch_resolver_type = web_host::reported_resolver<resolver_type, web_host::dns_hook>;
+using connector_type =
+    dns::connector<fetch_resolver_type, net::legacy::tcp_stream_source, exec::executor>;
 // Records the event log's recording sink keeps (web::event_log; env.log).
 inline constexpr std::size_t log_records = 256;
 } // namespace sim_host
@@ -106,6 +111,10 @@ struct environment {
   // Set by run when the application asks for the event log: what the host logged, drained
   // by its task on `ex` (the last log_records records).
   const vtr::log::recording_sink<log_records>* log = nullptr;
+  // Likewise: the status line a display would show now (web_host::format_status), written
+  // into `out`, through `status_line(status_part, out)`.
+  std::string_view (*status_line)(const void* part, std::span<char> out) noexcept = nullptr;
+  const void* status_part = nullptr;
 
   explicit environment(random::key resolver_seed) noexcept : seed(resolver_seed) {}
   environment(const environment&) = delete;
@@ -147,7 +156,7 @@ struct fetch_parts {
   net::legacy::udp_socket_source sockets;
   net::legacy::tcp_stream_source streams;
   resolver_type resolver;
-  web_host::reported_resolver<resolver_type> reported; // the event log's DNS hook
+  fetch_resolver_type reported; // the event log's DNS hook, set by the bundle
   connector_type connector;
   fetcher fetch;
 };
@@ -164,6 +173,7 @@ struct part_context {
   template <class O>
   static constexpr bool has = web_host::has_option<O, Options...>;
   static constexpr bool secure = has<https>;
+  using log_option = web_host::event_log_of<Options...>; // void: no event log
 
   environment& env;
   buffer_pool& conn_pool;
@@ -196,6 +206,17 @@ template <class Context>
 struct events_of<void, Context> {
   using type = void;
 };
+// What a part over `Context` reports to (web_host::reports_for its event log's events).
+template <class Context>
+using reports_of =
+    web_host::reports_for<typename events_of<typename Context::log_option, Context>::type>;
+
+// Points `part` at `reports`, when it reports.
+template <class Part, class Reports>
+void report_to(Part& part, const Reports& reports) noexcept {
+  if constexpr (requires { part.report_to(reports); })
+    part.report_to(reports);
+}
 
 // The bundle with its options as a std::tuple of their types.
 template <class Api, class... Options, class... State>
@@ -214,6 +235,12 @@ struct bundle<Api, std::tuple<Options...>, State...> {
       : parts(env), options_parts(context_of<Options>(env, options)...),
         app(pointer(parts), clock(), std::forward<Args>(args)...), served(app.handler(), events()) {
     (void)options; // unused when there is no option
+    if constexpr (!std::is_void_v<log_option>) {
+      const web_host::reports_for<events_type> reports{events()};
+      std::apply([&](auto&... part) { (report_to(part, reports), ...); }, options_parts);
+      if constexpr (application_type::fetches)
+        parts.reported.report_to(web_host::dns_hook::to(*events()));
+    }
   }
 
   // The event log's events, or null without one.

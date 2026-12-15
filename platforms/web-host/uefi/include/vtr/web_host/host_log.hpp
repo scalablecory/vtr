@@ -5,14 +5,15 @@
 // (platform::display(), linked by vtr_app's DISPLAY: the image's vtr::platform-display), a
 // text grid over it in cells from platform::memory(), and text_grid::log_sink, painted by
 // its task at most once per text_grid::paint_interval, with the status line
-// (web_host::format_status: the address, the uptime, the requests served) refreshed every
-// second. Without a display (none, PixelBltOnly, or an image without the display's entry)
-// the console alone is used, with no error; the console says which: `display: WxH, ...`
-// or `display: none (why)`.
+// (web_host::format_status: the address, the uptime, the requests served, the last NTP
+// adjustment) refreshed every second. Without a display (none, PixelBltOnly, or an image
+// without the display's entry) the console alone is used, with no error; the console says
+// which: `display: WxH, ...` or `display: none (why)`.
 //
-// The part is the set's address and link watcher (the lease and the carrier, logged) and
-// the image's DNS and TLS hook; the set serves its handler through web_host::logged_handler
-// over the part's events. Built once, on the boot core, before anything is served.
+// The part is the set's address and link watcher (the lease and the carrier, logged); the
+// set points the other parts' reports (DNS, NTP, TLS, mDNS) at its events, and serves its
+// handler through web_host::logged_handler over them. Built once, on the boot core, before
+// anything is served.
 #pragma once
 
 #include <cstddef>
@@ -52,9 +53,7 @@ public:
         events_(detail::stack_clock(),
                 sinks_type(console_type(platform::serial_console{},
                                         {.colors = true, .uptime_origin = time::instant{}}),
-                           display_out{open_display()})) {
-    events_.hook();
-  }
+                           display_out{open_display()})) {}
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
 
@@ -79,7 +78,8 @@ public:
   void refresh(text_grid::log_sink& sink, time::instant now) noexcept {
     char text[128];
     sink.status(web_host::format_status(text, running_->stack.interface().address,
-                                        now - time::instant{}, events_.requests()));
+                                        now - time::instant{}, events_.requests(),
+                                        events_.ntp_status(now)));
   }
 
   [[nodiscard]] events_type& events() noexcept { return events_; }

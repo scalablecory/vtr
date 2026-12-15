@@ -5,19 +5,29 @@
 //
 //   dhcp  address(addr, dns), address_lost()     the UEFI host's lease bound or given up
 //   net   link(up)                               the UEFI host's carrier changes
-//   dns   answered(name, type, answer)           each lookup, through the DNS hook
+//   dns   answered(name, type, answer)           each lookup, from the resolvers
 //   http  request(head, status, took),           each request, through logged_handler
 //         request_failed(head, took)             (request_log.hpp); a throw is an error
-//   tls   handshake(name, alpn),                 each HTTPS handshake, through the TLS hook
+//   tls   handshake(name, alpn),                 each HTTPS handshake, from https_server
 //         handshake_failed(has_alert, alert, from_peer)
+//   ntp   ntp_adjusted(adjustment, offset, stratum)   the NTP service's (web::ntp) clock
+//         ntp_association(event, server)         a source's state change or kiss
+//         ntp_pool(replaced, server, why)        a source added from the pool or replaced
+//   mdns  mdns_state(state, hostname, wanted)    the responder's (web::mdns) state changes
 //
-// The NTP service (`web::ntp`, decision 0108 items 8 and 9) reports its adjustments and
-// association events here too once a host runs it; no host does yet, so there is no
-// function for them: `logger()` is where they go.
+// The resolvers, the NTP service, the HTTPS server and the mDNS part call them through
+// their `Reports` (reports.hpp), which the host points at these events.
 //
 // The levels: a request answered 2xx or 3xx is info, 4xx notice, 5xx warning, a throw an
 // error; a lookup that found an address info, any other answer a warning; a handshake info,
-// a failed one a warning; a lease info, losing it or the carrier a warning.
+// a failed one a warning; a lease info, losing it or the carrier a warning; a step info, a
+// slew debug, a refused adjustment a warning; a source selected or combined info, one
+// unreachable, refused or a falseticker a warning, other states debug; a kiss a
+// warning; a source added info, replaced notice; an mDNS state info, probing a name other
+// than the one asked for (a conflict renamed it) a warning.
+//
+// The status line (`format_status`) shows the last adjustment (`ntp_status`): its offset,
+// stratum and age.
 //
 // Which sinks, and where the drain runs, are the host's (its <vtr/web_host/host_log.hpp>):
 // the serial console and the display on the images, stderr on Linux, a recording in the
@@ -34,9 +44,11 @@
 #include <vtr/io/address.hpp>
 #include <vtr/log/logger.hpp>
 #include <vtr/log/text.hpp>
+#include <vtr/ntp/discipline.hpp>
+#include <vtr/ntp/pool.hpp>
+#include <vtr/ntp/snapshot.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web_host/options.hpp>
-#include <vtr/web_host/reports.hpp>
 
 namespace vtr::web {
 
@@ -60,11 +72,22 @@ struct event_config : log::config {
   static constexpr log::level min_level = Min;
 };
 
+// The NTP state the status line shows: the last adjustment's (host_events::ntp_status).
+struct ntp_sync {
+  bool synchronized = false; // an adjustment has been applied
+  std::uint8_t stratum = 0;  // the system's, at the last adjustment that knew it (0: none)
+  time::duration offset{};   // the system offset then (server minus local)
+  time::duration ago{};      // since then
+};
+
 // The status line's text the hosts with a display show (`format_status`): the address
-// (or "no address"), the uptime as H:MM:SS, the requests served, the NTP state. Mirrored
-// in examples/hello-web/tests/hello_qemu_test.py (STATUS_LINE): change both.
+// (or "no address"), the uptime as H:MM:SS, the requests served, and the NTP state:
+// "ntp not synchronized", or the stratum (when known), the offset and the seconds since the
+// last adjustment ("ntp stratum 2  offset -1.234 ms  synced 12 s ago"). Mirrored in
+// examples/hello-web/tests/hello_qemu_test.py (STATUS_LINE): change both.
 inline std::string_view format_status(std::span<char> out, io::ipv4_address address,
-                                      time::duration up, std::uint64_t requests) noexcept {
+                                      time::duration up, std::uint64_t requests,
+                                      const ntp_sync& ntp) noexcept {
   log::buffer_out text(out);
   text.write("vtr  ");
   if (address == io::ipv4_address{}) {
@@ -84,13 +107,26 @@ inline std::string_view format_status(std::span<char> out, io::ipv4_address addr
   log::write_unsigned(text, seconds % 10);
   text.write("  requests ");
   log::write_unsigned(text, requests);
-  text.write("  ntp not synchronized");
+  if (!ntp.synchronized) {
+    text.write("  ntp not synchronized");
+    return text.text();
+  }
+  text.write("  ntp");
+  if (ntp.stratum != 0) {
+    text.write(" stratum ");
+    log::write_unsigned(text, ntp.stratum);
+  }
+  text.write("  offset ");
+  log::write_duration(text, ntp.offset.ns);
+  text.write("  synced ");
+  log::write_unsigned(text,
+                      ntp.ago.ns > 0 ? static_cast<std::uint64_t>(ntp.ago.ns) / 1'000'000'000 : 0);
+  text.write(" s ago");
   return text.text();
 }
 
 // The logger of `Option` (an event_log_at) over `Sinks` (a log::sinks<...>) and the host's
-// events (the header comment). While hooked it is the program's DNS and TLS hook
-// (reports.hpp). Neither copied nor moved: the hooks point at it.
+// events (the header comment). Neither copied nor moved: the host's reports point at it.
 template <class Option, class Sinks>
 class host_events {
 public:
@@ -100,25 +136,18 @@ public:
   host_events(time::clock_ref clock, Sinks sinks) noexcept : lg_(clock, std::move(sinks)) {}
   host_events(const host_events&) = delete;
   host_events& operator=(const host_events&) = delete;
-  ~host_events() { unhook(); }
-
-  // Makes this the program's DNS and TLS hook.
-  void hook() noexcept {
-    dns_hook = {this, &answered_hook};
-    tls_hook = {this, &handshake_hook, &failed_hook};
-  }
-  // Clears the hooks that are this one's.
-  void unhook() noexcept {
-    if (dns_hook.context == this)
-      dns_hook = {};
-    if (tls_hook.context == this)
-      tls_hook = {};
-  }
 
   [[nodiscard]] logger_type& logger() noexcept { return lg_; }
   [[nodiscard]] time::instant now() const noexcept { return lg_.clock().now(); }
   // Requests reported since construction (failed ones included).
   [[nodiscard]] std::uint64_t requests() const noexcept { return requests_; }
+  // The last NTP adjustment, as the status line shows it at `now`.
+  [[nodiscard]] ntp_sync ntp_status(time::instant at) const noexcept {
+    ntp_sync out = sync_;
+    if (out.synchronized)
+      out.ago = at - synced_at_;
+    return out;
+  }
 
   void address(io::ipv4_address addr, io::ipv4_address dns_server) noexcept {
     lg_.template info<log::cat::dhcp, "address {addr}, DNS server {dns}">(addr, dns_server);
@@ -159,9 +188,11 @@ public:
         head.method, head.target, head.version_minor, took);
   }
 
-  void handshake(std::string_view server_name, std::string_view alpn) noexcept {
-    lg_.template info<log::cat::tls, "handshake for {name}, ALPN {alpn}">(
-        server_name.empty() ? std::string_view("(no name)") : server_name,
+  // `server_name` is tls::server's: the configured name the client asked for, always empty
+  // on the hosts, whose servers configure none (they serve any name), so it is not shown;
+  // the name the client sent is not kept past its ClientHello.
+  void handshake(std::string_view /*server_name*/, std::string_view alpn) noexcept {
+    lg_.template info<log::cat::tls, "handshake, ALPN {alpn}">(
         alpn.empty() ? std::string_view("(none)") : alpn);
   }
   void handshake_failed(bool has_alert, std::uint8_t alert, bool from_peer) noexcept {
@@ -171,6 +202,78 @@ public:
       lg_.template warning<log::cat::tls, "handshake failed: the client's alert {alert}">(alert);
     else
       lg_.template warning<log::cat::tls, "handshake failed: alert {alert} sent">(alert);
+  }
+
+  // `offset_s`: the adjustment's offset (s: the step, or the combined offset a slew
+  // follows); `stratum`: the system's, 0 when not known (just after a step).
+  void ntp_adjusted(const ntp::adjustment& made, double offset_s, std::uint8_t stratum) noexcept {
+    const time::duration offset{static_cast<std::int64_t>(offset_s * 1e9)};
+    using kind = ntp::adjustment::kind;
+    if (made.what == kind::stepped || made.what == kind::slewed) {
+      sync_.synchronized = true;
+      sync_.offset = offset;
+      if (stratum != 0)
+        sync_.stratum = stratum;
+      synced_at_ = now();
+    }
+    switch (made.what) {
+    case kind::stepped:
+      lg_.template info<log::cat::ntp, "clock stepped by {step}">(offset);
+      break;
+    case kind::slewed:
+      lg_.template debug<log::cat::ntp, "clock slewed, offset {offset}">(offset);
+      break;
+    case kind::held:
+      lg_.template debug<log::cat::ntp, "adjustment held, offset {offset}">(offset);
+      break;
+    case kind::refused:
+      lg_.template warning<log::cat::ntp, "adjustment refused, offset {offset}">(offset);
+      break;
+    }
+  }
+  void ntp_association(const ntp::association_event& event,
+                       const io::ipv6_endpoint& server) noexcept {
+    if (event.what == ntp::association_event::kind::kiss) {
+      const std::uint32_t kiss = event.kiss_code;
+      const char code[4] = {static_cast<char>(kiss >> 24), static_cast<char>(kiss >> 16),
+                            static_cast<char>(kiss >> 8), static_cast<char>(kiss)};
+      at_server<log::level::warning, "{server} sent the kiss {code}">(
+          server, std::string_view(code, sizeof code));
+      return;
+    }
+    const std::string_view from = ntp::name(event.from);
+    const std::string_view to = ntp::name(event.to);
+    switch (event.to) {
+    case ntp::source_state::selected:
+    case ntp::source_state::combined:
+      at_server<log::level::info, "{server} {from} → {to}">(server, from, to);
+      break;
+    case ntp::source_state::unreachable:
+    case ntp::source_state::refused:
+    case ntp::source_state::falseticker:
+      at_server<log::level::warning, "{server} {from} → {to}">(server, from, to);
+      break;
+    default:
+      at_server<log::level::debug, "{server} {from} → {to}">(server, from, to);
+      break;
+    }
+  }
+  void ntp_pool(bool replaced, const io::ipv6_endpoint& server, ntp::replace_reason why) noexcept {
+    if (replaced)
+      at_server<log::level::notice, "{server} replaced: {why}">(server,
+                                                                std::string_view(ntp::name(why)));
+    else
+      at_server<log::level::info, "{server} added from the pool">(server);
+  }
+
+  // `state`: what the responder does now ("probing", "announcing", ...) for `hostname`;
+  // `renamed`: a conflict made it other than the name asked for.
+  void mdns_state(std::string_view state, std::string_view hostname, bool renamed) noexcept {
+    if (renamed)
+      lg_.template warning<log::cat::mdns, "{name}.local {state}: the name asked for was taken">(
+          hostname, state);
+    else
+      lg_.template info<log::cat::mdns, "{name}.local {state}">(hostname, state);
   }
 
   // A lookup's status as the log shows it.
@@ -202,19 +305,20 @@ private:
   static constexpr log::message_text request_text{
       "{method} {target} HTTP/1.{minor} {status} {took}"};
 
-  static void answered_hook(void* self, const char* name, std::uint16_t type,
-                            const dns::result& answer) noexcept {
-    static_cast<host_events*>(self)->answered(name, type, answer);
-  }
-  static void handshake_hook(void* self, std::string_view name, std::string_view alpn) noexcept {
-    static_cast<host_events*>(self)->handshake(name, alpn);
-  }
-  static void failed_hook(void* self, bool has_alert, std::uint8_t alert, bool from_peer) noexcept {
-    static_cast<host_events*>(self)->handshake_failed(has_alert, alert, from_peer);
+  // A record in category ntp at L whose first field is `server`'s address (IPv4 when
+  // mapped).
+  template <log::level L, log::message_text S, class... A>
+  void at_server(const io::ipv6_endpoint& server, const A&... args) noexcept {
+    if (server.is_v4())
+      lg_.template at<L, log::cat::ntp, S>(server.v4().address(), args...);
+    else
+      lg_.template at<L, log::cat::ntp, S>(server.address(), args...);
   }
 
   logger_type lg_;
   std::uint64_t requests_ = 0; // request and request_failed add one each
+  ntp_sync sync_{};            // the last adjustment (`ago` unused); set by ntp_adjusted
+  time::instant synced_at_{};  // when it was made; likewise
 };
 
 } // namespace vtr::web_host

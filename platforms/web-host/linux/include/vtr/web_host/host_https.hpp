@@ -17,9 +17,14 @@ namespace vtr::web {
 
 namespace linux_host {
 
-// HTTP and HTTPS: the second listener, then both accept loops with the signal watcher.
+// HTTP and HTTPS: the second listener, then both accept loops with the signal watcher; the
+// handshakes reported to `Reports`.
+template <class Reports>
 class secure_server {
 public:
+  using server_type =
+      web_host::https_server<uring::legacy::tcp_listener, alloc::default_pool, Reports>;
+
   // The https option (its credentials) must outlive the server; the others are the run's.
   template <class... Options>
   explicit secure_server(std::tuple<const Options&...> options) noexcept
@@ -37,10 +42,15 @@ public:
     listener_.emplace(std::move(*listener));
     static random::getrandom_source entropy; // the DRBG reseeds from it
     static unix_clock wall;
-    static web_host::https_server<uring::legacy::tcp_listener> tls(
-        secure_->credentials, random::entropy_ref(entropy), tls::clock_ref(wall));
+    static server_type tls(secure_->credentials, random::entropy_ref(entropy),
+                           tls::clock_ref(wall));
     server_ = &tls;
     return true;
+  }
+  // Where the handshakes are reported (run_with, after open, with web::event_log).
+  void report_to(const Reports& reports) noexcept {
+    if constexpr (web_host::reports_anything<Reports>)
+      server_->report_to(reports);
   }
   void announce() const {
     std::printf("serving on https://127.0.0.1:%u/\n", unsigned{listener_->local_endpoint().port()});
@@ -59,13 +69,13 @@ public:
 private:
   const https* secure_;
   std::optional<uring::legacy::tcp_listener> listener_; // the HTTPS port's, from open
-  web_host::https_server<uring::legacy::tcp_listener>* server_ = nullptr;
+  server_type* server_ = nullptr;
 };
 
 // web::https: the secure server.
-template <>
-struct server_for<true> {
-  using type = secure_server;
+template <class Reports>
+struct server_for<true, Reports> {
+  using type = secure_server<Reports>;
 };
 
 } // namespace linux_host

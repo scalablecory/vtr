@@ -1,0 +1,56 @@
+// hello_web_events: a test program of the web hosts' wiring that hello.cpp does not reach,
+// built for the Linux and simulated hosts only. It passes web::event_log and web::https
+// (the web-app's public TEST credentials; never deploy them) and no web::ntp, and serves:
+//
+//   /             the greeting
+//   /fetch        an awaited route: the Date of upstream.test's answer, found by name
+//                 through the host's fetcher (502 when the fetch fails)
+//   /fetch/fail   an awaited route that throws once its fetch ends
+//
+// So its twin (sim/events_twin_test.cpp) sees an awaited answer logged once with its status
+// or its throw, the fetcher's DNS answers logged, and the TLS handshakes logged; and on
+// Linux, without web::ntp, every response's Date is the realtime clock's
+// (hello_web_events_linux).
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <vtr/core/failure.hpp>
+#include <vtr/web/https.hpp>
+#include <vtr/web/log.hpp>
+
+#include "../../web-app/test_credentials.hpp"
+
+namespace web = vtr::web;
+
+std::string_view hello() { return "Hello from vtr!\n"; }
+
+// The upstream's Date: 502 when the fetch fails or the answer has none.
+web::handler_task<web::result<std::string_view, web::status_of<502>>>
+fetch(web::fetcher& net, web::arena& arena, vtr::io::cancel_token stop) {
+  const auto got = co_await net.get("upstream.test", 80, "/", arena, stop);
+  if (got.status == web::fetch_status::ok && !got.date.empty())
+    co_return got.date;
+  co_return web::status_of<502>{};
+}
+
+// Throws once its fetch ends, whatever the fetch gave.
+web::handler_task<std::string_view> fetch_fail(web::fetcher& net, web::arena& arena,
+                                               vtr::io::cancel_token stop) {
+  (void)co_await net.get("upstream.test", 80, "/", arena, stop);
+  vtr::raise<vtr::state_conflict>(vtr::errc::closed);
+}
+
+using api = web::routes<web::get<"/", hello>, web::get<"/fetch", fetch>,
+                        web::get<"/fetch/fail", fetch_fail>>;
+
+int vtr::platform::app_main() noexcept {
+  namespace credentials = web_app::credentials;
+  // The chain the server sends, leaf first; it must outlive the server.
+  static const std::span<const std::byte> chain[] = {
+      std::as_bytes(std::span(credentials::leaf)),
+      std::as_bytes(std::span(credentials::intermediate))};
+  const std::span<const std::byte, 32> key =
+      std::as_bytes(std::span<const std::uint8_t, 32>(credentials::key));
+  return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
+                       web::event_log{});
+}

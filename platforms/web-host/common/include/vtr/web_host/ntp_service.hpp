@@ -6,9 +6,9 @@
 // table is the one compiled into `timebase`. Each host wraps it in its option part
 // (<vtr/web_host/host_ntp.hpp>) and runs `poll` and `keep` beside its server.
 //
-// Seeds: the client's nonces from the host's entropy (`seed`, no default). The association
-// events go to the service's counters (`ntp_events`); the host's event log, when it has
-// one, takes them from there (the log-wiring item).
+// Seeds: the client's nonces from the host's entropy (`seed`, no default). The client's
+// adjustments and association events and the pool's changes go to the service's counters
+// (`ntp_events`) and to `Reports` (reports.hpp: the host's event log, or nothing).
 #pragma once
 
 #include <cstddef>
@@ -25,6 +25,7 @@
 #include <vtr/time/time.hpp>
 #include <vtr/web/wall_clock.hpp>
 #include <vtr/web_host/ntp_option.hpp>
+#include <vtr/web_host/reports.hpp>
 
 namespace vtr::web_host {
 
@@ -39,9 +40,9 @@ struct ntp_events {
 
 // The service over the host's socket source `Sockets` (a legacy source: open() gives an
 // io::result of a datagram socket), timers `Timers` and resolver `Resolver` (what
-// dns::named_pool takes). Built once and never moved: the client, the pool and the clock
-// refer to each other and to it.
-template <class Sockets, class Timers, class Resolver>
+// dns::named_pool takes), reporting to `Reports`. Built once and never moved: the client,
+// the pool and the clock refer to each other and to it.
+template <class Sockets, class Timers, class Resolver, class Reports = no_reports>
 class ntp_service {
 public:
   using socket_type = typename Sockets::socket_type;
@@ -68,6 +69,9 @@ public:
   }
   ntp_service(const ntp_service&) = delete;
   ntp_service& operator=(const ntp_service&) = delete;
+
+  // Where the events go from now on (the host, once its event log is built).
+  void report_to(const Reports& reports) noexcept { reports_ = reports; }
 
   // The client's polls until `stop`, each adjustment applied to the clock.
   vtr::task<void> poll(io::cancel_token stop) {
@@ -120,15 +124,23 @@ private:
       ++self->events_.steps;
     else
       ++self->events_.slews;
+    // The offset as the clock keeps it (the step, or the combined offset); the stratum only
+    // once the engine has a system peer again (a step clears the associations: 0).
+    if constexpr (reports_anything<Reports>)
+      self->reports_.ntp_adjusted(
+          a, a.what == ntp::adjustment::kind::stepped ? a.step : engine.system_offset(),
+          st.synchronized ? st.stratum : std::uint8_t{0});
   }
   static void heard(void* ctx, const ntp::association_event& e) noexcept {
     auto* self = static_cast<ntp_service*>(ctx);
-    if (e.what == ntp::association_event::kind::kiss) {
+    if (e.what == ntp::association_event::kind::kiss)
       ++self->events_.kisses;
-      return;
+    else {
+      ++self->events_.states;
+      self->events_.last_to = e.to;
     }
-    ++self->events_.states;
-    self->events_.last_to = e.to;
+    if constexpr (reports_anything<Reports>)
+      self->reports_.ntp_association(e, as_v6(self->client_.server(e.association)));
   }
   static void changed(void* ctx, const ntp::pool_event<endpoint>& e) noexcept {
     auto* self = static_cast<ntp_service*>(ctx);
@@ -136,6 +148,9 @@ private:
       ++self->events_.added;
     else
       ++self->events_.replaced;
+    if constexpr (reports_anything<Reports>)
+      self->reports_.ntp_pool(e.what == ntp::pool_event<endpoint>::kind::replaced, as_v6(e.server),
+                              e.why);
   }
 
   // The status page's values (wall_clock::status).
@@ -188,6 +203,7 @@ private:
   ntp::full_client_stats client_stats_{};
   ntp::pool_stats pool_stats_{};
   ntp_events events_{};
+  [[no_unique_address]] Reports reports_{}; // set by report_to
   client_type client_;
   name_type name_;
   pool_type pool_keeper_;
