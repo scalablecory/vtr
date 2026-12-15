@@ -707,10 +707,10 @@ spaces). Ticked items stay as the record.
       properties for the pinned build. `-cpu host,help` prints no `hv-*` properties,
       so the research worker had to grep QEMU's source for them.
 - [ ] From the plan reorganization self-review (2026-12-14):
-      - `tools/plan/split.py` (its scratch split and verify scripts promoted): moves a
+      - tools/plan/split.py (its scratch split and verify scripts promoted): moves a
         fully ticked subtree to `plan/done/` with its stub, verified by a line multiset,
         writing into the checkout as `plan.py write` does;
-      - `tools/plan/move.py`: a labelled, word-for-word move of an item (by first line)
+      - tools/plan/move.py: a labelled, word-for-word move of an item (by first line)
         to a phase's section, with the "From phase N, <old parent>:" bullet (with
         `plan.py find`, asked for three times now);
       - `tools/indexes.py diff REV`: each review id's state before and after, so a move
