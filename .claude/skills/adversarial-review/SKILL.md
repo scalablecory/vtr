@@ -91,7 +91,11 @@ every include directory and the project's flags; `--link tcp,netstack` for compi
 libraries). Otherwise it is `plausible`, with the reasoning. Don't report what you could
 not explain from the code. A search harness written for the review (a worst-case
 argument search, a fuzz driver) is kept: it goes into the library's tests or `tools/`.
-Repro test cases go in a `.patch` beside the report, surviving mutants in a
+Repro test cases go in a `.patch` beside the report (make the edits with Edit, take
+`git diff` into the scratch directory, Write it beside the report, then `git checkout`
+the test files), and a repro of a bug that must pass once fixed is written so it fails
+now and passes then (a concept check, not a call that stops compiling). Mutants killed
+only with the patch belong in the review's spec. Surviving mutants go in a
 `-mutations.json` beside it; `mutate.py --check-spec` does not scan `plan/`, so the fix
 moves them into the component's spec. A hosted library or program is also run as
 shipped with its outputs blocked or closed (stderr unread, a reader that exits): that is

@@ -180,14 +180,28 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   branch added that is still new fails, which is the point.
 - `tools/ci.sh compliance` when the branch changed a matrix or a file one cites.
 - When the merge joined two branches that both changed code (a conflict, or main moved
-  under the worker), `tools/mutate.py --since HEAD^1 --quiet` reruns every entry whose
-  file or oracle the other side changed; it takes the tree's mutate lock, so not while a
-  worker runs mutations in the main checkout. Skip it for a merge with no code on one
-  side.
+  under the worker), `tools/mutate.py --since HEAD^2 --quiet` reruns every entry whose
+  file or oracle main's side changed since the worker's tip (`HEAD^1` would select the
+  whole branch, which the worker already ran: 615 entries after tools batch 3). Run
+  `--estimate` first; it takes the tree's mutate lock, so not while a worker runs
+  mutations in the main checkout. Skip it for a merge with no code on one side.
 - The worker's removed or renamed APIs (its report): grep main for the old names, since
   a branch merged meanwhile may call them.
 - `tools/ci.sh outer` in the background after the merges of a batch, and `tools/ci.sh
   status outer` before calling a feature done.
+- **The root README's hello-web section** (the owner, 2026-12-15): after a merge that
+  changes `examples/hello-web/hello.cpp`, its CMake line, its options or anything the
+  image links, update the root `README.md` in the same turn: the code block is the file
+  verbatim (`ci.sh deps` runs `tools/readme_image.py sources`), the feature bullets and
+  the test paragraph say what it does now, and "What is in the image" is remeasured:
+  `tools/readme_image.py measure --build` (one kvm-x86_64 build of `hello_web`; `--check`
+  reports drift without writing; a new namespace goes into
+  `tools/readme_image_parts.json` when "Other" grows). Commit it before pushing.
+- **Push main** once the checks pass (the owner, 2026-12-15): `git push origin main`,
+  after each worker merge, each self-review merge and the lead's own commits that
+  follow. Only `main`: never a `worktree-agent-*` branch, never a force push. A push
+  refused because `origin` moved means the owner pushed: fetch, merge, check, push. A
+  failing check means fix first, then push.
 
 Then act on the report's lists:
 

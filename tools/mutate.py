@@ -5,10 +5,15 @@
     tools/mutate.py FILE --from OLD --to NEW --cmd 'COMMAND' [--timeout S]
     tools/mutate.py --spec MUTATIONS.json [--since REV] [--only N,..] [--match RX] [-p P]
     tools/mutate.py --since REV [--quiet]      what REV's changes may affect, in every spec
-    tools/mutate.py --spec A.json,B.json,...   several specs, one baseline and one summary
-                                               (each line `SPEC#N`; --only takes one spec)
+    tools/mutate.py --spec A.json,B.json,...   several specs (or --spec A --spec B), a
+                                               summary line per spec as it finishes and one
+                                               for the run (each line `SPEC#N`; --only
+                                               takes one spec)
+    tools/mutate.py ... --list | --estimate    what a run would run, and a rough cost; runs
+                                               nothing (--dry-run is --estimate)
     tools/mutate.py ... [--no-compile] [--no-baseline] [--at REV] [--quiet]
     tools/mutate.py --check-spec [SPEC...] [--stats]   (or --spec F --check [--compile])
+    tools/mutate.py --check-spec --changed [REV]       the specs a branch touched
     tools/mutate.py FILE --from OLD --to NEW TEST|--cmd C --append-to SPEC --why TEXT
     tools/mutate.py --union SPEC [OTHER...]
     tools/mutate.py --restore [--at REV]
@@ -27,8 +32,12 @@ and counts as a pass, and its being killed fails the run (`[KILLED, expected to
 survive]`: drop the field).
 
 Before any mutant, each distinct oracle runs once on the unmodified tree (the baseline):
-if one fails, the run stops with `[BASELINE FAILS]`, since every mutant would then count
-as killed. `--no-baseline` skips it (a test run green a moment ago). Before that, every
+if one fails, its spec does not run (`[BASELINE FAILS]`, `mutate: refused`), since every
+mutant would then count as killed; the other specs run, and the exit status is 1.
+`--no-baseline` skips it (a test run green a moment ago). Several specs run one after
+another, each its compile pass, the baselines of the oracles no earlier spec ran, its
+entries, and a `mutate: SPEC: N of M killed` line, so a run cut short keeps the verdicts
+of the specs it finished; the last line, `mutate: N of M killed`, is the whole run's. Before that, every
 run compiles each mutant's file (a `.py` file compiled; a C or C++ file's translation
 unit, or for a header one that includes it, compiled from build/PRESET's compile
 database) and reports a mutant that does not build `[INVALID]` in seconds, before any
@@ -38,12 +47,17 @@ is one whose unit does not build unmutated either (a generated header not yet ma
 
 `--check-spec` validates specs without building: every entry has "file", "from", "to"
 and "test" or "cmd"; its file exists; its `from` occurs exactly once there and differs
-from its `to`; its "expect" is "survives" if present; its "test" (each of a comma list)
+from its `to`; its "expect" is "survives" if present, and present when its "why" says it
+survives ("Survives:", "(survives: ...)", "SURVIVES on ...", "expected survivor", at the
+start or after punctuation); its "test" (each of a comma list)
 is a ctest name its preset registers, and its "filter" is part of a TEST_CASE name in
 that test's sources (both read from the CMake files by tools/cmake_tests.py; a preset it
 cannot read is noted, not failed). One `[STALE]` line per problem, exit 1 on any. With
 no SPEC it checks every tracked `*mutations.json` outside `plan/` (review records there
-are snapshots of the code they reviewed); `ci.sh deps` runs it. `--stats` adds two
+are snapshots of the code they reviewed); `ci.sh deps` runs it. `--changed [REV]` (REV
+main by default) checks only the specs changed since the merge base of REV and HEAD, or
+holding an entry whose file changed (uncommitted and untracked files count), as
+`check.py lint` does for its files. `--stats` adds two
 lines: the entries per oracle (`cmd`, or the test's preset), and how many tests and
 filters were checked, and how many not (a preset it cannot read; a filter after a test
 problem, or on a test whose sources hold no TEST_CASE name).
@@ -54,7 +68,9 @@ not exist then), and those whose "file", or whose oracle's inputs, changed since
 merge base of REV and HEAD (uncommitted and untracked files count). A "cmd" oracle's
 inputs are the files its words name (globs expanded); a "test"'s are its executable's
 sources (tools/cmake_tests.py) and the non-source files beside them, or for a test it
-cannot map, the tests/ directory of the entry's component. `--since REV` with no --spec
+cannot map, the tests/ directory of the entry's component. An oracle input whose change
+is only to comments and blank lines (a C, C++ or Python file) does not count; the
+mutated file counts whatever changed. `--since REV` with no --spec
 selects so from every tracked spec (after a merge: `--since HEAD^1`). `--only N[,N...]` the
 entries at those indices (0-based, as `[STALE] SPEC#N` and each line's `#N` count);
 `--match REGEX` those whose file, why, test, filter, cmd or from REGEX finds. They
@@ -63,6 +79,13 @@ printed, the selected entries still run, and the exit status is 1. `--append-to 
 SPEC once it is killed, creating SPEC if needed. `--union SPEC [OTHER...]` merges specs
 into SPEC: a SPEC holding git conflict markers is split into its sides, and the entries
 of the later sides and of each OTHER that the first side lacks are appended to it.
+
+`--list` prints each selected entry (its label and oracle), and `--estimate` (or
+`--dry-run`) only the counts: per spec, the entries by oracle kind (cmd; host: a linux-*
+harness binary, a library test or a twin; image: a script test or a cross or kvm preset,
+an image build and boot), the distinct oracles and a rough cost (tools/mutate/estimate.py:
+ctest's last time for a test, guessed build times). Neither runs or writes anything, so
+neither waits for the lock: `--since main --estimate` before a long run.
 
 `--at REV` runs the mutations in a checkout of REV (a worktree kept in build/mutate-at/,
 so its build is reused; `git worktree remove` it when done), to show that a survivor
@@ -100,7 +123,8 @@ session, and one leftover diff).
 
 The code is the package in tools/mutate/: `apply` (writing a mutant and restoring the
 file, the lock), `since` (`--since`'s selection), `oracle` (running the oracle, the baseline and the verdicts), `compile` (the
-compile pre-pass), `spec` (checking, selecting, appending and merging specs) and `cli`
+compile pre-pass), `spec` (checking, selecting, appending and merging specs), `estimate`
+(`--list` and `--estimate`) and `cli`
 (this command line). This file is the entry point every document and spec names.
 """
 import os

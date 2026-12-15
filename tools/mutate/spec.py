@@ -11,6 +11,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cmake_tests  # noqa: E402  test names and sources without a configure
 
 
+# A why that records a survivor: "Survives: ...", "(survives: ...)", "SURVIVES on ...",
+# "expected survivor": at the start, or after punctuation. A why describing the tool's own
+# handling of survivors ("an expected survivor fails the run") has no such punctuation.
+SAYS_SURVIVES = re.compile(r'(?:^|[(:.;,]\s*)(?:expected survivor|surviv(?:es|ing)\b)', re.I)
+
+
 def spec_problems(spec, entries, root, tests=None, stats=None):
     """One line per problem in `entries` (a spec's parsed list), found without building.
     `tests(preset)` gives {ctest name: sources or None} for a preset (None: unreadable,
@@ -39,6 +45,9 @@ def spec_problems(spec, entries, root, tests=None, stats=None):
             bad('neither "test" nor "cmd"')
         if 'expect' in m and m['expect'] != 'survives':
             bad('"expect" is %r; the only value is "survives"' % (m['expect'],))
+        elif 'expect' not in m and SAYS_SURVIVES.search(str(m.get('why', ''))):
+            bad('its "why" says it survives, but it has no "expect": "survives" (add it, '
+                'or reword the why if a test kills it)')
         if m['from'] == m['to']:
             bad('"from" and "to" are the same')
         if m.get('cmd'):
@@ -126,6 +135,27 @@ def tracked_specs(root):
     p = subprocess.run(['git', 'ls-files', '*mutations.json'], cwd=root,
                        capture_output=True, text=True, check=True)
     return [f for f in p.stdout.split() if not f.startswith('plan/')]
+
+
+def touched_specs(files, root):
+    """The tracked mutation specs that `files` (paths relative to `root`) concern: a spec
+    among them, and one with an entry whose `file` is among them (its `from` may no longer
+    be found there). `check.py lint` and `--check-spec --changed` check these."""
+    picked = set(files)
+    out = []
+    for spec in tracked_specs(root):
+        if spec in picked:
+            out.append(spec)
+            continue
+        try:
+            entries = json.loads(read_text(os.path.join(root, spec)))
+        except (OSError, ValueError):
+            out.append(spec)  # --check-spec reports what is wrong with it
+            continue
+        if isinstance(entries, list) and any(isinstance(e, dict) and e.get('file') in picked
+                                             for e in entries):
+            out.append(spec)
+    return out
 
 
 def check_specs(specs, root, tests=None, stats=False):

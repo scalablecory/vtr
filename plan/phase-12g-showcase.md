@@ -575,11 +575,11 @@ still proven by a footprint gate.
             curl -6 to the SLAAC address, `/ntp`'s source over IPv6),
             `hello_web_footprint_mdns_ipv6` and `_no_ipv6`, `hello_web_mdns_footprint`
             and `hello_web_https_footprint` forbidding IPv6.
-      - [ ] Decision 0108 item 14 words the listeners as "IPv6-only sockets beside IPv4
+      - [x] Decision 0108 item 14 words the listeners as "IPv6-only sockets beside IPv4
             ones"; the native stack's `tcp6_listen` takes a port from both families
             (IPv4 clients seen mapped), so each port has one dual-stack listener, which
-            serves both with one connection budget. The record should say so, or the
-            stack gain an IPv6-only listener.
+            serves both with one connection budget. The owner accepted the single socket
+            (2026-12-15); 0108 is amended.
       - [ ] The Linux host: listeners per family need 11b's IPv6 hosted sockets (open);
             until then it accepts `web::ipv6` and says on stderr that it serves none.
       - [ ] The stable secret is drawn per boot on UEFI (no storage), so the SLAAC
