@@ -26,6 +26,7 @@
 #pragma once
 
 #include <concepts>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <vtr/coro/task.hpp>
@@ -75,6 +76,8 @@ public:
   [[nodiscard]] bool dirty() const noexcept { return screen_->dirty(); }
   // Draws the dirty rows (grid::paint).
   void paint() noexcept { screen_->paint(); }
+  // Draws one pass of them (grid::paint_pass); whether more is left.
+  bool paint_pass() noexcept { return screen_->paint_pass(); }
   // While the paint task sleeps with nothing to paint, a write or a status requests
   // cancellation of `src` (null: none). For the paint task only.
   void set_waker(io::cancel_source* src) noexcept { waker_ = src; }
@@ -112,11 +115,21 @@ private:
 };
 } // namespace detail
 
+// What the paint task needs from its scheduler: sleeps, and a yield between passes.
+template <class S>
+concept paint_scheduler = io::timer_service<S> && requires(S& s) {
+  { s.yield() } -> io::awaiter_of<void>;
+};
+
 // The paint task (the header comment): until `stop`, paints `sink` when it is dirty, at
 // most once per paint_interval, and refreshes the status from `status` every
-// status_period (the first time at once). Run it as a detached task on the sink's core.
-// Frames: one.
-template <io::timer_service Timers, status_source Status>
+// status_period (the first time at once). A paint is grid passes with a yield after each
+// one that leaves work, so the core runs its other tasks between passes; at most
+// passes_per_screen() passes a paint, twice that for the first (its background, then its
+// rows): rows a write marks while the paint yields are drawn in its remaining passes or at
+// the next interval, so a log that scrolls without pause costs at most one screen's passes
+// per interval. Run it as a detached task on the sink's core. Frames: one.
+template <paint_scheduler Timers, status_source Status>
 vtr::task<void> paint(log_sink& sink, Timers& timers, Status& status, io::cancel_token stop) {
   time::instant status_due = timers.now();
   while (!stop.requested()) {
@@ -131,7 +144,14 @@ vtr::task<void> paint(log_sink& sink, Timers& timers, Status& status, io::cancel
       status.refresh(sink, now);
       status_due = now + status_period;
     }
-    sink.paint();
+    const std::uint32_t screen_passes = sink.screen().passes_per_screen();
+    for (std::uint32_t passes = sink.screen().painted() ? screen_passes : 2 * screen_passes;
+         passes > 0; --passes) {
+      const bool more = sink.paint_pass();
+      if (!more || stop.requested())
+        break;
+      co_await timers.yield();
+    }
     co_await io::pause_until(timers, now + paint_interval, stop);
   }
 }

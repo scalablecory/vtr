@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `time_status_page` and the arena form of `format_time` throw `vtr::out_of_space` when
+  the request's arena has no room (a 500), not an empty page; the status page's
+  "synchronized" line is the clock's (what `/now` answers), with the clock's stratum and
+  leap until the discipline's first update.
+
 - A handler takes the version-neutral `http::request` and `http::response`: one naming a
   version's own type (`http2::response&`, a type derived from either) is a compile error
   saying so (decision 0108 item 13).

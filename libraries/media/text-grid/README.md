@@ -20,17 +20,20 @@ cursor addressing, escape sequences, combining characters or wide glyphs.
   and BGR 8:8:8:8 and any PixelBitMask; the palette converted once per grid.
 - UTF-8 text from anyone: ill-formed sequences, controls and characters the font lacks
   draw as U+FFFD (Unicode's maximal-subpart substitution).
-- Painting writes the dirty rows only and never reads the framebuffer.
+- Painting writes the dirty rows only and never reads the framebuffer, in passes of at
+  most `paint_pass_pixels` (`paint_pass`), so a caller on a shared core yields between
+  them: one pass holds the core a bounded time whatever the framebuffer's size.
 - `log_sink`: `log` records drawn as the console prints them (time, level letter,
   category, message, in the console's SGR colours), the status line the host's, and a
-  paint task that paints at most once per 50 ms and refreshes the status every second.
+  paint task that paints at most once per 50 ms, yielding after each pass, and refreshes
+  the status every second.
 
 API: `vtr/text_grid/grid.hpp` (`grid`, `layout_for`, `cells_needed`, `cell`, `error`),
 `vtr/text_grid/pixel.hpp` (`framebuffer_view`, `pixel_format`, `rgbx_8888`, `bgrx_8888`,
 `color`, `palette`, `attribute`), `vtr/text_grid/utf8.hpp` (`decode_utf8`),
 `vtr/text_grid/glyph.hpp` (`glyph_index`), `vtr/text_grid/font_8x16.hpp` (the font),
-`vtr/text_grid/log_sink.hpp` (`log_sink`, `paint`, `status_source`, `paint_interval`,
-`status_period`, `status_attribute`). The grid needs `core` alone; the log sink is the one
+`vtr/text_grid/log_sink.hpp` (`log_sink`, `paint`, `status_source`, `paint_scheduler`,
+`paint_interval`, `status_period`, `status_attribute`). The grid needs `core` alone; the log sink is the one
 part that uses `log` (its record and console formatting) and `async-io`'s timers.
 
 ```cpp
@@ -105,14 +108,19 @@ background colour once, at the first paint). The cell storage is two bytes a cel
 (12 KiB at 1024 by 768). A glyph is one byte, so a font of at most 256 glyphs. The grid
 has no coroutines; `paint` is one frame. `paint_interval` (50 ms) between paints,
 `status_period` (1 s) between status refreshes, so an idle screen wakes once a second.
+A pass draws at most `paint_pass_pixels` (2^17) pixels, or one row when a row holds more
+(3840 by 2160 at scale 3: 184,320); the paint task draws at most `passes_per_screen()`
+passes a paint (twice that for the first, its background and its rows).
 
 ## Known hazards
 
 - A UTF-8 character split across two `write` calls draws as U+FFFD: give each call whole
   characters.
-- A full repaint (after any scroll) writes every pixel of the grid: about 1.3 ms at 1024
-  by 768 here. The caller bounds how often it paints (decision 0108: a log sink paints
-  at most once per 50 ms).
+- A full repaint (after any scroll) writes every pixel of the grid (Benchmarks), spread
+  over passes: the paint task yields after each, so the stall a scroll costs the other
+  tasks of its core is one pass, while its share of the core stays a screen's repaint per
+  50 ms while the log scrolls. Between two passes the screen may show rows from both sides
+  of a scroll.
 - In formats under 4 bits a channel some palette colours merge (3:3:2 is supported but
   not distinct).
 
@@ -126,20 +134,22 @@ reading back the screen.
 
 ## Verification
 
-- `text_grid_test` (13 cases): layout and scale at each size class, refusals with their
+- `text_grid_test` (16 cases): layout and scale at each size class, refusals with their
   codes, glyph lookup of every font code point, UTF-8 decoding including Unicode's
   Table 3-8 example, log rows, newlines, wrapping, scrolling through a ring wrapped 250
-  times, the status line, U+FFFD substitution.
+  times, the status line, U+FFFD substitution; a pass's rows bounded by
+  `paint_pass_pixels` from 800 by 600 to 3840 by 2160, the first paint's background in
+  passes, and a paint in passes (a write between two) equal to a whole one.
 - `text_grid_pixels_test` (14 cases): storage of any contents blanked by the
   constructor, a status line marked after a log row painted too, mask validation and rounding, the palette distinct
   in 4:4:4 and wider, and painted framebuffers equal byte for byte to images a separate
   renderer in the test draws from the expected text, in RGB and BGR 8:8:8:8, 5:6:5,
   packed 24-bit and 3:3:2, at scale 2, with stride padding untouched; painting
   independent of the framebuffer's old contents; dirty rows only.
-- `text_grid_log_test` (11 cases): a record's display line equal to the console's, its
+- `text_grid_log_test` (12 cases): a record's display line equal to the console's, its
   colours part by part, escaping, UTC and uptime times, the status attribute, and the
   paint task's first paint, status period, wake on a record, coalescing of a burst into
-  one paint per interval, and its end.
+  one paint per interval, a scroll's repaint one pass per resumption, and its end.
 - `text_grid_render_fuzz`: any bytes as text and operations, at scale 1 or 2 (a byte's
   bit chooses), with the framebuffer at exactly its span (ASan) and the stride padding
   checked after each paint.

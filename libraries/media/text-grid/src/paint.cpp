@@ -52,9 +52,9 @@ void draw_row(const framebuffer_view& view, const grid_layout& layout, const cel
 }
 } // namespace
 
-void grid::fill_view() noexcept {
+void grid::fill_lines(std::uint32_t first, std::uint32_t end) noexcept {
   const std::uint32_t bg = pixels_[static_cast<std::size_t>(attribute{}.background)];
-  for (std::uint32_t y = 0; y < view_.height; ++y) {
+  for (std::uint32_t y = first; y < end; ++y) {
     switch (view_.format.bytes) {
     case 1:
       fill_line<1>(view_, y, bg);
@@ -91,20 +91,40 @@ void grid::paint_row(std::uint32_t row) noexcept {
   }
 }
 
-void grid::paint() noexcept {
+bool grid::paint_pass() noexcept {
   if (!dirty())
-    return;
+    return false;
+  ++stats_.passes;
   if (!painted_) {
-    fill_view();
+    // The background first, a pass's worth of pixel lines at a time; then every row.
+    const std::uint32_t lines =
+        pass_rows_ * static_cast<std::uint32_t>(font_8x16::height) * layout_.scale;
+    const std::uint32_t end = view_.height - filled_ < lines ? view_.height : filled_ + lines;
+    fill_lines(filled_, end);
+    filled_ = end;
+    if (filled_ < view_.height)
+      return true;
     painted_ = true;
     dirty_first_ = 0;
     dirty_end_ = layout_.rows;
+    return true;
   }
-  for (std::uint32_t r = dirty_first_; r < dirty_end_; ++r)
+  const std::uint32_t end =
+      dirty_end_ - dirty_first_ < pass_rows_ ? dirty_end_ : dirty_first_ + pass_rows_;
+  for (std::uint32_t r = dirty_first_; r < end; ++r)
     paint_row(r);
+  stats_.rows_painted += end - dirty_first_;
+  dirty_first_ = end;
+  if (dirty_first_ < dirty_end_)
+    return true;
   ++stats_.paints;
-  stats_.rows_painted += dirty_end_ - dirty_first_;
   dirty_first_ = dirty_end_ = 0;
+  return false;
+}
+
+void grid::paint() noexcept {
+  while (paint_pass()) {
+  }
 }
 
 } // namespace vtr::text_grid

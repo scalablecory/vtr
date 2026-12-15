@@ -2,7 +2,12 @@
 // status page (`/ntp` in examples/hello-web) that shows the service's state the way chrony's
 // `tracking` and `sources` do: the system's offset, jitter, frequency, stratum, root
 // delay and dispersion, and per source its reach, offset, delay, jitter and selection
-// state, with the pool's replacements and counters. Plain text, written into the
+// state, with the pool's replacements and counters. Its "synchronized" line is the clock's,
+// the one a handler reads: "yes" exactly while `wall_clock::now()` gives a time (so `/now`
+// answers it), from the first adjustment, a step included, until the holdover ends; its
+// stratum and leap are the system's once the discipline has an update, before that the
+// clock's from its last adjustment (`wall_time`). "last update" and "updates" show the
+// discipline's own count. Plain text, written into the
 // request's arena; when the json library lands, a handler returns `time_status` itself as
 // a described type and this page stays the text form. Numbers are fixed point, formatted
 // with integer arithmetic (no printf: an image has none).
@@ -23,16 +28,19 @@ inline constexpr std::size_t time_page_max = 4096;
 // "2026-12-15T10:20:30.123Z\n": the reading's UTC time to the millisecond (RFC 3339), in
 // `out`; empty when it does not fit (24 bytes).
 [[nodiscard]] std::string_view format_time(const wall_time& time, std::span<char> out) noexcept;
-// As above, in `scratch` (the request's arena); empty when it is full.
-[[nodiscard]] std::string_view format_time(const wall_time& time, arena& scratch) noexcept;
+// As above, in `scratch` (the request's arena).
+// Throws: `vtr::out_of_space` (`errc::no_space`) when the arena has no room for it (the
+// host's handler room is too small: a 500, not an empty 200).
+[[nodiscard]] std::string_view format_time(const wall_time& time, arena& scratch);
 
 // The status page's text for `status` (the header comment) in `out`, cut at a line
 // boundary when it does not fit.
 [[nodiscard]] std::string_view format_status(const time_status& status,
                                              std::span<char> out) noexcept;
 
-// A handler: `clock`'s status page in the request's arena (time_page_max bytes; empty
-// when the arena is full). Route it as `web::get<"/ntp", web::time_status_page>`.
-[[nodiscard]] std::string_view time_status_page(wall_clock& clock, arena& scratch) noexcept;
+// A handler: `clock`'s status page in the request's arena (time_page_max bytes). Route it
+// as `web::get<"/ntp", web::time_status_page>`.
+// Throws: `vtr::out_of_space` (`errc::no_space`) when the arena has no room for the page.
+[[nodiscard]] std::string_view time_status_page(wall_clock& clock, arena& scratch);
 
 } // namespace vtr::web

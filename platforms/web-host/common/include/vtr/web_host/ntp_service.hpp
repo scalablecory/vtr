@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <type_traits>
 #include <vtr/core/panic.hpp>
 #include <vtr/dns/resolver.hpp>
@@ -36,6 +37,9 @@ struct ntp_events {
   std::uint64_t steps = 0, slews = 0;
   std::uint64_t added = 0, replaced = 0;
   ntp::source_state last_to = ntp::source_state::unused; // the last state change's
+  // The stratum the last step gave the clock (0: no step yet; 16: none, no system peer). A
+  // step comes before the discipline's update, so it is the system peer's plus one.
+  std::uint8_t stepped_stratum = 0;
 };
 
 // The service over the host's socket source `Sockets` (a legacy source: open() gives an
@@ -55,6 +59,9 @@ public:
   using client_type = ntp::full_client<socket_type, Timers, clock_ref, web::ntp::max_servers>;
   using name_type = dns::named_pool<Resolver>;
   using pool_type = ntp::pool<client_type, name_type, Timers, web::max_replaced_sources>;
+  // status_of writes a row of time_status::sources per association.
+  static_assert(web::ntp::max_servers <= web::max_time_sources,
+                "web::time_status holds a row for each of web::ntp's associations");
 
   // `sockets`, `timers`, `resolver` and `option.name` must outlive this. Opens the NTP
   // socket; panics when it cannot (the host sized its stack for it: a bug).
@@ -115,21 +122,41 @@ private:
       return io::ipv6_endpoint(e);
   }
 
+  // The clock's stratum at an adjustment (RFC 5905 11.2): the system's once it is
+  // synchronized; before its first update (the first step) one more than the system peer's,
+  // which the step was made from; with no system peer, none (nullopt).
+  [[nodiscard]] std::optional<std::uint8_t> stratum_now() const noexcept {
+    const ntp::server_status st = client_.status();
+    if (st.synchronized)
+      return st.stratum;
+    const auto& engine = client_.state();
+    if (!engine.has_system_peer())
+      return std::nullopt;
+    const unsigned peer = engine.source(engine.system_peer(), ref_.tai_now()).stratum;
+    return static_cast<std::uint8_t>(peer + 1 > 15 ? 15 : peer + 1);
+  }
+
   static void adjusted(void* ctx, const ntp::adjustment& a) noexcept {
     auto* self = static_cast<ntp_service*>(ctx);
     const auto& engine = self->client_.state();
-    const ntp::server_status st = self->client_.status();
-    self->clock_.adjust(a, engine.system_offset(), st.stratum, engine.leap());
-    if (a.what == ntp::adjustment::kind::stepped)
+    const std::optional<std::uint8_t> stratum = self->stratum_now();
+    const std::uint8_t clock_stratum = stratum ? *stratum : std::uint8_t{16}; // 16: none
+    self->clock_.adjust(a, engine.system_offset(), clock_stratum, engine.leap());
+    if (a.what == ntp::adjustment::kind::stepped) {
       ++self->events_.steps;
-    else
+      self->events_.stepped_stratum = clock_stratum;
+    } else {
       ++self->events_.slews;
+    }
     // The clock's offset now (the combined offset, less the step when it stepped: about
-    // zero), not the adjustment's size, which the report carries; the stratum only while the
-    // engine has a system peer (0 otherwise).
-    if constexpr (reports_anything<Reports>)
-      self->reports_.ntp_adjusted(a, engine.system_offset(),
-                                  st.synchronized ? st.stratum : std::uint8_t{0});
+    // zero), not the adjustment's size, which the report carries; the stratum, 0 when there
+    // is none. Then the wall time the clock gives now, if it gives one (a refused or held
+    // adjustment of a clock never set gives none), so the log can show UTC.
+    if constexpr (reports_anything<Reports>) {
+      self->reports_.ntp_adjusted(a, engine.system_offset(), stratum ? *stratum : std::uint8_t{0});
+      if (const auto wall = self->clock_.now())
+        self->reports_.ntp_wall_time(wall->unix_ns);
+    }
   }
   static void heard(void* ctx, const ntp::association_event& e) noexcept {
     auto* self = static_cast<ntp_service*>(ctx);
@@ -182,11 +209,16 @@ private:
     }
     out.pool = self->pool_stats_;
   }
+  // /now's Retry-After: the seconds to the client's next request, or with no source (no
+  // lookup answered yet, the name failing, every source replaced) to the pool's next
+  // lookup, which adds the sources whose first requests go at once; 1 when that is due.
   static std::uint32_t next_poll_s(const void* ctx) noexcept {
     const auto* self = static_cast<const ntp_service*>(ctx);
-    const time::instant due = self->client_.next_due();
+    time::instant due = self->client_.next_due();
+    if (due == time::instant::max())
+      due = self->pool_keeper_.next_lookup();
     const time::instant now = self->timers_->now();
-    if (due == time::instant::max() || !(now < due))
+    if (!(now < due))
       return 1;
     const std::int64_t s = ((due - now).ns + 999'999'999) / 1'000'000'000;
     return s > 0xffff'ffff ? 0xffff'ffffu : static_cast<std::uint32_t>(s);

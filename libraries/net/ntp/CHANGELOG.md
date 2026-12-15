@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `ntp::pool::next_lookup()`: when the pool asks its name again (a failed lookup's backoff,
+  an answer's expiry), for a host's Retry-After while it has no source.
+
 - `ntp::pool` holds a DENY or RSTR address out for its life (RFC 5905 7.4), and any other
   replaced address for `hold_out` in a hold table of `Held` entries apart from the
   `replaced()` ring, none overwritten while live but by a refusal; `pool_stats::unheld`

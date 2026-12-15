@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A paint is passes of at most `paint_pass_pixels` (`grid::paint_pass`, `pass_rows`,
+  `passes_per_screen`, `painted`; `grid_stats::passes`, and `paints` now counts whole
+  paints), the first paint's background included; the `paint` task yields after each
+  pass that leaves work, at most a screen's passes a paint (two for the first), and needs
+  a scheduler with `yield()` (`paint_scheduler`).
+
 - Experimental (decision 0108, items 26 and 27): the vtr-8x16 font (117 glyphs, `±` and
   `×` among them) with `glyph_index`; `decode_utf8` with maximal-subpart U+FFFD; pixel
   formats as channel masks and the 16-colour palette; `grid`, a status line over a

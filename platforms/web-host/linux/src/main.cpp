@@ -33,6 +33,9 @@ fixed_buffer_pool<sizeof(::signalfd_siginfo), 1> signal_pool;
 } // namespace
 
 void install_signals() {
+  // A reader of stdout or stderr that goes (`hello_web 2>&1 | head`) makes a write fail
+  // with EPIPE, counted by the log's output, instead of ending the server.
+  std::signal(SIGPIPE, SIG_IGN);
   const ::sigset_t s = stop_signals();
   if (::sigprocmask(SIG_BLOCK, &s, nullptr) != 0 ||
       (signal_fd = ::signalfd(-1, &s, SFD_CLOEXEC)) < 0) {
