@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-15
 - Phase: 12d
-- Governs: `libraries/encoding/json/`, `libraries/encoding/README.md`,
+- Governs: `libraries/encoding/`, `libraries/encoding/json/`, `libraries/encoding/README.md`,
   `research/protocols/compliance/rfc8259.md`, `research/protocols/compliance/rfc6901.md`
 
 ## Context

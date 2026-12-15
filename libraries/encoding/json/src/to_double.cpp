@@ -7,9 +7,8 @@
 // two into [1/2, 1), then take 53 bits rounded to nearest, ties to even.
 #include <bit>
 #include <cstring>
+#include <vtr/json/detail/decimal.hpp>
 #include <vtr/json/number.hpp>
-
-#include "decimal.hpp"
 
 namespace vtr::json {
 namespace {

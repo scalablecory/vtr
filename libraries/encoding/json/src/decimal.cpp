@@ -1,7 +1,6 @@
 // The exact decimal's arithmetic: shifts by powers of two and rounding (decimal.hpp).
-#include "decimal.hpp"
-
 #include <cstring>
+#include <vtr/json/detail/decimal.hpp>
 
 namespace vtr::json::detail {
 

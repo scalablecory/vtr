@@ -12,9 +12,8 @@
 #include <bit>
 #include <cstdint>
 #include <vtr/core/panic.hpp>
+#include <vtr/json/detail/decimal.hpp>
 #include <vtr/json/number.hpp>
-
-#include "decimal.hpp"
 
 namespace vtr::json {
 namespace {
