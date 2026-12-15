@@ -99,7 +99,7 @@ vtr::task<void> echo(vtr::exec::executor& ex, Queue& q, Pool& pool, counts& c, O
       (void)co_await ex.sleep_for(vtr::time::milliseconds(1), stop);
       continue;
     }
-    // A device that stopped or failed throws (decision 0096): the echo ends, as on a code.
+    // A device that stopped or failed throws (io::packet_device): the echo ends, as on a code.
     vtr::io::completion<std::size_t> r{std::unexpected(vtr::io::error::canceled), {}};
     try {
       r = co_await q.receive(std::move(l), stop);
