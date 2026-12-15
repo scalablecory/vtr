@@ -92,3 +92,23 @@
 - code (hello-web twin): print the response text when a page check fails.
 - prompt: phrase fallback requirements as "defined outcome, never recursion" rather than
   prescribing an outcome that may not exist.
+
+## Follow-up: the linux-clang hello_web failure
+
+- Commit 065dddbe. There were two causes. Clang inlined `fail()` into the route
+  matcher, and GCC 14's demangler refuses Clang 20's `Tk` mangling of `vtr::raise<K>`.
+  The fix: `[[gnu::noinline]]` on `fail()` and `fail_plain()` (with a comment), and the
+  twin and `hello_linux_test.py` accept the raise in either form. `hosted_symbols`
+  already fell back to the mangled name; its comment now says so.
+- Rejected: stripping `Tk<name>` before a second demangle attempt. Removing the
+  constraint shifts the substitution indices (`S0_`, `S1_`...) of every later name, so a
+  longer symbol could demangle to wrong names, which is worse than a mangled one.
+  Rejected: `-fclang-abi-compat=17` for the whole build.
+- Two mutations, both killed: removing `noinline` on linux-clang, and the matcher
+  demanding both forms.
+- Cost: `ci.sh build-test linux-clang` took 1770 s, near the outer tier's 20 minutes on
+  its own. The linux-gcc one took 1028 s. A brief that asks for both should expect about
+  45 minutes of the machine.
+- Lesson: the earlier failure had a cheap diagnosis that I paid for by hand (a second
+  worktree and a print edit). The twin printing its page on failure (recommended above)
+  would have shown both causes at once.
