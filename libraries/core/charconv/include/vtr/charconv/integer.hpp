@@ -82,22 +82,14 @@ template <integer T>
 inline constexpr std::size_t max_integer_chars =
     static_cast<std::size_t>(std::numeric_limits<T>::digits10) + 1 + (std::is_signed_v<T> ? 1 : 0);
 
-// Writes `value` in decimal to the start of `out`, `-` first when negative, with at least
-// `min_digits` digits (zeros in front; the sign not counted): -7 with 3 is "-007".
-// Returns the length; 0, writing nothing, when `out` is too small.
-template <integer T>
-constexpr std::size_t format_integer(T value, std::span<char> out,
-                                     std::size_t min_digits = 1) noexcept {
-  bool negative = false;
-  std::uint64_t magnitude = 0;
-  if constexpr (std::is_signed_v<T>) {
-    negative = value < 0;
-    // The magnitude of min() too: negate in 64 unsigned bits.
-    magnitude = negative ? 0 - static_cast<std::uint64_t>(static_cast<std::int64_t>(value))
-                         : static_cast<std::uint64_t>(value);
-  } else {
-    magnitude = value;
-  }
+namespace detail {
+
+// `format_integer`'s writer, for every type: `magnitude` in decimal, `-` first when
+// `negative`. Never inlined, so a program holds one copy of it however many places
+// format an integer: inlined, its loops add a few hundred bytes to every call site.
+[[gnu::noinline]] constexpr std::size_t format_decimal(bool negative, std::uint64_t magnitude,
+                                                       std::span<char> out,
+                                                       std::size_t min_digits) noexcept {
   char reversed[20]; // the digits of the largest 64-bit value
   std::size_t count = 0;
   do {
@@ -118,6 +110,27 @@ constexpr std::size_t format_integer(T value, std::span<char> out,
   while (count > 0)
     out[at++] = reversed[--count];
   return length;
+}
+
+} // namespace detail
+
+// Writes `value` in decimal to the start of `out`, `-` first when negative, with at least
+// `min_digits` digits (zeros in front; the sign not counted): -7 with 3 is "-007".
+// Returns the length; 0, writing nothing, when `out` is too small.
+template <integer T>
+constexpr std::size_t format_integer(T value, std::span<char> out,
+                                     std::size_t min_digits = 1) noexcept {
+  bool negative = false;
+  std::uint64_t magnitude = 0;
+  if constexpr (std::is_signed_v<T>) {
+    negative = value < 0;
+    // The magnitude of min() too: negate in 64 unsigned bits.
+    magnitude = negative ? 0 - static_cast<std::uint64_t>(static_cast<std::int64_t>(value))
+                         : static_cast<std::uint64_t>(value);
+  } else {
+    magnitude = value;
+  }
+  return detail::format_decimal(negative, magnitude, out, min_digits);
 }
 
 } // namespace vtr::charconv

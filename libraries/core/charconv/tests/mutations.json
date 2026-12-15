@@ -324,5 +324,6 @@
   "test": "charconv_test",
   "why": "a first attempt with 42 nines after the 4 is still too close to call: 43 misreads a text a hair over a tie (42 is the largest window these texts pass; 38 keeps four digits of room)",
   "filter": "a hair over a tie at every binary exponent"
- }
+ },
+ {"file": "libraries/core/charconv/include/vtr/charconv/integer.hpp", "from": "[[gnu::noinline]] constexpr std::size_t format_decimal(", "to": "constexpr std::size_t format_decimal(", "test": "charconv_integer_only_footprint", "preset": "linux-clang", "why": "every format_integer shares one out-of-line writer, not an inlined copy per call site (run on linux-clang, whose build inlines it without the attribute)"}
 ]

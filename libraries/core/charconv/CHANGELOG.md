@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `format_integer` writes through one never-inlined writer, `detail::format_decimal`,
+  shared by every type and call site: inlined, it grew hello_web by about 5 KB once
+  the callers moved onto it.
 - Experimental: number to and from text for every component, freestanding. Moved from
   `json` (decision 0109's numbers): `to_integer` exact for every integer type up to 64
   bits, `to_double` correctly rounded and `format_double` shortest, by exact decimal
