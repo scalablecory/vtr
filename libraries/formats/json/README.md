@@ -180,8 +180,11 @@ second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to
   against a full read, the text rewritten and read back the same.
 - `json_fuzz_check_test` (3 cases): the fuzz target's `skip()` oracle
   (`fuzz/read_fuzz_skip.hpp`) on hand-built token lists.
-- `json_fields_test` (18 cases): described types read and written, every member kind,
-  round trips, escapes and surrogate pairs, each refusal's code and pointer, a full store.
+- `json_fields_test` (19 cases): described types read and written, every member kind,
+  round trips, escapes and surrogate pairs, each refusal's code and pointer, a full store,
+  the names a description accepts.
+- `json_fields_refused_*`: a description with a name that is not plain ASCII, or a name
+  twice, does not compile.
 - `web_json_fuzz` (in `web-json`): `read` on any text, an accepted value rewritten and
   reread to the same text.
 - Mutations: `tests/mutations.json`.

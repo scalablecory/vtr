@@ -293,7 +293,9 @@ TEST_CASE("json fields: a value of the wrong type, null included, is refused whe
   CHECK_EQ(refused<shape>(R"({"name":5})").code, error::wrong_type);
   CHECK_EQ(refused<shape>(R"({"closed":1})").code, error::wrong_type);
   CHECK_EQ(refused<shape>(R"({"corners":{}})").code, error::wrong_type);
+  CHECK_EQ(refused<shape>(R"({"corners":{"x":0}})").pointer, "/corners");
   CHECK_EQ(refused<shape>(R"({"origin":[]})").code, error::wrong_type);
+  CHECK_EQ(refused<shape>(R"({"origin":1})").code, error::wrong_type);
   CHECK_EQ(refused<shape>(R"({"scale":"0"})").code, error::wrong_type);
   CHECK_EQ(refused<shape>(R"({"note":1})").code, error::wrong_type);
 }
@@ -343,6 +345,9 @@ TEST_CASE("json fields: a pointer escapes ~ and / in member names") {
   const refusal m = refused<odd_names>(R"({"a/b":1})");
   CHECK_EQ(m.code, error::missing_member);
   CHECK_EQ(m.pointer, "/c~0d");
+  // The store is sized for the name's escaped length before it is escaped: room for the
+  // five bytes alone is not room enough, and the pointer is lost, not written past it.
+  CHECK_EQ(refused<odd_names>(R"({"a/b":1})", 5).pointer, "");
 }
 
 TEST_CASE("json fields: a full store refuses an escaped string and loses the pointer") {

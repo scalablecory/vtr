@@ -1,5 +1,45 @@
 [
  {
+  "file": "libraries/net/web/include/vtr/web/router.hpp",
+  "from": "        if (st & body_answered) { // the body's reader wrote its own response",
+  "to": "        if (false) {",
+  "test": "web_json_test",
+  "filter": "a bad body is 400, a problem naming the first bad member",
+  "why": "the router keeps the response a body's reader wrote (web's hook for web-json)"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/router.hpp",
+  "from": "          self.count(static_cast<std::uint16_t>(st & ~body_answered));",
+  "to": "          (void)0;",
+  "test": "web_json_test",
+  "filter": "a bad body is 400, a problem naming the first bad member",
+  "why": "a refusal the body's reader answered is still counted by its status"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "      rs.status = 201;",
+  "to": "      rs.status = 200;",
+  "test": "web_json_test",
+  "filter": "a posted body is read, answered 201 with Location, and kept",
+  "why": "web::created answers 201"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "    if (rs.status == 200) { // not a 500 for a body that did not fit",
+  "to": "    if (true) {",
+  "test": "web_json_test",
+  "filter": "a created result larger than the response buffer is 500",
+  "why": "a created result that did not fit stays 500, not 201 with no body"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "      if (!value.location.empty())",
+  "to": "      if (true)",
+  "test": "web_json_test",
+  "filter": "web::created without a location sends no Location field",
+  "why": "web::created without a location sends no Location field"
+ },
+ {
   "file": "libraries/net/web-json/include/vtr/web/json.hpp",
   "from": "if (!json_detail::is_json_media_type(rq.head.find(\"content-type\")))",
   "to": "if (false)",
@@ -74,7 +114,7 @@
  {
   "file": "libraries/net/web-json/src/json.cpp",
   "from": "equal_without_case(top, \"application\") && equal_without_case(sub, \"json\")",
-  "to": "equal_without_case(sub, \"json\")",
+  "to": "((void)top, equal_without_case(sub, \"json\"))",
   "test": "web_json_test",
   "filter": "the media type check reads type, subtype and charset",
   "why": "text/json is not application/json"

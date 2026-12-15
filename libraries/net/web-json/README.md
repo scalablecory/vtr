@@ -98,14 +98,19 @@ with no body, not thrown: the handler has returned by then.
 
 ## Verification
 
-- `web_json_test` (15 cases): results, spans, 201 with Location, a body by value and by
-  `const&`, escapes and surrogate pairs, every 415, 400 and 413 path with its problem
-  body and pointer, the arena rewound, 507, 500 for an oversized or non-finite result.
+- `web_json_test` (17 cases): results, spans, 201 with Location and without, a body by
+  value and by `const&`, escapes and surrogate pairs, every 415, 400 and 413 path with its
+  problem body and pointer, the arena rewound, 507, 500 for an oversized (201 included)
+  or non-finite result.
 - `web_json_refused_*`: a body on a GET route and two bodies on one handler do not compile.
 - `web_json_fuzz`: any body through a router (201, a 400 problem that reads back, or 413)
   and through `json::read`, an accepted value rewritten and reread to the same text.
-- `hello_web_twin`: `/items` over HTTP with each refusal; `hello_web_linux` and
-  `hello_web_qemu`: POST with curl.
+- `hello_web_twin` (`sim/twin_json.cpp`): `/items` over HTTP with each refusal and 507;
+  `hello_web_linux` and `hello_web_qemu`: POST with curl over HTTP/1.1 and HTTP/2.
+- Pay-for-use: `hello_minimal_footprint_no_json` holds a program without the adapter to
+  none of its names, and `hello_web_footprint_json` hello_web to them; the hooks `web`
+  gained for it (`body_reader`, `body_writer`, `body_answered`) cost such a program
+  nothing (`footprint.py diff --symbols` of `hello_minimal` against main on kvm-x86_64).
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks

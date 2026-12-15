@@ -93,16 +93,25 @@ struct measure {
 };
 measure not_finite() { return {std::numeric_limits<double>::quiet_NaN()}; }
 
+// Created results: one too large for the response buffer, one with no location.
+web::created_with<huge> make_huge(const item& posted) {
+  (void)posted;
+  return web::created(too_big(), "/huge/1");
+}
+web::created_with<item> echo(item posted) { return web::created(posted); }
+
 using api =
     web::routes<web::get<"/items/{id}", find>, web::get<"/items", list>, web::post<"/items", add>,
                 web::put<"/items/{id}", replace>, web::post<"/orders", take_order>,
-                web::get<"/huge", too_big>, web::get<"/nan", not_finite>>;
+                web::get<"/huge", too_big>, web::get<"/nan", not_finite>,
+                web::post<"/huge", make_huge>, web::post<"/echo", echo>>;
 
 struct answer {
   std::uint16_t status = 0;
   std::string body;
   std::string content_type;
   std::string location;
+  int location_fields = 0; // Location fields the handler added, empty ones included
 };
 
 // A request with a body, sent straight to the router as the server would call it.
@@ -142,8 +151,10 @@ struct fixture {
       const auto bytes = out.bytes();
       a.body.assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
       for (const vtr::http::field& x : peek::of(rs))
-        if (x.name == "Location")
+        if (x.name == "Location") {
           a.location = std::string(x.value);
+          ++a.location_fields;
+        }
       used = arena.mark().position;
     }
     return a;
@@ -306,6 +317,22 @@ TEST_CASE("web json: a result larger than the response buffer is 500 with no bod
   const answer a = f.send("GET", "/huge", {}, std::nullopt);
   CHECK_EQ(a.status, 500);
   CHECK_EQ(a.body, "");
+}
+
+TEST_CASE("web json: a created result larger than the response buffer is 500, not 201") {
+  fixture f;
+  const answer a = f.send("POST", "/huge", R"({"name":"a"})");
+  CHECK_EQ(a.status, 500);
+  CHECK_EQ(a.body, "");
+  CHECK_EQ(a.location_fields, 0);
+}
+
+TEST_CASE("web json: web::created without a location sends no Location field") {
+  fixture f;
+  const answer a = f.send("POST", "/echo", R"({"name":"a"})");
+  CHECK_EQ(a.status, 201);
+  CHECK_EQ(a.body, R"({"name":"a"})");
+  CHECK_EQ(a.location_fields, 0);
 }
 
 TEST_CASE("web json: a non-finite double in a result is 500 with no body") {

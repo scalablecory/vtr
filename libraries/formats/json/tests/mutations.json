@@ -128,7 +128,7 @@
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
   "from": "      if (t != token::begin_object)",
-  "to": "      if (t != token::begin_object && t != token::begin_array)",
+  "to": "      if (t != token::begin_object && t != token::number)",
   "test": "json_fields_test",
   "filter": "a value of the wrong type",
   "why": "an array is not an object"
@@ -187,7 +187,8 @@
   "to": "                 (void)member;\n                 return true;",
   "test": "web_json_test",
   "filter": "a posted body is read",
-  "why": "an absent optional member is emptied, not left as the type's default would leave it"
+  "why": "defensive: every object is read into a value-initialized T or a fresh bounded element, so an absent optional is already empty; the reset keeps read correct if a caller's value is ever reused",
+  "expect": "survives"
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
