@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/prepared.hpp>
 
@@ -47,14 +48,9 @@ void format_request_head(const request_head_parts& p, Put&& put) noexcept {
   if (p.expect_continue)
     put("Expect: 100-continue\r\n");
   if (p.body == request_body::length) {
-    char d[20];
-    int k = 20;
-    std::uint64_t v = p.length;
-    do
-      d[--k] = static_cast<char>('0' + v % 10);
-    while (v /= 10);
+    char digits[charconv::max_integer_chars<std::uint64_t>];
     put("Content-Length: ");
-    put(std::string_view(d + k, static_cast<std::size_t>(20 - k)));
+    put(std::string_view(digits, charconv::format_integer(p.length, digits)));
     put("\r\n");
   } else if (p.body == request_body::chunked) {
     put("Transfer-Encoding: chunked\r\n");

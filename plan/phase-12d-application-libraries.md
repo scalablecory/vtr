@@ -63,13 +63,24 @@ are the first application that uses phase 12's storage.
         and footprint gates, with `footprint.py diff --symbols` on the images that link it:
     - [x] `log`'s `write_real` first: it scales by repeated division (inexact, and up to
           about 300 iterations for a large value); it becomes the shortest or fixed form.
-    - [ ] The hand-written integer conversions (`'0' +`, `- '0'`, `% 10` loops) in
-          `http` (head, parser, prepared fields), `http2`, `mdns`, `web` (`time_page`,
-          the fetcher, `bind`'s `parse_integer`), `x509` (DER time), `fat`, `nmea`,
-          `hatproto`, `stability`, `log`, web-host's event log, and the UEFI and aarch64
-          demos and entries: found with `git grep` for those patterns; each kept only
-          where a protocol's grammar needs it (fixed-width fields), with the reason in a
-          comment.
+    - [ ] The hand-written integer conversions (`'0' +`, `- '0'`, `% 10` loops): found
+          with `git grep` for those patterns; each kept only where a protocol's grammar
+          needs it (fixed-width fields), with the reason in a comment.
+      - [x] `web`: `time_page`'s integers, the fetcher's Host port, `bind`'s
+            `parse_integer`.
+      - [x] `http`: the parser's Content-Length and Host port (`parse_decimal`), the
+            clients' request Content-Length (`detail/request_head.hpp`).
+      - [ ] `http`'s server head (`detail/server_response.hpp`'s `put_num`,
+            `server.hpp`'s length digits) and the fixed-width fields (`parser.hpp`'s
+            date digits, `prepared.hpp`'s status, the parser's version and status
+            digits: a comment each).
+      - [ ] `http2` (its server too), `mdns` (the rename suffix in
+            `detail/responder_impl.hpp`), `x509` (DER time), `fat` (`name.hpp`'s
+            `with_tail`), `nmea`, `hatproto` (`text.hpp`'s `uint`), `stability`
+            (`telemetry.hpp`), `log`'s `write_unsigned`, web-host's event log, and the
+            UEFI and aarch64 demos and entries.
+      - [ ] `web`'s status page writes its fixed decimals (`writer::fixed`, half away
+            from zero from a scaled double) with `charconv::format_fixed`.
 - [ ] `web`: the high-level framework (routing, middleware, service lifecycle). Each of
       these is a separate target (GAP-10). The design is `research/web-minimal-api.md`.
       The acceptance example is the owner's (2026-12-13): a one-screen REST hello world
