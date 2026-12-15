@@ -193,8 +193,9 @@ still proven by a footprint gate.
       reissued after each lease; the stack's in the twin; 127.0.0.1 on Linux). Each host
       prints its SHA-256 fingerprint and key pin; `hello_web_https` serves them at
       `/cert`. The web-app keeps its test credentials.
-      - [ ] IPv6 addresses in the leaf (no host leases one yet: (e)), and the name the
-        mDNS responder takes after a conflict (the leaf keeps the configured label).
+      - [x] IPv6 addresses in the leaf ((e); tested end to end since (f)).
+      - [ ] The name the mDNS responder takes after a conflict (the leaf keeps the
+        configured label).
       - [ ] An image with credentials links the self-signed path too
         (`https::credentials` is a runtime `std::optional`): measure the web-app's
         https image and make the choice static if it is worth the bytes.
@@ -364,8 +365,8 @@ still proven by a footprint gate.
         - [x] TLS handshake lines tested end to end: `hello_web_events_twin` (a
               handshake, a refused name's alert) and `hello_web_events_linux` (the line
               on stderr), on the `hello_web_events` test program.
-              - [ ] Not on QEMU: no UEFI image passes both `web::https` and
-                    `web::event_log`.
+              - [x] On QEMU since (f): `hello_web_qemu` requires the `handshake, ALPN h2`
+                    and `ALPN http/1.1` lines.
               - [ ] The line names no server name: the hosts' TLS servers configure no
                     names (they accept any), and `tls::server` keeps only a configured
                     one, so the name the client sent is not available after its
@@ -570,12 +571,12 @@ still proven by a footprint gate.
             with `web::ipv6` the UEFI and simulated HTTPS parts reissue on each change
             (`ipv6_changed`). `hello_web_https_twin` ("a self-signed leaf names IPv6
             addresses").
-        - [ ] Untested end to end: no program passes both `web::https` and `web::ipv6`
-              (hello.cpp passes no `web::https`; (f) merges them), so no test sees a
-              reissue on an IPv6 change, nor `_https._tcp` advertised beside IPv6.
+        - [x] Tested end to end since (f): hello.cpp passes both; the twin's reissue for
+              the SLAAC address on the same key, `hello_web_qemu`'s reissue line and curl
+              pinned over IPv6, `_https._tcp` advertised in the twin and on QEMU.
       - [ ] The Linux host's mDNS part (decision 0108 item 30; the "From phase 12d"
             item).
-      - [ ] (f)'s part: `hello_web_mdns` (`mdns/hello_mdns.cpp`) is now a subset of
+      - [x] (f)'s part: `hello_web_mdns` (mdns/hello_mdns.cpp) is now a subset of
             `hello_web`; delete it with (f), its twin cases and `hello_web_mdns_qemu`
             moved into `hello_web_twin` and `hello_web_qemu`.
       - [ ] The ready line comes once vtr.local is announced, which may be before the
@@ -619,9 +620,9 @@ still proven by a footprint gate.
             `ipv6_changed` to the responder (the lab's RA comes while it still probes);
             both kept in `mutations.json` as expected survivors, the simulated set's
             same wiring killed in the twin.
-  - [ ] (f) One example, everything at once (the owner, 2026-12-14). When (c)'s TLS
+  - [x] (f) One example, everything at once (the owner, 2026-12-14). When (c)'s TLS
     and (e)'s mDNS are both in hello.cpp, the separate `hello_web_https`
-    (`examples/hello-web/https/`) and `hello_web_mdns` (`examples/hello-web/mdns/`)
+    (examples/hello-web/https/) and `hello_web_mdns` (examples/hello-web/mdns/)
     builds are deleted with their sources, and their tests become cases of
     `hello_web_twin` and `hello_web_qemu`. Every part above then lands in that one
     app.
@@ -643,6 +644,25 @@ still proven by a footprint gate.
       `_no_test_services`, `_no_trace`, and on Linux `_no_mdns` and `_no_ipv6` (there
       `hello_web_footprint_mdns_ipv6` forbids both: the Linux host serves neither).
       - [ ] `h3` and `json` gates: with (d)'s HTTP/3 and (a)'s JSON, which add them.
+    - [x] hello.cpp passes `web::tls_identity{}`, `web::https{}` and `web::h2{}` and
+      routes `/cert` to the host's `web::tls_identity_page` (decision 0108 item 32 lists
+      `/cert`; a library handler like `web::time_status_page` keeps hello.cpp short).
+      hello.cpp is 64 lines, 48 of code.
+      - [ ] Over "about 60 lines" by four (blank lines between functions and one
+        argument per line, the owner's layout); the owner's call whether that stands.
+    - [x] The https/ and mdns/ programs, builds and gates are deleted. Their twins are
+      `hello_web_twin`'s `sim/twin_https.cpp` (with IPv6: the leaf reissued on the same
+      key for the SLAAC address, HTTPS/1.1 and HTTPS/2 over IPv6) and
+      `sim/twin_mdns.cpp` (DNS-SD names `_http._tcp` on 80 and `_https._tcp` on 443);
+      `hello_web_linux` runs with `--https`; `hello_web_qemu` on kvm-x86_64 and
+      qemu-aarch64 checks DNS-SD by dig, the reissue for the SLAAC address, curl pinned
+      over IPv4 and IPv6 on HTTP/1.1 and HTTP/2, and the handshake log lines.
+      `hello_web_footprint_https` requires the TLS server, DRBG, issuer, HTTP/2 and
+      `/cert` in `hello_web`.
+    - [x] The root README shows the new hello.cpp and `vtr_app` call, bullets for
+      `web::https{}` and `web::h2{}` and `/cert`, and the table remeasured with TLS,
+      Cryptography, X.509 and HTTP/2 rows and `hello_minimal.efi`'s size
+      (`tools/readme_image.py measure` reads both images).
   - [ ] (g) Screenshots in the README (the owner, 2026-12-14): the root `README.md` and
     `examples/hello-web/README.md` show what the demo looks like, taken from QEMU, not
     drawn:

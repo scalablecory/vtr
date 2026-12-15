@@ -31,5 +31,8 @@
  {"file": "tools/readme_image.py", "why": "an unchanged README is reported rewritten", "from": "('rewritten' if text != readme else 'unchanged')", "to": "'rewritten'", "cmd": "python3 -m unittest -q tools/tests/test_readme_image.py"},
  {"file": "tools/readme_image.py", "why": "a README without the block goes on", "from": "    if old is None:", "to": "    if False:", "cmd": "python3 -m unittest -q tools/tests/test_readme_image.py"},
  {"file": "tools/readme_image.py", "why": "a missing image goes on", "from": "        if not os.path.exists(path):", "to": "        if False:", "cmd": "python3 -m unittest -q tools/tests/test_readme_image.py"},
- {"file": "tools/readme_image.py", "why": "--efi is ignored", "from": "    efi = a.efi or", "to": "    efi = None or", "cmd": "python3 -m unittest -q tools/tests/test_readme_image.py"}
+ {"file": "tools/readme_image.py", "why": "--efi is ignored", "from": "    efi = a.efi or", "to": "    efi = None or", "cmd": "python3 -m unittest -q tools/tests/test_readme_image.py"},
+ {"file": "tools/readme_image.py", "from": "            'minimal': os.path.getsize(minimal_efi)}", "to": "            'minimal': os.path.getsize(efi)}", "cmd": "python3 -m unittest -q tools/tests/test_readme_image.py", "why": "the minimal size shown is hello_web's image, not hello_minimal's"},
+ {"file": "tools/readme_image.py", "from": "    for path in (elf, efi, minimal_efi):", "to": "    for path in (elf, efi):", "cmd": "python3 -m unittest -q tools/tests/test_readme_image.py", "why": "a missing minimal image goes on"},
+ {"file": "tools/readme_image.py", "from": "    minimal_efi = a.minimal_efi or", "to": "    minimal_efi = a.efi or", "cmd": "python3 -m unittest -q tools/tests/test_readme_image.py", "why": "the minimal image defaults to hello_web's, not the build tree's hello_minimal.efi"}
 ]

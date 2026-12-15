@@ -1,11 +1,14 @@
 # hello-web
 
-The one-screen REST hello world: `hello.cpp` (44 lines) serves a greeting, items by id
+The one-screen REST hello world: `hello.cpp` (64 lines, 48 of them code: blank lines
+and includes aside) serves, over HTTP and over HTTPS with HTTP/1.1 and HTTP/2, a
+greeting, items by id
 (404 for an unknown one), `/now`, the time of day from NTP (`web::ntp("pool.ntp.org")`,
 decision 0108: 503 with Retry-After, the seconds to the next poll, until the host's clock
 is set), `/ntp`, the NTP service's state (offset, jitter, frequency, stratum, root delay
 and dispersion, and per source its reach, offset, delay, jitter and selection state, as
-chrony's `tracking` and `sources` show them), and two routes that fail: `/fail` raises a
+chrony's `tracking` and `sources` show them), `/cert`, the fingerprint and key pin of the
+certificate the host made, and two routes that fail: `/fail` raises a
 `vtr::failure`, `/fail/plain` throws an exception of its own whose what() holds markup.
 Responses carry Date once the clock is set. `/ntp` is text until the json library lands;
 then the page is the `web::time_status` value as JSON.
@@ -23,9 +26,9 @@ the Linux host and in the twin the trace names functions
 process and the twin export their symbols; built by Clang 20 the raise shows mangled,
 since GCC 14's demangler refuses Clang's constrained-parameter mangling; `fail()` and
 `fail_plain()` are noinline so that every compiler keeps their frames); in the image it
-is addresses. It is opt-in:
-`hello_web_https` and `hello_web_mdns` call their own `run` without it, so their 500s are
-bare and they link none of the capture, as every application's are by default.
+is addresses. It is opt-in: an application that does not pass it answers a bare 500 and
+links none of the capture (`hello_minimal_footprint_no_trace`, tests/hello-minimal).
+
 The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web host
 (`platforms/web-host/README.md`):
 
@@ -48,12 +51,10 @@ firmware has a display, to the screen too: the same lines in the same colours un
 status line (the address, uptime, requests served, and "ntp not synchronized" or the
 clock's offset after the last adjustment, with the stratum and its age). On the image the
 clock starts at the firmware's RTC, so NTP's first adjustment is the RTC's error, not
-years; `/now` still waits for NTP. `hello_web` is built with `vtr_app(... EVENT_LOG
-DISPLAY)`; `hello_web_https` and `hello_web_mdns` link none of the log, and their report
-calls cost nothing: against the program-wide hooks they replaced, `footprint.py diff
---symbols` on kvm-x86_64 shows `hello_web_mdns` 57 bytes and `hello_web_https` 239 bytes
-smaller, and with the remaining report call deleted by hand the two images are equal
-symbol for symbol.
+years; `/now` still waits for NTP. With `web::https` each TLS handshake is a line too
+(its ALPN). `hello_web` is built with `vtr_app(... EVENT_LOG DISPLAY)`; an application
+that does not pass `web::event_log` links none of the log, and its parts' report calls
+cost nothing (`hello_minimal_footprint_no_log` and `_no_display`).
 
 `tests/events_app.cpp` (`hello_web_events`, Linux and simulated hosts) is a test program,
 not a demo: `web::https` and `web::event_log` without `web::ntp`, an awaited route that
@@ -62,41 +63,41 @@ reach.
 
 ### HTTPS
 
-`https/hello_https.cpp` asks for HTTPS the way any application does (decisions 0103 and
-0108): it includes `<vtr/web/h2.hpp>` and calls `web::run<https_api>(web::https{},
-web::h2{}, store{}, web::tls_identity{})`, so hello.cpp's one table, with `/cert` added,
-is served on HTTP and on 443 from one router, over HTTP/1.1 and HTTP/2 (ALPN). With no
-credentials the host makes a key from its entropy and a self-signed certificate naming
-its address at start (reissued for each lease on UEFI), and prints its SHA-256
-fingerprint and its key's pin on the console:
+hello.cpp asks for HTTPS the way any application does (decisions 0103 and 0108): it
+includes `<vtr/web/https.hpp>` and `<vtr/web/h2.hpp>` and passes `web::https{}`,
+`web::h2{}` and the state `web::tls_identity{}` to `run`, so its one table is served on
+HTTP and on 443 from one router, over HTTP/1.1 and HTTP/2 (ALPN). With no credentials the
+host makes a key from its entropy and a self-signed certificate at start naming
+`vtr.local` (`web::mdns`), its IPv4 address and, with `web::ipv6`, its usable IPv6
+addresses, reissued on the same key for each lease and each change of the IPv6 addresses
+on UEFI and in the twin, and prints its SHA-256 fingerprint and its key's pin on the
+console:
 
 ```
 certificate: self-signed, sha256 fingerprint 3F:A0:...
 certificate: key pin sha256//q8Ks...=
 ```
 
-`/cert` serves both (`sha256 ...` and `pin ...`), and a client pins either:
-`curl --http2 -k --pinnedpubkey 'sha256//...' https://ADDRESS/`. It includes hello.cpp
-unchanged (with its `app_main` renamed). It builds as `hello_web_https` on every host (the
-Linux process takes `--https-port N`).
+`/cert` (the host's `web::tls_identity_page`) serves both (`sha256 ...` and `pin ...`),
+and a client pins either: `curl --http2 -k --pinnedpubkey 'sha256//...' https://ADDRESS/`.
+The Linux process takes `--https-port N`.
 
 ### mDNS and IPv6
 
 hello.cpp passes `web::mdns("vtr")` and `web::ipv6{}` too (decision 0108 items 29 and 30;
 `platforms/web-host/README.md`, "IPv6"): on the image and in the twin the host forms a
 SLAAC address from the router's advertisements, takes DNS servers from stateless DHCPv6,
-serves HTTP on IPv4 and IPv6 from one dual-stack listener, asks pool.ntp.org's AAAA records
-first, answers for vtr.local with its A and AAAA records on both mDNS groups, advertises
-`_http._tcp`, and prints the ready line once the name is announced (which no longer waits
-for the lease: a link-local address is enough). Each address, DHCPv6's DNS server and the
-responder's states are in the event log; the image prints each usable IPv6 address on the
-console. The Linux host serves neither and says so on stderr at start.
+serves HTTP and HTTPS on IPv4 and IPv6 from one dual-stack listener per port, asks
+pool.ntp.org's AAAA records first, answers for vtr.local with its A and AAAA records on
+both mDNS groups, advertises `_http._tcp` on 80 and `_https._tcp` on 443, and prints the
+ready line once the name is announced (which no longer waits for the lease: a link-local
+address is enough). Each address, DHCPv6's DNS server and the responder's states are in
+the event log; the image prints each usable IPv6 address on the console. The Linux host
+serves neither and says so on stderr at start.
 
-`mdns/hello_mdns.cpp` asks for mDNS alone (decision 0104): `web::run<api>(store{},
-web::mdns("vtr"))`. It builds as `hello_web_mdns` on the UEFI and simulated hosts.
-
-`hello_https.cpp` and `hello_mdns.cpp` pass `web::ntp("pool.ntp.org")` too: hello.cpp's
-`/now` takes the NTP clock, which only that option binds.
+tests/hello-minimal (`hello_minimal`, decision 0108 item 31) is hello.cpp's `/` and
+`/items/{id}` with no option: its `hello_minimal_footprint_no_<part>` gates prove that an
+application asking for none of these parts links none of their code.
 
 Under `tools/run.py`'s QEMU serve mode (user networking) the image leases 10.0.2.15 and
 its DNS server is slirp's 10.0.2.3, which forwards to the host's: `/now` there uses the
@@ -126,7 +127,16 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   address, DNS server and mDNS state lines, the status line's IPv6 address without IPv4,
   vtr.local's AAAA (and A only with IPv4), an address after the name is served probed
   at once, no DHCPv6 server (no lookup, no spin), three
-  seeds of link faults, and the stack limits web::ipv6 adds.
+  seeds of link faults, and the stack limits web::ipv6 adds. `sim/twin_https.cpp` (9
+  cases): the same routes over HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key the
+  host made), the router's and the server's counters shared by all, `/now` over HTTPS on
+  both versions, the leaf naming the address and vtr.local and `/cert` serving its
+  fingerprint and pin, IPv6 SANs, the leaf reissued on the same key for the SLAAC address
+  and both versions answering over IPv6, a wrong pin and a client offering only `h3`
+  refused before any request, three seeds of link faults. `sim/twin_mdns.cpp` (5 cases):
+  vtr.local by a legacy unicast query once announced, then GET /; DNS-SD naming
+  `_http._tcp` on 80 and `_https._tcp` on 443; another name unanswered; three seeds of
+  loss and duplication.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
   (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged
   once, the fetcher's lookup, a TLS handshake and a refused one in the log; on Linux the
@@ -140,7 +150,11 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   run asks before the clock is set), `/ntp` with the IPv6 source; the SLAAC address from
   the console, GET / with curl -6 to it, vtr.local's AAAA records holding it and its A
   record the lease, asked over IPv4 and IPv6; with chronyd and dnsmasq stopped, `/now`
-  still the time (holdover); it prints the ready time since power-on (kvm-x86_64: 7 to
+  still the time (holdover); DNS-SD's `_http._tcp` and `_https._tcp` by dig; the printed
+  fingerprint the served certificate's, reissued for the SLAAC address, verifying for the
+  leased one; the routes through curl pinning the key over HTTP/1.1 and HTTP/2, over IPv4
+  and IPv6, `/cert`, then over Python's TLS; each handshake's log line with its ALPN;
+  it prints the ready time since power-on (kvm-x86_64: 7 to
   17 s on a loaded machine, most of it OVMF and the link). On
   a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the event log's lines are
   on the console and the QMP screendump equals, pixel for pixel, the grid those coloured
@@ -148,42 +162,23 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   from the pixels and matched; `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps it, with
   a copy zoomed twice.
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
-- `hello_web_linux` and `hello_web_https_linux` (`tests/hello_linux_test.py`, label
+- `hello_web_linux` (`tests/hello_linux_test.py`, label
   netns): the Linux process in an unprivileged network namespace with its own mounts
   (resolv.conf naming dnsmasq on 127.0.0.1, chronyd named pool.ntp.org); `/now` 503 then
-  the time within 2 s, `/ntp`; the routes, each with a Date field, over HTTP and (the
-  second) over HTTPS from the same table, the second's certificate the printed one, naming
+  the time within 2 s, `/ntp`; the routes, each with a Date field, over HTTP and over
+  HTTPS from the same table, the certificate the printed one, naming
   127.0.0.1, curl pinning its key over HTTP/1.1 and HTTP/2 (`tests/self_signed_check.py`),
-  and `/cert`; `/fail`'s and `/fail/plain`'s pages with their traces by function name
-  (the second: bare 500s), each then `/` again; SIGTERM's exit 0;
+  and `/cert`; `/fail`'s and `/fail/plain`'s pages with their traces by function name,
+  each then `/` again; SIGTERM's exit 0;
   `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup, the source added
   and the step among the lines, and the notices for mDNS and IPv6),
   coloured on a pty, plain on a pty with `NO_COLOR`.
-- `hello_web_https_twin` (`sim/https_twin_test.cpp`): `hello_web_https` on the simulated
-  host; the same routes over HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key the
-  host made), the router's and the server's counters shared by all, `/now` over HTTPS (503,
-  then the NTP time with Date) on both versions, the leaf naming the address and `/cert`
-  serving its fingerprint and pin, a wrong pin and a client offering only `h3` refused
-  before any request, three seeds of link faults (7 cases).
-- `hello_web_https_qemu`: `hello_web_https` in the namespace lab; the printed fingerprint
-  is the served certificate's, which verifies for the leased address; the routes through
-  curl pinning the key over HTTP/1.1 and HTTP/2, `/cert`, then over Python's TLS.
-- `hello_web_mdns_twin` (`sim/mdns_twin_test.cpp`): `hello_web_mdns` on the simulated
-  host; vtr.local resolved by a legacy unicast query once announced (three probes), then
-  GET /; another name unanswered; three seeds of loss and duplication (3 cases).
-- `hello_web_mdns_qemu`: the image in the namespace lab; the ready line names vtr.local,
-  which resolves to the leased address.
-- `hello_web_footprint_no_tls`, `_no_h2`, `_no_test_services`: `hello_web` holds no TLS,
-  X.509, cryptographic or DRBG code and no HTTPS server, no HTTP/2, and no discard or
-  chargen; `hello_web_footprint_mdns_ipv6`: the image holds the responder, the DHCPv6
-  client, the address watch and the stack's IPv6; `_no_mdns` and `_no_ipv6`: the Linux
-  process holds none of them; `hello_web_https_footprint`: `hello_web_https` holds the TLS
-  server, the DRBG, the host's server, HTTP/2's server and the self-signed issuer, and no
-  TLS client, responder or IPv6; `hello_web_mdns_footprint`: `hello_web_mdns` holds the
-  responder and no TLS, HTTP/2, test services or IPv6;
-  `hello_web_footprint_ntp`: `hello_web` holds the NTP client, pool, service and clock
-  (`web_footprint_unused` holds a program without `web::ntp` to none of them);
-  `hello_web_footprint_event_log`: `hello_web` holds the logger, its console sink and on
-  UEFI the display's sink; `hello_web_https_footprint` and `hello_web_mdns_footprint`
-  also forbid the log and the text grid.
+- Footprint gates, what `hello_web` selects: `hello_web_footprint_https` (the TLS server,
+  the DRBG, the host's server, HTTP/2's server and `/cert`, and no TLS client),
+  `_mdns_ipv6` (on UEFI the responder, the DHCPv6 client, the address watch and the
+  stack's IPv6; the Linux process none of them), `_ntp` (the NTP client, pool, service
+  and clock), `_event_log` (the logger, its console sink and on UEFI the display's sink),
+  `_error_page`. What it does not, on tests/hello-minimal's `hello_minimal`, the table
+  with no option: `hello_minimal_footprint_no_<part>` for tls, x509_writer, h2, mdns,
+  ipv6, ntp, log, display, trace, test_services and fetch.
 - Mutations: `tests/mutations.json`.

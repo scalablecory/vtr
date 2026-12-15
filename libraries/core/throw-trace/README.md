@@ -99,7 +99,7 @@ thrown or whose record is gone.
 - `throw_trace_needs_capture`: a program that calls `find` without the capture does not
   link.
 - The example runs, and the footprint gate holds it to throw-trace's closure.
-- Without the capture: `web_footprint_unused`, `hello_web_footprint_no_trace` (no wrap,
+- Without the capture: `web_footprint_unused`, `hello_minimal_footprint_no_trace` (no wrap,
   none of the capture) and core's `core_raise_footprint` (`vtr::raise` is its throw alone).
 - Through web: `web_error_test`, `hello_web_twin`, `hello_web_linux`, `hello_web_qemu`.
 - Mutations: `tests/mutations.json`; the ones that survive by design say why there.

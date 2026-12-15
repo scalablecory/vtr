@@ -29,7 +29,7 @@ passing it among its state (decision 0105): on the Linux and simulated hosts ove
 `web::no_symbols`, so the trace is addresses. An application passing the page is built
 with `vtr_app(... TRACES)`: every build of it links throw-trace's capture, and the Linux
 program is linked with exported symbols, which only such an application asks for (they
-made hello_web_https's text 940 KB larger); a twin that shows names sets ENABLE_EXPORTS
+made a hello-web build with HTTPS 940 KB larger in text); a twin that shows names sets ENABLE_EXPORTS
 on its executable.
 
 ### Host options
@@ -124,7 +124,9 @@ lease on UEFI, reissued after each lease bound or given up; the stack's in the t
 127.0.0.1 on Linux). Each host prints the certificate's SHA-256 fingerprint and the key's
 pin (`sha256//...`, curl's `--pinnedpubkey`) on its console (UEFI's serial, Linux's
 stdout), and points a `web::tls_identity` state the application passes at them, so a route
-can serve them (hello-web's `/cert`). A reissue writes the other of two buffers and then
+can serve them: `web::tls_identity_page` is that handler (`sha256 FINGERPRINT` and `pin
+PIN` lines; hello-web routes it as `/cert`). With `web::ipv6` the leaf also names the
+usable IPv6 addresses, and is reissued on the same key when they change. A reissue writes the other of two buffers and then
 points the chain at it: a handshake reads the chain only in the synchronous step that
 answers its ClientHello (`tls::server`'s `answer`), so none in flight sees it change. The
 choice is made at run time (`https::credentials` is a `std::optional`), so an image with
@@ -354,30 +356,34 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 - The NIC parameter's pay-for-use: `m1_footprint_uefi` forbids the Intel driver, and
   `m1_footprint_uefi_e1000e`, `_igb` (and their `_test`) forbid virtio-net and the other
   chip, and require the host's `uefi_host::` code.
-- The Linux host: `hello_web_linux` and `hello_web_https_linux` run the processes in a
+- The Linux host: `hello_web_linux` runs the process in a
   network namespace with its own resolv.conf, dnsmasq and chronyd named pool.ntp.org:
   `/now` 503 then within 2 s of the system's time, `/ntp`, and every response's Date
   (within a minute of now) on both schemes; `run_with`, behind both `run`s, asserts at
   compile time that the router has a Date source. Pay-for-use of `web::ntp`:
-  `hello_web_footprint_ntp` requires the service in `hello_web`, `web_footprint_unused`
-  forbids the clock in a program without it.
-- HTTPS (`examples/hello-web`): `hello_web_https_twin` (one table on HTTP, HTTPS/1.1 and
-  HTTPS/2, the self-signed leaf's names and pin, `/cert`, a wrong pin and an unknown
-  protocol refused, link faults); `hello_web_https_linux` and `hello_web_https_qemu` (the
-  printed fingerprint is the served certificate's, it verifies for the address, curl
-  pinning the key over HTTP/1.1 and HTTP/2); `hello_web_footprint_no_tls` and `_no_h2`
-  forbid TLS and HTTP/2 in `hello_web`, `hello_web_https_footprint` requires the server
-  side and HTTP/2 in `hello_web_https`; the web-app's TLS tests run the host's server with
+  `hello_web_footprint_ntp` requires the service in `hello_web`,
+  `hello_minimal_footprint_no_ntp` (tests/hello-minimal) and `web_footprint_unused` forbid
+  the clock in a program without it.
+- HTTPS (`examples/hello-web`): `hello_web_twin`'s `sim/twin_https.cpp` (one table on
+  HTTP, HTTPS/1.1 and HTTPS/2, the self-signed leaf's names and pin, `/cert`, the leaf
+  reissued for the SLAAC address and both versions over IPv6, a wrong pin and an unknown
+  protocol refused, link faults); `hello_web_linux` and `hello_web_qemu` (the printed
+  fingerprint is the served certificate's, it verifies for the address, curl pinning the
+  key over HTTP/1.1 and HTTP/2, over IPv6 too on QEMU); `hello_web_footprint_https`
+  requires the server side, HTTP/2 and `/cert` in `hello_web`,
+  `hello_minimal_footprint_no_tls`, `_no_x509_writer` and `_no_h2` forbid them in a
+  program without the options; the web-app's TLS tests run the host's server with
   credentials.
-- Options: `hello_web_mdns_twin` (vtr.local by query, another name unanswered, a lossy
-  link) and `hello_web_mdns_qemu` (the ready line, resolved through the namespace);
+- Options: `hello_web_twin`'s `sim/twin_mdns.cpp` (vtr.local by query, DNS-SD's
+  `_http._tcp` and `_https._tcp`, another name unanswered, a lossy link) and
+  `hello_web_qemu` (the ready line, resolved and browsed through the namespace);
   `hello_web_twin`'s IPv6 cases (`sim/twin_ipv6.cpp`: a dual-stack and an IPv6-only
   segment with a router and a DHCPv6 server, SLAAC, AAAA lookups, NTP and HTTP over IPv6,
   vtr.local's AAAA, no DHCPv6 server, link faults); `hello_web_footprint_mdns_ipv6`
-  requires the responder, DHCPv6 and the stack's IPv6 in the UEFI `hello_web`,
-  `_no_mdns` and `_no_ipv6` forbid them in the Linux one, `_no_test_services` forbids
-  that option's code, `hello_web_mdns_footprint` and `hello_web_https_footprint` forbid
-  IPv6; web-app's UEFI tests run the mDNS, test-services and HTTPS parts. Mutations:
+  requires the responder, DHCPv6 and the stack's IPv6 in the UEFI `hello_web` and forbids
+  them in the Linux one; `hello_minimal_footprint_no_mdns`, `_no_ipv6` and
+  `_no_test_services` forbid each option's code in a program without it; web-app's UEFI
+  tests run the mDNS, test-services and HTTPS parts. Mutations:
   `examples/hello-web/tests/mutations.json`.
 - The event log: `hello_web_twin` (levels, a throw, DNS answers and failures, the NTP
   pool, kisses, step and selection, the status line before and after synchronizing, the

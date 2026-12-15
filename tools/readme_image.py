@@ -5,15 +5,18 @@
       The README's first `cpp` block is examples/hello-web/hello.cpp byte for byte, and its
       first `cmake` block is that directory's `vtr_app(NAME hello_web ...)` call. Exit 1
       naming each mismatch (`ci.sh deps` runs it).
-  readme_image.py measure [--build] [--elf ELF] [--efi EFI] [--check] [--date YYYY-MM-DD]
+  readme_image.py measure [--build] [--elf ELF] [--efi EFI] [--minimal-efi EFI] [--check]
+                          [--date YYYY-MM-DD]
       Measures the kvm-x86_64 hello_web image: the size of hello_web.efi, the .text,
       .rodata, .data and .bss of hello_web.elf, and its code by part from the symbol table
       through tools/readme_image_parts.json (each part's regex is matched against a code
-      symbol's qualified name; the first match wins, an empty one takes the rest). Rewrites
-      the README's "What is in the image" block between its generated markers, dated today
-      (--date to set it). --check writes nothing and exits 1 when the numbers drifted (the
-      block's own date is kept for the comparison). --build builds the image first
-      (`tools/check.py build -p kvm-x86_64 hello_web`); without it the image must exist.
+      symbol's qualified name; the first match wins, an empty one takes the rest); and the
+      size of tests/hello-minimal's hello_minimal.efi, the same table with no option, for
+      comparison. Rewrites the README's "What is in the image" block between its generated
+      markers, dated today (--date to set it). --check writes nothing and exits 1 when the
+      numbers drifted (the block's own date is kept for the comparison). --build builds both
+      images first (`tools/check.py build -p kvm-x86_64 hello_web,hello_minimal`); without
+      it they must exist.
 
 A name the demangler leaves mangled is placed by the namespace its mangling starts with.
 """
@@ -34,6 +37,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = 'tools/readme_image.py'
 APP_DIR = 'examples/hello-web'
 APP = 'hello_web'
+MINIMAL = 'hello_minimal'  # tests/hello-minimal: hello.cpp's plain routes, no option
 PRESET = 'kvm-x86_64'
 PARTS = os.path.join(ROOT, 'tools', 'readme_image_parts.json')
 NM = 'llvm-nm-20'
@@ -203,10 +207,12 @@ def compiler(build_dir):
     return ''
 
 
-def measure(elf, efi, parts):
-    """The numbers the README shows: file size, sections and code by part."""
+def measure(elf, efi, parts, minimal_efi):
+    """The numbers the README shows: file size, sections and code by part, and the minimal
+    image's file size."""
     return {'file': os.path.getsize(efi), 'sections': section_sizes(elf),
-            'parts': part_sizes(code_symbols(elf), parts)}
+            'parts': part_sizes(code_symbols(elf), parts),
+            'minimal': os.path.getsize(minimal_efi)}
 
 
 def kb(n):
@@ -233,6 +239,8 @@ def render(m, parts, date, compiled_by):
         lines.append('| Other | | %s |' % kb(m['parts']['Other']))
     by = ' (%s)' % compiled_by if compiled_by else ''
     lines += ['', fill(
+        'The same greeting and items with no option, `%s.efi` (tests/hello-minimal), is '
+        '**%s bytes**.' % (MINIMAL, format(m['minimal'], ','))), '', fill(
         'These figures were measured on %s by `%s`, from the symbol table of the %s build%s, '
         'with every option above selected.' % (date, TOOL, PRESET, by))]
     return '\n'.join(lines)
@@ -255,10 +263,12 @@ def cmd_measure(a, root=ROOT, out=print):
     build_dir = os.path.join(root, 'build', PRESET)
     elf = a.elf or os.path.join(build_dir, 'vtr', 'hello-web', APP + '.elf')
     efi = a.efi or os.path.splitext(elf)[0] + '.efi'
+    minimal_efi = a.minimal_efi or os.path.join(build_dir, 'vtr', 'hello-minimal',
+                                                MINIMAL + '.efi')
     if a.build:
         subprocess.run([sys.executable, os.path.join(root, 'tools', 'check.py'), 'build', '-p',
-                        PRESET, APP], check=True)
-    for path in (elf, efi):
+                        PRESET, APP + ',' + MINIMAL], check=True)
+    for path in (elf, efi, minimal_efi):
         if not os.path.exists(path):
             out('readme_image: %s does not exist; pass --build to build it' % path)
             return 2
@@ -272,7 +282,7 @@ def cmd_measure(a, root=ROOT, out=print):
         return 2
     kept = re.search(r'measured on (\d{4}-\d{2}-\d{2})', old)
     date = a.date or (kept.group(1) if a.check and kept else datetime.date.today().isoformat())
-    new = render(measure(elf, efi, parts), parts, date, compiler(build_dir))
+    new = render(measure(elf, efi, parts, minimal_efi), parts, date, compiler(build_dir))
     if a.check:
         if old == new:
             out('readme_image: README.md matches %s' % os.path.relpath(elf, root))
@@ -298,6 +308,8 @@ def main(argv=None, root=ROOT, out=print):
     m.add_argument('--build', action='store_true', help='build the kvm-x86_64 image first')
     m.add_argument('--elf', help='the image ELF (default: the kvm-x86_64 build tree\'s)')
     m.add_argument('--efi', help='the PE image (default: the ELF\'s name with .efi)')
+    m.add_argument('--minimal-efi',
+                   help='the minimal PE image (default: the kvm-x86_64 build tree\'s)')
     m.add_argument('--parts', default=PARTS, help='the map of name regexes to parts')
     m.add_argument('--check', action='store_true', help='report drift and write nothing')
     m.add_argument('--date', help='the date the block names (default: today)')
