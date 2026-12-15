@@ -22,7 +22,16 @@
 
 namespace vtr::web::detail {
 
-enum class param_kind : std::uint8_t { state, arena, request, response, capture, query, stop, body };
+enum class param_kind : std::uint8_t {
+  state,
+  arena,
+  request,
+  response,
+  capture,
+  query,
+  stop,
+  body
+};
 
 template <class A, class... State>
 consteval param_kind classify() noexcept {
@@ -303,6 +312,31 @@ void finish_route(awaited_response& a) {
   }
 }
 
+// The pattern position of each of route `Placed`'s captures, in order.
+template <class Placed>
+consteval auto capture_depths() {
+  constexpr auto& pat = Placed::info.pat;
+  struct out_t {
+    std::uint8_t at[pat.captures == 0 ? 1 : pat.captures]{};
+  } out{};
+  std::size_t k = 0;
+  for (std::uint8_t d = 0; d < pat.count; ++d)
+    if (pat.segs[d].kind != seg_kind::literal)
+      out.at[k++] = d;
+  return out;
+}
+
+// Whether a handler of route `Placed` with `Bodies` body parameters reads the body; more
+// than one, or one on a route other than POST, PUT or PATCH, does not compile.
+template <class Placed, std::size_t Bodies>
+consteval bool takes_body() {
+  static_assert(Bodies <= 1, "web: a handler reads the request body into one parameter");
+  static_assert(Bodies == 0 || Placed::method == "POST" || Placed::method == "PUT" ||
+                    Placed::method == "PATCH",
+                "web: a body parameter is for a POST, PUT or PATCH route");
+  return Bodies != 0;
+}
+
 // Binds route `Placed`'s parameters from the matched segments and calls its handler on
 // `states`. A plain handler runs here and the response is written from what it returns.
 // A coroutine handler's task is built after the binding (its frame in the arena, after
@@ -319,17 +353,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
   using R = typename traits::result;
   static constexpr bool coroutine = is_handler_task<R>::value;
   static constexpr auto& pat = Placed::info.pat;
-  // The pattern position of each capture, in order.
-  static constexpr auto depth_of = [] {
-    struct out_t {
-      std::uint8_t at[pat.captures == 0 ? 1 : pat.captures]{};
-    } out{};
-    std::size_t k = 0;
-    for (std::uint8_t d = 0; d < pat.count; ++d)
-      if (pat.segs[d].kind != seg_kind::literal)
-        out.at[k++] = d;
-    return out;
-  }();
+  static constexpr auto depth_of = capture_depths<Placed>();
   return [&]<std::size_t... J>(std::index_sequence<J...>) -> bind_status {
     using arg_t = std::tuple<std::tuple_element_t<J, args>...>;
     static constexpr param_kind kinds[] = {classify<std::tuple_element_t<J, args>, S...>()...,
@@ -341,11 +365,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
           !std::is_integral_v<std::remove_cvref_t<std::tuple_element_t<J, arg_t>>>) ||
          ...);
     static constexpr std::size_t bodies = ((kinds[J] == param_kind::body ? 1 : 0) + ... + 0);
-    static_assert(bodies <= 1, "web: a handler reads the request body into one parameter");
-    static_assert(bodies == 0 || Placed::method == "POST" || Placed::method == "PUT" ||
-                      Placed::method == "PATCH",
-                  "web: a body parameter is for a POST, PUT or PATCH route");
-    static constexpr bool reads_body = bodies != 0;
+    static constexpr bool reads_body = takes_body<Placed, bodies>();
     static constexpr bool decodes = decodes_query || decodes_path || reads_body;
     // A coroutine's frame keeps its parameters: a reference to a value bound here would
     // outlive it.

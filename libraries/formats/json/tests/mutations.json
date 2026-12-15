@@ -55,7 +55,7 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "      if (t == token::null) {\n        out.reset();",
+  "from": "      if (first == token::null) {\n        out.reset();",
   "to": "      if (false) {\n        out.reset();",
   "test": "json_fields_test",
   "filter": "optionals are omitted when empty",
@@ -63,16 +63,16 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "      if (t != token::literal_true && t != token::literal_false)",
-  "to": "      if (t != token::literal_true && t != token::literal_false && t != token::number)",
+  "from": "      if (first != token::literal_true && first != token::literal_false)",
+  "to": "      if (first != token::literal_true && first != token::literal_false && first != token::number)",
   "test": "json_fields_test",
   "filter": "a value of the wrong type",
   "why": "a number is not a bool"
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "      if (t != token::number)\n        return fail(error::wrong_type);",
-  "to": "      if (t != token::number && t != token::string)\n        return fail(error::wrong_type);",
+  "from": "      if (first != token::number)\n        return fail(error::wrong_type);",
+  "to": "      if (first != token::number && first != token::string)\n        return fail(error::wrong_type);",
   "test": "json_fields_test",
   "filter": "a value of the wrong type",
   "why": "a string is not a number"
@@ -87,16 +87,16 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "    } else if constexpr (std::same_as<M, std::string_view>) {\n      if (t != token::string)",
-  "to": "    } else if constexpr (std::same_as<M, std::string_view>) {\n      if (t != token::string && t != token::number)",
+  "from": "    } else if constexpr (std::same_as<M, std::string_view>) {\n      if (first != token::string)",
+  "to": "    } else if constexpr (std::same_as<M, std::string_view>) {\n      if (first != token::string && first != token::number)",
   "test": "json_fields_test",
   "filter": "a value of the wrong type",
   "why": "a number is not a borrowed string"
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "    } else if constexpr (is_text<M>) {\n      if (t != token::string)",
-  "to": "    } else if constexpr (is_text<M>) {\n      if (t != token::string && t != token::number)",
+  "from": "    } else if constexpr (is_text<M>) {\n      if (first != token::string)",
+  "to": "    } else if constexpr (is_text<M>) {\n      if (first != token::string && first != token::number)",
   "test": "json_fields_test",
   "filter": "a value of the wrong type",
   "why": "a number is not bounded text"
@@ -119,16 +119,16 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "      if (t != token::begin_array)",
-  "to": "      if (t != token::begin_array && t != token::begin_object)",
+  "from": "      if (first != token::begin_array)",
+  "to": "      if (first != token::begin_array && first != token::begin_object)",
   "test": "json_fields_test",
   "filter": "a value of the wrong type",
   "why": "an object is not an array"
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "      if (t != token::begin_object)",
-  "to": "      if (t != token::begin_object && t != token::number)",
+  "from": "      if (first != token::begin_object)",
+  "to": "      if (first != token::begin_object && first != token::number)",
   "test": "json_fields_test",
   "filter": "a value of the wrong type",
   "why": "an array is not an object"
@@ -159,7 +159,7 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "        if constexpr (d.refuses_unknown)\n          return fail(error::unknown_member);",
+  "from": "        if constexpr (desc.refuses_unknown)\n          return fail(error::unknown_member);",
   "to": "        if constexpr (false)\n          return fail(error::unknown_member);",
   "test": "json_fields_test",
   "filter": "an unknown member is skipped",

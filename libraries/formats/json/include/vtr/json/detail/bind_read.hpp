@@ -44,11 +44,11 @@ private:
   // Reads the value whose first token is the reader's current one into `out`.
   template <class M>
   bool value(M& out) noexcept {
-    const token t = r_.current();
-    if (t == token::error)
+    const token first = r_.current();
+    if (first == token::error)
       return fail_reader();
     if constexpr (is_optional<M>::value) {
-      if (t == token::null) {
+      if (first == token::null) {
         out.reset();
         return true;
       }
@@ -56,12 +56,12 @@ private:
         out.emplace();
       return value(*out);
     } else if constexpr (std::same_as<M, bool>) {
-      if (t != token::literal_true && t != token::literal_false)
+      if (first != token::literal_true && first != token::literal_false)
         return fail(error::wrong_type);
-      out = t == token::literal_true;
+      out = first == token::literal_true;
       return true;
     } else if constexpr (integer_member<M> || std::same_as<M, double>) {
-      if (t != token::number)
+      if (first != token::number)
         return fail(error::wrong_type);
       std::expected<M, error> n{};
       if constexpr (std::same_as<M, double>)
@@ -73,11 +73,11 @@ private:
       out = *n;
       return true;
     } else if constexpr (std::same_as<M, std::string_view>) {
-      if (t != token::string)
+      if (first != token::string)
         return fail(error::wrong_type);
       return text(out);
     } else if constexpr (is_text<M>) {
-      if (t != token::string)
+      if (first != token::string)
         return fail(error::wrong_type);
       const auto decoded = unescape(r_.text(), out.storage());
       if (!decoded.has_value()) // the reader checked the escapes: only the room is left
@@ -85,11 +85,11 @@ private:
       out.resize(decoded->size(), true);
       return true;
     } else if constexpr (is_bounded<M>::value) {
-      if (t != token::begin_array)
+      if (first != token::begin_array)
         return fail(error::wrong_type);
       return array(out);
     } else {
-      if (t != token::begin_object)
+      if (first != token::begin_object)
         return fail(error::wrong_type);
       return object(out);
     }
@@ -134,8 +134,8 @@ private:
   // the absent optional ones emptied.
   template <class M>
   bool object(M& out) noexcept {
-    static constexpr auto d = description_of<M>();
-    constexpr std::size_t count = d.size;
+    static constexpr auto desc = description_of<M>();
+    constexpr std::size_t count = desc.size;
     using index = std::make_index_sequence<count>;
     bool seen[count == 0 ? 1 : count]{};
     for (;;) {
@@ -146,11 +146,11 @@ private:
         return fail_reader();
       std::size_t at = count; // t is token::key
       [&]<std::size_t... I>(std::index_sequence<I...>) {
-        (void)((raw_equals(r_.text(), std::get<I>(d.items).name) ? (at = I, true) : false) ||
+        (void)((raw_equals(r_.text(), std::get<I>(desc.items).name) ? (at = I, true) : false) ||
                ...);
       }(index{});
       if (at == count) {
-        if constexpr (d.refuses_unknown)
+        if constexpr (desc.refuses_unknown)
           return fail(error::unknown_member);
         if (r_.skip() == token::error)
           return fail_reader();
@@ -162,7 +162,8 @@ private:
       (void)r_.next();
       bool ok = false;
       [&]<std::size_t... I>(std::index_sequence<I...>) {
-        (void)((at == I ? (ok = value(out.*(std::get<I>(d.items).member)), true) : false) || ...);
+        (void)((at == I ? (ok = value(out.*(std::get<I>(desc.items).member)), true) : false) ||
+               ...);
       }(index{});
       if (!ok)
         return false;
@@ -170,19 +171,18 @@ private:
     bool ok = true;
     [&]<std::size_t... I>(std::index_sequence<I...>) {
       (void)(([&] {
-               if (seen[I])
-                 return true;
-               auto& member = out.*(std::get<I>(d.items).member);
-               if constexpr (is_optional<std::remove_cvref_t<decltype(member)>>::value) {
-                 member.reset();
-                 return true;
-               } else {
-                 missing_ = std::get<I>(d.items).name;
-                 ok = fail(error::missing_member);
-                 return false;
-               }
-             }() &&
-             ...));
+        if (seen[I])
+          return true;
+        auto& member = out.*(std::get<I>(desc.items).member);
+        if constexpr (is_optional<std::remove_cvref_t<decltype(member)>>::value) {
+          member.reset();
+          return true;
+        } else {
+          missing_ = std::get<I>(desc.items).name;
+          ok = fail(error::missing_member);
+          return false;
+        }
+      }() && ...));
     }(index{});
     return ok;
   }

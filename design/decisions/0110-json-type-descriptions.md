@@ -3,8 +3,8 @@
 - Status: proposed
 - Date: 2026-12-15
 - Phase: 12g
-- Governs: `libraries/formats/json/include/vtr/json/fields.hpp`,
-  `libraries/formats/json/include/vtr/json/bind.hpp`, `libraries/net/web-json/`
+- Governs: `libraries/formats/json/`, `libraries/net/web-json/`, `examples/hello-web/`,
+  `tests/hello-minimal/`
 
 ## Context
 
