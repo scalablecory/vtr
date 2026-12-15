@@ -141,8 +141,10 @@ after it) is the `merge-worker` skill.
   open for over an hour). When a turn ends while a job runs, say which job and that the
   report is still to come; never end on the job's output alone (2026-12-13: a worker
   ended on "waiting" and the lead had to ask for its report).
-- After a code edit, rerun a spec with `--since` (the entries the edit touched); the whole
-  spec only when its oracle (the tests it runs) changed. A commit message that names
+- After a code edit, rerun a spec with `--since` (it selects the entries added to the
+  spec since REV, not old entries on the file you edited: rerun those with `--match`);
+  the whole spec only when its oracle (the tests it runs) changed. A tool that writes
+  plan files is tested on fixture trees, never by writing the checkout's plan. A commit message that names
   paths or holds backticks goes through `git commit -F FILE`.
 - Pass `--quiet` to a `mutate.py --spec` run whose output you read (only what was not
   killed, and the summary). Any rewrite of code a spec entry quotes (a refactor that turns

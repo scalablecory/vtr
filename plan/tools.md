@@ -759,3 +759,9 @@ spaces). Ticked items stay as the record.
             gate, and the worker brief, `merge-worker` and `.claude/README.md` now say so;
       - code, later: one `bridge_receive` helper for the web-app twin's board bridges
         when a fourth board arrives, and the forked accept test on `in_bounded_child`.
+- [ ] From the plan find/move tools self-review (2026-12-15):
+      - `mutate.py --since REV` also selects old entries whose `file` changed since REV
+        (an old entry turned survivor was caught only by a hand-written `--match`);
+      - code, later: split `tools/plan/move.py` into find and move, and let
+        `indexes.plan_citations` take in-memory texts so a move's state check drops
+        from about 4 s to under 1 s.
