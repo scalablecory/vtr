@@ -1394,10 +1394,21 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
             compile or link step of a named target is still out of date
             (`tools/tests/test_check_build.py`, a hand-written build.ninja; mutations in
             `tools/tests/check_mutations.json`).
-      - [ ] `tools/size/size_check.py` reads a `template <class V>` head before an
+      - [x] `tools/size/size_check.py` reads a `template <class V>` head before an
             out-of-line definition as a class scope and does not measure the functions
             under it; `fat/detail/check_impl.hpp` writes `typename V` to get around it. A
-            scanner fix changed results tree-wide, so it needs its own item.
+            scanner fix changed results tree-wide, so it needs its own item. Done: the
+            class-key test skips `template <...>` lists (nested ones whole), and
+            `check_impl.hpp` says `class V` again. The scanner now finds 531 more
+            function bodies, all member or out-of-line templates; what they hold was
+            already in the tree and is now recorded, not new debt: one function over
+            the size limit (`http_test.cpp`'s `stream_handler::stream`, 164 lines, in
+            `tools/size/exceptions.json`), six headers over the `header-bodies` limit,
+            and `short-name` findings in 44 files: 63 items recorded, 20 of them renamed
+            from an unknown (`?`) or wrong function (`requested`, `empty`), so 43 more
+            (`tools/lint/ratchet.json`).
+            Tests: `tools/tests/test_source_lint.py` (`Size`); mutations in
+            `tools/tests/source_lint_mutations.json`.
 - [ ] D6: one address-family-parameterized listener and cookie path in netstack.
 - [ ] D8: a `native_composition` for every board; board CMake in `platforms/<board>/`.
 

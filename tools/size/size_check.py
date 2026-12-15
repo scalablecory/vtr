@@ -23,7 +23,8 @@ sees only through a translation unit, once per includer) and takes well under a 
 the whole tree. Comments, strings and preprocessor lines are blanked first; a `{` at
 namespace or class scope opens a function body when the text before it ends in `)` and
 qualifiers (const, noexcept, override, a trailing return type, a constructor's initializer
-list). A function's length is its body's, from the `{` line to the `}` line; lambdas and
+list); a `class` or `typename` in a `template <...>` parameter list does not make the head
+a class's. A function's length is its body's, from the `{` line to the `}` line; lambdas and
 local classes count toward the function that holds them. A TEST_CASE body is a function.
 """
 import json
@@ -132,6 +133,26 @@ def _function_name(head, head_start, literals):
     return '?'
 
 
+_TEMPLATE = re.compile(r'\btemplate\s*<')
+
+
+def _strip_template_heads(head):
+    """head with each `template <...>` parameter list removed (nested `<>` matched), so a
+    `class` or `typename` in one is not read as a class key."""
+    out, pos = [], 0
+    for m in _TEMPLATE.finditer(head):
+        if m.start() < pos:
+            continue  # inside a list already removed (a template template parameter)
+        depth, j = 1, m.end()
+        while j < len(head) and depth:
+            depth += {'<': 1, '>': -1}.get(head[j], 0)
+            j += 1
+        out.append(head[pos:m.start()])
+        pos = j
+    out.append(head[pos:])
+    return ''.join(out)
+
+
 def functions(text, blanked=None):
     """[(name, first line, last line)] of the function bodies at namespace or class scope.
     `blanked` is blank(text) when the caller has it already."""
@@ -155,8 +176,10 @@ def functions(text, blanked=None):
                 after = head[close + 1:] if close >= 0 else None
                 # `struct alignas(8) s {` has a `)` too: a class key before the first `(`
                 # makes it a class (an operator or TEST_CASE head may name one later).
+                # A template's parameter list (`template <class V>`) names no class scope.
+                bare = _strip_template_heads(head)
                 class_key = re.search(r'\b(class|struct|union|enum|namespace)\b',
-                                      head[:head.find('(')])
+                                      bare[:bare.find('(')])
                 if after is not None and _FUNC_TAIL.match(after) and not class_key:
                     kind = 'func'
                 elif after is not None and _INIT_TAIL.match(after):

@@ -63,6 +63,23 @@ class Size(unittest.TestCase):
         self.assertEqual(fails(SOURCE, text, ('size',)),
                          [(1, 'size', 'function %s:f: 162 lines, over the limit of 150' % SOURCE)])
 
+    def test_a_template_head_with_class_is_not_a_class_scope(self):
+        text = ('template <class V>\nint c<V>::f(int a) {\n%s\n}\n'
+                'struct s {\n  template <class Body, class Out>\n  int g(Body& b) {\n%s\n  }\n};\n'
+                % (body(160), body(160)))
+        self.assertEqual([(n, first) for n, first, _ in size_check.functions(text)],
+                         [('f', 2), ('g', 166)])
+
+    def test_a_template_template_parameter_is_stripped_whole(self):
+        text = 'template <template <class> class C, class T>\nint f(C<T> x) {\n  return 0;\n}\n'
+        self.assertEqual([n for n, _, _ in size_check.functions(text)], ['f'])
+
+    def test_a_class_template_stays_a_class_scope(self):
+        # The base's `)` ends the head as a function's would: only the key says class.
+        text = ('template <class T>\nstruct s : decltype(base()) {\n  int f() {\n    return 0;\n'
+                '  }\n};\n')
+        self.assertEqual([n for n, _, _ in size_check.functions(text)], ['f'])
+
     def test_a_test_file_has_the_larger_limit(self):
         self.assertEqual(fails(TEST, self.BIG, ('size',)), [])
 
