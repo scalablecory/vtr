@@ -7,7 +7,7 @@
                                                      build what the tests need, run them
   tools/check.py lint  [--fix] [--all] [FILE ...]    clang-format + clang-tidy on changed files,
                                                      check-spec on the mutation specs they touch
-  tools/check.py gate  [--no-fix] COMPONENT[,COMPONENT...]
+  tools/check.py gate  [--no-fix] [--only STEP[,STEP]] [--standalone] COMPONENT[,COMPONENT...]
                                                      all new-library gates for each component
                                                      (lint, deps and the link probe once)
   tools/check.py list  [SUBSTR]                      components, tests, test cases, headers
@@ -25,11 +25,16 @@ TEST only); it runs the binary directly. A harness run in which no test case ran
 and so does a test that was skipped. `build -k` keeps going and lists every distinct
 compiler error (after a move or rename). `gate` formats the changed files first
 (`--no-fix` only checks them): re-read a file it reformatted before editing it. It then
-runs `ci.sh deps` and stops there if that fails, before any build. The default preset is
-linux-gcc.
+runs `ci.sh deps` and stops there if that fails, before any build. Its standalone step is
+skipped when no CMake file the standalone build reads (the component's, those of the
+components it requires, cmake/) changed since main's merge base; `--standalone` runs it
+anyway. `--only STEP[,STEP]` runs only those of lint, deps, tests, release, standalone and
+probe (naming standalone runs it whatever changed), to rerun what failed; its last line
+names the steps that ran, never "all steps passed". The default preset is linux-gcc.
 """
 import argparse
 import difflib
+import glob
 import json
 import os
 import re
@@ -710,9 +715,9 @@ COMPONENT_TOPS = tuple('libraries/' + a for a in LIBRARY_AREAS) + tuple(
     'hal/' + b for b in HAL_BACKENDS) + ('hal',)
 
 
-def component_dir(name):
+def component_dir(name, root=ROOT):
     for top in COMPONENT_TOPS + ('platforms', 'examples'):
-        if os.path.isfile(os.path.join(ROOT, top, name, 'CMakeLists.txt')):
+        if os.path.isfile(os.path.join(root, top, name, 'CMakeLists.txt')):
             return top + '/' + name
     return None
 
@@ -788,6 +793,100 @@ def hosted_components():
     return out
 
 
+GATE_STEPS = ('lint', 'deps', 'tests', 'release', 'standalone', 'probe')
+
+
+def gate_steps(only):
+    """The gate's steps to run: every one, or those `only` names (comma-separated). Raises
+    ValueError naming a step it does not know."""
+    if not only:
+        return set(GATE_STEPS)
+    steps = {s for s in only.split(',') if s}
+    unknown = sorted(steps - set(GATE_STEPS))
+    if unknown or not steps:
+        raise ValueError('unknown gate step %s (the steps: %s)' % (
+            ', '.join(unknown) or repr(only), ', '.join(GATE_STEPS)))
+    return steps
+
+
+def cmake_dep_names(cdir, root=ROOT):
+    """The component names `cdir`'s CMake files name in a DEPS list or a vtr_require."""
+    names = set()
+    for path in glob.glob(os.path.join(root, cdir, '**', 'CMakeLists.txt'), recursive=True):
+        try:
+            with open(path, encoding='utf-8') as f:
+                cmds = cmake_tests.parse(f.read(), path)
+        except (OSError, UnicodeDecodeError, cmake_tests.Unsupported):
+            continue
+        for cmd, args, _ in cmds:
+            words = [a.text for a in args]
+            if cmd == 'vtr_require':
+                names.update(words[:1])
+            on = False
+            for w in words:
+                if w == 'DEPS':
+                    on = True
+                elif re.fullmatch(r'[A-Z][A-Z0-9_]*', w):
+                    on = False
+                elif on:
+                    names.add(w.removeprefix('vtr::'))
+    return names
+
+
+def standalone_inputs(cdir, root=ROOT):
+    """The directories whose CMake files a standalone build of `cdir` reads: the component's
+    and those of every component it requires (its library's and its tests' DEPS,
+    transitively)."""
+    dirs, todo = set(), [cdir]
+    while todo:
+        d = todo.pop()
+        if d in dirs:
+            continue
+        dirs.add(d)
+        for name in cmake_dep_names(d, root):
+            dep = component_dir(name, root)
+            if dep and dep not in dirs:
+                todo.append(dep)
+    return dirs
+
+
+def standalone_changed(cdir, changed, root=ROOT):
+    """The files of `changed` (paths from the root) that a standalone build of `cdir` reads
+    as CMake: anything under cmake/, and a CMakeLists.txt or .cmake file of the component or
+    of a component it requires."""
+    dirs = standalone_inputs(cdir, root)
+    return sorted(f for f in changed if f.startswith('cmake/') or (
+        (os.path.basename(f) == 'CMakeLists.txt' or f.endswith('.cmake'))
+        and any(f.startswith(d + '/') for d in dirs)))
+
+
+def changed_since_main(root=ROOT):
+    """The files changed in the working tree since the merge base of main and HEAD
+    (untracked ones included), or None when there is no main to compare with."""
+    base = subprocess.run(['git', 'merge-base', 'main', 'HEAD'], cwd=root,
+                          capture_output=True, text=True)
+    if base.returncode != 0:
+        return None
+    diff = subprocess.run(['git', 'diff', '--name-only', base.stdout.strip(), '--'], cwd=root,
+                          capture_output=True, text=True)
+    new = subprocess.run(['git', 'ls-files', '--others', '--exclude-standard'], cwd=root,
+                         capture_output=True, text=True)
+    if diff.returncode != 0 or new.returncode != 0:
+        return None
+    return set(diff.stdout.split()) | set(new.stdout.split())
+
+
+def standalone_skip(cdir, force, root=ROOT):
+    """Why the standalone step may be skipped (no CMake file it reads changed since main's
+    merge base: main's tier built it so), or None when it runs."""
+    if force:
+        return None
+    changed = changed_since_main(root)
+    if changed is None or standalone_changed(cdir, changed, root):
+        return None
+    return ("no CMake file it reads changed since main's merge base (--standalone runs it)")
+
+
 def gate_script(label, cmd, timeout=3600):
     log = log_path('gate-' + label)
     st, out, secs = run(cmd, log, timeout=timeout)
@@ -811,28 +910,41 @@ def cmd_gate(args):
               % ', '.join(repr(n) for n in missing or [args.component]))
         return 1
     name = ','.join(names)
+    # --only STEP[,STEP] reruns the steps that failed, not the whole gate (12g log
+    # self-review); `standalone` named there runs whatever changed.
+    try:
+        steps = gate_steps(getattr(args, 'only', None))
+    except ValueError as e:
+        print('[FAIL] gate: %s' % e)
+        return 1
+    force_standalone = getattr(args, 'standalone', False) or bool(getattr(args, 'only', None))
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
     # On a branch, what it committed is linted too, not only what is still uncommitted (a
     # gate once linted nothing after the work was committed, 2026-12-12).
-    base = args.base
-    if base is None:
-        branch = subprocess.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], cwd=ROOT,
-                                capture_output=True, text=True).stdout.strip()
-        if branch not in ('main', 'HEAD', ''):
-            base = 'main'
-    lint = argparse.Namespace(files=[], all=False, base=base, fix=not args.no_fix)
-    lint_ok = cmd_lint(lint) == 0
+    lint_ok = True
+    if 'lint' in steps:
+        base = args.base
+        if base is None:
+            branch = subprocess.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], cwd=ROOT,
+                                    capture_output=True, text=True).stdout.strip()
+            if branch not in ('main', 'HEAD', ''):
+                base = 'main'
+        lint = argparse.Namespace(files=[], all=False, base=base, fix=not args.no_fix)
+        lint_ok = cmd_lint(lint) == 0
     # Then the tree-wide document, spec and dependency checks, which take seconds: a gate
     # that fails there fails whatever the builds say, so it stops before them (a stale
     # check once failed five gates at their end, after the builds and tests had run).
-    if not gate_script('deps', ['tools/ci.sh', 'deps']):
+    if 'deps' in steps and not gate_script('deps', ['tools/ci.sh', 'deps']):
         print('gate %s: FAILED at deps; fix it and run the gate again' % name)
         return 1
-    verdicts = [(n, gate_component(n, dirs[n], args.presets)) for n in names]
+    verdicts = [(n, gate_component(n, dirs[n], args.presets, steps, force_standalone))
+                for n in names]
     probe = [n for n in names if n not in hosted_components() and
              dirs[n].startswith(('libraries/', 'hal/'))]
     probe_ok = True
-    if not probe:
+    if 'probe' not in steps:
+        pass
+    elif not probe:
         print('[skip] freestanding link probe: %s is not a portable or driver component' % name)
     else:
         # Every freestanding profile (decisions 0036, 0038, 0041); the probe links every
@@ -847,16 +959,24 @@ def cmd_gate(args):
     if not lint_ok or not probe_ok:
         print('gate %s: %s failed (shared by all)' % (name, ' and '.join(
             w for w, good in (('lint', lint_ok), ('the link probe', probe_ok)) if not good)))
+    if steps != set(GATE_STEPS):
+        ran = ', '.join(s for s in GATE_STEPS if s in steps)
+        print('gate %s: %s' % (name, 'the steps %s passed (only these ran: the gate is the '
+                               'whole run)' % ran if ok else 'FAILED'))
+        return 0 if ok else 1
     print('gate %s: %s' % (name, 'all steps passed (necessary, not sufficient: see '
                            'plan/rules.md "What implemented means")' if ok else 'FAILED'))
     return 0 if ok else 1
 
 
-def gate_component(name, cdir, presets):
-    """The per-component steps of the gate: its tests on each preset, the release check,
-    the standalone build. True when every one passed."""
+def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_standalone=False):
+    """The per-component steps of the gate named in `steps`: its tests on each preset, the
+    release check, the standalone build (skipped when no CMake file it reads changed since
+    main's merge base, unless `force_standalone`). True when every one run passed."""
     ok = True
-    if presets is None:
+    if 'tests' not in steps:
+        presets = ''
+    elif presets is None:
         # A platform's tests boot images; its parts' host tests are in hal/ (decision 0025).
         # A board's firmware (rp2350-*) is tested on its host twin and built for its chip.
         if cdir.startswith('platforms/rp2350'):
@@ -868,7 +988,7 @@ def gate_component(name, cdir, presets):
                        'qemu-riscv32' if 'riscv32' in cdir else 'kvm-x86_64')
         else:
             presets = 'linux-gcc,linux-clang,linux-asan'
-    for preset in presets.split(','):
+    for preset in [p for p in presets.split(',') if p]:
         if not ensure_configured(preset):
             ok = False
             continue
@@ -905,11 +1025,20 @@ def gate_component(name, cdir, presets):
         ok &= st == 0 and not skipped
     # The release check CI runs (benchmark, example, fuzz target for untrusted input, README
     # and CHANGELOG fields): a gate that skips it passes work `ci.sh all` then refuses.
-    if cdir.startswith(('libraries/', 'hal/', 'platforms/')) and ensure_configured('linux-gcc'):
+    if 'release' in steps and cdir.startswith(('libraries/', 'hal/', 'platforms/')) and \
+            ensure_configured('linux-gcc'):
         ok &= gate_script('release ' + name, [sys.executable,
                                               'tools/check-release/check_release.py',
                                               'build/linux-gcc', '--only', name])
-    if cdir.startswith(('libraries/', 'hal/')):
+    if 'standalone' not in steps or not cdir.startswith(('libraries/', 'hal/')):
+        return ok
+    # The standalone build checks the component's CMake on its own (4.5 of 12 minutes of
+    # one gate): when none of the CMake it reads changed since main's merge base, main's
+    # tier built it so already (12g NTP pool self-review).
+    skip = standalone_skip(cdir, force_standalone)
+    if skip:
+        print('[skip] standalone %s: %s' % (name, skip))
+    else:
         b = os.path.join('build', 'standalone', name)
         drop_foreign_cache(os.path.join(ROOT, b), os.path.join(ROOT, cdir))
         ok &= gate_script('standalone configure ' + name, [
@@ -1069,6 +1198,11 @@ def main():
     g.add_argument('--base', help='lint files changed since this commit')
     g.add_argument('--no-fix', action='store_true',
                    help='check formatting without rewriting files (CI)')
+    g.add_argument('--only', metavar='STEP[,STEP]',
+                   help='run only these steps (%s): rerun what failed' % ', '.join(GATE_STEPS))
+    g.add_argument('--standalone', action='store_true',
+                   help='run the standalone build even when no CMake file it reads changed '
+                        "since main's merge base")
     ls = sub.add_parser('list', help='find test, test-case and header names')
     ls.add_argument('substr', nargs='?')
     ls.add_argument('-p', '--preset', default='linux-gcc')

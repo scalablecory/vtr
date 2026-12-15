@@ -53,6 +53,46 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(self.run_ci('--keep-gong', 'fake-a').returncode, 2)
 
 
+class Usage(unittest.TestCase):
+    """tools/ci.sh with no arguments prints its usage and fails; it starts no tier. A fake
+    `python3` first on PATH records any call, so a tier that started would show."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        bin_dir = Path(self.dir.name, 'bin')
+        bin_dir.mkdir()
+        self.calls = Path(self.dir.name, 'calls')
+        fake = bin_dir / 'python3'
+        fake.write_text('#!/bin/sh\necho "$*" >>"%s"\n' % self.calls)
+        fake.chmod(0o755)
+        self.env = dict(os.environ, PATH='%s:%s' % (bin_dir, os.environ['PATH']),
+                        VTR_CI_LOGS=os.path.join(self.dir.name, 'logs'))
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def run_ci(self, *args):
+        return subprocess.run(['sh', str(CI)] + list(args), env=self.env,
+                              capture_output=True, text=True, timeout=60)
+
+    def test_no_arguments_print_the_usage_and_start_nothing(self):
+        p = self.run_ci()
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn('build-test [--keep-going] <preset>...', p.stderr)
+        self.assertIn('ci: give a tier or a stage', p.stderr)
+        self.assertFalse(self.calls.exists(), 'a run started')
+
+    def test_help_prints_the_usage_and_passes(self):
+        p = self.run_ci('--help')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        lines = p.stdout.splitlines()
+        self.assertEqual(lines[0], 'CI entry point. Three tiers, each under its time limit '
+                                   '(tools/ci/run.py, CLAUDE.md):')
+        # The comment block alone: the file's later comments are not usage.
+        self.assertEqual(lines[-1], 'under GitHub Actions) to stream the output instead.')
+        self.assertFalse(self.calls.exists(), 'a run started')
+
+
 class LoadTimeout(unittest.TestCase):
     """A preset whose ctest run passed after a QEMU test passed alone shows the load
     timeout under its [ok] line. Fake `cmake` and `python3` succeed; the python3 prints
