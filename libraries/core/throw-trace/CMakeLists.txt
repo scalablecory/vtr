@@ -44,8 +44,8 @@ if(VTR_BUILD_TESTS AND TARGET throw_trace_test AND NOT VTR_FREESTANDING)
     "${CMAKE_CXX_FLAGS} ${CMAKE_EXE_LINKER_FLAGS}")
   add_test(NAME throw_trace_needs_capture COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
     ${probe_flags} -Wl,--gc-sections -I${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/tests/needs_capture.cpp $<TARGET_FILE:vtr_throw_trace>
-    -o ${CMAKE_CURRENT_BINARY_DIR}/throw_trace_unwrapped)
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/throw_trace_needs_capture.cpp
+    $<TARGET_FILE:vtr_throw_trace> -o${CMAKE_CURRENT_BINARY_DIR}/throw_trace_unwrapped)
   set_tests_properties(throw_trace_needs_capture PROPERTIES
     PASS_REGULAR_EXPRESSION "__real___cxa_allocate_exception"
     LABELS "build-target:throw_trace_test" TIMEOUT 60)

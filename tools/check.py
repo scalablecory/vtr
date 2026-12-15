@@ -585,6 +585,24 @@ def component_dir(name):
     return None
 
 
+def gate_binary(command, props, prefix):
+    """The binary a gate builds for a test, without its extension, or None when the
+    command names nothing under `prefix` (the component's build directory). A library or
+    object file the command reads (a link probe's archive, a footprint gate's object) is
+    not a target: such a test's binary is its first build-target label's, in `prefix`."""
+    named = [a for a in command if a.startswith(prefix)]
+    built = [a for a in named if not a.endswith(('.a', '.o', '.obj'))]
+    if built:
+        return os.path.splitext(built[0])[0]
+    if not named:
+        return None
+    labels = props.get('LABELS', [])
+    if isinstance(labels, str):
+        labels = labels.split(';')
+    declared = [lb[len('build-target:'):] for lb in labels if lb.startswith('build-target:')]
+    return os.path.join(prefix, declared[0]) if declared else None
+
+
 def component_tests(preset, name, build_first=True):
     """ctest tests whose binary is built in the component's directory, [(name, binary)],
     and whether every one of them is built. A QEMU test runs a script; its image (an
@@ -599,9 +617,10 @@ def component_tests(preset, name, build_first=True):
     found, unbuilt = [], False
     for t in json.loads(p.stdout).get('tests', []):
         if t.get('command'):
-            built = [a for a in t['command'] if a.startswith(prefix)]
-            if built:
-                found.append((t['name'], os.path.splitext(built[0])[0]))
+            props = {q['name']: q.get('value') for q in t.get('properties', [])}
+            binary = gate_binary(t['command'], props, prefix)
+            if binary:
+                found.append((t['name'], binary))
             continue
         wd = next((q['value'] for q in t.get('properties', [])
                    if q.get('name') == 'WORKING_DIRECTORY'), '')

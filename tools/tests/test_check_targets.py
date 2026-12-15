@@ -150,5 +150,25 @@ class GateRunsDepsFirst(unittest.TestCase):
         self.assertEqual(result, 1)  # the preset could not be configured here
 
 
+class GateBinary(unittest.TestCase):
+    PREFIX = '/b/vtr/core/'
+
+    def test_the_first_binary_under_the_component(self):
+        self.assertEqual(check.gate_binary(['/b/vtr/core/core_test', '/b/vtr/core/x.img'], {},
+                                           self.PREFIX), '/b/vtr/core/core_test')
+
+    def test_a_library_or_object_read_is_not_the_binary(self):
+        command = ['/usr/bin/python3', 'footprint.py', '/b/vtr/core/d/probe.cpp.o',
+                   '/b/vtr/core/libvtr_core.a']
+        props = {'LABELS': ['footprint', 'build-target:core_raise_probe']}
+        self.assertEqual(check.gate_binary(command, props, self.PREFIX),
+                         '/b/vtr/core/core_raise_probe')
+        self.assertIsNone(check.gate_binary(command, {}, self.PREFIX))
+
+    def test_a_command_naming_nothing_of_the_component_is_not_its_test(self):
+        props = {'LABELS': ['build-target:other']}
+        self.assertIsNone(check.gate_binary(['/usr/bin/python3', 'x.py'], props, self.PREFIX))
+
+
 if __name__ == '__main__':
     unittest.main()

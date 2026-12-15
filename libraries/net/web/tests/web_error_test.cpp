@@ -91,20 +91,25 @@ struct api : web::routes<web::get<"/raise", raise_route>, web::get<"/std", std_r
                          web::get<"/long", long_route>, web::get<"/deep", deep_route>> {};
 struct plain_api : web::routes<web::get<"/raise", raise_route>, web::get<"/plain", plain>> {};
 
-// Names the frames of raise_route and std_route: a symbol_source for the page.
+// Names the frames of raise_route and std_route: a symbol_source for the page. The two
+// may lie within 256 bytes of each other, so a frame is the nearest one's below it.
 struct test_symbols {
   static std::string_view function_at(std::uintptr_t pc, std::span<char> out,
                                       std::uintptr_t& out_offset) noexcept {
     (void)out;
+    std::string_view found;
+    std::uintptr_t nearest = 0;
     for (const auto& [fn, name] :
          {std::pair{&raise_route, "raise_route"}, std::pair{&std_route, "std_route"}}) {
       const auto start = reinterpret_cast<std::uintptr_t>(fn);
-      if (pc > start && pc <= start + 256) {
-        out_offset = pc - start;
-        return name;
+      if (pc > start && pc <= start + 256 && start > nearest) {
+        nearest = start;
+        found = name;
       }
     }
-    return {};
+    if (!found.empty())
+      out_offset = pc - nearest;
+    return found;
   }
   static std::string_view type_name(const char* mangled, std::span<char> out) noexcept {
     (void)mangled;
