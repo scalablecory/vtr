@@ -63,14 +63,14 @@
   "why": "the long-name checksum rotates right (7.2)"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/check.hpp",
-  "from": "        ++r.lost_clusters;\n        if (fix) {",
-  "to": "        if (fix) {",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp",
+  "from": "      ++r.lost_clusters;\n      if (fix) {",
+  "to": "      if (fix) {",
   "test": "fat_test",
   "why": "the checker counts lost clusters"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/check.hpp",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp",
   "from": "else if (dotdot && index == 1 && cl == d.parent)",
   "to": "else if (dotdot && index == 1)",
   "test": "fat_test",
@@ -85,7 +85,7 @@
   "why": "sector() refuses an LBA past the volume"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/check.hpp",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp",
   "from": "} else if (l.valid_cluster(cl) && marked(cl)) {",
   "to": "} else if (marked(cl)) {",
   "test": "fat_test",
@@ -93,7 +93,7 @@
   "why": "the checker range-checks a directory entry's cluster before it reads the bitmap"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/check.hpp",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp",
   "from": "} else if (l.valid_cluster(cl) && marked(cl)) {",
   "to": "} else if (marked(cl)) {",
   "cmd": "python3 tools/check.py test fat_fuzz_replay -p linux-asan",
