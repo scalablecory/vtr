@@ -1,14 +1,14 @@
 [
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
-  "from": "      s.deadline.emplace(*timers_, s.cancel, timers_->now() + tx_limit);\n",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
+  "from": "    s.deadline.emplace(*timers_, s.cancel, timers_->now() + tx_limit);\n",
   "to": "",
   "test": "lan95xx_test",
   "why": "no deadline on a send: a device that NAKs its bulk OUT keeps the slots",
   "filter": "never takes time out"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "timers_->now() + tx_limit);",
   "to": "timers_->now());",
   "test": "lan95xx_test",
@@ -16,39 +16,40 @@
   "filter": "within tx_limit"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
-  "from": "    s.token = s.cancel.token();\n",
-  "to": "    s.token = stop_src_.token();\n",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
+  "from": "  s.token = s.cancel.token();\n",
+  "to": "  s.token = stop_src_.token();\n",
   "test": "lan95xx_test",
   "why": "the transfer not under its slot's cancel source: the deadline cancels nothing",
   "filter": "never takes time out"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
-  "from": "    s.deadline.reset();\n",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
+  "from": "  s.deadline.reset();\n",
+  "expect": "survives",
   "to": "",
   "test": "lan95xx_test",
   "why": "expected survivor (equivalent): the deadline not disarmed at completion; reserve() resets the slot's cancel source and re-arms (destroying the stale deadline) before the next submit, so only the timer-heap entry lives longer",
   "filter": "never takes time out"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
-  "from": "        if (!s.torn)\n          ++d.stats_.tx_timeouts;",
-  "to": "        ++d.stats_.tx_timeouts;",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
+  "from": "      if (!s.torn)\n        ++d.stats_.tx_timeouts;",
+  "to": "      ++d.stats_.tx_timeouts;",
   "test": "lan95xx_test",
   "why": "a send stop() canceled counted as a timeout",
   "filter": "canceled by stop is not a timeout"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
-  "from": "        s.cancel.request_cancel();\n      }\n    }\n  }",
-  "to": "      }\n    }\n  }",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
+  "from": "      s.cancel.request_cancel();\n    }\n  }\n}",
+  "to": "    }\n  }\n}",
   "test": "lan95xx_test",
   "why": "stop() not canceling the sends (their own cancel sources)",
   "filter": "stop cancels sends and receives"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "const bool zlp = total % out_.max_packet == 0;",
   "to": "const bool zlp = false;",
   "test": "lan95xx_test",
@@ -56,7 +57,7 @@
   "why": "a transfer of whole packets ends with a zero-length packet"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "const std::size_t need = zlp ? 2 : 1;",
   "to": "const std::size_t need = 1;",
   "test": "lan95xx_test",
@@ -64,15 +65,15 @@
   "why": "a send with a zero-length packet needs two free slots"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
-  "from": "++stats_.rx_too_long;\n      discarding_ = true;",
-  "to": "++stats_.rx_too_long;\n      discarding_ = false;",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
+  "from": "++stats_.rx_too_long;\n    discarding_ = true;",
+  "to": "++stats_.rx_too_long;\n    discarding_ = false;",
   "test": "lan95xx_test",
   "filter": "fills the request",
   "why": "the rest of an over-long transfer is discarded"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "if (!t.status && t.status.error() == io::error::unsupported && !a->cleared_ &&",
   "to": "if (false && !a->cleared_ &&",
   "test": "lan95xx_test",
@@ -80,7 +81,7 @@
   "why": "a halted bulk IN endpoint is cleared"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "} else if (e == io::error::unsupported && !d.out_clearing_ && d.ready_) {",
   "to": "} else if (false) {",
   "test": "lan95xx_test",
@@ -88,7 +89,7 @@
   "why": "a halted bulk OUT endpoint is cleared"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "if (e == io::error::unsupported && !t.requested()) { // halted: clear it (9.4.5)",
   "to": "if (false) { // halted: clear it (9.4.5)",
   "test": "lan95xx_test",
@@ -96,15 +97,15 @@
   "why": "a halted interrupt endpoint is cleared"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
-  "from": "ready_ = false;\n    stop_src_.request_cancel();",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
+  "from": "ready_ = false;\n  stop_src_.request_cancel();",
   "to": "ready_ = false;",
   "test": "lan95xx_test",
   "filter": "stop cancels sends and receives",
   "why": "stop() cancels the device's transfers"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "d_->stop_src_.token().register_callback(stop_reg_, &on_stop);",
   "to": "(void)0;",
   "test": "lan95xx_test",
@@ -112,7 +113,7 @@
   "why": "stop() cancels the receives in flight"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "if (scratch.capacity() < 64 || !usable(f) || !idle())",
   "to": "if (scratch.capacity() < 64 || !usable(f))",
   "test": "lan95xx_test",
@@ -120,9 +121,9 @@
   "why": "start() is refused while transfers are out"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
-  "from": "if (disconnected_)\n      return;",
-  "to": "if (true)\n      return;",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
+  "from": "if (disconnected_)\n    return;",
+  "to": "if (true)\n    return;",
   "test": "lan95xx_test",
   "filter": "gone from the bus",
   "why": "a transfer that finds the device gone stops it (gone())"
@@ -136,7 +137,7 @@
   "why": "an interrupt endpoint over 64 bytes is not taken"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "t.buffer.trim_front(rx_status_bytes);",
   "to": "(void)0;",
   "test": "lan95xx_test",
@@ -152,7 +153,7 @@
   "why": "a frame with the error summary bit is dropped"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "const std::uint32_t hw_cfg = (*hw | bits::hw_cfg_bir) & ~(bits::hw_cfg_mef | bits::hw_cfg_bce);",
   "to": "const std::uint32_t hw_cfg = (*hw | bits::hw_cfg_bir);",
   "test": "lan95xx_test",
@@ -160,23 +161,23 @@
   "why": "start() clears HW_CFG.MEF and BCE (one frame per transfer)"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
-  "from": "auto s = co_await mdio_read(phy::bmsr, stop);\n    if (s)\n      s = co_await mdio_read(phy::bmsr, stop);",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
+  "from": "auto s = co_await mdio_read(phy::bmsr, stop);\n  if (s)\n    s = co_await mdio_read(phy::bmsr, stop);",
   "to": "auto s = co_await mdio_read(phy::bmsr, stop);",
   "test": "lan95xx_test",
   "filter": "BMSR latches low",
   "why": "BMSR is read twice (its link bit latches low)"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
-  "from": "if (ok)\n          phy_pending_ = false;",
-  "to": "if (true)\n          phy_pending_ = false;",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
+  "from": "if (ok)\n        phy_pending_ = false;",
+  "to": "if (true)\n        phy_pending_ = false;",
   "test": "lan95xx_test",
   "filter": "failing after a PHY interrupt",
   "why": "a PHY interrupt whose handling failed is handled again"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "const std::uint32_t cr = lan95xx::full_duplex(*adv, *lpa) ? mac_cr_",
   "to": "const std::uint32_t cr = true ? mac_cr_",
   "test": "lan95xx_test",
@@ -184,7 +185,7 @@
   "why": "the duplex follows what both ends advertise"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "co_await io::pause_until(*timers_, timers_->now() + notify_period, stop);",
   "to": "co_await io::pause_until(*timers_, timers_->now(), stop);",
   "test": "lan95xx_test",
@@ -192,15 +193,15 @@
   "why": "the notification reader waits a period after a failed read (no spin)"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
-  "from": "lost_ = true;\n      ++stats_.detaches;",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
+  "from": "lost_ = true;\n    ++stats_.detaches;",
   "to": "++stats_.detaches;",
   "test": "lan95xx_test",
   "filter": "detach",
   "why": "detach() marks the device lost"
  },
  {
-  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "result_ = std::unexpected(d_->down() ? io::error::not_connected : io::error::closed);",
   "to": "result_ = std::unexpected(io::error::closed);",
   "test": "lan95xx_test",
@@ -214,8 +215,8 @@
   "test": "m1_sim_rpi_3b_lan_usb_loss",
   "why": "the LAN9514 image runs the USB supervisor"
  },
- {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "      if (!result_ && result_.error() == io::error::unsupported)\n        vtr::raise<vtr::io_failure>(io::error::unsupported);", "to": "      if (false)\n        vtr::raise<vtr::io_failure>(io::error::unsupported);", "test": "lan95xx_test", "filter": "a halted bulk IN is cleared within the receive", "why": "a halt whose clear stalls is the device's io_failure (unsupported)"},
- {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "      io::raise_packet_failure(down() ? io::error::not_connected : io::error::closed);", "to": "      io::raise_packet_failure(io::error::closed);", "test": "lan95xx_test", "filter": "a device gone from the bus stops the driver", "why": "a send after a disconnect throws io_failure (not_connected), not state_conflict"},
- {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "    if (!io::frame_fits(capabilities().mtu, l.bytes()))", "to": "    if (n == 0 || n > capabilities().mtu + 14u)", "test": "lan95xx_test", "filter": "passes the packet contract", "why": "an 802.1Q-tagged frame of the MTU is sent (frame_fits)"},
- {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "      if (l.capacity() < total) // no room for the command words\n        io::raise_packet_failure(io::error::invalid_argument);", "to": "      if (l.capacity() < total) // no room for the command words\n        return std::unexpected(io::error::no_buffer_space);", "test": "lan95xx_test", "filter": "no room for its command words", "why": "a frame with no room for its command words throws invalid_argument, not a no_buffer_space value"}
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  if (!result_ && result_.error() == io::error::unsupported)\n    vtr::raise<vtr::io_failure>(io::error::unsupported);", "to": "  if (false)\n    vtr::raise<vtr::io_failure>(io::error::unsupported);", "test": "lan95xx_test", "filter": "a halted bulk IN is cleared within the receive", "why": "a halt whose clear stalls is the device's io_failure (unsupported)"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "    io::raise_packet_failure(down() ? io::error::not_connected : io::error::closed);", "to": "    io::raise_packet_failure(io::error::closed);", "test": "lan95xx_test", "filter": "a device gone from the bus stops the driver", "why": "a send after a disconnect throws io_failure (not_connected), not state_conflict"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  if (!io::frame_fits(capabilities().mtu, l.bytes()))", "to": "  if (n == 0 || n > capabilities().mtu + 14u)", "test": "lan95xx_test", "filter": "passes the packet contract", "why": "an 802.1Q-tagged frame of the MTU is sent (frame_fits)"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "    if (l.capacity() < total) // no room for the command words\n      io::raise_packet_failure(io::error::invalid_argument);", "to": "    if (l.capacity() < total) // no room for the command words\n      return std::unexpected(io::error::no_buffer_space);", "test": "lan95xx_test", "filter": "no room for its command words", "why": "a frame with no room for its command words throws invalid_argument, not a no_buffer_space value"}
 ]

@@ -1,8 +1,8 @@
 [
  {
-  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
-  "from": "case stage_kind::transfer:\n        if (pkts & 1)\n          p.toggle = !p.toggle;",
-  "to": "case stage_kind::transfer:\n        if (false)\n          p.toggle = !p.toggle;",
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
+  "from": "case stage_kind::transfer:\n      if (pkts & 1)\n        p.toggle = !p.toggle;",
+  "to": "case stage_kind::transfer:\n      if (false)\n        p.toggle = !p.toggle;",
   "test": "dwc2_test",
   "filter": "data toggles",
   "why": "the pipe's toggle flips after an odd packet count"
@@ -16,15 +16,15 @@
   "why": "park points a halted channel at nothing to move"
  },
  {
-  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
-  "from": "ch_[c].lost = true;\n        halt(c);",
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
+  "from": "ch_[c].lost = true;\n      halt(c);",
   "to": "halt(c);",
   "test": "dwc2_test",
   "filter": "detached device",
   "why": "a transfer on a lost port fails with not_connected"
  },
  {
-  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
   "from": "const bool aligned = t.buffer.empty() || reinterpret_cast<std::uintptr_t>(at) % 4 == 0;",
   "to": "const bool aligned = true;",
   "test": "dwc2_test",
@@ -32,15 +32,15 @@
   "why": "an unaligned stage goes through the bounce buffer"
  },
  {
-  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
-  "from": "if (v & bits::hcchar_chena)\n      write_ch(c, reg::hcchar, v | bits::hcchar_chdis | bits::hcchar_chena);",
-  "to": "if (true)\n      write_ch(c, reg::hcchar, v | bits::hcchar_chdis | bits::hcchar_chena);",
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
+  "from": "if (v & bits::hcchar_chena)\n    write_ch(c, reg::hcchar, v | bits::hcchar_chdis | bits::hcchar_chena);",
+  "to": "if (true)\n    write_ch(c, reg::hcchar, v | bits::hcchar_chdis | bits::hcchar_chena);",
   "test": "dwc2_test",
   "filter": "port lost after a transfer completed",
   "why": "halt writes no CHDIS to a channel that already stopped (it would start it)"
  },
  {
-  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
   "from": "(ch.lost || ch.stage != stage_kind::transfer || !(hcint & bits::hcint_xfercompl))) {",
   "to": "true) {",
   "test": "dwc2_test",
@@ -48,7 +48,7 @@
   "why": "a bulk transfer that completed before its halt delivers its data"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "scratch.clear(); // a control OUT sends the lease's bytes: none here",
   "to": "// clear skipped",
   "test": "dwc2_test",
@@ -56,7 +56,7 @@
   "why": "SET_CONFIGURATION sends no data stage from the scratch lease"
  },
  {
-  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
   "from": "if (n > t.setup.length) {",
   "to": "if (false) {",
   "test": "dwc2_test",
@@ -64,23 +64,23 @@
   "why": "a control IN is cut to wLength"
  },
  {
-  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
-  "from": "if (t.requested > cap)\n        t.requested = cap;",
-  "to": "if (false)\n        t.requested = cap;",
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
+  "from": "if (t.requested > cap)\n      t.requested = cap;",
+  "to": "if (false)\n      t.requested = cap;",
   "test": "dwc2_test",
   "filter": "a bulk IN into a large lease is capped",
   "why": "a bulk IN asks for at most PKTCNT's 1023 packets"
  },
  {
-  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
-  "from": "if (wait_halted(c))\n        continue;",
-  "to": "if (true)\n        continue;",
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
+  "from": "if (wait_halted(c))\n      continue;",
+  "to": "if (true)\n      continue;",
   "test": "dwc2_test",
   "filter": "a lost port does not wait for a halt",
   "why": "after a port loss, a channel that does not halt is given up after halt_polls"
  },
  {
-  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
   "from": "if (ch_[c].t != nullptr || wedged(c))",
   "to": "if (ch_[c].t != nullptr)",
   "test": "dwc2_test",
@@ -88,7 +88,7 @@
   "why": "a given-up channel is not reused while it reads enabled"
  },
  {
-  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
   "from": "if ((p & bits::hprt0_connsts) && (p & bits::hprt0_ena))",
   "to": "if (p & bits::hprt0_connsts)",
   "test": "dwc2_test",
@@ -96,7 +96,7 @@
   "why": "a connected but disabled port fails running transfers"
  },
  {
-  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
   "from": "progress |= q_.reap_canceled();",
   "to": "// reap skipped",
   "test": "dwc2_test",
@@ -104,15 +104,15 @@
   "why": "a queued transfer canceled while every channel is busy completes at once"
  },
  {
-  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
-  "from": "if (p.speed == usb::speed::low)\n      hcchar |= bits::hcchar_lspddev;",
-  "to": "if (false)\n      hcchar |= bits::hcchar_lspddev;",
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
+  "from": "if (p.speed == usb::speed::low)\n    hcchar |= bits::hcchar_lspddev;",
+  "to": "if (false)\n    hcchar |= bits::hcchar_lspddev;",
   "test": "dwc2_test",
   "filter": "low-speed device",
   "why": "HCCHAR.LSPDDEV is set for a low-speed device"
  },
  {
-  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
   "from": "barrier::dma_wmb(); // the stage's buffer before the channel starts reading it",
   "to": "",
   "test": "dwc2_test",

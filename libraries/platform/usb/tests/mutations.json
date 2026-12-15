@@ -1,6 +1,6 @@
 [
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "const bool zlp = l.size() % out_.max_packet == 0;",
   "to": "const bool zlp = false;",
   "test": "usb_test",
@@ -8,7 +8,7 @@
   "why": "a frame of whole packets is followed by a zero-length packet"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "scratch.clear(); // a control OUT sends the lease's bytes: none here",
   "to": "(void)0;",
   "test": "dwc2_test",
@@ -144,7 +144,7 @@
   "why": "the notification buffer is aligned to a whole cache line"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "if (!t.status && t.status.error() == io::error::unsupported && !a->cleared_) {",
   "to": "if (false) {",
   "test": "usb_test",
@@ -152,7 +152,7 @@
   "why": "a stalled bulk IN is cleared and the receive goes on"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "if (t.status.error() == io::error::unsupported && !d.out_clearing_ && d.ready_) {",
   "to": "if (false) {",
   "test": "usb_test",
@@ -160,7 +160,7 @@
   "why": "a stalled bulk OUT is cleared"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "} else if (c.status.error() == io::error::unsupported) { // halted: clear it (9.4.5)",
   "to": "} else if (false) { // halted: clear it (9.4.5)",
   "test": "usb_test",
@@ -168,7 +168,7 @@
   "why": "a stalled notification endpoint is cleared"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "d.in_.toggle = false;",
   "to": "d.in_.toggle = d.in_.toggle;",
   "test": "dwc2_test",
@@ -176,7 +176,7 @@
   "why": "a cleared bulk IN restarts at DATA0"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "d.out_.toggle = false;",
   "to": "d.out_.toggle = d.out_.toggle;",
   "test": "dwc2_test",
@@ -184,15 +184,15 @@
   "why": "a cleared bulk OUT restarts at DATA0"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
-  "from": "discarding_ = n == t.requested;\n      discard_run_ = 1;",
-  "to": "discarding_ = false;\n      discard_run_ = 1;",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
+  "from": "discarding_ = n == t.requested;\n    discard_run_ = 1;",
+  "to": "discarding_ = false;\n    discard_run_ = 1;",
   "test": "usb_test",
   "filter": "over-long frame is dropped whole",
   "why": "an over-long frame is discarded up to its short packet"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "if (discarding_ && ++discard_run_ >= discard_limit) {",
   "to": "if (false) {",
   "test": "usb_test",
@@ -200,9 +200,9 @@
   "why": "an endless frame fails the receive after discard_limit transfers"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
-  "from": "++stats_.rx_discarded;\n      discarding_ = n == t.requested;\n      if (discarding_",
-  "to": "discarding_ = n == t.requested;\n      if (discarding_",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
+  "from": "++stats_.rx_discarded;\n    discarding_ = n == t.requested;\n    if (discarding_",
+  "to": "discarding_ = n == t.requested;\n    if (discarding_",
   "test": "usb_test",
   "filter": "over-long frame is dropped whole",
   "why": "each transfer discarded inside an over-long frame is counted"
@@ -240,7 +240,7 @@
   "why": "a device whose two descriptor reads disagree on bMaxPacketSize0 is refused"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "s.deadline.emplace(*timers_, s.cancel, timers_->now() + tx_limit);",
   "to": "(void)0;",
   "test": "usb_test",
@@ -248,7 +248,7 @@
   "why": "every send has a deadline"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "s.deadline.emplace(*timers_, s.cancel, timers_->now() + tx_limit);",
   "to": "(void)0;",
   "test": "dwc2_test",
@@ -256,7 +256,7 @@
   "why": "every send has a deadline (over the DWC2 model: the channel halts)"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "if (started_ && (*mac != mac_ || f.max_segment != f_.max_segment)) {",
   "to": "if (false) {",
   "test": "usb_test",
@@ -264,7 +264,7 @@
   "why": "a restart with another MAC or segment size is refused"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "bounced_ = true; // back where",
   "to": "bounced_ = false; // back where",
   "test": "usb_test",
@@ -272,7 +272,7 @@
   "why": "an outage that went down and back up between two calls is still reported"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "s.cancel.request_cancel();",
   "to": "(void)0;",
   "test": "usb_test",
@@ -280,7 +280,7 @@
   "why": "detach cancels the sends in flight"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "detach_.request_cancel(); // receives, the notification read",
   "to": "// receives, the notification read",
   "test": "usb_test",
@@ -288,7 +288,7 @@
   "why": "detach cancels the receive in flight"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "std::unexpected(d_->lost_ || d_->gone_ ? io::error::not_connected : io::error::closed);",
   "to": "std::unexpected(io::error::closed);",
   "test": "usb_test",
@@ -296,7 +296,7 @@
   "why": "a receive on a detached function answers not_connected, not closed"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "if (!r && r.error() == io::error::canceled && !caller_.requested())",
   "to": "if (false)",
   "test": "usb_test",
@@ -304,7 +304,7 @@
   "why": "a receive torn down by detach answers not_connected, not canceled"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "if (scratch.capacity() < 256 || ready_ || in_flight() != 0)",
   "to": "if (scratch.capacity() < 256 || ready_)",
   "test": "dwc2_test",
@@ -352,7 +352,7 @@
   "why": "a new attach takes the hub's lease back from the last start"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
+  "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "co_await io::pause_until(*timers_, timers_->now() + notify_period, stop);",
   "to": "co_await io::pause_until(*timers_, timers_->now(), stop);",
   "test": "usb_test",
@@ -367,8 +367,8 @@
   "filter": "run on their periods",
   "why": "the supervisor waits its period between checks and after failures"
  },
- {"file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp", "from": "      if (!result_ && result_.error() == io::error::unsupported)\n        vtr::raise<vtr::io_failure>(io::error::unsupported);", "to": "      if (false)\n        vtr::raise<vtr::io_failure>(io::error::unsupported);", "test": "usb_test", "filter": "ECM receive throws io_failure with the transfer's error", "why": "a second STALL is the device's io_failure (unsupported), not raise_packet_failure's invalid_argument"},
- {"file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp", "from": "      io::raise_packet_failure(lost_ || gone_ ? io::error::not_connected : io::error::closed);", "to": "      io::raise_packet_failure(io::error::closed);", "test": "usb_test", "why": "a send to a lost function throws io_failure (not_connected), not state_conflict"},
- {"file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp", "from": "    if (l.size() == 0 || l.size() > f_.max_segment)", "to": "    if (l.size() > f_.max_segment)", "test": "usb_test", "filter": "ECM passes the packet contract", "why": "an empty frame throws invalid_argument"},
- {"file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp", "from": "      if (!d_->ready_ || d_->gone_) { // lost", "to": "      if (!d_->ready_) { // lost", "test": "usb_test", "filter": "ECM refuses receives and sends at once once a transfer found it gone", "why": "a receive on a function a transfer found gone throws at once (the contract's failed_device_throws)"}
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  if (!result_ && result_.error() == io::error::unsupported)\n    vtr::raise<vtr::io_failure>(io::error::unsupported);", "to": "  if (false)\n    vtr::raise<vtr::io_failure>(io::error::unsupported);", "test": "usb_test", "filter": "ECM receive throws io_failure with the transfer's error", "why": "a second STALL is the device's io_failure (unsupported), not raise_packet_failure's invalid_argument"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "    io::raise_packet_failure(lost_ || gone_ ? io::error::not_connected : io::error::closed);", "to": "    io::raise_packet_failure(io::error::closed);", "test": "usb_test", "why": "a send to a lost function throws io_failure (not_connected), not state_conflict"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  if (l.size() == 0 || l.size() > f_.max_segment)", "to": "  if (l.size() > f_.max_segment)", "test": "usb_test", "filter": "ECM passes the packet contract", "why": "an empty frame throws invalid_argument"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  if (!d_->ready_ || d_->gone_) { // lost", "to": "  if (!d_->ready_) { // lost", "test": "usb_test", "filter": "ECM refuses receives and sends at once once a transfer found it gone", "why": "a receive on a function a transfer found gone throws at once (the contract's failed_device_throws)"}
 ]

@@ -53,6 +53,33 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(self.run_ci('--keep-gong', 'fake-a').returncode, 2)
 
 
+class LoadTimeout(unittest.TestCase):
+    """A preset whose ctest run passed after a QEMU test passed alone shows the load
+    timeout under its [ok] line. Fake `cmake` and `python3` succeed; the python3 prints
+    what `run.py ctest` prints."""
+
+    def test_the_load_timeout_line_shows_under_ok(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = Path(tmp, 'bin')
+            bin_dir.mkdir()
+            (bin_dir / 'cmake').write_text('#!/bin/sh\nexit 0\n')
+            (bin_dir / 'python3').write_text(
+                '#!/bin/sh\necho "run.py ctest: fake: 3 tests"\n'
+                'echo "run.py ctest: load timeout (passed alone in 41 s): rpi_3b_sd_qemu"\n')
+            for f in bin_dir.iterdir():
+                f.chmod(0o755)
+            env = dict(os.environ, PATH='%s:%s' % (bin_dir, os.environ['PATH']),
+                       VTR_CI_LOGS=os.path.join(tmp, 'logs'))
+            for k in ('VTR_CI_VERBOSE', 'GITHUB_ACTIONS'):
+                env.pop(k, None)
+            p = subprocess.run(['sh', str(CI), 'build-test', 'fake'], env=env,
+                               capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        lines = p.stdout.splitlines()
+        self.assertRegex(lines[0], r'^ci: \[ok\] build-test fake \(\d+ s\)$')
+        self.assertEqual(lines[1:], ['    load timeout (passed alone in 41 s): rpi_3b_sd_qemu'])
+
+
 class Deps(unittest.TestCase):
     """tools/ci.sh deps runs the compliance citation scan, and fails when it fails. A fake
     `python3` and `cmake` first on PATH record their arguments and run nothing."""

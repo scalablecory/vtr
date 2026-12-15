@@ -21,6 +21,9 @@ and what the repository does not hold:
   the worker owns);
 - the busy list: every other running worker's item and the components and files it
   changes. A worker cannot find churn in other worktrees; never ask it to look;
+- the order between a fix to what a check sees (a scanner, a lint parser) and work that
+  prunes against that check: the fix lands first, or the pruning worker checks each
+  vanished entry against the code. A scanner fix re-prunes tree-wide, never one component;
 - shared files two workers touch (an index table, a README, a plan list): say who takes
   which rows; and shared entry points (a host's `run`, a composition's constructor):
   name them in both briefs and say which worker owns the signature (2026-12-14: two

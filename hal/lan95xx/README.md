@@ -42,7 +42,8 @@ Footprint gate: `lan95xx_footprint`
 ## Files
 
 - `include/vtr/lan95xx/lan95xx.hpp`: `device`, `device_stats`, `transmit_limit`; includes
-  the two below.
+  the two below. The bodies of `device`'s member functions are in
+  `include/vtr/lan95xx/detail/lan95xx_impl.hpp`.
 - `include/vtr/lan95xx/registers.hpp`: the register requests, registers and bits, PHY
   registers, frame constants, `rx_frame_length`, `full_duplex`.
 - `include/vtr/lan95xx/function.hpp`: vendor and product IDs, `function`, `is_lan95xx`,

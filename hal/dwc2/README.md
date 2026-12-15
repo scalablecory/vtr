@@ -28,7 +28,8 @@ Footprint gate: `dwc2_footprint`
 ## Files
 
 - `include/vtr/dwc2/dwc2.hpp`: register offsets and bits, `host`, `host_stats`,
-  `init_error`.
+  `init_error`, declared with their contracts.
+- `include/vtr/dwc2/detail/dwc2_impl.hpp`: the bodies of `host`'s member functions.
 - `tests/sim_dwc2.hpp`: the register model (host mode, buffer DMA) over
   `regs::sim_space` with `usb::testing` functions on its port, and `host_dma`, a DMA
   domain with 32-bit bus addresses that checks every device access against live mappings.

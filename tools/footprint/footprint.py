@@ -4,15 +4,24 @@
   footprint.py report BINARY...                  section sizes per binary
   footprint.py check BINARY [--forbid REGEX]... [--require REGEX]... [--no-init-array]
                      [--atomics-only-in REGEX]... [--max-size REGEX=BYTES]...
-                     [--alias NAME=TARGET]... [--no-larger REGEX REFERENCE]...
+                     [--alias NAME=TARGET]... [--max-text [REGEX=]BYTES]...
+                     [--no-larger REGEX REFERENCE]...
                                                  symbol checks, atomic instructions only in
                                                  the named functions, the summed size of
                                                  the symbols a REGEX matches at most BYTES
                                                  or at most REFERENCE's (a copy of their
-                                                 body), and NAME at TARGET's address (a
-                                                 weak alias nothing replaced); exits 1 on
-                                                 violation (BINARY may be an object file)
+                                                 body), NAME at TARGET's address (a weak
+                                                 alias nothing replaced), and the image's
+                                                 .text (or the code a REGEX matches) at
+                                                 most BYTES; exits 1 on violation (BINARY
+                                                 may be an object file)
   footprint.py diff A B                          symbols present in one binary only
+  footprint.py diff A B --symbols [--top N] [--ignore REGEX] [--same]
+                                                 per-symbol size delta of two builds of one
+                                                 program, names demangled and template
+                                                 arguments folded; the totals, then the N
+                                                 largest changes; --same exits 1 when any
+                                                 name differs (a header split's check)
   footprint.py consumer BINARY --component C --manifest M
                                                  a library's minimal consumer (its example)
                                                  links nothing from libraries outside C's
@@ -91,13 +100,17 @@ def sized_symbols(binary):
                                       capture_output=True, text=True, check=True).stdout)
 
 
-def parse_sized(listing):
+CODE_TYPES = frozenset('tTwW')  # nm's types of code symbols (local, global, weak)
+
+
+def parse_sized(listing, types=None):
     """[(name, size)] of `nm -C -S` output: address, size, type, name (which may hold
-    spaces); a line without a size is left out."""
+    spaces); a line without a size is left out, and with `types`, one whose type is not
+    in it (CODE_TYPES: code only)."""
     syms = []
     for line in listing.splitlines():
         parts = line.split(' ', 3)
-        if len(parts) == 4:
+        if len(parts) == 4 and (types is None or parts[2] in types):
             syms.append((parts[3], int(parts[1], 16)))
     return syms
 
@@ -140,6 +153,26 @@ def larger_violations(syms, pairs):
     return out
 
 
+def text_size(sections_found):
+    """The bytes of code: every `.text` section (`.text`, `.text.*`)."""
+    return sum(v for k, v in sections_found.items() if k == '.text' or k.startswith('.text.'))
+
+
+def text_violations(text_bytes, code_syms, limits):
+    """Messages for each `--max-text` limit exceeded: `BYTES` bounds the image's code
+    (`text_bytes`), `REGEX=BYTES` the summed size of the code symbols (`code_syms`) REGEX
+    matches, as `--max-size` does for every symbol. A program that grows by a shared
+    header's change fails here, not only one that links a forbidden name."""
+    out = []
+    for limit in limits:
+        if not re.fullmatch(r'\d+', limit):
+            out += ['code: ' + m for m in size_violations(code_syms, [limit])]
+        elif text_bytes > int(limit):
+            out.append('.text is %d bytes, over the %s-byte limit (%+d)' % (
+                text_bytes, limit, text_bytes - int(limit)))
+    return out
+
+
 def parse_addresses(listing):
     """{name: address} of `nm` output (address, type, name); an undefined symbol (no
     address) is left out."""
@@ -167,11 +200,18 @@ def alias_violations(addresses, aliases):
 
 
 def check(binary, forbid, require, no_init_array, atomics_only_in=(), max_size=(), alias=(),
-          no_larger=()):
+          max_text=(), no_larger=()):
     syms = symbols(binary)
     bad = 0
     if no_larger:
         for message in larger_violations(sized_symbols(binary), no_larger):
+            bad += 1
+            print('footprint: %s: %s' % (binary, message))
+    if max_text:
+        listing = subprocess.run([NM, '-C', '-S', '--defined-only', binary],
+                                 capture_output=True, text=True, check=True).stdout
+        for message in text_violations(text_size(sections(binary)),
+                                       parse_sized(listing, CODE_TYPES), max_text):
             bad += 1
             print('footprint: %s: %s' % (binary, message))
     if alias:
@@ -273,6 +313,75 @@ def diff(a, b):
         print('+ ' + n)
 
 
+def fold(name):
+    """`name` with each outermost template argument list emptied (`f<a<b>, c>(int)` is
+    `f<>(int)`): a type's 200-character instantiation reads as its template, and the
+    instantiations of one template add up. `operator<`, `operator<<` and `operator<=>`
+    keep their `<`."""
+    out, depth, k = [], 0, 0
+    while k < len(name):
+        ch = name[k]
+        op = re.match(r'operator(<=>|<<=|<<|<=|<|>>=|>>|>=|>|->)', name[k:])
+        if op and depth == 0:
+            out.append(op.group(0))
+            k += op.end()
+            continue
+        if ch == '<':
+            if depth == 0:
+                out.append('<')
+            depth += 1
+        elif ch == '>' and depth:
+            depth -= 1
+            if depth == 0:
+                out.append('>')
+        elif depth == 0:
+            out.append(ch)
+        k += 1
+    return ''.join(out)
+
+
+def folded_sizes(syms, ignore=None):
+    """{folded name: [bytes, count]} of [(name, size)]; names matching `ignore` left out."""
+    rx = re.compile(ignore) if ignore else None
+    found = {}
+    for name, size in syms:
+        if rx and rx.search(name):
+            continue
+        entry = found.setdefault(fold(name), [0, 0])
+        entry[0] += size
+        entry[1] += 1
+    return found
+
+
+def size_delta(before, after):
+    """[(delta, before bytes, after bytes, name, before count, after count)] of the folded
+    names whose size or count differs, the largest change first."""
+    rows = []
+    for name in set(before) | set(after):
+        b, a = before.get(name, [0, 0]), after.get(name, [0, 0])
+        if b != a:
+            rows.append((a[0] - b[0], b[0], a[0], name, b[1], a[1]))
+    return sorted(rows, key=lambda r: (-abs(r[0]), r[3]))
+
+
+def symbol_diff(a, b, top=20, ignore=None, out=print):
+    """Prints the per-symbol size delta of two builds of one program (names demangled and
+    folded): the totals, then the `top` largest changes. Returns the changed rows."""
+    before = folded_sizes(sized_symbols(a), ignore)
+    after = folded_sizes(sized_symbols(b), ignore)
+    rows = size_delta(before, after)
+    total_b = sum(v[0] for v in before.values())
+    total_a = sum(v[0] for v in after.values())
+    out('symbols: %d -> %d bytes (%+d) in %d -> %d names; %d names differ' % (
+        total_b, total_a, total_a - total_b, len(before), len(after), len(rows)))
+    for delta, sb, sa, name, cb, ca in rows[:top]:
+        count = '' if cb == ca else ' (x%d -> x%d)' % (cb, ca)
+        out('%+8d %8d -> %-8d %s%s' % (delta, sb, sa, name[:150], count))
+    if len(rows) > top:
+        out('(%d more; --top N)' % (len(rows) - top))
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -289,6 +398,9 @@ def main():
                    help='the symbols matching REGEX take at most BYTES in all')
     c.add_argument('--alias', action='append', default=[], metavar='NAME=TARGET',
                    help='NAME is defined at the address of TARGET (an unreplaced weak alias)')
+    c.add_argument('--max-text', action='append', default=[], metavar='[REGEX=]BYTES',
+                   help='the image\'s .text is at most BYTES; with REGEX, the code symbols '
+                        'it matches in all')
     c.add_argument('--no-larger', action='append', default=[], nargs=2,
                    metavar=('REGEX', 'REFERENCE'),
                    help='the symbols matching REGEX take no more bytes than those matching '
@@ -296,6 +408,12 @@ def main():
     d = sub.add_parser('diff')
     d.add_argument('a')
     d.add_argument('b')
+    d.add_argument('--symbols', action='store_true',
+                   help='per-symbol size delta, names demangled and template arguments folded')
+    d.add_argument('--top', type=int, default=20, help='with --symbols: the changes shown')
+    d.add_argument('--ignore', metavar='REGEX', help='with --symbols: names left out')
+    d.add_argument('--same', action='store_true',
+                   help='with --symbols: exit 1 when any name differs (a pure move\'s check)')
     u = sub.add_parser('consumer')
     u.add_argument('binary')
     u.add_argument('--component', required=True)
@@ -310,7 +428,11 @@ def main():
         return 0
     if args.cmd == 'check':
         return check(args.binary, args.forbid, args.require, args.no_init_array,
-                     args.atomics_only_in, args.max_size, args.alias, args.no_larger)
+                     args.atomics_only_in, args.max_size, args.alias, args.max_text,
+                     args.no_larger)
+    if args.symbols:
+        rows = symbol_diff(args.a, args.b, args.top, args.ignore)
+        return 1 if args.same and rows else 0
     diff(args.a, args.b)
     return 0
 

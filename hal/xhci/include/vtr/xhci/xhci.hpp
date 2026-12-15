@@ -70,6 +70,10 @@
 // dma_wmb; an event's cycle bit before its other words after a dma_rmb, and the events
 // read before ERDP returns their slots, and an IN buffer read before it is queued again,
 // after another dma_rmb.
+//
+// The member functions' bodies are in detail/xhci_impl.hpp (bring-up, rings, slots,
+// commands and TDs) and detail/xhci_events.hpp (the event ring, what each event changes,
+// and the teardown), included at the end.
 #pragma once
 
 #include <algorithm>
@@ -195,101 +199,7 @@ public:
   // it up: slots enabled, DCBAA, scratchpads, command ring, interrupter 0 with its event
   // ring, interrupts on, running, ports powered. `bus`: its registers (BAR 0); `clock`:
   // for the bounded waits and the command limit.
-  std::expected<void, init_error> init(B bus, Dma& dma, time::clock_ref clock) noexcept {
-    shutdown();
-    r_ = regs::block<B>(bus);
-    dma_ = &dma;
-    clock_ = clock;
-    const std::uint32_t c0 = rd(cap::caplength);
-    op_ = c0 & 0xff;
-    const std::uint32_t version = c0 >> 16;
-    const std::uint32_t hcs1 = rd(cap::hcsparams1), hcs2 = rd(cap::hcsparams2);
-    hcc_ = rd(cap::hccparams1);
-    db_ = rd(cap::dboff) & ~3u;
-    rt_ = rd(cap::rtsoff) & ~31u;
-    if (c0 == 0xffffffffu || op_ < 0x20 || version < 0x0090 || version > 0x01ff ||
-        bits::max_slots(hcs1) == 0 || bits::max_intrs(hcs1) == 0 || db_ < op_ || rt_ < op_)
-      return std::unexpected(init_error::no_device);
-    slots_en_ = std::min<unsigned>(bits::max_slots(hcs1), L::slots);
-    ports_ = std::min<unsigned>(bits::max_ports(hcs1), max_ports);
-    scratchpads_ = bits::scratchpads(hcs2);
-    if (scratchpads_ > L::scratchpads)
-      return std::unexpected(init_error::no_memory);
-    stride_ = (hcc_ & bits::hcc_csz) ? 64 : 32;
-    read_extended_capabilities();
-
-    if (!wait([&] { return !(rd(op_ + op::usbsts) & bits::sts_cnr); }, reset_limit))
-      return std::unexpected(init_error::reset_timeout);
-    if (!(rd(op_ + op::usbsts) & bits::sts_hch)) {
-      wr(op_ + op::usbcmd, rd(op_ + op::usbcmd) & ~bits::cmd_run);
-      if (!wait([&] { return (rd(op_ + op::usbsts) & bits::sts_hch) != 0; }, reset_limit))
-        return std::unexpected(init_error::halt_timeout);
-    }
-    wr(op_ + op::usbcmd, bits::cmd_hcrst);
-    if (!wait(
-            [&] {
-              return !(rd(op_ + op::usbcmd) & bits::cmd_hcrst) &&
-                     !(rd(op_ + op::usbsts) & bits::sts_cnr);
-            },
-            reset_limit))
-      return std::unexpected(init_error::reset_timeout);
-    if (!(rd(op_ + op::pagesize) & 1))
-      return std::unexpected(init_error::unsupported);
-
-    std::memset(static_cast<void*>(&mem_), 0, sizeof(mem_));
-    const auto span =
-        std::span<const std::byte>(reinterpret_cast<const std::byte*>(&mem_), sizeof(mem_));
-    const auto base = dma.map_static(span);
-    if (!base)
-      return std::unexpected(init_error::no_memory);
-    if (!(hcc_ & bits::hcc_ac64) && base->value + sizeof(mem_) > 0x1'0000'0000ull) {
-      dma.unmap_static(span);
-      return std::unexpected(init_error::no_memory);
-    }
-    base_ = base->value;
-    mapped_ = true;
-
-    wr(op_ + op::config, slots_en_);
-    for (unsigned i = 0; i < scratchpads_; ++i)
-      mem_.scratch_array[i] = bus_of(mem_.scratch[i]);
-    if (scratchpads_ > 0)
-      mem_.dcbaa[0] = bus_of(mem_.scratch_array);
-    wr64(op_ + op::dcbaap, bus_of(mem_.dcbaa));
-    trb& link = mem_.commands[command_trbs - 1];
-    link.parameter = bus_of(mem_.commands);
-    link.control = ctl::type(trb_type::link) | ctl::toggle_cycle;
-    cmd_enq_ = 0;
-    cmd_cycle_ = true;
-    wr64(op_ + op::crcr, bus_of(mem_.commands) | bits::crcr_rcs);
-    mem_.erst[0] = {bus_of(mem_.events), event_trbs, 0};
-    ev_deq_ = 0;
-    ev_cycle_ = true;
-    const std::uint32_t ir = rt_ + rt::interrupter;
-    wr(ir + rt::erstsz, 1);
-    wr64(ir + rt::erdp, bus_of(mem_.events));
-    wr64(ir + rt::erstba, bus_of(mem_.erst));
-    wr(ir + rt::imod, interrupt_moderation);
-    wr(ir + rt::iman, bits::iman_ie | bits::iman_ip);
-    for (auto& s : slots_)
-      reset_slot(s); // (shutdown() released every transfer)
-    addr_.fill(0);
-    ring_free_ = L::rings == 32 ? ~0u : (1u << L::rings) - 1;
-    pending_ = attach{};
-    cmd_ = command{};
-    barrier::dma_wmb(); // the rings and tables before the controller runs
-    wr(op_ + op::usbcmd, bits::cmd_run | bits::cmd_inte | bits::cmd_hsee);
-    if (!wait([&] { return !(rd(op_ + op::usbsts) & bits::sts_hch); }, reset_limit)) {
-      wr(op_ + op::usbcmd, 0);
-      dma.unmap_static(span);
-      mapped_ = false;
-      return std::unexpected(init_error::halt_timeout);
-    }
-    if (hcc_ & bits::hcc_ppc)
-      for (unsigned p = 1; p <= ports_; ++p)
-        wr(portsc(p), (rd(portsc(p)) & bits::portsc_preserve) | bits::portsc_pp);
-    ready_ = true;
-    return {};
-  }
+  std::expected<void, init_error> init(B bus, Dma& dma, time::clock_ref clock) noexcept;
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
   [[nodiscard]] const host_stats& stats() const noexcept { return stats_; }
@@ -306,39 +216,18 @@ public:
     return a < addr_.size() && addr_[a] != 0 ? slots_[addr_[a] - 1].id : 0;
   }
   // Transfers on rings or waiting for their endpoint.
-  [[nodiscard]] unsigned running() const noexcept {
-    unsigned n = 0;
-    for (const auto& s : slots_)
-      n += static_cast<unsigned>(std::popcount(s.active));
-    return n;
-  }
+  [[nodiscard]] unsigned running() const noexcept;
   // The interrupt is pending (IMAN.IP): what a level-triggered line follows.
   [[nodiscard]] bool interrupt_pending() noexcept {
     return ready_ && (rd(rt_ + rt::interrupter + rt::iman) & bits::iman_ip) != 0;
   }
 
   // --- root ports (1 to ports()) -------------------------------------------------------------
-  usb::port_status port(unsigned n) noexcept {
-    if (!ready_ || n == 0 || n > ports_)
-      return {};
-    const std::uint32_t v = rd(portsc(n));
-    usb::port_status s;
-    s.connected = (v & bits::portsc_ccs) != 0;
-    s.enabled = (v & bits::portsc_ped) != 0 && !(v & bits::portsc_pr);
-    s.overcurrent = (v & bits::portsc_oca) != 0;
-    s.speed = speed_of(n, bits::port_speed(v));
-    return s;
-  }
+  usb::port_status port(unsigned n) noexcept;
   // A reset starts with `on` (PR; on a USB 3 port a hot reset); the controller ends it
   // itself (PRC), so `off` does nothing. Every slot below the port is doomed, and the next
   // device at address 0 is the one on this port.
-  void set_port_reset(unsigned n, bool on) noexcept {
-    if (!ready_ || n == 0 || n > ports_ || !on)
-      return;
-    wr(portsc(n), (rd(portsc(n)) & bits::portsc_preserve) | bits::portsc_pr);
-    doom([&](const slot& s) { return s.where.root_port == n; });
-    pending_ = attach{true, path{static_cast<std::uint8_t>(n), 0, 0, -1, 0, 0, 0}};
-  }
+  void set_port_reset(unsigned n, bool on) noexcept;
   port_view<host> root_port(unsigned n) noexcept { return {*this, n}; }
 
   // --- host_controller -------------------------------------------------------------------------
@@ -347,52 +236,11 @@ public:
     q_.submit(t);
   }
 
-  bool poll() noexcept {
-    if (!ready_) {
-      q_.fail_pending(io::error::closed);
-      return q_.deliver();
-    }
-    bool progress = false;
-    const std::uint32_t ir = rt_ + rt::interrupter;
-    if (const std::uint32_t iman = rd(ir + rt::iman); iman & bits::iman_ip)
-      wr(ir + rt::iman, bits::iman_ie | bits::iman_ip);
-    const std::uint32_t sts = rd(op_ + op::usbsts);
-    if (sts & bits::sts_w1c)
-      wr(op_ + op::usbsts, sts & bits::sts_w1c);
-    if (sts & (bits::sts_hse | bits::sts_hce)) {
-      ++stats_.host_errors;
-      fail_controller();
-      q_.deliver();
-      return true;
-    }
-    progress |= read_events();
-    while (usb::transfer* t = q_.next()) {
-      progress = true;
-      bind(*t);
-    }
-    progress |= service();
-    if (cmd_.active && clock_.now() - cmd_.issued > command_limit) {
-      ++stats_.command_timeouts;
-      fail_controller();
-      q_.deliver();
-      return true;
-    }
-    progress |= q_.reap_canceled();
-    progress |= q_.deliver();
-    return progress;
-  }
+  bool poll() noexcept;
 
   // Halts the controller (at most halt_limit), fails every transfer with closed, and gives
   // back the domain's mapping. init() brings it up again.
-  void shutdown() noexcept {
-    if (!ready_) {
-      unmap_memory();
-      return;
-    }
-    wr(rt_ + rt::interrupter + rt::iman, bits::iman_ip);
-    halt_and_release();
-    q_.deliver();
-  }
+  void shutdown() noexcept;
 
 private:
   // --- state ---------------------------------------------------------------------------------
@@ -504,16 +352,7 @@ private:
     return op_ + op::ports + op::port_stride * (n - 1) + op::portsc;
   }
   template <class F>
-  bool wait(F done, time::duration limit) noexcept {
-    const time::instant end = clock_.now() + limit;
-    for (std::uint32_t i = 0; i < wait_polls; ++i) {
-      if (done())
-        return true;
-      if (clock_.now() >= end)
-        return done();
-    }
-    return done();
-  }
+  bool wait(F done, time::duration limit) noexcept;
 
   std::uint64_t bus_of(const void* p) const noexcept {
     return base_ + static_cast<std::uint64_t>(static_cast<const std::byte*>(p) -
@@ -521,56 +360,10 @@ private:
   }
 
   // The legacy support handoff (7.1.1) and the supported protocols (7.2).
-  void read_extended_capabilities() noexcept {
-    for (auto& p : port_info_)
-      p = port_protocol{};
-    psi_used_ = 0;
-    std::uint32_t at = bits::xecp(hcc_);
-    for (unsigned guard = 0; at != 0 && guard < 64; ++guard) {
-      const std::uint32_t head = rd(at);
-      const std::uint8_t id = head & 0xff;
-      if (id == ext::legacy)
-        take_ownership(at);
-      else if (id == ext::protocol)
-        read_protocol(at, head);
-      const std::uint32_t next = ((head >> 8) & 0xff) * 4;
-      at = next == 0 ? 0 : at + next;
-    }
-  }
-  void take_ownership(std::uint32_t at) noexcept {
-    const std::uint32_t v = rd(at);
-    if (!(v & ext::bios_owned)) {
-      wr(at, v | ext::os_owned);
-    } else {
-      wr(at, v | ext::os_owned);
-      if (!wait([&] { return !(rd(at) & ext::bios_owned); }, reset_limit)) {
-        ++stats_.handoff_timeouts; // as Linux does: take it anyway
-        wr(at, (rd(at) & ~ext::bios_owned) | ext::os_owned);
-      }
-    }
-    const std::uint32_t ctl = rd(at + 4);
-    wr(at + 4, (ctl & ~ext::legctl_smi_enables) | ext::legctl_smi_status);
-  }
-  void read_protocol(std::uint32_t at, std::uint32_t head) noexcept {
-    const std::uint8_t major = static_cast<std::uint8_t>(head >> 24);
-    const std::uint32_t d2 = rd(at + 8);
-    const unsigned first = d2 & 0xff, count = (d2 >> 8) & 0xff, psic = d2 >> 28;
-    const std::uint8_t slot_type = rd(at + 12) & 0x1f;
-    const std::uint8_t psi_first = static_cast<std::uint8_t>(psi_used_);
-    for (unsigned i = 0; i < psic && psi_used_ < psi_.size(); ++i)
-      psi_[psi_used_++] = parse_psi(rd(at + 16 + 4 * i));
-    for (unsigned p = first; p < first + count && p <= max_ports; ++p)
-      if (p >= 1)
-        port_info_[p - 1] = {major, slot_type, psi_first,
-                             static_cast<std::uint8_t>(psi_used_ - psi_first)};
-  }
-  usb::speed speed_of(unsigned n, unsigned psiv) const noexcept {
-    const port_protocol& p = port_info_[n - 1];
-    for (unsigned i = 0; i < p.psi_count; ++i)
-      if (psi_[p.psi_first + i].value == psiv)
-        return speed_of_rate(psi_[p.psi_first + i].bits_per_second);
-    return default_speed(p.major, psiv);
-  }
+  void read_extended_capabilities() noexcept;
+  void take_ownership(std::uint32_t at) noexcept;
+  void read_protocol(std::uint32_t at, std::uint32_t head) noexcept;
+  usb::speed speed_of(unsigned n, unsigned psiv) const noexcept;
 
   // --- contexts --------------------------------------------------------------------------------
   std::uint32_t* ctx(std::byte* base, unsigned index) noexcept {
@@ -581,59 +374,13 @@ private:
     return ep_ctx::state(ctx(device_ctx(s), dci)[0]);
   }
   // The input context with the slot context of `s` (route, speed, port, TT, hub fields).
-  void begin_input(slot& s, std::uint32_t drop, std::uint32_t add) noexcept {
-    std::memset(mem_.input, 0, sizeof(mem_.input));
-    std::uint32_t* control = ctx(mem_.input, 0);
-    control[0] = drop;
-    control[1] = add;
-    unsigned entries = 1;
-    for (unsigned d = 2; d < 32; ++d)
-      if ((s.ep[d].configured && !(drop & (1u << d))) || (add & (1u << d)))
-        entries = d;
-    std::uint32_t* sc = ctx(mem_.input, 1);
-    sc[0] = slot_ctx::dw0(s.where.route, s.psiv, s.mtt, s.hub, entries);
-    sc[1] = slot_ctx::dw1(s.where.root_port, s.hub ? s.hub_ports : 0);
-    const bool tt = s.speed == usb::speed::low || s.speed == usb::speed::full;
-    sc[2] = slot_ctx::dw2(tt ? s.where.tt_slot : 0, tt ? s.where.tt_port : 0, s.ttt);
-  }
-  void input_endpoint(unsigned dci, const endpoint& e, std::uint64_t dequeue) noexcept {
-    std::uint32_t* c = ctx(mem_.input, 1 + dci);
-    const bool interrupt = e.type == ep_ctx::interrupt_in || e.type == ep_ctx::interrupt_out;
-    c[0] = ep_ctx::dw0(e.interval);
-    c[1] = ep_ctx::dw1(e.type, e.mps);
-    c[2] = static_cast<std::uint32_t>(dequeue);
-    c[3] = static_cast<std::uint32_t>(dequeue >> 32);
-    const std::uint16_t average = e.type == ep_ctx::control ? 8 : interrupt ? 1024 : 3072;
-    c[4] = ep_ctx::dw4(average, interrupt ? e.mps : 0);
-  }
+  void begin_input(slot& s, std::uint32_t drop, std::uint32_t add) noexcept;
+  void input_endpoint(unsigned dci, const endpoint& e, std::uint64_t dequeue) noexcept;
 
   // --- rings -----------------------------------------------------------------------------------
-  bool take_ring(endpoint& e) noexcept {
-    if (e.ring >= 0)
-      return true;
-    if (ring_free_ == 0) {
-      ++stats_.no_ring;
-      return false;
-    }
-    const unsigned r = static_cast<unsigned>(std::countr_zero(ring_free_));
-    ring_free_ &= ~(1u << r);
-    e.ring = static_cast<std::int8_t>(r);
-    reset_ring(e);
-    return true;
-  }
-  void reset_ring(endpoint& e) noexcept {
-    trb* r = mem_.rings[e.ring];
-    std::memset(static_cast<void*>(r), 0, sizeof(mem_.rings[0]));
-    r[ring_trbs - 1].parameter = bus_of(r);
-    r[ring_trbs - 1].control = ctl::type(trb_type::link) | ctl::toggle_cycle;
-    e.enq = 0;
-    e.cycle = true;
-  }
-  void free_ring(endpoint& e) noexcept {
-    if (e.ring >= 0)
-      ring_free_ |= 1u << e.ring;
-    e.ring = -1;
-  }
+  bool take_ring(endpoint& e) noexcept;
+  void reset_ring(endpoint& e) noexcept;
+  void free_ring(endpoint& e) noexcept;
   std::uint64_t ring_at(const endpoint& e, unsigned i) const noexcept {
     return bus_of(&mem_.rings[e.ring][i]);
   }
@@ -643,48 +390,9 @@ private:
   // Writes `t` at the enqueue point (its cycle bit: the producer's, or the opposite for the
   // TD's first TRB, flipped last), passing the link TRB, which carries the chain bit when
   // it falls inside a chained run of TRBs (4.11.5.1). Returns the TRB's index.
-  unsigned push(endpoint& e, trb t, bool first) noexcept {
-    trb* r = mem_.rings[e.ring];
-    const unsigned at = e.enq;
-    const bool c = first ? !e.cycle : e.cycle;
-    t.control = (t.control & ~ctl::cycle) | (c ? ctl::cycle : 0);
-    r[at] = t;
-    if (++e.enq == ring_trbs - 1) {
-      trb& link = r[ring_trbs - 1];
-      link.control = ctl::type(trb_type::link) | ctl::toggle_cycle | (t.control & ctl::chain) |
-                     (e.cycle ? ctl::cycle : 0);
-      e.enq = 0;
-      e.cycle = !e.cycle;
-    }
-    return at;
-  }
+  unsigned push(endpoint& e, trb t, bool first) noexcept;
 
-  void issue(trb t, std::uint8_t kind, int slot_index, unsigned dci,
-             std::uint8_t variant) noexcept {
-    trb& at = mem_.commands[cmd_enq_];
-    at.parameter = t.parameter;
-    at.status = t.status;
-    barrier::dma_wmb(); // the TRB's other words before its cycle bit
-    at.control = (t.control & ~ctl::cycle) | (cmd_cycle_ ? ctl::cycle : 0);
-    cmd_ = command{true,
-                   kind,
-                   static_cast<std::int8_t>(slot_index),
-                   static_cast<std::uint8_t>(dci),
-                   variant,
-                   bus_of(&at),
-                   clock_.now()};
-    if (++cmd_enq_ == command_trbs - 1) {
-      trb& link = mem_.commands[command_trbs - 1];
-      link.control = ctl::type(trb_type::link) | ctl::toggle_cycle | (cmd_cycle_ ? ctl::cycle : 0);
-      cmd_enq_ = 0;
-      cmd_cycle_ = !cmd_cycle_;
-    }
-    if (slot_index >= 0 && dci != 0)
-      slots_[slot_index].ep[dci].cmd_busy = true;
-    ++stats_.commands;
-    barrier::dma_wmb(); // the command (and its input context) before the doorbell
-    wr(db_, 0);
-  }
+  void issue(trb t, std::uint8_t kind, int slot_index, unsigned dci, std::uint8_t variant) noexcept;
 
   // --- binding a transfer to a slot and endpoint ------------------------------------------------
   static bool is_set_address(const usb::transfer& t) noexcept {
@@ -693,235 +401,29 @@ private:
   }
   void fail(usb::transfer& t, io::error e) noexcept { q_.finish(t, std::unexpected(e)); }
 
-  void bind(usb::transfer& t) noexcept {
-    const usb::pipe& p = *t.p;
-    const bool control = p.type == usb::transfer_type::control;
-    if (p.max_packet == 0 || p.max_packet > (control ? 512 : 1024) || p.endpoint > 15 ||
-        p.address > usb::max_address || p.type == usb::transfer_type::isochronous) {
-      fail(t, io::error::invalid_argument);
-      return;
-    }
-    int si = -1;
-    if (p.address == 0) {
-      si = default_slot();
-      if (si < 0 && pending_.valid) {
-        si = new_slot(pending_.where, p.speed);
-        if (si < 0) {
-          fail(t, io::error::no_buffer_space);
-          return;
-        }
-        pending_.valid = false;
-      }
-    } else if (addr_[p.address] != 0 && !slots_[addr_[p.address] - 1].doomed) {
-      si = addr_[p.address] - 1;
-    }
-    if (si < 0) {
-      fail(t, io::error::not_connected);
-      return;
-    }
-    slot& s = slots_[si];
-    if (is_set_address(t) && (p.address != 0 || t.setup.value == 0 ||
-                              t.setup.value > usb::max_address || t.setup.length != 0)) {
-      fail(t, io::error::invalid_argument);
-      return;
-    }
-    const unsigned dci = dci_of(p.endpoint, p.dir, p.type);
-    endpoint& e = s.ep[dci];
-    if (e.t != nullptr) {
-      e.waiting.push_back(t);
-      return;
-    }
-    activate(s, dci, t);
-  }
-  void activate(slot& s, unsigned dci, usb::transfer& t) noexcept {
-    endpoint& e = s.ep[dci];
-    e.t = &t;
-    e.queued = e.done = e.mapped = e.short_seen = false;
-    e.need_stop = e.need_reset = e.need_dequeue = e.need_hub = e.need_deconfigure = false;
-    e.need_address = is_set_address(t);
-    e.moved = 0;
-    e.result = std::size_t{0};
-    s.active |= 1u << dci;
-  }
+  void bind(usb::transfer& t) noexcept;
+  void activate(slot& s, unsigned dci, usb::transfer& t) noexcept;
   // The slot of the device at address 0: one enabled for the last reset and not addressed.
-  int default_slot() noexcept {
-    for (unsigned i = 0; i < L::slots; ++i) {
-      const slot& s = slots_[i];
-      if (!s.doomed && s.st != slot_state::free && s.st != slot_state::addressed && s.address == 0)
-        return static_cast<int>(i);
-    }
-    return -1;
-  }
-  int new_slot(const path& where, usb::speed spd) noexcept {
-    // One device at address 0 at a time: an older one that never took an address goes.
-    doom([&](const slot& s) { return s.st != slot_state::addressed; });
-    for (unsigned i = 0; i < L::slots; ++i) {
-      slot& s = slots_[i];
-      if (s.st != slot_state::free)
-        continue;
-      reset_slot(s);
-      s.st = slot_state::wanted;
-      s.where = where;
-      s.speed = spd;
-      s.psiv = default_psiv(spd);
-      if (where.route == 0 && where.root_port != 0) {
-        const std::uint32_t v = rd(portsc(where.root_port));
-        if (bits::port_speed(v) != 0)
-          s.psiv = bits::port_speed(v);
-      }
-      return static_cast<int>(i);
-    }
-    ++stats_.no_slot;
-    return -1;
-  }
-  void reset_slot(slot& s) noexcept {
-    for (auto& e : s.ep) {
-      VTR_ASSERT(e.t == nullptr && e.waiting.empty());
-      free_ring(e);
-      static_cast<endpoint_state&>(e) = endpoint_state{};
-    }
-    s.st = slot_state::free;
-    s.id = 0;
-    s.where = path{};
-    s.address = 0;
-    s.ep0_mps = 0;
-    s.doomed = s.disabling = s.hub = s.mtt = false;
-    s.hub_ports = s.ttt = s.dev_class = s.dev_protocol = 0;
-    s.doom_error = io::error::not_connected;
-    s.active = 0;
-    s.maps = {};
-    s.next_map = 0;
-    s.config = nullptr;
-  }
+  int default_slot() noexcept;
+  int new_slot(const path& where, usb::speed spd) noexcept;
+  void reset_slot(slot& s) noexcept;
 
   // --- dooming and releasing slots -------------------------------------------------------------
   template <class F>
-  void doom(F which, io::error why = io::error::not_connected) noexcept {
-    bool more = true;
-    while (more) { // a hub's children go with it
-      more = false;
-      for (auto& s : slots_) {
-        if (s.st == slot_state::free || s.doomed)
-          continue;
-        const bool child = s.where.parent >= 0 && slots_[s.where.parent].doomed;
-        if (child || which(s)) {
-          s.doomed = true;
-          s.doom_error = why;
-          ++stats_.port_losses;
-          if (s.address != 0 && addr_[s.address] == &s - slots_.data() + 1)
-            addr_[s.address] = 0;
-          more = true;
-        }
-      }
-    }
-  }
+  void doom(F which, io::error why = io::error::not_connected) noexcept;
   // Every transfer of slot `s` completed with its doom error, its rings back, the record
   // free (its controller slot disabled already, or never enabled).
-  void release(slot& s) noexcept {
-    for (unsigned d = 1; d < 32; ++d) {
-      endpoint& e = s.ep[d];
-      if (e.t != nullptr) {
-        e.done = true;
-        e.result = std::unexpected(s.doom_error);
-        e.need_stop = e.need_reset = e.need_dequeue = e.need_hub = e.need_deconfigure = false;
-        e.need_address = false;
-        e.cmd_busy = false;
-        complete(s, d, false);
-      }
-      while (usb::transfer* w = e.waiting.pop_front())
-        fail(*w, s.doom_error);
-    }
-    if (s.id != 0 && s.id <= L::slots)
-      mem_.dcbaa[s.id] = 0;
-    if (s.address != 0 && addr_[s.address] == &s - slots_.data() + 1)
-      addr_[s.address] = 0;
-    for (auto& c : slots_) // children lose their parent record
-      if (c.where.parent == &s - slots_.data())
-        c.where.parent = -1;
-    reset_slot(s);
-  }
+  void release(slot& s) noexcept;
 
   // The transfer on endpoint `dci` of `s` completes with its result; the next waiting one
   // takes the endpoint (`next`).
-  void complete(slot& s, unsigned dci, bool next = true) noexcept {
-    endpoint& e = s.ep[dci];
-    usb::transfer* t = e.t;
-    if (e.mapped)
-      dma_->unmap(t->buffer,
-                  e.in ? machine::dma_direction::from_device : machine::dma_direction::to_device);
-    e.mapped = false;
-    e.t = nullptr;
-    e.queued = false;
-    s.active &= ~(1u << dci);
-    q_.finish(*t, std::move(e.result));
-    if (next)
-      if (usb::transfer* w = e.waiting.pop_front())
-        activate(s, dci, *w);
-  }
+  void complete(slot& s, unsigned dci, bool next = true) noexcept;
 
   // --- the work of a poll ----------------------------------------------------------------------
-  bool service() noexcept {
-    bool progress = false;
-    for (unsigned i = 0; i < L::slots; ++i) {
-      slot& s = slots_[i];
-      if (s.st == slot_state::free)
-        continue;
-      if (s.doomed) {
-        if (!s.disabling && (s.st == slot_state::wanted || s.id == 0) &&
-            !(cmd_.active && cmd_.slot == static_cast<int>(i))) {
-          release(s); // never enabled on the controller
-          progress = true;
-        }
-        continue;
-      }
-      for (unsigned d = 1; d < 32; ++d) {
-        endpoint& e = s.ep[d];
-        e.waiting.for_each([&](usb::transfer& w) {
-          if (w.cancel_requested) {
-            intrusive_list<usb::transfer>::erase(w);
-            q_.finish(w, std::unexpected(io::error::canceled));
-            progress = true;
-          }
-        });
-        if (e.t == nullptr)
-          continue;
-        if (e.t->cancel_requested && !e.done) {
-          if (!e.queued && !e.cmd_busy) {
-            e.done = true;
-            e.result = std::unexpected(io::error::canceled);
-            e.need_address = e.need_hub = e.need_deconfigure = false;
-          } else if (e.queued && !e.need_stop && !e.cmd_busy) {
-            e.need_stop = true;
-            ++stats_.cancels;
-          }
-        }
-        if (!e.done && !e.queued && !e.cmd_busy && !e.need_address && ready_to_queue(s, d)) {
-          queue_td(s, d);
-          progress = true;
-        }
-        if (e.done && !e.cmd_busy && !e.need_stop && !e.need_reset && !e.need_dequeue &&
-            !e.need_hub && !e.need_deconfigure) {
-          complete(s, d);
-          progress = true;
-        }
-      }
-    }
-    if (!cmd_.active)
-      progress |= next_command();
-    return progress;
-  }
+  bool service() noexcept;
 
   // Whether the endpoint can take a TD now (no command needed first).
-  bool ready_to_queue(slot& s, unsigned dci) noexcept {
-    const endpoint& e = s.ep[dci];
-    const usb::pipe& p = *e.t->p;
-    if (dci == 1) {
-      if (s.st != slot_state::default_ && s.st != slot_state::addressed)
-        return false;
-      return s.st != slot_state::addressed || p.max_packet == s.ep0_mps;
-    }
-    return s.st == slot_state::addressed && e.configured && !e.stale && matches(s, e, p);
-  }
+  bool ready_to_queue(slot& s, unsigned dci) noexcept;
   bool matches(const slot& s, const endpoint& e, const usb::pipe& p) const noexcept {
     return e.type == ep_ctx::type_of(p.type, p.dir) && e.mps == p.max_packet &&
            e.interval == ep_ctx::interval(p.type, s.speed, p.interval);
@@ -929,773 +431,54 @@ private:
 
   // Picks the next command: Disable Slot for doomed slots first, then each endpoint's
   // recovery, then what a waiting transfer needs. True if one was issued.
-  bool next_command() noexcept {
-    for (unsigned i = 0; i < L::slots; ++i) {
-      slot& s = slots_[i];
-      if (s.doomed && s.id != 0 && !s.disabling) {
-        s.disabling = true;
-        issue({0, 0, ctl::type(trb_type::disable_slot) | ctl::slot(s.id)}, trb_type::disable_slot,
-              static_cast<int>(i), 0, 0);
-        return true;
-      }
-    }
-    for (unsigned i = 0; i < L::slots; ++i) {
-      slot& s = slots_[i];
-      if (s.st == slot_state::free || s.doomed)
-        continue;
-      for (unsigned d = 1; d < 32; ++d)
-        if ((s.active & (1u << d)) && command_for(i, s, d))
-          return true;
-    }
-    return false;
-  }
+  bool next_command() noexcept;
 
-  bool command_for(unsigned i, slot& s, unsigned d) noexcept {
-    endpoint& e = s.ep[d];
-    if (e.cmd_busy)
-      return false;
-    const int si = static_cast<int>(i);
-    if (e.need_stop) {
-      issue({0, 0, ctl::type(trb_type::stop_endpoint) | ctl::slot(s.id) | ctl::endpoint(d)},
-            trb_type::stop_endpoint, si, d, 0);
-      return true;
-    }
-    if (e.need_reset) {
-      ++stats_.resets;
-      issue({0, 0,
-             ctl::type(trb_type::reset_endpoint) | ctl::slot(s.id) | ctl::endpoint(d) |
-                 (e.reset_tsp ? ctl::tsp : 0)},
-            trb_type::reset_endpoint, si, d, 0);
-      return true;
-    }
-    if (e.need_dequeue) {
-      ++stats_.dequeues;
-      issue({dequeue_of(e), 0,
-             ctl::type(trb_type::set_tr_dequeue) | ctl::slot(s.id) | ctl::endpoint(d)},
-            trb_type::set_tr_dequeue, si, d, 0);
-      return true;
-    }
-    if (e.need_hub) {
-      begin_input(s, 0, 1);
-      issue({bus_of(mem_.input), 0, ctl::type(trb_type::configure_endpoint) | ctl::slot(s.id)},
-            trb_type::configure_endpoint, si, d, cfg_hub);
-      return true;
-    }
-    if (e.need_deconfigure) {
-      std::uint32_t drop = 0;
-      for (unsigned x = 2; x < 32; ++x)
-        if (s.ep[x].configured && s.ep[x].t == nullptr)
-          drop |= 1u << x;
-      if (drop == 0) {
-        e.need_deconfigure = false;
-        return false;
-      }
-      begin_input(s, drop, 1);
-      issue({bus_of(mem_.input), 0, ctl::type(trb_type::configure_endpoint) | ctl::slot(s.id)},
-            trb_type::configure_endpoint, si, d, cfg_drop);
-      return true;
-    }
-    if (e.done || e.queued)
-      return false;
-    // What the transfer waits for.
-    if (s.st == slot_state::wanted) {
-      s.st = slot_state::enabling;
-      const std::uint8_t type = port_info_[s.where.root_port - 1].slot_type;
-      issue({0, 0, ctl::type(trb_type::enable_slot) | (std::uint32_t{type} << 16)},
-            trb_type::enable_slot, si, 0, 0);
-      return true;
-    }
-    if (s.st == slot_state::enabling)
-      return false;
-    const usb::pipe& p = *e.t->p;
-    if (d == 1 && (e.need_address || s.st == slot_state::enabled)) {
-      // Address Device: BSR=1 for the first transfer, BSR=0 for SET_ADDRESS.
-      if (!take_ring(e)) {
-        finish_now(s, d, io::error::no_buffer_space);
-        return false;
-      }
-      const bool bsr = !e.need_address;
-      s.ep0_mps = bsr ? default_max_packet0(s.speed, p.max_packet) : p.max_packet;
-      e.type = ep_ctx::control;
-      e.mps = s.ep0_mps;
-      e.interval = 0;
-      begin_input(s, 0, 3);
-      input_endpoint(1, e, dequeue_of(e));
-      issue({bus_of(mem_.input), 0,
-             ctl::type(trb_type::address_device) | ctl::slot(s.id) | (bsr ? ctl::bsr : 0)},
-            trb_type::address_device, si, d, bsr ? 1 : 0);
-      return true;
-    }
-    if (d == 1 && s.st == slot_state::addressed && p.max_packet != s.ep0_mps) {
-      ++stats_.evaluations;
-      e.mps = p.max_packet;
-      begin_input(s, 0, 2);
-      input_endpoint(1, e, dequeue_of(e));
-      issue({bus_of(mem_.input), 0, ctl::type(trb_type::evaluate_context) | ctl::slot(s.id)},
-            trb_type::evaluate_context, si, d, 0);
-      return true;
-    }
-    if (d >= 2 && s.st == slot_state::addressed &&
-        (!e.configured || e.stale || !matches(s, e, p))) {
-      const bool drop = e.configured;
-      if (drop)
-        ++stats_.reconfigurations;
-      if (!take_ring(e)) {
-        finish_now(s, d, io::error::no_buffer_space);
-        return false;
-      }
-      reset_ring(e);
-      e.type = ep_ctx::type_of(p.type, p.dir);
-      e.mps = p.max_packet;
-      e.interval = ep_ctx::interval(p.type, s.speed, p.interval);
-      begin_input(s, drop ? 1u << d : 0, 1u | (1u << d));
-      input_endpoint(d, e, dequeue_of(e));
-      issue({bus_of(mem_.input), 0, ctl::type(trb_type::configure_endpoint) | ctl::slot(s.id)},
-            trb_type::configure_endpoint, si, d, cfg_endpoint);
-      return true;
-    }
-    if (d >= 2 && s.st != slot_state::addressed)
-      finish_now(s, d, io::error::not_connected); // no device behind this address yet
-    return false;
-  }
-  void finish_now(slot& s, unsigned d, io::error why) noexcept {
-    endpoint& e = s.ep[d];
-    e.done = true;
-    e.result = std::unexpected(why);
-  }
+  bool command_for(unsigned i, slot& s, unsigned d) noexcept;
+  void finish_now(slot& s, unsigned d, io::error why) noexcept;
 
   // --- TDs -------------------------------------------------------------------------------------
-  void queue_td(slot& s, unsigned d) noexcept {
-    endpoint& e = s.ep[d];
-    usb::transfer& t = *e.t;
-    const usb::pipe& p = *t.p;
-    const bool control = p.type == usb::transfer_type::control;
-    bool in = control ? t.setup.in() : p.dir == usb::direction::in;
-    std::uint32_t length = 0;
-    if (control) {
-      length = t.setup.length;
-      if (t.setup.length == 0)
-        in = false;
-      if (in ? t.buffer.tailroom() < length : t.buffer.size() != length) {
-        finish_now(s, d, io::error::invalid_argument);
-        return;
-      }
-    } else if (in) {
-      length = usb::in_request_size(p, t.buffer.empty() ? 0 : t.buffer.tailroom());
-      length = std::min(length, max_transfer - max_transfer % p.max_packet);
-      if (length == 0) {
-        finish_now(s, d, io::error::invalid_argument);
-        return;
-      }
-    } else {
-      length = t.buffer.size();
-      if (length > max_transfer) {
-        finish_now(s, d, io::error::invalid_argument);
-        return;
-      }
-    }
-    t.requested = length;
-    std::uint64_t addr = 0;
-    e.in = in;
-    if (length > 0) {
-      const auto a = dma_->map(t.buffer, in ? machine::dma_direction::from_device
-                                            : machine::dma_direction::to_device);
-      if (!a) {
-        ++stats_.dma_map_failures;
-        finish_now(s, d, io::error::no_buffer_space);
-        return;
-      }
-      e.mapped = true;
-      addr = a->value + (in ? t.buffer.size() : 0);
-      if (!(hcc_ & bits::hcc_ac64) && addr + length > 0x1'0000'0000ull) {
-        finish_now(s, d, io::error::invalid_argument);
-        return;
-      }
-    }
-    ++stats_.tds;
-    // A control transfer is a Setup Stage TRB, a Data Stage (a Data TRB and Normal TRBs
-    // chained to it) when there is data, and a Status Stage TRB (4.11.2.2).
-    const unsigned chunks = control && length == 0 ? 0 : chunk_count(addr, length);
-    const unsigned total = chunks + (control ? 2 : 0);
-    bool first = true;
-    e.td_first = e.enq;
-    const auto put = [&](trb x) {
-      const unsigned at = push(e, x, first);
-      if (first)
-        first_at_ = at;
-      first = false;
-    };
-    if (control) {
-      std::array<std::byte, 8> raw{};
-      t.setup.encode(raw);
-      trb setup{};
-      std::memcpy(&setup.parameter, raw.data(), 8);
-      setup.status = 8;
-      setup.control = ctl::type(trb_type::setup) | ctl::idt |
-                      (length == 0 ? ctl::trt_none
-                       : in        ? ctl::trt_in
-                                   : ctl::trt_out);
-      put(setup);
-    }
-    std::uint32_t done_bytes = 0;
-    for (unsigned c = 0; c < chunks; ++c) {
-      const std::uint64_t at = addr + done_bytes;
-      const std::uint32_t n =
-          length == 0 ? 0
-                      : static_cast<std::uint32_t>(std::min<std::uint64_t>(
-                            length - done_bytes, max_trb_bytes - (at & (max_trb_bytes - 1))));
-      done_bytes += n;
-      const std::uint32_t left = length - done_bytes;
-      trb x{at, transfer_status(n, (left + p.max_packet - 1) / p.max_packet), 0};
-      const bool last = c + 1 == chunks;
-      if (control && c == 0)
-        x.control = ctl::type(trb_type::data) | (in ? ctl::dir_in : 0);
-      else
-        x.control = ctl::type(trb_type::normal);
-      x.control |= ctl::isp;
-      if (!last)
-        x.control |= ctl::chain;
-      if (!control && last)
-        x.control |= ctl::ioc;
-      put(x);
-    }
-    if (control) {
-      const bool status_in = length == 0 || !in;
-      put({0, 0, ctl::type(trb_type::status) | ctl::ioc | (status_in ? ctl::dir_in : 0)});
-    }
-    e.td_count = static_cast<std::uint16_t>(total);
-    // The controller sees the TD once its first TRB's cycle bit is flipped.
-    barrier::dma_rmb(); // what was read of an IN buffer before, before it goes back
-    barrier::dma_wmb(); // the TD's other TRBs before its first cycle bit
-    mem_.rings[e.ring][first_at_].control ^= ctl::cycle;
-    e.queued = true;
-    barrier::dma_wmb(); // the cycle bit before the doorbell
-    wr(db_ + 4 * s.id, d);
-  }
-  static unsigned chunk_count(std::uint64_t addr, std::uint32_t length) noexcept {
-    if (length == 0)
-      return 1; // a zero-length OUT (or a control transfer's absent data stage)
-    unsigned n = 0;
-    for (std::uint64_t at = addr, end = addr + length; at < end; ++n)
-      at = (at | (max_trb_bytes - 1)) + 1;
-    return n;
-  }
+  void queue_td(slot& s, unsigned d) noexcept;
+  static unsigned chunk_count(std::uint64_t addr, std::uint32_t length) noexcept;
   // The position of ring index `i` in the endpoint's TD (counting link TRBs), or -1.
-  int td_position(const endpoint& e, unsigned i) const noexcept {
-    for (unsigned k = 0, at = e.td_first, n = 0; n < ring_trbs; ++n) {
-      if (at == ring_trbs - 1) {
-        at = 0;
-        continue;
-      }
-      if (k == e.td_count)
-        return -1;
-      if (at == i)
-        return static_cast<int>(k);
-      ++k;
-      ++at;
-    }
-    return -1;
-  }
+  int td_position(const endpoint& e, unsigned i) const noexcept;
   // The data bytes of the TD's TRBs before position `pos`.
-  std::uint32_t bytes_before(const endpoint& e, int pos) const noexcept {
-    std::uint32_t sum = 0;
-    for (unsigned k = 0, at = e.td_first; static_cast<int>(k) < pos;) {
-      if (at == ring_trbs - 1) {
-        at = 0;
-        continue;
-      }
-      const trb& x = mem_.rings[e.ring][at];
-      const std::uint8_t type = ctl::type_of(x.control);
-      if (type == trb_type::normal || type == trb_type::data)
-        sum += x.status & 0x1ffff;
-      ++k;
-      ++at;
-    }
-    return sum;
-  }
+  std::uint32_t bytes_before(const endpoint& e, int pos) const noexcept;
 
   // --- events ----------------------------------------------------------------------------------
-  bool read_events() noexcept {
-    bool any = false;
-    for (unsigned n = 0; n < event_trbs; ++n) {
-      const trb& raw = mem_.events[ev_deq_];
-      if (((raw.control & ctl::cycle) != 0) != ev_cycle_)
-        break;
-      barrier::dma_rmb(); // the cycle bit before the other words
-      const trb copy = raw;
-      any = true;
-      if (++ev_deq_ == event_trbs) {
-        ev_deq_ = 0;
-        ev_cycle_ = !ev_cycle_;
-      }
-      on_event(parse_event(copy));
-      if (!ready_)
-        return true;
-    }
-    if (any) {
-      barrier::dma_rmb(); // the events read before their slots are returned
-      wr64(rt_ + rt::interrupter + rt::erdp, bus_of(&mem_.events[ev_deq_]) | bits::erdp_ehb);
-    }
-    return any;
-  }
+  bool read_events() noexcept;
 
-  void on_event(const event& ev) noexcept {
-    switch (ev.kind) {
-    case trb_type::transfer_event:
-      on_transfer(ev);
-      return;
-    case trb_type::command_completion:
-      on_command(ev);
-      return;
-    case trb_type::port_status_change:
-      if (ev.port == 0 || ev.port > ports_) {
-        ++stats_.stray_events;
-        return;
-      }
-      on_port(ev.port);
-      return;
-    case trb_type::host_controller_event:
-      if (ev.code == cc::event_ring_full)
-        ++stats_.event_ring_full;
-      else
-        ++stats_.unknown_events;
-      return;
-    default:
-      ++stats_.unknown_events;
-      return;
-    }
-  }
+  void on_event(const event& ev) noexcept;
 
-  slot* by_id(std::uint8_t id) noexcept {
-    if (id == 0)
-      return nullptr;
-    for (auto& s : slots_)
-      if (s.st != slot_state::free && s.id == id)
-        return &s;
-    return nullptr;
-  }
+  slot* by_id(std::uint8_t id) noexcept;
 
-  void on_transfer(const event& ev) noexcept {
-    slot* s = by_id(ev.slot);
-    if (s == nullptr || ev.endpoint == 0 || ev.event_data) {
-      ++stats_.stray_events;
-      return;
-    }
-    endpoint& e = s->ep[ev.endpoint];
-    if (e.t == nullptr || !e.queued || e.done || e.ring < 0) {
-      ++stats_.stray_events;
-      return;
-    }
-    const std::uint64_t r0 = ring_at(e, 0);
-    if (ev.pointer < r0 || ev.pointer >= r0 + ring_trbs * sizeof(trb) || (ev.pointer - r0) % 16) {
-      ++stats_.stray_events;
-      return;
-    }
-    const unsigned idx = static_cast<unsigned>((ev.pointer - r0) / 16);
-    const int pos = td_position(e, idx);
-    if (pos < 0) {
-      ++stats_.stray_events;
-      return;
-    }
-    const trb& x = mem_.rings[e.ring][idx];
-    const std::uint8_t type = ctl::type_of(x.control);
-    const std::uint32_t len = x.status & 0x1ffff;
-    const usb::transfer& t = *e.t;
-    const bool control = t.p->type == usb::transfer_type::control;
-    const bool last = pos + 1 == e.td_count;
-    switch (ev.code) {
-    case cc::success:
-    case cc::short_packet: {
-      const bool data = type == trb_type::normal || type == trb_type::data;
-      if (ev.code == cc::short_packet)
-        ++stats_.short_packets;
-      const std::uint32_t residue = std::min(ev.residue, len);
-      if (data && (ev.code == cc::short_packet || last)) {
-        e.moved = bytes_before(e, pos) + (len - residue);
-        e.short_seen = ev.code == cc::short_packet;
-      }
-      if (control && !last)
-        return; // the status stage's event ends the TD
-      if (!control && !last && ev.code != cc::short_packet)
-        return; // a success on a TRB before the last: not the TD's end
-      if (control && !e.short_seen)
-        e.moved = t.setup.length;
-      else if (!control && !e.short_seen && !data)
-        e.moved = t.requested;
-      td_done(*s, ev.endpoint, std::size_t{e.moved});
-      return;
-    }
-    case cc::stopped:
-    case cc::stopped_length_invalid:
-    case cc::stopped_short_packet:
-      e.done = true;
-      e.result = std::unexpected(io::error::canceled);
-      return;
-    case cc::stall:
-      ++stats_.stalls;
-      halted(e, io::error::unsupported, false);
-      return;
-    case cc::babble:
-      ++stats_.babble;
-      halted(e, io::error::message_too_long, true);
-      return;
-    case cc::transaction:
-    case cc::split_transaction:
-      ++stats_.transaction_errors;
-      halted(e, io::error::io_failure, true);
-      return;
-    default:
-      // TRB, data buffer, resource and other errors: stop the endpoint, then move past.
-      ++stats_.other_errors;
-      e.done = true;
-      e.result = std::unexpected(io::error::io_failure);
-      e.need_stop = true;
-      e.need_dequeue = true;
-      return;
-    }
-  }
-  void halted(endpoint& e, io::error why, bool keep_toggle) noexcept {
-    e.done = true;
-    e.result = std::unexpected(why);
-    e.need_stop = false; // a halted endpoint is not stopped
-    e.need_reset = true;
-    e.reset_tsp = keep_toggle;
-    e.need_dequeue = true;
-  }
+  void on_transfer(const event& ev) noexcept;
+  void halted(endpoint& e, io::error why, bool keep_toggle) noexcept;
 
   // A TD that ended well: the lease committed and handed back after what the request
   // means for the controller's view of the device.
-  void td_done(slot& s, unsigned d, std::size_t moved) noexcept {
-    endpoint& e = s.ep[d];
-    usb::transfer& t = *e.t;
-    e.done = true;
-    if (e.need_stop) // a stop asked for lost the race: the data is delivered
-      e.need_stop = false;
-    if (e.mapped)
-      dma_->unmap(t.buffer,
-                  e.in ? machine::dma_direction::from_device : machine::dma_direction::to_device);
-    e.mapped = false;
-    const bool control = t.p->type == usb::transfer_type::control;
-    if (e.in) {
-      const std::uint32_t cap = control
-                                    ? std::min<std::uint32_t>(t.setup.length, t.buffer.tailroom())
-                                    : t.buffer.tailroom();
-      moved = std::min<std::size_t>(moved, cap);
-      t.buffer.commit(static_cast<std::uint32_t>(moved));
-    }
-    e.result = moved;
-    if (control)
-      snoop(s, e, t, moved);
-  }
+  void td_done(slot& s, unsigned d, std::size_t moved) noexcept;
 
   // What a completed control request changes in the controller's view (header).
-  void snoop(slot& s, endpoint& e, const usb::transfer& t, std::size_t moved) noexcept {
-    const usb::setup_packet& r = t.setup;
-    const auto data = t.buffer.bytes().last(std::min<std::size_t>(moved, t.buffer.size()));
-    const std::uint8_t type = static_cast<std::uint8_t>(r.value >> 8);
-    if (r.request_type == usb::request_type::in && r.request == usb::request::get_descriptor) {
-      if (type == usb::descriptor::device && data.size() >= 7) {
-        s.dev_class = std::to_integer<std::uint8_t>(data[4]);
-        s.dev_protocol = std::to_integer<std::uint8_t>(data[6]);
-      } else if (type == usb::descriptor::configuration) {
-        read_config_map(s, data);
-      }
-      return;
-    }
-    if (r.request_type == (usb::request_type::in | usb::request_type::class_) &&
-        r.request == usb::request::get_descriptor && type == usb::descriptor::hub) {
-      if (const auto h = usb::parse_hub_descriptor(data)) {
-        s.hub_ports = h->ports;
-        s.ttt = static_cast<std::uint8_t>((h->characteristics >> 5) & 3);
-        s.mtt = s.speed == usb::speed::high && s.dev_protocol == 2;
-        s.hub = true; // what the Configure Endpoint below tells the controller
-        e.need_hub = true;
-      }
-      return;
-    }
-    if (r.request_type == usb::request_type::to_device &&
-        r.request == usb::request::set_configuration) {
-      s.config = nullptr;
-      for (const auto& m : s.maps)
-        if (m.value != 0 && m.value == (r.value & 0xff))
-          s.config = &m;
-      mark_stale(s, [](unsigned) { return true; });
-      e.need_deconfigure = true;
-      return;
-    }
-    if (r.request_type == usb::request_type::to_interface &&
-        r.request == usb::request::set_interface) {
-      const auto iface = static_cast<std::uint8_t>(r.index);
-      const config_map* m = s.config;
-      mark_stale(s, [&](unsigned d) { return m == nullptr || m->iface[d] == iface; });
-      return;
-    }
-    if (r.request_type == usb::request_type::to_endpoint &&
-        r.request == usb::request::clear_feature && r.value == usb::feature_endpoint_halt) {
-      const std::uint8_t a = static_cast<std::uint8_t>(r.index);
-      const unsigned d = dci_of(a & 0x0f, (a & 0x80) ? usb::direction::in : usb::direction::out,
-                                usb::transfer_type::bulk);
-      mark_stale(s, [&](unsigned x) { return x == d; });
-      return;
-    }
-    const std::uint8_t to_port = usb::request_type::class_ | usb::request_type::to_other;
-    if (r.request_type == to_port && s.dev_class == usb::class_hub && r.index >= 1 &&
-        r.index <= 15) {
-      const auto port = static_cast<std::uint8_t>(r.index);
-      const bool reset =
-          r.request == usb::request::set_feature && r.value == usb::hub_feature::port_reset;
-      const bool disable =
-          r.request == usb::request::clear_feature && r.value == usb::hub_feature::port_enable;
-      if (!reset && !disable)
-        return;
-      const int me = static_cast<int>(&s - slots_.data());
-      doom([&](const slot& c) { return c.where.parent == me && c.where.parent_port == port; });
-      if (reset)
-        expect_behind(s, me, port);
-    }
-  }
+  void snoop(slot& s, endpoint& e, const usb::transfer& t, std::size_t moved) noexcept;
   // The next device at address 0 is behind port `port` of hub `s`.
-  void expect_behind(const slot& s, int me, std::uint8_t port) noexcept {
-    if (s.where.tier >= 5) {
-      ++stats_.no_route;
-      pending_ = attach{};
-      return;
-    }
-    path w;
-    w.root_port = s.where.root_port;
-    w.route = s.where.route | (std::uint32_t{port} << (4 * s.where.tier));
-    w.tier = static_cast<std::uint8_t>(s.where.tier + 1);
-    w.parent = static_cast<std::int8_t>(me);
-    w.parent_port = port;
-    if (s.speed == usb::speed::high) {
-      w.tt_slot = s.id;
-      w.tt_port = port;
-    } else {
-      w.tt_slot = s.where.tt_slot;
-      w.tt_port = s.where.tt_port;
-    }
-    pending_ = attach{true, w};
-  }
+  void expect_behind(const slot& s, int me, std::uint8_t port) noexcept;
   template <class F>
-  void mark_stale(slot& s, F which) noexcept {
-    for (unsigned d = 2; d < 32; ++d)
-      if (s.ep[d].configured && !s.ep[d].stale && which(d)) {
-        s.ep[d].stale = true;
-        ++stats_.stale_marks;
-      }
-  }
+  void mark_stale(slot& s, F which) noexcept;
   // The endpoints of a configuration descriptor, by DCI, with their interface (kept for
   // the last two configurations read, matched by value at SET_CONFIGURATION).
-  void read_config_map(slot& s, std::span<const std::byte> data) noexcept {
-    const auto head = usb::parse_configuration_header(data);
-    if (!head || head->total_length != data.size())
-      return;
-    config_map m;
-    m.value = head->value;
-    m.iface.fill(0xff);
-    usb::descriptor_walker w(data);
-    std::uint8_t iface = 0xff;
-    while (const auto v = w.next()) {
-      if (const auto i = usb::parse_interface(*v))
-        iface = i->number;
-      else if (v->type == usb::descriptor::endpoint && v->bytes.size() >= 7) {
-        const std::uint8_t a = std::to_integer<std::uint8_t>(v->bytes[2]);
-        if ((a & 0x0f) != 0)
-          m.iface[dci_of(a & 0x0f, (a & 0x80) ? usb::direction::in : usb::direction::out,
-                         usb::transfer_type::bulk)] = iface;
-      }
-    }
-    for (auto& old : s.maps)
-      if (old.value == m.value) {
-        old = m;
-        return;
-      }
-    s.maps[s.next_map] = m;
-    s.next_map = static_cast<std::uint8_t>((s.next_map + 1) % s.maps.size());
-    if (s.config != nullptr && s.config->value != s.maps[0].value &&
-        s.config->value != s.maps[1].value)
-      s.config = nullptr;
-  }
+  void read_config_map(slot& s, std::span<const std::byte> data) noexcept;
 
-  void on_command(const event& ev) noexcept {
-    if (!cmd_.active || ev.pointer != cmd_.at) {
-      ++stats_.stray_events;
-      return;
-    }
-    const command c = cmd_;
-    cmd_.active = false;
-    const bool ok = ev.code == cc::success;
-    if (!ok)
-      ++stats_.command_failures;
-    if (c.slot < 0)
-      return;
-    slot& s = slots_[c.slot];
-    endpoint* e = c.dci != 0 ? &s.ep[c.dci] : nullptr;
-    if (e != nullptr)
-      e->cmd_busy = false;
-    switch (c.kind) {
-    case trb_type::enable_slot:
-      if (ok && ev.slot >= 1 && ev.slot <= slots_en_ && by_id(ev.slot) == nullptr) {
-        s.id = ev.slot;
-        s.st = slot_state::enabled;
-        ++stats_.slots_enabled;
-        std::memset(device_ctx(s), 0, sizeof(mem_.device[0]));
-        mem_.dcbaa[s.id] = bus_of(device_ctx(s));
-      } else {
-        if (ok) // an ID this driver cannot use: give it back... it has no record to match
-          ++stats_.stray_events;
-        else
-          ++stats_.no_slot;
-        s.doom_error = io::error::no_buffer_space;
-        s.doomed = true;
-        s.st = slot_state::wanted;
-      }
-      return;
-    case trb_type::disable_slot:
-      ++stats_.slots_disabled;
-      release(s);
-      return;
-    case trb_type::address_device:
-      if (c.variant == 1) { // BSR=1
-        if (ok) {
-          s.st = slot_state::default_;
-          e->configured = true;
-        } else {
-          finish_now(s, 1, io::error::not_connected);
-          s.doomed = true;
-        }
-        return;
-      }
-      if (ok) {
-        const std::uint8_t a = static_cast<std::uint8_t>(e->t->setup.value);
-        if (addr_[a] != 0 && addr_[a] != c.slot + 1) // the address's old owner goes
-          doom([&](const slot& o) { return &o == &slots_[addr_[a] - 1]; });
-        s.st = slot_state::addressed;
-        s.address = a;
-        addr_[a] = static_cast<std::uint8_t>(c.slot + 1);
-        e->configured = true;
-        e->need_address = false;
-        e->done = true;
-        e->result = std::size_t{0};
-      } else {
-        e->need_address = false;
-        finish_now(s, 1,
-                   ev.code == cc::transaction ? io::error::io_failure : io::error::not_connected);
-      }
-      return;
-    case trb_type::evaluate_context:
-      if (ok)
-        s.ep0_mps = e->mps;
-      else
-        finish_now(s, 1, io::error::io_failure);
-      return;
-    case trb_type::configure_endpoint:
-      on_configured(s, *e, c, ok, ev.code);
-      return;
-    case trb_type::stop_endpoint:
-      e->need_stop = false;
-      if (!ok && ev.code == cc::context_state && ep_state(s, c.dci) == ep_ctx::halted) {
-        e->need_reset = true;
-        e->reset_tsp = false;
-      }
-      if (!e->done) { // the TD did not finish first: it ends here
-        e->done = true;
-        e->result = std::unexpected(io::error::canceled);
-      }
-      e->need_dequeue = true;
-      return;
-    case trb_type::reset_endpoint:
-      e->need_reset = false;
-      if (!ok && ev.code != cc::context_state)
-        fallback(*e);
-      return;
-    case trb_type::set_tr_dequeue:
-      e->need_dequeue = false;
-      if (!ok)
-        fallback(*e);
-      return;
-    default:
-      return;
-    }
-  }
-  void on_configured(slot& s, endpoint& e, const command& c, bool ok, std::uint8_t code) noexcept {
-    if (c.variant == cfg_hub) {
-      e.need_hub = false;
-      if (ok) {
-        ++stats_.hub_updates;
-      } else {
-        s.hub = s.mtt = false;
-        s.hub_ports = 0;
-        e.result = std::unexpected(io::error::io_failure);
-      }
-      return;
-    }
-    if (c.variant == cfg_drop) {
-      e.need_deconfigure = false;
-      for (unsigned x = 2; x < 32; ++x) {
-        endpoint& o = s.ep[x];
-        if (o.configured && o.t == nullptr) {
-          if (ok) {
-            o.configured = false;
-            free_ring(o);
-          } else {
-            o.stale = true;
-          }
-        }
-      }
-      return;
-    }
-    if (ok) {
-      e.configured = true;
-      e.stale = false;
-      return;
-    }
-    e.configured = false;
-    free_ring(e);
-    finish_now(s, c.dci,
-               code == cc::bandwidth || code == cc::resource ? io::error::no_buffer_space
-                                                             : io::error::io_failure);
-  }
+  void on_command(const event& ev) noexcept;
+  void on_configured(slot& s, endpoint& e, const command& c, bool ok, std::uint8_t code) noexcept;
   // A recovery command failed: the endpoint is dropped and added before its next use.
-  void fallback(endpoint& e) noexcept {
-    ++stats_.recovery_fallbacks;
-    if (e.configured)
-      e.stale = true;
-  }
+  void fallback(endpoint& e) noexcept;
 
-  void on_port(unsigned n) noexcept {
-    ++stats_.port_changes;
-    const std::uint32_t v = rd(portsc(n));
-    if (v & bits::portsc_changes)
-      wr(portsc(n), (v & bits::portsc_preserve) | (v & bits::portsc_changes));
-    const bool usable = (v & bits::portsc_ccs) && (v & bits::portsc_ped);
-    if (!usable && !(v & bits::portsc_pr))
-      doom([&](const slot& s) { return s.where.root_port == n; });
-  }
+  void on_port(unsigned n) noexcept;
 
   // --- the end ---------------------------------------------------------------------------------
   void fail_controller() noexcept { halt_and_release(); }
-  void halt_and_release() noexcept {
-    wr(op_ + op::usbcmd, rd(op_ + op::usbcmd) & ~(bits::cmd_run | bits::cmd_inte));
-    if (!wait([&] { return (rd(op_ + op::usbsts) & bits::sts_hch) != 0; }, halt_limit))
-      ++stats_.halt_timeouts;
-    ready_ = false;
-    for (auto& s : slots_)
-      if (s.st != slot_state::free) {
-        s.doom_error = io::error::closed;
-        release(s);
-      }
-    q_.fail_pending(io::error::closed);
-    pending_ = attach{};
-    cmd_ = command{};
-    unmap_memory();
-  }
-  void unmap_memory() noexcept {
-    if (mapped_)
-      dma_->unmap_static(
-          std::span<const std::byte>(reinterpret_cast<const std::byte*>(&mem_), sizeof(mem_)));
-    mapped_ = false;
-  }
+  void halt_and_release() noexcept;
+  void unmap_memory() noexcept;
 
   regs::block<B> r_{};
   Dma* dma_ = nullptr;
@@ -1725,3 +508,6 @@ private:
 };
 
 } // namespace vtr::xhci
+
+#include <vtr/xhci/detail/xhci_events.hpp> // IWYU pragma: export
+#include <vtr/xhci/detail/xhci_impl.hpp>   // IWYU pragma: export

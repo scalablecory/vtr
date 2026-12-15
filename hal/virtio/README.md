@@ -40,9 +40,11 @@ Header-only.
 - `include/vtr/virtio/virtqueue.hpp`: `split_queue`, the driver side of a split
   virtqueue in caller-supplied DMA memory (little-endian CPUs only).
 - `include/vtr/virtio/net.hpp`: `net_device` and its per-queue-pair `net_queue`
-  (`io::packet_device`), with `net_config`, `net_stats` and `init_error`.
+  (`io::packet_device`), with `net_config`, `net_stats` and `init_error`; its member
+  functions' bodies are in `include/vtr/virtio/detail/net_impl.hpp`.
 - `include/vtr/virtio/blk.hpp`: `blk_device` (`io::block_device`), with `blk_config`,
-  `blk_stats` and `blk_init_error`.
+  `blk_stats` and `blk_init_error`; its member functions' bodies are in
+  `include/vtr/virtio/detail/blk_impl.hpp`.
 - `include/vtr/virtio/legacy.hpp`: `legacy::blk_device`, the block device in the old
   form (every failure a code) for callers not yet converted.
 

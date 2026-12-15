@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `cdc_ecm.hpp` and `testing/sim_host.hpp` keep the declarations and their contracts;
+  the member functions' bodies moved, unchanged, into `detail/cdc_ecm_impl.hpp` and
+  `testing/detail/sim_host_impl.hpp`, which they include. No change in behaviour or API.
 - 13j E8 Packet devices (decision 0096): `ecm_device`'s receive and `try_transmit` throw:
   `io_failure` with the code kept (`not_connected` once the function is lost;
   `unsupported` for a second STALL), `state_conflict` (`closed`) before start,

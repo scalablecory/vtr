@@ -189,6 +189,7 @@ two places names the second as a pointer.
 | Named constants with unit and source; units in config names; designated initializers; limits refuse | advice | |
 | File and function size | ratcheted | home `plan/rules.md`; `check.py lint`: `size` (`tools/size/exceptions.json`) |
 | A public header over 400 non-blank lines, half in bodies, is split (`rules/headers.md`) | ratcheted | `check.py lint`: `header-bodies` |
+| A split is a pure move: the images that include the header match main's per symbol (`rules/headers.md`) | enforced when run | `footprint.py diff --symbols --same` |
 | No `<memory>`, `<chrono>`, `<thread>` or stream header in a header under `include/` (`rules/headers.md`) | ratcheted | `check.py lint`: `heavy-include` |
 | Python is found once, in `cmake/vtr.cmake` (`rules/cmake.md`) | checked | `check.py lint`: `find-python` |
 | No `.value()` on `std::optional` or `std::expected` in library code (`rules/code.md`; decision 0096 item 11) | ratcheted | `check.py lint`: `value-call` |
@@ -220,7 +221,7 @@ two places names the second as a pointer.
 | No git outside your worktree; the brief names the busy files | enforced for git | a harness hook |
 | A named test that fails without the behaviour; mutations in `tests/mutations.json` (`mutate.py --spec`); for tools, `--cmd` | advice | `mutate.py` runs the spec |
 | A surviving mutant on a defensive line no model reaches is recorded in Verification | advice | `"expect": "survives"` in the spec, which `mutate.py --spec` holds to |
-| A mutation spec still applies after the code moves | enforced | `mutate.py --check-spec` in `ci.sh deps` |
+| A mutation spec still applies after the code moves | enforced | `mutate.py --check-spec` in `ci.sh deps`, and in `check.py lint` on the specs a change touches |
 | No `-fno-exceptions` or `-fno-rtti` outside `cmake/` without a reason (decision 0096) | enforced | `exception_flags.py` in `ci.sh deps` |
 | Parsers ship a fuzz target | enforced when declared | `check_release.py` |
 | Waits suspend on failure; arming cannot fail | see the invariants | |

@@ -31,7 +31,9 @@ Footprint gate: `cadence_footprint`; the composition's `m1_footprint_kernel`.
 
 ## Files
 - `include/vtr/cadence/uart.hpp`: the UART and the baud search.
-- `include/vtr/cadence/gem.hpp`: `gem_mdio`, `gem_device`.
+- `include/vtr/cadence/gem.hpp`: `gem_mdio`, `gem_device`, declared with their contracts.
+- `include/vtr/cadence/detail/gem_impl.hpp`: the bodies of `gem_mdio`'s and
+  `gem_device`'s member functions.
 - `include/vtr/cadence/gem_regs.hpp`: the GEM's registers and bits (`gem_reg`,
   `gem_bits`).
 - `tests/sim_gem.hpp`: a register model of the GEM as QEMU 11.1.4 behaves (the cached

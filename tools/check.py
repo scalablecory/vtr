@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Build, test and lint with short, predictable output (for people and agents).
 
-  tools/check.py build [-p PRESET] [-k] [TARGET ...]  build (configures the preset if needed)
+  tools/check.py build [-p PRESET] [-k] [TARGET[,TARGET...] ...]
+                                                     build (configures the preset if needed)
   tools/check.py test  [-p PRESET] [--timeout S] TEST[,TEST...] [FILTER]
                                                      build what the tests need, run them
-  tools/check.py lint  [--fix] [--all] [FILE ...]    clang-format + clang-tidy on changed files
+  tools/check.py lint  [--fix] [--all] [FILE ...]    clang-format + clang-tidy on changed files,
+                                                     check-spec on the mutation specs they touch
   tools/check.py gate  [--no-fix] COMPONENT          all new-library gates for one component
   tools/check.py list  [SUBSTR]                      components, tests, test cases, headers
 
 Every step prints one status line, `[ok]` or `[FAIL]`. A failure adds a short excerpt (the
 first distinct compiler errors, failed checks, or the tail of the output) and the path of
-the full log under build/logs/. The exit status is 0 only if every step passed. The output
+the full log under build/logs/. A build's line says what ninja did (`N steps` or `up to
+date`), and fails when a dry run still finds a compile or link of a named target out of
+date. The exit status is 0 only if every step passed. The output
 is already short: don't filter it through grep or tail (a filter once hid a failure).
 
 TEST is a ctest name (`check.py list` finds them); several are separated by commas. FILTER
@@ -206,8 +210,45 @@ def build(preset, targets, keep_going=False):
         if cst == 0:
             st, out, secs = run(cmd, log)
     what = 'build %s%s' % (preset, (' ' + ' '.join(targets)) if targets else '')
-    report(st == 0, what, secs, log, compiler_errors(out, limit=40 if keep_going else 6))
-    return st == 0
+    if st != 0:
+        report(False, what, secs, log, compiler_errors(out, limit=40 if keep_going else 6))
+        return False
+    what += ' (%s)' % ran_steps(out)
+    # A fast [ok] is believable only if nothing it names is left out of date: ccache hits
+    # make a real rebuild take 0.2 s, and once a worker took such a line for a stale image
+    # (2026-12-14). A dry run after the build lists any compile or link it left undone.
+    stale = stale_steps(preset, targets)
+    report(not stale, what if not stale else what + ': still out of date after the build',
+           secs, log, stale[:6])
+    return not stale
+
+
+STEP_RX = re.compile(r'^\[(\d+)/(\d+)\] (.*)$', re.M)
+# Steps that make an object, a library or a program: a dry run that still lists one after
+# a build means the build did not do what it was asked. Custom commands are left out, as
+# a target with no outputs (`add_custom_target` without OUTPUT) is out of date every time.
+REAL_STEP_RX = re.compile(r'^(Building \S+ object|Linking \S+ (executable|static library|'
+                          r'shared library|shared module)) ')
+
+
+def ran_steps(out):
+    """What ninja did, in words: 'N steps' or 'up to date'."""
+    steps = STEP_RX.findall(out)
+    if not steps:
+        return 'up to date'
+    return '%d step%s' % (len(steps), '' if len(steps) == 1 else 's')
+
+
+def stale_steps(preset, targets):
+    """The compile and link steps ninja would still run for `targets` (the default target
+    when none) after a build: `ninja -n`, which changes nothing. Empty when up to date."""
+    cmd = ['ninja', '-C', os.path.join(ROOT, 'build', preset), '-n'] + list(targets)
+    p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if p.returncode != 0:
+        last = (p.stdout + p.stderr).strip().splitlines() or ['exit %d' % p.returncode]
+        return ['ninja -n failed: ' + last[-1][:200]]
+    return ['ninja would still run: ' + s[2] for s in STEP_RX.findall(p.stdout)
+            if REAL_STEP_RX.match(s[2])]
 
 
 def ctest_info(preset, name):
@@ -288,7 +329,9 @@ def summary_line(out):
 
 
 def cmd_build(args):
-    return 0 if build(args.preset, args.targets, args.keep_going) else 1
+    # Targets as `check.py test` takes tests: separated by commas, by spaces, or both.
+    targets = [t for arg in args.targets for t in arg.split(',') if t]
+    return 0 if build(args.preset, targets, args.keep_going) else 1
 
 
 def find_test(preset, name):
@@ -499,16 +542,53 @@ def lint_source(files):
     return False
 
 
+def touched_specs(files):
+    """The tracked mutation specs that `files` concern: a spec among them, and one with an
+    entry whose `file` is among them (its `from` may no longer be found there)."""
+    picked = set(files)
+    out = []
+    for spec in spec_tools.tracked_specs(ROOT):
+        if spec in picked:
+            out.append(spec)
+            continue
+        try:
+            entries = json.loads(spec_tools.read_text(os.path.join(ROOT, spec)))
+        except (OSError, ValueError):
+            out.append(spec)  # --check-spec reports what is wrong with it
+            continue
+        if isinstance(entries, list) and any(isinstance(e, dict) and e.get('file') in picked
+                                             for e in entries):
+            out.append(spec)
+    return out
+
+
+def check_touched_specs(files):
+    """`mutate.py --check-spec` on touched_specs(files), so a mutation whose quoted code a
+    change moved fails here, before a mutation run (a moved `from` line once surfaced only
+    at the run). True when there is none or every one is valid."""
+    specs = touched_specs(files)
+    if not specs:
+        return True
+    log = log_path('lint-specs')
+    st, out, secs = run([sys.executable, 'tools/mutate.py', '--check-spec'] + specs, log)
+    lines = [l for l in out.splitlines()[1:] if l.strip()]
+    report(st == 0, 'mutation specs (%d touched)' % len(specs), secs, log, lines[:15])
+    return st == 0
+
+
 def cmd_lint(args):
     picked = args.files or (all_sources() if args.all else changed_files(args.base))
     files = [f for f in picked if f.endswith(('.cpp', '.hpp')) and f.startswith(SOURCE_DIRS)]
     checked = [f for f in picked if source_lint.lintable(f)]
+    specs_ok = check_touched_specs(picked)
     if not files:
         if checked and not lint_source(checked):
             return 1
+        if not specs_ok:
+            return 1
         print('[ok] lint: no changed C++ sources')
         return 0
-    ok = True
+    ok = specs_ok
     log = log_path('lint-format')
     if args.fix:
         before = {f: open(os.path.join(ROOT, f), 'rb').read() for f in files}
@@ -570,6 +650,7 @@ import registry  # noqa: E402  cmake/registry.json
 import cmake_tests  # noqa: E402  test names without a configure
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
+from mutate import spec as spec_tools  # noqa: E402  mutation specs (the package tools/mutate/)
 
 LIBRARY_AREAS = registry.AREAS  # decisions 0024, 0031, 0033
 HAL_BACKENDS = registry.HAL_BACKENDS  # decision 0025: hal/<backend>/<name>, or hal/<name>
@@ -820,11 +901,35 @@ def list_test_names(preset):
                     'tools/check.py build -p %s' % (str(e)[:160], preset))
 
 
+def exact_match(kind, name, text):
+    """--exact: whether `text` (a component, test, header path or case name) is `name`'s
+    own, not one that merely contains it (`sd` is not gpsdo's or mdns_sd's):
+      comp    the component's name is `name`
+      test    the test is `name` or starts with `name_` (sd_test, sd_fuzz_replay)
+      header  a directory of its path is `name` (include/vtr/sd/...) or its stem is
+      case    the case name starts with `name:` (the `sd: ...` convention)"""
+    if kind == 'comp':
+        return text == name
+    if kind == 'test':
+        return text == name or text.startswith(name + '_')
+    if kind == 'header':
+        parts = text.split('/')
+        return name in parts[:-1] or os.path.splitext(parts[-1])[0] == name
+    return text.startswith(name + ':')
+
+
 def cmd_list(args):
     """Names, so nobody guesses them: components (directory, include path, namespace),
-    ctest tests, test cases and headers containing SUBSTR. Never configures."""
+    ctest tests, test cases and headers containing SUBSTR (with --exact, SUBSTR's own:
+    exact_match). Never configures."""
     sub = (args.substr or '').lower()
+    exact = getattr(args, 'exact', False) and sub
     shown = 0
+
+    def hit(kind, *texts):
+        if exact:
+            return exact_match(kind, sub, texts[0].lower())
+        return any(sub in t.lower() for t in texts)
 
     def out(kind, text):
         nonlocal shown
@@ -833,24 +938,24 @@ def cmd_list(args):
         shown += 1
 
     for name, cdir, incs, ns in components():
-        if sub in name.lower() or sub in cdir.lower():
+        if hit('comp', name, cdir):
             out('comp', '%s  %s  target vtr::%s  include %s  namespace %s' % (
                 name, cdir, name, ', '.join('vtr/%s/' % i for i in incs) or '-', ns))
     names, note = list_test_names(args.preset)
     for n in names:
-        if sub in n.lower():
+        if hit('test', n):
             out('test', n)
-    files =subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp'], cwd=ROOT, capture_output=True,
+    files = subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp'], cwd=ROOT, capture_output=True,
                            text=True).stdout.split()
     for f in files:
-        if f.endswith('.hpp') and '/include/' in f and sub in f.lower():
+        if f.endswith('.hpp') and '/include/' in f and hit('header', f):
             out('header', f)
     if sub:
         for f in files:
             if '/tests/' not in f and '/web-app/sim' not in f:
                 continue
             for i, name in test_cases(f):
-                if sub in name.lower():
+                if hit('case', name):
                     out('case', '%s:%d "%s"' % (f, i, name))
     if shown > args.limit:
         print('(%d more; narrow SUBSTR or raise --limit)' % (shown - args.limit))
@@ -897,6 +1002,9 @@ def main():
     ls.add_argument('substr', nargs='?')
     ls.add_argument('-p', '--preset', default='linux-gcc')
     ls.add_argument('--limit', type=int, default=40)
+    ls.add_argument('--exact', action='store_true',
+                    help='only NAME\'s own: the component NAME, tests NAME and NAME_*, '
+                         'headers under a NAME/ directory or named NAME, cases "NAME: ..."')
     args = ap.parse_args()
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')

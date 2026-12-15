@@ -64,17 +64,98 @@ class NameSelections(unittest.TestCase):
         self.assertNotIn("ctest --preset \"$preset\" -", ci)
 
 
+CTEST_FAILED = """
+ 98%% tests passed, 2 tests failed out of 133
+
+The following tests FAILED:
+\t 60 - kernel_bcm_raspi3b_qemu (Timeout)                  qemu
+\t 71 - rpi_3b_sd_qemu (%s)                                qemu
+Errors while running CTest
+"""
+
+
+class LoadTimeouts(unittest.TestCase):
+    """`run.py ctest` runs again alone each QEMU test that timed out, when every failure
+    is one: passing alone, it is a load timeout and the run passes; failing alone, it
+    fails the run. Any other failure stands, with nothing rerun."""
+
+    def setUp(self):
+        self.saved = run.subprocess.run, run.ctest_streamed
+        self.alone = []
+
+    def tearDown(self):
+        run.subprocess.run, run.ctest_streamed = self.saved
+
+    def ctest(self, second, alone_rc, labels=('qemu',)):
+        tests = [{'name': n, 'properties': [{'name': 'LABELS', 'value': list(labels)}]}
+                 for n in ('kernel_bcm_raspi3b_qemu', 'rpi_3b_sd_qemu', 'core_test')]
+
+        def fake(cmd, **kw):
+            if '--show-only=json-v1' in cmd:
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({'tests': tests}), '')
+            self.alone.append(cmd[cmd.index('-R') + 1])
+            rc = alone_rc(cmd[cmd.index('-R') + 1])
+            return subprocess.CompletedProcess(cmd, rc, 'alone output %d\n' % rc, '')
+        run.subprocess.run = fake
+        run.ctest_streamed = lambda cmd: (8, CTEST_FAILED % second)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = run.run_ctest('qemu-aarch64-kernel')
+        return rc, out.getvalue()
+
+    def test_failed_tests_reads_ctest_summary(self):
+        self.assertEqual(run.failed_tests(CTEST_FAILED % 'Failed'), [
+            ('kernel_bcm_raspi3b_qemu', 'Timeout'), ('rpi_3b_sd_qemu', 'Failed')])
+        self.assertEqual(run.failed_tests('100% tests passed'), [])
+        # A test's own output before the list is not read as a failure.
+        self.assertEqual(run.failed_tests(' 3 - step (Failed)\n' + CTEST_FAILED % 'Failed'),
+                         run.failed_tests(CTEST_FAILED % 'Failed'))
+
+    def test_timeouts_that_pass_alone_are_load_timeouts(self):
+        rc, out = self.ctest('Timeout', lambda rx: 0)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.alone, ['^kernel_bcm_raspi3b_qemu$', '^rpi_3b_sd_qemu$'])
+        self.assertRegex(out, r'run.py ctest: load timeout \(passed alone in \d+ s\): '
+                              r'kernel_bcm_raspi3b_qemu\n')
+        self.assertIn('): rpi_3b_sd_qemu\n', out)
+
+    def test_a_timeout_that_fails_alone_fails(self):
+        rc, out = self.ctest('Timeout', lambda rx: 1 if 'rpi' in rx else 0)
+        self.assertEqual(rc, 1, out)
+        self.assertIn('run.py ctest: rpi_3b_sd_qemu timed out, and fails alone too', out)
+        self.assertIn('alone output 1', out)
+        self.assertIn('load timeout (passed alone', out)
+
+    def test_another_failure_stands_and_nothing_reruns(self):
+        rc, out = self.ctest('Failed', lambda rx: 0)
+        self.assertEqual((rc, self.alone), (8, []))
+
+    def test_a_timeout_of_a_test_not_on_qemu_stands(self):
+        rc, out = self.ctest('Timeout', lambda rx: 0, labels=('netns',))
+        self.assertEqual((rc, self.alone), (8, []))
+
+    def test_a_failed_run_with_no_summary_stands(self):
+        run.ctest_streamed = lambda cmd: (8, 'ctest crashed\n')
+        tests = [{'name': 'x'}]
+        run.subprocess.run = lambda cmd, **kw: subprocess.CompletedProcess(
+            cmd, 0, json.dumps({'tests': tests}), '')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run.run_ctest('qemu-aarch64-kernel'), 8)
+
+
 class EmptySelections(unittest.TestCase):
     """A selection that lists no test fails, in `run.py ctest` and in a tier's stage."""
 
     def setUp(self):
-        self.saved = run.subprocess.run, run.stage_build, run.test_units, run.LOGS
+        self.saved = (run.subprocess.run, run.stage_build, run.test_units, run.LOGS,
+                      run.ctest_streamed)
         self.logs = tempfile.TemporaryDirectory()
         run.LOGS = self.logs.name  # a stage truncates its log: never the checkout's
         self.calls = []
+        run.ctest_streamed = lambda cmd: (self.calls.append(cmd), (0, ''))[1]
 
     def tearDown(self):
-        run.subprocess.run, run.stage_build, run.test_units, run.LOGS = self.saved
+        (run.subprocess.run, run.stage_build, run.test_units, run.LOGS,
+         run.ctest_streamed) = self.saved
         self.logs.cleanup()
 
     def fake_ctest(self, tests):
@@ -97,6 +178,13 @@ class EmptySelections(unittest.TestCase):
             self.assertEqual(run.run_ctest('linux-tsan'), 0)
         self.assertEqual(self.calls[-1], ['ctest', '--preset', 'linux-tsan', '--no-tests=error'] +
                          run.selection('linux-tsan'))
+
+    def test_ctest_streamed_prints_and_keeps_the_output(self):
+        run.ctest_streamed = self.saved[4]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            rc, text = run.ctest_streamed([sys.executable, '-c', 'print("a"); print("b"); '
+                                           'raise SystemExit(3)'])
+        self.assertEqual((rc, text, out.getvalue()), (3, 'a\nb\n', 'a\nb\n'))
 
     def test_a_stage_whose_selection_lists_no_test_fails(self):
         run.stage_build = lambda *a, **k: None
