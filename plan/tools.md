@@ -883,6 +883,14 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] The root README's hello-web section kept current (the owner, 2026-12-15):
+      - a check in `ci.sh deps` that the README's `cpp` block equals
+        `examples/hello-web/hello.cpp` and its `cmake` block the `vtr_app` line of
+        `examples/hello-web/CMakeLists.txt`;
+      - a script that measures the kvm-x86_64 image (file size, `.text`, `.rodata`,
+        `.data`, buffers in `.bss`) and its code by part from the symbol table, with a
+        checked-in map from namespaces and files to the parts, and rewrites the README's
+        "What is in the image" between markers, dated.
 - [ ] From the 12d json self-review (2026-12-15):
       - a fuzz-run helper: a 10 s smoke run, then the long run, with executions and
         new-coverage counts printed;
