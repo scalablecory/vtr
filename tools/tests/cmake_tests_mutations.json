@@ -31,5 +31,7 @@
  {"file": "tools/cmake_tests.py", "why": "equal lists are reported as differing", "from": "    if got == want:\n        return ''", "to": "    if False:\n        return ''", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
  {"file": "tools/cmake_tests.py", "why": "a long missing list is cut without saying how many more", "from": "if len(names) > shown else ''", "to": "if False else ''", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
  {"file": "tools/cmake_tests.py", "why": "a long duplicated list is cut without saying how many more", "from": "if len(dup) > shown else ''", "to": "if False else ''", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
- {"file": "tools/cmake_tests.py", "why": "the counts are not shown for a duplicated name", "from": "'%s (%d read, %d in ctest)' % (n, g[n], w[n])", "to": "n", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"}
+ {"file": "tools/cmake_tests.py", "why": "the counts are not shown for a duplicated name", "from": "'%s (%d read, %d in ctest)' % (n, g[n], w[n])", "to": "n", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "why": "a test's directory is its parent's", "from": "        self.dirs[name] = self.dir", "to": "        self.dirs[name] = os.path.dirname(self.dir)", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "why": "test_dirs gives absolute paths", "from": "    return {name: os.path.relpath(it.dirs[name], root) for name in it.tests}", "to": "    return {name: it.dirs[name] for name in it.tests}", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"}
 ]

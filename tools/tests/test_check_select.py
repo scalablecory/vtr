@@ -1,0 +1,225 @@
+"""tools/check.py: `test --like WORD`, `test --component-set A,B` and `--skip-missing`,
+`build --lib COMPONENT`, `lint --changed`, and a gate of several components naming each
+one's failed steps. ctest, the builds and the component lookups are mocked."""
+import argparse
+import contextlib
+import io
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import check  # noqa: E402
+
+KNOWN = ['tls_test', 'tls_fuzz_replay', 'https_server_test', 'tcp_test', 'tcp_test_cubic']
+DIRS = {'tls_test': 'libraries/security/tls', 'tls_fuzz_replay': 'libraries/security/tls',
+        'https_server_test': 'libraries/net/https', 'tcp_test': 'libraries/net/tcp',
+        'tcp_test_cubic': 'libraries/net/tcp/tests', 'x_test': 'libraries/net/tcpx'}
+COMPONENTS = {'tls': 'libraries/security/tls', 'tcp': 'libraries/net/tcp',
+              'https': 'libraries/net/https', 'empty': 'libraries/core/empty'}
+
+
+def test_args(**kw):
+    a = argparse.Namespace(preset='linux-gcc', test=None, filter=None, like=None,
+                           component_set=None, skip_missing=False, timeout=None)
+    vars(a).update(kw)
+    return a
+
+
+class Select(unittest.TestCase):
+    def run_cmd(self, known=KNOWN, configured_known=None, **kw):
+        """cmd_test with every step a fake: (status, output, the names it ran, configures)."""
+        ran, configures = [], []
+        names = [known]
+
+        def configure(cmd, log, **_):
+            configures.append(cmd)
+            if configured_known is not None:
+                names[0] = configured_known
+            return 0, '', 0.0
+        out = io.StringIO()
+        with patch.object(check, 'ensure_configured', return_value=True), \
+                patch.object(check, 'test_names', side_effect=lambda p: list(names[0])), \
+                patch.object(check, 'component_dir', side_effect=COMPONENTS.get), \
+                patch.object(check.cmake_tests, 'test_dirs', return_value=DIRS), \
+                patch.object(check, 'run', side_effect=configure), \
+                patch.object(check, 'find_test',
+                             side_effect=lambda p, n: ([], {}) if n in names[0] else None), \
+                patch.object(check, 'build', return_value=True), \
+                patch.object(check, 'run_one_test',
+                             side_effect=lambda a, p, b, n, c, pr: ran.append(n) or 0), \
+                contextlib.redirect_stdout(out):
+            status = check.cmd_test(test_args(**kw))
+        return status, out.getvalue(), ran, configures
+
+    def test_like_runs_every_test_holding_the_word(self):
+        status, out, ran, _ = self.run_cmd(like='TLS')
+        self.assertEqual(status, 0, out)
+        self.assertEqual(ran, ['tls_test', 'tls_fuzz_replay'])
+        self.assertIn('test: 2 test(s) selected: tls_test, tls_fuzz_replay', out)
+        status, out, ran, _ = self.run_cmd(like='nosuch')
+        self.assertEqual(status, 1)
+        self.assertIn('--like nosuch: no test of linux-gcc holds it', out)
+        self.assertEqual(ran, [])
+
+    def test_component_set_runs_the_components_tests_on_the_preset(self):
+        # tcp's tests include the one its tests/ directory adds, not tcpx's; https_server
+        # runs once though named twice.
+        status, out, ran, _ = self.run_cmd(component_set='tcp,https', test='https_server_test')
+        self.assertEqual(status, 0, out)
+        self.assertEqual(ran, ['https_server_test', 'tcp_test', 'tcp_test_cubic'])
+        # A component with no test on the preset is said, and the rest run.
+        status, out, ran, _ = self.run_cmd(component_set='empty,tls')
+        self.assertEqual(status, 0, out)
+        self.assertIn('[skip] --component-set: empty has no test on linux-gcc', out)
+        self.assertEqual(ran, ['tls_test', 'tls_fuzz_replay'])
+
+    def test_component_set_refuses_an_unknown_component_and_a_filter(self):
+        status, out, ran, _ = self.run_cmd(component_set='tcp,nosuch')
+        self.assertEqual(status, 1)
+        self.assertIn("no component 'nosuch'", out)
+        self.assertEqual(ran, [])
+        status, out, ran, _ = self.run_cmd(like='tcp', test='tcp_test', filter='zero window')
+        self.assertEqual(status, 1)
+        self.assertIn('FILTER applies to one TEST, not to --like', out)
+
+    def test_a_missing_name_fails_without_skip_missing(self):
+        status, out, ran, _ = self.run_cmd(test='tcp_test,gone_test')
+        self.assertEqual(status, 1)
+        self.assertEqual(ran, [])
+
+    def test_skip_missing_leaves_out_a_missing_name_after_one_configure(self):
+        status, out, ran, configures = self.run_cmd(test='tcp_test,gone_test,new_test',
+                                                    skip_missing=True,
+                                                    configured_known=KNOWN + ['new_test'])
+        self.assertEqual(status, 0, out)
+        self.assertEqual(ran, ['tcp_test', 'new_test'])
+        self.assertIn('[skip] not tests of linux-gcc: gone_test', out)
+        self.assertEqual(len(configures), 1)
+        status, out, ran, configures = self.run_cmd(test='tcp_test', skip_missing=True)
+        self.assertEqual((status, ran, configures), (0, ['tcp_test'], []))
+        status, out, ran, _ = self.run_cmd(test='gone_test', skip_missing=True)
+        self.assertEqual(status, 1)
+        self.assertIn('none of the tests exist on linux-gcc', out)
+
+    def test_no_test_at_all_fails(self):
+        status, out, ran, _ = self.run_cmd()
+        self.assertEqual(status, 1)
+        self.assertIn('no test to run', out)
+
+
+class BuildLib(unittest.TestCase):
+    def run_build(self, lib, targets=()):
+        out = io.StringIO()
+        args = argparse.Namespace(preset='linux-gcc', targets=list(targets), keep_going=False,
+                                  lib=lib)
+        with patch.object(check, 'component_dir', side_effect=COMPONENTS.get), \
+                patch.object(check.os.path, 'isdir',
+                             side_effect=lambda p: not p.endswith('empty/src')), \
+                patch.object(check, 'build', return_value=True) as build, \
+                contextlib.redirect_stdout(out):
+            status = check.cmd_build(args)
+        return status, out.getvalue(), build
+
+    def test_lib_builds_the_component_library_targets(self):
+        status, out, build = self.run_build('tls,https', ['probe'])
+        self.assertEqual(status, 0, out)
+        build.assert_called_once_with('linux-gcc', ['probe', 'vtr_tls', 'vtr_https'], False)
+        self.assertEqual(check.library_target('async-io'), 'vtr_async_io')
+
+    def test_a_header_only_component_builds_nothing(self):
+        status, out, build = self.run_build('empty')
+        self.assertEqual(status, 0, out)
+        self.assertIn('[skip] --lib empty: header-only', out)
+        build.assert_not_called()
+
+    def test_an_unknown_component_fails_before_any_build(self):
+        status, out, build = self.run_build('tls,nosuch')
+        self.assertEqual(status, 1)
+        self.assertIn("--lib: no component 'nosuch'", out)
+        build.assert_not_called()
+
+
+class LintChanged(unittest.TestCase):
+    def test_changed_lints_what_the_branch_changed_since_main(self):
+        for extra, want in (({'changed': 'main'}, 'main'), ({'changed': 'v1'}, 'v1'),
+                            ({'base': 'ci'}, 'ci'), ({}, None)):
+            args = argparse.Namespace(files=[], all=False, base=None, fix=False,
+                                      format_only=True)
+            vars(args).update(extra)
+            with patch.object(check, 'changed_files', return_value=[]) as changed, \
+                    patch.object(check, 'check_touched_specs', return_value=True), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(check.cmd_lint(args), 0)
+            changed.assert_called_once_with(want)
+
+    def test_the_option_defaults_to_main(self):
+        with patch.object(sys, 'argv', ['check.py', 'lint', '--changed']), \
+                patch.object(check, 'cmd_lint', return_value=0) as lint:
+            check.main()
+        self.assertEqual(lint.call_args.args[0].changed, 'main')
+
+
+class GateFailedSteps(unittest.TestCase):
+    def test_a_component_s_failed_steps_are_named(self):
+        failed = []
+        with patch.object(check, 'gate_tests_on', side_effect=lambda p, n: p != 'linux-clang'), \
+                patch.object(check, 'gate_script', return_value=False), \
+                patch.object(check, 'ensure_configured', return_value=True), \
+                patch.object(check, 'standalone_skip', return_value=None), \
+                patch.object(check, 'drop_foreign_cache'), \
+                contextlib.redirect_stdout(io.StringIO()):
+            ok = check.gate_component('tcp', 'libraries/net/tcp', 'linux-gcc,linux-clang',
+                                      set(check.GATE_STEPS), False, failed)
+        self.assertFalse(ok)
+        self.assertEqual(failed, ['tests linux-clang', 'release', 'standalone'])
+
+    def test_a_failed_release_or_standalone_step_alone_fails_the_component(self):
+        for steps, want in (({'release'}, ['release']), ({'standalone'}, ['standalone'])):
+            failed = []
+            with patch.object(check, 'gate_script', return_value=False), \
+                    patch.object(check, 'ensure_configured', return_value=True), \
+                    patch.object(check, 'standalone_skip', return_value=None), \
+                    patch.object(check, 'drop_foreign_cache'), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                ok = check.gate_component('tcp', 'libraries/net/tcp', None, steps, False,
+                                          failed)
+            self.assertFalse(ok, steps)
+            self.assertEqual(failed, want)
+
+    def test_a_test_the_build_left_unbuilt_fails_the_tests_step(self):
+        ctest = '100% tests passed, 0 tests failed out of 1\n'
+        for built in (True, False):
+            with patch.object(check, 'ensure_configured', return_value=True), \
+                    patch.object(check, 'run', return_value=(0, ctest, 0.0)), \
+                    patch.object(check, 'component_tests',
+                                 return_value=([('tcp_test', '/b/tcp_test')], built)), \
+                    patch.object(check, 'build', return_value=True), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(check.gate_tests_on('linux-gcc', 'tcp'), built)
+
+    def test_the_gate_s_line_per_component_names_them(self):
+        def component(n, cdir, presets, steps, force, failed):
+            if n == 'tcp':
+                failed += ['tests linux-asan', 'release']
+            return n != 'tcp'
+        args = argparse.Namespace(component='core,tcp', presets=None, base='main',
+                                  no_fix=True, only=None, standalone=False)
+        out = io.StringIO()
+        with patch.object(check, 'component_dir',
+                          side_effect={'core': 'libraries/core/core',
+                                       'tcp': 'libraries/net/tcp'}.get), \
+                patch.object(check, 'cmd_lint', return_value=0), \
+                patch.object(check, 'gate_script', return_value=True), \
+                patch.object(check, 'gate_component', side_effect=component), \
+                patch.object(check, 'hosted_components', return_value=[]), \
+                patch.object(check, 'build', return_value=True), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(check.cmd_gate(args), 1)
+        self.assertIn('gate core: its steps passed\n', out.getvalue())
+        self.assertIn('gate tcp: FAILED (tests linux-asan, release)\n', out.getvalue())
+
+
+if __name__ == '__main__':
+    unittest.main()

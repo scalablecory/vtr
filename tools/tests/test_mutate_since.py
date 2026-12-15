@@ -150,6 +150,11 @@ class Comments(Repo):
         self.assertIsNone(since.without_comments('CMakeLists.txt', '# x\n'))
 
     def test_code_changed_leaves_out_comment_only_files(self):
+        # A Python file that does not tokenize, before and after: every change counts.
+        self.write('tools/broken.py', 'x = """unterminated\n')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'broken')
+        self.write('tools/broken.py', 'x = """unterminated\ny = 2\n')
         self.write('tools/tests/test_t.py', 'import unittest  # changed\n')
         self.write('lib/a/tests/model.hpp', '// a changed model\n')
         self.write('lib/a/tests/a_test.cpp', 'TEST_CASE("a2") {}\n')
@@ -159,7 +164,7 @@ class Comments(Repo):
         changed = since.changed_files('HEAD', self.root)
         self.assertEqual(since.code_changed('HEAD', self.root, changed),
                          {'lib/a/tests/a_test.cpp', 'lib/a/CMakeLists.txt',
-                          'lib/a/tests/new.hpp', 'lib/a/tests/b_test.cpp'})
+                          'lib/a/tests/new.hpp', 'lib/a/tests/b_test.cpp', 'tools/broken.py'})
 
     def test_a_comment_only_oracle_change_does_not_select_an_old_entry(self):
         old = [{'file': 'tools/t.py', 'from': 'X', 'to': 'Y',
