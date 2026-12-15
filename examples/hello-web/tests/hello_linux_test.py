@@ -21,14 +21,18 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
    the page (the exception and the trace of its throw by function name), else a bare 500;
    then GET / is still served;
 6. SIGTERM: the process exits 0; with --https, after a curl load over HTTP/2 (eight
-   multiplexed GETs on one connection, then three POSTs with a body on another), its
-   last line says an HTTP/2 connection held at most its input, output and request-body
-   buffers from the host's connection pool, and at least the three a POST needs.
+   multiplexed GETs on one connection, then three POSTs with a body on another; curl
+   counts one connection opened per run), its exit lines say it served one HTTP/2
+   connection per curl run over HTTP/2 (self_signed_check.h2_runs), and one held at
+   most its input, output and one request body's buffers from the host's connection
+   pool, and at least the three a POST needs.
 
 With --event-log (hello_web: it passes web::event_log), the event log on stderr too:
 7. stderr a pipe: a plain line per request, its level by its status (I for 200, N for 404,
    E for /fail's throw), the pool's lookup, the source it added and the clock's step, and
    no ANSI escape anywhere; the lines after the step show UTC, the system's time to 5 s;
+   with --https, the HTTP/2 load's lines are two handshakes choosing h2 (one connection
+   per curl run) and its eleven requests;
 8. stderr a terminal (a pty), in a second run with GET / alone: the same line coloured (the
    level letter in its SGR colour, then SGR 0);
 9. a terminal with NO_COLOR=1, in a third: plain again (no-color.org);
@@ -64,9 +68,23 @@ CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, '{"id":1,"name":"se
           ('/items/9', 404, None)]
 
 
-# The most connection buffers one HTTP/2 connection may hold: its input and output, and a
-# body for each of http2::server_config's max_request_buffers (4, the host's): change both.
-H2_BUFFERS_PER_CONNECTION = 2 + 4
+# The most connection buffers one HTTP/2 connection may hold under h2_load (one body at a
+# time): its input and output, and a pulled body's http2::server::body_buffers (4) plus
+# the one its reader may still hold (hello.cpp's router pulls bodies): change both.
+H2_BUFFERS_PER_CONNECTION = 2 + 4 + 1
+
+
+def check_h2_connections(output, wanted):
+    """Why the host's exit line on the HTTP/2 connections it served is missing or not
+    WANTED (curl's HTTP/2 runs, each one connection), or None."""
+    found = re.search(r'^h2 connections: (\d+)$', output, re.M)
+    if not found:
+        return 'no "h2 connections" line at exit in %r' % output[-500:]
+    if int(found.group(1)) != wanted:
+        return 'the host served %s HTTP/2 connections, wanted %d (one per curl run)' % (
+            found.group(1), wanted)
+    print('hello_linux: the host served %d HTTP/2 connections, one per curl run' % wanted)
+    return None
 
 
 def check_h2_buffers(output):
@@ -498,11 +516,23 @@ def main():
         if code != 0:
             raise RuntimeError('exit status %d after SIGTERM, wanted 0' % code)
         if secure:
-            pool_problem = check_h2_buffers(proc.stdout.read())
+            exit_lines = proc.stdout.read()
+            pool_problem = check_h2_connections(exit_lines, self_signed_check.h2_runs)
+            if not pool_problem:
+                pool_problem = check_h2_buffers(exit_lines)
             if pool_problem:
                 raise RuntimeError(pool_problem)
         if event_log:
-            log_problem = check_plain_log(proc.stderr.read(), done_at)
+            logged = proc.stderr.read()
+            log_problem = check_plain_log(logged, done_at)
+            if not log_problem and secure:
+                # The load follows check_fail, whose last request is GET / over HTTP/1.1.
+                log_problem = self_signed_check.check_h2_load_log(
+                    logged.splitlines(), r' http GET / HTTP/1\.1 200 ')
+                if not log_problem:
+                    print('hello_linux: the HTTP/2 load logged %d handshakes for its %d '
+                          'requests' % (self_signed_check.H2_LOAD_RUNS,
+                                        self_signed_check.H2_LOAD_REQUESTS))
             if not log_problem:
                 log_problem = check_terminal_log(args)
             if not log_problem:

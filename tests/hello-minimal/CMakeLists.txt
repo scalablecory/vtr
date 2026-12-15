@@ -46,9 +46,10 @@ if(VTR_BUILD_TESTS AND TARGET hello_minimal)
   # client.
   set(minimal_no_fetch --forbid "basic_fetcher" --forbid "fetcher_for" --forbid "vtr::dns::"
     --forbid "lease_resolver" --forbid "vtr::http::client<")
-  # web-json (decision 0110): no JSON reader or writer, no body binding, no problem details.
-  set(minimal_no_json --forbid "vtr::json::" --forbid "json_detail" --forbid "body_reader"
-    --forbid "body_writer")
+  # web-json (decision 0110): no JSON reader or writer, no body binding, no problem details;
+  # and no pulled body (http's body_reader and body_stream).
+  set(minimal_no_json --forbid "vtr::json::" --forbid "json_detail" --forbid "body_parameter"
+    --forbid "body_writer" --forbid "body_reader" --forbid "body_stream")
   foreach(part tls x509_writer h2 mdns ipv6 ntp log display trace test_services fetch json)
     add_test(NAME hello_minimal_footprint_no_${part} COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_minimal>

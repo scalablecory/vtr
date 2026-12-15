@@ -283,7 +283,9 @@ Every limit is a template argument or a config value; the defaults:
 - `http2_interop`: h2spec 2.6.0 (pinned by SHA-256, decision 0048) against `http2_hello`
   on io_uring sockets, 146 tests, 146 passed; curl 8.5.0 with nghttp2 1.59.0
   (`--http2-prior-knowledge`: GET, a body, three requests on one connection, a 413). Each
-  tool that is not installed is skipped, never passed.
+  tool that is not installed is skipped, never passed. `http2_stream_interop` runs the
+  same against `http2_stream_hello`, a streaming handler reading each body as its DATA
+  arrives, so h2spec's flow-control cases meet windows reopened only as it reads.
 - Fuzz targets `http2_connection_fuzz` (either role, with an adapter's actions between
   pieces) and `http2_hpack_fuzz` (blocks sharing a table, round trip through the encoder).
 - Mutations (`tools/mutate.py --spec tests/mutations.json`, each killed): the awaited

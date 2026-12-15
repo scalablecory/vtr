@@ -29,10 +29,15 @@ namespace vtr::web_host {
 // fetch_config::max_body, the Date and Host fields).
 inline constexpr std::uint32_t handler_room = 16 * 1024 + web::fetch_config{}.max_body + 512;
 
-// The server's settings on every host: http's defaults, with handler_room.
-inline http::server_config server_config() noexcept {
+// The server's settings on every host: http's defaults, with handler_room, and room for a
+// whole body (limits.max_body) when `Handler` pulls one into the request's arena (a
+// web::router with a body route: http::pulling_handler).
+template <class Handler = void>
+http::server_config server_config() noexcept {
   http::server_config c;
   c.limits.handler_room = handler_room;
+  if constexpr (http::pulling_handler<Handler>)
+    c.limits.handler_room += static_cast<std::uint32_t>(c.limits.max_body);
   return c;
 }
 

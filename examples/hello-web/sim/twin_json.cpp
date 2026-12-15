@@ -3,6 +3,8 @@
 // 400 with its RFC 9457 problem and pointer, 413 from the server's body limit) and 507 when
 // the store is full. Host 2 serves the application, 4 is the client; one case under link
 // faults.
+#include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -40,11 +42,16 @@ task<void> exchange(net::stack& client, buffer_pool& pool, std::string request, 
   auto s = co_await streams.connect({addr(2), 80}, {});
   if (!s)
     co_return;
-  vtr::lease req = pool.try_acquire();
-  std::memcpy(req.append(static_cast<std::uint32_t>(request.size())).data(), request.data(),
-              request.size());
-  if (!(co_await io::write_all(*s, std::move(req), {}, io::write_option::flush)).status)
-    co_return;
+  // In pool-buffer pieces: a body may be many times one buffer.
+  for (std::size_t at = 0; at < request.size();) {
+    vtr::lease req = pool.try_acquire();
+    const std::size_t n = std::min<std::size_t>(req.tailroom(), request.size() - at);
+    std::memcpy(req.append(static_cast<std::uint32_t>(n)).data(), request.data() + at, n);
+    at += n;
+    const auto sent = co_await io::write_all(*s, std::move(req), {}, io::write_option::flush);
+    if (!sent.status)
+      co_return;
+  }
   std::string text;
   vtr::lease in = pool.try_acquire();
   for (;;) {
@@ -157,6 +164,31 @@ TEST_CASE("hello-web json twin: a body past the server's limit is 413") {
                            "Content-Type: application/json\r\nContent-Length: 1000000\r\n\r\n{");
   CHECK_EQ(big.code, 413);
   CHECK_EQ(t.get("/items/3").code, 404);
+}
+
+TEST_CASE("hello-web json twin: a body several times the connection buffer is read whole") {
+  twin t;
+  // 60,000 octets of JSON, mostly whitespace: over three 16 KB connection buffers, under
+  // the server's 64 KiB max_body. The router pulls it into the request's arena.
+  const std::string body = "{\"name\":\"big\"" + std::string(60000 - 14, ' ') + "}";
+  REQUIRE(body.size() == 60000u);
+  const reply made = t.post(body);
+  CHECK_EQ(made.code, 201);
+  CHECK_EQ(made.body, R"({"id":3,"name":"big"})");
+  // Chunked, with no length declared: the arena span grows as pieces arrive.
+  std::string chunked;
+  for (std::size_t at = 0; at < body.size(); at += 7000) {
+    const std::string piece = body.substr(at, 7000);
+    char size[16];
+    std::snprintf(size, sizeof size, "%zx\r\n", piece.size());
+    chunked += size + piece + "\r\n";
+  }
+  const reply again =
+      t.send("POST /items HTTP/1.1\r\nHost: vtr\r\nConnection: close\r\n"
+             "Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n" +
+             chunked + "0\r\n\r\n");
+  CHECK_EQ(again.code, 201);
+  CHECK_EQ(again.body, R"({"id":4,"name":"big"})");
 }
 
 TEST_CASE("hello-web json twin: a full store answers 507") {

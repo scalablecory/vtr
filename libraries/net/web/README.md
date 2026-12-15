@@ -30,9 +30,12 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
 - Results: text, `web::status`, the named statuses, `web::unavailable(seconds)` (503
   with Retry-After), `web::created(value, location)` (201 with a body and Location), and
   `web::result<T, Errors...>` whose declared outcomes are the only ones it can hold.
-- Adapter points for body types (`body_reader`, `body_writer`): `web-json`'s
+- Adapter points for body types (`body_parameter`, `body_writer`): `web-json`'s
   `<vtr/web/json.hpp>` makes JSON-described types parameters read from the body and
-  results; a program without an adapter has none of it.
+  results; a program without an adapter has none of it. A table with a body route makes
+  the router a pulling handler (`http::pulling_handler`): the server calls it after the
+  head, and the chosen body route's body is pulled into the request's arena (413 when it
+  does not fit) before its parameters bind; no other route reads the body.
 - HEAD served by GET routes; `Allow` built from the routes the path matched; 501 for a
   method no route names and no standard defines; `OPTIONS *` answered with the table's
   methods.
@@ -310,6 +313,10 @@ is no conversion boundary in this component.
   `takes_any_bytes`, the arena's rewind, results, response overflow, lambdas,
   controllers, nested groups, derived tables, a handler's throw and `on_failure`,
   integer conversion, `binds_state` (20 cases).
+- `web_pull_test`: a body route makes the router a pulling handler; a body in pieces
+  read whole into the arena (one block for a declared length, grown in place or copied
+  when chunked), 413 when the arena cannot hold it, a failed body left to the server, a
+  route without a body answered unread (7 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
   field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and
   its timeout decided per get, a stop, no arena room, a refused target, an empty pool

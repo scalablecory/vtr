@@ -279,7 +279,7 @@ still proven by a footprint gate.
         - [ ] A frame larger than one buffer is taken in pieces, not as a `buffer::chain`;
           a request body still lives in one connection buffer (as HTTP/1.1's), so a body
           is bounded by the buffer's size as well as `limits.max_body`.
-        - [ ] Request bodies stream (the owner, 2026-12-15: "An HTTP/2 request's body must
+        - [x] Request bodies stream (the owner, 2026-12-15: "An HTTP/2 request's body must
           not be limited by a connection buffer. It should be streamed, so we don't need
           to buffer the full request unless we want to"). An h2 stream's DATA goes to
           the handler as it arrives, through the same streaming handler shape HTTP/1.1
@@ -296,7 +296,25 @@ still proven by a footprint gate.
           whose window stays closed while a second stream on the same connection
           completes, `max_body` refused with 413 mid-stream, RST_STREAM and a peer
           closing mid-body, the h2spec flow-control cases. The HTTP/1.1 side gets the
-          same body-larger-than-a-buffer test if it lacks one.
+          same body-larger-than-a-buffer test if it lacks one. Landed: http2's server
+          runs a streaming handler (`stream(head, body, out)`, its `body_reader` and
+          `response_stream`) and a pulling one (`pulls_body`: http's new kind, the body
+          through `request::streamed_body()`), each body in at most `body_buffers` (4)
+          plus one connection buffers per stream, the connection window returned on
+          arrival and the stream's only as the handler reads (`http2_streaming_test`:
+          a 300,000-octet body through a 16 KB buffer, a held reader's window closed
+          while two other streams complete in a pinned order, 413 mid-stream, RST_STREAM,
+          the peer closing, 408, DATA parked before the SETTINGS ack and its CANCEL; h2spec
+          against `http2_stream_hello`). HTTP/1.1's pulling kind is `http_pulled_test`.
+          `web::router` with a body route pulls (`web_pull_test`), the body gathered into
+          the request's arena up to `limits.max_body` (the hosts' arenas grow by it);
+          web's trait is renamed `web::body_parameter` (http's `body_reader` kept). A
+          60,000-octet JSON item POSTed over HTTP/1.1 and HTTP/2 in the twin, and by curl
+          on Linux and QEMU.
+          - [ ] A response trailer from a streaming handler is refused on HTTP/2
+            (`add_trailer` returns false); HTTP/1.1 sends them.
+          - [ ] Buffered and awaited handlers still get the body whole in one connection
+            buffer, bounded by its size as well as `limits.max_body`.
         - [ ] HTTP/2 requests share one connection in the host tests (the owner,
           2026-12-15). Today only the twin's helper sends several streams on one
           connection; on QEMU and Linux the route checks run one curl per request (a TLS

@@ -44,6 +44,16 @@ if(TARGET http2_hello AND VTR_BUILD_TESTS)
     --forbid "parse_trailers" --require "vtr::http2::connection::receive")
   set_tests_properties(http2_only_footprint PROPERTIES LABELS footprint TIMEOUT 60)
 endif()
+# The same interop against a streaming handler (each body read as its DATA arrives):
+# h2spec's flow-control cases against stream windows reopened only as the handler reads.
+vtr_example(NAME http2_stream_hello SOURCES examples/stream_hello.cpp
+  DEPS http2 uring executor pools)
+if(TARGET http2_stream_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
+  add_test(NAME http2_stream_interop COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http2_stream_hello>)
+  set_tests_properties(http2_stream_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77
+    LABELS "build-target:http2_stream_hello")
+endif()
 if(TARGET http_hello AND VTR_BUILD_TESTS)
   # ... and the HTTP/1.1 server carries no HTTP/2 (no frame layer, HPACK or Huffman code).
   add_test(NAME http1_only_footprint COMMAND ${Python3_EXECUTABLE}

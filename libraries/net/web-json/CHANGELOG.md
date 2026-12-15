@@ -10,3 +10,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   parameter read from the body (415 for another media type or charset, 413 for an arena
   too small for its strings, 400 as an RFC 9457 problem with the RFC 6901 pointer of the
   first bad member).
+- The body parameter specializes `web::body_parameter` (web's trait, renamed from
+  `web::body_reader`); the router has pulled the body into the request's arena before it
+  reads, so a body is not bounded by a connection buffer, only by `limits.max_body`.

@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A router with a body route is a pulling handler (`http::pulling_handler`): the server
+  calls it after the head, and it pulls the chosen body route's body through
+  `request::streamed_body()` into the request's arena before binding (413 when the arena
+  cannot hold it; a failed body left to the server). The trait adapters specialize is
+  renamed `web::body_reader` to `web::body_parameter`, so it is not confused with the
+  servers' `body_reader` class.
+
 - An integer capture or query parameter converts through `charconv::to_integer`, the
   fetcher's Host port and the status page's integers are written with
   `charconv::format_integer`: `web` depends on `charconv`. A character type is no longer
