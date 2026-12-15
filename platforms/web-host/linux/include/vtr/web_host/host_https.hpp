@@ -10,6 +10,7 @@
 
 #include <cstdio>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vtr/random/getrandom.hpp>
 #include <vtr/web/app.hpp>
@@ -93,6 +94,13 @@ public:
     ex.spawn(watch_signals(ring, stop));
     co_await server_->serve(listener, *listener_, ex, ex, conn_pool, resp_pool, router, cfg, stats,
                             stop.token(), vtr::default_frames);
+    // With HTTP/2, what its connections held at most: the measure h2_buffers is sized by.
+    if constexpr (!std::is_same_v<Versions, web_host::h1_only>) {
+      std::printf("h2 buffers: at most %llu of %llu held\n",
+                  static_cast<unsigned long long>(server_->versions().buffers_peak()),
+                  static_cast<unsigned long long>(Versions::buffer_count));
+      std::fflush(stdout);
+    }
   }
 
 private:

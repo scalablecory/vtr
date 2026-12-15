@@ -46,6 +46,7 @@
 // with what the handler allocates, until the stream ends unless the handler takes it.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <concepts>
 #include <coroutine>
@@ -102,6 +103,7 @@ struct server_config {
 struct server_stats {
   std::uint64_t connections = 0, requests = 0, responses = 0,
                 no_buffer = 0, // connections closed for want of their two buffers
+      buffer_waits = 0,        // pauses of a connection waiting for its two buffers
       refused_no_buffer = 0,   // streams refused: no request buffer, or max_request_buffers
       too_large = 0,           // answered 431 (fields over the limits, or the arena full)
       no_arena = 0,            // answered 503: the arena source had no arena

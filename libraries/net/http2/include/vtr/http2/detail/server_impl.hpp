@@ -94,8 +94,20 @@ server_connection<Stream, Timers, Handler, Storage, Arenas>::run(io::cancel_toke
     s_->close();
     co_return;
   }
-  in_ = conn_pool_->try_acquire();
-  out_ = conn_pool_->try_acquire();
+  // Its two buffers. A dry pool is back-pressure, not a failure: the connection waits, the
+  // client's preface left in the transport, trying again every accept_backoff until
+  // idle_timeout or `stop`, then closes (counted in no_buffer). It holds both or neither
+  // while it waits, so waiting connections cannot split the last buffers between them.
+  const time::instant give_up = t_->now() + cfg_->idle_timeout;
+  for (;;) {
+    in_ = conn_pool_->try_acquire();
+    out_ = conn_pool_->try_acquire();
+    if (!out_.empty() || stop.requested() || t_->now() >= give_up)
+      break;
+    in_.reset();
+    ++stats_->buffer_waits;
+    co_await io::pause_until(*t_, std::min(t_->now() + cfg_->accept_backoff, give_up), stop);
+  }
   if (in_.empty() || out_.empty() || in_.capacity() < pcfg_.max_frame_size + frame_header_size ||
       out_.capacity() < response_room + 64) {
     ++stats_->no_buffer;

@@ -91,6 +91,25 @@ def check_curl(host, port, checks, cafile, pin, log):
     return None
 
 
+def h2_load(host, port, cafile, pin, timeout=20):
+    """curl over HTTP/2: eight GETs of / multiplexed on one connection, then three POSTs
+    with a 2,000-octet body to / on another (answered whatever the table says, but each
+    body is gathered first). A problem string, or None."""
+    base = ['curl', '-sS', '--http2', '--tlsv1.3', '--cacert', cafile, '--pinnedpubkey', pin,
+            '--max-time', str(timeout), '-w', '%{http_code} %{http_version}\n']
+    url = 'https://%s:%d/' % (host, port)
+    runs = [('GET', base + ['--parallel'] + ['-o', os.devnull, url] * 8, 8),
+            ('POST', base + ['--data-binary', 'x' * 2000] + ['-o', os.devnull, url] * 3, 3)]
+    for method, cmd, count in runs:
+        run = subprocess.run(cmd, capture_output=True, text=True)
+        lines = run.stdout.split()
+        answered = list(zip(lines[0::2], lines[1::2]))
+        if (run.returncode != 0 or len(answered) != count or
+                any(code == '000' or version != '2' for code, version in answered)):
+            return 'curl HTTP/2 %s x%d: %r %r' % (method, count, run.stdout, run.stderr.strip())
+    return None
+
+
 def check_cert_route(fingerprint, pin, get):
     """GET /cert (GET(path) gives (status, body, ...)): a problem string, or None."""
     got = get('/cert')

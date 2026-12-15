@@ -329,6 +329,11 @@ TEST_CASE("hello-web https twin: one table answers on HTTP, HTTPS/1.1 and HTTPS/
   CHECK_EQ(h2[1].body, "ship"sv);
   CHECK_EQ(h2[2].code, 404);
   CHECK_EQ(h2[3].code, 404);
+  // What the HTTP/2 connection held at most (four streams, no bodies): its input and
+  // output frames, the floor web_host::h2_buffers_per_connection is sized above.
+  REQUIRE(host.env.h2_buffers != nullptr);
+  CHECK_EQ(host.env.h2_buffers->high_water_live, 2 * web_host::h2_buffer_size);
+  CHECK(2 <= web_host::h2_buffers_per_connection);
   // One router behind both ports and both versions: its refusals count all of them.
   CHECK_EQ(host.env.router->not_found, 1u);
   CHECK_EQ(host.env.server->requests, 5u); // HTTP/1.1's, over either scheme

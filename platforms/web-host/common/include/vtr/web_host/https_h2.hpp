@@ -6,11 +6,12 @@
 //
 // Memory, all inside the https_server (static on the images): the HTTP/2 connections' frame
 // buffers and request bodies come from a pool of their own (`h2_buffers` of a frame each,
-// SETTINGS_MAX_FRAME_SIZE plus its header: the hosts' HTTP/1.1 buffers are smaller); a
-// connection that finds none is closed (http2's `no_buffer`), a body that finds none is
-// refused (REFUSED_STREAM, retryable). Responses take the host's response pool, as
-// HTTP/1.1's. Each connection's coroutine frame, its connection storage (h2_storage:
-// h2_streams streams) inside, comes from the default pool.
+// SETTINGS_MAX_FRAME_SIZE plus its header: the hosts' HTTP/1.1 buffers are smaller), sized
+// for `h2_connections` connections each holding all it may. A dry pool is back-pressure:
+// a connection that finds no pair waits for one (http2's `buffer_waits`) up to the idle
+// timeout, and a body that finds none is refused (REFUSED_STREAM, retryable). Responses
+// take the host's response pool, as HTTP/1.1's. Each connection's coroutine frame, its connection
+// storage (h2_storage: h2_streams streams) inside, comes from the default pool.
 #pragma once
 
 #include <cstddef>
@@ -45,8 +46,14 @@ using h2_storage = http2::connection_storage<h2_streams>;
 inline constexpr std::uint32_t h2_request_buffers = 2;
 // A frame of SETTINGS_MAX_FRAME_SIZE's initial value and its 9-octet header (RFC 9113 4.1).
 inline constexpr std::size_t h2_buffer_size = 16384 + 9;
-// The HTTP/2 buffers: two per TLS slot, and room for some bodies.
-inline constexpr std::size_t h2_buffers = 2 * max_https_connections + 16;
+// HTTP/2 connections served at once with every buffer they may hold; more wait for buffers
+// (the header comment). A browser or curl opens one per origin, multiplexing its requests.
+inline constexpr std::size_t h2_connections = 4;
+// The most one connection holds: its input and output frames, and a body for each of
+// h2_request_buffers streams (http2's README, "Limits"). hello-web's
+// tests/hello_linux_test.py bounds curl's measure by it: change both.
+inline constexpr std::size_t h2_buffers_per_connection = 2 + h2_request_buffers;
+inline constexpr std::size_t h2_buffers = h2_connections * h2_buffers_per_connection;
 
 // HTTP/1.1 and HTTP/2 over TLS (tls_versions<true>): https_server's `Versions`.
 struct h1_h2 {
@@ -73,6 +80,13 @@ struct h1_h2 {
                                                handler, cfg, stats, stop);
   }
 
+  static constexpr std::uint64_t buffer_count = h2_buffers;
+
+  // The most buffers the HTTP/2 connections held at once, of h2_buffers.
+  [[nodiscard]] std::uint64_t buffers_peak() const noexcept {
+    return buffers.stats().high_water_live / h2_buffer_size;
+  }
+
   // The counters, as `h2.*`.
   template <class Emit>
   void report(Emit&& emit) const {
@@ -81,7 +95,9 @@ struct h1_h2 {
                                     {"responses", stats.responses},
                                     {"handler_failures", stats.handler_failures},
                                     {"refused_no_slot", stats.refused_no_slot},
-                                    {"no_buffer", stats.no_buffer}};
+                                    {"no_buffer", stats.no_buffer},
+                                    {"buffer_waits", stats.buffer_waits},
+                                    {"buffers_peak", buffers_peak()}};
     emit("h2", std::span<const telemetry::counter>(c));
   }
 

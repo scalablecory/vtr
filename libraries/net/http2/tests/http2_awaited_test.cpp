@@ -1,5 +1,5 @@
 // The HTTP/2 server's awaited handler kind and its per-stream failure boundary (server.hpp's
-// header comment; decisions 0102, 0108 item 16, 0096 item 19), and the config's
+// header comment; decisions 0102, 0108 item 16, 0096 item 19), and a handler's
 // always_fields (0108 item 17), over simulated streams with a virtual clock: handlers that
 // run at once on one connection, at most one per open stream; a throw answered 500 or by
 // failure_response; a reset stream's handler stopped and its response dropped; the server's

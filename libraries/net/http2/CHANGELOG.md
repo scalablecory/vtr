@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A connection that finds the pool dry waits for its two buffers (back-pressure, counted
+  in `server_stats::buffer_waits`) until `idle_timeout`, instead of closing at once.
 - The server takes http's awaited handler kind (decisions 0102, 0108 item 16): each
   stream's handler a child task with its frame from the default pool, at most
   SETTINGS_MAX_CONCURRENT_STREAMS at once, stopped on RST_STREAM, the connection's end
