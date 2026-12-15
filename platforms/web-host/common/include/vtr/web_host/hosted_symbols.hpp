@@ -22,7 +22,9 @@ namespace vtr::web_host {
 // The Linux and simulated hosts' symbol_source (web::error_page's Symbols there).
 struct hosted_symbols {
   // The function holding the return address `pc`, demangled into `out` (cut to its size),
-  // and pc's offset in it; empty when no exported symbol holds it.
+  // and pc's offset in it; empty when no exported symbol holds it. A name the demangler
+  // refuses is copied as it is (Clang 20's `Tk` constrained-parameter mangling, which GCC
+  // 14's libstdc++ does not know: `vtr::raise<K>` built by Clang shows mangled).
   static std::string_view function_at(std::uintptr_t pc, std::span<char> out,
                                       std::uintptr_t& out_offset) noexcept {
     Dl_info info{};

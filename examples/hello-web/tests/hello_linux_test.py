@@ -74,11 +74,16 @@ def get(port, path, tls=None):
 
 # What hello_web's error page holds for each failing route: the exception, and its trace
 # naming the throw and the handler (the process exports its symbols). /fail raises a
-# vtr::failure; /fail/plain throws the application's own exception, traced as well.
+# vtr::failure; /fail/plain throws the application's own exception, traced as well. A part
+# that is a tuple is met by any of its forms: the raise is demangled when built by GCC 14,
+# but shown mangled when built by Clang 20, whose constrained-parameter mangling (`Tk`) the
+# toolchain's demangler (GCC 14's libstdc++) refuses, and the page then shows the symbol
+# as it is.
+RAISE_FRAME = ('vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x',
+               '_ZN3vtr5raiseITkNS_12failure_kindENS_14state_conflictEEEvNS_4errcE+0x')
 FAIL_PAGES = [
     ('/fail', ('<title>500 Internal Server Error</title>', 'exception: vtr::state_conflict',
-               'what: closed', 'vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x',
-               ' fail()+0x')),
+               'what: closed', RAISE_FRAME, ' fail()+0x')),
     ('/fail/plain', ('<title>500 Internal Server Error</title>', 'exception: oops',
                      'trace (the throw first):\n  #0 0x', ' fail_plain()+0x')),
 ]
@@ -94,7 +99,8 @@ def check_fail(error_page):
             return 'GET %s: %r, wanted 500' % (path, status)
         if error_page:
             for part in parts:
-                if part not in body:
+                forms = part if isinstance(part, tuple) else (part,)
+                if not any(form in body for form in forms):
                     return 'GET %s: the page lacks %r:\n%s' % (path, part, body)
         elif body:
             return 'GET %s: a body %r without the error page' % (path, body[:200])
