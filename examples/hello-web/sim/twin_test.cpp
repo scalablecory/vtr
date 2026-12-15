@@ -204,8 +204,8 @@ TEST_CASE("hello-web twin: /fail is the error page with the failure and its name
   CHECK_EQ(t.env.router->failures, 1u);
 }
 
-TEST_CASE("hello-web twin: /fail/plain shows the application's exception, escaped, as text "
-          "when asked") {
+TEST_CASE("hello-web twin: /fail/plain shows the application's exception, escaped, and the "
+          "trace of its throw, as text when asked") {
   twin t;
   std::string text;
   REQUIRE(t.sim.run(converse(t.sim.hosts[3]->net, t.client_pool,
@@ -217,7 +217,9 @@ TEST_CASE("hello-web twin: /fail/plain shows the application's exception, escape
   CHECK(text.find("Content-Type: text/plain; charset=utf-8\r\n") != std::string::npos);
   CHECK(text.find("exception: oops\n") != std::string::npos);
   CHECK(text.find("what: <oops> & \"why\"\n") != std::string::npos);
-  CHECK(text.find("trace: none") != std::string::npos);
+  // The application's own throw, by name: the handler that threw it is the first frame.
+  CHECK(text.find("trace (the throw first):\n  #0 0x") != std::string::npos);
+  CHECK(text.find(" fail_plain()+0x") != std::string::npos);
   std::string html;
   REQUIRE(t.sim.run(converse(t.sim.hosts[3]->net, t.client_pool,
                              "GET /fail/plain HTTP/1.1\r\nHost: hello\r\nConnection: close\r\n\r\n",

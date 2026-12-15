@@ -4,12 +4,14 @@
   footprint.py report BINARY...                  section sizes per binary
   footprint.py check BINARY [--forbid REGEX]... [--require REGEX]... [--no-init-array]
                      [--atomics-only-in REGEX]... [--max-size REGEX=BYTES]...
-                     [--alias NAME=TARGET]...
+                     [--alias NAME=TARGET]... [--no-larger REGEX REFERENCE]...
                                                  symbol checks, atomic instructions only in
                                                  the named functions, the summed size of
-                                                 the symbols a REGEX matches at most BYTES,
-                                                 and NAME at TARGET's address (a weak alias
-                                                 nothing replaced); exits 1 on violation
+                                                 the symbols a REGEX matches at most BYTES
+                                                 or at most REFERENCE's (a copy of their
+                                                 body), and NAME at TARGET's address (a
+                                                 weak alias nothing replaced); exits 1 on
+                                                 violation (BINARY may be an object file)
   footprint.py diff A B                          symbols present in one binary only
   footprint.py consumer BINARY --component C --manifest M
                                                  a library's minimal consumer (its example)
@@ -117,6 +119,25 @@ def size_violations(syms, limits):
     return out
 
 
+def larger_violations(syms, pairs):
+    """Messages for each (REGEX, REFERENCE) pair whose matching symbols take more bytes in
+    all than the symbols REFERENCE matches (code grown past a copy of its body kept as the
+    reference), or where either matches no symbol (a vacuous check)."""
+    out = []
+    for pattern, reference in pairs:
+        rx, ref = re.compile(pattern), re.compile(reference)
+        hits = [(n, s) for n, s in syms if rx.search(n)]
+        refs = [(n, s) for n, s in syms if ref.search(n)]
+        if not hits or not refs:
+            out.append('no symbol matching %r or %r (check is vacuous)' % (pattern, reference))
+            continue
+        total, budget = sum(s for _, s in hits), sum(s for _, s in refs)
+        if total > budget:
+            out.append('symbols matching %r take %d bytes, more than the %d of %r: %s' %
+                       (pattern, total, budget, reference, ', '.join(n for n, _ in hits[:3])))
+    return out
+
+
 def parse_addresses(listing):
     """{name: address} of `nm` output (address, type, name); an undefined symbol (no
     address) is left out."""
@@ -143,9 +164,14 @@ def alias_violations(addresses, aliases):
     return out
 
 
-def check(binary, forbid, require, no_init_array, atomics_only_in=(), max_size=(), alias=()):
+def check(binary, forbid, require, no_init_array, atomics_only_in=(), max_size=(), alias=(),
+          no_larger=()):
     syms = symbols(binary)
     bad = 0
+    if no_larger:
+        for message in larger_violations(sized_symbols(binary), no_larger):
+            bad += 1
+            print('footprint: %s: %s' % (binary, message))
     if alias:
         listing = subprocess.run([NM, '--defined-only', binary], capture_output=True, text=True,
                                  check=True).stdout
@@ -261,6 +287,10 @@ def main():
                    help='the symbols matching REGEX take at most BYTES in all')
     c.add_argument('--alias', action='append', default=[], metavar='NAME=TARGET',
                    help='NAME is defined at the address of TARGET (an unreplaced weak alias)')
+    c.add_argument('--no-larger', action='append', default=[], nargs=2,
+                   metavar=('REGEX', 'REFERENCE'),
+                   help='the symbols matching REGEX take no more bytes than those matching '
+                        'REFERENCE')
     d = sub.add_parser('diff')
     d.add_argument('a')
     d.add_argument('b')
@@ -278,7 +308,7 @@ def main():
         return 0
     if args.cmd == 'check':
         return check(args.binary, args.forbid, args.require, args.no_init_array,
-                     args.atomics_only_in, args.max_size, args.alias)
+                     args.atomics_only_in, args.max_size, args.alias, args.no_larger)
     diff(args.a, args.b)
     return 0
 

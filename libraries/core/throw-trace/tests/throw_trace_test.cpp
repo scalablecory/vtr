@@ -1,6 +1,8 @@
-// throw-trace: what a raise records, which record a catch finds, and when it finds none.
+// throw-trace: what a throw records, which record a catch finds, and when it finds none.
 #include <cstdint>
 #include <exception>
+#include <stdexcept>
+#include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/throw_trace/trace.hpp>
@@ -9,13 +11,7 @@ namespace trace = vtr::throw_trace;
 
 namespace {
 
-enum class demo_error : std::uint16_t { stuck = 7, gone = 9 };
-const char* describe_demo(std::uint16_t detail) noexcept { return detail == 7 ? "stuck" : "gone"; }
-constexpr vtr::error_domain demo_domain{"demo", describe_demo};
-constexpr const vtr::error_domain& domain_of(demo_error) noexcept { return demo_domain; }
-constexpr vtr::errc to_errc(demo_error) noexcept { return vtr::errc::io_failure; }
-
-// The functions a raise passes through, each a frame of its own, through volatile
+// The functions a throw passes through, each a frame of its own, through volatile
 // pointers so no call is inlined or proved to throw (.claude/rules/tests.md).
 [[gnu::noinline]] void inner() { vtr::raise<vtr::state_conflict>(vtr::errc::closed); }
 void (*volatile inner_fn)() = inner;
@@ -24,9 +20,6 @@ void (*volatile inner_fn)() = inner;
   asm volatile(""); // keeps the call from being a tail call
 }
 void (*volatile outer_fn)() = outer;
-
-[[gnu::noinline]] void raise_domain(demo_error e) { vtr::raise<vtr::io_failure>(e); }
-void (*volatile raise_domain_fn)(demo_error) = raise_domain;
 
 // Recurses `depth` frames, then raises.
 [[gnu::noinline]] int deep(int depth) {
@@ -42,11 +35,59 @@ struct plain_error : std::exception {
 [[gnu::noinline]] void throw_plain() { throw plain_error{}; }
 void (*volatile throw_plain_fn)() = throw_plain;
 
+// The standard library's own throw: std::out_of_range from inside vector::at.
+[[gnu::noinline]] int call_at(const std::vector<int>& v) {
+  const int got = v.at(3);
+  asm volatile("");
+  return got;
+}
+int (*volatile call_at_fn)(const std::vector<int>&) = call_at;
+
+// A type whose std::exception base is not at its start, so a catch of that base holds
+// an address other than the thrown object's (a polymorphic first base: the primary one).
+struct payload {
+  payload() = default;
+  payload(const payload&) = default;
+  payload& operator=(const payload&) = default;
+  virtual ~payload() = default;
+  std::uint64_t words[2] = {1, 2};
+};
+struct offset_error : payload, std::exception {
+  const char* what() const noexcept override { return "offset"; }
+};
+[[gnu::noinline]] void throw_offset() { throw offset_error{}; }
+void (*volatile throw_offset_fn)() = throw_offset;
+
+// Rethrows what its caller is handling, from a frame of its own.
+[[gnu::noinline]] void rethrow_current() { throw; }
+void (*volatile rethrow_current_fn)() = rethrow_current;
+[[gnu::noinline]] void rethrow_held(std::exception_ptr held) { std::rethrow_exception(held); }
+void (*volatile rethrow_held_fn)(std::exception_ptr) = rethrow_held;
+
+// Catches inner's raise and throws another object in its place.
+[[gnu::noinline]] void translate() {
+  try {
+    inner_fn();
+  } catch (const vtr::state_conflict&) {
+    throw plain_error{};
+  }
+}
+void (*volatile translate_fn)() = translate;
+
 // Whether `pc` (a return address) lies in the `size` bytes after `fn`'s entry.
 template <class F>
 bool within(std::uintptr_t pc, F* fn, std::uintptr_t size = 256) {
   const auto start = reinterpret_cast<std::uintptr_t>(fn);
   return pc > start && pc <= start + size;
+}
+
+// Whether any of the record's frames lies in `fn`.
+template <class F>
+bool passes(const trace::record& r, F* fn) {
+  for (std::uint8_t i = 0; i < r.count; ++i)
+    if (within(r.frames[i], fn))
+      return true;
+  return false;
 }
 
 } // namespace
@@ -59,9 +100,7 @@ TEST_CASE("throw-trace: a raise records the throw site's frames, raise's own fir
     caught = true;
     const auto r = trace::find(e);
     REQUIRE(r.has_value());
-    CHECK(*r->kind == typeid(vtr::state_conflict));
-    CHECK(r->code == vtr::errc::closed);
-    CHECK(r->domain == nullptr);
+    CHECK(r->object == &e);
     REQUIRE(r->count >= 3);
     CHECK(within(r->frames[0], &vtr::raise<vtr::state_conflict>));
     CHECK(within(r->frames[1], &inner));
@@ -71,15 +110,39 @@ TEST_CASE("throw-trace: a raise records the throw site's frames, raise's own fir
   CHECK(caught);
 }
 
-TEST_CASE("throw-trace: a library's code is recorded with its domain and detail") {
+TEST_CASE("throw-trace: an application's own throw is recorded, the throwing function first") {
   try {
-    raise_domain_fn(demo_error::gone);
-  } catch (const vtr::io_failure& e) {
+    throw_plain_fn();
+  } catch (const std::exception& e) {
     const auto r = trace::find(e);
     REQUIRE(r.has_value());
-    CHECK(r->domain == &demo_domain);
-    CHECK_EQ(r->detail, 9u);
-    CHECK(within(r->frames[1], &raise_domain));
+    REQUIRE(r->count >= 1);
+    CHECK(within(r->frames[0], &throw_plain));
+  }
+}
+
+TEST_CASE("throw-trace: the standard library's throw from vector::at is recorded") {
+  const std::vector<int> empty;
+  bool caught = false;
+  try {
+    (void)call_at_fn(empty);
+  } catch (const std::out_of_range& e) {
+    caught = true;
+    const auto r = trace::find(e);
+    REQUIRE(r.has_value());
+    CHECK(passes(*r, &call_at));
+  }
+  CHECK(caught);
+}
+
+TEST_CASE("throw-trace: a catch of a base at another address finds the thrown object's record") {
+  try {
+    throw_offset_fn();
+  } catch (const std::exception& e) {
+    REQUIRE(static_cast<const void*>(&e) != dynamic_cast<const void*>(&e));
+    const auto r = trace::find(e);
+    REQUIRE(r.has_value());
+    CHECK(within(r->frames[0], &throw_offset));
   }
 }
 
@@ -96,87 +159,116 @@ TEST_CASE("throw-trace: a stack deeper than max_frames keeps the innermost frame
   }
 }
 
-TEST_CASE("throw-trace: find takes the newest record of the same raise, not another's") {
+TEST_CASE("throw-trace: an exception rethrown by throw; shows where it was first thrown") {
+  bool caught = false;
   try {
-    raise_domain_fn(demo_error::stuck);
-  } catch (const vtr::failure&) {
+    try {
+      outer_fn();
+    } catch (const vtr::state_conflict&) {
+      rethrow_current_fn();
+    }
+  } catch (const vtr::state_conflict& e) {
+    caught = true;
+    const auto r = trace::find(e);
+    REQUIRE(r.has_value());
+    CHECK(within(r->frames[1], &inner));
+    CHECK(!passes(*r, &rethrow_current));
   }
+  CHECK(caught);
+}
+
+TEST_CASE("throw-trace: a copied exception_ptr rethrown shows where it was first thrown") {
+  std::exception_ptr held;
   try {
     outer_fn();
-  } catch (const vtr::failure&) {
+  } catch (const vtr::state_conflict&) {
+    held = std::current_exception();
   }
+  const std::exception_ptr copy = held; // NOLINT(performance-unnecessary-copy-initialization)
+  bool caught = false;
   try {
-    raise_domain_fn(demo_error::gone);
-  } catch (const vtr::io_failure& e) {
+    rethrow_held_fn(copy);
+  } catch (const vtr::state_conflict& e) {
+    caught = true;
     const auto r = trace::find(e);
     REQUIRE(r.has_value());
-    CHECK_EQ(r->detail, 9u); // not the earlier `stuck`, though its kind and errc are the same
-    CHECK(within(r->frames[1], &raise_domain));
+    CHECK(within(r->frames[1], &inner));
+    CHECK(!passes(*r, &rethrow_held));
+  }
+  CHECK(caught);
+}
+
+TEST_CASE("throw-trace: an exception caught and replaced by another object shows the "
+          "replacement's throw") {
+  try {
+    translate_fn();
+  } catch (const plain_error& e) {
+    const auto r = trace::find(e);
+    REQUIRE(r.has_value());
+    CHECK(within(r->frames[0], &translate));
+    CHECK(!passes(*r, &inner));
   }
 }
 
-[[gnu::noinline]] void raise_exists() { vtr::raise<vtr::state_conflict>(vtr::errc::exists); }
-void (*volatile raise_exists_fn)() = raise_exists;
-
-TEST_CASE("throw-trace: find skips a newer record of the same kind with another code or detail") {
+TEST_CASE("throw-trace: find answers the caught exception's record after a newer throw") {
   try {
-    outer_fn(); // state_conflict, closed
+    outer_fn();
   } catch (const vtr::state_conflict& e) {
     try {
-      raise_exists_fn(); // state_conflict too, exists: raised and caught inside
-    } catch (const vtr::failure&) {
+      throw_plain_fn(); // thrown and caught while e is alive: a newer record
+    } catch (const std::exception&) {
     }
     const auto r = trace::find(e);
     REQUIRE(r.has_value());
-    CHECK(r->code == vtr::errc::closed);
     CHECK(within(r->frames[1], &inner));
   }
-  try {
-    raise_domain_fn(demo_error::gone);
-  } catch (const vtr::io_failure& e) {
-    try {
-      raise_domain_fn(demo_error::stuck); // the same kind, errc and domain; another detail
-    } catch (const vtr::failure&) {
-    }
-    const auto r = trace::find(e);
-    REQUIRE(r.has_value());
-    CHECK_EQ(r->detail, 9u);
-  }
 }
 
-TEST_CASE("throw-trace: a record overwritten by slots later raises is not found") {
-  try {
-    raise_domain_fn(demo_error::stuck);
-  } catch (const vtr::io_failure& first) {
-    const vtr::io_failure kept = first;
-    for (std::size_t i = 0; i < trace::slots; ++i) {
-      try {
-        outer_fn();
-      } catch (const vtr::failure&) {
-      }
-    }
-    CHECK(!trace::find(kept).has_value());
-  }
-}
-
-TEST_CASE("throw-trace: an exception not raised through vtr::raise has no record") {
-  const std::uint32_t before = trace::counters().raised;
+TEST_CASE("throw-trace: an exception made by make_exception_ptr was never thrown: no record") {
+  const void* earlier = nullptr;
   try {
     throw_plain_fn();
-  } catch (const std::exception& e) {
+  } catch (const plain_error& e) {
+    earlier = &e;
+  }
+  // Freed at the end of the catch; glibc's malloc gives its address to the next one of its
+  // size, so the earlier throw's record is at the made one's address (ASan's quarantine
+  // does not reuse it: there the case shows only that the made one has none).
+  const std::exception_ptr made = std::make_exception_ptr(plain_error{});
+  try {
+    std::rethrow_exception(made);
+  } catch (const plain_error& e) {
+    (void)earlier;
     CHECK(!trace::find(e).has_value());
   }
-  CHECK_EQ(trace::counters().raised, before);
 }
 
-TEST_CASE("throw-trace: every raise is counted") {
-  const std::uint32_t before = trace::counters().raised;
+TEST_CASE("throw-trace: a record overwritten by slots later throws is not found") {
+  try {
+    outer_fn();
+  } catch (const vtr::state_conflict& first) {
+    for (std::size_t i = 0; i < trace::slots; ++i) {
+      try {
+        throw_plain_fn();
+      } catch (const std::exception&) {
+      }
+    }
+    CHECK(!trace::find(first).has_value());
+  }
+}
+
+TEST_CASE("throw-trace: every throw is counted") {
+  const std::uint32_t before = trace::counters().thrown;
   for (int i = 0; i < 3; ++i) {
     try {
       outer_fn();
     } catch (const vtr::failure&) {
     }
   }
-  CHECK_EQ(trace::counters().raised, before + 3);
+  try {
+    throw_plain_fn();
+  } catch (const std::exception&) {
+  }
+  CHECK_EQ(trace::counters().thrown, before + 4);
   CHECK_EQ(trace::counters().torn, 0u);
 }

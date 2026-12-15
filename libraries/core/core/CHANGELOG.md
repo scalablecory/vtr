@@ -4,8 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- `vtr::raise` calls `vtr_failure_raised` (a weak function, undefined unless throw-trace
-  is linked; decision 0105) just before it throws, so a trace can be captured at the raise.
+- `vtr::raise` is the throw and nothing else: the weak `vtr_failure_raised` observer it
+  briefly called is gone (throw-trace captures in the runtime's `__cxa_throw` instead,
+  decision 0105). `core_raise_footprint` holds each instantiation to a copy of its throw.
 
 - `vtr/core/failure.hpp` (decision 0096 items 9 to 11): `vtr::errc` (the I/O codes,
   moved from async-io, which keeps `io::error` as its alias, plus `malformed`,

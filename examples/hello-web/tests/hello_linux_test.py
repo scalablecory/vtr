@@ -7,8 +7,9 @@ hello_web_https_linux), in an unprivileged network namespace so its ports are it
    Date field (an IMF-fixdate within a minute of now: the host's realtime clock);
 3. with --https CA: the same three, Date included, over HTTPS on 8443 (TLS 1.3, the chain verified to the
    root in CA for vtr.local), from the same table;
-4. GET /fail is 500: hello_web's error page (the failure and its trace by function name),
-   hello_web_https's bare 500 (it does not opt in); then GET / is still served;
+4. GET /fail and /fail/plain are 500: hello_web's error page (the exception and the trace
+   of its throw by function name), hello_web_https's bare 500 (it does not opt in); then
+   GET / is still served;
 5. SIGTERM: the process exits 0.
 
 /now is not asked: the namespace has no name server.
@@ -71,24 +72,35 @@ def get(port, path, tls=None):
         c.close()
 
 
+# What hello_web's error page holds for each failing route: the exception, and its trace
+# naming the throw and the handler (the process exports its symbols). /fail raises a
+# vtr::failure; /fail/plain throws the application's own exception, traced as well.
+FAIL_PAGES = [
+    ('/fail', ('<title>500 Internal Server Error</title>', 'exception: vtr::state_conflict',
+               'what: closed', 'vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x',
+               ' fail()+0x')),
+    ('/fail/plain', ('<title>500 Internal Server Error</title>', 'exception: oops',
+                     'trace (the throw first):\n  #0 0x', ' fail_plain()+0x')),
+]
+
+
 def check_fail(error_page):
-    """GET /fail on 8080, then GET / on a new connection: why it is wrong, or None. hello_web
-    passes web::error_page: the 500 is the page, its trace naming the raise and the handler
-    (the process exports its symbols). hello_web_https does not: a bare 500."""
-    status, body, _ = get(8080, '/fail')
-    if status != 500:
-        return 'GET /fail: %r, wanted 500' % status
-    if error_page:
-        for part in ('<title>500 Internal Server Error</title>', 'exception: vtr::state_conflict',
-                     'what: closed', 'vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x',
-                     ' fail()+0x'):
-            if part not in body:
-                return 'GET /fail: the page lacks %r:\n%s' % (part, body)
-    elif body:
-        return 'GET /fail: a body %r without the error page' % body[:200]
-    print('hello_linux: GET /fail 500 (%s)' % ('the page' if error_page else 'bare'))
-    if get(8080, '/')[0] != 200:
-        return 'GET / after /fail: not 200'
+    """GET /fail and /fail/plain on 8080, each then GET / on a new connection: why it is
+    wrong, or None. hello_web passes web::error_page: each 500 is the page (FAIL_PAGES).
+    hello_web_https does not: a bare 500."""
+    for path, parts in FAIL_PAGES:
+        status, body, _ = get(8080, path)
+        if status != 500:
+            return 'GET %s: %r, wanted 500' % (path, status)
+        if error_page:
+            for part in parts:
+                if part not in body:
+                    return 'GET %s: the page lacks %r:\n%s' % (path, part, body)
+        elif body:
+            return 'GET %s: a body %r without the error page' % (path, body[:200])
+        print('hello_linux: GET %s 500 (%s)' % (path, 'the page' if error_page else 'bare'))
+        if get(8080, '/')[0] != 200:
+            return 'GET / after %s: not 200' % path
     return None
 
 

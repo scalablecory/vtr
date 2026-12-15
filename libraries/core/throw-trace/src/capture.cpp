@@ -1,27 +1,37 @@
-// The capture (trace.hpp): `vtr_failure_raised`, the ring of records, and `find`.
+// The capture (trace.hpp): the wraps of `__cxa_throw` and `__cxa_allocate_exception`, the
+// ring of records, and `find`.
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <optional>
 #include <typeinfo>
-#include <vtr/core/failure.hpp>
 #include <vtr/throw_trace/trace.hpp>
 
 // The Itanium ABI's level I backtrace (section 1.6.2 of its unwinding interface): the
 // toolchain's libgcc when hosted, libraries/core/unwind's abi.hpp in an image. Declared
 // here by its ABI names, so this file needs neither <unwind.h> nor the in-tree header.
+//
+// `__real___cxa_throw` and `__real___cxa_allocate_exception` are the runtime's own entry
+// points, so named by the linker's `--wrap` (CMakeLists.txt, vtr::throw-trace-capture):
+// the toolchain's libsupc++ when hosted, libraries/core/cxxabi's abi.cpp in an image. The
+// destructor's type is the Itanium ABI's; 32-bit Arm's EHABI returns `void*` from it, a
+// pointer passed through unchanged either way.
+// NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the ABI's names
 extern "C" {
-struct _Unwind_Context; // NOLINT(readability-identifier-naming): the ABI's name
+struct _Unwind_Context;
 using vtr_trace_step = int (*)(_Unwind_Context*, void*);
 int _Unwind_Backtrace(vtr_trace_step step, void* argument);
 std::uintptr_t _Unwind_GetIP(_Unwind_Context* frame);
+[[noreturn]] void __real___cxa_throw(void* object, std::type_info* type, void (*destroy)(void*));
+void* __real___cxa_allocate_exception(std::size_t size) noexcept;
 }
+// NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)
 
 namespace vtr::throw_trace {
 namespace {
 
-// A record and its sequence: odd while `vtr_failure_raised` writes it, even once done.
+// A record and its sequence: odd while a wrap writes it, even once done.
 struct slot {
   std::atomic<std::uint32_t> sequence{0};
   record held;
@@ -29,9 +39,14 @@ struct slot {
 
 slot ring[slots];
 // 32-bit, so no target needs libatomic; at the wrap `find` looks at fewer records (slots
-// divides 2^32, so raise n still writes ring[n % slots]).
-std::atomic<std::uint32_t> raised{0}; // raises so far; raise n writes ring[n % slots]
+// divides 2^32, so throw n still writes ring[n % slots]).
+std::atomic<std::uint32_t> thrown{0}; // throws so far; throw n writes ring[n % slots]
 std::atomic<std::uint32_t> torn{0};
+
+// Read by `find`, so a program that calls it links the allocation wrap's other end: without
+// `--wrap=__cxa_allocate_exception` this name is undefined and the link fails, instead of
+// every `find` answering none (throw_trace_needs_capture).
+void* (*const volatile wrapped_allocation)(std::size_t) noexcept = __real___cxa_allocate_exception;
 
 // The _URC_ codes the walk answers (the ABI's values).
 constexpr int urc_no_reason = 0;
@@ -39,7 +54,7 @@ constexpr int urc_end_of_stack = 5;
 
 struct walk {
   record* into;
-  bool skipped = false; // vtr_failure_raised's own frame, the first, is not kept
+  bool skipped = false; // __wrap___cxa_throw's own frame, the first, is not kept
 };
 
 int step(_Unwind_Context* frame, void* argument) {
@@ -59,54 +74,68 @@ int step(_Unwind_Context* frame, void* argument) {
   return urc_no_reason;
 }
 
-bool same_raise(const record& r, const std::type_info& kind, const failure& f) noexcept {
-  return r.kind != nullptr && *r.kind == kind && r.code == f.code() && r.domain == f.domain() &&
-         r.detail == f.detail();
-}
-
 } // namespace
 
-std::optional<record> find(const std::exception& thrown) noexcept {
-  const auto* f = dynamic_cast<const failure*>(&thrown);
-  if (f == nullptr)
-    return std::nullopt;
-  const std::type_info& kind = typeid(thrown);
-  const std::uint32_t newest = raised.load(std::memory_order_acquire);
+std::optional<record> find(const std::exception& thrown_object) noexcept {
+  if (wrapped_allocation == nullptr)
+    return std::nullopt; // never: a volatile read, so the reference above is kept
+  // The most derived object: the address `__cxa_throw` was given, whichever base the
+  // catch names.
+  const void* object = dynamic_cast<const void*>(&thrown_object);
+  const std::uint32_t newest = thrown.load(std::memory_order_acquire);
   constexpr auto ring_size = static_cast<std::uint32_t>(slots);
   const std::uint32_t oldest = newest > ring_size ? newest - ring_size : 0;
   for (std::uint32_t n = newest; n > oldest; --n) {
     slot& s = ring[(n - 1) % slots];
     const std::uint32_t before = s.sequence.load(std::memory_order_acquire);
     if (before % 2 != 0)
-      continue; // being written: a later raise took it
+      continue; // being written: a later throw took it
     const record copy = s.held;
     std::atomic_thread_fence(std::memory_order_acquire);
     if (s.sequence.load(std::memory_order_relaxed) != before) {
       torn.fetch_add(1, std::memory_order_relaxed);
       continue;
     }
-    if (same_raise(copy, kind, *f))
+    if (copy.object == object)
       return copy;
   }
   return std::nullopt;
 }
 
 stats counters() noexcept {
-  return {raised.load(std::memory_order_relaxed), torn.load(std::memory_order_relaxed)};
+  return {thrown.load(std::memory_order_relaxed), torn.load(std::memory_order_relaxed)};
 }
 
 } // namespace vtr::throw_trace
 
-// Called by vtr::raise just before it throws (failure.hpp).
-extern "C" [[gnu::noinline]] void vtr_failure_raised(const std::type_info& kind, vtr::errc code,
-                                                     const vtr::error_domain* domain,
-                                                     std::uint16_t detail) noexcept {
+// NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the linker's names
+// Every `__cxa_throw` of a program linked with the wrap: records the stack, then throws.
+extern "C" [[noreturn, gnu::noinline]] void __wrap___cxa_throw(void* object, std::type_info* type,
+                                                               void (*destroy)(void*)) {
   using namespace vtr::throw_trace;
-  const std::uint32_t n = raised.fetch_add(1, std::memory_order_acq_rel); // claims ring[n]
+  const std::uint32_t n = thrown.fetch_add(1, std::memory_order_acq_rel); // claims ring[n]
   slot& s = ring[n % slots];
   s.sequence.fetch_add(1, std::memory_order_acq_rel); // odd: being written
-  s.held = record{&kind, code, domain, detail};
+  s.held = record{object};
   walk w{&s.held};
   (void)_Unwind_Backtrace(step, &w);
   s.sequence.fetch_add(1, std::memory_order_release); // even: whole
+  __real___cxa_throw(object, type, destroy);
 }
+
+// Every exception object's allocation: a record of an earlier object at the same address
+// (thrown, caught and freed) is forgotten, so `find` never answers it for this one (which
+// `std::make_exception_ptr` may make without a throw).
+extern "C" void* __wrap___cxa_allocate_exception(std::size_t size) noexcept {
+  using namespace vtr::throw_trace;
+  void* object = __real___cxa_allocate_exception(size);
+  for (slot& s : ring) {
+    if (s.held.object != object)
+      continue;
+    s.sequence.fetch_add(1, std::memory_order_acq_rel);
+    s.held.object = nullptr;
+    s.sequence.fetch_add(1, std::memory_order_release);
+  }
+  return object;
+}
+// NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)

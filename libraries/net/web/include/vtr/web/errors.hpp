@@ -17,11 +17,12 @@
 //
 // `basic_error_page<Symbols>` is the default: the standard 500 page, HTML or plain text by
 // the request's Accept, with the exception's dynamic type, its code and domain (a
-// vtr::failure), its what(), and the stack trace of its raise (throw-trace), each frame
+// vtr::failure), its what(), and the stack trace of its throw (throw-trace), each frame
 // named by `Symbols`. Every text from the exception or the request is HTML-escaped. Each
 // web host names its own as `web::error_page`; an application opts in by passing one
 // among its state (`web::run<Api>(state, web::error_page{})`), and never by default: a
-// page with a server's internals must not reach every client.
+// page with a server's internals must not reach every client. A program that passes it is
+// linked with throw-trace's capture (`vtr_app(... TRACES)`), or its link fails.
 #pragma once
 
 #include <concepts>

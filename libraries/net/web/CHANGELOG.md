@@ -6,8 +6,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Error handlers (decision 0105): a state object satisfying `web::error_handler` answers a
   handler's failure through http's `failure_response`; `basic_error_page<Symbols>` is the
-  standard 500 page with the exception and the trace of its raise (throw-trace), HTML or
-  text by Accept, escaped. Opt-in; a table without one links none of it.
+  standard 500 page with the exception and the trace of its throw (throw-trace, any
+  exception thrown), HTML or text by Accept, escaped. Opt-in; a table without one links
+  none of it, and a program that passes it links throw-trace's capture.
 
 - First version: the routing core (decision 0101). Route tables are types (routes,
   nested groups, controllers; function, member-function and captureless-lambda

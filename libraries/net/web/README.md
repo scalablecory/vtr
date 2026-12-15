@@ -37,7 +37,8 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
 - Error handlers (decision 0105): a state object that is a `web::error_handler` answers a
   handler's failure in place of the bare 500; the default, `basic_error_page`, is the
   standard 500 page (HTML or text by Accept, escaped) with the exception and the stack
-  trace of its raise (throw-trace). Opt-in: without one nothing of it is linked.
+  trace of its throw (throw-trace). Opt-in: without one nothing of it is linked; a program
+  that passes one links throw-trace's capture (`vtr_app(... TRACES)`), or fails to link.
 - Fetching from another web server by name, for a coroutine handler: resolve, connect,
   one request on a fresh `http` client, the status, Date field and body in the arena, and
   every way it ends a `fetch_status` value.
@@ -184,7 +185,7 @@ no suspension between), after the router records its route, so `on_failure` name
 though other requests ran meanwhile; the server answers 500 before the head. A router
 whose state holds an error handler (`errors.hpp`, decision 0105) has `failure_response`,
 which `http` calls after `on_failure` with the response emptied: the handler writes the
-500 (`web::error_page`, the default, shows the exception and the trace of its raise; an
+500 (`web::error_page`, the default, shows the exception and the trace of its throw; an
 application's own may log or answer JSON). It is opt-in: without one the 500 is bare and
 nothing of the exception reaches the client. A body larger than the response buffer is 500. `basic_fetcher::get` throws nothing of its
 own: every failure of the lookup, connection or response is a `fetch_status` (item 4.1,
@@ -292,9 +293,9 @@ is no conversion boundary in this component.
   clock, a served `OPTIONS *` and 501 (10 cases).
 - `web_error_test`: error handlers through `http`'s boundary: the default page's kind,
   code, domain, escaped what() and named trace as HTML, plain text by Accept, a
-  std::exception and a non-std throw, a line cut at its room, a trace cut at the record's
-  size, a coroutine handler's failure, an application's own handler, a router without one
-  (9 cases).
+  std::exception with the trace of its throw, one never thrown (no trace), a non-std
+  throw, a line cut at its room, a trace cut at the record's size, a coroutine handler's
+  failure, an application's own handler, a router without one (10 cases).
 - `web_refused_0` to `web_refused_15`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic.
 - `web_match_fuzz`: the router against a reference matcher on 21 routes (an `accepts`
@@ -302,8 +303,8 @@ is no conversion boundary in this component.
   refusal. 300 s, 13.1 million runs, clean, on the 17-route table.
 - `web_footprint`, `web_footprint_unused`, `web_footprint_absent`: the example links
   nothing outside web's closure, no predicate code when the table has none, none of the
-  awaited path when it has no coroutine route, none of the error page or throw-trace's
-  capture when its state has no error handler, and no static
+  awaited path when it has no coroutine route, none of the error page or throw-trace (no
+  wrap of the runtime's throw) when its state has no error handler, and no static
   initializer of its own; `http`'s example holds nothing of web.
 - `web_bench_smoke` checks the generated and hand-written dispatchers agree on every
   request.

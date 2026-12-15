@@ -5,7 +5,7 @@
   "to": "  if (!w.skipped && false) {\n    w.skipped = true;\n    return urc_no_reason;\n  }",
   "test": "throw_trace_test",
   "filter": "raise's own first",
-  "why": "vtr_failure_raised's own frame is kept: the trace does not start at the raise"
+  "why": "__wrap___cxa_throw's own frame is kept: the trace does not start at the throw"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
@@ -25,37 +25,61 @@
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
-  "from": "r.code == f.code() && r.domain == f.domain() &&",
-  "to": "r.domain == f.domain() &&",
+  "from": "  s.held = record{object};",
+  "to": "  s.held = record{};",
   "test": "throw_trace_test",
-  "filter": "another code or detail",
-  "why": "a record of the same kind with another code is taken for the caught failure's"
+  "filter": "application's own throw",
+  "why": "a record does not hold the thrown object, so no catch finds it"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
-  "from": "         r.detail == f.detail();",
-  "to": "         true;",
+  "from": "    if (copy.object == object)",
+  "to": "    if (copy.object != nullptr)",
   "test": "throw_trace_test",
-  "filter": "another code or detail",
-  "why": "a record of the same kind and errc with another library detail is taken for the caught failure's"
+  "filter": "after a newer throw",
+  "why": "find answers the newest record, not the caught exception's"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "  const void* object = dynamic_cast<const void*>(&thrown_object);",
+  "to": "  const void* object = static_cast<const void*>(&thrown_object);",
+  "test": "throw_trace_test",
+  "filter": "a base at another address",
+  "why": "a catch of a base not at the object's start looks up the base's address and finds nothing"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "    if (s.held.object != object)\n      continue;",
+  "to": "    if (s.held.object != object || true)\n      continue;",
+  "test": "throw_trace_test",
+  "filter": "make_exception_ptr",
+  "preset": "linux-gcc",
+  "why": "an exception made at a freed one's address is answered with the freed one's record (glibc reuses the address; ASan's quarantine does not, so linux-gcc)"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "void* (*const volatile wrapped_allocation)(std::size_t) noexcept = __real___cxa_allocate_exception;",
+  "to": "void* (*const volatile wrapped_allocation)(std::size_t) noexcept = nullptr;",
+  "test": "throw_trace_needs_capture",
+  "why": "a program that calls find without the capture links, and every find answers none"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "  if (wrapped_allocation == nullptr)\n    return std::nullopt;",
+  "to": "  if (wrapped_allocation == nullptr && false)\n    return std::nullopt;",
+  "test": "throw_trace_test",
+  "filter": "throw-trace",
+  "expect": "survives",
+  "why": "defensive: the pointer is the wrapped allocator and never null; the read is there so the reference is kept (throw_trace_needs_capture kills its removal)"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
   "from": "  const std::uint32_t oldest = newest > ring_size ? newest - ring_size : 0;",
   "to": "  const std::uint32_t oldest = newest > ring_size + 100000 ? newest - ring_size : 0;",
   "test": "throw_trace_test",
-  "filter": "overwritten by slots later raises",
+  "filter": "overwritten by slots later throws",
   "expect": "survives",
   "why": "equivalent but for time: past the ring's size the walk revisits the same slots (n % slots) in the same order, so it finds the same record or none; the bound only stops the walk after one lap"
- },
- {
-  "file": "libraries/core/throw-trace/src/capture.cpp",
-  "from": "  if (f == nullptr)\n    return std::nullopt;",
-  "to": "  if (f == nullptr && false)\n    return std::nullopt;",
-  "test": "throw_trace_test",
-  "filter": "not raised through vtr::raise",
-  "expect": "survives",
-  "why": "defensive: without it f is dereferenced only by same_raise, after a record of the plain exception's kind matched, and no raise records a non-failure kind; the test still sees no record (a null f is undefined behaviour the test cannot observe)"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
@@ -64,14 +88,14 @@
   "test": "throw_trace_test",
   "filter": "throw-trace",
   "expect": "survives",
-  "why": "a record rewritten while find copies it needs a raise on another core during the copy; the tests run on one thread"
+  "why": "a record rewritten while find copies it needs a throw on another core during the copy; the tests run on one thread"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
-  "from": "  const std::uint32_t n = raised.fetch_add(1, std::memory_order_acq_rel); // claims ring[n]",
-  "to": "  const std::uint32_t n = raised.load(std::memory_order_acquire); // claims ring[n]",
+  "from": "  const std::uint32_t n = thrown.fetch_add(1, std::memory_order_acq_rel); // claims ring[n]",
+  "to": "  const std::uint32_t n = thrown.load(std::memory_order_acquire); // claims ring[n]",
   "test": "throw_trace_test",
-  "filter": "every raise is counted",
-  "why": "raises are not counted and all write one slot"
+  "filter": "every throw is counted",
+  "why": "throws are not counted and all write one slot"
  }
 ]

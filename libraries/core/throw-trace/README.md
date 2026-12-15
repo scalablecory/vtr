@@ -2,30 +2,38 @@
 
 Status: experimental (0.1.0). Decision 0105.
 
-Names: target `vtr::throw-trace`, include `<vtr/throw_trace/...>`, namespace `vtr::throw_trace`.
+Names: target `vtr::throw-trace` (and the opt-in `vtr::throw-trace-capture`), include
+`<vtr/throw_trace/...>`, namespace `vtr::throw_trace`.
 
-The stack trace of a failure thrown through `vtr::raise`, captured at the raise and found
-again by the catch. It defines the weak observer core's `raise` calls, so only a program
-that asks for traces (by calling `find`) captures any; it holds return addresses, and
-naming them is the host's (web's error page, decision 0105). It is not a general
-exception tracer: a `throw` that bypasses `raise` has no trace.
+The stack trace of a thrown exception, captured where it was thrown and found again by
+the catch. The capture is the link-time wrap of the C++ runtime's `__cxa_throw`, so it
+sees every throw (a `vtr::raise`, an application's own `throw`, the standard library's),
+and only a program linked with `vtr::throw-trace-capture` has it: every other program,
+and `vtr::raise` itself, holds nothing of it. It holds return addresses; naming them is
+the host's (web's error page, decision 0105).
 
-- A trace per raise, taken with the Itanium ABI's `_Unwind_Backtrace` (libgcc hosted,
-  `libraries/core/unwind` in an image), `raise`'s own frame first.
+- A trace per throw, taken with the Itanium ABI's `_Unwind_Backtrace` (libgcc hosted,
+  `libraries/core/unwind` in an image), the frame that threw first.
+- `find` matches by the thrown object's address, exactly: an exception allocated where an
+  earlier one was forgets the earlier record.
+- Rethrows (`throw;`, `std::rethrow_exception`, a copied `std::exception_ptr`) show the
+  original throw; an exception never thrown (`std::make_exception_ptr`) shows none.
 - A fixed ring of records: no heap, no lock; a record being overwritten is skipped.
-- `find` matches the caught failure's kind, code, domain and detail, the newest first.
-- Pay-for-use, but for the hook: without `find` the program links none of it; `raise`
-  still tests one null address, 30 to 40 bytes per instantiation (decision 0105).
 
-API: `vtr/throw_trace/trace.hpp` (`record`, `find`, `counters`).
+API: `vtr/throw_trace/trace.hpp` (`record`, `find`, `counters`). To opt in, link
+`vtr::throw-trace-capture` (`vtr_app(... TRACES)` does for a web application): it adds
+`-Wl,--wrap=__cxa_throw,--wrap=__cxa_allocate_exception`, and in a hosted program
+`-static-libstdc++`, so the throws inside the standard library are wrapped too. A program
+that calls `find` without it fails to link (`undefined symbol:
+__real___cxa_allocate_exception`) rather than finding no trace.
 
 ```cpp
 try {
   mount();
-} catch (const vtr::failure& e) {
+} catch (const std::exception& e) {
   if (const auto trace = vtr::throw_trace::find(e))
     for (std::uint8_t i = 0; i < trace->count; ++i)
-      log(trace->frames[i]); // return addresses, the raise first
+      log(trace->frames[i]); // return addresses, the throw first
 }
 ```
 
@@ -36,51 +44,57 @@ Footprint gate: `throw-trace_footprint`.
 
 ## Files
 - `include/vtr/throw_trace/trace.hpp`: the record, its limits, `find` and the counters.
-- `src/capture.cpp`: `vtr_failure_raised`, the ring and `find`.
+- `src/capture.cpp`: `__wrap___cxa_throw`, `__wrap___cxa_allocate_exception`, the ring
+  and `find`.
 
 ## Ownership, cancellation, allocation
 The ring is static (four records of sixteen addresses, about 600 bytes on a 64-bit
-target), written by the raising core and read by a catch. Nothing allocates. `find`
+target), written by the throwing core and read by a catch. Nothing allocates. `find`
 returns a copy.
 
 ### Errors
-Nothing throws: `vtr_failure_raised` and `find` are `noexcept`. A stack the unwinder cannot
-walk past a frame ends the trace there (fewer frames, not an error). `find` answers
-`std::nullopt` for an exception that is not a `vtr::failure`, was not raised, or whose
-record is gone.
+Nothing throws of its own: `find` and the allocation wrap are `noexcept`; the throw wrap
+throws what it was given. A stack the unwinder cannot walk past a frame ends the trace
+there (fewer frames, not an error). `find` answers `std::nullopt` for an exception never
+thrown or whose record is gone.
 
 ## Limits and frames
 - `max_frames` (16) per record; a deeper stack keeps the innermost and sets `truncated`.
 - `slots` (4) records: the exception pool's four per core (decision 0096 item 9). A fifth
-  raise before a catch overwrites the oldest.
+  throw before a catch overwrites the oldest, caught ones included.
 - The counters are 32-bit and wrap; at the wrap `find` looks at fewer records once.
 
 ## Known hazards
-- Two raises of the same kind, code, domain and detail before one catch: `find` answers the
-  newer, the one that escaped when the first was caught inside.
-- Several cores raising at once share the ring: a record another core overwrites while
-  `find` copies it is skipped (counted as torn), so a catch may find none.
+- Several cores throwing at once share the ring: a record another core overwrites while
+  `find` copies it is skipped (counted as torn), so a catch may find none; two cores
+  writing one slot at once (more than `slots` throws in flight) may leave it mixed.
 - A coroutine's trace is the machine stack: resumed by an executor, it shows the resume
   path, not who awaited it.
+- A hosted program that opts in links libstdc++ statically (its throws are otherwise
+  inside libstdc++.so, where the wrap does not reach).
 
 ## Not supported
-- An exception thrown without `vtr::raise` (an application's own `throw`, `bad_alloc`):
-  no record; `find` answers `std::nullopt` (`throw_trace_test`).
 - Names: the record holds addresses only.
+- Throws in a shared library the program loads (hosted): outside the link, not wrapped.
 
 ## Verification
-- `throw_trace_test` (8 cases): the frames of a raise through two named functions, a
-  library's domain and detail, truncation at 16, the newest of two raises of one kind, a
-  newer raise of the same kind with another code or detail skipped, a record overwritten
-  by four raises, a plain throw unrecorded, the counter. linux-gcc,
-  linux-clang (optimized), linux-asan.
+- `throw_trace_test` (12 cases): a raise through two named functions, an application's
+  own throw, `std::vector::at`'s throw from the standard library, a catch of a base at
+  another address, truncation at 16, `throw;` and a copied `exception_ptr` rethrown (the
+  original throw's trace), a caught exception replaced by another (the replacement's), a
+  newer throw caught inside a catch, `make_exception_ptr` (none, at a reused address), a
+  record overwritten, the counter. linux-gcc, linux-clang (optimized), linux-asan.
+- `throw_trace_needs_capture`: a program that calls `find` without the capture does not
+  link.
 - The example runs, and the footprint gate holds it to throw-trace's closure.
+- Without the capture: `web_footprint_unused`, `hello_web_footprint_no_trace` (no wrap,
+  none of the capture) and core's `core_raise_footprint` (`vtr::raise` is its throw alone).
 - Through web: `web_error_test`, `hello_web_twin`, `hello_web_linux`, `hello_web_qemu`.
-- Mutations: `tests/mutations.json`; three survive by design (the walk's one-lap bound,
-  the null check of a non-failure, the torn-record check that needs a second core).
+- Mutations: `tests/mutations.json`; the ones that survive by design say why there.
 
 ## Benchmarks
 `throw_trace_bench` (linux-gcc, i7-4810MQ, 2026-12-14, load average 9.7 from other
 builds, lock not held: indicative only): a raise caught at once with the capture linked,
-4.1 us; `find` of a caught failure's record, 51 ns. The capture runs only on a raise,
-never on a hot path; the raise without it is not yet measured beside it.
+4.1 us; `find` of a caught failure's record, 51 ns. Measured with the capture at
+`vtr::raise`, before it moved to `__cxa_throw` (the walk is the same). The capture runs
+only on a throw, never on a hot path; a throw without it is not yet measured beside it.
