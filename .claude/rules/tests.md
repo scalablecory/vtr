@@ -67,10 +67,11 @@ it, and fails once something kills it. `--append-to SPEC --why TEXT` writes a si
 killed mutation into a spec; `--union SPEC` resolves a merge conflict in one by keeping
 both sides' entries.
 
-Every run first runs each oracle on the unmodified tree and refuses to go on if one
-fails: a failing oracle would count every mutant as killed. Write a spec's C++ entries,
-then run `--spec F --check --compile` (each mutant compiled, no test run) before the
-full run; `--only N` or `--match REGEX` reruns the entries you fixed. `--quiet` prints
+Every run first compiles each mutant's file alone and reports one that does not build
+`[INVALID]` in seconds (`--no-compile` skips that), then runs each oracle on the
+unmodified tree and refuses to go on if one fails: a failing oracle would count every
+mutant as killed. `--spec F --check --compile` does only the compile pass, no test run;
+`--only N` or `--match REGEX` reruns the entries you fixed. `--quiet` prints
 only the lines that are not `[killed]`, and the summary: use it for a run whose output
 an agent reads.
 

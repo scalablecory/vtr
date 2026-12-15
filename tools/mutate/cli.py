@@ -49,7 +49,10 @@ def parse_args(doc, argv=None):
     ap.add_argument('--only', metavar='N[,N...]', help='with --spec: only these entries')
     ap.add_argument('--match', metavar='REGEX', help='with --spec: only entries it finds')
     ap.add_argument('--compile', action='store_true',
-                    help='build every mutant first; with --check, only that')
+                    help='with --check: compile every mutant, and run no oracle (a run '
+                    'compiles them first without it)')
+    ap.add_argument('--no-compile', action='store_true',
+                    help='skip the compile pass that runs before any oracle')
     ap.add_argument('--no-baseline', action='store_true',
                     help='skip running each oracle on the unmodified tree first')
     ap.add_argument('--at', metavar='REV', help='run in a worktree of REV')
@@ -142,6 +145,8 @@ def main(doc, argv=None, root=ROOT):
                                  specs.ctest_tables(root), a.stats)
     if a.check and not a.spec:
         ap.error('--check needs --spec')
+    if a.compile and a.no_compile:
+        ap.error('--compile and --no-compile contradict each other')
     checked = 0
     if a.check:
         checked = specs.check_specs([os.path.relpath(os.path.abspath(s), root)
@@ -190,7 +195,9 @@ def main(doc, argv=None, root=ROOT):
     for s in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda *_: sys.exit(130))
     sel, early = apply.applicable(sel, tree.root)
-    if a.compile:
+    # Every run compiles its mutants first (seconds each), so one that does not build shows
+    # before any oracle's build and run (--check returned above unless --compile).
+    if not a.no_compile:
         sel, broken = compile_.compile_pass(sel, a.preset, tree)
         early += broken
         if a.check:
