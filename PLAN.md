@@ -185,80 +185,65 @@ earlier phase records the assumption and moves on; phase 15 verifies it.
 
 ## Ordering
 
-Phases are not strictly sequential:
+The owner's priority (2026-12-14): first the hello-web showcase (12g), complete; then
+everything else before hardware, M5's criteria first; then hardware and the clouds.
 
 - Linux with io_uring is a first-class target, not a later port. Every I/O abstraction has
   a Linux implementation, a no-OS implementation and a simulated one (see
   [plan/rules.md](plan/rules.md)), and Linux is where most development and debugging
   happens.
-- Phase 13h (agent workability) runs next, ahead of 13f's remaining items (the owner,
-  2026-12-13). Most of it builds nothing, so it fans out wide; its code items take the
-  two build slots in turn. Its correctness questions (A5) come before the boards work.
-- M5 is every phase but 14 and 15 (the owner folded M5b into M5, 2026-12-13). 13b's
-  needs (phase 8's AArch64 and driver foundations, phase 12's `block` and `nvme`) have
-  landed, and its items are complete.
-- The minimal API (12d `web`'s routing and its one-screen bootable hello world) has
-  priority, after the foundations it builds on (the owner, 2026-12-13). Two lanes, one
-  per build slot (Claude, 2026-12-13):
-  1. **The priority lane:**
-     1. 13h's caller-specified arenas (under way) and 13h's other code items;
-     2. 13j's decision record and runtime (E1 to E8), which settle the error
-        conventions the router is written to;
-     3. 12d `web`, in its file's order up to and including coroutine handlers: URI
-        parsing, the routing core, the host compositions with `vtr_app` and the
-        hello-world example, the run command, coroutine handlers. None of it needs 13i's
-        heap (`research/web-minimal-api.md`, section 7);
-     4. then the order below from its step 2.
-  2. **The other lane:** 13f's remaining drivers in their file's order, then the 13h
-     items that remain, then whatever the order below reaches next.
-
-  Text-only work (research, decision drafts, reviews) runs beside both lanes.
-- Phases 10 to 13g can be reordered by interest. The exceptions:
-  - 11b's prototype needs phase 10's TLS record code, and its verdict comes before
-    phase 11's HTTP/3 and connection pool, so that those are written once.
+- Two build slots (Claude, 2026-12-14). Text-only work (research, decision drafts,
+  reviews) runs beside both.
+  1. **The showcase lane**, in this order; each part lands in `hello.cpp` as soon as
+     what it needs is finished (the owner, 2026-12-14):
+     1. 12g's decision record for the parts; (d) the `log` library, the display sink and
+        hello-web logging through them; (b) time from NTP.
+     2. The error page: 13j's T1, T2 and T6, then 12g's (b) async frames; 13j's T9,
+        then 12g's (c) names in an image.
+     3. (c) without h3: 13j's "HTTP/2's per-stream table" (under E8), ALPN h2 on the
+        host's HTTPS, the X.509 DER writer, the self-signed certificate.
+     4. (e): 11b's "IPv6 on the hosted sockets" (ahead of 11b's prototype; it does not
+        wait for the verdict), the Linux host's mDNS part, then dual-stack hosts and
+        `web::mdns` in hello.cpp.
+     5. (a): 12d's `json`, then the binding.
+     6. h3: 11b's prototype and verdict (moved forward; the verdict still comes before
+        phase 11's HTTP/3, the owner, 2026-12-13), then phase 11's HTTP/3 with QPACK,
+        its QPACK images, Alt-Svc on the server, and the single-protocol footprint
+        check for h3.
+     7. (f): one example; hello_web_https and hello_web_mdns deleted.
+  2. **The M5 lane**, beside it: 13h's correctness questions (A5) first, then 13f in its
+     file's order, then 13h's remaining backlog. When the showcase lane is free, it
+     takes the order below.
+- After the showcase, M5's criteria (`plan/milestones.md`, M5 definition) in this order:
+  1. 13j's E6 and E8 to E11 (the tree exception-first, criterion 4).
+  2. 13i, the heap (criterion 4). Its decision record first.
+  3. 13f, then 13k (criteria 1 and 3). 13k's 4B and 5 items need 13f's PCIe, xHCI,
+     SDIO and RP1 layers, and its Wi-Fi item its own crypto prerequisites.
+  4. 13g (criterion 3: the code phases 14 and 15 run), its GICv3 and ACPI items first.
+- Then every other phase before M5 (criterion 2), reorderable by interest, except:
+  - 12d's rest: `compress`, `web`'s filters, OpenAPI and static files (on `fat`), the
+    web-app rewrite on the router.
+  - 12b's image and configuration items need `fat` and raw flash; its ACME client and
+    OTLP sinks need `json` and 12g's `log`.
+  - 12e comes after 13j and after phase 12's block and SD work.
+  - 12f comes after 13j's E9 conversion of the stream sources, and before phase 11's
+    connection pool, which is written on its factory concept.
   - 11c follows 11 and 11b. Its Windows items need the owner's VM.
-  - 12b's image and configuration items need phase 12's `fat` and raw flash, and its
-    ACME client needs 12d's `json`.
-  - 13f's items are independent of 13b's compositions, and 13b waits for none of them.
-    Within 13f, the concept libraries and PCIe enumeration come first (its file gives
-    the order).
-  - 13g comes before phase 14, whose Arm hosts need its GICv3 and ACPI items.
-  - 13c's Thread item needs phase 12c's multiple-interface item.
-  - 13d's listening and its ZO-fidelity items (a unit or calibrated captures) are phase
-    15's; neither blocks its software items.
+  - 13c's Thread item needs 12c's multiple-interface item.
+  - 13d's listening and ZO-fidelity items and 13e's ordering and bring-up are phase
+    15's; neither blocks the software items.
   - Every item that needs the owner (approvals, the Windows VM runs, listening, root on
     this machine) is in phase 15 (M6), "The owner's items" (the owner, 2026-12-13).
-  - 13e ends at a board ready to order; ordering and bring-up are phase 15's.
-  - 13i's `pmr` resource lands before 12d's `json` and `web`'s JSON binding and static
-    files; `web`'s routing does not need it.
-  - 13j's E1 to E8 come before 12d's `web`, so that 13i, 12d and later work is written
-    exception-first.
-  - 12e comes after 13j and after phase 12's block and SD work.
-  - 12f comes after 12d's `web` fetcher and 13j's E9 conversion of the stream sources,
-    and before phase 11's connection pool, which is written on its factory concept.
-  - The order of the rest (Claude, 2026-12-13; `web`'s routing goes first, above):
-    1. 13j's decision record and runtime (E1 to E8). This settles the error conventions
-       every later item writes to.
-    2. In parallel:
-       - 13j's library conversion (E9 to E11);
-       - 13i, the heap;
-       - 12e, the store, from its decision record on. Its views follow 13j's
-         conventions, and it needs phase 12's open block and SD items closed first.
-    3. The rest of 12d: `compress`, `json` (after 13i's `pmr` resource), then `web`'s
-       JSON binding, filters, OpenAPI and static files. Then 12b and 12c, and the
-       remaining 13-series phases, 13g and 13k included. 13k's 4B and 5 items need 13f's
-       PCIe, xHCI, SDIO and RP1 layers, and its Wi-Fi item needs phase 10's crypto.
-
-    Phases 14 and 15 write no new drivers or features: their code is in 13g and 13k, and
-    they only bring it up (the owner, 2026-12-13). Phase 15 (M6, hardware) and phase 14
-    (M7, clouds) start only after M5 is declared, independently of each other.
-
-  Each phase starts with the items carried into it (open review findings, open items of
-  merged ad-hoc branches).
-- Repository upkeep (file splits, README structure) is in
-  [plan/upkeep.md](plan/upkeep.md). It belongs to no phase and gates no milestone.
-- Phases 14 (clouds, M7) and 15 (hardware, M6) come last, after M5. Neither waits for
-  the other.
+  - Each phase starts with the items carried into it (open review findings, open items
+    of merged ad-hoc branches).
+- M5 is declared after `tools/ci.sh status last-line` passes on the tree that closes the
+  last phase before it (that run also stands for M4's).
+- Phases 14 (clouds, M7) and 15 (hardware, M6) come last, after M5, independently of each
+  other. They write no new drivers or features: their code is in 13g and 13k (the
+  owner, 2026-12-13).
+- Standing work is in [plan/upkeep.md](plan/upkeep.md) and [plan/tools.md](plan/tools.md)
+  (the tool requests from self-reviews, the ratchets, slow and load-sensitive tests). It
+  belongs to no phase and gates no milestone; it takes a light slot when one is idle.
 - From 6c on, a phase is declared done by the owner, after the `adversarial-review` skill
   has been run over it in a fresh session ([plan/rules.md](plan/rules.md)).
 

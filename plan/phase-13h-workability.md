@@ -7,8 +7,8 @@ AW-1 to AW-44), as work items. The item ids are those of the review's backlog
 there names its findings and its size; the details are there, not repeated here.
 
 Added on 2026-12-13 at the owner's request ("update the plan to address all of its
-findings as the next items"). This phase runs next, ahead of 13f's remaining items. It
-is part of M5 (every phase but 14 and 15); item A5's correctness questions come before the
+findings as the next items"). Since 2026-12-14 its backlog shares the M5
+lane with 13f (`PLAN.md`, "Ordering"). It is part of M5 (every phase but 14 and 15); item A5's correctness questions come before the
 boards work, because they touch its drivers.
 
 ## Approvals
