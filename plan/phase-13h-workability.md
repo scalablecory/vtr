@@ -1153,6 +1153,13 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - [ ] `ci.sh build-test` keeps each run's log (a timestamped name, or the
               previous one rotated) instead of overwriting it: the two failures this
               item started from were lost when the next run overwrote their logs.
+        - [ ] `kernel_bcm_raspi3b_qemu` (qemu-aarch64-kernel) failed 1 of 2
+              `ci.sh build-test` runs under load: "system timer: a compare landed after
+              its time", 4 of 5 matches, status 1. The demo arms a 20 ms compare
+              (`platforms/aarch64-kernel/demo/bcm_demo.cpp:30`) and counts a compare the
+              time already passed as a failure, so a vCPU stall over 20 ms fails it. It
+              passed 5 of 5 runs alone (0.4 s). The demo retries a passed compare, or
+              arms one far enough ahead that a stall cannot pass it.
 - [x] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
       test; `tests.md` says at what load and preset the one-minute limit is measured.
       `fat_crash_test`; on linux-gcc at `-Og` 15.7 s, `fat_test` 3.4 s (load 8 to 14).
@@ -1350,15 +1357,31 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
 - [ ] D7: header splits by the header rule (`xhci`, `mdns/responder`, `http/pipeline`,
       `virtio/net`, then the B14 list); `class stack` grouped by protocol.
       - [x] The storage headers on the `header-bodies` ratchet, each a pure move into
-            `detail/` (definitions `inline`, as in-class ones are: without it GCC's
-            inliner weighs them differently and `.text` grows): `partition.hpp`,
-            `sd/card.hpp`, `sd/testing/sim_card.hpp`, `sdhci.hpp`, `nvme.hpp`,
-            `fat/check.hpp`, `fat/fat.hpp` (three detail files) and `exfat/exfat.hpp`
-            (three). Every changed component's tests pass on linux-gcc and linux-clang;
-            per symbol, its test and example binaries match the merge base.
+            `detail/`: `partition.hpp`, `sd/card.hpp`, `sd/testing/sim_card.hpp`,
+            `sdhci.hpp`, `nvme.hpp`, `fat/check.hpp`, `fat/fat.hpp` (three detail files)
+            and `exfat/exfat.hpp` (three). Out-of-line template definitions carry no
+            `inline`: clang gives an explicit `inline` an inlining hint that an in-class
+            body lacks, which grew `storage_demo_uefi` by 5440 bytes of `.text`. Without
+            it `storage_demo_uefi` and `rpi_3b_sd` match main per symbol; GCC's
+            `sd_test` and `sdhci_test` objects are about 1.1 KB larger (no GCC image
+            includes those headers). Every changed component's tests pass on linux-gcc
+            and linux-clang.
       - [ ] The other 32 headers on the `header-bodies` ratchet (`source_lint.py`),
             `hal/virtio/include/vtr/virtio/blk.hpp` among them: it waits for hal/virtio to be free of
             other work.
+      - [ ] The header rule says how a split is checked: no `inline` on template
+            definitions in `detail/`, and the clang images that include the header are
+            compared per symbol with main's (`.claude/rules/headers.md`, "What goes
+            where"). A script could do the comparison: a split's images, at main and
+            at the branch, per symbol.
+      - [ ] `tools/check.py build -p PRESET TARGET` reported `[ok]` in 0.2 s for the image
+            targets `storage_demo_uefi`, `rpi_3b_sd` and their `.elf` paths while
+            `ninja -n -d explain` found them dirty, and left the ELF stale; `ninja -C
+            build/PRESET TARGET` rebuilt them. Find why and make it build what it names.
+      - [ ] `tools/size/size_check.py` reads a `template <class V>` head before an
+            out-of-line definition as a class scope and does not measure the functions
+            under it; `fat/detail/check_impl.hpp` writes `typename V` to get around it. A
+            scanner fix changed results tree-wide, so it needs its own item.
 - [ ] D6: one address-family-parameterized listener and cookie path in netstack.
 - [ ] D8: a `native_composition` for every board; board CMake in `platforms/<board>/`.
 
