@@ -42,6 +42,7 @@ back padded, linking no double code).
 Untrusted input: number text from any peer (a header field, a JSON body, a sentence);
 fuzzed by `charconv_fuzz`.
 Footprint gate: `charconv_footprint`.
+Compliance matrices (`research/protocols/compliance/`): `rfc8259.md` (its number rows).
 
 ## Files
 
