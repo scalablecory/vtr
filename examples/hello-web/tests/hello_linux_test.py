@@ -19,7 +19,11 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
 5. GET /fail and /fail/plain are 500: hello_web's error page (the exception and the trace
    of its throw by function name), hello_web_https's bare 500 (it does not opt in); then
    GET / is still served;
-6. SIGTERM: the process exits 0.
+6. SIGTERM: the process exits 0; with --https, after a curl load over HTTP/2 (eight
+   multiplexed GETs on one connection, then three POSTs with a body on another), its
+   last line says the HTTP/2 connections held at most one connection's share of the
+   frame pool (web_host::h2_buffers_per_connection), and at least the two frames a
+   connection holds.
 
 With --event-log (hello_web: it passes web::event_log), the event log on stderr too:
 7. stderr a pipe: a plain line per request, its level by its status (I for 200, N for 404,
@@ -52,6 +56,23 @@ import ntp_peer  # noqa: E402
 import self_signed_check  # noqa: E402
 
 CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, 'serve'), ('/items/9', 404, None)]
+
+
+# web_host::h2_buffers_per_connection (https_h2.hpp): change both.
+H2_BUFFERS_PER_CONNECTION = 4
+
+
+def check_h2_buffers(output):
+    """Why the host's exit line on its HTTP/2 frame pool is missing or out of bounds after
+    the curl load (one connection at a time: its two frames, at most its share), or None."""
+    found = re.search(r'^h2 buffers: at most (\d+) of (\d+) held$', output, re.M)
+    if not found:
+        return 'no "h2 buffers" line at exit in %r' % output[-500:]
+    peak, total = int(found.group(1)), int(found.group(2))
+    print('hello_linux: HTTP/2 connections held at most %d of %d frame buffers' % (peak, total))
+    if not 2 <= peak <= H2_BUFFERS_PER_CONNECTION:
+        return 'HTTP/2 held %d frame buffers, wanted 2 to %d' % (peak, H2_BUFFERS_PER_CONNECTION)
+    return None
 
 
 def date_problem(value):
@@ -317,10 +338,18 @@ def main():
         fail_problem = check_fail(tls is None)
         if fail_problem:
             raise RuntimeError(fail_problem)
+        if secure:
+            load_problem = self_signed_check.h2_load('127.0.0.1', 8443, pem, pin)
+            if load_problem:
+                raise RuntimeError(load_problem)
         proc.send_signal(signal.SIGTERM)
         code = proc.wait(timeout=10)
         if code != 0:
             raise RuntimeError('exit status %d after SIGTERM, wanted 0' % code)
+        if secure:
+            pool_problem = check_h2_buffers(proc.stdout.read())
+            if pool_problem:
+                raise RuntimeError(pool_problem)
         if event_log:
             log_problem = check_plain_log(proc.stderr.read())
             if not log_problem:

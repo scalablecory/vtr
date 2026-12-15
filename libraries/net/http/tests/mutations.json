@@ -173,6 +173,7 @@
   "to": "    else\n      (void)0;\n    co_return;",
   "test": "http_failure_test",
   "filter": "http boundary: a stream without abort()",
+  "expect": "survives",
   "why": "a stream without abort() is left open after a throw past the head (survives: serve_connection's stream is destroyed, and closed, as soon as finish() returns, so no test can tell the explicit close from it)"
  },
  {
@@ -209,16 +210,16 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/server.hpp",
-  "from": "           accept_backoff > zero && reject_timeout > zero &&",
-  "to": "           reject_timeout > zero &&",
+  "from": "           accept_backoff > zero && reject_timeout > zero;",
+  "to": "           reject_timeout > zero;",
   "test": "http_client_test",
   "filter": "server_config: valid",
   "why": "an accept backoff of 0 (a spin) is accepted"
  },
  {
   "file": "libraries/net/http/include/vtr/http/server.hpp",
-  "from": "    if (!cfg_->valid()) {\n      ++stats_->invalid_config;",
-  "to": "    if (false) {\n      ++stats_->invalid_config;",
+  "from": "    if (!cfg_->valid() || !handler_fields_ok(*h_)) {\n      ++stats_->invalid_config;",
+  "to": "    if (!handler_fields_ok(*h_)) {\n      ++stats_->invalid_config;",
   "test": "http_client_test",
   "filter": "invalid config serve accepts nothing",
   "why": "a connection is served with an invalid config"
@@ -404,10 +405,12 @@
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    lost = c.status ? *c.status == 0 : c.status.error() != io::error::canceled;", "to": "    lost = c.status ? *c.status == 0 : true;", "test": "http_awaited_test", "expect": "survives", "why": "equivalent: the watch's own cancel comes after the handler ended, so the stop it then requests reaches nothing, and the buffer comes back with the canceled read"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    if (!at_once && b.body_size == 0 && in.tailroom() != 0) {", "to": "    if (!at_once && in.tailroom() != 0) {", "test": "http_awaited_test", "filter": "with a body is not watched", "why": "a request with a body is watched: a failed read would give its body back to the pool"},
  {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "    if (!d_ || d_->detached || d_->in->empty()) {", "to": "    if (!d_ || d_->detached) {", "test": "http_awaited_test", "filter": "cannot detach its request while the peer is watched", "expect": "survives", "why": "defensive: without it the empty buffer's size less the consumed head underflows, and the fresh buffer's tailroom check refuses by accident; the explicit test says why"},
- {"file": "libraries/net/http/include/vtr/http/detail/server_response.hpp", "from": "  if (!cfg_->always_fields.empty())\n    put(cfg_->always_fields.image);", "to": "  if (!cfg_->always_fields.empty() && false)\n    put(cfg_->always_fields.image);", "test": "http_always_fields_test", "filter": "go on every response head", "why": "always_fields do not reach the response heads"},
- {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "reject_timeout > zero && always_fields_ok(always_fields);", "to": "reject_timeout > zero;", "test": "http_always_fields_test", "filter": "are refused", "why": "valid() accepts any always_fields"},
- {"file": "libraries/net/http/include/vtr/http/prepared.hpp", "from": "set.status == 0 &&\n", "to": "true &&\n", "test": "http_always_fields_test", "filter": "are refused", "why": "a set with a status line is accepted as always_fields"},
- {"file": "libraries/net/http/include/vtr/http/prepared.hpp", "from": "(set.flags & (has_server | has_content_type)) == 0);", "to": "true);", "test": "http_always_fields_test", "filter": "are refused", "why": "a set with Server or Content-Type is accepted as always_fields"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_response.hpp", "from": "    put(h_->always_fields().image);", "to": "    (void)h_->always_fields();", "test": "http_always_fields_test", "filter": "go on every response head", "why": "a handler's always_fields do not reach the response heads"},
+ {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "    if (!cfg_->valid() || !handler_fields_ok(*h_)) {", "to": "    if (!cfg_->valid()) {", "test": "http_always_fields_test", "filter": "is refused, the connection closed at once", "why": "a connection serves a handler whose always_fields hold Server, Content-Type or a status line"},
+ {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "    return always_fields_ok(handler.always_fields());", "to": "    return ((void)handler, true);", "test": "http_always_fields_test", "filter": "is refused, the connection closed at once", "why": "handler_fields_ok accepts any set"},
+ {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "  { h.always_fields() } -> std::same_as<prepared_view>;", "to": "  { h.always_fields() } -> std::same_as<int>;", "test": "http_always_fields_test", "filter": "go on every response head", "why": "no handler is a fielded_handler: the fields never reach a head"},
+ {"file": "libraries/net/http/include/vtr/http/prepared.hpp", "from": "set.status == 0 &&\n", "to": "true &&\n", "test": "http_always_fields_test", "filter": "is refused", "why": "a set with a status line is accepted as always_fields"},
+ {"file": "libraries/net/http/include/vtr/http/prepared.hpp", "from": "(set.flags & (has_server | has_content_type)) == 0);", "to": "true);", "test": "http_always_fields_test", "filter": "is refused", "why": "a set with Server or Content-Type is accepted as always_fields"},
  {"file": "libraries/net/http/include/vtr/http/parser.hpp", "from": "    if (!t)\n      return {};", "to": "    if (false)\n      return {};", "test": "http_date_test", "filter": "gives nothing while an optional is empty", "why": "an empty optional source formats a garbage time"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_response.hpp", "from": "    dated = date_field(*h_, date);", "to": "    (void)date;", "test": "http_test", "filter": "Date is sent only by handlers with a wall clock", "why": "a handler with a clock sends no Date"}
 ]

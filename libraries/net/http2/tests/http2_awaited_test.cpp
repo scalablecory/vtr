@@ -1,5 +1,5 @@
 // The HTTP/2 server's awaited handler kind and its per-stream failure boundary (server.hpp's
-// header comment; decisions 0102, 0108 item 16, 0096 item 19), and the config's
+// header comment; decisions 0102, 0108 item 16, 0096 item 19), and a handler's
 // always_fields (0108 item 17), over simulated streams with a virtual clock: handlers that
 // run at once on one connection, at most one per open stream; a throw answered 500 or by
 // failure_response; a reset stream's handler stopped and its response dropped; the server's
@@ -353,11 +353,16 @@ TEST_CASE("h2 awaited: the peer closing its connection stops a running handler")
 namespace {
 constexpr auto alt_svc =
     http::prepare([] { return std::array{http::field{"Alt-Svc", "h2=\":443\"; ma=86400"}}; });
+
+// throwing_h with the host's fields (http::fielded_handler).
+struct fielded_h : throwing_h {
+  http::prepared_view fields = alt_svc.view();
+  [[nodiscard]] http::prepared_view always_fields() const noexcept { return fields; }
+};
 } // namespace
 
-TEST_CASE("h2: always_fields go on every response, error answers included") {
-  fixture_t<throwing_h> f;
-  f.scfg.always_fields = alt_svc.view();
+TEST_CASE("h2: a handler's always_fields go on every response, error answers included") {
+  fixture_t<fielded_h> f;
   f.scfg.limits.max_body = 10;
   auto s = f.serve();
   client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
@@ -380,20 +385,23 @@ TEST_CASE("h2: always_fields go on every response, error answers included") {
   REQUIRE(f.run(close(c)));
 }
 
-TEST_CASE("h2 server_config: always_fields holding a status line, Server or Content-Type are "
-          "refused") {
+TEST_CASE("h2: a handler whose always_fields hold a status line, Server or Content-Type is "
+          "refused, the connection closed at once") {
   static constexpr auto with_server =
       http::prepare([] { return std::array{http::field{"Server", "x"}}; });
   static constexpr auto with_type =
       http::prepare([] { return std::array{http::field{"Content-Type", "text/plain"}}; });
   static constexpr auto with_status =
       http::prepare_response<200>([] { return std::array{http::field{"X-A", "1"}}; });
-  http2::server_config cfg;
-  CHECK(cfg.valid());
-  cfg.always_fields = alt_svc.view();
-  CHECK(cfg.valid());
+  std::uint64_t refused = 0;
   for (const http::prepared_view bad : {with_server.view(), with_type.view(), with_status.view()}) {
-    cfg.always_fields = bad;
-    CHECK(!cfg.valid());
+    fixture_t<fielded_h> f;
+    f.h.fields = bad;
+    auto s = f.serve();
+    REQUIRE(
+        f.run_until([&] { return f.sstats.connections == 1 && f.sstats.active == 0; }, seconds(1)));
+    CHECK_EQ(f.sstats.responses, 0u);
+    refused += f.sstats.invalid_config;
   }
+  CHECK_EQ(refused, 3u);
 }

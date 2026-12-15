@@ -292,15 +292,18 @@ cancellation, allocation" above.
 
 Each config has a `valid()` saying what it refuses (`server_config::valid`,
 `client_config::valid`, `pipeline_config::valid`: no head budget, a timeout or the accept backoff that is not positive, a server name with CR, LF
-or NUL, `always_fields` that are not a response field set or hold a status line, Server
-or Content-Type, no batch or send rounds).
-
-`server_config::always_fields` is a prepared set (`http::prepare`) the host puts on every
-response head after Date, error answers included (decision 0108 item 17: the Alt-Svc
-announcing another version); the handler's fields follow it. An invalid one is refused where it is used: `serve()`
+or NUL, no batch or send rounds). An invalid one is refused where it is used: `serve()`
 returns at once, a connection closes its stream at once (`server_stats::invalid_config`),
 `client::begin` returns false and `pipelined_client::begin` fails with
 `invalid_argument`.
+
+A handler with an `always_fields()` member returning a prepared set (`http::prepare`;
+`fielded_handler`) gets that set on every response head after Date, error answers
+included (decision 0108 item 17: the Alt-Svc announcing another version); the handler's
+own fields follow it. A set that is not a response field set (a status line, Server or
+Content-Type in it: `handler_fields_ok`) is refused: each connection closes its stream at
+once (`server_stats::invalid_config`). It is a
+compile-time choice: a server whose handler has none carries no code for it.
 
 ## Known hazards
 - **Slow senders are bounded by time, not per peer.** Head, body and idle timeouts close
@@ -357,9 +360,9 @@ pooling or name resolution (the composition connects the stream).
   response buffer (503), frames from the allocator given; the peer watch: a half-close or
   a reset stops the handler, a request with a body is not watched, `detach()` refused
   while watched.
-- `tests/http_always_fields_test.cpp` (`http_always_fields_test`): `always_fields` on a
-  handler's head, an error answer's and the parser's refusal's, and the sets `valid()`
-  refuses.
+- `tests/http_always_fields_test.cpp` (`http_always_fields_test`): a handler's
+  `always_fields` on its head, an error answer's and the parser's refusal's, and the sets
+  a connection refuses.
 - `tests/http_entries_test.cpp` (`http_entries_test`): the head and trailer budgets with
   their entries, and the arenas: lent and given back per request, taken past the
   connection, given back early, exhausted at each allocation site (server, client and

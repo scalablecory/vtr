@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A connection that finds the pool dry waits for its two buffers (back-pressure, counted
+  in `server_stats::buffer_waits`) until `idle_timeout`, instead of closing at once.
 - The server takes http's awaited handler kind (decisions 0102, 0108 item 16): each
   stream's handler a child task with its frame from the default pool, at most
   SETTINGS_MAX_CONCURRENT_STREAMS at once, stopped on RST_STREAM, the connection's end
@@ -12,8 +14,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   while a handler runs.
 - The handler boundary (decision 0096 item 19) for both kinds: a throw is answered 500,
   or by `failure_response`, after `on_failure`; counted in `handler_failures`.
-- `server_config::always_fields` (decision 0108 item 17): http's prepared set, on every
-  response.
+- A handler's `always_fields()` (`http::fielded_handler`, decision 0108 item 17): http's
+  prepared set, on every response; none, no code.
 - `server.hpp`'s template bodies moved to `detail/server_impl.hpp`.
 - A handler's `unix_time()` may return `std::optional<std::int64_t>` (http's
   `dated_handler`): no `date` field while it is empty (decision 0108 item 10).

@@ -175,17 +175,23 @@ still proven by a footprint gate.
       - [ ] A host sets it: no host announces anything yet. 443's `h3` waits for
         `web::h3{}`; port 80's announcement of 443 comes with it, so a client is never
         sent to a version the host does not serve.
-      - [ ] Pay-for-use: `always_fields` is a run-time check in `http`, so hello_web
+      - [x] Pay-for-use: `always_fields` is a run-time check in `http`, so hello_web
         (which sets none) grew 173 bytes on kvm-x86_64 (`connection::format_head` +64,
         `serve_with` +47, `connection::run` +35, `option_services` +27). Make it a
         compile-time choice (a config type or `if constexpr`), so a server without
         always-fields gains 0 bytes; prove it with `footprint.py diff --symbols --same`.
-      - [ ] The HTTP/2 frame pool: `https_server` reserves `2 * max_https_connections + 16`
+        Now the handler's `always_fields()` member (`http::fielded_handler`, both
+        servers); hello_web against main before it: +0, 0 names differ.
+      - [x] The HTTP/2 frame pool: `https_server` reserves `2 * max_https_connections + 16`
         frames of 16,393 bytes, about 1 MB of .bss in hello_web_https. Size it from what
         a connection needs at once (the frames in flight per stream at the advertised
         `SETTINGS_MAX_FRAME_SIZE` and concurrency, with the root README's buffers line
         updated), measured under the twin's and curl's load; a pool that runs dry is
-        back-pressure, not a failure.
+        back-pressure, not a failure. Now `h2_connections` (4) times
+        `h2_buffers_per_connection` (2 frames + `h2_request_buffers`): 16 frames.
+        hello_web_https on kvm-x86_64 is 789,504 bytes smaller. Peaks are checked by
+        `hello_web_https_twin` (2) and `hello_web_https_linux` under curl (3). http2's
+        connection waits for a pair (`http2_pool_test`).
     - [x] A handler naming a version does not compile: `web`'s parameter check refuses a
       type derived from `http::request` or `http::response` (`web_version_refused_*`),
       and `web_h2_test` serves one table's plain and coroutine routes over HTTP/2.

@@ -52,8 +52,9 @@ parser (the footprint gates below).
   a child task per stream, at most SETTINGS_MAX_CONCURRENT_STREAMS at once, stopped when
   its stream is reset, the connection ends or the server stops (decision 0108 item 16).
   A throw from either kind is answered 500, or by the handler's `failure_response`, and
-  the connection goes on (decision 0096 item 19). `server_config::always_fields` adds
-  the host's fields (Alt-Svc) to every response (decision 0108 item 17). The
+  the connection goes on (decision 0096 item 19). A handler's `always_fields()`
+  (`http::fielded_handler`) adds the host's fields (Alt-Svc) to every response (decision
+  0108 item 17). The
   handler's response is an `http2::response`, which also takes an HPACK prepared set.
   Each request's head (method, path, authority, fields) and trailers are copied into an
   arena from the composition's `alloc::arena_source` (as `http`'s server: a
@@ -118,7 +119,9 @@ The client copies each response's fields and trailers into the caller's arena
 the stream, never truncating. The server takes two
 `conn_pool` buffers per connection (input and output; each must hold a frame of
 SETTINGS_MAX_FRAME_SIZE and its header, else the connection is closed and counted in
-`no_buffer`), one more per request with a body, for the body, until its handler returns (at most
+`no_buffer`). A dry pool is back-pressure: the connection waits for a pair, holding
+neither, trying every `accept_backoff` (counted in `buffer_waits`) until `idle_timeout`
+or the server stops, then closes, counted in `no_buffer`. It takes one more per request with a body, for the body, until its handler returns (at most
 `max_request_buffers` per connection, 4 by default; more are refused with REFUSED_STREAM
 and counted in `refused_no_buffer`), and one `resp_pool` buffer per response until its
 last DATA frame is written. A handler's `forward()`ed body is sent from the retained
@@ -214,7 +217,10 @@ Every limit is a template argument or a config value; the defaults:
 - `http2_awaited_test`: the awaited kind (handlers running at once, capped at the
   streams setting, past `read_timeout`, stopped by a reset, a close and the server's
   stop, a reset stream's slot refusing the next), both kinds' failure boundary, and
-  `always_fields` on handler, error and limit answers.
+  a handler's `always_fields` on handler, error and limit answers.
+- `http2_pool_test`: a dry connection pool is back-pressure: a connection waits for its
+  pair holding neither, is served when buffers come back, and closes after
+  `idle_timeout` without spinning.
 - `http2_interop`: h2spec 2.6.0 (pinned by SHA-256, decision 0048) against `http2_hello`
   on io_uring sockets, 146 tests, 146 passed; curl 8.5.0 with nghttp2 1.59.0
   (`--http2-prior-knowledge`: GET, a body, three requests on one connection, a 413). Each

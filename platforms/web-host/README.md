@@ -115,7 +115,9 @@ With `web::h2{}` (decision 0108 item 14; `https_h2.hpp`, `h1_h2`) the server off
 handler: one table for both versions, coroutine routes included) and any other with
 `http`'s; a client offering only other protocols gets `no_application_protocol`. HTTP/2's
 frame buffers come from a pool of its own inside the server (`h2_buffers` of a frame
-each), its connection storage (`h2_streams` streams) from the default pool with the
+each: enough for `h2_connections` connections at once, each holding its input and output
+frames and `h2_request_buffers` bodies; another connection waits for buffers up to the
+idle timeout, counted in `h2.buffer_waits`), its connection storage (`h2_streams` streams) from the default pool with the
 connection's frame. Neither host announces another version in `Alt-Svc` yet: that waits
 for HTTP/3.
 
@@ -282,7 +284,7 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 - `/stats`, a static address, IPv6: none is wired by a host for a route table
   (`web::run`); on UEFI an `App` serves `/stats` itself (`examples/web-app/uefi.cpp`).
 - mDNS and the test services on the Linux host (its headers refuse them).
-- HTTP/3, `Alt-Svc` announcements (`http`'s and `http2`'s `always_fields` carry them once
+- HTTP/3, `Alt-Svc` announcements (a handler's `always_fields()` in `http` and `http2` carries them once
   a host has another version to announce), TLS session tickets, and on Linux a route
   table's credentials from files (the application gives them, or none: self-signed).
 - A self-signed certificate naming more than the configured mDNS label (a name the
