@@ -119,6 +119,14 @@ bootable web app's footprint gate forbids the streaming code):
   frame in it (`web`'s coroutine routes). `web::router` with a coroutine route is one;
   its handler frames live in the request's arena. A `vtr::task` returned here is held by
   the connection until it completes, never elided into its frame.
+  A **pulling** awaited handler (`pulling_handler`: `static constexpr bool pulls_body =
+  true`) is called once the head is read, before its body: `request::streamed_body()`
+  (`body_stream`, a type-erased reader with the streaming kind's `read()`) pulls the
+  body from the connection buffer, so it need not fit; `body` is empty. What the handler
+  leaves unread is drained after it (a client still waiting for `100 Continue` gets
+  `Connection: close` instead), and a body that fails (408, 400, 413; or the peer gone:
+  no answer) is answered by its status instead of the handler's response. `web`'s router
+  is one when a route reads a body; http2's server takes the same handler.
 - **Streaming**, `task<void> stream(const request_head&, auto& body, auto& out)`:
   `co_await body.read()` returns the next piece of the decoded body (borrowed until the
   next read; empty at the end, then `body.trailers()`), so bodies need not fit the buffer
@@ -360,6 +368,10 @@ pooling or name resolution (the composition connects the stream).
   response buffer (503), frames from the allocator given; the peer watch: a half-close or
   a reset stops the handler, a request with a body is not watched, `detach()` refused
   while watched.
+- `tests/http_pulled_test.cpp` (`http_pulled_test`): the pulling kind: a body many times
+  the connection buffer (length and chunked), a slow reader, an unread body drained and
+  the next request served, 413 mid-body and before the call, the peer closing mid-body,
+  408, and 100-continue sent only when the handler reads.
 - `tests/http_always_fields_test.cpp` (`http_always_fields_test`): a handler's
   `always_fields` on its head, an error answer's and the parser's refusal's, and the sets
   a connection refuses.

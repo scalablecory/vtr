@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A pulling handler (`pulling_handler`: an awaited handler with `static constexpr bool
+  pulls_body = true`) is called after the request head and reads the body through
+  `request::streamed_body()` (`body_stream`, a type-erased reader); what it leaves unread
+  is drained, and a body that fails is answered by its status (408, 400, 413) instead of
+  the handler's response. http2's server takes the same handler.
 - `request_head::version_major` (1; http2's server sets 2) and `version_text()`
   ("HTTP/1.0", "HTTP/1.1", "HTTP/2", "HTTP/3"), so an access log names the version that
   carried the request.

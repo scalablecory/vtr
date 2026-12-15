@@ -232,8 +232,8 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
-  "from": "  c->head->trailer_fields = trailers.data();",
-  "to": "  c->head->trailer_fields = nullptr;",
+  "from": "    entry->head->trailer_fields = trailers.data();\n    entry->head->trailer_count = static_cast<std::uint16_t>(trailers.size());\n    complete(*entry);",
+  "to": "    entry->head->trailer_fields = nullptr;\n    entry->head->trailer_count = static_cast<std::uint16_t>(trailers.size());\n    complete(*entry);",
   "test": "http2_adapter_test",
   "why": "a request's trailers do not reach the handler",
   "filter": "live in an arena from the composition's source"
@@ -280,8 +280,8 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
-  "from": "      !http::copy_fields(c->arena, ev.fields, trailers)) {",
-  "to": "      (http::copy_fields(c->arena, ev.fields, trailers) && false)) {",
+  "from": "        !http::copy_fields(entry->arena, ev.fields, trailers)) {\n      ++stats_->too_large;\n      refuse(*entry, 431);",
+  "to": "        (http::copy_fields(entry->arena, ev.fields, trailers) && false)) {\n      ++stats_->too_large;\n      refuse(*entry, 431);",
   "test": "http2_adapter_test",
   "why": "trailers the arena cannot hold are dropped instead of answered 431",
   "filter": "too small for any part of a request"
@@ -359,7 +359,7 @@
   "filter": "the default arenas keep the limits' handler_room"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_tasks.hpp",
   "from": "    wake_.reading->request_cancel();",
   "to": "    (void)0;",
   "test": "http2_awaited_test",
@@ -399,7 +399,7 @@
   "filter": "past the slots is refused"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_tasks.hpp",
   "from": "    if (c.run.orphaned) { // reset while it ran: nothing to answer",
   "to": "    if (false) { // reset while it ran: nothing to answer",
   "test": "http2_awaited_test",
@@ -407,7 +407,7 @@
   "filter": "a reset stream's handler is stopped"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_tasks.hpp",
   "from": "      c.run.stop->request_cancel();",
   "to": "      (void)0;",
   "test": "http2_awaited_test",

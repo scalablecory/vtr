@@ -1,0 +1,534 @@
+// The HTTP/2 server's pulled bodies (server.hpp's header comment): a streaming handler
+// (stream(head, body, out)) and a pulling awaited one (http::pulling_handler) read the
+// request body as its DATA arrives, through at most body_buffers connection buffers; the
+// stream's window reopens only as the handler reads, so a slow reader holds its sender
+// back while the connection's other streams go on. Over simulated streams with a virtual
+// clock, the client driven by hand (raw_peer) so its windows and frames are observable.
+#include "adapter_fixture.hpp"
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <vector>
+#include <vtr/testing/testing.hpp>
+
+using namespace http2_twin;
+
+namespace {
+
+// The body byte at offset `i`: a pattern a reader checks, so a lost or repeated piece shows.
+std::byte pattern(std::uint64_t i) { return static_cast<std::byte>((i * 7 + i / 251) & 0xff); }
+
+struct streaming_h;
+
+// What a streaming handler saw of one request.
+struct seen {
+  std::string path;
+  std::uint64_t read = 0;
+  bool intact = true; // every byte matched pattern()
+  bool failed = false;
+  io::error error{};
+};
+
+// A streaming handler. Every path reads the whole body, checking it against pattern(), then
+// answers "read N" (a failed read ends the call, unanswered). /hold first waits until
+// `released`; /slow sleeps 2 ms per piece; /fast reads nothing (a GET); /big answers
+// 200000 bytes in 1000-byte writes; /throw throws before writing, /throw-late after a
+// flush; /abort aborts after a flush. `done` records the paths in the order they ended.
+struct streaming_h {
+  exec::executor* ex = nullptr;
+  bool released = false;
+  std::deque<seen> seen_; // a deque: each running handler holds a reference to its entry
+  std::vector<std::string> done;
+  int failures = 0;
+
+  vtr::task<void> stream(const http::request_head& head, auto& body, auto& out) {
+    seen& mine = seen_.emplace_back();
+    mine.path = std::string(head.target);
+    const std::string_view path = head.target;
+    if (path == "/hold") {
+      while (!released)
+        (void)co_await ex->sleep_for(milliseconds(5));
+    }
+    if (path == "/throw")
+      throw std::runtime_error("early");
+    if (path == "/throw-late" || path == "/abort") {
+      out.content_type = "text/plain";
+      (void)co_await out.write(std::string_view("partial"));
+      (void)co_await out.flush();
+      if (path == "/abort") {
+        out.abort();
+        done.push_back(mine.path);
+        co_return;
+      }
+      throw std::runtime_error("late");
+    }
+    for (;;) {
+      auto piece = co_await body.read();
+      if (!piece) {
+        mine.failed = true;
+        mine.error = piece.error();
+        done.push_back(mine.path);
+        co_return;
+      }
+      if (piece->empty())
+        break;
+      for (std::size_t i = 0; i < piece->size(); ++i)
+        if ((*piece)[i] != pattern(mine.read + i))
+          mine.intact = false;
+      mine.read += piece->size();
+      if (path == "/slow")
+        (void)co_await ex->sleep_for(milliseconds(2));
+    }
+    out.content_type = "text/plain";
+    if (path == "/big") {
+      std::string chunk(1000, 'b');
+      for (int i = 0; i < 200; ++i)
+        if (!co_await out.write(std::string_view(chunk)))
+          break;
+    } else {
+      const std::string answer = "read " + std::to_string(mine.read);
+      (void)co_await out.write(std::string_view(answer));
+    }
+    (void)co_await out.finish();
+    done.push_back(mine.path);
+  }
+  void on_failure(const http::request_head&, const std::exception*) noexcept { ++failures; }
+};
+
+// A pulling awaited handler (http::pulling_handler): reads request::streamed_body() whole
+// and answers "read N", or a failed read's error number.
+struct pulling_h {
+  static constexpr bool pulls_body = true;
+  exec::executor* ex = nullptr;
+  vtr::task<void> operator()(const http::request& rq, http::response& rs) {
+    std::uint64_t n = 0;
+    bool intact = true;
+    if (http::body_stream* b = rq.streamed_body(); b != nullptr) {
+      for (;;) {
+        auto piece = co_await b->read();
+        if (!piece) {
+          rs.status = 299;
+          co_return;
+        }
+        if (piece->empty())
+          break;
+        for (std::size_t i = 0; i < piece->size(); ++i)
+          if ((*piece)[i] != pattern(n + i))
+            intact = false;
+        n += piece->size();
+      }
+    }
+    (void)rs.write(intact ? "read " : "garbled ");
+    (void)rs.write(std::to_string(n));
+  }
+};
+
+// One stream of the raw client: its request body to send, and what came back.
+struct peer_stream {
+  std::uint32_t id = 0;
+  std::uint64_t size = 0, sent = 0;          // the body's length, and the bytes sent so far
+  std::uint64_t stop_at = ~std::uint64_t{0}; // send no more than this (a body cut off)
+  bool end_sent = false;
+  std::uint16_t status = 0;
+  std::string got;
+  http2::error_code code{};
+  bool ended = false, reset = false;
+  int order = 0;      // when it ended, counted from 1 over the connection's streams
+  std::string length; // the response's content-length, when it had one
+};
+
+// The raw client's side: its streams, and the cancel that makes it write what the test
+// queued since its last read.
+struct pump_state {
+  raw_peer* peer;
+  std::deque<peer_stream> streams;
+  io::cancel_source* poke = nullptr;
+  int ended = 0;
+  bool closed = false;
+  void wake() {
+    if (poke != nullptr)
+      poke->request_cancel();
+  }
+};
+
+// Opens a stream: `method` `path`, with a body of `size` pattern() bytes sent as the
+// windows allow (none: END_STREAM on the HEADERS), declaring content-length when `declare`.
+peer_stream& open(pump_state& st, std::string_view method, std::string_view path,
+                  std::uint64_t size, bool declare = false) {
+  raw_peer& p = *st.peer;
+  const http::field pseudo[] = {
+      {":method", method}, {":scheme", "http"}, {":path", path}, {":authority", "h"}};
+  const std::string length = std::to_string(size);
+  const http::field fields[] = {{"content-length", length}};
+  std::uint32_t id = 0;
+  const std::span<const http::field> declared(fields, declare ? 1u : 0u);
+  auto w = p.c.write_request({pseudo, {}, declared}, size == 0, p.spare(), id);
+  CHECK(w.has_value());
+  p.used += w.value_or(0);
+  peer_stream& s = st.streams.emplace_back();
+  s.id = id;
+  s.size = size;
+  s.end_sent = size == 0;
+  st.wake();
+  return s;
+}
+
+void write_some(pump_state& st);
+
+// Writes DATA for every stream while its window, the connection's and the output allow.
+void write_bodies(pump_state& st) {
+  for (std::size_t before = st.peer->used + 1; st.peer->used != before;) {
+    before = st.peer->used;
+    write_some(st);
+  }
+}
+
+void write_some(pump_state& st) {
+  raw_peer& p = *st.peer;
+  std::vector<std::byte> piece;
+  for (auto& s : st.streams) {
+    if (s.end_sent || s.reset || s.ended)
+      continue;
+    const std::uint64_t limit = std::min(s.size, s.stop_at);
+    if (s.sent >= limit)
+      continue;
+    piece.resize(std::min<std::uint64_t>(limit - s.sent, 16384));
+    for (std::size_t i = 0; i < piece.size(); ++i)
+      piece[i] = pattern(s.sent + i);
+    const bool last = s.sent + piece.size() == s.size;
+    const http2::data_written w = p.c.write_data(s.id, piece, last, p.spare());
+    p.used += w.written;
+    s.sent += w.taken;
+    if (w.ended)
+      s.end_sent = true;
+  }
+}
+
+void take_events(pump_state& st) {
+  raw_peer& p = *st.peer;
+  for (;;) {
+    const http2::receive_result r = p.c.receive(std::span(p.in.data(), p.have));
+    if (r.ev.kind == http2::event_kind::none) {
+      p.take(r.consumed);
+      return;
+    }
+    for (auto& s : st.streams) {
+      if (s.id != r.ev.stream || s.ended)
+        continue;
+      if (r.ev.kind == http2::event_kind::headers) {
+        s.status = r.ev.status;
+        for (const http::field& field : r.ev.fields)
+          if (field.name == "content-length")
+            s.length = std::string(field.value);
+      }
+      if (r.ev.kind == http2::event_kind::data) {
+        s.got.append(reinterpret_cast<const char*>(r.ev.data.data()), r.ev.data.size());
+        p.c.consume(s.id, r.ev.data.size());
+      }
+      if (r.ev.kind == http2::event_kind::reset || r.ev.kind == http2::event_kind::stream_error) {
+        s.reset = true;
+        s.code = r.ev.code;
+      }
+      if (r.ev.end_stream || s.reset) {
+        s.ended = true;
+        s.order = ++st.ended;
+      }
+    }
+    p.take(r.consumed);
+  }
+}
+
+// Runs the raw client until `stop`: sends what the windows allow, reads, answers.
+task<void> pump(pump_state& st, io::cancel_token stop) {
+  raw_peer& p = *st.peer;
+  p.used += p.c.write_control(p.spare()); // the preface and SETTINGS
+  while (!stop.requested()) {
+    write_bodies(st);
+    if (!co_await flush(p))
+      break;
+    io::linked_cancel_source poke(stop);
+    st.poke = &poke.source();
+    const bool more = co_await read_some(p, poke.token());
+    st.poke = nullptr;
+    if (!more) {
+      if (poke.source().requested() && !stop.requested())
+        continue; // poked: the test queued frames
+      break;
+    }
+    take_events(st);
+  }
+  st.closed = true;
+}
+
+// A served connection with the raw client on it (`st`, `p`), torn down before its members:
+// the pump and the server's tasks end in the destructor's body.
+template <class H, std::size_t ConnBuffer = 16384>
+struct stream_fixture : fixture_t<H, ConnBuffer> {
+  stream_fixture() {
+    this->h.ex = &this->ex;
+    this->scfg.limits.max_body = 2 << 20;
+  }
+  stream_fixture(const stream_fixture&) = delete;
+  std::optional<sim::legacy::stream> client; // the client's end of the served connection
+  std::optional<raw_peer> peer;
+  pump_state st;
+  io::cancel_source pump_stop;
+  // Serves a connection (with scfg as the test set it) and puts the raw client on it.
+  raw_peer& connect() {
+    client.emplace(this->serve());
+    peer.emplace(*client, http2::role::client);
+    st.peer = &*peer;
+    return *peer;
+  }
+  // Starts the raw client's pump, connecting first if the test has not.
+  raw_peer& start() {
+    if (!peer)
+      connect();
+    this->ex.spawn(pump(st, pump_stop.token()));
+    return *peer;
+  }
+  bool until(auto&& done, duration limit = seconds(10)) { return this->run_until(done, limit); }
+  ~stream_fixture() {
+    pump_stop.request_cancel();
+    this->stop.request_cancel();
+    this->run_until([this] { return this->ex.stats().live_tasks == 0; }, seconds(60));
+  }
+};
+
+std::string text(const peer_stream& s) { return s.got; }
+
+} // namespace
+
+TEST_CASE("h2 streaming: a body many times the connection buffer streams through the handler") {
+  stream_fixture<streaming_h> f;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& post = open(st, "POST", "/count", 300000);
+  REQUIRE(f.until([&] { return post.ended; }));
+  CHECK_EQ(post.status, 200);
+  CHECK_EQ(text(post), "read 300000");
+  CHECK_EQ(post.length, "11"); // finished before anything was flushed: a declared length
+  REQUIRE(f.h.seen_.size() == 1u);
+  CHECK(f.h.seen_[0].intact);
+  // Never more than the stream's buffers, in_ and out_ at once.
+  CHECK(f.sstats.buffers_peak <= 2u + 5u);
+  CHECK_EQ(f.sstats.parked, 0u);
+}
+
+TEST_CASE("h2 streaming: a stream's window is at most four connection buffers") {
+  stream_fixture<streaming_h, 8192> f; // a window of 32 KB, not the default 65,535
+  f.start();
+  pump_state& st = f.st;
+  raw_peer& p = *f.peer;
+  REQUIRE(f.until([] { return false; }, milliseconds(50)) == false); // SETTINGS exchanged
+  peer_stream& held = open(st, "POST", "/hold", 100000);
+  REQUIRE(f.until([&] { return held.sent > 0 && p.c.send_window(held.id) <= 0; }));
+  CHECK_EQ(held.sent, 4u * 8192u);
+  CHECK_EQ(f.sstats.parked, 0u);
+  f.h.released = true;
+  REQUIRE(f.until([&] { return held.ended; }));
+  CHECK_EQ(text(held), "read 100000");
+}
+
+TEST_CASE("h2 streaming: a slow reader's window stays closed while another stream on the "
+          "connection completes") {
+  stream_fixture<streaming_h> f;
+  f.start();
+  pump_state& st = f.st;
+  raw_peer& p = *f.peer;
+  peer_stream& held = open(st, "POST", "/hold", 300000);
+  // The held stream's window (four 16 KB buffers) fills, and nothing reopens it.
+  REQUIRE(f.until([&] { return held.sent > 0 && p.c.send_window(held.id) <= 0; }));
+  REQUIRE(f.until([] { return false; }, milliseconds(200)) == false);
+  CHECK(p.c.send_window(held.id) <= 0);
+  CHECK(held.sent <= 4u * 16384u);
+  peer_stream& fast = open(st, "GET", "/fast", 0);
+  // More than the connection's 1 MiB window: it reopens as DATA arrives, the held stream's
+  // unread bytes included.
+  peer_stream& posted = open(st, "POST", "/count", 1200000);
+  REQUIRE(f.until([&] { return fast.ended && posted.ended; }));
+  CHECK_EQ(text(fast), "read 0");
+  CHECK_EQ(text(posted), "read 1200000");
+  CHECK(!held.ended);
+  CHECK(held.sent <= 4u * 16384u);
+  f.h.released = true;
+  REQUIRE(f.until([&] { return held.ended; }));
+  CHECK_EQ(text(held), "read 300000");
+  // Completion order pinned: the fast streams before the held one.
+  CHECK_EQ(fast.order, 1);
+  CHECK_EQ(posted.order, 2);
+  CHECK_EQ(held.order, 3);
+}
+
+TEST_CASE("h2 streaming: a slow reader is fed in order, every byte intact") {
+  stream_fixture<streaming_h> f;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& post = open(st, "POST", "/slow", 200000, true);
+  REQUIRE(f.until([&] { return post.ended; }, seconds(60)));
+  CHECK_EQ(text(post), "read 200000");
+  CHECK(f.h.seen_[0].intact);
+}
+
+TEST_CASE("h2 streaming: a body over max_body mid-stream is answered 413") {
+  stream_fixture<streaming_h> f;
+  f.scfg.limits.max_body = 100000;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& post = open(st, "POST", "/count", 300000); // no content-length
+  REQUIRE(f.until([&] { return post.ended; }));
+  CHECK_EQ(post.status, 413);
+  CHECK_EQ(f.sstats.body_too_large, 1u);
+  REQUIRE(f.h.seen_.size() == 1u);
+  CHECK(f.h.seen_[0].failed);
+  CHECK(f.h.seen_[0].error == io::error::invalid_argument);
+  CHECK(f.h.seen_[0].read <= 100000u);
+  // The connection goes on.
+  peer_stream& next = open(st, "POST", "/count", 1000);
+  REQUIRE(f.until([&] { return next.ended; }));
+  CHECK_EQ(text(next), "read 1000");
+}
+
+TEST_CASE("h2 streaming: a stream reset mid-body fails the handler's read, and the "
+          "connection goes on") {
+  stream_fixture<streaming_h> f;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& post = open(st, "POST", "/count", 300000);
+  post.stop_at = 20000;
+  REQUIRE(f.until([&] { return post.sent == 20000 && f.h.seen_.size() == 1; }));
+  REQUIRE(f.until([] { return false; }, milliseconds(50)) == false);
+  f.peer->c.reset(post.id, http2::error_code::cancel);
+  post.reset = true;
+  st.wake();
+  REQUIRE(f.until([&] { return f.h.done.size() == 1; }));
+  CHECK(f.h.seen_[0].failed);
+  CHECK(f.h.seen_[0].error == io::error::connection_reset);
+  peer_stream& next = open(st, "GET", "/fast", 0);
+  REQUIRE(f.until([&] { return next.ended; }));
+  CHECK_EQ(text(next), "read 0");
+  CHECK_EQ(f.sstats.protocol.resets_sent, 0u); // nothing answered the reset stream
+}
+
+TEST_CASE("h2 streaming: the peer closing mid-body ends the handler's read") {
+  stream_fixture<streaming_h> f;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& post = open(st, "POST", "/count", 300000);
+  post.stop_at = 20000;
+  REQUIRE(f.until([&] { return post.sent == 20000 && f.h.seen_.size() == 1; }));
+  f.pump_stop.request_cancel();
+  REQUIRE(f.until([&] { return st.closed; }));
+  f.client->close();
+  REQUIRE(f.until([&] { return f.h.done.size() == 1; }));
+  CHECK(f.h.seen_[0].failed);
+  REQUIRE(f.until([&] { return f.ex.stats().live_tasks == 0; }));
+}
+
+TEST_CASE("h2 streaming: a body that stops arriving is answered 408 after read_timeout") {
+  stream_fixture<streaming_h> f;
+  f.scfg.read_timeout = milliseconds(500);
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& post = open(st, "POST", "/count", 300000);
+  post.stop_at = 20000;
+  REQUIRE(f.until([&] { return post.ended; }));
+  CHECK_EQ(post.status, 408);
+  CHECK(f.h.seen_[0].error == io::error::timed_out);
+}
+
+TEST_CASE("h2 streaming: DATA past the stream's buffers before our SETTINGS are acknowledged "
+          "is parked until the reader takes room") {
+  // 8 KB buffers: the window advertised is 32 KB and five buffers hold 40 KB, but the peer
+  // may send 65535 octets before it has our SETTINGS (60000 fit the raw client's output).
+  stream_fixture<streaming_h, 8192> f;
+  raw_peer& p = f.connect();
+  pump_state& st = f.st;
+  p.used += p.c.write_control(p.spare());
+  peer_stream& post = open(st, "POST", "/slow", 60000);
+  write_bodies(st); // all of it, before reading the server's SETTINGS
+  CHECK(post.end_sent);
+  f.start();
+  REQUIRE(f.until([&] { return post.ended; }, seconds(60)));
+  CHECK_EQ(text(post), "read 60000");
+  CHECK(f.sstats.parked >= 1u);
+  CHECK_EQ(f.sstats.parked_resets, 0u);
+  CHECK(f.h.seen_[0].intact);
+}
+
+TEST_CASE("h2 streaming: parked DATA whose reader never takes room resets its stream after "
+          "read_timeout") {
+  stream_fixture<streaming_h, 8192> f;
+  f.scfg.read_timeout = milliseconds(300);
+  raw_peer& p = f.connect();
+  pump_state& st = f.st;
+  p.used += p.c.write_control(p.spare());
+  peer_stream& post = open(st, "POST", "/hold", 60000);
+  write_bodies(st);
+  CHECK(post.end_sent);
+  f.start();
+  REQUIRE(f.until([&] { return post.ended; }));
+  CHECK(post.reset);
+  CHECK(post.code == http2::error_code::cancel);
+  CHECK_EQ(f.sstats.parked_resets, 1u);
+  f.h.released = true;
+  peer_stream& next = open(st, "GET", "/fast", 0);
+  REQUIRE(f.until([&] { return next.ended; }));
+  CHECK_EQ(text(next), "read 0");
+}
+
+TEST_CASE("h2 streaming: a response longer than a response buffer streams in pieces") {
+  stream_fixture<streaming_h> f;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& get = open(st, "GET", "/big", 0);
+  REQUIRE(f.until([&] { return get.ended; }));
+  CHECK_EQ(get.status, 200);
+  CHECK_EQ(get.got.size(), 200000u);
+  CHECK_EQ(get.length, ""); // flushed before its end: no length declared
+  CHECK_EQ(get.got, std::string(200000, 'b'));
+}
+
+TEST_CASE("h2 streaming: a handler that throws before its head is answered 500; after it, "
+          "the stream is reset") {
+  stream_fixture<streaming_h> f;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& early = open(st, "GET", "/throw", 0);
+  peer_stream& late = open(st, "GET", "/throw-late", 0);
+  peer_stream& aborted = open(st, "GET", "/abort", 0);
+  REQUIRE(f.until([&] { return early.ended && late.ended && aborted.ended; }));
+  CHECK_EQ(early.status, 500);
+  CHECK_EQ(late.status, 200);
+  CHECK(late.reset);
+  CHECK(late.code == http2::error_code::internal_error);
+  CHECK(aborted.reset);
+  CHECK(aborted.code == http2::error_code::internal_error);
+  CHECK_EQ(f.h.failures, 2);
+  CHECK_EQ(f.sstats.handler_failures, 2u);
+}
+
+TEST_CASE("h2 pulling: an awaited handler that pulls the body reads one many times the "
+          "connection buffer") {
+  stream_fixture<pulling_h> f;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& post = open(st, "POST", "/p", 300000);
+  peer_stream& get = open(st, "GET", "/g", 0);
+  REQUIRE(f.until([&] { return post.ended && get.ended; }));
+  CHECK_EQ(text(post), "read 300000");
+  CHECK_EQ(text(get), "read 0");
+}
+
+TEST_CASE("h2 pulling: a body over max_body is answered 413 instead of the handler's response") {
+  stream_fixture<pulling_h> f;
+  f.scfg.limits.max_body = 100000;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& post = open(st, "POST", "/p", 300000);
+  REQUIRE(f.until([&] { return post.ended; }));
+  CHECK_EQ(post.status, 413);
+}

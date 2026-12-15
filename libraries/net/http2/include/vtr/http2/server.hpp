@@ -2,8 +2,8 @@
 // with prior knowledge (RFC 9113 3.3), the client sending the preface first, or over TLS
 // once ALPN chose `h2` (the caller's: web_host::https_server dispatches on it).
 //
-// The handler is one of http's buffered kinds (the same object can serve both protocols),
-// chosen at compile time:
+// The handler is one of http's kinds (the same object can serve both protocols), chosen at
+// compile time:
 //   - buffered: `void operator()(const http::request&, http::response&)`, called when a
 //     request's END_STREAM arrives;
 //   - buffered and awaited (decision 0102; 0108 item 16): the call returns an awaitable
@@ -17,9 +17,21 @@
 //     (http::request::stop()) requested when the server stops, the connection ends, or the
 //     peer resets the stream (RST_STREAM); a reset stream's response is dropped when the
 //     handler ends, and its slot is held until then (a new stream past the slots is
-//     refused, REFUSED_STREAM).
-// Either is called with the head rebuilt as an http::request_head (pseudo fields as method,
-// target and host, version_major 2) and the whole body. The response it builds goes out as HEADERS
+//     refused, REFUSED_STREAM). A pulling one (http::pulling_handler) is called at the
+//     request's HEADERS instead and pulls the body through request::streamed_body();
+//   - streaming: `vtr::task<void> stream(const http::request_head&, body_reader&,
+//     response_stream&)`, its task started at the request's HEADERS, as an awaited one's.
+//     The body comes as its DATA arrives (detail/server_stream.hpp has the readers'
+//     contracts); the response's head goes out with its first piece or flush.
+// A pulled body (the pulling and streaming kinds) is held in at most body_buffers conn_pool
+// buffers per stream: the stream window advertised is at most that many input buffers'
+// worth, the connection window is given back as DATA arrives and the stream's only as the
+// handler reads, so a slow reader holds its own sender back and no other stream. DATA that
+// does not fit (the pool dry, or a peer over our window before acknowledging our
+// SETTINGS) is parked in the input buffer, nothing more read, until it fits, or
+// read_timeout passes and its stream is reset (CANCEL; parked, parked_resets).
+// The others are called with the head rebuilt as an http::request_head (pseudo fields as
+// method, target and host, version_major 2) and the whole body. The response goes out as HEADERS
 // (:status, then content-type, server, date, the handler's always_fields, content-length,
 // the prepared set, the added fields) and DATA under flow control; the responses of every
 // open stream are interleaved by RFC 9218 priority. The handler gets an http2::response,
@@ -30,9 +42,9 @@
 // the handler's `on_failure(const http::request_head&, const std::exception*) noexcept` is
 // called if it has one; then its `failure_response(head, what, response&) noexcept`, if it
 // has one, writes the answer into the emptied response, else the answer is a bare 500.
-// Every response of either kind is buffered until the handler has ended, so a failure
-// always comes before the stream's HEADERS: the RST_STREAM of http's "after the head" row
-// has no case here (a streaming kind would bring it).
+// A buffered or awaited response is held until the handler has ended, so its failure
+// always comes before the stream's HEADERS; a streaming handler's failure after its head
+// resets the stream (INTERNAL_ERROR), as http's "after the head" row.
 //
 // One coroutine per connection reads frames, calls handlers and writes; it reads only
 // when nothing can be written (decision 0048), each write under a deadline, and each read
@@ -40,8 +52,8 @@
 // Memory: the connection storage (`Storage`, in the connection object); from `conn_pool`,
 // which it may share with HTTP/1.1's connections, an input buffer for the connection's
 // life, an output buffer while it has something to write (given back before each read
-// that finds nothing to send, taken again after it), and one per request with a body (the
-// body, up to limits.max_body and the buffer's size); one from `resp_pool` per response
+// that finds nothing to send, taken again after it), and one per buffered request with a
+// body (the body, up to limits.max_body and the buffer's size); one from `resp_pool` per response
 // until it is sent; and an arena per request from the arena source (`Arenas`, as
 // http::connection's): the head (method, path, authority and fields, copied out of the
 // decoded list when the HEADERS arrive) and the trailers live there, with what the handler
@@ -130,6 +142,11 @@ struct server_stats {
   // Streams refused (REFUSED_STREAM) because every slot held a stream, some of them reset
   // while their awaited handlers were still running.
   std::uint64_t refused_no_slot = 0;
+  // Pulled bodies (streaming and pulling handlers): DATA that did not fit its stream's
+  // buffers (no conn_pool buffer, or a peer over the window before it acknowledged our
+  // SETTINGS) parked, and the streams reset (CANCEL) when it still did not fit after
+  // read_timeout.
+  std::uint64_t parked = 0, parked_resets = 0;
   std::uint64_t active = 0;
   http2::stats protocol; // every connection's core counts here
 };
@@ -237,12 +254,33 @@ public:
 
   vtr::task<void> run(io::cancel_token stop);
 
+  // A request body a handler pulls, and a streaming handler's response
+  // (detail/server_stream.hpp).
+  class body_reader;
+  class response_stream;
+
+  // Connection buffers a pulled body (a streaming or pulling handler's) holds at most: the
+  // stream's receive window advertised is at most this many buffers' worth.
+  static constexpr std::uint32_t body_buffers = 4;
+
 private:
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
+  // The handler streams (the header comment's third kind).
+  static constexpr bool streaming =
+      requires(Handler& h, const http::request_head& hd, body_reader& b, response_stream& w) {
+        { h.stream(hd, b, w) } -> std::same_as<vtr::task<void>>;
+      };
   // The handler's call returns an awaitable (the header comment's second kind).
-  static constexpr bool awaited = requires(Handler& h, const http::request& rq, response& rs) {
-    { h(rq, rs) } -> http::awaited_result;
-  };
+  static constexpr bool awaited =
+      !streaming && requires(Handler& h, const http::request& rq, response& rs) {
+        { h(rq, rs) } -> http::awaited_result;
+      };
+  // An awaited handler that pulls the body (http::pulling_handler).
+  static constexpr bool pulling = awaited && http::pulling_handler<Handler>;
+  // A body pulled by its handler as it arrives, which starts at the request's HEADERS.
+  static constexpr bool pulled = streaming || pulling;
+  // Each stream's handler runs as a task of its own.
+  static constexpr bool tasked = awaited || streaming;
   // An awaited handler's task, while it runs and until the connection answers for it. The
   // pointers are into the task's frame, valid until `task` is destroyed.
   struct running {
@@ -254,6 +292,32 @@ private:
     bool orphaned = false;    // the stream was reset: no answer, the response dropped
   };
   struct not_running {};
+  // A pulled body (body_reader) and a streaming handler's response (response_stream),
+  // between the stream's task and the loop (detail/server_stream.hpp). The task only posts
+  // and waits; the loop moves the bytes, writes the frames, and wakes it.
+  struct pulled_state {
+    // Received and not yet taken by the reader: seg[0] to seg[count - 1], oldest first (the
+    // reader's piece is seg[0]'s bytes; DATA is appended to the last). One more than
+    // body_buffers: the first may hold bytes already taken in front of the window's.
+    std::array<vtr::lease, body_buffers + 1> seg{};
+    std::uint32_t count = 0;
+    std::size_t handed = 0;              // bytes of seg[0] the reader holds since its read
+    io::cancel_source* reader = nullptr; // the reader's wait for data, while it waits
+    io::cancel_source* writer = nullptr; // the writer's wait for its piece to be taken
+    vtr::lease posted;                   // the writer's piece, until the loop takes it
+    response_stream* out = nullptr;      // the writer, whose fields the head is written from
+    std::uint64_t received = 0;          // body bytes stored (limits.max_body)
+    io::error error{};                   // why the body failed, once `failed`
+    std::uint16_t status = 0; // what answers a failed body instead of the handler (413, 408)
+    std::uint16_t answer = 0; // the task ended with its response not started: answer this
+    bool failed = false;      // the body ended with an error: no more is stored
+    bool posting = false;     // `posted` (perhaps empty, with `end`) waits for the loop
+    bool end = false;         // the posted piece is the response's last
+    bool head_sent = false;   // the response's HEADERS went out
+    bool end_after = false;   // END_STREAM follows `resp` (else the writer has more)
+    bool refused = false;     // the loop could not take the writer's piece: the writer fails
+    bool reset = false;       // the response is given up (abort, a throw after the head)
+  };
   struct stream_ctx {
     std::uint32_t id = 0;
     alloc::owned_arena arena;           // the request's: its head, trailers, the handler's
@@ -264,7 +328,9 @@ private:
     std::size_t fwd_sent = 0;
     bool request_done = false; // END_STREAM received
     bool answered = false;     // a response went out (an error answer, the rest dropped)
-    [[no_unique_address]] std::conditional_t<awaited, running, not_running> run{};
+    bool sent = false;         // its response ended while its task still ran (tasked kinds)
+    [[no_unique_address]] std::conditional_t<tasked, running, not_running> run{};
+    [[no_unique_address]] std::conditional_t<pulled, pulled_state, not_running> body{};
   };
 
   stream_ctx* ctx(std::uint32_t id) noexcept;
@@ -292,10 +358,65 @@ private:
   // on_failure and failure_response when it has them, else leaves a bare 500 in `rs`.
   void handler_failed(const http::request_head& head, const std::exception* what, response& rs,
                       vtr::lease& rb) noexcept;
+  // The same for a streaming handler: counted, on_failure called (it answers a bare 500
+  // before its head, a reset after: run_streaming).
+  void handler_failed(const http::request_head& head, const std::exception* what) noexcept;
 
-  void on_event(const event& ev) noexcept;
+  // False when a pulled body's DATA could not all be stored: the rest is parked.
+  bool on_event(const event& ev) noexcept;
   void on_request(const event& ev) noexcept;
   void on_data(const event& ev) noexcept;
+
+  // The pulled kinds (detail/server_stream.hpp). A pulled body's DATA, stored for its
+  // reader (the connection window reopened at once, the stream's as the reader takes it);
+  // what does not fit (no buffer from conn_pool, or body_buffers held) is parked.
+  bool store_data(std::uint32_t id, std::span<const std::byte> data, bool end) noexcept;
+  // The stream's body failed (`error`, answered by `status` if nonzero): no more is stored,
+  // and the reader is woken to see it.
+  void fail_body(stream_ctx& c, io::error error, std::uint16_t status) noexcept;
+  static void wake_reader(stream_ctx& c) noexcept;
+  // Starts a pulled request's handler at its HEADERS.
+  void start_pulled(stream_ctx& c) noexcept;
+  static detail::stream_run run_pulled(server_connection& self, stream_ctx& c, vtr::lease rb,
+                                       io::cancel_token stop);
+  static detail::stream_run run_streaming(server_connection& self, stream_ctx& c,
+                                          io::cancel_token stop);
+  // Takes what streaming handlers posted: their heads written, their pieces queued to send.
+  void take_posts() noexcept;
+  // Writes a streaming response's head for its first post: false when that post is done
+  // with (refused, or the head ended the stream) or waits for room in out_.
+  bool take_head(stream_ctx& c) noexcept;
+  // The writer's post is done with (taken, or refused): it is woken.
+  static void took(pulled_state& q, bool refused) noexcept;
+  // A streaming response given up: the stream reset (INTERNAL_ERROR), what is queued dropped.
+  void reset_response(stream_ctx& c) noexcept;
+  // Resets stream `id` (`code`): a running handler is stopped and its body fails; else
+  // the stream is released.
+  void abandon(std::uint32_t id, error_code code) noexcept;
+  // The DATA after `resp` ends the stream: always, but for a streaming response with more
+  // to come.
+  static bool ends_after(const stream_ctx& c) noexcept;
+  // A pulled body's DATA that did not fit, held in in_ until it does (nothing more is read
+  // meanwhile): back-pressure on the connection, up to read_timeout, then the stream is
+  // reset.
+  struct parked_data {
+    std::uint32_t stream = 0; // 0: none
+    std::span<const std::byte> data;
+    bool end = false;
+    time::instant since{};
+  };
+  // Stores the parked DATA when it fits now; waits (woken by a reader) up to read_timeout,
+  // then resets its stream.
+  vtr::task<void> wait_parked(io::cancel_token stop);
+  bool retry_parked() noexcept;
+  // Whether DATA is parked still after trying to store it again (never, for the other kinds).
+  bool still_parked() noexcept;
+  // Writes a response's HEADERS from `rs`'s fields (an http2::response or a
+  // response_stream): content-length when `length` is given. False when it was not written:
+  // answered 500 instead (fields over the room or HTTP/2 cannot carry), or reset.
+  template <class R>
+  bool write_head(std::uint32_t id, std::uint16_t status, stream_ctx* c, const R* rs,
+                  const std::uint64_t* length, bool end) noexcept;
   void on_trailers(const event& ev) noexcept;
   void complete(stream_ctx& sc) noexcept;
   void refuse(stream_ctx& sc, std::uint16_t status) noexcept;
@@ -347,7 +468,10 @@ private:
     unsigned running = 0;                 // handler tasks started and not yet ended
     bool woken = false;                   // a handler ended since the loop last answered
   };
-  [[no_unique_address]] std::conditional_t<awaited, waking, not_running> wake_{};
+  [[no_unique_address]] std::conditional_t<tasked, waking, not_running> wake_{};
+  [[no_unique_address]] std::conditional_t<pulled, parked_data, not_running> parked_{};
+  // Wakes the loop: its read (or its wait on parked DATA) is canceled, and it looks again.
+  void wake() noexcept;
 };
 
 // --- the connection loop --------------------------------------------------------------------
@@ -408,4 +532,6 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
 
 } // namespace vtr::http2
 
-#include <vtr/http2/detail/server_impl.hpp> // IWYU pragma: export
+#include <vtr/http2/detail/server_impl.hpp>   // IWYU pragma: export
+#include <vtr/http2/detail/server_stream.hpp> // IWYU pragma: export
+#include <vtr/http2/detail/server_tasks.hpp>  // IWYU pragma: export
