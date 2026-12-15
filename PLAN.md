@@ -24,7 +24,7 @@ status changed (one short sentence; the detail goes in a line of `plan/history.m
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-13. What changed is in [plan/history.md](plan/history.md).
+Last updated: 2026-12-14. What changed is in [plan/history.md](plan/history.md).
 
 ## Status
 
@@ -51,6 +51,7 @@ Last updated: 2026-12-13. What changed is in [plan/history.md](plan/history.md).
 | [12c](plan/phase-12c-local-network.md) | The local link and interfaces: mDNS querier, IPv4 link-local, IGMPv3, the multiple-interface decision, AF_XDP, external test evidence for the network libraries | Host | Not started (split from 12, 2026-12-13) |
 | [12d](plan/phase-12d-application-libraries.md) | Application libraries: `compress`, `json`, `web` | Host | Not started (split from 12, 2026-12-13) |
 | [12e](plan/phase-12e-transactional-store.md) | A transactional store: files, ordered collections and embedding collections in one optimistic transaction | Host, QEMU | Not started (added 2026-12-13; the design is decided in its file, the decision record is its first item) |
+| [12f](plan/phase-12f-proxies.md) | Proxies: one connection factory concept for direct, SOCKS5 and HTTP CONNECT connects (each a stream), proxy servers, and the `http` client on the factory | Host, QEMU | Not started (added 2026-12-14, the owner) |
 | [13](plan/phase-13-precision-time.md) | Precision time: a multi-source NTP client that converges like chrony or better, NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | In progress: the full NTP client and oscillator statistics landed |
 | [13b](plan/phase-13b-emulated-devices.md) | Boards on emulation: the boot path, the devices the compositions use (USB, SD, GEM, Intel NICs) and the M1 app on QEMU `raspi3b`, `xlnx-zcu102` and `q35` (**M5**, with 13f) | Host, QEMU | Items complete (2026-12-13): the M1 app on raspi3b (Pi 3B, Zero 2 W, the 3B's LAN9514 build), xlnx-zcu102's GEM and q35's e1000e and igb, each with its twin and footprint gate; gaps moved to 13f and 15. Done once last-line passes and the M5 review is through |
 | [13h](plan/phase-13h-workability.md) | Agent workability: the agent-workability review's findings (AW-1 to AW-44) as work, in waves that fan out across agents: true documents, the instructions restructured, checks and ratchets, structural code work, measuring (next, ahead of 13f's remaining items; not an M5 criterion except its correctness questions) | Host | Not started (added 2026-12-13, the owner) |
@@ -136,6 +137,8 @@ Phases are not strictly sequential:
   - 13j's E1 to E8 come before 12d's `web`, so that 13i, 12d and later work is written
     exception-first.
   - 12e comes after 13j and after phase 12's block and SD work.
+  - 12f comes after 12d's `web` fetcher and 13j's E9 conversion of the stream sources,
+    and before phase 11's connection pool, which is written on its factory concept.
   - The order of the rest (Claude, 2026-12-13; `web`'s routing goes first, above):
     1. 13j's decision record and runtime (E1 to E8). This settles the error conventions
        every later item writes to.

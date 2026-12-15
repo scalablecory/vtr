@@ -48,7 +48,7 @@ emulation (13b and 13f) alone. M5 is reached when all of these hold:
    against a register model.
 2. **Every phase but 14 and 15 is done.** That covers:
    - 10 and 11 to 11c;
-   - 12 to 12e;
+   - 12 to 12f;
    - 13 and 13b to 13k.
 
    Each is done under [rules.md](rules.md#what-implemented-means) and has had its
