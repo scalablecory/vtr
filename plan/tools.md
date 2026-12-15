@@ -849,3 +849,15 @@ spaces). Ticked items stay as the record.
         spec brought 133 old entries);
       - code: one device-tree read-and-parse helper in aarch64-uefi shared by
         `efi_main` and `rtc_seconds`.
+- [ ] From the 12g every-version (HTTPS, HTTP/2) self-review (2026-12-15):
+      - `check.py test --component-set A,B` runs the tests of several components, only
+        those that exist on the preset (three hand lists were wrong);
+      - `mutate.py` with several `--spec` arguments runs them all or refuses (today the
+        last one wins silently);
+      - `footprint.py diff --workdir` creates the directory;
+      - `check.py precheck COMPONENT`: clang-tidy's compile-command coverage of each
+        changed .cpp and `check_release.py`'s naming rules, in seconds, before a gate;
+      - `mutate.py --check-spec` flags an entry whose `why` says it survives but has no
+        `"expect": "survives"`;
+      - code: `https_server`'s four template parameters become one policy struct at its
+        next change; base64 and hex writers move to core if a third user appears.

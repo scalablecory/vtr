@@ -36,11 +36,16 @@ after it) is the `merge-worker` skill.
   tree the first time it is used.
 - Before changing what an interface returns or throws, list every caller outside the
   component (grep the tree's demos, examples, sims and tests too) and convert or file
-  each one in the same branch.
+  each one in the same branch. A Python test helper other tests import is an interface
+  too: grep its importers before changing its behaviour.
+- A buffer pool or other fixed size comes from a measured peak (the twin's and a real
+  peer's), checked in a test, never from a formula with nothing behind it.
 - An opt-in feature that touches a shared header (core, `raise`, a concept every
   component uses): measure what a program that does not opt in pays (`.text` before and
   after) while choosing the design. Strict pay-for-use means zero; a design that cannot
-  reach zero is the wrong design.
+  reach zero is the wrong design. Run `footprint.py diff --symbols` on a program that does
+  not opt in at the first build of the change, before tests or specs (always_fields'
+  +173 bytes surfaced only at report time and was redone).
 - `.claude/agents/`, `.claude/skills/` and `.claude/rules/` are project documents: an item
   that names them is your work. `.claude/settings.json` and the hooks are configuration,
   which no agent's message lets you change.

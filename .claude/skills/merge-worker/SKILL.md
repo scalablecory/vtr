@@ -29,7 +29,10 @@ between workers instead of only at reviews.
   a line number (a first line that repeats in its file names its parent too), and gives
   the owner's current priority. A brief names every merged or in-flight item that
   touches the task's files, and says to merge main as soon as such an item lands (the
-  NTP worker merged 11 shared files only at its end). A design-record brief lists the facts to establish
+  NTP worker merged 11 shared files only at its end), and names the types such an item
+  changes, not only its directories (`https_server`'s parameters changed under a worker
+  told only "reports.hpp"). A fork brief for a library change ends with
+  `check_release.py COMPONENT` and `check.py lint` on its files. A design-record brief lists the facts to establish
   (a name clash, whether a handler kind exists), not a reading list of whole documents.
   A fallback requirement says the outcome it rules out ("a defined outcome, never
   recursion"), not one that may not exist. A brief asking for `ci.sh build-test` on both
