@@ -838,6 +838,31 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                 - [ ] The segmenting TAP's packet contract skips `tagged_frame` (its
                       capture reads the kernel's virtio_net_hdr socket without the
                       VLAN auxdata the plain TAP's uses).
+                - [ ] Callers that call a converted packet device's `receive` or
+                      `try_transmit` directly, without a catch: a device failure now
+                      escapes their detached task and panics. Each needs a catch as
+                      `.claude/rules/errors.md` ("Coroutines") says: record the failure,
+                      leave the handler, then act.
+                      - `platforms/aarch64-kernel/demo/gem_demo.cpp`,
+                        `usb_demo.cpp`, `xhci_demo.cpp`: catch `vtr::failure` around
+                        each `receive` and `try_transmit`, print the kind and code, and
+                        end the demo as failed (the QEMU test's expected line missing),
+                        as a returned code does today.
+                      - `examples/web-app/sim/host.hpp` (`try_transmit` of the simulated
+                        host's port) and `examples/web-app/sim/peers.cpp` (a peer's
+                        `try_transmit` and its receive loop): a send's failure is a
+                        dropped frame, counted; the receive loop ends on
+                        `state_conflict` (`closed`) and counts and suspends before it
+                        retries any other failure.
+                      - `examples/multiqueue-http/sim.cpp` (`distribute`: the NIC's
+                        receive and each guest feed's `try_transmit`): a failed feed
+                        drops the frame; a failed receive ends the distributor, as a
+                        code does today.
+                      - `tests/interoperability/tcp_differential.cpp` (`capture`'s
+                        receive, `native_target::send`'s `try_transmit`): end the
+                        capture on a thrown failure and record it, so the comparison
+                        fails with the kind instead of a panic; a refused send is a
+                        dropped frame.
             - [ ] The bodies of `hal/nvme`'s `nvme.hpp`, `hal/virtio`'s `blk.hpp` and
                   `libraries/storage/sd`'s `card.hpp` move into `detail/` as a pure move
                   (upkeep), so each header gets back a short summary of its errors (the

@@ -554,6 +554,15 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             passed before a commit and found 29 problems after).
       - [ ] `fat_test` (80 s at load 20, 42 s quieter) and `gpsdo_test` (48 s) are near
             or past the one-minute limit: split or shrink their scenarios.
+      - [ ] `a64_stack_overflow_qemu` (qemu-aarch64) took 177 s and missed its "vtr panic:
+            unhandled exception" line in a six-preset `ci.sh build-test` under load; alone
+            it passes in 6.2 s. Find what the run waits on under load and bound it.
+      - [ ] `kernel_smp_raspi4b_qemu` (qemu-aarch64-kernel) timed out at 357 s in the
+            same build-test, stuck after "smp: 4 of 4 cores started" with no handoff line;
+            alone it passes in 0.5 s. A run stuck for minutes is not slowness: it looks
+            like a lost wakeup in the cross-core handoff or its doorbell under host load
+            (a core waiting on an event already signalled). Reproduce under load (`stress`
+            beside a loop of runs) and find the race.
       - [ ] `.clang-tidy`'s `HeaderFilterRegex` names `drivers/`, which does not exist,
             so tidy never reports in `hal/` headers: name `hal/` and ratchet the backlog
             it surfaces.
