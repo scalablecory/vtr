@@ -24,6 +24,10 @@ function(vtr_app)
       vtr_example(NAME ${A_NAME} SOURCES ${A_SOURCES} ${host}/linux/src/main.cpp
         DEPS web http dns uring executor pools random random-linux ${A_DEPS})
       target_include_directories(${A_NAME} PRIVATE ${host}/linux/include ${host}/common/include)
+      # Exported symbols (-rdynamic), so an error page's trace names the program's own
+      # functions (web_host::hosted_symbols, decision 0105). A twin test that shows one
+      # sets the same on its executable.
+      set_target_properties(${A_NAME} PROPERTIES ENABLE_EXPORTS ON)
     endif()
     if(NOT "sim" IN_LIST A_HOSTS)
       return()

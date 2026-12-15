@@ -94,6 +94,28 @@ task<void> get(net::stack& client, buffer_pool& pool, std::string path, reply* o
   out->body = blank == std::string::npos ? std::string{} : text.substr(blank + 4);
 }
 
+// Sends `text` (one or more requests, the last with Connection: close) on one connection
+// and reads to its end: the raw responses.
+task<void> converse(net::stack& client, buffer_pool& pool, std::string text, std::string* out) {
+  net::legacy::tcp_stream_source streams(net::tcp_stream_source{&client});
+  auto s = co_await streams.connect({addr(2), 80}, {});
+  if (!s)
+    co_return;
+  vtr::lease req = pool.try_acquire();
+  std::memcpy(req.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
+              text.size());
+  if (!(co_await io::write_all(*s, std::move(req), {}, io::write_option::flush)).status)
+    co_return;
+  vtr::lease in = pool.try_acquire();
+  for (;;) {
+    auto c = co_await s->read(std::move(in), {});
+    in = std::move(c.buffer);
+    if (!c.status || *c.status == 0)
+      break;
+    out->append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
+  }
+}
+
 struct twin {
   explicit twin(std::uint64_t seed = 1, sim::link_config link = {},
                 upstream_mode mode = upstream_mode::answer)
@@ -159,6 +181,51 @@ TEST_CASE("hello-web twin: the greeting and the items answer, an unknown item is
   CHECK_EQ(t.request("/items/7").code, 404);
   CHECK_EQ(t.request("/nowhere").code, 404);
   CHECK_EQ(t.env.fetches->gets, 0u); // no fetch but /now's
+}
+
+TEST_CASE("hello-web twin: /fail is the error page with the failure and its named trace, and "
+          "the server serves the next request on the same and on a new connection") {
+  twin t;
+  std::string text;
+  REQUIRE(t.sim.run(converse(t.sim.hosts[3]->net, t.client_pool,
+                             "GET /fail HTTP/1.1\r\nHost: hello\r\n\r\n"
+                             "GET /items/0 HTTP/1.1\r\nHost: hello\r\nConnection: close\r\n\r\n",
+                             &text),
+                    seconds(120)));
+  CHECK(text.starts_with("HTTP/1.1 500 Internal Server Error\r\n"));
+  CHECK(text.find("Content-Type: text/html; charset=utf-8\r\n") != std::string::npos);
+  CHECK(text.find("<title>500 Internal Server Error</title>") != std::string::npos);
+  CHECK(text.find("exception: vtr::state_conflict\n") != std::string::npos);
+  CHECK(text.find("what: closed\n") != std::string::npos);
+  // The raise and the handler that raised, by name (the twin exports its symbols).
+  CHECK(text.find("vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x") != std::string::npos);
+  CHECK(text.find(" fail()+0x") != std::string::npos);
+  CHECK(text.ends_with("boot")); // the next request, on the same connection
+  CHECK_EQ(t.request("/items/2").body, "ship"sv); // and on a new one
+  CHECK_EQ(t.env.router->failures, 1u);
+}
+
+TEST_CASE("hello-web twin: /fail/plain shows the application's exception, escaped, as text "
+          "when asked") {
+  twin t;
+  std::string text;
+  REQUIRE(t.sim.run(converse(t.sim.hosts[3]->net, t.client_pool,
+                             "GET /fail/plain HTTP/1.1\r\nHost: hello\r\nAccept: text/plain\r\n"
+                             "Connection: close\r\n\r\n",
+                             &text),
+                    seconds(120)));
+  CHECK(text.starts_with("HTTP/1.1 500 Internal Server Error\r\n"));
+  CHECK(text.find("Content-Type: text/plain; charset=utf-8\r\n") != std::string::npos);
+  CHECK(text.find("exception: oops\n") != std::string::npos);
+  CHECK(text.find("what: <oops> & \"why\"\n") != std::string::npos);
+  CHECK(text.find("trace: none") != std::string::npos);
+  std::string html;
+  REQUIRE(t.sim.run(converse(t.sim.hosts[3]->net, t.client_pool,
+                             "GET /fail/plain HTTP/1.1\r\nHost: hello\r\nConnection: close\r\n\r\n",
+                             &html),
+                    seconds(120)));
+  CHECK(html.find("what: &lt;oops&gt; &amp; &quot;why&quot;\n") != std::string::npos);
+  CHECK(html.find("<oops>") == std::string::npos);
 }
 
 TEST_CASE("hello-web twin: /now answers the upstream's Date, found by name") {

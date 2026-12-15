@@ -19,8 +19,13 @@
 #include <vtr/web_host/uefi_routes.hpp>
 #include <vtr/web_host/uefi_services.hpp>
 #include <vtr/web_host/virtio_nic.hpp>
+#include <vtr/web/errors.hpp>
 
 namespace vtr::web {
+
+// The error page an application opts into by passing one among its state (errors.hpp,
+// decision 0105). An image has no symbol table: its trace shows addresses.
+using error_page = basic_error_page<no_symbols>;
 
 // Serves `Api` over the state among `args`, with the host options among them (see the header
 // comment).

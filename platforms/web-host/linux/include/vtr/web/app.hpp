@@ -27,7 +27,9 @@
 #include <vtr/uring/legacy.hpp>
 #include <vtr/uring/net.hpp>
 #include <vtr/uring/ring.hpp>
+#include <vtr/web/errors.hpp>
 #include <vtr/web_host/application.hpp>
+#include <vtr/web_host/hosted_symbols.hpp>
 #include <vtr/web_host/options.hpp>
 
 namespace vtr::platform {
@@ -72,6 +74,9 @@ struct realtime_clock {
 
 // What an application's handler names to fetch from another web server (fetch.hpp).
 using fetcher = basic_fetcher<linux_host::connector_type, exec::executor>;
+// The error page an application opts into by passing one among its state (errors.hpp,
+// decision 0105): its trace named by the process's exported symbols (vtr_app exports them).
+using error_page = basic_error_page<web_host::hosted_symbols>;
 
 namespace linux_host {
 
