@@ -2,7 +2,8 @@
 // `web::run<Api>` (<vtr/web/app.hpp>) serves, and what src/host.cpp defines `fetcher_for`
 // against without naming a NIC driver. A fetch resolves through the lease's DNS server,
 // read at each lookup: before the first lease, and while the lease names none, a lookup
-// answers no_servers at once (a fetch's resolver_failure).
+// answers no_servers at once (a fetch's resolver_failure). Each answer goes to the DNS hook
+// (<vtr/web_host/reports.hpp>), which the event log sets when the application passes it.
 #pragma once
 
 #include <cstdint>
@@ -11,6 +12,7 @@
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/web_host/application.hpp>
+#include <vtr/web_host/reports.hpp>
 #include <vtr/web_host/uefi.hpp>
 
 namespace vtr::web {
@@ -37,12 +39,13 @@ public:
       resolver_->set_servers(server == io::ipv4_address{} ? std::span<const io::ipv4_endpoint>{}
                                                           : std::span(&to, 1));
     }
-    if (server == io::ipv4_address{}) {
-      dns::result none;
-      none.code = dns::status::no_servers;
-      co_return none;
-    }
-    co_return co_await resolver_->resolve(name, type, stop);
+    dns::result answer;
+    if (server == io::ipv4_address{})
+      answer.code = dns::status::no_servers;
+    else
+      answer = co_await resolver_->resolve(name, type, stop);
+    web_host::report_answer(name, type, answer);
+    co_return answer;
   }
 
 private:

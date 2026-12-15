@@ -1,4 +1,4 @@
-# vtr_app(NAME n SOURCES ... [DEPS ...] [HOSTS ...] [TRACES])
+# vtr_app(NAME n SOURCES ... [DEPS ...] [HOSTS ...] [TRACES] [EVENT_LOG] [DISPLAY])
 # An application on a web host (platforms/web-host/README.md): the SOURCES, which include
 # <vtr/web/app.hpp> and define vtr::platform::app_main(), built for the preset in use.
 # - A hosted preset: the Linux process `n` on io_uring (the host's main parses --port),
@@ -17,20 +17,33 @@
 # linked with its symbols exported (-rdynamic), so the page's trace names the program's own
 # functions (web_host::hosted_symbols); a twin test that shows them sets ENABLE_EXPORTS on
 # its executable. Without it the program has none of the capture and exports nothing of
-# its own.
+# its own. EVENT_LOG, for SOURCES that include <vtr/web/log.hpp> (decision 0108 item 25):
+# each build gets the event log's components (log; log-linux on Linux; text-grid on UEFI),
+# which only an application passing web::event_log links code of. DISPLAY, for one that
+# passes it: the UEFI image links the display's entry (vtr::platform-display, which finds
+# the firmware's framebuffer before boot services end); an image without it shows the log
+# on the serial console alone.
 function(vtr_app)
-  cmake_parse_arguments(A "TRACES" "NAME" "SOURCES;DEPS;HOSTS" ${ARGN})
+  cmake_parse_arguments(A "TRACES;EVENT_LOG;DISPLAY" "NAME" "SOURCES;DEPS;HOSTS" ${ARGN})
   if(NOT A_HOSTS)
     set(A_HOSTS linux sim uefi)
   endif()
   set(host ${VTR_ROOT}/platforms/web-host)
+  set(log_deps "")
+  if(A_EVENT_LOG)
+    set(log_deps log)
+  endif()
   if(NOT VTR_FREESTANDING)
     if(NOT VTR_BUILD_EXAMPLES)
       return()
     endif()
     if("linux" IN_LIST A_HOSTS)
+      set(linux_log_deps "")
+      if(A_EVENT_LOG)
+        set(linux_log_deps log log-linux)
+      endif()
       vtr_example(NAME ${A_NAME} SOURCES ${A_SOURCES} ${host}/linux/src/main.cpp
-        DEPS web http dns uring executor pools random random-linux ${A_DEPS})
+        DEPS web http dns uring executor pools random random-linux ${linux_log_deps} ${A_DEPS})
       target_include_directories(${A_NAME} PRIVATE ${host}/linux/include ${host}/common/include)
       if(A_TRACES)
         set_target_properties(${A_NAME} PROPERTIES ENABLE_EXPORTS ON)
@@ -41,7 +54,7 @@ function(vtr_app)
       return()
     endif()
     set(deps "")
-    foreach(d IN ITEMS web http dns netstack executor pools simulation ${A_DEPS})
+    foreach(d IN ITEMS web http dns netstack executor pools simulation ${log_deps} ${A_DEPS})
       vtr_require(${d})
       vtr_target_name(${d} dt)
       list(APPEND deps ${dt})
@@ -54,9 +67,16 @@ function(vtr_app)
       target_link_libraries(${A_NAME}_sim INTERFACE vtr::throw-trace-capture)
     endif()
   elseif(VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$" AND "uefi" IN_LIST A_HOSTS)
-    vtr_app_uefi(NAME ${A_NAME} SOURCES ${A_SOURCES} DEPS ${A_DEPS})
+    set(uefi_log_deps "")
+    if(A_EVENT_LOG)
+      set(uefi_log_deps log text-grid)
+    endif()
+    vtr_app_uefi(NAME ${A_NAME} SOURCES ${A_SOURCES} DEPS ${uefi_log_deps} ${A_DEPS})
     if(A_TRACES AND TARGET ${A_NAME})
       target_link_libraries(${A_NAME} PRIVATE vtr::throw-trace-capture)
+    endif()
+    if(A_DISPLAY AND TARGET ${A_NAME})
+      target_link_libraries(${A_NAME} PRIVATE vtr::platform-display)
     endif()
   endif()
 endfunction()

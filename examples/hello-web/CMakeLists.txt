@@ -3,7 +3,9 @@
 include(${VTR_ROOT}/cmake/vtr-app.cmake)
 # TRACES: hello.cpp passes web::error_page, which shows the trace of every throw (the
 # capture linked on every host) and names its functions (exported symbols on Linux).
-vtr_app(NAME hello_web SOURCES hello.cpp TRACES)
+# EVENT_LOG and DISPLAY: hello.cpp passes web::event_log (decision 0108 item 25): the log's
+# components, and on UEFI the display's entry, so the log shows on the screen too.
+vtr_app(NAME hello_web SOURCES hello.cpp TRACES EVENT_LOG DISPLAY)
 
 if(TARGET hello_web_sim)
   # The twin: hello.cpp on the simulated host, with DNS, an upstream and link faults.
@@ -18,8 +20,10 @@ endif()
 
 # hello.cpp's table on HTTP and HTTPS (https/hello_https.cpp: a web::https argument to
 # run, decision 0103), on every host as hello_web is, with the web-app's TEST credentials.
+# EVENT_LOG for hello.cpp's include of <vtr/web/log.hpp>: this file's run passes no
+# web::event_log, so it links none of the log (hello_web_https_footprint).
 vtr_app(NAME hello_web_https SOURCES https/hello_https.cpp DEPS tls tls-stream crypto x509 random
-  telemetry)
+  telemetry EVENT_LOG)
 if(TARGET hello_web_https_sim)
   # The twin: both schemes from one router, the chain verified by the client, link faults.
   vtr_test(NAME hello_web_https_twin SOURCES sim/https_twin_test.cpp LABELS "sim"
@@ -31,7 +35,7 @@ endif()
 
 # hello.cpp's table found as vtr.local (mdns/hello_mdns.cpp: a web::mdns argument to run,
 # decision 0104), on the UEFI host and in the twin (the Linux host has no mDNS part yet).
-vtr_app(NAME hello_web_mdns SOURCES mdns/hello_mdns.cpp DEPS mdns HOSTS sim uefi)
+vtr_app(NAME hello_web_mdns SOURCES mdns/hello_mdns.cpp DEPS mdns HOSTS sim uefi EVENT_LOG)
 if(TARGET hello_web_mdns_sim)
   # The twin: vtr.local resolved by a legacy unicast query, then the greeting; link faults.
   vtr_test(NAME hello_web_mdns_twin SOURCES sim/mdns_twin_test.cpp LABELS "sim"
@@ -49,6 +53,8 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
       set(tls_args "")
       if(app STREQUAL "hello_web_https")
         set(tls_args --https ${VTR_ROOT}/examples/web-app/tests/test_ca.pem)
+      else()
+        set(tls_args --event-log) # hello.cpp passes web::event_log: stderr's log checked
       endif()
       add_test(NAME ${app}_linux COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_linux_test.py $<TARGET_FILE:${app}> ${tls_args})

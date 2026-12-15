@@ -12,19 +12,28 @@ hello_web_https_linux), in an unprivileged network namespace so its ports are it
    GET / is still served;
 5. SIGTERM: the process exits 0.
 
+With --event-log (hello_web: it passes web::event_log), the event log on stderr too:
+6. stderr a pipe: a plain line per request, its level by its status (I for 200, N for 404,
+   E for /fail's throw), and no ANSI escape anywhere;
+7. stderr a terminal (a pty), in a second run with GET / alone: the same line coloured (the
+   level letter in its SGR colour, then SGR 0);
+8. a terminal with NO_COLOR=1, in a third: plain again (no-color.org).
+
 /now is not asked: the namespace has no name server.
 
-usage: hello_linux_test.py BINARY [--https CA]
+usage: hello_linux_test.py BINARY [--https CA] [--event-log]
 """
 import datetime
 import email.utils
 import http.client
 import os
+import re
 import signal
 import socket
 import ssl
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
@@ -110,6 +119,78 @@ def check_fail(error_page):
     return None
 
 
+# The event log's request lines (log's console format: uptime, level letter, category padded
+# to four columns, the message with the duration last), as stderr shows them plain.
+PLAIN_LINES = [
+    r'^\+\d+\.\d{3} I http GET / HTTP/1\.1 200 \d+\.\d{3} [mu]s$',
+    r'^\+\d+\.\d{3} I http GET /items/1 HTTP/1\.1 200 ',
+    r'^\+\d+\.\d{3} N http GET /items/9 HTTP/1\.1 404 ',
+    r'^\+\d+\.\d{3} E http GET /fail HTTP/1\.1 threw: 500 ',
+]
+# GET /'s line on a terminal: the letter in the info colour (SGR 37), the category in
+# http's (37), each followed by SGR 0; the message plain.
+COLOURED_LINE = re.compile(
+    r'\+\d+\.\d{3} \x1b\[37mI\x1b\[0m \x1b\[37mhttp\x1b\[0m GET / HTTP/1\.1 200 ')
+
+
+def check_plain_log(text):
+    """Why stderr (a pipe) is not the plain event log of the run's requests, or None."""
+    if '\x1b' in text:
+        return 'an escape in the log on a pipe: %r' % text[:400]
+    lines = text.splitlines()
+    for want in PLAIN_LINES:
+        if not any(re.match(want, line) for line in lines):
+            return 'no log line matching %r in:\n%s' % (want, text[-2000:])
+    print('hello_linux: the event log on a pipe is plain, %d lines' % len(lines))
+    return None
+
+
+def terminal_run(args, no_color):
+    """Runs the program with stderr a pty, GETs /, stops it: what the pty showed."""
+    master, slave = os.openpty()
+    env = dict(os.environ)
+    env.pop('NO_COLOR', None)
+    if no_color:
+        env['NO_COLOR'] = '1'
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=slave, env=env, text=True)
+    os.close(slave)
+    try:
+        if 'serving on' not in proc.stdout.readline():
+            return None
+        get(8080, '/')
+        time.sleep(0.2)  # the drain writes the line when the request ends
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=10)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    shown = b''
+    while True:
+        try:
+            chunk = os.read(master, 4096)
+        except OSError:  # EIO once the pty's other side is closed and read out
+            break
+        if not chunk:
+            break
+        shown += chunk
+    os.close(master)
+    return shown.decode('utf-8', 'replace')
+
+
+def check_terminal_log(args):
+    """Why stderr on a terminal is not coloured, or with NO_COLOR not plain: or None."""
+    coloured = terminal_run(args, no_color=False)
+    if coloured is None or not COLOURED_LINE.search(coloured):
+        return 'no coloured GET / line on a terminal: %r' % (coloured or '')[-600:]
+    print('hello_linux: the event log on a terminal is coloured')
+    plain = terminal_run(args, no_color=True)
+    if plain is None or '\x1b' in plain or ' I http GET / HTTP/1.1 200 ' not in plain:
+        return 'with NO_COLOR, not a plain GET / line: %r' % (plain or '')[-600:]
+    print('hello_linux: with NO_COLOR, the event log on a terminal is plain')
+    return None
+
+
 def main():
     binary = sys.argv[1]
     tls = None
@@ -121,7 +202,9 @@ def main():
     args = [binary, '--port', '8080']
     if tls is not None:
         args += ['--https-port', '8443']
-    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    event_log = '--event-log' in sys.argv
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE if event_log else subprocess.STDOUT, text=True)
     problem = None
     try:
         wanted = ['serving on http://127.0.0.1:8080/']
@@ -154,6 +237,12 @@ def main():
         code = proc.wait(timeout=10)
         if code != 0:
             raise RuntimeError('exit status %d after SIGTERM, wanted 0' % code)
+        if event_log:
+            log_problem = check_plain_log(proc.stderr.read())
+            if not log_problem:
+                log_problem = check_terminal_log(args)
+            if log_problem:
+                raise RuntimeError(log_problem)
     except (RuntimeError, subprocess.TimeoutExpired) as e:
         problem = str(e)
     finally:

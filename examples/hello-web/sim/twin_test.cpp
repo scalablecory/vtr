@@ -2,16 +2,21 @@
 // (platforms/web-host/sim) over the native stack, with a scripted DNS server
 // (vtr/dns/testing/server.hpp), a scripted upstream for /now and a client, on one
 // segment with fixed seeds; the link faults (loss, duplication, reordering) in their own
-// cases. Host 1 serves DNS, 2 the application, 3 the upstream, 4 is the client.
+// cases. Host 1 serves DNS, 2 the application, 3 the upstream, 4 is the client. hello.cpp
+// passes web::event_log: the host's events are in the environment's recording.
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/log/recording.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/app.hpp>
+#include <vtr/web_host/reports.hpp>
 
 using namespace vtr;
 using namespace vtr::time;
@@ -158,6 +163,27 @@ struct twin {
     REQUIRE(sim.run(get(sim.hosts[3]->net, client_pool, std::move(path), &out), seconds(120)));
     CHECK_EQ(env.router->no_room, 0u); // every handler's frame fit its arena
     return out;
+  }
+  // What the event log recorded so far (the drain given a millisecond to run), each as
+  // "LEVEL CATEGORY MESSAGE".
+  std::vector<std::string> logged() {
+    (void)sim.run_until([] { return false; }, milliseconds(1));
+    std::vector<std::string> out;
+    REQUIRE(env.log != nullptr);
+    for (std::size_t i = 0; i < env.log->size(); ++i) {
+      const log::record& r = (*env.log)[i];
+      std::array<char, 256> buf{};
+      out.push_back(std::string(1, log::level_letter(r.lvl())) + " " + std::string(r.cat().text()) +
+                    " " + std::string(env.log->message(i, buf)));
+    }
+    return out;
+  }
+  // The first recorded line that starts with `prefix`, or empty.
+  std::string logged_line(std::string_view prefix) {
+    for (const std::string& line : logged())
+      if (line.starts_with(prefix))
+        return line;
+    return {};
   }
 
   // The pools and the environment (which owns the application's pools) before the
@@ -329,4 +355,50 @@ TEST_CASE("hello-web twin: a stop while /now waits on the upstream ends the requ
   REQUIRE(t.sim.run_until([&] { return t.env.server->active == 0; }, seconds(5)));
   CHECK(t.sim.ex.now() - stopped < seconds(2)); // not the client's head timeout
   CHECK_EQ(t.env.fetches->failed, 1u);
+}
+
+TEST_CASE("hello-web twin: the event log records each request, its level by its status") {
+  twin t;
+  CHECK_EQ(t.request("/").code, 200);
+  CHECK_EQ(t.request("/items/9").code, 404);
+  const std::string ok = t.logged_line("I http GET / HTTP/1.1 200 ");
+  const std::string missing = t.logged_line("N http GET /items/9 HTTP/1.1 404 ");
+  CHECK(!ok.empty());
+  CHECK(!missing.empty());
+  CHECK(ok.ends_with(" us") || ok.ends_with(" ms") || ok.ends_with(" ns")); // the duration
+}
+
+TEST_CASE("hello-web twin: a handler's throw is logged as an error, and later requests as "
+          "before") {
+  twin t;
+  CHECK_EQ(t.request("/fail").code, 500);
+  CHECK_EQ(t.request("/items/0").code, 200);
+  CHECK(!t.logged_line("E http GET /fail HTTP/1.1 threw: 500 ").empty());
+  CHECK(!t.logged_line("I http GET /items/0 HTTP/1.1 200 ").empty());
+}
+
+TEST_CASE("hello-web twin: /now's lookup is logged with the address it found") {
+  twin t;
+  CHECK_EQ(t.request("/now").code, 200);
+  CHECK_EQ(t.logged_line("I dns "), "I dns example.com → 10.0.0.3"sv);
+  CHECK(!t.logged_line("I http GET /now HTTP/1.1 200 ").empty()); // a coroutine route
+}
+
+TEST_CASE("hello-web twin: a failed lookup is logged as a warning with its answer") {
+  twin t;
+  t.script.hosts[0] = {"other.test", addr(3), 300};
+  CHECK_EQ(t.request("/now").code, 502);
+  CHECK_EQ(t.logged_line("W dns "), "W dns example.com: no such name"sv);
+  CHECK(!t.logged_line("W http GET /now HTTP/1.1 502 ").empty());
+}
+
+TEST_CASE("hello-web twin: the event log's DNS and TLS hooks are cleared when its host ends") {
+  {
+    twin t;
+    CHECK(web_host::dns_hook.answered != nullptr);
+    CHECK(web_host::tls_hook.handshake != nullptr);
+  }
+  CHECK(web_host::dns_hook.answered == nullptr);
+  CHECK(web_host::tls_hook.handshake == nullptr);
+  CHECK(web_host::tls_hook.failed == nullptr);
 }

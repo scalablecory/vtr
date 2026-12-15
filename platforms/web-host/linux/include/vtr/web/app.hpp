@@ -8,8 +8,10 @@
 // realtime clock. Hosted: the pools are static, the rest lives in run's frame for the
 // process's life. Of the host options (decision 0104, <vtr/web_host/options.hpp>), passed
 // among the state, this host serves web::https (<vtr/web/https.hpp>, decision 0103;
-// `--https-port N` then replaces its port); web::mdns and web::test_services are not
-// served here (their headers do not compile on it).
+// `--https-port N` then replaces its port) and web::event_log (<vtr/web/log.hpp>: the
+// host's events on stderr, coloured when it is a terminal and NO_COLOR is unset; each
+// request and DNS answer, and each TLS handshake with web::https); web::mdns and
+// web::test_services are not served here (their headers do not compile on it).
 #pragma once
 
 #include <cstdint>
@@ -31,6 +33,8 @@
 #include <vtr/web_host/application.hpp>
 #include <vtr/web_host/hosted_symbols.hpp>
 #include <vtr/web_host/options.hpp>
+#include <vtr/web_host/reported_resolver.hpp>
+#include <vtr/web_host/request_log.hpp>
 
 namespace vtr::platform {
 // The application file's entry, which calls web::run; main calls it.
@@ -39,10 +43,12 @@ int app_main() noexcept;
 
 namespace vtr::web {
 
+struct https; // <vtr/web/https.hpp>
+
 namespace linux_host {
 using resolver_type = dns::resolver<uring::legacy::udp_socket_source, exec::executor, 4>;
-using connector_type =
-    dns::connector<resolver_type, uring::legacy::tcp_stream_source, exec::executor>;
+using connector_type = dns::connector<web_host::reported_resolver<resolver_type>,
+                                      uring::legacy::tcp_stream_source, exec::executor>;
 
 // The host's options, from the command line (main sets them before app_main).
 struct options {
@@ -85,8 +91,8 @@ namespace linux_host {
 struct fetch_parts {
   fetch_parts(uring::ring& ring, exec::executor& ex)
       : sockets(uring::udp_socket_source{&ring}), streams(uring::tcp_stream_source{&ring}),
-        resolver(sockets, ex, resolver_pool, dns::config{.seed = new_key()}),
-        connector(resolver, streams, ex), fetch(connector, ex, client_pool) {
+        resolver(sockets, ex, resolver_pool, dns::config{.seed = new_key()}), reported(resolver),
+        connector(reported, streams, ex), fetch(connector, ex, client_pool) {
     io::ipv4_address found[3];
     io::ipv4_endpoint servers[3];
     const std::size_t count = system_name_servers(found);
@@ -101,6 +107,7 @@ struct fetch_parts {
   uring::legacy::udp_socket_source sockets;
   uring::legacy::tcp_stream_source streams;
   resolver_type resolver;
+  web_host::reported_resolver<resolver_type> reported; // the event log's DNS hook
   connector_type connector;
   fetcher fetch;
 };
@@ -115,7 +122,9 @@ inline fixed_buffer_pool<4096, web_host::max_connections + 8> resp_pool;
 
 // Plain HTTP alone: the accept loop on the host's port, with the signal watcher.
 struct plain_server {
-  explicit plain_server(std::tuple<> /*no options*/) noexcept {}
+  // The options are none but the event log, which the run serves.
+  template <class... Options>
+  explicit plain_server(std::tuple<const Options&...> /*options*/) noexcept {}
   // Nothing more to open.
   bool open(uring::ring&) noexcept { return true; }
   void announce() const noexcept {}
@@ -131,11 +140,35 @@ struct plain_server {
   }
 };
 
+// The event log on stderr, for web::event_log (<vtr/web_host/host_log.hpp>).
+template <class Option>
+class log_part;
+// No event log: nothing logged, nothing linked.
+struct no_log_part {
+  using events_type = void;
+  explicit no_log_part(time::clock_ref /*clock*/) noexcept {}
+  void start(exec::executor& /*ex*/, io::cancel_token /*stop*/) noexcept {}
+  void flush() noexcept {}
+  [[nodiscard]] const void* events() const noexcept { return nullptr; }
+};
+// The log part for an event-log option (void: none).
+template <class Option>
+struct log_part_for {
+  using type = log_part<Option>;
+};
+// No event-log option: no part.
+template <>
+struct log_part_for<void> {
+  using type = no_log_part;
+};
+
 // What every run shares: the ring, the executor, the HTTP listener on settings.port, the
-// fetcher's parts when the table takes one, and the application over `state` and the
-// realtime clock; then `server` opens what else it serves (false: run returns 1), and
-// serves until a signal. Both servers answer through that one application's router.
-template <class Api, class Server, class... State>
+// fetcher's parts when the table takes one, the event log when `LogOption` is one (void:
+// none; every request then through web_host::logged_handler), and the application over
+// `state` and the realtime clock; then `server` opens what else it serves (false: run
+// returns 1), and serves until a signal. Both servers answer through that one
+// application's router. After the stop, what the log holds is written out.
+template <class Api, class LogOption, class Server, class... State>
 int run_with(Server& server, State&&... state) {
   using application_type =
       web_host::application<Api, fetcher, std::decay_t<State>..., realtime_clock>;
@@ -143,6 +176,9 @@ int run_with(Server& server, State&&... state) {
       requires(const typename application_type::router_type& r) { r.unix_time(); },
       "the router has the host's wall clock, so responses carry Date");
   using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
+  using log_type = typename log_part_for<LogOption>::type;
+  using served_type = web_host::served_handler<typename application_type::router_type,
+                                               typename log_type::events_type>;
   install_signals();
   uring::sized_ring<> ring;
   if (!ring.init()) {
@@ -151,6 +187,7 @@ int run_with(Server& server, State&&... state) {
   }
   uring::monotonic_clock clock;
   exec::executor ex{time::clock_ref(clock)};
+  log_type log{time::clock_ref(clock)};
   auto listener = uring::legacy::listen(ring, {io::ipv4_address::any(), settings.port});
   if (!listener) {
     std::fprintf(stderr, "cannot listen on port %u\n", unsigned{settings.port});
@@ -163,24 +200,27 @@ int run_with(Server& server, State&&... state) {
   if constexpr (application_type::fetches)
     fetch = &parts.fetch;
   application_type app(fetch, std::forward<State>(state)..., realtime_clock{});
+  served_type served(app.handler(), log.events());
   std::printf("serving on http://127.0.0.1:%u/\n", unsigned{listener->local_endpoint().port()});
   server.announce();
   std::fflush(stdout);
   io::cancel_source stop;
-  exec::run(ex, server.serve(ring, ex, *listener, app.handler(), stop), ring);
+  log.start(ex, stop.token());
+  exec::run(ex, server.serve(ring, ex, *listener, served.get(), stop), ring);
   // The connections end on the stop; the ring must not resume them after the executor.
   stop.request_cancel();
   exec::drain(ex, ring);
+  log.flush();
   return 0;
 }
 
-// The server for a set of host options: plain_server for none; <vtr/web_host/host_https.hpp>
-// gives web::https's. This host serves no other option.
-template <class... Options>
+// The server for the host options: plain_server unless they ask for HTTPS (`Secure`), whose
+// server <vtr/web_host/host_https.hpp> gives. The event log is the run's, not a server's.
+template <bool Secure>
 struct server_for;
-// No option: plain HTTP.
+// Plain HTTP.
 template <>
-struct server_for<> {
+struct server_for<false> {
   using type = plain_server;
 };
 
@@ -193,8 +233,14 @@ int run(Args&&... args) {
   return web_host::split_options(
       []<class... Options, class... State>(std::tuple<const Options&...> options,
                                            State&&... state) {
-        typename linux_host::server_for<Options...>::type server(options);
-        return linux_host::run_with<Api>(server, std::forward<State>(state)...);
+        static_assert(
+            ((std::is_same_v<Options, https> || web_host::event_log_option<Options>) && ...),
+            "web::run on Linux: of the host options, only web::https and "
+            "web::event_log are served here");
+        typename linux_host::server_for<web_host::has_option<https, Options...>>::type server(
+            options);
+        return linux_host::run_with<Api, web_host::event_log_of<Options...>>(
+            server, std::forward<State>(state)...);
       },
       std::forward<Args>(args)...);
 }

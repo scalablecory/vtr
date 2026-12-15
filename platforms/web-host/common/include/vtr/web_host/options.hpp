@@ -9,6 +9,7 @@
 //   web::https{.credentials = ...}  <vtr/web/https.hpp>          the table on HTTPS too
 //   web::mdns("vtr")                <vtr/web/mdns.hpp>           mDNS for vtr.local, DNS-SD
 //   web::test_services{}            <vtr/web/test_services.hpp>  TCP discard and chargen
+//   web::event_log{}                <vtr/web/log.hpp>            the host's events logged
 //
 // An application includes an option's header only when it passes the option, and each
 // header brings in its host's part for it (<vtr/web_host/host_*.hpp>, one per host), so an
@@ -81,6 +82,28 @@ inline constexpr std::size_t count_option =
 // Whether `Option` is among `Options`.
 template <class Option, class... Options>
 inline constexpr bool has_option = count_option<Option, Options...> != 0;
+
+// Whether `O` is an event-log option (web::event_log_at, <vtr/web_host/event_log.hpp>),
+// found by its `logs_events` flag so a host names no `log` type before an application
+// asks for the log.
+template <class O>
+concept event_log_option = requires { requires std::remove_cvref_t<O>::logs_events; };
+
+namespace detail {
+template <class... Options>
+struct first_event_log {
+  using type = void;
+};
+template <class O, class... Rest>
+struct first_event_log<O, Rest...> {
+  using type = std::conditional_t<event_log_option<O>, std::remove_cvref_t<O>,
+                                  typename first_event_log<Rest...>::type>;
+};
+} // namespace detail
+
+// The event-log option among `Options`, or void when there is none.
+template <class... Options>
+using event_log_of = typename detail::first_event_log<Options...>::type;
 
 // The options' needs, summed.
 template <class... Options>

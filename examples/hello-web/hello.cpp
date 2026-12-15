@@ -1,5 +1,6 @@
 // hello.cpp: a REST API that builds as a Linux process, a bootable VM image and a twin.
 #include <vtr/web/app.hpp>
+#include <vtr/web/log.hpp>
 
 namespace web = vtr::web;
 
@@ -40,4 +41,6 @@ struct oops : std::exception {
 using api = web::routes<web::get<"/", hello>, web::get<"/items/{id}", item>, web::get<"/now", now>,
                         web::get<"/fail", fail>, web::get<"/fail/plain", fail_plain>>;
 
-int vtr::platform::app_main() noexcept { return web::run<api>(store{}, web::error_page{}); }
+int vtr::platform::app_main() noexcept {
+  return web::run<api>(store{}, web::error_page{}, web::event_log{});
+}
