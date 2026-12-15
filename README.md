@@ -209,8 +209,8 @@ file, are 11.2 MB. Grouped by role, the code is:
 | The web framework | routing, parameter binding, error pages, the host's services | 80.4 KB |
 | Event log and screen | the log, its serial and screen sinks, the text grid and font | 43.7 KB |
 | Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 31.0 KB |
-| Runtime | cooperative executor, allocators and pools, buffers, entropy, clocks | 27.0 KB |
-| Other | sorting, formatting, memory copies, compiler support | 19.8 KB |
+| Runtime | cooperative executor, allocators and pools, buffers, entropy, clocks, number formatting | 31.8 KB |
+| Other | sorting, memory copies, compiler support | 15.0 KB |
 
 The same greeting and items with no option, `hello_minimal.efi` (tests/hello-minimal),
 is **312,832 bytes**.

@@ -27,8 +27,8 @@
   "match": "^vtr::(log|text_grid|gop|display)\\b"},
  {"part": "Exceptions", "libraries": "the in-tree unwinder and C++ runtime, stack-trace capture",
   "match": "^(vtr::(unwind|cxxabi|throw_trace|raise)\\b|__cxa|__gxx|_Unwind|__cxxabiv1::|__dynamic_cast$)"},
- {"part": "Runtime", "libraries": "cooperative executor, allocators and pools, buffers, entropy, clocks",
-  "match": "^vtr::(exec|executor|task|coro|alloc|io|buffer|lease|pool|random|time|timebase|clock|arena|core|wide|frame|detail)\\b"},
- {"part": "Other", "libraries": "sorting, formatting, memory copies, compiler support",
+ {"part": "Runtime", "libraries": "cooperative executor, allocators and pools, buffers, entropy, clocks, number formatting",
+  "match": "^vtr::(exec|executor|task|coro|alloc|io|buffer|lease|pool|random|time|timebase|clock|arena|core|wide|frame|detail|charconv)\\b"},
+ {"part": "Other", "libraries": "sorting, memory copies, compiler support",
   "match": ""}
 ]
