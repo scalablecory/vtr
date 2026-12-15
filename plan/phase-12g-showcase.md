@@ -82,7 +82,8 @@ still proven by a footprint gate.
       returns an object with all three and `/ntp` returns `web::time_status` as JSON.
     - [ ] A RATE kiss in the twin: `ntp_full_test` covers it in the engine; the twin's
       servers answer DENY and RSTR only.
-    - [ ] `hello_web_qemu` on qemu-aarch64: run on kvm-x86_64 only.
+    - [x] `hello_web_qemu` on qemu-aarch64: passes (27 s), the NTP status line read
+      back from ramfb's screendump.
     - [x] The coroutine-handler paths hello.cpp's old `/now` exercised, back under test
       on the hosts: `hello_web_events` (`examples/hello-web/tests/events_app.cpp`, a
       test program on the Linux and simulated hosts with an awaited route that
