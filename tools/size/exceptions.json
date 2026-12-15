@@ -41,7 +41,7 @@
   "libraries/net/tcp/src/tcp_input.cpp:connection::on_segment": 191,
   "libraries/security/tls/include/vtr/tls/server.hpp:on_client_hello": 183,
   "libraries/storage/fat/include/vtr/fat/check.hpp:scan": 198,
-  "libraries/storage/sd/include/vtr/sd/testing/sim_card.hpp:command": 165,
+  "libraries/storage/sd/include/vtr/sd/testing/detail/sim_card_impl.hpp:sim_card::command": 165,
   "platforms/aarch64-kernel/include/vtr/platform/board.hpp:describe": 160,
   "tools/audio-artifacts/export.cpp:run": 237
  }
