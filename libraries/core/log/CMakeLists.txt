@@ -1,0 +1,45 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-log VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+vtr_library(NAME log KIND portable HEADER_ONLY DEPS core time coro async-io)
+vtr_test(NAME log_test SOURCES tests/log_test.cpp DEPS log)
+vtr_test(NAME log_text_test SOURCES tests/log_text_test.cpp DEPS log)
+vtr_test(NAME log_drain_test SOURCES tests/log_drain_test.cpp DEPS log executor)
+vtr_test(NAME log_cores_test SOURCES tests/log_cores_test.cpp DEPS log)
+# A malformed message template, or a call with the wrong number of arguments, must not
+# compile: each case is compiled and must fail with the library's own diagnostic (case 0,
+# well-formed, must compile).
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+  set(log_refused_includes "")
+  foreach(d core/log core/core core/time core/coro core/allocators io/async-io core/buffer)
+    list(APPEND log_refused_includes -I${VTR_ROOT}/libraries/${d}/include)
+  endforeach()
+  foreach(n 0 1 2 3 4 5 6 7)
+    add_test(NAME log_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
+      -DVTR_CASE=${n} ${log_refused_includes} ${CMAKE_CURRENT_SOURCE_DIR}/tests/log_refused.cpp)
+    set_tests_properties(log_refused_${n} PROPERTIES TIMEOUT 60)
+    if(n EQUAL 7)
+      set_tests_properties(log_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "one argument per \\{placeholder\\}")
+    elseif(NOT n EQUAL 0)
+      set_tests_properties(log_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "malformed_message_template")
+    endif()
+  endforeach()
+  # Strict pay-for-use (decision 0108 item 22): a call site whose level or category is
+  # compiled out, or whose logger has no sink, is no larger than an empty function, with
+  # the preset's own flags (tests/log_footprint_probe.cpp).
+  add_library(log_footprint_probe OBJECT tests/log_footprint_probe.cpp)
+  target_link_libraries(log_footprint_probe PRIVATE vtr_log vtr_warnings vtr_profile)
+  add_test(NAME log_call_site_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_OBJECTS:log_footprint_probe>
+    --no-larger "probe_level_compiled_out" "probe_empty"
+    --no-larger "probe_category_compiled_out" "probe_empty"
+    --no-larger "probe_no_sink" "probe_empty")
+  set_tests_properties(log_call_site_footprint PROPERTIES
+    LABELS "footprint;build-target:log_footprint_probe" TIMEOUT 60)
+endif()
+vtr_fuzz(NAME log_text_fuzz SOURCES fuzz/text_fuzz.cpp DEPS log CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_benchmark(NAME log_bench SOURCES benchmarks/log_bench.cpp DEPS log)
+vtr_example(NAME log_example SOURCES examples/log_example.cpp DEPS log RUN FOOTPRINT log)

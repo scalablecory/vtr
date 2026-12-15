@@ -1,0 +1,182 @@
+// The console sink (decision 0108 item 23): one line per record on a text console,
+//
+//   12:04:31.207 I dhcp lease 10.0.2.15 for 86400s
+//   +2.051 W log  dropped 3 records on core 0
+//
+// The time is UTC `HH:MM:SS.mmm` once the host has given a wall-clock offset
+// (set_utc_offset, after an NTP synchronization), and the uptime `+S.mmm` since
+// `console_options::uptime_origin` before; then the level's letter, the category padded
+// to four columns, and the message (vtr/log/text.hpp: fields substituted, their texts
+// escaped). With `colors`, ANSI SGR sequences colour the level letter by level, the
+// category by its palette colour, and a warning's or error's message by its level; each
+// coloured part is followed by SGR 0, so a colour never leaks into the next part or line.
+//
+// The output is the host's: anything with `void write(std::string_view) noexcept`, the
+// images' serial console (`x86_64::serial_console`, `aarch64`'s) or vtr/log/linux.hpp's
+// stderr (hal/linux/log-linux, which also decides `colors` from isatty and NO_COLOR). A
+// line goes out in pieces of at most `console_chunk` bytes; nothing allocates.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+#include <type_traits>
+#include <vtr/log/record.hpp>
+#include <vtr/log/text.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::log {
+
+inline constexpr std::size_t console_chunk = 128;
+
+// How a console sink prints.
+struct console_options {
+  bool colors = false;           // ANSI SGR colours (a terminal that is asked for them)
+  time::instant uptime_origin{}; // the instant printed as +0.000
+};
+
+// The SGR parameter of palette colour `color` (0 to 15) as a foreground: 30 to 37, 90 to 97.
+constexpr unsigned sgr_foreground(std::uint8_t color) noexcept {
+  return color < 8 ? 30u + color : 90u + (color & 7u);
+}
+// The palette colour of a level's letter and of a warning's or error's message.
+constexpr std::uint8_t level_color(level lvl) noexcept {
+  constexpr std::uint8_t colors[] = {8, 7, 14, 11, 9}; // debug grey .. error bright red
+  return colors[static_cast<std::uint8_t>(lvl) % 5];
+}
+
+// A writing sink that prints each record as a line on `Out` (the header comment).
+template <text_out Out>
+class console_sink {
+  using target = std::remove_reference_t<Out>;
+
+public:
+  console_sink(Out out, console_options opts) noexcept
+      : out_(static_cast<Out&&>(out)), opts_(opts) {}
+
+  // From now on, lines show UTC: `utc_minus_monotonic` is UTC's nanoseconds since 1970
+  // minus the logger clock's instant at the same moment.
+  void set_utc_offset(time::duration utc_minus_monotonic) noexcept { utc_ = utc_minus_monotonic; }
+  // Back to uptime (the wall clock was lost).
+  void clear_utc_offset() noexcept { utc_.reset(); }
+
+  void write(const record& rec) noexcept;
+
+  [[nodiscard]] target& out() noexcept { return out_; }
+  [[nodiscard]] const console_options& options() const noexcept { return opts_; }
+
+private:
+  // Collects a line's pieces and passes them on in chunks.
+  class line {
+  public:
+    explicit line(target& out) noexcept : out_(&out) {}
+    line(const line&) = delete;
+    line& operator=(const line&) = delete;
+    ~line() { flush(); }
+    void write(std::string_view piece) noexcept {
+      while (!piece.empty()) {
+        if (used_ == console_chunk)
+          flush();
+        const std::size_t room = console_chunk - used_;
+        const std::size_t n = piece.size() < room ? piece.size() : room;
+        for (std::size_t i = 0; i < n; ++i)
+          buf_[used_ + i] = piece[i];
+        used_ += n;
+        piece.remove_prefix(n);
+      }
+    }
+    void flush() noexcept {
+      if (used_ != 0)
+        out_->write(std::string_view(buf_, used_));
+      used_ = 0;
+    }
+
+  private:
+    target* out_;
+    std::size_t used_ = 0; // bytes of buf_ not yet passed on
+    char buf_[console_chunk];
+  };
+
+  void sgr(line& ln, unsigned code) const noexcept;
+  void write_time(line& ln, time::instant at) const noexcept;
+  // `value`'s last `count` decimal digits, zero-padded.
+  static void write_digits(line& ln, std::uint64_t value, std::size_t count) noexcept;
+
+  Out out_;
+  console_options opts_;
+  std::optional<time::duration> utc_; // set while a wall clock is known
+};
+
+template <text_out Out>
+void console_sink<Out>::sgr(line& ln, unsigned code) const noexcept {
+  if (!opts_.colors)
+    return;
+  ln.write("\x1b[");
+  write_unsigned(ln, code);
+  ln.write("m");
+}
+
+template <text_out Out>
+void console_sink<Out>::write_digits(line& ln, std::uint64_t value, std::size_t count) noexcept {
+  char digits[3];
+  for (std::size_t k = count; k > 0; --k) {
+    digits[k - 1] = static_cast<char>('0' + value % 10);
+    value /= 10;
+  }
+  ln.write(std::string_view(digits, count));
+}
+
+template <text_out Out>
+void console_sink<Out>::write_time(line& ln, time::instant at) const noexcept {
+  if (utc_) {
+    // Milliseconds of the UTC day; an instant before 1970 is taken as 00:00:00.000.
+    const time::instant utc = at + *utc_;
+    const std::uint64_t ms = utc.ns > 0 ? static_cast<std::uint64_t>(utc.ns) / 1'000'000 : 0;
+    const std::uint64_t day_ms = ms % 86'400'000;
+    write_digits(ln, day_ms / 3'600'000, 2);
+    ln.write(":");
+    write_digits(ln, day_ms / 60'000 % 60, 2);
+    ln.write(":");
+    write_digits(ln, day_ms / 1000 % 60, 2);
+    ln.write(".");
+    write_digits(ln, day_ms % 1000, 3);
+    return;
+  }
+  const time::duration up = at - opts_.uptime_origin;
+  ln.write(up.ns < 0 ? "-" : "+");
+  const std::uint64_t mag =
+      up.ns < 0 ? 0 - static_cast<std::uint64_t>(up.ns) : static_cast<std::uint64_t>(up.ns);
+  const std::uint64_t ms = mag / 1'000'000;
+  write_unsigned(ln, ms / 1000);
+  ln.write(".");
+  write_digits(ln, ms % 1000, 3);
+}
+
+template <text_out Out>
+void console_sink<Out>::write(const record& rec) noexcept {
+  line ln(out_);
+  write_time(ln, rec.at);
+  ln.write(" ");
+  sgr(ln, sgr_foreground(level_color(rec.lvl())));
+  const char letter = level_letter(rec.lvl());
+  ln.write(std::string_view(&letter, 1));
+  sgr(ln, 0);
+  ln.write(" ");
+  sgr(ln, sgr_foreground(rec.cat().color & 15u));
+  const std::string_view name = rec.cat().text();
+  ln.write(name);
+  sgr(ln, 0);
+  for (std::size_t pad = name.size(); pad < 4; ++pad)
+    ln.write(" ");
+  ln.write(" ");
+  const bool loud = rec.lvl() >= level::warning;
+  if (loud)
+    sgr(ln, sgr_foreground(level_color(rec.lvl())));
+  write_message(ln, rec);
+  if (loud)
+    sgr(ln, 0);
+  ln.write("\n");
+}
+
+} // namespace vtr::log
