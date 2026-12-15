@@ -19,7 +19,7 @@ what each library is for, how they depend on each other and what conventions the
 | [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, dns, mdns, uri, http, http2, web, quic, ntp, phy |
 | [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus, gpio, spi, i2c, i2s, pwm, adc |
 | [`time/`](time/README.md) | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, nmea, hatproto |
-| [`media/`](media/README.md) | color, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, gain-curve, audio-dynamics, audio-meter, contour |
+| [`media/`](media/README.md) | color, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, gain-curve, audio-dynamics, audio-meter, contour, text-grid |
 | [`security/`](security/README.md) | crypto, x509, x509-crypto, tls, tls-stream |
 | [`storage/`](storage/README.md) | block, partition, fat, exfat, sd |
 
