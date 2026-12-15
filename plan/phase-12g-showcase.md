@@ -244,6 +244,16 @@ still proven by a footprint gate.
       width. The images live under examples/hello-web/docs/ (sized to keep the
       repository small, a few hundred KB at most), each named and captioned with what
       it shows and the build it came from.
+    - Every image goes through the best PNG optimizer available before it is committed
+      (the owner, 2026-12-14): the script picks, in order, `oxipng` (`-o max`, Zopfli,
+      metadata stripped), then `zopflipng`, then `optipng -o7`, and reports which ran and
+      the bytes before and after; with none it refuses rather than commit an unoptimized
+      image. Lossless only, so a screenshot shows exactly what QEMU drew; the log
+      screen's fixed palette already makes an exact indexed-color PNG, which the script
+      writes before optimizing. None is installed on this machine yet: install `oxipng`
+      under `~/.local/opt` from its release, checksum-verified, with a decision record
+      for the dev tool (CLAUDE.md, "From scratch"), and say in `tools/README.md` how to
+      get it.
     - Retaken when what they show changes: the script is deterministic enough to rerun
       (fixed seeds, a fixed clock source for the twin-driven parts, a set display
       size), and a check flags a screenshot older than the code it shows only if that
