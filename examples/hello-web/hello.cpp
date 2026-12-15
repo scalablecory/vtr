@@ -1,3 +1,5 @@
+#include <vtr/web/h2.hpp>
+#include <vtr/web/https.hpp>
 #include <vtr/web/ipv6.hpp>
 #include <vtr/web/log.hpp>
 #include <vtr/web/mdns.hpp>
@@ -42,6 +44,7 @@ using api = web::routes<
   web::get<"/items/{id}", item>,
   web::get<"/now", now>,
   web::get<"/ntp", web::time_status_page>,
+  web::get<"/cert", web::tls_identity_page>,
   web::get<"/fail", fail>,
   web::get<"/fail/plain", fail_plain>
 >;
@@ -49,6 +52,9 @@ using api = web::routes<
 int vtr::platform::app_main() noexcept {
   return web::run<api>(
     store{},
+    web::tls_identity{},
+    web::https{},
+    web::h2{},
     web::ntp("pool.ntp.org"),
     web::mdns("vtr"),
     web::ipv6{},

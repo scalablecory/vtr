@@ -4,7 +4,7 @@
   recommendations of "Open questions")
 - Date: 2026-12-14
 - Phase: 12g
-- Governs: `examples/hello-web/`, `platforms/web-host/`, `libraries/net/web/`,
+- Governs: `examples/hello-web/`, `tests/hello-minimal/`, `platforms/web-host/`, `libraries/net/web/`,
   `libraries/formats/json/`,
   `libraries/net/ntp/`, `libraries/net/dns/`, `libraries/net/http/`, `libraries/net/http2/`, `libraries/security/x509/`, `hal/uefi/`,
   `cmake/vtr-app.cmake`, `libraries/media/text-grid/`, `tools/font/`,

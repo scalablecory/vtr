@@ -148,7 +148,9 @@ that each gap is an unticked sub-item.
    commit.
 5. Merge that commit.
 6. Only now remove the worktree and the branch (`git worktree remove <path>`, `git branch
-   -d <branch>`). A worker whose worktree is gone cannot be resumed: on 2026-12-13 four
+   -d <branch>`), and only after the self-review's merge commit exists: in one command
+   chain, a merge that stops on a conflict must stop the chain (`&&`, not `;`), or the
+   worktree goes while the merge is still open (2026-12-15). A worker whose worktree is gone cannot be resumed: on 2026-12-13 four
    self-reviews were lost that way.
 7. File the self-review's recommendations, in the same turn, one commit ("File the
    <slug> self-review: ..."). Grep first: a recommendation already filed or done is

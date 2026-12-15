@@ -20,6 +20,11 @@ the test that proves it.
   `tcp_differential.cpp` compares the native TCP with Linux's through a TAP device (ctest
   `tcp_differential_netns`, in a network namespace): the M1 feature set, and timestamps
   and PAWS, SACK and D-SACK, ECN; each scenario over IPv4 and IPv6.
+- `hello-minimal/`: `minimal.cpp` (`hello_minimal`), hello-web's plain routes with no host
+  option, built on the Linux and UEFI web hosts (decision 0108 item 31). Its
+  `hello_minimal_footprint_no_<part>` gates prove that an application asking for none of
+  hello-web's parts (TLS, the X.509 writer, HTTP/2, mDNS, IPv6, NTP, the event log, the
+  display, traces, the test services, a fetcher) links none of their code.
 - `integration/`: `netns_probe.py`, the check that a machine can build the M1 test
   network without root (user and network namespace, TAP, dnsmasq, QEMU on the smoke
   image); `tools/ci.sh` runs it. The QEMU and namespace tests of the compositions are

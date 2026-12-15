@@ -3,7 +3,8 @@
 - Status: proposed
 - Date: 2026-12-14
 - Phase: 12d
-- Governs: `platforms/web-host/`, `examples/web-app/`, `examples/hello-web/`
+- Governs: `platforms/web-host/`, `examples/web-app/`, `examples/hello-web/`,
+  `tests/hello-minimal/`
 
 ## Context
 A web application is one file that calls `web::run<Api>(state...)` and builds on every

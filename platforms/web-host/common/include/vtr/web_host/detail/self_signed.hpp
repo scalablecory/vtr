@@ -138,4 +138,22 @@ inline std::string_view tls_identity::pin() const noexcept {
   return source != nullptr ? source->pin() : std::string_view();
 }
 
+inline std::string_view tls_identity_page(const tls_identity& identity,
+                                          alloc::arena_handle& scratch) {
+  constexpr std::string_view sha = "sha256 ", pin = "\npin ", end = "\n";
+  const std::string_view parts[] = {sha, identity.fingerprint(), pin, identity.pin(), end};
+  std::size_t size = 0;
+  for (const std::string_view part : parts)
+    size += part.size();
+  auto* out = static_cast<char*>(scratch.allocate(size, 1));
+  if (out == nullptr)
+    vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
+  std::size_t at = 0;
+  for (const std::string_view part : parts) {
+    std::memcpy(out + at, part.data(), part.size());
+    at += part.size();
+  }
+  return {out, size};
+}
+
 } // namespace vtr::web

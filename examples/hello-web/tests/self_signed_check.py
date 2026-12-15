@@ -1,12 +1,12 @@
-"""What hello_web_https's tests check of the certificate the host made at start
-(web::https{}, decision 0108 items 18 and 19), on Linux and on QEMU:
+"""What hello_web's tests check of the certificate the host made at start (web::https{},
+decision 0108 items 18 and 19), on Linux and on QEMU:
 
 - the console's two lines (web_host::self_signed: printed by each host; change both),
   "certificate: self-signed, sha256 fingerprint AB:CD:..." and "certificate: key pin
   sha256//...", the last of each taken (a reissue prints them again);
 - the certificate the server sends has that fingerprint (SHA-256 of its DER);
 - it verifies as its own root for the address the client connects to (its iPAddress
-  subjectAltName), in Python's ssl and in curl;
+  subjectAltName, IPv4 or IPv6), in Python's ssl and in curl;
 - curl pinning the key (--pinnedpubkey) gets the same answers over HTTP/1.1 and HTTP/2
   (ALPN), and /cert serves both lines' values.
 """
@@ -63,10 +63,10 @@ def trust(host, port, wanted, directory):
 
 def curl(host, port, path, version, cafile, pin, timeout=20):
     """(status, body, HTTP version) of curl's GET over HTTPS with VERSION ('--http1.1' or
-    '--http2'), the certificate verified against CAFILE for HOST and its key pinned to
-    PIN; or (None, error, None)."""
+    '--http2'), the certificate verified against CAFILE for HOST (an IPv6 address in
+    brackets) and its key pinned to PIN; or (None, error, None)."""
     marker = '\n--vtr-status '
-    cmd = ['curl', '-sS', version, '--tlsv1.3', '--cacert', cafile, '--pinnedpubkey', pin,
+    cmd = ['curl', '-sS', '-g', version, '--tlsv1.3', '--cacert', cafile, '--pinnedpubkey', pin,
            '--max-time', str(timeout), '-w', marker + '%{http_code} %{http_version}',
            'https://%s:%d%s' % (host, port, path)]
     run = subprocess.run(cmd, capture_output=True, text=True)

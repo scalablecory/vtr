@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""hello-web as a Linux process on the Linux web host (ctest hello_web_linux and
-hello_web_https_linux), in an unprivileged network namespace with its own mounts, so its
+"""hello-web as a Linux process on the Linux web host (ctest hello_web_linux), in an
+unprivileged network namespace with its own mounts, so its
 ports and its /etc/resolv.conf are its own. The namespace has a real NTP peer (chronyd
 serving its local clock on 127.0.0.1, ntp_peer.py) and dnsmasq on 127.0.0.1 naming it
 pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
@@ -16,9 +16,9 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
    over HTTPS on 8443 (TLS 1.3, verified against that certificate alone), from the same
    table, and through curl pinning the key over HTTP/1.1 and HTTP/2 (self_signed_check.py);
    /cert serves the fingerprint and pin;
-5. GET /fail and /fail/plain are 500: hello_web's error page (the exception and the trace
-   of its throw by function name), hello_web_https's bare 500 (it does not opt in); then
-   GET / is still served;
+5. GET /fail and /fail/plain are 500: with --error-page (hello.cpp passes web::error_page)
+   the page (the exception and the trace of its throw by function name), else a bare 500;
+   then GET / is still served;
 6. SIGTERM: the process exits 0; with --https, after a curl load over HTTP/2 (eight
    multiplexed GETs on one connection, then three POSTs with a body on another), its
    last line says the HTTP/2 connections held at most one connection's share of the
@@ -37,7 +37,7 @@ With --event-log (hello_web: it passes web::event_log), the event log on stderr 
 11. stderr a pipe whose reader closed, in a fifth: requests answered, SIGTERM exits 0 (the
     host ignores SIGPIPE).
 
-usage: hello_linux_test.py BINARY [--https] [--event-log]
+usage: hello_linux_test.py BINARY [--https] [--error-page] [--event-log]
 """
 import datetime
 import email.utils
@@ -137,8 +137,8 @@ FAIL_PAGES = [
 
 def check_fail(error_page):
     """GET /fail and /fail/plain on 8080, each then GET / on a new connection: why it is
-    wrong, or None. hello_web passes web::error_page: each 500 is the page (FAIL_PAGES).
-    hello_web_https does not: a bare 500."""
+    wrong, or None. With `error_page` (hello.cpp passes web::error_page) each 500 is the
+    page (FAIL_PAGES); without it a bare 500."""
     for path, parts in FAIL_PAGES:
         status, body, _ = get(8080, path)
         if status != 500:
@@ -472,7 +472,7 @@ def main():
                 if dated:
                     raise RuntimeError('GET %s (%s): %s' % (path, name, dated))
                 print('hello_linux: GET %s %d (%s)' % (path, status, name))
-        fail_problem = check_fail(tls is None)
+        fail_problem = check_fail('--error-page' in sys.argv)
         if fail_problem:
             raise RuntimeError(fail_problem)
         done_at = datetime.datetime.now(datetime.timezone.utc)

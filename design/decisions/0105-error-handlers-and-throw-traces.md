@@ -7,7 +7,8 @@
 - Date: 2026-12-14
 - Phase: 12d
 - Governs: `libraries/core/throw-trace/`, `libraries/core/core/`, `libraries/net/http/`,
-  `libraries/net/http2/`, `libraries/net/web/`, `platforms/web-host/`, `examples/hello-web/`, `cmake/vtr-app.cmake`
+  `libraries/net/http2/`, `libraries/net/web/`, `platforms/web-host/`, `examples/hello-web/`, `cmake/vtr-app.cmake`,
+  `tests/hello-minimal/`
 
 ## Context
 Decision 0096 item 19 made the HTTP server's handler boundary answer a handler's throw

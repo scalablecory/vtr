@@ -128,7 +128,7 @@ struct virtual_wall_clock {
 };
 
 // The client's TLS: a DRBG from a fixed seed, the wall clock, the test root, `name` asked.
-// Mirrored in sim/https_twin_test.cpp (client_tls): change both.
+// Mirrored in sim/twin_https.cpp (client_tls): change both.
 struct client_tls {
   explicit client_tls(exec::executor& ex) : entropy(0x636c74), clock{&ex} {}
   random::seeded_source entropy;
@@ -150,7 +150,7 @@ struct client_tls {
 };
 
 // GET `path` over HTTPS on port 443: the handshake, the request, the response read to the
-// server's close. Mirrored in sim/https_twin_test.cpp (get_secure): change both.
+// server's close. Mirrored in sim/twin_https.cpp (get_secure): change both.
 task<void> get_secure(net::stack& client, buffer_pool& pool, client_tls& tls_side, std::string path,
                       reply* out) {
   auto s = co_await net::legacy::tcp_connect(client, {addr(2), 443}, {});
