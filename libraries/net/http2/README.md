@@ -7,7 +7,8 @@ Names: target `vtr::http2`, include `<vtr/http2/...>`, namespace `vtr::http2`.
 HTTP/2 (RFC 9113) with HPACK (RFC 7541) and extensible priorities (RFC 9218), server and
 client, cleartext with prior knowledge (RFC 9113 3.3, "h2c"). HTTP/2 over TLS waits for
 ALPN from the TLS library. Like `http`, it depends only on `http` (for its field type,
-handler types and prepared-set rules), `core`, `coro`, `time`, `buffer`, `pools` and the
+handler types and prepared-set rules), `core`, `coro`, `time`, `buffer`, `pools`,
+`charconv` and the
 `async-io` concepts: no executor, TCP, `uring`, TLS or platform code. An application that
 serves only HTTP/1.1 links none of it, and one that serves only HTTP/2 links no HTTP/1.1
 parser (the footprint gates below).

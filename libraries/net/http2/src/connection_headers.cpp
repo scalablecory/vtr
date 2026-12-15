@@ -3,6 +3,7 @@
 // sections. See connection.hpp.
 #include <algorithm>
 #include <cstring>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/http2/connection.hpp>
 #include <vtr/http2/detail/fields.hpp>
 
@@ -20,18 +21,15 @@ bool visible(std::string_view v) noexcept {
   return true;
 }
 
-// A Content-Length value: digits only, no overflow.
+// A Content-Length value: digits only, at most 19 of them, leading zeros included (every
+// such text fits 64 bits, and a longer one is refused rather than read).
 bool parse_length(std::string_view v, std::uint64_t& out) noexcept {
-  if (v.empty() || v.size() > 19)
+  if (v.size() > 19)
     return false;
-  std::uint64_t x = 0;
-  for (char c : v) {
-    if (c < '0' || c > '9')
-      return false;
-    x = x * 10 + static_cast<std::uint64_t>(c - '0');
-  }
-  out = x;
-  return true;
+  const auto value = charconv::to_integer<std::uint64_t>(v);
+  if (value.has_value())
+    out = *value;
+  return value.has_value();
 }
 
 // Checks the regular fields from `from`, and reads Content-Length (repeats must agree).
@@ -357,6 +355,7 @@ event connection::response_headers(stream_slot& s, const hpack::decoded& d) noex
       if (c < '0' || c > '9')
         return stream_fail(id, error_code::protocol_error);
     has_status = true;
+    // Exactly three digits, checked above: read in place.
     ev.status = static_cast<std::uint16_t>((x.value[0] - '0') * 100 + (x.value[1] - '0') * 10 +
                                            (x.value[2] - '0'));
     ++pseudo;
