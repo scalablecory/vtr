@@ -376,6 +376,10 @@ as an option, chosen.
   Tests: the twin's h2 client receives the frame from the server and its next request
   goes over h3; a frame for a foreign origin is ignored; curl's `--alt-svc` cache and
   nghttp2's frame handling as external peers where they support the frame.
+- Amended at implementation (the lead, 2026-12-15): `log` depends on `core`, `time`,
+  `coro` and `async-io` (item 20 said core and time only: the address field types and
+  item 22's `task<void>` and `io::cancel_token` live there; never the executor), and the
+  record's size (192 bytes) and field count (6) are fixed, not configured.
 
 ## Consequences
 - Dependency order. Can start now: (d) (`log`, `text-grid`, `gop.hpp`), (b) (the service
