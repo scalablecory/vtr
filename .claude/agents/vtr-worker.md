@@ -166,6 +166,9 @@ after it) is the `merge-worker` skill.
   a change broke).
 - Never filter a check's output to its last lines: a tier's failures may be at the top.
   Read the log the check names, or its summary, whole.
+- Rules load from the main checkout, so they can name a tool your branch lacks: when one
+  does, merge main before you start the work it applies to (2026-12-14: a split did nine
+  moves by hand that `move_entries.py`, landed meanwhile, would have done).
 - Before you report, merge main into your branch. Main gains checks and conventions while
   you work (2026-12-13: three branches failed on ones added after their base). Then:
   - rebuild and retest what the merge touches, and run the preset-wide checks the brief

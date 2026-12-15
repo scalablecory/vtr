@@ -38,7 +38,15 @@ The rest of this file is advice.
   committing, compare per symbol the clang images that include the header with main's:
   `tools/footprint/footprint.py diff --symbols --base main IMAGE -p PRESET --same` builds
   main in its own worktree and the branch here (a medium-load step: two builds of the
-  image), and exits 1 when any symbol's size differs.
+  image), and exits 1 when any symbol's size differs. Compare linux-gcc's executables
+  too: GCC at `-Og` (linux-gcc's Debug) inlines a body defined in its class but not an
+  out-of-line template definition, so a small helper on a hot path changes codegen when
+  moved (`mdns::responder::kinds_of` and `tls::server::retry_invariant` grew nine
+  linux-gcc examples by 22 to 49 bytes until they went back into their classes). Such a
+  helper, a line or two called from a moved body, stays in its class.
+- `move_entries.py` notes: with two detail targets, or two headers sharing a spec, the
+  first run prints STALE for entries the second run moves (harmless); it drops neither
+  `header-bodies` nor file-size entries, which `--prune` does.
 - A header that is mostly `constexpr` kernels its own `static_assert`s, default arguments
   or other `constexpr` functions use (`fmath.hpp`) can't move them to a `detail/` file
   included at its end: a constant expression needs the definition first, and

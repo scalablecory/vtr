@@ -76,7 +76,9 @@ Footprint gate: `dns_footprint`
 ## Files
 - `include/vtr/dns/message.hpp`: names, the header, the reader and the writer.
 - `include/vtr/dns/resolver.hpp`: the response parser, the resolver, the socket and
-  stream source concepts, `named_endpoint`.
+  stream source concepts, `named_endpoint`, declared with their contracts.
+- `include/vtr/dns/detail/resolver_impl.hpp`: the bodies of `parse_response` and of
+  `resolver`'s and `named_endpoint`'s member functions.
 - `include/vtr/dns/connect.hpp`: `connector`, a connection by name.
 - `include/vtr/dns/resolv_conf.hpp`: `parse_resolv_conf`, the name servers of a
   resolv.conf text.

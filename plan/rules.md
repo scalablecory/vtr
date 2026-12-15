@@ -135,7 +135,12 @@ its last item is. Its leftover items move, word for word, into the phase that wi
 them (or a "Carried over" section of the next one), and the file moves to `plan/done/`.
 Each closure's list (the phase, and where each leftover goes) is the owner's to approve,
 as any move of scope is. A phase file with no open item is in `plan/done/`, and the
-open work is the generated "What's left" section of `PLAN.md`, never a hand count.
+open work is the generated "What's left" section of `PLAN.md`, never a hand count. At
+the move, a moved sub-item goes under a one-line bullet naming its old parent, and a
+group heading left open only by sub-items that moved is ticked. "The next phase", for
+carried items and review findings, is the next open phase in `PLAN.md`'s ordering
+section that does that kind of work, not the next number (13h and 13j run before 11 and
+12b).
 
 ## Resource policies
 
