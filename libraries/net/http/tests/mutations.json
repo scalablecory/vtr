@@ -9,15 +9,15 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "    co_await std::move(answer);\n  } catch (const std::exception& e) {\n    threw = true;",
-  "to": "    co_await std::move(answer);\n  } catch (const std::exception& e) {\n    threw = false;",
+  "from": "    co_await std::move(answer);\n  } catch (const std::exception& e) {\n    threw = handler_failed(head, &e, rs, out);",
+  "to": "    co_await std::move(answer);\n  } catch (const std::exception& e) {\n    (void)handler_failed(head, &e, rs, out);",
   "test": "http_awaited_test",
   "filter": "throws from its await",
   "why": "an awaited handler's throw sends what it had written, not a 500"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "    co_await std::move(answer);\n  } catch (const std::exception& e) {\n    threw = true;\n    handler_failed(head, &e);",
+  "from": "    co_await std::move(answer);\n  } catch (const std::exception& e) {\n    threw = handler_failed(head, &e, rs, out);",
   "to": "    co_await std::move(answer);\n  } catch (const std::exception& e) {\n    threw = true;\n    (void)e;",
   "test": "http_awaited_test",
   "filter": "throws from its await",
@@ -33,15 +33,15 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "  if (threw) {\n    // Decision 0096 item 19: what the handler wrote and set is discarded; 500, no body.",
-  "to": "  if (threw && false) {\n    // Decision 0096 item 19: what the handler wrote and set is discarded; 500, no body.",
+  "from": "  if (threw)\n    discard_failed(rs, out);",
+  "to": "  if (threw && false)\n    discard_failed(rs, out);",
   "test": "http_failure_test",
   "filter": "http boundary: a buffered",
   "why": "a buffered handler's throw sends what it had written, not a 500"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "    static_cast<response_fields&>(rs) = response_fields{};",
+  "from": "  static_cast<response_fields&>(rs) = response_fields{};",
   "to": "    (void)0;",
   "test": "http_failure_test",
   "filter": "http boundary: a buffered handler's throw is a 500",
@@ -49,19 +49,43 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "    rs.forwarded_ = {};\n    out.clear(out.headroom());",
-  "to": "    rs.forwarded_ = {};",
+  "from": "  rs.forwarded_ = {};\n  out.clear(out.headroom());",
+  "to": "  rs.forwarded_ = {};",
   "test": "http_failure_test",
   "filter": "http boundary: a buffered handler's throw is a 500",
   "why": "the body a buffered handler wrote before throwing goes out with the 500"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "    (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = true;\n    handler_failed(head, &e);",
-  "to": "    (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = true;\n    handler_failed(head, nullptr);\n    (void)e;",
+  "from": "    (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = handler_failed(head, &e, rs, out);",
+  "to": "    (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = handler_failed(head, nullptr, rs, out);\n    (void)e;",
   "test": "http_failure_test",
   "filter": "http boundary: a buffered handler's throw is a 500",
   "why": "on_failure is not given the std::exception a buffered handler threw"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    h_->failure_response(head, what, rs);\n    return false;",
+  "to": "    (void)0;\n    return false;",
+  "test": "http_failure_test",
+  "filter": "failure_response answers its throw",
+  "why": "a handler's failure_response is never called: its throw goes out as an empty 500"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    return false; // the response is the handler's answer to its failure",
+  "to": "    return true; // the response is the handler's answer to its failure",
+  "test": "http_failure_test",
+  "filter": "failure_response answers its throw",
+  "why": "what failure_response wrote is discarded again: the bare 500 goes out"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    discard_failed(rs, out);\n    h_->failure_response(head, what, rs);",
+  "to": "    h_->failure_response(head, what, rs);",
+  "test": "http_failure_test",
+  "filter": "failure_response answers its throw",
+  "why": "failure_response is given the response as the handler left it, not an emptied 500"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",

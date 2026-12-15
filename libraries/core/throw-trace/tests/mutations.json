@@ -1,0 +1,76 @@
+[
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "  if (!w.skipped) {\n    w.skipped = true;\n    return urc_no_reason;\n  }",
+  "to": "  if (!w.skipped && false) {\n    w.skipped = true;\n    return urc_no_reason;\n  }",
+  "test": "throw_trace_test",
+  "filter": "raise's own first",
+  "why": "vtr_failure_raised's own frame is kept: the trace does not start at the raise"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "  if (w.into->count == max_frames) {\n    w.into->truncated = true;",
+  "to": "  if (w.into->count == max_frames) {\n    w.into->truncated = false;",
+  "test": "throw_trace_test",
+  "filter": "deeper than max_frames",
+  "why": "a trace cut at max_frames does not say so"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "  w.into->frames[w.into->count++] = pc;",
+  "to": "  w.into->frames[w.into->count] = pc;",
+  "test": "throw_trace_test",
+  "filter": "raise's own first",
+  "why": "no frame is kept: every record holds at most the outermost frame"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "r.code == f.code() && r.domain == f.domain() &&",
+  "to": "r.domain == f.domain() &&",
+  "test": "throw_trace_test",
+  "filter": "not another's",
+  "why": "a record of the same kind with another code is taken for the caught failure's"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "         r.detail == f.detail();",
+  "to": "         true;",
+  "test": "throw_trace_test",
+  "filter": "domain and detail",
+  "why": "a record of the same kind and errc with another library detail is taken for the caught failure's"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "  const std::uint32_t oldest = newest > ring_size ? newest - ring_size : 0;",
+  "to": "  const std::uint32_t oldest = 0;",
+  "test": "throw_trace_test",
+  "filter": "overwritten by slots later raises",
+  "why": "find looks past the ring's size at slots already rewritten by later raises"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "  if (f == nullptr)\n    return std::nullopt;",
+  "to": "  if (f == nullptr && false)\n    return std::nullopt;",
+  "test": "throw_trace_test",
+  "filter": "not raised through vtr::raise",
+  "expect": "survives",
+  "why": "defensive: without it f is dereferenced only by same_raise, after a record of the plain exception's kind matched, and no raise records a non-failure kind; the test still sees no record (a null f is undefined behaviour the test cannot observe)"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "    if (s.sequence.load(std::memory_order_relaxed) != before) {",
+  "to": "    if (s.sequence.load(std::memory_order_relaxed) != before && false) {",
+  "test": "throw_trace_test",
+  "filter": "throw-trace",
+  "expect": "survives",
+  "why": "a record rewritten while find copies it needs a raise on another core during the copy; the tests run on one thread"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "  const std::uint32_t n = raised.fetch_add(1, std::memory_order_acq_rel); // claims ring[n]",
+  "to": "  const std::uint32_t n = raised.load(std::memory_order_acquire); // claims ring[n]",
+  "test": "throw_trace_test",
+  "filter": "every raise is counted",
+  "why": "raises are not counted and all write one slot"
+ }
+]

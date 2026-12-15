@@ -19,6 +19,7 @@
 
 namespace vtr::web_host {
 
+// The Linux and simulated hosts' symbol_source (web::error_page's Symbols there).
 struct hosted_symbols {
   // The function holding the return address `pc`, demangled into `out` (cut to its size),
   // and pc's offset in it; empty when no exported symbol holds it.

@@ -276,7 +276,7 @@ are the first application that uses phase 12's storage.
     text is parsed in `dns` (portable, fuzzed) and the file read by the Linux host in
     `platforms/`, not in `hal/`; the twin runs on `sim_network` with static addresses
     (no DHCP), so the run loop of `web_serve_test`/`http_fixture.hpp` was not extracted.
-    - [ ] hello-web gains a route whose handler throws, answered with a standard
+    - [x] hello-web gains a route whose handler throws, answered with a standard
       "500 Internal Server Error" page showing the exception's information (the owner,
       2026-12-14): the demo shows what decision 0096's handler boundary does with a
       failure. Notes:
@@ -334,6 +334,32 @@ are the first application that uses phase 12's storage.
         promise (500 before the head), http's `on_failure` hook, and the HTTP/2 boundary
         (plan/phase-13j-exceptions.md, HTTP/2's per-stream table; WEB-6), so the page is
         rendered in one place for HTTP/1.1 and later HTTP/2.
+
+      Split in three (the lead, 2026-12-14); decision 0105:
+      - [x] (a) the error handler concept and a Linux machine trace. Landed: http's
+        buffered and awaited kinds call a handler's `failure_response` (after
+        `on_failure`, the response emptied to a 500); `web::error_handler`, found among
+        the router's state, and the default `web::basic_error_page<Symbols>` in
+        `src/error_page.cpp`, the one place the page is rendered (HTML or text by Accept,
+        escaped; kind, code, domain, detail, what(), dynamic type, trace); the new core
+        library `throw-trace`, core's `raise` calling its weak `vtr_failure_raised`, a
+        ring of 4 records of 16 frames, no heap; `web_host::hosted_symbols` (dladdr,
+        demangled; Linux programs linked with exported symbols); each host's
+        `web::error_page`; hello.cpp's `/fail` and `/fail/plain` (43 lines). Tests:
+        `throw_trace_test`, `web_error_test` (a custom JSON handler among them),
+        `http_failure_test`'s failure_response case, `hello_web_twin`, `hello_web_linux`
+        (trace naming `fail()`), `hello_web_qemu` (the page, addresses, the next request on
+        the same and a new connection); gates `web_footprint_unused` (none of it without a
+        handler) and `hello_web_footprint_error_page`.
+      - [ ] (b) async frames: the `co_await` chain in the trace (the note above); a throw
+        in a resumed coroutine shows only the resume path today.
+      - [ ] (c) names in an image: `hello_web_qemu`'s trace is addresses (`no_symbols`);
+        an embedded symbol table or the build id and an offline tool, decided and
+        recorded in 0105, then the QEMU check names `fail()`.
+      - [ ] a throw that bypasses `vtr::raise` (an application's own `throw`) has no
+        trace: capture is at `raise` only (decision 0105, the alternatives).
+      - [ ] the streaming kind keeps the bare 500 (no `failure_response`), and HTTP/2's
+        per-stream boundary does not call it yet (13j).
     - [ ] The web app rewritten on the router and on the UEFI host (absorbing
       `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services). The split
       (the hello-web self-review, 2026-12-14; about 3.7k lines and 87 CMake tests, images

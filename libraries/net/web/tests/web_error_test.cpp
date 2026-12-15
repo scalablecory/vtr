@@ -13,12 +13,13 @@
 #include <string>
 #include <string_view>
 #include <vtr/allocators/testing/arenas.hpp>
-#include <vtr/coro/detached.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/throw_trace/trace.hpp>
 #include <vtr/web/router.hpp>
 
 namespace web = vtr::web;
@@ -41,9 +42,29 @@ struct peer_text_error : std::exception {
   const char* what() const noexcept override { return "<script>alert(1)</script>"; }
 };
 
-[[gnu::noinline]] std::string_view raise_route() {
-  vtr::raise<vtr::io_failure>(demo_error::stuck);
+// A what() longer than a page line, opening with an apostrophe and ending past the cut.
+struct long_text_error : std::exception {
+  const char* what() const noexcept override {
+    return "'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+           "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+           "xxxxxxxxxxxxxxxxxxxxTAIL";
+  }
+};
+
+[[gnu::noinline]] std::string_view raise_route() { vtr::raise<vtr::io_failure>(demo_error::stuck); }
+// Raises `depth` calls down, through a volatile pointer so no call is folded away.
+[[gnu::noinline]] void raise_deep(int depth);
+void (*volatile deeper)(int) = raise_deep;
+[[gnu::noinline]] void raise_deep(int depth) {
+  if (depth == 0)
+    vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
+  deeper(depth - 1);
 }
+std::string_view deep_route() {
+  deeper(2 * vtr::throw_trace::max_frames);
+  return {};
+}
+[[gnu::noinline]] std::string_view long_route() { throw long_text_error{}; }
 [[gnu::noinline]] std::string_view std_route() { throw peer_text_error{}; }
 [[gnu::noinline]] std::string_view int_route() { throw 7; }
 std::string_view plain() { return "plain\n"; }
@@ -57,10 +78,10 @@ web::handler_task<std::string_view> coro_route(sleeper& s, web::arena& arena) {
   vtr::raise<vtr::state_conflict>(vtr::errc::exists);
 }
 
-struct api
-    : web::routes<web::get<"/raise", raise_route>, web::get<"/std", std_route>,
-                  web::get<"/int", int_route>, web::get<"/plain", plain>, web::get<"/coro", coro_route>> {
-};
+struct api : web::routes<web::get<"/raise", raise_route>, web::get<"/std", std_route>,
+                         web::get<"/int", int_route>, web::get<"/plain", plain>,
+                         web::get<"/coro", coro_route>, web::get<"/long", long_route>,
+                         web::get<"/deep", deep_route>> {};
 struct plain_api : web::routes<web::get<"/raise", raise_route>, web::get<"/plain", plain>> {};
 
 // Names the frames of raise_route and the functions above it: a symbol_source for the page.
@@ -178,17 +199,16 @@ std::string get(std::string_view target, std::string_view accept = {}) {
     s += "Accept: " + std::string(accept) + "\r\n";
   return s + "\r\n";
 }
-bool has(const std::string& s, std::string_view part) {
-  return s.find(part) != std::string::npos;
-}
+bool has(const std::string& s, std::string_view part) { return s.find(part) != std::string::npos; }
 
 constexpr std::string_view status_500 = "HTTP/1.1 500 Internal Server Error\r\n";
 using page_t = web::basic_error_page<test_symbols>;
 
 // Whether http's boundary finds a failure_response on `Router`.
 template <class Router>
-concept answers_failures = requires(Router& r, const http::request_head& head,
-                                    http::response& rs) { r.failure_response(head, nullptr, rs); };
+concept answers_failures = requires(Router& r, const http::request_head& head, http::response& rs) {
+  r.failure_response(head, nullptr, rs);
+};
 
 } // namespace
 
@@ -251,6 +271,30 @@ TEST_CASE("web errors: a std::exception that is not a vtr::failure shows its typ
   CHECK(!has(reply, "<script>"));
   CHECK(!has(reply, "code: "));
   CHECK(has(reply, "trace: none (not thrown through vtr::raise)\n"));
+}
+
+TEST_CASE("web errors: a line longer than the page's line room is cut, an apostrophe escaped") {
+  fixture f;
+  page_t page;
+  web::router<api, sleeper, page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/long"), &reply)));
+  CHECK(reply.starts_with(status_500));
+  CHECK(has(reply, "what: &#39;xxxx"));
+  CHECK(!has(reply, "TAIL"));
+  CHECK(has(reply, "</pre></body></html>\n"));
+}
+
+TEST_CASE("web errors: a trace deeper than the record says its deeper frames were not kept") {
+  fixture f;
+  page_t page;
+  web::router<api, sleeper, page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/deep"), &reply)));
+  CHECK(has(reply, "exception: vtr::out_of_space\n"));
+  CHECK(has(reply, "  #15 0x"));
+  CHECK(!has(reply, "  #16 0x"));
+  CHECK(has(reply, "  (deeper frames not kept)\n"));
 }
 
 TEST_CASE("web errors: a thrown type not derived from std::exception is named as such") {
