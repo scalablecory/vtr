@@ -15,7 +15,7 @@ are the first application that uses phase 12's storage.
   - [x] An adversarial review of `json` in a fresh session (the `adversarial-review`
         skill): `plan/reviews/2026-12-15-json.md`, repros in its `.patch`, mutants in its
         `-mutations.json`.
-    - [ ] JSR-1: a 5-byte double (`8e307`) takes about 25 µs to read, about 4 µs a byte;
+    - [x] JSR-1: a 5-byte double (`8e307`) takes about 25 µs to read, about 4 µs a byte;
           a 64 KiB body of them 270 ms, five times the README's "about 50 ms": correct
           "Known hazards" and the faster-exact-path item's numbers, add the benchmark case.
     - [x] JSR-2: `writer::value` takes a `char`, `char8_t` or `wchar_t` through
@@ -34,9 +34,10 @@ are the first application that uses phase 12's storage.
   - [ ] JSONTestSuite's files run as they are, from a checkout outside the tree, with
         the results compared with `json_conformance_test`'s cases (the tests here are
         written from the files' names).
-  - [ ] A double near the ends of the range or subnormal takes 18 to 31 µs to read or
-        write (README, "Known hazards"): a faster exact path (Eisel-Lemire before the big
-        decimal, Ryu-style shortest digits) if a peer's body of such numbers matters.
+  - [ ] A double near the ends of the range or subnormal takes up to 4.4 µs to read
+        (about 0.9 µs a byte, "8e294") and 21 to 31 µs to write (README, "Known
+        hazards"): a faster path (Eisel-Lemire before the decimal, Ryu-style shortest
+        digits) if a peer's body of such numbers matters.
 - [ ] `charconv` (the owner, 2026-12-15): number to and from text as one generic,
       freestanding library, libraries/core/charconv (`vtr::charconv`), so no component
       writes its own. The hosted `std::to_chars`/`std::from_chars` for floating point are

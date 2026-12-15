@@ -7,10 +7,9 @@
 // into [1/2, 1), then take 53 bits rounded to nearest, ties to even. First with the
 // decimal kept to `first_attempt_digits`: each dropped digit only lowers the value, by
 // under 10^-57 of it over a whole conversion, so the result is the exact one unless the
-// bits past the 53rd are within that of a half (`near_half`). Only then, again with
-// every digit (up to `decimal::capacity`), which is exact. The first attempt costs a
-// thirteenth of the second; a text whose first one is undecided is one of the digits of
-// a midpoint between two doubles, cut or perturbed past its 38th digit or so.
+// bits past the 53rd are just under a half (`near_half`). Only then, again with every
+// digit (up to `decimal::capacity`), which is exact. A text whose first attempt is
+// undecided agrees with a midpoint between two doubles to about 54 significant digits.
 #include <bit>
 #include <cstring>
 #include <vtr/json/detail/decimal.hpp>

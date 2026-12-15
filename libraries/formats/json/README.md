@@ -132,12 +132,16 @@ infinity. `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr
 
 ## Known hazards
 
-- **The slowest numbers are a thousand times slower than the usual ones.** A double
-  near the ends of the range ("2.2250738585072011e-308", a subnormal) takes the exact
-  path: about 18 µs to read and up to 30 µs to write, against 26 to 500 ns for ordinary
-  ones (see "Benchmarks"). A peer can send a body of such numbers: about 1 µs per byte
-  against about 3 ns, so a 64 KiB body costs about 50 ms of one core. The caller bounds
-  it by the body size it accepts, or reads such members as integers.
+- **The slowest numbers are a hundred times slower than the usual ones.** A double
+  near the ends of the range takes the decimal path: up to about 4.4 µs to read
+  ("8e294", the slowest of every `dEn` from 1e280 to 9e308 and 1e-324 to 9e-290, under
+  the lock at load 1.9) and up to 30 µs to write, against 26 to 500 ns for ordinary ones
+  (see "Benchmarks"). A text that agrees with a midpoint between doubles to about 54
+  digits reads twice (about 8 µs for 800 digits) but is long. So a peer's body costs
+  at most about 0.9 µs per byte against about 3 ns for ordinary JSON: a 64 KiB body of
+  "8e294" about 50 ms of one core (of "8e307", measured: 24 ms). A route that reads
+  doubles from a peer bounds it by the body size it accepts (16 KiB is about 12 ms), or
+  reads such members as integers.
 - A writer's output after a failure is a prefix of the text, not JSON: check
   `complete()` before sending it.
 
@@ -183,7 +187,10 @@ optimized), not pinned, under the measurement lock (1-minute load 0.99 to 2.26);
 | `to_integer<int64_t>` "1234567" | 6.4 |
 | `to_double` "12.25" (short path) | 26.0 |
 | `to_double` "0.12345678901234567890" (exact path) | 331.3 |
-| `to_double` "2.2250738585072011e-308" (exact path, worst case) | 18,033 |
+| `to_double` "2.2250738585072011e-308" (decimal path, smallest normal) * | 3,875 |
+| `to_double` "8e307" (decimal path, near the top) * | 2,177 |
+| `to_double` "1e-323" (decimal path, subnormal) * | 3,707 |
+| read a 64 KiB body of "8e307", converting every number * | 24,142,323 |
 | glibc `strtod` "0.12345678901234567890", for scale | 170.5 |
 | `format_double` 1234.0 (whole number) | 26.2 |
 | `format_double` 12.25 | 106.2 |
@@ -192,5 +199,13 @@ optimized), not pinned, under the measurement lock (1-minute load 0.99 to 2.26);
 | `format_double` 4.9406564584124654e-324 (smallest) | 30,279 |
 | libstdc++ `std::to_chars` 0.1, for scale | 81.3 |
 
-The exact paths are an 800-digit decimal shifted by powers of two: correct for every
-input, and two to six times slower than glibc and libstdc++ on ordinary numbers.
+\* Taken later the same day with the 60-digit first attempt, under the lock at a
+1-minute load of 1.92 to 4.58 (the machine did not get under 1 in an hour; another
+worker was building). Before it, the same texts took 18,200, 24,300 to 25,600 and
+16,600 to 17,000 ns, and the body 270 ms (the adversarial review's probe, load 3.5 to
+4.3).
+
+The decimal paths shift a decimal by powers of two: correct for every input, and two to
+six times slower than glibc and libstdc++ on ordinary numbers. Reading tries 60 digits
+first and needs all 800 only for a text that agrees with a midpoint between two doubles
+to about 54 significant digits.

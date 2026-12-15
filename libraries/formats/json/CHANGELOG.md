@@ -16,5 +16,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `token::none`: the reader's `current()` before the first `next()`, with `failure()`
   empty and `offset()` 0 (it said `token::error` and `unexpected_end`, and `offset()`
   subtracted from a null pointer).
-- `to_double`'s exact path scales by up to 60 bits a pass instead of 27, so numbers near
-  the ends of the range read about twice as fast.
+- `to_double` tries a 60-digit decimal before the 800-digit one (which runs only when
+  the first is too close to a half to call) and scales by up to 60 bits a pass instead
+  of 27: numbers near the ends of the range read 4 to 11 times faster (8e307: 25 µs to
+  2.2 µs).
