@@ -40,7 +40,9 @@ to 4). This file is how tests are written here.
 ## Proving a test
 
 Show that a test fails without the behaviour with `tools/mutate.py FILE --from OLD --to
-NEW TEST [FILTER]` (or `--spec` for several); it restores the file whatever happens. Each
+NEW TEST [FILTER]` (or `--spec` for several); it restores the file whatever happens. A
+concept's refusal is tested at run time (`CHECK(!concept<T>)`), not by `static_assert`:
+a mutated concept must build and fail, or the entry counts as invalid, not killed. Each
 mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Keep the
 mutations in `tests/mutations.json` (a list of `file`, `from`, `to`, `test`, `filter`,
 `why`, and `preset` for one only another compiler kills, such as Clang's frame elision

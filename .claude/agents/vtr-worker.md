@@ -150,7 +150,12 @@ after it) is the `merge-worker` skill.
   rewriting, not just its `file`; run `mutate.py --check-spec` right after the rewrite.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`,
   not a full gate; a changed or added behaviour needs the gate. To remove an overload,
-  delete it first and let `check.py build -k` list its callers.
+  delete it first and let `check.py build -k` list its callers. In a sweep, gate only
+  the components whose library code changed; a test-only edit runs that component's
+  tests on linux-gcc and linux-clang. A first build on a preset names its targets, never
+  the whole tree (a whole linux-clang tree is about 40 minutes). A forced one-line edit
+  in an off-limits component's tests (a dead variable `-Werror` now rejects) is made and
+  said in the report, not avoided.
 - Run `tools/lint/source_lint.py` on every new or moved header, source and test file at its first
   build (a new component's or not), not first at its gate, and before writing mutation specs (2026-12-13: a first run
   at the gate found 100 findings and cost a rename pass, a split and reruns; 2026-12-14:

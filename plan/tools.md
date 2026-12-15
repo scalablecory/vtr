@@ -731,3 +731,15 @@ spaces). Ticked items stay as the record.
       - `ci.sh build-test linux-clang` took 1770 s, near the outer tier's budget on its
         own (linux-gcc 1028 s): find what makes clang's build twice as slow and
         shrink it.
+- [ ] From the 13j E8 sweep self-review (2026-12-14):
+      - tools/census.py CONCEPT HEADER: what fails a concept, building only the
+        targets that include the header (the census built the whole linux-gcc tree);
+      - `check.py components --changed --since main`: the changed components, split
+        into library code and tests only (20 gates ran for 4 real library changes,
+        about 94 minutes);
+      - `mutate.py --since` runs its compile check first by default, so an entry that
+        doesn't build shows in seconds;
+      - `ci.sh deps` also runs `decisions.py check` (fast; a citation outside a Governs
+        line showed up only in compliance);
+      - code, later: one `bridge_receive` helper for the web-app twin's board bridges
+        when a fourth board arrives, and the forked accept test on `in_bounded_child`.
