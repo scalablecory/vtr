@@ -1082,6 +1082,15 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
           the lister understands;
         - a registry query listing the namespaces a component owns and the header that
           opened each (a forward declaration of `vtr::alloc` once made `http` own it).
+  - [ ] From the 13j Packet devices self-review (2026-12-14):
+        - `check.py test` passes a case filter through to a test run inside a network
+          namespace wrapper (the TAP tests);
+        - `check.py lint` runs `mutate.py --check-spec` on the specs of the components a
+          change touches, so a moved `from` line is found before the mutation run;
+        - `ci.sh build-test` reruns a QEMU test that timed out alone and reports a
+          timeout that passes alone as a load timeout, apart from failures;
+        - the caller census before a family conversion is `check.py users NAME` above;
+          the vtr-worker brief for a conversion asks for it first.
   - [ ] Research tooling, from the three research self-reviews of 2026-12-13:
         - tools/research/fetch.py (new): downloads files at a pinned revision and keeps
           a manifest of what was fetched;

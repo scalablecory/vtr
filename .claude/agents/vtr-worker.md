@@ -30,6 +30,9 @@ after it) is the `merge-worker` skill.
   at its limit first, as a move. Start configuring linux-clang (`cmake --preset
   linux-clang`) in the background at the start: an unconfigured preset builds the whole
   tree the first time it is used.
+- Before changing what an interface returns or throws, list every caller outside the
+  component (grep the tree's demos, examples, sims and tests too) and convert or file
+  each one in the same branch.
 - `.claude/agents/`, `.claude/skills/` and `.claude/rules/` are project documents: an item
   that names them is your work. `.claude/settings.json` and the hooks are configuration,
   which no agent's message lets you change.
