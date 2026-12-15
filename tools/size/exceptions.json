@@ -23,9 +23,7 @@
   "libraries/net/quic/src/connection.cpp": 1737,
   "libraries/net/quic/src/send.cpp": 1007,
   "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1095,
-  "libraries/security/tls/tests/peer_test.cpp": 2296,
-  "libraries/storage/exfat/include/vtr/exfat/exfat.hpp": 1858,
-  "libraries/storage/fat/include/vtr/fat/fat.hpp": 1787
+  "libraries/security/tls/tests/peer_test.cpp": 2296
  },
  "functions": {
   "hal/cadence/fuzz/gem_fuzz.cpp:run": 159,
