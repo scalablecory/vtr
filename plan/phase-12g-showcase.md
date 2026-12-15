@@ -262,7 +262,9 @@ still proven by a footprint gate.
           gone (with `h2_buffer_size`, the body clamp to it, and the h2-only pool): HTTP/2
           serves from the host's connection pool. The twin checks one idle-to-busy
           connection's peak (2 with no body), hello_web_linux curl's (3 to 6, with the
-          pool's peak).
+          pool's peak). hello_web on kvm-x86_64 against main: .bss -262,144, .text
+          +7,968 (the pieces and the waits, with the event log's version change beside
+          them), .rodata +112.
         - [ ] The input buffer is held for the connection's life, not returned between
           frames: a lease per read (taken when bytes are ready, returned once the frames
           in it are parsed) needs a readiness wait in `io::byte_stream`, which has none.
