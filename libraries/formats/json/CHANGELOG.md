@@ -10,3 +10,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   refusing ill-formed UTF-8 and non-finite numbers as values; `to_integer` exact for every
   integer type; `to_double` correctly rounded and `format_double` shortest, by exact
   decimal arithmetic; `unescape` and `raw_equals`; `format_pointer` (RFC 6901).
+- `basic_writer::value` refuses the character types at compile time (a deleted
+  overload): `value('a')` wrote 97 through `value(double)`. `signed char` and `unsigned
+  char` stay integers.
+- `token::none`: the reader's `current()` before the first `next()`, with `failure()`
+  empty and `offset()` 0 (it said `token::error` and `unexpected_end`, and `offset()`
+  subtracted from a null pointer).
+- `to_double` tries a 60-digit decimal before the 800-digit one (which runs only when
+  the first is too close to a half to call) and scales by up to 60 bits a pass instead
+  of 27: numbers near the ends of the range read 4 to 11 times faster (8e307: 25 µs to
+  2.2 µs).

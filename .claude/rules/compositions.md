@@ -14,7 +14,10 @@ config field for one has no default).
 A host's output sink (a log drain, a console) never blocks the executor: its writes are
 non-blocking, dropping and counting when the reader stalls, and a host writing to a pipe
 ignores SIGPIPE. On a single-core host the drain's core runs everything, so a blocked
-`write(2)` stops the server (review LOG-1 and LOG-2).
+`write(2)` stops the server (review LOG-1 and LOG-2). The dropped lines are reported on
+the same sink, before the next line that goes out ("log: N lines dropped: ..."), and a
+sink that cannot be made non-blocking says so once at start-up rather than silently
+blocking (`log-linux`'s `fd_out::never_blocking`).
 
 ## The twin
 

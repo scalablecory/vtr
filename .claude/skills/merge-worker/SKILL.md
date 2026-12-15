@@ -132,7 +132,8 @@ that each gap is an unticked sub-item.
 
 1. On main: `git merge --no-ff <branch>`. Resolve conflicts by keeping both sides' rows
    and lines; the usual places are plan lists, index tables and the registry. PLAN.md's
-   generated "What's left" section: take either side, then `tools/plan.py write`. After
+   generated "What's left" section: `tools/plan.py resolve` (takes a side, regenerates,
+   stages; resolve the phase files first). After
    every merge that changes phase items, run `tools/plan.py write` (two clean merges can
    still leave it stale) and `check`; its notes flag a
    status row that no longer matches its phase (fix the row in the same turn).

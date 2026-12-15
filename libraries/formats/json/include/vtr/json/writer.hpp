@@ -106,10 +106,15 @@ public:
   void value(T b) noexcept {
     write_scalar(b ? std::string_view("true") : std::string_view("false"));
   }
-  // Any integer type but `bool` and the character types (write a character as a string).
+  // Any integer type but `bool` and the character types. `signed char` and `unsigned
+  // char` are integers here (they are `std::int8_t` and `std::uint8_t`).
   template <std::integral T>
     requires(!std::same_as<T, bool> && !detail::character<T>)
   void value(T n) noexcept;
+  // A character is not a value: without this, `value('a')` would reach `value(double)`
+  // and write its code. Write it as a string (`value(std::string_view(&c, 1))`).
+  template <detail::character T>
+  void value(T) = delete;
   void value(double d) noexcept;
   void null() noexcept { write_scalar("null"); }
   void value(std::nullptr_t) noexcept { null(); }

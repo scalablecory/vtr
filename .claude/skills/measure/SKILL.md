@@ -16,6 +16,9 @@ which waits for a quiet machine and refuses rather than measure a busy one.
   `bench/collect.py`, `perf/ab.py`). It waits for the 1-minute load below `--max-load`
   (default 1.0) with no compiler or linker running, and exits 75 after `--wait` seconds
   if the machine does not get quiet. Exit 75 means "try later", not "measure anyway".
+  When workers keep the load over 1 for an hour, take a comparison (before and after in
+  one run, same load) at `--max-load 2.0`, say so beside the numbers, and leave absolute
+  figures for a README to a quiet-machine rerun.
 - Don't build while your own measurement runs, and build everything it needs first.
 - Record the machine and the load with every number (the tools print both).
 

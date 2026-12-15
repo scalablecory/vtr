@@ -219,6 +219,20 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(self.run_tool('--spec', self.spec, '--only', '3').returncode, 2)
         self.assertEqual(self.run_tool('--spec', self.spec, '--only', 'x').returncode, 2)
 
+    def test_entry_numbers_are_said_to_be_0_based(self):
+        note = "#N is an entry's 0-based index in its spec (the first entry is #0)"
+        self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='zero'),
+                     entry(file=self.file, **{'from': 'gone'}))
+        # --only 0 runs and also checks the whole spec (its #1 is stale): one note.
+        for args in (('--only', '0'), ('--list',), ('--check',)):
+            p = self.run_tool('--spec', self.spec, *args)
+            self.assertEqual(p.stdout.count(note), 1, (args, p.stdout))
+        p = self.run_tool('--spec', self.spec, '--estimate')
+        self.assertNotIn(note, p.stdout)  # it numbers nothing
+        p = self.run_tool(self.file, '--from', 'alpha', '--to', 'omega', '--cmd',
+                          'grep -q alpha %s' % self.file)
+        self.assertNotIn(note, p.stdout)  # a single mutation has no number
+
     def test_several_specs_run_with_one_summary(self):
         kill = 'grep -q alpha %s' % self.file
         self.spec_of(entry(file=self.file, cmd=kill, why='first kill'))

@@ -132,6 +132,13 @@ still proven by a footprint gate.
             the `static_assert` in `ntp_service`; `web_host::pool_name_problem` (labels
             of 1 to 63 letters, digits and inner hyphens, names to 253 bytes); a full
             arena throws `out_of_space` (500).
+        - [ ] web's `tests/mutations.json` entry #138 (the version-refusal mutant of
+              `detail/invoke.hpp`, `false && (...) ||`) does not build under GCC
+              (`-Werror=parentheses`): parenthesize its `to` and rerun it.
+        - [ ] `platforms/web-host` has no gate (`check.py gate web-host`: no component
+              under the paths it searches), so its headers' README, release and lint
+              checks run only through hello-web's tests: give the host a gate or a
+              `ci.sh inner` entry.
       - [x] NTPR-9: cases for six surviving mutants (`2026-12-15-ntp-mutations.json`):
             the pool's "in a row", `added_at`, two replacements in the ring, a
             snapshot's RATE-floored poll and `kisses`, `unreachable` only after
@@ -481,6 +488,9 @@ still proven by a footprint gate.
                 review's probe (load 7): the longest pass 0.21, 0.22, 0.22, 0.10 and
                 0.18 ms at 800x600, 1024x768, 1920x1080, 2560x1440 s2 and 3840x2160 s3,
                 where the whole repaint is 0.75 to 6.8 ms.
+            - [ ] The text-grid README's Benchmarks still give the whole repaint only:
+                  add the longest pass per framebuffer size, taken on a quiet machine
+                  under the `measure` skill (the numbers above were at load 7).
           - [x] TG-2: no host calls `set_utc_offset` on the console or the display
                 sink, so lines show uptime after NTP has set the clock: call it on the
                 first adjustment, or drop the promise from `log_sink.hpp` and

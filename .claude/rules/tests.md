@@ -54,7 +54,9 @@ only call trips the unused-function warning. A mutant of a wait's deadline
 keeps the bound finite (`idle_timeout * 720`, not `|| false`): an unbounded pause spins,
 and the hang counts as invalid, not killed. Format a file before writing its mutation entries,
 or their `from` text goes stale. Each
-mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Keep the
+mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Write and run
+each entry right after the test it proves (`--match` for the new entries alone), not in a
+batch at the end: weak tests surface while their code is fresh. Keep the
 mutations in `tests/mutations.json` (a list of `file`, `from`, `to`, `test`, `filter`,
 `why`, and `preset` for one only another compiler kills, such as Clang's frame elision
 in `libraries/core/coro/tests/mutations.json`, or whose test only a cross preset
@@ -69,7 +71,10 @@ break code by editing, running and editing back.
 A spec must still apply after the code moves: a change that moves or rewrites a line an
 entry's `from` names updates the entry in the same commit, and reruns it (`--spec F
 --since main` runs the entries added since main and those whose file or oracle changed;
-`--since main` alone does that over every spec in the tree). Checked: `ci.sh deps` runs
+`--since main` alone does that over every spec in the tree). A moved directory (an area
+rename) moves every entry's paths with `tools/mutate.py --rename-prefix OLD NEW` (a dry
+run; `--write`); code split into another file, with `tools/lint/move_entries.py`, and
+`--check-spec` names the file a lost `from` went to. Checked: `ci.sh deps` runs
 `tools/mutate.py --check-spec` (and `check.py lint` on the specs a change touches),
 which fails when an entry's `from` no longer occurs
 exactly once, its `test` is not a ctest name of its preset, or its `filter` is in no
@@ -105,7 +110,12 @@ tautological-compare warnings.
 
 A parser's tests read some inputs as views into longer buffers, or as exact-size heap
 copies under ASan: a NUL-terminated literal hides a read past the end (json, 2026-12-15:
-three such mutants survived).
+three such mutants survived). A suite's one read helper can do the copy for every case
+(`read_through` in `libraries/formats/json/tests/json_conformance_test.cpp`: the text
+and each decoding buffer `new char[size]`, never a `std::string`, whose NUL and spare
+capacity ASan does not flag); a view into a longer buffer goes in a case of its own,
+whose next bytes would complete what the view cuts off (`json_reader_test`'s "cut off
+by the end of the text").
 
 The Edit and Write tools decode a valid `\uXXXX` you type into the character it names,
 even inside a C++ raw string, so a test meant to feed an escape feeds raw UTF-8 and still

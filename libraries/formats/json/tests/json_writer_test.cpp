@@ -3,6 +3,7 @@
 #include <csignal>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <string>
 #include <string_view>
 #include <sys/resource.h>
@@ -281,4 +282,48 @@ TEST_CASE("json writer: what it writes reads back token for token") {
   CHECK(r.next() == token::end_array);
   CHECK(r.next() == token::end_object);
   CHECK(r.next() == token::end);
+}
+
+TEST_CASE("json writer: a buffer sink takes exactly its size and not a byte more") {
+  char buf[13] = {};
+  for (const std::size_t size : {std::size_t{11}, std::size_t{12}}) {
+    buf[size] = '#'; // the byte after the span
+    basic_writer<buffer_sink> w{buffer_sink{std::span<char>(buf, size)}};
+    w.begin_object();
+    w.key("ab");
+    w.value(12345); // {"ab":12345} is 12 bytes
+    w.end_object();
+    CHECK_EQ(w.complete(), size == 12);
+    CHECK_EQ(buf[size], '#');
+  }
+}
+
+TEST_CASE("json writer: a UTF-8 sequence cut off by the end of the string is refused") {
+  fixture f;
+  const std::string_view euro = "\xe2\x82\xac"; // the view's next byte would complete it
+  f.out.value(euro.substr(0, 2));
+  CHECK(f.out.failure() == error::invalid_utf8);
+}
+
+template <class T>
+concept writable = requires(writer& w, T v) { w.value(v); };
+
+TEST_CASE("json writer: a character is not a value (it would be written as its code)") {
+  CHECK(writable<int>);
+  CHECK(writable<double>);
+  CHECK(!writable<char>);
+  CHECK(!writable<char8_t>);
+  CHECK(!writable<char16_t>);
+  CHECK(!writable<char32_t>);
+  CHECK(!writable<wchar_t>);
+  CHECK(!writable<const char&>);
+}
+
+TEST_CASE("json writer: signed and unsigned char are the 8-bit integers, written as numbers") {
+  fixture f;
+  f.out.begin_array();
+  f.out.value(std::uint8_t{200});
+  f.out.value(std::int8_t{-5});
+  f.out.end_array();
+  CHECK_EQ(f.text(), "[200,-5]"sv);
 }

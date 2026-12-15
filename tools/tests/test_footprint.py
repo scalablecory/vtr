@@ -209,6 +209,37 @@ class SymbolDiff(unittest.TestCase):
             (50, 5, 55, 'g()', 1, 1), (8, 0, 8, 'new()', 0, 1), (-3, 3, 0, 'gone()', 1, 0),
             (0, 22, 22, 'f<>()', 2, 3)])
 
+    def test_zero_byte_changes_are_counted_not_listed_unless_all(self):
+        from unittest.mock import patch
+        syms = {'a': [('GCC_except_table1', 0), ('f()', 10), ('g()', 4)],
+                'b': [('GCC_except_table2', 0), ('GCC_except_table3', 0), ('f()', 12)]}
+        for show_all in (False, True):
+            lines = []
+            with patch.object(footprint, 'sized_symbols', lambda b: syms[b]), \
+                    patch.object(footprint, 'section_line', lambda a, b: 'sections'):
+                rows = footprint.symbol_diff('a', 'b', top=1, out=lines.append,
+                                             show_all=show_all)
+            self.assertEqual(len(rows), 5, 'every change is returned (--same counts them)')
+            self.assertIn('; 5 names differ', lines[1])
+            if show_all:
+                self.assertEqual(lines[3], '(4 more; --top N)')
+                self.assertEqual(len(lines), 4, lines)
+            else:
+                self.assertEqual(lines[2:], [
+                    '      -4        4 -> 0        g() (x1 -> x0)',
+                    '(1 more; --top N)',
+                    '(3 zero-byte change(s) not listed: only a count differs; --all lists '
+                    'them)'])
+
+    def test_all_reaches_the_diff(self):
+        from unittest.mock import patch
+        seen = []
+        with patch.object(footprint, 'symbol_diff',
+                          lambda *a, show_all=False, **k: seen.append(show_all) or []):
+            footprint.main(['diff', 'a', 'b', '--symbols'])
+            footprint.main(['diff', 'a', 'b', '--symbols', '--all'])
+        self.assertEqual(seen, [False, True])
+
     def build(self, tmp, name, source):
         import subprocess
         src, obj = Path(tmp, name + '.cpp'), Path(tmp, name + '.o')
@@ -315,6 +346,15 @@ class BaseDiff(unittest.TestCase):
             code = footprint.main(['diff', '--symbols', '--base', 'main', 'img', '-p',
                                    'linux-clang', '--workdir', str(self.work)] + list(extra))
         return code, out.getvalue()
+
+    def test_all_reaches_the_base_diff(self):
+        from unittest.mock import patch
+        seen = []
+        with patch.object(footprint, 'symbol_diff',
+                          lambda *a, show_all=False, **k: seen.append(show_all) or []):
+            self.diff()
+            self.diff('--all')
+        self.assertEqual(seen, [False, True])
 
     def test_builds_the_base_in_its_own_worktree_and_compares(self):
         code, out = self.diff('--same')
