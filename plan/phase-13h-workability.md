@@ -1381,10 +1381,19 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
             compared per symbol with main's (`.claude/rules/headers.md`, "What goes
             where"). A script could do the comparison: a split's images, at main and
             at the branch, per symbol.
-      - [ ] `tools/check.py build -p PRESET TARGET` reported `[ok]` in 0.2 s for the image
+      - [x] `tools/check.py build -p PRESET TARGET` reported `[ok]` in 0.2 s for the image
             targets `storage_demo_uefi`, `rpi_3b_sd` and their `.elf` paths while
             `ninja -n -d explain` found them dirty, and left the ELF stale; `ninja -C
             build/PRESET TARGET` rebuilt them. Find why and make it build what it names.
+            Found: it had built them. The session's transcript shows the dirty
+            `ninja -n` ran right after a `git switch`, before any build; the 0.2 s builds
+            were ccache hits (the presets' compiler launcher), and the ELF `check.py`
+            left matched the one `ninja` rebuilt, byte for byte. The images differed from
+            main for a real reason (the `inline` hint). So the line now says what ninja
+            did (`N steps`, `up to date`), and a dry run after the build fails it when a
+            compile or link step of a named target is still out of date
+            (`tools/tests/test_check_build.py`, a hand-written build.ninja; mutations in
+            `tools/tests/check_mutations.json`).
       - [ ] `tools/size/size_check.py` reads a `template <class V>` head before an
             out-of-line definition as a class scope and does not measure the functions
             under it; `fat/detail/check_impl.hpp` writes `typename V` to get around it. A

@@ -10,7 +10,9 @@
 
 Every step prints one status line, `[ok]` or `[FAIL]`. A failure adds a short excerpt (the
 first distinct compiler errors, failed checks, or the tail of the output) and the path of
-the full log under build/logs/. The exit status is 0 only if every step passed. The output
+the full log under build/logs/. A build's line says what ninja did (`N steps` or `up to
+date`), and fails when a dry run still finds a compile or link of a named target out of
+date. The exit status is 0 only if every step passed. The output
 is already short: don't filter it through grep or tail (a filter once hid a failure).
 
 TEST is a ctest name (`check.py list` finds them); several are separated by commas. FILTER
@@ -206,8 +208,45 @@ def build(preset, targets, keep_going=False):
         if cst == 0:
             st, out, secs = run(cmd, log)
     what = 'build %s%s' % (preset, (' ' + ' '.join(targets)) if targets else '')
-    report(st == 0, what, secs, log, compiler_errors(out, limit=40 if keep_going else 6))
-    return st == 0
+    if st != 0:
+        report(False, what, secs, log, compiler_errors(out, limit=40 if keep_going else 6))
+        return False
+    what += ' (%s)' % ran_steps(out)
+    # A fast [ok] is believable only if nothing it names is left out of date: ccache hits
+    # make a real rebuild take 0.2 s, and once a worker took such a line for a stale image
+    # (2026-12-14). A dry run after the build lists any compile or link it left undone.
+    stale = stale_steps(preset, targets)
+    report(not stale, what if not stale else what + ': still out of date after the build',
+           secs, log, stale[:6])
+    return not stale
+
+
+STEP_RX = re.compile(r'^\[(\d+)/(\d+)\] (.*)$', re.M)
+# Steps that make an object, a library or a program: a dry run that still lists one after
+# a build means the build did not do what it was asked. Custom commands are left out, as
+# a target with no outputs (`add_custom_target` without OUTPUT) is out of date every time.
+REAL_STEP_RX = re.compile(r'^(Building \S+ object|Linking \S+ (executable|static library|'
+                          r'shared library|shared module)) ')
+
+
+def ran_steps(out):
+    """What ninja did, in words: 'N steps' or 'up to date'."""
+    steps = STEP_RX.findall(out)
+    if not steps:
+        return 'up to date'
+    return '%d step%s' % (len(steps), '' if len(steps) == 1 else 's')
+
+
+def stale_steps(preset, targets):
+    """The compile and link steps ninja would still run for `targets` (the default target
+    when none) after a build: `ninja -n`, which changes nothing. Empty when up to date."""
+    cmd = ['ninja', '-C', os.path.join(ROOT, 'build', preset), '-n'] + list(targets)
+    p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if p.returncode != 0:
+        last = (p.stdout + p.stderr).strip().splitlines() or ['exit %d' % p.returncode]
+        return ['ninja -n failed: ' + last[-1][:200]]
+    return ['ninja would still run: ' + s[2] for s in STEP_RX.findall(p.stdout)
+            if REAL_STEP_RX.match(s[2])]
 
 
 def ctest_info(preset, name):

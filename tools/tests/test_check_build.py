@@ -1,0 +1,118 @@
+"""check.py build: the status line says what ninja did, and an [ok] means nothing named is
+left out of date (a fast [ok] was once taken for a stale image, 2026-12-14).
+
+The fixture is a hand-written build.ninja whose rules touch files, so the tests need
+ninja but no compiler and no CMake configure."""
+import contextlib
+import io
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import check
+
+NINJA = """\
+rule cc
+  command = cp $in $out
+  description = Building CXX object $out
+rule link
+  command = cat $in > $out
+  description = Linking CXX executable $out
+rule always
+  command = true
+  description = Generating stamp
+build a.o: cc ../../a.cpp
+build img.elf: link a.o
+build img: phony img.elf
+build other.o: cc ../../other.cpp
+build other.elf: link other.o
+build stamp: always
+"""
+
+
+class Build(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        self.bdir = os.path.join(self.root, 'build', 'p')
+        os.makedirs(self.bdir)
+        Path(self.bdir, 'build.ninja').write_text(NINJA)
+        for f in ('a.cpp', 'other.cpp'):
+            Path(self.root, f).write_text('x\n')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def build(self, targets, fake_build=None):
+        """check.build with cmake --build replaced by ninja on the fixture (or by
+        `fake_build`, a function of the command)."""
+        def run(cmd, log, timeout=None, env=None):
+            if fake_build:
+                return fake_build(cmd)
+            names = [cmd[i + 1] for i, a in enumerate(cmd) if a == '--target']
+            p = subprocess.run(['ninja', '-C', self.bdir] + names, capture_output=True,
+                               text=True)
+            return p.returncode, p.stdout + p.stderr, 0.1
+        out = io.StringIO()
+        with patch.object(check, 'ROOT', self.root), \
+                patch.object(check, 'LOGS', os.path.join(self.root, 'logs')), \
+                patch.object(check, 'ensure_configured', return_value=True), \
+                patch.object(check, 'run', side_effect=run), contextlib.redirect_stdout(out):
+            ok = check.build('p', targets)
+        return ok, out.getvalue()
+
+    def test_reports_steps_then_up_to_date(self):
+        ok, out = self.build(['img'])
+        self.assertTrue(ok, out)
+        self.assertIn('[ok] build p img (2 steps)', out)
+        ok, out = self.build(['img'])
+        self.assertTrue(ok, out)
+        self.assertIn('[ok] build p img (up to date)', out)
+
+    def test_one_step_is_singular(self):
+        self.build(['img'])
+        time.sleep(0.01)
+        Path(self.root, 'a.cpp').write_text('y\n')
+        os.utime(os.path.join(self.bdir, 'a.o'), (0, 0))
+        os.utime(os.path.join(self.bdir, 'img.elf'), (time.time() + 100,) * 2)
+        ok, out = self.build(['a.o'])
+        self.assertTrue(ok, out)
+        self.assertIn('(1 step)', out)
+
+    def test_a_build_that_left_its_target_stale_fails(self):
+        ok, out = self.build(['img'], fake_build=lambda cmd: (0, 'ninja: no work to do.\n', 0.2))
+        self.assertFalse(ok)
+        self.assertIn('[FAIL] build p img (up to date): still out of date after the build', out)
+        self.assertIn('ninja would still run: Building CXX object a.o', out)
+        self.assertIn('ninja would still run: Linking CXX executable img.elf', out)
+
+    def test_only_the_named_targets_are_checked(self):
+        ok, out = self.build(['img'])
+        self.assertTrue(ok, out)
+        self.assertNotIn('other', out)
+
+    def test_an_always_dirty_custom_step_is_not_stale(self):
+        ok, out = self.build(['stamp'])
+        self.assertTrue(ok, out)
+        self.assertIn('[ok] build p stamp (1 step)', out)
+
+    def test_a_failed_dry_run_fails(self):
+        ok, out = self.build(['nosuch'], fake_build=lambda cmd: (0, '', 0.1))
+        self.assertFalse(ok)
+        self.assertIn("ninja -n failed: ninja: error: unknown target 'nosuch'", out)
+
+    def test_a_failed_build_shows_its_errors(self):
+        ok, out = self.build(['img'], fake_build=lambda cmd: (1, 'a.cpp:1:1: error: boom\n', 1.0))
+        self.assertFalse(ok)
+        self.assertIn('[FAIL] build p img (1.0 s)', out)
+        self.assertIn('a.cpp:1:1: error: boom', out)
+
+
+if __name__ == '__main__':
+    unittest.main()
