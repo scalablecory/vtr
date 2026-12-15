@@ -158,7 +158,8 @@ are the first application that uses phase 12's storage.
       plain table's throw terminates there, though `router.hpp` promises a 500 or an
       aborted stream; a coroutine table given to `http2` drops its `awaited_response`.
       Belongs to http2: `plan/phase-13j-exceptions.md`, the item "HTTP/2's per-stream
-      table" under E9.
+      table" under E9. The two are one fix: WEB-6 is ticked, citing 13j's item, when
+      that item lands (2026-12-14).
     - [x] WEB-7: a target or host the `http` client refuses is `fetch_status::
       no_resources`, which the enum documents as "no buffer". Fixed: such a get, and an
       invalid config, is the new `fetch_status::invalid_request`; an empty pool stays
@@ -578,44 +579,6 @@ are the first application that uses phase 12's storage.
       when `uri` next changes.
     - [ ] `router::unix_time()` takes the first state that is a `wall_clock` silently: a
       `static_assert` that at most one is, replacing the "first clock wins" test.
-    - a linux-host composition on io_uring;
-    - a host header for x86_64-uefi and aarch64-uefi that wires entropy, the NIC, DHCP,
-      the DNS resolver (from the lease's DNS server) and the console, absorbing the setup
-      the web app's UEFI file writes by hand;
-    - an `http` client that connects by name: it resolves through the host's resolver,
-      tries the addresses it gets in turn, and reports a resolution failure distinctly
-      from a connection failure. Check first whether the client already has this;
-      `examples/sntp-tool` shows the resolver composed by hand;
-    - the Linux host's DNS server comes from the system's resolver configuration, not
-      from DHCP: the text is parsed in `dns` (portable, fuzzed), and only the file is
-      read in `platforms/` (it names an OS file);
-    - a simulated host running the same application file in ctest, with fixed seeds and
-      link faults;
-    - a `vtr_app(NAME SOURCES DEPS)` CMake function;
-    - the example in examples/hello-web with a QEMU test that sends a request and
-      records the boot time. The web app is then rewritten on the router, as a check
-      that nothing is lost;
-    - from the coroutine handlers' self-review (2026-12-14): `http::client` takes a
-      connected stream, serves one request at a time and is spent after a failure, so
-      the application state holds a per-fetch upstream (`fetch(path, arena, stop)`:
-      resolve, connect, a fresh client each time), built on a small generic
-      connect-by-name type over (resolver, stream source, timers) that reports
-      name-not-found, resolver timeout, connect failure and response failure as
-      distinct values; the 502/504 mapping is the application handler's, on its one
-      screen; the host picks only the resolver's server and the sockets; the handler
-      passes its `io::cancel_token` (without it, shutdown waits out the client's 30 s
-      head timeout). On UEFI the resolver reads the lease's DNS server at each lookup and
-      answers with an outcome before the first lease. Arenas are sized for the largest
-      handler frame measured on Clang, where the client's coroutines are elided into the
-      handler's arena frame (16 KB in `web_serve_test`; the default `handler_room` is
-      too small), with `router_stats::no_room == 0` asserted; the client gets its own
-      buffer pool. The twin's DNS server answers from the DHCP-given address (or the
-      resolver drops it) and is tested with NXDOMAIN, no answer and a truncated answer.
-      Before the twin copies them a third time, the simulated run loop and stream
-      exchange (`web_serve_test`, `http_fixture.hpp`) and the sntp-tool's DNS server move
-      into testing headers. Check whether `alloc::arena_ref` is a
-      `frame_allocator_source`: it decides whether the client's frames come from the
-      request arena under GCC;
   - [x] a run command, tools/run.py, and a serve mode in `qemu_run.py` that boots an image
     with a host port forwarded and no timeout (S; independent, may land first).
     `tools/run.py APP --host linux|uefi-x86_64|uefi-aarch64 --port N` builds the target,
@@ -629,17 +592,15 @@ are the first application that uses phase 12's storage.
     - [x] The hello-web example's entry in `tools/run_apps.json` (linux, uefi-x86_64,
       uefi-aarch64); `run_serve.py` takes `--app` and `--expect`, and
       `hello_web_serve_uefi` runs it on hello-web.
-  - JSON binding (M), after `json`: field descriptions, a `web::json<T>` parameter (415,
-    400, 413, 422), and JSON results;
-  - filters on routes and groups, as a compile-time chain (S to M);
-  - an OpenAPI document generated at compile time from the route types (M, optional);
-  - static files on `fat`, with conditional (RFC 9110 13) and range (RFC 9110 14)
+  - [ ] filters on routes and groups, as a compile-time chain (S to M);
+  - [ ] an OpenAPI document generated at compile time from the route types (M, optional);
+  - [ ] static files on `fat`, with conditional (RFC 9110 13) and range (RFC 9110 14)
     requests. These are the first application that uses storage. Each is a catch-all
     route;
-  - server-sent events;
-  - multipart form data (RFC 7578);
-  - in the client, redirects and cookies (RFC 6265);
-  - HTTP caching (RFC 9111), last.
+  - [ ] server-sent events;
+  - [ ] multipart form data (RFC 7578);
+  - [ ] in the client, redirects and cookies (RFC 6265);
+  - [ ] HTTP caching (RFC 9111), last.
   - [ ] Health endpoints in `web` (liveness and readiness) that Aspire's health checks
         can probe.
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37): JSONTestSuite for

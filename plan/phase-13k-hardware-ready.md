@@ -56,7 +56,8 @@ are the root complex, then GENET with its PHY, then RP1's PIO.
 
       The cycle and latency measurements stay in phase 15. Their harness (PMU access,
       the report format) is written here and runs on QEMU, where the counts mean
-      nothing but the path is tested.
+      nothing but the path is tested. It comes after 13f's PMU counter concept
+      ("PMU cycle and event counting for measurement"), which it uses.
 
 Benchmark numbers on a quiet machine, one item per library, moved word for word from
 the phases that wrote the benchmarks (the owner, 2026-12-14;
