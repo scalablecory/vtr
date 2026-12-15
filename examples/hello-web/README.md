@@ -127,11 +127,11 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   address, DNS server and mDNS state lines, the status line's IPv6 address without IPv4,
   vtr.local's AAAA (and A only with IPv4), an address after the name is served probed
   at once, no DHCPv6 server (no lookup, no spin), three
-  seeds of link faults, and the stack limits web::ipv6 adds. `sim/twin_https.cpp` (9
+  seeds of link faults, and the stack limits web::ipv6 adds. `sim/twin_https.cpp` (10
   cases): the same routes over HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key the
   host made), the router's and the server's counters shared by all, `/now` over HTTPS on
   both versions, the leaf naming the address and vtr.local and `/cert` serving its
-  fingerprint and pin, IPv6 SANs, the leaf reissued on the same key for the SLAAC address
+  fingerprint and pin, no dNSName without a label, IPv6 SANs, the leaf reissued on the same key for the SLAAC address
   and both versions answering over IPv6, a wrong pin and a client offering only `h3`
   refused before any request, three seeds of link faults. `sim/twin_mdns.cpp` (5 cases):
   vtr.local by a legacy unicast query once announced, then GET /; DNS-SD naming

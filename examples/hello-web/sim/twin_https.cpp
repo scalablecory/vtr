@@ -463,6 +463,23 @@ TEST_CASE("hello-web https twin: a self-signed leaf names IPv6 addresses after t
   }
 }
 
+TEST_CASE("hello-web https twin: without an mDNS label the self-signed leaf has no dNSName") {
+  random::seeded_source entropy(7);
+  web_host::self_signed identity(random::entropy_ref(entropy), nullptr);
+  const io::ipv4_address v4 = addr(2);
+  identity.issue(std::span(&v4, 1));
+  const auto leaf = x509::parse(identity.certificate());
+  REQUIRE(leaf.has_value());
+  std::size_t dns_names = 0, addresses = 0;
+  x509::for_each_name(leaf->san, [&](const x509::general_name& n) {
+    dns_names += n.type == x509::name_type::dns_name ? 1 : 0;
+    addresses += n.type == x509::name_type::ip_address ? 1 : 0;
+    return true;
+  });
+  CHECK_EQ(dns_names, 0u);
+  CHECK_EQ(addresses, 1u);
+}
+
 TEST_CASE("hello-web https twin: a client pinning another key refuses the server") {
   twin t;
   t.tls_side->auth.pin = "sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
