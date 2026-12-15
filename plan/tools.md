@@ -824,3 +824,12 @@ spaces). Ticked items stay as the record.
         second twin uses it; rename `web::format_status` to `format_time_status`
         (`web_host::format_status` means something else); a test that replaced
         sources show newest first.
+- [ ] From the mutate-lock tools self-review (2026-12-15):
+      - `mutate.py` checks after a run that the files it mutated are restored and that no
+        other tracked file changed, and reports a nested or foreign writer;
+      - a shared fixture helper for the `tools/tests/test_mutate_*.py` files that copies
+        the tool into a temporary repository and, on timeout, terminates the run before
+        killing it;
+      - the owner's call: a hook warning on a shell redirect into the scratchpad's root;
+      - code, later: the gate code out of `tools/check.py` into its own module the next
+        time it changes.

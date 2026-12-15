@@ -95,6 +95,10 @@ it INVALID rather than killed. To disable a condition, write `&& false` (or `& 0
 mask) rather than deleting what it reads, which trips unused-variable and
 tautological-compare warnings.
 
+A tool's own tests run the tool on a fixture tree, never on the checkout: a mutant of
+the tool can widen what the inner run writes, and a timeout's SIGKILL skips its restore
+(a leaked mutant of `tools/mutate/spec.py`, 2026-12-15).
+
 ## Shared helpers
 
 Search this list before writing a fake, a run loop or an RNG:
