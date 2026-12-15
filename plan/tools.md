@@ -765,3 +765,11 @@ spaces). Ticked items stay as the record.
       - code, later: split `tools/plan/move.py` into find and move, and let
         `indexes.plan_citations` take in-memory texts so a move's state check drops
         from about 4 s to under 1 s.
+- [ ] From the 12g log self-review (2026-12-15):
+      - a `vtr_compile_fail_test` helper in `cmake/vtr.cmake` that gives a
+        must-not-compile test its build-target label and include directories (the
+        unlabeled `log_refused_*` made `check.py test` build 838 steps), and
+        `check.py test` naming the unlabeled tests that force a whole-tree build;
+      - `check.py gate NAME --only STEP`, to rerun only the steps that failed;
+      - code, when multicore images use `log`: the drain's 50 ms `remote_poll` becomes a
+        cross-core wake (decision 0093).

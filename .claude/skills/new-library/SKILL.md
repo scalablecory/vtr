@@ -107,6 +107,8 @@ tools/ci.sh standalone                            # builds the library on its ow
 tools/check-release/check_release.py build/linux-gcc --only <name>   # what ci.sh release checks
 ```
 A composition that selects the library gets a footprint gate (`.claude/rules/compositions.md`).
+The standalone build (`ci.sh standalone`) has no build type, so it compiles at -O0: a
+footprint probe that measures code at a call site must hold there or set its own `-Og`.
 Every image, the freestanding link probe included, links the in-tree runtime
 (`libraries/core/unwind` and `cxxabi`) with exceptions and RTTI on; the probe throws and
 catches through it on each no-OS preset (decision 0096 item 7). A fuzz target catches only the kinds its entry
