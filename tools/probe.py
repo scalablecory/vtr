@@ -43,7 +43,7 @@ def libraries(names, preset):
         found = glob.glob(os.path.join(ROOT, 'build', preset, 'vtr', n, 'libvtr_*.a'))
         if not found:
             sys.exit('probe: no static library for %r under build/%s/vtr/%s/ (build it with '
-                     'tools/check.py build -p %s)' % (n, preset, n, preset))
+                     'tools/check.py build -p %s --lib %s)' % (n, preset, n, preset, n))
         out += found
     return out
 

@@ -19,13 +19,17 @@
   footprint.py diff A B --symbols [--top N] [--ignore REGEX] [--same]
                                                  per-symbol size delta of two builds of one
                                                  program, names demangled and template
-                                                 arguments folded; the totals, then the N
+                                                 arguments folded; a line of section sizes
+                                                 (.text, .rodata, .data, .bss, each with
+                                                 its subsections: before -> after
+                                                 (delta)), the totals, then the N
                                                  largest changes; --same exits 1 when any
                                                  name differs (a header split's check)
   footprint.py diff --symbols --base REV TARGET [-p PRESET] [--workdir DIR] [--same] ...
                                                  the same for TARGET built at REV (in a git
                                                  worktree and build directory of its own
-                                                 under DIR, removed after) and built here;
+                                                 under DIR, made if missing, removed
+                                                 after) and built here;
                                                  two builds of TARGET, the base one cold: a
                                                  medium-load step. Exits 2 when one fails
   footprint.py consumer BINARY --component C --manifest M
@@ -372,9 +376,32 @@ def size_delta(before, after):
     return sorted(rows, key=lambda r: (-abs(r[0]), r[3]))
 
 
+SECTION_GROUPS = ('.text', '.rodata', '.data', '.bss')
+
+
+def section_groups(found):
+    """{group: bytes} of `sections()`' result for each of SECTION_GROUPS: the section and
+    its `.NAME.*` subsections (an object built with -ffunction-sections has a `.text.f`
+    per function; `.data` holds `.data.rel.ro`)."""
+    return {g: sum(v for k, v in found.items() if k == g or k.startswith(g + '.'))
+            for g in SECTION_GROUPS}
+
+
+def section_line(a, b):
+    """One line of section sizes of two builds of one program: each group's bytes before
+    and after and its change (a symbol diff alone missed a .text change in padding and
+    unnamed code; 12g (e) self-review)."""
+    before, after = section_groups(sections(a)), section_groups(sections(b))
+    return 'sections: ' + ', '.join('%s %d -> %d (%+d)' % (g, before[g], after[g],
+                                                            after[g] - before[g])
+                                    for g in SECTION_GROUPS)
+
+
 def symbol_diff(a, b, top=20, ignore=None, out=print):
     """Prints the per-symbol size delta of two builds of one program (names demangled and
-    folded): the totals, then the `top` largest changes. Returns the changed rows."""
+    folded): the section sizes, the totals, then the `top` largest changes. Returns the
+    changed rows."""
+    out(section_line(a, b))
     before = folded_sizes(sized_symbols(a), ignore)
     after = folded_sizes(sized_symbols(b), ignore)
     rows = size_delta(before, after)
@@ -421,7 +448,10 @@ def build_target(tree, target, preset):
 def base_diff(rev, target, preset, workdir=None, top=20, ignore=None, root=ROOT):
     """symbol_diff of `target` built at `rev` (in a git worktree and build directory of its
     own, under a temporary directory in `workdir`, removed after) against `target` built in
-    `root`. Returns the changed rows, or None when a build failed."""
+    `root`. Returns the changed rows, or None when a build failed. `workdir` is made when
+    it does not exist."""
+    if workdir:
+        os.makedirs(workdir, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix='footprint-base-', dir=workdir)
     tree = os.path.join(tmp, 'tree')
     try:

@@ -15,4 +15,7 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
   `--list` and `--shard=K/N`.
 - `src/fuzz_replay.cpp`: a `main` that replays every file in the given directories
   through `LLVMFuzzerTestOneInput`, so fuzz corpora run as ordinary tests in non-fuzz
-  builds.
+  builds, then a fixed set of edge inputs; its last line counts the corpus files and the
+  edge inputs apart, and a path that does not exist or a directory holding no file fails
+  the run (tests `tools/tests/test_fuzz_replay.py`, mutations
+  `tools/tests/fuzz_replay_mutations.json`).

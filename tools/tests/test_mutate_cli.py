@@ -244,6 +244,80 @@ class CommandLine(unittest.TestCase):
         self.assertIn('second.json#0', p.stdout)
         self.assertIn('2 spec(s)', p.stdout)
 
+    def test_repeated_spec_options_all_run(self):
+        kill = 'grep -q alpha %s' % self.file
+        self.spec_of(entry(file=self.file, cmd=kill, why='first kill'))
+        second = os.path.join(self.dir.name, 'second.json')
+        Path(second).write_text(json.dumps([entry(file=self.file, cmd=kill, why='second')]))
+        p = self.run_tool('--spec', self.spec, '--spec', second)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('[killed] spec.json#0 ', p.stdout)
+        self.assertIn('[killed] second.json#0 ', p.stdout)
+        self.assertIn('\nmutate: 2 of 2 killed\n', p.stdout)
+
+    def test_each_spec_s_summary_prints_when_it_finishes(self):
+        log = Path(self.dir.name, 'log')
+        kill = 'echo run >> %s; grep -q alpha %s' % (log, self.file)
+        self.spec_of(entry(file=self.file, cmd=kill, why='first kill'),
+                     entry(file=self.file, cmd='true', why='a survivor'))
+        second = os.path.join(self.dir.name, 'second.json')
+        Path(second).write_text(json.dumps([entry(file=self.file, cmd=kill, why='second')]))
+        p = self.run_tool('--spec', '%s,%s' % (self.spec, second))
+        self.assertEqual(p.returncode, 1, p.stdout)
+        first = p.stdout.index('\nmutate: spec.json: 1 of 2 killed (1 survived')
+        self.assertLess(first, p.stdout.index('second.json#0 '))
+        self.assertLess(p.stdout.index('\nmutate: second.json: 1 of 1 killed\n'),
+                        p.stdout.index('\nmutate: 2 of 3 killed'))
+        # The shared oracle's baseline ran once, in the first spec: two mutants and one
+        # baseline ran it.
+        self.assertEqual(log.read_text().count('run'), 3, p.stdout)
+
+    def test_a_spec_whose_baseline_fails_is_refused_and_the_others_run(self):
+        self.spec_of(entry(file=self.file, cmd='false', why='broken oracle'))
+        second = os.path.join(self.dir.name, 'second.json')
+        Path(second).write_text(json.dumps([entry(file=self.file,
+                                                  cmd='grep -q alpha %s' % self.file)]))
+        p = self.run_tool('--spec', '%s,%s' % (self.spec, second))
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn('mutate: refused spec.json: an oracle fails', p.stdout)
+        self.assertIn('[killed] second.json#0 ', p.stdout)
+        self.assertIn('the specs spec.json did not run', p.stdout)
+        self.assertIn('\nmutate: 1 of 1 killed\n', p.stdout)
+
+    def test_list_and_estimate_run_nothing(self):
+        log = Path(self.dir.name, 'log')
+        self.spec_of(entry(file=self.file, cmd='echo run >> %s; true' % log, why='one'),
+                     entry(file=self.file, cmd='echo run >> %s; true' % log, why='two'),
+                     entry(file=self.file, cmd=None, test='no_such_test', why='a test',
+                           preset='qemu-riscv32'))
+        self.hold_lock()  # nothing is written: a live run does not refuse them
+        p = self.run_tool('--spec', self.spec, '--list')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('#0 %s: one  [echo run' % os.path.relpath(self.file, ROOT), p.stdout)
+        self.assertIn('#2 ', p.stdout)
+        self.assertIn('mutate: spec.json: 3 entries (cmd 2, image 1), 2 oracle(s), ~',
+                      p.stdout)
+        for flag in ('--estimate', '--dry-run'):
+            p = self.run_tool('--spec', self.spec, flag, '--match', '^(one|two)$')
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertNotIn('#0 ', p.stdout)
+            self.assertIn('mutate: spec.json: 2 entries (cmd 2), 1 oracle(s), ~30 s\n',
+                          p.stdout)
+        self.assertFalse(log.exists(), p.stdout)
+        self.assertEqual(Path(self.file).read_text(), 'keep alpha here\n')
+        p = self.run_tool('--spec', self.spec, '--list', '--check')
+        self.assertEqual(p.returncode, 2)
+
+    def test_check_spec_options_add_up(self):
+        self.spec_of(entry(file=self.file))
+        bad = os.path.join(self.dir.name, 'bad.json')
+        Path(bad).write_text(json.dumps([entry(file=self.file, **{'from': 'gone'})]))
+        p = self.run_tool('--check-spec', self.spec, '--check-spec', bad)
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn('2 spec(s)', p.stdout)
+        self.assertEqual(self.run_tool('--check-spec', self.spec, '--changed').returncode, 2)
+        self.assertEqual(self.run_tool('--spec', self.spec, '--changed').returncode, 2)
+
     def test_match_runs_the_entries_it_finds(self):
         self.spec_of(entry(file=self.file, cmd='true', why='a survivor'),
                      entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='a kill'))
@@ -284,6 +358,7 @@ class CommandLine(unittest.TestCase):
         self.assertIn('[BASELINE FAILS]', p.stdout)
         self.assertIn('1 oracle(s), 1 fail', p.stdout)
         self.assertNotIn('[killed]', p.stdout)
+        self.assertNotIn('of 0 killed', p.stdout)  # no summary of a run that did not run
         p = self.run_tool('--spec', self.spec, '--no-baseline')
         self.assertIn('2 of 2 killed', p.stdout)
         self.assertEqual(Path(self.file).read_text(), 'keep alpha here\n')

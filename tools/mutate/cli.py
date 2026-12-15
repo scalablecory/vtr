@@ -9,6 +9,7 @@ import sys
 
 from . import apply
 from . import compile as compile_
+from . import estimate
 from . import oracle
 from . import since
 from . import spec as specs
@@ -41,11 +42,21 @@ def parse_args(doc, argv=None):
     ap.add_argument('filter', nargs='?')
     ap.add_argument('--from', dest='old')
     ap.add_argument('--to', dest='new')
-    ap.add_argument('--spec')
+    # Repeated --spec (and --check-spec) options add up: the last one alone ran once.
+    ap.add_argument('--spec', action='append', metavar='SPEC[,SPEC...]',
+                    help='run the entries of these specs (repeatable)')
     ap.add_argument('--check', action='store_true',
                     help='with --spec: validate the spec without building')
-    ap.add_argument('--check-spec', nargs='*', metavar='SPEC',
+    ap.add_argument('--check-spec', nargs='*', action='extend', metavar='SPEC',
                     help='validate specs without building (default: every tracked one)')
+    ap.add_argument('--changed', nargs='?', const='main', metavar='REV',
+                    help='with --check-spec: the specs this branch changed since REV '
+                    '(default main), or whose entries\' files it changed')
+    ap.add_argument('--list', action='store_true',
+                    help='print the selected entries per spec, and run nothing')
+    ap.add_argument('--estimate', '--dry-run', dest='estimate', action='store_true',
+                    help='print per spec the selected entries by oracle kind and a rough '
+                    'cost, and run nothing')
     ap.add_argument('--since', metavar='REV',
                     help='only entries added since REV, or whose file or oracle changed '
                     'since; without --spec, of every tracked spec')
@@ -93,8 +104,9 @@ def load_selection(ap, a, root, since_state=None):
                          % (a.spec, m.get('file')))
         keep = only = match = None
         if a.since:
-            tables, changed = since_state
-            added, old = since.select_since(a.spec, muts, a.since, root, tables, changed)
+            tables, changed, code = since_state
+            added, old = since.select_since(a.spec, muts, a.since, root, tables, changed,
+                                            code)
             keep = added + old
             # With every tracked spec (--since and no --spec), one that selects nothing
             # stays silent.
@@ -134,10 +146,18 @@ def main(doc, argv=None, root=ROOT):
     """Runs the command line `argv` (sys.argv's by default) against the checkout at
     `root`; `doc` is tools/mutate.py's docstring, the help."""
     ap, a = parse_args(doc, argv)
-    # --spec A,B,C: several specs in one run, with one baseline and one summary.
-    spec_list = [s for s in a.spec.split(',') if s] if a.spec else []
+    # --spec A,B,C (or --spec A --spec B): several specs in one run, each oracle's baseline
+    # once, a summary line per spec as it finishes and one for the run.
+    spec_list = [s for arg in a.spec or [] for s in arg.split(',') if s]
+    a.spec = None  # load_selection's: the spec being read
     if len(spec_list) > 1 and a.only:
         ap.error('--only takes one spec (its indices are that spec\'s); use --match')
+    if a.changed is not None and a.check_spec is None:
+        ap.error('--changed goes with --check-spec')
+    if (a.list or a.estimate) and (a.check or a.check_spec is not None or a.append_to
+                                   or a.restore or a.union):
+        ap.error('--list and --estimate show what a run would do: not with --check, '
+                 '--check-spec, --append-to, --restore or --union')
     # VTR_MUTATE_SAVE moves the originals' directory (the unit tests: a run of theirs must
     # not restore the files of a real run in progress).
     tree = apply.Tree(root, os.environ.get('VTR_MUTATE_SAVE'))
@@ -150,10 +170,21 @@ def main(doc, argv=None, root=ROOT):
         return 0
     if a.stats and a.check_spec is None and not a.check:
         ap.error('--stats goes with --check-spec or --check')
+    if a.check_spec is not None and a.changed is not None:
+        if a.check_spec:
+            ap.error('--check-spec --changed takes no SPEC: it picks them')
+        if not is_commit(a.changed, root):
+            ap.error('--changed: %s is not a commit' % a.changed)
+        chosen = specs.touched_specs(sorted(since.changed_files(a.changed, root)), root)
+        print('mutate: check-spec: %d spec(s) changed since %s, or with an entry whose file '
+              'changed' % (len(chosen), a.changed))
+        if not chosen:
+            return 0
+        return specs.check_specs(chosen, root, specs.ctest_tables(root), a.stats)
     if a.check_spec is not None:
         return specs.check_specs(a.check_spec or specs.tracked_specs(root), root,
                                  specs.ctest_tables(root), a.stats)
-    if a.check and not a.spec:
+    if a.check and not spec_list:
         ap.error('--check needs --spec')
     if a.compile and a.no_compile:
         ap.error('--compile and --no-compile contradict each other')
@@ -164,7 +195,7 @@ def main(doc, argv=None, root=ROOT):
                                     a.stats)
         if not a.compile:
             return checked
-    if a.append_to and (a.spec or not a.why):
+    if a.append_to and (spec_list or not a.why):
         ap.error('--append-to takes a single mutation (not --spec) and --why')
     if a.at:
         if a.append_to:
@@ -178,8 +209,10 @@ def main(doc, argv=None, root=ROOT):
         tree = apply.Tree(at)
     # Everything below writes files of the tree (a mutant, a restore): one run at a time,
     # and a leftover original is restored only by the run that holds the lock, so never
-    # while the run that saved it is alive. `lock` stays open until main returns.
-    lock, holder = apply.take_lock(tree)
+    # while the run that saved it is alive. `lock` stays open until main returns. --list
+    # and --estimate write nothing, and run beside a live run.
+    showing = a.list or a.estimate
+    lock, holder = (True, None) if showing else apply.take_lock(tree)
     if lock is None:
         print('mutate: refused: another mutate.py run (PID %s) holds %s; wait for it to end, '
               'or run in another worktree' % (holder, os.path.relpath(apply.lock_path(tree),
@@ -200,17 +233,20 @@ def main(doc, argv=None, root=ROOT):
             # --since alone: every tracked spec (after a merge, every entry it may affect).
             spec_list = [os.path.join(root, s) for s in specs.tracked_specs(root)]
             a.all_specs = True
-        since_state = (tables, since.changed_files(a.since, tree.root))
-    if len(spec_list) > 1:
-        # Each entry's label names its spec: `#N` alone would be ambiguous.
-        sel = []
-        for s in spec_list:
-            a.spec = s
-            sel += [('%s#%d' % (os.path.basename(s), i), m)
-                    for i, m in load_selection(ap, a, tree.root, since_state)]
-    else:
-        a.spec = spec_list[0] if spec_list else None
-        sel = load_selection(ap, a, tree.root, since_state)
+        changed = since.changed_files(a.since, tree.root)
+        # An oracle input changed only in its comments changes no verdict.
+        since_state = (tables, changed, since.code_changed(a.since, tree.root, changed))
+    groups = selection_groups(ap, a, spec_list, tree.root, since_state)
+    if showing:
+        if a.list:
+            for _, sel in groups:
+                for i, m in sel:
+                    print('%s  [%s]' % (apply.label_of(m, tree.root, i),
+                                        m.get('cmd') or '%s%s' % (m['test'], ' "%s"' % m[
+                                            'filter'] if m.get('filter') else '')))
+        for line in estimate.summary(groups, a.preset, tables, tree.root):
+            print(line)
+        return 0
     # A run of some entries checks the whole spec first, without building: an entry it left
     # out may have gone stale (`ci.sh deps` once failed on an entry next to the ones a
     # `--match` run had just passed). The selected entries still run; the exit status says.
@@ -226,25 +262,41 @@ def main(doc, argv=None, root=ROOT):
     # A signal ends the run through the finally clauses, which restore the file.
     for s in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda *_: sys.exit(130))
-    sel, early = apply.applicable(sel, tree.root)
-    # Every run compiles its mutants first (seconds each), so one that does not build shows
-    # before any oracle's build and run (--check returned above unless --compile).
-    if not a.no_compile:
-        sel, broken = compile_.compile_pass(sel, a.preset, tree)
-        early += broken
+    # One spec at a time, its summary printed when it finishes, so a run cut short (a
+    # timeout) keeps the verdicts of the specs it finished.
+    many = len(groups) > 1
+    results, refused, invalid, seen = [], [], 0, {}
+    for name, sel in groups:
+        sel, early = apply.applicable(sel, tree.root)
+        # Every run compiles its mutants first (seconds each), so one that does not build
+        # shows before any oracle's build and run (--check returned above unless --compile).
+        if not a.no_compile:
+            sel, broken = compile_.compile_pass(sel, a.preset, tree)
+            early += broken
+        invalid += early
         if a.check:
-            return 1 if early or checked else 0
-    if sel and not a.no_baseline and oracle.baseline([m for _, m in sel], a.preset,
-                                                     a.timeout, tree.root):
-        print('mutate: refused: an oracle fails without any mutation, so every mutant '
-              'would count as killed (fix it, or --no-baseline if it is known)')
+            continue
+        if sel and not a.no_baseline and oracle.baseline([m for _, m in sel], a.preset,
+                                                         a.timeout, tree.root, seen):
+            print('mutate: refused%s: an oracle fails without any mutation, so every mutant '
+                  'would count as killed (fix it, or --no-baseline if it is known)'
+                  % (' ' + name if many else ''))
+            refused.append(name)
+            continue
+        group = ['invalid'] * early
+        for i, m in sel:
+            group.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet))
+            sys.stdout.flush()
+        if many:
+            oracle.summarize(group, name)
+            sys.stdout.flush()
+        results += group
+    if a.check:
+        return 1 if invalid or checked else 0
+    if refused and not results:
         return 1
-    results = ['invalid'] * early
-    for i, m in sel:
-        results.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet))
-        sys.stdout.flush()
     if a.append_to and results == ['killed']:
-        m = sel[0][1]
+        m = groups[0][1][0][1]
         m = dict(m, file=os.path.relpath(os.path.abspath(os.path.join(tree.root, m['file'])),
                                          tree.root), why=a.why)
         if specs.append_entry(a.append_to, m):
@@ -253,4 +305,29 @@ def main(doc, argv=None, root=ROOT):
             print('mutate: %s already holds this entry' % a.append_to)
     elif a.append_to:
         print('mutate: not appended to %s: the mutation was not killed' % a.append_to)
-    return oracle.summarize(results) or whole
+    if refused:
+        print('mutate: the specs %s did not run (their baseline fails)' % ', '.join(refused))
+    return oracle.summarize(results) or whole or (1 if refused else 0)
+
+
+def selection_groups(ap, a, spec_list, root, since_state):
+    """[(spec name, its selected (label, entry) pairs)], one per spec in order, or one
+    (None, ...) for a single mutation. With several specs an entry's label names its spec
+    (`#N` alone would be ambiguous); with --since over every tracked spec, those that
+    select nothing are left out."""
+    if not spec_list:
+        return [(None, load_selection(ap, a, root, since_state))]
+    groups = []
+    for s in spec_list:
+        a.spec = s
+        sel = load_selection(ap, a, root, since_state)
+        if len(spec_list) > 1:
+            sel = [('%s#%d' % (os.path.basename(s), i), m) for i, m in sel]
+        if sel or not a.all_specs:
+            groups.append((os.path.basename(s), sel))
+    return groups
+
+
+def is_commit(rev, root):
+    return subprocess.run(['git', 'rev-parse', '--verify', '-q', rev + '^{commit}'], cwd=root,
+                          capture_output=True).returncode == 0

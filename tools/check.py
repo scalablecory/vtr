@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Build, test and lint with short, predictable output (for people and agents).
 
-  tools/check.py build [-p PRESET] [-k] [TARGET[,TARGET...] ...]
+  tools/check.py build [-p PRESET] [-k] [--lib COMPONENT[,..]] [TARGET[,TARGET...] ...]
                                                      build (configures the preset if needed)
-  tools/check.py test  [-p PRESET] [--timeout S] TEST[,TEST...] [FILTER]
+  tools/check.py test  [-p PRESET] [--timeout S] [--skip-missing] TEST[,TEST...] [FILTER]
+  tools/check.py test  [-p PRESET] [--like WORD] [--component-set A,B] [TEST,...]
                                                      build what the tests need, run them
-  tools/check.py lint  [--fix] [--all] [FILE ...]    clang-format + clang-tidy on changed files,
+  tools/check.py lint  [--fix] [--all] [--changed [REV]] [FILE ...]
+                                                     clang-format + clang-tidy on changed files,
                                                      check-spec on the mutation specs they touch
   tools/check.py gate  [--no-fix] [--only STEP[,STEP]] [--standalone] COMPONENT[,COMPONENT...]
                                                      all new-library gates for each component
@@ -19,18 +21,27 @@ date`), and fails when a dry run still finds a compile or link of a named target
 date. The exit status is 0 only if every step passed. The output
 is already short: don't filter it through grep or tail (a filter once hid a failure).
 
-TEST is a ctest name (`check.py list` finds them); several are separated by commas. FILTER
-is a test-case substring for in-tree harness binaries (`netstack_test "zero window"`, one
-TEST only); it runs the binary directly. A harness run in which no test case ran fails,
-and so does a test that was skipped. `build -k` keeps going and lists every distinct
-compiler error (after a move or rename). `gate` formats the changed files first
-(`--no-fix` only checks them): re-read a file it reformatted before editing it. It then
-runs `ci.sh deps` and stops there if that fails, before any build. Its standalone step is
-skipped when no CMake file the standalone build reads (the component's, those of the
-components it requires, cmake/) changed since main's merge base; `--standalone` runs it
-anyway. `--only STEP[,STEP]` runs only those of lint, deps, tests, release, standalone and
-probe (naming standalone runs it whatever changed), to rerun what failed; its last line
-names the steps that ran, never "all steps passed". The default preset is linux-gcc.
+TEST is a ctest name (`check.py list` finds them), exact; several are separated by commas.
+FILTER is a substring of test-case names (not a glob or regex) for in-tree harness
+binaries (`netstack_test "zero window"`, one TEST only); it runs the binary directly.
+`--like WORD` adds every test of the preset whose name holds WORD (any case), and
+`--component-set A,B` every test those components add (their CMake files, read by
+tools/cmake_tests.py), only those the preset registers; neither takes FILTER. With
+either, or `--skip-missing`, a TEST the preset does not register is left out with a
+`[skip]` line (after one configure) instead of failing the run. `build --lib A,B` builds
+those components' libraries (`vtr_<name>`, what `probe.py --link` reads). `lint --changed`
+lints what the branch changed since main's merge base (or REV's), as `--base main`. A
+harness run in which no test case ran fails, and so does a test that was skipped.
+`build -k` keeps going and lists every distinct compiler error (after a move or rename).
+`gate` formats the changed files first (`--no-fix` only checks them): re-read a file it
+reformatted before editing it. It then runs `ci.sh deps` and stops there if that fails,
+before any build. Its standalone step is skipped when no CMake file the standalone build
+reads (the component's, those of the components it requires, cmake/) changed since main's
+merge base; `--standalone` runs it anyway. `--only STEP[,STEP]` runs only those of lint,
+deps, tests, release, standalone and probe (naming standalone runs it whatever changed),
+to rerun what failed; its last line names the steps that ran, never "all steps passed".
+A gate of several components ends with a line per component, naming the steps it failed
+(`tests linux-clang`, `release`, `standalone`). The default preset is linux-gcc.
 """
 import argparse
 import difflib
@@ -384,9 +395,29 @@ def summary_line(out):
     return ''
 
 
+def library_target(name):
+    """The CMake target of component `name`'s library: vtr_<name>, `-` as `_`
+    (cmake/vtr.cmake's vtr_target_name)."""
+    return 'vtr_' + name.replace('-', '_')
+
+
 def cmd_build(args):
     # Targets as `check.py test` takes tests: separated by commas, by spaces, or both.
     targets = [t for arg in args.targets for t in arg.split(',') if t]
+    # --lib COMPONENT[,...]: its library's target, without looking it up in build.ninja
+    # (a review had to, to link a probe against it).
+    for name in [n for n in (getattr(args, 'lib', None) or '').split(',') if n]:
+        cdir = component_dir(name)
+        if cdir is None:
+            print('[FAIL] --lib: no component %r (find names with: tools/check.py list %s)'
+                  % (name, name))
+            return 1
+        if not os.path.isdir(os.path.join(ROOT, cdir, 'src')):
+            print('[skip] --lib %s: header-only (no src/), nothing to build' % name)
+            continue
+        targets.append(library_target(name))
+    if getattr(args, 'lib', None) and not targets:
+        return 0
     return 0 if build(args.preset, targets, args.keep_going) else 1
 
 
@@ -432,11 +463,93 @@ def test_build_targets(command, props, build_dir):
     return targets or None
 
 
+def component_test_names(preset, cdir, known):
+    """The names of `known` (the preset's ctest names) that the component in `cdir` adds:
+    those whose CMake files lie in its directory (tools/cmake_tests.py's reading). None
+    when the CMake files cannot be read."""
+    try:
+        dirs = cmake_tests.test_dirs(preset, ROOT)
+    except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError) as e:
+        print('[FAIL] --component-set: tools/cmake_tests.py cannot read %s: %s'
+              % (preset, str(e)[:160]))
+        return None
+    return [n for n in known if n in dirs and (dirs[n] == cdir or
+                                              dirs[n].startswith(cdir + '/'))]
+
+
+def selected_tests(args, preset):
+    """(test names, whether a name missing on the preset is skipped) from TEST, --like
+    WORD (every test name holding WORD, as `check.py list WORD` shows them) and
+    --component-set A,B (every test of those components), in that order, each once; None
+    after printing why when the selection fails."""
+    names = [n for n in (args.test or '').split(',') if n]
+    like = getattr(args, 'like', None)
+    comps = [c for c in (getattr(args, 'component_set', None) or '').split(',') if c]
+    skip = getattr(args, 'skip_missing', False)
+    if like or comps:
+        if args.filter is not None:
+            print('[FAIL] FILTER applies to one TEST, not to --like or --component-set')
+            return None
+        known = test_names(preset)
+        if like:
+            hits = [n for n in known if like.lower() in n.lower()]
+            if not hits:
+                print('[FAIL] --like %s: no test of %s holds it' % (like, preset))
+                return None
+            names += hits
+        for c in comps:
+            cdir = component_dir(c)
+            if cdir is None:
+                print('[FAIL] --component-set: no component %r (tools/check.py list %s)'
+                      % (c, c))
+                return None
+            own = component_test_names(preset, cdir, known)
+            if own is None:
+                return None
+            if not own:
+                print('[skip] --component-set: %s has no test on %s' % (c, preset))
+            names += own
+        # Names a list reads from the preset exist there; one given by hand may not.
+        skip = True
+    names = list(dict.fromkeys(names))
+    if like or comps:
+        print('test: %d test(s) selected: %s' % (len(names), ', '.join(names[:12]) +
+                                                 (' ...' if len(names) > 12 else '')))
+    if not names:
+        print('[FAIL] no test to run: give TEST, --like WORD or --component-set A,B')
+        return None
+    return names, skip
+
+
+def skip_missing(preset, names):
+    """`names` without those the preset does not register, configuring once first if any
+    is missing (a test added since the last configure); prints the ones left out."""
+    known = set(test_names(preset))
+    if all(n in known for n in names):
+        return names
+    log = log_path(preset + '-configure')
+    st, out, secs = run(['cmake', '--preset', preset], log)
+    report(st == 0, 'configure ' + preset, secs, log, compiler_errors(out))
+    known = set(test_names(preset))
+    missing = [n for n in names if n not in known]
+    if missing:
+        print('[skip] not tests of %s: %s' % (preset, ', '.join(missing)))
+    return [n for n in names if n in known]
+
+
 def cmd_test(args):
     preset = args.preset
     if not ensure_configured(preset):
         return 1
-    names = [n for n in args.test.split(',') if n]
+    picked = selected_tests(args, preset)
+    if picked is None:
+        return 1
+    names, skip = picked
+    if skip:
+        names = skip_missing(preset, names)
+        if not names:
+            print('[FAIL] none of the tests exist on %s' % preset)
+            return 1
     if args.filter is not None and len(names) != 1:
         print('[FAIL] FILTER applies to one test binary; give one TEST with it')
         return 1
@@ -601,21 +714,7 @@ def lint_source(files):
 def touched_specs(files):
     """The tracked mutation specs that `files` concern: a spec among them, and one with an
     entry whose `file` is among them (its `from` may no longer be found there)."""
-    picked = set(files)
-    out = []
-    for spec in spec_tools.tracked_specs(ROOT):
-        if spec in picked:
-            out.append(spec)
-            continue
-        try:
-            entries = json.loads(spec_tools.read_text(os.path.join(ROOT, spec)))
-        except (OSError, ValueError):
-            out.append(spec)  # --check-spec reports what is wrong with it
-            continue
-        if isinstance(entries, list) and any(isinstance(e, dict) and e.get('file') in picked
-                                             for e in entries):
-            out.append(spec)
-    return out
+    return spec_tools.touched_specs(files, ROOT)
 
 
 def check_touched_specs(files):
@@ -633,7 +732,10 @@ def check_touched_specs(files):
 
 
 def cmd_lint(args):
-    picked = args.files or (all_sources() if args.all else changed_files(args.base))
+    # --changed [REV]: what this branch changed since its merge base with REV (main), as
+    # --base does, without naming the files.
+    base = args.base or getattr(args, 'changed', None)
+    picked = args.files or (all_sources() if args.all else changed_files(base))
     files = [f for f in picked if f.endswith(('.cpp', '.hpp')) and f.startswith(SOURCE_DIRS)]
     checked = [f for f in picked if source_lint.lintable(f)]
     specs_ok = check_touched_specs(picked)
@@ -937,8 +1039,9 @@ def cmd_gate(args):
     if 'deps' in steps and not gate_script('deps', ['tools/ci.sh', 'deps']):
         print('gate %s: FAILED at deps; fix it and run the gate again' % name)
         return 1
-    verdicts = [(n, gate_component(n, dirs[n], args.presets, steps, force_standalone))
-                for n in names]
+    failed = {n: [] for n in names}
+    verdicts = [(n, gate_component(n, dirs[n], args.presets, steps, force_standalone,
+                                   failed[n])) for n in names]
     probe = [n for n in names if n not in hosted_components() and
              dirs[n].startswith(('libraries/', 'hal/'))]
     probe_ok = True
@@ -954,8 +1057,11 @@ def cmd_gate(args):
             probe_ok &= build(preset, ['freestanding_link_probe'])
     ok = lint_ok and probe_ok and all(v for _, v in verdicts)
     if len(names) > 1:
+        # One line per component, naming the steps it failed, so a gate of several says
+        # what to rerun for each (`--only STEP`).
         for n, v in verdicts:
-            print('gate %s: %s' % (n, 'its steps passed' if v else 'FAILED'))
+            print('gate %s: %s' % (n, 'its steps passed' if v else 'FAILED' + (
+                ' (%s)' % ', '.join(failed[n]) if failed[n] else '')))
     if not lint_ok or not probe_ok:
         print('gate %s: %s failed (shared by all)' % (name, ' and '.join(
             w for w, good in (('lint', lint_ok), ('the link probe', probe_ok)) if not good)))
@@ -969,10 +1075,13 @@ def cmd_gate(args):
     return 0 if ok else 1
 
 
-def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_standalone=False):
+def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_standalone=False,
+                   failed=None):
     """The per-component steps of the gate named in `steps`: its tests on each preset, the
     release check, the standalone build (skipped when no CMake file it reads changed since
-    main's merge base, unless `force_standalone`). True when every one run passed."""
+    main's merge base, unless `force_standalone`). True when every one run passed; the
+    steps that failed (`tests PRESET`, `release`, `standalone`) are appended to `failed`."""
+    failed = [] if failed is None else failed
     ok = True
     if 'tests' not in steps:
         presets = ''
@@ -989,47 +1098,18 @@ def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_stand
         else:
             presets = 'linux-gcc,linux-clang,linux-asan'
     for preset in [p for p in presets.split(',') if p]:
-        if not ensure_configured(preset):
+        if not gate_tests_on(preset, name):
             ok = False
-            continue
-        # Regenerate first if a CMakeLists.txt changed: ctest lists only the tests of the
-        # last generation, so a test just added would be left out of this run.
-        regen = log_path(preset + '-regenerate')
-        st, out, secs = run(['cmake', '--build', '--preset', preset, '--target', 'build.ninja'],
-                            regen)
-        if st != 0:
-            report(False, 'regenerate ' + preset, secs, regen, compiler_errors(out))
-            ok = False
-            continue
-        tests, built = component_tests(preset, name)
-        ok &= built
-        if not tests:
-            print('[FAIL] gate %s %s: no ctest tests built under vtr/%s' % (preset, name, name))
-            ok = False
-            continue
-        if not build(preset, sorted({os.path.basename(exe) for _, exe in tests})):
-            ok = False
-            continue
-        log = log_path('%s-gate-%s' % (preset, name))
-        rx = '^(%s)$' % '|'.join(re.escape(t) for t, _ in tests)
-        # -V so the harness's per-case SKIPPED lines reach the log of a passing test too.
-        st, out, secs = run(['ctest', '--preset', preset, '-R', rx, '-V'], log, timeout=3600)
-        m = re.search(r'(\d+)% tests passed, (\d+) tests failed out of (\d+)', out)
-        skipped = re.findall(r'^\s*\d+/\d+ Test\s+#\d+: (\S+) \.+\*+Skipped', out, re.M) + \
-            re.findall(r'^(?:\d+: )?SKIPPED: (.*)$', out, re.M)
-        what = 'tests %s %s (%s)' % (preset, name, ('%s of %s failed' % (m.group(2), m.group(3))
-                                                    if m and st else '%d tests' % len(tests)))
-        if skipped and st == 0:
-            what += ': %d SKIPPED, not passed: %s' % (len(skipped), ', '.join(skipped[:5]))
-        report(st == 0 and not skipped, what, secs, log, test_excerpt(out))
-        ok &= st == 0 and not skipped
+            failed.append('tests ' + preset)
     # The release check CI runs (benchmark, example, fuzz target for untrusted input, README
     # and CHANGELOG fields): a gate that skips it passes work `ci.sh all` then refuses.
     if 'release' in steps and cdir.startswith(('libraries/', 'hal/', 'platforms/')) and \
             ensure_configured('linux-gcc'):
-        ok &= gate_script('release ' + name, [sys.executable,
-                                              'tools/check-release/check_release.py',
-                                              'build/linux-gcc', '--only', name])
+        if not gate_script('release ' + name, [sys.executable,
+                                               'tools/check-release/check_release.py',
+                                               'build/linux-gcc', '--only', name]):
+            ok = False
+            failed.append('release')
     if 'standalone' not in steps or not cdir.startswith(('libraries/', 'hal/')):
         return ok
     # The standalone build checks the component's CMake on its own (4.5 of 12 minutes of
@@ -1041,13 +1121,51 @@ def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_stand
     else:
         b = os.path.join('build', 'standalone', name)
         drop_foreign_cache(os.path.join(ROOT, b), os.path.join(ROOT, cdir))
-        ok &= gate_script('standalone configure ' + name, [
-            'cmake', '-S', cdir, '-B', b, '-G', 'Ninja', '-DCMAKE_CXX_COMPILER=/usr/bin/g++-14',
-            '-DVTR_WERROR=ON']) and gate_script(
-                'standalone build ' + name, ['cmake', '--build', b]) and gate_script(
-                    'standalone tests ' + name,
-                    ['ctest', '--test-dir', b, '--output-on-failure', '-j8', '-LE', '^(netns|qemu)$'])
+        if not (gate_script('standalone configure ' + name, [
+                'cmake', '-S', cdir, '-B', b, '-G', 'Ninja',
+                '-DCMAKE_CXX_COMPILER=/usr/bin/g++-14', '-DVTR_WERROR=ON']) and gate_script(
+                    'standalone build ' + name, ['cmake', '--build', b]) and gate_script(
+                        'standalone tests ' + name,
+                        ['ctest', '--test-dir', b, '--output-on-failure', '-j8', '-LE',
+                         '^(netns|qemu)$'])):
+            ok = False
+            failed.append('standalone')
     return ok
+
+
+def gate_tests_on(preset, name):
+    """The gate's tests step on one preset: the component's ctest tests built and run.
+    True when every one passed and none was skipped."""
+    if not ensure_configured(preset):
+        return False
+    # Regenerate first if a CMakeLists.txt changed: ctest lists only the tests of the
+    # last generation, so a test just added would be left out of this run.
+    regen = log_path(preset + '-regenerate')
+    st, out, secs = run(['cmake', '--build', '--preset', preset, '--target', 'build.ninja'],
+                        regen)
+    if st != 0:
+        report(False, 'regenerate ' + preset, secs, regen, compiler_errors(out))
+        return False
+    tests, built = component_tests(preset, name)
+    if not tests:
+        print('[FAIL] gate %s %s: no ctest tests built under vtr/%s' % (preset, name, name))
+        return False
+    if not build(preset, sorted({os.path.basename(exe) for _, exe in tests})):
+        return False
+    log = log_path('%s-gate-%s' % (preset, name))
+    rx = '^(%s)$' % '|'.join(re.escape(t) for t, _ in tests)
+    # -V so the harness's per-case SKIPPED lines reach the log of a passing test too.
+    st, out, secs = run(['ctest', '--preset', preset, '-R', rx, '-V'], log, timeout=3600)
+    m = re.search(r'(\d+)% tests passed, (\d+) tests failed out of (\d+)', out)
+    skipped = re.findall(r'^\s*\d+/\d+ Test\s+#\d+: (\S+) \.+\*+Skipped', out, re.M) + \
+        re.findall(r'^(?:\d+: )?SKIPPED: (.*)$', out, re.M)
+    what = 'tests %s %s (%s)' % (preset, name, ('%s of %s failed' % (m.group(2), m.group(3))
+                                                if m and st else '%d tests' % len(tests)))
+    if skipped and st == 0:
+        what += ': %d SKIPPED, not passed: %s' % (len(skipped), ', '.join(skipped[:5]))
+    report(st == 0 and not skipped, what, secs, log, test_excerpt(out))
+    # A test the component's build left unbuilt fails the step, even when the rest passed.
+    return built and st == 0 and not skipped
 
 
 NAMESPACE_RX = re.compile(r'^namespace (vtr(?:::\w+)*)', re.M)
@@ -1174,18 +1292,33 @@ def main():
     b.add_argument('-p', '--preset', default='linux-gcc')
     b.add_argument('-k', '--keep-going', action='store_true',
                    help='build everything that can be built; list every distinct error')
+    b.add_argument('--lib', metavar='COMPONENT[,COMPONENT]',
+                   help="these components' libraries (vtr_<name>), as probe.py --link reads "
+                   'them')
     b.add_argument('targets', nargs='*')
     t = sub.add_parser('test')
     t.add_argument('-p', '--preset', default='linux-gcc')
     t.add_argument('--timeout', type=float, default=None,
                    help='stop after this many seconds (default: twice the test\'s ctest '
                    'TIMEOUT); it shortens a run, it cannot raise the ctest TIMEOUT')
-    t.add_argument('test', help='a ctest name, or several separated by commas')
-    t.add_argument('filter', nargs='?')
+    t.add_argument('--like', metavar='WORD',
+                   help='every test of the preset whose name holds WORD (a substring, '
+                   'any case; check.py list WORD shows them)')
+    t.add_argument('--component-set', metavar='A,B',
+                   help='every test these components add, of those the preset registers')
+    t.add_argument('--skip-missing', action='store_true',
+                   help='leave out, with a [skip] line, a TEST the preset does not register')
+    t.add_argument('test', nargs='?', help='a ctest name, or several separated by commas '
+                   '(exact names; --like takes a substring)')
+    t.add_argument('filter', nargs='?', help='a substring of TEST_CASE names, not a glob or '
+                   'regex (one TEST only)')
     lint = sub.add_parser('lint')
     lint.add_argument('--fix', action='store_true', help='rewrite files with clang-format')
     lint.add_argument('--all', action='store_true', help='every source, not just changed ones')
     lint.add_argument('--base', help='lint files changed since this commit (CI)')
+    lint.add_argument('--changed', nargs='?', const='main', metavar='REV',
+                      help="the files this branch changed since its merge base with REV "
+                      "(default main), committed or not")
     lint.add_argument('--format-only', action='store_true',
                       help='clang-format (with --fix: rewrite) and the size rule; no tidy')
     lint.add_argument('files', nargs='*')

@@ -1,0 +1,8 @@
+[
+ {"file": "tools/testing/src/fuzz_replay.cpp", "why": "an empty corpus directory passes", "from": "      if (here == 0) {", "to": "      if (false) {", "cmd": "python3 -m unittest -q tools/tests/test_fuzz_replay.py"},
+ {"file": "tools/testing/src/fuzz_replay.cpp", "why": "a corpus path that does not exist passes", "from": "      std::fprintf(stderr, \"fuzz_replay: %s does not exist (a wrong corpus path?)\\n\", argv[i]);\n      return 1;", "to": "      std::fprintf(stderr, \"fuzz_replay: %s does not exist (a wrong corpus path?)\\n\", argv[i]);", "cmd": "python3 -m unittest -q tools/tests/test_fuzz_replay.py"},
+ {"file": "tools/testing/src/fuzz_replay.cpp", "why": "a directory's files are not counted", "from": "      files += here;", "to": "      (void)here;", "cmd": "python3 -m unittest -q tools/tests/test_fuzz_replay.py"},
+ {"file": "tools/testing/src/fuzz_replay.cpp", "why": "a single corpus file is not counted", "from": "      run_file(p);\n      ++files;", "to": "      run_file(p);", "cmd": "python3 -m unittest -q tools/tests/test_fuzz_replay.py"},
+ {"file": "tools/testing/src/fuzz_replay.cpp", "why": "the edge inputs count as corpus files", "from": "    ++edges;", "to": "    ++files;", "cmd": "python3 -m unittest -q tools/tests/test_fuzz_replay.py"},
+ {"file": "tools/testing/src/fuzz_replay.cpp", "why": "a nested corpus file is left out", "from": "std::filesystem::recursive_directory_iterator(p)", "to": "std::filesystem::directory_iterator(p)", "cmd": "python3 -m unittest -q tools/tests/test_fuzz_replay.py"}
+]

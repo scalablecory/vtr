@@ -6,9 +6,12 @@ plan find/move self-review). Changes are read against the merge base of REV and 
 the working tree (uncommitted and untracked files count), so the commits REV gained after
 this branch left it are not taken for this branch's changes."""
 import glob
+import io
 import os
+import re
 import shlex
 import subprocess
+import tokenize
 
 from . import spec as specs
 
@@ -31,6 +34,55 @@ def changed_files(rev, root):
     changed = set(git_lines(['diff', '--name-only', base, '--'], root) or [])
     changed |= set(git_lines(['ls-files', '--others', '--exclude-standard'], root) or [])
     return changed
+
+
+C_FAMILY = ('.cpp', '.cc', '.c', '.hpp', '.h', '.ipp', '.inc')
+# A C or C++ comment, or a string or character literal it must not start inside.
+C_TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+
+
+def without_comments(path, text):
+    """`text` (the file `path`'s) without its comments and blank lines, with trailing space
+    dropped, for a C, C++ or Python file; None for any other kind, or a Python file that
+    does not tokenize (every change to it counts). A raw string literal holding `//` or
+    `/*` is read as a comment from there: a change after it inside the literal is missed."""
+    if path.endswith(C_FAMILY):
+        code = C_TOKEN.sub(lambda m: m.group(0) if m.group(0)[0] in '"\'' else ' ', text)
+    elif path.endswith('.py'):
+        try:
+            toks = [t for t in tokenize.generate_tokens(io.StringIO(text).readline)
+                    if t.type not in (tokenize.COMMENT, tokenize.NL)]
+            code = tokenize.untokenize((t.type, t.string) for t in toks)
+        except (tokenize.TokenError, IndentationError, SyntaxError):
+            return None
+    else:
+        return None
+    return '\n'.join(l.rstrip() for l in code.splitlines() if l.strip())
+
+
+def code_changed(rev, root, changed):
+    """The paths of `changed` whose code changed since the merge base of `rev` and HEAD: a
+    C, C++ or Python file whose only changes are to comments or blank lines is left out
+    (its oracle's verdict cannot differ; 12g (e) self-review), any other file kept."""
+    base = git_lines(['merge-base', rev, 'HEAD'], root)
+    base = base[0] if base else rev
+    out = set()
+    for path in changed:
+        full = os.path.join(root, path)
+        if not path.endswith(C_FAMILY + ('.py',)) or not os.path.isfile(full):
+            out.add(path)
+            continue
+        old = subprocess.run(['git', 'show', '%s:%s' % (base, path)], cwd=root,
+                             capture_output=True, text=True, errors='replace')
+        if old.returncode != 0:
+            out.add(path)
+            continue
+        with open(full, encoding='utf-8', errors='replace') as f:
+            new = f.read()
+        a, b = without_comments(path, old.stdout), without_comments(path, new)
+        if a is None or b is None or a != b:
+            out.add(path)
+    return out
 
 
 def relative(path, root):
@@ -79,12 +131,14 @@ def oracle_inputs(m, root, tests):
     return files, dirs
 
 
-def touched(m, changed, root, tests):
-    """Whether the entry's mutated file, or an input of its oracle, is in `changed`."""
+def touched(m, changed, root, tests, oracle_changed=None):
+    """Whether the entry's mutated file is in `changed`, or an input of its oracle in
+    `oracle_changed` (`changed` without the comment-only changes: code_changed; by
+    default `changed`)."""
     if relative(m['file'], root) in changed:
         return True
     files, dirs = oracle_inputs(m, root, tests)
-    for c in changed:
+    for c in changed if oracle_changed is None else oracle_changed:
         if c in files:
             return True
         if not c.endswith(SOURCE_EXTENSIONS) and any(
@@ -93,8 +147,10 @@ def touched(m, changed, root, tests):
     return False
 
 
-def select_since(spec, entries, rev, root, tests, changed):
-    """(the entries added since `rev`, the old entries `touched` by `changed`)."""
+def select_since(spec, entries, rev, root, tests, changed, oracle_changed=None):
+    """(the entries added since `rev`, the old entries `touched` by `changed` and
+    `oracle_changed`)."""
     added = specs.entries_since(spec, entries, rev, root)
-    old = [m for m in entries if m not in added and touched(m, changed, root, tests)]
+    old = [m for m in entries
+           if m not in added and touched(m, changed, root, tests, oracle_changed)]
     return added, old
