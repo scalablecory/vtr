@@ -212,6 +212,30 @@ change 2), each under a line naming its old parent.
   - [ ] `m1_sim_week` under a minute (68 s on linux-gcc): shrink or split it (the web
     router fixes' self-review, 2026-12-14).
 
+## Mutation specs
+
+Entries a `--since main` rerun found not doing their job (the charconv callers' worker,
+2026-12-15). Each is fixed, so that it builds and is killed, or kept with
+`"expect": "survives"` and the reason in its `why`.
+
+- Do not build on linux-gcc: the mutant leaves a variable or parameter unused, which
+  `-Werror` refuses (`(void)name;` in its `to`, `.claude/rules/tests.md`):
+  - [ ] `libraries/time/hatproto/tests/mutations.json` #0 (`frame.hpp`, the frame's CRC
+        check: `want` unused).
+  - [ ] hatproto #5 (`payloads.hpp`, a list's count against the remaining length:
+        `record` unused).
+  - [ ] hatproto #6 (`payloads.hpp`, a list's count against its maximum: `max` unused).
+  - [ ] `libraries/time/nmea/tests/mutations.json` #10 (`fields.hpp`, latitude and
+        longitude stop at the poles and the antimeridian: `limit` unused).
+  - [ ] nmea #11 (`fields.hpp`, a coordinate's four or five integer digits: `dot`
+        unused).
+  - [ ] `libraries/time/stability/tests/mutations.json` #11 (`confidence.hpp`, Theo1's
+        EDF grows linearly past t = 8: `e4` unused).
+- Survive `total_edf_test`:
+  - [ ] stability #8 (`confidence.hpp`, a Theo1 table node: white FM, m = 2, t = 4).
+  - [ ] stability #9 (`confidence.hpp`, a Theo1 table node: flicker FM, m = 8, t = 1/2).
+  - [ ] stability #16 (`total.hpp`, a value of the MTOT bias table: flicker PM, m = 5).
+
 ## Upkeep passes
 
 - [ ] E3: the `upkeep` pass (C7) after each batch of merges, its counts kept as a trend.
