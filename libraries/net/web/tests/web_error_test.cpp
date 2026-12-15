@@ -241,8 +241,8 @@ TEST_CASE("web errors: the default page is plain text when Accept prefers it or 
   fixture f;
   page_t page;
   web::router<api, sleeper, page_t> r(f.sleep, page);
-  for (const std::string_view accept :
-       {"text/plain", "text/html;q=0.5, text/plain", "text/html;q=0, */*"}) {
+  for (const std::string_view accept : {"text/plain", "text/html;q=0.5, text/plain",
+                                        "text/html;q=0, */*", "text/html;q=0, application/json"}) {
     std::string reply;
     REQUIRE(f.run(exchange(f, r, get("/raise", accept), &reply)));
     CHECK(reply.starts_with(status_500));

@@ -50,7 +50,7 @@
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
   "from": "  rs.forwarded_ = {};\n  out.clear(out.headroom());",
-  "to": "  rs.forwarded_ = {};",
+  "to": "  rs.forwarded_ = {};\n  (void)out;",
   "test": "http_failure_test",
   "filter": "http boundary: a buffered handler's throw is a 500",
   "why": "the body a buffered handler wrote before throwing goes out with the 500"

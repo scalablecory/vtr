@@ -10,9 +10,7 @@ namespace trace = vtr::throw_trace;
 namespace {
 
 enum class demo_error : std::uint16_t { stuck = 7, gone = 9 };
-const char* describe_demo(std::uint16_t detail) noexcept {
-  return detail == 7 ? "stuck" : "gone";
-}
+const char* describe_demo(std::uint16_t detail) noexcept { return detail == 7 ? "stuck" : "gone"; }
 constexpr vtr::error_domain demo_domain{"demo", describe_demo};
 constexpr const vtr::error_domain& domain_of(demo_error) noexcept { return demo_domain; }
 constexpr vtr::errc to_errc(demo_error) noexcept { return vtr::errc::io_failure; }
@@ -114,6 +112,35 @@ TEST_CASE("throw-trace: find takes the newest record of the same raise, not anot
     REQUIRE(r.has_value());
     CHECK_EQ(r->detail, 9u); // not the earlier `stuck`, though its kind and errc are the same
     CHECK(within(r->frames[1], &raise_domain));
+  }
+}
+
+[[gnu::noinline]] void raise_exists() { vtr::raise<vtr::state_conflict>(vtr::errc::exists); }
+void (*volatile raise_exists_fn)() = raise_exists;
+
+TEST_CASE("throw-trace: find skips a newer record of the same kind with another code or detail") {
+  try {
+    outer_fn(); // state_conflict, closed
+  } catch (const vtr::state_conflict& e) {
+    try {
+      raise_exists_fn(); // state_conflict too, exists: raised and caught inside
+    } catch (const vtr::failure&) {
+    }
+    const auto r = trace::find(e);
+    REQUIRE(r.has_value());
+    CHECK(r->code == vtr::errc::closed);
+    CHECK(within(r->frames[1], &inner));
+  }
+  try {
+    raise_domain_fn(demo_error::gone);
+  } catch (const vtr::io_failure& e) {
+    try {
+      raise_domain_fn(demo_error::stuck); // the same kind, errc and domain; another detail
+    } catch (const vtr::failure&) {
+    }
+    const auto r = trace::find(e);
+    REQUIRE(r.has_value());
+    CHECK_EQ(r->detail, 9u);
   }
 }
 

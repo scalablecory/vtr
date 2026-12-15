@@ -100,8 +100,8 @@ an image) are open in the plan and add their items here.
   hook, or if a host's handler needs the trace of a failure after the head.
 
 ## Evidence
-- 2026-12-14: `throw_trace_test` (7 cases: the frames of a raise through named functions,
-  a domain, truncation at 16, the newest of two, overwriting, a plain throw), linux-gcc and
-  linux-clang; `web_error_test` (7 cases), `http_failure_test`'s failure_response case;
+- 2026-12-14: `throw_trace_test` (8 cases: the frames of a raise through named functions,
+  a domain, truncation at 16, the newest of two, a newer one of another code skipped,
+  overwriting, a plain throw), linux-gcc and linux-clang; `web_error_test` (9 cases), `http_failure_test`'s failure_response case;
   `hello_web_twin` and `hello_web_linux` name `vtr::raise<vtr::state_conflict>(vtr::errc)`
   and `fail()` in the page; `hello_web_qemu` on kvm-x86_64 shows the page with addresses.

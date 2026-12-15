@@ -292,8 +292,9 @@ is no conversion boundary in this component.
   clock, a served `OPTIONS *` and 501 (10 cases).
 - `web_error_test`: error handlers through `http`'s boundary: the default page's kind,
   code, domain, escaped what() and named trace as HTML, plain text by Accept, a
-  std::exception and a non-std throw, a coroutine handler's failure, an application's own
-  handler, a router without one (7 cases).
+  std::exception and a non-std throw, a line cut at its room, a trace cut at the record's
+  size, a coroutine handler's failure, an application's own handler, a router without one
+  (9 cases).
 - `web_refused_0` to `web_refused_15`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic.
 - `web_match_fuzz`: the router against a reference matcher on 21 routes (an `accepts`

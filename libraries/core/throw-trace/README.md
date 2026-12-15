@@ -69,9 +69,10 @@ record is gone.
 - Names: the record holds addresses only.
 
 ## Verification
-- `throw_trace_test` (7 cases): the frames of a raise through two named functions, a
+- `throw_trace_test` (8 cases): the frames of a raise through two named functions, a
   library's domain and detail, truncation at 16, the newest of two raises of one kind, a
-  record overwritten by four raises, a plain throw unrecorded, the counter. linux-gcc,
+  newer raise of the same kind with another code or detail skipped, a record overwritten
+  by four raises, a plain throw unrecorded, the counter. linux-gcc,
   linux-clang (optimized), linux-asan.
 - The example runs, and the footprint gate holds it to throw-trace's closure.
 - Through web: `web_error_test`, `hello_web_twin`, `hello_web_linux`, `hello_web_qemu`.
