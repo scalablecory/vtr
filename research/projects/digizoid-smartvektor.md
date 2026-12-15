@@ -11,6 +11,31 @@ cross-checked against node equations. It records the Figure 3/paragraph 0038
 connection inconsistency and production-hardware evidence gaps. The original
 reading below is historical context, not a claim that those gaps have been closed.
 
+## Legal status (checked 2026-12-14)
+
+From public records (Google Patents' legal events and the USPTO patent image). This is
+fact-finding, not legal advice.
+
+| Document | What it is | Status |
+|---|---|---|
+| US8787598 B2 | The patent: application 12/471,427 (filed 2009-05-25, provisional 61/056,040 of 2008-05-26), granted 2014-07-22, 11 claims. Assignee on its face: Paul G. Berg, not DigiZoid | Expired for failure to pay the 3.5-year maintenance fee, effective 2018-07-22. The Official Gazette of 2018-09-18 (1454 OG 106) lists it under "Patents which expired on July 22, 2018 due to failure to pay maintenance fees". None of the 430 weekly Gazette notices of reinstatements from then to 2026-12-08 lists it. With every fee paid it would have run to 2032-07-03 (1,135 days of term adjustment) |
+| SMARTVEKTOR, reg. 4242547 | Trademark, class 9, owner digiZoid, Inc | Dead: cancelled under Section 8, 2019-06-14 (USPTO TSDR) |
+| DIGIZOID (stylized), reg. 3961870 | Trademark, class 9, owner Paul G. Berg | Dead: cancelled under Section 8, 2017-12-22 (USPTO TSDR) |
+| US20090290728 A1 | The same application's pre-grant publication | Became US8787598, so it is not a separate right |
+| WO2010138515 | The PCT application (PCT/US2010/036083) | Ceased: no European phase entered (2012-06-20) and none in Germany (2011-11-25). No other national phase found |
+
+No continuation, divisional, continuation-in-part or reissue was found, and no other
+patent naming DigiZoid as assignee or Paul G. Berg as an audio inventor. A 2010 ZO
+manual calls "SmartVector" and "LightScale" "patent pending"; no LightScale
+publication exists. Not checked, because the sources refuse automated access or need an
+account: Espacenet and Patentscope (foreign phases), the USPTO assignment records, a
+full-text search of the application numbers, a trademark clearance search, and one
+application filed 2023 and published 2025 naming a "Paul Berg" with other inventors
+(subject unknown; likely someone else). A reinstatement petition still pending would
+not show in the Gazette. Common-law trademark rights can outlive a cancelled
+registration, so the names are used here only to identify the source, never as the
+project's own names.
+
 ## Identification
 
 The two matching US publications are **one application and its resulting patent**,

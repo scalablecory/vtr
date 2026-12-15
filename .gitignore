@@ -4,6 +4,34 @@
 cmake-build-*/
 CMakeUserPresets.json
 compile_commands.json
+*.o
+*.obj
+*.a
+*.so
+*.efi
+*.elf
+*.img
+*.gcda
+*.gcno
+core.[0-9]*
+vgcore.*
+
+# Logs, captures and scratch
+*.log
+*.pcap
+*.pcapng
+/tmp/
+/scratch/
+
+# Secrets: a real key or credential never belongs in the tree. Test material is
+# committed under explicit names (test_credentials.hpp, tests/certs, test vectors).
+.env
+.env.*
+*.pem
+!examples/web-app/tests/test_ca.pem
+*.key
+*.p12
+*.pfx
 
 # Editors and tooling
 .vscode/
@@ -11,6 +39,14 @@ compile_commands.json
 .cache/
 *.swp
 .DS_Store
-/build/
-/.cache/
 __pycache__/
+
+# Agent harness state, local to a machine
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/
+.claude/scheduled_tasks.lock
+.claude/scheduled_tasks.json
+.claude/checkpoints/
+.claude/mailbox/
+.claude/agent-memory-local

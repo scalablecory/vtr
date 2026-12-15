@@ -59,9 +59,11 @@ written once, on the factory.
     `dns`; the dependency lists in `tools/check-deps/` updated);
   - pay-for-use: a composition with no proxy carries none of the proxy code, fields or
     configuration (a footprint gate).
-  - [ ] The owner's answers to decision 0106's open points: refused, unreachable and a
-    SYN timeout of an active open become values (item 5, a change to what the stacks'
-    connect throws today), and SOCKS4 and SOCKS4a not supported (item 12).
+  - [x] The owner's answers (2026-12-14): SOCKS4 and SOCKS4a are supported (item 12);
+    the rest decided by Claude under the owner's delegation as the record wrote it:
+    refused, unreachable and a SYN timeout of an active open are values (item 5; the
+    stacks' connect functions change in the next item), a proxy's own timeout reports
+    `unreachable` with its code, and a run-time proxy choice uses `any_connector`.
 - [ ] The direct factories on the concept: TCP by address (native stack, io_uring and
   the simulator: the three implementations `plan/rules.md` asks of an I/O abstraction, with one shared
   contract suite for factories), and by name (today's `dns::connector`). The callers
@@ -82,10 +84,13 @@ written once, on the factory.
     domain-name length, short reads across the reply; the parser of the proxy's replies
     is untrusted input with a `vtr_fuzz` target and seeds;
   - a compliance matrix for RFC 1928 and RFC 1929 (`compliance.py`).
-- [ ] SOCKS4 and SOCKS4a: whether to support them at all (they are not RFCs; curl and
-  most proxies still speak them). Decide and record; implement only if decided.
-  Recommended in decision 0106 item 12: not supported.
-  - [ ] The owner's decision on the recommendation.
+- [ ] SOCKS4 and SOCKS4a clients and servers (the owner, 2026-12-14; decision 0106 item
+  12), each a factory over an inner factory like SOCKS5's and sharing its server's
+  relay: SOCKS4 with an IPv4 destination, SOCKS4a with a name sent unresolved, the user
+  ID from configuration, the reply codes 90 to 93 mapped as item 12 says. Their reply
+  and request parsers are untrusted input (fuzz targets and seeds); a matrix cites the
+  SOCKS4 memo and the SOCKS4a extension row by row; the external evidence runs curl
+  `--socks4` and `--socks4a` against the server and the client against a SOCKS4 server.
 - [ ] HTTP CONNECT tunnel client as a factory over an inner factory (RFC 9110 9.3.6,
   the authority-form target of RFC 9112 3.2.3): Proxy-Authorization (Basic, RFC 7617)
   from configuration, a 2xx as the tunnel and any other status as a refusal carrying

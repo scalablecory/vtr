@@ -29,7 +29,20 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
-MAIN = '/home/cory/src/vtr/'
+
+def _main_checkout():
+    # The checkout whose build/ holds the configured presets: the main worktree of this
+    # repository (the parent of git's common directory), or ROOT outside git.
+    try:
+        common = subprocess.run(['git', '-C', ROOT, 'rev-parse', '--path-format=absolute',
+                                 '--git-common-dir'], capture_output=True, text=True,
+                                check=True).stdout.strip()
+        return os.path.dirname(common) + '/'
+    except (OSError, subprocess.CalledProcessError):
+        return ROOT + '/'
+
+
+MAIN = os.environ.get('VTR_MAIN_CHECKOUT', _main_checkout())
 READELF = '/usr/bin/llvm-readelf-20'
 NM = '/usr/bin/llvm-nm-20'
 

@@ -100,7 +100,7 @@ two places names the second as a pointer.
 | Standing directions to memory, and to `plan/rules.md` when they bind every session | advice | |
 | Instructions can be wrong: fix them in the same commit | advice | |
 | Commit per unit of work; no build output; pushing needs a go-ahead | advice | |
-| Delegated work to `vtr-worker`; remove a worktree only after its self-review is merged | advice | home `skills/merge-worker` |
+| The development process: the lead's loop (two build-heavy workers, light ones beside; merge, self-review, file its lessons in the same turn); remove a worktree only after its self-review is merged | advice | home `skills/merge-worker` (section 0) |
 | Which document wins | advice | |
 
 ### Moved out of `CLAUDE.md` (2026-12-13)
@@ -165,7 +165,7 @@ two places names the second as a pointer.
 | `adversarial-review` | advice (a procedure) | |
 | `adversarial-review` close-out questions (five) | advice | the report must answer each |
 | `debug-network` | advice (a procedure and known traps) | the freestanding-runtime trap is also in `rules/toolchain.md` |
-| `merge-worker`: the brief (busy list, per-worker anchor lines, reserved decision numbers), merge, resume for the self-review, then remove the worktree | advice | |
+| `merge-worker`: the loop (slots, refilling, telling running workers), the brief (busy list, per-worker anchor lines, reserved decision numbers), merge, resume for the self-review, file its lessons, then remove the worktree | advice | |
 | `merge-worker`: checks after a merge | enforced when run | `tools/decisions.py check`, `ci.sh deps` (reconfigure first while it cannot detect a stale manifest), `ci.sh compliance`, `ci.sh outer` |
 | `upkeep`: the scans, pure-move fixes, a trend row per pass in `plan/upkeep.md` | advice (a procedure); each scan enforced when run | `size_check.py`, `ci.sh deps`, `decisions.py`, `compliance.py`, `adhoc.py`, `ci.sh status outer`; the scans of phase 13h's wave 3 and E1 join when they land |
 | `add-board` | advice (a procedure); its tests enforced | the footprint gate, QEMU and netns tests, the twin in ctest |

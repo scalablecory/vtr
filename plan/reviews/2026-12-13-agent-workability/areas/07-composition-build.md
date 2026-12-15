@@ -1,6 +1,6 @@
 # Composition roots and build system: agent-workability notes
 
-Checkout: `/home/cory/.worktrees/vtr/agent-workability` at 730e3108. Paths below are relative to it.
+Checkout: the `agent-workability` worktree at 730e3108. Paths below are relative to it.
 
 ## Coverage
 

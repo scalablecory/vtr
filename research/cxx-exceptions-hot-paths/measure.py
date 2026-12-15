@@ -230,7 +230,7 @@ def count_instructions(cmd, log):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--target', default=','.join(PRESET))
-    ap.add_argument('--build', default='/home/cory/src/vtr/build')
+    ap.add_argument('--build', default=os.path.join(measure_tu.MAIN, 'build'))
     ap.add_argument('--out', default=os.path.join(ROOT, 'build', 'eh-hot'))
     ap.add_argument('--keep-logs', action='store_true')
     a = ap.parse_args()

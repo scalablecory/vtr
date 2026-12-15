@@ -60,7 +60,7 @@ the clang cross presets scan.
 
 With the module flags removed, the same compile is a direct-mode hit across checkouts:
 a private cache (`CCACHE_DIR` in the scratchpad), `tcp_input.cpp` compiled first from
-`/home/cory/src/vtr` and then from the worktree, each with `base_dir=` its own root and
+the main checkout and then from the worktree, each with `base_dir=` its own root and
 `hash_dir=false`, gave miss, then direct hit, direct hit (14:44, load 23).
 
 **Finding 2: clang presets do cache across worktrees.** `ninja -j2
