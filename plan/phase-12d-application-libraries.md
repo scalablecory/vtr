@@ -498,6 +498,8 @@ are the first application that uses phase 12's storage.
             - a file (12's `fat`, or a file on Linux);
             - later, remote ones: 12b's syslog, and an Azure Application Insights or
               OpenTelemetry (OTLP/HTTP) exporter, which need `json` and the HTTPS client.
+              These are future capabilities of the library, in 12b; hello-web uses none
+              of them (the owner, 2026-12-14). The concept only has to admit them.
           - Logging never blocks and never fails the caller. A slow sink (a display, the
             network) drains asynchronously from a bounded per-core ring, counts what it
             drops and says so in the log. Logging is `noexcept` (decision 0096: a log
