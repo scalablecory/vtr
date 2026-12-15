@@ -15,6 +15,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   conventional and ACPI memory only: unusable (8), persistent (14) and unaccepted (15)
   memory no longer raise `ram_end`. `firmware_type` names the ranges the image maps
   wherever they are.
+- `gop.hpp`: a framebuffer's size is the span its lines draw, not the firmware's
+  FrameBufferSize (a whole BAR was mapped and reserved); a GOP with a null Mode is
+  `no_mode`, as the enum says (it was `no_gop`).
 
 ## 0.1.0 (2026-12-08, phase 7)
 

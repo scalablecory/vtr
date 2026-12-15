@@ -90,6 +90,17 @@ public:
     if (have_)
       last_.offset += d;
   }
+  // The local clock was stepped by `by`: every stored time moves with it, so each
+  // sample's age, and the dispersion grown since the last update, stay what they were
+  // (without it a step of S seconds would age every sample by S).
+  constexpr void move_times(duration by) noexcept {
+    for (auto& s : stage_)
+      s.time = s.time + by;
+    if (have_)
+      last_.time = last_.time + by;
+    if (started_)
+      updated_ = updated_ + by;
+  }
   constexpr void clear() noexcept { *this = clock_filter{}; }
 
   // The chosen sample (offset at its time, shifted since), its delay and time.

@@ -16,7 +16,9 @@
 // must not drive a terminal. Each byte below 0x20, 0x7F, each byte of a malformed UTF-8
 // sequence (RFC 3629: overlong forms, surrogates, past U+10FFFF, a cut sequence), and
 // each byte of a C1 control (U+0080 to U+009F) or a bidirectional override (U+200E,
-// U+200F, U+202A to U+202E, U+2066 to U+2069) is written as `\xNN`. Other text,
+// U+200F, U+202A to U+202E, U+2066 to U+2069) is written as `\xNN`, and so is a backslash
+// (`\x5c`), so the escaping is reversible: every `\` in a field's output starts an escape,
+// and a peer's text `\x1b` reads `\x5cx1b`, never like an escaped ESC. Other text,
 // well-formed UTF-8 included, is written as is. The template itself is the program's,
 // and is not escaped.
 //

@@ -5,7 +5,8 @@
 // through hal/linux/throw-trace-linux) sends every `__cxa_throw` through this component's
 // `__wrap___cxa_throw`, which walks the throwing core's machine stack with
 // `_Unwind_Backtrace` (the toolchain's unwinder when hosted, libraries/core/unwind's in an
-// image) into a record in a fixed ring (no heap, no lock), then throws. Every throw is
+// image) into a record in a fixed ring (no heap, no lock; hosted, one ring per thread),
+// then throws. Every throw is
 // recorded: a `vtr::raise`, an application's own `throw`, and the standard library's
 // (libstdc++.so's own calls of `__cxa_throw` bind to the program's interposed one).
 // A program that does not opt in has no wrap and none of this code; `vtr::raise` holds
@@ -41,7 +42,8 @@ namespace vtr::throw_trace {
 inline constexpr std::size_t max_frames = 16;
 // The records in the ring: the newest `slots` throws. Decision 0096 item 9's exception
 // pool holds four exceptions per core at once, so four records cover every exception
-// alive on one core.
+// alive on one core. Hosted, where any thread may throw, each thread has a ring of its
+// own (src/capture.cpp), so the newest `slots` throws are the calling thread's.
 inline constexpr std::size_t slots = 4;
 
 // One throw: the object thrown, and the return addresses of the stack that threw it.
@@ -54,11 +56,15 @@ struct record {
 
 // The record of `thrown`'s throw: the newest whose object is thrown's most derived object.
 // std::nullopt when it was never thrown (`std::make_exception_ptr`), or its record was
-// overwritten by `slots` later throws. Called from a catch on the core that threw.
+// overwritten by `slots` later throws. Called from a catch on the core that threw
+// (hosted: the thread that threw; an exception carried to another thread, as a
+// `std::exception_ptr`, is answered from that thread's ring: none, unless that thread
+// threw an object at the same address among its last `slots` throws, whose record then
+// answers).
 [[nodiscard]] std::optional<record> find(const std::exception& thrown) noexcept;
 
-// Throws seen since the program started, and the records a later throw overwrote while
-// `find` copied them (it skipped them). Both wrap at 2^32.
+// Throws seen since the program started (hosted: by the calling thread), and the records
+// a later throw overwrote while `find` copied them (it skipped them). Both wrap at 2^32.
 struct stats {
   std::uint32_t thrown = 0;
   std::uint32_t torn = 0;

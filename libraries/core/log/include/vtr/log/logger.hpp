@@ -7,7 +7,8 @@
 // A call never blocks, never fails and never throws: it reads the clock, copies its
 // arguments into the ring's next slot, and returns; when the ring is full the record is
 // dropped and counted, and the drain reports the count where the gap is (a `log` warning,
-// "dropped {records} records on core {core}", before the next record from that core).
+// "dropped {records} records on core {core}", before the next record from that core, or,
+// when no record follows, as soon as the drain finds every ring empty, at that instant).
 //
 // Compile-time filtering: a call whose level is below `Config::min_level`, whose category
 // `Config::enabled<C>` refuses, or that goes to `log::sinks<>`, is `if constexpr`'d away:
@@ -170,6 +171,8 @@ public:
 private:
   template <class... A>
   void push(const site& where, const A&... args) noexcept;
+  // Builds the warning for `count` drops on `core` at `at` in warning_, for next().
+  const record* drop_warning(std::size_t core, time::instant at, std::uint64_t count) noexcept;
 
   time::clock_ref clock_;
   Sinks sinks_;
@@ -177,7 +180,7 @@ private:
   io::cancel_source* waker_ = nullptr; // set by the drain while it waits; core 0's only
   record warning_;                     // the drop warning next() returns, built in place
   std::uint8_t taken_ = 0;             // the ring next() took from
-  bool taken_warning_ = false;         // next() returned warning_
+  std::uint64_t warning_count_ = 0;    // nonzero: next() returned warning_, for this many drops
   logger_stats stats_;                 // the drain's counters (dropped is summed in stats())
 };
 

@@ -33,4 +33,10 @@ namespace vtr::throw_trace::linux_runtime {
 // initialization included); it allocates only as the dynamic linker's lookup does.
 [[nodiscard]] void* next_definition(const char* name, const void* self) noexcept;
 
+// next_definition(name, self); when there is none, writes "throw-trace: no C++ runtime
+// definition of NAME" and a newline to standard error (with write(2) alone) and aborts:
+// what the capture's first throw or allocation does in a program with no runtime to
+// forward to (the header comment). Never returns null.
+[[nodiscard]] void* definition_or_abort(const char* name, const void* self) noexcept;
+
 } // namespace vtr::throw_trace::linux_runtime

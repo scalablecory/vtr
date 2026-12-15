@@ -9,8 +9,8 @@
  },
  {
   "file": "hal/linux/log-linux/src/linux.cpp",
-  "from": "      piece.remove_prefix(static_cast<std::size_t>(n));\n      continue;",
-  "to": "      piece.remove_prefix(static_cast<std::size_t>(n));\n      return;",
+  "from": "      started_ = true;\n      continue;",
+  "to": "      started_ = true;\n      return true;",
   "test": "log_linux_test",
   "why": "a partial write is finished",
   "filter": "partial writes"
@@ -46,5 +46,45 @@
   "test": "log_linux_test",
   "why": "options_for reads NO_COLOR",
   "filter": "options_for reads"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "  if (!dropping_ && !put(piece))",
+  "to": "  if (!put(piece))",
+  "test": "log_linux_test",
+  "why": "after a failed piece the rest of its line is dropped, not written",
+  "filter": "a failed piece drops the rest of its line"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "  if (dropping_ && started_)",
+  "to": "  if (dropping_ && false)",
+  "test": "log_linux_test",
+  "why": "a line cut after some of it went out still ends with a newline",
+  "filter": "a failed piece drops the rest of its line"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "  if (dropping_ && started_)",
+  "to": "  if (dropping_)",
+  "test": "log_linux_test",
+  "why": "a line none of which went out vanishes whole, with no empty line",
+  "filter": "a failed piece drops the rest of its line"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "  dropping_ = false;\n  started_ = false;",
+  "to": "  (void)0;\n  started_ = false;",
+  "test": "log_linux_test",
+  "why": "the line after a cut one is written whole",
+  "filter": "a failed piece drops the rest of its line"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "    (void)put(terminal_ ? std::string_view(\"\\x1b[0m\\n\") : std::string_view(\"\\n\"));",
+  "to": "    (void)put(std::string_view(\"\\n\"));",
+  "test": "log_linux_test",
+  "why": "on a terminal a cut line ends with a colour reset, so its colour does not run on",
+  "filter": "on a terminal a cut line ends with a colour reset"
  }
 ]

@@ -176,7 +176,8 @@ TEST_CASE("uefi gop: the console's GOP is chosen, else the first usable one") {
   mode_fixture b(gop_pixel_format::bgr_reserved_8, 1280, 800, 1280, 0x90000000);
   using list = std::vector<gop_candidate>;
   CHECK(choose_framebuffer(list{}).error() == display_absent::no_gop);
-  CHECK(choose_framebuffer(list{{nullptr, true}}).error() == display_absent::no_gop);
+  CHECK(choose_framebuffer(list{{nullptr, true}}).error() == display_absent::no_mode);
+  CHECK(std::string_view(describe(display_absent::no_mode)) == "GOP has no mode information");
   CHECK(choose_framebuffer(list{{nullptr, true}, {&a.mode, false}})->base == 0x80000000);
   CHECK(choose_framebuffer(list{{&blt.mode, true}}).error() == display_absent::blt_only);
   CHECK(choose_framebuffer(list{{&blt.mode, false}, {&a.mode, false}, {&b.mode, false}})->base ==
@@ -194,6 +195,36 @@ TEST_CASE("uefi gop: locate asks for every GOP handle, prefers the console, free
   const auto fb = locate_framebuffer(bs);
   REQUIRE(fb.has_value());
   CHECK(fb->base == 0x90000000 && fb->width == 1280);
+  CHECK(f.freed == 1);
+}
+
+TEST_CASE("uefi gop: a framebuffer's size is the span its lines draw, not FrameBufferSize") {
+  // A firmware that reports a whole 256 MiB BAR for an 800 by 600 mode, 832 pixels a line.
+  mode_fixture m(gop_pixel_format::bgr_reserved_8, 800, 600, 832, 0x80000000,
+                 std::uint64_t{256} << 20);
+  const auto fb = read_mode(m.mode);
+  REQUIRE(fb.has_value());
+  CHECK_EQ(fb->size, (599u * 832 + 800) * 4);
+  CHECK_EQ(fb->size, view_of(*fb, reinterpret_cast<std::byte*>(0x1000)).span_bytes());
+  // What is reserved is that span's pages, not the BAR's.
+  fake_firmware f;
+  boot_services bs = services_for(f);
+  reserve_framebuffer(bs, *fb);
+  REQUIRE(f.page_requests.size() == 1u);
+  CHECK_EQ(f.page_requests[0][2], ((599u * 832 + 800) * 4 + 0xfff) / 0x1000);
+}
+
+TEST_CASE("uefi gop: GOP handles past max_gop_handles are ignored") {
+  mode_fixture a(gop_pixel_format::bgr_reserved_8, 800, 600, 800, 0x80000000);
+  mode_fixture b(gop_pixel_format::bgr_reserved_8, 1280, 800, 1280, 0x90000000);
+  fake_firmware f;
+  for (std::size_t i = 0; i < max_gop_handles; ++i)
+    f.handles.push_back({&a.mode, false});
+  f.handles.push_back({&b.mode, true}); // the console, but past the cap
+  boot_services bs = services_for(f);
+  const auto fb = locate_framebuffer(bs);
+  REQUIRE(fb.has_value());
+  CHECK_EQ(fb->base, 0x80000000u);
   CHECK(f.freed == 1);
 }
 

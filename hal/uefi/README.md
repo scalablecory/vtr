@@ -42,8 +42,9 @@ Footprint gate: `m1_footprint_uefi`
 - `include/vtr/uefi/gop.hpp`: the GOP structures; `read_mode` (one mode into a
   `framebuffer`, or a `display_absent` reason), `choose_framebuffer` (the console's GOP
   first, else the first usable one), `locate_framebuffer` (LocateHandleBuffer and
-  HandleProtocol on at most `max_gop_handles` handles), `reserve_framebuffer` (the range
-  as reserved memory, so the map gives none of it out), `view_of` (a mapped framebuffer
+  HandleProtocol on at most `max_gop_handles` handles; a GOP with a null Mode is
+  `no_mode`), `reserve_framebuffer` (the span the lines draw, not FrameBufferSize, as
+  reserved memory, so the map gives none of it out), `view_of` (a mapped framebuffer
   as a `text_grid::framebuffer_view`). The platforms' `display()` is built on it.
 - `include/vtr/uefi/rtc.hpp`: EFI_TIME (`time`), `rtc_absent` and its `describe`,
   `unix_seconds` (the fields checked, the zone ignored as Linux's rtc-efi ignores it) and
@@ -95,8 +96,10 @@ masks wider than 8 bits a channel, more than one display.
   the firmware console converts newlines and non-ASCII and loses nothing across chunks.
 - `memory_map_fuzz`: arbitrary maps and descriptor sizes; checks that selection is
   ordered, above the floor and within the validated total.
-- `uefi_gop_test`: each pixel format, each refused mode with its reason, the console's
-  GOP chosen over another, the handle buffer freed, no GOP as an outcome;
+- `uefi_gop_test`: each pixel format, each refused mode with its reason (a null Mode
+  `no_mode`), the console's GOP chosen over another, handles past `max_gop_handles`
+  ignored, the size the span drawn (a whole-BAR FrameBufferSize not mapped or reserved),
+  the handle buffer freed, no GOP as an outcome;
   `uefi_gop_fuzz`: any mode description is a framebuffer a grid fits in, or a reason.
 - `uefi_rtc_test`: EFI_TIME as Unix seconds (1900 to 9999, the zone ignored), each field
   past its range refused, GetTime's statuses; `uefi_rtc_fuzz`: an accepted time

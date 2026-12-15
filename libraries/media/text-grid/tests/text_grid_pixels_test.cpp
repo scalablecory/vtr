@@ -239,6 +239,42 @@ TEST_CASE("text_grid: what the framebuffer held before does not change what is p
   CHECK(a.bytes == b.bytes);
 }
 
+TEST_CASE("text_grid: the cell storage may hold anything: every cell starts blank") {
+  frame clean(320, 200, 320, bgrx_8888);
+  frame dirty(320, 200, 320, bgrx_8888);
+  std::vector<cell> zeroed(cells_needed(clean.view()));
+  // Arbitrary memory, as platform::memory() gives: glyphs past the font, any colours.
+  std::vector<cell> garbage(cells_needed(dirty.view()), cell{0xff, 0x5a});
+  grid a(clean.view(), zeroed);
+  grid b(dirty.view(), garbage);
+  CHECK(garbage == zeroed); // both blank
+  CHECK(garbage[0] != (cell{0xff, 0x5a}));
+  a.paint();
+  b.paint();
+  CHECK(clean.bytes == dirty.bytes);
+}
+
+TEST_CASE("text_grid: a status line marked after a log row is painted too") {
+  frame f(64, 64, 64, bgrx_8888); // 8 by 4 cells
+  std::vector<cell> cells(cells_needed(f.view()));
+  grid g(f.view(), cells);
+  g.paint();
+  for (std::uint32_t r = 0; r < 4; ++r)
+    f.set(63, r * 16 + 15, 0xdeadbe);
+  g.write("a", {});  // row 1
+  g.status("s", {}); // row 0: the dirty range grows upwards
+  g.paint();
+  const auto poked = [&](std::uint32_t r) {
+    std::uint32_t v = 0;
+    std::memcpy(&v, &f.bytes[(std::size_t{r * 16 + 15} * 64 + 63) * 4], 4);
+    return v == 0xdeadbe;
+  };
+  CHECK(!poked(0));
+  CHECK(!poked(1));
+  CHECK(poked(2));
+  CHECK(g.stats().rows_painted == 4 + 2);
+}
+
 TEST_CASE("text_grid: paint draws only the rows that changed, every log row after a scroll") {
   frame f(64, 64, 64, bgrx_8888); // 8 by 4 cells
   std::vector<cell> cells(cells_needed(f.view()));

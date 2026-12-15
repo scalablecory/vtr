@@ -71,25 +71,45 @@ TEST_CASE("log cores: the drain merges the rings by instant, ties by core") {
   CHECK_EQ(s[1].core, 0u);
 }
 
-TEST_CASE("log cores: a core's drops are reported for that core, at its gap") {
+TEST_CASE("log cores: a core's drops are reported for that core, once its ring is empty") {
   set_clock clock;
   L3 lg(time::clock_ref(clock), log::sinks<rec_sink>(rec_sink{}));
   for (int i = 0; i < 6; ++i) // core 1: 4 kept, 2 dropped
     log_at(lg, clock, 1, 10 + i);
   log_at(lg, clock, 2, 5);
   CHECK_EQ(lg.stats().dropped, 2u);
-  lg.drain_some(10);
+  clock.ns = 30;
+  lg.drain_some(10); // every ring empties: the drops, which no record follows, then
   log_at(lg, clock, 1, 50);
   log_at(lg, clock, 0, 40);
   lg.drain_some(10);
   const rec_sink& s = lg.sinks().get<0>();
   REQUIRE(s.size() == 8);
   CHECK_EQ(message(s[0]), std::string("c2 t5"));
-  CHECK_EQ(message(s[5]), std::string("c0 t40"));
-  CHECK_EQ(message(s[6]), std::string("dropped 2 records on core 1"));
-  CHECK_EQ(s[6].core, 1u);
-  CHECK_EQ(s[6].at.ns, 50);
+  CHECK_EQ(message(s[4]), std::string("c1 t13"));
+  CHECK_EQ(message(s[5]), std::string("dropped 2 records on core 1"));
+  CHECK_EQ(s[5].core, 1u);
+  CHECK_EQ(s[5].at.ns, 30); // when the drain found the rings empty
+  // Core 1's next record carries the same drop total: not reported again.
+  CHECK_EQ(message(s[6]), std::string("c0 t40"));
   CHECK_EQ(message(s[7]), std::string("c1 t50"));
+  CHECK_EQ(lg.stats().drop_reports, 1u);
+}
+
+TEST_CASE("log cores: a core's drops are reported at its gap when a record follows") {
+  set_clock clock;
+  L3 lg(time::clock_ref(clock), log::sinks<rec_sink>(rec_sink{}));
+  for (int i = 0; i < 6; ++i) // core 1: 4 kept, 2 dropped
+    log_at(lg, clock, 1, 10 + i);
+  CHECK_EQ(lg.drain_some(1), 1u); // c1 t10: a slot frees
+  log_at(lg, clock, 1, 50);
+  lg.drain_some(10);
+  const rec_sink& s = lg.sinks().get<0>();
+  REQUIRE(s.size() == 6);
+  CHECK_EQ(message(s[3]), std::string("c1 t13"));
+  CHECK_EQ(message(s[4]), std::string("dropped 2 records on core 1"));
+  CHECK_EQ(s[4].at.ns, 50); // the next record's instant
+  CHECK_EQ(message(s[5]), std::string("c1 t50"));
 }
 
 namespace {

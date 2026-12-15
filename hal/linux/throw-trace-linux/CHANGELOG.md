@@ -9,3 +9,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   and `__cxa_allocate_exception` as the capture's entry points and reaches libstdc++.so's
   through `dlsym(RTLD_NEXT)` (`next_definition`), so the standard library's own throws are
   traced without linking libstdc++ statically.
+- `definition_or_abort`: the lookup and its abort, tested in a child process; a case with
+  eight threads throwing at once.

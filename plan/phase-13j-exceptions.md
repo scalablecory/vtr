@@ -331,12 +331,17 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             hello_web text 747,061 to 522,588 bytes; linux-clang 276,787).
         - [x] The new component's adversarial review (the `adversarial-review` skill):
               `plan/reviews/2026-12-15-throw-trace-linux.md`.
-          - [ ] TTL-1: every thread's throw goes through the capture's one four-slot
+          - [x] TTL-1: every thread's throw goes through the capture's one four-slot
                 ring, written without a lock (TSan: 21 races at 4 threads; 56.8% of
                 catches find no record at 8 threads): a ring per thread when hosted (per
                 core through T5), or a documented single-thread limit with a test.
-          - [ ] TTL-2: the abort when no C++ runtime defines `__cxa_throw` is untested:
-                a death test in a child process.
+                Landed: `constinit thread_local` ring and counters when hosted (images
+                unchanged); hello_web's capture +93 bytes on linux-clang, +143 on
+                linux-gcc (`footprint.py diff --symbols`, both with TTL-2's function).
+            - [ ] The eight-thread case has not run under linux-tsan.
+          - [x] TTL-2: the abort when no C++ runtime defines `__cxa_throw` had no test:
+                a death test in a child process. Landed: `definition_or_abort`, the
+                lookup and its abort, tested in a forked child.
         - [x] On linux-clang `hello_web_linux` and `hello_web_twin` failed: the page's
               frames stay mangled (`__cxa_demangle` refuses Clang 20's `Tk`
               constrained-parameter mangling in `vtr::raise<state_conflict>`) and
