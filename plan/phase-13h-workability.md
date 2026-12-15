@@ -1110,8 +1110,13 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               it as a split's check.
         - tools/lint/move_entries.py: moves ratchet, size-exception and mutation-spec
           entries with the code they name when a body moves to another file;
-        - `check.py list --exact NAME`, and `size_check.py --prune --paths P...` so a
-          prune leaves other components' entries alone.
+        - [x] `check.py list --exact NAME`, and `size_check.py --prune --paths P...` so a
+              prune leaves other components' entries alone (`tools/tests/test_check_list.py`,
+              `tools/tests/test_source_lint.py`; mutations in `check_mutations.json` and
+              `source_lint_mutations.json`). The vtr-worker file's "run every test" line
+              uses `--exact`.
+              - [ ] `source_lint.py --prune` is tree-wide still; a `--paths` for it is
+                    open.
   - [ ] From the 13j Packet devices self-review (2026-12-14):
         - `check.py test` passes a case filter through to a test run inside a network
           namespace wrapper (the TAP tests);

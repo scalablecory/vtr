@@ -103,6 +103,49 @@ class Size(unittest.TestCase):
                                                         'libraries/c.cpp'])
             self.assertEqual(json.loads(path.read_text())['files'], {'libraries/a.cpp': 1200})
 
+    def test_prune_paths_leaves_other_entries_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for d in ('libraries/x/src', 'libraries/xy/src', 'hal/z/src'):
+                (root / d).mkdir(parents=True)
+            (root / 'libraries/x/src/a.cpp').write_text(self.BIG)
+            (root / 'libraries/x/src/b.cpp').write_text('int a;\n')
+            (root / 'libraries/xy/src/c.cpp').write_text('int a;\n')
+            (root / 'hal/z/src/d.cpp').write_text('int a;\n')
+            path = root / 'exceptions.json'
+            held = {'libraries/x/src/a.cpp': 1300, 'libraries/x/src/b.cpp': 1100,
+                    'libraries/xy/src/c.cpp': 1100, 'hal/z/src/d.cpp': 1100,
+                    'hal/z/src/gone.cpp': 1100}
+            path.write_text(json.dumps({'files': held, 'functions': {
+                'libraries/x/src/b.cpp:f': 200, 'hal/z/src/d.cpp:g': 200}}))
+            # A file outside the paths is not read (this one cannot be).
+            tracked = [p for p in held if p != 'hal/z/src/gone.cpp'] + ['hal/unreadable.cpp']
+            with redirect_stdout(io.StringIO()):
+                size_check.prune(str(root), str(path), tracked, only=['libraries/x'])
+            data = json.loads(path.read_text())
+            self.assertEqual(data['files'], {'libraries/x/src/a.cpp': 1200,
+                                             'libraries/xy/src/c.cpp': 1100,
+                                             'hal/z/src/d.cpp': 1100, 'hal/z/src/gone.cpp': 1100})
+            self.assertEqual(data['functions'], {'hal/z/src/d.cpp:g': 200})
+
+    def test_prune_paths_from_the_command_line(self):
+        from unittest import mock
+        with mock.patch.object(size_check, 'prune', return_value=0) as prune, \
+                mock.patch.object(sys, 'argv', ['size_check.py', '--prune', '--paths', 'a/',
+                                                'b.cpp']):
+            self.assertEqual(size_check.main(), 0)
+        prune.assert_called_once_with(only=['a/', 'b.cpp'])
+        with mock.patch.object(size_check, 'prune', return_value=0) as prune, \
+                mock.patch.object(sys, 'argv', ['size_check.py', '--prune', '--paths']), \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(size_check.main(), 2)
+        prune.assert_not_called()
+
+    def test_under(self):
+        self.assertTrue(size_check.under('libraries/x/a.cpp', ['libraries/x/']))
+        self.assertTrue(size_check.under('libraries/x/a.cpp', ['libraries/x/a.cpp']))
+        self.assertFalse(size_check.under('libraries/xy/a.cpp', ['libraries/x']))
+
 
     def test_record_refuses_a_list_with_entries(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -882,11 +882,35 @@ def list_test_names(preset):
                     'tools/check.py build -p %s' % (str(e)[:160], preset))
 
 
+def exact_match(kind, name, text):
+    """--exact: whether `text` (a component, test, header path or case name) is `name`'s
+    own, not one that merely contains it (`sd` is not gpsdo's or mdns_sd's):
+      comp    the component's name is `name`
+      test    the test is `name` or starts with `name_` (sd_test, sd_fuzz_replay)
+      header  a directory of its path is `name` (include/vtr/sd/...) or its stem is
+      case    the case name starts with `name:` (the `sd: ...` convention)"""
+    if kind == 'comp':
+        return text == name
+    if kind == 'test':
+        return text == name or text.startswith(name + '_')
+    if kind == 'header':
+        parts = text.split('/')
+        return name in parts[:-1] or os.path.splitext(parts[-1])[0] == name
+    return text.startswith(name + ':')
+
+
 def cmd_list(args):
     """Names, so nobody guesses them: components (directory, include path, namespace),
-    ctest tests, test cases and headers containing SUBSTR. Never configures."""
+    ctest tests, test cases and headers containing SUBSTR (with --exact, SUBSTR's own:
+    exact_match). Never configures."""
     sub = (args.substr or '').lower()
+    exact = getattr(args, 'exact', False) and sub
     shown = 0
+
+    def hit(kind, *texts):
+        if exact:
+            return exact_match(kind, sub, texts[0].lower())
+        return any(sub in t.lower() for t in texts)
 
     def out(kind, text):
         nonlocal shown
@@ -895,24 +919,24 @@ def cmd_list(args):
         shown += 1
 
     for name, cdir, incs, ns in components():
-        if sub in name.lower() or sub in cdir.lower():
+        if hit('comp', name, cdir):
             out('comp', '%s  %s  target vtr::%s  include %s  namespace %s' % (
                 name, cdir, name, ', '.join('vtr/%s/' % i for i in incs) or '-', ns))
     names, note = list_test_names(args.preset)
     for n in names:
-        if sub in n.lower():
+        if hit('test', n):
             out('test', n)
-    files =subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp'], cwd=ROOT, capture_output=True,
+    files = subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp'], cwd=ROOT, capture_output=True,
                            text=True).stdout.split()
     for f in files:
-        if f.endswith('.hpp') and '/include/' in f and sub in f.lower():
+        if f.endswith('.hpp') and '/include/' in f and hit('header', f):
             out('header', f)
     if sub:
         for f in files:
             if '/tests/' not in f and '/web-app/sim' not in f:
                 continue
             for i, name in test_cases(f):
-                if sub in name.lower():
+                if hit('case', name):
                     out('case', '%s:%d "%s"' % (f, i, name))
     if shown > args.limit:
         print('(%d more; narrow SUBSTR or raise --limit)' % (shown - args.limit))
@@ -959,6 +983,9 @@ def main():
     ls.add_argument('substr', nargs='?')
     ls.add_argument('-p', '--preset', default='linux-gcc')
     ls.add_argument('--limit', type=int, default=40)
+    ls.add_argument('--exact', action='store_true',
+                    help='only NAME\'s own: the component NAME, tests NAME and NAME_*, '
+                         'headers under a NAME/ directory or named NAME, cases "NAME: ..."')
     args = ap.parse_args()
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')

@@ -7,6 +7,9 @@ or a function over 150 fails, unless exceptions.json lists it; a listed one may 
                                            also the entries that are stale)
   tools/size/size_check.py --prune        drop the entries no longer over the limit and
                                            lower the others to their size now (never adds)
+  tools/size/size_check.py --prune --paths P...
+                                           the same for the entries of files under the
+                                           paths P (files or directories) only
   tools/size/size_check.py --record       fill an empty exceptions.json with today's
                                            outliers (refused once it has entries)
   tools/size/size_check.py --self-test    unit checks of the function scanner
@@ -312,13 +315,23 @@ def record(root=ROOT, path=EXCEPTIONS):
     return 0
 
 
-def prune(root=ROOT, path=EXCEPTIONS, tracked=None):
+def under(path, prefixes):
+    """Whether `path` is one of `prefixes` or inside one (a directory, with or without its
+    trailing `/`)."""
+    return any(path == p or path.startswith(p.rstrip('/') + '/') for p in prefixes)
+
+
+def prune(root=ROOT, path=EXCEPTIONS, tracked=None, only=None):
     """Drops the entries that are no longer outliers and lowers each other to its size now.
-    Never adds an entry or raises one. `tracked`: the files to measure (default: git's)."""
+    Never adds an entry or raises one. `tracked`: the files to measure (default: git's).
+    `only`: paths (files or directories); the entries of files outside them are left as
+    they are, so a prune touches only the components a change is about."""
     with open(path) as f:
         data = json.load(f)
     now = {}
     for p in tracked_sources(root) if tracked is None else tracked:
+        if only is not None and not under(p, only):
+            continue
         with open(os.path.join(root, p), errors='replace') as f:
             text = f.read()
         for kind, key, size, _, _ in measure(p, text):
@@ -327,7 +340,9 @@ def prune(root=ROOT, path=EXCEPTIONS, tracked=None):
     for kind, section in (('file', 'files'), ('function', 'functions')):
         kept = {}
         for key, size in data.get(section, {}).items():
-            if (kind, key) in now:
+            if only is not None and not under(_owner(key), only):
+                kept[key] = size
+            elif (kind, key) in now:
                 kept[key] = min(size, now[(kind, key)])
             else:
                 dropped += 1
@@ -414,6 +429,11 @@ def main():
         return self_test()
     if args == ['--prune']:
         return prune()
+    if args[:2] == ['--prune', '--paths']:
+        if len(args) == 2:
+            print('[FAIL] --prune --paths needs at least one path')
+            return 2
+        return prune(only=args[2:])
     if args == ['--record']:
         return record()
     tracked = tracked_sources()
