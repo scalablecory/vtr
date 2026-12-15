@@ -396,7 +396,7 @@ still proven by a footprint gate.
             AAAA before A, the first lookup waiting for a server; the event log's `IPv6
             address` and `DHCPv6 DNS server` lines, no data logged as info, the status
             line's IPv6 address without IPv4, the UEFI console's address line.
-            `hello_web_twin` (`twin_ipv6.cpp`, 10 cases: dual-stack and IPv6-only, no
+            `hello_web_twin` (`twin_ipv6.cpp`, 11 cases: dual-stack and IPv6-only, an address after vtr.local is served, no
             DHCPv6 server, three seeds of link faults), `hello_web_qemu` on kvm-x86_64 and
             qemu-aarch64 (dnsmasq's RAs and stateless DHCPv6, chronyd on both families:
             curl -6 to the SLAAC address, `/ntp`'s source over IPv6),
@@ -416,6 +416,12 @@ still proven by a footprint gate.
       - [ ] Not tested on QEMU: DHCPv6's DNS server used alone on UEFI (the lab's DHCPv4
             lease names the same server); the twin tests the simulated host's path.
       - [ ] HTTP/3 listeners per family, with (d)'s HTTP/3.
+      - [ ] Untested on QEMU since hello_web passes `web::ipv6`: the UEFI lease
+            resolver's report to the event log (`uefi_routes.hpp`; no image passes
+            `web::event_log` without `web::ipv6`, none fetches), and the UEFI set's
+            `ipv6_changed` to the responder (the lab's RA comes while it still probes);
+            both kept in `mutations.json` as expected survivors, the simulated set's
+            same wiring killed in the twin.
   - [ ] (f) One example, everything at once (the owner, 2026-12-14). When (c)'s TLS
     and (e)'s mDNS are both in hello.cpp, the separate `hello_web_https`
     (`examples/hello-web/https/`) and `hello_web_mdns` (`examples/hello-web/mdns/`)

@@ -108,12 +108,13 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   selection, the status line before and after the clock is set (its offset after a step
   under a millisecond); the clock seeded from an RTC two seconds slow, one right (a slew,
   no step), one failing and one implausible (23 cases,
-  `router_stats::no_room == 0` in each). `sim/twin_ipv6.cpp` (10 cases): a dual-stack and
+  `router_stats::no_room == 0` in each). `sim/twin_ipv6.cpp` (11 cases): a dual-stack and
   an IPv6-only segment, a router advertising the prefix and a DHCPv6 server
   (`sim/ipv6_link.hpp`): the SLAAC address and DHCPv6's DNS server, GET over IPv6 and
   over IPv4 to the one listener, the pool's AAAA records and NTP over IPv6, the log's
   address, DNS server and mDNS state lines, the status line's IPv6 address without IPv4,
-  vtr.local's AAAA (and A only with IPv4), no DHCPv6 server (no lookup, no spin), three
+  vtr.local's AAAA (and A only with IPv4), an address after the name is served probed
+  at once, no DHCPv6 server (no lookup, no spin), three
   seeds of link faults, and the stack limits web::ipv6 adds.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
   (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged

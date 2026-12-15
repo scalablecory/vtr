@@ -81,9 +81,10 @@ bool on_twin_prefix(const io::ipv6_address& a) {
 struct twin6 {
   // `v4`: the segment is dual-stack (every host has its IPv4 address too); otherwise
   // IPv6-only. `answers_dhcp6` false: no DHCPv6 server on the link (the RA's Other flag
-  // stays set).
+  // stays set). `advertises` false: the router is silent until advertise().
   explicit twin6(bool v4, std::uint64_t seed = 1, sim::link_config link = {},
-                 std::initializer_list<ntp_role> roles = {}, bool answers_dhcp6 = true)
+                 std::initializer_list<ntp_role> roles = {}, bool answers_dhcp6 = true,
+                 bool advertises = true)
       : env(random::key{seed, 6}), sim(seed, link), router(sim.seg) {
     sim.add_host(1, v4);
     sim.add_host(2, v4);
@@ -93,7 +94,8 @@ struct twin6 {
     sim.ex.spawn(dns::testing::serve(*dns_socket, dns_pool, script, stop.token()));
     if (answers_dhcp6)
       sim.ex.spawn(hello_twin::dhcp6_server(sim.hosts[0]->net, on_prefix(1), dhcp6, stop.token()));
-    sim.ex.spawn(router.run(sim.ex, stop.token()));
+    if (advertises)
+      advertise();
     if (roles.size() != 0)
       servers.emplace(sim, script, 10, roles, stop.token(), 60, v4);
     env.stack = &sim.hosts[1]->net;
@@ -104,6 +106,8 @@ struct twin6 {
     started = vtr::platform::app_main();
     web::sim_host::current = nullptr;
   }
+  // Starts the router's advertisements.
+  void advertise() { sim.ex.spawn(router.run(sim.ex, stop.token())); }
   ~twin6() {
     stop.request_cancel();
     (void)sim.run_until([&] { return sim.ex.stats().live_tasks == 0; }, seconds(60));
@@ -293,6 +297,35 @@ TEST_CASE("hello-web IPv6 twin: mDNS answers vtr.local's AAAA with the SLAAC add
                                      "I mdns vtr.local probing", "I mdns vtr.local announcing",
                                      "I mdns vtr.local serving"}));
   CHECK(t.logged_lines("W mdns ").empty());
+}
+
+TEST_CASE("hello-web IPv6 twin: a SLAAC address that arrives after vtr.local is served is "
+          "probed and announced at once, and the status line shows no link-local address") {
+  twin6 t(false, 1, {}, {}, true, false); // the router silent until the name is served
+  REQUIRE(t.sim.run_until(
+      [&] { return t.env.mdns->announcements >= 2 && t.env.ipv6->address_count >= 1; },
+      seconds(10)));
+  (void)t.sim.run_until([] { return false; }, seconds(3)); // past the announcements
+  REQUIRE(!t.logged_lines("I mdns vtr.local serving").empty());
+  // A link-local address alone is no address for the status line.
+  std::array<char, 128> out{};
+  const std::string link_local(t.env.status_line(t.env.status_part, out));
+  CHECK(link_local.starts_with("vtr  no address  up "));
+  const auto probes = t.env.mdns->probes;
+  t.advertise();
+  REQUIRE(t.sim.run_until([&] { return t.slaac() != io::ipv6_address{}; }, seconds(10)));
+  // The watch saw it (within its period); the responder was told and probes within its
+  // initial delay, with no query or other packet to wake it.
+  const instant seen = t.sim.ex.now();
+  REQUIRE(t.sim.run_until([&] { return t.env.mdns->probes > probes; }, seconds(10)));
+  CHECK(t.sim.ex.now() - seen <= milliseconds(250));
+  REQUIRE(t.sim.run_until([&] { return t.env.mdns->announcements >= 4; }, seconds(10)));
+  const dns::result aaaa = t.resolve_mdns("vtr.local", dns::type_aaaa);
+  REQUIRE(aaaa.code == dns::status::ok);
+  bool has_slaac = false;
+  for (std::size_t i = 0; i < aaaa.count; ++i)
+    has_slaac |= aaaa.v6(i) == t.slaac();
+  CHECK(has_slaac);
 }
 
 TEST_CASE("hello-web IPv6 twin: on an IPv6-only link mDNS answers AAAA and has no A record") {
