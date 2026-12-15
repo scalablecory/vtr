@@ -203,6 +203,17 @@ still proven by a footprint gate.
               stratum (once known), offset and age. `hello_web_twin` (three cases),
               `hello_web_linux` and `hello_web_qemu` (the added and step lines, the
               status line read back from the screendump).
+              - [ ] The status line's offset is the last adjustment's size, so after the
+                    first step it reads "offset 314104570.269 s" (seen on kvm-x86_64,
+                    2026-12-15): it shows the clock's current offset (the selected
+                    sources' combined offset from `ntp::snapshot`, near zero after a
+                    step), and the step's size stays in the log line only.
+              - [ ] The UEFI hosts start the wall clock about ten years from real time
+                    (the first step is 314,104,570 s): seed it at boot from the
+                    firmware's RTC (UEFI `GetTime`, before ExitBootServices) so the
+                    first NTP adjustment is small, with the RTC's reading logged and
+                    `/now` still 503 until NTP sets the clock (an RTC is not a time
+                    source the demo trusts).
         - [x] mDNS events: `native_mdns` reports each responder state change ("vtr.local
               probing", "announcing", "serving"; a warning when a conflict renamed it).
               - [ ] Untested: no program passes both `web::mdns` and `web::event_log`
