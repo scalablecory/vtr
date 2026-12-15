@@ -658,8 +658,9 @@ still proven by a footprint gate.
       routes `/cert` to the host's `web::tls_identity_page` (decision 0108 item 32 lists
       `/cert`; a library handler like `web::time_status_page` keeps hello.cpp short).
       hello.cpp is 64 lines, 48 of code.
-      - [ ] Over "about 60 lines" by four (blank lines between functions and one
-        argument per line, the owner's layout); the owner's call whether that stands.
+      - [x] Over "about 60 lines" by four (blank lines between functions and one
+        argument per line, the owner's layout): the owner accepted 64 lines
+        (2026-12-15).
     - [x] The https/ and mdns/ programs, builds and gates are deleted. Their twins are
       `hello_web_twin`'s `sim/twin_https.cpp` (with IPv6: the leaf reissued on the same
       key for the SLAAC address, HTTPS/1.1 and HTTPS/2 over IPv6) and
