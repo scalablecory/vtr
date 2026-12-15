@@ -30,7 +30,8 @@ int hex_value(char c) {
   return -1;
 }
 
-// Parses a dotted quad into out[0..4).
+// Parses a dotted quad into out[0..4). Each part is read a digit at a time, not through
+// `charconv`: it ends at the next '.', has one to three digits and no leading zero.
 bool parse_ipv4(std::string_view s, std::byte* out) {
   for (int part = 0; part < 4; ++part) {
     if (part > 0) {

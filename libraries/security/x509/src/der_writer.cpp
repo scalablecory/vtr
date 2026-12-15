@@ -25,6 +25,7 @@ civil civil_from_days(std::int64_t z) noexcept {
   return {static_cast<std::int64_t>(yoe) + era * 400 + (m <= 2 ? 1 : 0), m, d};
 }
 
+// Two digits in place: the time's fields are fixed-width (RFC 5280 4.1.2.5).
 void two_digits(char* at, unsigned v) noexcept {
   at[0] = static_cast<char>('0' + v / 10);
   at[1] = static_cast<char>('0' + v % 10);
