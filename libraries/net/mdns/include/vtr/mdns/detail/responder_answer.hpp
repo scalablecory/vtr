@@ -523,17 +523,6 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::known_service(
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
-unsigned responder<Socket, Timers, Observer, Frames, MaxServices>::kinds_of(mask recs,
-                                                                            bool nsec) noexcept {
-  unsigned k = nsec && recs == 0 ? 1u << kind_nsec : 0u;
-  k |= (recs & a_bit) ? 1u << kind_a : 0u;
-  if constexpr (dual_stack)
-    k |= (recs & aaaa_bits) ? 1u << kind_aaaa : 0u;
-  return k;
-}
-
-template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
-          std::size_t MaxServices>
 void responder<Socket, Timers, Observer, Frames, MaxServices>::mark_multicast(
     unsigned fam, mask recs, bool nsec, const svc_plan& sp, time::instant now) noexcept {
   const unsigned k = kinds_of(recs, nsec);

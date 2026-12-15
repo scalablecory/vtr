@@ -462,7 +462,13 @@ private:
                          const dns::reader::record& rr) const noexcept;
 
   // The rate-limit kinds of the host part of an answer: its record types, or NSEC.
-  static unsigned kinds_of(mask recs, bool nsec) noexcept;
+  static unsigned kinds_of(mask recs, bool nsec) noexcept {
+    unsigned k = nsec && recs == 0 ? 1u << kind_nsec : 0u;
+    k |= (recs & a_bit) ? 1u << kind_a : 0u;
+    if constexpr (dual_stack)
+      k |= (recs & aaaa_bits) ? 1u << kind_aaaa : 0u;
+    return k;
+  }
   void mark_multicast(unsigned fam, mask recs, bool nsec, const svc_plan& sp,
                       time::instant now) noexcept;
   // Every record of the answer was multicast on `fam` within a quarter of its TTL.

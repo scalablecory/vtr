@@ -214,17 +214,6 @@ result<bool> server<P, Signer>::on_client_hello(const handshake_message& m) noex
 }
 
 template <tls_provider P, tls_signer Signer>
-void server<P, Signer>::retry_invariant(
-    std::span<const std::byte> body, std::array<std::byte, base::digest_max>& out) const noexcept {
-  suites::visit(this->suite_, [&](auto suite) {
-    typename decltype(suite)::hash h{};
-    client_hello_retry_invariant(body, [&](std::span<const std::byte> s) { h.update(s); });
-    const auto d = h.finish();
-    std::copy(d.begin(), d.end(), out.begin());
-  });
-}
-
-template <tls_provider P, tls_signer Signer>
 result<bool> server<P, Signer>::send_hello_retry(const client_hello& ch,
                                                  const handshake_message& m) noexcept {
   hello_retried_ = true;

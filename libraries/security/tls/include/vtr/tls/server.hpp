@@ -169,7 +169,14 @@ private:
   // The hash of what a second ClientHello must repeat of the first (4.1.2), under the
   // suite's hash, into `out`.
   void retry_invariant(std::span<const std::byte> body,
-                       std::array<std::byte, base::digest_max>& out) const noexcept;
+                       std::array<std::byte, base::digest_max>& out) const noexcept {
+    suites::visit(this->suite_, [&](auto suite) {
+      typename decltype(suite)::hash h{};
+      client_hello_retry_invariant(body, [&](std::span<const std::byte> s) { h.update(s); });
+      const auto d = h.finish();
+      std::copy(d.begin(), d.end(), out.begin());
+    });
+  }
 
   result<bool> send_hello_retry(const client_hello& ch, const handshake_message& m) noexcept;
 
