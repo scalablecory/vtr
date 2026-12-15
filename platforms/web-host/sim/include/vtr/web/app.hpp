@@ -14,7 +14,11 @@
 // in any order: web::https (<vtr/web/https.hpp>; its server's DRBG seeded from the
 // environment's seed, so a twin's handshakes are the same in every run), web::mdns
 // (<vtr/web/mdns.hpp>; the responder keyed from that seed, the address the stack's when
-// `run` is called) and web::test_services (<vtr/web/test_services.hpp>). Each is a part,
+// `run` is called), web::test_services (<vtr/web/test_services.hpp>), web::ntp
+// (<vtr/web/ntp.hpp>; the service's resolver at dns_server, keyed from the seed; its clock
+// the router's Date source, environment::clock) and web::event_log
+// (<vtr/web/log.hpp>; the host's events in a recording sink, environment::log, drained by
+// a task on the executor; every request through web_host::logged_handler). Each is a part,
 // `option_part<Option, Context>`, that the option's header defines
 // (<vtr/web_host/host_*.hpp>); a part may have `run(stop)`, spawned beside the server, and
 // the HTTPS part serves the table on both ports in place of http::serve.
@@ -35,6 +39,8 @@
 #include <vtr/web_host/application.hpp>
 #include <vtr/web_host/hosted_symbols.hpp>
 #include <vtr/web_host/options.hpp>
+#include <vtr/web_host/reported_resolver.hpp>
+#include <vtr/web_host/request_log.hpp>
 
 namespace vtr::platform {
 // The application file's entry, which calls web::run (the image platforms declare it in
@@ -52,14 +58,21 @@ namespace vtr::mdns {
 struct responder_stats; // <vtr/mdns/responder.hpp>
 } // namespace vtr::mdns
 
+namespace vtr::log {
+template <std::size_t N>
+class recording_sink; // <vtr/log/recording.hpp>
+} // namespace vtr::log
+
 namespace vtr::web {
 
 struct https; // <vtr/web/https.hpp>
 
 namespace sim_host {
 using resolver_type = dns::resolver<net::legacy::udp_socket_source, exec::executor, 4>;
-using connector_type =
-    dns::connector<resolver_type, net::legacy::tcp_stream_source, exec::executor>;
+using connector_type = dns::connector<web_host::reported_resolver<resolver_type>,
+                                      net::legacy::tcp_stream_source, exec::executor>;
+// Records the event log's recording sink keeps (web::event_log; env.log).
+inline constexpr std::size_t log_records = 256;
 } // namespace sim_host
 
 // What an application's handler names to fetch from another web server (fetch.hpp).
@@ -90,6 +103,9 @@ struct environment {
   // values) and the service's counters.
   const wall_clock* clock = nullptr;
   const web_host::ntp_events* ntp = nullptr;
+  // Set by run when the application asks for the event log: what the host logged, drained
+  // by its task on `ex` (the last log_records records).
+  const vtr::log::recording_sink<log_records>* log = nullptr;
 
   explicit environment(random::key resolver_seed) noexcept : seed(resolver_seed) {}
   environment(const environment&) = delete;
@@ -119,7 +135,8 @@ struct fetch_parts {
   explicit fetch_parts(environment& env)
       : sockets(net::udp_socket_source{env.stack}), streams(net::tcp_stream_source{env.stack}),
         resolver(sockets, *env.ex, resolver_pool, dns::config{.seed = env.seed}),
-        connector(resolver, streams, *env.ex), fetch(connector, *env.ex, client_pool) {
+        reported(resolver), connector(reported, streams, *env.ex),
+        fetch(connector, *env.ex, client_pool) {
     if (env.dns_server != io::ipv4_address{}) {
       const io::ipv4_endpoint server{env.dns_server, dns::server_port};
       resolver.set_servers(std::span(&server, 1));
@@ -130,6 +147,7 @@ struct fetch_parts {
   net::legacy::udp_socket_source sockets;
   net::legacy::tcp_stream_source streams;
   resolver_type resolver;
+  web_host::reported_resolver<resolver_type> reported; // the event log's DNS hook
   connector_type connector;
   fetcher fetch;
 };
@@ -168,6 +186,17 @@ class option_part;
 template <class Api, class Options, class... State>
 struct bundle;
 
+// The events type of the event-log part for `Option` over `Context` (void: no event log).
+template <class Option, class Context>
+struct events_of {
+  using type = typename option_part<Option, Context>::events_type;
+};
+// No event log: no events.
+template <class Context>
+struct events_of<void, Context> {
+  using type = void;
+};
+
 // The bundle with its options as a std::tuple of their types.
 template <class Api, class... Options, class... State>
 struct bundle<Api, std::tuple<Options...>, State...> {
@@ -175,13 +204,24 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   using application_type = web_host::application<Api, fetcher, clock_type, State...>;
   using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
   using context_type = part_context<Options...>;
+  using log_option = web_host::event_log_of<Options...>;
+  using events_type = typename events_of<log_option, context_type>::type;
+  using served_type = web_host::served_handler<typename application_type::router_type, events_type>;
   static constexpr bool secure = context_type::secure;
 
   template <class... Args>
   bundle(environment& env, std::tuple<const Options&...> options, Args&&... args)
       : parts(env), options_parts(context_of<Options>(env, options)...),
-        app(pointer(parts), clock(), std::forward<Args>(args)...) {
+        app(pointer(parts), clock(), std::forward<Args>(args)...), served(app.handler(), events()) {
     (void)options; // unused when there is no option
+  }
+
+  // The event log's events, or null without one.
+  events_type* events() noexcept {
+    if constexpr (std::is_void_v<log_option>)
+      return nullptr;
+    else
+      return &part<log_option>().events();
   }
 
   static fetcher* pointer(parts_type& built) noexcept {
@@ -214,6 +254,7 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   application_type app;
   http::server_config cfg = web_host::server_config();
   http::server_stats stats;
+  served_type served; // the router, or the router with each request logged
 };
 
 // The accept loop, owning its listener: the listener closes when the server stops.
@@ -250,10 +291,10 @@ int start(Bundle& built, environment& env) {
     if (!secure.listening())
       return 1;
     env.ex->spawn(secure.serve(std::move(*listener), built.conn_pool, built.resp_pool,
-                               built.app.handler(), built.cfg, built.stats));
+                               built.served.get(), built.cfg, built.stats));
   } else {
     env.ex->spawn(serve(std::move(*listener), *env.ex, built.conn_pool, built.resp_pool,
-                        built.app.handler(), built.cfg, built.stats, env.stop));
+                        built.served.get(), built.cfg, built.stats, env.stop));
   }
   return 0;
 }

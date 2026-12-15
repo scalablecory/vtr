@@ -70,8 +70,30 @@ struct boot_services {
   table_header hdr;
   void* fn[44];
   // Indices into fn (UEFI spec order after the header).
-  static constexpr int get_memory_map_i = 4, allocate_pool_i = 5, free_pool_i = 6,
-                       exit_boot_services_i = 26, stall_i = 28;
+  static constexpr int allocate_pages_i = 2, get_memory_map_i = 4, allocate_pool_i = 5,
+                       free_pool_i = 6, handle_protocol_i = 16, exit_boot_services_i = 26,
+                       stall_i = 28, locate_handle_buffer_i = 36;
+  // EFI_ALLOCATE_TYPE and EFI_LOCATE_SEARCH_TYPE values used.
+  static constexpr std::uint32_t allocate_address = 2, by_protocol = 2;
+
+  // `out_address` holds the address asked for (allocate_address) and receives the one
+  // given.
+  status allocate_pages(std::uint32_t type, memory_type memory, std::uint64_t pages,
+                        std::uint64_t* out_address) {
+    using f = status VTR_EFIAPI (*)(std::uint32_t, std::uint32_t, std::uint64_t, std::uint64_t*);
+    return reinterpret_cast<f>(fn[allocate_pages_i])(type, memory, pages, out_address);
+  }
+  status handle_protocol(void* handle, const guid* protocol, void** out) {
+    using f = status VTR_EFIAPI (*)(void*, const guid*, void**);
+    return reinterpret_cast<f>(fn[handle_protocol_i])(handle, protocol, out);
+  }
+  // The handles with `protocol`, in a pool buffer the caller frees.
+  status locate_handle_buffer(std::uint32_t search, const guid* protocol, std::uint64_t* out_count,
+                              void*** out_handles) {
+    using f = status VTR_EFIAPI (*)(std::uint32_t, const guid*, void*, std::uint64_t*, void***);
+    return reinterpret_cast<f>(fn[locate_handle_buffer_i])(search, protocol, nullptr, out_count,
+                                                           out_handles);
+  }
 
   status allocate_pool(memory_type type, std::uint64_t size, void** out) {
     using f = status VTR_EFIAPI (*)(std::uint32_t, std::uint64_t, void**);

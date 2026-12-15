@@ -9,6 +9,8 @@
 //   web::https{.credentials = ...}  <vtr/web/https.hpp>          the table on HTTPS too
 //   web::mdns("vtr")                <vtr/web/mdns.hpp>           mDNS for vtr.local, DNS-SD
 //   web::test_services{}            <vtr/web/test_services.hpp>  TCP discard and chargen
+//   web::event_log{}                <vtr/web/log.hpp>            the host's events logged
+//   web::ntp("pool.ntp.org")        <vtr/web/ntp.hpp>            the time from NTP
 //
 // An application includes an option's header only when it passes the option, and each
 // header brings in its host's part for it (<vtr/web_host/host_*.hpp>, one per host), so an
@@ -82,6 +84,28 @@ inline constexpr std::size_t count_option =
 template <class Option, class... Options>
 inline constexpr bool has_option = count_option<Option, Options...> != 0;
 
+// Whether `O` is an event-log option (web::event_log_at, <vtr/web_host/event_log.hpp>),
+// found by its `logs_events` flag so a host names no `log` type before an application
+// asks for the log.
+template <class O>
+concept event_log_option = requires { requires std::remove_cvref_t<O>::logs_events; };
+
+namespace detail {
+template <class... Options>
+struct first_event_log {
+  using type = void;
+};
+template <class O, class... Rest>
+struct first_event_log<O, Rest...> {
+  using type = std::conditional_t<event_log_option<O>, std::remove_cvref_t<O>,
+                                  typename first_event_log<Rest...>::type>;
+};
+} // namespace detail
+
+// The event-log option among `Options`, or void when there is none.
+template <class... Options>
+using event_log_of = typename detail::first_event_log<Options...>::type;
+
 // The options' needs, summed.
 template <class... Options>
 inline constexpr option_needs needs_of{
@@ -122,24 +146,6 @@ decltype(auto) call_split(F&& fn, std::index_sequence<O...>, std::index_sequence
 }
 
 } // namespace detail
-
-namespace detail {
-template <class Drop, class O>
-auto keep_unless(const O& option) noexcept {
-  if constexpr (std::is_same_v<O, Drop>)
-    return std::tuple<>{};
-  else
-    return std::tuple<const O&>(option);
-}
-} // namespace detail
-
-// `options` (split_options's tuple) without option `Drop`, in their order: for a host that
-// serves `Drop` apart from the rest (the Linux host's NTP part beside its server).
-template <class Drop, class... Options>
-auto without_option(std::tuple<const Options&...> options) noexcept {
-  (void)options; // unused when there is no option
-  return std::tuple_cat(detail::keep_unless<Drop>(std::get<const Options&>(options))...);
-}
 
 // Calls `fn(options, state...)`: `options` a std::tuple of const references to the
 // arguments that are host options, in their order, and `state` the others, forwarded as

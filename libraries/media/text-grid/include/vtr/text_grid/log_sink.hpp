@@ -1,0 +1,139 @@
+// The display's log sink (decision 0108, item 26): `log` records drawn as lines of a text
+// grid, and the task that paints the grid at most once per `paint_interval`.
+//
+// Each record is one log line, the same text and colours as the console's (vtr/log/
+// console.hpp): the time (UTC `HH:MM:SS.mmm` once set_utc_offset is given, uptime `+S.mmm`
+// before), the level's letter in its level colour (log::level_color), the category padded
+// to log::category_columns in the category's palette colour, and the message, in its
+// level's colour for a warning or an error and in attribute{} otherwise; everything else is
+// attribute{} (white on black). The palette indices are the console's SGR colours, so a
+// coloured console line and its display line show the same colours
+// (tools/test-runner/screen_text.py's console replay checks a screendump against the
+// serial log that way). Field texts are escaped as the console escapes them; what the font
+// lacks draws as U+FFFD (grid.hpp).
+//
+// The status line (row 0) is the host's: status(text) sets it in `status_attribute`.
+//
+// write and status only change cells (they run in the log's drain and the host's tasks);
+// paint() draws. `paint` (below) is the task that does: it sleeps until a write or a status
+// makes the grid dirty, or until the status is due (`status_period`, when it calls the
+// host's status source), paints, and then waits `paint_interval` before it paints again, so
+// a burst of records costs one paint per interval however many lines it holds.
+//
+// One core: the sink, its grid and the paint task run on one executor, and nothing here is
+// safe from an interrupt handler. The sink allocates nothing; it keeps a pointer to the
+// grid, which must outlive it.
+#pragma once
+
+#include <concepts>
+#include <optional>
+#include <string_view>
+#include <vtr/coro/task.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/timer.hpp>
+#include <vtr/log/console.hpp>
+#include <vtr/log/record.hpp>
+#include <vtr/text_grid/grid.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::text_grid {
+
+// The shortest time between two paints of the paint task.
+inline constexpr time::duration paint_interval = time::milliseconds(50);
+// How often the paint task asks its status source for the status line.
+inline constexpr time::duration status_period = time::seconds(1);
+// The status line's colours. Mirrored in tools/test-runner/screen_text.py (STATUS): change
+// both.
+inline constexpr attribute status_attribute{color::bright_white, color::blue};
+
+// How a log sink prints: as console_options without the colour choice (always coloured).
+struct log_sink_options {
+  time::instant uptime_origin{}; // the instant printed as +0.000
+};
+
+// A writing log sink (log::writing_sink) that draws each record on a grid (the header
+// comment).
+class log_sink {
+public:
+  // `screen` must outlive the sink.
+  log_sink(grid& screen, log_sink_options opts) noexcept : screen_(&screen), opts_(opts) {}
+  log_sink(const log_sink&) = delete;
+  log_sink& operator=(const log_sink&) = delete;
+
+  // Writes `rec` as a line (the header comment).
+  void write(const log::record& rec) noexcept;
+  // Sets the status line to `text` in status_attribute.
+  void status(std::string_view text) noexcept;
+
+  // From now on, lines show UTC (as console_sink::set_utc_offset).
+  void set_utc_offset(time::duration utc_minus_monotonic) noexcept { utc_ = utc_minus_monotonic; }
+  // Back to uptime.
+  void clear_utc_offset() noexcept { utc_.reset(); }
+
+  [[nodiscard]] grid& screen() noexcept { return *screen_; }
+  // Whether a paint would draw anything.
+  [[nodiscard]] bool dirty() const noexcept { return screen_->dirty(); }
+  // Draws the dirty rows (grid::paint).
+  void paint() noexcept { screen_->paint(); }
+  // While the paint task sleeps with nothing to paint, a write or a status requests
+  // cancellation of `src` (null: none). For the paint task only.
+  void set_waker(io::cancel_source* src) noexcept { waker_ = src; }
+
+private:
+  void wake() noexcept;
+
+  grid* screen_;
+  log_sink_options opts_;
+  std::optional<time::duration> utc_;  // set while a wall clock is known
+  io::cancel_source* waker_ = nullptr; // set by the paint task while it sleeps
+};
+
+// What the paint task asks for the status line: `refresh(sink, now)` calls sink.status
+// with the host's text (its address, uptime, counters). Called on the paint task's core.
+template <class S>
+concept status_source = requires(S& s, log_sink& sink, time::instant now) {
+  { s.refresh(sink, now) } noexcept;
+};
+
+namespace detail {
+// Registers the paint task's wake-up source with the sink for one sleep, and takes it back
+// however the sleep ends.
+class paint_waker {
+public:
+  paint_waker(log_sink& sink, io::cancel_source& src) noexcept : sink_(&sink) {
+    sink.set_waker(&src);
+  }
+  paint_waker(const paint_waker&) = delete;
+  paint_waker& operator=(const paint_waker&) = delete;
+  ~paint_waker() { sink_->set_waker(nullptr); }
+
+private:
+  log_sink* sink_;
+};
+} // namespace detail
+
+// The paint task (the header comment): until `stop`, paints `sink` when it is dirty, at
+// most once per paint_interval, and refreshes the status from `status` every
+// status_period (the first time at once). Run it as a detached task on the sink's core.
+// Frames: one.
+template <io::timer_service Timers, status_source Status>
+vtr::task<void> paint(log_sink& sink, Timers& timers, Status& status, io::cancel_token stop) {
+  time::instant status_due = timers.now();
+  while (!stop.requested()) {
+    if (!sink.dirty() && timers.now() < status_due) {
+      io::linked_cancel_source wake(stop);
+      const detail::paint_waker guard(sink, wake.source());
+      co_await io::pause_until(timers, status_due, wake.token());
+      continue;
+    }
+    const time::instant now = timers.now();
+    if (now >= status_due) {
+      status.refresh(sink, now);
+      status_due = now + status_period;
+    }
+    sink.paint();
+    co_await io::pause_until(timers, now + paint_interval, stop);
+  }
+}
+
+} // namespace vtr::text_grid

@@ -10,7 +10,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/uefi/gop.hpp>
 #include <vtr/x86_64/x86_64.hpp>
 
 namespace vtr::platform {
@@ -123,6 +125,14 @@ unsigned start_cores(unsigned n, core_main main) noexcept;
 // idle wait; stores before the call are visible to it then. Reaches the started cores
 // once start_cores has returned. False for a core not running or a line past msi_lines.
 bool interrupt_core(unsigned core, unsigned line) noexcept;
+
+// --- display (uefi-common's display.cpp: in an image that links vtr::platform-display) ------
+using x86_64::map_write_combining;
+// The firmware's framebuffer (hal/uefi gop.hpp), in the mode it chose, mapped
+// write-combining on the first call and described for text_grid; why there is none
+// otherwise (no GOP, PixelBltOnly, not_linked in an image without the display entry).
+// Call first on the boot core, before start_cores.
+std::expected<text_grid::framebuffer_view, uefi::display_absent> display() noexcept;
 
 // --- boot information ----------------------------------------------------------------------
 struct boot_info {

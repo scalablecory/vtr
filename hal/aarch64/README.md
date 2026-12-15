@@ -70,7 +70,9 @@ and the UART. Translation tables come from a fixed pool of 64 in `.bss`; RAM reg
 mapped write-back and no-execute up to `max_mapped_ram` (512 GiB), the image's text
 read-execute and rodata read-only, nothing at address 0. `map_mmio` maps device-nGnRE
 pages on demand and returns nullptr for an empty, wrapping or out-of-range request, a
-range overlapping RAM, or an exhausted pool. The switch from the firmware's tables happens
+range overlapping RAM, or an exhausted pool. `map_write_combining` (a framebuffer) maps
+Normal Non-cacheable pages (MAIR index 1) with the same refusals, and keeps pages already
+mapped that way; `page_non_cacheable` reports a page's type. The switch from the firmware's tables happens
 with the MMU briefly off, so no instruction is fetched under a half-written
 configuration. DMA is identity mapped; `identity_dma` assumes cache-coherent devices (true
 for QEMU's virtio; recorded for phase 15), and `noncoherent_dma` does the cache

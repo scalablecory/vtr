@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `map_write_combining` and `page_write_combining`: a range mapped write-combining
+  through PAT entry 4, for the display's framebuffer (decision 0108 item 28).
+
 - `interrupt_hook.hpp`: `VTR_X86_64_INTERRUPT_HOOK`, an image's own code on one IDT
   vector. The stubs call `vtr_isr_route`, a weak alias of `vtr_isr_dispatch`.
 

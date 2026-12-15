@@ -156,6 +156,10 @@ void load_idt() noexcept {
 // MMIO inside a GiB already mapped write-back.
 constexpr std::uint64_t pte_present = 1, pte_write = 2, pte_pwt = 8, pte_pcd = 16, pte_huge = 128,
                         pte_nx = 1ull << 63;
+// The PAT bit: bit 12 of a 1 GiB or 2 MiB entry, bit 7 of a 4 KiB one (Intel SDM 3
+// 4.5). With PCD and PWT clear it selects PAT entry 4, which map_write_combining sets to
+// write-combining; nothing else sets the bit.
+constexpr std::uint64_t pte_pat_huge = 1ull << 12, pte_pat_4k = 128;
 constexpr unsigned table_pool_size = 32;
 alignas(4096) std::uint64_t pml4[512];
 alignas(4096) std::uint64_t table_pool[table_pool_size][512];
@@ -195,6 +199,9 @@ std::uint64_t* split(std::uint64_t& e, std::uint64_t child) noexcept {
   const std::uint64_t base = e & ~((child << 9) - 1) & ((1ull << 52) - 1);
   // Another core may hold the huge translation in its TLB (no shootdown here).
   VTR_ASSERT(!other_cores_started);
+  // A 2 MiB page's PAT bit (12) is not carried into its 4 KiB pages: a write-combining
+  // page split later (map_mmio inside a framebuffer) becomes write-back, which the
+  // firmware's MTRRs still make uncached in an MMIO hole. Slower, never wrong.
   const std::uint64_t flags = (e & (0xfff | pte_nx) & ~pte_huge) | (child == 4096 ? 0 : pte_huge);
   for (std::uint64_t i = 0; i < 512; ++i)
     t[i] = (base + i * child) | flags;
@@ -552,6 +559,87 @@ bool page_uncached(std::uint64_t addr) noexcept {
   const auto* pt = reinterpret_cast<const std::uint64_t*>(e2 & ~0xfffull & ((1ull << 52) - 1));
   const std::uint64_t e1 = pt[(addr >> 12) & 511];
   return (e1 & detail::pte_present) && (e1 & detail::pte_pcd);
+}
+
+volatile void* map_write_combining(phys_addr at, std::uint64_t size) noexcept {
+  const std::uint64_t phys = at.value;
+  constexpr std::uint64_t limit = 256ull << 39;
+  const std::uint64_t end = phys + size;
+  if (size == 0 || end < phys || end > limit)
+    return nullptr;
+  // Tables this may take at most: a PDPT per 512 GiB not yet mapped, and per GiB a page
+  // directory (every GiB is split into 2 MiB pages) and a page table for each of the (at
+  // most two) 2 MiB pages the range covers only in part.
+  std::uint64_t worst = 0;
+  for (std::uint64_t i4 = phys >> 39; i4 <= (end - 1) >> 39; ++i4)
+    worst += (detail::pml4[i4] & detail::pte_present) ? 0 : 1;
+  for (std::uint64_t g = phys >> 30; g <= (end - 1) >> 30 && worst <= detail::table_pool_size;
+       ++g) {
+    const std::uint64_t lo = std::max(phys, g << 30), hi = std::min(end, (g + 1) << 30);
+    worst += 1 + ((lo & 0x1fffff) != 0 ? 1 : 0) + ((hi & 0x1fffff) != 0 ? 1 : 0);
+  }
+  if (worst > detail::table_pool_size - detail::tables_used)
+    return nullptr;
+  // Changes present pages and this core's PAT: only while no other core runs (a started
+  // core copies the boot core's PAT; there is no TLB shootdown).
+  VTR_ASSERT(!detail::other_cores_started);
+  // PAT entry 4 (PAT set, PCD and PWT clear) to write-combining (type 1). The power-on
+  // value there is write-back, which no mapping here selects, so no live mapping changes
+  // type.
+  constexpr std::uint32_t ia32_pat = 0x277;
+  const std::uint64_t pat = cpu::rdmsr(ia32_pat);
+  cpu::wrmsr(ia32_pat, (pat & ~(0xffull << 32)) | (0x01ull << 32));
+  for (std::uint64_t g = phys >> 30; g <= (end - 1) >> 30; ++g) {
+    std::uint64_t& e = detail::pdpt_for(g)[g & 511];
+    if (!(e & detail::pte_present))
+      detail::map_gib(g, false);
+    const std::uint64_t lo = std::max(phys, g << 30) & ~0xfffull;
+    const std::uint64_t hi = std::min(end, (g + 1) << 30);
+    std::uint64_t* pd = detail::split(e, 2ull << 20);
+    for (std::uint64_t a = lo; a < hi;) {
+      std::uint64_t& big = pd[(a >> 21) & 511];
+      if ((a & 0x1fffff) == 0 && hi - a >= (2ull << 20) && (big & detail::pte_huge)) {
+        big = (big & ~(detail::pte_pcd | detail::pte_pwt)) | detail::pte_pat_huge;
+        asm volatile("invlpg (%0)" ::"r"(a) : "memory");
+        a += 2ull << 20;
+        continue;
+      }
+      std::uint64_t& p = detail::entry_4k(a);
+      if (!(p & detail::pte_present))
+        p = a | detail::pte_present | detail::pte_write | detail::pte_nx;
+      p = (p & ~(detail::pte_pcd | detail::pte_pwt)) | detail::pte_pat_4k;
+      asm volatile("invlpg (%0)" ::"r"(a) : "memory");
+      a += 4096;
+    }
+  }
+  // The caches hold no line of the range as another type: it was write-back only where
+  // the MTRRs make it uncached, which caches nothing.
+  return reinterpret_cast<volatile void*>(phys);
+}
+
+bool page_write_combining(std::uint64_t addr) noexcept {
+  const std::uint64_t e4 = detail::pml4[(addr >> 39) & 511];
+  if (!(e4 & detail::pte_present))
+    return false;
+  const auto* pdpt = reinterpret_cast<const std::uint64_t*>(e4 & ~0xfffull & ((1ull << 52) - 1));
+  const std::uint64_t e3 = pdpt[(addr >> 30) & 511];
+  if (!(e3 & detail::pte_present) || (e3 & detail::pte_huge))
+    return false;
+  const auto* pd = reinterpret_cast<const std::uint64_t*>(e3 & ~0xfffull & ((1ull << 52) - 1));
+  const std::uint64_t e2 = pd[(addr >> 21) & 511];
+  const std::uint64_t pat_index = 4;
+  const auto type = [](std::uint64_t entry, std::uint64_t pat_bit) {
+    return ((entry & pat_bit) ? 4u : 0u) | ((entry & detail::pte_pcd) ? 2u : 0u) |
+           ((entry & detail::pte_pwt) ? 1u : 0u);
+  };
+  if (!(e2 & detail::pte_present))
+    return false;
+  if (e2 & detail::pte_huge)
+    return type(e2, detail::pte_pat_huge) == pat_index && ((cpu::rdmsr(0x277) >> 32) & 0x7) == 1;
+  const auto* pt = reinterpret_cast<const std::uint64_t*>(e2 & ~0xfffull & ((1ull << 52) - 1));
+  const std::uint64_t e1 = pt[(addr >> 12) & 511];
+  return (e1 & detail::pte_present) && type(e1, detail::pte_pat_4k) == pat_index &&
+         ((cpu::rdmsr(0x277) >> 32) & 0x7) == 1;
 }
 
 std::uint32_t port_config_access::read32(pci::address a, std::uint16_t off) noexcept {

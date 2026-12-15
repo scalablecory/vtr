@@ -50,10 +50,18 @@ architectures use the system QEMU on `PATH`.
 | `--input TEXT`, `--input-after RE` | text typed into the console (backslash escapes), once the output matches RE |
 | `--monitor` | the QEMU monitor multiplexed on the console (`\x01c` switches) |
 | `--screendump-after RE`, `--pixel X,Y,RRGGBB` | save the display once RE matches, then check pixels |
+| `--screen-text` | with `--screendump-after`: the whole screendump must equal `screen_text.py`'s rendering of the serial log's `screen:` lines (a text_grid screen) |
+| `--save-screen PNG` | with `--screendump-after`: keep the screendump as a PNG; `$VTR_SAVE_SCREEN_DIR` keeps every one, named for the image and its devices |
+| `--no-vga` | x86-64 with no display device (`-vga none`) |
 | `--no-semihosting` | the guest ends the run by reset or power-off |
 | `--halts` | `riscv32` without semihosting: pass when every `--expect` appears and the output then stops |
 | `--serve` | serve mode (`tools/run.py`): no timeout, no expected status and no checks; prints the first `--forward`'s URL once GET / answers there with any status, and runs until the guest stops (0 if with status 33) or Ctrl-C (0). QEMU runs in its own process group, so Ctrl-C reaches only `qemu_run.py`, which kills it; it gets SIGTERM if `qemu_run.py` dies first |
 | `--forward HOST:GUEST` | QEMU's user-mode network (slirp) as `n0`, host loopback TCP port HOST forwarded to guest port GUEST (repeatable; not with `--netdev`). Slirp's DHCP server leases the guest 10.0.2.15; mDNS does not cross it |
+
+`screen_text.py --console [--status REGEX]` checks a host's event log
+(`text_grid::log_sink`) instead of `screen:` lines: the console's SGR-coloured log lines
+are the replay, and the status line is read back from the screendump and matched
+(`hello_web_qemu` calls its `check` this way).
 
 **As a module.** The Python drivers of the network tests (`examples/web-app/tests/m1_test.py`,
 `interop_test.py`, the multiqueue and storage tests, `tools/netns/m1_lab.py`) import it:

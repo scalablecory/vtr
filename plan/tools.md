@@ -765,3 +765,28 @@ spaces). Ticked items stay as the record.
       - code, later: split `tools/plan/move.py` into find and move, and let
         `indexes.plan_citations` take in-memory texts so a move's state check drops
         from about 4 s to under 1 s.
+- [ ] From the 12g log self-review (2026-12-15):
+      - a `vtr_compile_fail_test` helper in `cmake/vtr.cmake` that gives a
+        must-not-compile test its build-target label and include directories (the
+        unlabeled `log_refused_*` made `check.py test` build 838 steps), and
+        `check.py test` naming the unlabeled tests that force a whole-tree build;
+      - `check.py gate NAME --only STEP`, to rerun only the steps that failed;
+      - code, when multicore images use `log`: the drain's 50 ms `remote_poll` becomes a
+        cross-core wake (decision 0093).
+- [ ] From the 12g display self-review (2026-12-15):
+      - `qemu_run.py --firmware` (choose the firmware build), `screen_text.py --crop`;
+      - `check.py list --tests DIR`, including the test names a `foreach` generates;
+      - `ci.sh` with no arguments prints its usage instead of starting a run;
+      - footprint-gate tests carry `build-target:` labels (with the 12g log entry's
+        compile-fail helper);
+      - code: `%.*s` precision in the hal console formatter; a small shared
+        framebuffer-view header so `uefi` stops depending on `text-grid` for two view
+        types (before a second framebuffer source exists); a test that
+        `screen_text.py`'s palette copy matches `pixel.hpp`'s table.
+- [ ] From the 12g event-log self-review (2026-12-15):
+      - `mutate.py` takes a lock file and refuses a second run in the same tree (two
+        runs collided: one restored the other's live mutant and it crashed);
+      - `footprint.py diff --base` takes several targets from one build of main;
+      - `check.py test --show REGEX` prints matching lines from a passing test's log;
+      - the QMP screendump and "wait for the console to go quiet" code move from
+        `examples/hello-web/tests/hello_qemu_test.py` into `qemu_run.py`.

@@ -46,6 +46,50 @@ constexpr std::uint8_t level_color(level lvl) noexcept {
   return colors[static_cast<std::uint8_t>(lvl) % 5];
 }
 
+// `value`'s last `count` (at most 3) decimal digits, zero-padded.
+template <text_out O>
+void write_digits(O& out, std::uint64_t value, std::size_t count) noexcept {
+  char digits[3];
+  for (std::size_t k = count; k > 0; --k) {
+    digits[k - 1] = static_cast<char>('0' + value % 10);
+    value /= 10;
+  }
+  out.write(std::string_view(digits, count));
+}
+
+// A line's time as the console prints it (the header comment): UTC `HH:MM:SS.mmm` when
+// `utc_minus_monotonic` is set (an instant before 1970 is taken as 00:00:00.000), else the
+// uptime `+S.mmm` since `uptime_origin` (`-S.mmm` before it). The display's sink
+// (text_grid::log_sink) prints the same.
+template <text_out O>
+void write_timestamp(O& out, time::instant at, time::instant uptime_origin,
+                     const std::optional<time::duration>& utc_minus_monotonic) noexcept {
+  if (utc_minus_monotonic) {
+    const time::instant utc = at + *utc_minus_monotonic;
+    const std::uint64_t ms = utc.ns > 0 ? static_cast<std::uint64_t>(utc.ns) / 1'000'000 : 0;
+    const std::uint64_t day_ms = ms % 86'400'000;
+    write_digits(out, day_ms / 3'600'000, 2);
+    out.write(":");
+    write_digits(out, day_ms / 60'000 % 60, 2);
+    out.write(":");
+    write_digits(out, day_ms / 1000 % 60, 2);
+    out.write(".");
+    write_digits(out, day_ms % 1000, 3);
+    return;
+  }
+  const time::duration up = at - uptime_origin;
+  out.write(up.ns < 0 ? "-" : "+");
+  const std::uint64_t mag =
+      up.ns < 0 ? 0 - static_cast<std::uint64_t>(up.ns) : static_cast<std::uint64_t>(up.ns);
+  const std::uint64_t ms = mag / 1'000'000;
+  write_unsigned(out, ms / 1000);
+  out.write(".");
+  write_digits(out, ms % 1000, 3);
+}
+
+// Columns the console and the display pad a category's name to.
+inline constexpr std::size_t category_columns = 4;
+
 // A writing sink that prints each record as a line on `Out` (the header comment).
 template <text_out Out>
 class console_sink {
@@ -99,9 +143,6 @@ private:
   };
 
   void sgr(line& ln, unsigned code) const noexcept;
-  void write_time(line& ln, time::instant at) const noexcept;
-  // `value`'s last `count` decimal digits, zero-padded.
-  static void write_digits(line& ln, std::uint64_t value, std::size_t count) noexcept;
 
   Out out_;
   console_options opts_;
@@ -118,45 +159,9 @@ void console_sink<Out>::sgr(line& ln, unsigned code) const noexcept {
 }
 
 template <text_out Out>
-void console_sink<Out>::write_digits(line& ln, std::uint64_t value, std::size_t count) noexcept {
-  char digits[3];
-  for (std::size_t k = count; k > 0; --k) {
-    digits[k - 1] = static_cast<char>('0' + value % 10);
-    value /= 10;
-  }
-  ln.write(std::string_view(digits, count));
-}
-
-template <text_out Out>
-void console_sink<Out>::write_time(line& ln, time::instant at) const noexcept {
-  if (utc_) {
-    // Milliseconds of the UTC day; an instant before 1970 is taken as 00:00:00.000.
-    const time::instant utc = at + *utc_;
-    const std::uint64_t ms = utc.ns > 0 ? static_cast<std::uint64_t>(utc.ns) / 1'000'000 : 0;
-    const std::uint64_t day_ms = ms % 86'400'000;
-    write_digits(ln, day_ms / 3'600'000, 2);
-    ln.write(":");
-    write_digits(ln, day_ms / 60'000 % 60, 2);
-    ln.write(":");
-    write_digits(ln, day_ms / 1000 % 60, 2);
-    ln.write(".");
-    write_digits(ln, day_ms % 1000, 3);
-    return;
-  }
-  const time::duration up = at - opts_.uptime_origin;
-  ln.write(up.ns < 0 ? "-" : "+");
-  const std::uint64_t mag =
-      up.ns < 0 ? 0 - static_cast<std::uint64_t>(up.ns) : static_cast<std::uint64_t>(up.ns);
-  const std::uint64_t ms = mag / 1'000'000;
-  write_unsigned(ln, ms / 1000);
-  ln.write(".");
-  write_digits(ln, ms % 1000, 3);
-}
-
-template <text_out Out>
 void console_sink<Out>::write(const record& rec) noexcept {
   line ln(out_);
-  write_time(ln, rec.at);
+  write_timestamp(ln, rec.at, opts_.uptime_origin, utc_);
   ln.write(" ");
   sgr(ln, sgr_foreground(level_color(rec.lvl())));
   const char letter = level_letter(rec.lvl());
@@ -167,7 +172,7 @@ void console_sink<Out>::write(const record& rec) noexcept {
   const std::string_view name = rec.cat().text();
   ln.write(name);
   sgr(ln, 0);
-  for (std::size_t pad = name.size(); pad < 4; ++pad)
+  for (std::size_t pad = name.size(); pad < category_columns; ++pad)
     ln.write(" ");
   ln.write(" ");
   const bool loud = rec.lvl() >= level::warning;

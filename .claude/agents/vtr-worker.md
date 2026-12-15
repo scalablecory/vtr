@@ -53,8 +53,15 @@ after it) is the `merge-worker` skill.
 - Build linux-clang as well as linux-gcc (`tools/check.py build -p linux-clang`).
   linux-clang, linux-asan and linux-tsan compile with clang-20 under -Werror, and catch
   what gcc does not.
-- `gate` and `lint --fix` rewrite files: don't run them while `mutate.py` or a build of
-  the same tree is running.
+- `gate` and `lint --fix` rewrite files: don't run them, or edit any source, while
+  `mutate.py` or a build, test or gate of the same tree is running. Never run two
+  `mutate.py` at once in one tree: the second restores the first's live mutant as a
+  leftover and the first crashes. A test's expected output is written from the
+  formatter's code, not from memory.
+- On a QEMU item, boot a small probe image on every architecture first, before writing
+  the feature: harness and firmware problems show in the first hour, not the last.
+- The first time you cite a decision record in a new place, extend its Governs line in
+  the same commit (`decisions.py check` in `ci.sh deps` refuses otherwise).
 - Scratch files go in a subdirectory of the scratchpad named for your task; other
   sessions may share the scratchpad. Write its literal path in a shell redirect: the
   shell-edit hook refuses a `$VAR/...` target even when the variable names the scratchpad.

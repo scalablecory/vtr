@@ -199,8 +199,10 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
     if arch == 'riscv32':
         return qemu_command_riscv32(image, smp, semihosting)
     if arch == 'aarch64':
-        return qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp, queues) + \
-            drive_args(drives, nvme_drives)
+        cmd = qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp, queues)
+        for d in devices:
+            cmd += ['-device', d]
+        return cmd + drive_args(drives, nvme_drives)
     # cpu 'host' runs under KVM; 'max' runs QEMU's TCG emulator with every feature it models
     # (RDSEED, for instance, which some hosts lack). TCG is much slower.
     accel = 'kvm' if cpu == 'host' else 'tcg'
@@ -297,7 +299,7 @@ class Guest:
     def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64',
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
                  serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
-                 sd_mib=0, monitor=False, blockdevs=(), own_group=False):
+                 sd_mib=0, monitor=False, blockdevs=(), own_group=False, no_vga=False):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         sd_card = None
         if sd_mib:
@@ -315,6 +317,8 @@ class Guest:
                            nvme_drives=nvme_drives, sd_card=sd_card)
         for b in blockdevs:
             cmd += ['-blockdev', b]
+        if no_vga:
+            cmd += ['-vga', 'none']
         if monitor:
             # The console multiplexed with QEMU's monitor: input Ctrl-A c switches between
             # them (the monitor's replies land in the output too).
@@ -472,6 +476,43 @@ def check_pixels(path, pixels):
     return ok
 
 
+def screen_text_module():
+    """tools/test-runner/screen_text.py, imported by path (its directory need not be on
+    sys.path, as when a test imports this file)."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'screen_text.py')
+    spec = importlib.util.spec_from_file_location('vtr_screen_text', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def screen_text_matches(serial, ppm):
+    """Whether the screendump is the text grid the serial log's `screen:` lines draw."""
+    try:
+        return screen_text_module().check(serial, ppm, out=lambda s: print('qemu_run: ' + s))
+    except (OSError, ValueError, IndexError) as e:
+        print('qemu_run: no screendump: %s' % e)
+        return False
+
+
+def save_screen(ppm, args):
+    """Keeps the screendump as a PNG where --save-screen or $VTR_SAVE_SCREEN_DIR says."""
+    targets = [args.save_screen] if args.save_screen else []
+    if os.environ.get('VTR_SAVE_SCREEN_DIR'):
+        # The image and its devices: one image shown at two sizes makes two files.
+        parts = [os.path.splitext(os.path.basename(args.image))[0]] + list(args.device)
+        name = re.sub(r'[^A-Za-z0-9_.=-]+', '_', '_'.join(parts)) + '.png'
+        targets.append(os.path.join(os.environ['VTR_SAVE_SCREEN_DIR'], name))
+    if not targets or not os.path.exists(ppm):
+        return
+    st = screen_text_module()
+    w, h, rgb = st.read_ppm(ppm)
+    for t in targets:
+        st.write_png(t, w, h, rgb)
+        print('qemu_run: screendump saved as %s' % t)
+
+
 def arg_parser():
     ap = argparse.ArgumentParser()
     ap.add_argument('--image', required=True)
@@ -520,6 +561,14 @@ def arg_parser():
                          '--pixel checks read that picture')
     ap.add_argument('--pixel', action='append', default=[], metavar='X,Y,RRGGBB',
                     help='with --screendump-after: the colour the display has at X,Y')
+    ap.add_argument('--screen-text', action='store_true',
+                    help='with --screendump-after: the whole screendump must be the text grid '
+                         'the serial log\'s `screen:` lines draw (screen_text.py)')
+    ap.add_argument('--save-screen', metavar='PNG',
+                    help='with --screendump-after: keep the screendump as this PNG (also '
+                         '$VTR_SAVE_SCREEN_DIR/<image name>.png when that is set)')
+    ap.add_argument('--no-vga', action='store_true',
+                    help='x86-64: no display device at all (-vga none)')
     ap.add_argument('--serve', action='store_true',
                     help='run until the guest stops or Ctrl-C, with no timeout and no expected '
                          'status; prints the first --forward\'s URL once it answers HTTP')
@@ -542,6 +591,10 @@ def main(argv=None):
         ap.error('--serve checks nothing: not with --expect, --forbid, --halts or '
                  '--screendump-after')
     input_text = args.input.encode().decode('unicode_escape') if args.input else None
+    if (args.screen_text or args.save_screen) and not args.screendump_after:
+        ap.error('--screen-text and --save-screen read the --screendump-after picture')
+    if args.no_vga and args.arch != 'x86_64':
+        ap.error('--no-vga is for x86-64 (the other machines have no default display)')
     if args.screendump_after:
         if input_text:
             ap.error('--screendump-after types its own input')
@@ -555,7 +608,8 @@ def main(argv=None):
               queues=args.queues, semihosting=not (args.halts or args.no_semihosting),
               machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial,
               input_text=input_text, input_after=args.input_after, sd_mib=args.sd_pattern,
-              monitor=args.monitor, blockdevs=args.blockdev, own_group=args.serve)
+              monitor=args.monitor, blockdevs=args.blockdev, own_group=args.serve,
+              no_vga=args.no_vga)
     try:
         if args.serve:
             return serve(g, args.forward)
@@ -580,7 +634,11 @@ def main(argv=None):
                 print('qemu_run: forbidden output: %r matched %r' % (f, m.group(0)[:200]))
                 ok = False
         if args.screendump_after:
-            ok = check_pixels(os.path.join(g.tmp, 'screen.ppm'), args.pixel) and ok
+            ppm = os.path.join(g.tmp, 'screen.ppm')
+            ok = check_pixels(ppm, args.pixel) and ok
+            if args.screen_text:
+                ok = screen_text_matches(g.output, ppm) and ok
+            save_screen(ppm, args)
         return 0 if ok else 1
     finally:
         g.kill()

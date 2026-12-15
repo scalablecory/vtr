@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `map_write_combining` and `page_non_cacheable`: a range mapped Normal Non-cacheable,
+  for the display's framebuffer (decision 0108 item 28).
+
 - `interrupt_hook.hpp`: `VTR_AARCH64_INTERRUPT_HOOK`, an image's own code on one
   exception vector. The vectors call `vtr_a64_route`, a weak alias of `vtr_a64_exception`.
 

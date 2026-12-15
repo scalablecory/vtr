@@ -1,7 +1,8 @@
 // The Linux host's part for web::ntp (decision 0108 items 8 to 12), which <vtr/web/ntp.hpp>
 // includes: the common NTP service (<vtr/web_host/ntp_service.hpp>) on kernel UDP sockets
 // over the ring, resolving the pool's name through a resolver of its own at the name
-// servers of /etc/resolv.conf, both keyed from getrandom(2). It disciplines its own clock,
+// servers of /etc/resolv.conf, both keyed from getrandom(2), each answer reported to the
+// event log's DNS hook (reported_resolver.hpp). It disciplines its own clock,
 // web::wall_clock, over the executor's monotonic clock, and never sets the system's: the
 // realtime clock is left alone, and the NTP clock is the router's Date source.
 #pragma once
@@ -15,6 +16,7 @@
 #include <vtr/web/app.hpp>
 #include <vtr/web_host/ntp_option.hpp>
 #include <vtr/web_host/ntp_service.hpp>
+#include <vtr/web_host/reported_resolver.hpp>
 
 namespace vtr::web::linux_host {
 
@@ -22,15 +24,16 @@ namespace vtr::web::linux_host {
 // executor, before the application whose router refers to its clock.
 class ntp_part {
 public:
-  using service_type =
-      web_host::ntp_service<uring::legacy::udp_socket_source, exec::executor, resolver_type>;
+  using service_type = web_host::ntp_service<uring::legacy::udp_socket_source, exec::executor,
+                                             web_host::reported_resolver<resolver_type>>;
 
   // `ring`, `ex` and the option among `options` must outlive this.
   template <class... Options>
   ntp_part(uring::ring& ring, exec::executor& ex, std::tuple<const Options&...> options)
       : sockets_(uring::udp_socket_source{&ring}),
         resolver_(sockets_, ex, resolver_pool_, dns::config{.seed = new_key()}),
-        service_(sockets_, ex, resolver_, std::get<const web::ntp&>(options), new_key()) {
+        reported_(resolver_),
+        service_(sockets_, ex, reported_, std::get<const web::ntp&>(options), new_key()) {
     io::ipv4_address found[3];
     io::ipv4_endpoint servers[3];
     const std::size_t count = system_name_servers(found);
@@ -54,7 +57,8 @@ private:
   fixed_buffer_pool<2048, 4> resolver_pool_;
   uring::legacy::udp_socket_source sockets_;
   resolver_type resolver_;
-  service_type service_; // after the resolver it refers to
+  web_host::reported_resolver<resolver_type> reported_; // the event log's DNS hook
+  service_type service_;                                // after the resolver it refers to
 };
 
 // The part for web::ntp's clock.

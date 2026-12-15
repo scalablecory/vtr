@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `display()` and `vtr::platform-display` (decision 0108 item 28): the firmware's GOP
+  framebuffer, found before ExitBootServices by the opt-in entry
+  `vtr_display_efi_main`, mapped write-combining, described for `text_grid`. An image
+  that does not link the opt-in is unchanged (`display_footprint_absent`).
 - `pci_bridge()`: the identity host bridge, for `virtio::pci_transport::probe` (decision
   0039); `map_mmio` takes a `phys_addr`.
 - Several cores (decision 0037): `cores`, `this_core`, `this_core_id`,

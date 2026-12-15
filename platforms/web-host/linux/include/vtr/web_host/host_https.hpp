@@ -20,9 +20,10 @@ namespace linux_host {
 // HTTP and HTTPS: the second listener, then both accept loops with the signal watcher.
 class secure_server {
 public:
-  // The option (its credentials) must outlive the server.
-  explicit secure_server(std::tuple<const https&> options) noexcept
-      : secure_(&std::get<0>(options)) {}
+  // The https option (its credentials) must outlive the server; the others are the run's.
+  template <class... Options>
+  explicit secure_server(std::tuple<const Options&...> options) noexcept
+      : secure_(&std::get<const https&>(options)) {}
 
   // Listens on the HTTPS port and builds the TLS server (a panic when getrandom fails or
   // the key is not the leaf's); false when the port cannot be listened on.
@@ -61,9 +62,9 @@ private:
   web_host::https_server<uring::legacy::tcp_listener>* server_ = nullptr;
 };
 
-// web::https alone: the secure server.
+// web::https: the secure server.
 template <>
-struct server_for<https> {
+struct server_for<true> {
   using type = secure_server;
 };
 

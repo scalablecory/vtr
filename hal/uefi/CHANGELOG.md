@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `gop.hpp`: the Graphics Output Protocol's framebuffer, found before ExitBootServices,
+  described for `text_grid` (decision 0108 item 28). The component now depends on
+  `text-grid` for the description's types. Boot services: AllocatePages,
+  HandleProtocol, LocateHandleBuffer.
 - Every EFI_MEMORY_TYPE is named. RAM (`ram_type`) is loader, boot-services,
   conventional and ACPI memory only: unusable (8), persistent (14) and unaccepted (15)
   memory no longer raise `ram_end`. `firmware_type` names the ranges the image maps

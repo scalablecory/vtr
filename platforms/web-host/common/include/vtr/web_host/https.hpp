@@ -42,6 +42,7 @@
 #include <vtr/tls_stream/stream.hpp>
 #include <vtr/web_host/limits.hpp>
 #include <vtr/web_host/options.hpp>
+#include <vtr/web_host/reports.hpp>
 #include <vtr/x509/certificate.hpp>
 #include <vtr/x509/hostname.hpp>
 

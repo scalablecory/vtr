@@ -1,0 +1,298 @@
+"""tools/test-runner/screen_text.py: the host's model of a text_grid screen, its rendering
+and its comparison with a screendump. Mutations: tools/tests/screen_text_mutations.json."""
+import importlib.util
+from pathlib import Path
+import re
+import struct
+import tempfile
+import unittest
+import zlib
+
+_PATH = Path(__file__).resolve().parents[1] / 'test-runner' / 'screen_text.py'
+_SPEC = importlib.util.spec_from_file_location('vtr_screen_text', _PATH)
+st = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(st)
+
+FONT = st.load_font()
+WHITE_ON_BLACK = (7, 0)
+
+
+def text(grid):
+    """The grid's cells as strings, a row each."""
+    return [''.join(chr(cp) for cp, _, _ in row) for row in grid.cells()]
+
+
+def ppm(width, height, rgb):
+    return b'P6\n# a comment\n%d %d\n255\n' % (width, height) + rgb
+
+
+class LayoutTest(unittest.TestCase):
+    def test_scale_one_below_1280x720(self):
+        self.assertEqual(st.layout(1024, 768), (1, 128, 48))
+
+    def test_scale_is_the_smaller_ratio(self):
+        self.assertEqual(st.layout(2560, 1440), (2, 160, 45))
+        self.assertEqual(st.layout(3840, 1440), (2, 240, 45))
+
+    def test_too_small_has_no_grid(self):
+        self.assertIsNone(st.layout(63, 32))
+        self.assertIsNone(st.layout(64, 31))
+        self.assertEqual(st.layout(64, 32), (1, 8, 2))
+
+
+class GridTest(unittest.TestCase):
+    def test_write_and_end(self):
+        g = st.Grid(10, 4, FONT)
+        g.write('ab', WHITE_ON_BLACK)
+        g.write('c', (1, 0))
+        g.end()
+        g.write('d', WHITE_ON_BLACK)
+        self.assertEqual(text(g), [' ' * 10, 'abc' + ' ' * 7, 'd' + ' ' * 9, ' ' * 10])
+        self.assertEqual(g.cells()[1][2], (ord('c'), 1, 0))
+
+    def test_wraps_with_the_indent(self):
+        g = st.Grid(8, 4, FONT)
+        g.write('0123456789', WHITE_ON_BLACK)
+        self.assertEqual(text(g)[1:3], ['01234567', '  89    '])
+
+    def test_writing_exactly_a_row_does_not_wrap(self):
+        g = st.Grid(8, 4, FONT)
+        g.write('01234567', WHITE_ON_BLACK)
+        g.end()
+        g.write('x', WHITE_ON_BLACK)
+        self.assertEqual(text(g)[1:3], ['01234567', 'x       '])
+
+    def test_scrolls_the_oldest_row_out(self):
+        g = st.Grid(8, 3, FONT)
+        for word in ('one', 'two', 'three'):
+            g.write(word, WHITE_ON_BLACK)
+            g.end()
+        self.assertEqual(text(g)[1:], ['two     ', 'three   '])
+
+    def test_an_empty_line_is_a_row(self):
+        g = st.Grid(8, 4, FONT)
+        g.end()
+        g.write('a', WHITE_ON_BLACK)
+        self.assertEqual(text(g)[1:3], [' ' * 8, 'a' + ' ' * 7])
+
+    def test_newline_in_write_ends_the_line(self):
+        g = st.Grid(8, 4, FONT)
+        g.write('a\nb', WHITE_ON_BLACK)
+        self.assertEqual(text(g)[1:3], ['a' + ' ' * 7, 'b' + ' ' * 7])
+
+    def test_tab_is_a_space_and_controls_and_unknowns_are_replaced(self):
+        g = st.Grid(8, 4, FONT)
+        g.write('a\tb\x01一', WHITE_ON_BLACK)
+        self.assertEqual(text(g)[1][:5], 'a b��')
+
+    def test_status_truncates_and_pads_in_its_colours(self):
+        g = st.Grid(8, 4, FONT)
+        g.status('status line', (15, 4))
+        self.assertEqual(text(g)[0], 'status l')
+        g.status('up', (15, 4))
+        self.assertEqual(g.cells()[0][7], (0x20, 15, 4))
+        self.assertEqual(text(g)[0], 'up      ')
+
+
+class ReplayTest(unittest.TestCase):
+    def test_reads_only_screen_lines(self):
+        g = st.Grid(16, 4, FONT)
+        n = st.replay('boot\r\nscreen: status 15 4 hello\nscreen: write 2 0 x y\n'
+                      'noise screen: end\nscreen: end\r\nscreen: write 1 0 z\n', g)
+        self.assertEqual(n, 4)
+        self.assertEqual(text(g)[0].rstrip(), 'hello')
+        self.assertEqual(text(g)[1:3], ['x y' + ' ' * 13, 'z' + ' ' * 15])
+        self.assertEqual(g.cells()[1][0], (ord('x'), 2, 0))
+        self.assertEqual(g.cells()[0][0], (ord('h'), 15, 4))
+
+
+class ConsoleReplayTest(unittest.TestCase):
+    def test_sgr_codes_select_the_palette(self):
+        self.assertEqual(st.sgr_attribute(0), st.DEFAULT)
+        self.assertEqual(st.sgr_attribute(32), (2, 0))
+        self.assertEqual(st.sgr_attribute(37), (7, 0))
+        self.assertEqual(st.sgr_attribute(91), (9, 0))
+        self.assertEqual(st.sgr_attribute(97), (15, 0))
+        self.assertEqual(st.sgr_attribute(38), st.DEFAULT)
+
+    def test_draws_log_lines_in_their_colours(self):
+        g = st.Grid(40, 4, FONT)
+        n = st.replay_console(
+            'boot noise\r\n'
+            '+1.500 \x1b[37mI\x1b[0m \x1b[32mdhcp\x1b[0m bound\r\n'
+            'ready: x\n'
+            '12:00:01.250 \x1b[91mE\x1b[0m http \x1b[91mboom\x1b[0m\n'
+            '+2.000 W net plain\n', g)
+        self.assertEqual(n, 3)
+        self.assertEqual([r.rstrip() for r in text(g)[1:4]],
+                         ['+1.500 I dhcp bound', '12:00:01.250 E http boom', '+2.000 W net plain'])
+        row = g.cells()[1]
+        self.assertEqual(row[0], (ord('+'), 7, 0))
+        self.assertEqual(row[7], (ord('I'), 7, 0))
+        self.assertEqual(row[9], (ord('d'), 2, 0))
+        self.assertEqual(row[14], (ord('b'), 7, 0))
+        self.assertEqual(g.cells()[2][20], (ord('b'), 9, 0))
+        self.assertEqual(g.cells()[2][15], (ord('h'), 7, 0))
+
+    def test_other_lines_are_not_log_lines(self):
+        g = st.Grid(40, 4, FONT)
+        self.assertEqual(st.replay_console('+1.5 I x\n1.500 I x\n+1.500 X x\n', g), 0)
+
+
+class StatusReadTest(unittest.TestCase):
+    def screen(self, status_attr=st.STATUS):
+        g = st.Grid(*st.layout(64, 48)[1:], FONT)
+        g.status('up 1', status_attr)
+        st.replay_console('+1.000 I net hi\n', g)
+        return st.render(g.cells(), 64, 48, 1, FONT)
+
+    def test_reads_the_status_row_back(self):
+        self.assertEqual(st.read_row(self.screen(), 64, 1, 0, 8, FONT, st.STATUS), 'up 1    ')
+
+    def test_other_colours_are_not_read(self):
+        self.assertIsNone(st.read_row(self.screen((15, 1)), 64, 1, 0, 8, FONT, st.STATUS))
+
+    def check(self, pattern, serial='+1.000 I net hi\n'):
+        d = tempfile.mkdtemp()
+        p = Path(d) / 's.ppm'
+        p.write_bytes(ppm(64, 48, bytes(self.screen())))
+        lines = []
+        ok = st.check(serial, str(p), FONT, out=lines.append, console=True,
+                      status=re.compile(pattern))
+        return ok, lines
+
+    def test_console_check_with_a_matching_status_passes(self):
+        ok, lines = self.check(r'up \d$')
+        self.assertTrue(ok, lines)
+
+    def test_status_not_matching_fails(self):
+        ok, lines = self.check(r'up 2$')
+        self.assertFalse(ok)
+        self.assertTrue(any('the status line' in l for l in lines), lines)
+
+    def test_other_log_text_fails(self):
+        ok, _ = self.check(r'up \d$', '+1.000 I net ho\n')
+        self.assertFalse(ok)
+
+    def test_log_without_log_lines_fails(self):
+        ok, lines = self.check(r'up \d$', 'ready\n')
+        self.assertFalse(ok)
+        self.assertTrue(any('no log lines' in l for l in lines), lines)
+
+
+class RenderTest(unittest.TestCase):
+    def test_glyph_bits_at_scale(self):
+        # 'T' (top row has ink) at scale 2: the top-left 2x2 block is ink or paper by the
+        # glyph's first bit.
+        cells = [[(ord('T'), 15, 1)] * 8] + [[(0x20, 7, 0)] * 8]
+        rgb = st.render(cells, 64 * 2 + 3, 32 * 2 + 1, 2, FONT)
+        width = 64 * 2 + 3
+        bits = FONT[ord('T')]
+        for gy in range(32):
+            for gx in range(16):
+                ink = bits[gy // 2][gx // 2] == '#'
+                at = (gy * width + gx) * 3
+                want = st.PALETTE[15] if ink else st.PALETTE[1]
+                self.assertEqual(tuple(rgb[at:at + 3]), want, (gx, gy))
+        # The margin right of the grid and below it is palette entry 0.
+        self.assertEqual(tuple(rgb[(width - 1) * 3:width * 3]), st.PALETTE[0])
+        last = 64 * width * 3  # row 64: below the two rows of 32
+        self.assertEqual(tuple(rgb[last:last + 3]), st.PALETTE[0])
+
+
+class CheckTest(unittest.TestCase):
+    SERIAL = ('display: 64x48, stride 64\nscreen: status 15 4 hi\n'
+              'screen: write 2 0 0123456789\nscreen: end\n')
+
+    def screen(self, serial=SERIAL, width=64, height=48, mutate=None):
+        cells = st.Grid(*st.layout(width, height)[1:], FONT)
+        st.replay(serial, cells)
+        rgb = bytearray(st.render(cells.cells(), width, height, 1, FONT))
+        if mutate:
+            mutate(rgb)
+        d = tempfile.mkdtemp()
+        p = Path(d) / 's.ppm'
+        p.write_bytes(ppm(width, height, bytes(rgb)))
+        return str(p)
+
+    def run_check(self, path, serial=SERIAL):
+        lines = []
+        ok = st.check(serial, path, FONT, out=lines.append)
+        return ok, lines
+
+    def test_matching_screen_passes(self):
+        ok, lines = self.run_check(self.screen())
+        self.assertTrue(ok, lines)
+        self.assertIn('64x48, 8 columns, 3 rows, scale 1, 3 operations', lines[0])
+
+    def test_one_pixel_off_fails_and_names_the_cell(self):
+        def poke(rgb):
+            at = ((16 + 3) * 64 + 8 * 2 + 1) * 3  # row 1, column 2
+            rgb[at] ^= 1
+        ok, lines = self.run_check(self.screen(mutate=poke))
+        self.assertFalse(ok)
+        self.assertTrue(any('row 1 column 2 differs' in l for l in lines), lines)
+        self.assertTrue(any('1 cells differ' in l for l in lines), lines)
+
+    def test_margin_difference_fails(self):
+        def poke(rgb):
+            rgb[-1] ^= 1  # the bottom-right pixel: below the 3 rows of 16
+        serial = self.SERIAL.split('\n', 1)[1]  # no display line: the size is the dump's
+        ok, lines = self.run_check(self.screen(serial, height=50, mutate=poke), serial)
+        self.assertFalse(ok)
+        self.assertTrue(any('margins differ' in l for l in lines), lines)
+
+    def test_other_text_fails(self):
+        ok, _ = self.run_check(self.screen(), self.SERIAL.replace('0123', '0124'))
+        self.assertFalse(ok)
+
+    def test_size_disagreeing_with_the_log_fails(self):
+        ok, lines = self.run_check(self.screen(width=72))
+        self.assertFalse(ok)
+        self.assertTrue(any('the display is 64x48, the screendump 72x48' in l for l in lines))
+
+    def test_log_without_screen_lines_fails(self):
+        ok, lines = self.run_check(self.screen(), 'display: 64x48, x\n')
+        self.assertFalse(ok)
+        self.assertTrue(any('no `screen:` lines' in l for l in lines))
+
+    def test_too_small_screen_fails(self):
+        d = tempfile.mkdtemp()
+        p = Path(d) / 's.ppm'
+        p.write_bytes(ppm(8, 8, bytes(8 * 8 * 3)))
+        ok, lines = self.run_check(str(p), 'screen: end\n')
+        self.assertFalse(ok)
+        self.assertTrue(any('holds no grid' in l for l in lines))
+
+
+class FilesTest(unittest.TestCase):
+    def test_read_ppm_skips_comments(self):
+        d = tempfile.mkdtemp()
+        p = Path(d) / 'a.ppm'
+        p.write_bytes(ppm(2, 1, b'\x01\x02\x03\x04\x05\x06'))
+        self.assertEqual(st.read_ppm(p), (2, 1, b'\x01\x02\x03\x04\x05\x06'))
+
+    def test_read_ppm_refuses_other_formats(self):
+        d = tempfile.mkdtemp()
+        p = Path(d) / 'a.ppm'
+        p.write_bytes(b'P5\n2 1\n255\n\x00\x00')
+        with self.assertRaises(ValueError):
+            st.read_ppm(p)
+
+    def test_png_is_zoomed_rgb(self):
+        d = tempfile.mkdtemp()
+        p = Path(d) / 'a.png'
+        st.write_png(p, 2, 1, b'\x01\x02\x03\x04\x05\x06', zoom=2)
+        data = p.read_bytes()
+        self.assertEqual(data[:8], b'\x89PNG\r\n\x1a\n')
+        w, h, depth, kind = struct.unpack('>IIBB', data[16:26])
+        self.assertEqual((w, h, depth, kind), (4, 2, 8, 2))
+        idat = data.index(b'IDAT')
+        (length,) = struct.unpack('>I', data[idat - 4:idat])
+        raw = zlib.decompress(data[idat + 4:idat + 4 + length])
+        row = b'\x00' + b'\x01\x02\x03' * 2 + b'\x04\x05\x06' * 2
+        self.assertEqual(raw, row * 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

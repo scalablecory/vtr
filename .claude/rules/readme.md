@@ -24,7 +24,8 @@ Copy the shape of `libraries/net/phy/README.md`; the skeleton is
   `web_app_rpi_3b`, ...`` (`platforms/rpi-3b/README.md`).
 - An opening of two to four sentences: what the library is for and what it is not.
 - A short feature list, one line each, no file paths; then the API entry points.
-- The `Untrusted input:` and `Footprint gate:` lines, then, where a compliance matrix's
+- The `Untrusted input:` and `Footprint gate:` lines (one line each: the checker reads
+  only that line), then, where a compliance matrix's
   `Scope:` line names the component, ``Compliance matrices
   (`research/protocols/compliance/`): `rfc768.md`, `rfc1122.md`.`` naming each such
   matrix (`libraries/net/udp/README.md`).
