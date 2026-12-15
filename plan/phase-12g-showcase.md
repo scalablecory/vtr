@@ -85,7 +85,10 @@ still proven by a footprint gate.
     - [ ] `hello_web_qemu` on qemu-aarch64: run on kvm-x86_64 only.
     - [ ] The coroutine-handler and HTTPS-fetch paths hello.cpp's old `/now` exercised
       on every host: `web`'s own tests and the web-app's keep them, no hello-web image
-      does.
+      does. Two event-log mutations (`request_log.hpp`'s awaited answer) and two of
+      the Linux host's realtime Date (`linux/src/main.cpp`) now survive in
+      `examples/hello-web/tests/mutations.json` (`expect: survives`): a host test
+      needs a program with an awaited route, and a Linux program without `web::ntp`.
     - [ ] The adversarial review of `ntp::pool`, the snapshot and `ntp_service`
       (new-library skill), not run.
     - `/now` answers the time with its offset and the time since the last sync (as
