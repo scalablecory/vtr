@@ -48,7 +48,9 @@ concept's refusal is tested at run time (`CHECK(!concept<T>)`), not by `static_a
 a mutated concept must build and fail, or the entry counts as invalid, not killed. A
 mutant that empties an `if` body uses `(void)0;`, not `;` (`-Werror` rejects an empty
 body), and never deletes a name's only use or leaves a local set but unused (GCC
-rejects that where Clang does not; write `(void)name;`). A mutant of a wait's deadline
+rejects that where Clang does not; write `(void)name;`). To disable a call, guard it
+(`if (false) f();` or `&& false`) rather than delete it: deleting a static function's
+only call trips the unused-function warning. A mutant of a wait's deadline
 keeps the bound finite (`idle_timeout * 720`, not `|| false`): an unbounded pause spins,
 and the hang counts as invalid, not killed. Format a file before writing its mutation entries,
 or their `from` text goes stale. Each

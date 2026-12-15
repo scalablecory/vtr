@@ -866,3 +866,10 @@ spaces). Ticked items stay as the record.
         itself (today it needs a ninja target name found in `build.ninja`);
       - `check.py test` filters: say in the usage that they are substrings, not globs;
       - a helper that turns scratch repro files into a `.patch` beside a review.
+- [ ] From the 12g review-fixes self-review (2026-12-15):
+      - `check.py lint --changed` and `mutate.py --check-spec --changed`: the files and
+        specs a branch changed, without naming them;
+      - `check.py gate A,B,C` with one summary line per component;
+      - code: a threaded test for the log ring's negative-gap clamp (an expected survivor
+        today); `ntp::pool`'s `replaced()` ring becomes a view of its hold table when
+        web-host's `ntp_service` is next changed.
