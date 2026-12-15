@@ -2,10 +2,9 @@
 // a recording): the message template with each `{name}` replaced by its field's value.
 //
 //   signed, unsigned   decimal
-//   real               as printf's "%g": six significant digits, trailing zeros removed,
-//                      exponent form below 1e-4 and from 1e6; "nan", "inf", "-inf". The
-//                      digits come from double arithmetic, so the sixth may be off by one
-//                      at a rounding boundary.
+//   real               the shortest text that reads back to the same double, as
+//                      std::to_chars writes it (`charconv::format_double`: "0.1",
+//                      "1e+22", "-0"); "nan", "inf", "-inf"
 //   bool               true, false
 //   duration           "N ns" below 1 us, else three decimals truncated toward zero:
 //                      "1.500 us", "12.034 ms", "3.000 s"; negative with a '-'

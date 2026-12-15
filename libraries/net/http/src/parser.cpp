@@ -2,6 +2,7 @@
 #include <cstring>
 #include <new>
 #include <vtr/allocators/arena.hpp>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/http/detail/scan.hpp>
 #include <vtr/http/parser.hpp>
 
@@ -33,17 +34,15 @@ void each_list_item(std::string_view v, F&& fn) noexcept {
   }
 }
 
+// At most 19 digits, leading zeros included: every such text fits 64 bits, and a longer
+// one is refused rather than read.
 bool parse_decimal(std::string_view v, std::uint64_t& out) noexcept {
-  if (v.empty() || v.size() > 19)
+  if (v.size() > 19)
     return false;
-  std::uint64_t n = 0;
-  for (char c : v) {
-    if (c < '0' || c > '9')
-      return false;
-    n = n * 10 + static_cast<std::uint64_t>(c - '0');
-  }
-  out = n;
-  return true;
+  const auto value = charconv::to_integer<std::uint64_t>(v);
+  if (value.has_value())
+    out = *value;
+  return value.has_value();
 }
 
 // The field lines in `lines` (from the first field line to the end of the section): its

@@ -13,7 +13,7 @@
 
 #include <cstdint>
 
-namespace vtr::json::detail {
+namespace vtr::charconv::detail {
 
 struct decimal {
   static constexpr int capacity = 800;
@@ -54,4 +54,4 @@ private:
   void trim() noexcept;
 };
 
-} // namespace vtr::json::detail
+} // namespace vtr::charconv::detail

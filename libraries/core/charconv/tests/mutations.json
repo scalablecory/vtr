@@ -1,0 +1,328 @@
+[
+ {
+  "file": "libraries/core/charconv/include/vtr/charconv/integer.hpp",
+  "from": "if (magnitude > (std::numeric_limits<std::uint64_t>::max() - digit) / 10)",
+  "to": "if (false)",
+  "test": "charconv_test",
+  "why": "an integer past 64 bits is out_of_range, not wrapped",
+  "filter": "outside its type is out_of_range"
+ },
+ {
+  "file": "libraries/core/charconv/include/vtr/charconv/integer.hpp",
+  "from": "if (magnitude > limit)",
+  "to": "if (magnitude > limit + 1)",
+  "test": "charconv_test",
+  "why": "a negative integer under the type's minimum",
+  "filter": "outside its type is out_of_range"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "if (p.exponent < -22 || p.exponent > 22)",
+  "to": "if (p.exponent < -30 || p.exponent > 30)",
+  "test": "charconv_test",
+  "why": "the short path only where both operands are exact",
+  "filter": "random decimal texts"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "if (p.significant_digits > 19 || p.significand > max_exact)",
+  "to": "if (p.significant_digits > 19 || (p.significand > max_exact && false))",
+  "test": "charconv_test",
+  "why": "the short path only for significands a double holds exactly",
+  "filter": "random decimal texts"
+ },
+ {
+  "file": "libraries/core/charconv/src/decimal.cpp",
+  "from": "return n > 0 && digits[n - 1] % 2 == 1;",
+  "to": "return true;",
+  "test": "charconv_test",
+  "why": "a tie rounds to even",
+  "filter": "boundaries read correctly rounded"
+ },
+ {
+  "file": "libraries/core/charconv/src/decimal.cpp",
+  "from": "if (truncated)",
+  "to": "if (false)",
+  "test": "charconv_test",
+  "why": "a tie broken by a digit past the 800 kept",
+  "filter": "boundaries read correctly rounded"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_double.cpp",
+  "from": "const bool inclusive = mant % 2 == 0;",
+  "to": "const bool inclusive = false;",
+  "test": "charconv_test",
+  "why": "an even significand's rounding interval includes its ends",
+  "filter": "lie on its rounding boundary"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_double.cpp",
+  "from": "if (mant > std::uint64_t{1} << mantissa_bits || exp == min_exponent) {",
+  "to": "if (true) {",
+  "test": "charconv_test",
+  "why": "below a power of two the next double is half as far",
+  "filter": "powers of two"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_double.cpp",
+  "from": "return sci_length < fixed_length;",
+  "to": "return sci_length <= fixed_length;",
+  "test": "charconv_test",
+  "why": "fixed on a tie, as std::to_chars",
+  "filter": "written shortest, as std::to_chars"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_double.cpp",
+  "from": "if (d.dp > d.nd && !scientific(d.nd, d.dp)) {",
+  "to": "if (false) {",
+  "test": "charconv_test",
+  "why": "a whole number written in full has its own digits",
+  "filter": "written shortest, as std::to_chars"
+ },
+ {
+  "file": "libraries/core/charconv/src/decimal.cpp",
+  "from": "      truncated = true;\n      break;",
+  "to": "      (void)0;\n      break;",
+  "test": "charconv_test",
+  "why": "a right shift that drops a non-zero digit marks the decimal truncated (a text a hair above a tie, near the top of the range)",
+  "filter": "texts one unit in the last of 800 digits off a tie"
+ },
+ {
+  "file": "libraries/core/charconv/src/decimal.cpp",
+  "from": "      if (digits[i] != 0)\n        truncated = true;",
+  "to": "      if (digits[i] != 0)\n        (void)0;",
+  "test": "charconv_test",
+  "why": "a left shift that drops a non-zero digit marks the decimal truncated (a text a hair above a tie, small or subnormal)",
+  "filter": "texts one unit in the last of 800 digits off a tie"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "    if (exponent < exponent_clamp)\n      exponent = exponent * 10 + (part[at] - '0');",
+  "to": "    if (true)\n      exponent = exponent * 10 + (part[at] - '0');",
+  "test": "charconv_test",
+  "why": "the exponent saturates instead of overflowing int (\"1e4294967297\" would read 10)",
+  "filter": "an exponent past int's range saturates"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "if (dec.nd == 0 || dec.dp < -330)",
+  "to": "if (dec.nd == 0 || dec.dp < -3300)",
+  "test": "charconv_test",
+  "why": "only a speed cut-off: under half the least subnormal rounds to zero on the full path too",
+  "filter": "texts one unit in the last of 800 digits off a tie",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "  if (dec.dp > 310)\n    return bits_outcome::overflow;",
+  "to": "  if (dec.dp > 3100)\n    return bits_outcome::overflow;",
+  "test": "charconv_test",
+  "why": "only a speed cut-off: overflow is also caught after scaling",
+  "filter": "texts one unit in the last of 800 digits off a tie",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "  return digits < detail::decimal::max_shift / 3 ? 3 * digits : detail::decimal::max_shift;",
+  "to": "  return 27 + 0 * digits;",
+  "test": "charconv_test",
+  "why": "only speed: any shift converges to the same scaled decimal (shift() splits one over max_shift), in more passes",
+  "filter": "texts one unit in the last of 800 digits off a tie",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_double.cpp",
+  "from": "  if (exp > min_exponent && 332 * (d.dp - d.nd) >= 100 * (exp - mantissa_bits))",
+  "to": "  if (exp > min_exponent && 332 * (d.dp - d.nd) >= 100 * (exp - mantissa_bits) && false)",
+  "test": "charconv_test",
+  "why": "only a speed cut-off: the digit walk finds the same digits",
+  "filter": "powers of two",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_double.cpp",
+  "from": "  const int exponent_digits = abs_exponent >= 100 ? 3 : 2;",
+  "to": "const int exponent_digits = 2 + 0 * abs_exponent;",
+  "test": "charconv_test",
+  "why": "equivalent: with a three-digit exponent the fixed form is over 100 characters, so the choice does not change",
+  "filter": "written shortest, as std::to_chars",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "  if (dec.limit < detail::decimal::capacity && near_half(dec))",
+  "to": "  if (dec.limit < detail::decimal::capacity && near_half(dec) && false)",
+  "test": "charconv_test",
+  "why": "a first attempt too close to a half to call is redone with every digit",
+  "filter": "tie"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "      return false;\n  return true;\n}\n\n// What to_bits found.",
+  "to": "      return false;\n  return false;\n}\n\n// What to_bits found.",
+  "test": "charconv_test",
+  "why": "a first attempt just under a half (a 4 then nines), with digits dropped, is undecided",
+  "filter": "tie"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "return at >= 0 && at < dec.nd",
+  "to": "return at < dec.nd",
+  "test": "charconv_test",
+  "why": "a significand under 1 (a subnormal rounding to 0 or 1) has no digit before its decimal's start: reading one is out of bounds, which only ASan reports",
+  "filter": "around the least subnormal",
+  "preset": "linux-asan"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "constexpr int first_attempt_digits = 60;",
+  "to": "constexpr int first_attempt_digits = 800;",
+  "test": "charconv_test",
+  "why": "only speed: with every digit kept the first attempt is exact and never undecided",
+  "filter": "tie",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/core/charconv/include/vtr/charconv/integer.hpp",
+  "from": "    if (c < '0' || c > '9')\n      return std::unexpected(error::invalid);",
+  "to": "    if (false)\n      return std::unexpected(error::invalid);",
+  "test": "charconv_test",
+  "why": "a byte that is not a digit is invalid, also after the value has outgrown the type",
+  "filter": "outside the integer grammar is invalid"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "  if (mantissa_digits == 0)\n    return false;",
+  "to": "  if (false)\n    return false;",
+  "test": "charconv_test",
+  "why": "a number needs a digit before or after its point (\".\", \"-\", \"e5\")",
+  "filter": "outside the double grammar is invalid"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "    if (digits() == 0)\n      return false;",
+  "to": "    if (false)\n      return false;",
+  "test": "charconv_test",
+  "why": "an exponent needs a digit (\"1e\", \"1e+\")",
+  "filter": "outside the double grammar is invalid"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "  return at == size;\n}",
+  "to": "  return true;\n}",
+  "test": "charconv_test",
+  "why": "nothing may follow the number (\"1 \", \"1.2.3\", \"1e5.0\")",
+  "filter": "outside the double grammar is invalid"
+ },
+ {
+  "file": "libraries/core/charconv/include/vtr/charconv/integer.hpp",
+  "from": "magnitude = negative ? 0 - static_cast<std::uint64_t>",
+  "to": "magnitude = negative ? 0 - static_cast<std::uint64_t>(static_cast<std::int32_t>(value)) + 0 * static_cast<std::uint64_t>",
+  "test": "charconv_format_test",
+  "why": "a negative value's magnitude, the type's minimum included",
+  "filter": "written as std::to_chars writes them"
+ },
+ {
+  "file": "libraries/core/charconv/include/vtr/charconv/integer.hpp",
+  "from": "  for (std::size_t i = count; i < width; ++i)\n    out[at++] = '0';",
+  "to": "  for (std::size_t i = count; i < width && false; ++i)\n    out[at++] = '0';",
+  "test": "charconv_format_test",
+  "why": "zeros pad an integer to its minimum digits",
+  "filter": "zero-padded to its minimum digits"
+ },
+ {
+  "file": "libraries/core/charconv/include/vtr/charconv/integer.hpp",
+  "from": "  if (length > out.size())\n    return 0;\n  std::size_t at = 0;",
+  "to": "  if (length > out.size() + 1)\n    return 0;\n  std::size_t at = 0;",
+  "test": "charconv_format_test",
+  "why": "an integer one character longer than the buffer writes nothing",
+  "filter": "does not fit writes nothing"
+ },
+ {
+  "file": "libraries/core/charconv/include/vtr/charconv/integer.hpp",
+  "from": "  if (min_digits > out.size())\n    return 0;",
+  "to": "  if (min_digits > out.size() && false)\n    return 0;",
+  "test": "charconv_format_test",
+  "why": "a minimum so large that the sign wraps the length writes nothing",
+  "filter": "does not fit writes nothing"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_fixed.cpp",
+  "from": "  dec.round(dec.dp + fraction_digits);",
+  "to": "  dec.round_down(dec.dp + fraction_digits);",
+  "test": "charconv_format_test",
+  "why": "fixed digits round to nearest, not toward zero",
+  "filter": "round to nearest, ties to even"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_fixed.cpp",
+  "from": "  dec.round(dec.dp + fraction_digits);",
+  "to": "  dec.round(dec.dp + fraction_digits + 1);",
+  "test": "charconv_format_test",
+  "why": "rounding happens at the last fraction digit asked for",
+  "filter": "random doubles are written fixed"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_fixed.cpp",
+  "from": "    if (mant != 0)",
+  "to": "    if (false)",
+  "test": "charconv_format_test",
+  "why": "a NaN is nan, not inf",
+  "filter": "spell NaN and infinities"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_fixed.cpp",
+  "from": "  if (length > out.size())",
+  "to": "  if (length > out.size() + 1)",
+  "test": "charconv_format_test",
+  "why": "a fixed double one character longer than the buffer writes nothing",
+  "filter": "fixed double that does not fit"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_fixed.cpp",
+  "from": "  if (dec.dp <= 0)",
+  "to": "  if (dec.dp < 0)",
+  "test": "charconv_format_test",
+  "why": "a value under 1 has the integer digit 0 (\"0.00\")",
+  "filter": "round to nearest, ties to even"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_fixed.cpp",
+  "from": "  if (word.size() > out.size())",
+  "to": "  if (false)",
+  "test": "charconv_format_test",
+  "why": "an infinity that does not fit writes nothing",
+  "filter": "fixed double that does not fit"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_fixed.cpp",
+  "from": "  VTR_ASSERT(fraction_digits >= 0 && fraction_digits <= max_fraction_digits);",
+  "to": "  VTR_ASSERT(fraction_digits >= 0);",
+  "test": "charconv_format_test",
+  "why": "more fraction digits than a double has panic",
+  "filter": "outside 0 to max_fraction_digits"
+ },
+ {
+  "file": "libraries/core/charconv/src/format_fixed.cpp",
+  "from": "  VTR_ASSERT(fraction_digits >= 0 && fraction_digits <= max_fraction_digits);",
+  "to": "  VTR_ASSERT(fraction_digits <= max_fraction_digits);",
+  "test": "charconv_format_test",
+  "why": "negative fraction digits panic",
+  "filter": "outside 0 to max_fraction_digits"
+ },
+ {
+  "file": "libraries/core/charconv/examples/integer_only.cpp",
+  "from": "#include <vtr/charconv/integer.hpp>\n\nnamespace cc = vtr::charconv;\n\nint main() {",
+  "to": "#include <vtr/charconv/floating.hpp>\n#include <vtr/charconv/integer.hpp>\n\nnamespace cc = vtr::charconv;\n\nint main() {\n  if (!cc::to_double(std::string_view(\"1\")).has_value())\n    return 1;",
+  "test": "charconv_integer_only_footprint",
+  "why": "the integer-only gate sees a double conversion when one is linked"
+ },
+ {
+  "file": "libraries/core/charconv/src/to_double.cpp",
+  "from": "constexpr int half_window = 38;",
+  "to": "constexpr int half_window = 43;",
+  "test": "charconv_test",
+  "why": "a first attempt with 42 nines after the 4 is still too close to call: 43 misreads a text a hair over a tie (42 is the largest window these texts pass; 38 keeps four digits of room)",
+  "filter": "a hair over a tie at every binary exponent"
+ }
+]

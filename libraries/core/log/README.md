@@ -7,8 +7,9 @@ Names: target `vtr::log`, include `<vtr/log/...>`, namespace `vtr::log`.
 An event log for code with no OS and no heap: a call site puts a fixed-size record (its
 instant, level, category, message template and typed field values) in its core's ring
 and returns; a drain task writes the records to the sinks, which do the formatting. It
-is standalone and freestanding (it needs `core`, `time`, `coro` and `async-io`, not the
-executor). It is not a printf: a structured sink gets each field's name, type and value.
+is standalone and freestanding (it needs `core`, `time`, `coro`, `async-io` and
+`charconv`, not the executor). It is not a printf: a structured sink gets each field's
+name, type and value.
 
 - Records: a monotonic instant, five levels, a category (`dhcp`, `dns`, `ntp`, `http`,
   `tls`, `mdns`, `net`, `app`, `log`, or the application's own), a message template
@@ -112,8 +113,9 @@ the wait, and unregistered however the wait ends.
   every `remote_poll`.
 - Arguments of a compiled-out call are still evaluated (as any function's): pass values,
   not computations.
-- Reals print with six significant digits computed in double: at a decimal tie the sixth
-  digit may differ by one from printf's correctly rounded `%g`.
+- A real near the ends of the double range takes `charconv`'s exact decimal path to
+  print: up to about 30 µs on the drain (`charconv`'s README, "Known hazards"), against
+  well under a microsecond for an ordinary value.
 
 ## Not supported
 - Logging from an interrupt handler: the ring has one producer per core, task context.
@@ -127,7 +129,7 @@ the wait, and unregistered however the wait ends.
 `tests/log_test.cpp` (records, field types, truncation, filtering by level, category and
 sink, ring bounds and drop reports, drops at the end of a burst, a reused slot's text,
 wraps, fan-out, a sink that logs), `tests/log_text_test.cpp`
-(reals against printf and over every exponent, durations, escaping of controls and of
+(reals against `std::to_chars` and over every exponent, durations, escaping of controls and of
 a backslash (reversible), a cut sequence, malformed UTF-8, C1 and bidi controls, the
 grammar, console lines, a pre-1970 instant, colours, chunks),
 `tests/log_drain_test.cpp` (wake on a record without a timer, the waker guard, the batch yield, stop,

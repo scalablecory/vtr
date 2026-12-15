@@ -25,6 +25,7 @@
 #include <string_view>
 #include <utility>
 #include <vtr/allocators/arena.hpp>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/dns/connect.hpp>
 #include <vtr/http/client.hpp>
@@ -145,17 +146,14 @@ private:
     const std::string_view name(host);
     if (port == 80)
       return name;
-    char digits[5];
-    std::size_t n = 0;
-    for (unsigned v = port; v != 0; v /= 10)
-      digits[n++] = static_cast<char>('0' + v % 10);
+    char digits[charconv::max_integer_chars<std::uint16_t>];
+    const std::size_t n = charconv::format_integer(port, digits);
     char* text = static_cast<char*>(into.allocate(name.size() + 1 + n, 1));
     if (text == nullptr)
       return {};
     std::memcpy(text, name.data(), name.size());
     text[name.size()] = ':';
-    for (std::size_t i = 0; i < n; ++i)
-      text[name.size() + 1 + i] = digits[n - 1 - i];
+    std::memcpy(text + name.size() + 1, digits, n);
     return {text, name.size() + 1 + n};
   }
 

@@ -1,4 +1,4 @@
-// `format_double`: the shortest text that reads back to a double (number.hpp).
+// `format_double`: the shortest text that reads back to a double (floating.hpp).
 //
 // The digits: a whole number under 2^53 is its own shortest form (any other candidate
 // with fewer significant digits differs by at least 1, more than half the spacing of
@@ -11,11 +11,11 @@
 // is shorter, fixed on a tie.
 #include <bit>
 #include <cstdint>
+#include <vtr/charconv/detail/decimal.hpp>
+#include <vtr/charconv/floating.hpp>
 #include <vtr/core/panic.hpp>
-#include <vtr/json/detail/decimal.hpp>
-#include <vtr/json/number.hpp>
 
-namespace vtr::json {
+namespace vtr::charconv {
 namespace {
 
 constexpr int mantissa_bits = 52;
@@ -157,7 +157,7 @@ std::size_t format_double(double value, std::span<char, max_double_chars> out) n
   const bool negative = (bits >> 63) != 0;
   const auto biased = static_cast<int>((bits >> mantissa_bits) & 0x7ff);
   std::uint64_t mant = bits & ((std::uint64_t{1} << mantissa_bits) - 1);
-  VTR_ASSERT(biased != 0x7ff); // NaN and infinities have no JSON form
+  VTR_ASSERT(biased != 0x7ff); // NaN and infinities: the precondition
   if (biased == 0 && mant == 0) {
     char* p = out.data();
     if (negative)
@@ -202,4 +202,4 @@ std::size_t format_double(double value, std::span<char, max_double_chars> out) n
   return lay_out(negative, d.digits, d.nd, d.dp, out.data());
 }
 
-} // namespace vtr::json
+} // namespace vtr::charconv
