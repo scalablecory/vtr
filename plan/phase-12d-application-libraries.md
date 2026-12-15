@@ -79,8 +79,12 @@ are the first application that uses phase 12's storage.
           3,016 bytes, linux-gcc `-Og`).
       - [ ] libgcc's soft-float and division frames on RV32 and Cortex-M are not in the
             figures (no per-function stack tool: plan/tools.md's `stack_usage.py`).
-    - [ ] CCV-4: the README's "about 8 µs" for a text read twice is 28 to 34 µs at the
-          ends of the range (805 bytes): correct the hazard's figure.
+    - [x] CCV-4: the README's "about 8 µs" for a text read twice is 28 to 34 µs at the
+          ends of the range (805 bytes): correct the hazard's figure. Done 2026-12-15:
+          the review's figures, labelled as a probe off the lock at load 4.06;
+          `charconv_bench` gained the three 805-byte "read twice" cases.
+      - [ ] Those cases' numbers under the measurement lock on a quiet machine (the
+            lock waited an hour at loads of 5 to 13 and did not grant).
     - [x] CCV-5: no test runs the double conversions on a no-OS target (libgcc's 64-bit
           division and soft-float doubles on `qemu-riscv32` and `qemu-cortex-m`): a QEMU
           run of fixed cases. Done 2026-12-15: `charconv_values_qemu`

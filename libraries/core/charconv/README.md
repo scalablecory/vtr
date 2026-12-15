@@ -113,9 +113,12 @@ boundary.
   ("8e294", the slowest of every `dEn` from 1e280 to 9e308 and 1e-324 to 9e-290, under
   the lock at load 1.9) and up to 30 µs to write, against 26 to 500 ns for ordinary ones
   (see "Benchmarks"). A text that agrees with a midpoint between doubles to about 54
-  digits reads twice (about 8 µs for 800 digits) but is long. So a peer's text costs at
-  most about 0.9 µs per byte: a caller that reads doubles from a peer bounds the text it
-  accepts.
+  digits reads twice: 28.7 to 33.8 µs for 805 bytes at the ends of the range (a tie at
+  the least subnormal, the least normal or the largest double, in 799 digits), 32.7 to
+  38.7 µs for 3,067 bytes (a probe at `-O2`, clang 20, not under the measurement lock,
+  load 4.06; `charconv_bench`'s "read twice" cases measure the 805-byte ones). So a
+  peer's text costs at most about 0.9 µs per byte at the short end and far less per
+  byte past it: a caller that reads doubles from a peer bounds the text it accepts.
 - `format_fixed` of a large value with many digits expands the whole exact value (up to
   767 significant digits): microseconds, like `format_double` near the ends of the range.
 
