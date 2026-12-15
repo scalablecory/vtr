@@ -141,7 +141,7 @@ multicore; a second architecture; HTTPS on the project's own TLS. The roadmap is
 
 ```text
 libraries/   portable libraries by area: core io net platform time media security storage
-             encoding
+             formats
 hal/         everything that names an OS, device, hypervisor or firmware API
 platforms/   composition roots: boards, images, the web hosts
 examples/    applications: hello-web, the M1 web-app, and others

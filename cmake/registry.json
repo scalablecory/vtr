@@ -8,7 +8,7 @@
     "ones build only on a hosted profile; native ones contribute host tests on a hosted profile",
     "and are composed by the platform their freestanding profile names."
   ],
-  "areas": ["core", "io", "net", "platform", "time", "media", "security", "storage", "encoding"],
+  "areas": ["core", "io", "net", "platform", "time", "media", "security", "storage", "formats"],
   "hal_backends": ["linux"],
   "components": {
     "portable": ["core", "wide", "fmath", "linalg", "random", "coro", "time", "buffer", "pools", "unwind",

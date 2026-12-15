@@ -22,7 +22,7 @@ what each library is for, how they depend on each other and what conventions the
 | [`media/`](media/README.md) | color, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, gain-curve, audio-dynamics, audio-meter, contour, text-grid |
 | [`security/`](security/README.md) | crypto, x509, x509-crypto, tls, tls-stream |
 | [`storage/`](storage/README.md) | block, partition, fat, exfat, sd |
-| [`encoding/`](encoding/README.md) | json |
+| [`formats/`](formats/README.md) | json |
 
 Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision
 0025): `hal/linux/` holds uring, allocators-hosted, random-linux and topology-linux.

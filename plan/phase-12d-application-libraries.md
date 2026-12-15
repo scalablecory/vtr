@@ -11,7 +11,7 @@ are the first application that uses phase 12's storage.
       permessage-deflate are separate adapter targets. The area needs a decision record
       (GAP-9).
 - [x] `json`: a streaming reader and writer that don't allocate (RFC 8259), useful
-      without HTTP, benchmarked (GAP-10). `libraries/encoding/json`, decision 0109.
+      without HTTP, benchmarked (GAP-10). `libraries/formats/json`, decision 0109.
   - [ ] An adversarial review of `json` in a fresh session (the `adversarial-review`
         skill).
   - [ ] JSONTestSuite's files run as they are, from a checkout outside the tree, with

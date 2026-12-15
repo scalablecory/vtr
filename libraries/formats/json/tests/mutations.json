@@ -1,6 +1,6 @@
 [
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/reader_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
   "from": "if (c == (object ? '}' : ']'))",
   "to": "if (c == '}' || c == ']')",
   "test": "json_reader_test",
@@ -8,7 +8,7 @@
   "filter": "a close that does not match"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/reader_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
   "from": "if (pos_ != end_)",
   "to": "if (false)",
   "test": "json_conformance_test",
@@ -16,7 +16,7 @@
   "filter": "n_ structure"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/reader_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
   "from": "level.index = level.index == no_index ? 0 : level.index + 1;",
   "to": "level.index = 0;",
   "test": "json_reader_test",
@@ -24,7 +24,7 @@
   "filter": "path names each value"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/reader_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
   "from": "path_[depth_ - 1] = path_element{{}, no_index};",
   "to": "(void)0;",
   "test": "json_reader_test",
@@ -32,7 +32,7 @@
   "filter": "after an error the path"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/reader_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
   "from": "if (c < 0x20)",
   "to": "if (false)",
   "test": "json_conformance_test",
@@ -40,7 +40,7 @@
   "filter": "n_ object and string"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/reader_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
   "from": "if (pos_[i] != word[i])",
   "to": "if (false)",
   "test": "json_conformance_test",
@@ -48,7 +48,7 @@
   "filter": "n_ array, literal"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/reader_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
   "from": "if (depth_ == max_depth)",
   "to": "if (depth_ == max_depth + 1)",
   "test": "json_reader_test",
@@ -56,7 +56,7 @@
   "filter": "nesting up to max_depth"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/reader_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
   "from": "if ((t == token::end_object || t == token::end_array) && depth_ == outer)",
   "to": "if ((t == token::end_object || t == token::end_array) && (depth_ == outer || true))",
   "test": "json_reader_test",
@@ -64,7 +64,7 @@
   "filter": "skip passes over"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/reader_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
   "from": "if (!escaped_ || (current_ != token::key && current_ != token::string))",
   "to": "if (true)",
   "test": "json_reader_test",
@@ -72,7 +72,7 @@
   "filter": "borrowed, one with escapes decoded"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/utf8.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/utf8.hpp",
   "from": "low = 0xa0; // no overlong three-byte forms",
   "to": "low = 0x80;",
   "test": "json_reader_test",
@@ -80,7 +80,7 @@
   "filter": "Table 3-7"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/utf8.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/utf8.hpp",
   "from": "high = 0x9f; // no surrogates",
   "to": "high = 0xbf;",
   "test": "json_reader_test",
@@ -88,7 +88,7 @@
   "filter": "Table 3-7"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/utf8.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/utf8.hpp",
   "from": "low = 0x90; // no overlong four-byte forms",
   "to": "low = 0x80;",
   "test": "json_reader_test",
@@ -96,7 +96,7 @@
   "filter": "Table 3-7"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/utf8.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/utf8.hpp",
   "from": "high = 0x8f; // nothing over U+10FFFF",
   "to": "high = 0xbf;",
   "test": "json_reader_test",
@@ -104,7 +104,7 @@
   "filter": "Table 3-7"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/utf8.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/utf8.hpp",
   "from": "if (p[i] < 0x80 || p[i] > 0xbf)",
   "to": "if (false)",
   "test": "json_reader_test",
@@ -112,7 +112,7 @@
   "filter": "Table 3-7"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/string.hpp",
+  "file": "libraries/formats/json/include/vtr/json/string.hpp",
   "from": "if (*high >= 0xdc00 && *high <= 0xdfff)",
   "to": "if (false)",
   "test": "json_conformance_test",
@@ -120,7 +120,7 @@
   "filter": "i_ texts"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/string.hpp",
+  "file": "libraries/formats/json/include/vtr/json/string.hpp",
   "from": "if (*low < 0xdc00 || *low > 0xdfff)",
   "to": "if (false)",
   "test": "json_conformance_test",
@@ -128,7 +128,7 @@
   "filter": "i_ texts"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/string.hpp",
+  "file": "libraries/formats/json/include/vtr/json/string.hpp",
   "from": "if (out.size() - w < n)",
   "to": "if (out.size() < n)",
   "test": "json_reader_test",
@@ -136,7 +136,7 @@
   "filter": "too small is overflow"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/string.hpp",
+  "file": "libraries/formats/json/include/vtr/json/string.hpp",
   "from": "return at == decoded.size();",
   "to": "return true;",
   "test": "json_reader_test",
@@ -144,7 +144,7 @@
   "filter": "raw_equals compares"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/number.hpp",
+  "file": "libraries/formats/json/include/vtr/json/number.hpp",
   "from": "    if (at < size && is_digit(text[at]))\n      return {};",
   "to": "    (void)0;",
   "test": "json_conformance_test",
@@ -152,7 +152,7 @@
   "filter": "n_ array, literal and number"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/number.hpp",
+  "file": "libraries/formats/json/include/vtr/json/number.hpp",
   "from": "if (magnitude > (std::numeric_limits<std::uint64_t>::max() - digit) / 10)",
   "to": "if (false)",
   "test": "json_number_test",
@@ -160,7 +160,7 @@
   "filter": "outside its type is out_of_range"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/number.hpp",
+  "file": "libraries/formats/json/include/vtr/json/number.hpp",
   "from": "if (magnitude > limit)",
   "to": "if (magnitude > limit + 1)",
   "test": "json_number_test",
@@ -168,7 +168,7 @@
   "filter": "outside its type is out_of_range"
  },
  {
-  "file": "libraries/encoding/json/src/to_double.cpp",
+  "file": "libraries/formats/json/src/to_double.cpp",
   "from": "if (p.exponent < -22 || p.exponent > 22)",
   "to": "if (p.exponent < -30 || p.exponent > 30)",
   "test": "json_number_test",
@@ -176,7 +176,7 @@
   "filter": "random decimal texts"
  },
  {
-  "file": "libraries/encoding/json/src/to_double.cpp",
+  "file": "libraries/formats/json/src/to_double.cpp",
   "from": "if (p.significant_digits > 19 || p.significand > max_exact)",
   "to": "if (p.significant_digits > 19 || (p.significand > max_exact && false))",
   "test": "json_number_test",
@@ -184,7 +184,7 @@
   "filter": "random decimal texts"
  },
  {
-  "file": "libraries/encoding/json/src/decimal.cpp",
+  "file": "libraries/formats/json/src/decimal.cpp",
   "from": "return n > 0 && digits[n - 1] % 2 == 1;",
   "to": "return true;",
   "test": "json_number_test",
@@ -192,7 +192,7 @@
   "filter": "boundaries read correctly rounded"
  },
  {
-  "file": "libraries/encoding/json/src/decimal.cpp",
+  "file": "libraries/formats/json/src/decimal.cpp",
   "from": "if (truncated)",
   "to": "if (false)",
   "test": "json_number_test",
@@ -200,7 +200,7 @@
   "filter": "boundaries read correctly rounded"
  },
  {
-  "file": "libraries/encoding/json/src/format_double.cpp",
+  "file": "libraries/formats/json/src/format_double.cpp",
   "from": "const bool inclusive = mant % 2 == 0;",
   "to": "const bool inclusive = false;",
   "test": "json_number_test",
@@ -208,7 +208,7 @@
   "filter": "lie on its rounding boundary"
  },
  {
-  "file": "libraries/encoding/json/src/format_double.cpp",
+  "file": "libraries/formats/json/src/format_double.cpp",
   "from": "if (mant > std::uint64_t{1} << mantissa_bits || exp == min_exponent) {",
   "to": "if (true) {",
   "test": "json_number_test",
@@ -216,7 +216,7 @@
   "filter": "powers of two"
  },
  {
-  "file": "libraries/encoding/json/src/format_double.cpp",
+  "file": "libraries/formats/json/src/format_double.cpp",
   "from": "return sci_length < fixed_length;",
   "to": "return sci_length <= fixed_length;",
   "test": "json_number_test",
@@ -224,7 +224,7 @@
   "filter": "written shortest, as std::to_chars"
  },
  {
-  "file": "libraries/encoding/json/src/format_double.cpp",
+  "file": "libraries/formats/json/src/format_double.cpp",
   "from": "if (d.dp > d.nd && !scientific(d.nd, d.dp)) {",
   "to": "if (false) {",
   "test": "json_number_test",
@@ -232,7 +232,7 @@
   "filter": "written shortest, as std::to_chars"
  },
  {
-  "file": "libraries/encoding/json/src/pointer.cpp",
+  "file": "libraries/formats/json/src/pointer.cpp",
   "from": "if (c == '~') {",
   "to": "if (false) {",
   "test": "json_reader_test",
@@ -240,7 +240,7 @@
   "filter": "path names each value"
  },
  {
-  "file": "libraries/encoding/json/src/pointer.cpp",
+  "file": "libraries/formats/json/src/pointer.cpp",
   "from": "if (!e.has_value()) { // not from the reader: write the rest as it is",
   "to": "if (true) {",
   "test": "json_reader_test",
@@ -248,7 +248,7 @@
   "filter": "pointer decodes escaped member names"
  },
  {
-  "file": "libraries/encoding/json/src/pointer.cpp",
+  "file": "libraries/formats/json/src/pointer.cpp",
   "from": "if (a.full)",
   "to": "if (false)",
   "test": "json_reader_test",
@@ -256,7 +256,7 @@
   "filter": "pointer decodes escaped member names"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/writer_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
   "from": "out[4] = hex[byte >> 4];",
   "to": "out[4] = '0';",
   "test": "json_writer_test",
@@ -264,7 +264,7 @@
   "filter": "escaped as RFC 8259 7 requires"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/writer_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
   "from": "fail(error::invalid_utf8);",
   "to": "fail(error::overflow);",
   "test": "json_writer_test",
@@ -272,7 +272,7 @@
   "filter": "refused as invalid_utf8"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/writer_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
   "from": "if (!sink_.write(bytes))",
   "to": "if (!sink_.write(bytes) && false)",
   "test": "json_writer_test",
@@ -280,7 +280,7 @@
   "filter": "a full sink is overflow"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/writer_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
   "from": "  if (failed_)\n    return;\n  failed_ = true;",
   "to": "  failed_ = true;",
   "test": "json_writer_test",
@@ -288,7 +288,7 @@
   "filter": "a full sink is overflow"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/writer_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
   "from": "  if (failed_)\n    return;\n  if (!sink_",
   "to": "  if (!sink_",
   "test": "json_writer_test",
@@ -296,7 +296,7 @@
   "filter": "a full sink is overflow"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/writer_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
   "from": "if ((std::bit_cast<std::uint64_t>(d) & exponent_mask) == exponent_mask) {",
   "to": "if ((std::bit_cast<std::uint64_t>(d) & exponent_mask) == exponent_mask && false) {",
   "test": "json_writer_test",
@@ -304,7 +304,7 @@
   "filter": "refused as not_finite"
  },
  {
-  "file": "libraries/encoding/json/include/vtr/json/detail/writer_impl.hpp",
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
   "from": "VTR_ASSERT(after_key_); // a member's value needs its name first",
   "to": "(void)0;",
   "test": "json_writer_test",
