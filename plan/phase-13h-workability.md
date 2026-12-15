@@ -1230,6 +1230,10 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - a kernels mode in `split_header.py` (refused `constexpr` bodies to a
           `detail/<file>_kernels.hpp` included first), only if more of D7's headers are
           like fmath; fmath itself splits by topic (`.claude/rules/headers.md`).
+  - [ ] From the 12f decision-0106 self-review (2026-12-14): `tools/probe.py --cxx
+        both` (one call, g++-14 and clang++-20, both results), and a tool that fetches one
+        RFC section and quotes it verbatim (tools/rfc.py RFC SECTION; a second fetch was
+        needed for RFC 9110 9.3.6).
   - [ ] From the 13j Packet devices self-review (2026-12-14):
         - `check.py test` passes a case filter through to a test run inside a network
           namespace wrapper (the TAP tests);

@@ -67,7 +67,9 @@ written once, on the factory.
   contract suite for factories), and by name (today's `dns::connector`). The callers
   moved: `web::basic_fetcher`, the hosts in `platforms/web-host/`, the resolver's TCP
   fallback. The contract suite covers: connected, refused, unreachable, the attempt
-  deadline, cancel before and during, a stream that outlives its factory's call.
+  deadline, cancel before and during, a stream that outlives its factory's call. Its first
+  commit adds `dns` to `http`'s forbidden dependencies in `tools/check-deps/rules.json`
+  (decision 0106 item 7), so the concept's home is enforced before any caller moves.
 - [ ] SOCKS5 client as a factory over an inner factory (RFC 1928; username and password
   authentication, RFC 1929; no GSS-API, recorded as out of scope with its reason):
   - CONNECT only at first; BIND and UDP ASSOCIATE as unticked sub-items with a reason or

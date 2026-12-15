@@ -38,7 +38,8 @@ and what the repository does not hold:
   A2 workers conflicted at one shared line four times);
 - a reserved decision number for each record the task will write: the next free number
   on main after the ones other running workers hold (2026-12-13: two branches both
-  committed 0092);
+  committed 0092). A drafted record's plan item is ticked citing the number, without its
+  status (`plan/rules.md`), with an unticked sub-item for the owner's acceptance;
 - for a brief with several items (a tool batch), the smallest first, each committed when
   done, so a compaction or a stop loses the least;
 - the goal of a check rather than only its tier ("format, and prove the diff is comments
