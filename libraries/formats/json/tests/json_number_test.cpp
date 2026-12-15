@@ -272,12 +272,12 @@ std::string number_text(const std::string& digits, int exponent) {
          std::to_string(exponent);
 }
 
-} // namespace
-
-TEST_CASE(
-    "json number: texts one unit in the last of 800 digits off a tie read correctly rounded") {
+// Doubles whose midpoints the tie tests read near: the edges, then 40 across the
+// exponents.
+std::vector<double> tie_values() {
   static_assert(std::numeric_limits<long double>::digits >= 54, "a midpoint must be exact");
-  std::vector<double> values = {std::bit_cast<double>(std::uint64_t{1}),
+  std::vector<double> values = {0.0, // the tie between zero and the least subnormal
+                                std::bit_cast<double>(std::uint64_t{1}),
                                 std::bit_cast<double>(std::uint64_t{0x123456789}),
                                 std::bit_cast<double>(std::uint64_t{0xfffffffffffff}),
                                 std::numeric_limits<double>::min(),
@@ -289,19 +289,41 @@ TEST_CASE(
   splitmix rng{3};
   for (int i = 0; i < 40; ++i) // across the exponents
     values.push_back(std::bit_cast<double>(rng.next() & 0x7fefffffffffffffu));
+  return values;
+}
+
+// `digits` one unit lower in the last place (borrowing through trailing zeros).
+std::string minus_one_unit(std::string digits) {
+  std::size_t at = digits.size() - 1;
+  while (digits[at] == '0')
+    digits[at--] = '9';
+  --digits[at];
+  return digits;
+}
+
+// `digits` one unit higher in the last place (carrying through trailing nines; an
+// all-nines string is not given).
+std::string plus_one_unit(std::string digits) {
+  std::size_t at = digits.size() - 1;
+  while (digits[at] == '9')
+    digits[at--] = '0';
+  ++digits[at];
+  return digits;
+}
+
+} // namespace
+
+TEST_CASE(
+    "json number: texts one unit in the last of 800 digits off a tie read correctly rounded") {
   int mismatches = 0;
-  for (const double v : values) {
+  for (const double v : tie_values()) {
     const auto [digits, exponent] = midpoint_digits(v);
     std::vector<std::string> texts = {number_text(digits, exponent)}; // the tie itself
     for (const std::size_t length : {digits.size() + 1, std::size_t{790}, std::size_t{800}}) {
       if (length <= digits.size())
         continue;
-      std::string above = digits + std::string(length - digits.size() - 1, '0') + "1";
-      std::string below = digits + std::string(length - digits.size(), '0');
-      std::size_t at = below.size() - 1; // minus one in the last place
-      while (below[at] == '0')
-        below[at--] = '9';
-      --below[at];
+      const std::string above = digits + std::string(length - digits.size() - 1, '0') + "1";
+      const std::string below = minus_one_unit(digits + std::string(length - digits.size(), '0'));
       texts.push_back(number_text(above, exponent));
       texts.push_back(number_text(below, exponent));
     }
@@ -311,6 +333,44 @@ TEST_CASE(
     }
   }
   CHECK_EQ(mismatches, 0);
+}
+
+// A tie's digits cut short read a hair under it, and the cut one unit up a hair over it:
+// the texts that sit around the first attempt's limit of kept digits, on both sides.
+TEST_CASE("json number: a tie's digits cut short, and one unit over, read correctly rounded") {
+  int mismatches = 0;
+  int texts_read = 0;
+  for (const double v : tie_values()) {
+    const auto [digits, exponent] = midpoint_digits(v);
+    for (const std::size_t length : {20, 30, 37, 38, 39, 40, 45, 58, 59, 60, 61, 62, 100, 300}) {
+      if (length >= digits.size())
+        continue;
+      const std::string cut = digits.substr(0, length);
+      for (const std::string& text :
+           {number_text(cut, exponent), number_text(plus_one_unit(cut), exponent)}) {
+        ++texts_read;
+        if (!same_bits(read(text), reference_read(text)) && ++mismatches <= 5)
+          CHECK_EQ(text.substr(0, 40) + "...", std::string("(read differently)"));
+      }
+    }
+  }
+  CHECK(texts_read > 1000); // most midpoints have hundreds of digits
+  CHECK_EQ(mismatches, 0);
+}
+
+// Long texts at the bottom of the range: the significand scales to under 1 (a decimal
+// with leading zeros past its point) with digits dropped, the first attempt's case that
+// looks at the digit after the point.
+TEST_CASE("json number: long texts around the least subnormal read correctly rounded") {
+  std::string digits;
+  for (int i = 0; i < 70; ++i)
+    digits += static_cast<char>('1' + i % 9);
+  for (int exponent = -331; exponent <= -320; ++exponent) {
+    for (const char lead : {'1', '2', '4', '5', '9'}) {
+      const std::string text = std::string(1, lead) + "." + digits + "e" + std::to_string(exponent);
+      CHECK(same_bits(read(text), reference_read(text)));
+    }
+  }
 }
 
 TEST_CASE("json number: an exponent past int's range saturates") {

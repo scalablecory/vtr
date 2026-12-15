@@ -101,7 +101,8 @@ at a time.
 Nothing in this library throws. Every refusal is a value, because the input is a peer's
 at line rate (decision 0096 item 4) or the outcome is the caller's to map:
 - the reader: `token::error`, with `failure()` (one `error` code) and `offset()`; it stays
-  there (every later `next()` returns `token::error`);
+  there (every later `next()` returns `token::error`). Before the first `next()`,
+  `current()` is `token::none`, `failure()` is empty and `offset()` is 0;
 - `to_integer`, `to_double`, `unescape`, `format_pointer`, `string_value`:
   `std::expected<..., error>`;
 - the writer: the first `overflow`, `invalid_utf8` or `not_finite` is kept in `failure()`,
@@ -115,11 +116,14 @@ infinity. `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr
 ## Limits and frames
 
 - Nesting: `max_depth` levels (default 64) for each of the reader and the writer, 1 to
-  65,536; one bit a level, plus 24 bytes a level with `track_path`. `sizeof(reader)` is at
+  65,536; one bit a level, plus a `path_element` a level with `track_path` (24 bytes on
+  64-bit targets, 12 on 32-bit ones). `sizeof(reader)` is at
   most 96 bytes on x86-64 (checked by `json_reader_test`).
 - Texts and strings: no limit but the caller's buffers; offsets are `std::size_t`.
-- Numbers: the exponent, leading zeros and digit count saturate at 10^8 (a number that
-  long is over 100 MB of text).
+- Numbers: the counts of leading zeros and digits saturate at 10^8, and the exponent
+  stops growing once it reaches 10^8 (so it saturates somewhere from 10^8 to just under
+  10^9); a number whose counts reach that is over 100 MB of text, and any such exponent
+  is already out of range or zero.
 - Stack: `to_double` up to 0.9 KiB (one 820-byte decimal), `format_double` up to 2.5
   KiB (three), on the caller's stack; the reader and writer under 100 bytes besides
   themselves.
@@ -151,19 +155,17 @@ infinity. `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr
 
 ## Verification
 
-- `json_number_test` (11 cases): integer limits and errors, double boundaries and ties
-  (one past 800 digits), every power of two, 1e23 on its interval's end, and 200,000
-  random doubles and texts against libstdc++'s `std::to_chars` and glibc's `strtod`.
-- `json_conformance_test` (5 cases): JSONTestSuite's categories, each case written here
-  from a file name (72 y_, 128 n_, 23 i_), each refusal with its error.
-- `json_reader_test` (15 cases): tokens, offsets, Table 3-7's UTF-8 boundaries,
-  mismatched closes, strings borrowed and decoded, `raw_equals`, `skip`, depth, paths
-  and pointers (after an error too).
-- `json_writer_test` (11 cases): structure, escapes, UTF-8, numbers, NaN, a full sink at
-  every length, each misuse panicking, a round trip.
-- `json_read_fuzz`, `json_number_fuzz`: every string decoded, every number against
-  strtod and strtoll, the text rewritten and read back the same; doubles against
-  `std::to_chars`.
+- `json_number_test` (15 cases): integer limits, ties, 50 midpoints read at, cut short
+  of and one unit off in up to 800 digits, powers of two, and 200,000 random doubles and
+  texts, against libstdc++'s `std::to_chars` and glibc's `strtod`.
+- `json_conformance_test` (5 cases): JSONTestSuite's categories written from its file
+  names (72 y_, 128 n_, 23 i_), each read from an exact-size heap copy.
+- `json_reader_test` (17 cases): tokens, offsets, the state before `next()`, Table 3-7's
+  UTF-8, texts cut off inside longer buffers, strings, `skip`, depth and paths.
+- `json_writer_test` (15 cases): structure, escapes, numbers, characters refused, a full
+  sink at every length, `buffer_sink` at its exact size, misuse panicking, a round trip.
+- `json_read_fuzz`, `json_number_fuzz`: strings decoded, numbers against strtod and
+  strtoll, `skip()` against a full read, the text rewritten and read back the same.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks

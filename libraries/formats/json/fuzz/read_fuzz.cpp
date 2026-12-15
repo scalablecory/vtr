@@ -4,6 +4,8 @@
 //   well-formed UTF-8 that `raw_equals` matches;
 // - each number converts as glibc's strtod and strtoll read it;
 // - the path formats as a JSON Pointer;
+// - `skip()` at a key or begin the first byte chooses returns the token a full read ends
+//   the value with, at the depth it started from, and the token after it matches too;
 // - a text read through to the end, written again token by token by the writer, reads
 //   back to the same tokens, strings and numbers.
 // Nothing here throws: the reader, conversions and writer return values.
@@ -111,6 +113,46 @@ std::vector<item> read_items(std::string_view text, bool& ended) {
   }
 }
 
+// Reads `text` again up to its `at`th token (a key or a begin), skips from there, and
+// checks the skip against the full read `items` (which `ended` or failed after its last
+// item): the token it returns, the depth after it, and the token after that.
+template <class Reader>
+void check_skip(std::string_view text, const std::vector<item>& items, bool ended, std::size_t at) {
+  // Where the skipped value ends in `items`: a key's scalar value, or the matching end.
+  std::size_t last = at;
+  if (items[at].kind == token::key && last + 1 < items.size() &&
+      items[last + 1].kind != token::begin_object && items[last + 1].kind != token::begin_array)
+    ++last;
+  else {
+    if (items[at].kind == token::key)
+      ++last; // the value's begin, or past the items when the text ends after the key
+    for (std::size_t open = 0; last < items.size(); ++last) {
+      const token kind = items[last].kind;
+      if (kind == token::begin_object || kind == token::begin_array)
+        ++open;
+      else if ((kind == token::end_object || kind == token::end_array) && --open == 0)
+        break;
+    }
+  }
+  Reader r(text);
+  for (std::size_t i = 0; i <= at; ++i)
+    check(r.next() == items[i].kind);
+  const std::size_t depth_after =
+      items[at].kind == token::key ? r.depth() : r.depth() - 1; // the begin's own level closes
+  const token skipped = r.skip();
+  if (last >= items.size()) { // the full read failed inside the skipped value
+    check(!ended && skipped == token::error);
+    return;
+  }
+  check(skipped == items[last].kind);
+  check(r.depth() == depth_after);
+  const token after = r.next();
+  if (last + 1 < items.size())
+    check(after == items[last + 1].kind);
+  else
+    check(after == (ended ? token::end : token::error));
+}
+
 // Writes `items` back as JSON; returns the text.
 std::string rewrite(const std::vector<item>& items) {
   // Room for the worst case: every decoded byte escaped as \u00XX, a number as long as a
@@ -172,8 +214,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::vector<char> text(data, data + size);
   const std::string_view view(text.data(), text.size());
   bool ended = false;
-  const std::vector<item> items =
-      read_items<basic_reader<reader_options{.max_depth = 4096, .track_path = true}>>(view, ended);
+  using deep_reader = basic_reader<reader_options{.max_depth = 4096, .track_path = true}>;
+  const std::vector<item> items = read_items<deep_reader>(view, ended);
+  // Skip at the key or begin the first byte chooses (counted among those tokens).
+  std::vector<std::size_t> skippable;
+  for (std::size_t i = 0; i < items.size(); ++i)
+    if (items[i].kind == token::key || items[i].kind == token::begin_object ||
+        items[i].kind == token::begin_array)
+      skippable.push_back(i);
+  if (!skippable.empty())
+    check_skip<deep_reader>(view, items, ended, skippable[data[0] % skippable.size()]);
   bool shallow_ended = false;
   (void)read_items<reader>(view, shallow_ended);
   if (!ended)
