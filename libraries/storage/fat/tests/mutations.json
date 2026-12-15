@@ -1,56 +1,56 @@
 [
  {
-  "file": "libraries/storage/fat/include/vtr/fat/fat.hpp",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/fat_impl.hpp",
   "from": "for (kind k : {kind::data, kind::fat, kind::dir}) {",
   "to": "for (kind k : {kind::dir, kind::fat, kind::data}) {",
   "test": "fat_test",
   "why": "sync writes its groups in order: data, then the FATs and FSInfo, then directories (killed by the write-order tests; the crash sweep's fresh volume has zeroed free clusters)"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/fat.hpp",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/fat_table_impl.hpp",
   "from": "const std::uint64_t copies = e.k == kind::fat && l_.mirrored ? l_.num_fats : 1;",
   "to": "const std::uint64_t copies = 1;",
   "test": "fat_test",
   "why": "a FAT sector is written to every copy"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/fat.hpp",
-  "from": "if (c != 0)\n        for (std::size_t j = 0; j < CacheSectors; ++j)",
-  "to": "if (false)\n        for (std::size_t j = 0; j < CacheSectors; ++j)",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/fat_table_impl.hpp",
+  "from": "if (c != 0)\n      for (std::size_t j = 0; j < CacheSectors; ++j)",
+  "to": "if (false)\n      for (std::size_t j = 0; j < CacheSectors; ++j)",
   "test": "fat_test",
   "why": "a cached sector of another FAT copy stays current when the copy is written"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/fat.hpp",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/fat_table_impl.hpp",
   "from": "b0 = static_cast<std::byte>((std::to_integer<unsigned>(b0) & 0x0f) | ((v << 4) & 0xf0));",
   "to": "b0 = static_cast<std::byte>((v << 4) & 0xf0);",
   "test": "fat_test",
   "why": "setting an odd FAT12 entry keeps the even entry's nibble in the shared byte"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/fat.hpp",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/fat_dir_impl.hpp",
   "from": "if (c.error() == error::no_space) // give back what this call took",
   "to": "if (false)",
   "test": "fat_test",
   "why": "a write that runs out of space gives back the clusters it took"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/fat.hpp",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/fat_impl.hpp",
   "from": "if (auto r = co_await set_dirty_flag(false); !r)",
   "to": "if (auto r = co_await set_dirty_flag(true); !r)",
   "test": "fat_test",
   "why": "unmount clears the dirty flag its mount set"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/fat.hpp",
-  "from": "    if (auto r = co_await sync(); !r)\n      co_return r;\n    if (e->first_cluster != 0)",
-  "to": "    if (e->first_cluster != 0)",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/fat_impl.hpp",
+  "from": "  if (auto r = co_await sync(); !r)\n    co_return r;\n  if (e->first_cluster != 0)",
+  "to": "  if (e->first_cluster != 0)",
   "test": "fat_test",
   "why": "remove syncs the deleted entry before freeing its clusters (killed by the write-order tests)"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/fat.hpp",
-  "from": "if (auto r = co_await sync(); !r) // the entry no longer reaches the tail\n      co_return r;",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/fat_impl.hpp",
+  "from": "if (auto r = co_await sync(); !r) // the entry no longer reaches the tail\n    co_return r;",
   "to": "// the entry no longer reaches the tail",
   "test": "fat_test",
   "why": "a shrinking truncate syncs the entry before freeing the tail (killed by the write-order tests)"
@@ -77,8 +77,8 @@
   "why": "the checker compares a directory's `..` cluster with its parent"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/fat.hpp",
-  "from": "    if (lba >= l_.total_sectors)\n      co_return std::unexpected(error::corrupt);\n",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/fat_table_impl.hpp",
+  "from": "  if (lba >= l_.total_sectors)\n    co_return std::unexpected(error::corrupt);\n",
   "to": "",
   "test": "fat_test",
   "filter": "handle naming a sector past",
