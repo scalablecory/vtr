@@ -1,11 +1,11 @@
-// hello-web on HTTPS, simulated: https/hello_https.cpp (hello.cpp's table with /cert, and
-// web::https{} and web::h2{} arguments to run) on the simulated web host over the native
-// stack, with a scripted DNS server and simulated NTP servers for /now (ntp_servers.hpp),
-// and clients of HTTP, HTTP/1.1 over TLS and HTTP/2 over TLS (ALPN) on one segment with
-// fixed seeds. The certificate is the one the host made at start: the TLS clients accept
-// it by its key's pin (the host's identity, which /cert also serves), as `curl
-// --pinnedpubkey` does, and the tests read its names. Host 1 serves DNS, 2 the
-// application, 4 is the client (3 is unused), 10 to 13 are the NTP servers.
+// hello-web's twin on HTTPS: hello.cpp (web::https{} and web::h2{}, /cert) on the simulated
+// web host over the native stack, with a scripted DNS server and simulated NTP servers for
+// /now (ntp_servers.hpp), and clients of HTTP, HTTP/1.1 over TLS and HTTP/2 over TLS (ALPN)
+// on one segment with fixed seeds. The certificate is the one the host made at start: the
+// TLS clients accept it by its key's pin (the host's identity, which /cert also serves), as
+// `curl --pinnedpubkey` does, and the tests read its names. Host 1 serves DNS, 2 the
+// application, 4 is the client (3 is unused), 10 to 13 are the NTP servers; with a router
+// (ipv6_link.hpp) the application's SLAAC address is on the leaf too.
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -30,6 +30,7 @@
 #include <vtr/web_host/ntp_service.hpp>
 
 #include "../../web-app/test_credentials.hpp"
+#include "ipv6_link.hpp"
 #include "ntp_servers.hpp"
 
 using namespace vtr;
@@ -150,10 +151,21 @@ struct client_tls {
 };
 
 using conn_type = tls::client<provider, pinned_authenticator>;
-using state_type = tls::stream_state<conn_type, net::tcp_stream>;
+
+// A TCP connection to `to`, over IPv4 or IPv6, and the stream TLS runs over.
+auto connect_to(net::stack& client, io::ipv4_endpoint to) {
+  return net::legacy::tcp_connect(client, to, {});
+}
+auto connect_to(net::stack& client, io::ipv6_endpoint to) {
+  return net::legacy::tcp6_connect(client, to, {});
+}
+template <class Endpoint>
+using stream_to = std::conditional_t<std::is_same_v<Endpoint, io::ipv6_endpoint>, net::tcp6_stream,
+                                     net::tcp_stream>;
 
 // The handshake, a failure counted as not completed.
-task<bool> handshake(state_type& state) {
+template <class State>
+task<bool> handshake(State& state) {
   bool shaken = false;
   try {
     shaken = co_await state.handshake({});
@@ -163,22 +175,25 @@ task<bool> handshake(state_type& state) {
   co_return shaken;
 }
 
-// GET `path` over HTTPS on port 443 as HTTP/1.1: the handshake, the request, the response
-// read to the server's close.
-task<void> get_secure(net::stack& client, buffer_pool& pool, client_tls& tls_side, std::string path,
-                      reply* out) {
-  auto s = co_await net::legacy::tcp_connect(client, {addr(2), 443}, {});
+// GET `path` over HTTPS on `to` as HTTP/1.1: the handshake, the request, the response read
+// to the server's close.
+template <class Endpoint>
+task<void> get_secure(net::stack& client, buffer_pool& pool, client_tls& tls_side, Endpoint to,
+                      std::string path, reply* out) {
+  auto s = co_await connect_to(client, to);
   if (!s)
     co_return;
   conn_type conn(tls_side.cfg, tls_side.storage);
-  state_type state(
+  tls::stream_state<conn_type, stream_to<Endpoint>> state(
       conn, std::move(*s),
       tls::stream_buffers{.in = tls_side.in, .out = tls_side.out, .plain = tls_side.plain});
   out->handshake = co_await handshake(state);
   out->alpn = std::string(conn.alpn());
   if (out->handshake) {
     io::legacy_stream<decltype(state.handle())> hs(state.handle());
-    if ((co_await hs.write(request_of(pool, path), {}, io::write_option::flush)).status) {
+    auto sent =
+        co_await hs.write(request_of(pool, path), io::cancel_token{}, io::write_option::flush);
+    if (sent.status) {
       std::string text;
       co_await read_all(hs, pool, &text);
       parse_reply(text, out);
@@ -188,17 +203,19 @@ task<void> get_secure(net::stack& client, buffer_pool& pool, client_tls& tls_sid
   co_await state.quiesce();
 }
 
-// GETs `paths` over HTTPS on port 443 as HTTP/2 (ALPN "h2"), one stream each on one
+// GETs `paths` over HTTPS on `to` as HTTP/2 (ALPN "h2"), one stream each on one
 // connection: their replies in `out` (in order), `alpn` what the server chose.
+template <class Endpoint>
 task<void> get_h2(net::stack& client, buffer_pool& pool, exec::executor& ex, client_tls& tls_side,
-                  std::vector<std::string> paths, std::vector<reply>* out, std::string* alpn) {
+                  Endpoint to, std::vector<std::string> paths, std::vector<reply>* out,
+                  std::string* alpn) {
   out->assign(paths.size(), reply{});
-  auto s = co_await net::legacy::tcp_connect(client, {addr(2), 443}, {});
+  auto s = co_await connect_to(client, to);
   if (!s)
     co_return;
   tls_side.cfg.alpn = alpn_h2;
   conn_type conn(tls_side.cfg, tls_side.storage);
-  state_type state(
+  tls::stream_state<conn_type, stream_to<Endpoint>> state(
       conn, std::move(*s),
       tls::stream_buffers{.in = tls_side.in, .out = tls_side.out, .plain = tls_side.plain});
   const bool shaken = co_await handshake(state);
@@ -235,10 +252,16 @@ task<void> get_h2(net::stack& client, buffer_pool& pool, exec::executor& ex, cli
 }
 
 struct twin {
-  explicit twin(std::uint64_t seed = 1, sim::link_config link = {})
+  // `advertises`: a router on the segment advertises the twin's prefix for SLAAC
+  // (ipv6_link.hpp), so the application takes an IPv6 address beside its IPv4 one.
+  explicit twin(std::uint64_t seed = 1, sim::link_config link = {}, bool advertises = false)
       : env(random::key{seed, 2}), sim(seed, link) {
     for (std::uint8_t host = 1; host <= 4; ++host)
       sim.add_host(host);
+    if (advertises) {
+      router.emplace(sim.seg);
+      sim.ex.spawn(router->run(sim.ex, stop.token()));
+    }
     dns_socket.emplace(sim.hosts[0]->net.udp_bind(dns::server_port));
     sim.ex.spawn(dns::testing::serve(*dns_socket, dns_pool, script, stop.token()));
     servers.emplace(sim, script, 10,
@@ -267,17 +290,24 @@ struct twin {
     REQUIRE(sim.run(get(sim.hosts[3]->net, client_pool, std::move(path), &out), seconds(120)));
     return out;
   }
-  reply request_secure(std::string path) {
+  // GET `path` over HTTPS/1.1 from the client to `to` (the application's IPv4 address by
+  // default).
+  template <class Endpoint = io::ipv4_endpoint>
+  reply request_secure(std::string path, Endpoint to = io::ipv4_endpoint{addr(2), 443}) {
     reply out;
-    REQUIRE(sim.run(get_secure(sim.hosts[3]->net, client_pool, *tls_side, std::move(path), &out),
-                    seconds(120)));
+    REQUIRE(
+        sim.run(get_secure(sim.hosts[3]->net, client_pool, *tls_side, to, std::move(path), &out),
+                seconds(120)));
     return out;
   }
-  std::vector<reply> request_h2(std::vector<std::string> paths, std::string* alpn = nullptr) {
+  // GET `paths` over HTTPS/2 on one connection to `to`.
+  template <class Endpoint = io::ipv4_endpoint>
+  std::vector<reply> request_h2(std::vector<std::string> paths, std::string* alpn = nullptr,
+                                Endpoint to = io::ipv4_endpoint{addr(2), 443}) {
     std::vector<reply> out;
     std::string chosen;
     REQUIRE(sim.run(
-        get_h2(sim.hosts[3]->net, h2_pool, sim.ex, *tls_side, std::move(paths), &out, &chosen),
+        get_h2(sim.hosts[3]->net, h2_pool, sim.ex, *tls_side, to, std::move(paths), &out, &chosen),
         seconds(120)));
     if (alpn != nullptr)
       *alpn = chosen;
@@ -290,12 +320,13 @@ struct twin {
   fixed_buffer_pool<4096, 32> client_pool;
   fixed_buffer_pool<16384 + 9, 4> h2_pool; // the HTTP/2 client's frame buffers
   web::sim_host::environment env;
-  net::testing::sim_network sim;
+  hello_twin::twin_network sim; // IPv6 on every host (hello.cpp passes web::ipv6)
+  std::optional<hello_twin::ipv6_router> router;
   std::optional<client_tls> tls_side{std::in_place, sim.ex};
   std::optional<net::udp_socket> dns_socket;
   dns::testing::server_script script;
   io::cancel_source stop;
-  std::optional<hello_twin::ntp_servers> servers;
+  std::optional<hello_twin::basic_ntp_servers<hello_twin::twin_network>> servers;
   int started = -1;
 };
 
@@ -367,14 +398,15 @@ TEST_CASE("hello-web https twin: /now over HTTPS is 503 until the NTP clock is s
 
 TEST_CASE("hello-web https twin: the self-signed leaf names the host's address, and /cert its "
           "fingerprint and pin") {
-  twin t;
-  REQUIRE(t.env.identity != nullptr);
-  const auto& identity = *t.env.identity;
+  twin host;
+  REQUIRE(host.env.identity != nullptr);
+  const auto& identity = *host.env.identity;
   const auto leaf = x509::parse(identity.certificate());
   REQUIRE(leaf.has_value());
   CHECK(std::ranges::equal(leaf->subject, leaf->issuer));
   CHECK(leaf->has_san);
-  bool names_address = false, names_dns = false;
+  bool names_address = false;
+  std::vector<std::string> dns_names;
   x509::for_each_name(leaf->san, [&](const x509::general_name& n) {
     if (n.type == x509::name_type::ip_address && n.value.size() == 4) {
       const io::ipv4_address a = io::ipv4_address::from_octets(
@@ -382,21 +414,23 @@ TEST_CASE("hello-web https twin: the self-signed leaf names the host's address, 
           std::to_integer<std::uint8_t>(n.value[2]), std::to_integer<std::uint8_t>(n.value[3]));
       names_address = names_address || a == addr(2);
     }
-    names_dns = names_dns || n.type == x509::name_type::dns_name;
+    if (n.type == x509::name_type::dns_name)
+      dns_names.emplace_back(reinterpret_cast<const char*>(n.value.data()), n.value.size());
     return true;
   });
   CHECK(names_address);
-  CHECK(!names_dns); // no web::mdns: no host name to give
+  // web::mdns("vtr"): the name the host answers for.
+  CHECK_EQ(dns_names, std::vector<std::string>{"vtr.local"});
   // The fingerprint is the DER's SHA-256; the pin the key's.
   std::array<char, web_host::self_signed::fingerprint_text_size> fingerprint{};
   web_host::write_fingerprint(crypto::sha256::hash(identity.certificate()), fingerprint);
   CHECK_EQ(identity.fingerprint(), std::string_view(fingerprint.data(), fingerprint.size()));
   const std::string body = "sha256 " + std::string(identity.fingerprint()) + "\npin " +
                            std::string(identity.pin()) + "\n";
-  const auto cert = t.request_secure("/cert");
+  const auto cert = host.request_secure("/cert");
   CHECK_EQ(cert.code, 200);
   CHECK_EQ(cert.body, body);
-  CHECK_EQ(t.request("/cert").body, body);
+  CHECK_EQ(host.request("/cert").body, body);
 }
 
 TEST_CASE("hello-web https twin: a self-signed leaf names IPv6 addresses after the IPv4 one, "
@@ -463,6 +497,46 @@ TEST_CASE("hello-web https twin: on a lossy, duplicating, reordering link HTTPS 
     CHECK_EQ(h2[0].body, "serve"sv);
     CHECK_EQ(t.request("/").code, 200);
   }
+}
+
+TEST_CASE("hello-web https twin: with web::ipv6 the leaf is reissued for the SLAAC address, "
+          "on the same key, and HTTPS/1.1 and HTTPS/2 answer over IPv6") {
+  twin t(1, {}, true);
+  REQUIRE(t.env.identity != nullptr && t.env.ipv6 != nullptr);
+  const unsigned first = t.env.identity->issued();
+  REQUIRE(t.sim.run_until([&] { return t.env.ipv6->global() != io::ipv6_address{}; }, seconds(30)));
+  const io::ipv6_address slaac = t.env.ipv6->global();
+  CHECK(std::memcmp(slaac.bytes.data(), hello_twin::prefix6.bytes.data(), 8) == 0);
+  // The address watch reads the addresses once a second: the reissue follows within it.
+  const auto names_slaac = [&] {
+    const auto leaf = x509::parse(t.env.identity->certificate());
+    bool found = false;
+    if (leaf)
+      x509::for_each_name(leaf->san, [&](const x509::general_name& n) {
+        found = found || (n.type == x509::name_type::ip_address && n.value.size() == 16 &&
+                          std::memcmp(n.value.data(), slaac.bytes.data(), 16) == 0);
+        return true;
+      });
+    return found;
+  };
+  REQUIRE(t.sim.run_until(names_slaac, seconds(5)));
+  CHECK(t.env.identity->issued() > first);
+  // The client pins the key the host printed at start: a reissue keeps the key.
+  const io::ipv6_endpoint to{slaac, 443};
+  const auto secure = t.request_secure("/items/2", to);
+  CHECK(secure.handshake);
+  CHECK_EQ(secure.code, 200);
+  CHECK_EQ(secure.body, "ship"sv);
+  std::string alpn;
+  const auto h2 = t.request_h2({"/", "/cert"}, &alpn, to);
+  CHECK_EQ(alpn, "h2"sv);
+  REQUIRE(h2.size() == 2);
+  CHECK_EQ(h2[0].code, 200);
+  CHECK_EQ(h2[0].body, "Hello from vtr!\n"sv);
+  // /cert names the reissued certificate.
+  CHECK_EQ(h2[1].body, "sha256 " + std::string(t.env.identity->fingerprint()) + "\npin " +
+                           std::string(t.env.identity->pin()) + "\n");
+  CHECK_EQ(t.tls_side->auth.refused, 0u);
 }
 
 // The check the host makes when an application asks for web::mdns and web::https with
