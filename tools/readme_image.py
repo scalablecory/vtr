@@ -5,11 +5,15 @@
       The README's first `cpp` block is examples/hello-web/hello.cpp byte for byte, and its
       first `cmake` block is that directory's `vtr_app(NAME hello_web ...)` call. Exit 1
       naming each mismatch (`ci.sh deps` runs it).
-  readme_image.py measure [--build] [--elf ELF] [--efi EFI] [--check] [--date YYYY-MM-DD]
+  readme_image.py measure [--build] [--elf ELF] [--efi EFI] [--map MAP] [--check]
+                          [--date YYYY-MM-DD]
       Measures the kvm-x86_64 hello_web image: the size of hello_web.efi, the .text,
       .rodata, .data and .bss of hello_web.elf, and its code by part from the symbol table
       through tools/readme_image_parts.json (each part's regex is matched against a code
-      symbol's qualified name; the first match wins, an empty one takes the rest). Rewrites
+      symbol's qualified name; the first match wins, an empty one takes the rest). A name
+      no other regex takes (a function in an anonymous namespace, a static initializer) is
+      placed by its object file's library, read from the link map (hello_web.map beside the
+      ELF, or --map): an object of libvtr_NAME.a counts as `vtr::NAME`. Rewrites
       the README's "What is in the image" block between its generated markers, dated today
       (--date to set it). --check writes nothing and exits 1 when the numbers drifted (the
       block's own date is kept for the comparison). --build builds the image first
@@ -99,16 +103,55 @@ def load_parts(path=PARTS):
         return json.load(f)
 
 
-def code_symbols(elf):
-    """[(mangled name, size)] of elf's defined code symbols with a size."""
+def code_symbols(elf, addresses=False):
+    """[(mangled name, size)] of elf's defined code symbols with a size; with
+    `addresses`, [(mangled name, size, address)]."""
     out = subprocess.run([NM, '-S', '--defined-only', elf], capture_output=True, text=True,
                          check=True).stdout
     rows = []
     for line in out.splitlines():
         parts = line.split()
         if len(parts) == 4 and parts[2] in CODE_TYPES:
-            rows.append((parts[3], int(parts[1], 16)))
+            row = (parts[3], int(parts[1], 16))
+            rows.append(row + (int(parts[0], 16),) if addresses else row)
     return rows
+
+
+MAP_LINE = re.compile(r'^\s*([0-9a-f]+)\s+[0-9a-f]+\s+[0-9a-f]+\s+\d+ (.*)$')
+
+
+def map_objects(path):
+    """{address: object} of each symbol in an lld link map (`-Map`): a symbol's line
+    (indented 16 under the Out column) follows the line of the input section holding it
+    (indented 8: `OBJECT:(SECTION)`, OBJECT an object file or `ARCHIVE(MEMBER)`). The
+    symbol table does not say which object a function came from; the map does."""
+    found, obj = {}, None
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            m = MAP_LINE.match(line.rstrip('\n'))
+            if not m:
+                continue
+            rest = m.group(2)
+            indent = len(rest) - len(rest.lstrip(' '))
+            if indent == 8:
+                head = rest.strip()
+                obj = head[:head.rindex(':(')] if ':(' in head else None
+            elif indent == 16 and obj:
+                found.setdefault(int(m.group(1), 16), obj)
+            elif indent < 8:
+                obj = None
+    return found
+
+
+LIBRARY = re.compile(r'(?:^|/)libvtr_(\w+)\.a\(')
+
+
+def library_name(obj):
+    """`vtr::NAME` for an object from the archive `libvtr_NAME.a` (the component NAME, its
+    dashes made underscores by vtr.cmake), for the parts' regexes; None for any other
+    object (the application's own, the toolchain's)."""
+    m = LIBRARY.search(obj or '')
+    return 'vtr::' + m.group(1) if m else None
 
 
 def demangle(names):
@@ -168,14 +211,23 @@ def part_of(name, parts):
     return None
 
 
-def part_sizes(rows, parts):
-    """{part: bytes} of [(mangled, size)] rows: each name demangled, or read from its
-    mangling when the demangler could not; a name no part takes is 'Other'."""
+def part_sizes(rows, parts, objects=None):
+    """{part: bytes} of [(mangled, size)] or [(mangled, size, address)] rows: each name
+    demangled, or read from its mangling when the demangler could not; a name no part's
+    regex takes (an anonymous namespace's function, a static initializer) is placed by
+    the library its object came from (`objects`, {address: object} from the link map),
+    and else falls to the empty regex, or 'Other'."""
     sums = {p['part']: 0 for p in parts}
     sums.setdefault('Other', 0)
-    for (raw, size), shown in zip(rows, demangle([r for r, _ in rows])):
+    named = [p for p in parts if p['match']]
+    for row, shown in zip(rows, demangle([r[0] for r in rows])):
+        raw, size = row[0], row[1]
         name = from_mangling(raw) if shown == raw and raw.startswith('_Z') else qualified(shown)
-        sums[part_of(name, parts) or 'Other'] += size
+        part = part_of(name, named)
+        if part is None and objects and len(row) > 2:
+            library = library_name(objects.get(row[2]))
+            part = part_of(library, named) if library else None
+        sums[part or part_of(name, parts) or 'Other'] += size
     return sums
 
 
@@ -203,10 +255,12 @@ def compiler(build_dir):
     return ''
 
 
-def measure(elf, efi, parts):
-    """The numbers the README shows: file size, sections and code by part."""
+def measure(elf, efi, parts, link_map=None):
+    """The numbers the README shows: file size, sections and code by part (with
+    `link_map`, the names no regex takes placed by their library)."""
+    objects = map_objects(link_map) if link_map else None
     return {'file': os.path.getsize(efi), 'sections': section_sizes(elf),
-            'parts': part_sizes(code_symbols(elf), parts)}
+            'parts': part_sizes(code_symbols(elf, addresses=True), parts, objects)}
 
 
 def kb(n):
@@ -272,7 +326,13 @@ def cmd_measure(a, root=ROOT, out=print):
         return 2
     kept = re.search(r'measured on (\d{4}-\d{2}-\d{2})', old)
     date = a.date or (kept.group(1) if a.check and kept else datetime.date.today().isoformat())
-    new = render(measure(elf, efi, parts), parts, date, compiler(build_dir))
+    link_map = a.map or os.path.splitext(elf)[0] + '.map'
+    if not os.path.exists(link_map):
+        if a.map:
+            out('readme_image: %s does not exist' % link_map)
+            return 2
+        link_map = None  # names no regex takes stay in the catch-all part
+    new = render(measure(elf, efi, parts, link_map), parts, date, compiler(build_dir))
     if a.check:
         if old == new:
             out('readme_image: README.md matches %s' % os.path.relpath(elf, root))
@@ -298,6 +358,8 @@ def main(argv=None, root=ROOT, out=print):
     m.add_argument('--build', action='store_true', help='build the kvm-x86_64 image first')
     m.add_argument('--elf', help='the image ELF (default: the kvm-x86_64 build tree\'s)')
     m.add_argument('--efi', help='the PE image (default: the ELF\'s name with .efi)')
+    m.add_argument('--map', help='the link map (default: the ELF\'s name with .map, if it '
+                   'exists)')
     m.add_argument('--parts', default=PARTS, help='the map of name regexes to parts')
     m.add_argument('--check', action='store_true', help='report drift and write nothing')
     m.add_argument('--date', help='the date the block names (default: today)')

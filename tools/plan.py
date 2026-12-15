@@ -5,6 +5,7 @@
     tools/plan.py left [PHASE...] [--milestone M] [--depth N]
     tools/plan.py check      # in tools/ci.sh deps
     tools/plan.py write      # regenerates PLAN.md's "What's left" section
+    tools/plan.py resolve    # settles a merge conflict there (regenerate, git add)
     tools/plan.py find "FIRST LINE" [--done]
     tools/plan.py move "FIRST LINE" --to PHASE --section HEADING [--label L] [--under P]
                        [--write]
@@ -25,6 +26,11 @@ checkbox item.
 `<!-- end generated -->` in PLAN.md: one line per open phase with its counts, its first
 open items and how many more. A phase whose status row starts "Not started" while
 items are ticked says so there. Run it in the commit that ticks or adds items.
+
+`resolve`, in a merge that conflicted in that section: takes the first side of each
+conflict, regenerates the section and stages PLAN.md (`git add`), so the merge commits.
+It refuses, changing nothing, when a conflict lies outside the section (exit 1, naming
+its lines) or a plan file is still unmerged (the section is computed from them).
 
 `check` fails when a phase file in plan/ has no open item (it belongs in plan/done/;
 plan/rules.md, "Closing a phase"), unless it waits on the owner's approval (WAITING in

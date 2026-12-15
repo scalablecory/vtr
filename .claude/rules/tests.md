@@ -71,7 +71,10 @@ break code by editing, running and editing back.
 A spec must still apply after the code moves: a change that moves or rewrites a line an
 entry's `from` names updates the entry in the same commit, and reruns it (`--spec F
 --since main` runs the entries added since main and those whose file or oracle changed;
-`--since main` alone does that over every spec in the tree). Checked: `ci.sh deps` runs
+`--since main` alone does that over every spec in the tree). A moved directory (an area
+rename) moves every entry's paths with `tools/mutate.py --rename-prefix OLD NEW` (a dry
+run; `--write`); code split into another file, with `tools/lint/move_entries.py`, and
+`--check-spec` names the file a lost `from` went to. Checked: `ci.sh deps` runs
 `tools/mutate.py --check-spec` (and `check.py lint` on the specs a change touches),
 which fails when an entry's `from` no longer occurs
 exactly once, its `test` is not a ctest name of its preset, or its `filter` is in no
