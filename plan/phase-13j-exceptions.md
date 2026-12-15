@@ -587,14 +587,21 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             `vtr_cpu_index()`. Done also requires: `hello_web_qemu`'s page shows the
             full chain on kvm-x86_64 and qemu-aarch64, and a trace for an exception
             caught where it was thrown, printed by a QEMU test.
-      - [ ] T4. Linux capture by interposition (0107 item 7): the capture target links
+      - [x] T4. Linux capture by interposition (0107 item 7): the capture target links
             an object defining `__cxa_throw` and `__cxa_allocate_exception` that call
             the library's through `dlsym(RTLD_NEXT)`, and drops `--wrap` and
             `-static-libstdc++` on Linux (images keep `--wrap`). Done when a test
             throws from inside libstdc++.so (`vector::at`) and finds its trace,
             hello_web's text loses the +225 KB `-static-libstdc++` brought (its
             footprint gate re-baselined), and decision 0105's item 5 text is superseded
-            in 0107's acceptance.
+            in 0107's acceptance. Landed as `hal/linux/throw-trace-linux` (linux-gcc
+            hello_web text 747,061 to 522,588 bytes; linux-clang 276,787).
+        - [ ] The new component's adversarial review (the `adversarial-review` skill).
+        - [ ] On linux-clang `hello_web_linux` and `hello_web_twin` fail on main and
+              here alike: the page's frames stay mangled (`__cxa_demangle` refuses
+              Clang 20's `Tk` constrained-parameter mangling in
+              `vtr::raise<state_conflict>`) and `fail()` is inlined into the route's
+              matcher, so no frame names it. linux-gcc passes both.
       - [ ] T5. A per-core base register for multicore images: one instruction to a
             per-core variable (`gs` on x86-64, `tpidr_el1` on AArch64, `tp` on RV32),
             set by each core's start in `hal`, used by T3's current frame and available

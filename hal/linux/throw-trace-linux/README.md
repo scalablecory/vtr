@@ -77,4 +77,8 @@ No limits; no coroutines.
 - Mutations: `tests/mutations.json`; the one that survives by design says why there.
 
 ## Benchmarks
-`throw_trace_linux_bench`: see the numbers below once measured on a quiet machine.
+`throw_trace_linux_bench` (linux-clang, i7-4810MQ, 2026-12-14, load average 9.5 from other
+builds, lock not held: indicative only): `vector::at`'s throw from inside libstdc++.so
+and its catch, interposed and traced, 12.3 us; one `next_definition` lookup of
+`__cxa_throw`, 222 ns (paid once per program and function). A throw without the capture
+is not measured beside it.
