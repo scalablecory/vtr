@@ -167,7 +167,10 @@ after it) is the `merge-worker` skill.
   tests on linux-gcc and linux-clang. A first build on a preset names its targets, never
   the whole tree (a whole linux-clang tree is about 40 minutes). A forced one-line edit
   in an off-limits component's tests (a dead variable `-Werror` now rejects) is made and
-  said in the report, not avoided.
+  said in the report, not avoided. After a gate fails, fix and rerun only the failed
+  steps (`check.py gate NAME --only tests,release`), then the whole gate once before you
+  report. The gate skips the standalone build when no CMake file it reads changed since
+  main; a CMake change runs it (`--standalone` forces it).
 - Run `tools/lint/source_lint.py` on every new or moved header, source and test file at its first
   build (a new component's or not), not first at its gate, and before writing mutation specs (2026-12-13: a first run
   at the gate found 100 findings and cost a rename pass, a split and reruns; 2026-12-14:

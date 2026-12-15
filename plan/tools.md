@@ -778,7 +778,9 @@ spaces). Ticked items stay as the record.
         must-not-compile test its build-target label and include directories (the
         unlabeled `log_refused_*` made `check.py test` build 838 steps), and
         `check.py test` naming the unlabeled tests that force a whole-tree build;
-      - `check.py gate NAME --only STEP`, to rerun only the steps that failed;
+      - [x] `check.py gate NAME --only STEP`, to rerun only the steps that failed. Done
+            2026-12-15: `--only STEP[,STEP]` of lint, deps, tests, release, standalone and
+            probe; the last line names the steps that ran (`tools/tests/test_check_gate.py`);
       - code, when multicore images use `log`: the drain's 50 ms `remote_poll` becomes a
         cross-core wake (decision 0093).
 - [ ] From the 12g display self-review (2026-12-15):
@@ -811,8 +813,11 @@ spaces). Ticked items stay as the record.
             says why one flag); after a merge, `mutate.py --since HEAD^1 --quiet`;
             - [ ] the `merge-worker` skill's post-merge checks name that run (the lead's
                   document; not changed here);
-      - `check.py gate` skips the standalone step when the component's CMake files are
-        unchanged (4.5 of 12 minutes in `gate ntp`);
+      - [x] `check.py gate` skips the standalone step when the component's CMake files are
+            unchanged (4.5 of 12 minutes in `gate ntp`). Done 2026-12-15: unchanged since
+            main's merge base, counting the CMake files of every component it requires and
+            `cmake/`; `--standalone` forces it (`tools/tests/test_check_gate.py`). Not
+            measured on a real gate (no build ran in this batch);
       - the worker brief: build the first unit on linux-gcc and linux-clang together
         (a GCC-only `-Wshadow` error cost a rebuild);
       - code: move `examples/hello-web/sim/ntp_servers.hpp` to `ntp/testing/` before a
