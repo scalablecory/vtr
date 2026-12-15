@@ -8,14 +8,15 @@ items moved here word for word from phase 12d's `web` item; `compress`, `json` a
 `web` the library stay in 12d, and each dependency stays in its own phase, run right
 before the showcase step that needs it (`PLAN.md`, "Ordering").
 
-Goal: (f) holds, one `hello.cpp` of about 60 lines with every part, each part's absence
-still proven by a footprint gate.
+Goal: (f) holds, one `hello.cpp` with every part (80 lines in the owner's layout once
+JSON is in, accepted by the owner on 2026-12-15; what is left, h3, should add about a
+line), each part's absence still proven by a footprint gate.
 
 ## Items
 
 - [ ] hello-web, the full demo (the owner, 2026-12-14): every HTTP version, time from
   NTP, and JSON in and out, all in the same one-screen `hello.cpp` (count its lines in
-  the README; one screen still means at most about 60). Each part opts in with an
+  the README; the owner accepted 80 lines in their layout, 2026-12-15). Each part opts in with an
   argument to `web::run`, as `web::https` and `web::mdns` do, so `hello_web`'s
   existing footprint gates still say what each part costs, and an application that
   asks for none of it pays nothing. The decision record for the parts is decision 0108,
@@ -53,7 +54,8 @@ still proven by a footprint gate.
       through `json` (the external-evidence item below).
     - Landed 2026-12-15: decision 0110 (proposed: names and member pointers),
       `json::fields`, `json::read` and `json::write`, `json::bounded`, and the adapter
-      `vtr::web-json`; hello.cpp grew from 64 to 80 lines for it.
+      `vtr::web-json`; hello.cpp grew from 64 to 80 lines for it, which the owner
+      accepted (2026-12-15).
     - [ ] The adversarial review of `web-json` and `json`'s binding (`fields.hpp`,
       `bind.hpp`), not yet run.
     - [ ] `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the
