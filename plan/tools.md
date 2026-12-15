@@ -924,6 +924,12 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the charconv CCV fixes self-review (2026-12-15):
+      - `mutate.py --test NAME`: the entries whose oracle is that test;
+      - a host test of `tests/freestanding/charconv_cases.py`'s layout against
+        `std::to_chars` (the generator lost "-0"'s sign; only QEMU caught it);
+      - the no-OS console's formatting has no `%.*s`: name what it supports in
+        tests/freestanding/README.md (new) or support it.
 - [ ] From the charconv callers self-review (2026-12-15):
       - `mutate.py --since`: a header every oracle includes (charconv's `integer.hpp`)
         reselected about 4.5 hours of entries; narrow the selection to entries whose
