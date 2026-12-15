@@ -1136,6 +1136,20 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - `footprint.py diff --symbols` against a revision (`--base REV`), building the
           base in its own directory;
         - `check.py gate A,B,C`, several components in one call.
+  - [ ] From the 13h tools-batch-4 self-review (2026-12-14):
+        - a duplicate-aware ratchet diff (tools/lint/ratchet_diff.py; a set difference
+          once dropped a repeated item), and `source_lint.py --record FILE...` to put
+          backlog entries back without hand-written JSON;
+        - `mutate.py --spec A,B,C` with one summary;
+        - `check.py build`'s still-dirty check covers custom steps (the `.efi` post-link
+          step), not only compile and link;
+        - `move_entries.py` takes several destination files in one run;
+        - `size_check.py` uses source_lint's parser (`cxx.Source`) instead of its own
+          scanner;
+        - phase files cite the command that counts a backlog, not a hand-written count
+          (the header count read 32, 24 and 30 in one day).
+        The lead's brief: a fix to what a check sees lands before work that prunes
+        against it, and a scanner fix re-prunes tree-wide, never one component.
   - [ ] From the 13j Packet devices self-review (2026-12-14):
         - `check.py test` passes a case filter through to a test run inside a network
           namespace wrapper (the TAP tests);
