@@ -289,6 +289,17 @@ still proven by a footprint gate.
           completes, `max_body` refused with 413 mid-stream, RST_STREAM and a peer
           closing mid-body, the h2spec flow-control cases. The HTTP/1.1 side gets the
           same body-larger-than-a-buffer test if it lacks one.
+        - [ ] HTTP/2 requests share one connection in the host tests (the owner,
+          2026-12-15). Today only the twin's helper sends several streams on one
+          connection; on QEMU and Linux the route checks run one curl per request (a TLS
+          handshake each), and the `--parallel` and POST runs in
+          `examples/hello-web/tests/self_signed_check.py` check each answer but not that
+          one connection carried them. Assert it: the eight parallel GETs and the POSTs
+          each produce exactly one "tls handshake, ALPN h2" line and one accepted
+          connection in the server's counters; QEMU's HTTP/2 route checks run as one curl
+          invocation over every URL, on one connection. Plus a test with streams
+          interleaved: a slow request (a large body, a slow read) stays open while fast
+          ones complete on the same connection, the twin pinning the completion order.
         - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
           block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
           connection's coroutine frame from the default pool, not an `object_pool` sized
@@ -731,7 +742,10 @@ still proven by a footprint gate.
       (the DHCP lease, DNS, NTP syncs, requests over each HTTP version, a TLS
       handshake), colors and the status line visible. The screenshot run drives a
       readable mix of traffic, not the QEMU test's `/now` poll (today's test screen is
-      mostly a column of 503 warnings while NTP syncs);
+      mostly a column of 503 warnings while NTP syncs). The screenshot shows HTTP/1.1
+      and HTTP/2 requests at the same time (the owner, 2026-12-15): clients on both
+      versions running together, their log lines interleaved, the HTTP/2 ones several
+      requests over one connection (one handshake line, then its requests);
     - the standard exception page: `/fail` and `/fail/plain` as a browser shows them,
       with the exception's type, what() and the trace (with (b)'s async frames and
       (c)'s names in the image once they land).
