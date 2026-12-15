@@ -271,6 +271,24 @@ still proven by a footprint gate.
         - [ ] A frame larger than one buffer is taken in pieces, not as a `buffer::chain`;
           a request body still lives in one connection buffer (as HTTP/1.1's), so a body
           is bounded by the buffer's size as well as `limits.max_body`.
+        - [ ] Request bodies stream (the owner, 2026-12-15: "An HTTP/2 request's body must
+          not be limited by a connection buffer. It should be streamed, so we don't need
+          to buffer the full request unless we want to"). An h2 stream's DATA goes to
+          the handler as it arrives, through the same streaming handler shape HTTP/1.1
+          has (`http::server`'s `stream(head, body, out)` with a `body_reader`), one
+          handler for both versions. Flow control is the back-pressure: the stream's
+          receive window is reopened (WINDOW_UPDATE) only as the handler consumes, so a
+          slow handler holds at most one window per stream, never the whole body, and
+          other streams keep going (this removes the "a body's buffer wait stalls the
+          connection" hazard). Buffering the whole body is the handler's choice, not the
+          server's: `web`'s typed body parameters (JSON, form) read through the stream
+          into the request arena up to `limits.max_body`, and a handler that takes the
+          body reader sees it unbuffered. Tests: a body many times the connection buffer
+          streamed through on h2 and HTTP/1.1 (twin and curl on QEMU), a slow reader
+          whose window stays closed while a second stream on the same connection
+          completes, `max_body` refused with 413 mid-stream, RST_STREAM and a peer
+          closing mid-body, the h2spec flow-control cases. The HTTP/1.1 side gets the
+          same body-larger-than-a-buffer test if it lacks one.
         - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
           block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
           connection's coroutine frame from the default pool, not an `object_pool` sized
