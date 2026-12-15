@@ -151,12 +151,18 @@ answer of the NTP service's and the fetcher's resolvers (`reported_resolver`,
 `lease_resolver`), each TLS handshake and its failure, the NTP pool's sources added and
 replaced, each source's state change and kiss, each step and slew of the clock, each
 mDNS state change, and on UEFI the lease and the carrier. The sinks: on Linux the
-console on stderr, coloured on a terminal unless `NO_COLOR` is set; on UEFI the serial
+console on stderr, coloured on a terminal unless `NO_COLOR` is set, written without ever
+blocking the server (`fd_out::never_blocking`: a reader that stalls costs dropped lines,
+counted and noted in the log once it reads again; the host ignores SIGPIPE, so a reader
+that goes costs the same); on UEFI the serial
 console coloured, and the GOP display when the firmware gives one (`text_grid::log_sink`,
-with a status line of the address, uptime, requests and the clock's offset after the last
-NTP adjustment, painted
-at most once per 50 ms); in the twin a `log::recording_sink` the test reads through
-`environment::log`. `dns`, `http`, `ntp`, `mdns` and `tls` do not depend on `log`: each
+with a status line of the address, the time, requests and the clock's offset after the
+last NTP adjustment (`status_line.hpp`), painted at most once per 50 ms, a bounded pass at
+a time); in the twin a `log::recording_sink` the test reads through
+`environment::log`. Each line's time is the uptime until web::ntp's clock is set, then
+UTC (`HH:MM:SS.mmm`), on every sink that shows one, and the status line's time likewise
+(`HH:MM:SS UTC`): the NTP service reports the clock's UTC after each adjustment
+(`ntp_wall_time`). `dns`, `http`, `ntp`, `mdns` and `tls` do not depend on `log`: each
 part that reports takes a `Reports` parameter (`reports.hpp`): `no_reports`, whose calls
 are empty, or `events_reports`, a pointer to the host's `host_events`, which the host
 sets once every part is built (`report_to`). An application without the option has no
@@ -221,7 +227,8 @@ an image on this host for a file that calls `run_services` itself.
   `event_log_of`.
 - `common/include/vtr/web/log.hpp`: what an application includes for `web::event_log`.
 - `common/include/vtr/web_host/event_log.hpp`: `web::event_log_at`, `host_events` (the
-  messages, levels and categories), `format_status`.
+  messages, levels and categories).
+- `common/include/vtr/web_host/status_line.hpp`: `format_status`, `ntp_sync`.
 - `common/include/vtr/web_host/request_log.hpp`: `request_events`, `logged_handler`,
   `served_handler`.
 - `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,

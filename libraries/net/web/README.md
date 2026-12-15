@@ -210,7 +210,10 @@ whose state holds an error handler (`errors.hpp`, decision 0105) has `failure_re
 which `http` calls after `on_failure` with the response emptied: the handler writes the
 500 (`web::error_page`, the default, shows the exception and the trace of its throw; an
 application's own may log or answer JSON). It is opt-in: without one the 500 is bare and
-nothing of the exception reaches the client. A body larger than the response buffer is 500. `basic_fetcher::get` throws nothing of its
+nothing of the exception reaches the client. A body larger than the response buffer is 500.
+`time_status_page` and the arena form of `format_time` throw `vtr::out_of_space`
+(`errc::no_space`) when the request's arena has no room for their text (the host's
+handler room too small: a 500, not an empty 200). `basic_fetcher::get` throws nothing of its
 own: every failure of the lookup, connection or response is a `fetch_status` (item 4.1,
 an outcome the handler branches on); it passes through what its connector throws. There
 is no conversion boundary in this component.

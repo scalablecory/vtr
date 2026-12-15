@@ -2,6 +2,7 @@
 #include <vtr/web/time_page.hpp>
 
 #include <cstdint>
+#include <vtr/core/failure.hpp>
 #include <vtr/io/address.hpp>
 
 namespace vtr::web {
@@ -163,12 +164,15 @@ void write_system(writer& out, const time_status& status) noexcept {
   out.unsigned_number(status.source_count);
   out.put(" of ");
   out.unsigned_number(status.wanted);
+  // The clock's state, the one /now answers from (the header comment): its time, stratum
+  // and leap as of its last adjustment; the system's once it has an update.
   out.put(" sources\nsynchronized ");
-  out.put(sys.synchronized ? "yes" : "no");
+  const bool set = status.now.has_value();
+  out.put(set ? "yes" : "no");
   out.put("  stratum ");
-  out.unsigned_number(sys.stratum);
+  out.unsigned_number(sys.synchronized ? sys.stratum : set ? status.now->stratum : sys.stratum);
   out.put("  leap ");
-  out.unsigned_number(sys.leap);
+  out.unsigned_number(sys.synchronized ? sys.leap : set ? status.now->leap : sys.leap);
   out.put("  poll ");
   write_poll(out, sys.poll);
   out.put("\noffset ");
@@ -287,9 +291,13 @@ void write_pool(writer& out, const time_status& status) noexcept {
   out.put('\n');
 }
 
-std::span<char> from_arena(arena& scratch, std::size_t bytes) noexcept {
+// `bytes` of the request's arena. A full arena is a sizing fault of the host (its handler
+// room), not a wait: thrown, so the router answers 500 rather than 200 with no body.
+std::span<char> from_arena(arena& scratch, std::size_t bytes) {
   auto* at = static_cast<char*>(scratch.allocate(bytes, 1));
-  return at == nullptr ? std::span<char>{} : std::span<char>(at, bytes);
+  if (at == nullptr)
+    vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
+  return {at, bytes};
 }
 
 } // namespace
@@ -301,7 +309,7 @@ std::string_view format_time(const wall_time& time, std::span<char> out) noexcep
   return text.full() ? std::string_view{} : text.text();
 }
 
-std::string_view format_time(const wall_time& time, arena& scratch) noexcept {
+std::string_view format_time(const wall_time& time, arena& scratch) {
   constexpr std::size_t room = 32; // a year past 9999 widens the 24 bytes
   return format_time(time, from_arena(scratch, room));
 }
@@ -322,7 +330,7 @@ std::string_view format_status(const time_status& status, std::span<char> out) n
   return last == std::string_view::npos ? std::string_view{} : cut.substr(0, last + 1);
 }
 
-std::string_view time_status_page(wall_clock& clock, arena& scratch) noexcept {
+std::string_view time_status_page(wall_clock& clock, arena& scratch) {
   return format_status(clock.status(), from_arena(scratch, time_page_max));
 }
 

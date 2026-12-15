@@ -12,8 +12,10 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <string>
+#include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 
 using namespace vtr;
 namespace lx = vtr::log::linux_stderr;
@@ -190,8 +192,12 @@ TEST_CASE("log-linux: a failed piece drops the rest of its line, which still end
   // The reader caught up: the line's later pieces are still dropped, its end is not.
   out.write("ccc");
   out.write("ddd\n");
+  CHECK_EQ(pipes.read_all_available(), std::string("\n"));
+  CHECK_EQ(out.dropped_lines(), 1u);
+  // The next line goes after the notice of the one cut.
   out.write("next\n");
-  CHECK_EQ(pipes.read_all_available(), std::string("\nnext\n"));
+  CHECK_EQ(pipes.read_all_available(),
+           std::string("log: 1 line dropped: the output was not ready\nnext\n"));
   CHECK_EQ(out.failures(), 1u);
   // A line that fails before any of it went out vanishes whole: no empty line.
   const std::string fill(4096, 'f');
@@ -200,7 +206,104 @@ TEST_CASE("log-linux: a failed piece drops the rest of its line, which still end
   CHECK_EQ(out.failures(), 2u);
   CHECK_EQ(pipes.read_all_available(), fill);
   out.write("after\n");
-  CHECK_EQ(pipes.read_all_available(), std::string("after\n"));
+  CHECK_EQ(pipes.read_all_available(),
+           std::string("log: 1 line dropped: the output was not ready\nafter\n"));
+  CHECK_EQ(out.dropped_lines(), 2u);
+}
+
+TEST_CASE("log-linux: lines dropped while the reader stalls are counted, and one notice of "
+          "them goes before the next line written") {
+  pipe_pair pipes;
+  ::fcntl(pipes.write_fd, F_SETPIPE_SZ, 4096);
+  ::fcntl(pipes.write_fd, F_SETFL, ::fcntl(pipes.write_fd, F_GETFL) | O_NONBLOCK);
+  lx::fd_out out(pipes.write_fd);
+  const std::string fill(4096, 'f');
+  REQUIRE(::write(pipes.write_fd, fill.data(), fill.size()) == 4096);
+  for (int i = 0; i < 12; ++i) {
+    out.write("lost ");
+    out.write("line\n");
+  }
+  CHECK_EQ(out.dropped_lines(), 12u);
+  CHECK_EQ(pipes.read_all_available(), fill);
+  out.write("back\n");
+  out.write("again\n");
+  CHECK_EQ(pipes.read_all_available(),
+           std::string("log: 12 lines dropped: the output was not ready\nback\nagain\n"));
+  CHECK_EQ(out.dropped_lines(), 12u);
+}
+
+TEST_CASE("log-linux: never_blocking writes a pipe through its own non-blocking description, "
+          "and leaves the shared one blocking") {
+  pipe_pair pipes;
+  ::fcntl(pipes.write_fd, F_SETPIPE_SZ, 4096);
+  {
+    lx::fd_out moved(-1); // owns nothing until the move below
+    {
+      lx::fd_out out = lx::fd_out::never_blocking(pipes.write_fd);
+      CHECK(!out.blocks());
+      CHECK(out.fd() != pipes.write_fd);
+      CHECK((::fcntl(pipes.write_fd, F_GETFL) & O_NONBLOCK) == 0);
+      out.write("first\n");
+      CHECK_EQ(pipes.read_all_available(), std::string("first\n"));
+      // Nobody reads: the pipe fills and the rest is dropped, each write returning.
+      const std::string line(100, 'z');
+      for (int i = 0; i < 100; ++i) {
+        out.write(line);
+        out.write("\n");
+      }
+      CHECK(out.dropped_lines() >= 50u);
+      const std::size_t got = pipes.read_all_available().size();
+      CHECK(got <= 4096u);
+      CHECK(got >= 4000u);
+      // Moved (constructed, then assigned), the description goes with the output: the
+      // moved-from ones end here and must not close it.
+      lx::fd_out taken(std::move(out));
+      moved = std::move(taken);
+    }
+    moved.write("after\n");
+    CHECK(pipes.read_all_available().ends_with("not ready\nafter\n"));
+  }
+  // Closed with the output: the pipe's write side is the caller's alone again, and stays open.
+  CHECK(::fcntl(pipes.write_fd, F_GETFD) >= 0);
+}
+
+TEST_CASE("log-linux: never_blocking on a socket sends without waiting and without SIGPIPE") {
+  int pair[2];
+  REQUIRE(::socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+  lx::fd_out out = lx::fd_out::never_blocking(pair[0]);
+  CHECK(!out.blocks());
+  CHECK_EQ(out.fd(), pair[0]);
+  out.write("hello\n");
+  char buf[16];
+  CHECK_EQ(::read(pair[1], buf, sizeof buf), 6);
+  // Nobody reads: the socket's buffer fills, and writes return with lines dropped.
+  const std::string line(1000, 's');
+  for (int i = 0; i < 2000 && out.dropped_lines() == 0; ++i) { // bounded
+    out.write(line);
+    out.write("\n");
+  }
+  CHECK(out.dropped_lines() > 0u);
+  // The reader gone, SIGPIPE at its default: a counted failure, not a death.
+  ::close(pair[1]);
+  const std::uint64_t before = out.failures();
+  out.write("gone\n");
+  CHECK(out.failures() > before);
+  ::close(pair[0]);
+}
+
+TEST_CASE("log-linux: never_blocking writes a regular file as it is") {
+  char path[] = "/tmp/vtr-log-linux-XXXXXX";
+  const int fd = ::mkstemp(path);
+  REQUIRE(fd >= 0);
+  ::unlink(path);
+  lx::fd_out out = lx::fd_out::never_blocking(fd);
+  CHECK(!out.blocks());
+  CHECK_EQ(out.fd(), fd);
+  out.write("kept\n");
+  char buf[8]{};
+  CHECK_EQ(::pread(fd, buf, sizeof buf, 0), 5);
+  CHECK_EQ(std::string(buf, 5), std::string("kept\n"));
+  ::close(fd);
 }
 
 TEST_CASE("log-linux: on a terminal a cut line ends with a colour reset") {

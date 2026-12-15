@@ -1,6 +1,7 @@
 // The NTP clock as text (time_page.hpp): the time to the millisecond in RFC 3339 form,
 // the status page's system lines, source table, replacements and pool counters, a page
-// cut at a line when it does not fit, and the handler over a clock in the arena.
+// cut at a line when it does not fit, the handler over a clock in the arena, a full
+// arena thrown, and the synchronized line as the clock's.
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -8,6 +9,7 @@
 #include <string_view>
 #include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/arena_ref.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/time_page.hpp>
 
@@ -167,7 +169,56 @@ TEST_CASE("time page: the handler writes the clock's status into the arena") {
   CHECK(has_line(page, "pool pool.ntp.org: 2 of 4 sources"));
   CHECK(page.data() >= reinterpret_cast<const char*>(bytes) &&
         page.data() < reinterpret_cast<const char*>(bytes + sizeof bytes));
-  // The arena has no room for a second page.
-  CHECK(web::time_status_page(clock, handle).empty());
   CHECK_EQ(web::format_time(web::wall_time{}, handle), "1970-01-01T00:00:00.000Z\n");
+}
+
+TEST_CASE("time page: a full arena is a thrown out_of_space, not an empty page") {
+  struct raw {
+    static std::int64_t read(const void*) noexcept { return 0; }
+  };
+  const vtr::timebase::leap_table leaps = vtr::timebase::leap_table::builtin();
+  web::wall_clock clock(&raw::read, nullptr, leaps, 60);
+  alignas(16) std::byte bytes[16]{};
+  vtr::alloc::span_arena region{bytes};
+  web::arena handle{vtr::alloc::arena_ref(region)};
+  using page_fn = std::string_view (*)(web::wall_clock&, web::arena&);
+  volatile page_fn page = &web::time_status_page;
+  bool page_threw = false;
+  try {
+    (void)page(clock, handle);
+  } catch (const vtr::out_of_space& e) {
+    page_threw = e.is(vtr::errc::no_space);
+  }
+  CHECK(page_threw);
+  using time_fn = std::string_view (*)(const web::wall_time&, web::arena&);
+  volatile time_fn time = &web::format_time;
+  bool time_threw = false;
+  try {
+    (void)time(web::wall_time{}, handle);
+  } catch (const vtr::out_of_space& e) {
+    time_threw = e.is(vtr::errc::no_space);
+  }
+  CHECK(time_threw);
+}
+
+TEST_CASE("time page: once a step set the clock, the page says synchronized with the clock's "
+          "stratum before the system's first update") {
+  web::time_status st = sample_status();
+  st.system.synchronized = false; // a step, no update yet: the system has no stratum
+  st.system.stratum = 0;
+  st.system.leap = 3;
+  st.system.updates = 0;
+  st.now->stratum = 3; // the stratum the service gave the clock at the step
+  st.now->leap = 0;
+  char out[web::time_page_max];
+  CHECK(has_line(web::format_status(st, out), "synchronized yes  stratum 3  leap 0  poll 64 s"));
+  // No time: no answer from /now, and the page says so with the system's values.
+  st.now.reset();
+  CHECK(has_line(web::format_status(st, out), "synchronized no  stratum 0  leap 3  poll 64 s"));
+  // An update: the system's own.
+  st.system.synchronized = true;
+  st.system.stratum = 2;
+  st.system.leap = 0;
+  st.now = web::wall_time{.stratum = 9, .leap = 1};
+  CHECK(has_line(web::format_status(st, out), "synchronized yes  stratum 2  leap 0  poll 64 s"));
 }

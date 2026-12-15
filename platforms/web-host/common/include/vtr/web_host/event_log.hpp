@@ -16,6 +16,7 @@
 //         ntp_association(event, server)         a source's state change or kiss
 //         ntp_pool(replaced, server, why)        a source added from the pool or replaced
 //         ntp_seeded(seed)                       the clock seeded from the RTC, or why not
+//         ntp_wall_time(unix_ns)                 (no line) lines and status show UTC from now
 //   mdns  mdns_state(state, hostname, wanted)    the responder's (web::mdns) state changes
 //
 // The resolvers, the NTP service, the HTTPS server and the mDNS part call them through
@@ -35,7 +36,8 @@
 //
 // The status line (`format_status`) shows the NTP state as of the last adjustment
 // (`ntp_status`): the clock's offset after it (near zero after a step), the stratum and its
-// age. The step's size is in the "clock stepped by" line only.
+// age. The step's size is in the "clock stepped by" line only. Once the NTP clock has given
+// a wall time, the status line's time and every line's time are UTC, not the uptime.
 //
 // Which sinks, and where the drain runs, are the host's (its <vtr/web_host/host_log.hpp>):
 // the serial console and the display on the images, stderr on Linux, a recording in the
@@ -43,7 +45,9 @@
 // them on its core only.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -59,6 +63,7 @@
 #include <vtr/timebase/instant.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/rtc_seed.hpp>
+#include <vtr/web_host/status_line.hpp>
 
 namespace vtr::web {
 
@@ -82,64 +87,6 @@ struct event_config : log::config {
   static constexpr log::level min_level = Min;
 };
 
-// The NTP state the status line shows, as of the last adjustment (host_events::ntp_status).
-struct ntp_sync {
-  bool synchronized = false; // an adjustment has been applied
-  std::uint8_t stratum = 0;  // the system's at the last adjustment (0: not known, as after a step)
-  time::duration offset{};   // the clock's offset after it (server minus local), not its size
-  time::duration ago{};      // since then
-};
-
-// The status line's text the hosts with a display show (`format_status`): the IPv4
-// address, or without one the global IPv6 address `v6` (web::ipv6; unspecified: none), or
-// "no address"; the uptime as H:MM:SS, the requests served, and the NTP state:
-// "ntp not synchronized", or the stratum (when known), the clock's offset and the seconds
-// since the last adjustment ("ntp stratum 2  offset -1.234 ms  synced 12 s ago"). One
-// address, so the line fits a 100-column display. Mirrored in
-// examples/hello-web/tests/hello_qemu_test.py (STATUS_LINE): change both.
-inline std::string_view format_status(std::span<char> out, io::ipv4_address address,
-                                      time::duration up, std::uint64_t requests,
-                                      const ntp_sync& ntp, io::ipv6_address v6 = {}) noexcept {
-  log::buffer_out text(out);
-  text.write("vtr  ");
-  if (address != io::ipv4_address{}) {
-    char digits[16];
-    text.write(std::string_view(digits, io::format(address, digits)));
-  } else if (v6 != io::ipv6_address{}) {
-    char digits[48]; // io::format's RFC 5952 text is at most 45 characters
-    text.write(std::string_view(digits, io::format(v6, digits)));
-  } else {
-    text.write("no address");
-  }
-  const std::uint64_t seconds = up.ns > 0 ? static_cast<std::uint64_t>(up.ns) / 1'000'000'000 : 0;
-  text.write("  up ");
-  log::write_unsigned(text, seconds / 3600);
-  text.write(":");
-  log::write_unsigned(text, seconds / 600 % 6);
-  log::write_unsigned(text, seconds / 60 % 10);
-  text.write(":");
-  log::write_unsigned(text, seconds / 10 % 6);
-  log::write_unsigned(text, seconds % 10);
-  text.write("  requests ");
-  log::write_unsigned(text, requests);
-  if (!ntp.synchronized) {
-    text.write("  ntp not synchronized");
-    return text.text();
-  }
-  text.write("  ntp");
-  if (ntp.stratum != 0) {
-    text.write(" stratum ");
-    log::write_unsigned(text, ntp.stratum);
-  }
-  text.write("  offset ");
-  log::write_duration(text, ntp.offset.ns);
-  text.write("  synced ");
-  log::write_unsigned(text,
-                      ntp.ago.ns > 0 ? static_cast<std::uint64_t>(ntp.ago.ns) / 1'000'000'000 : 0);
-  text.write(" s ago");
-  return text.text();
-}
-
 // The logger of `Option` (an event_log_at) over `Sinks` (a log::sinks<...>) and the host's
 // events (the header comment). Neither copied nor moved: the host's reports point at it.
 template <class Option, class Sinks>
@@ -161,7 +108,23 @@ public:
     ntp_sync out = sync_;
     if (out.synchronized)
       out.ago = at - synced_at_;
+    if (utc_) {
+      out.has_time = true;
+      out.unix_ns = at.ns + utc_->ns;
+    }
     return out;
+  }
+  // UTC minus the logger's clock, as the NTP clock last gave it (ntp_wall_time); none
+  // before.
+  [[nodiscard]] const std::optional<time::duration>& utc_offset() const noexcept { return utc_; }
+
+  // The NTP clock's UTC (`unix_ns`, POSIX nanoseconds) just after an adjustment: from now
+  // on the status line shows it, and every sink with set_utc_offset (the console, the
+  // display) prints its lines' times as UTC (log's console format).
+  void ntp_wall_time(std::int64_t unix_ns) noexcept {
+    const time::duration utc{unix_ns - now().ns};
+    utc_ = utc;
+    set_utc_offsets(utc, std::make_index_sequence<Sinks::count>{});
   }
 
   void address(io::ipv4_address addr, io::ipv4_address dns_server) noexcept {
@@ -378,6 +341,17 @@ private:
     return {out.data(), 20};
   }
 
+  // Each sink that can show UTC (has set_utc_offset) does from now on.
+  template <std::size_t... I>
+  void set_utc_offsets(time::duration utc, std::index_sequence<I...> /*sinks*/) noexcept {
+    (set_utc_offset_of(lg_.sinks().template get<I>(), utc), ...);
+  }
+  template <class S>
+  static void set_utc_offset_of(S& sink, time::duration utc) noexcept {
+    if constexpr (requires { sink.set_utc_offset(utc); })
+      sink.set_utc_offset(utc);
+  }
+
   static constexpr log::message_text request_text{
       "{method} {target} HTTP/1.{minor} {status} {took}"};
 
@@ -392,9 +366,10 @@ private:
   }
 
   logger_type lg_;
-  std::uint64_t requests_ = 0; // request and request_failed add one each
-  ntp_sync sync_{};            // the last adjustment (`ago` unused); set by ntp_adjusted
-  time::instant synced_at_{};  // when it was made; likewise
+  std::uint64_t requests_ = 0;        // request and request_failed add one each
+  ntp_sync sync_{};                   // the last adjustment (`ago` unused); set by ntp_adjusted
+  time::instant synced_at_{};         // when it was made; likewise
+  std::optional<time::duration> utc_; // UTC minus the clock's instant; set by ntp_wall_time
 };
 
 } // namespace vtr::web_host

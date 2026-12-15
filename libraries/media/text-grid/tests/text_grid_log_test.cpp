@@ -253,6 +253,47 @@ TEST_CASE("log sink: a burst of records is painted once per paint interval") {
   CHECK(!p.fx.sink.dirty());
 }
 
+TEST_CASE("log sink: a scroll's repaint is drawn a pass per resumption, the core free between "
+          "passes") {
+  manual_clock clock;
+  exec::executor ex{time::clock_ref(clock)};
+  io::cancel_source stop;
+  screen_fixture fx{1024, 768, {}};
+  counting_status status;
+  display_logger lg{time::clock_ref(clock), log::sinks<log_sink&>(fx.sink)};
+  ex.spawn(paint(fx.sink, ex, status, stop.token()), "paint");
+  settle(ex);
+  REQUIRE(fx.screen.painted());
+  clock.at = clock.at + paint_interval;
+  settle(ex);
+  const std::uint32_t pass = fx.screen.pass_rows();
+  REQUIRE(pass < fx.screen.log_rows());
+  // The log full and scrolled: every log row to draw again.
+  for (std::uint32_t i = 0; i <= fx.screen.log_rows(); ++i)
+    lg.info<log::cat::app, "line">();
+  while (lg.drain_some(64) != 0) {
+  }
+  REQUIRE(fx.screen.dirty());
+  // One resumption of the paint task at a time: each draws one pass and yields.
+  std::uint32_t resumptions = 0;
+  std::uint64_t painted = fx.screen.stats().rows_painted;
+  for (int step = 0; step < 1000 && fx.screen.dirty(); ++step) { // bounded
+    if (ex.run_ready(1) == 0)
+      break;
+    const std::uint64_t now_painted = fx.screen.stats().rows_painted;
+    CHECK(now_painted - painted <= pass);
+    if (now_painted != painted)
+      ++resumptions;
+    painted = now_painted;
+  }
+  CHECK(!fx.screen.dirty());
+  CHECK_EQ(resumptions, (fx.screen.log_rows() + pass - 1) / pass);
+  // The paint done, the task sleeps to its next interval: nothing left ready to run.
+  CHECK(ex.run_ready(1) == 0);
+  stop.request_cancel();
+  settle(ex);
+}
+
 TEST_CASE("log sink: the paint task ends on stop, and a later write wakes nothing") {
   manual_clock clock;
   exec::executor ex{time::clock_ref(clock)};

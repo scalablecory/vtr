@@ -28,15 +28,20 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
 With --event-log (hello_web: it passes web::event_log), the event log on stderr too:
 7. stderr a pipe: a plain line per request, its level by its status (I for 200, N for 404,
    E for /fail's throw), the pool's lookup, the source it added and the clock's step, and
-   no ANSI escape anywhere;
+   no ANSI escape anywhere; the lines after the step show UTC, the system's time to 5 s;
 8. stderr a terminal (a pty), in a second run with GET / alone: the same line coloured (the
    level letter in its SGR colour, then SGR 0);
-9. a terminal with NO_COLOR=1, in a third: plain again (no-color.org).
+9. a terminal with NO_COLOR=1, in a third: plain again (no-color.org);
+10. stderr a pipe of one page nobody reads, in a fourth: 300 requests all answered, and
+    once the pipe is read the next line follows a notice of the lines dropped;
+11. stderr a pipe whose reader closed, in a fifth: requests answered, SIGTERM exits 0 (the
+    host ignores SIGPIPE).
 
 usage: hello_linux_test.py BINARY [--https] [--event-log]
 """
 import datetime
 import email.utils
+import fcntl
 import http.client
 import os
 import re
@@ -168,10 +173,12 @@ def check_time():
     late = ntp_peer.time_problem(body)
     if late:
         return late
-    # The first step clears the associations (RFC 5905 10): the system is synchronized again
-    # only at the next poll, a minute on, so the page shows the step and the source.
+    # /now answered, so the clock is set: the page says synchronized as /now does (the
+    # clock's state, whether or not the discipline has had its first update), with the
+    # step, the source and a stratum one more than chronyd's local clock's.
     status, page, _ = get(8080, '/ntp')
-    if status != 200 or 'steps 1' not in page or '\n127.0.0.1:123 ' not in page:
+    if (status != 200 or 'steps 1' not in page or '\n127.0.0.1:123 ' not in page or
+            not re.search(r'^synchronized yes  stratum ([2-9]|1[0-5])  ', page, re.M)):
         return 'GET /ntp: %r' % ((status, page),)
     print('hello_linux: GET /now 200 %s; /ntp shows the step from 127.0.0.1' % body.strip())
     return None
@@ -192,16 +199,19 @@ def own_resolver(tmp):
          '--pid-file=' + os.path.join(tmp, 'pid')], env=env)
 
 
-# The event log's request lines (log's console format: uptime, level letter, category padded
-# to four columns, the message with the duration last), as stderr shows them plain.
+# A line's time: the uptime (+S.mmm) until web::ntp has set the clock, then UTC
+# (HH:MM:SS.mmm; log's console format).
+WHEN = r'(?:\+\d+\.\d{3}|\d{2}:\d{2}:\d{2}\.\d{3})'
+# The event log's request lines (log's console format: the time, level letter, category
+# padded to four columns, the message with the duration last), as stderr shows them plain.
 PLAIN_LINES = [
-    r'^\+\d+\.\d{3} I http GET / HTTP/1\.1 200 (?:\d+ ns|\d+\.\d{3} (?:us|ms|s))$',
-    r'^\+\d+\.\d{3} I http GET /items/1 HTTP/1\.1 200 ',
-    r'^\+\d+\.\d{3} N http GET /items/9 HTTP/1\.1 404 ',
-    r'^\+\d+\.\d{3} E http GET /fail HTTP/1\.1 threw: 500 ',
-    r'^\+\d+\.\d{3} I dns  pool\.ntp\.org → 127\.0\.0\.1$',
-    r'^\+\d+\.\d{3} I ntp  127\.0\.0\.1 added from the pool$',
-    r'^\+\d+\.\d{3} I ntp  clock stepped by -?\d+\.\d{3} (?:us|ms|s)$',
+    r'^' + WHEN + r' I http GET / HTTP/1\.1 200 (?:\d+ ns|\d+\.\d{3} (?:us|ms|s))$',
+    r'^' + WHEN + r' I http GET /items/1 HTTP/1\.1 200 ',
+    r'^' + WHEN + r' N http GET /items/9 HTTP/1\.1 404 ',
+    r'^' + WHEN + r' E http GET /fail HTTP/1\.1 threw: 500 ',
+    r'^' + WHEN + r' I dns  pool\.ntp\.org → 127\.0\.0\.1$',
+    r'^' + WHEN + r' I ntp  127\.0\.0\.1 added from the pool$',
+    r'^' + WHEN + r' I ntp  clock stepped by -?\d+\.\d{3} (?:us|ms|s)$',
     # hello.cpp passes web::mdns and web::ipv6, which this host accepts and does not serve
     # (platforms/web-host/linux/include/vtr/web/app.hpp's notices: change both).
     r'^mdns: vtr\.local is not announced: the Linux host has no mDNS part$',
@@ -210,10 +220,28 @@ PLAIN_LINES = [
 # GET /'s line on a terminal: the letter in the info colour (SGR 37), the category in
 # http's (37), each followed by SGR 0; the message plain.
 COLOURED_LINE = re.compile(
-    r'\+\d+\.\d{3} \x1b\[37mI\x1b\[0m \x1b\[37mhttp\x1b\[0m GET / HTTP/1\.1 200 ')
+    WHEN + r' \x1b\[37mI\x1b\[0m \x1b\[37mhttp\x1b\[0m GET / HTTP/1\.1 200 ')
 
 
-def check_plain_log(text):
+def utc_problem(text, done_at):
+    """Why the GET / lines (made after /now answered, so after the clock was set) do not
+    show UTC within 5 s before `done_at` (the system's time once they were made; the NTP
+    peer serves the system's clock), or None."""
+    shown = [line[:12] for line in text.splitlines()
+             if re.match(r'^\d{2}:\d{2}:\d{2}\.\d{3} I http GET / HTTP/1\.1 200 ', line)]
+    if not shown:
+        return 'no GET / line in UTC after the clock was set:\n%s' % text[-2000:]
+    now = done_at.hour * 3600 + done_at.minute * 60 + done_at.second + done_at.microsecond / 1e6
+    for stamp in shown:
+        h, m, s = stamp.split(':')
+        behind = (now - (int(h) * 3600 + int(m) * 60 + float(s))) % 86400
+        if behind > 5 and behind < 86400 - 1:
+            return 'GET / logged at %s UTC, %.3f s before %s' % (stamp, behind, done_at)
+    print('hello_linux: after the step, lines show UTC (%s)' % shown[-1])
+    return None
+
+
+def check_plain_log(text, done_at):
     """Why stderr (a pipe) is not the plain event log of the run's requests, or None."""
     if '\x1b' in text:
         return 'an escape in the log on a pipe: %r' % text[:400]
@@ -222,7 +250,112 @@ def check_plain_log(text):
         if not any(re.match(want, line) for line in lines):
             return 'no log line matching %r in:\n%s' % (want, text[-2000:])
     print('hello_linux: the event log on a pipe is plain, %d lines' % len(lines))
-    return None
+    return utc_problem(text, done_at)
+
+
+def serve_with_stderr(args, stderr):
+    """Starts the program with `stderr`: the process, once it printed its serving line,
+    or None."""
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=stderr, text=True)
+    if 'serving on' not in proc.stdout.readline():
+        proc.kill()
+        proc.wait()
+        return None
+    return proc
+
+
+def stop_problem(proc):
+    """SIGTERM: why the process did not exit 0, or None."""
+    proc.send_signal(signal.SIGTERM)
+    try:
+        code = proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        return 'no exit 10 s after SIGTERM'
+    return None if code == 0 else 'exit status %d after SIGTERM, wanted 0' % code
+
+
+# Requests made while nobody reads stderr: each logs a line of 40 to 60 bytes, so far
+# more than the one page the pipe is cut to holds.
+STALLED_REQUESTS = 300
+
+
+def check_stalled_stderr(args):
+    """stderr a pipe of one page that nobody reads: every request is still answered, the
+    lines that did not fit are dropped, and once the pipe is read the next line follows a
+    notice of how many. Why not, or None."""
+    reader, writer = os.pipe()
+    fcntl.fcntl(writer, fcntl.F_SETPIPE_SZ, 4096)
+    proc = serve_with_stderr(args, writer)
+    os.close(writer)
+    if proc is None:
+        os.close(reader)
+        return 'no serving line with stderr a pipe nobody reads'
+    try:
+        for i in range(STALLED_REQUESTS):
+            status = get(8080, '/')[0]
+            if status != 200:
+                return 'GET / %d with stderr unread: %r, wanted 200' % (i + 1, status)
+        os.set_blocking(reader, False)
+        while True:  # the page the pipe held
+            try:
+                if not os.read(reader, 65536):
+                    break
+            except BlockingIOError:
+                break
+        if get(8080, '/items/1')[0] != 200:
+            return 'GET /items/1 after the reader caught up: not 200'
+        time.sleep(0.2)  # the drain writes the lines when the request ends
+        after = b''
+        try:
+            while True:
+                chunk = os.read(reader, 65536)
+                if not chunk:
+                    break
+                after += chunk
+        except BlockingIOError:
+            pass
+        text = after.decode('utf-8', 'replace')
+        notice = re.search(r'^log: (\d+) lines dropped: the output was not ready$', text, re.M)
+        if not notice or 'GET /items/1 HTTP/1.1 200 ' not in text[notice.end():]:
+            return 'no drop notice before the next line: %r' % text[:600]
+        dropped = int(notice.group(1))
+        # The page held at most 4096 / 40 lines (a GET / line is over 40 bytes): the rest
+        # of the run's were dropped.
+        if not STALLED_REQUESTS - 4096 // 40 <= dropped <= STALLED_REQUESTS + 50:
+            return '%d lines dropped, wanted about %d' % (dropped, STALLED_REQUESTS)
+        print('hello_linux: stderr unread: %d requests answered, %d lines dropped and noted'
+              % (STALLED_REQUESTS, dropped))
+        return stop_problem(proc)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        os.close(reader)
+
+
+def check_gone_stderr(args):
+    """stderr a pipe whose reader closed: requests are still answered, and SIGTERM still
+    ends the process with 0 (SIGPIPE ignored). Why not, or None."""
+    reader, writer = os.pipe()
+    proc = serve_with_stderr(args, writer)
+    os.close(writer)
+    os.close(reader)
+    if proc is None:
+        return 'no serving line with stderr a pipe'
+    try:
+        for i in range(5):
+            status = get(8080, '/')[0]
+            if status != 200:
+                return 'GET / %d with stderr\'s reader gone: %r (exit %r)' % (
+                    i + 1, status, proc.poll())
+        print('hello_linux: stderr\'s reader gone: requests answered')
+        return stop_problem(proc)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
 
 
 def terminal_run(args, no_color):
@@ -342,6 +475,7 @@ def main():
         fail_problem = check_fail(tls is None)
         if fail_problem:
             raise RuntimeError(fail_problem)
+        done_at = datetime.datetime.now(datetime.timezone.utc)
         if secure:
             load_problem = self_signed_check.h2_load('127.0.0.1', 8443, pem, pin)
             if load_problem:
@@ -355,9 +489,13 @@ def main():
             if pool_problem:
                 raise RuntimeError(pool_problem)
         if event_log:
-            log_problem = check_plain_log(proc.stderr.read())
+            log_problem = check_plain_log(proc.stderr.read(), done_at)
             if not log_problem:
                 log_problem = check_terminal_log(args)
+            if not log_problem:
+                log_problem = check_stalled_stderr(args)
+            if not log_problem:
+                log_problem = check_gone_stderr(args)
             if log_problem:
                 raise RuntimeError(log_problem)
     except (RuntimeError, subprocess.TimeoutExpired) as e:

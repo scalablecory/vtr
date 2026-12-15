@@ -125,12 +125,11 @@ public:
     if (!cfg_.valid())
       co_return;
     std::array<endpoint, slots> found{};
-    time::instant next_lookup{};
     time::duration retry = cfg_.min_retry;
     while (!stop.requested()) {
       time::instant now = timers_->now();
       sweep(now, on_change, ctx);
-      if (client_->servers() < wanted() && !(now < next_lookup)) {
+      if (client_->servers() < wanted() && !(now < next_lookup_)) {
         ++stats_->lookups;
         const auto answer = co_await name_->resolve_all(std::span<endpoint>(found), stop);
         if (stop.requested())
@@ -138,7 +137,7 @@ public:
         now = timers_->now();
         if (!answer) {
           ++stats_->lookup_failures;
-          next_lookup = now + retry;
+          next_lookup_ = now + retry;
           retry = retry * 2 > cfg_.max_retry ? cfg_.max_retry : retry * 2;
         } else {
           retry = cfg_.min_retry;
@@ -146,14 +145,14 @@ public:
           take(std::span<const endpoint>(found.data(), count), now, on_change, ctx);
           // Too few: ask again when this answer ends (a cache gives it back until then).
           const time::instant again = now + cfg_.min_retry;
-          next_lookup = answer->expires < again ? again : answer->expires;
+          next_lookup_ = answer->expires < again ? again : answer->expires;
           if (client_->servers() < wanted())
             ++stats_->short_answers;
         }
       }
       time::instant until = now + cfg_.check;
-      if (client_->servers() < wanted() && next_lookup < until)
-        until = next_lookup;
+      if (client_->servers() < wanted() && next_lookup_ < until)
+        until = next_lookup_;
       co_await io::pause_until(*timers_, until, stop);
     }
   }
@@ -170,6 +169,11 @@ public:
     return added_[association_index];
   }
   [[nodiscard]] const pool_config& config() const noexcept { return cfg_; }
+  // When run asks the name again while it has fewer than `servers` sources (the timer
+  // clock): after a failed lookup the end of its backoff (min_retry doubling to
+  // max_retry), after an answer its expiry (at least min_retry on). Before the first
+  // lookup, and while one is in flight, an instant not after now.
+  [[nodiscard]] time::instant next_lookup() const noexcept { return next_lookup_; }
   // The hold table filled with refused addresses and another was refused: the pool adds no
   // address again (the header comment).
   [[nodiscard]] bool refusals_full() const noexcept { return refusals_full_; }
@@ -307,6 +311,7 @@ private:
   std::size_t next_held_ = 0;
   std::array<hold, Held> holds_{};               // the addresses held out; remember() writes them
   bool refusals_full_ = false;                   // a refusal found holds_ all refused: add no more
+  time::instant next_lookup_{};                  // run's next lookup (next_lookup()); run sets it
   std::array<time::instant, slots> added_{};     // when each association's server was added
   std::array<std::uint64_t, slots> good_sent_{}; // its requests when it was last selectable
 };

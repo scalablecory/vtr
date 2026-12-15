@@ -13,6 +13,13 @@ is a terminal and `NO_COLOR` is unset or empty. Host-OS specific (`write`, `isat
 - `fd_out::write`: the whole piece, across partial writes and EINTR; any other failure
   drops the rest of the line and is counted, never retried in a spin; a line cut after
   some of it went out is still ended (SGR 0 on a terminal, and a newline).
+- Lines dropped are counted (`dropped_lines()`), and the next line written follows a
+  notice of how many: `log: 12 lines dropped: the output was not ready`.
+- `fd_out::never_blocking(fd)`: an output that never waits for its reader, for a drain
+  that shares its core with other work: a pipe, FIFO or terminal through a non-blocking
+  open file description of its own (from `/proc/self/fd`, so the shared description
+  keeps its flags), a socket through `send(MSG_DONTWAIT | MSG_NOSIGNAL)`; a full one
+  drops the line.
 - `colors_wanted(is_terminal, no_color)`: the rule alone; `options_for(fd, origin)` and
   `stderr_options(origin)` read the process's state.
 
@@ -29,12 +36,16 @@ Footprint gate: `log-linux_footprint`.
 
 ## Files
 - `include/vtr/log/linux.hpp`: `fd_out`, `colors_wanted`, `options_for`, `stderr_options`.
-- `src/linux.cpp`: their bodies over `write(2)`, `isatty(3)` and `getenv(3)`.
+- `src/linux.cpp`: their bodies over `write(2)`, `send(2)`, `open(2)`, `isatty(3)` and
+  `getenv(3)`.
 
 ## Ownership, cancellation, allocation
-`fd_out` holds a descriptor it does not own and never closes, and a failure count.
-Nothing allocates. A write on a blocking descriptor may block the log's drain (never a
-logging call site) while the terminal or pipe is full; there is nothing to cancel.
+`fd_out(fd)` holds a descriptor it does not own and never closes, and its counts.
+`never_blocking` on a pipe, FIFO or terminal owns the description it opened and closes it
+when destroyed (moved, the new owner does); the caller's descriptor stays open. Nothing
+allocates. A write through `fd_out(fd)` on a blocking descriptor blocks the caller (the
+log's drain, never a logging call site, but the drain's whole core) while the terminal or
+pipe is full; `never_blocking` drops the line instead. There is nothing to cancel.
 
 ### Errors
 Nothing throws. A failed write (EPIPE with SIGPIPE ignored, EBADF, EAGAIN on a
@@ -51,18 +62,25 @@ runs on from it; that write is counted too when it fails.
 
 ## Known hazards
 - With SIGPIPE at its default, a write to a pipe whose reader has gone kills the
-  process, as any write does: a host that may lose its reader ignores SIGPIPE.
+  process, as any write does: a host that may lose its reader ignores SIGPIPE
+  (`never_blocking`'s sends on a socket never raise it).
+- `never_blocking` without `/proc` (or on a descriptor `/proc/self/fd` cannot reopen)
+  writes the descriptor as it is: `blocks()` is then true. A regular file or block device
+  is always written as it is: its writes wait on the disk, not on a reader.
 
 ## Not supported
 - Colour detection beyond isatty and NO_COLOR (TERM, terminfo, `FORCE_COLOR`).
-- Owning or reopening the descriptor; writing a file the sink opens itself.
+- Writing a file the sink opens itself.
 
 ## Verification
 `tests/log_linux_test.cpp`: a whole line, a write larger than the pipe across partial
 writes, a write interrupted by a signal and retried, a closed reader (counted twice, no
 crash), a full non-blocking pipe (dropped, counted, returns), a failed piece dropping
 the rest of its line and ending it (and a line that failed whole leaving no empty line),
-a cut line on a pseudo-terminal ending with SGR 0, the colour rule's table,
+a cut line on a pseudo-terminal ending with SGR 0, the drop notice after a stall,
+`never_blocking` on a pipe (its own description, the shared one left blocking, a full pipe
+dropping, moved and closed once), on a socket (no wait, no SIGPIPE) and on a regular
+file, the colour rule's table,
 `options_for` on a pipe and on a pseudo-terminal with NO_COLOR unset, set and empty,
 and a console sink's line through `fd_out`. Mutations: `tests/mutations.json`.
 

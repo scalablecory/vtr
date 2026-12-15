@@ -418,8 +418,8 @@
  },
  {
   "file": "libraries/media/text-grid/src/paint.cpp",
-  "from": "  if (!painted_) {\n    fill_view();",
-  "to": "  if (!painted_) {",
+  "from": "    fill_lines(filled_, end);",
+  "to": "    (void)0;",
   "test": "text_grid_pixels_test",
   "filter": "before does not change",
   "why": "the margins keep what the firmware drew"
@@ -472,5 +472,69 @@
   "filter": "",
   "expect": "survives",
   "why": "the bound only stops a read one past code_points when a code point is above the font's last (U+110000 in text_grid_test): the byte read there is not that code point on these builds, so only ASan sees it, and no preset here runs the spec under ASan"
+ },
+ {
+  "file": "libraries/media/text-grid/src/paint.cpp",
+  "from": "      dirty_end_ - dirty_first_ < pass_rows_ ? dirty_end_ : dirty_first_ + pass_rows_;",
+  "to": "      dirty_end_;",
+  "test": "text_grid_test",
+  "filter": "a paint pass draws at most paint_pass_pixels",
+  "why": "a scroll's repaint is one pass of every row, holding the core for the whole screen"
+ },
+ {
+  "file": "libraries/media/text-grid/src/paint.cpp",
+  "from": "    const std::uint32_t end = view_.height - filled_ < lines ? view_.height : filled_ + lines;",
+  "to": "    const std::uint32_t end = view_.height;\n    (void)lines;",
+  "test": "text_grid_test",
+  "filter": "the first paint fills the background a pass at a time",
+  "why": "the first paint's background is one pass of the whole framebuffer"
+ },
+ {
+  "file": "libraries/media/text-grid/src/paint.cpp",
+  "from": "    if (filled_ < view_.height)\n      return true;",
+  "to": "    if (false)\n      return true;",
+  "test": "text_grid_test",
+  "filter": "the first paint fills the background a pass at a time",
+  "why": "the rows are painted over a background only partly filled"
+ },
+ {
+  "file": "libraries/media/text-grid/src/paint.cpp",
+  "from": "  ++stats_.paints;",
+  "to": "  (void)0;",
+  "test": "text_grid_test",
+  "filter": "the first paint fills the background a pass at a time",
+  "why": "paints counts the whole paints a pass completes"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "  pass_rows_ = rows == 0             ? 1",
+  "to": "  pass_rows_ = rows == 0             ? 2",
+  "test": "text_grid_test",
+  "filter": "a paint pass draws at most paint_pass_pixels",
+  "why": "a row over the budget is drawn alone (3840 by 2160 at scale 3)"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "               : rows < layout_.rows ? static_cast<std::uint32_t>(rows)",
+  "to": "               : rows < layout_.rows ? static_cast<std::uint32_t>(rows) + 1",
+  "test": "text_grid_test",
+  "filter": "a paint pass draws at most paint_pass_pixels",
+  "why": "a pass draws as many rows as the budget holds, not one more"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp",
+  "from": "      co_await timers.yield();",
+  "to": "      (void)0;",
+  "test": "text_grid_log_test",
+  "filter": "a scroll's repaint is drawn a pass per resumption",
+  "why": "the passes of a repaint run back to back, the core held for the whole screen"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp",
+  "from": "      if (!more || stop.requested())",
+  "to": "      if ((more && false) || stop.requested())",
+  "test": "text_grid_log_test",
+  "filter": "a scroll's repaint is drawn a pass per resumption",
+  "why": "a paint that finished yields and passes again for nothing"
  }
 ]

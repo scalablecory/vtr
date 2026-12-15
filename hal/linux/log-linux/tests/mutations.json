@@ -57,16 +57,16 @@
  },
  {
   "file": "hal/linux/log-linux/src/linux.cpp",
-  "from": "  if (dropping_ && started_)",
-  "to": "  if (dropping_ && false)",
+  "from": "    if (started_)\n      (void)put(",
+  "to": "    if (false)\n      (void)put(",
   "test": "log_linux_test",
   "why": "a line cut after some of it went out still ends with a newline",
   "filter": "a failed piece drops the rest of its line"
  },
  {
   "file": "hal/linux/log-linux/src/linux.cpp",
-  "from": "  if (dropping_ && started_)",
-  "to": "  if (dropping_)",
+  "from": "    if (started_)\n      (void)put(",
+  "to": "    if (true)\n      (void)put(",
   "test": "log_linux_test",
   "why": "a line none of which went out vanishes whole, with no empty line",
   "filter": "a failed piece drops the rest of its line"
@@ -86,5 +86,77 @@
   "test": "log_linux_test",
   "why": "on a terminal a cut line ends with a colour reset, so its colour does not run on",
   "filter": "on a terminal a cut line ends with a colour reset"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "    ++unreported_;",
+  "to": "    (void)0;",
+  "test": "log_linux_test",
+  "why": "the lines dropped while the reader stalled are noted before the next line",
+  "filter": "lines dropped while the reader stalls are counted"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "    ++dropped_;",
+  "to": "    (void)0;",
+  "test": "log_linux_test",
+  "why": "dropped_lines counts each line dropped",
+  "filter": "lines dropped while the reader stalls are counted"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "  if (sent)\n    unreported_ = 0;",
+  "to": "  if (sent)\n    (void)0;",
+  "test": "log_linux_test",
+  "why": "the notice goes once, not before every later line",
+  "filter": "lines dropped while the reader stalls are counted"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "  const std::string_view tail = unreported_ == 1 ?",
+  "to": "  const std::string_view tail = unreported_ == 0 ?",
+  "test": "log_linux_test",
+  "why": "one line dropped is 'line', more are 'lines'",
+  "filter": "a failed piece drops the rest of its line"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "  const int own = ::open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);",
+  "to": "  const int own = -1;\n  (void)path;",
+  "test": "log_linux_test",
+  "why": "a pipe is written through a non-blocking description of its own",
+  "filter": "never_blocking writes a pipe through its own non-blocking description"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "  if (S_ISSOCK(st.st_mode))",
+  "to": "  if (S_ISSOCK(st.st_mode) && false)",
+  "test": "log_linux_test",
+  "why": "a socket is sent to without waiting (a socket cannot be reopened through /proc)",
+  "filter": "never_blocking on a socket"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "  if (S_ISREG(st.st_mode) || S_ISBLK(st.st_mode))",
+  "to": "  if (S_ISBLK(st.st_mode))",
+  "test": "log_linux_test",
+  "why": "a regular file is written as it is, its own descriptor",
+  "filter": "never_blocking writes a regular file as it is"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "  other.owned_ = false;\n}",
+  "to": "  (void)0;\n}",
+  "test": "log_linux_test",
+  "why": "a moved output's description is closed once, by its new owner",
+  "filter": "never_blocking writes a pipe through its own non-blocking description"
+ },
+ {
+  "file": "hal/linux/log-linux/src/linux.cpp",
+  "from": "    other.owned_ = false;\n  }",
+  "to": "    (void)0;\n  }",
+  "test": "log_linux_test",
+  "why": "an output moved by assignment leaves its description to the new owner",
+  "filter": "never_blocking writes a pipe through its own non-blocking description"
  }
 ]
