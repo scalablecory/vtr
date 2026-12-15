@@ -1,4 +1,4 @@
-# Phase 12b: Operability and hardening
+# Phase 12b: Operability, hardening and security
 
 Split from phase 12 (the owner, 2026-12-13). It is part of M5. Its image-update and
 configuration items use phase 12's `fat` and raw flash.
@@ -38,8 +38,7 @@ configuration items use phase 12's `fat` and raw flash.
         With none of them set, nothing changes and nothing is linked (pay-for-use).
   - [ ] The image does the same through its configuration (12b's configuration store,
         or the command line QEMU passes to it), exporting over the native stack.
-  - [ ] Health endpoints in `web` (liveness and readiness) that Aspire's health checks
-        can probe.
+  - Health endpoints in `web` moved to phase 12d's `web` item (2026-12-14).
   - [ ] An example AppHost in `examples/` that runs hello-web's Linux process and its
         image side by side. It is a dev tool, not runtime code: the .NET SDK is in place
         here, and adopting it needs a decision record (CLAUDE.md, "From scratch").
@@ -47,9 +46,6 @@ configuration items use phase 12's `fat` and raw flash.
         that starts the standalone dashboard container, runs hello-web against it, and
         reads back through the dashboard's API the log records, a request's trace and a
         metric.
-- [ ] `telemetry` histograms and tracing (architecture sections 5 and 12; GAP-7).
-        Latency distributions can't be built from counters alone, and the soak and
-        overload items below want them.
   - [ ] Images in:
     - a signed image format with verification (decision record first);
     - an update pulled over HTTP(S) into an A/B slot, with rollback;
@@ -58,24 +54,30 @@ configuration items use phase 12's `fat` and raw flash.
     - a persistent configuration store on `fat` and on raw flash;
     - an ACME client (RFC 8555; needs `json`, JWS and the HTTPS client), so a device
       can provision its own certificate.
+- [ ] `telemetry` histograms and tracing (architecture sections 5 and 12; GAP-7).
+        Latency distributions can't be built from counters alone, and the soak and
+        overload items below want them.
 - [ ] Slow-sender and connection-exhaustion defence (scheduled by the owner, 2026-12-07;
       decision 0022 left it unscheduled): per-peer connection caps, head and body
       timeouts that tighten as slots fill, eviction of the slowest connection under
       pressure, counters for each. The simulated twin's `m1_sim_exhaustion` case becomes
       the acceptance test: service continues for other peers while slow ones hold on.
+- [ ] Soak, overload-recovery and leak tests across the integrated platform, including
+      the 24-hour soak of the M1 composition deferred from M1b (owner, 2026-12-07);
+      `tools/soak/summary.py` reads the result.
+
+## Security
+
+TLS and crypto work has no other open phase once phase 10 closed (the owner,
+2026-12-14; `plan/reviews/2026-12-14-plan-reorganization.md`, change 5). The items after
+the first moved word for word at phase 10's close
+(`plan/reviews/2026-12-14-phase-closures.md`).
+
 - [ ] Post-quantum hybrid key exchange (GAP-6; moved from phase 10 on 2026-12-13, since
       it does not gate M4: a server without it negotiates X25519). First check the IANA
       registry for X25519MLKEM768's code point and the draft's status. If it is
       confirmed, add ML-KEM-768 (FIPS 203, with the constant-time check) to `crypto` and
       the hybrid group to `tls`.
-- [ ] Soak, overload-recovery and leak tests across the integrated platform, including
-      the 24-hour soak of the M1 composition deferred from M1b (owner, 2026-12-07);
-      `tools/soak/summary.py` reads the result.
-
-## Carried over from phase 10
-
-Moved word for word at phase 10's close (the owner, 2026-12-14;
-`plan/reviews/2026-12-14-phase-closures.md`).
 
 - From phase 10, the crypto review's `crypto_ct_test_O2`, `_Os` and `_limb32` item:
   - [ ] the AArch64, Cortex-M33 and RV32 builds checked, once valgrind or an

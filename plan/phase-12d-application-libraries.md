@@ -647,6 +647,8 @@ are the first application that uses phase 12's storage.
   - multipart form data (RFC 7578);
   - in the client, redirects and cookies (RFC 6265);
   - HTTP caching (RFC 9111), last.
+  - [ ] Health endpoints in `web` (liveness and readiness) that Aspire's health checks
+        can probe.
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37): JSONTestSuite for
       `json`; the Canterbury and Silesia corpora for `compress`; a headless-browser
       harness, which GAP-4's discovery and the Bluetooth page need.

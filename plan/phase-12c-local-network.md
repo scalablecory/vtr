@@ -66,6 +66,11 @@ work, and it is part of M5.
 
   The evidence for `json`, `compress` and the browser harness is in
   [phase 12d](phase-12d-application-libraries.md).
+- [ ] A minimal DHCPv4 server in `dhcp` (one pool, no relay, its own target), together
+      with the optional gadget mode of 13b's DWC2 item, since a USB Ethernet gadget has
+      to give the host an address (GAP-15). It would also let the lab stop borrowing
+      dnsmasq. (Moved from 13g on 2026-12-14: a local-link service; it lands with 13f's
+      DWC2 gadget item.)
 
 ## Carried over from phase 10
 
