@@ -34,7 +34,7 @@
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
   "from": "    if (copy.object == object)",
-  "to": "    if (copy.object != nullptr)",
+  "to": "    if (copy.object == object || copy.object != nullptr)",
   "test": "throw_trace_test",
   "filter": "after a newer throw",
   "why": "find answers the newest record, not the caught exception's"

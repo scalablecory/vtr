@@ -37,11 +37,13 @@ endforeach()
 
 if(VTR_BUILD_TESTS AND TARGET throw_trace_test AND NOT VTR_FREESTANDING)
   # A program that calls find() without the capture does not link: the undefined name is
-  # the allocation wrap's other end (src/capture.cpp, wrapped_allocation).
+  # the allocation wrap's other end (src/capture.cpp, wrapped_allocation). Linked with
+  # --gc-sections as every program is, so the wraps themselves (unreferenced) are dropped
+  # and only find's own reference can fail the link.
   separate_arguments(probe_flags UNIX_COMMAND
     "${CMAKE_CXX_FLAGS} ${CMAKE_EXE_LINKER_FLAGS}")
   add_test(NAME throw_trace_needs_capture COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
-    ${probe_flags} -I${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${probe_flags} -Wl,--gc-sections -I${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/needs_capture.cpp $<TARGET_FILE:vtr_throw_trace>
     -o ${CMAKE_CURRENT_BINARY_DIR}/throw_trace_unwrapped)
   set_tests_properties(throw_trace_needs_capture PROPERTIES

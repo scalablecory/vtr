@@ -122,12 +122,14 @@ def size_violations(syms, limits):
 def larger_violations(syms, pairs):
     """Messages for each (REGEX, REFERENCE) pair whose matching symbols take more bytes in
     all than the symbols REFERENCE matches (code grown past a copy of its body kept as the
-    reference), or where either matches no symbol (a vacuous check)."""
+    reference), or where either matches no symbol (a vacuous check). A name listed twice
+    counts once: GCC emits a constrained template's function under two manglings (with and
+    without its constraints), which demangle alike."""
     out = []
     for pattern, reference in pairs:
         rx, ref = re.compile(pattern), re.compile(reference)
-        hits = [(n, s) for n, s in syms if rx.search(n)]
-        refs = [(n, s) for n, s in syms if ref.search(n)]
+        hits = sorted({(n, s) for n, s in syms if rx.search(n)})
+        refs = sorted({(n, s) for n, s in syms if ref.search(n)})
         if not hits or not refs:
             out.append('no symbol matching %r or %r (check is vacuous)' % (pattern, reference))
             continue

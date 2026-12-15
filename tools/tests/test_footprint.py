@@ -63,6 +63,13 @@ class NoLarger(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn('take 173 bytes, more than the 172', found[0])
 
+    def test_a_name_listed_twice_counts_once(self):
+        # GCC's two manglings of one constrained template function, demangled alike.
+        twice = RAISE + [('void bare_raise<vtr::state_conflict>(vtr::errc)', 86)]
+        grown = [(n, s + 1) if 'vtr::raise<vtr::state' in n else (n, s) for n, s in twice]
+        self.assertEqual(len(footprint.larger_violations(grown, [(r' vtr::raise<', r' bare_raise<')])),
+                         1)
+
     def test_either_side_matching_nothing_is_vacuous(self):
         for pair in [(r'nothing', r' bare_raise<'), (r' vtr::raise<', r'nothing')]:
             found = footprint.larger_violations(RAISE, [pair])

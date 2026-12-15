@@ -356,25 +356,33 @@ are the first application that uses phase 12's storage.
       - [ ] (c) names in an image: `hello_web_qemu`'s trace is addresses (`no_symbols`);
         an embedded symbol table or the build id and an offline tool, decided and
         recorded in 0105, then the QEMU check names `fail()`.
-      - [ ] a throw that bypasses `vtr::raise` (an application's own `throw`) has no
-        trace: capture is at `raise` only (decision 0105, the alternatives).
+      - [x] a throw that bypasses `vtr::raise` (an application's own `throw`) has a trace:
+        the capture is the link-time wrap of `__cxa_throw` (below), so every throw is
+        recorded, the standard library's too (a hosted program that opts in links
+        libstdc++ statically). `find` matches the thrown object's address exactly (the
+        allocation wrap forgets a freed one's record); `throw;`, `rethrow_exception` and
+        `exception_ptr` copies show the original throw, a `make_exception_ptr` none
+        (decision 0105, items 5 and 6). hello-web's `/fail/plain` shows its trace in the
+        twin, `hello_web_linux` (named `fail_plain()`) and `hello_web_qemu`.
       - [ ] the streaming kind keeps the bare 500 (no `failure_response`), and HTTP/2's
         per-stream boundary does not call it yet (13j).
-      - [ ] strict pay-for-use: the hook in `vtr::raise` (a weak symbol's null test and
-        the call) is code in every program, traced or not: +1,062 bytes of text in
-        hello_web_https on linux-gcc, +1,588 in its kvm-x86_64 image (11 instantiations,
-        30 to 40 bytes each; decision 0105, Evidence). No link-time choice removes it;
-        capturing in `__cxa_throw` instead (`--wrap` only in a program that opts in on
-        Linux, one weak test in cxxabi per image; `find` by the thrown object's address)
-        would, and would trace throws that bypass `raise` too (the sub-item above).
-        Decided by Claude (2026-12-14): a broken invariant is a defect, not a trade-off;
-        capture moves to `__cxa_throw`, the hook leaves `raise`, and a footprint check
-        shows `raise`'s instantiations at their size before the hook. It touches cxxabi
-        (the no-OS presets' gates). Next in the priority lane, before (b), which builds
-        on the same capture.
-      - [x] exported symbols only where the page is: `vtr_app(... TRACE_NAMES)`, given by
-        hello_web alone (ENABLE_EXPORTS had made every Linux app's text 940 KB larger in
-        hello_web_https).
+      - [x] strict pay-for-use: the hook left `vtr::raise` (decided by Claude,
+        2026-12-14: a broken invariant is a defect, not a trade-off). The capture is
+        `-Wl,--wrap=__cxa_throw,--wrap=__cxa_allocate_exception` from the INTERFACE
+        target `vtr::throw-trace-capture`, linked only into a program that opts in
+        (`vtr_app(... TRACES)`), on Linux and in images alike (ld.lld and GNU ld both
+        wrap; no LTO): cxxabi is unchanged, no weak test anywhere. `raise` is back at
+        86/88 bytes on GCC and 62/64 on Clang, held there on every preset by
+        `core_raise_footprint` (each instantiation no larger than a copy of its throw;
+        footprint.py's new `--no-larger`); hello_web_https has no wrap
+        (`hello_web_footprint_no_trace`) and is 1,066 bytes smaller on linux-gcc, 1,608
+        in its kvm-x86_64 image (decision 0105, Evidence).
+        - [ ] `throw_trace_bench`'s numbers were taken with the capture at `raise`;
+          remeasure on a quiet machine (`measure` skill), with a throw without the capture
+          beside it.
+      - [x] exported symbols only where the page is: `vtr_app(... TRACES)` (first
+        `TRACE_NAMES`), given by hello_web alone (ENABLE_EXPORTS had made every Linux
+        app's text 940 KB larger in hello_web_https).
     - [ ] The web app rewritten on the router and on the UEFI host (absorbing
       `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services). The split
       (the hello-web self-review, 2026-12-14; about 3.7k lines and 87 CMake tests, images

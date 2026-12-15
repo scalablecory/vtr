@@ -64,8 +64,10 @@ Components:
   of the symbols a pattern matches (`freestanding_link_probe_cxxabi_state`: the C++
   runtime's per-core state), and `--alias NAME=TARGET` that a weak alias is still at its
   target's address (`interrupt_hook_unused_footprint`: an image without an interrupt hook
-  keeps the HAL's route); tests `tools/tests/test_footprint.py`, mutations
-  `tools/tests/footprint_mutations.json`, 11, all killed. `propagating_saves.py IMAGE
+  keeps the HAL's route), and `--no-larger REGEX REFERENCE` that the matching symbols are
+  no larger than a reference's (`core_raise_footprint`: `vtr::raise` against a copy of its
+  throw, on an object file); tests `tools/tests/test_footprint.py`, mutations
+  `tools/tests/footprint_mutations.json`, 15, all killed. `propagating_saves.py IMAGE
   [SYMBOL...]` disassembles a Cortex-M image's propagating exception entries and fails
   one that writes a callee-saved register it does not push (`cortex_m_propagating_saves`;
   tests `tools/tests/test_propagating_saves.py`, mutations

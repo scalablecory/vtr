@@ -38,6 +38,9 @@
   {"file": "tools/footprint/footprint.py", "why": "a reference matching nothing is vacuous",
    "from": "        if not hits or not refs:", "to": "        if not hits:",
    "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "a reference listed under two manglings counts once",
+   "from": "        refs = sorted({(n, s) for n, s in syms if ref.search(n)})", "to": "        refs = [(n, s) for n, s in syms if ref.search(n)]",
+   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
   {"file": "tools/footprint/footprint.py", "why": "the reference's sizes are summed",
    "from": "sum(s for _, s in refs)", "to": "max(s for _, s in refs)",
    "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"}
