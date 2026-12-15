@@ -10,8 +10,14 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   vtr_library(NAME aarch64-uefi KIND platform
     DEPS core random time coro executor allocators buffer pci machine devicetree aarch64 uefi
-    SOURCES src/entry.cpp src/smp.cpp ${runtime})
+    SOURCES src/entry.cpp src/smp.cpp ${runtime} ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/display.cpp)
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
+  # The display's opt-in, as on x86_64-uefi: vtr_display_efi_main as the entry.
+  add_library(vtr_platform_display INTERFACE)
+  add_library(vtr::platform-display ALIAS vtr_platform_display)
+  target_link_libraries(vtr_platform_display INTERFACE vtr_aarch64_uefi)
+  target_link_options(vtr_platform_display INTERFACE
+    LINKER:-e,vtr_display_efi_main LINKER:-u,vtr_display_efi_main)
 
   vtr_uefi_image(NAME a64_boot_smoke SOURCES smoke/boot_smoke.cpp DEPS aarch64-uefi)
   # Timeouts are the x86 ones; vtr_qemu_test triples them for TCG.
@@ -83,6 +89,31 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
       $<TARGET_FILE:a64_boot_smoke> --forbid "vtr::x86_64::" --forbid "vtr::acpi::"
       --require "vtr::aarch64::" --require "vtr::devicetree::" --require "vtr::platform::")
     set_tests_properties(a64_footprint PROPERTIES LABELS "footprint")
+  endif()
+
+  # The display (decision 0108 item 28): ramfb's GOP framebuffer, drawn on with text_grid,
+  # the screendump compared with the harness's rendering of the serial log; and virt with
+  # no display device, which is no display and no error.
+  set(display_demo ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/display_demo.cpp)
+  vtr_uefi_image(NAME a64_display_demo SOURCES ${display_demo} DEPS aarch64-uefi text-grid)
+  target_link_libraries(a64_display_demo PRIVATE vtr::platform-display)
+  vtr_qemu_test(NAME a64_display_ramfb_qemu IMAGE a64_display_demo TIMEOUT 60
+    EXPECT "display: [0-9]+x[0-9]+, .*write-combining" "display demo ok"
+    ARGS --device ramfb --screendump-after "ready for a screendump" --screen-text)
+  vtr_uefi_image(NAME a64_display_none_demo SOURCES ${display_demo} DEPS aarch64-uefi text-grid)
+  target_link_libraries(a64_display_none_demo PRIVATE vtr::platform-display)
+  target_compile_definitions(a64_display_none_demo PRIVATE VTR_DISPLAY_NONE)
+  vtr_qemu_test(NAME a64_display_none_qemu IMAGE a64_display_none_demo TIMEOUT 60
+    EXPECT "display: none .no Graphics Output Protocol." "display demo ok")
+  # An image without the display links none of it (strict pay-for-use).
+  if(VTR_BUILD_TESTS)
+    add_test(NAME a64_display_footprint_absent COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:a64_boot_smoke>
+      --forbid "vtr::text_grid::" --forbid "vtr_display_efi_main"
+      --forbid "vtr::platform::display" --forbid "locate_framebuffer"
+      --forbid "map_write_combining" --forbid "map_non_cacheable")
+    set_tests_properties(a64_display_footprint_absent PROPERTIES
+      LABELS "footprint;build-target:a64_boot_smoke")
   endif()
 endif()
 # Host tests of the machine code are in hal/aarch64, of the tree reader in devicetree.

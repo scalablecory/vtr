@@ -24,6 +24,16 @@ takes about 11 ms.
 - `src/entry.cpp`: `efi_main`, the boot order, the memory provider and heap, `finish()`.
 - `../uefi-common/src/runtime.cpp` (shared with `aarch64-uefi`): `memcpy` and the other C
   functions, coroutine frame pools, `vtr_panic_handler`, `std::terminate`.
+- `../uefi-common/src/display.cpp` (shared with `aarch64-uefi`): `display()`, the
+  firmware's framebuffer (decision 0108 item 28), and `vtr_display_efi_main`, the entry
+  that finds it before ExitBootServices and then runs `efi_main`. An image opts in by
+  linking `vtr::platform-display` (the linker's `-e` makes that entry the image's);
+  without it `display()` is `not_linked`, and `--gc-sections` drops the rest
+  (`display_footprint_absent`). The range is mapped write-combining (PAT entry 4,
+  `hal/x86_64`'s `map_write_combining`) on the first call: make it on the boot core,
+  before `start_cores`.
+- `../uefi-common/demo/display_demo.cpp`: a text grid drawn on the display, echoed on the
+  serial console for the harness's comparison (`display_*_qemu`).
 - `demo/tick_demo.cpp`: timer ticks plus a self-IPI interrupt handoff (`tick_demo_qemu`).
 - `demo/fault_demo.cpp`: exception reporting (`fault_demo_qemu`).
 - `smoke/boot_smoke.cpp`: the phase 0 do-nothing image.
@@ -70,8 +80,9 @@ decision 0037's `start_cores`, which starts the MADT's enabled processors; the
 `kvm-x86_64-1core` preset builds with 1, a single-core profile with no allocator atomics
 and no SMP tests), real hardware (phases 14 and 15; QEMU/KVM q35 with OVMF
 only), legacy BIOS boot, Secure Boot, an IOMMU, xAPIC (x2APIC is required), a TSC that is
-not invariant (a warning is printed and time may drift), power management, a framebuffer
-console.
+not invariant (a warning is printed and time may drift), power management; of the
+display, mode setting (the firmware's mode is kept) and a framebuffer the page tables
+cannot reach or whose tables would not fit their pool (`unmappable`).
 
 ## Verification
 
@@ -82,7 +93,11 @@ console.
   not a triple fault), `null_deref_qemu`, `write_text_qemu` and `exec_data_qemu` (each
   forbidden access ends in a diagnosed #PF), `memory_qemu` (every region is used, the
   composition's heap size is honoured, the map came through a pool buffer), `mmio_qemu`
-  (an MMIO range in a write-back GiB gets uncached pages, its neighbours stay cached).
+  (an MMIO range in a write-back GiB gets uncached pages, its neighbours stay cached),
+  `display_1024x768_qemu` and `display_1280x800_qemu` (q35 VGA at two sizes: OVMF's GOP
+  takes `xres`/`yres`; the framebuffer is write-combining and the screendump equals
+  `tools/test-runner/screen_text.py`'s rendering pixel for pixel), `display_none_qemu`
+  (no display device: no GOP, no error).
 - Host tests of its parts: `exit_boot_test`, `memory_map_test` and `memory_map_fuzz`
   (`hal/uefi`), `tsc_math_test` and `x86_64_entropy_test` (`hal/x86_64`).
 - The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.
