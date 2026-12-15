@@ -228,6 +228,28 @@ still proven by a footprint gate.
       proven. hello_web's own gates change to `--require` for what it selects.
     - The root README's "What is in the image" table is measured again on the full
       image, with the minimal one's size beside it.
+  - [ ] (g) Screenshots in the README (the owner, 2026-12-14): the root `README.md` and
+    `examples/hello-web/README.md` show what the demo looks like, taken from QEMU, not
+    drawn:
+    - the event log screen working: the QEMU display after boot and a few requests
+      (the DHCP lease, DNS, NTP syncs, requests over each HTTP version, a TLS
+      handshake), colors and the status line visible;
+    - the standard exception page: `/fail` and `/fail/plain` as a browser shows them,
+      with the exception's type, what() and the trace (with (b)'s async frames and
+      (c)'s names in the image once they land).
+    - How: a script (in `tools/`, e.g. a screenshot mode of `tools/run.py`) boots the
+      image under QEMU, drives the requests, takes the display with QMP `screendump`
+      and converts it to PNG; the error page is rendered from the image's HTML (a
+      headless browser if the lab has one, else a documented fixed render) at a set
+      width. The images live under examples/hello-web/docs/ (sized to keep the
+      repository small, a few hundred KB at most), each named and captioned with what
+      it shows and the build it came from.
+    - Retaken when what they show changes: the script is deterministic enough to rerun
+      (fixed seeds, a fixed clock source for the twin-driven parts, a set display
+      size), and a check flags a screenshot older than the code it shows only if that
+      is cheap; otherwise the README says when and from what commit it was taken.
+    - Depends on (d)'s display sink and on the error page's (b)/(c) for the final shots;
+      a first set may land earlier and be retaken.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
