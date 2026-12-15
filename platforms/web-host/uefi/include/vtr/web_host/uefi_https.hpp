@@ -15,15 +15,16 @@
 namespace vtr::web::uefi_host {
 
 // The image's TLS server over `credentials` (which must live as the image), its connections'
-// frames from `Frames`; built at the first call, panicking when the entropy fails or the key
-// is not the leaf's (web_host::https_server). Called once per image.
-template <class Frames = alloc::default_pool>
-web_host::https_server<net::legacy::tcp_listener, Frames>&
+// frames from `Frames`, its handshakes reported to `Reports`; built at the first call,
+// panicking when the entropy fails or the key is not the leaf's (web_host::https_server).
+// Called once per image.
+template <class Frames = alloc::default_pool, class Reports = web_host::no_reports>
+web_host::https_server<net::legacy::tcp_listener, Frames, Reports>&
 https_server_for(machine& running, const tls_credentials& credentials) noexcept {
   // The DRBG reseeds from the source, and the server reads the clock: both live as the image.
   static platform::entropy entropy;
   static web_host::uptime_clock<exec::executor> clock{&running.ex}; // since power-on
-  static web_host::https_server<net::legacy::tcp_listener, Frames> server(
+  static web_host::https_server<net::legacy::tcp_listener, Frames, Reports> server(
       credentials, random::entropy_ref(entropy), tls::clock_ref(clock));
   return server;
 }
@@ -35,14 +36,15 @@ https_server_for(machine& running, const tls_credentials& credentials) noexcept 
 template <class Context>
 class option_part<https, Context> {
 public:
-  using server_type =
-      web_host::https_server<net::legacy::tcp_listener, typename Context::frames_type>;
+  using reports_type = reports_of<Context>;
+  using server_type = web_host::https_server<net::legacy::tcp_listener,
+                                             typename Context::frames_type, reports_type>;
 
   // The option's credentials must live as the image (run's argument does).
   explicit option_part(const Context& context)
       : machine_(&context.running), frames_(&context.frames),
         listener_(listen_or_panic(context.running.stack, context.template option<https>().port)),
-        server_(&https_server_for<typename Context::frames_type>(
+        server_(&https_server_for<typename Context::frames_type, reports_type>(
             context.running, context.template option<https>().credentials)) {
     if constexpr (Context::template has<mdns>)
       web_host::require_leaf_covers(context.template option<https>().credentials,
@@ -50,6 +52,13 @@ public:
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
+
+  // Where the handshakes are reported (the set, with web::event_log).
+  void report_to(const reports_type& reports) noexcept
+    requires web_host::reports_anything<reports_type>
+  {
+    server_->report_to(reports);
+  }
 
   // Both accept loops (`plain` on port 80), until `stop`.
   template <class Handler>

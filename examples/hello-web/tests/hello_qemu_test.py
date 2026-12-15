@@ -26,9 +26,10 @@ console.
 With --display DEVICE (hello_web_qemu: hello.cpp passes web::event_log), QEMU has that
 display device (q35's `VGA,xres=W,yres=H`, AArch64's `ramfb`), and at the end, with the
 console quiet: the event log's lines are on the console (the lease, each request, the
-NTP pool's lookup), and QEMU's screendump (through its monitor) is the text grid
+NTP pool's lookup, the source added and the clock's step), and QEMU's screendump (through its monitor) is the text grid
 those coloured console lines draw (tools/test-runner/screen_text.py's console replay),
-pixel for pixel, its status line read back and matched to STATUS_LINE. --save-screen PNG
+pixel for pixel, its status line read back and matched to STATUS_LINE (the clock's last
+adjustment shown, not "ntp not synchronized"). --save-screen PNG
 (or $VTR_SAVE_SCREEN_DIR) keeps the screendump, and a copy zoomed twice beside it.
 
 usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https CA] [--mdns NAME]
@@ -59,8 +60,11 @@ READY = re.compile(r'ready: serving HTTP on http://([0-9.]+)/ at (\d+) ms since 
 MDNS_READY = r'ready: %s\.local serving HTTP at (\d+) ms since power-on'
 # The display's status line: web_host::format_status
 # (platforms/web-host/common/include/vtr/web_host/event_log.hpp): change both.
+#   The run reads it at the end, after the clock was set: the last adjustment's stratum
+#   (none just after a step), offset and age.
 STATUS_LINE = re.compile(
-    r'vtr  192\.168\.100\.\d+  up \d+:[0-5]\d:[0-5]\d  requests (\d+)  ntp not synchronized$')
+    r'vtr  192\.168\.100\.\d+  up \d+:[0-5]\d:[0-5]\d  requests (\d+)  '
+    r'ntp(?: stratum \d+)?  offset -?(?:\d+ ns|\d+\.\d{3} (?:us|ms|s))  synced \d+ s ago$')
 # The event log's lines the run must have put on the console (SGR codes removed).
 LOG_LINES = [
     r' I dhcp address 192\.168\.100\.\d+, DNS server 192\.168\.100\.1$',
@@ -68,6 +72,8 @@ LOG_LINES = [
     r' N http GET /items/9 HTTP/1\.1 404 ',
     r' E http GET /fail HTTP/1\.1 threw: 500 ',
     r' I dns  pool\.ntp\.org → 192\.168\.100\.1$',
+    r' I ntp  192\.168\.100\.1 added from the pool$',
+    r' I ntp  clock stepped by -?\d+\.\d{3} (?:us|ms|s)$',
     r' W http GET /now HTTP/1\.1 503 ',
     r' I http GET /now HTTP/1\.1 200 ',
     r' I http GET /ntp HTTP/1\.1 200 ',
@@ -228,7 +234,10 @@ def check_screen(out, tmp, image, display, save):
     st = qemu_run.screen_text_module()
     ppm = os.path.join(tmp, 'screen.ppm')
     for _ in range(5):
-        time.sleep(0.5)  # past a paint interval, and the drain's last line
+        # Past the drain's last line and a status refresh: the paint task reads the status
+        # line once per text_grid::status_period (1 s, log_sink.hpp), so a step just before
+        # the quiet shows only at the next refresh.
+        time.sleep(1.2)
         before = output(out)
         monitor(tmp, 'screendump ' + ppm)
         if output(out) == before:

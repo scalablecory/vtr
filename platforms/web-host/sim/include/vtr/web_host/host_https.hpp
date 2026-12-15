@@ -1,8 +1,9 @@
 // The simulated host's part for web::https (decision 0103), which <vtr/web/https.hpp>
 // includes: the listener on `https::port` and the TLS server (web_host::https_server), its
 // DRBG from a source seeded by the environment's seed and its clock the executor's time,
-// serving the table on the environment's port and on HTTPS, one router and one budget. With
-// web::mdns in the set, the leaf must cover `<name>.local` (a panic otherwise).
+// serving the table on the environment's port and on HTTPS, one router and one budget, each
+// handshake reported to the event log with web::event_log. With web::mdns in the set, the
+// leaf must cover `<name>.local` (a panic otherwise).
 #pragma once
 
 #include <optional>
@@ -20,7 +21,9 @@ namespace sim_host {
 template <class Context>
 class option_part<https, Context> {
 public:
-  using server_type = web_host::https_server<net::legacy::tcp_listener>;
+  using reports_type = reports_of<Context>;
+  using server_type =
+      web_host::https_server<net::legacy::tcp_listener, alloc::default_pool, reports_type>;
 
   // The option's credentials must outlive the environment.
   explicit option_part(const Context& context)
@@ -40,6 +43,13 @@ public:
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
+
+  // Where the handshakes are reported (the set, with web::event_log).
+  void report_to(const reports_type& reports) noexcept
+    requires web_host::reports_anything<reports_type>
+  {
+    server_.report_to(reports);
+  }
 
   // Whether the HTTPS port could be listened on (start returns 1 otherwise).
   [[nodiscard]] bool listening() const noexcept { return listener_.has_value(); }

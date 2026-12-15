@@ -1,8 +1,9 @@
 // The simulated host's part for web::mdns (decision 0104), which <vtr/web/mdns.hpp>
 // includes: the native stack's responder (<vtr/web_host/native_mdns.hpp>) on the
 // environment's stack, keyed from its seed, advertising the environment's port (and the
-// HTTPS port with web::https). The simulated host's address is static: the responder reads
-// it when it starts. Its counters are the environment's `mdns`.
+// HTTPS port with web::https), its state changes reported to the event log with
+// web::event_log. The simulated host's address is static: the responder reads it when it
+// starts. Its counters are the environment's `mdns`.
 #pragma once
 
 #include <vtr/web/app.hpp>
@@ -11,22 +12,27 @@
 
 namespace vtr::web::sim_host {
 
+// The responder of the mDNS part over `Context`.
+template <class Context>
+using mdns_part_base =
+    web_host::native_mdns<alloc::default_pool, vtr::mdns::no_observer, reports_of<Context>>;
+
 // The mDNS part of the set over `Context` (<vtr/web/app.hpp>).
 template <class Context>
-class option_part<mdns, Context> : public web_host::native_mdns<alloc::default_pool> {
+class option_part<mdns, Context> : public mdns_part_base<Context> {
 public:
   explicit option_part(const Context& context)
-      : web_host::native_mdns<alloc::default_pool>(
-            *context.env.stack, *context.env.ex, context.template option<mdns>(), key(context.env),
-            ports(context), vtr::default_frames) {
-    context.env.mdns = &stats();
+      : mdns_part_base<Context>(*context.env.stack, *context.env.ex,
+                                context.template option<mdns>(), key(context.env), ports(context),
+                                vtr::default_frames) {
+    context.env.mdns = &this->stats();
   }
 
   // The responder until `stop`, then its socket closed: the environment, which owns this,
   // goes after the simulated stack.
   vtr::task<void> run(io::cancel_token stop) {
-    co_await web_host::native_mdns<alloc::default_pool>::run(stop);
-    close();
+    co_await mdns_part_base<Context>::run(stop);
+    this->close();
   }
 
 private:

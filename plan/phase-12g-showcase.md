@@ -82,13 +82,17 @@ still proven by a footprint gate.
       returns an object with all three and `/ntp` returns `web::time_status` as JSON.
     - [ ] A RATE kiss in the twin: `ntp_full_test` covers it in the engine; the twin's
       servers answer DENY and RSTR only.
-    - [ ] `hello_web_qemu` on qemu-aarch64: run on kvm-x86_64 only.
-    - [ ] The coroutine-handler and HTTPS-fetch paths hello.cpp's old `/now` exercised
-      on every host: `web`'s own tests and the web-app's keep them, no hello-web image
-      does. Two event-log mutations (`request_log.hpp`'s awaited answer) and two of
-      the Linux host's realtime Date (`linux/src/main.cpp`) now survive in
-      `examples/hello-web/tests/mutations.json` (`expect: survives`): a host test
-      needs a program with an awaited route, and a Linux program without `web::ntp`.
+    - [x] `hello_web_qemu` on qemu-aarch64: passes (27 s), the NTP status line read
+      back from ramfb's screendump.
+    - [x] The coroutine-handler paths hello.cpp's old `/now` exercised, back under test
+      on the hosts: `hello_web_events` (`examples/hello-web/tests/events_app.cpp`, a
+      test program on the Linux and simulated hosts with an awaited route that
+      fetches, one that throws after its await, and no `web::ntp`).
+      `hello_web_events_twin` kills the two `request_log.hpp` mutations and
+      `hello_web_events_linux` the realtime Date one (`linux/src/main.cpp`), none
+      kept as survivors now.
+      - [ ] Not on UEFI (no image of it), and its fetch is plain HTTP: the HTTPS
+        fetch stays covered by `web`'s and the web-app's tests only.
     - [ ] The adversarial review of `ntp::pool`, the snapshot and `ntp_service`
       (new-library skill), not run.
     - `/now` answers the time with its offset and the time since the last sync (as
@@ -185,28 +189,48 @@ still proven by a footprint gate.
         `console_sink` output, are the wiring part of (d). Landed as `web::event_log`
         (`platforms/web-host/README.md`, "The event log"): each request
         (`logged_handler`), each DNS answer (`reported_resolver`, `lease_resolver`),
-        TLS handshakes and failures, the UEFI lease and carrier; DNS and TLS report
-        through two program-wide hooks (`reports.hpp`), so `dns`, `http` and `tls`
-        gained no dependency. `hello_web_twin` (5 log cases), `hello_web_linux`,
+        TLS handshakes and failures, the UEFI lease and carrier. Each reporting part
+        takes a static `Reports` parameter (`reports.hpp`: `no_reports` or
+        `events_reports`), set by its host once the parts are built, so `dns`, `http`,
+        `ntp`, `mdns` and `tls` gained no dependency. `hello_web_twin`,
+        `hello_web_events_twin`, `hello_web_linux`, `hello_web_events_linux`,
         `hello_web_qemu`.
-        - [ ] NTP syncs and steps: `ntp::full_client`'s `on_event` landed (item below)
-              and `web_host::ntp_service` counts the events and adjustments in
-              `ntp_events`; `host_events` has no NTP function yet (its `logger()` is the
-              spot), and the display's status line prints "ntp not synchronized"
-              always (`format_status` takes no clock). The pool's DNS answers are logged
-              (`reported_resolver` on Linux and in the twin, `lease_resolver` on UEFI).
-        - [ ] mDNS events (probe, conflict, announce) are not logged.
+        - [x] NTP syncs and steps: `ntp_service` reports `full_client`'s adjustments and
+              association events and the pool's changes to `host_events` (decision 0108
+              A2's levels: a step, a selection, a pool addition at info; a replacement a
+              notice; a kiss, a refused or unreachable source a warning; a slew debug);
+              the status line shows "ntp not synchronized", then the last adjustment's
+              stratum (once known), offset and age. `hello_web_twin` (three cases),
+              `hello_web_linux` and `hello_web_qemu` (the added and step lines, the
+              status line read back from the screendump).
+        - [x] mDNS events: `native_mdns` reports each responder state change ("vtr.local
+              probing", "announcing", "serving"; a warning when a conflict renamed it).
+              - [ ] Untested: no program passes both `web::mdns` and `web::event_log`
+                    (`hello_web_mdns` has no log), so no twin or QEMU test sees the
+                    lines.
         - [ ] The Linux host logs no address (it has no DHCP); the level is chosen at
               compile time only (`event_log_at<level>`).
-        - [ ] TLS handshake lines are untested end to end: `hello_web_https` passes no
-              event log, so no twin or QEMU test sees them.
-        - [ ] The DNS hook costs an image without the log its null checks:
-              `hello_web_mdns` grew 162 bytes on kvm-x86_64 (`lease_resolver::resolve`
-              +129, the hook's 16 bytes, the set's constructor and serve +17). Strict
-              pay-for-use would pass the events to the resolver statically. Do it for
-              the DNS and TLS hooks together (`web_host/reports.hpp`'s program-wide
-              globals also let two hosts in one process fight over them), with the NTP
-              wiring.
+        - [x] TLS handshake lines tested end to end: `hello_web_events_twin` (a
+              handshake, a refused name's alert) and `hello_web_events_linux` (the line
+              on stderr), on the `hello_web_events` test program.
+              - [ ] Not on QEMU: no UEFI image passes both `web::https` and
+                    `web::event_log`.
+              - [ ] The line names no server name: the hosts' TLS servers configure no
+                    names (they accept any), and `tls::server` keeps only a configured
+                    one, so the name the client sent is not available after its
+                    ClientHello.
+              - [ ] `sim/events_twin_test.cpp` copies the HTTPS twin's client helpers
+                    (marked "mirrored in"): move them to a shared test header.
+        - [x] The DNS and TLS hooks are static: `reports.hpp`'s program-wide globals are
+              gone; `hello_web_mdns` is 57 bytes and `hello_web_https` 239 bytes smaller
+              on kvm-x86_64 than with the hooks (`footprint.py diff --symbols --base
+              main`), and with the one report call left deleted by hand both are equal
+              symbol for symbol (zero cost without the log); `hello_web_https_footprint`
+              and `hello_web_mdns_footprint` forbid `events_reports`.
+              - [ ] The fetcher's resolver keeps a run-time `dns_hook` (handlers name
+                    `web::fetcher`'s type, so it cannot depend on the options): a
+                    program that fetches without the log pays a null check per lookup.
+                    Neither hello-web image fetches.
       - [ ] The adversarial review of `log` and `log-linux` (new-library skill), not
         run.
       - [ ] Their benchmark numbers in the READMEs, taken on a quiet machine (the

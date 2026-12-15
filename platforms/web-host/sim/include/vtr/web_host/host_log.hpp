@@ -2,10 +2,13 @@
 // <vtr/web/log.hpp> includes: the host's events (<vtr/web_host/event_log.hpp>) in a
 // recording sink of sim_host::log_records records, which the environment's `log` shows to
 // the twin test, stamped by the environment's executor's clock and drained by a task on
-// it. The part is the program's DNS and TLS hook while it lives (the environment that owns
-// it destroys it after the test).
+// it. The set points its other parts' reports at these events (<vtr/web/app.hpp>), and the
+// environment's `status_line` gives the line a display would show (web_host::format_status:
+// the stack's address, the executor's time as the uptime, the requests, the NTP state).
 #pragma once
 
+#include <span>
+#include <string_view>
 #include <vtr/log/drain.hpp>
 #include <vtr/log/recording.hpp>
 #include <vtr/web/app.hpp>
@@ -22,21 +25,32 @@ public:
   using events_type = web_host::host_events<event_log_at<Min>, sinks_type>;
 
   explicit option_part(const Context& context) noexcept
-      : ex_(context.env.ex),
+      : env_(&context.env),
         events_(time::clock_ref(*context.env.ex), sinks_type(recording_type{})) {
-    events_.hook();
     context.env.log = &events_.logger().sinks().template get<0>();
+    context.env.status_line = &status_of;
+    context.env.status_part = this;
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
 
   // The drain, until `stop`.
-  vtr::task<void> run(io::cancel_token stop) { return log::drain(events_.logger(), *ex_, stop); }
+  vtr::task<void> run(io::cancel_token stop) {
+    return log::drain(events_.logger(), *env_->ex, stop);
+  }
 
   [[nodiscard]] events_type& events() noexcept { return events_; }
 
 private:
-  exec::executor* ex_;
+  static std::string_view status_of(const void* part, std::span<char> out) noexcept {
+    const auto* self = static_cast<const option_part*>(part);
+    const time::instant now = self->env_->ex->now();
+    return web_host::format_status(out, self->env_->stack->interface().address,
+                                   now - time::instant{}, self->events_.requests(),
+                                   self->events_.ntp_status(now));
+  }
+
+  environment* env_;
   events_type events_;
 };
 

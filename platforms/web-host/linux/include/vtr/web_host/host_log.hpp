@@ -3,7 +3,7 @@
 // through log's console sink (hal/linux/log-linux): coloured when stderr is a terminal and
 // NO_COLOR is unset or empty, plain otherwise, the uptime counted from the start of the
 // run. The drain runs on the run's executor until the stop; then flush writes what is left.
-// The part is the process's DNS and TLS hook for its life.
+// run_with points the NTP part's, the HTTPS server's and the fetcher's reports at its events.
 #pragma once
 
 #include <cstddef>
@@ -25,9 +25,7 @@ public:
   // `clock` must outlive the part.
   explicit log_part(time::clock_ref clock) noexcept
       : events_(clock, sinks_type(console_type(log::linux_stderr::fd_out{},
-                                               log::linux_stderr::stderr_options(clock.now())))) {
-    events_.hook();
-  }
+                                               log::linux_stderr::stderr_options(clock.now())))) {}
   log_part(const log_part&) = delete;
   log_part& operator=(const log_part&) = delete;
 

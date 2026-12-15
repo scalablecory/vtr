@@ -19,7 +19,6 @@
 #include <vtr/timebase/instant.hpp>
 #include <vtr/web/app.hpp>
 #include <vtr/web_host/ntp_service.hpp>
-#include <vtr/web_host/reports.hpp>
 
 #include "ntp_servers.hpp"
 
@@ -432,13 +431,64 @@ TEST_CASE("hello-web twin: a failed lookup is logged as a warning with its answe
   CHECK(!t.logged_line("W http GET /now HTTP/1.1 503 ").empty());
 }
 
-TEST_CASE("hello-web twin: the event log's DNS and TLS hooks are cleared when its host ends") {
-  {
-    twin t;
-    CHECK(web_host::dns_hook.answered != nullptr);
-    CHECK(web_host::tls_hook.handshake != nullptr);
+TEST_CASE("hello-web twin: the NTP pool's sources, the step and the selection are logged") {
+  twin t(1, {}, four);
+  REQUIRE(t.synchronize());
+  CHECK_EQ(t.logged_line("I ntp 10.0.0.10 added"), "I ntp 10.0.0.10 added from the pool"sv);
+  CHECK_EQ(t.logged_line("I ntp 10.0.0.13 added"), "I ntp 10.0.0.13 added from the pool"sv);
+  // The first step sets the clock from the epoch: seconds, three decimals.
+  const std::string stepped = t.logged_line("I ntp clock stepped by ");
+  CHECK(stepped.ends_with(".000 s"));
+  // After the step, at the next polls: one source is the system peer, the others combined;
+  // a slew is debug, below the level.
+  REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= 1; }, seconds(600)));
+  std::size_t selected = 0, combined = 0;
+  for (const std::string& line : t.logged()) {
+    selected += line.starts_with("I ntp 10.0.0.1") && line.ends_with(" → selected") ? 1 : 0;
+    combined += line.starts_with("I ntp 10.0.0.1") && line.ends_with(" → combined") ? 1 : 0;
   }
-  CHECK(web_host::dns_hook.answered == nullptr);
-  CHECK(web_host::tls_hook.handshake == nullptr);
-  CHECK(web_host::tls_hook.failed == nullptr);
+  CHECK_EQ(selected, 1u);
+  CHECK(combined >= 1u);
+  CHECK(t.logged_line("D ").empty());
+  CHECK(t.logged_line("W ntp ").empty()); // every source answers
+}
+
+TEST_CASE("hello-web twin: a DENY kiss and its replacement are logged as warning and notice") {
+  twin t(1, {},
+         {ntp_role::deny, ntp_role::answer, ntp_role::answer, ntp_role::answer, ntp_role::answer});
+  REQUIRE(t.sim.run_until([&] { return t.status().pool.replaced_refused >= 1; }, seconds(900)));
+  CHECK_EQ(t.logged_line("W ntp 10.0.0.10 sent"), "W ntp 10.0.0.10 sent the kiss DENY"sv);
+  CHECK_EQ(t.logged_line("W ntp 10.0.0.10 "), "W ntp 10.0.0.10 sent the kiss DENY"sv);
+  CHECK_EQ(t.logged_line("N ntp "), "N ntp 10.0.0.10 replaced: refused"sv);
+}
+
+TEST_CASE("hello-web twin: the status line shows the NTP state, unsynchronized and then the "
+          "last adjustment") {
+  twin t(1, {}, four);
+  REQUIRE(t.env.status_line != nullptr);
+  std::array<char, 128> out{};
+  const std::string before(t.env.status_line(t.env.status_part, out));
+  CHECK(before.starts_with("vtr  10.0.0.2  up 0:00:0"));
+  CHECK(before.ends_with("  requests 0  ntp not synchronized"));
+  // The step: its offset (the time since the epoch), no stratum yet (the step cleared the
+  // associations).
+  REQUIRE(t.synchronize());
+  const std::string stepped(t.env.status_line(t.env.status_part, out));
+  CHECK(stepped.find("  requests 0  ntp  offset ") != std::string::npos);
+  CHECK(stepped.ends_with(".000 s  synced 0 s ago"));
+  // Its age counts on while no other adjustment comes.
+  const instant stepped_at = t.sim.ex.now();
+  REQUIRE(t.sim.run_until([&] { return t.sim.ex.now() - stepped_at >= seconds(2); }, seconds(60)));
+  REQUIRE(t.env.ntp->steps == 1u);
+  REQUIRE(t.env.ntp->slews == 0u);
+  const std::string later(t.env.status_line(t.env.status_part, out));
+  const std::int64_t age = (t.sim.ex.now() - stepped_at).ns / 1'000'000'000;
+  CHECK(later.ends_with("  synced " + std::to_string(age) + " s ago"));
+  // The first slew: the combined offset, below a second, the stratum, the age.
+  REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= 1; }, seconds(600)));
+  CHECK_EQ(t.request("/").code, 200);
+  const std::string slewed(t.env.status_line(t.env.status_part, out));
+  CHECK(slewed.find("  requests 1  ntp stratum 2  offset ") != std::string::npos);
+  CHECK(slewed.find(" s  synced") == std::string::npos);
+  CHECK(slewed.ends_with("  synced 0 s ago"));
 }
