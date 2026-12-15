@@ -406,7 +406,11 @@ are the first application that uses phase 12's storage.
       argument to `web::run`, as `web::https` and `web::mdns` do, so `hello_web`'s
       existing footprint gates still say what each part costs, and an application that
       asks for none of it pays nothing. One decision record for the three parts comes
-      first: it is a proposal until the owner accepts it. Parts, in order:
+      first: it is a proposal until the owner accepts it. The plan's order stands, and
+      hello-web grows incrementally (the owner, 2026-12-14): each part, and each step
+      within (c), lands in hello.cpp as soon as what it needs is finished, without waiting
+      for the others. In practice (b) and (c)'s h1, TLS and h2 come first; (a) follows
+      13i's `pmr` and `json`; h3 follows phase 11. Parts:
       - [ ] (a) JSON in and out. It needs 12d's `json` (the reader and writer above),
         which waits for 13i's `pmr` resource (PLAN.md's order). Then `web`'s JSON
         binding:
