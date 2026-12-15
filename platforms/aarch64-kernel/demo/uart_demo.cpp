@@ -204,6 +204,7 @@ task<void> bulk_steps(exec::executor& ex, port_t& p, port_t::stream& s) {
     auto span = out.append(write_bytes);
     for (int k = 0; k < lines_per_write; ++k) {
       const int line = first + k;
+      // A fixed two-digit field (bulk_lines < 100): every line is bulk_line bytes long.
       const char tens = static_cast<char>('0' + line / 10),
                  ones = static_cast<char>('0' + line % 10);
       const char head[] = {'b', 'u', 'l', 'k', ' ', tens, ones, ' '};
