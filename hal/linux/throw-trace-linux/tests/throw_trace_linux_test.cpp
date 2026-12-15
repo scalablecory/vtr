@@ -1,11 +1,18 @@
-// throw-trace-linux: which definition a lookup answers, and that a program linked with the
-// capture reaches the C++ runtime's throw and allocation through it (libstdc++.so's own
-// throws included).
+// throw-trace-linux: which definition a lookup answers (and the abort when there is none),
+// and that a program linked with the capture reaches the C++ runtime's throw and
+// allocation through it (libstdc++.so's own throws included), from several threads at once.
+#include <atomic>
+#include <csignal>
 #include <cstddef>
 #include <dlfcn.h>
+#include <functional>
 #include <new>
 #include <stdexcept>
+#include <string>
 #include <string_view>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
 #include <vector>
 #include <vtr/testing/testing.hpp>
 #include <vtr/throw_trace/linux.hpp>
@@ -95,6 +102,66 @@ TEST_CASE(
   }
   CHECK(caught);
   CHECK_EQ(vtr::throw_trace::counters().thrown - before, 1u);
+}
+
+TEST_CASE("throw-trace-linux: with no runtime definition the lookup writes its line and aborts") {
+  int fds[2];
+  REQUIRE(::pipe(fds) == 0);
+  const pid_t child = ::fork();
+  REQUIRE(child >= 0);
+  if (child == 0) {
+    ::dup2(fds[1], STDERR_FILENO);
+    ::close(fds[0]);
+    (void)runtime::definition_or_abort("vtr_throw_trace_linux_no_such_function", nullptr);
+    ::_exit(0); // returned: the test sees a normal exit
+  }
+  ::close(fds[1]);
+  std::string err;
+  char buf[256];
+  for (ssize_t n; (n = ::read(fds[0], buf, sizeof buf)) > 0;)
+    err.append(buf, static_cast<std::size_t>(n));
+  ::close(fds[0]);
+  int status = 0;
+  REQUIRE(::waitpid(child, &status, 0) == child);
+  CHECK(WIFSIGNALED(status));
+  CHECK_EQ(WIFSIGNALED(status) ? WTERMSIG(status) : 0, SIGABRT);
+  CHECK_EQ(err, std::string("throw-trace: no C++ runtime definition of "
+                            "vtr_throw_trace_linux_no_such_function\n"));
+  // A name that is defined is answered, as next_definition answers it.
+  CHECK(runtime::definition_or_abort("vtr_throw_trace_linux_probe", nullptr) ==
+        reinterpret_cast<void*>(&vtr_throw_trace_linux_probe));
+}
+
+namespace {
+// Throws and catches `rounds` times, counting the catches whose record find() answers.
+[[gnu::noinline]] void throw_runtime_error(int round) {
+  throw std::runtime_error(round % 2 == 0 ? "even" : "odd");
+}
+void (*volatile throw_runtime_error_fn)(int) = throw_runtime_error;
+void throw_and_find(int rounds, std::atomic<int>& found, std::atomic<int>& missed) {
+  for (int i = 0; i < rounds; ++i) {
+    try {
+      throw_runtime_error_fn(i);
+    } catch (const std::exception& e) {
+      (vtr::throw_trace::find(e) ? found : missed).fetch_add(1);
+    }
+  }
+}
+} // namespace
+
+TEST_CASE("throw-trace-linux: each thread finds the records of its own throws") {
+  constexpr int threads = 8, rounds = 2000;
+  std::atomic<int> found{0}, missed{0};
+  const auto before = vtr::throw_trace::counters().thrown;
+  std::vector<std::thread> workers;
+  for (int t = 0; t < threads; ++t)
+    workers.emplace_back(throw_and_find, rounds, std::ref(found), std::ref(missed));
+  for (std::thread& w : workers)
+    w.join();
+  CHECK_EQ(found.load(), threads * rounds);
+  CHECK_EQ(missed.load(), 0);
+  // The counters are the calling thread's: the workers' throws are not this thread's.
+  CHECK_EQ(vtr::throw_trace::counters().thrown, before);
 }
 
 TEST_CASE("throw-trace-linux: bad_alloc thrown inside libstdc++.so is caught with its trace") {

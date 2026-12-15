@@ -137,6 +137,48 @@ TEST_CASE("log text: well-formed UTF-8 passes; malformed sequences are escaped b
   CHECK_EQ(esc("\xff"), std::string("\\xff"));
 }
 
+namespace {
+// The inverse of write_escaped: each `\xNN` back to its byte, anything else as is.
+std::string unescape(std::string_view v) {
+  std::string out;
+  for (std::size_t i = 0; i < v.size(); ++i) {
+    if (v[i] == '\\' && i + 3 < v.size() && v[i + 1] == 'x') {
+      out.push_back(
+          static_cast<char>(std::strtoul(std::string(v.substr(i + 2, 2)).c_str(), nullptr, 16)));
+      i += 3;
+      continue;
+    }
+    out.push_back(v[i]);
+  }
+  return out;
+}
+} // namespace
+
+TEST_CASE("log text: a backslash is escaped, so the escaping is reversible") {
+  CHECK_EQ(esc("\\"), std::string("\\x5c"));
+  // A peer's eight printable bytes do not read as an escaped ESC.
+  CHECK_EQ(esc("\\x1b[2J"), std::string("\\x5cx1b[2J"));
+  CHECK(esc("\\x1b[2J") != esc("\x1b[2J"));
+  const std::string_view samples[] = {"\\x1b[2J",
+                                      "\x1b[2J",
+                                      "a\\\\b",
+                                      "\\",
+                                      "\xe2\x86\\x",
+                                      "caf\xc3\xa9\\",
+                                      std::string_view("\0\\\n", 3)};
+  for (const std::string_view s : samples)
+    CHECK_EQ(unescape(esc(s)), std::string(s));
+}
+
+TEST_CASE("log text: a sequence cut by the end of the text is escaped, not read past") {
+  // Each a view into a longer buffer whose next byte would complete the sequence.
+  const std::string whole = "x\xe2\x86\x92";
+  CHECK_EQ(esc(std::string_view(whole).substr(0, 3)), std::string("x\\xe2\\x86"));
+  CHECK_EQ(esc(std::string_view(whole).substr(0, 2)), std::string("x\\xe2"));
+  const std::string four = "\xf0\x9f\x98\x80";
+  CHECK_EQ(esc(std::string_view(four).substr(0, 3)), std::string("\\xf0\\x9f\\x98"));
+}
+
 TEST_CASE("log text: C1 controls and bidirectional overrides are escaped though well-formed") {
   CHECK_EQ(esc("\xc2\x9b"
                "2J"),
@@ -229,6 +271,15 @@ TEST_CASE("log console: an instant before the uptime origin prints with a minus"
   f.lg.info<log::cat::app, "early">();
   f.lg.drain_some(1);
   CHECK_EQ(f.text, std::string("-1.500 I app  early\n"));
+}
+
+TEST_CASE("log console: an instant before 1970 prints as midnight") {
+  console_fixture f({.colors = false, .uptime_origin = {}});
+  f.clock.at = time::instant{5'000'000'000};
+  f.sink().set_utc_offset(time::seconds(-7)); // two seconds before 1970
+  f.lg.info<log::cat::app, "early">();
+  f.lg.drain_some(1);
+  CHECK_EQ(f.text, std::string("00:00:00.000 I app  early\n"));
 }
 
 TEST_CASE("log console: colours by level and category, each reset before the next part") {

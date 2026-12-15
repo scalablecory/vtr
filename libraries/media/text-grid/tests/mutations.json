@@ -447,5 +447,30 @@
   "test": "text_grid_pixels_test",
   "filter": "only the rows that changed",
   "why": "a new status line is never drawn"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "  for (std::size_t i = 0; i < cells_needed(view); ++i)\n    cells_[i] = blank;",
+  "to": "  (void)blank;",
+  "test": "text_grid_pixels_test",
+  "filter": "the cell storage may hold anything",
+  "why": "storage of arbitrary contents (platform::memory()) is drawn as it is, garbage glyphs included"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "  if (first < dirty_first_)\n    dirty_first_ = first;",
+  "to": "  if (false)\n    dirty_first_ = first;",
+  "test": "text_grid_pixels_test",
+  "filter": "a status line marked after a log row",
+  "why": "a status line marked after a log row, before one paint, is not painted"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/glyph.hpp",
+  "from": "  if (lo < font_8x16::glyph_count && font_8x16::code_points[lo] == cp)",
+  "to": "  if (font_8x16::code_points[lo] == cp)",
+  "test": "text_grid_test",
+  "filter": "",
+  "expect": "survives",
+  "why": "the bound only stops a read one past code_points when a code point is above the font's last (U+110000 in text_grid_test): the byte read there is not that code point on these builds, so only ASan sees it, and no preset here runs the spec under ASan"
  }
 ]

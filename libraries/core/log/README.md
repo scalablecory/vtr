@@ -16,7 +16,8 @@ executor). It is not a printf: a structured sink gets each field's name, type an
   placeholder), up to six fields (signed, unsigned, real, bool, duration, IPv4, IPv6,
   text) and 64 bytes for the texts they copy, truncated at a UTF-8 boundary and flagged.
 - Logging never blocks, never fails and never throws: a full ring drops the record,
-  counts it, and the drain writes "dropped N records on core C" where the gap is.
+  counts it, and the drain writes "dropped N records on core C" where the gap is (before
+  the core's next record, or, when none follows, once it finds every ring empty).
 - Compile-time filtering: a level below `min_level`, a category `enabled<C>` refuses, or
   a logger with no sink costs no code at the call site (a footprint gate proves it).
 - Static fan-out: `log::sinks<A, B, ...>` writes each record to every sink in order.
@@ -24,7 +25,8 @@ executor). It is not a printf: a structured sink gets each field's name, type an
   returning `task<void>`, for the remote exporters to come); the console sink, the
   recording sink; the display's lives in `text-grid`.
 - The console sink: one line per record, uptime or UTC time, ANSI colours on request,
-  field texts escaped so a peer cannot drive the terminal.
+  field texts escaped (a backslash too, so the escaping is reversible) so a peer cannot
+  drive the terminal or forge an escape.
 - Multicore: one SPSC ring per core, merged by the drain by instant, ties by core.
 
 API: `vtr/log/logger.hpp` (`logger`, `config`, `valid`, `logger_stats`),
@@ -98,7 +100,8 @@ the wait, and unregistered however the wait ends.
 - `ring_records` (64) records per core, a power of two; `cores` up to 255.
 - `drain_batch` (8) records per drain resumption before it yields.
 - `console_chunk` (128) bytes per console write; a longer line is several writes.
-- A drop count saturates at 2^32 - 1 per gap (the total, `dropped`, is 64-bit).
+- A record stamps its ring's drop total modulo 2^32: a gap of 2^31 drops or more between
+  two reports is reported short (the total, `dropped`, is 64-bit and exact).
 - Frames: `drain` is one frame for the logger's life; a sending sink adds `deliver_all`'s
   frame and its own per record.
 
@@ -122,10 +125,12 @@ the wait, and unregistered however the wait ends.
 
 ## Verification
 `tests/log_test.cpp` (records, field types, truncation, filtering by level, category and
-sink, ring bounds and drop reports, wraps, fan-out, a sink that logs), `tests/log_text_test.cpp`
-(reals against printf and over every exponent, durations, escaping of controls,
-malformed UTF-8, C1 and bidi controls, the grammar, console lines, colours, chunks),
-`tests/log_drain_test.cpp` (wake on a record without a timer, the batch yield, stop,
+sink, ring bounds and drop reports, drops at the end of a burst, a reused slot's text,
+wraps, fan-out, a sink that logs), `tests/log_text_test.cpp`
+(reals against printf and over every exponent, durations, escaping of controls and of
+a backslash (reversible), a cut sequence, malformed UTF-8, C1 and bidi controls, the
+grammar, console lines, a pre-1970 instant, colours, chunks),
+`tests/log_drain_test.cpp` (wake on a record without a timer, the waker guard, the batch yield, stop,
 sending sinks awaited, failure pause, drops while a send waits),
 `tests/log_cores_test.cpp` (the merge and its ties, per-core drop reports, two producer
 threads against the drain), `log_refused_0` to `_7` (malformed templates and argument

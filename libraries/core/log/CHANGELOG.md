@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Escaping writes a backslash as `\x5c`, so it is reversible. Drops with no record after
+  them are reported once the drain finds every ring empty: a record carries its ring's
+  drop total (`record::drops`, replacing `dropped_before`), and the ring counts what the
+  drain reported (`unreported_before`, `unreported`, `reported`; `pending_drops` is gone).
 - Experimental: records with typed fields and compile-time message templates, per-core
   rings with counted and reported drops, `noexcept` logging, compile-time filtering by
   level, category and sink (gated by `log_call_site_footprint`), static fan-out, the

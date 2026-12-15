@@ -72,7 +72,7 @@ void write_escaped(O& out, std::string_view s) noexcept {
   std::size_t i = 0;
   while (i < s.size()) {
     const auto b = static_cast<unsigned char>(s[i]);
-    if (b >= 0x20 && b < 0x7f) {
+    if (b >= 0x20 && b < 0x7f && b != '\\') {
       ++i;
       continue;
     }

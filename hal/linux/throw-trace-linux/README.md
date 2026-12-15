@@ -19,8 +19,11 @@ linking this alone.
 - The runtime's definitions are looked up at the first call and kept: a throw during
   static initialization works.
 - A sanitizer's interceptor of the throw (compiler-rt's ASan and TSan) stays in the path.
+- Any thread may throw: the capture keeps a ring per thread when hosted (throw-trace's
+  `src/capture.cpp`), so each thread finds the records of its own throws.
 
-API: `vtr/throw_trace/linux.hpp` (`linux_runtime::next_definition`). Linking it is
+API: `vtr/throw_trace/linux.hpp` (`linux_runtime::next_definition`,
+`definition_or_abort`). Linking it is
 `vtr::throw-trace-capture` on a hosted preset (`vtr_throw_trace_linux_capture` in
 CMakeLists.txt): `--defsym=__cxa_throw=__wrap___cxa_throw` and the same for
 `__cxa_allocate_exception`, both exported, and this library linked whole.
@@ -36,8 +39,9 @@ Untrusted input: none (it looks up names in the dynamic linker).
 Footprint gate: `throw-trace-linux_footprint`.
 
 ## Files
-- `include/vtr/throw_trace/linux.hpp`: the interposition's contract and `next_definition`.
-- `src/interpose.cpp`: `next_definition`, `__real___cxa_throw` and
+- `include/vtr/throw_trace/linux.hpp`: the interposition's contract, `next_definition`
+  and `definition_or_abort`.
+- `src/interpose.cpp`: `next_definition`, `definition_or_abort`, `__real___cxa_throw` and
   `__real___cxa_allocate_exception`.
 
 ## Ownership, cancellation, allocation
@@ -68,11 +72,13 @@ No limits; no coroutines.
   if that library calls `__cxa_throw` through its PLT, as libstdc++.so does.
 
 ## Verification
-- `throw_trace_linux_test` (7 cases): the runtime's `__cxa_throw` and
+- `throw_trace_linux_test` (9 cases): the runtime's `__cxa_throw` and
   `__cxa_allocate_exception` found in libstdc++.so, a name defined only before the caller
   found by the default search, the caller's own definition never answered, an unknown
-  name not found, `vector::at`'s and `bad_alloc`'s throws from inside libstdc++.so caught
-  with their traces. linux-gcc, linux-clang, linux-asan.
+  name not found, and with no definition the line on standard error and the abort (in a
+  child process), `vector::at`'s and `bad_alloc`'s throws from inside libstdc++.so caught
+  with their traces, eight threads each finding all 2,000 of their own throws.
+  linux-gcc, linux-clang, linux-asan.
 - throw-trace's `throw_trace_test` runs with this capture on every hosted preset.
 - Mutations: `tests/mutations.json`; the one that survives by design says why there.
 

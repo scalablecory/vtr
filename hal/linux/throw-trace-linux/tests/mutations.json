@@ -57,5 +57,37 @@
   "preset": "linux-asan",
   "expect": "survives",
   "why": "ASan's interceptor only unpoisons the stack before the runtime's throw, which instrumented callers of noreturn functions do already; no test observes the difference"
+ },
+ {
+  "file": "hal/linux/throw-trace-linux/src/interpose.cpp",
+  "from": "  if (found == nullptr)\n    no_runtime(name);\n  return found;",
+  "to": "  (void)0;\n  return found;",
+  "test": "throw_trace_linux_test",
+  "filter": "with no runtime definition the lookup writes its line and aborts",
+  "why": "with no runtime definition the capture returns null and calls it, instead of writing its line and aborting"
+ },
+ {
+  "file": "hal/linux/throw-trace-linux/src/interpose.cpp",
+  "from": "  (void)!write(STDERR_FILENO, name, std::strlen(name));",
+  "to": "  (void)name;",
+  "test": "throw_trace_linux_test",
+  "filter": "with no runtime definition the lookup writes its line and aborts",
+  "why": "the abort's line names the definition that is missing"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "constinit thread_local slot ring[slots];",
+  "to": "constinit slot ring[slots];",
+  "test": "throw_trace_linux_test",
+  "filter": "each thread finds the records of its own throws",
+  "why": "hosted threads share one ring written without a lock: a catch finds another thread's record overwrite its own"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "constinit thread_local std::atomic<std::uint32_t> thrown{0}; // this thread's throws",
+  "to": "constinit std::atomic<std::uint32_t> thrown{0};",
+  "test": "throw_trace_linux_test",
+  "filter": "each thread finds the records of its own throws",
+  "why": "the throw count, and so the slot a throw writes, is shared by every thread"
  }
 ]

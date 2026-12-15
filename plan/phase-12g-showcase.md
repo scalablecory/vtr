@@ -363,13 +363,16 @@ still proven by a footprint gate.
               line and 70 ms a drain batch at 115,200 baud on hardware: state it in the
               hazards now; an interrupt-driven transmit or a byte budget per resumption
               before phase 15.
-        - [ ] LOG-4: `fd_out` drops the rest of a piece, not of the line, so a line can
-              lose its middle and its SGR reset.
-        - [ ] LOG-5: escaping writes `\` as is, so a peer's literal `\x1b` reads like an
-              escaped control: escape the backslash.
-        - [ ] LOG-6: drops at the end of a burst, with no later record from that core,
-              are never written to the log.
-        - [ ] LOG-7: cases for four surviving mutants (`2026-12-15-log-mutations.json`):
+        - [x] LOG-4: `fd_out` drops the rest of a piece, not of the line, so a line can
+              lose its middle and its SGR reset. Landed: the rest of the line is
+              dropped, and a line cut after some of it went out still ends (a colour
+              reset first on a terminal).
+        - [x] LOG-5: escaping writes `\` as is, so a peer's literal `\x1b` reads like an
+              escaped control: escape the backslash (`\x5c`).
+        - [x] LOG-6: drops at the end of a burst, with no later record from that core,
+              are never written to the log. Landed: each record stamps its ring's drop
+              total; the drain reports unreported drops once every ring is empty.
+        - [x] LOG-7: cases for four surviving mutants (`2026-12-15-log-mutations.json`):
               the waker taken back when a stopped drain's frame ends (under ASan), a
               reused slot's text area, a sequence cut by the end of the text, an
               instant before 1970 on the console.
@@ -441,18 +444,21 @@ still proven by a footprint gate.
                 and invalidate of lines the firmware wrote through write-back: `DC CIVAC`
                 over the range before the first paint, or the assumption recorded in the
                 `hal/aarch64` and `aarch64-uefi` READMEs.
-          - [ ] TG-4: `display()` maps and `reserve_framebuffer` reserves the firmware's
+          - [x] TG-4: `display()` maps and `reserve_framebuffer` reserves the firmware's
                 FrameBufferSize, not the span the view draws (a whole-BAR size wastes
                 page tables or leaves no display, and `base + size` can wrap): map and
-                reserve the span.
-          - [ ] TG-5: a GOP handle with a null Mode reports `no_gop`, not `no_mode` as
+                reserve the span. Landed: `read_mode` sets `size` to the span, which
+                both use.
+          - [x] TG-5: a GOP handle with a null Mode reports `no_gop`, not `no_mode` as
                 `gop.hpp`'s enum says: fix the code or the comment, and `uefi_gop_test`.
-          - [ ] TG-6: cases for five surviving mutants: storage not blank before the
+          - [x] TG-6: cases for five surviving mutants: storage not blank before the
                 constructor, a status line set after a log row before one paint, the
                 glyph search's bound (under ASan, or an `expect: survives` entry), a
-                ninth GOP handle.
-          - [ ] TG-7: `text_grid_render_fuzz` never reaches a scale of 2 or more: let a
-                seed byte choose the scale.
+                ninth GOP handle. The glyph bound is an expected survivor (only ASan
+                sees the read).
+          - [x] TG-7: `text_grid_render_fuzz` never reaches a scale of 2 or more: let a
+                seed byte choose the scale. Landed: a bit of the fourth byte picks scale
+                2 (a 2560 by 1440 view and up), seed `scale_two`.
         - [ ] `text_grid_bench`'s numbers in the README retaken on a quiet machine
               under the `measure` skill (the first ones were taken at load 5.3).
       - [x] A fixed palette that reads in every pixel format GOP offers (RGB, BGR, a

@@ -10,3 +10,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   found by the catch with `find`, by the thrown object's address. Rethrows show the
   original throw. (First captured at `vtr::raise` through a weak observer in core, which
   cost every program; replaced before release.)
+- Hosted, the ring and its counters are per thread (`thread_local`, constant-initialized):
+  every thread's throw reached one four-slot ring written without a lock.

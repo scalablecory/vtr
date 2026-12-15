@@ -1,13 +1,18 @@
 // The per-core record ring (decision 0108 item 21): `N` records, one producer (task
 // context on the ring's core; interrupt handlers do not log) and one consumer (the drain).
 // A record is built in its slot (`reserve`, fill, `commit`), never copied in. A full ring
-// refuses the record: the producer counts the drop, and the next record it commits
-// carries the count in `dropped_before`, so the drain reports the gap where it happened.
+// refuses the record: the producer counts the drop in the ring's drop total, and each
+// record it commits carries that total (`record::drops`), so the drain reports a gap
+// where it happened: before the record, the drops its total has past what the drain has
+// reported (`unreported_before`). Drops with no record after them (the end of a burst)
+// the drain finds with every ring empty (`unreported`) and reports then.
 //
 // `Shared` selects the multicore form: the indices are atomics, published with release
 // and read with acquire (the producer's writes to a slot happen before the consumer reads
 // it; the consumer's reads happen before the producer reuses it), and the drop total is a
-// relaxed atomic the consumer's stats read. The single-core form has no atomics.
+// relaxed atomic the consumer reads. Read with the ring empty, it may count drops made
+// after a record published meanwhile: those are reported before that record, and that
+// record then reports none. The single-core form has no atomics.
 #pragma once
 
 #include <atomic>
@@ -41,17 +46,14 @@ public:
       return nullptr;
     return &slots_[tail & (N - 1)];
   }
-  // Publishes the slot reserve() gave, stamping the drops since the previous commit.
+  // Publishes the slot reserve() gave, stamping the ring's drop total (its low 32 bits).
   void commit() noexcept {
     const std::size_t tail = load_own(tail_);
-    slots_[tail & (N - 1)].dropped_before = pending_drops_;
-    pending_drops_ = 0;
+    slots_[tail & (N - 1)].drops = static_cast<std::uint32_t>(dropped());
     publish(tail_, tail + 1);
   }
-  // Counts a record refused because reserve() found the ring full. Saturates.
+  // Counts a record refused because reserve() found the ring full.
   void drop() noexcept {
-    if (pending_drops_ != UINT32_MAX)
-      ++pending_drops_;
     if constexpr (Shared)
       dropped_.fetch_add(1, std::memory_order_relaxed);
     else
@@ -77,8 +79,21 @@ public:
     else
       return dropped_;
   }
-  // Drops not yet stamped on a committed record (the producer's side).
-  [[nodiscard]] std::uint32_t pending_drops() const noexcept { return pending_drops_; }
+  // Drops before `next` (this ring's front) that the consumer has not reported: its stamped
+  // total past the reported count (0 when an earlier unreported() read already counted
+  // them; the difference is taken modulo 2^32, so 2^31 drops between two reports is the
+  // most it counts).
+  [[nodiscard]] std::uint32_t unreported_before(const record& next) const noexcept {
+    const auto gap = static_cast<std::int32_t>(next.drops - static_cast<std::uint32_t>(reported_));
+    return gap > 0 ? static_cast<std::uint32_t>(gap) : 0;
+  }
+  // Drops the consumer has not reported, read with the ring empty (the header comment).
+  [[nodiscard]] std::uint64_t unreported() const noexcept {
+    const std::uint64_t total = dropped();
+    return total > reported_ ? total - reported_ : 0;
+  }
+  // The consumer reported `count` more drops.
+  void reported(std::uint64_t count) noexcept { reported_ += count; }
   static constexpr std::size_t capacity() noexcept { return N; }
 
 private:
@@ -106,8 +121,8 @@ private:
   // their difference is the number of records held (wrapping is harmless: N divides 2^64).
   alignas(Shared ? 64 : alignof(std::size_t)) cell<std::size_t> tail_{0};
   alignas(Shared ? 64 : alignof(std::size_t)) cell<std::size_t> head_{0};
-  std::uint32_t pending_drops_ = 0; // the producer's: drops since its last commit
-  cell<std::uint64_t> dropped_{0};  // the producer's: every drop; the consumer reads it
+  cell<std::uint64_t> dropped_{0}; // the producer's: every drop; the consumer reads it
+  std::uint64_t reported_ = 0;     // the consumer's: drops it has reported
 };
 
 } // namespace vtr::log

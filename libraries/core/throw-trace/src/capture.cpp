@@ -37,11 +37,23 @@ struct slot {
   record held;
 };
 
-slot ring[slots];
+// The ring and its counters. In an image they are the core's (one core runs the image's
+// code; 13j's T5 makes them per core). Hosted, the interposition sends every thread's
+// throws here (hal/linux/throw-trace-linux), so each thread has its own: one writer per
+// ring, as the sequence protocol assumes, and a thread's records are not overwritten by
+// other threads' throws. Constant-initialized, so a thread_local costs no initialization
+// guard on its accesses.
 // 32-bit, so no target needs libatomic; at the wrap `find` looks at fewer records (slots
 // divides 2^32, so throw n still writes ring[n % slots]).
-std::atomic<std::uint32_t> thrown{0}; // throws so far; throw n writes ring[n % slots]
-std::atomic<std::uint32_t> torn{0};
+#if __STDC_HOSTED__
+constinit thread_local slot ring[slots];
+constinit thread_local std::atomic<std::uint32_t> thrown{0}; // this thread's throws
+constinit thread_local std::atomic<std::uint32_t> torn{0};
+#else
+constinit slot ring[slots];
+constinit std::atomic<std::uint32_t> thrown{0}; // throws so far; throw n writes ring[n % slots]
+constinit std::atomic<std::uint32_t> torn{0};
+#endif
 
 // Read by `find`, so a program that calls it links the allocation wrap's other end: without
 // `--wrap=__cxa_allocate_exception` this name is undefined and the link fails, instead of

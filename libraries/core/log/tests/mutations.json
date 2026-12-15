@@ -9,11 +9,11 @@
  },
  {
   "file": "libraries/core/log/include/vtr/log/ring.hpp",
-  "from": "slots_[tail & (N - 1)].dropped_before = pending_drops_;",
-  "to": "slots_[tail & (N - 1)].dropped_before = 0;",
+  "from": "slots_[tail & (N - 1)].drops = static_cast<std::uint32_t>(dropped());",
+  "to": "slots_[tail & (N - 1)].drops = 0;",
   "test": "log_test",
-  "why": "the next record carries the drop count, so the gap is reported",
-  "filter": "a full ring drops"
+  "why": "the next record carries the drop total, so the gap is reported before it",
+  "filter": "two separate gaps"
  },
  {
   "file": "libraries/core/log/include/vtr/log/ring.hpp",
@@ -41,27 +41,59 @@
  },
  {
   "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
-  "from": "taken_warning_ = best->dropped_before != 0;",
-  "to": "taken_warning_ = false;",
+  "from": "  if (gap != 0) // the gap is before `best`: report it first, at best's instant",
+  "to": "  if (gap != 0 && false)",
   "test": "log_test",
   "why": "the drop warning is written before the record that carries the gap",
   "filter": "two separate gaps"
  },
  {
   "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
-  "from": "    rings_[taken_].front()->dropped_before = 0;",
+  "from": "    rings_[taken_].reported(warning_count_);",
   "to": "    (void)taken_;",
   "test": "log_test",
   "why": "a gap is reported once",
-  "filter": "a full ring drops"
+  "filter": "two separate gaps"
  },
  {
   "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
-  "from": "warning_.at = best->at;",
-  "to": "warning_.at = {};",
+  "from": "    return drop_warning(best_core, best->at, gap);",
+  "to": "    return drop_warning(best_core, {}, gap);",
+  "test": "log_cores_test",
+  "why": "the warning is stamped with the gap's instant, the next record's",
+  "filter": "at its gap when a record follows"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
+  "from": "      if (n != 0)\n        return drop_warning(c, clock_.now(), n);",
+  "to": "      if (n != 0 && false)\n        return drop_warning(c, clock_.now(), n);",
   "test": "log_test",
-  "why": "the warning is stamped with the gap's instant",
-  "filter": "a full ring drops"
+  "why": "drops at the end of a burst, with no record after them, are reported once the rings are empty",
+  "filter": "drops with no record after them"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
+  "from": "        return drop_warning(c, clock_.now(), n);",
+  "to": "        return drop_warning(c, {}, n);",
+  "test": "log_cores_test",
+  "why": "an idle report is stamped when the drain found the rings empty",
+  "filter": "once its ring is empty"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/ring.hpp",
+  "from": "    return gap > 0 ? static_cast<std::uint32_t>(gap) : 0;",
+  "to": "    return static_cast<std::uint32_t>(gap);",
+  "test": "log_cores_test",
+  "why": "drops an idle report already counted are not reported again at the next record",
+  "filter": "once its ring is empty"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/ring.hpp",
+  "from": "    return total > reported_ ? total - reported_ : 0;",
+  "to": "    return total;",
+  "test": "log_test",
+  "why": "reported drops are not reported again when the rings are next empty",
+  "filter": "drops with no record after them"
  },
  {
   "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
@@ -134,19 +166,27 @@
  },
  {
   "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
-  "from": "if (b >= 0x20 && b < 0x7f) {",
-  "to": "if (b >= 0x20 && b <= 0x7f) {",
+  "from": "if (b >= 0x20 && b < 0x7f && b != '\\\\') {",
+  "to": "if (b >= 0x20 && b <= 0x7f && b != '\\\\') {",
   "test": "log_text_test",
   "why": "DEL is escaped",
   "filter": "control bytes"
  },
  {
   "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
-  "from": "if (b >= 0x20 && b < 0x7f) {",
-  "to": "if (b != 0x1b) {",
+  "from": "if (b >= 0x20 && b < 0x7f && b != '\\\\') {",
+  "to": "if (b != 0x1b && b != '\\\\') {",
   "test": "log_text_test",
   "why": "every control byte is escaped, not only ESC",
   "filter": "control bytes"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
+  "from": "if (b >= 0x20 && b < 0x7f && b != '\\\\') {",
+  "to": "if (b >= 0x20 && b < 0x7f) {",
+  "test": "log_text_test",
+  "why": "a backslash is escaped, so a peer's literal \\x1b reads apart from an escaped ESC",
+  "filter": "a backslash is escaped"
  },
  {
   "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
@@ -302,20 +342,43 @@
  },
  {
   "file": "libraries/core/log/include/vtr/log/ring.hpp",
-  "from": "    if (pending_drops_ != UINT32_MAX)",
-  "to": "    if (true)",
-  "test": "log_test",
-  "why": "the per-gap count saturates at 2^32 - 1; reaching it takes 4 billion drops in one gap, which no test makes",
-  "filter": "a full ring drops",
-  "expect": "survives"
- },
- {
-  "file": "libraries/core/log/include/vtr/log/ring.hpp",
   "from": "      return c.load(std::memory_order_acquire);",
   "to": "      return c.load(std::memory_order_relaxed);",
   "test": "log_cores_test",
   "why": "the consumer reads a slot only after acquiring the producer's tail (a race TSan reports)",
   "filter": "two producer threads",
   "preset": "linux-tsan"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/drain.hpp",
+  "from": "  ~waker_guard() { lg_->set_waker(nullptr); }",
+  "to": "  ~waker_guard() { (void)lg_; }",
+  "test": "log_drain_test",
+  "why": "the waker is taken back when the wait ends",
+  "filter": "the waker guard takes the waker back"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
+  "from": "  slot->text_used = 0;",
+  "to": "  (void)0;",
+  "test": "log_test",
+  "why": "a reused slot's text area starts empty",
+  "filter": "a reused slot's text area starts empty"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
+  "from": "  if (s.size() < len)\n    return 0;",
+  "to": "  if (false)\n    return 0;",
+  "test": "log_text_test",
+  "why": "a UTF-8 sequence cut by the end of the text is escaped, not read past",
+  "filter": "a sequence cut by the end of the text"
+ },
+ {
+  "file": "libraries/core/log/include/vtr/log/console.hpp",
+  "from": "    const std::uint64_t ms = utc.ns > 0 ? static_cast<std::uint64_t>(utc.ns) / 1'000'000 : 0;",
+  "to": "    const std::uint64_t ms = static_cast<std::uint64_t>(utc.ns) / 1'000'000;",
+  "test": "log_text_test",
+  "why": "an instant before 1970 prints as midnight",
+  "filter": "an instant before 1970 prints as midnight"
  }
 ]

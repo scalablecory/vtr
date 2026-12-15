@@ -34,13 +34,6 @@ void* next_definition(const char* name, const void* self) noexcept {
 
 namespace {
 
-using throw_function = void (*)(void*, std::type_info*, void (*)(void*));
-using allocate_function = void* (*)(std::size_t);
-
-// The runtime's definitions, null until the first call resolves them.
-std::atomic<throw_function> runtime_throw{nullptr};
-std::atomic<allocate_function> runtime_allocate{nullptr};
-
 // No definition to forward to: nothing can be thrown, so the program stops. Uses only
 // write(2), since anything that may throw or allocate could come back here.
 [[noreturn]] void no_runtime(const char* name) noexcept {
@@ -51,6 +44,24 @@ std::atomic<allocate_function> runtime_allocate{nullptr};
   std::abort();
 }
 
+} // namespace
+
+void* definition_or_abort(const char* name, const void* self) noexcept {
+  void* found = next_definition(name, self);
+  if (found == nullptr)
+    no_runtime(name);
+  return found;
+}
+
+namespace {
+
+using throw_function = void (*)(void*, std::type_info*, void (*)(void*));
+using allocate_function = void* (*)(std::size_t);
+
+// The runtime's definitions, null until the first call resolves them.
+std::atomic<throw_function> runtime_throw{nullptr};
+std::atomic<allocate_function> runtime_allocate{nullptr};
+
 // The definition of `name` the program's own (at `self`) hides, resolved at the first
 // call and kept in `cache`.
 template <class F>
@@ -58,9 +69,7 @@ F resolved(std::atomic<F>& cache, const char* name, const void* self) noexcept {
   F found = cache.load(std::memory_order_acquire);
   if (found != nullptr)
     return found;
-  found = reinterpret_cast<F>(next_definition(name, self));
-  if (found == nullptr)
-    no_runtime(name);
+  found = reinterpret_cast<F>(definition_or_abort(name, self));
   cache.store(found, std::memory_order_release);
   return found;
 }

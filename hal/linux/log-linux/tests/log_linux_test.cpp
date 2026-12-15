@@ -177,6 +177,69 @@ TEST_CASE("log-linux: a full non-blocking pipe drops the line and returns") {
   CHECK_EQ(pipes.read_all_available().size(), 4096u);
 }
 
+TEST_CASE("log-linux: a failed piece drops the rest of its line, which still ends; the next "
+          "line is whole") {
+  pipe_pair pipes;
+  ::fcntl(pipes.write_fd, F_SETPIPE_SZ, 4096);
+  ::fcntl(pipes.write_fd, F_SETFL, ::fcntl(pipes.write_fd, F_GETFL) | O_NONBLOCK);
+  lx::fd_out out(pipes.write_fd);
+  // A piece larger than PIPE_BUF may be written in part: 4096 bytes go in, then EAGAIN.
+  out.write(std::string(8000, 'a'));
+  CHECK_EQ(out.failures(), 1u);
+  CHECK_EQ(pipes.read_all_available(), std::string(4096, 'a'));
+  // The reader caught up: the line's later pieces are still dropped, its end is not.
+  out.write("ccc");
+  out.write("ddd\n");
+  out.write("next\n");
+  CHECK_EQ(pipes.read_all_available(), std::string("\nnext\n"));
+  CHECK_EQ(out.failures(), 1u);
+  // A line that fails before any of it went out vanishes whole: no empty line.
+  const std::string fill(4096, 'f');
+  REQUIRE(::write(pipes.write_fd, fill.data(), fill.size()) == 4096);
+  out.write("gone\n");
+  CHECK_EQ(out.failures(), 2u);
+  CHECK_EQ(pipes.read_all_available(), fill);
+  out.write("after\n");
+  CHECK_EQ(pipes.read_all_available(), std::string("after\n"));
+}
+
+TEST_CASE("log-linux: on a terminal a cut line ends with a colour reset") {
+  const int master = ::posix_openpt(O_RDWR | O_NOCTTY);
+  if (master < 0 || ::grantpt(master) != 0 || ::unlockpt(master) != 0)
+    SKIP("no pseudo-terminal here");
+  const int pty = ::open(::ptsname(master), O_RDWR | O_NOCTTY | O_NONBLOCK);
+  REQUIRE(pty >= 0);
+  ::fcntl(master, F_SETFL, ::fcntl(master, F_GETFL) | O_NONBLOCK);
+  lx::fd_out out(pty);
+  out.write("\x1b[91m");
+  out.write(std::string(1 << 20, 'x')); // the terminal fills: EAGAIN
+  CHECK_EQ(out.failures(), 1u);
+  // Drain the terminal (the pty moves its data asynchronously: until 50 ms pass quiet).
+  char buf[4096];
+  for (int quiet = 0, step = 0; quiet < 50 && step < 5000; ++step) { // bounded
+    if (::read(master, buf, sizeof buf) > 0) {
+      quiet = 0;
+      continue;
+    }
+    ++quiet;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  out.write("end\n"); // the line's last piece: dropped, and the line ended
+  std::string got;
+  for (int step = 0; step < 2000 && got.find('\n') == std::string::npos; ++step) { // bounded
+    const ssize_t n = ::read(master, buf, sizeof buf);
+    if (n > 0)
+      got.append(buf, static_cast<std::size_t>(n));
+    else
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  CHECK(got.starts_with("\x1b[0m"));
+  CHECK(got.find("end") == std::string::npos);
+  CHECK_EQ(out.failures(), 1u);
+  ::close(pty);
+  ::close(master);
+}
+
 TEST_CASE("log-linux: colours only on a terminal, and NO_COLOR set and non-empty turns them off") {
   CHECK(lx::colors_wanted(true, nullptr));
   CHECK(lx::colors_wanted(true, ""));
