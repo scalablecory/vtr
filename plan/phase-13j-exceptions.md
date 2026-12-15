@@ -868,6 +868,10 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   (upkeep), so each header gets back a short summary of its errors (the
                   Block devices self-review: three headers at their `header-bodies`
                   limits pushed it into the READMEs).
+                  - [x] `nvme.hpp` (to `detail/nvme_impl.hpp`) and `card.hpp` (to
+                        `detail/card_impl.hpp`): each header's comment has its Errors
+                        paragraph again (kinds, codes, values), the README every case.
+                  - [ ] `blk.hpp`: waits for hal/virtio to be free of other work.
             - [x] Block devices: NVMe (`hal/nvme`), virtio-blk (`hal/virtio`), SD
                   (`hal/sdhci`, `libraries/storage/sd`), io_uring's `block_file`,
                   `block`'s `memory_device`, and `block.hpp`'s `check_block_*` helpers

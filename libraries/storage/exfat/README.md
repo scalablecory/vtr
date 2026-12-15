@@ -43,6 +43,10 @@ Header-only.
 - `include/vtr/exfat/exfat.hpp`: `volume<D, CacheSectors>` with its sector cache, path
   operations, `file` and `dir_cursor`; `parse_boot_sector` and `layout`; `error`,
   `timestamp`, `mount_options` and `volume_stats`.
+- `include/vtr/exfat/detail/exfat_impl.hpp`, `exfat_table_impl.hpp`,
+  `exfat_dir_impl.hpp`: the volume's bodies: the boot sector, mount, sync, paths and
+  file operations; the sector cache, boot region, FAT, bitmap, allocation and chains;
+  writes and entry sets.
 - `include/vtr/exfat/detail/scan.hpp`: the volume's directory scans
   (`read_system_entries`, `finish_set`, `scan_step`): the root's system entries, entry
   sets decoded, broken sets, entries outside a set and misplaced primaries classified.

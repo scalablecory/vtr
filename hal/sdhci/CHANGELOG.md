@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- The bodies of `host` move to `detail/sdhci_impl.hpp` (a pure move: `sdhci.hpp` keeps
+  the declarations and their contracts).
 - 13j E8 Block devices: the tests and the example take `sd::card`'s thrown failures
   (decision 0096); the controller's own interface is unchanged.
 

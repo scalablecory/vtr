@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- The bodies of the parsers, of `device` and of `pci_registers::probe` move to
+  `detail/nvme_impl.hpp` (a pure move); with the room, `nvme.hpp`'s comment says again
+  what `device`'s operations throw.
 - 13j E8 Block devices (decision 0096): `device` throws its failures
   (`io::block_failures`); Namespace Is Write Protected and a write to a write-protected
   namespace are `state_conflict` (`read_only`), were `unsupported`. `legacy.hpp`'s

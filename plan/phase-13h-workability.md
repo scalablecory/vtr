@@ -465,7 +465,7 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       - [ ] The ratcheted backlog: 4,997 short names (about 3,030 public parameters, 880
             `l`, 540 one-letter members, 545 long-lived locals, tests included), 1,009
             undocumented public types, 777 history citations, 42 headers of bodies
-            (D7), 39 out-parameter names, 17 header comments (the audio libraries, D11),
+            (D7; 32 left after the storage group), 39 out-parameter names, 17 header comments (the audio libraries, D11),
             the 37 size outliers. Convert a file when it is next opened, or in a D-item
             pass.
       - [ ] B15's tidy half is not adopted yet. The sizing run (both checks over main's
@@ -1349,6 +1349,16 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
 - [ ] D3: `fat` and `exfat`: a shared `sector_cache` and value types; both headers split.
 - [ ] D7: header splits by the header rule (`xhci`, `mdns/responder`, `http/pipeline`,
       `virtio/net`, then the B14 list); `class stack` grouped by protocol.
+      - [x] The storage headers on the `header-bodies` ratchet, each a pure move into
+            `detail/` (definitions `inline`, as in-class ones are: without it GCC's
+            inliner weighs them differently and `.text` grows): `partition.hpp`,
+            `sd/card.hpp`, `sd/testing/sim_card.hpp`, `sdhci.hpp`, `nvme.hpp`,
+            `fat/check.hpp`, `fat/fat.hpp` (three detail files) and `exfat/exfat.hpp`
+            (three). Every changed component's tests pass on linux-gcc and linux-clang;
+            per symbol, its test and example binaries match the merge base.
+      - [ ] The other 32 headers on the `header-bodies` ratchet (`source_lint.py`),
+            `hal/virtio/include/vtr/virtio/blk.hpp` among them: it waits for hal/virtio to be free of
+            other work.
 - [ ] D6: one address-family-parameterized listener and cookie path in netstack.
 - [ ] D8: a `native_composition` for every board; board CMake in `platforms/<board>/`.
 

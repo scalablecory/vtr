@@ -30,10 +30,14 @@ Footprint gate: `sd_footprint`
 - `include/vtr/sd/sd.hpp`: commands, response types, status and OCR bits, CSD and CID
   parsing, `request`, the `host_controller` concept, `submit`.
 - `include/vtr/sd/card.hpp`: `card`, `card_info`, `card_stats`, the time limits.
+- `include/vtr/sd/detail/card_impl.hpp`: the bodies of `card`'s operations (init and
+  identification, block reads and writes, flush, the commands under them).
 - `include/vtr/sd/legacy.hpp`: `legacy::card`, the card in the old form (every failure
   a code) for callers not yet converted.
 - `include/vtr/sd/testing/sim_card.hpp`: `sim_card` (the card's state machine with
-  faults) and `sim_host` (a host controller that runs it, one command per poll).
+  faults) and `sim_host` (a host controller that runs it, one command per poll);
+  `testing/detail/sim_card_impl.hpp` holds the bodies of `sim_card`'s commands, data
+  blocks and registers and of `sim_host`'s poll and shutdown.
 
 ## Ownership, cancellation, allocation
 

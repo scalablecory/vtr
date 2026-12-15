@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The bodies of `card` and of `testing::sim_card` and `sim_host` move to
+  `detail/card_impl.hpp` and `testing/detail/sim_card_impl.hpp` (a pure move); with the
+  room, `card.hpp`'s comment says again what its operations throw.
 - 13j E8 Block devices (decision 0096): `card`'s read, write and flush throw their
   failures through `io::raise_block_failure` (README, Errors); a failed read's lease goes
   back to its pool. `legacy.hpp`'s `legacy::card` keeps the old form. The response

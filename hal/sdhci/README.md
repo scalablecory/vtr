@@ -31,6 +31,8 @@ Footprint gate: `sdhci_footprint`
 
 - `include/vtr/sdhci/sdhci.hpp`: register words and bits, `host`, `options`,
   `host_stats`, `init_error`.
+- `include/vtr/sdhci/detail/sdhci_impl.hpp`: the bodies of `host`'s operations (init,
+  the clock and bus width, poll and its request steps, the line resets).
 - `tests/sim_sdhci.hpp`: the register model over `regs::sim_space` with an
   `sd::testing::sim_card` in its slot; it checks the controller's rules (no command while
   inhibited, no data port access without buffer ready, 32-bit accesses, resets).
