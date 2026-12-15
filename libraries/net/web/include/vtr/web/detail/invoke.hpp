@@ -11,6 +11,7 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/allocators/arena_ref.hpp>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/uri/percent.hpp>
 #include <vtr/web/bind.hpp>
@@ -87,34 +88,15 @@ inline bind_status decode_text(std::string_view raw, alloc::arena_ref arena, uri
   return d.error() == uri::outcome::no_room ? no_room : bad_input;
 }
 
-// Decimal text to an integer, as std::from_chars reads it (a '-' for a signed type, then
-// digits, nothing else) without <charconv>, which freestanding libstdc++ does not have:
-// false when the text is empty, holds another character, or overflows U.
-template <class U>
+// Decimal text to an integer (`charconv::to_integer`: a '-' for a signed type, then
+// digits, nothing else): false when the text is empty, holds another character, or
+// overflows U. A character type is not a number capture.
+template <charconv::integer U>
 constexpr bool parse_integer(std::string_view text, U& out) noexcept {
-  using wide = std::make_unsigned_t<U>;
-  bool negative = false;
-  if constexpr (std::is_signed_v<U>) {
-    negative = !text.empty() && text.front() == '-';
-    if (negative)
-      text.remove_prefix(1);
-  }
-  const wide limit = negative
-                         ? static_cast<wide>(static_cast<wide>(std::numeric_limits<U>::max()) + 1)
-                         : static_cast<wide>(std::numeric_limits<U>::max());
-  wide value = 0;
-  for (const char c : text) {
-    if (c < '0' || c > '9')
-      return false;
-    const auto digit = static_cast<wide>(c - '0');
-    if (value > (limit - digit) / 10)
-      return false;
-    value = static_cast<wide>(value * 10 + digit);
-  }
-  if (text.empty())
-    return false;
-  out = negative ? static_cast<U>(static_cast<wide>(wide{0} - value)) : static_cast<U>(value);
-  return true;
+  const auto value = charconv::to_integer<U>(text);
+  if (value.has_value())
+    out = *value;
+  return value.has_value();
 }
 
 // Converts decoded text to U: 400 when it does not convert. Captures of an integer or bool

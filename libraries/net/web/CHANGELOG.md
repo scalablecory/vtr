@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- An integer capture or query parameter converts through `charconv::to_integer`, the
+  fetcher's Host port and the status page's integers are written with
+  `charconv::format_integer`: `web` depends on `charconv`. A character type is no longer
+  an integer capture.
 - `time_status_page` and the arena form of `format_time` throw `vtr::out_of_space` when
   the request's arena has no room (a 500), not an empty page; the status page's
   "synchronized" line is the clock's (what `/now` answers), with the clock's stratum and

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-web VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME web KIND portable DEPS core allocators uri http dns throw-trace ntp timebase
+vtr_library(NAME web KIND portable DEPS core allocators uri http dns throw-trace ntp timebase charconv
   SOURCES src/negotiate.cpp src/respond.cpp src/error_page.cpp src/wall_clock.cpp
   src/time_page.cpp)
 vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
@@ -88,7 +88,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   # needs these components' headers; http2 brings http2::response.
   set(web_version_includes "")
   foreach(d net/web net/http net/http2 net/uri net/dns core/core core/allocators core/coro
-          core/time core/pools core/buffer core/throw-trace io/async-io)
+          core/time core/pools core/buffer core/throw-trace io/async-io core/charconv)
     list(APPEND web_version_includes -I${VTR_ROOT}/libraries/${d}/include)
   endforeach()
   foreach(n 0 1 2)
