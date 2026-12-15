@@ -1,0 +1,53 @@
+// log_call_site_footprint's object: call sites the configuration compiles out, beside an
+// empty function with the same parameters, compiled with the preset's flags. The gate
+// holds each to the empty one's size (decision 0108 item 22: a disabled level or
+// category, or no sink, costs no code at the call site). probe_enabled is the same call
+// with the level kept, so a mutation that turns filtering off grows the others to it.
+#include <cstdint>
+#include <vtr/io/address.hpp>
+#include <vtr/log/logger.hpp>
+#include <vtr/log/recording.hpp>
+
+// A named namespace, so the probes below that take these types have external linkage.
+namespace log_probe {
+
+struct quiet : vtr::log::config {
+  static constexpr vtr::log::level min_level = vtr::log::level::warning;
+  template <vtr::log::category C>
+  static constexpr bool enabled = C.id != vtr::log::cat::dns.id;
+};
+
+using rec = vtr::log::recording_sink<1>;
+using some_sink = vtr::log::logger<quiet, vtr::log::sinks<rec>>;
+using no_sink = vtr::log::logger<vtr::log::config, vtr::log::sinks<>>;
+
+} // namespace log_probe
+using log_probe::no_sink;
+using log_probe::some_sink;
+
+void probe_empty(some_sink& lg, vtr::io::ipv4_address a, std::uint32_t s);
+void probe_level_compiled_out(some_sink& lg, vtr::io::ipv4_address a, std::uint32_t s);
+void probe_category_compiled_out(some_sink& lg, vtr::io::ipv4_address a, std::uint32_t s);
+void probe_no_sink(no_sink& lg, vtr::io::ipv4_address a, std::uint32_t s);
+void probe_enabled(some_sink& lg, vtr::io::ipv4_address a, std::uint32_t s);
+
+// External and not inlined, so each is its own symbol in the object.
+[[gnu::noinline]] void probe_empty(some_sink& lg, vtr::io::ipv4_address a, std::uint32_t s) {
+  (void)lg;
+  (void)a;
+  (void)s;
+}
+[[gnu::noinline]] void probe_level_compiled_out(some_sink& lg, vtr::io::ipv4_address a,
+                                                std::uint32_t s) {
+  lg.info<vtr::log::cat::dhcp, "lease {addr} for {lease_s}s">(a, s);
+}
+[[gnu::noinline]] void probe_category_compiled_out(some_sink& lg, vtr::io::ipv4_address a,
+                                                   std::uint32_t s) {
+  lg.error<vtr::log::cat::dns, "answer {addr} ttl {ttl_s}">(a, s);
+}
+[[gnu::noinline]] void probe_no_sink(no_sink& lg, vtr::io::ipv4_address a, std::uint32_t s) {
+  lg.error<vtr::log::cat::dhcp, "lease {addr} for {lease_s}s">(a, s);
+}
+[[gnu::noinline]] void probe_enabled(some_sink& lg, vtr::io::ipv4_address a, std::uint32_t s) {
+  lg.error<vtr::log::cat::dhcp, "lease {addr} for {lease_s}s">(a, s);
+}

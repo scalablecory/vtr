@@ -18,6 +18,7 @@ decision records behind it.
 | [`time`](time/README.md) | Clocks, durations, deadlines and the intrusive timer heap; not the `libraries/time/` area |
 | [`random`](random/README.md) | Entropy sources, SipHash keys and a fast generator for protocol randomness |
 | [`telemetry`](telemetry/README.md) | Counters and gauges, and their text dump |
+| [`log`](log/README.md) | The event log: typed records in per-core rings, sinks (console, recording) written by a drain task, compile-time filtering |
 | [`wide`](wide/README.md) | Fixed-width multi-precision integers (`UInt<Bits>`, `Int<Bits>`) |
 | [`fmath`](fmath/README.md) | Freestanding double-precision math with stated accuracy |
 | [`linalg`](linalg/README.md) | Fixed-size dense linear algebra in double precision |

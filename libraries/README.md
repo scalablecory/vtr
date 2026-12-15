@@ -14,7 +14,7 @@ what each library is for, how they depend on each other and what conventions the
 
 | Area | Libraries |
 |---|---|
-| [`core/`](core/README.md) | core, wide, fmath, linalg, buffer, pools, allocators, core-cache, coro, sync, time, telemetry, random, unwind, throw-trace, cxxabi |
+| [`core/`](core/README.md) | core, wide, fmath, linalg, buffer, pools, allocators, core-cache, coro, sync, time, telemetry, log, random, unwind, throw-trace, cxxabi |
 | [`io/`](io/README.md) | async-io, executor, simulation |
 | [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, dns, mdns, uri, http, http2, web, quic, ntp, phy |
 | [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus, gpio, spi, i2c, i2s, pwm, adc |
@@ -70,6 +70,7 @@ unavoidable.
 | `libraries/core/core-cache` | `vtr::core-cache` | `<vtr/core-cache/...>` | `vtr::core_cache` |
 | `libraries/core/time` | `vtr::time` | `<vtr/time/...>` | `vtr::time` (clocks and durations; not the `time/` area) |
 | `hal/linux/allocators-hosted` | `vtr::allocators-hosted` | `<vtr/allocators_hosted/...>` | `vtr::alloc` |
+| `hal/linux/log-linux` | `vtr::log-linux` | `<vtr/log/...>` | `vtr::log::linux_stderr` |
 | `hal/linux/random-linux` | `vtr::random-linux` | `<vtr/random/...>` | `vtr::random` |
 | `hal/linux/topology-linux` | `vtr::topology-linux` | `<vtr/topology/...>` | `vtr::topology::linux_sysfs` |
 | `hal/cortex_m` | `vtr::cortex_m` | `<vtr/cortex_m/...>` | `vtr::cortex_m` (the project is `vtr-cortex-m`) |
