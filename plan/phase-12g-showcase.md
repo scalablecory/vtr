@@ -25,7 +25,7 @@ still proven by a footprint gate.
   within (c), lands in hello.cpp as soon as what it needs is finished, without waiting
   for the others. In practice (b) and (c)'s h1, TLS and h2 come first; (a) follows
   `json`; h3 follows phase 11. Parts:
-  - [ ] (a) JSON in and out. It needs 12d's `json` (its reader and writer). Then
+  - [x] (a) JSON in and out. It needs 12d's `json` (its reader and writer). Then
     `web`'s JSON binding, in the adapter target `vtr::web-json` (decision 0108,
     items 1 to 7: a parameter is a bare described type; a 400 body is RFC
     9457 `application/problem+json` naming the first bad member by an RFC 6901 JSON
@@ -51,6 +51,14 @@ still proven by a footprint gate.
       400, 413 and 415.
     - Untrusted input: the binding's fuzz target (`web_json_fuzz`), plus JSONTestSuite
       through `json` (the external-evidence item below).
+    - Landed 2026-12-15: decision 0110 (proposed: names and member pointers),
+      `json::fields`, `json::read` and `json::write`, `json::bounded`, and the adapter
+      `vtr::web-json`; hello.cpp grew from 64 to 80 lines for it.
+    - [ ] The adversarial review of `web-json` and `json`'s binding (`fields.hpp`,
+      `bind.hpp`), not yet run.
+    - [ ] `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the
+      server's `max_body` is the only limit.
+    - [ ] `web_json_bench`'s first numbers, on a quiet machine (the `measure` skill).
   - [ ] (b) Time from NTP, not from an upstream HTTP server. The host runs an NTP sync
     loop as a service (`web::ntp("pool.ntp.org")`, the server's name resolved through
     the host's resolver, polled on RFC 5905's schedule with the discipline in

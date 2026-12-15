@@ -26,3 +26,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   types.
 - `json_read_fuzz`'s `skip()` oracle is a header of its own (`fuzz/read_fuzz_skip.hpp`)
   with a unit test, `json_fuzz_check_test`.
+- Described types (decision 0110): `fields`, `described`, `refuse_unknown`, `bounded`,
+  `read<T>` (refusals as `read_failure` with a JSON Pointer) and `write`; the `error`
+  codes `wrong_type`, `missing_member`, `duplicate_member`, `unknown_member` and
+  `too_long`.

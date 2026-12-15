@@ -1,0 +1,186 @@
+[
+ {
+  "file": "libraries/net/web/include/vtr/web/router.hpp",
+  "from": "        if (st & body_answered) { // the body's reader wrote its own response",
+  "to": "        if (false) {",
+  "test": "web_json_test",
+  "filter": "a bad body is 400, a problem naming the first bad member",
+  "why": "the router keeps the response a body's reader wrote (web's hook for web-json)"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/router.hpp",
+  "from": "          self.count(static_cast<std::uint16_t>(st & ~body_answered));",
+  "to": "          (void)0;",
+  "test": "web_json_test",
+  "filter": "a bad body is 400, a problem naming the first bad member",
+  "why": "a refusal the body's reader answered is still counted by its status"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "      rs.status = 201;",
+  "to": "      rs.status = 200;",
+  "test": "web_json_test",
+  "filter": "a posted body is read, answered 201 with Location, and kept",
+  "why": "web::created answers 201"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "    if (rs.status == 200) { // not a 500 for a body that did not fit",
+  "to": "    if (true) {",
+  "test": "web_json_test",
+  "filter": "a created result larger than the response buffer is 500",
+  "why": "a created result that did not fit stays 500, not 201 with no body"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "      if (!value.location.empty())",
+  "to": "      if (true)",
+  "test": "web_json_test",
+  "filter": "web::created without a location sends no Location field",
+  "why": "web::created without a location sends no Location field"
+ },
+ {
+  "file": "libraries/net/web-json/include/vtr/web/json.hpp",
+  "from": "if (!json_detail::is_json_media_type(rq.head.find(\"content-type\")))",
+  "to": "if (false)",
+  "test": "web_json_test",
+  "filter": "a body that is not JSON's media type is 415",
+  "why": "a body of another media type is 415"
+ },
+ {
+  "file": "libraries/net/web-json/include/vtr/web/json.hpp",
+  "from": "if (got.error().code == vtr::json::error::overflow) { // the arena is full",
+  "to": "if (false) {",
+  "test": "web_json_test",
+  "filter": "decoded strings past the arena are 413",
+  "why": "an arena too small for the body's strings is 413, not a problem"
+ },
+ {
+  "file": "libraries/net/web-json/include/vtr/web/json.hpp",
+  "from": "return 413 | body_answered;",
+  "to": "return 413;",
+  "test": "web_json_test",
+  "filter": "decoded strings past the arena are 413",
+  "why": "the 413's phrase is the adapter's; the router must not write its own over it"
+ },
+ {
+  "file": "libraries/net/web-json/include/vtr/web/json.hpp",
+  "from": "return 400 | body_answered;",
+  "to": "return 400;",
+  "test": "web_json_test",
+  "filter": "a bad body is 400, a problem naming the first bad member",
+  "why": "the problem body must not be replaced by the router's plain 400"
+ },
+ {
+  "file": "libraries/net/web-json/include/vtr/web/json.hpp",
+  "from": "  if (out.complete())\n    rs.content_type = \"application/json\";",
+  "to": "  if (true)\n    rs.content_type = \"application/json\";",
+  "test": "web_json_test",
+  "filter": "a result larger than the response buffer is 500 with no body",
+  "why": "a result that did not fit is 500, not a truncated 200"
+ },
+ {
+  "file": "libraries/net/web-json/include/vtr/web/json.hpp",
+  "from": "vtr::json::depth<V> == 0 ? 1 : vtr::json::depth<V>;",
+  "to": "vtr::json::depth<V> == 0 ? 1 : vtr::json::depth<V> - 1 + (vtr::json::depth<V> == 1);",
+  "test": "web_json_test",
+  "filter": "a span of described types is a JSON array",
+  "why": "the writer's depth is the value's whole depth, the array around objects included"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "if (slash == std::string_view::npos || slash == 0)",
+  "to": "if (slash == std::string_view::npos)",
+  "test": "web_json_test",
+  "filter": "the media type check reads type, subtype and charset",
+  "why": "an empty type before the slash is not a media type"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "(sub.size() > 5 && equal_without_case(sub.substr(sub.size() - 5), \"+json\"))",
+  "to": "(sub.size() >= 5 && equal_without_case(sub.substr(sub.size() - 5), \"+json\"))",
+  "test": "web_json_test",
+  "filter": "the media type check reads type, subtype and charset",
+  "why": "a +json suffix needs a name before it"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "(sub.size() > 5 && equal_without_case(sub.substr(sub.size() - 5), \"+json\"))",
+  "to": "(false)",
+  "test": "web_json_test",
+  "filter": "the media type check reads type, subtype and charset",
+  "why": "a +json structured suffix is JSON (RFC 6839)"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "equal_without_case(top, \"application\") && equal_without_case(sub, \"json\")",
+  "to": "((void)top, equal_without_case(sub, \"json\"))",
+  "test": "web_json_test",
+  "filter": "the media type check reads type, subtype and charset",
+  "why": "text/json is not application/json"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "char lower(char c) noexcept { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }",
+  "to": "char lower(char c) noexcept { return c; }",
+  "test": "web_json_test",
+  "filter": "the media type check reads type, subtype and charset",
+  "why": "type and subtype compare without case"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "  while (!s.empty() && (s.front() == ' ' || s.front() == '\\t'))\n    s.remove_prefix(1);",
+  "to": "  while (false)\n    s.remove_prefix(1);",
+  "test": "web_json_test",
+  "filter": "the media type check reads type, subtype and charset",
+  "why": "whitespace before the type is optional whitespace"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "    if (!equal_without_case(value, \"utf-8\"))\n      return false;",
+  "to": "    if (false)\n      return false;",
+  "test": "web_json_test",
+  "filter": "the media type check reads type, subtype and charset",
+  "why": "a charset other than utf-8 is refused"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "    if (value.size() >= 2 && value.front() == '\"' && value.back() == '\"')",
+  "to": "    if (false)",
+  "test": "web_json_test",
+  "filter": "JSON media types with a utf-8 charset or none are read",
+  "why": "a quoted charset value is the same value"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "    if (!equal_without_case(trim(param.substr(0, equals)), \"charset\"))\n      continue;",
+  "to": "    if (false)\n      continue;",
+  "test": "web_json_test",
+  "filter": "the media type check reads type, subtype and charset",
+  "why": "parameters other than charset are ignored"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "  if (!failure.pointer_lost) {",
+  "to": "  if (true) {",
+  "test": "web_json_test",
+  "filter": "a problem whose pointer the arena cannot hold has no pointer",
+  "why": "a pointer the arena could not hold is left out, not written empty"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "    rs.content_type = \"application/problem+json\";",
+  "to": "    rs.content_type = \"application/json\";",
+  "test": "web_json_test",
+  "filter": "a bad body is 400, a problem naming the first bad member",
+  "why": "RFC 9457 3: a problem is application/problem+json"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "  rs.clear_body();\n  rs.status = 500;",
+  "to": "  (void)0;\n  rs.status = 500;",
+  "test": "web_json_test",
+  "filter": "a result larger than the response buffer is 500 with no body",
+  "why": "a 500 carries none of the partial result"
+ }
+]

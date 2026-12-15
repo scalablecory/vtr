@@ -9,18 +9,21 @@ include(${VTR_ROOT}/cmake/vtr-app.cmake)
 # TLS 1.3 on a self-signed certificate the host issues, HTTP/2 by ALPN.
 # mdns and dhcp6: hello.cpp passes web::mdns and web::ipv6 (decision 0108 items 29 and 30),
 # served on UEFI and in the twin; the Linux host accepts both and says it serves neither.
-vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 TRACES EVENT_LOG DISPLAY)
+# web-json: hello.cpp's item is JSON in and out (decision 0108 items 1 to 7).
+vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json TRACES EVENT_LOG DISPLAY)
 
 if(TARGET hello_web_sim)
   # The twin: hello.cpp on the simulated host, with DNS, an upstream and link faults;
   # (twin_ipv6.cpp) on a dual-stack and an IPv6-only segment with a router and DHCPv6;
   # (twin_https.cpp) over HTTPS/1.1 and HTTPS/2 with the self-signed leaf checked;
-  # (twin_mdns.cpp) found as vtr.local.
+  # (twin_mdns.cpp) found as vtr.local; (twin_json.cpp) items posted and read as JSON, and
+  # each refusal.
   vtr_test(NAME hello_web_twin
     SOURCES sim/twin_test.cpp sim/twin_ipv6.cpp sim/twin_https.cpp sim/twin_mdns.cpp
+      sim/twin_json.cpp
     LABELS "sim"
     DEPS web dns netstack simulation executor pools dhcp6 mdns tls tls-stream crypto x509
-      random http2)
+      random http2 web-json)
   if(TARGET hello_web_twin)
     target_link_libraries(hello_web_twin PRIVATE hello_web_sim)
     # Exported symbols: the error page's trace names hello.cpp's functions (decision 0105).
@@ -136,6 +139,13 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
     ${hello_mdns_ipv6})
   set_tests_properties(hello_web_footprint_mdns_ipv6 PROPERTIES
+    LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+  # web-json (decision 0110): the media type check and the problem details of a body the
+  # binding refuses (hello_minimal_footprint_no_json holds a program without it to none).
+  add_test(NAME hello_web_footprint_json COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
+    --require "json_detail::is_json_media_type" --require "json_detail::write_problem")
+  set_tests_properties(hello_web_footprint_json PROPERTIES
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
 endif()
 

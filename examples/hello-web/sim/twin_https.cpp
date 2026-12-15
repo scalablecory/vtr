@@ -358,7 +358,7 @@ TEST_CASE("hello-web https twin: one table answers on HTTP, HTTPS/1.1 and HTTPS/
   CHECK_EQ(secure.body, "Hello from vtr!\n"sv);
   const auto item = host.request_secure("/items/2");
   CHECK_EQ(item.code, 200);
-  CHECK_EQ(item.body, "ship"sv);
+  CHECK_EQ(item.body, R"({"id":2,"name":"ship"})"sv);
   CHECK_EQ(host.request_secure("/items/7").code, 404);
   CHECK_EQ(host.request("/items/7").code, 404);
   std::string alpn;
@@ -368,7 +368,7 @@ TEST_CASE("hello-web https twin: one table answers on HTTP, HTTPS/1.1 and HTTPS/
   CHECK_EQ(h2[0].code, 200);
   CHECK_EQ(h2[0].body, "Hello from vtr!\n"sv);
   CHECK_EQ(h2[1].code, 200);
-  CHECK_EQ(h2[1].body, "ship"sv);
+  CHECK_EQ(h2[1].body, R"({"id":2,"name":"ship"})"sv);
   CHECK_EQ(h2[2].code, 404);
   CHECK_EQ(h2[3].code, 404);
   // What the HTTP/2 connection held at most of the host's connection pool (four streams,
@@ -531,11 +531,11 @@ TEST_CASE("hello-web https twin: on a lossy, duplicating, reordering link HTTPS 
     twin t(seed, faults);
     const auto secure = t.request_secure("/items/0");
     CHECK_EQ(secure.code, 200);
-    CHECK_EQ(secure.body, "boot"sv);
+    CHECK_EQ(secure.body, R"({"id":0,"name":"boot"})"sv);
     const auto h2 = t.request_h2({"/items/1", "/"});
     REQUIRE(h2.size() == 2);
     CHECK_EQ(h2[0].code, 200);
-    CHECK_EQ(h2[0].body, "serve"sv);
+    CHECK_EQ(h2[0].body, R"({"id":1,"name":"serve"})"sv);
     CHECK_EQ(t.request("/").code, 200);
   }
 }
@@ -567,7 +567,7 @@ TEST_CASE("hello-web https twin: with web::ipv6 the leaf is reissued for the SLA
   const auto secure = t.request_secure("/items/2", to);
   CHECK(secure.handshake);
   CHECK_EQ(secure.code, 200);
-  CHECK_EQ(secure.body, "ship"sv);
+  CHECK_EQ(secure.body, R"({"id":2,"name":"ship"})"sv);
   std::string alpn;
   const auto h2 = t.request_h2({"/", "/cert"}, &alpn, to);
   CHECK_EQ(alpn, "h2"sv);

@@ -245,6 +245,12 @@ private:
             return detail::invoke<typename table::template at<I>>(out, s, rq, rs, query, states...);
           },
           self.states_);
+      if constexpr (detail::reads_body<typename table::template at<I>::traits::args>::value) {
+        if (st & body_answered) { // the body's reader wrote its own response
+          self.count(static_cast<std::uint16_t>(st & ~body_answered));
+          return;
+        }
+      }
       if (st != detail::bound)
         self.refuse(rq, rs, st);
       else if constexpr (detail::is_handler_task<

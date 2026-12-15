@@ -28,8 +28,11 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   response is buffered until it finishes. The router is then `http`'s awaited handler
   kind.
 - Results: text, `web::status`, the named statuses, `web::unavailable(seconds)` (503
-  with Retry-After), and `web::result<T, Errors...>` whose declared outcomes are the only
-  ones it can hold.
+  with Retry-After), `web::created(value, location)` (201 with a body and Location), and
+  `web::result<T, Errors...>` whose declared outcomes are the only ones it can hold.
+- Adapter points for body types (`body_reader`, `body_writer`): `web-json`'s
+  `<vtr/web/json.hpp>` makes JSON-described types parameters read from the body and
+  results; a program without an adapter has none of it.
 - HEAD served by GET routes; `Allow` built from the routes the path matched; 501 for a
   method no route names and no standard defines; `OPTIONS *` answered with the table's
   methods.
@@ -282,8 +285,8 @@ is no conversion boundary in this component.
 - Capture type annotations in the pattern (`{id:u32}`): refused as an invalid capture
   name; the type is the handler's parameter.
 - Group filters (before and after a group's handlers).
-- JSON bodies and results (`web::json<T>`), Problem Details, and a `created` result with
-  a `Location` field.
+- JSON bodies and results in `web` itself: they are the `web-json` adapter's
+  (`libraries/net/web-json`).
 - Routes that overlap by design (a fallback beside a specific route): a compile error.
 - A field predicate's comparisons other than exact (`header`) and media type
   (`content_type`).

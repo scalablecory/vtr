@@ -1,0 +1,150 @@
+// A described type (fields.hpp) read from JSON text and written to a writer, with no
+// document tree (decision 0108 items 1 to 7, decision 0110).
+//
+// `read<T>(text, store)` walks the reader over `text` along T's description: each object
+// member matched by name (escapes in the text's names decoded as they compare), converted
+// to its member's type, an unknown member skipped (or refused, `refuse_unknown`), and every
+// required member checked present. Strings: a `std::string_view` member borrows the text
+// when the string has no escape and is decoded into `store` when it has one (so `text` must
+// outlive the value); a `json::bounded<char, N>` member is decoded into itself. The result is
+// the value, or a `read_failure` with the first refusal's code, offset, and the RFC 6901
+// JSON Pointer of the member it concerns (decision 0108 item 5).
+//
+// What is refused, each a value (a peer sends it, decision 0096 item 4): text that is not
+// JSON (the reader's codes), `wrong_type` (`null` for a member that is not optional
+// included), `missing_member`, `duplicate_member`, `unknown_member` (with
+// `refuse_unknown`), `not_integer` and `out_of_range` (`number.hpp`), `too_long` (more
+// than a `bounded` holds), `too_deep` (nesting past the type's own depth plus
+// `extra_depth`, inside a skipped member too), and `overflow` when `store` is full.
+//
+// `write(writer, value)` writes a described type as an object in its description's order
+// (an empty optional member omitted), arrays as arrays, `std::nullopt` elsewhere as `null`.
+// The writer records what goes wrong (a full sink, a NaN: writer.hpp); `write` checks
+// nothing of its own.
+#pragma once
+
+#include <array>
+#include <concepts>
+#include <cstddef>
+#include <expected>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vtr/json/bounded.hpp>
+#include <vtr/json/error.hpp>
+#include <vtr/json/fields.hpp>
+#include <vtr/json/number.hpp>
+#include <vtr/json/pointer.hpp>
+#include <vtr/json/reader.hpp>
+#include <vtr/json/string.hpp>
+#include <vtr/json/writer.hpp>
+
+namespace vtr::json {
+
+// Where `read` puts a decoded string: `allocate(bytes, align)` returns memory that lives as
+// long as the value read, or nullptr when it is full (an arena: `alloc::arena_ref`).
+template <class S>
+concept string_store = requires(S& s, std::size_t n) {
+  { s.allocate(n, n) } noexcept -> std::convertible_to<void*>;
+};
+
+namespace detail {
+
+template <class M>
+inline constexpr bool is_text = is_text_type<M>::value;
+
+// Whether `M` maps to JSON: for reading (`Read`) or writing (fields.hpp's list).
+template <class M, bool Read>
+consteval bool maps() {
+  if constexpr (integer_member<M> || std::same_as<M, double> || std::same_as<M, bool> ||
+                std::same_as<M, std::string_view> || is_text<M>) {
+    return true;
+  } else if constexpr (is_optional<M>::value) {
+    return !is_optional<typename M::value_type>::value && maps<typename M::value_type, Read>();
+  } else if constexpr (is_bounded<M>::value || (is_out_array<M>::value && !Read)) {
+    using E = std::remove_cv_t<typename M::value_type>;
+    return !is_optional<E>::value && maps<E, Read>();
+  } else if constexpr (described<M>) {
+    constexpr auto d = description_of<M>();
+    return std::apply(
+        [](const auto&... f) {
+          return ((std::derived_from<M, typename std::remove_cvref_t<decltype(f)>::owner> &&
+                   maps<typename std::remove_cvref_t<decltype(f)>::member_type, Read>()) &&
+                  ... && true);
+        },
+        d.items);
+  } else {
+    return false;
+  }
+}
+
+// How many arrays and objects `M`'s JSON nests at most.
+template <class M>
+consteval std::size_t depth_of() {
+  if constexpr (is_optional<M>::value) {
+    return depth_of<typename M::value_type>();
+  } else if constexpr ((is_bounded<M>::value && !is_text<M>) || is_out_array<M>::value) {
+    return 1 + depth_of<std::remove_cv_t<typename M::value_type>>();
+  } else if constexpr (described<M>) {
+    constexpr auto d = description_of<M>();
+    return 1 + std::apply(
+                   [](const auto&... f) {
+                     std::size_t most = 0;
+                     const std::size_t each[] = {
+                         depth_of<typename std::remove_cvref_t<decltype(f)>::member_type>()..., 0};
+                     for (const std::size_t n : each)
+                       most = n > most ? n : most;
+                     return most;
+                   },
+                   d.items);
+  } else {
+    return 0;
+  }
+}
+
+} // namespace detail
+
+// A type `write` takes (fields.hpp's member types, at the top level too).
+template <class T>
+concept writable = detail::maps<T, false>();
+// A type `read` fills: as writable, without `std::span` and `std::array`.
+template <class T>
+concept readable = detail::maps<T, true>();
+
+// How deep `T`'s JSON nests: a writer of `T` needs at least this `max_depth`.
+template <class T>
+inline constexpr std::size_t depth = detail::depth_of<T>();
+
+// The levels a reader of `T` allows past `depth<T>`, for unknown members it skips.
+inline constexpr std::size_t extra_depth = 16;
+
+// Why `read` refused a text: the first refusal's code, the offset of the token where it
+// was found, and the JSON Pointer (RFC 6901) to the member concerned: "" for the whole
+// text, the missing member's own pointer for `missing_member`. The pointer is in the
+// store; when the store cannot hold it, it is empty and `pointer_lost` is set.
+struct read_failure {
+  error code = error::unexpected_end;
+  std::size_t offset = 0;
+  std::string_view pointer;
+  bool pointer_lost = false;
+};
+
+template <class T>
+using read_result = std::expected<T, read_failure>;
+
+// Reads `text` (one whole JSON text) as a `T`: the header comment says how. `text` and
+// `store`'s memory must outlive the value (its `std::string_view` members borrow them).
+template <readable T, string_store S>
+[[nodiscard]] read_result<T> read(std::string_view text, S& store) noexcept;
+
+// Writes `value` with `out` (the header comment says how).
+template <writable V, sink Sink, writer_options Options>
+void write(basic_writer<Sink, Options>& out, const V& value) noexcept;
+
+} // namespace vtr::json
+
+#include <vtr/json/detail/bind_read.hpp>
+#include <vtr/json/detail/bind_write.hpp>

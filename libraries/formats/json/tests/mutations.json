@@ -1,5 +1,244 @@
 [
  {
+  "file": "libraries/formats/json/include/vtr/json/fields.hpp",
+  "from": "    if (c < 0x20 || c > 0x7e || c == '\"' || c == '\\\\')",
+  "to": "    if (c < 0x20 || c > 0x7e || c == '\"')",
+  "test": "json_fields_test",
+  "filter": "a name is plain printable ASCII",
+  "why": "a backslash in a name would need escaping, which the writer does not do for names"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/fields.hpp",
+  "from": "    if (c < 0x20 || c > 0x7e || c == '\"' || c == '\\\\')",
+  "to": "    if (c < 0x20 || c == '\"' || c == '\\\\')",
+  "test": "json_fields_test",
+  "filter": "a name is plain printable ASCII",
+  "why": "DEL and bytes past ASCII are refused in a name"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/fields.hpp",
+  "from": "    if (c < 0x20 || c > 0x7e || c == '\"' || c == '\\\\')",
+  "to": "    if (c > 0x7e || c == '\"' || c == '\\\\')",
+  "test": "json_fields_test",
+  "filter": "a name is plain printable ASCII",
+  "why": "control characters are refused in a name"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/fields.hpp",
+  "from": "  if (name.empty())\n    return false;",
+  "to": "  if (false)\n    return false;",
+  "test": "json_fields_test",
+  "filter": "a name is plain printable ASCII",
+  "why": "an empty name is refused"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/fields.hpp",
+  "from": "          if (!detail::plain_name(names[i]))",
+  "to": "          if (false)",
+  "test": "json_fields_refused_1",
+  "why": "a description with a name that is not plain does not compile"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/fields.hpp",
+  "from": "            if (names[i] == names[j])",
+  "to": "            if (false)",
+  "test": "json_fields_refused_2",
+  "why": "a description naming a member twice does not compile"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      if (r_.next() == token::end)\n        return out;",
+  "to": "      if (true)\n        return out;",
+  "test": "json_fields_test",
+  "filter": "text that is not JSON is refused",
+  "why": "content after the whole value is refused"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      if (first == token::null) {\n        out.reset();",
+  "to": "      if (false) {\n        out.reset();",
+  "test": "json_fields_test",
+  "filter": "optionals are omitted when empty",
+  "why": "null reads an optional as empty"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      if (first != token::literal_true && first != token::literal_false)",
+  "to": "      if (first != token::literal_true && first != token::literal_false && first != token::number)",
+  "test": "json_fields_test",
+  "filter": "a value of the wrong type",
+  "why": "a number is not a bool"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      if (first != token::number)\n        return fail(error::wrong_type);",
+  "to": "      if (first != token::number && first != token::string)\n        return fail(error::wrong_type);",
+  "test": "json_fields_test",
+  "filter": "a value of the wrong type",
+  "why": "a string is not a number"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      if (!n.has_value())\n        return fail(n.error());",
+  "to": "      if (false)\n        return fail(n.error());",
+  "test": "json_fields_test",
+  "filter": "an integer out of its type's range",
+  "why": "a number the member cannot hold is refused"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "    } else if constexpr (std::same_as<M, std::string_view>) {\n      if (first != token::string)",
+  "to": "    } else if constexpr (std::same_as<M, std::string_view>) {\n      if (first != token::string && first != token::number)",
+  "test": "json_fields_test",
+  "filter": "a value of the wrong type",
+  "why": "a number is not a borrowed string"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "    } else if constexpr (is_text<M>) {\n      if (first != token::string)",
+  "to": "    } else if constexpr (is_text<M>) {\n      if (first != token::string && first != token::number)",
+  "test": "json_fields_test",
+  "filter": "a value of the wrong type",
+  "why": "a number is not bounded text"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      if (!decoded.has_value()) // the reader checked the escapes: only the room is left\n        return fail(error::too_long);",
+  "to": "      if (false)\n        return fail(error::too_long);",
+  "test": "json_fields_test",
+  "filter": "an array or string over its bound",
+  "why": "a string past the bounded text's capacity is refused"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      out.resize(decoded->size(), true);",
+  "to": "      out.resize(decoded->size() - (decoded->size() > 0), true);",
+  "test": "json_fields_test",
+  "filter": "a whole described type reads",
+  "why": "the decoded length is the text's length"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      if (first != token::begin_array)",
+  "to": "      if (first != token::begin_array && first != token::begin_object)",
+  "test": "json_fields_test",
+  "filter": "a value of the wrong type",
+  "why": "an object is not an array"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      if (first != token::begin_object)",
+  "to": "      if (first != token::begin_object && first != token::number)",
+  "test": "json_fields_test",
+  "filter": "a value of the wrong type",
+  "why": "an array is not an object"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "    if (!r_.escaped()) {",
+  "to": "    if (true) {",
+  "test": "json_fields_test",
+  "filter": "escaped strings decode into the store",
+  "why": "an escaped string is decoded, not borrowed"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "    if (at == nullptr)\n      return fail(error::overflow);",
+  "to": "    if (false)\n      return fail(error::overflow);",
+  "test": "json_fields_test",
+  "filter": "a full store refuses an escaped string",
+  "why": "a store that is full refuses the string"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      if (out.full())\n        return fail(error::too_long);",
+  "to": "      if (false)\n        return fail(error::too_long);",
+  "test": "json_fields_test",
+  "filter": "an array or string over its bound",
+  "why": "an array past the bounded container's capacity is refused"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "        if constexpr (desc.refuses_unknown)\n          return fail(error::unknown_member);",
+  "to": "        if constexpr (false)\n          return fail(error::unknown_member);",
+  "test": "json_fields_test",
+  "filter": "an unknown member is skipped",
+  "why": "refuse_unknown refuses an unknown member"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      if (seen[at])\n        return fail(error::duplicate_member);",
+  "to": "      if (false)\n        return fail(error::duplicate_member);",
+  "test": "json_fields_test",
+  "filter": "a duplicate member is refused",
+  "why": "a member named twice is refused"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "        if (seen[I])\n          return true;",
+  "to": "        if (true)\n          return true;",
+  "test": "json_fields_test",
+  "filter": "a missing required member",
+  "why": "a required member that is absent is refused"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "          member.reset();\n          return true;",
+  "to": "          (void)member;\n          return true;",
+  "test": "web_json_test",
+  "filter": "a posted body is read",
+  "why": "defensive: every object is read into a value-initialized T or a fresh bounded element, so an absent optional is already empty; the reset keeps read correct if a caller's value is ever reused",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "    std::size_t bound = missing_.empty() ? 0 : 1 + 2 * missing_.size();",
+  "to": "    std::size_t bound = missing_.empty() ? 0 : 1 + missing_.size();",
+  "test": "json_fields_test",
+  "filter": "a pointer escapes ~ and / in member names",
+  "why": "a missing name's escapes may double its length"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "        if (c == '~' || c == '/') {",
+  "to": "        if (c == '/') {",
+  "test": "json_fields_test",
+  "filter": "a pointer escapes ~ and / in member names",
+  "why": "RFC 6901 3: ~ is written ~0"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      f.pointer_lost = true;",
+  "to": "      (void)0;",
+  "test": "json_fields_test",
+  "filter": "a full store refuses an escaped string",
+  "why": "a pointer the store could not hold is reported lost"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_write.hpp",
+  "from": "                  if (!member.has_value())\n                    return; // an empty optional member is omitted (decision 0108 item 7)",
+  "to": "                  if (false)\n                    return;",
+  "test": "json_fields_test",
+  "filter": "optionals are omitted when empty",
+  "why": "an empty optional member is omitted"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_write.hpp",
+  "from": "    out.value(value.view());",
+  "to": "    out.value(std::string_view(value.data(), value.size() - (value.size() > 0)));",
+  "test": "json_fields_test",
+  "filter": "written and read back",
+  "why": "bounded text is written whole"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/bounded.hpp",
+  "from": "    if (count_ == N)\n      return false;",
+  "to": "    if (count_ > N)\n      return false;",
+  "test": "json_fields_test",
+  "filter": "bounded holds text and elements up to its capacity",
+  "why": "push_back refuses past the capacity"
+ },
+ {
   "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
   "from": "if (c == (object ? '}' : ']'))",
   "to": "if (c == '}' || c == ']')",

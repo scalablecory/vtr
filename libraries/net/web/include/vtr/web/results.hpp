@@ -7,7 +7,11 @@
 //     phrase as a text body for 4xx and 5xx and no body otherwise;
 //   - `web::unavailable(seconds)`: 503 with Retry-After, and its reason phrase;
 //   - `web::result<T, Errors...>`: a T as above, or one of the statuses `Errors...` declares
-//     (any status when it declares none).
+//     (any status when it declares none);
+//   - a type an adapter writes (`body_writer`, below: with `<vtr/web/json.hpp>`, a
+//     JSON-described type or a `std::span` of them, as 200 application/json);
+//   - `web::created(value, location)`: 201 with `value` written as above, and a Location
+//     field when `location` is not empty.
 //
 // A body that does not fit the response buffer is a 500 with no body. Statuses outside 200
 // to 599 are the server's to refuse (it answers 500).
@@ -46,6 +50,7 @@ using forbidden_t = status_of<403>;
 using not_found_t = status_of<404>;
 using conflict_t = status_of<409>;
 using unprocessable_t = status_of<422>;
+using insufficient_storage_t = status_of<507>;
 
 constexpr created_t created() noexcept { return {}; }
 constexpr no_content_t no_content() noexcept { return {}; }
@@ -55,6 +60,33 @@ constexpr forbidden_t forbidden() noexcept { return {}; }
 constexpr not_found_t not_found() noexcept { return {}; }
 constexpr conflict_t conflict() noexcept { return {}; }
 constexpr unprocessable_t unprocessable() noexcept { return {}; }
+// 507 (RFC 4918 11.5): the server cannot store what the request asks it to keep.
+constexpr insufficient_storage_t insufficient_storage() noexcept { return {}; }
+
+// 201 Created (RFC 9110 15.3.2) with `value` as its body, written as a handler's 200
+// result would be, and a Location field (RFC 9110 10.2.2) when `location` is not empty.
+// `location` must outlive the response (a literal, or text in the request's arena).
+template <class T>
+struct created_with {
+  T value{};
+  std::string_view location;
+};
+template <class T>
+constexpr created_with<T>
+created(T value, std::string_view location = {}) noexcept(std::is_nothrow_move_constructible_v<T>) {
+  return {std::move(value), location};
+}
+
+// A result type an adapter component writes (`vtr::web-json`'s `<vtr/web/json.hpp>`
+// specializes it), with `enabled` true and
+//   static void write(http::response& rs, const R& value) noexcept;
+// which writes the body and its content type, or answers 500 with no body when it cannot
+// (the body does not fit the response buffer). A program that includes no adapter has
+// none of this code.
+template <class R>
+struct body_writer {
+  static constexpr bool enabled = false;
+};
 
 // 503 Service Unavailable with Retry-After (RFC 9110 15.6.4, 10.2.3): the service will
 // answer after `retry_after_s` seconds (a time not yet synchronized, say). The field's

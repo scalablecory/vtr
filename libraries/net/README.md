@@ -23,6 +23,7 @@ cites the decision records behind it.
 | [`http`](http/README.md) | HTTP/1.1 client and server, usable alone on any byte stream |
 | [`http2`](http2/README.md) | HTTP/2 with HPACK, reusing `http`'s handler types |
 | [`web`](web/README.md) | Typed router over `http`'s handler: route tables as types, bindings, refusals |
+| [`web-json`](web-json/README.md) | JSON results and body parameters for `web`'s handlers, over `json` |
 | [`quic`](quic/README.md) | QUIC version 1 and its packet protection, on `tls` |
 
 ## How they depend on each other

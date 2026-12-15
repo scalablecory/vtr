@@ -25,6 +25,13 @@ enum class error : std::uint8_t {
   out_of_range,             // a number outside the asked type's range (a double's included)
   overflow,                 // the output buffer is full (writer, unescape, pointer)
   not_finite,               // the writer was given a NaN or an infinity (RFC 8259 6)
+  // A text that is JSON but does not match a described type (bind.hpp, decision 0108
+  // item 5):
+  wrong_type,       // a value of another JSON type than the member's (`null` included)
+  missing_member,   // a required member is absent
+  duplicate_member, // a member named twice in one object
+  unknown_member,   // a member the type does not describe, which it refuses
+  too_long,         // an array or string with more elements than a json::bounded holds
 };
 
 // A static English description of `code` ("unknown" outside the enum): the `detail` of an
@@ -57,6 +64,16 @@ constexpr const char* describe(error code) noexcept {
     return "output buffer full";
   case error::not_finite:
     return "number is not finite";
+  case error::wrong_type:
+    return "value of the wrong type";
+  case error::missing_member:
+    return "required member missing";
+  case error::duplicate_member:
+    return "member named twice";
+  case error::unknown_member:
+    return "unknown member";
+  case error::too_long:
+    return "array or string too long";
   }
   return "unknown";
 }
@@ -65,8 +82,9 @@ inline constexpr vtr::error_domain json_error_domain{
     "json", [](std::uint16_t detail) noexcept { return describe(static_cast<error>(detail)); }};
 constexpr const vtr::error_domain& domain_of(error) noexcept { return json_error_domain; }
 
-// Text errors are `malformed`; a number outside its type is `out_of_range`; a full buffer
-// is `no_buffer_space`; a non-finite number given to the writer is `invalid_argument`.
+// Text errors, and a text that does not match its type, are `malformed`; a number outside its type
+// is `out_of_range`; a full buffer is `no_buffer_space`; a non-finite number given to the writer is
+// `invalid_argument`.
 constexpr vtr::errc to_errc(error code) noexcept {
   switch (code) {
   case error::not_integer:
