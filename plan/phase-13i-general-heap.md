@@ -72,6 +72,18 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
       idle point; no background thread.
 - [ ] API: the allocator-family concept plus unsized free, `usable_size`, `reallocate`;
       the `pmr` resource through `memory_resource_adapter`; `create<T>`.
+- [ ] Pools and arenas that grow (the owner, 2026-12-15: "pools shouldn't really grow up
+      to any ceiling, they should be essentially unlimited until the system runs out of
+      memory"): `pools::object_pool`, `pools::buffer_pool` and the request arenas take
+      more memory from the heap when empty, with no ceiling of their own, and give idle
+      memory back at the executor's idle point (`collect()`). Exhaustion of the heap is
+      the only limit; memory use is bounded by the protocol and server limits that govern
+      the work (connections, streams, header and body sizes, windows), never by a pool's
+      size (`plan/rules.md`, "Pools do not limit; protocol limits do"). The fixed form,
+      over memory the caller gives, stays for images without a heap and for what an
+      interrupt touches. Pay-for-use: a pool over fixed memory links none of the growth
+      (a footprint gate). Then every fixed per-protocol cache sized to a guess moves onto
+      them, HTTP/2's frame cache first (12g (c)).
 - [ ] Hardening policy (decision 4), with a named panic test for each check.
 - [ ] Differential fuzz target against a model of live ranges, with a seed corpus, and
       every failure point of the fault-injecting provider.

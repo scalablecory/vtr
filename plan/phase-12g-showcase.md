@@ -234,6 +234,30 @@ still proven by a footprint gate.
         hello_web_https on kvm-x86_64 is 789,504 bytes smaller. Peaks are checked by
         `hello_web_https_twin` (2) and `hello_web_https_linux` under curl (3). http2's
         connection waits for a pair (`http2_pool_test`).
+      - [ ] No fixed cache of frame buffers (the owner, 2026-12-15): HTTP/2 takes its memory
+        from the same pools, buffer pools and arenas as the rest of the server, each
+        where it fits, so it scales with the load instead of reserving a count of
+        16 KiB frames per connection:
+        - frames read and written as leases from the host's shared `pools::buffer_pool`
+          (a frame larger than one buffer is a `buffer::chain`, not a contiguous
+          `SETTINGS_MAX_FRAME_SIZE` buffer), returned as soon as the frame is parsed or
+          sent;
+        - per-connection state (the stream table, HPACK's dynamic tables, flow-control
+          windows) from an `object_pool` of connections, sized with HTTP/1.1's
+          connection budget rather than an h2-only count;
+        - a request's head, body and handler frame in its request arena, as HTTP/1.1's
+          are, released when its stream ends;
+        - growth with load: the pools have no ceiling of their own; where the composition
+          has a growing allocator (the general heap, phase 13i) they grow from it until
+          the system is out of memory and give memory back when idle. What bounds memory
+          is the protocol layer's limits, not the pools: concurrent connections,
+          `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_MAX_HEADER_LIST_SIZE`, the
+          flow-control windows, the body limit (the owner, 2026-12-15). Without a growing
+          allocator a pool is only as large as the memory it was given, and running dry
+          stays back-pressure (a connection or stream waits, it is not refused);
+        - `https_server`'s `h2_buffers`, `h2_connections` and `h2_request_buffers` go;
+          the twin and curl tests check the memory held per idle and per busy
+          connection, and hello_web_https's .bss shrinks by the frame cache.
     - [x] A handler naming a version does not compile: `web`'s parameter check refuses a
       type derived from `http::request` or `http::response` (`web_version_refused_*`),
       and `web_h2_test` serves one table's plain and coroutine routes over HTTP/2.
