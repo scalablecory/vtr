@@ -38,7 +38,11 @@ usage: run.py inner COMPONENT[,...] [--budget S]       (300 s)
        run.py status [outer|last-line]                what is left at this tree
        run.py ctest PRESET     the preset's tests by its selection (PRESETS), all of them
                                and not only what changed: `ci.sh build-test`'s test run.
-                               Fails when the selection matches no test.
+                               Fails when the selection matches no test. When every
+                               failure is a QEMU test's timeout, each runs again alone:
+                               one that passes is reported as "load timeout (passed alone
+                               in N s)" and does not fail the run; one that fails alone
+                               does.
 Exit: 0 everything in the tier has passed at this tree; 1 a unit failed; 3 work is left
 (the deadline came first; run again).
 """
@@ -413,14 +417,60 @@ def run_ctest(preset):
         sys.stderr.write(p.stderr)
         print('run.py ctest: ctest could not list the tests of %s' % preset)
         return 1
-    n = len(json.loads(p.stdout)['tests'])
-    if n == 0:
+    tests = json.loads(p.stdout)['tests']
+    if not tests:
         print('run.py ctest: %s: %s' % (preset, no_tests_note(select)))
         return 1
-    print('run.py ctest: %s: %d tests (%s)' % (preset, n, ' '.join(select)))
+    print('run.py ctest: %s: %d tests (%s)' % (preset, len(tests), ' '.join(select)))
     sys.stdout.flush()
-    return subprocess.run(['ctest', '--preset', preset, '--no-tests=error'] + select,
-                          cwd=ROOT).returncode
+    rc, out = ctest_streamed(['ctest', '--preset', preset, '--no-tests=error'] + select)
+    if rc == 0:
+        return 0
+    failed = failed_tests(out)
+    labels = {t['name']: next((pr['value'] for pr in t.get('properties', ())
+                               if pr['name'] == 'LABELS'), []) for t in tests}
+    qemu_timeouts = [n for n, why in failed if why == 'Timeout' and 'qemu' in labels.get(n, ())]
+    if not failed or len(qemu_timeouts) < len(failed):
+        return rc  # a failure that is not a QEMU test's timeout stands as it is
+    # Every failure is a QEMU guest that ran out of time beside the other tests: run each
+    # again alone. One that passes alone timed out under load; one that fails alone failed.
+    still = []
+    for name in qemu_timeouts:
+        start = time.monotonic()
+        alone = subprocess.run(['ctest', '--preset', preset, '-R', '^%s$' % re.escape(name),
+                                '--output-on-failure'], cwd=ROOT, capture_output=True, text=True)
+        secs = time.monotonic() - start
+        if alone.returncode == 0:
+            print('run.py ctest: load timeout (passed alone in %.0f s): %s' % (secs, name))
+        else:
+            print('run.py ctest: %s timed out, and fails alone too (%.0f s):' % (name, secs))
+            print(alone.stdout[-3000:])
+            still.append(name)
+    sys.stdout.flush()
+    return 1 if still else 0
+
+
+def ctest_streamed(cmd):
+    """(status, output) of `cmd` run in ROOT, its output printed as it comes (the stage's
+    log, or the terminal with VTR_CI_VERBOSE) and kept."""
+    lines = []
+    with subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, errors='replace') as proc:
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            lines.append(line)
+    sys.stdout.flush()
+    return proc.returncode, ''.join(lines)
+
+
+FAILED_LINE = re.compile(r'^\s*\d+ - (\S+) \(([^)]+)\)', re.M)
+
+
+def failed_tests(out):
+    """[(name, why)] of ctest's "The following tests FAILED:" list (why: Failed, Timeout,
+    SEGFAULT, Not Run, ...)."""
+    tail = out.rsplit('The following tests FAILED:', 1)
+    return FAILED_LINE.findall(tail[1]) if len(tail) == 2 else []
 
 
 def stage_preset(preset, select, dl, dry):

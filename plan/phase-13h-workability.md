@@ -1119,8 +1119,16 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               It checks a changed spec and every spec with an entry quoting a changed
               file (`tools/tests/test_check_lint.py`; mutations in
               `tools/tests/check_mutations.json`); about 2 s when specs are touched.
-        - `ci.sh build-test` reruns a QEMU test that timed out alone and reports a
-          timeout that passes alone as a load timeout, apart from failures;
+        - [x] `ci.sh build-test` reruns a QEMU test that timed out alone and reports a
+              timeout that passes alone as a load timeout, apart from failures. When
+              every failure of the run is a `qemu`-labelled test's timeout, `run.py
+              ctest` reruns each alone; one passing is a `load timeout (passed alone in N
+              s)` line under the preset's `[ok]`, one failing alone fails it. A run with
+              any other failure is left as it is (`tools/tests/test_ci_labels.py`,
+              `LoadTimeouts`; `tools/tests/test_ci_sh.py`, `LoadTimeout`; mutations in
+              `check_mutations.json` and `ci_sh_mutations.json`).
+              - [ ] The outer and last-line tiers' preset stages (`stage_preset`) do not
+                    rerun a timed-out QEMU test alone; only `build-test` does.
         - the caller census before a family conversion is `check.py users NAME` above;
           the vtr-worker brief for a conversion asks for it first.
   - [ ] Research tooling, from the three research self-reviews of 2026-12-13:
