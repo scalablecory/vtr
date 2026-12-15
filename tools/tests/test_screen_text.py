@@ -2,6 +2,7 @@
 and its comparison with a screendump. Mutations: tools/tests/screen_text_mutations.json."""
 import importlib.util
 from pathlib import Path
+import re
 import struct
 import tempfile
 import unittest
@@ -103,6 +104,80 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(text(g)[1:3], ['x y' + ' ' * 13, 'z' + ' ' * 15])
         self.assertEqual(g.cells()[1][0], (ord('x'), 2, 0))
         self.assertEqual(g.cells()[0][0], (ord('h'), 15, 4))
+
+
+class ConsoleReplayTest(unittest.TestCase):
+    def test_sgr_codes_select_the_palette(self):
+        self.assertEqual(st.sgr_attribute(0), st.DEFAULT)
+        self.assertEqual(st.sgr_attribute(32), (2, 0))
+        self.assertEqual(st.sgr_attribute(37), (7, 0))
+        self.assertEqual(st.sgr_attribute(91), (9, 0))
+        self.assertEqual(st.sgr_attribute(97), (15, 0))
+        self.assertEqual(st.sgr_attribute(38), st.DEFAULT)
+
+    def test_draws_log_lines_in_their_colours(self):
+        g = st.Grid(40, 4, FONT)
+        n = st.replay_console(
+            'boot noise\r\n'
+            '+1.500 \x1b[37mI\x1b[0m \x1b[32mdhcp\x1b[0m bound\r\n'
+            'ready: x\n'
+            '12:00:01.250 \x1b[91mE\x1b[0m http \x1b[91mboom\x1b[0m\n'
+            '+2.000 W net plain\n', g)
+        self.assertEqual(n, 3)
+        self.assertEqual([r.rstrip() for r in text(g)[1:4]],
+                         ['+1.500 I dhcp bound', '12:00:01.250 E http boom', '+2.000 W net plain'])
+        row = g.cells()[1]
+        self.assertEqual(row[0], (ord('+'), 7, 0))
+        self.assertEqual(row[7], (ord('I'), 7, 0))
+        self.assertEqual(row[9], (ord('d'), 2, 0))
+        self.assertEqual(row[14], (ord('b'), 7, 0))
+        self.assertEqual(g.cells()[2][20], (ord('b'), 9, 0))
+        self.assertEqual(g.cells()[2][15], (ord('h'), 7, 0))
+
+    def test_other_lines_are_not_log_lines(self):
+        g = st.Grid(40, 4, FONT)
+        self.assertEqual(st.replay_console('+1.5 I x\n1.500 I x\n+1.500 X x\n', g), 0)
+
+
+class StatusReadTest(unittest.TestCase):
+    def screen(self, status_attr=st.STATUS):
+        g = st.Grid(*st.layout(64, 48)[1:], FONT)
+        g.status('up 1', status_attr)
+        st.replay_console('+1.000 I net hi\n', g)
+        return st.render(g.cells(), 64, 48, 1, FONT)
+
+    def test_reads_the_status_row_back(self):
+        self.assertEqual(st.read_row(self.screen(), 64, 1, 0, 8, FONT, st.STATUS), 'up 1    ')
+
+    def test_other_colours_are_not_read(self):
+        self.assertIsNone(st.read_row(self.screen((15, 1)), 64, 1, 0, 8, FONT, st.STATUS))
+
+    def check(self, pattern, serial='+1.000 I net hi\n'):
+        d = tempfile.mkdtemp()
+        p = Path(d) / 's.ppm'
+        p.write_bytes(ppm(64, 48, bytes(self.screen())))
+        lines = []
+        ok = st.check(serial, str(p), FONT, out=lines.append, console=True,
+                      status=re.compile(pattern))
+        return ok, lines
+
+    def test_console_check_with_a_matching_status_passes(self):
+        ok, lines = self.check(r'up \d$')
+        self.assertTrue(ok, lines)
+
+    def test_status_not_matching_fails(self):
+        ok, lines = self.check(r'up 2$')
+        self.assertFalse(ok)
+        self.assertTrue(any('the status line' in l for l in lines), lines)
+
+    def test_other_log_text_fails(self):
+        ok, _ = self.check(r'up \d$', '+1.000 I net ho\n')
+        self.assertFalse(ok)
+
+    def test_log_without_log_lines_fails(self):
+        ok, lines = self.check(r'up \d$', 'ready\n')
+        self.assertFalse(ok)
+        self.assertTrue(any('no log lines' in l for l in lines), lines)
 
 
 class RenderTest(unittest.TestCase):

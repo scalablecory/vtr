@@ -382,6 +382,7 @@ TEST_CASE("hello-web twin: /now's lookup is logged with the address it found") {
   CHECK_EQ(t.request("/now").code, 200);
   CHECK_EQ(t.logged_line("I dns "), "I dns example.com → 10.0.0.3"sv);
   CHECK(!t.logged_line("I http GET /now HTTP/1.1 200 ").empty()); // a coroutine route
+  CHECK(t.logged_line("E http ").empty()); // reported once, when its await ended
 }
 
 TEST_CASE("hello-web twin: a failed lookup is logged as a warning with its answer") {

@@ -156,9 +156,26 @@ still proven by a footprint gate.
         they have).
       - Tests: the ring's bounds and drops, every sink against a recording fake, the
         ordering across cores, and a fuzz target if it parses anything.
-      - [ ] The hosts' events through it (the bullet above): `platforms/web-host`'s
+      - [x] The hosts' events through it (the bullet above): `platforms/web-host`'s
         DHCP, DNS, NTP, HTTP and TLS hooks, and the image's serial console as a
-        `console_sink` output, are the wiring part of (d).
+        `console_sink` output, are the wiring part of (d). Landed as `web::event_log`
+        (`platforms/web-host/README.md`, "The event log"): each request
+        (`logged_handler`), each DNS answer (`reported_resolver`, `lease_resolver`),
+        TLS handshakes and failures, the UEFI lease and carrier; DNS and TLS report
+        through two program-wide hooks (`reports.hpp`), so `dns`, `http` and `tls`
+        gained no dependency. `hello_web_twin` (5 log cases), `hello_web_linux`,
+        `hello_web_qemu`.
+        - [ ] NTP syncs and steps: wait on `ntp::full_client`'s `on_event` (item below);
+              `host_events` has no NTP function yet, and its `logger()` is the spot.
+        - [ ] mDNS events (probe, conflict, announce) are not logged.
+        - [ ] The Linux host logs no address (it has no DHCP); the level is chosen at
+              compile time only (`event_log_at<level>`).
+        - [ ] TLS handshake lines are untested end to end: `hello_web_https` passes no
+              event log, so no twin or QEMU test sees them.
+        - [ ] The DNS hook costs an image without the log its null checks:
+              `hello_web_mdns` grew 162 bytes on kvm-x86_64 (`lease_resolver::resolve`
+              +129, the hook's 16 bytes, the set's constructor and serve +17). Strict
+              pay-for-use would pass the events to the resolver statically.
       - [ ] The adversarial review of `log` and `log-linux` (new-library skill), not
         run.
       - [ ] Their benchmark numbers in the READMEs, taken on a quiet machine (the
@@ -181,8 +198,8 @@ still proven by a footprint gate.
         `tools/tests/gen_font_mutations.json` (25, all killed).
         - [x] `±` and `×` for the log's NTP offsets and sizes: drawn (U+00B1, U+00D7),
               checked in the preview at scale 4.
-        - [ ] Any other symbol the event log's formats print: the `log` library's
-              formats are not written yet; check them against the font when they are.
+        - [x] Any other symbol the event log's formats print: the host's formats print
+              `→` (U+2192, in the font) and ASCII otherwise (durations as `us`).
       - [x] The GOP framebuffer (decision 0108 item 28): `hal/uefi`'s gop.hpp finds it
         before ExitBootServices in the firmware's mode; `platform::display()` on both
         UEFI platforms maps it write-combining (x86 PAT entry 4) or Normal
@@ -203,11 +220,17 @@ still proven by a footprint gate.
         `text_grid_test`, `text_grid_pixels_test` (against an independent reference
         renderer), `text_grid_render_fuzz`, `tests/mutations.json` (42, all killed),
         `text_grid_bench`.
-        - [ ] The status line's contents (address, uptime, request count, last NTP
+        - [x] The status line's contents (address, uptime, request count, last NTP
               sync) and the colours of each level and category: the sink adapter's,
-              with the `log` library.
-        - [ ] The display sink adapter over `log`'s sink concept, painting at most
-              once per 50 ms (item 26): waits for the `log` library.
+              with the `log` library. `web_host::format_status` and the console's
+              colours (`log::level_color`, each category's `color`), drawn as the
+              console's line (`text_grid_log_test`).
+          - [ ] The last NTP sync: the line says "ntp not synchronized" until the
+                host has NTP events.
+        - [x] The display sink adapter over `log`'s sink concept, painting at most
+              once per 50 ms (item 26): `text_grid::log_sink` and its `paint` task,
+              the status refreshed every second (`text_grid_log_test`, 11 cases;
+              `tests/mutations.json`, 13 killed and one that survives).
         - [ ] Adversarial review of `text-grid` and the GOP path (not run).
         - [ ] `text_grid_bench`'s numbers in the README retaken on a quiet machine
               under the `measure` skill (the first ones were taken at load 5.3).
@@ -221,18 +244,31 @@ still proven by a footprint gate.
     - [ ] `ntp::full_client` gains an `on_event` callback for association events,
       shaped as `on_adjust` (decision 0108, item 24: the one library
       change the log needs).
-    - [ ] hello-web logs through it: the console and display sinks on the images,
+    - [x] hello-web logs through it: the console and display sinks on the images,
       the colored console on Linux, and a recording sink in the twin. hello.cpp
       gains at most a line (a sink is the host's choice, an argument to `web::run`
-      or the host's default).
+      or the host's default). `web::run<api>(store{}, web::error_page{},
+      web::event_log{})` and its include: the call wraps at 100 columns, so hello.cpp
+      grew 3 lines (43 to 46). `vtr_app(... EVENT_LOG DISPLAY)`;
+      `hello_web_footprint_event_log` requires the log, `hello_web_https_footprint`
+      and `hello_web_mdns_footprint` forbid it. kvm-x86_64 `hello_web`: +68,098
+      bytes of symbols (`footprint.py diff --symbols --base main`), 12.9 KB of it the
+      set's static object (the logger's ring), the rest the log, console, grid, font
+      and sink code.
     - Tests:
       - unit tests of the grid: scrolling, wrapping, colors and pixel formats,
         checked against images rendered from expected text;
       - `hello_web_qemu` at two display sizes (`-device VGA,xres=...,yres=...` and
         AArch64's `ramfb`): it boots, serves requests, takes a QMP `screendump`, and
         checks the grid's dimensions and that each event's colored line is there,
-        matched against the same rendering of the serial log's text;
-      - the Linux process's stderr: colored on a terminal, plain otherwise.
+        matched against the same rendering of the serial log's text. Landed on q35's
+        `VGA,xres=1280,yres=800` and `ramfb` (800x600): the screendump (through the
+        monitor's `screendump`) equals pixel for pixel `screen_text.py --console`'s
+        rendering of the console's coloured log lines, the status line read back from
+        the pixels and matched; `--save-screen`. The display mirrors the console's
+        line, so the serial log is the replay, with no `screen:` echo;
+      - the Linux process's stderr: colored on a terminal, plain otherwise. Landed in
+        `hello_web_linux`: plain on a pipe, coloured on a pty, plain with `NO_COLOR`.
   - [ ] (e) IPv6 and mDNS in hello-web itself (the owner, 2026-12-14).
     - IPv6: the UEFI hosts run dual-stack. That means SLAAC with DHCPv6 for the DNS
       server (`dhcp6`), HTTP, HTTPS and HTTP/3 listening on both families, the
