@@ -1,0 +1,472 @@
+diff --git a/libraries/core/charconv/tests/charconv_test.cpp b/libraries/core/charconv/tests/charconv_test.cpp
+index 1c950909..d0ae5964 100644
+--- a/libraries/core/charconv/tests/charconv_test.cpp
++++ b/libraries/core/charconv/tests/charconv_test.cpp
+@@ -185,6 +185,36 @@ TEST_CASE("an even significand's shortest text may lie on its rounding boundary"
+   CHECK(same_bits(read("1e+23"), 1e23));
+ }
+ 
++// Pairs of adjacent doubles whose midpoint is a short decimal (d * 10^n, d of at most four
++// digits; found with exact rationals): the even one of each pair is written as that
++// decimal, through the end of its interval (its lower end for the upper double, its upper
++// end for the lower one); the odd one may not use it, since it reads as the even one.
++// Random doubles almost never land on such an end.
++TEST_CASE("a double whose rounding interval ends on a short decimal is written shortest") {
++  constexpr std::uint64_t lower_doubles[] = {
++      0x44600326cd894301, 0x4460069efb362cda, 0x44600a1728e316b3, // 2363e18, 2365e18, 2367e18
++      0x4470069efb362cda, 0x447017f7df96be17, 0x44702950c3f74f54, // 473e19, 475e19, 477e19
++      0x448017f7df96be17, 0x44806eb455799448, 0x4480c570cb5c6a79, // 95e20, 97e20, 99e20
++      0x449017f7df96be17, 0x4491c9a62d04ed0c, 0x44937b547a731c01, // 19e21, 21e21, 23e21
++      0x44a52d02c7e14af6, 0x44ada56a4b0835bf, 0x44bda56a4b0835bf, // 5e22, 7e22, 14e22
++      0x44b52d02c7e14af6, 0x44c52d02c7e14af6, 0x44d52d02c7e14af6, // 1e23, 2e23, 4e23
++  };
++  int mismatches = 0;
++  for (const std::uint64_t lower : lower_doubles) {
++    for (const std::uint64_t bits : {lower, lower + 1}) {
++      const double v = std::bit_cast<double>(bits);
++      if (formatted(v) != reference(v) && ++mismatches <= 5)
++        CHECK_EQ(formatted(v), reference(v));
++      if (!same_bits(read(formatted(v)), v) && ++mismatches <= 5)
++        CHECK_EQ(formatted(v), std::string("(does not read back)"));
++    }
++  }
++  CHECK_EQ(mismatches, 0);
++  CHECK_EQ(formatted(std::bit_cast<double>(std::uint64_t{0x44ada56a4b0835c0})), "7e+22");
++  CHECK_EQ(formatted(std::bit_cast<double>(std::uint64_t{0x44ada56a4b0835bf})),
++           "6.9999999999999996e+22");
++}
++
+ TEST_CASE("powers of two, whose lower neighbour is half as far, are written shortest") {
+   int mismatches = 0;
+   for (int k = -1074; k <= 1023; ++k) {
+diff --git a/libraries/core/charconv/tests/exact_oracle.py b/libraries/core/charconv/tests/exact_oracle.py
+new file mode 100644
+index 00000000..1c1f11ec
+--- /dev/null
++++ b/libraries/core/charconv/tests/exact_oracle.py
+@@ -0,0 +1,226 @@
++#!/usr/bin/env python3
++"""Checks charconv's double conversions against exact rational arithmetic (Fraction), not
++glibc: to_double on midpoints between doubles (the tie, cut short, one unit over and under,
++up to 900 digits) at every binary exponent, random texts and the overflow edge;
++format_double's round trip and shortness (as many significant digits as Python's repr, and
++as near); format_fixed's digits, ties to even.
++
++    exact_oracle.py PROBE   (PROBE: exact_oracle_probe.cpp built against charconv)
++
++Prints a count line per conversion and exits 1 on any mismatch.
++"""
++import random
++import struct
++import subprocess
++import sys
++from fractions import Fraction
++
++MAX_FINITE = (2**53 - 1) * Fraction(2) ** 971
++LARGEST_BITS = (2046 << 52) | ((1 << 52) - 1)
++
++
++def exact_bits(fr):
++    """The nearest double to `fr`, ties to even: its bits, or None past the largest."""
++    sign = 1 << 63 if fr < 0 else 0
++    a = abs(fr)
++    if a == 0:
++        return sign
++    e = a.numerator.bit_length() - a.denominator.bit_length()
++    if Fraction(2) ** e > a:
++        e -= 1
++    q = max(e - 52, -1074)
++    m = round(a / Fraction(2) ** q)  # Fraction rounds half to even
++    if m == 2**53:
++        m //= 2
++        q += 1
++    if q > 971:
++        return None
++    if m < 2**52:
++        return sign | m
++    return sign | ((q + 52 + 1023) << 52) | (m - 2**52)
++
++
++def bits_value(bits):
++    biased = (bits >> 52) & 0x7FF
++    mant = bits & ((1 << 52) - 1)
++    if biased == 0:
++        v = mant * Fraction(2) ** -1074
++    else:
++        v = (mant | (1 << 52)) * Fraction(2) ** (biased - 1075)
++    return -v if bits >> 63 else v
++
++
++def as_float(bits):
++    return struct.unpack("<d", struct.pack("<Q", bits))[0]
++
++
++def text_value(text):
++    """The exact value of a number text in floating.hpp's grammar."""
++    t = text.lower()
++    exp = 0
++    if "e" in t:
++        t, e = t.split("e")
++        exp = int(e)
++    neg = t.startswith("-")
++    t = t.lstrip("-")
++    i, _, f = t.partition(".")
++    v = int((i + f) or "0") * Fraction(10) ** (exp - len(f))
++    return -v if neg else v
++
++
++def run(probe, lines):
++    out = subprocess.run([probe], input="\n".join(lines) + "\n", capture_output=True,
++                         text=True, check=True).stdout.splitlines()
++    assert len(out) == len(lines), (len(out), len(lines))
++    return out
++
++
++def leading_digits(fr, n):
++    """The first n significant digits of `fr` > 0 (truncated), and the decimal exponent of
++    the first."""
++    num, den = fr.numerator, fr.denominator
++    k = 0
++    while num < den:
++        num *= 10
++        k += 1
++    while num >= 10 * den:
++        den *= 10
++        k -= 1
++    return str(num * 10 ** (n - 1) // den), -k
++
++
++def text_of(digits, exp10, neg=False):
++    s = digits[0] + ("." + digits[1:] if len(digits) > 1 else "") + "e" + str(exp10)
++    return ("-" if neg else "") + s
++
++
++def around(fr, lengths):
++    """The texts of `fr` itself (to 800 digits), cut to each length, and cut one unit up."""
++    full, e10 = leading_digits(fr, 800)
++    full = full.rstrip("0") or "0"
++    texts = [text_of(full, e10)]
++    for n in lengths:
++        if n < len(full):
++            cut = full[:n]
++            up = str(int(cut) + 1)
++            texts.append(text_of(cut, e10))
++            if len(up) == len(cut):
++                texts.append(text_of(up, e10))
++    texts.append(text_of(full + "0" * max(0, 900 - len(full)) + "1", e10))
++    return texts
++
++
++def read_cases(rng):
++    texts = []
++    samples = [(biased << 52) | rng.getrandbits(52) for biased in range(2047) for _ in range(2)]
++    samples += [0, 1, 2, (1 << 52) - 1, 1 << 52, LARGEST_BITS]
++    lengths = (17, 18, 19, 20, 25, 38, 39, 40, 41, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 70,
++               100, 200, 400, 767, 799, 800, 801)
++    for bits in samples:
++        lo = bits_value(bits)
++        hi = bits_value(bits + 1) if bits != LARGEST_BITS else Fraction(2) ** 1024
++        texts += around((lo + hi) / 2, lengths)
++    for _ in range(20000):
++        n = rng.choice([1, 2, 5, 15, 17, 19, 20, 25, 40, 60, 100, 300])
++        d = str(rng.randint(1, 9)) + "".join(rng.choice("0123456789") for _ in range(n - 1))
++        texts.append(text_of(d, rng.randint(-345, 310), rng.random() < 0.5))
++    texts += ["1" + "0" * 400 + "e-400", "0" * 500 + "1." + "0" * 500 + "e0",
++              "." + "0" * 1000 + "1e1000", "1" * 1000 + "e-1000", "9" * 1000 + "e-693"]
++    # The overflow edge: the largest double plus half its spacing is a tie that rounds up.
++    texts += around(MAX_FINITE + Fraction(2) ** 970, (17, 30, 59, 60, 61, 100, 300))
++    return texts
++
++
++def significant(text):
++    s = text.lower().split("e")[0].lstrip("-").replace(".", "").strip("0")
++    return len(s) or 1
++
++
++def check_reads(probe, rng):
++    texts = read_cases(rng)
++    bad = 0
++    for t, got in zip(texts, run(probe, ["R " + t for t in texts])):
++        want = exact_bits(text_value(t))
++        expect = "E 2" if want is None else "B %016x" % want
++        if got != expect:
++            bad += 1
++            if bad <= 10:
++                print("read:", t[:60], "length", len(t), "got", got, "want", expect)
++    print("reads:", len(texts), "mismatches:", bad)
++    return bad
++
++
++def check_formats(probe, rng):
++    bits_list = []
++    for _ in range(30000):
++        b = rng.getrandbits(64)
++        r = rng.random()
++        if r < 0.25:
++            b &= 0x800FFFFFFFFFFFFF
++        elif r < 0.5:
++            biased = rng.choice([1, 2, 3, 1023, 1075, 1076, 2044, 2045, 2046])
++            b = (b & 0x800FFFFFFFFFFFFF) | (biased << 52)
++        if ((b >> 52) & 0x7FF) != 0x7FF:
++            bits_list.append(b)
++    for k in range(-1074, 1024):  # powers of two and their neighbours
++        b = exact_bits(Fraction(2) ** k)
++        bits_list += [b, b - 1 if b else 0, b + 1]
++    bad = 0
++    for b, text in zip(bits_list, run(probe, ["F %016x" % b for b in bits_list])):
++        v = bits_value(b)
++        ref = repr(as_float(b))  # dtoa's shortest, not glibc
++        ok = exact_bits(text_value(text)) == b
++        # A whole number written in full carries the value's own digits (std::to_chars'
++        # layout): only its exactness is checked.
++        whole = "e" not in text and "." not in text and text_value(text) == v
++        if ok and not whole:
++            ok = significant(text) <= significant(ref)
++            if ok and significant(text) == significant(ref):
++                ok = abs(text_value(text) - v) <= abs(text_value(ref) - v)
++        if not ok:
++            bad += 1
++            if bad <= 10:
++                print("format: %016x" % b, text, "repr", ref)
++    print("formats:", len(bits_list), "mismatches:", bad)
++    return bad
++
++
++def fixed_reference(bits, n):
++    r = round(abs(bits_value(bits)), n)  # exact, half to even
++    s = str(int(r * 10**n)).rjust(n + 1, "0")
++    s = s[:-n] + "." + s[-n:] if n else s
++    return ("-" if bits >> 63 else "") + s
++
++
++def check_fixed(probe, rng):
++    cases = []
++    for _ in range(20000):
++        b = rng.getrandbits(64)
++        if rng.random() < 0.5:
++            b = (b & 0x800FFFFFFFFFFFFF) | (rng.randint(1023 - 60, 1023 + 60) << 52)
++        if ((b >> 52) & 0x7FF) != 0x7FF:
++            cases.append((b, rng.choice([0, 1, 2, 3, 6, 17, 20, 40, 60, 330, 1074])))
++    for m in range(1, 60):  # exact ties: k / 2^m at m - 1 places
++        for k in (1, 3, 5, 7, 9, 11, 13, 1023):
++            cases.append((exact_bits(Fraction(k, 2**m)), m - 1))
++            cases.append((exact_bits(-Fraction(k, 2**m)), m - 1))
++    bad = 0
++    for (b, n), got in zip(cases, run(probe, ["X %016x %d" % c for c in cases])):
++        want = fixed_reference(b, n)
++        if got != want:
++            bad += 1
++            if bad <= 10:
++                print("fixed: %016x %d" % (b, n), got[:60], want[:60])
++    print("fixed:", len(cases), "mismatches:", bad)
++    return bad
++
++
++def main():
++    probe = sys.argv[1]
++    rng = random.Random(20261215)
++    bad = check_reads(probe, rng) + check_formats(probe, rng) + check_fixed(probe, rng)
++    return 1 if bad else 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/libraries/core/charconv/tests/exact_oracle_probe.cpp b/libraries/core/charconv/tests/exact_oracle_probe.cpp
+new file mode 100644
+index 00000000..74ce740c
+--- /dev/null
++++ b/libraries/core/charconv/tests/exact_oracle_probe.cpp
+@@ -0,0 +1,42 @@
++// The conversions behind a line protocol, for `exact_oracle.py` (exact rationals as the
++// reference):
++//   R <text>          -> to_double: "B <hex bits>" or "E <error number>"
++//   F <hex bits>      -> format_double's text
++//   X <hex bits> <n>  -> format_fixed's text with n fraction digits
++#include <bit>
++#include <cinttypes>
++#include <cstdio>
++#include <cstdlib>
++#include <iostream>
++#include <string>
++#include <vector>
++#include <vtr/charconv/floating.hpp>
++
++int main() {
++  std::ios::sync_with_stdio(false);
++  std::string line;
++  while (std::getline(std::cin, line)) {
++    if (line.size() < 2)
++      continue;
++    const std::string arg = line.substr(2);
++    if (line[0] == 'R') {
++      const auto r = vtr::charconv::to_double(arg);
++      if (r.has_value())
++        std::printf("B %016" PRIx64 "\n", std::bit_cast<std::uint64_t>(*r));
++      else
++        std::printf("E %d\n", static_cast<int>(r.error()));
++    } else if (line[0] == 'F') {
++      const auto bits = std::strtoull(arg.c_str(), nullptr, 16);
++      char out[vtr::charconv::max_double_chars];
++      const auto n = vtr::charconv::format_double(std::bit_cast<double>(bits), out);
++      std::printf("%.*s\n", static_cast<int>(n), out);
++    } else if (line[0] == 'X') {
++      char* end = nullptr;
++      const auto bits = std::strtoull(arg.c_str(), &end, 16);
++      const int digits = std::atoi(end);
++      std::vector<char> out(vtr::charconv::max_fixed_chars(digits));
++      const auto n = vtr::charconv::format_fixed(std::bit_cast<double>(bits), digits, out);
++      std::printf("%.*s\n", static_cast<int>(n), out.data());
++    }
++  }
++}
+diff --git a/libraries/core/charconv/tests/short_midpoints.py b/libraries/core/charconv/tests/short_midpoints.py
+new file mode 100644
+index 00000000..4a425745
+--- /dev/null
++++ b/libraries/core/charconv/tests/short_midpoints.py
+@@ -0,0 +1,32 @@
++#!/usr/bin/env python3
++"""Lists pairs of adjacent doubles whose midpoint is a short decimal (d * 10^n, d of at
++most four digits, n from 15 to 39): the cases where format_double's inclusive and
++exclusive interval ends decide the text. charconv_test's "a double whose rounding
++interval ends on a short decimal is written shortest" takes its pairs from here."""
++import collections
++import importlib.util
++import pathlib
++from fractions import Fraction
++
++spec = importlib.util.spec_from_file_location(
++    "exact_oracle", pathlib.Path(__file__).with_name("exact_oracle.py"))
++oracle = importlib.util.module_from_spec(spec)
++spec.loader.exec_module(oracle)
++
++per_exponent = collections.defaultdict(list)
++for n in range(15, 40):
++    for d in range(1, 10000):
++        if d % 10 == 0:
++            continue
++        v = d * Fraction(10) ** n
++        b = oracle.exact_bits(v)
++        if b is None or oracle.bits_value(b) == v:
++            continue
++        x = oracle.bits_value(b)
++        other = b + 1 if x < v else b - 1
++        if (x + oracle.bits_value(other)) / 2 == v:
++            per_exponent[n].append((d, min(b, other)))
++for n in sorted(per_exponent):
++    print(n, len(per_exponent[n]),
++          ["%de%d lower 0x%016x" % (d, n, lower) for d, lower in per_exponent[n][:3]])
++print(sum(len(v) for v in per_exponent.values()), "pairs")
+diff --git a/libraries/core/charconv/tests/upper_delta_search.py b/libraries/core/charconv/tests/upper_delta_search.py
+new file mode 100644
+index 00000000..214a47b4
+--- /dev/null
++++ b/libraries/core/charconv/tests/upper_delta_search.py
+@@ -0,0 +1,64 @@
++#!/usr/bin/env python3
++"""Searches for a double where format_double's rule `upper_delta == 1 && (m != 9 || u != 0)`
++differs from `(m != 9)`: a transcription of round_shortest over exact decimals, run both
++ways on odd significands from 2^54 to 2^75 (where midpoints are integers of 17 to 23
++digits, so the upper end can stop at the deciding digit). None is expected: the case needs
++an interval wider above than below, which only a power of two has, and its significand
++is even (the mutation spec keeps the mutant as a survivor for this reason)."""
++import random
++from fractions import Fraction
++from math import gcd
++
++
++def decimal_digits(fr):
++    """(digits, dp): fr = 0.d1d2... * 10^dp exactly (fr > 0 with a finite expansion)."""
++    num, den = fr.numerator, fr.denominator
++    k = 0
++    while den != 1:
++        num *= 10
++        k += 1
++        g = gcd(num, den)
++        num //= g
++        den //= g
++    s = str(num)
++    return [int(c) for c in s.rstrip("0")], len(s) - k
++
++
++def decision(mant, exp, mutant):
++    d, ddp = decimal_digits(mant * Fraction(2) ** (exp - 52))
++    up, udp = decimal_digits((2 * mant + 1) * Fraction(2) ** (exp - 53))
++    ml, el = (mant - 1, exp) if mant > 1 << 52 or exp == -1022 else (mant * 2 - 1, exp - 1)
++    lo, ldp = decimal_digits((2 * ml + 1) * Fraction(2) ** (el - 53))
++    inclusive = mant % 2 == 0
++    delta = 0
++    ui = 0
++    while True:
++        mi = ui - udp + ddp
++        if mi >= len(d):
++            return "whole"
++        li = ui - udp + ldp
++        lower_digit = lo[li] if 0 <= li < len(lo) else 0
++        m = d[mi] if mi >= 0 else 0
++        u = up[ui] if ui < len(up) else 0
++        ok_down = lower_digit != m or (inclusive and li + 1 == len(lo))
++        if delta == 0 and m + 1 < u:
++            delta = 2
++        elif delta == 0 and m != u:
++            delta = 1
++        elif delta == 1 and ((m != 9) if mutant else (m != 9 or u != 0)):
++            delta = 2
++        ok_up = delta > 0 and (inclusive or delta > 1 or ui + 1 < len(up))
++        if ok_down or ok_up:
++            return (mi + 1, ok_down, ok_up)
++        ui += 1
++
++
++rng = random.Random(7)
++differences = 0
++for _ in range(300000):
++    exp = rng.randint(54, 75)
++    mant = (1 << 52) | rng.getrandbits(52) | 1
++    if decision(mant, exp, False) != decision(mant, exp, True):
++        differences += 1
++        print("differs: bits %016x" % (((exp + 1023) << 52) | (mant - (1 << 52))))
++print("tried 300000, differences", differences)
+diff --git a/libraries/core/charconv/tests/worst_texts.py b/libraries/core/charconv/tests/worst_texts.py
+new file mode 100644
+index 00000000..b767a39f
+--- /dev/null
++++ b/libraries/core/charconv/tests/worst_texts.py
+@@ -0,0 +1,37 @@
++#!/usr/bin/env python3
++"""Prints texts that make to_double read twice (the 800-digit second attempt) at the ends
++of the range, one per line, for timing: for each of four midpoints (the least
++subnormal's, the largest subnormal's upper one, the least normal's, the largest
++double's), its first 799 digits less one unit (the first attempt sees "a 4 and nines")
++and its first 60 digits padded past 3000 with a final 1."""
++from fractions import Fraction
++
++
++def digits_of(fr, n):
++    num, den = fr.numerator, fr.denominator
++    k = 0
++    while num < den:
++        num *= 10
++        k += 1
++    while num >= 10 * den:
++        den *= 10
++        k -= 1
++    return str(num * 10 ** (n - 1) // den), -k
++
++
++def text(digits, e):
++    return digits[0] + "." + digits[1:] + "e" + str(e)
++
++
++midpoints = [
++    Fraction(1, 2**1075),
++    (2 * (2**52 - 1) + 1) * Fraction(1, 2**1075),
++    (2 * 2**52 + 1) * Fraction(1, 2**1075),
++    (2 * (2**53 - 1) + 1) * Fraction(2) ** 970,
++]
++for mid in midpoints:
++    d, e = digits_of(mid, 800)
++    d = d.rstrip("0")
++    under = str(int(d[:799]) - 1) if len(d) >= 799 else d + "0" * (799 - len(d))
++    print(text(under, e))
++    print(text(d[:60] + "0" * 3000 + "1", e))
