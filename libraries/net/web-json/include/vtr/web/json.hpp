@@ -1,0 +1,121 @@
+// JSON in and out of `web`'s handlers (decision 0108 items 1 to 7): including this header
+// makes a JSON-described type (`vtr/json/fields.hpp`, decision 0110) a handler result and
+// a handler parameter. A program that does not include it links no JSON code.
+//
+//   struct item {
+//     std::optional<std::uint32_t> id;
+//     vtr::json::bounded<char, 32> name;
+//     static constexpr auto json = vtr::json::fields("id", &item::id, "name", &item::name);
+//   };
+//   web::result<item, web::not_found_t> find(store& db, std::uint32_t id);   // GET
+//   web::created_with<item> add(store& db, item posted);                     // POST
+//
+// Results: a described `T`, or a `std::span<const T>` (a JSON array), answers 200 with
+// `Content-Type: application/json`, written by `json::write` straight into the response's
+// buffer with no copy of the document; inside `web::result` and `web::created` as any
+// result is. A body that does not fit the response buffer, or a NaN or infinity in it, is
+// a 500 with no body (the application's to fix).
+//
+// Parameters: a described `T` (by value or `const T&`; at most one, on POST, PUT or PATCH:
+// bind.hpp) is read from the request body by `json::read` (bind.hpp says what it accepts),
+// its escaped strings decoded into the request's arena. The refusals are values, as a
+// peer sends them (decision 0096 item 4), and the handler is not called:
+//   - 415 when Content-Type is absent, is not `application/json` or `<type>/<x>+json`, or
+//     has a `charset` other than `utf-8`;
+//   - 413 when the arena cannot hold the decoded strings (a body over the server's
+//     `max_body` is the server's own 413, before the router);
+//   - 400 for anything else `json::read` refuses, answered as an RFC 9457 problem
+//     (`application/problem+json`: `title`, `status`, `detail` from `json::describe`, and
+//     the extension member `pointer`, the RFC 6901 JSON Pointer of the first bad member).
+// The router rewinds the arena to before the binding after a refusal.
+#pragma once
+
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <vtr/http/server.hpp>
+#include <vtr/json/bind.hpp>
+#include <vtr/web/bind.hpp>
+#include <vtr/web/results.hpp>
+
+namespace vtr::web {
+
+// The response body as a JSON writer's sink: each write appends to the response buffer
+// (`rs`, which must outlive the sink), all or nothing.
+struct response_sink {
+  http::response* rs;
+  bool write(std::string_view bytes) noexcept { return rs->write(bytes); }
+};
+
+namespace json_detail {
+
+// Whether a Content-Type value names JSON in UTF-8 (the header comment's 415 rule; RFC
+// 9110 8.3.1: type, subtype and parameter names compared without case, a parameter value
+// quoted or not).
+[[nodiscard]] bool is_json_media_type(std::string_view content_type) noexcept;
+
+// Answers a body json::read refused with `failure` as the 400 problem (the header
+// comment); a plain 400 when the problem does not fit the response buffer.
+void write_problem(http::response& rs, const vtr::json::read_failure& failure) noexcept;
+
+// Answers 500 with no body: the JSON result did not fit, or held a NaN.
+void write_failed(http::response& rs) noexcept;
+
+// Writes `value` as the response's JSON body (the header comment's results).
+template <class V>
+void write_body(http::response& rs, const V& value) noexcept {
+  constexpr std::size_t depth = vtr::json::depth<V> == 0 ? 1 : vtr::json::depth<V>;
+  vtr::json::basic_writer<response_sink, vtr::json::writer_options{.max_depth = depth}> out{
+      response_sink{&rs}};
+  vtr::json::write(out, value);
+  if (out.complete())
+    rs.content_type = "application/json";
+  else
+    write_failed(rs);
+}
+
+} // namespace json_detail
+
+// A described type as a handler parameter, read from the body (the header comment).
+template <class T>
+  requires vtr::json::described<T> && vtr::json::readable<T>
+struct body_reader<T> {
+  static constexpr bool enabled = true;
+  static std::uint16_t read(const http::request& rq, http::response& rs, T& out) noexcept {
+    if (!json_detail::is_json_media_type(rq.head.find("content-type")))
+      return 415;
+    const alloc::arena_ref strings = rq.arena();
+    const std::string_view text(reinterpret_cast<const char*>(rq.body.data()), rq.body.size());
+    auto got = vtr::json::read<T>(text, strings);
+    if (got.has_value()) {
+      out = static_cast<T&&>(*got);
+      return 0;
+    }
+    if (got.error().code == vtr::json::error::overflow) // the arena is full
+      return 413;
+    json_detail::write_problem(rs, got.error());
+    return 400 | body_answered;
+  }
+};
+
+// A described type as a handler result: 200, application/json.
+template <class R>
+  requires vtr::json::described<R> && vtr::json::writable<R>
+struct body_writer<R> {
+  static constexpr bool enabled = true;
+  static void write(http::response& rs, const R& value) noexcept {
+    json_detail::write_body(rs, value);
+  }
+};
+
+// A span of described types as a handler result: a JSON array.
+template <class T>
+  requires vtr::json::described<T> && vtr::json::writable<T>
+struct body_writer<std::span<const T>> {
+  static constexpr bool enabled = true;
+  static void write(http::response& rs, std::span<const T> value) noexcept {
+    json_detail::write_body(rs, value);
+  }
+};
+
+} // namespace vtr::web

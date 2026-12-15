@@ -1,0 +1,12 @@
+# Changelog: web-json
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0 (unreleased)
+
+- Experimental (decisions 0108 items 1 to 7, 0110): `<vtr/web/json.hpp>` makes a
+  JSON-described type a handler result (200 `application/json`, written into the
+  response buffer; spans as arrays; inside `web::result` and `web::created`) and a handler
+  parameter read from the body (415 for another media type or charset, 413 for an arena
+  too small for its strings, 400 as an RFC 9457 problem with the RFC 6901 pointer of the
+  first bad member).

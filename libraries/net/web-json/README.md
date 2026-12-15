@@ -1,0 +1,113 @@
+# web-json
+
+Status: experimental (0.1.0). Decisions 0108 (items 1 to 7) and 0110.
+
+Names: target `vtr::web-json`, include `<vtr/web/json.hpp>` (in `web`'s include
+directory), namespace `vtr::web`.
+
+JSON in and out of `web`'s handlers: a type described for `json` (`json::fields`) becomes
+a handler result answered as `application/json` and a handler parameter read from the
+request body. It is an adapter of its own so that `web` never depends on `json`: a program
+that does not include its header links no JSON code. It adds no routing, negotiation or
+schema: Accept is not consulted, and what a body may hold is its type's description.
+
+- A described `T` or `std::span<const T>` returned, alone or in `web::result` or
+  `web::created`: 200 (or 201) `application/json`, written into the response buffer with
+  no intermediate document.
+- A described `T` parameter (by value or `const T&`, one per handler, on POST, PUT or
+  PATCH): read with `json::read`, its escaped strings decoded into the request's arena.
+- 415 for a Content-Type that is absent, not `application/json` or `*/*+json`, or with a
+  charset other than UTF-8; 413 when the arena cannot hold the decoded strings; 400 as an
+  RFC 9457 `application/problem+json` body naming the first bad member by its RFC 6901
+  JSON Pointer.
+- A result that does not fit the response buffer, or holds a NaN, is 500 with no body.
+
+API: `vtr/web/json.hpp` (`body_reader` and `body_writer` for described types,
+`response_sink`); the types' side is `json`'s `vtr/json/fields.hpp` and `vtr/json/bind.hpp`.
+
+```cpp
+#include <vtr/web/json.hpp>
+struct item {
+  std::optional<std::uint32_t> id;
+  vtr::json::bounded<char, 32> name;
+  static constexpr auto json = vtr::json::fields("id", &item::id, "name", &item::name);
+};
+web::result<item, web::not_found_t> find(store& db, std::uint32_t id);
+web::result<web::created_with<item>, web::insufficient_storage_t> add(store& db, item posted);
+using api = web::routes<web::get<"/items/{id}", find>, web::post<"/items", add>>;
+```
+
+Example: `examples/web_json_example.cpp` (an item answered, one posted and answered 201,
+a bad body answered as a problem).
+
+Standards: RFC 8259 (JSON, through `json`); RFC 9457 (problem details, the 400 body);
+RFC 6901 (JSON Pointer, its `pointer` member); RFC 9110 8.3 (Content-Type), 15.3.2 (201)
+and 15.5.14/15.5.16 (413, 415).
+
+Untrusted input: request bodies from any client; fuzzed by `web_json_fuzz`.
+Footprint gate: `web-json_footprint`.
+
+## Files
+
+- `include/vtr/web/json.hpp`: `body_reader` and `body_writer` for described types (the
+  binding's templates), `response_sink`.
+- `src/json.cpp`: the media type check, the 400 problem and the 500.
+
+## Ownership, cancellation, allocation
+
+A parameter read from the body is the handler's for the call: its `std::string_view`
+members borrow the request's body (no escape) or the request's arena (decoded), so they
+live as long as the request; a handler that keeps one copies it (into a
+`json::bounded<char, N>`, which holds its own text). A result is written into the
+response buffer while the handler's value is alive; nothing is kept after. Nothing
+suspends, nothing is canceled, and nothing allocates but the decoded strings and, on a
+400, the pointer's text in the arena; the router rewinds the arena after any refusal.
+
+### Errors
+
+Nothing here throws. Every refusal is a value, as a client sends them at line rate
+(decision 0096 item 4): 415, 413 and 400 are answered before the handler is called, and
+counted in the router's stats (`unsupported_media`, `refused`, `bad_request`). A result
+that cannot be written (too large, not finite) is the application's bug, answered 500
+with no body, not thrown: the handler has returned by then.
+
+## Limits and frames
+
+- A body: the server's `max_body` (its own 413); its strings: the request's arena.
+- Nesting: a described type's own depth plus `json::extra_depth` levels for unknown
+  members, `too_deep` (400) past that.
+- A result: the response buffer (500 past it).
+- No coroutines, no frames.
+
+## Known hazards
+
+- Doubles near the ends of the range are slow to read (`json`'s "Known hazards"): a route
+  taking doubles from a client bounds the body it accepts.
+- A `std::string_view` member of a parameter dangles after the request: copy it to keep it.
+
+## Not supported
+
+- `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the server's
+  `max_body` is the only limit.
+- Content negotiation: a JSON result is JSON whatever Accept says, unless the route has an
+  `accepts` predicate.
+- A body parameter on a coroutine handler by reference (a compile error: by value only),
+  on GET, HEAD, DELETE or OPTIONS routes, or two on one handler (compile errors,
+  `web_json_refused_*`).
+
+## Verification
+
+- `web_json_test` (15 cases): results, spans, 201 with Location, a body by value and by
+  `const&`, escapes and surrogate pairs, every 415, 400 and 413 path with its problem
+  body and pointer, the arena rewound, 507, 500 for an oversized or non-finite result.
+- `web_json_refused_*`: a body on a GET route and two bodies on one handler do not compile.
+- `web_json_fuzz`: any body through a router (201, a 400 problem that reads back, or 413)
+  and through `json::read`, an accepted value rewritten and reread to the same text.
+- `hello_web_twin`: `/items` over HTTP with each refusal; `hello_web_linux` and
+  `hello_web_qemu`: POST with curl.
+- Mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+No numbers taken yet: `web_json_bench` (a GET answering a described item, a POST
+reading one) runs as `web_json_bench_smoke`.

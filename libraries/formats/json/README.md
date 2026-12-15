@@ -24,12 +24,19 @@ or a JSON Pointer evaluator.
 - Integers exact to 64 bits in any integer type; doubles read correctly rounded and
   written as the shortest text that reads back (`charconv` converts, after RFC 8259's
   number grammar is checked here).
+- Described types (decision 0110): a `static constexpr auto json = json::fields("name",
+  &T::member, ...)` beside the members, read with `json::read<T>` (every refusal a value
+  with the bad member's JSON Pointer) and written with `json::write`; `json::bounded`
+  for arrays and text of a peer-chosen length.
 
 API: `vtr/json/reader.hpp` (`basic_reader`, `reader`, `reader_options`, `token`,
 `path_element`), `vtr/json/writer.hpp` (`basic_writer`, `writer`, `writer_options`,
 `sink`, `buffer_sink`), `vtr/json/number.hpp` (`to_integer`, `to_double`),
 `vtr/json/string.hpp` (`unescape`, `raw_equals`),
-`vtr/json/pointer.hpp` (`format_pointer`), `vtr/json/error.hpp` (`error`, `describe`).
+`vtr/json/pointer.hpp` (`format_pointer`), `vtr/json/error.hpp` (`error`, `describe`),
+`vtr/json/fields.hpp` (`fields`, `described`, `refuse_unknown`, `type_t`),
+`vtr/json/bind.hpp` (`read`, `read_result`, `read_failure`, `write`, `readable`,
+`writable`, `depth`), `vtr/json/bounded.hpp` (`bounded`).
 
 ```cpp
 namespace json = vtr::json;
@@ -49,23 +56,23 @@ order, an unknown member skipped and a bad one named by its pointer; a response 
 Standards: RFC 8259 (JSON); RFC 6901 (JSON Pointer, writing only); Unicode 15.0 section
 3.9 (UTF-8 well-formedness, Table 3-7).
 
-Untrusted input: JSON text from any peer; fuzzed by `json_read_fuzz` (number text
-alone by `charconv_fuzz`).
+Untrusted input: JSON text from any peer; fuzzed by `json_read_fuzz` (number text alone by `charconv_fuzz`, `json::read` by `web_json_fuzz`).
 Footprint gate: `json_footprint`.
 Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc6901.md`.
 
 ### A typed binding over it
 
-Decision 0108's `vtr::web-json` maps a described type to JSON with these parts and no
-other: to read a `T` from a request body, a reader with `track_path` walks the type's
-description (a loop per object: `next()` for each member name, `raw_equals` against the
-described names, the member's reader recursively, `skip()` for an unknown member, a bit
-per member to refuse a duplicate or a missing one); `to_integer<M>` and `to_double` give
-`out_of_range` and `not_integer` per member type; `string_value` borrows a string from
-the body or decodes it into the request's arena. On any refusal, `format_pointer(r.path())`
-names the member for the RFC 9457 problem body, which the same writer writes. To answer,
-the writer takes the response lease's payload as a `buffer_sink`; `failure()` is
-`overflow` when the body does not fit (a 500) or `not_finite` for a NaN (a 500).
+`json::read<T>(text, store)` (`bind.hpp`) walks a reader with `track_path` along T's
+description: a loop per object (`next()` for each member name, `raw_equals` against the
+described names, the member's value recursively, `skip()` for an unknown member, a flag
+per member to refuse a duplicate or a missing one); `to_integer<M>` and `to_double` per
+member type; a `std::string_view` borrowed from the text or decoded into `store` (any
+type with `allocate(bytes, align)`, such as an arena), a `bounded<char, N>` decoded into
+itself. A refusal is a `read_failure`: its `error` (the reader's, or `wrong_type`,
+`missing_member`, `duplicate_member`, `unknown_member`, `too_long`), its offset, and
+`format_pointer(r.path())` in the store (with a missing member's name appended).
+`json::write(writer, value)` writes the same description back. `vtr::web-json` maps these
+to HTTP (decision 0108 items 1 to 7).
 
 ## Files
 
@@ -81,6 +88,13 @@ the writer takes the response lease's payload as a `buffer_sink`; `failure()` is
 - `include/vtr/json/pointer.hpp`: `format_pointer`.
 - `include/vtr/json/error.hpp`: `error`, `describe`, its error domain.
 - `include/vtr/json/detail/utf8.hpp`: UTF-8 well-formedness and encoding.
+- `include/vtr/json/fields.hpp`: `fields`, `field_list`, `described`, `refuse_unknown`,
+  `type_t`.
+- `include/vtr/json/bounded.hpp`: `bounded`.
+- `include/vtr/json/bind.hpp`: `read`, `write`, `read_failure`, the `readable` and
+  `writable` concepts, `depth`.
+- `include/vtr/json/detail/bind_read.hpp`: `read`'s walk (`binder`).
+- `include/vtr/json/detail/bind_write.hpp`: `write`'s walk.
 - `src/pointer.cpp`: `format_pointer`.
 
 ## Ownership, cancellation, allocation
@@ -103,7 +117,8 @@ at line rate (decision 0096 item 4) or the outcome is the caller's to map:
 - `to_integer`, `to_double`, `unescape`, `format_pointer`, `string_value`:
   `std::expected<..., error>`;
 - the writer: the first `overflow`, `invalid_utf8` or `not_finite` is kept in `failure()`,
-  nothing more is written, and the calls go on being checked.
+  nothing more is written, and the calls go on being checked;
+- `read`: `std::expected<T, read_failure>`; `write` records in its writer.
 Misuse that is the caller's bug panics (`VTR_ASSERT`): a writer call out of structure
 (a value with no member name, a member name in an array, a wrong or extra close, a
 second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr failure
@@ -116,6 +131,10 @@ second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to
   64-bit targets, 12 on 32-bit ones). `sizeof(reader)` is at
   most 96 bytes on x86-64 (checked by `json_reader_test`).
 - Texts and strings: no limit but the caller's buffers; offsets are `std::size_t`.
+- `read<T>`: a reader of `depth<T> + extra_depth` levels with a path (on the stack), T
+  itself twice (the value and its `std::expected`), and in the store each escaped
+  string's raw size and, on a refusal, the pointer (at most twice the path's raw names
+  plus 21 bytes an index).
 - Numbers: `charconv`'s limits (its README's "Limits and frames").
 - Stack: the reader and writer under 100 bytes besides themselves; a number read or
   written takes `charconv`'s stack (up to 2.5 KiB to write a double).
@@ -140,8 +159,10 @@ second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to
   with their `error` (rfc8259.md rows 17 and 21).
 - Unpaired surrogates in `\u` escapes: refused (`unpaired_surrogate`), so every decoded
   string is well-formed UTF-8.
-- Duplicate member names are not detected; the caller detects them (decision 0109 item
-  8).
+- Duplicate member names are not detected by the reader; `read` refuses them for a
+  described type (decision 0109 item 8).
+- Described member types other than `fields.hpp`'s list (`float`, `char`, `std::string`,
+  containers that allocate, optional elements of an array): a compile error.
 - Pretty-printing, a document tree, JSON Pointer evaluation, the URI fragment form of a
   pointer, `float` formatted as a float (it is written as the double it converts to).
 
@@ -159,6 +180,10 @@ second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to
   against a full read, the text rewritten and read back the same.
 - `json_fuzz_check_test` (3 cases): the fuzz target's `skip()` oracle
   (`fuzz/read_fuzz_skip.hpp`) on hand-built token lists.
+- `json_fields_test` (18 cases): described types read and written, every member kind,
+  round trips, escapes and surrogate pairs, each refusal's code and pointer, a full store.
+- `web_json_fuzz` (in `web-json`): `read` on any text, an accepted value rewritten and
+  reread to the same text.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks

@@ -9,7 +9,10 @@
 //   - path captures, in the pattern's order: an unsigned or signed integer, `bool`,
 //     `std::string_view`, or a type with `from_text` (below). A catch-all `{name...}` binds
 //     a `std::string_view`;
-//   - `web::query<"name", T, default>` and `web::required_query<"name", T>`.
+//   - `web::query<"name", T, default>` and `web::required_query<"name", T>`;
+//   - a type an adapter reads from the request body (`body_reader`, below: with
+//     `<vtr/web/json.hpp>`, a JSON-described type), by value or `const T&`: at most one per
+//     handler, and only on a POST, PUT or PATCH route (both compile errors).
 //
 // A capture's syntax is checked while matching (an integer is digits, a bool "true" or
 // "false", text non-empty), so a segment without it matches no route (404). Once the
@@ -37,6 +40,7 @@
 #pragma once
 
 #include <concepts>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <type_traits>
@@ -57,6 +61,21 @@ template <class T>
 concept from_text = requires(std::string_view text) {
   { T::from_text(text) } noexcept -> std::same_as<std::optional<T>>;
 };
+
+// A handler parameter type read from the request body. An adapter component specializes
+// it for its types (`vtr::web-json`'s `<vtr/web/json.hpp>`) with `enabled` true and
+//   static std::uint16_t read(const http::request& rq, http::response& rs, T& out) noexcept;
+// which returns 0 when `out` was read, else the status to answer: a plain status, which
+// the router answers as its own refusals (its reason phrase as the body), or one with
+// `body_answered` set when `read` wrote the response itself (the router then only counts
+// it). After a refusal the router rewinds the request's arena to before the binding. A
+// program that includes no adapter has no body parameter and none of this code.
+template <class T>
+struct body_reader {
+  static constexpr bool enabled = false;
+};
+// Set in body_reader::read's status when it wrote the response (its body and fields).
+inline constexpr std::uint16_t body_answered = 0x8000;
 
 // A from_text type that opts out of the default refusals of decoded text (the header
 // comment): its from_text sees control bytes, a capture's '/' and "." or "..".
