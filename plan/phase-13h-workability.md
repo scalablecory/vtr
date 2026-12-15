@@ -1101,8 +1101,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         The vtr-worker brief: measure what an opted-out program pays while choosing a
         design, not after it lands.
   - [ ] From the 13h storage-splits self-review (2026-12-14):
-        - tools/footprint/symdiff.py: a per-symbol size delta of two builds of one image,
-          names folded, the check a split runs (or `footprint.py diff --symbols`);
+        - [x] tools/footprint/symdiff.py: a per-symbol size delta of two builds of one
+              image, names folded, the check a split runs (or `footprint.py diff
+              --symbols`). Landed as `footprint.py diff A B --symbols [--top N] [--ignore
+              REGEX] [--same]` (`tools/tests/test_footprint.py`, `SymbolDiff`; mutations
+              in `tools/tests/footprint_mutations.json`); `.claude/rules/headers.md` names
+              it as a split's check.
         - tools/lint/move_entries.py: moves ratchet, size-exception and mutation-spec
           entries with the code they name when a body moves to another file;
         - `check.py list --exact NAME`, and `size_check.py --prune --paths P...` so a
@@ -1384,11 +1388,14 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
       - [ ] The other 32 headers on the `header-bodies` ratchet (`source_lint.py`),
             `hal/virtio/include/vtr/virtio/blk.hpp` among them: it waits for hal/virtio to be free of
             other work.
-      - [ ] The header rule says how a split is checked: no `inline` on template
+      - [x] The header rule says how a split is checked: no `inline` on template
             definitions in `detail/`, and the clang images that include the header are
             compared per symbol with main's (`.claude/rules/headers.md`, "What goes
             where"). A script could do the comparison: a split's images, at main and
-            at the branch, per symbol.
+            at the branch, per symbol. The rule names the commands: two `check.py build`
+            runs, then `footprint.py diff MAIN BRANCH --symbols --same`.
+            - [ ] Building the images at main as well is by hand (a `git switch` or a
+                  second worktree); a script that builds both and compares is open.
       - [x] `tools/check.py build -p PRESET TARGET` reported `[ok]` in 0.2 s for the image
             targets `storage_demo_uefi`, `rpi_3b_sd` and their `.elf` paths while
             `ninja -n -d explain` found them dirty, and left the ELF stale; `ninja -C

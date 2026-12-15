@@ -144,5 +144,70 @@ class MaxText(unittest.TestCase):
                 self.assertEqual(got, want, (limit, out.getvalue()))
 
 
+class SymbolDiff(unittest.TestCase):
+    def test_fold_empties_outer_template_arguments(self):
+        self.assertEqual(footprint.fold('vtr::fat::checker<vtr::fat::volume<a<b>>, c>::run(int)'),
+                         'vtr::fat::checker<>::run(int)')
+        self.assertEqual(footprint.fold('f<int>(std::span<char const, 18446744073709551615ul>)'),
+                         'f<>(std::span<>)')
+
+    def test_fold_keeps_comparison_and_shift_operators(self):
+        for name in ('bool operator<(a const&, b const&)', 'x::operator<<(int)',
+                     'operator<=>(p, q)', 'operator>>=(int)', 'it::operator->()'):
+            self.assertEqual(footprint.fold(name), name)
+        self.assertEqual(footprint.fold('bool operator< <int>(v<int>)'),
+                         'bool operator< <>(v<>)')
+
+    def test_instantiations_add_up_and_ignore_drops(self):
+        syms = [('f<int>()', 10), ('f<long>()', 12), ('g()', 5), ('vtr::raise(int)', 40)]
+        self.assertEqual(footprint.folded_sizes(syms, ignore='raise'),
+                         {'f<>()': [22, 2], 'g()': [5, 1]})
+
+    def test_the_delta_lists_changes_largest_first(self):
+        before = {'f<>()': [22, 2], 'g()': [5, 1], 'same()': [7, 1], 'gone()': [3, 1]}
+        after = {'f<>()': [22, 3], 'g()': [55, 1], 'same()': [7, 1], 'new()': [-1 + 9, 1]}
+        self.assertEqual(footprint.size_delta(before, after), [
+            (50, 5, 55, 'g()', 1, 1), (8, 0, 8, 'new()', 0, 1), (-3, 3, 0, 'gone()', 1, 0),
+            (0, 22, 22, 'f<>()', 2, 3)])
+
+    def build(self, tmp, name, source):
+        import subprocess
+        src, obj = Path(tmp, name + '.cpp'), Path(tmp, name + '.o')
+        src.write_text(source)
+        subprocess.run(['/usr/bin/g++-14', '-O0', '-c', str(src), '-o', str(obj)], check=True)
+        return str(obj)
+
+    def run_main(self, *argv):
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        with patch.object(sys, 'argv', ['footprint.py'] + list(argv)), \
+                redirect_stdout(io.StringIO()) as out:
+            code = footprint.main()
+        return code, out.getvalue()
+
+    def test_two_builds_end_to_end(self):
+        import tempfile
+        base = 'template <class T> T twice(T x) { return x + x; }\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            a = self.build(tmp, 'a', base + 'int use() { return twice<int>(1); }\n')
+            same = self.build(tmp, 's', base + 'int use() { return twice<int>(1); }\n')
+            b = self.build(tmp, 'b', base + 'long use() { return twice<int>(1) + '
+                           'twice<long>(2) + twice<long>(3) * 7; }\n')
+            code, out = self.run_main('diff', a, same, '--symbols', '--same')
+            self.assertEqual(code, 0, out)
+            self.assertIn('; 0 names differ', out)
+            code, out = self.run_main('diff', a, b, '--symbols', '--same', '--top', '1')
+            self.assertEqual(code, 1, out)
+            lines = out.splitlines()
+            self.assertIn('; 2 names differ', lines[0])
+            self.assertEqual(len(lines), 3, out)
+            self.assertRegex(lines[1], r'^ +\+\d+ +\d+ -> \d+ +use\(\)$')
+            self.assertEqual(lines[2], '(1 more; --top N)')
+            code, out = self.run_main('diff', a, b, '--symbols')
+            self.assertEqual(code, 0, out)
+            self.assertIn('long twice<>(long) (x0 -> x1)', out)
+
+
 if __name__ == '__main__':
     unittest.main()

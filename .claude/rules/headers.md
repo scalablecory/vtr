@@ -27,8 +27,10 @@ The rest of this file is advice.
   `inline`: clang gives an explicit `inline` an inlining hint that a body defined in its
   class lacks, and the storage split grew `storage_demo_uefi` by 5440 bytes until it was
   dropped. A non-template function keeps its `inline`. Before committing, compare per
-  symbol (`nm -S`) the clang images that include the header with main's, built by
-  `ninja -C build/PRESET`.
+  symbol the clang images that include the header with main's: build each at main and
+  at the branch (`tools/check.py build -p PRESET IMAGE`, its line says whether it
+  rebuilt), copy main's out, and run `tools/footprint/footprint.py diff MAIN BRANCH
+  --symbols --same`, which exits 1 when any symbol's size differs.
 - `detail/` is the component's own: another component never includes it.
 
 ## What is public

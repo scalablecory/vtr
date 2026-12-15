@@ -13,6 +13,12 @@
                                                  (or the code a REGEX matches) at most
                                                  BYTES; exits 1 on violation
   footprint.py diff A B                          symbols present in one binary only
+  footprint.py diff A B --symbols [--top N] [--ignore REGEX] [--same]
+                                                 per-symbol size delta of two builds of one
+                                                 program, names demangled and template
+                                                 arguments folded; the totals, then the N
+                                                 largest changes; --same exits 1 when any
+                                                 name differs (a header split's check)
   footprint.py consumer BINARY --component C --manifest M
                                                  a library's minimal consumer (its example)
                                                  links nothing from libraries outside C's
@@ -279,6 +285,75 @@ def diff(a, b):
         print('+ ' + n)
 
 
+def fold(name):
+    """`name` with each outermost template argument list emptied (`f<a<b>, c>(int)` is
+    `f<>(int)`): a type's 200-character instantiation reads as its template, and the
+    instantiations of one template add up. `operator<`, `operator<<` and `operator<=>`
+    keep their `<`."""
+    out, depth, k = [], 0, 0
+    while k < len(name):
+        ch = name[k]
+        op = re.match(r'operator(<=>|<<=|<<|<=|<|>>=|>>|>=|>|->)', name[k:])
+        if op and depth == 0:
+            out.append(op.group(0))
+            k += op.end()
+            continue
+        if ch == '<':
+            if depth == 0:
+                out.append('<')
+            depth += 1
+        elif ch == '>' and depth:
+            depth -= 1
+            if depth == 0:
+                out.append('>')
+        elif depth == 0:
+            out.append(ch)
+        k += 1
+    return ''.join(out)
+
+
+def folded_sizes(syms, ignore=None):
+    """{folded name: [bytes, count]} of [(name, size)]; names matching `ignore` left out."""
+    rx = re.compile(ignore) if ignore else None
+    found = {}
+    for name, size in syms:
+        if rx and rx.search(name):
+            continue
+        entry = found.setdefault(fold(name), [0, 0])
+        entry[0] += size
+        entry[1] += 1
+    return found
+
+
+def size_delta(before, after):
+    """[(delta, before bytes, after bytes, name, before count, after count)] of the folded
+    names whose size or count differs, the largest change first."""
+    rows = []
+    for name in set(before) | set(after):
+        b, a = before.get(name, [0, 0]), after.get(name, [0, 0])
+        if b != a:
+            rows.append((a[0] - b[0], b[0], a[0], name, b[1], a[1]))
+    return sorted(rows, key=lambda r: (-abs(r[0]), r[3]))
+
+
+def symbol_diff(a, b, top=20, ignore=None, out=print):
+    """Prints the per-symbol size delta of two builds of one program (names demangled and
+    folded): the totals, then the `top` largest changes. Returns the changed rows."""
+    before = folded_sizes(sized_symbols(a), ignore)
+    after = folded_sizes(sized_symbols(b), ignore)
+    rows = size_delta(before, after)
+    total_b = sum(v[0] for v in before.values())
+    total_a = sum(v[0] for v in after.values())
+    out('symbols: %d -> %d bytes (%+d) in %d -> %d names; %d names differ' % (
+        total_b, total_a, total_a - total_b, len(before), len(after), len(rows)))
+    for delta, sb, sa, name, cb, ca in rows[:top]:
+        count = '' if cb == ca else ' (x%d -> x%d)' % (cb, ca)
+        out('%+8d %8d -> %-8d %s%s' % (delta, sb, sa, name[:150], count))
+    if len(rows) > top:
+        out('(%d more; --top N)' % (len(rows) - top))
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -301,6 +376,12 @@ def main():
     d = sub.add_parser('diff')
     d.add_argument('a')
     d.add_argument('b')
+    d.add_argument('--symbols', action='store_true',
+                   help='per-symbol size delta, names demangled and template arguments folded')
+    d.add_argument('--top', type=int, default=20, help='with --symbols: the changes shown')
+    d.add_argument('--ignore', metavar='REGEX', help='with --symbols: names left out')
+    d.add_argument('--same', action='store_true',
+                   help='with --symbols: exit 1 when any name differs (a pure move\'s check)')
     u = sub.add_parser('consumer')
     u.add_argument('binary')
     u.add_argument('--component', required=True)
@@ -316,6 +397,9 @@ def main():
     if args.cmd == 'check':
         return check(args.binary, args.forbid, args.require, args.no_init_array,
                      args.atomics_only_in, args.max_size, args.alias, args.max_text)
+    if args.symbols:
+        rows = symbol_diff(args.a, args.b, args.top, args.ignore)
+        return 1 if args.same and rows else 0
     diff(args.a, args.b)
     return 0
 

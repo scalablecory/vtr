@@ -66,8 +66,13 @@ Components:
   target's address (`interrupt_hook_unused_footprint`: an image without an interrupt hook
   keeps the HAL's route), and `--max-text BYTES` the image's `.text` sections, or
   `--max-text REGEX=BYTES` the code symbols a pattern matches (nm types t, T, w, W), so a
-  gate fails when a program grows, not only when it links a forbidden name; tests
-  `tools/tests/test_footprint.py`, mutations `tools/tests/footprint_mutations.json`, 22,
+  gate fails when a program grows, not only when it links a forbidden name.
+  `footprint.py diff A B --symbols [--top N] [--ignore REGEX] [--same]` is the per-symbol
+  size delta of two builds of one program: names demangled and template argument lists
+  folded (`checker<...>::scan` is `checker<>::scan`, its instantiations summed), the
+  totals, then the N largest changes; `--same` exits 1 when any name's size or count
+  differs, the check of a header split (`.claude/rules/headers.md`). Tests
+  `tools/tests/test_footprint.py`, mutations `tools/tests/footprint_mutations.json`, 32,
   all killed. `propagating_saves.py IMAGE
   [SYMBOL...]` disassembles a Cortex-M image's propagating exception entries and fails
   one that writes a callee-saved register it does not push (`cortex_m_propagating_saves`;
