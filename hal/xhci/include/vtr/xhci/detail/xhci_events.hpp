@@ -1,0 +1,508 @@
+// The bodies of xhci::host's member functions for the event ring, what each event changes
+// in the driver's view, and the teardown (vtr/xhci/xhci.hpp, which declares them with
+// their contracts; the rest is in xhci_impl.hpp). Part of xhci.hpp, which includes it at
+// its end; included first, it includes xhci.hpp, which then finishes this file's
+// definitions.
+#pragma once
+
+#include <vtr/xhci/xhci.hpp> // IWYU pragma: keep
+
+namespace vtr::xhci {
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline bool host<B, Dma, L>::read_events() noexcept {
+  bool any = false;
+  for (unsigned n = 0; n < event_trbs; ++n) {
+    const trb& raw = mem_.events[ev_deq_];
+    if (((raw.control & ctl::cycle) != 0) != ev_cycle_)
+      break;
+    barrier::dma_rmb(); // the cycle bit before the other words
+    const trb copy = raw;
+    any = true;
+    if (++ev_deq_ == event_trbs) {
+      ev_deq_ = 0;
+      ev_cycle_ = !ev_cycle_;
+    }
+    on_event(parse_event(copy));
+    if (!ready_)
+      return true;
+  }
+  if (any) {
+    barrier::dma_rmb(); // the events read before their slots are returned
+    wr64(rt_ + rt::interrupter + rt::erdp, bus_of(&mem_.events[ev_deq_]) | bits::erdp_ehb);
+  }
+  return any;
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline void host<B, Dma, L>::on_event(const event& ev) noexcept {
+  switch (ev.kind) {
+  case trb_type::transfer_event:
+    on_transfer(ev);
+    return;
+  case trb_type::command_completion:
+    on_command(ev);
+    return;
+  case trb_type::port_status_change:
+    if (ev.port == 0 || ev.port > ports_) {
+      ++stats_.stray_events;
+      return;
+    }
+    on_port(ev.port);
+    return;
+  case trb_type::host_controller_event:
+    if (ev.code == cc::event_ring_full)
+      ++stats_.event_ring_full;
+    else
+      ++stats_.unknown_events;
+    return;
+  default:
+    ++stats_.unknown_events;
+    return;
+  }
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline auto host<B, Dma, L>::by_id(std::uint8_t id) noexcept -> slot* {
+  if (id == 0)
+    return nullptr;
+  for (auto& s : slots_)
+    if (s.st != slot_state::free && s.id == id)
+      return &s;
+  return nullptr;
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline void host<B, Dma, L>::on_transfer(const event& ev) noexcept {
+  slot* s = by_id(ev.slot);
+  if (s == nullptr || ev.endpoint == 0 || ev.event_data) {
+    ++stats_.stray_events;
+    return;
+  }
+  endpoint& e = s->ep[ev.endpoint];
+  if (e.t == nullptr || !e.queued || e.done || e.ring < 0) {
+    ++stats_.stray_events;
+    return;
+  }
+  const std::uint64_t r0 = ring_at(e, 0);
+  if (ev.pointer < r0 || ev.pointer >= r0 + ring_trbs * sizeof(trb) || (ev.pointer - r0) % 16) {
+    ++stats_.stray_events;
+    return;
+  }
+  const unsigned idx = static_cast<unsigned>((ev.pointer - r0) / 16);
+  const int pos = td_position(e, idx);
+  if (pos < 0) {
+    ++stats_.stray_events;
+    return;
+  }
+  const trb& x = mem_.rings[e.ring][idx];
+  const std::uint8_t type = ctl::type_of(x.control);
+  const std::uint32_t len = x.status & 0x1ffff;
+  const usb::transfer& t = *e.t;
+  const bool control = t.p->type == usb::transfer_type::control;
+  const bool last = pos + 1 == e.td_count;
+  switch (ev.code) {
+  case cc::success:
+  case cc::short_packet: {
+    const bool data = type == trb_type::normal || type == trb_type::data;
+    if (ev.code == cc::short_packet)
+      ++stats_.short_packets;
+    const std::uint32_t residue = std::min(ev.residue, len);
+    if (data && (ev.code == cc::short_packet || last)) {
+      e.moved = bytes_before(e, pos) + (len - residue);
+      e.short_seen = ev.code == cc::short_packet;
+    }
+    if (control && !last)
+      return; // the status stage's event ends the TD
+    if (!control && !last && ev.code != cc::short_packet)
+      return; // a success on a TRB before the last: not the TD's end
+    if (control && !e.short_seen)
+      e.moved = t.setup.length;
+    else if (!control && !e.short_seen && !data)
+      e.moved = t.requested;
+    td_done(*s, ev.endpoint, std::size_t{e.moved});
+    return;
+  }
+  case cc::stopped:
+  case cc::stopped_length_invalid:
+  case cc::stopped_short_packet:
+    e.done = true;
+    e.result = std::unexpected(io::error::canceled);
+    return;
+  case cc::stall:
+    ++stats_.stalls;
+    halted(e, io::error::unsupported, false);
+    return;
+  case cc::babble:
+    ++stats_.babble;
+    halted(e, io::error::message_too_long, true);
+    return;
+  case cc::transaction:
+  case cc::split_transaction:
+    ++stats_.transaction_errors;
+    halted(e, io::error::io_failure, true);
+    return;
+  default:
+    // TRB, data buffer, resource and other errors: stop the endpoint, then move past.
+    ++stats_.other_errors;
+    e.done = true;
+    e.result = std::unexpected(io::error::io_failure);
+    e.need_stop = true;
+    e.need_dequeue = true;
+    return;
+  }
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline void host<B, Dma, L>::halted(endpoint& e, io::error why, bool keep_toggle) noexcept {
+  e.done = true;
+  e.result = std::unexpected(why);
+  e.need_stop = false; // a halted endpoint is not stopped
+  e.need_reset = true;
+  e.reset_tsp = keep_toggle;
+  e.need_dequeue = true;
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline void host<B, Dma, L>::td_done(slot& s, unsigned d, std::size_t moved) noexcept {
+  endpoint& e = s.ep[d];
+  usb::transfer& t = *e.t;
+  e.done = true;
+  if (e.need_stop) // a stop asked for lost the race: the data is delivered
+    e.need_stop = false;
+  if (e.mapped)
+    dma_->unmap(t.buffer,
+                e.in ? machine::dma_direction::from_device : machine::dma_direction::to_device);
+  e.mapped = false;
+  const bool control = t.p->type == usb::transfer_type::control;
+  if (e.in) {
+    const std::uint32_t cap = control ? std::min<std::uint32_t>(t.setup.length, t.buffer.tailroom())
+                                      : t.buffer.tailroom();
+    moved = std::min<std::size_t>(moved, cap);
+    t.buffer.commit(static_cast<std::uint32_t>(moved));
+  }
+  e.result = moved;
+  if (control)
+    snoop(s, e, t, moved);
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline void host<B, Dma, L>::snoop(slot& s, endpoint& e, const usb::transfer& t,
+                                   std::size_t moved) noexcept {
+  const usb::setup_packet& r = t.setup;
+  const auto data = t.buffer.bytes().last(std::min<std::size_t>(moved, t.buffer.size()));
+  const std::uint8_t type = static_cast<std::uint8_t>(r.value >> 8);
+  if (r.request_type == usb::request_type::in && r.request == usb::request::get_descriptor) {
+    if (type == usb::descriptor::device && data.size() >= 7) {
+      s.dev_class = std::to_integer<std::uint8_t>(data[4]);
+      s.dev_protocol = std::to_integer<std::uint8_t>(data[6]);
+    } else if (type == usb::descriptor::configuration) {
+      read_config_map(s, data);
+    }
+    return;
+  }
+  if (r.request_type == (usb::request_type::in | usb::request_type::class_) &&
+      r.request == usb::request::get_descriptor && type == usb::descriptor::hub) {
+    if (const auto h = usb::parse_hub_descriptor(data)) {
+      s.hub_ports = h->ports;
+      s.ttt = static_cast<std::uint8_t>((h->characteristics >> 5) & 3);
+      s.mtt = s.speed == usb::speed::high && s.dev_protocol == 2;
+      s.hub = true; // what the Configure Endpoint below tells the controller
+      e.need_hub = true;
+    }
+    return;
+  }
+  if (r.request_type == usb::request_type::to_device &&
+      r.request == usb::request::set_configuration) {
+    s.config = nullptr;
+    for (const auto& m : s.maps)
+      if (m.value != 0 && m.value == (r.value & 0xff))
+        s.config = &m;
+    mark_stale(s, [](unsigned) { return true; });
+    e.need_deconfigure = true;
+    return;
+  }
+  if (r.request_type == usb::request_type::to_interface &&
+      r.request == usb::request::set_interface) {
+    const auto iface = static_cast<std::uint8_t>(r.index);
+    const config_map* m = s.config;
+    mark_stale(s, [&](unsigned d) { return m == nullptr || m->iface[d] == iface; });
+    return;
+  }
+  if (r.request_type == usb::request_type::to_endpoint &&
+      r.request == usb::request::clear_feature && r.value == usb::feature_endpoint_halt) {
+    const std::uint8_t a = static_cast<std::uint8_t>(r.index);
+    const unsigned d = dci_of(a & 0x0f, (a & 0x80) ? usb::direction::in : usb::direction::out,
+                              usb::transfer_type::bulk);
+    mark_stale(s, [&](unsigned x) { return x == d; });
+    return;
+  }
+  const std::uint8_t to_port = usb::request_type::class_ | usb::request_type::to_other;
+  if (r.request_type == to_port && s.dev_class == usb::class_hub && r.index >= 1 && r.index <= 15) {
+    const auto port = static_cast<std::uint8_t>(r.index);
+    const bool reset =
+        r.request == usb::request::set_feature && r.value == usb::hub_feature::port_reset;
+    const bool disable =
+        r.request == usb::request::clear_feature && r.value == usb::hub_feature::port_enable;
+    if (!reset && !disable)
+      return;
+    const int me = static_cast<int>(&s - slots_.data());
+    doom([&](const slot& c) { return c.where.parent == me && c.where.parent_port == port; });
+    if (reset)
+      expect_behind(s, me, port);
+  }
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline void host<B, Dma, L>::expect_behind(const slot& s, int me, std::uint8_t port) noexcept {
+  if (s.where.tier >= 5) {
+    ++stats_.no_route;
+    pending_ = attach{};
+    return;
+  }
+  path w;
+  w.root_port = s.where.root_port;
+  w.route = s.where.route | (std::uint32_t{port} << (4 * s.where.tier));
+  w.tier = static_cast<std::uint8_t>(s.where.tier + 1);
+  w.parent = static_cast<std::int8_t>(me);
+  w.parent_port = port;
+  if (s.speed == usb::speed::high) {
+    w.tt_slot = s.id;
+    w.tt_port = port;
+  } else {
+    w.tt_slot = s.where.tt_slot;
+    w.tt_port = s.where.tt_port;
+  }
+  pending_ = attach{true, w};
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+template <class F>
+inline void host<B, Dma, L>::mark_stale(slot& s, F which) noexcept {
+  for (unsigned d = 2; d < 32; ++d)
+    if (s.ep[d].configured && !s.ep[d].stale && which(d)) {
+      s.ep[d].stale = true;
+      ++stats_.stale_marks;
+    }
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline void host<B, Dma, L>::read_config_map(slot& s, std::span<const std::byte> data) noexcept {
+  const auto head = usb::parse_configuration_header(data);
+  if (!head || head->total_length != data.size())
+    return;
+  config_map m;
+  m.value = head->value;
+  m.iface.fill(0xff);
+  usb::descriptor_walker w(data);
+  std::uint8_t iface = 0xff;
+  while (const auto v = w.next()) {
+    if (const auto i = usb::parse_interface(*v))
+      iface = i->number;
+    else if (v->type == usb::descriptor::endpoint && v->bytes.size() >= 7) {
+      const std::uint8_t a = std::to_integer<std::uint8_t>(v->bytes[2]);
+      if ((a & 0x0f) != 0)
+        m.iface[dci_of(a & 0x0f, (a & 0x80) ? usb::direction::in : usb::direction::out,
+                       usb::transfer_type::bulk)] = iface;
+    }
+  }
+  for (auto& old : s.maps)
+    if (old.value == m.value) {
+      old = m;
+      return;
+    }
+  s.maps[s.next_map] = m;
+  s.next_map = static_cast<std::uint8_t>((s.next_map + 1) % s.maps.size());
+  if (s.config != nullptr && s.config->value != s.maps[0].value &&
+      s.config->value != s.maps[1].value)
+    s.config = nullptr;
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline void host<B, Dma, L>::on_command(const event& ev) noexcept {
+  if (!cmd_.active || ev.pointer != cmd_.at) {
+    ++stats_.stray_events;
+    return;
+  }
+  const command c = cmd_;
+  cmd_.active = false;
+  const bool ok = ev.code == cc::success;
+  if (!ok)
+    ++stats_.command_failures;
+  if (c.slot < 0)
+    return;
+  slot& s = slots_[c.slot];
+  endpoint* e = c.dci != 0 ? &s.ep[c.dci] : nullptr;
+  if (e != nullptr)
+    e->cmd_busy = false;
+  switch (c.kind) {
+  case trb_type::enable_slot:
+    if (ok && ev.slot >= 1 && ev.slot <= slots_en_ && by_id(ev.slot) == nullptr) {
+      s.id = ev.slot;
+      s.st = slot_state::enabled;
+      ++stats_.slots_enabled;
+      std::memset(device_ctx(s), 0, sizeof(mem_.device[0]));
+      mem_.dcbaa[s.id] = bus_of(device_ctx(s));
+    } else {
+      if (ok) // an ID this driver cannot use: give it back... it has no record to match
+        ++stats_.stray_events;
+      else
+        ++stats_.no_slot;
+      s.doom_error = io::error::no_buffer_space;
+      s.doomed = true;
+      s.st = slot_state::wanted;
+    }
+    return;
+  case trb_type::disable_slot:
+    ++stats_.slots_disabled;
+    release(s);
+    return;
+  case trb_type::address_device:
+    if (c.variant == 1) { // BSR=1
+      if (ok) {
+        s.st = slot_state::default_;
+        e->configured = true;
+      } else {
+        finish_now(s, 1, io::error::not_connected);
+        s.doomed = true;
+      }
+      return;
+    }
+    if (ok) {
+      const std::uint8_t a = static_cast<std::uint8_t>(e->t->setup.value);
+      if (addr_[a] != 0 && addr_[a] != c.slot + 1) // the address's old owner goes
+        doom([&](const slot& o) { return &o == &slots_[addr_[a] - 1]; });
+      s.st = slot_state::addressed;
+      s.address = a;
+      addr_[a] = static_cast<std::uint8_t>(c.slot + 1);
+      e->configured = true;
+      e->need_address = false;
+      e->done = true;
+      e->result = std::size_t{0};
+    } else {
+      e->need_address = false;
+      finish_now(s, 1,
+                 ev.code == cc::transaction ? io::error::io_failure : io::error::not_connected);
+    }
+    return;
+  case trb_type::evaluate_context:
+    if (ok)
+      s.ep0_mps = e->mps;
+    else
+      finish_now(s, 1, io::error::io_failure);
+    return;
+  case trb_type::configure_endpoint:
+    on_configured(s, *e, c, ok, ev.code);
+    return;
+  case trb_type::stop_endpoint:
+    e->need_stop = false;
+    if (!ok && ev.code == cc::context_state && ep_state(s, c.dci) == ep_ctx::halted) {
+      e->need_reset = true;
+      e->reset_tsp = false;
+    }
+    if (!e->done) { // the TD did not finish first: it ends here
+      e->done = true;
+      e->result = std::unexpected(io::error::canceled);
+    }
+    e->need_dequeue = true;
+    return;
+  case trb_type::reset_endpoint:
+    e->need_reset = false;
+    if (!ok && ev.code != cc::context_state)
+      fallback(*e);
+    return;
+  case trb_type::set_tr_dequeue:
+    e->need_dequeue = false;
+    if (!ok)
+      fallback(*e);
+    return;
+  default:
+    return;
+  }
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline void host<B, Dma, L>::on_configured(slot& s, endpoint& e, const command& c, bool ok,
+                                           std::uint8_t code) noexcept {
+  if (c.variant == cfg_hub) {
+    e.need_hub = false;
+    if (ok) {
+      ++stats_.hub_updates;
+    } else {
+      s.hub = s.mtt = false;
+      s.hub_ports = 0;
+      e.result = std::unexpected(io::error::io_failure);
+    }
+    return;
+  }
+  if (c.variant == cfg_drop) {
+    e.need_deconfigure = false;
+    for (unsigned x = 2; x < 32; ++x) {
+      endpoint& o = s.ep[x];
+      if (o.configured && o.t == nullptr) {
+        if (ok) {
+          o.configured = false;
+          free_ring(o);
+        } else {
+          o.stale = true;
+        }
+      }
+    }
+    return;
+  }
+  if (ok) {
+    e.configured = true;
+    e.stale = false;
+    return;
+  }
+  e.configured = false;
+  free_ring(e);
+  finish_now(s, c.dci,
+             code == cc::bandwidth || code == cc::resource ? io::error::no_buffer_space
+                                                           : io::error::io_failure);
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline void host<B, Dma, L>::fallback(endpoint& e) noexcept {
+  ++stats_.recovery_fallbacks;
+  if (e.configured)
+    e.stale = true;
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline void host<B, Dma, L>::on_port(unsigned n) noexcept {
+  ++stats_.port_changes;
+  const std::uint32_t v = rd(portsc(n));
+  if (v & bits::portsc_changes)
+    wr(portsc(n), (v & bits::portsc_preserve) | (v & bits::portsc_changes));
+  const bool usable = (v & bits::portsc_ccs) && (v & bits::portsc_ped);
+  if (!usable && !(v & bits::portsc_pr))
+    doom([&](const slot& s) { return s.where.root_port == n; });
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline void host<B, Dma, L>::halt_and_release() noexcept {
+  wr(op_ + op::usbcmd, rd(op_ + op::usbcmd) & ~(bits::cmd_run | bits::cmd_inte));
+  if (!wait([&] { return (rd(op_ + op::usbsts) & bits::sts_hch) != 0; }, halt_limit))
+    ++stats_.halt_timeouts;
+  ready_ = false;
+  for (auto& s : slots_)
+    if (s.st != slot_state::free) {
+      s.doom_error = io::error::closed;
+      release(s);
+    }
+  q_.fail_pending(io::error::closed);
+  pending_ = attach{};
+  cmd_ = command{};
+  unmap_memory();
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+inline void host<B, Dma, L>::unmap_memory() noexcept {
+  if (mapped_)
+    dma_->unmap_static(
+        std::span<const std::byte>(reinterpret_cast<const std::byte*>(&mem_), sizeof(mem_)));
+  mapped_ = false;
+}
+
+} // namespace vtr::xhci
