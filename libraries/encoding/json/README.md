@@ -151,9 +151,9 @@ infinity. `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr
 
 ## Verification
 
-- `json_number_test` (10 cases): integer limits and errors, double boundaries and ties
-  (one past 800 digits), every power of two, and 200,000 random doubles and texts
-  against libstdc++'s `std::to_chars` and glibc's `strtod`.
+- `json_number_test` (11 cases): integer limits and errors, double boundaries and ties
+  (one past 800 digits), every power of two, 1e23 on its interval's end, and 200,000
+  random doubles and texts against libstdc++'s `std::to_chars` and glibc's `strtod`.
 - `json_conformance_test` (5 cases): JSONTestSuite's categories, each case written here
   from a file name (72 y_, 128 n_, 23 i_), each refusal with its error.
 - `json_reader_test` (15 cases): tokens, offsets, Table 3-7's UTF-8 boundaries,

@@ -1,4 +1,4 @@
-// What a JSON API pays: reading a body of 1,000 hello-web items (a 71 KB document) token by
+// What a JSON API pays: reading a body of 1,000 hello-web items (an 89 KB document) token by
 // token, with and without decoding its strings and converting its numbers; writing the
 // same document; and one number each way, on the short path and the exact (decimal)
 // path, beside libstdc++'s std::to_chars and glibc's strtod for scale.
@@ -53,7 +53,7 @@ const std::string& document() {
 
 } // namespace
 
-BENCHMARK("json: read 1000 items, tokens only (71 KB)", n) {
+BENCHMARK("json: read 1000 items, tokens only (89 KB)", n) {
   const std::string& text = document();
   for (std::uint64_t i = 0; i < n; ++i) {
     reader r(text);
@@ -80,7 +80,7 @@ BENCHMARK("json: read 1000 items, decoding strings and converting numbers", n) {
   }
 }
 
-BENCHMARK("json: write 1000 items (71 KB)", n) {
+BENCHMARK("json: write 1000 items (89 KB)", n) {
   std::vector<char> buf(item_count * 128);
   for (std::uint64_t i = 0; i < n; ++i) {
     writer w{buffer_sink{buf}};

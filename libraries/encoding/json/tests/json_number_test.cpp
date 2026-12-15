@@ -161,6 +161,14 @@ TEST_CASE("json number: doubles are written shortest, as std::to_chars writes th
   CHECK_EQ(formatted(-2.2250738585072014e-308).size(), max_double_chars);
 }
 
+TEST_CASE("json number: an even significand's shortest text may lie on its rounding boundary") {
+  // 1e23 is exactly halfway between two doubles; it reads as the even one, so that
+  // double's shortest text is "1e+23" only when the interval includes its ends.
+  CHECK_EQ(formatted(1e23), std::string("1e+23"));
+  CHECK_EQ(formatted(1e23), reference(1e23));
+  CHECK(same_bits(read("1e+23"), 1e23));
+}
+
 TEST_CASE(
     "json number: powers of two, whose lower neighbour is half as far, are written shortest") {
   int mismatches = 0;

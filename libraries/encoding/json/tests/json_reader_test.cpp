@@ -122,7 +122,8 @@ TEST_CASE("json reader: a close that does not match its open is refused") {
 }
 
 TEST_CASE("json reader: a string without escapes is borrowed, one with escapes decoded") {
-  const std::string text = R"(["plain","tab\there","é😀\/"])";
+  // \x5c is the backslash: escapes written as JSON text, not decoded by C++.
+  const std::string text = "[\"plain\",\"tab\\there\",\"\x5cu00e9\x5cud83d\x5cude00\\/\"]";
   reader r(text);
   char buf[32];
   CHECK(r.next() == token::begin_array);
@@ -152,12 +153,23 @@ TEST_CASE("json reader: decoding into a buffer too small is overflow; raw size a
   std::vector<char> exact(r.text().size());
   CHECK(r.string_value(exact).has_value());
   char tiny[2];
-  CHECK(unescape(R"(é)", tiny).has_value());
-  CHECK(unescape(R"(xé)", tiny).error() == error::overflow);
+  // \x5c is the backslash: escapes written as JSON text, not decoded by C++.
+  CHECK(unescape("\x5cu00e9", tiny).has_value());
+  CHECK(unescape("x\x5cu00e9", tiny).error() == error::overflow);
   char four[4];
-  CHECK(unescape(R"(😀)", four).has_value());
+  CHECK(unescape("\x5cud83d\x5cude00", four).has_value());
   char three[3];
-  CHECK(unescape(R"(😀)", three).error() == error::overflow);
+  CHECK(unescape("\x5cud83d\x5cude00", three).error() == error::overflow);
+  // A decoded escape that does not fit after what is already written: the span is a
+  // prefix of a larger array, so a wrong bound writes in bounds and is seen as success.
+  char room[8] = {};
+  CHECK(unescape("\x5cu00e9", std::span<char>(room, 2)).has_value());
+  const auto two = unescape("xy\x5cu00e9", std::span<char>(room, 3));
+  REQUIRE(!two.has_value());
+  CHECK(two.error() == error::overflow);
+  const auto pair = unescape("x\x5cud83d\x5cude00", std::span<char>(room, 4));
+  REQUIRE(!pair.has_value());
+  CHECK(pair.error() == error::overflow);
 }
 
 TEST_CASE("json reader: unescape and raw_equals refuse bad escapes in text not from the reader") {
@@ -172,15 +184,16 @@ TEST_CASE("json reader: unescape and raw_equals refuse bad escapes in text not f
 
 TEST_CASE("json reader: raw_equals compares a raw member name with a decoded one") {
   CHECK(raw_equals("id", "id"));
-  CHECK(raw_equals(R"(id)", "id"));
+  // \x5c is the backslash: escapes written as JSON text, not decoded by C++.
+  CHECK(raw_equals("\x5cu0069d", "id"));
   CHECK(raw_equals(R"(a\"b)", "a\"b"));
-  CHECK(raw_equals(R"(😀)", "\xf0\x9f\x98\x80"));
+  CHECK(raw_equals("\x5cud83d\x5cude00", "\xf0\x9f\x98\x80"));
   CHECK(raw_equals("", ""));
   CHECK(!raw_equals("id", "i"));
   CHECK(!raw_equals("i", "id"));
-  CHECK(!raw_equals(R"(i)", "j"));
-  CHECK(!raw_equals(R"(é)", "\xc3"));      // decoded is a prefix of the escape's bytes
-  CHECK(!raw_equals(R"(é)", "\xc3\xa9x")); // decoded is longer
+  CHECK(!raw_equals("\x5cu0069", "j"));
+  CHECK(!raw_equals("\x5cu00e9", "\xc3"));      // decoded is a prefix of the escape's bytes
+  CHECK(!raw_equals("\x5cu00e9", "\xc3\xa9x")); // decoded is longer
 }
 
 TEST_CASE("json reader: skip passes over a member's value or a whole container") {

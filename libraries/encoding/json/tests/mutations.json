@@ -58,7 +58,7 @@
  {
   "file": "libraries/encoding/json/include/vtr/json/detail/reader_impl.hpp",
   "from": "if ((t == token::end_object || t == token::end_array) && depth_ == outer)",
-  "to": "if (t == token::end_object || t == token::end_array)",
+  "to": "if ((t == token::end_object || t == token::end_array) && (depth_ == outer || true))",
   "test": "json_reader_test",
   "why": "skip stops at the matching close, not a nested one",
   "filter": "skip passes over"
@@ -178,7 +178,7 @@
  {
   "file": "libraries/encoding/json/src/to_double.cpp",
   "from": "if (p.significant_digits > 19 || p.significand > max_exact)",
-  "to": "if (p.significant_digits > 19)",
+  "to": "if (p.significant_digits > 19 || (p.significand > max_exact && false))",
   "test": "json_number_test",
   "why": "the short path only for significands a double holds exactly",
   "filter": "random decimal texts"
@@ -205,7 +205,7 @@
   "to": "const bool inclusive = false;",
   "test": "json_number_test",
   "why": "an even significand's rounding interval includes its ends",
-  "filter": "random doubles"
+  "filter": "lie on its rounding boundary"
  },
  {
   "file": "libraries/encoding/json/src/format_double.cpp",
@@ -298,7 +298,7 @@
  {
   "file": "libraries/encoding/json/include/vtr/json/detail/writer_impl.hpp",
   "from": "if ((std::bit_cast<std::uint64_t>(d) & exponent_mask) == exponent_mask) {",
-  "to": "if (false) {",
+  "to": "if ((std::bit_cast<std::uint64_t>(d) & exponent_mask) == exponent_mask && false) {",
   "test": "json_writer_test",
   "why": "NaN and infinities are refused, not formatted",
   "filter": "refused as not_finite"
