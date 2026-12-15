@@ -41,8 +41,9 @@
 // passes through to the server's handler boundary, which calls on_failure (below) and
 // answers 500 or aborts the stream; whatever the handler set on the response is
 // discarded there. A state object that is an error_handler (errors.hpp) writes that 500's
-// body instead: the router then has http's failure_response member (decision 0105). A coroutine handler's throw comes out of the awaited_response's await,
-// its route recorded first, so on_failure names it though other requests ran meanwhile.
+// body instead: the router then has http's failure_response member (decision 0105). A coroutine
+// handler's throw comes out of the awaited_response's await, its route recorded first, so
+// on_failure names it though other requests ran meanwhile.
 #pragma once
 
 #include <concepts>

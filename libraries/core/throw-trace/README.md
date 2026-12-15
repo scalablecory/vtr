@@ -80,4 +80,7 @@ record is gone.
   the null check of a non-failure, the torn-record check that needs a second core).
 
 ## Benchmarks
-None: the capture runs only on a raise, never on a hot path.
+`throw_trace_bench` (linux-gcc, i7-4810MQ, 2026-12-14, load average 9.7 from other
+builds, lock not held: indicative only): a raise caught at once with the capture linked,
+4.1 us; `find` of a caught failure's record, 51 ns. The capture runs only on a raise,
+never on a hot path; the raise without it is not yet measured beside it.

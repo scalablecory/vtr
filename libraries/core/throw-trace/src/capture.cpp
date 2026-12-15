@@ -99,8 +99,8 @@ stats counters() noexcept {
 
 // Called by vtr::raise just before it throws (failure.hpp).
 extern "C" [[gnu::noinline]] void vtr_failure_raised(const std::type_info& kind, vtr::errc code,
-                                                    const vtr::error_domain* domain,
-                                                    std::uint16_t detail) noexcept {
+                                                     const vtr::error_domain* domain,
+                                                     std::uint16_t detail) noexcept {
   using namespace vtr::throw_trace;
   const std::uint32_t n = raised.fetch_add(1, std::memory_order_acq_rel); // claims ring[n]
   slot& s = ring[n % slots];

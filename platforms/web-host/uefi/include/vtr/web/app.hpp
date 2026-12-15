@@ -14,12 +14,12 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vtr/web/errors.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/uefi.hpp>
 #include <vtr/web_host/uefi_routes.hpp>
 #include <vtr/web_host/uefi_services.hpp>
 #include <vtr/web_host/virtio_nic.hpp>
-#include <vtr/web/errors.hpp>
 
 namespace vtr::web {
 

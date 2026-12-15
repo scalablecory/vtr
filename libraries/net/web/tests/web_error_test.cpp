@@ -52,13 +52,15 @@ struct long_text_error : std::exception {
 };
 
 [[gnu::noinline]] std::string_view raise_route() { vtr::raise<vtr::io_failure>(demo_error::stuck); }
-// Raises `depth` calls down, through a volatile pointer so no call is folded away.
+// Raises `depth` calls down, through a volatile pointer so no call is folded away, and
+// with work after the call so none is a tail call (Clang makes it one: one frame in all).
 [[gnu::noinline]] void raise_deep(int depth);
 void (*volatile deeper)(int) = raise_deep;
 [[gnu::noinline]] void raise_deep(int depth) {
   if (depth == 0)
     vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
   deeper(depth - 1);
+  asm volatile("");
 }
 std::string_view deep_route() {
   deeper(2 * vtr::throw_trace::max_frames);

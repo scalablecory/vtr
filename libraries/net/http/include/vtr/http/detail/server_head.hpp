@@ -523,9 +523,10 @@ void connection<Stream, Timers, Handler, Frames, Arenas>::handler_failed(
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
           alloc::arena_source Arenas>
-bool connection<Stream, Timers, Handler, Frames, Arenas>::handler_failed(
-    const request_head& head, const std::exception* what, response& rs,
-    vtr::lease& out) noexcept {
+bool connection<Stream, Timers, Handler, Frames, Arenas>::handler_failed(const request_head& head,
+                                                                         const std::exception* what,
+                                                                         response& rs,
+                                                                         vtr::lease& out) noexcept {
   handler_failed(head, what);
   if constexpr (requires { h_->failure_response(head, what, rs); }) {
     static_assert(noexcept(h_->failure_response(head, what, rs)),

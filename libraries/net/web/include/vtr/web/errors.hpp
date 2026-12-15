@@ -46,8 +46,8 @@ concept error_handler = requires(H& handler, const http::request_head& head,
 // the type whose mangled name (std::type_info::name) is `mangled`, or returns it as is.
 // Neither throws; both return views of `out` or of static text.
 template <class S>
-concept symbol_source = requires(std::uintptr_t pc, std::span<char> out,
-                                 std::uintptr_t& out_offset, const char* mangled) {
+concept symbol_source = requires(std::uintptr_t pc, std::span<char> out, std::uintptr_t& out_offset,
+                                 const char* mangled) {
   { S::function_at(pc, out, out_offset) } noexcept -> std::same_as<std::string_view>;
   { S::type_name(mangled, out) } noexcept -> std::same_as<std::string_view>;
 };

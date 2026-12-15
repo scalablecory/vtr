@@ -40,9 +40,9 @@ struct record {
   errc code{};
   const error_domain* domain = nullptr; // nullptr without a library's domain
   std::uint16_t detail = 0;
-  std::uint8_t count = 0;               // frames held, at most max_frames
-  bool truncated = false;               // the stack was deeper than max_frames
-  std::uintptr_t frames[max_frames]{};  // return addresses, `raise`'s frame first
+  std::uint8_t count = 0;              // frames held, at most max_frames
+  bool truncated = false;              // the stack was deeper than max_frames
+  std::uintptr_t frames[max_frames]{}; // return addresses, `raise`'s frame first
 };
 
 // The record of `thrown`'s raise: the newest whose kind, code, domain and detail are
