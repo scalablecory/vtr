@@ -153,83 +153,19 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/number.hpp",
-  "from": "if (magnitude > (std::numeric_limits<std::uint64_t>::max() - digit) / 10)",
-  "to": "if (false)",
+  "from": "return text.size() == 2 && text[1] == '0' ?",
+  "to": "return false ?",
   "test": "json_number_test",
-  "why": "an integer past 64 bits is out_of_range, not wrapped",
-  "filter": "outside its type is out_of_range"
+  "why": "JSON's negative zero is zero for an unsigned type (charconv refuses any sign there)",
+  "filter": "integers convert exactly"
  },
  {
   "file": "libraries/formats/json/include/vtr/json/number.hpp",
-  "from": "if (magnitude > limit)",
-  "to": "if (magnitude > limit + 1)",
+  "from": "  if (extent.end == 0 || extent.end != text.size())\n    return std::unexpected(error::invalid_number);\n  const std::expected<double",
+  "to": "  if ((extent.end == 0 || extent.end != text.size()) && false)\n    return std::unexpected(error::invalid_number);\n  const std::expected<double",
   "test": "json_number_test",
-  "why": "a negative integer under the type's minimum",
-  "filter": "outside its type is out_of_range"
- },
- {
-  "file": "libraries/formats/json/src/to_double.cpp",
-  "from": "if (p.exponent < -22 || p.exponent > 22)",
-  "to": "if (p.exponent < -30 || p.exponent > 30)",
-  "test": "json_number_test",
-  "why": "the short path only where both operands are exact",
-  "filter": "random decimal texts"
- },
- {
-  "file": "libraries/formats/json/src/to_double.cpp",
-  "from": "if (p.significant_digits > 19 || p.significand > max_exact)",
-  "to": "if (p.significant_digits > 19 || (p.significand > max_exact && false))",
-  "test": "json_number_test",
-  "why": "the short path only for significands a double holds exactly",
-  "filter": "random decimal texts"
- },
- {
-  "file": "libraries/formats/json/src/decimal.cpp",
-  "from": "return n > 0 && digits[n - 1] % 2 == 1;",
-  "to": "return true;",
-  "test": "json_number_test",
-  "why": "a tie rounds to even",
-  "filter": "boundaries read correctly rounded"
- },
- {
-  "file": "libraries/formats/json/src/decimal.cpp",
-  "from": "if (truncated)",
-  "to": "if (false)",
-  "test": "json_number_test",
-  "why": "a tie broken by a digit past the 800 kept",
-  "filter": "boundaries read correctly rounded"
- },
- {
-  "file": "libraries/formats/json/src/format_double.cpp",
-  "from": "const bool inclusive = mant % 2 == 0;",
-  "to": "const bool inclusive = false;",
-  "test": "json_number_test",
-  "why": "an even significand's rounding interval includes its ends",
-  "filter": "lie on its rounding boundary"
- },
- {
-  "file": "libraries/formats/json/src/format_double.cpp",
-  "from": "if (mant > std::uint64_t{1} << mantissa_bits || exp == min_exponent) {",
-  "to": "if (true) {",
-  "test": "json_number_test",
-  "why": "below a power of two the next double is half as far",
-  "filter": "powers of two"
- },
- {
-  "file": "libraries/formats/json/src/format_double.cpp",
-  "from": "return sci_length < fixed_length;",
-  "to": "return sci_length <= fixed_length;",
-  "test": "json_number_test",
-  "why": "fixed on a tie, as std::to_chars",
-  "filter": "written shortest, as std::to_chars"
- },
- {
-  "file": "libraries/formats/json/src/format_double.cpp",
-  "from": "if (d.dp > d.nd && !scientific(d.nd, d.dp)) {",
-  "to": "if (false) {",
-  "test": "json_number_test",
-  "why": "a whole number written in full has its own digits",
-  "filter": "written shortest, as std::to_chars"
+  "why": "a double is read only in RFC 8259 6's grammar, narrower than charconv's (\"01\", \"1.\", \".5\")",
+  "filter": "bad grammar is invalid_number"
  },
  {
   "file": "libraries/formats/json/src/pointer.cpp",
@@ -312,30 +248,6 @@
   "filter": "misuse of the structure panics"
  },
  {
-  "file": "libraries/formats/json/src/decimal.cpp",
-  "from": "      truncated = true;\n      break;",
-  "to": "      (void)0;\n      break;",
-  "test": "json_number_test",
-  "why": "a right shift that drops a non-zero digit marks the decimal truncated (a text a hair above a tie, near the top of the range)",
-  "filter": "texts one unit in the last of 800 digits off a tie"
- },
- {
-  "file": "libraries/formats/json/src/decimal.cpp",
-  "from": "      if (digits[i] != 0)\n        truncated = true;",
-  "to": "      if (digits[i] != 0)\n        (void)0;",
-  "test": "json_number_test",
-  "why": "a left shift that drops a non-zero digit marks the decimal truncated (a text a hair above a tie, small or subnormal)",
-  "filter": "texts one unit in the last of 800 digits off a tie"
- },
- {
-  "file": "libraries/formats/json/src/to_double.cpp",
-  "from": "    if (exponent < exponent_clamp)\n      exponent = exponent * 10 + (part[at] - '0');",
-  "to": "    if (true)\n      exponent = exponent * 10 + (part[at] - '0');",
-  "test": "json_number_test",
-  "why": "the exponent saturates instead of overflowing int (\"1e4294967297\" would read 10)",
-  "filter": "an exponent past int's range saturates"
- },
- {
   "file": "libraries/formats/json/include/vtr/json/string.hpp",
   "from": "  if (next == end || (next + 1 == end && *next == '\\\\'))",
   "to": "  if (next == end)",
@@ -368,51 +280,6 @@
   "filter": "a buffer sink takes exactly its size"
  },
  {
-  "file": "libraries/formats/json/src/to_double.cpp",
-  "from": "if (dec.nd == 0 || dec.dp < -330)",
-  "to": "if (dec.nd == 0 || dec.dp < -3300)",
-  "test": "json_number_test",
-  "why": "only a speed cut-off: under half the least subnormal rounds to zero on the full path too",
-  "filter": "texts one unit in the last of 800 digits off a tie",
-  "expect": "survives"
- },
- {
-  "file": "libraries/formats/json/src/to_double.cpp",
-  "from": "  if (dec.dp > 310)\n    return bits_outcome::overflow;",
-  "to": "  if (dec.dp > 3100)\n    return bits_outcome::overflow;",
-  "test": "json_number_test",
-  "why": "only a speed cut-off: overflow is also caught after scaling",
-  "filter": "texts one unit in the last of 800 digits off a tie",
-  "expect": "survives"
- },
- {
-  "file": "libraries/formats/json/src/to_double.cpp",
-  "from": "  return digits < detail::decimal::max_shift / 3 ? 3 * digits : detail::decimal::max_shift;",
-  "to": "  return 27 + 0 * digits;",
-  "test": "json_number_test",
-  "why": "only speed: any shift converges to the same scaled decimal (shift() splits one over max_shift), in more passes",
-  "filter": "texts one unit in the last of 800 digits off a tie",
-  "expect": "survives"
- },
- {
-  "file": "libraries/formats/json/src/format_double.cpp",
-  "from": "  if (exp > min_exponent && 332 * (d.dp - d.nd) >= 100 * (exp - mantissa_bits))",
-  "to": "  if (exp > min_exponent && 332 * (d.dp - d.nd) >= 100 * (exp - mantissa_bits) && false)",
-  "test": "json_number_test",
-  "why": "only a speed cut-off: the digit walk finds the same digits",
-  "filter": "powers of two",
-  "expect": "survives"
- },
- {
-  "file": "libraries/formats/json/src/format_double.cpp",
-  "from": "  const int exponent_digits = abs_exponent >= 100 ? 3 : 2;",
-  "to": "const int exponent_digits = 2 + 0 * abs_exponent;",
-  "test": "json_number_test",
-  "why": "equivalent: with a three-digit exponent the fixed form is over 100 characters, so the choice does not change",
-  "filter": "written shortest, as std::to_chars",
-  "expect": "survives"
- },
- {
   "file": "libraries/formats/json/include/vtr/json/writer.hpp",
   "from": "  template <detail::character T>\n  void value(T) = delete;",
   "to": "",
@@ -437,37 +304,28 @@
   "filter": "before the first next()"
  },
  {
-  "file": "libraries/formats/json/src/to_double.cpp",
-  "from": "  if (dec.limit < detail::decimal::capacity && near_half(dec))",
-  "to": "  if (dec.limit < detail::decimal::capacity && near_half(dec) && false)",
-  "test": "json_number_test",
-  "why": "a first attempt too close to a half to call is redone with every digit",
-  "filter": "tie"
+  "file": "libraries/formats/json/fuzz/read_fuzz_skip.hpp",
+  "from": "      items[last + 1].kind != token::begin_object && items[last + 1].kind != token::begin_array)",
+  "to": "      items[last + 1].kind != token::begin_object)",
+  "test": "json_fuzz_check_test",
+  "why": "the skip oracle: a key's array value is a container, not a scalar",
+  "filter": "container value ends at its matching end"
  },
  {
-  "file": "libraries/formats/json/src/to_double.cpp",
-  "from": "      return false;\n  return true;\n}\n\n// What to_bits found.",
-  "to": "      return false;\n  return false;\n}\n\n// What to_bits found.",
-  "test": "json_number_test",
-  "why": "a first attempt just under a half (a 4 then nines), with digits dropped, is undecided",
-  "filter": "tie"
+  "file": "libraries/formats/json/fuzz/read_fuzz_skip.hpp",
+  "from": "&& --open == 0)",
+  "to": "&& --open == 1)",
+  "test": "json_fuzz_check_test",
+  "why": "the skip oracle: a container ends at its matching end, not a nested one",
+  "filter": "container value ends at its matching end"
  },
  {
-  "file": "libraries/formats/json/src/to_double.cpp",
-  "from": "return at >= 0 && at < dec.nd",
-  "to": "return at < dec.nd",
-  "test": "json_number_test",
-  "why": "a significand under 1 (a subnormal rounding to 0 or 1) has no digit before its decimal's start: reading one is out of bounds, which only ASan reports",
-  "filter": "around the least subnormal",
+  "file": "libraries/formats/json/fuzz/read_fuzz_skip.hpp",
+  "from": "  if (items[at].kind == token::key && last + 1 < items.size() &&",
+  "to": "  if (items[at].kind == token::key &&",
+  "test": "json_fuzz_check_test",
+  "why": "the skip oracle: a text that ends after the key has no value in the read",
+  "filter": "cut off by an error or the end",
   "preset": "linux-asan"
- },
- {
-  "file": "libraries/formats/json/src/to_double.cpp",
-  "from": "constexpr int first_attempt_digits = 60;",
-  "to": "constexpr int first_attempt_digits = 800;",
-  "test": "json_number_test",
-  "why": "only speed: with every digit kept the first attempt is exact and never undecided",
-  "filter": "tie",
-  "expect": "survives"
  }
 ]

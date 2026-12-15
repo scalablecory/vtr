@@ -20,3 +20,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   the first is too close to a half to call) and scales by up to 60 bits a pass instead
   of 27: numbers near the ends of the range read 4 to 11 times faster (8e307: 25 µs to
   2.2 µs).
+- The conversions moved to `charconv` (`vtr::charconv`): `to_integer` and `to_double`
+  check RFC 8259's grammar and call it; `format_double`, `max_double_chars` and
+  `json_number_fuzz` are `charconv`'s now. `to_integer` no longer takes the character
+  types.
+- `json_read_fuzz`'s `skip()` oracle is a header of its own (`fuzz/read_fuzz_skip.hpp`)
+  with a unit test, `json_fuzz_check_test`.

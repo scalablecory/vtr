@@ -136,8 +136,8 @@
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
-  "from": "    if (value > (limit - digit) / 10)",
-  "to": "    if (false && value > (limit - digit) / 10)",
+  "from": "  return value.has_value();",
+  "to": "  return true;",
   "test": "web_test",
   "filter": "overflows its type is 400",
   "why": "an integer capture that overflows binds a wrong value"
@@ -425,8 +425,9 @@
   "filter": "a literal's reserved character does not match its percent-encoding",
   "why": "\"/v%3B1\" takes the route \"/v;1\""
  },
- {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "                         ? static_cast<wide>(static_cast<wide>(std::numeric_limits<U>::max()) + 1)", "to": "                         ? static_cast<wide>(std::numeric_limits<U>::max())", "test": "web_bind_test", "filter": "integer capture converts", "why": "a signed type's least value is refused"},
- {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "  if (text.empty())", "to": "  if (false && text.empty())", "test": "web_bind_test", "filter": "integer capture converts", "why": "an empty capture or a lone '-' converts to 0"},
+ {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "    out = *value;", "to": "    (void)out;", "test": "web_bind_test", "filter": "integer capture converts", "why": "a converted capture is stored"},
+ {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "    std::memcpy(text + name.size() + 1, digits, n);", "to": "    std::memcpy(text + name.size() + 1, digits, n - 1);", "test": "web_fetch_test", "filter": "a port other than 80 is sent in the Host field", "why": "every digit of the port is in the Host field"},
+ {"file": "libraries/net/web/src/time_page.cpp", "from": "    put(std::string_view(digits, charconv::format_integer(value, digits, min_digits)));", "to": "    put(std::string_view(digits, charconv::format_integer(value, digits, min_digits & 1)));", "test": "web_time_page_test", "filter": "format_time writes UTC to the millisecond", "why": "the date's and time's fields are zero-padded"},
  {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "           std::same_as<std::remove_const_t<typename tb::template at<I>::traits::object>, T>) ||", "to": "           false) ||", "test": "web_bind_test", "filter": "binds_state says", "why": "a controller's member functions do not count as binding its type"},
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "      static_cast<closer*>(self)->stream->close();", "to": "      (void)self;", "test": "web_fetch_test", "filter": "a stop while the upstream says nothing", "why": "the caller's stop waits out the client's head timeout"},
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "      return fetch_status::resolver_timeout;", "to": "      return fetch_status::resolver_failure;", "test": "web_fetch_test", "filter": "the connector's outcomes", "why": "a resolver timeout is not told from a resolver failure"},

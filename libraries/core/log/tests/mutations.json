@@ -231,18 +231,18 @@
  },
  {
   "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
-  "from": "auto digits = static_cast<std::uint64_t>(m + 0.5);",
-  "to": "auto digits = static_cast<std::uint64_t>(m);",
+  "from": "  if (value > __DBL_MAX__ || value < -__DBL_MAX__) {",
+  "to": "  if (value > __DBL_MAX__) {",
   "test": "log_text_test",
-  "why": "the sixth digit is rounded, not truncated",
+  "why": "a negative infinity is -inf (charconv's shortest form takes only finite values)",
   "filter": "reals print as"
  },
  {
   "file": "libraries/core/log/include/vtr/log/detail/text_impl.hpp",
-  "from": "  if (lead >= -4 && lead < 6) {",
-  "to": "  if (lead >= -5 && lead < 6) {",
+  "from": "  out.write(std::string_view(text, charconv::format_double(value, text)));",
+  "to": "  out.write(std::string_view(text, charconv::format_double(value, text) - 1));",
   "test": "log_text_test",
-  "why": "below 1e-4 is the exponent form",
+  "why": "the whole of the shortest text is written",
   "filter": "reals print as"
  },
  {

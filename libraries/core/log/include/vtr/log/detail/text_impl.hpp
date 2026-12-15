@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vtr/charconv/floating.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/log/record.hpp>
 #include <vtr/log/text.hpp>
@@ -93,73 +94,17 @@ void write_escaped(O& out, std::string_view s) noexcept {
 }
 
 template <text_out O>
-void write_real(O& out, double v) noexcept {
-  if (v != v) {
+void write_real(O& out, double value) noexcept {
+  if (value != value) {
     out.write("nan");
     return;
   }
-  if (v < 0 || (v == 0 && __builtin_signbit(v))) {
-    out.write("-");
-    v = -v;
-  }
-  if (v > __DBL_MAX__) {
-    out.write("inf");
+  if (value > __DBL_MAX__ || value < -__DBL_MAX__) {
+    out.write(value < 0 ? "-inf" : "inf");
     return;
   }
-  if (v == 0) {
-    out.write("0");
-    return;
-  }
-  // Scale into [1e5, 1e6): six significant digits, times 10^exp.
-  int exp = 0;
-  double m = v;
-  while (m >= 1e6) {
-    m /= 10;
-    ++exp;
-  }
-  while (m < 1e5) {
-    m *= 10;
-    --exp;
-  }
-  auto digits = static_cast<std::uint64_t>(m + 0.5);
-  if (digits == 1000000) {
-    digits = 100000;
-    ++exp;
-  }
-  const int lead = exp + 5; // the decimal exponent of the first digit
-  char d[6];
-  for (int k = 5; k >= 0; --k) {
-    d[k] = static_cast<char>('0' + digits % 10);
-    digits /= 10;
-  }
-  int last = 5; // the last digit kept: trailing zeros go
-  while (last > 0 && d[last] == '0')
-    --last;
-  if (lead >= -4 && lead < 6) {
-    if (lead < 0) {
-      out.write("0.");
-      for (int k = -1; k > lead; --k)
-        out.write("0");
-      out.write(std::string_view(d, static_cast<std::size_t>(last + 1)));
-      return;
-    }
-    out.write(std::string_view(d, static_cast<std::size_t>(lead + 1)));
-    if (last > lead) {
-      out.write(".");
-      out.write(std::string_view(d + lead + 1, static_cast<std::size_t>(last - lead)));
-    }
-    return;
-  }
-  out.write(std::string_view(d, 1));
-  if (last > 0) {
-    out.write(".");
-    out.write(std::string_view(d + 1, static_cast<std::size_t>(last)));
-  }
-  out.write(lead < 0 ? "e-" : "e+");
-  const int mag = lead < 0 ? -lead : lead;
-  if (mag < 10)
-    out.write("0");
-  write_unsigned(out, static_cast<std::uint64_t>(mag));
+  char text[charconv::max_double_chars];
+  out.write(std::string_view(text, charconv::format_double(value, text)));
 }
 
 template <text_out O>

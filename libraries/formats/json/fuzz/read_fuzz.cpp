@@ -9,6 +9,7 @@
 // - a text read through to the end, written again token by token by the writer, reads
 //   back to the same tokens, strings and numbers.
 // Nothing here throws: the reader, conversions and writer return values.
+#include "read_fuzz_skip.hpp"
 #include <bit>
 #include <cerrno>
 #include <cstdint>
@@ -24,6 +25,7 @@
 #include <vtr/json/writer.hpp>
 
 using namespace vtr::json;
+using vtr::json::fuzz::item;
 
 namespace {
 
@@ -31,13 +33,6 @@ void check(bool ok) {
   if (!ok)
     __builtin_trap();
 }
-
-// One token as a comparable record: its kind and decoded string or number value.
-struct item {
-  token kind;
-  std::string text;
-  bool operator==(const item&) const = default;
-};
 
 bool well_formed(std::string_view s) {
   const auto* p = reinterpret_cast<const unsigned char*>(s.data());
@@ -118,22 +113,7 @@ std::vector<item> read_items(std::string_view text, bool& ended) {
 // item): the token it returns, the depth after it, and the token after that.
 template <class Reader>
 void check_skip(std::string_view text, const std::vector<item>& items, bool ended, std::size_t at) {
-  // Where the skipped value ends in `items`: a key's scalar value, or the matching end.
-  std::size_t last = at;
-  if (items[at].kind == token::key && last + 1 < items.size() &&
-      items[last + 1].kind != token::begin_object && items[last + 1].kind != token::begin_array)
-    ++last;
-  else {
-    if (items[at].kind == token::key)
-      ++last; // the value's begin, or past the items when the text ends after the key
-    for (std::size_t open = 0; last < items.size(); ++last) {
-      const token kind = items[last].kind;
-      if (kind == token::begin_object || kind == token::begin_array)
-        ++open;
-      else if ((kind == token::end_object || kind == token::end_array) && --open == 0)
-        break;
-    }
-  }
+  const std::size_t last = vtr::json::fuzz::skip_end(items, at);
   Reader r(text);
   for (std::size_t i = 0; i <= at; ++i)
     check(r.next() == items[i].kind);

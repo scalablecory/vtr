@@ -34,41 +34,55 @@ are the first application that uses phase 12's storage.
   - [ ] JSONTestSuite's files run as they are, from a checkout outside the tree, with
         the results compared with `json_conformance_test`'s cases (the tests here are
         written from the files' names).
-  - [ ] A double near the ends of the range or subnormal takes up to 4.4 µs to read
-        (about 0.9 µs a byte, "8e294") and 21 to 31 µs to write (README, "Known
-        hazards"): a faster path (Eisel-Lemire before the decimal, Ryu-style shortest
-        digits) if a peer's body of such numbers matters.
 - [ ] `charconv` (the owner, 2026-12-15): number to and from text as one generic,
       freestanding library, libraries/core/charconv (`vtr::charconv`), so no component
       writes its own. The hosted `std::to_chars`/`std::from_chars` for floating point are
       not in an image, which is why `json` carries its own.
-  - [ ] The move, after the JSR fixes land: `json`'s `to_integer`, `to_double`,
+  - [x] The move, after the JSR fixes land: `json`'s `to_integer`, `to_double`,
         `format_double` and the big decimal (`detail/decimal.hpp`, `src/to_double.cpp`,
         `src/format_double.cpp`) with their tests, fuzz target, benchmark cases, mutation
-        entries and the open speed item above, as a pure move in its own commit. `json`
+        entries and the open speed item below, as a pure move in its own commit. `json`
         keeps only its number grammar (no leading zeros, no `+`, no `inf`, `nan` or hex)
         and calls `charconv` for the value.
-  - [ ] The API: integers of every width to and from decimal text (range errors as
+  - [ ] A double near the ends of the range or subnormal takes up to 4.4 µs to read
+        (about 0.9 µs a byte, "8e294") and 21 to 31 µs to write (`charconv`'s README,
+        "Known hazards"): a faster path (Eisel-Lemire before the decimal, Ryu-style
+        shortest digits) if a peer's body of such numbers matters.
+  - [x] The API: integers of every width to and from decimal text (range errors as
         values); text to double, correctly rounded; double to its shortest round-trip
         text; double to fixed precision (a given number of fraction digits, correctly
         rounded) for the log and status pages. Each in its own object file, so an
         integer-only program links no floating-point code (a footprint gate checks it).
-  - [ ] Its README, benchmark against `std::to_chars`/`std::from_chars` (hosted), the
-        `new-library` gates, and an adversarial review in a fresh session.
-  - [ ] Tests the json fixes left (self-review 2026-12-15): one that fails when
+  - [x] Its README, benchmark against `std::to_chars`/`std::from_chars` (hosted), the
+        `new-library` gates.
+    - [ ] The benchmark's absolute numbers on a quiet machine: the README's were taken
+          at a 1-minute load of 1.98 to 6.50 (`--max-load 2.0`) and are labelled so.
+  - [ ] An adversarial review of `charconv` in a fresh session.
+  - [x] Tests the json fixes left (self-review 2026-12-15): one that fails when
         `to_double`'s `half_window` margin is too small (texts whose dropped digits sit
         just inside it), and a unit test of `json_read_fuzz`'s skip checker.
   - [ ] The callers moved onto it, one component per commit, each under its own tests
         and footprint gates, with `footprint.py diff --symbols` on the images that link it:
-    - [ ] `log`'s `write_real` first: it scales by repeated division (inexact, and up to
+    - [x] `log`'s `write_real` first: it scales by repeated division (inexact, and up to
           about 300 iterations for a large value); it becomes the shortest or fixed form.
-    - [ ] The hand-written integer conversions (`'0' +`, `- '0'`, `% 10` loops) in
-          `http` (head, parser, prepared fields), `http2`, `mdns`, `web` (`time_page`,
-          the fetcher, `bind`'s `parse_integer`), `x509` (DER time), `fat`, `nmea`,
-          `hatproto`, `stability`, `log`, web-host's event log, and the UEFI and aarch64
-          demos and entries: found with `git grep` for those patterns; each kept only
-          where a protocol's grammar needs it (fixed-width fields), with the reason in a
-          comment.
+    - [ ] The hand-written integer conversions (`'0' +`, `- '0'`, `% 10` loops): found
+          with `git grep` for those patterns; each kept only where a protocol's grammar
+          needs it (fixed-width fields), with the reason in a comment.
+      - [x] `web`: `time_page`'s integers, the fetcher's Host port, `bind`'s
+            `parse_integer`.
+      - [x] `http`: the parser's Content-Length and Host port (`parse_decimal`), the
+            clients' request Content-Length (`detail/request_head.hpp`).
+      - [ ] `http`'s server head (`detail/server_response.hpp`'s `put_num`,
+            `server.hpp`'s length digits) and the fixed-width fields (`parser.hpp`'s
+            date digits, `prepared.hpp`'s status, the parser's version and status
+            digits: a comment each).
+      - [ ] `http2` (its server too), `mdns` (the rename suffix in
+            `detail/responder_impl.hpp`), `x509` (DER time), `fat` (`name.hpp`'s
+            `with_tail`), `nmea`, `hatproto` (`text.hpp`'s `uint`), `stability`
+            (`telemetry.hpp`), `log`'s `write_unsigned`, web-host's event log, and the
+            UEFI and aarch64 demos and entries.
+      - [ ] `web`'s status page writes its fixed decimals (`writer::fixed`, half away
+            from zero from a scaled double) with `charconv::format_fixed`.
 - [ ] `web`: the high-level framework (routing, middleware, service lifecycle). Each of
       these is a separate target (GAP-10). The design is `research/web-minimal-api.md`.
       The acceptance example is the owner's (2026-12-13): a one-screen REST hello world

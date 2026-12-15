@@ -26,7 +26,8 @@ struct fixture {
   [[nodiscard]] std::string_view text() const { return out.out().view(); }
 };
 
-// Whether `f` panics (it runs in a child process, which must not return).
+// Whether `f` panics (it runs in a child process, which must not return). Mirrored in
+// `libraries/core/charconv/tests/charconv_format_test.cpp`: change both.
 template <class F>
 bool panics(F f) {
   const pid_t pid = fork();

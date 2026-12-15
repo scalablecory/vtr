@@ -2,6 +2,7 @@
 #include <vtr/web/time_page.hpp>
 
 #include <cstdint>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/io/address.hpp>
 
@@ -25,17 +26,11 @@ public:
     else
       full_ = true;
   }
-  void unsigned_number(std::uint64_t value, unsigned min_digits = 1) noexcept {
-    char digits[20];
-    unsigned n = 0;
-    do {
-      digits[n++] = static_cast<char>('0' + value % 10);
-      value /= 10;
-    } while (value != 0);
-    for (; n < min_digits; ++n)
-      digits[n] = '0';
-    while (n > 0)
-      put(digits[--n]);
+  // `min_digits` is at most `charconv::max_integer_chars<std::uint64_t>`. Out of line:
+  // inlined at each of the page's thirty calls, the conversion cost 15 KB of image.
+  [[gnu::noinline]] void unsigned_number(std::uint64_t value, unsigned min_digits = 1) noexcept {
+    char digits[charconv::max_integer_chars<std::uint64_t>];
+    put(std::string_view(digits, charconv::format_integer(value, digits, min_digits)));
   }
   void signed_number(std::int64_t value) noexcept {
     if (value < 0)
