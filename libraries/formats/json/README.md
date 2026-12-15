@@ -82,7 +82,8 @@ the writer takes the response lease's payload as a `buffer_sink`; `failure()` is
 - `include/vtr/json/detail/utf8.hpp`: UTF-8 well-formedness and encoding.
 - `include/vtr/json/detail/decimal.hpp`, `src/decimal.cpp`: the exact decimal (800
   digits) both double conversions use; not part of the API.
-- `src/to_double.cpp`: reading a double: the short path and the exact one.
+- `src/to_double.cpp`: reading a double: the short path, the first attempt at 60 digits,
+  and the exact one when the first is too close to a half to call.
 - `src/format_double.cpp`: writing a double: whole numbers, shortest digits, layout.
 - `src/pointer.cpp`: `format_pointer`.
 

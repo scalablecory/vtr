@@ -105,7 +105,12 @@ tautological-compare warnings.
 
 A parser's tests read some inputs as views into longer buffers, or as exact-size heap
 copies under ASan: a NUL-terminated literal hides a read past the end (json, 2026-12-15:
-three such mutants survived).
+three such mutants survived). A suite's one read helper can do the copy for every case
+(`read_through` in `libraries/formats/json/tests/json_conformance_test.cpp`: the text
+and each decoding buffer `new char[size]`, never a `std::string`, whose NUL and spare
+capacity ASan does not flag); a view into a longer buffer goes in a case of its own,
+whose next bytes would complete what the view cuts off (`json_reader_test`'s "cut off
+by the end of the text").
 
 The Edit and Write tools decode a valid `\uXXXX` you type into the character it names,
 even inside a C++ raw string, so a test meant to feed an escape feeds raw UTF-8 and still
