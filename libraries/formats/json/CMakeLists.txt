@@ -15,3 +15,20 @@ vtr_fuzz(NAME json_read_fuzz SOURCES fuzz/read_fuzz.cpp DEPS json
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/read_corpus)
 vtr_benchmark(NAME json_bench SOURCES benchmarks/json_bench.cpp DEPS json)
 vtr_example(NAME json_example SOURCES examples/json_example.cpp DEPS json RUN FOOTPRINT json)
+# A description with a name the writer cannot write as is, or a name twice, does not
+# compile (decision 0110 item 2); case 0 does.
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+  set(json_fields_refused_expect "compiles" "printable ASCII" "two members with one name")
+  foreach(n 0 1 2)
+    add_test(NAME json_fields_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} -I${VTR_ROOT}/libraries/formats/json/include
+      -I${VTR_ROOT}/libraries/core/core/include -I${VTR_ROOT}/libraries/core/charconv/include
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/json_fields_refused.cpp)
+    set_tests_properties(json_fields_refused_${n} PROPERTIES
+      LABELS "build-target:json_fields_test" TIMEOUT 60)
+    if(NOT n EQUAL 0)
+      list(GET json_fields_refused_expect ${n} expect)
+      set_tests_properties(json_fields_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
+    endif()
+  endforeach()
+endif()

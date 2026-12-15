@@ -21,9 +21,9 @@ using namespace std::literals;
 namespace {
 
 struct point {
-  std::int32_t x = 0;
-  std::int32_t y = 0;
-  static constexpr auto json = json::fields("x", &point::x, "y", &point::y);
+  std::int32_t across = 0;
+  std::int32_t down = 0;
+  static constexpr auto json = json::fields("x", &point::across, "y", &point::down);
   friend bool operator==(const point&, const point&) = default;
 };
 
@@ -56,9 +56,9 @@ constexpr auto json_fields(json::type_t<legacy>) { return json::fields("code", &
 
 // Names that need RFC 6901's escapes in a pointer.
 struct odd_names {
-  std::int32_t a = 0;
-  std::int32_t b = 0;
-  static constexpr auto json = json::fields("a/b", &odd_names::a, "c~d", &odd_names::b);
+  std::int32_t slash = 0;
+  std::int32_t tilde = 0;
+  static constexpr auto json = json::fields("a/b", &odd_names::slash, "c~d", &odd_names::tilde);
 };
 
 struct writes_spans {
@@ -93,7 +93,8 @@ struct read_out {
 };
 template <class T>
 read_out<T> read_copy(std::string_view text, store& s) {
-  read_out<T> out{json::read_result<T>{T{}}, std::make_unique<char[]>(text.empty() ? 1 : text.size())};
+  read_out<T> out{json::read_result<T>{T{}},
+                  std::make_unique<char[]>(text.empty() ? 1 : text.size())};
   std::memcpy(out.copy.get(), text.data(), text.size());
   out.result = json::read<T>(std::string_view(out.copy.get(), text.size()), s);
   return out;
@@ -143,6 +144,18 @@ TEST_CASE("json fields: the description is checked and found by member or by fun
   static_assert(decltype(strict::json)::refuses_unknown && !decltype(point::json)::refuses_unknown);
 }
 
+TEST_CASE("json fields: a name is plain printable ASCII, nothing to escape") {
+  using json::detail::plain_name;
+  CHECK(plain_name("id"));
+  CHECK(plain_name(" ~/{}"));
+  CHECK(!plain_name(""));
+  CHECK(!plain_name("a\"b"));
+  CHECK(!plain_name("a\x5c\x5c"));
+  CHECK(!plain_name("tab\t"));
+  CHECK(!plain_name("\x7f"));
+  CHECK(!plain_name("caf\xc3\xa9"));
+}
+
 TEST_CASE("json fields: a whole described type reads, nested types and arrays included") {
   store s(64);
   const auto r = read_copy<shape>(whole, s);
@@ -174,9 +187,9 @@ TEST_CASE("json fields: written and read back, the same value and the same text"
 
 namespace {
 struct numbers {
-  double d = 0;
-  std::int64_t i = 0;
-  static constexpr auto json = json::fields("d", &numbers::d, "i", &numbers::i);
+  double real = 0;
+  std::int64_t whole = 0;
+  static constexpr auto json = json::fields("d", &numbers::real, "i", &numbers::whole);
 };
 } // namespace
 
@@ -190,8 +203,8 @@ TEST_CASE("json fields: doubles and 64-bit integers survive a round trip") {
       const std::string text = written(numbers{d, i});
       const auto back = read_copy<numbers>(text, s);
       REQUIRE(back.result.has_value());
-      CHECK_EQ(back.result->d, d);
-      CHECK_EQ(back.result->i, i);
+      CHECK_EQ(back.result->real, d);
+      CHECK_EQ(back.result->whole, i);
     }
 }
 
@@ -215,7 +228,7 @@ TEST_CASE("json fields: a member name with escapes matches its member") {
   store s(8);
   const auto r = read_copy<point>("{\"\x5cu0078\":7,\"y\":1}", s);
   REQUIRE(r.result.has_value());
-  CHECK_EQ(r.result->x, 7);
+  CHECK_EQ(r.result->across, 7);
 }
 
 TEST_CASE("json fields: optionals are omitted when empty and read as empty from null") {

@@ -46,6 +46,7 @@ and 15.5.14/15.5.16 (413, 415).
 
 Untrusted input: request bodies from any client; fuzzed by `web_json_fuzz`.
 Footprint gate: `web-json_footprint`.
+Compliance matrices (`research/protocols/compliance/`): `rfc9457.md`, `rfc8259.md`.
 
 ## Files
 

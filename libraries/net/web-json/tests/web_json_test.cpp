@@ -35,9 +35,8 @@ struct order {
   std::uint8_t count = 0;
   std::string_view note;
   json::bounded<item, 2> lines;
-  static constexpr auto json =
-      json::fields("count", &order::count, "note", &order::note, "lines", &order::lines,
-                   json::refuse_unknown);
+  static constexpr auto json = json::fields("count", &order::count, "note", &order::note, "lines",
+                                            &order::lines, json::refuse_unknown);
 };
 
 struct store {
@@ -94,10 +93,10 @@ struct measure {
 };
 measure not_finite() { return {std::numeric_limits<double>::quiet_NaN()}; }
 
-using api = web::routes<web::get<"/items/{id}", find>, web::get<"/items", list>,
-                        web::post<"/items", add>, web::put<"/items/{id}", replace>,
-                        web::post<"/orders", take_order>, web::get<"/huge", too_big>,
-                        web::get<"/nan", not_finite>>;
+using api =
+    web::routes<web::get<"/items/{id}", find>, web::get<"/items", list>, web::post<"/items", add>,
+                web::put<"/items/{id}", replace>, web::post<"/orders", take_order>,
+                web::get<"/huge", too_big>, web::get<"/nan", not_finite>>;
 
 struct answer {
   std::uint16_t status = 0;
@@ -207,9 +206,9 @@ TEST_CASE("web json: a body by const reference on PUT, beside a capture") {
 
 TEST_CASE("web json: escapes and surrogate pairs decode into the arena") {
   fixture f;
-  const answer a = f.send(
-      "POST", "/orders",
-      "{\"count\":2,\"note\":\"a\x5cud83d\x5cude00\x5cn\",\"lines\":[{\"name\":\"x\"},{\"name\":\"y\"}]}");
+  const answer a = f.send("POST", "/orders",
+                          "{\"count\":2,\"note\":\"a\x5cud83d\x5cude00\x5cn\",\"lines\":[{\"name\":"
+                          "\"x\"},{\"name\":\"y\"}]}");
   CHECK_EQ(a.status, 200);
   CHECK_EQ(a.body, "two");
   CHECK_EQ(f.db.last_note.view(), "a\xf0\x9f\x98\x80\n"sv);
@@ -325,6 +324,7 @@ TEST_CASE("web json: the media type check reads type, subtype and charset") {
   CHECK(!is_json_media_type(""));
   CHECK(!is_json_media_type("json"));
   CHECK(!is_json_media_type("/json"));
+  CHECK(!is_json_media_type("/a+json"));
   CHECK(!is_json_media_type("application/json; charset=utf-16"));
   CHECK(!is_json_media_type("text/json"));
   CHECK(!is_json_media_type("application/+json"));

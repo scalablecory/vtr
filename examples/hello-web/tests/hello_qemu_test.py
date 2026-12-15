@@ -256,7 +256,7 @@ def check_fail(addr, error_page):
                     return 'GET %s: the page lacks %r:\n%s' % (path, part, body)
         elif body:
             return 'GET %s: a body %r without the error page' % (path, body[:200])
-        if after != (200, 'boot'):
+        if after != (200, '{"id":0,"name":"boot"}'):
             return 'GET /items/0 after %s on its connection: %r' % (path, after)
         if get(addr, '/')[0] != 200:
             return 'GET / on a new connection after %s: not 200' % path
