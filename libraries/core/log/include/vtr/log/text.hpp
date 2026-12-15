@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/log/record.hpp>
 
@@ -65,13 +66,8 @@ private:
 // Writes `value` in decimal.
 template <text_out O>
 void write_unsigned(O& out, std::uint64_t value) noexcept {
-  char digits[20];
-  std::size_t n = 0;
-  do {
-    digits[sizeof(digits) - 1 - n++] = static_cast<char>('0' + value % 10);
-    value /= 10;
-  } while (value != 0);
-  out.write(std::string_view(digits + sizeof(digits) - n, n));
+  char digits[charconv::max_integer_chars<std::uint64_t>];
+  out.write(std::string_view(digits, charconv::format_integer(value, digits)));
 }
 
 template <text_out O>

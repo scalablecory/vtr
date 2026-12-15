@@ -7,6 +7,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A real field prints as the shortest text that reads back to the same double
   (`charconv::format_double`, as `std::to_chars` writes it), replacing six significant
   digits scaled by repeated division in double. `log` depends on `charconv`.
+- `write_unsigned` (and so every integer field) writes with `charconv::format_integer`.
 - Escaping writes a backslash as `\x5c`, so it is reversible. Drops with no record after
   them are reported once the drain finds every ring empty: a record carries its ring's
   drop total (`record::drops`, replacing `dropped_before`), and the ring counts what the

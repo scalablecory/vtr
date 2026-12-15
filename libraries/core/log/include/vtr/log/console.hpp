@@ -46,7 +46,8 @@ constexpr std::uint8_t level_color(level lvl) noexcept {
   return colors[static_cast<std::uint8_t>(lvl) % 5];
 }
 
-// `value`'s last `count` (at most 3) decimal digits, zero-padded.
+// `value`'s last `count` (at most 3) decimal digits, zero-padded: the fixed-width parts of
+// a time, written in place.
 template <text_out O>
 void write_digits(O& out, std::uint64_t value, std::size_t count) noexcept {
   char digits[3];
