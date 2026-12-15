@@ -24,7 +24,7 @@ status changed (one short sentence; the detail goes in a line of `plan/history.m
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-14. What changed is in [plan/history.md](plan/history.md).
+Last updated: 2026-12-15. What changed is in [plan/history.md](plan/history.md).
 
 ## Status
 
@@ -52,7 +52,7 @@ Last updated: 2026-12-14. What changed is in [plan/history.md](plan/history.md).
 | [12d](plan/phase-12d-application-libraries.md) | Application libraries: `compress`, `json`, `web` | Host | In progress (split from 12, 2026-12-13): `uri`, the routing core, coroutine handlers, the host compositions with `vtr_app` and the run command landed and reviewed |
 | [12e](plan/phase-12e-transactional-store.md) | A transactional store: files, ordered collections and embedding collections in one optimistic transaction | Host, QEMU | Not started (added 2026-12-13; the design is decided in [design/txstore.md](design/txstore.md), the decision record is its first item) |
 | [12f](plan/phase-12f-proxies.md) | Proxies: one connection factory concept for direct, SOCKS5 and HTTP CONNECT connects (each a stream), proxy servers, and the `http` client on the factory | Host, QEMU | Started (added 2026-12-14, the owner): decision 0106 drafted and the owner's answers recorded |
-| [12g](plan/phase-12g-showcase.md) | The hello-web showcase: one example with every HTTP version, NTP time, JSON in and out, IPv6 and mDNS, a self-signed certificate, the event log on the console and display, and the error page with async frames (M5; first in the order) | Host, QEMU | Not started (added 2026-12-14, the owner; its items moved from 12d) |
+| [12g](plan/phase-12g-showcase.md) | The hello-web showcase: one example with every HTTP version, NTP time, JSON in and out, IPv6 and mDNS, a self-signed certificate, the event log on the console and display, and the error page with async frames (M5; first in the order) | Host, QEMU | In progress: the font, the `log` library, the text grid and the UEFI display (x86-64, AArch64) landed; next the display sink, NTP pools and the `/ntp` page (added 2026-12-14, the owner) |
 | [13](plan/phase-13-precision-time.md) | Precision time: a multi-source NTP client that converges like chrony or better, NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | In progress: the full NTP client and oscillator statistics landed |
 | [13b](plan/done/phase-13b-emulated-devices.md) | Boards on emulation: the boot path, the devices the compositions use (USB, SD, GEM, Intel NICs) and the M1 app on QEMU `raspi3b`, `xlnx-zcu102` and `q35` (**M5**, with 13f) | Host, QEMU | Items complete (2026-12-13): the M1 app on raspi3b (Pi 3B, Zero 2 W, the 3B's LAN9514 build), xlnx-zcu102's GEM and q35's e1000e and igb, each with its twin and footprint gate; gaps moved to 13f and 15. Done (closed 2026-12-14, the owner: its last-line and review conditions are M5's own) |
 | [13h](plan/phase-13h-workability.md) | Agent workability: the agent-workability review's findings (AW-1 to AW-44) as work, in waves that fan out across agents: true documents, the instructions restructured, checks and ratchets, structural code work, measuring (part of M5, like every phase but 14 and 15; its correctness questions first) | Host | In progress (added 2026-12-13, the owner): waves A to C, the header splits (storage, drivers, network protocols), five tool batches and `tools/plan.py` landed; its standing tool requests and splits moved to `plan/tools.md` and `plan/upkeep.md` (2026-12-14) |
@@ -108,7 +108,7 @@ row over ticked items is marked here.
   - The direct factories on the concept:
   - SOCKS5 client as a factory over an inner factory (RFC 1928; username and...
   - SOCKS4 and SOCKS4a clients and servers (the owner, 2026-12-14; decision 0106...
-- [12g](plan/phase-12g-showcase.md): 10 open, 27 open sub-items, 6 ticked (the first 3 of 10 below); the status row says "Not started"
+- [12g](plan/phase-12g-showcase.md): 10 open, 27 open sub-items, 6 ticked (the first 3 of 10 below)
   - hello-web, the full demo (the owner, 2026-12-14): (27 open sub-items)
   - (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
   - (c) names in an image (decision 0107 item 10; 13j's T9):
