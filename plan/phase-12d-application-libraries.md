@@ -43,7 +43,6 @@ are the first application that uses phase 12's storage.
     `uri_footprint`, `tests/mutations.json`.
     - [ ] A compliance matrix for RFC 3986 (`research/protocols/standards.md` says "no
       matrix yet").
-    - [ ] The benchmark's numbers on a quiet machine (the README has none).
     - [ ] `http`'s own request-target checks (`check_target` and `valid_host` in
       `libraries/net/http/src/parser.cpp`) duplicate `uri::parse_target`; switching
       them adds an `http` to `uri` dependency and moves a hot path, so it waits for a
@@ -167,8 +166,6 @@ are the first application that uses phase 12's storage.
     - [x] WEB-8: no test kills `find_unquoted`'s quoted-pair skip or
       `host_without_port`'s IP-literal branch (`web_predicates_test`). Fixed: a case
       for each, with their mutations in `tests/mutations.json`.
-    - [ ] The benchmark on a quiet machine: the lock refused every attempt (load 8 to
-      12), so the README's times are provisional.
     - [ ] The generated dispatcher is not yet equivalent to the hand-written one in
       `web_bench`: 1.25 times its time on both compilers (provisional, load 9), 1.16
       times its instructions, and 1.9 (Clang) to 2.8 (GCC) times its code. The README

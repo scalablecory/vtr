@@ -16,8 +16,8 @@
         server calls the buffered HTTP/1.1 handler type; simulated twin
         (`http2_adapter_test`); `http2_hello` on io_uring passes h2spec 2.6.0 (146/146)
         and curl `--http2-prior-knowledge` (`http2_interop`); fuzz targets
-        `http2_connection_fuzz`, `http2_hpack_fuzz`; a benchmark.
-        - [ ] The benchmark's first numbers (not yet measured).
+        `http2_connection_fuzz`, `http2_hpack_fuzz`; a benchmark. (Its first numbers
+        moved to 13k's "Measurements that need no board", 2026-12-14.)
   - [x] HTTP/2 over TLS: ALPN "h2" from the TLS library, then h2spec over TLS.
         (2026-12-12) `examples/https` builds `https_h2`: the server offers "h2" and
         "http/1.1" and serves an "h2" connection with `http2::serve_connection`
@@ -381,8 +381,7 @@ Adopted from the note, with what the code changes about it:
       the vtr server.
 - [ ] **Benchmark.** `http_pipeline_bench` (sequential; pipelined with one and with
       eight coroutines; sends per request checked) and `http_bench` (server sends per
-      eight pipelined responses) landed; open:
-      - [ ] numbers: not yet measured (the machine was shared with other builds);
+      eight pipelined responses) landed (their numbers moved to 13k, 2026-12-14); open:
       - [ ] contention, mixed streaming, bytes copied, executor hops and latency
             percentiles are not yet benchmarked; a single-buffer configuration needs a
             build option the client does not have (it always has two).

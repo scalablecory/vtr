@@ -90,9 +90,6 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
       pass (the image's on its interrupt), DMA through `host_dma` (no cache maintenance,
       no dma-ranges window), the power domain, tree and frame-allocator counters not
       modelled; the SD twin does not cover the GPIO routing or interrupt binding.
-- [ ] Benchmark numbers for `sd`, `sdhci` and `lan95xx` on a quiet machine (not
-      recorded: the load was 28 to 37 when they landed; the READMEs say "to be recorded
-      on a quiet machine").
 
 ## BCM2837 on QEMU `raspi3b`
 
@@ -353,7 +350,6 @@ RP1's peripheral specification is public, so its blocks get models.
       - [ ] `platform::pci_dma` offering RP1's translating, non-coherent DMA domain, for
             RP1's own DMA and USB to reach host memory; the BCM2712 MIP as the lines is
             13k item 15.
-      - [ ] Benchmark numbers on a quiet machine.
       - [ ] The adversarial review.
 - [x] RP1 GPIO, pin mux and pads.
 
@@ -371,7 +367,6 @@ RP1's peripheral specification is public, so its blocks get models.
       - [ ] GPIO banks 1 and 2: "reserved for internal use" (3.1), not driven.
       - [ ] Filtered and debounced interrupts (F_M counts IO_BANK0 ticks: needs the TICKS
             block, 3.8).
-      - [ ] Benchmark numbers on a quiet machine.
       - [ ] The adversarial review.
       - [ ] A `level_input` concept in decision 0088 (a one-shot wait for a level, its
             interrupt on only while waiting), taken from `rp1::gpio_bank::pin::wait_level`
@@ -410,7 +405,6 @@ RP1's peripheral specification is public, so its blocks get models.
             select. SSTE goes on the "To verify on hardware" list (the self-review).
       - [ ] `rp1::spi_block` refuses a `native_selects` count above the instance's rather
             than capping it.
-      - [ ] Benchmark numbers on a quiet machine.
       - [ ] The adversarial review.
 - [x] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.
 
@@ -437,7 +431,6 @@ RP1's peripheral specification is public, so its blocks get models.
       - [ ] The ADC's RROBIN and DMA, and the temperature sensor's calibration.
       - [ ] I²S DMA; the left-justified, right-justified and DSP formats; channels 1 to 3
             (TDM over more data lines); WLEN 12 and 20; SCLKG clock gating.
-      - [ ] Benchmark numbers on a quiet machine (rp1, adc, designware).
       - [ ] The adversarial review.
 - [x] RP1 DMA controller.
 
@@ -470,7 +463,6 @@ RP1's peripheral specification is public, so its blocks get models.
             `libraries/platform` beside `machine::dma_domain`, and a `dma_queue<Engine,
             Clock, Depth>` holding the lease queue, time bound, completion and quarantine;
             `bcm2835::dma` gains the quarantine it lacks.
-      - [ ] Benchmark numbers (a copy and an SPI transfer over DMA) on a quiet machine.
       - [ ] The adversarial review.
 
 ## RP2350

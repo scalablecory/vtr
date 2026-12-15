@@ -75,6 +75,44 @@ the `measure` skill, not their phase's code.
 - From phase 12, the storage review's FAT append fix:
   - [ ] The benchmark's numbers (not recorded: the machine was loaded).
 
+Moved on 2026-12-14 from the open phases (the owner;
+`plan/reviews/2026-12-14-plan-reorganization.md`, change 6), each under a line naming
+its old parent:
+
+- From phase 11, `http2`'s "Server and client adapters, cleartext prior knowledge":
+  - [ ] The benchmark's first numbers (not yet measured).
+- From phase 11, "**Benchmark.** `http_pipeline_bench`":
+  - [ ] numbers: not yet measured (the machine was shared with other builds);
+- From phase 13h, "The header collection comes from an arena" (`http`):
+  - [ ] The parse cost before and after is not measured: the
+        machine's load stayed at 9 to 10 (another session's builds)
+        and `tools/perf/lock.py` did not get a quiet machine in 15
+        minutes. Compare `http_bench --filter "parse a"` on
+        linux-clang at the commit before the arena and after it,
+        and record both in the http README's Benchmarks.
+- From phase 13h, "Caller-specified arenas, the owner's direction" (`http`):
+  - [ ] Parse cost before and after not measured: the load
+        was 13 to 21 throughout (`tools/perf/lock.py status`).
+- From phase 12d, `uri` ("URI parsing and normalization as a public API"):
+  - [ ] The benchmark's numbers on a quiet machine (the README has none).
+- From phase 12d, `web`'s routing core:
+  - [ ] The benchmark on a quiet machine: the lock refused every attempt (load 8 to
+    12), so the README's times are provisional.
+- From phase 13f, `sd`, `sdhci` and `lan95xx`:
+  - [ ] Benchmark numbers for `sd`, `sdhci` and `lan95xx` on a quiet machine (not
+    recorded: the load was 28 to 37 when they landed; the READMEs say "to be recorded
+    on a quiet machine").
+- From phase 13f, "RP1 endpoint layer, against a simulated RP1 on the simulated PCIe bus":
+  - [ ] Benchmark numbers on a quiet machine.
+- From phase 13f, "RP1 GPIO, pin mux and pads.":
+  - [ ] Benchmark numbers on a quiet machine.
+- From phase 13f, "RP1 DesignWare SSI (SPI) and DesignWare I²C.":
+  - [ ] Benchmark numbers on a quiet machine.
+- From phase 13f, "RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.":
+  - [ ] Benchmark numbers on a quiet machine (rp1, adc, designware).
+- From phase 13f, "RP1 DMA controller.":
+  - [ ] Benchmark numbers (a copy and an SPI transfer over DMA) on a quiet machine.
+
 ## Every board
 
 - Items 5 (PL011 DMA) and 6 (precision-time hardware drivers) moved to 13f on

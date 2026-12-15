@@ -195,12 +195,6 @@ Each wave's workers branch from main after the previous wave's merges.
                         the head, pipelined reads to the buffer's end, a chunked body past
                         the reserve, the pipelined client) and a client case; mutations in
                         `libraries/net/http/tests/mutations.json` and http2's, killed.
-                        - [ ] The parse cost before and after is not measured: the
-                              machine's load stayed at 9 to 10 (another session's builds)
-                              and `tools/perf/lock.py` did not get a quiet machine in 15
-                              minutes. Compare `http_bench --filter "parse a"` on
-                              linux-clang at the commit before the arena and after it,
-                              and record both in the http README's Benchmarks.
                         - [ ] The adapter's trailer path (`head.trailer_fields`) has no
                               test: `http2::client` sends no trailers. Its mutation is
                               kept in http2's `tests/mutations.json` and survives.
@@ -268,8 +262,6 @@ Each wave's workers branch from main after the previous wave's merges.
                               its reserves are gone. Tests: `http_entries_test` and
                               `http2_adapter_test`'s arena cases; mutations in http's,
                               http2's and allocators' `tests/mutations.json`. Left:
-                              - [ ] Parse cost before and after not measured: the load
-                                    was 13 to 21 throughout (`tools/perf/lock.py status`).
                               - [ ] A streaming handler cannot take the request's arena
                                     (its trailers arrive after the handler started);
                                     `body.arena()` allocates from it.
