@@ -23,8 +23,9 @@ struct decimal {
   static constexpr int max_shift = 60;
 
   // Digit values 0 to 9 (not characters), most significant first; `nd` of them in use.
-  // The value is 0.digits[0]digits[1]... times 10^dp.
-  std::uint8_t digits[capacity + shift_slack + 1] = {};
+  // The value is 0.digits[0]digits[1]... times 10^dp. Not initialized (820 bytes cleared
+  // per conversion cost the short path half its time): only the first nd are ever read.
+  std::uint8_t digits[capacity + shift_slack + 1];
   int nd = 0;
   int dp = 0;
   bool negative = false;

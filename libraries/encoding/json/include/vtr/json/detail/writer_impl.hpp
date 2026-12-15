@@ -152,7 +152,7 @@ template <sink Sink, writer_options Options>
   requires(Options.valid())
 void basic_writer<Sink, Options>::key(std::string_view name) noexcept {
   VTR_ASSERT(depth_ > 0 && top_is_object()); // member names only in an object
-  VTR_ASSERT(!after_key_);                    // the previous member has its value
+  VTR_ASSERT(!after_key_);                   // the previous member has its value
   if (need_comma_)
     put(",");
   write_string(name);

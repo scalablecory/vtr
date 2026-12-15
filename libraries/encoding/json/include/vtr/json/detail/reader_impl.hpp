@@ -158,8 +158,8 @@ token basic_reader<Options>::read_string(token kind) noexcept {
       ++p;
       continue;
     }
-    const std::size_t n = detail::utf8_sequence_length(reinterpret_cast<const unsigned char*>(p),
-                                                       reinterpret_cast<const unsigned char*>(end_));
+    const std::size_t n = detail::utf8_sequence_length(
+        reinterpret_cast<const unsigned char*>(p), reinterpret_cast<const unsigned char*>(end_));
     if (n == 0)
       return fail(error::invalid_utf8, p);
     p += n;

@@ -31,8 +31,8 @@
 #include <expected>
 #include <optional>
 #include <span>
-#include <type_traits>
 #include <string_view>
+#include <type_traits>
 #include <vtr/json/error.hpp>
 
 namespace vtr::json {
@@ -140,14 +140,14 @@ private:
   static constexpr std::size_t no_index = ~std::size_t{0};
 
   enum class state : std::uint8_t {
-    value,          // a value is due (the top level, or after `:` or `,` in an array)
-    first_in_array, // after `[`: a value or `]`
-    first_in_object,// after `{`: a member name or `}`
-    member_name,    // after `,` in an object: a member name
-    colon,          // after a member name: `:` then a value
-    after_value,    // after a value inside a container: `,` or the close
-    top_done,       // after the top-level value: only whitespace
-    finished,       // `end` or `error` was returned
+    value,           // a value is due (the top level, or after `:` or `,` in an array)
+    first_in_array,  // after `[`: a value or `]`
+    first_in_object, // after `{`: a member name or `}`
+    member_name,     // after `,` in an object: a member name
+    colon,           // after a member name: `:` then a value
+    after_value,     // after a value inside a container: `,` or the close
+    top_done,        // after the top-level value: only whitespace
+    finished,        // `end` or `error` was returned
   };
 
   token fail(error e, const char* where) noexcept;
@@ -163,7 +163,9 @@ private:
     return (kinds_[(depth_ - 1) / 64] >> ((depth_ - 1) % 64) & 1u) != 0;
   }
   // After a value ends: the state that follows it.
-  constexpr void value_done() noexcept { state_ = depth_ == 0 ? state::top_done : state::after_value; }
+  constexpr void value_done() noexcept {
+    state_ = depth_ == 0 ? state::top_done : state::after_value;
+  }
 
   struct no_path {};
   using path_storage =

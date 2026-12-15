@@ -22,7 +22,8 @@ std::string tokens_of(std::string_view text) {
   std::string out;
   for (;;) {
     const token t = r.next();
-    static constexpr const char* names[] = {"{", "}", "[", "]", "K", "S", "N", "T", "F", "0", "$", "!"};
+    static constexpr const char* names[] = {"{", "}", "[", "]", "K", "S",
+                                            "N", "T", "F", "0", "$", "!"};
     out += names[static_cast<int>(t)];
     if (t == token::key || t == token::string || t == token::number)
       out += "(" + std::string(r.text()) + ")";
@@ -79,6 +80,45 @@ TEST_CASE("json reader: offset names the token, or the byte that is wrong") {
   CHECK(utf.next() == token::error);
   CHECK(utf.failure() == error::invalid_utf8);
   CHECK_EQ(utf.offset(), std::size_t{4});
+}
+
+TEST_CASE("json reader: UTF-8 in strings is checked against Unicode's Table 3-7") {
+  // Each row's first and last well-formed sequences, then the nearest ill-formed ones.
+  for (const std::string_view good :
+       {"\xc2\x80"sv, "\xdf\xbf"sv, "\xe0\xa0\x80"sv, "\xe0\xbf\xbf"sv, "\xe1\x80\x80"sv,
+        "\xec\xbf\xbf"sv, "\xed\x80\x80"sv, "\xed\x9f\xbf"sv, "\xee\x80\x80"sv, "\xef\xbf\xbf"sv,
+        "\xf0\x90\x80\x80"sv, "\xf0\xbf\xbf\xbf"sv, "\xf1\x80\x80\x80"sv, "\xf3\xbf\xbf\xbf"sv,
+        "\xf4\x80\x80\x80"sv, "\xf4\x8f\xbf\xbf"sv, "\x7f"sv}) {
+    const std::string text = "\"" + std::string(good) + "\"";
+    reader r(text);
+    CHECK(r.next() == token::string);
+    CHECK_EQ(r.text(), good);
+  }
+  for (const std::string_view bad :
+       {"\x80"sv, "\xbf"sv, "\xc0\x80"sv, "\xc1\xbf"sv, "\xc2\x7f"sv, "\xc2\xc0"sv,
+        "\xe0\x9f\xbf"sv, "\xe0\xa0\x7f"sv, "\xed\xa0\x80"sv, "\xed\xbf\xbf"sv, "\xe1\x80\xc0"sv,
+        "\xf0\x8f\xbf\xbf"sv, "\xf0\x90\x80\xc0"sv, "\xf4\x90\x80\x80"sv, "\xf5\x80\x80\x80"sv,
+        "\xff"sv, "\xe1\x80"sv, "\xf1\x80\x80"sv}) {
+    const std::string text = "\"" + std::string(bad) + "\"";
+    reader r(text);
+    CHECK(r.next() == token::error);
+    CHECK(r.failure() == error::invalid_utf8);
+  }
+}
+
+TEST_CASE("json reader: a close that does not match its open is refused") {
+  for (const std::string_view text : {"[1}"sv, R"({"a":1])"sv, "[{}}"sv, R"({"a":[]})"sv}) {
+    reader r(text);
+    token t = r.next();
+    while (t != token::end && t != token::error)
+      t = r.next();
+    if (text == R"({"a":[]})"sv) {
+      CHECK(t == token::end); // the control: matched closes
+      continue;
+    }
+    CHECK(t == token::error);
+    CHECK(r.failure() == error::unexpected_character);
+  }
 }
 
 TEST_CASE("json reader: a string without escapes is borrowed, one with escapes decoded") {
@@ -139,7 +179,7 @@ TEST_CASE("json reader: raw_equals compares a raw member name with a decoded one
   CHECK(!raw_equals("id", "i"));
   CHECK(!raw_equals("i", "id"));
   CHECK(!raw_equals(R"(i)", "j"));
-  CHECK(!raw_equals(R"(é)", "\xc3"));       // decoded is a prefix of the escape's bytes
+  CHECK(!raw_equals(R"(é)", "\xc3"));      // decoded is a prefix of the escape's bytes
   CHECK(!raw_equals(R"(é)", "\xc3\xa9x")); // decoded is longer
 }
 

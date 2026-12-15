@@ -131,17 +131,17 @@ bool to_bits(detail::decimal& dec, std::uint64_t& out_bits) noexcept {
   // Scale into [1/2, 1).
   while (dec.dp > 0) {
     const int n = dec.dp >= static_cast<int>(std::size(powers_of_two)) ? max_table_shift
-                                                                         : powers_of_two[dec.dp];
+                                                                       : powers_of_two[dec.dp];
     dec.shift(-n);
     exponent += n;
   }
   while (dec.dp < 0 || (dec.dp == 0 && dec.digits[0] < 5)) {
     const int n = -dec.dp >= static_cast<int>(std::size(powers_of_two)) ? max_table_shift
-                                                                          : powers_of_two[-dec.dp];
+                                                                        : powers_of_two[-dec.dp];
     dec.shift(n);
     exponent -= n;
   }
-  --exponent; // [1/2, 1) is [1, 2) one binary place up
+  --exponent;                // [1/2, 1) is [1, 2) one binary place up
   if (exponent < bias + 1) { // subnormal: fewer significant bits
     const int n = bias + 1 - exponent;
     dec.shift(-n);

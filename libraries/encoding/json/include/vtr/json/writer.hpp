@@ -48,8 +48,14 @@ public:
   constexpr bool write(std::string_view bytes) noexcept {
     if (out_.size() - used_ < bytes.size())
       return false;
-    for (const char c : bytes)
-      out_[used_++] = c;
+    if consteval {
+      for (const char c : bytes)
+        out_[used_++] = c;
+    } else {
+      if (!bytes.empty())
+        __builtin_memcpy(out_.data() + used_, bytes.data(), bytes.size());
+      used_ += bytes.size();
+    }
     return true;
   }
   // What has been written so far.
@@ -72,9 +78,8 @@ struct writer_options {
 
 namespace detail {
 template <class T>
-concept character = std::same_as<T, char> || std::same_as<T, wchar_t> ||
-                    std::same_as<T, char8_t> || std::same_as<T, char16_t> ||
-                    std::same_as<T, char32_t>;
+concept character = std::same_as<T, char> || std::same_as<T, wchar_t> || std::same_as<T, char8_t> ||
+                    std::same_as<T, char16_t> || std::same_as<T, char32_t>;
 } // namespace detail
 
 template <sink Sink = buffer_sink, writer_options Options = writer_options{}>

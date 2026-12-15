@@ -4,6 +4,7 @@
 // the code under test; hand-picked cases cover the boundaries random inputs rarely hit.
 #include <bit>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -57,9 +58,12 @@ double read(std::string_view s) {
 } // namespace
 
 TEST_CASE("json number: integers are exact at every width's limits") {
-  CHECK_EQ(*to_integer<std::int64_t>("9223372036854775807"), std::numeric_limits<std::int64_t>::max());
-  CHECK_EQ(*to_integer<std::int64_t>("-9223372036854775808"), std::numeric_limits<std::int64_t>::min());
-  CHECK_EQ(*to_integer<std::uint64_t>("18446744073709551615"), std::numeric_limits<std::uint64_t>::max());
+  CHECK_EQ(*to_integer<std::int64_t>("9223372036854775807"),
+           std::numeric_limits<std::int64_t>::max());
+  CHECK_EQ(*to_integer<std::int64_t>("-9223372036854775808"),
+           std::numeric_limits<std::int64_t>::min());
+  CHECK_EQ(*to_integer<std::uint64_t>("18446744073709551615"),
+           std::numeric_limits<std::uint64_t>::max());
   CHECK_EQ(*to_integer<std::int8_t>("-128"), std::int8_t{-128});
   CHECK_EQ(*to_integer<std::int8_t>("127"), std::int8_t{127});
   CHECK_EQ(*to_integer<std::uint8_t>("255"), std::uint8_t{255});
@@ -110,8 +114,8 @@ TEST_CASE("json number: doubles at the boundaries read correctly rounded") {
   CHECK(same_bits(read("2.2250738585072012e-308"), 2.2250738585072012e-308));
   CHECK(same_bits(read("1.7976931348623157e308"), std::numeric_limits<double>::max()));
   CHECK(same_bits(read("1.7976931348623158e308"), std::numeric_limits<double>::max()));
-  CHECK(same_bits(read("123e-10000000"), 0.0));                // i_number_real_underflow
-  CHECK(same_bits(read("123.456e-789"), 0.0));                 // i_number_double_huge_neg_exp
+  CHECK(same_bits(read("123e-10000000"), 0.0));                   // i_number_real_underflow
+  CHECK(same_bits(read("123.456e-789"), 0.0));                    // i_number_double_huge_neg_exp
   CHECK(same_bits(read("9007199254740993"), 9007199254740992.0)); // a tie goes to even
   CHECK(same_bits(read("9007199254740995"), 9007199254740996.0));
   CHECK(same_bits(read("9007199254740993.0000000000000000000000000000001"), 9007199254740994.0));
@@ -126,8 +130,8 @@ TEST_CASE("json number: doubles at the boundaries read correctly rounded") {
 TEST_CASE("json number: a double past the largest finite is out_of_range") {
   CHECK_EQ(to_double("1.7976931348623159e308").error(), error::out_of_range);
   CHECK_EQ(to_double("1e309").error(), error::out_of_range);
-  CHECK_EQ(to_double("-1e+9999").error(), error::out_of_range);      // i_number_neg_int_huge_exp
-  CHECK_EQ(to_double("1.5e+9999").error(), error::out_of_range);     // i_number_pos_double_huge_exp
+  CHECK_EQ(to_double("-1e+9999").error(), error::out_of_range);  // i_number_neg_int_huge_exp
+  CHECK_EQ(to_double("1.5e+9999").error(), error::out_of_range); // i_number_pos_double_huge_exp
   CHECK_EQ(to_double("-123123e100000").error(), error::out_of_range); // i_number_real_neg_overflow
   CHECK_EQ(to_double("0.4e0066999999999999999999999999999999999999999999999999999999999"
                      "99999999999999999999999999999999999999999999999969999999006")
@@ -157,6 +161,20 @@ TEST_CASE("json number: doubles are written shortest, as std::to_chars writes th
   CHECK_EQ(formatted(-2.2250738585072014e-308).size(), max_double_chars);
 }
 
+TEST_CASE(
+    "json number: powers of two, whose lower neighbour is half as far, are written shortest") {
+  int mismatches = 0;
+  for (int k = -1074; k <= 1023; ++k) {
+    for (const double v : {std::ldexp(1.0, k), std::nextafter(std::ldexp(1.0, k), 0.0)}) {
+      if (formatted(v) != reference(v) && ++mismatches <= 5)
+        CHECK_EQ(formatted(v), reference(v));
+      if (!same_bits(read(formatted(v)), v) && ++mismatches <= 5)
+        CHECK_EQ(formatted(v), std::string("(does not read back)"));
+    }
+  }
+  CHECK_EQ(mismatches, 0);
+}
+
 TEST_CASE("json number: random doubles are written as std::to_chars writes them and read back") {
   splitmix rng{1};
   int mismatches = 0;
@@ -181,7 +199,7 @@ TEST_CASE("json number: random doubles are written as std::to_chars writes them 
   CHECK_EQ(round_trip_failures, 0);
 }
 
-TEST_CASE("json number: random decimal texts read as std::from_chars reads them") {
+TEST_CASE("json number: random decimal texts read as strtod reads them") {
   splitmix rng{2};
   int mismatches = 0;
   for (int i = 0; i < 200'000; ++i) {

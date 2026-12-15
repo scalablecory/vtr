@@ -1,0 +1,171 @@
+# json
+
+Status: experimental (0.1.0). Decision 0109.
+
+Names: target `vtr::json`, include `<vtr/json/...>`, namespace `vtr::json`.
+
+JSON (RFC 8259) read and written in document order, with no document tree and no
+allocation: a pull reader over a text in caller memory and a writer into a caller's
+sink, with exact numbers. Portable and freestanding (it needs only `core`), and useful
+without HTTP; `web`'s JSON binding is built on it. It is not a DOM, a schema validator
+or a JSON Pointer evaluator.
+
+- One token per `next()`: begin and end of objects and arrays, member names, strings,
+  numbers, literals, the end of the text, or an error with its code and byte offset.
+- Every text validated as it is read: grammar, UTF-8, escapes, surrogate pairs, nesting
+  depth (`max_depth`, a template argument).
+- Strings handed out raw, then borrowed (no escape) or decoded into the caller's buffer;
+  member names matched against known ones with no buffer (`raw_equals`).
+- `skip()` passes over a member's value or a whole container.
+- Optionally (`track_path`), the path of the current value, written as an RFC 6901 JSON
+  Pointer (`format_pointer`) to name a bad member.
+- A writer that places commas, colons and brackets, escapes strings, refuses ill-formed
+  UTF-8 and non-finite numbers, and reports a full sink, all as values.
+- Integers exact to 64 bits in any integer type; doubles read correctly rounded and
+  written as the shortest text that reads back.
+
+API: `vtr/json/reader.hpp` (`basic_reader`, `reader`, `reader_options`, `token`,
+`path_element`), `vtr/json/writer.hpp` (`basic_writer`, `writer`, `writer_options`,
+`sink`, `buffer_sink`), `vtr/json/number.hpp` (`to_integer`, `to_double`,
+`format_double`, `max_double_chars`), `vtr/json/string.hpp` (`unescape`, `raw_equals`),
+`vtr/json/pointer.hpp` (`format_pointer`), `vtr/json/error.hpp` (`error`, `describe`).
+
+```cpp
+namespace json = vtr::json;
+json::reader r(body);                                    // body outlives r
+for (json::token t = r.next(); t != json::token::end; t = r.next())
+  if (t == json::token::number)
+    total += json::to_integer<std::int64_t>(r.text()).value_or(0);
+char out[256];
+json::writer w{json::buffer_sink{out}};
+w.begin_object(); w.key("total"); w.value(total); w.end_object();
+if (w.complete()) send(w.out().view());                  // else w.failure() says why
+```
+
+Example: `examples/json_example.cpp` (an item read from a body with its members in any
+order, an unknown member skipped and a bad one named by its pointer; a response written).
+
+Standards: RFC 8259 (JSON); RFC 6901 (JSON Pointer, writing only); Unicode 15.0 section
+3.9 (UTF-8 well-formedness, Table 3-7).
+
+Untrusted input: JSON text and number text from any peer; fuzzed by `json_read_fuzz`
+and `json_number_fuzz`.
+Footprint gate: `json_footprint`.
+Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc6901.md`.
+
+### A typed binding over it
+
+Decision 0108's `vtr::web-json` maps a described type to JSON with these parts and no
+other: to read a `T` from a request body, a reader with `track_path` walks the type's
+description (a loop per object: `next()` for each member name, `raw_equals` against the
+described names, the member's reader recursively, `skip()` for an unknown member, a bit
+per member to refuse a duplicate or a missing one); `to_integer<M>` and `to_double` give
+`out_of_range` and `not_integer` per member type; `string_value` borrows a string from
+the body or decodes it into the request's arena. On any refusal, `format_pointer(r.path())`
+names the member for the RFC 9457 problem body, which the same writer writes. To answer,
+the writer takes the response lease's payload as a `buffer_sink`; `failure()` is
+`overflow` when the body does not fit (a 500) or `not_finite` for a NaN (a 500).
+
+## Files
+
+- `include/vtr/json/reader.hpp`: `basic_reader`, its options, `token` and `path_element`.
+- `include/vtr/json/detail/reader_impl.hpp`: the reader's template bodies.
+- `include/vtr/json/writer.hpp`: `basic_writer`, its options, the `sink` concept and
+  `buffer_sink`.
+- `include/vtr/json/detail/writer_impl.hpp`: the writer's template bodies and string
+  escapes.
+- `include/vtr/json/number.hpp`: `to_integer` (in the header, constexpr), `to_double`,
+  `format_double`, and the number grammar's scanner.
+- `include/vtr/json/string.hpp`: escape parsing, `unescape` and `raw_equals`.
+- `include/vtr/json/pointer.hpp`: `format_pointer`.
+- `include/vtr/json/error.hpp`: `error`, `describe`, its error domain.
+- `include/vtr/json/detail/utf8.hpp`: UTF-8 well-formedness and encoding.
+- `src/decimal.hpp`, `src/decimal.cpp`: the exact decimal (800 digits) both double
+  conversions use.
+- `src/to_double.cpp`: reading a double: the short path and the exact one.
+- `src/format_double.cpp`: writing a double: whole numbers, shortest digits, layout.
+- `src/pointer.cpp`: `format_pointer`.
+
+## Ownership, cancellation, allocation
+
+The caller owns everything: the reader borrows the text (it must outlive the reader and
+every view `text()`, `string_value()` and `path()` return: member names in the path point
+into it), `string_value`, `unescape` and `format_pointer` write only into the caller's
+buffer, and the writer owns its sink by value (`buffer_sink` borrows the caller's span,
+which must outlive it). Nothing allocates, nothing suspends, there is nothing to cancel:
+every call runs to completion on the caller's stack. A reader or writer is for one thread
+at a time.
+
+### Errors
+
+Nothing in this library throws. Every refusal is a value, because the input is a peer's
+at line rate (decision 0096 item 4) or the outcome is the caller's to map:
+- the reader: `token::error`, with `failure()` (one `error` code) and `offset()`; it stays
+  there (every later `next()` returns `token::error`);
+- `to_integer`, `to_double`, `unescape`, `format_pointer`, `string_value`:
+  `std::expected<..., error>`;
+- the writer: the first `overflow`, `invalid_utf8` or `not_finite` is kept in `failure()`,
+  nothing more is written, and the calls go on being checked.
+Misuse that is the caller's bug panics (`VTR_ASSERT`): a writer call out of structure
+(a value with no member name, a member name in an array, a wrong or extra close, a
+second top-level value, nesting past `max_depth`) and `format_double` given a NaN or an
+infinity. `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr failure
+(a configuration file it cannot start without); no conversion boundary.
+
+## Limits and frames
+
+- Nesting: `max_depth` levels (default 64) for each of the reader and the writer, 1 to
+  65,536; one bit a level, plus 24 bytes a level with `track_path`. `sizeof(reader)` is
+  72 bytes on x86-64.
+- Texts and strings: no limit but the caller's buffers; offsets are `std::size_t`.
+- Numbers: the exponent, leading zeros and digit count saturate at 10^8 (a number that
+  long is over 100 MB of text).
+- Stack: `to_double` up to 0.9 KiB (one 820-byte decimal), `format_double` up to 2.5
+  KiB (three), on the caller's stack; the reader and writer under 100 bytes besides
+  themselves.
+- No coroutines, no frames.
+
+## Known hazards
+
+- **The slowest numbers are a thousand times slower than the usual ones.** A double
+  near the ends of the range ("2.2250738585072011e-308", a subnormal) takes the exact
+  path: about 20 µs to read and up to 30 µs to write, against 60 to 500 ns for ordinary
+  ones (see "Benchmarks"). A peer can send a body of such numbers: about 1 µs per byte
+  against about 4 ns, so a 64 KiB body costs about 50 ms of one core. The caller bounds
+  it by the body limit (`web`'s `json_limit`), or reads such members as integers.
+- A writer's output after a failure is a prefix of the text, not JSON: check
+  `complete()` before sending it.
+
+## Not supported
+
+- Text spread over several buffers (resumable tokens): the reader takes one contiguous
+  text (decision 0109 item 2).
+- Extensions (comments, trailing commas, single quotes, NaN, a byte order mark): refused
+  with their `error` (rfc8259.md rows 17 and 21).
+- Unpaired surrogates in `\u` escapes: refused (`unpaired_surrogate`), so every decoded
+  string is well-formed UTF-8.
+- Duplicate member names are not detected; the caller detects them (decision 0109 item
+  8).
+- Pretty-printing, a document tree, JSON Pointer evaluation, the URI fragment form of a
+  pointer, `float` formatted as a float (it is written as the double it converts to).
+
+## Verification
+
+- `json_number_test` (10 cases): integer limits and errors, double boundaries and ties
+  (one past 800 digits), every power of two, and 200,000 random doubles and texts
+  against libstdc++'s `std::to_chars` and glibc's `strtod`.
+- `json_conformance_test` (5 cases): JSONTestSuite's categories, each case written here
+  from a file name (72 y_, 128 n_, 23 i_), each refusal with its error.
+- `json_reader_test` (15 cases): tokens, offsets, Table 3-7's UTF-8 boundaries,
+  mismatched closes, strings borrowed and decoded, `raw_equals`, `skip`, depth, paths
+  and pointers (after an error too).
+- `json_writer_test` (11 cases): structure, escapes, UTF-8, numbers, NaN, a full sink at
+  every length, each misuse panicking, a round trip.
+- `json_read_fuzz`, `json_number_fuzz`: every string decoded, every number against
+  strtod and strtoll, the text rewritten and read back the same; doubles against
+  `std::to_chars`.
+- Mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+To be measured.

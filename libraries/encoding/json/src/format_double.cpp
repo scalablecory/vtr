@@ -110,8 +110,7 @@ bool scientific(int nd, int dp) noexcept {
 }
 
 // Writes `digits` (nd of them, value 0.digits * 10^dp) as std::to_chars lays them out.
-std::size_t lay_out(bool negative, const std::uint8_t* digits, int nd, int dp,
-                    char* out) noexcept {
+std::size_t lay_out(bool negative, const std::uint8_t* digits, int nd, int dp, char* out) noexcept {
   char* cursor = out;
   const auto digit = [&](int i) { *cursor++ = static_cast<char>('0' + digits[i]); };
   if (negative)

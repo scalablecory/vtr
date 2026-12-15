@@ -61,78 +61,78 @@ bool check_refused(const refused_case& c) {
 
 TEST_CASE("json conformance: y_ texts are read through to the end") {
   constexpr std::string_view accepted[] = {
-      "[[]   ]"sv,                               // y_array_arraysWithSpaces
-      "[\"\"]"sv,                                // y_array_empty-string
-      "[]"sv,                                    // y_array_empty
-      "[\"a\"]"sv,                               // y_array_ending_with_newline
-      "[false]"sv,                               // y_array_false
-      "[null, 1, \"1\", {}]"sv,                  // y_array_heterogeneous
-      "[null]"sv,                                // y_array_null
-      "[1\n]"sv,                                 // y_array_with_1_and_newline
-      " [1]"sv,                                  // y_array_with_leading_space
-      "[1,null,null,null,2]"sv,                  // y_array_with_several_null
-      "[2] "sv,                                  // y_array_with_trailing_space
-      "[123e65]"sv,                              // y_number
-      "[0e+1]"sv,                                // y_number_0e+1
-      "[0e1]"sv,                                 // y_number_0e1
-      "[ 4]"sv,                                  // y_number_after_space
+      "[[]   ]"sv,                                 // y_array_arraysWithSpaces
+      "[\"\"]"sv,                                  // y_array_empty-string
+      "[]"sv,                                      // y_array_empty
+      "[\"a\"]"sv,                                 // y_array_ending_with_newline
+      "[false]"sv,                                 // y_array_false
+      "[null, 1, \"1\", {}]"sv,                    // y_array_heterogeneous
+      "[null]"sv,                                  // y_array_null
+      "[1\n]"sv,                                   // y_array_with_1_and_newline
+      " [1]"sv,                                    // y_array_with_leading_space
+      "[1,null,null,null,2]"sv,                    // y_array_with_several_null
+      "[2] "sv,                                    // y_array_with_trailing_space
+      "[123e65]"sv,                                // y_number
+      "[0e+1]"sv,                                  // y_number_0e+1
+      "[0e1]"sv,                                   // y_number_0e1
+      "[ 4]"sv,                                    // y_number_after_space
       "[-0.0000000000000000000000000000000001]"sv, // y_number_double_close_to_zero
-      "[20e1]"sv,                                // y_number_int_with_exp
-      "[-0]"sv,                                  // y_number_minus_zero
-      "[-123]"sv,                                // y_number_negative_int
-      "[-1]"sv,                                  // y_number_negative_one
-      "[1E22]"sv,                                // y_number_real_capital_e
-      "[1E-2]"sv,                                // y_number_real_capital_e_neg_exp
-      "[1E+2]"sv,                                // y_number_real_capital_e_pos_exp
-      "[123.456e78]"sv,                          // y_number_real_fraction_exponent
-      "[1e-2]"sv,                                // y_number_real_neg_exp
-      "[1e+2]"sv,                                // y_number_real_pos_exponent
-      "[123.456789]"sv,                          // y_number_simple_real
-      "{\"asd\":\"sdf\", \"dfg\":\"fgh\"}"sv,    // y_object
-      "{\"a\":\"b\",\"a\":\"c\"}"sv,             // y_object_duplicated_key
-      "{}"sv,                                    // y_object_empty
-      "{\"\":0}"sv,                              // y_object_empty_key
-      "{\"foo\\u0000bar\": 42}"sv,               // y_object_escaped_null_in_key
+      "[20e1]"sv,                                  // y_number_int_with_exp
+      "[-0]"sv,                                    // y_number_minus_zero
+      "[-123]"sv,                                  // y_number_negative_int
+      "[-1]"sv,                                    // y_number_negative_one
+      "[1E22]"sv,                                  // y_number_real_capital_e
+      "[1E-2]"sv,                                  // y_number_real_capital_e_neg_exp
+      "[1E+2]"sv,                                  // y_number_real_capital_e_pos_exp
+      "[123.456e78]"sv,                            // y_number_real_fraction_exponent
+      "[1e-2]"sv,                                  // y_number_real_neg_exp
+      "[1e+2]"sv,                                  // y_number_real_pos_exponent
+      "[123.456789]"sv,                            // y_number_simple_real
+      "{\"asd\":\"sdf\", \"dfg\":\"fgh\"}"sv,      // y_object
+      "{\"a\":\"b\",\"a\":\"c\"}"sv,               // y_object_duplicated_key
+      "{}"sv,                                      // y_object_empty
+      "{\"\":0}"sv,                                // y_object_empty_key
+      "{\"foo\\u0000bar\": 42}"sv,                 // y_object_escaped_null_in_key
       "{ \"min\": -1.0e+28, \"max\": 1.0e+28 }"sv, // y_object_extreme_numbers
-      "{\"a\":[]}"sv,                            // y_object_simple
+      "{\"a\":[]}"sv,                              // y_object_simple
       "{\"title\":\"\\u041f\\u043e\\u043b\\u0442\\u043e\\u0440\\u0430\" }"sv, // y_object_string_unicode
-      "{\n\"a\": \"b\"\n}"sv,                    // y_object_with_newlines
-      "[\"\\u0060\\u012a\\u12AB\"]"sv,           // y_string_1_2_3_bytes_UTF-8_sequences
-      "[\"\\uD801\\udc37\"]"sv,                  // y_string_accepted_surrogate_pair
-      "[\"\\ud83d\\ude39\\ud83d\\udc8d\"]"sv,    // y_string_accepted_surrogate_pairs
-      "[\"\\\"\\\\\\/\\b\\f\\n\\r\\t\"]"sv,      // y_string_allowed_escapes
-      "[\"\\\\u0000\"]"sv,                       // y_string_backslash_and_u_escaped_zero
-      "[\"a/*b*/c/*d//e\"]"sv,                   // y_string_comments
-      "[\"\\u0012\"]"sv,                         // y_string_escaped_control_character
-      "[\"\\uFFFF\"]"sv,                         // y_string_escaped_noncharacter
-      "[\"\\uDBFF\\uDFFF\"]"sv,                  // y_string_last_surrogates_1_and_2
-      "[\"\xf4\x8f\xbf\xbf\"]"sv,                // y_string_nonCharacterInUTF-8_U+10FFFF
-      "[\"\xef\xbf\xbf\"]"sv,                    // y_string_nonCharacterInUTF-8_U+FFFF
-      "[\"\\u0000\"]"sv,                         // y_string_null_escape
-      "[\"\xcf\x80\"]"sv,                        // y_string_pi
-      "[\"\xf0\x9b\xbf\xbf\"]"sv,                // y_string_reservedCharacterInUTF-8_U+1BFFF
-      "\" \""sv,                                 // y_string_space
-      "[\"\\uD834\\uDd1e\"]"sv,                  // y_string_surrogates_U+1D11E_MUSICAL_SYMBOL_G_CLEF
-      "[\"\xe2\x80\xa8\"]"sv,                    // y_string_u+2028_line_sep
-      "[\"\xe2\x80\xa9\"]"sv,                    // y_string_u+2029_par_sep
-      "[\"\\u0061\\u30af\\u30EA\\u30b9\"]"sv,    // y_string_uEscape
-      "[\"\x7f\"]"sv,                            // y_string_unescaped_char_delete
-      "[\"\\u005C\"]"sv,                         // y_string_unicodeEscapedBackslash
-      "[\"\\uDBFF\\uDFFE\"]"sv,                  // y_string_unicode_U+10FFFE_nonchar
-      "[\"\\uFDD0\"]"sv,                         // y_string_unicode_U+FDD0_nonchar
-      "[\"\\u0022\"]"sv,                         // y_string_unicode_escaped_double_quote
-      "[\"\xe2\x82\xac\xf0\x9d\x84\x9e\"]"sv,    // y_string_utf8
-      "false"sv,                                 // y_structure_lonely_false
-      "42"sv,                                    // y_structure_lonely_int
-      "-0.1"sv,                                  // y_structure_lonely_negative_real
-      "null"sv,                                  // y_structure_lonely_null
-      "\"asd\""sv,                               // y_structure_lonely_string
-      "true"sv,                                  // y_structure_lonely_true
-      "\"\""sv,                                  // y_structure_string_empty
-      "[\"a\"]\n"sv,                             // y_structure_trailing_newline
-      "[true]"sv,                                // y_structure_true_in_array
-      " [] "sv,                                  // y_structure_whitespace_array
-      "\t\r\n [ \t\r\n1 \t\r\n] \t\r\n"sv,       // the four whitespace characters (RFC 8259 2)
+      "{\n\"a\": \"b\"\n}"sv,                 // y_object_with_newlines
+      "[\"\\u0060\\u012a\\u12AB\"]"sv,        // y_string_1_2_3_bytes_UTF-8_sequences
+      "[\"\\uD801\\udc37\"]"sv,               // y_string_accepted_surrogate_pair
+      "[\"\\ud83d\\ude39\\ud83d\\udc8d\"]"sv, // y_string_accepted_surrogate_pairs
+      "[\"\\\"\\\\\\/\\b\\f\\n\\r\\t\"]"sv,   // y_string_allowed_escapes
+      "[\"\\\\u0000\"]"sv,                    // y_string_backslash_and_u_escaped_zero
+      "[\"a/*b*/c/*d//e\"]"sv,                // y_string_comments
+      "[\"\\u0012\"]"sv,                      // y_string_escaped_control_character
+      "[\"\\uFFFF\"]"sv,                      // y_string_escaped_noncharacter
+      "[\"\\uDBFF\\uDFFF\"]"sv,               // y_string_last_surrogates_1_and_2
+      "[\"\xf4\x8f\xbf\xbf\"]"sv,             // y_string_nonCharacterInUTF-8_U+10FFFF
+      "[\"\xef\xbf\xbf\"]"sv,                 // y_string_nonCharacterInUTF-8_U+FFFF
+      "[\"\\u0000\"]"sv,                      // y_string_null_escape
+      "[\"\xcf\x80\"]"sv,                     // y_string_pi
+      "[\"\xf0\x9b\xbf\xbf\"]"sv,             // y_string_reservedCharacterInUTF-8_U+1BFFF
+      "\" \""sv,                              // y_string_space
+      "[\"\\uD834\\uDd1e\"]"sv,               // y_string_surrogates_U+1D11E_MUSICAL_SYMBOL_G_CLEF
+      "[\"\xe2\x80\xa8\"]"sv,                 // y_string_u+2028_line_sep
+      "[\"\xe2\x80\xa9\"]"sv,                 // y_string_u+2029_par_sep
+      "[\"\\u0061\\u30af\\u30EA\\u30b9\"]"sv, // y_string_uEscape
+      "[\"\x7f\"]"sv,                         // y_string_unescaped_char_delete
+      "[\"\\u005C\"]"sv,                      // y_string_unicodeEscapedBackslash
+      "[\"\\uDBFF\\uDFFE\"]"sv,               // y_string_unicode_U+10FFFE_nonchar
+      "[\"\\uFDD0\"]"sv,                      // y_string_unicode_U+FDD0_nonchar
+      "[\"\\u0022\"]"sv,                      // y_string_unicode_escaped_double_quote
+      "[\"\xe2\x82\xac\xf0\x9d\x84\x9e\"]"sv, // y_string_utf8
+      "false"sv,                              // y_structure_lonely_false
+      "42"sv,                                 // y_structure_lonely_int
+      "-0.1"sv,                               // y_structure_lonely_negative_real
+      "null"sv,                               // y_structure_lonely_null
+      "\"asd\""sv,                            // y_structure_lonely_string
+      "true"sv,                               // y_structure_lonely_true
+      "\"\""sv,                               // y_structure_string_empty
+      "[\"a\"]\n"sv,                          // y_structure_trailing_newline
+      "[true]"sv,                             // y_structure_true_in_array
+      " [] "sv,                               // y_structure_whitespace_array
+      "\t\r\n [ \t\r\n1 \t\r\n] \t\r\n"sv,    // the four whitespace characters (RFC 8259 2)
   };
   for (const std::string_view text : accepted) {
     const outcome o = read_through(text);
@@ -225,8 +225,7 @@ TEST_CASE("json conformance: n_ object and string texts are refused with their e
       {"n_object_single_quote", "{'a':0}"sv, error::unexpected_character},
       {"n_object_trailing_comma", "{\"id\":0,}"sv, error::unexpected_character},
       {"n_object_trailing_comment", "{\"a\":\"b\"}/**/"sv, error::trailing_content},
-      {"n_object_two_commas_in_a_row", "{\"a\":\"b\",,\"c\":\"d\"}"sv,
-       error::unexpected_character},
+      {"n_object_two_commas_in_a_row", "{\"a\":\"b\",,\"c\":\"d\"}"sv, error::unexpected_character},
       {"n_object_unterminated-value", "{\"a\":\"a"sv, error::unexpected_end},
       {"n_object_with_single_string", "{ \"foo\" : \"bar\", \"a\" }"sv,
        error::unexpected_character},
@@ -320,11 +319,9 @@ TEST_CASE("json conformance: i_ texts get the choices decision 0109 records") {
        error::unpaired_surrogate},
       {"i_string_invalid_lonely_surrogate", "[\"\\ud800\"]"sv, error::unpaired_surrogate},
       {"i_string_invalid_surrogate", "[\"\\ud800abc\"]"sv, error::unpaired_surrogate},
-      {"i_string_inverted_surrogates_U+1D11E", "[\"\\uDd1e\\uD834\"]"sv,
-       error::unpaired_surrogate},
+      {"i_string_inverted_surrogates_U+1D11E", "[\"\\uDd1e\\uD834\"]"sv, error::unpaired_surrogate},
       {"i_string_lone_second_surrogate", "[\"\\uDFAA\"]"sv, error::unpaired_surrogate},
-      {"i_string_UTF-8_invalid_sequence", "[\"\xe6\x97\xa5\xd1\x88\xfa\"]"sv,
-       error::invalid_utf8},
+      {"i_string_UTF-8_invalid_sequence", "[\"\xe6\x97\xa5\xd1\x88\xfa\"]"sv, error::invalid_utf8},
       {"i_string_UTF8_surrogate_U+D800", "[\"\xed\xa0\x80\"]"sv, error::invalid_utf8},
       {"i_string_invalid_utf-8", "[\"\xff\"]"sv, error::invalid_utf8},
       {"i_string_iso_latin_1", "[\"\xe9\"]"sv, error::invalid_utf8},

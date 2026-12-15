@@ -32,8 +32,8 @@ in `<path>`: change both" comment on each copied block.
 
 ## 1. Layout and registration
 - A portable library goes in `libraries/<area>/<name>/`, the area (decisions 0024, 0031,
-  0033, 0045, 0051) being `core`, `io`, `net`, `platform`, `time`, `media`, `security` or
-  `storage`. Anything that names an OS, device, hypervisor or firmware API goes in `hal/`
+  0033, 0045, 0051, 0109) being `core`, `io`, `net`, `platform`, `time`, `media`,
+  `security`, `storage` or `encoding`. Anything that names an OS, device, hypervisor or firmware API goes in `hal/`
   (decision 0025), and so does code needing any non-standard header (`<dlfcn.h>`,
   `<unistd.h>`: portable code may include only `STD_HEADERS` in
   `tools/check-deps/check_deps.py`): `hal/<backend>/<name>/` (`hal/linux/uring`) or `hal/<name>/`

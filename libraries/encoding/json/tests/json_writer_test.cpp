@@ -26,7 +26,8 @@ struct fixture {
 };
 
 // Whether `f` panics (it runs in a child process, which must not return).
-template <class F> bool panics(F f) {
+template <class F>
+bool panics(F f) {
   const pid_t pid = fork();
   if (pid == 0) {
     const rlimit no_core{0, 0}; // no core dump: writing one takes about a second
@@ -109,8 +110,8 @@ TEST_CASE("json writer: member names are escaped like strings") {
 }
 
 TEST_CASE("json writer: ill-formed UTF-8 is refused as invalid_utf8") {
-  for (const std::string_view bad : {"\xff"sv, "a\xc3"sv, "\xed\xa0\x80"sv, "\xc0\xaf"sv,
-                                     "\xf4\x90\x80\x80"sv}) {
+  for (const std::string_view bad :
+       {"\xff"sv, "a\xc3"sv, "\xed\xa0\x80"sv, "\xc0\xaf"sv, "\xf4\x90\x80\x80"sv}) {
     fixture f;
     f.out.begin_array();
     f.out.value(bad);
@@ -149,9 +150,9 @@ TEST_CASE("json writer: doubles are the shortest text that reads back") {
 }
 
 TEST_CASE("json writer: NaN and infinities are refused as not_finite") {
-  for (const double bad : {std::numeric_limits<double>::quiet_NaN(),
-                           std::numeric_limits<double>::infinity(),
-                           -std::numeric_limits<double>::infinity()}) {
+  for (const double bad :
+       {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity()}) {
     fixture f;
     f.out.begin_object();
     f.out.key("v");
@@ -163,7 +164,8 @@ TEST_CASE("json writer: NaN and infinities are refused as not_finite") {
   }
 }
 
-TEST_CASE("json writer: a full sink is overflow; the first failure stays and nothing more is written") {
+TEST_CASE(
+    "json writer: a full sink is overflow; the first failure stays and nothing more is written") {
   for (std::size_t limit = 0; limit < 15; ++limit) {
     counting_sink sink{limit};
     basic_writer<counting_sink> w{sink};
