@@ -924,6 +924,15 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the tools batch 4 self-review (2026-12-15):
+      - one shared helper for mutation-spec `entry_spans` and `rewrite_entry`, used by
+        `tools/lint/move_entries.py` and `tools/mutate/rename.py` (today a copy);
+      - `mutate.py --only` takes ranges and `new` (entries not in HEAD's spec);
+        `--list --at REV`;
+      - `check.py lint --changed` checks changed Python files too;
+      - `readme_image.py`: code instantiated in the application's own object (about
+        9 KB of templates in hello.cpp's object) placed by the symbol's namespace rather
+        than left in Other.
 - [ ] From the json review fixes self-review (2026-12-15):
       - `bench/collect.py` keys results by binary and benchmark, not benchmark alone (a
         saved base copy beside the new build merged into one table and the base was

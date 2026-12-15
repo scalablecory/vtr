@@ -189,8 +189,9 @@ after it) is the `merge-worker` skill.
 - Run `tools/lint/source_lint.py` on every new or moved header, source and test file at its first
   build (a new component's or not), not first at its gate, and before writing mutation specs (2026-12-13: a first run
   at the gate found 100 findings and cost a rename pass, a split and reruns; 2026-12-14:
-  a rename pass after the specs made all 28 entries stale). While a background gate or `mutate.py` runs, edit only Markdown: an edit
-  under a running build breaks it. Commit before a gate: `check_release` resolves a
+  a rename pass after the specs made all 28 entries stale). While a background gate or build runs, edit only Markdown: an edit
+  under a running build breaks it. While only `mutate.py` runs, leave alone the files its
+  spec mutates and the sources its oracles build or read; other files are free. Commit before a gate: `check_release` resolves a
   README's names from `git ls-files` only, so an uncommitted header fails "identifiers".
 - Before a loop of gates, run `tools/ci.sh deps` once: every gate runs it, so one failure
   there fails them all (2026-12-14: five gates failed on one stale `.pyc`).
