@@ -115,8 +115,8 @@ infinity. `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr
 ## Limits and frames
 
 - Nesting: `max_depth` levels (default 64) for each of the reader and the writer, 1 to
-  65,536; one bit a level, plus 24 bytes a level with `track_path`. `sizeof(reader)` is
-  72 bytes on x86-64.
+  65,536; one bit a level, plus 24 bytes a level with `track_path`. `sizeof(reader)` is at
+  most 96 bytes on x86-64 (checked by `json_reader_test`).
 - Texts and strings: no limit but the caller's buffers; offsets are `std::size_t`.
 - Numbers: the exponent, leading zeros and digit count saturate at 10^8 (a number that
   long is over 100 MB of text).
@@ -129,10 +129,10 @@ infinity. `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr
 
 - **The slowest numbers are a thousand times slower than the usual ones.** A double
   near the ends of the range ("2.2250738585072011e-308", a subnormal) takes the exact
-  path: about 20 µs to read and up to 30 µs to write, against 60 to 500 ns for ordinary
+  path: about 18 µs to read and up to 30 µs to write, against 26 to 500 ns for ordinary
   ones (see "Benchmarks"). A peer can send a body of such numbers: about 1 µs per byte
-  against about 4 ns, so a 64 KiB body costs about 50 ms of one core. The caller bounds
-  it by the body limit (`web`'s `json_limit`), or reads such members as integers.
+  against about 3 ns, so a 64 KiB body costs about 50 ms of one core. The caller bounds
+  it by the body size it accepts, or reads such members as integers.
 - A writer's output after a failure is a prefix of the text, not JSON: check
   `complete()` before sending it.
 
@@ -168,4 +168,26 @@ infinity. `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr
 
 ## Benchmarks
 
-To be measured.
+2026-12-15, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads), linux-clang (clang 20,
+optimized), not pinned, under the measurement lock (1-minute load 0.99 to 2.26);
+`tools/bench/collect.py --runs 5 json_bench`, fastest median of five:
+
+| Benchmark | ns/op |
+|---|---|
+| read 1000 items (89 KB), tokens only | 219,080 (about 410 MB/s) |
+| read 1000 items, decoding strings and converting numbers | 301,359 (about 300 MB/s) |
+| write 1000 items (89 KB) | 335,923 (about 265 MB/s) |
+| `to_integer<int64_t>` "1234567" | 6.4 |
+| `to_double` "12.25" (short path) | 26.0 |
+| `to_double` "0.12345678901234567890" (exact path) | 331.3 |
+| `to_double` "2.2250738585072011e-308" (exact path, worst case) | 18,033 |
+| glibc `strtod` "0.12345678901234567890", for scale | 170.5 |
+| `format_double` 1234.0 (whole number) | 26.2 |
+| `format_double` 12.25 | 106.2 |
+| `format_double` 0.1 | 505.7 |
+| `format_double` 1.7976931348623157e308 (largest) | 20,751 |
+| `format_double` 4.9406564584124654e-324 (smallest) | 30,279 |
+| libstdc++ `std::to_chars` 0.1, for scale | 81.3 |
+
+The exact paths are an 800-digit decimal shifted by powers of two: correct for every
+input, and two to six times slower than glibc and libstdc++ on ordinary numbers.
