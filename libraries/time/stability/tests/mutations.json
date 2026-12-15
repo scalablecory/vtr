@@ -131,5 +131,6 @@
   "to": "return c[0] + (c[1] + c[2] / mm) / mm;",
   "test": "total_edf_test",
   "why": "the bias tail is fitted by the parity of m"
- }
+ },
+ {"file": "libraries/time/stability/include/vtr/stability/telemetry.hpp", "from": "n += charconv::format_integer(m, std::span<char>(out + n, 20));", "to": "n += charconv::format_integer(m + 1, std::span<char>(out + n, 20));", "test": "stability_test", "filter": "deviations exported as telemetry gauges", "why": "a gauge's name carries its averaging factor"}
 ]
