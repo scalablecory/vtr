@@ -27,7 +27,7 @@ only here.
 | `arm/` | Arm IP blocks shared by Arm boards (decision 0059): the GICv2 (GIC-400) with SGIs, wired SPIs and the v2m MSI frame; the PL011 UART, its interrupt-driven port and byte stream | driver |
 | `cortex_m/` | NVIC, CMSDK timers (clock and idle deadline), MSPLIM stack limit, fault reports, CMSDK UART, semihosting | machine |
 | `riscv/` | RV32 machine mode: trap vector on its own stack, `mtime` clock and `mtimecmp` deadline, software interrupt lines, PMP stack guard, exception reports, NS16550, semihosting | machine |
-| `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP and device tree, ConOut, reset | machine |
+| `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP and device tree, ConOut, the GOP framebuffer, reset | machine |
 | `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off; GPIO (the `gpio` concepts) and pads, CPRMAN, the thermal sensor, the board revision code, the framebuffer; SPI0, the AUX SPIs and the BSC I²C masters (the `spi` and `i2c` concepts), the legacy DMA engine | driver |
 | `cadence/` | Cadence IP blocks (Zynq UltraScale+, the Pi 5's RP1): the UART, the GEM Ethernet MAC and its MDIO port | driver |
 | `designware/` | Synopsys DesignWare bus blocks over any `regs::bus`: DW_apb_i2c, DW_apb_ssi and DW_apb_i2s as the `i2c`, `spi` and `i2s` controllers (bounded in time, bus clear, native and GPIO chip selects, a stereo stream with its gaps reported), the DW_axi_dmac DMA controller (linked lists, handshakes, a lease queue, SPI over DMA), their register models; RP1's I²C, SPI, I²S and DMA and the RP2350's I2C build on it (decision 0098) | driver |

@@ -151,6 +151,30 @@ bool map_device(std::uint64_t start, std::uint64_t end) noexcept {
   return true;
 }
 
+// Maps [start, end) Normal Non-cacheable where nothing is mapped yet, as map_device does
+// device memory (mirrored from map_device: change both).
+bool map_non_cacheable(std::uint64_t start, std::uint64_t end) noexcept {
+  const mapping nc{memory::normal_nc, true, false};
+  auto& m = map();
+  if (!m.absent_or(start, end, nc))
+    return false;
+  for (std::uint64_t a = start; a < end;) {
+    if (m.lookup(a)) {
+      a += 4096;
+      continue;
+    }
+    std::uint64_t e = a;
+    while (e < end && !m.lookup(e))
+      e += 4096;
+    if (!m.map(a, e, nc))
+      return false;
+    a = e;
+  }
+  cpu::dsb_ishst();
+  cpu::isb();
+  return true;
+}
+
 [[noreturn]] void fatal(const exception_frame& f, std::uint64_t kind) noexcept;
 
 // Wired SPIs (bind_spi): an entry is claimed by an atomic increment of wired_used, filled,
@@ -331,6 +355,20 @@ volatile void* map_mmio(phys_addr at, std::uint64_t size) noexcept {
   if (!detail::map_device(detail::page_down(phys), detail::page_up(phys + size)))
     return nullptr;
   return reinterpret_cast<volatile void*>(phys);
+}
+
+volatile void* map_write_combining(phys_addr at, std::uint64_t size) noexcept {
+  const std::uint64_t phys = at.value;
+  if (size == 0 || phys + size < phys || phys + size > identity_map::max_address)
+    return nullptr;
+  if (!detail::map_non_cacheable(detail::page_down(phys), detail::page_up(phys + size)))
+    return nullptr;
+  return reinterpret_cast<volatile void*>(phys);
+}
+
+bool page_non_cacheable(std::uint64_t addr) noexcept {
+  const auto t = detail::map().lookup(addr);
+  return t && t->attrs.type == memory::normal_nc;
 }
 
 void setup(const machine_description& m, const image_layout& image) noexcept {

@@ -9,9 +9,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <vtr/aarch64/aarch64.hpp>
 #include <vtr/allocators/provider.hpp>
 #include <vtr/pci/pci.hpp>
+#include <vtr/uefi/gop.hpp>
 
 namespace vtr::platform {
 
@@ -73,6 +75,13 @@ using core_main = void (*)(unsigned core) noexcept;
 unsigned start_cores(unsigned n, core_main main) noexcept;
 // As on x86_64-uefi: raises `line` on core `core` from any core (the cross-core doorbell).
 using aarch64::interrupt_core;
+
+// --- display (uefi-common's display.cpp: in an image that links vtr::platform-display) ------
+using aarch64::map_write_combining;
+// As on x86_64-uefi: the firmware's framebuffer, mapped Normal Non-cacheable on the first
+// call and described for text_grid, or why there is none. Call first on the boot core,
+// before start_cores.
+std::expected<text_grid::framebuffer_view, uefi::display_absent> display() noexcept;
 
 // --- boot information ----------------------------------------------------------------------
 struct boot_info {

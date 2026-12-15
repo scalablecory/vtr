@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `display()` and `vtr::platform-display` (decision 0108 item 28): the firmware's GOP
+  framebuffer (ramfb under AAVMF), mapped Normal Non-cacheable, described for
+  `text_grid`; an image without the opt-in is unchanged (`a64_display_footprint_absent`).
 - `pci_bridge()` (decision 0039): the PCIe host's 32- and 64-bit memory windows from the
   device tree's `ranges`, counted in `boot_info::pci_windows_ignored` past four; BARs are
   translated through them before they are mapped.

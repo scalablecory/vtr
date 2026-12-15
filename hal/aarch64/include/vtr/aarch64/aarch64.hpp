@@ -230,6 +230,13 @@ static_assert(io::blocking_event_source<idle_source>);
 // identity address; nullptr for a range overlapping RAM (mapping it twice with different
 // attributes is not allowed) or past what the page tables cover.
 volatile void* map_mmio(phys_addr phys, std::uint64_t size) noexcept;
+// Maps [phys, phys+size) Normal Non-cacheable (Arm's write-combining: stores gather, no
+// line is cached, so a scanning device sees them without cache maintenance) and returns
+// its identity address; nullptr, as map_mmio, for a range mapped otherwise already (RAM)
+// or past the page tables. For a framebuffer.
+volatile void* map_write_combining(phys_addr phys, std::uint64_t size) noexcept;
+// Whether the page mapping `addr` is present and Normal Non-cacheable: for tests.
+bool page_non_cacheable(std::uint64_t addr) noexcept;
 struct device_mmio {
   volatile void* operator()(phys_addr phys, std::uint64_t size) const noexcept {
     return map_mmio(phys, size);

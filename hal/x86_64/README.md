@@ -79,7 +79,14 @@ After `setup_cpu` this owns the GDT, IDT and identity page tables, the x2APIC an
 timer, and the serial port. Page tables come from a fixed pool of 32 in `.bss`; `map_mmio`
 maps a range uncached: a GiB page of its own where nothing is mapped, or uncached 4 KiB
 pages inside memory already mapped write-back (the low GiBs, where OVMF's 32-bit PCI window
-starts), so MMIO does not rely on the firmware's MTRRs. Exhausting the pool panics. RAM is
+starts), so MMIO does not rely on the firmware's MTRRs. `map_write_combining` (a
+framebuffer) sets PAT entry 4 to write-combining once, splits the range's GiBs into
+2 MiB pages and selects entry 4 on each page of the range; it returns nullptr for an
+empty, wrapping or out-of-reach range or one whose tables would not fit the pool, and
+must run before other cores start (they copy the boot core's PAT). The 4 KiB split of a
+later `map_mmio` inside such a 2 MiB page does not carry the PAT bit: that page becomes
+write-back under the MTRRs (slower, never wrong). `page_write_combining` reports a
+page's type. Exhausting the pool panics. RAM is
 mapped up to `max_mapped_ram` (8 TiB) and no further (the composition gives out no memory
 above it); a map describing RAM up to 2^64 no longer wraps the count of GiBs to map. DMA is
 identity mapped and assumed cache-coherent (`identity_dma`, a `machine::linear_dma_domain`

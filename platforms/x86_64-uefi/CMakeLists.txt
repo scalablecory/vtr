@@ -7,11 +7,20 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
+  set(display ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/display.cpp)
   vtr_library(NAME x86_64-uefi KIND platform
     DEPS core random time coro executor allocators buffer pci acpi machine x86_64 uefi
-    SOURCES src/entry.cpp src/smp.cpp ${runtime})
+    SOURCES src/entry.cpp src/smp.cpp ${runtime} ${display})
   # The C runtime functions must not be turned back into calls to themselves.
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
+  # The display's opt-in: the entry that finds the firmware's framebuffer before boot
+  # services end (display.cpp). An image without it keeps efi_main as its entry and links
+  # none of the display's code.
+  add_library(vtr_platform_display INTERFACE)
+  add_library(vtr::platform-display ALIAS vtr_platform_display)
+  target_link_libraries(vtr_platform_display INTERFACE vtr_x86_64_uefi)
+  target_link_options(vtr_platform_display INTERFACE
+    LINKER:-e,vtr_display_efi_main LINKER:-u,vtr_display_efi_main)
 
   # An image whose code disagrees with the runtime on the allocators' configuration does
   # not link (review CA-3): built on its own, the link error must name the symbol.
@@ -106,5 +115,35 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   # verdict on speed; it checks the candidates' results).
   vtr_uefi_image(NAME runtime_bench SOURCES benchmarks/runtime_bench.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME runtime_bench_qemu IMAGE runtime_bench TIMEOUT 120 EXPECT "runtime bench ok")
+
+  # The display (decision 0108 item 28): the firmware's GOP framebuffer, drawn on with
+  # text_grid, the screendump compared with the harness's rendering of the serial log.
+  # Two VGA sizes; and no display device at all, which is no display and no error.
+  set(display_demo ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/display_demo.cpp)
+  vtr_uefi_image(NAME display_demo SOURCES ${display_demo} DEPS x86_64-uefi text-grid)
+  target_link_libraries(display_demo PRIVATE vtr::platform-display)
+  foreach(size IN ITEMS "1024;768" "1280;800")
+    list(GET size 0 w)
+    list(GET size 1 h)
+    vtr_qemu_test(NAME display_${w}x${h}_qemu IMAGE display_demo TIMEOUT 60
+      EXPECT "display: ${w}x${h}, .*write-combining" "display demo ok"
+      ARGS --device VGA,xres=${w},yres=${h} --screendump-after "ready for a screendump"
+           --screen-text)
+  endforeach()
+  vtr_uefi_image(NAME display_none_demo SOURCES ${display_demo} DEPS x86_64-uefi text-grid)
+  target_link_libraries(display_none_demo PRIVATE vtr::platform-display)
+  target_compile_definitions(display_none_demo PRIVATE VTR_DISPLAY_NONE)
+  vtr_qemu_test(NAME display_none_qemu IMAGE display_none_demo TIMEOUT 60
+    EXPECT "display: none .no Graphics Output Protocol." "display demo ok" ARGS --no-vga)
+  # An image without the display links none of it (strict pay-for-use).
+  if(VTR_BUILD_TESTS)
+    add_test(NAME display_footprint_absent COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:tick_demo>
+      --forbid "vtr::text_grid::" --forbid "vtr_display_efi_main"
+      --forbid "vtr::platform::display" --forbid "locate_framebuffer"
+      --forbid "map_write_combining")
+    set_tests_properties(display_footprint_absent PROPERTIES
+      LABELS "footprint;build-target:tick_demo")
+  endif()
 endif()
 # Host tests of the machine and firmware code are in hal/x86_64 and hal/uefi.

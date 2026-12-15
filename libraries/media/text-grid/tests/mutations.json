@@ -1,0 +1,338 @@
+[
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/grid.hpp",
+  "from": "  if (view.height / scale_height < s)\n    s = view.height / scale_height;",
+  "to": "  if (false)\n    s = view.height / scale_height;",
+  "test": "text_grid_test",
+  "filter": "the scale is",
+  "why": "a wide, short framebuffer takes the width's scale and its rows run off the bottom"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/grid.hpp",
+  "from": "  if (s == 0)\n    s = 1;",
+  "to": "  if (s == 0)\n    s = 2;",
+  "test": "text_grid_test",
+  "filter": "the scale is",
+  "why": "a framebuffer under 1280 by 720 is drawn at scale 2"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/grid.hpp",
+  "from": "  if (columns < min_columns || rows < min_rows)",
+  "to": "  if (columns < min_columns)",
+  "test": "text_grid_test",
+  "filter": "under 8 by 2",
+  "why": "a framebuffer one row high gets a grid with no log rows"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/grid.hpp",
+  "from": "  if (columns < min_columns || rows < min_rows)",
+  "to": "  if (rows < min_rows)",
+  "test": "text_grid_test",
+  "filter": "under 8 by 2",
+  "why": "a framebuffer too narrow for the wrap indent gets a grid"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/pixel.hpp",
+  "from": "    return base != nullptr && width != 0 && height != 0 && stride >= width && format.valid();",
+  "to": "    return base != nullptr && width != 0 && height != 0 && format.valid();",
+  "test": "text_grid_test",
+  "filter": "under 8 by 2",
+  "why": "a stride shorter than a line is accepted and lines overlap"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "  if (!view.valid())\n    vtr::raise<vtr::invalid_argument>(error::view_invalid);",
+  "to": "  if (false)\n    vtr::raise<vtr::invalid_argument>(error::view_invalid);",
+  "test": "text_grid_test",
+  "filter": "a refused view",
+  "why": "an invalid view is reported as too small"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "  if (storage.size() < cells_needed(view))",
+  "to": "  if (storage.size() + 1 < cells_needed(view))",
+  "test": "text_grid_test",
+  "filter": "a refused view",
+  "why": "storage one cell short is accepted: the last cell is written past it"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/glyph.hpp",
+  "from": "  if (cp >= 0x20 && cp <= 0x7e)",
+  "to": "  if (cp >= 0x20 && cp <= 0x7f)",
+  "test": "text_grid_test",
+  "filter": "glyph lookup",
+  "why": "DEL indexes the first non-ASCII glyph instead of U+FFFD"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/glyph.hpp",
+  "from": "      lo = mid + 1;",
+  "to": "      lo = mid + 2;",
+  "test": "text_grid_test",
+  "filter": "glyph lookup",
+  "why": "the search skips glyphs"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/utf8.hpp",
+  "from": "      low = 0xa0; // no overlong forms",
+  "to": "      low = 0x80; // no overlong forms",
+  "test": "text_grid_test",
+  "filter": "maximal subpart",
+  "why": "three-byte overlong forms decode"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/utf8.hpp",
+  "from": "      high = 0x9f; // no surrogates",
+  "to": "      high = 0xbf; // no surrogates",
+  "test": "text_grid_test",
+  "filter": "maximal subpart",
+  "why": "surrogates decode"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/utf8.hpp",
+  "from": "      low = 0x90; // no overlong forms",
+  "to": "      low = 0x80; // no overlong forms",
+  "test": "text_grid_test",
+  "filter": "maximal subpart",
+  "why": "four-byte overlong forms decode"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/utf8.hpp",
+  "from": "      high = 0x8f; // nothing past U+10FFFF",
+  "to": "      high = 0xbf; // nothing past U+10FFFF",
+  "test": "text_grid_test",
+  "filter": "maximal subpart",
+  "why": "code points past U+10FFFF decode"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/utf8.hpp",
+  "from": "  if (lead >= 0xc2 && lead <= 0xdf) {",
+  "to": "  if (lead >= 0xc0 && lead <= 0xdf) {",
+  "test": "text_grid_test",
+  "filter": "maximal subpart",
+  "why": "two-byte overlong forms (C0, C1) decode"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/utf8.hpp",
+  "from": "      return {replacement_character, i, true}; // cut short",
+  "to": "      return {replacement_character, 1, true}; // cut short",
+  "test": "text_grid_test",
+  "filter": "maximal subpart",
+  "why": "a sequence cut short is one U+FFFD per byte"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/utf8.hpp",
+  "from": "      return {replacement_character, i, true}; // the maximal subpart ends before b",
+  "to": "      return {replacement_character, i + 1, true}; // the maximal subpart ends before b",
+  "test": "text_grid_test",
+  "filter": "maximal subpart",
+  "why": "the byte that broke a sequence is swallowed with it"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "constexpr glyph_id glyph_for(char32_t cp) noexcept { return cp == U'\\t' ? space : glyph_index(cp); }",
+  "to": "constexpr glyph_id glyph_for(char32_t cp) noexcept { return glyph_index(cp); }",
+  "test": "text_grid_test",
+  "filter": "a newline in the text",
+  "why": "a tab draws as U+FFFD"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "    if (d.code_point == U'\\n') {\n      end_line();\n      continue;\n    }",
+  "to": "    if (false) {\n      end_line();\n      continue;\n    }",
+  "test": "text_grid_test",
+  "filter": "a newline in the text",
+  "why": "a newline in the text draws as U+FFFD instead of ending the line"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "  if (!line_open_)\n    begin_row(0); // an empty line: a blank row",
+  "to": "  if (false)\n    begin_row(0); // an empty line: a blank row",
+  "test": "text_grid_test",
+  "filter": "a newline in the text",
+  "why": "an empty line leaves no blank row"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "  } else if (column_ >= layout_.columns) {",
+  "to": "  } else if (column_ > layout_.columns) {",
+  "test": "text_grid_test",
+  "filter": "wraps onto indented",
+  "why": "a full row takes one more character past its last column"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "    begin_row(wrap_indent);",
+  "to": "    begin_row(0);",
+  "test": "text_grid_test",
+  "filter": "wraps onto indented",
+  "why": "a wrapped row is not indented"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "    head_ = (head_ + 1) % log_rows();",
+  "to": "    head_ = (head_ + 0) % log_rows();",
+  "test": "text_grid_test",
+  "filter": "full log scrolls",
+  "why": "a full log overwrites its bottom row instead of scrolling"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "  const std::uint32_t ring = (head_ + row - 1) % log_rows();",
+  "to": "  const std::uint32_t ring = (head_ + row - 1) % layout_.rows;",
+  "test": "text_grid_test",
+  "filter": "ring wraps around",
+  "why": "the ring's modulus counts the status line: rows land outside the log"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "  for (std::uint32_t c = 0; c < layout_.columns; ++c)\n    cells[c] = blank;",
+  "to": "  for (std::uint32_t c = 0; c < layout_.columns && false; ++c)\n    cells[c] = blank;",
+  "test": "text_grid_test",
+  "filter": "full log scrolls",
+  "why": "a scrolled-in row keeps the dropped row's text"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "  while (!text.empty() && column < layout_.columns) {",
+  "to": "  while (!text.empty() && column <= layout_.columns) {",
+  "test": "text_grid_test",
+  "filter": "status line is cut",
+  "why": "the status line writes one cell into the first log row"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "  for (; column < layout_.columns; ++column)\n    row[column] = {space, colors};",
+  "to": "  for (; column < layout_.columns && false; ++column)\n    row[column] = {space, colors};",
+  "test": "text_grid_test",
+  "filter": "status line is cut",
+  "why": "a shorter status keeps the longer one's tail"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "    stats_.replaced += g == font_8x16::replacement ? 1 : 0;\n    put(g, colors);",
+  "to": "    put(g, colors);",
+  "test": "text_grid_test",
+  "filter": "draw as U+FFFD",
+  "why": "replaced characters are not counted"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/pixel.hpp",
+  "from": "    if (bytes < 1 || bytes > 4)",
+  "to": "    if (bytes < 1 || bytes > 5)",
+  "test": "text_grid_pixels_test",
+  "filter": "pixel formats refuse",
+  "why": "a five-byte pixel is accepted"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/pixel.hpp",
+  "from": "      if (m == 0 || (m & ~inside) != 0 || std::popcount(m) > 8)",
+  "to": "      if (m == 0 || (m & ~inside) != 0)",
+  "test": "text_grid_pixels_test",
+  "filter": "pixel formats refuse",
+  "why": "a channel wider than 8 bits is accepted"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/pixel.hpp",
+  "from": "      if (m == 0 || (m & ~inside) != 0 || std::popcount(m) > 8)",
+  "to": "      if (m == 0 || ((m & ~inside) != 0 && false) || std::popcount(m) > 8)",
+  "test": "text_grid_pixels_test",
+  "filter": "pixel formats refuse",
+  "why": "a mask past the pixel's bytes is accepted"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/pixel.hpp",
+  "from": "      if ((run & (run + 1)) != 0) // not one contiguous run",
+  "to": "      if ((run & (run + 1)) != 0 && false) // not one contiguous run",
+  "test": "text_grid_pixels_test",
+  "filter": "pixel formats refuse",
+  "why": "a channel split in two runs is accepted"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/pixel.hpp",
+  "from": "    return (red_mask & green_mask) == 0 && (red_mask & blue_mask) == 0 &&",
+  "to": "    return (red_mask & blue_mask) == 0 &&",
+  "test": "text_grid_pixels_test",
+  "filter": "pixel formats refuse",
+  "why": "red and green may overlap"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/pixel.hpp",
+  "from": "    return ((value * top + 127u) / 255u) << shift;",
+  "to": "    return ((value * top) / 255u) << shift;",
+  "test": "text_grid_pixels_test",
+  "filter": "scaled to its mask",
+  "why": "narrow channels truncate instead of rounding"
+ },
+ {
+  "file": "libraries/media/text-grid/src/paint.cpp",
+  "from": "          const std::uint32_t v = (bits & (0x80u >> bx)) != 0 ? fg : bg;",
+  "to": "          const std::uint32_t v = (bits & (0x01u << bx)) != 0 ? fg : bg;",
+  "test": "text_grid_pixels_test",
+  "filter": "BGR 8:8:8:8 paints",
+  "why": "glyphs are drawn mirrored"
+ },
+ {
+  "file": "libraries/media/text-grid/src/paint.cpp",
+  "from": "        const std::uint32_t fg = pixels[k.colors & 0x0fu], bg = pixels[k.colors >> 4];",
+  "to": "        const std::uint32_t bg = pixels[k.colors & 0x0fu], fg = pixels[k.colors >> 4];",
+  "test": "text_grid_pixels_test",
+  "filter": "BGR 8:8:8:8 paints",
+  "why": "foreground and background are swapped"
+ },
+ {
+  "file": "libraries/media/text-grid/src/paint.cpp",
+  "from": "          for (std::uint32_t sx = 0; sx < scale; ++sx, p += Bytes)",
+  "to": "          for (std::uint32_t sx = 0; sx < 1; ++sx, p += Bytes)",
+  "test": "text_grid_pixels_test",
+  "filter": "at scale 2",
+  "why": "at scale 2 the glyphs are not widened"
+ },
+ {
+  "file": "libraries/media/text-grid/src/paint.cpp",
+  "from": "    for (std::uint32_t sy = 0; sy < scale; ++sy) {",
+  "to": "    for (std::uint32_t sy = 0; sy < 1; ++sy) {",
+  "test": "text_grid_pixels_test",
+  "filter": "at scale 2",
+  "why": "at scale 2 the glyphs are not heightened"
+ },
+ {
+  "file": "libraries/media/text-grid/src/paint.cpp",
+  "from": "  for (std::uint32_t x = 0; x < view.width; ++x, p += Bytes)",
+  "to": "  for (std::uint32_t x = 0; x < view.stride; ++x, p += Bytes)",
+  "test": "text_grid_pixels_test",
+  "filter": "past the width",
+  "why": "the first paint fills each line's stride padding"
+ },
+ {
+  "file": "libraries/media/text-grid/src/paint.cpp",
+  "from": "  if (!painted_) {\n    fill_view();",
+  "to": "  if (!painted_) {",
+  "test": "text_grid_pixels_test",
+  "filter": "before does not change",
+  "why": "the margins keep what the firmware drew"
+ },
+ {
+  "file": "libraries/media/text-grid/src/paint.cpp",
+  "from": "  dirty_first_ = dirty_end_ = 0;",
+  "to": "  dirty_first_ = 0;",
+  "test": "text_grid_pixels_test",
+  "filter": "only the rows that changed",
+  "why": "rows painted once stay dirty and are painted every time"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "    mark(1, layout_.rows);",
+  "to": "    mark(layout_.rows - 1, layout_.rows);",
+  "test": "text_grid_pixels_test",
+  "filter": "only the rows that changed",
+  "why": "after a scroll only the bottom row is redrawn, the rest stay where they were"
+ },
+ {
+  "file": "libraries/media/text-grid/src/grid.cpp",
+  "from": "  mark(0, 1);",
+  "to": "  (void)0;",
+  "test": "text_grid_pixels_test",
+  "filter": "only the rows that changed",
+  "why": "a new status line is never drawn"
+ }
+]

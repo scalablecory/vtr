@@ -10,18 +10,23 @@ the host.
 - the UEFI tables and calls vtr uses, and the ACPI RSDP lookup;
 - leaving the boot services, with UEFI's retry rules;
 - memory map validation and selection of conventional regions;
-- the firmware console until ExitBootServices.
+- the firmware console until ExitBootServices;
+- the Graphics Output Protocol's framebuffer (decision 0108 item 28): found before
+  ExitBootServices in the mode the firmware chose, described for `text_grid`, or why
+  there is none (no GOP, PixelBltOnly, masks or geometry no grid can draw in), which is
+  an outcome, not an error.
 
 Example: `examples/memory_map_example.cpp` reads an OVMF-shaped map the way the platform
 does at boot.
 
-Untrusted input: the firmware's memory map (`memory_map_fuzz`)
+Untrusted input: the firmware's memory map (`memory_map_fuzz`), the GOP mode the firmware
+describes (`uefi_gop_fuzz`)
 Footprint gate: `m1_footprint_uefi`
 
 ## Files
 
 - `include/vtr/uefi/uefi.hpp`: the tables and calls used (boot services: memory map, pool,
-  ExitBootServices, Stall; runtime services: ResetSystem; the system and configuration
+  AllocatePages, HandleProtocol, LocateHandleBuffer, ExitBootServices, Stall; runtime services: ResetSystem; the system and configuration
   tables), with `find_rsdp` for the ACPI 2.0 RSDP.
 - `include/vtr/uefi/exit_boot.hpp`: `exit_boot_services(fw)`, the retry rules, over a
   `Firmware` the host test scripts; `boot_firmware` is the real one. The map buffer comes
@@ -33,6 +38,12 @@ Footprint gate: `m1_footprint_uefi`
   above a floor, largest first, with a count of those left out).
 - `include/vtr/uefi/console.hpp`: `firmware_console`, ConOut as a `machine::console`,
   until ExitBootServices.
+- `include/vtr/uefi/gop.hpp`: the GOP structures; `read_mode` (one mode into a
+  `framebuffer`, or a `display_absent` reason), `choose_framebuffer` (the console's GOP
+  first, else the first usable one), `locate_framebuffer` (LocateHandleBuffer and
+  HandleProtocol on at most `max_gop_handles` handles), `reserve_framebuffer` (the range
+  as reserved memory, so the map gives none of it out), `view_of` (a mapped framebuffer
+  as a `text_grid::framebuffer_view`). The platforms' `display()` is built on it.
 
 ## Ownership, allocation
 
@@ -60,9 +71,10 @@ between a floor and a ceiling (the platform's mappable RAM).
 
 ## Not supported
 
-Other boot services (protocols, events, file access), runtime services beyond
-ResetSystem (variables, time), Secure Boot, the graphics console, memory attributes
-tables.
+Other boot services (events, file access; of the protocols, GOP only), runtime services
+beyond ResetSystem (variables, time), Secure Boot, memory attributes tables. GOP: no
+mode setting (the firmware's choice is kept), no Blt (PixelBltOnly is no display),
+masks wider than 8 bits a channel, more than one display.
 
 ## Verification
 
@@ -76,7 +88,14 @@ tables.
   the firmware console converts newlines and non-ASCII and loses nothing across chunks.
 - `memory_map_fuzz`: arbitrary maps and descriptor sizes; checks that selection is
   ordered, above the floor and within the validated total.
-- Booted: every `kvm-x86_64` QEMU test and `m1_uefi` go through it.
+- `uefi_gop_test`: each pixel format, each refused mode with its reason, the console's
+  GOP chosen over another, the handle buffer freed, no GOP as an outcome;
+  `uefi_gop_fuzz`: any mode description is a framebuffer a grid fits in, or a reason.
+  Mutations: `tests/mutations.json`.
+- Booted: every `kvm-x86_64` QEMU test and `m1_uefi` go through it; the display through
+  `display_*_qemu` (q35 VGA at 1024x768 and 1280x800, none) and `a64_display_*_qemu`
+  (virt with ramfb, none) in the platforms, each screendump compared pixel for pixel with
+  `tools/test-runner/screen_text.py`'s rendering.
 
 ## Benchmarks
 

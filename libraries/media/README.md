@@ -1,14 +1,15 @@
 # media
 
-Color, and audio signal processing: from section arithmetic up to the Contour enhancement
-profile. Each library's README cites the decision records behind it. Every library here is portable, header-only and
-allocates nothing; storage belongs to the caller.
+Color, text on a framebuffer, and audio signal processing: from section arithmetic up to
+the Contour enhancement profile. Each library's README cites the decision records behind
+it. Every library here is portable and allocates nothing (storage belongs to the caller),
+and all but `text-grid` are header-only.
 
 | Library | What it is for |
 |---|---|
 | [`color`](color/README.md) | Typed color values and spaces, conversions planned at compile time, differences, gamut mapping, pixel formats, Y'CbCr, BT.2100 HDR |
 | [`signal-filter`](signal-filter/README.md) | Normalized second-order section arithmetic, independent of audio formats and sample rates |
-| [`text-grid`](text-grid/README.md) | Not yet a component: the display's font (vtr-8x16); the text grid comes with phase 12g |
+| [`text-grid`](text-grid/README.md) | A scrolling text grid in the vtr-8x16 font over a caller's framebuffer, any 8-8-8 or bit-mask pixel format |
 | [`filter-design`](filter-design/README.md) | Preparing section coefficients (the design step), checked before any processing |
 | [`audio-sample`](audio-sample/README.md) | PCM and float sample conversion |
 | [`wav`](wav/README.md) | RIFF/WAVE files, their samples through `audio-sample` |
@@ -32,7 +33,7 @@ signal-envelope <- audio-dynamics
 gain-curve      <- audio-dynamics
 audio-dynamics  <- contour
 audio-sample    <- wav
-color, audio-meter: nothing in the area
+color, audio-meter, text-grid: nothing in the area
 ```
 
 The `DEPS` of each `CMakeLists.txt` are the source.

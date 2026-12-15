@@ -213,6 +213,16 @@ static_assert(io::blocking_event_source<idle_source>);
 volatile void* map_mmio(phys_addr phys, std::uint64_t size) noexcept;
 // Whether the page mapping `addr` is present and uncached (PCD): for tests.
 bool page_uncached(std::uint64_t addr) noexcept;
+// Maps [phys, phys+size) write-combining (a framebuffer: stores are buffered and burst,
+// reads are uncached) and returns its (identity) address. Sets PAT entry 4 to
+// write-combining on this core (no mapping uses it otherwise) and maps the range's 2 MiB
+// pages, or 4 KiB pages at its ends, with that entry; the rest of each GiB keeps its
+// type. Call on the boot core before start_cores (a started core copies its PAT).
+// nullptr, with nothing changed, for an empty range, one that wraps or lies past 128 TiB,
+// or one whose page tables the pool cannot hold (see map_mmio).
+volatile void* map_write_combining(phys_addr phys, std::uint64_t size) noexcept;
+// Whether the page mapping `addr` is present and write-combining: for tests.
+bool page_write_combining(std::uint64_t addr) noexcept;
 // map_mmio as a machine::mmio_mapper.
 struct uncached_mmio {
   volatile void* operator()(phys_addr phys, std::uint64_t size) const noexcept {

@@ -21,6 +21,11 @@ up the CPU, switches to its own stack and calls `vtr::platform::app_main()`.
   provider and heap; `finish()`.
 - `../uefi-common/src/runtime.cpp` (shared with `x86_64-uefi`): the C functions, frame
   pools, the panic handler.
+- `../uefi-common/src/display.cpp` (shared with `x86_64-uefi`): `display()` and the
+  opt-in entry `vtr_display_efi_main` (link `vtr::platform-display`), as on x86-64; the
+  framebuffer is mapped Normal Non-cacheable (`hal/aarch64`'s `map_write_combining`).
+  AAVMF offers a linear framebuffer with `ramfb` (800x600, XRGB, in reserved RAM);
+  its virtio-gpu GOP is PixelBltOnly, which is no display.
 - `smoke/boot_smoke.cpp`, `demo/tick_demo.cpp` (timer ticks, a GIC-raised interrupt handoff,
   entropy), `demo/fault_demo.cpp` (one image per fault, `VTR_FAULT` 1 to 5).
 
@@ -57,7 +62,9 @@ statuses); without semihosting the trap is skipped and PSCI SYSTEM_OFF ends the 
 
 ACPI boot (the tree is required), GICv3, more than eight cores (`start_cores`, decision
 0037, starts the device tree's `cpu` nodes with the PSCI enable method), EL2 entry, UEFI runtime
-services after ExitBootServices, Secure Boot.
+services after ExitBootServices, Secure Boot; of the display, mode setting, a Blt-only
+GOP (virtio-gpu) and a framebuffer that overlaps RAM the platform mapped cacheable
+(`unmappable`).
 
 ## Benchmarks
 
@@ -80,7 +87,11 @@ compare the two loops, not an Arm core's speed. ns per call:
 `a64_boot_smoke_qemu`, `a64_tick_demo_qemu`, `a64_null_deref_qemu`, `a64_write_text_qemu`,
 `a64_exec_data_qemu`, `a64_stack_overflow_qemu`, `a64_undefined_qemu` (each fault
 diagnosed and the run failed with status 35), `freestanding_link_probe_qemu`,
-`a64_footprint` (no x86 or ACPI code in an AArch64 image), `a64_runtime_bench_qemu` (the
+`a64_footprint` (no x86 or ACPI code in an AArch64 image), `a64_display_ramfb_qemu` (the
+screendump equals `tools/test-runner/screen_text.py`'s rendering pixel for pixel),
+`a64_display_none_qemu` and `a64_display_bltonly_qemu` (no display, no error),
+`a64_display_footprint_absent` (an image without the opt-in links none of the display),
+`a64_runtime_bench_qemu` (the
 runtime's word loops against bytewise references), and the M1 tests `m1_uefi`,
 `m1_uefi_shipped`, `m1_uefi_idle`, `interop_uefi` (DHCP from dnsmasq and udhcpd, mDNS
 with Avahi, HTTP with wrk, netem impairment), all in the `qemu-aarch64` preset.
