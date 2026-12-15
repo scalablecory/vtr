@@ -575,10 +575,18 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             footprint gate shows `coro` and an M1 image byte-identical to a build
             without the option; on, `coro_bench`, `http_pipeline_bench` and
             `frames.py`'s budgets are recorded both ways. On in the Linux development
-            presets (linux-gcc, linux-clang, the sanitizer presets) and in the simulated
-            twins; off in every image preset and in shipped builds (decided by Claude
-            under the owner's delegation, 2026-12-14: the debugging value is where
-            development happens, and an image pays nothing).
+            presets (linux-gcc, linux-clang, the sanitizer presets), the simulated twins
+            and the no-OS VM image presets (kvm-x86_64, kvm-x86_64-1core, qemu-aarch64,
+            qemu-aarch64-kernel and the boards' images on them): the owner (2026-12-14)
+            wants no-OS VM images to get the full exception experience. The
+            microcontroller presets (qemu-cortex-m, qemu-riscv32) keep it off by default
+            and may opt in per image, their flash and RAM measured both ways. The
+            option stays selectable, so a build that turns it off pays nothing (the
+            footprint gate above). On multicore VM images it needs T5's per-core base
+            register to stay within its measured cost; until T5 it uses
+            `vtr_cpu_index()`. Done also requires: `hello_web_qemu`'s page shows the
+            full chain on kvm-x86_64 and qemu-aarch64, and a trace for an exception
+            caught where it was thrown, printed by a QEMU test.
       - [ ] T4. Linux capture by interposition (0107 item 7): the capture target links
             an object defining `__cxa_throw` and `__cxa_allocate_exception` that call
             the library's through `dlsym(RTLD_NEXT)`, and drops `--wrap` and
@@ -616,9 +624,14 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             symbolizer in `tools/` (function and line from the image's ELF, from a
             page, a serial log or a panic); an embedded front-coded function table for
             an image that opts in (`TRACE_NAMES`), with a footprint gate on its size
-            and on its absence elsewhere. 12d's (c) is its first user: hello_web's image
-            embeds the table, so its QEMU error page names functions (the owner,
-            2026-12-14).
+            and on its absence where a build turns it off. 12d's (c) is its first user:
+            hello_web's image embeds the table, so its QEMU error page names functions
+            (the owner, 2026-12-14). Every no-OS VM image (x86-64 and AArch64) embeds it
+            by default, so its panics, error pages and serial traces name functions with
+            no tool (the owner: the full exception experience on VM images); the
+            microcontroller images rely on the build id and the offline symbolizer unless
+            one opts in. Done also requires a panic on kvm-x86_64 and qemu-aarch64 that
+            names its frames, and each VM image's table size in its README.
       - [ ] T10. Debugger commands (0107 item 9): `vtr-bt` for gdb and lldb, printing
             the async chain from the current frame (T3) or from a coroutine handle,
             reading only the header layout of T1. Done when a scripted gdb session

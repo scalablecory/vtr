@@ -130,9 +130,11 @@ per-frame record must survive elision. The research is
   QEMU's gdbstub. They read only the header layout of item 1.
 - **10. Names in an image**: every image carries a build id; `tools/` gains an offline
   symbolizer that reads a page, a serial log or a panic and names each address with
-  function and line from the image's ELF. An image that shows names itself (hello_web,
-  the error page's demo) links an embedded, front-coded function table (`TRACE_NAMES`,
-  measured and gated).
+  function and line from the image's ELF. Every no-OS VM image (x86-64 and AArch64)
+  shows names itself by default, hello_web first: it links an embedded, front-coded
+  function table (`TRACE_NAMES`, measured and gated), so with item 4's full tier a VM
+  image gets the same exception experience as a Linux build (the owner, 2026-12-14).
+  Microcontroller images use the build id and the symbolizer unless one opts in.
 - **11. Joins and cores**: `when_all` and `task_scope` keep the first exception and count
   the rest (decision 0096 item 16), and keep each dropped failure's type, code and trace
   as values in a bounded list the first one's record points to ("also failed"). A
@@ -157,8 +159,11 @@ line-rate input (the research's section 7 compares the alternatives). It gains:
   -O2, 5 to 8 instructions per leaf await and 18 to 20 per task await (about 8 more with
   the site), plus 54 to 88 bytes of code per leaf await site and 98 to 148 per task
   await site. It is on in the Linux development presets (linux-gcc, linux-clang, the
-  sanitizer presets) and the simulated twins, off in every image preset and shipped
-  build: the debugging value is where development happens, and an image pays nothing.
+  sanitizer presets), the simulated twins and the no-OS VM images (x86-64 and AArch64:
+  the owner, 2026-12-14, wants them to get the full exception experience, so their
+  traces show the whole `co_await` chain, names included). The microcontroller presets
+  keep it off by default and may opt in per image. It stays a build option: a build
+  that turns it off pays nothing.
 - A vtr task can no longer be awaited from a foreign coroutine type; the two tests that
   define one (`sync_test`'s `manual`, `executor_test`'s) derive their promise from
   `async_frame` or stop awaiting tasks.
