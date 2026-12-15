@@ -1,5 +1,5 @@
-// The UEFI web host's route-table service set and its fetcher, whatever the NIC: what
-// `web::run<Api>` (<vtr/web/app.hpp>) runs, and what src/host.cpp defines `fetcher_for`
+// The UEFI web host's route-table application and its fetcher, whatever the NIC: what
+// `web::run<Api>` (<vtr/web/app.hpp>) serves, and what src/host.cpp defines `fetcher_for`
 // against without naming a NIC driver. A fetch resolves through the lease's DNS server,
 // read at each lookup: before the first lease, and while the lease names none, a lookup
 // answers no_servers at once (a fetch's resolver_failure).
@@ -66,23 +66,20 @@ namespace uefi_host {
 // whose table takes one calls this, so only its image holds the resolver).
 fetcher& fetcher_for(machine& running) noexcept;
 
-// `Api` over `State...` on port 80: the service set `run` gives the machine
-// (<vtr/web_host/uefi.hpp>).
+// `Api` over `State...`: the application `run` gives its service set (option_services,
+// <vtr/web_host/uefi_services.hpp>), with the fetcher when a route takes one.
 template <class Api, class... State>
-class route_services {
+class route_app {
 public:
   using application_type = web_host::application<Api, fetcher, State...>;
 
-  template <class... Args>
-  explicit route_services(machine& running, Args&&... state)
-      : machine_(&running), app_(fetcher_of(running), std::forward<Args>(state)...),
-        listener_(listen_or_panic(running.stack, 80)) {}
+  // `running` lives as the image.
+  template <class Services, class... Args>
+  route_app(machine& running, const Services& /*set*/, Args&&... state)
+      : app_(fetcher_of(running), std::forward<Args>(state)...) {}
 
-  // The accept loop, until `stop`.
-  vtr::task<void> run(io::cancel_token stop) {
-    static const http::server_config cfg = web_host::server_config();
-    co_await http::serve(listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
-                         app_.handler(), cfg, stats_, web_host::max_connections, stop);
+  [[nodiscard]] typename application_type::router_type& handler() noexcept {
+    return app_.handler();
   }
 
 private:
@@ -95,10 +92,7 @@ private:
     }
   }
 
-  machine* machine_;
   application_type app_;
-  net::legacy::tcp_listener listener_; // port 80
-  http::server_stats stats_{};
 };
 
 } // namespace uefi_host

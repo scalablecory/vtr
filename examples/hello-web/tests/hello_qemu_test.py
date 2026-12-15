@@ -14,7 +14,12 @@ With --https CA (hello_web_https_qemu: the image that asks for HTTPS), step 1 al
 /items/1, /items/9 and /now over HTTPS on 443 (TLS 1.3, the chain verified to the root in
 CA for vtr.local), the same answers from the same table.
 
-usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https CA]
+With --mdns NAME (hello_web_mdns_qemu: the image that asks for mDNS), step 1 waits for the
+mDNS ready line instead ("ready: NAME.local serving HTTP at ..."), and finds the address by
+resolving NAME.local with an mDNS query (cross-checked with dig to port 5353), not from the
+console.
+
+usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https CA] [--mdns NAME]
 """
 import http.client
 import http.server
@@ -39,6 +44,7 @@ import qemu_run  # noqa: E402
 HOST_ADDR = '192.168.100.1'
 UPSTREAM_DATE = 'Mon, 14 Dec 2026 12:00:00 GMT'
 READY = re.compile(r'ready: serving HTTP on http://([0-9.]+)/ at (\d+) ms since power-on')
+MDNS_READY = r'ready: %s\.local serving HTTP at (\d+) ms since power-on'
 
 
 class Upstream(http.server.BaseHTTPRequestHandler):
@@ -99,6 +105,8 @@ def main():
     if '--https' in sys.argv:
         tls = ssl.create_default_context(cafile=sys.argv[sys.argv.index('--https') + 1])
         tls.minimum_version = ssl.TLSVersion.TLSv1_3
+    mdns = sys.argv[sys.argv.index('--mdns') + 1] if '--mdns' in sys.argv else None
+    ready_line = re.compile(MDNS_READY % re.escape(mdns)) if mdns else READY
     netns.reexec_in_netns()
     netns.setup_tap('tap0', HOST_ADDR + '/24')
     upstream = http.server.HTTPServer((HOST_ADDR, 80), Upstream)
@@ -118,13 +126,21 @@ def main():
         deadline = started + (60 if arch == 'x86_64' else 180)
         ready = None
         while time.monotonic() < deadline and guest.poll() is None:
-            ready = READY.search(output(out))
+            ready = ready_line.search(output(out))
             if ready:
                 break
             time.sleep(0.2)
         if not ready:
             raise RuntimeError('no ready line on the console')
-        addr, boot_ms = ready.group(1), int(ready.group(2))
+        if mdns:
+            # Found by name: a multicast query, confirmed by dig sent to the responder.
+            boot_ms = int(ready.group(1))
+            addr = netns.resolve(mdns, time.time() + 20)
+            if not addr.startswith('192.168.100.'):
+                raise RuntimeError('%s.local resolved to %s, not the lease' % (mdns, addr))
+            print('hello_qemu: %s.local resolves to %s' % (mdns, addr))
+        else:
+            addr, boot_ms = ready.group(1), int(ready.group(2))
         print('hello_qemu: ready at %s, %d ms since power-on (%.1f s after QEMU started)' %
               (addr, boot_ms, time.monotonic() - started))
         checks = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, 'serve'),

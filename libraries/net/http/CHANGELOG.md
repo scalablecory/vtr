@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The awaited kind watches the peer (decision 0102 item 8): while a request without a
+  body waits on its awaitable, the connection reads its buffer (`watch_peer`), and the
+  peer's end of stream or a failed read requests `request::stop()`; `detach()` is refused
+  meanwhile. The awaitable is held as a named object, never elided into the connection's
+  frame. `request::with_arena` and `return_arena`, for a router that keeps the arena for a
+  handler frame in it (decision 0102 item 7).
 - The awaited handler kind (decision 0102): a buffered handler whose call returns an
   awaitable is awaited from one site (`respond_awaited`) before anything is sent; the
   response stays in the response buffer until then, and what the await throws is a 500

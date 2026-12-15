@@ -23,9 +23,13 @@
 // catch-all and a text query value never hold a control byte (0x00 to 0x1F, 0x7F, from
 // "%00" and the like); a text capture never holds a '/' (from "%2F") and is never "." or
 // ".." (raw, or from "%2E"); a catch-all's segments are never "." or "..", and its '/' are
-// exactly the path's (it refuses "%2F"). A capture or catch-all that would is 400; a
-// query value that would does not convert (the default, or 400 when required). So a
-// handler may join a capture or catch-all onto a directory without climbing out of it.
+// exactly the path's (it refuses "%2F"); a catch-all never begins with '/' nor holds "//"
+// (an empty segment before a '/': only its last may be empty); neither holds a '\' (raw,
+// or from "%5C": a separator to Windows-style joins). A capture or catch-all that would is
+// 400; a query value that would hold a control byte does not convert (the default, or 400
+// when required). So a handler may join a capture or catch-all onto a directory, by a join
+// that splits on '/' or on '\' or that takes a leading separator for the root, without
+// climbing out of it.
 // "Text" here is a `std::string_view` or a `from_text` type; a `from_text` type that
 // declares `static constexpr bool any_bytes = true` (`takes_any_bytes`) is handed the
 // decoded bytes whatever they are, and its from_text decides. A catch-all binds only a

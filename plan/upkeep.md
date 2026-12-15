@@ -98,3 +98,17 @@ Placed by Claude under the delegation, 2026-12-11.
       2026-12-11: decision 0062 (proposed, decided by Claude under the delegation) keeps
       them; `libraries/README.md`'s "Names that differ" maps directory, target, include
       path and namespace for the sixteen components that differ.
+
+## Upkeep passes
+
+One row per pass (the `upkeep` skill, step 4): the tree scanned and each scan's count.
+The trend says whether the tree drifts. Size: failures / files and functions excepted.
+Lint: failures / ratchet items (`history`, `type-comment`, `short-name`, the rest).
+Coverage: the `all` row (types, functions, one-line). Release: ratchet entries
+(`names-line`, `headings`, `test-files`, `config-valid`, `known`). Compliance: problems;
+met / partial / unmet / untested / deviation rows. Gaps: `partial:` or `untested` lines
+under a ticked item. Worktrees: listed / branches merged into main of all branches.
+
+| Date | Tree | Size | Lint | Coverage | deps | Decisions | Compliance | Release | Gaps | Ad-hoc | Worktrees |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-14 | 08e09f0f | 0 / 16+16 | 0 / 298, 292, 693, 81 | 53%, 51%, 26% | 0 | 0 failures, 53 of 93 proposed | 0; 1322 / 28 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 1 (phase 12's P12S-36, an accepted untestable defence) | 10 listed, 3 with worktrees | 26 / 83 of 100 |

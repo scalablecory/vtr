@@ -148,7 +148,7 @@ bool bulk_session_times_out(bool generate) {
   web_app::bulk_stats st{};
   io::cancel_source stop;
   bool connected = false;
-  n.ex.spawn(web_app::serve_bulk(*l, n.ex, n.ex, pool, st, generate, 2, stop.token()));
+  n.ex.spawn(vtr::web_host::serve_bulk(*l, n.ex, n.ex, pool, st, generate, 2, stop.token()));
   n.ex.spawn(silent_client(n.ex, client.net, io::ipv4_address::from_octets(10, 0, 0, 1),
                            generate ? 19 : 9, stop.token(), &connected));
   (void)n.run_until([&] { return st.active == 1; }, seconds(5));
@@ -182,7 +182,7 @@ TEST_CASE("m1-sim: a failing bulk accept backs off instead of spinning") {
     fixed_buffer_pool<2048, 4> pool;
     web_app::bulk_stats st{};
     io::cancel_source stop;
-    n.ex.spawn(web_app::serve_bulk(l, n.ex, n.ex, pool, st, false, 2, stop.token()));
+    n.ex.spawn(vtr::web_host::serve_bulk(l, n.ex, n.ex, pool, st, false, 2, stop.token()));
     (void)n.run_until([&] { return n.ex.now() >= instant{seconds(10).ns}; });
     const bool ok = l.accepts >= 90 && l.accepts <= 110 && st.accept_errors == l.accepts;
     stop.request_cancel();

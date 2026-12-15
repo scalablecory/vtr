@@ -18,7 +18,7 @@
 //   optional: configure_network(stop) -> task<void>
 //   optional: unix_time() -> std::int64_t, a wall clock (then responses carry Date)
 //   optional: discard_listener(), chargen_listener()   io::stream_listeners on ports 9 and
-//             19; the app then serves TCP discard and chargen (bulk.hpp)
+//             19; the app then serves TCP discard and chargen (<vtr/web_host/bulk.hpp>)
 //   optional: report_counters(emit)   the composition's own counters (report.hpp), after
 //             the app's in counters()
 //   optional: static constexpr bool stats_route = true   serve counters() as text at
@@ -28,7 +28,6 @@
 //             and both advertised with DNS-SD; without them no TLS code is instantiated
 #pragma once
 
-#include "bulk.hpp"
 #include "report.hpp"
 
 #include <concepts>
@@ -39,6 +38,8 @@
 #include <vtr/http/server.hpp>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/web/router.hpp>
+#include <vtr/web_host/bulk.hpp>
+#include <vtr/web_host/options.hpp>
 
 namespace web_app {
 
@@ -49,8 +50,9 @@ inline constexpr unsigned max_http_connections = 32;
 // Connections over that limit closing gracefully at once (a 503, then their request
 // drained, so the close is not a reset); more are answered and closed at once.
 inline constexpr unsigned lingering_rejections = 2;
-// Bulk sessions served at once, per service (discard, chargen).
-inline constexpr unsigned max_bulk_sessions = 2;
+// Bulk sessions served at once, per service (discard, chargen): the host's.
+inline constexpr unsigned max_bulk_sessions = vtr::web_host::bulk_sessions;
+using vtr::web_host::bulk_stats;
 // Accept loops, each with a backoff timer: HTTP and the two bulk services, and in the TLS
 // builds (https.hpp) HTTPS beside HTTP.
 #ifdef VTR_WEB_APP_TLS
@@ -143,10 +145,11 @@ struct greeting {
   }
 };
 
-// The counters at "/stats" (has_stats_route): the app's, then the composition's.
-template <class Env>
+// The counters at "/stats" (has_stats_route): `Owner::counters` (app's: the app's, then
+// the composition's; uefi.cpp's own on the UEFI web host).
+template <class Owner>
 struct stats_page {
-  app<Env>* owner;
+  Owner* owner;
 
   void show(http::response& rs) {
     report::to_response out{&rs};
@@ -188,18 +191,54 @@ struct no_clock {
 // Allow for OPTIONS *, and 404 for any other path.
 template <class Timers>
 using greeting_api = web::routes<web::get<"/", &greeting<Timers>::hello>>;
-template <class Timers, class Env>
+template <class Timers, class Owner>
 using stats_api = web::routes<web::get<"/", &greeting<Timers>::hello>,
-                              web::get<"/stats", &stats_page<Env>::show>>;
+                              web::get<"/stats", &stats_page<Owner>::show>>;
 // The router over `Api` and `S...`, with the env's clock after them where it has one.
 template <class Api, class Env, class... S>
 using router_over = std::conditional_t<has_wall_clock<Env>, web::router<Api, S..., env_clock<Env>>,
                                        web::router<Api, S...>>;
 template <class Timers, class Env>
-using router_for =
-    std::conditional_t<has_stats_route<Env>,
-                       router_over<stats_api<Timers, Env>, Env, greeting<Timers>, stats_page<Env>>,
-                       router_over<greeting_api<Timers>, Env, greeting<Timers>>>;
+using router_for = std::conditional_t<
+    has_stats_route<Env>,
+    router_over<stats_api<Timers, app<Env>>, Env, greeting<Timers>, stats_page<app<Env>>>,
+    router_over<greeting_api<Timers>, Env, greeting<Timers>>>;
+// The router of an owner other than app (uefi.cpp's, which has no wall clock): the greeting
+// and, with `Stats`, `Owner`'s stats page.
+template <class Timers, class Owner, bool Stats>
+using owner_router =
+    std::conditional_t<Stats,
+                       web::router<stats_api<Timers, Owner>, greeting<Timers>, stats_page<Owner>>,
+                       web::router<greeting_api<Timers>, greeting<Timers>>>;
+
+// The frame pools' counters, as `frames.*`.
+template <class Emit>
+void report_frames(Emit&& emit, frame_pools& frames) {
+  const report::counter f[] = {
+      {"allocated", frames.allocations()},
+      {"fallbacks", frames.fallbacks()},
+      vtr::telemetry::gauge("in_use", frames.in_use()),
+      vtr::telemetry::peak("largest", frames.largest()),
+      vtr::telemetry::peak("high_water_512", frames.pool<0>().high_water()),
+      vtr::telemetry::peak("high_water_1k", frames.pool<1>().high_water()),
+      vtr::telemetry::peak("high_water_4k", frames.pool<2>().high_water()),
+      vtr::telemetry::peak("high_water_16k", frames.pool<3>().high_water())};
+  emit("frames", std::span<const report::counter>(f));
+}
+
+// The bulk services' counters, as `bulk.*`.
+template <class Emit>
+void report_bulk(Emit&& emit, const bulk_stats& discard, const bulk_stats& chargen) {
+  const report::counter b[] = {
+      {"discard_sessions", discard.sessions},
+      {"discard_bytes", discard.bytes},
+      {"chargen_sessions", chargen.sessions},
+      {"chargen_bytes", chargen.bytes},
+      {"rejected", discard.rejected + chargen.rejected},
+      {"bulk_timeouts", discard.timeouts + chargen.timeouts},
+      {"bulk_accept_errors", discard.accept_errors + chargen.accept_errors}};
+  emit("bulk", std::span<const report::counter>(b));
+}
 
 // The handler the server is given: counts the request for the greeting and hands it to the
 // router, whose wall clock (where the env has one) it passes on, so the server sends Date.
@@ -304,11 +343,13 @@ struct app {
     requires has_bulk
   {
     if (generate)
-      co_await serve_bulk(env->chargen_listener(), env->timers(), env->spawner(), env->conn_pool(),
-                          chargen_stats, true, max_bulk_sessions, stop, frame_storage);
+      co_await web_host::serve_bulk(env->chargen_listener(), env->timers(), env->spawner(),
+                                    env->conn_pool(), chargen_stats, true, max_bulk_sessions, stop,
+                                    frame_storage);
     else
-      co_await serve_bulk(env->discard_listener(), env->timers(), env->spawner(), env->conn_pool(),
-                          discard_stats, false, max_bulk_sessions, stop, frame_storage);
+      co_await web_host::serve_bulk(env->discard_listener(), env->timers(), env->spawner(),
+                                    env->conn_pool(), discard_stats, false, max_bulk_sessions, stop,
+                                    frame_storage);
   }
 
   // The app's counters, then the composition's (report.hpp).
@@ -316,27 +357,9 @@ struct app {
   void counters(Emit&& emit) {
     report::http(emit, http_stats);
     report::mdns(emit, responder.stats());
-    const report::counter f[] = {
-        {"allocated", frame_storage.allocations()},
-        {"fallbacks", frame_storage.fallbacks()},
-        vtr::telemetry::gauge("in_use", frame_storage.in_use()),
-        vtr::telemetry::peak("largest", frame_storage.largest()),
-        vtr::telemetry::peak("high_water_512", frame_storage.pool<0>().high_water()),
-        vtr::telemetry::peak("high_water_1k", frame_storage.pool<1>().high_water()),
-        vtr::telemetry::peak("high_water_4k", frame_storage.pool<2>().high_water()),
-        vtr::telemetry::peak("high_water_16k", frame_storage.pool<3>().high_water())};
-    emit("frames", std::span<const report::counter>(f));
-    if constexpr (has_bulk) {
-      const report::counter b[] = {
-          {"discard_sessions", discard_stats.sessions},
-          {"discard_bytes", discard_stats.bytes},
-          {"chargen_sessions", chargen_stats.sessions},
-          {"chargen_bytes", chargen_stats.bytes},
-          {"rejected", discard_stats.rejected + chargen_stats.rejected},
-          {"bulk_timeouts", discard_stats.timeouts + chargen_stats.timeouts},
-          {"bulk_accept_errors", discard_stats.accept_errors + chargen_stats.accept_errors}};
-      emit("bulk", std::span<const report::counter>(b));
-    }
+    report_frames(emit, frame_storage);
+    if constexpr (has_bulk)
+      report_bulk(emit, discard_stats, chargen_stats);
     if constexpr (has_https<Env>)
       env->https().report(emit);
     if constexpr (requires { env->report_counters(emit); })
@@ -388,7 +411,7 @@ struct app {
   const char* label = nullptr;
   greeting<timers_type> hello; // "/" and the request count
   // "/stats" in a build with has_stats_route; nothing otherwise.
-  [[no_unique_address]] std::conditional_t<has_stats_route<Env>, stats_page<Env>, no_stats_page>
+  [[no_unique_address]] std::conditional_t<has_stats_route<Env>, stats_page<app>, no_stats_page>
       stats{this};
   // The env's wall clock where it has one; nothing otherwise.
   [[no_unique_address]] std::conditional_t<has_wall_clock<Env>, env_clock<Env>, no_clock> clock{

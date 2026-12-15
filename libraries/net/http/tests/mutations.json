@@ -9,16 +9,16 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "    co_await (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = true;",
-  "to": "    co_await (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = false;",
+  "from": "    co_await std::move(answer);\n  } catch (const std::exception& e) {\n    threw = true;",
+  "to": "    co_await std::move(answer);\n  } catch (const std::exception& e) {\n    threw = false;",
   "test": "http_awaited_test",
   "filter": "throws from its await",
   "why": "an awaited handler's throw sends what it had written, not a 500"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "    co_await (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = true;\n    handler_failed(head, &e);",
-  "to": "    co_await (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = true;\n    (void)e;",
+  "from": "    co_await std::move(answer);\n  } catch (const std::exception& e) {\n    threw = true;\n    handler_failed(head, &e);",
+  "to": "    co_await std::move(answer);\n  } catch (const std::exception& e) {\n    threw = true;\n    (void)e;",
   "test": "http_awaited_test",
   "filter": "throws from its await",
   "why": "an awaited handler's throw is not counted nor given to on_failure"
@@ -374,5 +374,10 @@
   "test": "http_entries_test",
   "filter": "returns or throws before the body's end",
   "why": "a take asked for by a handler that left early takes effect while the connection drains the body"
- }
+ },
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    lost = c.status ? *c.status == 0 : c.status.error() != io::error::canceled;", "to": "    lost = c.status ? false : c.status.error() != io::error::canceled;", "test": "http_awaited_test", "filter": "half-closes while it waits", "why": "the peer's end of stream does not stop the handler"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    lost = c.status ? *c.status == 0 : c.status.error() != io::error::canceled;", "to": "    lost = c.status ? *c.status == 0 : false;", "test": "http_awaited_test", "filter": "resets while it waits", "why": "a failed read (a reset) does not stop the handler"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    lost = c.status ? *c.status == 0 : c.status.error() != io::error::canceled;", "to": "    lost = c.status ? *c.status == 0 : true;", "test": "http_awaited_test", "expect": "survives", "why": "equivalent: the watch's own cancel comes after the handler ended, so the stop it then requests reaches nothing, and the buffer comes back with the canceled read"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    if (!at_once && b.body_size == 0 && in.tailroom() != 0) {", "to": "    if (!at_once && in.tailroom() != 0) {", "test": "http_awaited_test", "filter": "with a body is not watched", "why": "a request with a body is watched: a failed read would give its body back to the pool"},
+ {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "    if (!d_ || d_->detached || d_->in->empty()) {", "to": "    if (!d_ || d_->detached) {", "test": "http_awaited_test", "filter": "cannot detach its request while the peer is watched", "expect": "survives", "why": "defensive: without it the empty buffer's size less the consumed head underflows, and the fresh buffer's tailroom check refuses by accident; the explicit test says why"}
 ]

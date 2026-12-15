@@ -63,6 +63,32 @@ coroutine routes). Left open: where the buffered-coroutine kind lives.
 - **6. The connection's stop reaches the handler** through `http::request::stop()`, bound
   as an `io::cancel_token` parameter.
 
+## Decision (amendment, 2026-12-14, proposed): the taken arena and the peer's drop
+After the adversarial review of `web` (`plan/reviews/2026-12-14-web.md`). A coroutine
+handler that took the arena into a local gave it back when its body ended, while its frame
+(in that arena) still ran to `final_suspend`: a use after free under ASan. And a peer that
+dropped left a slow handler running to its end, holding a connection slot, an arena and a
+response buffer each.
+- **7. The arena outlives the frame.** For a coroutine handler that binds the request, the
+  router takes the arena into an object it makes in that arena (`detail::frame_arena`, an
+  arena source over the one arena) and gives the handler the request with the arena held
+  through it (`http::request::with_arena`). A holder the handler takes and gives back
+  while its frame lives keeps the arena; after the frame is destroyed the arena returns
+  to the request (`http::request::return_arena`) and goes back when the request ends. A
+  holder kept past the frame gives it back itself. Alternatives: refusing `take_arena()`
+  from a coroutine handler (a flag in every request, and no way to keep the head past the
+  response), or the connection deferring the release (it cannot see a router called
+  outside a server).
+- **8. The peer's drop reaches the handler.** While an awaited handler's request (without
+  a body) waits, the connection reads its buffer's spare room (`connection::watch_peer`,
+  one more frame from the connection's allocator): the peer's end of stream or a failed
+  read requests the handler's stop, which joins the server's (`http::request::stop()`).
+  Data (a pipelined request) ends the watch and stays for the next request. A request with
+  a body is not watched: a failed read gives the buffer, and the body the handler sees
+  there, back to the pool. A client that half-closes after its request is taken for gone,
+  as nginx takes it; its answer still goes out. `detach()` is refused while the buffer is
+  being read. A buffered table instantiates none of it.
+
 ## Consequences
 - The connection's frames are the same whatever the handlers hold; the arena source must
   be sized for the largest handler's frame, and a handler's awaited `vtr::task` callees

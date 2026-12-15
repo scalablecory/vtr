@@ -143,14 +143,20 @@ inline bool has_control(std::string_view text) noexcept {
 
 inline bool is_dot_segment(std::string_view seg) noexcept { return seg == "." || seg == ".."; }
 
-// Whether a segment of `path` (split on '/') is "." or "..".
-inline bool has_dot_segment(std::string_view path) noexcept {
+// Whether `path`, joined onto a directory, could name something outside it (bind.hpp): a
+// segment (split on '/') that is "." or "..", an empty segment before a '/' (a leading '/'
+// or a "//": a join may take what follows for an absolute path), or a '\' (a separator
+// where joins treat it as one). An empty last segment (a trailing '/') is a directory's.
+inline bool leaves_directory(std::string_view path) noexcept {
   for (;;) {
     const std::size_t slash = path.find('/');
-    if (is_dot_segment(path.substr(0, slash)))
+    const std::string_view seg = path.substr(0, slash);
+    if (is_dot_segment(seg) || seg.find('\\') != std::string_view::npos)
       return true;
     if (slash == std::string_view::npos)
       return false;
+    if (seg.empty())
+      return true;
     path.remove_prefix(slash + 1);
   }
 }
@@ -162,7 +168,8 @@ inline constexpr bool checks_text = !takes_any_bytes<U>;
 
 // A capture's value from its raw segment: integers and booleans convert as they are (their
 // syntax holds no escape); text decodes first, unless the path holds no '%' (`escaped`),
-// and is refused (400) when it is "." or "..", or decoded to hold a '/' or a control byte.
+// and is refused (400) when it is "." or "..", holds a '\' (raw or decoded), or decoded to
+// hold a '/' or a control byte.
 template <class U>
 bind_status bind_capture(std::string_view raw, bool escaped, alloc::arena_ref arena,
                          U& out) noexcept {
@@ -174,7 +181,7 @@ bind_status bind_capture(std::string_view raw, bool escaped, alloc::arena_ref ar
       if (const bind_status st = decode_text(raw, arena, uri::plus::literal, text); st != bound)
         return st;
     if constexpr (checks_text<U>)
-      if (is_dot_segment(text) ||
+      if (is_dot_segment(text) || text.find('\\') != std::string_view::npos ||
           (escaped && (text.find('/') != std::string_view::npos || has_control(text))))
         return bad_input;
     return convert(text, out);
@@ -182,20 +189,22 @@ bind_status bind_capture(std::string_view raw, bool escaped, alloc::arena_ref ar
 }
 
 // A catch-all's value: its raw text decoded (unless the path holds no '%'). Refused (400):
-// an encoded '/', so that the '/' in the decoded text are exactly the path's separators; a
-// segment that is "." or ".." (raw, or decoded from "%2E"); a decoded control byte.
+// an encoded '/', so that the '/' in the decoded text are exactly the path's separators;
+// text that could leave a directory it is joined onto (leaves_directory: a dot segment,
+// raw or decoded from "%2E", an empty segment before a '/', a '\' raw or from "%5C"); a
+// decoded control byte.
 inline bind_status bind_rest(std::string_view raw, bool escaped, alloc::arena_ref arena,
                              std::string_view& out) noexcept {
   if (!escaped) {
     out = raw;
-    return has_dot_segment(raw) ? bad_input : bound;
+    return leaves_directory(raw) ? bad_input : bound;
   }
   for (std::size_t i = 0; i + 2 < raw.size(); ++i)
     if (raw[i] == '%' && raw[i + 1] == '2' && (raw[i + 2] == 'F' || raw[i + 2] == 'f'))
       return bad_input;
   if (const bind_status st = decode_text(raw, arena, uri::plus::literal, out); st != bound)
     return st;
-  return has_dot_segment(out) || has_control(out) ? bad_input : bound;
+  return leaves_directory(out) || has_control(out) ? bad_input : bound;
 }
 
 // A web::query or web::required_query from the query string.
@@ -326,6 +335,8 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
     // that it outlives this call.
     std::conditional_t<binds_arena && !coroutine, alloc::arena_handle, no_arena> handle(arena);
     alloc::arena_handle* kept = nullptr;
+    // The request the handler binds: `rq`, or a coroutine's over the arena kept for it.
+    const http::request* handler_rq = &rq;
     // The converted captures and queries; the other parameters bind by reference.
     std::tuple<std::conditional_t<kinds[J] == param_kind::capture || kinds[J] == param_kind::query,
                                   std::remove_cvref_t<std::tuple_element_t<J, arg_t>>, char>...>
@@ -371,7 +382,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
       else if constexpr (kinds[K] == param_kind::stop)
         return rq.stop();
       else if constexpr (kinds[K] == param_kind::request)
-        return static_cast<const http::request&>(rq);
+        return static_cast<const http::request&>(*handler_rq);
       else if constexpr (kinds[K] == param_kind::response)
         return static_cast<http::response&>(rs);
       else
@@ -387,22 +398,37 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
       }
     };
     if constexpr (coroutine) {
-      // Bound: now the arena handle (when bound) and the frame, after the decoded values.
-      if constexpr (binds_arena) {
-        void* at = arena.allocate(sizeof(alloc::arena_handle), alignof(alloc::arena_handle));
-        if (at == nullptr) {
-          (void)arena.rewind(before);
-          return no_room;
-        }
-        kept = ::new (at) alloc::arena_handle(arena); // trivially destroyed: the arena frees it
-      }
-      R task = call();
-      if (!task.valid()) { // the arena could not hold the frame: the handler never ran
+      // Bound: now the kept arena (when the request is bound: the handler may take the
+      // arena its frame is in), the arena handle (when bound) and the frame, after the
+      // decoded values. A failure gives the arena back to `rq` and rewinds.
+      static constexpr bool binds_request = ((kinds[J] == param_kind::request) || ...);
+      frame_arena* keep = nullptr;
+      alloc::arena_ref live = arena;
+      const auto undo = [&]() noexcept {
+        if (keep != nullptr)
+          keep->frame_ended();
         (void)arena.rewind(before);
         return no_room;
+      };
+      if constexpr (binds_request) {
+        void* at = arena.allocate(sizeof(frame_arena), alignof(frame_arena));
+        if (at == nullptr)
+          return undo();
+        keep = ::new (at) frame_arena(rq); // never destroyed: the arena frees it
+        handler_rq = &keep->inner;
+        live = handler_rq->arena();
       }
+      if constexpr (binds_arena) {
+        void* at = live.allocate(sizeof(alloc::arena_handle), alignof(alloc::arena_handle));
+        if (at == nullptr)
+          return undo();
+        kept = ::new (at) alloc::arena_handle(live); // trivially destroyed: the arena frees it
+      }
+      R task = call();
+      if (!task.valid()) // the arena could not hold the frame: the handler never ran
+        return undo();
       auto frame = task.release();
-      started.hold(frame, frame.promise(), &finish_route<typename R::value_type>, rs);
+      started.hold(frame, frame.promise(), &finish_route<typename R::value_type>, rs, keep);
     } else if constexpr (std::is_void_v<R>) {
       call();
     } else {

@@ -124,30 +124,49 @@ are the first application that uses phase 12's storage.
     - [x] An adversarial review of `web`: `plan/reviews/2026-12-14-web.md`, repros in
       `plan/reviews/2026-12-14-web.patch` (four tests that fail today, an ASan probe, a
       gcov replay and a mutation probe spec), at main `9e9e1dfa`.
-    - [ ] WEB-1 (review 2026-12-14-web): a coroutine handler that calls `take_arena()`
+    - [x] WEB-1 (review 2026-12-14-web): a coroutine handler that calls `take_arena()`
       into a local gives the arena back when its body ends, while its frame is still in
       it (heap-use-after-free under ASan); `handler_task.hpp` and the README call that
-      use safe.
-    - [ ] WEB-2: a catch-all binds a path beginning with '/' (`/files//etc/passwd` binds
+      use safe. Fixed: the router lends a coroutine handler the arena through a holder
+      in the arena (`detail::frame_arena`), which keeps it until the frame ends
+      (decision 0102 item 7, proposed); `web_coro_test`, `web_arena_test` (ASan on
+      linux-asan).
+    - [x] WEB-2: a catch-all binds a path beginning with '/' (`/files//etc/passwd` binds
       `/etc/passwd`), against `bind.hpp`'s "join onto a directory without climbing out";
-      '\' is data too.
-    - [ ] WEB-3: `basic_fetcher` reports a get's failure as `timed_out` when another get
-      of the fetcher timed out meanwhile (the summed `client_stats::timeouts`).
-    - [ ] WEB-4: a peer that drops does not stop the coroutine handler it started; each
+      '\' is data too. Fixed: a catch-all refuses an empty segment, and a catch-all or
+      text capture refuses '\' (decision 0100 item 14, proposed); `web_test`.
+    - [x] WEB-3: `basic_fetcher` reports a get's failure as `timed_out` when another get
+      of the fetcher timed out meanwhile (the summed `client_stats::timeouts`). Fixed:
+      each get counts into its own `client_stats`, summed when it ends; `web_fetch_test`.
+    - [x] WEB-4: a peer that drops does not stop the coroutine handler it started; each
       such request holds a connection slot, its arena and a response buffer for the
-      route's whole time. Stop the handler on the peer's EOF or reset, or state the
-      cost in the README's hazards.
-    - [ ] WEB-5: `web_match_fuzz`'s seeds never reach `negotiate.cpp`'s Accept parser
+      route's whole time. Fixed: http's awaited kind reads the connection while a
+      bodiless request's handler waits, and end of stream or a failed read requests
+      `request::stop()` (decision 0102 item 8, proposed); `http_awaited_test`,
+      `web_serve_test`. Text size of `web_app_linux` unchanged (253,079 B).
+      - [ ] A request with a body is not watched (a failed read gives the buffer that
+            holds the body back to its pool); its handler still runs to its own end.
+    - [x] WEB-5: `web_match_fuzz`'s seeds never reach `negotiate.cpp`'s Accept parser
       (no `accepts` route in its table), a 404, a predicate's refusal, the catch-all and
       capture refusals (the escaped catch-all seed fails its first allocation), the
-      query refusals or the coroutine path.
+      query refusals or the coroutine path. Fixed: the table gains an `accepts` group, a
+      HEAD route and a `from_text` capture; 25 seeds more. gcov over the seeds:
+      negotiate.cpp 13% to 93%, router.hpp 66% to 76%, match.hpp 73% to 81%,
+      invoke.hpp 76% to 86%, respond.cpp 65% to 75%.
+      - [ ] The fuzz table has no coroutine route: the coroutine path is reached by
+            `web_coro_test`, `web_arena_test` and `web_serve_test` only.
     - [ ] WEB-6: `http2`'s `call_handler` is `noexcept` with no handler boundary, so a
       plain table's throw terminates there, though `router.hpp` promises a 500 or an
       aborted stream; a coroutine table given to `http2` drops its `awaited_response`.
-    - [ ] WEB-7: a target or host the `http` client refuses is `fetch_status::
-      no_resources`, which the enum documents as "no buffer".
-    - [ ] WEB-8: no test kills `find_unquoted`'s quoted-pair skip or
-      `host_without_port`'s IP-literal branch (`web_predicates_test`).
+      Belongs to http2: `plan/phase-13j-exceptions.md`, the item "HTTP/2's per-stream
+      table" under E9.
+    - [x] WEB-7: a target or host the `http` client refuses is `fetch_status::
+      no_resources`, which the enum documents as "no buffer". Fixed: such a get, and an
+      invalid config, is the new `fetch_status::invalid_request`; an empty pool stays
+      `no_resources`; `web_fetch_test`.
+    - [x] WEB-8: no test kills `find_unquoted`'s quoted-pair skip or
+      `host_without_port`'s IP-literal branch (`web_predicates_test`). Fixed: a case
+      for each, with their mutations in `tests/mutations.json`.
     - [ ] The benchmark on a quiet machine: the lock refused every attempt (load 8 to
       12), so the README's times are provisional.
     - [ ] The generated dispatcher is not yet equivalent to the hand-written one in
@@ -257,6 +276,64 @@ are the first application that uses phase 12's storage.
     text is parsed in `dns` (portable, fuzzed) and the file read by the Linux host in
     `platforms/`, not in `hal/`; the twin runs on `sim_network` with static addresses
     (no DHCP), so the run loop of `web_serve_test`/`http_fixture.hpp` was not extracted.
+    - [ ] hello-web gains a route whose handler throws, answered with a standard
+      "500 Internal Server Error" page showing the exception's information (the owner,
+      2026-12-14): the demo shows what decision 0096's handler boundary does with a
+      failure. Notes:
+      - the route throws before the response head (a throw after it aborts the
+        connection, and no page can be sent); one `vtr::failure` kind (its kind, code,
+        domain and `what()`), and a `std::exception` that is not a `vtr::failure`
+        (`what()` only) shown by a second path or a query parameter;
+      - the page is a small HTML document with a plain-text fallback by Accept, its
+        status line and title "500 Internal Server Error", and the exception's
+        information HTML-escaped (a `what()` can hold peer text);
+      - an error handler concept (the owner, 2026-12-14): the page is made by a
+        customizable error handler, not fixed code. `web` defines the concept (what it is
+        given: the request, the caught exception, its stack trace, the response it writes
+        into; when it runs: before the head, and what it may not do: throw, await
+        unboundedly), a default handler, and how an application supplies its own (a state
+        type the table finds, or a host option in decision 0104's shape). The handler
+        sees every failure the boundary catches, so a custom one can log, count or render
+        JSON instead of HTML; a test supplies a custom handler and checks it ran;
+      - a real stack trace (the owner): the default handler prints the exception's stack
+        trace, captured at the throw (the throw site's frames, not the catch's), with the
+        kind, code, domain, `what()` and the exception's dynamic type. Capture through the
+        in-tree unwinder's backtrace (`libraries/core/unwind`, `_Unwind_Backtrace`) in
+        the images and the toolchain's on Linux (`std::stacktrace` or `_Unwind_Backtrace`
+        from libgcc), at `vtr::raise` or `__cxa_throw`, into a bounded per-exception
+        record (no heap; decision 0096's exception slots). Symbolize: function names and
+        offsets on Linux (the symbol table, or addr2line-style DWARF); in an image, an
+        embedded symbol table (sized and gated) or addresses plus the image's build id
+        with a tool that symbolizes them offline (`tools/`) — decide and record which;
+      - coroutines in the trace (the owner, 2026-12-14): a handler is a coroutine resumed
+        by the executor, so the machine stack at a throw shows the resume path (the
+        executor loop, the I/O completion) and not who `co_await`ed whom. The trace shows
+        the logical chain too: each awaiting coroutine up to the handler and the server's
+        connection task, marked as async frames, beside the machine frames. That needs
+        support on top of the unwinder (as folly's async stack frames do): `vtr::task`'s
+        promise (and `web::handler_task`'s, `when_all`'s) records its awaiter's frame and
+        the `co_await` site's return address, so the chain can be walked from the frame
+        that threw; the walk is captured with the machine trace. Settle first, by probe:
+        what the machine trace shows today from a throw inside a resumed coroutine under
+        GCC 14 and Clang 20 (both inline and elide frames: decision 0096's E7 elision);
+        the cost per frame (one pointer and one address: `tools/frames/frames.py` budgets and
+        the footprint gates); and whether it is opt-in with the trace option (preferred,
+        pay-for-use) or always on. The record goes in the same decision;
+      - detail is opt-in and off by default: capturing traces costs every throw and a
+        page with internals must not reach every client in a shipped server. Without the
+        opt-in the default handler answers a bare 500 and no trace is captured; a
+        footprint gate shows a table without it carries none of the page's, the
+        capture's or the symbol table's code; the counters (`on_failure`) count the
+        failure either way. hello-web opts in;
+      - hello.cpp stays one screen (count its lines in the README); the twin and
+        `hello_web_qemu` check the status, the page's title, the escaped detail and a
+        trace naming the throwing handler's function (symbolized, on QEMU too), and
+        that the server keeps serving the next request on the same and on a new
+        connection;
+      - check `web` and `http`'s handler boundary first: `respond.cpp`, `router.hpp`'s
+        promise (500 before the head), http's `on_failure` hook, and the HTTP/2 boundary
+        (plan/phase-13j-exceptions.md, HTTP/2's per-stream table; WEB-6), so the page is
+        rendered in one place for HTTP/1.1 and later HTTP/2.
     - [ ] The web app rewritten on the router and on the UEFI host (absorbing
       `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services). The split
       (the hello-web self-review, 2026-12-14; about 3.7k lines and 87 CMake tests, images
@@ -355,7 +432,7 @@ are the first application that uses phase 12's storage.
           slots rather than using `web_host::https_server`.
         - [ ] `signer_or_panic`'s refusal of a key that is not the leaf's has no test (a
           panic at construction; the spec keeps it as surviving).
-      - [ ] mDNS and the discard, chargen and bulk services as optional host services with
+      - [x] mDNS and the discard, chargen and bulk services as optional host services with
         pay-for-use gates (S to M). What it needs from the host (the HTTPS-on-host
         self-review, 2026-12-14): `run` takes any set of options in any order, each
         recognised by its type (a `web::host_option` concept, so one constrained plain
@@ -364,14 +441,58 @@ are the first application that uses phase 12's storage.
         fail to bind and panic); the test services on the shared connection budget or a
         reserve of their own; an `mdns` option taking the host name, with the host checking
         under `https` that the certificate covers `<name>.local`; a footprint gate per
-        option, shaped like `hello_web_footprint_no_tls`;
+        option, shaped like `hello_web_footprint_no_tls`. Landed (decision 0104, amending
+        0103 item 1): `web::host_option` and `web_host::split_options`, one `run` per host;
+        `web::mdns("vtr")`, `web::test_services{}` and `web::https` each with a part per
+        host (`host_*.hpp`), the UEFI and sim parts on `native_mdns` and
+        `native_test_services` in `common` (the bulk services moved there); the UEFI set
+        `option_services<App, Nic, Options...>` sums each option's `needs` into the stack
+        limits; the test services take a reserve of their own (`2 * bulk_sessions + 2`
+        connections, two listeners); `require_leaf_covers` under `mdns` and `https`.
+        web-app's UEFI images run on the set (`uefi.cpp` keeps its routes, counters, dump
+        and NIC counters); `hello_web_mdns` (hello.cpp plus `web::mdns("vtr")`) with its
+        twin and QEMU test; gates `hello_web_footprint_no_{tls,mdns,test_services}` and
+        `hello_web_mdns_footprint`. `.text` (kvm-x86_64, `footprint.py report`), before
+        and after: web_app_uefi 314,998 / 313,910; web_app_uefi_test 335,318 / 334,854;
+        web_app_uefi_tls 577,839 / 577,745; web_app_uefi_tls_test 588,383 / 588,833;
+        web_app_uefi_e1000e 307,014 / 305,910; web_app_uefi_e1000e_test 326,998 /
+        326,438; hello_web 293,862 / 293,574; hello_web_https 559,078 / 558,934;
+        hello_web_mdns (new) 348,118.
+        - [ ] The Linux host has no mDNS or test-services part (its headers refuse them);
+          `hello_web_mdns` builds for UEFI and the twin only. Size S (about 120 to 160
+          lines, from `examples/web-app/linux_sockets.cpp`); uring needs nothing new
+          (`udp_options`' multicast fields, `interface_address`); the host needs
+          `--interface` and `--hostname`, an address poll (no lease event on Linux), port
+          5353 shared with avahi, a refusal message (not a panic) for the privileged ports
+          9 and 19, and a ready line; decide whether `web::mdns` takes a runtime interface.
+        - [ ] web-app's UEFI handler is still its own `front` around the router (the
+          request count) with `/stats` over its counters, not a plain `web::run` route
+          table. What remains (each S to M): a router-level request count the greeting
+          reads; `/stats` over the host's counters (a host-provided state, or a route
+          binding the service set); the 30 s counter dump and `lingering_rejections` as a
+          host option or setting; the NIC choice in `web::run` (the `board_nic` item).
+        - [ ] web-app's Linux, TAP, GEM and Pi compositions keep app.hpp's own mDNS and
+          bulk services rather than host options.
+        - [ ] `require_leaf_covers`' panic (a leaf that does not cover `<label>.local`) has
+          no test: a panic at start; the covered case and `leaf_covers` are tested.
+        - [ ] No QEMU test sees the summed limits: the stack's defaults already hold every
+          image's options at the tests' load (the call site's mutation survives, kept in
+          `examples/web-app/tests/mutations.json`); `with_needs` and `needs_of` are proven
+          by `hello_web_mdns_twin`. The fix (the host-options self-review): 
+          `option_services` takes its base limits from `App` (the stack's defaults when
+          absent), and web-app's test image sets them tight, so a missing sum fails to bind
+          ports 9 and 19 and panics at boot, which `m1_uefi` sees; the survives entry goes.
+        - [ ] The simulated stack asserts no socket or listener is open when it is destroyed
+          (the twins segfaulted when the environment outlived the stack); then a rule in
+          `.claude/rules/compositions.md` beside it.
       - [ ] HTTP/2 on the host's HTTPS as an opt-in `.h2` field of `web::https` (an empty
         tag by default), after checking `http2::serve_connection` can dispatch to a route
         table; it retires `examples/https`'s copy of the TLS slots (M; its `.text` was
         never measured, its bss about 3.5 MiB at 24 slots);
-      - [ ] `libraries/net/web`'s `fetch.hpp` names four parameters `arena`, which shadows
+      - [x] `libraries/net/web`'s `fetch.hpp` names four parameters `arena`, which shadows
         `bind.hpp`'s `web::arena` under GCC's `-Wshadow` when `bind.hpp` comes first: rename
-        them `into`, with a linux-gcc translation unit including both in that order;
+        them `into`, with a linux-gcc translation unit including both in that order
+        (`web_fetch_test.cpp` includes bind.hpp, then fetch.hpp);
       - [ ] the GEM, Raspberry Pi and kernel boards, later, as add-board work per board.
     - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
       routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the

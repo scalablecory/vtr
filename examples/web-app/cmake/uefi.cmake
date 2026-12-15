@@ -54,7 +54,8 @@ add_test(NAME m1_footprint_uefi COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/
   --forbid "buckets::index" --forbid "frame_allocation::operator"
   --forbid "frame_deallocate" --forbid "default_pool::deallocate[(]void"
   --forbid "format_http_date" --forbid "response_stream" --forbid "body_reader"
-  --forbid "serve_bulk" --forbid "bulk_session"
+  --forbid "serve_bulk" --forbid "bulk_session" --forbid "native_test_services<"
+  --require "native_mdns<"
   --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag" --forbid "pipelined_client"
   # Storage is not selected (decision 0051): no block, partition, FAT, exFAT, virtio-blk
   # or NVMe code.
@@ -71,6 +72,7 @@ add_test(NAME m1_footprint_uefi COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/
   --require "stack::on_tcp" ${m1_forbid_ipv6} ${m1_forbid_tls})
 add_test(NAME m1_footprint_uefi_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
   $<TARGET_FILE:web_app_uefi_test> --require "serve_bulk" --require "tso_pool"
+  --require "native_test_services<" --require "native_mdns<"
   --forbid "vtr::e1000::" ${m1_forbid_tls})
 set_tests_properties(m1_footprint_uefi m1_footprint_uefi_test PROPERTIES
   LABELS "m1;footprint")

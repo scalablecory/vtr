@@ -29,6 +29,8 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <string_view>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
@@ -39,7 +41,9 @@
 #include <vtr/tls/server.hpp>
 #include <vtr/tls_stream/stream.hpp>
 #include <vtr/web_host/limits.hpp>
+#include <vtr/web_host/options.hpp>
 #include <vtr/x509/certificate.hpp>
+#include <vtr/x509/hostname.hpp>
 
 namespace vtr::web {
 
@@ -55,11 +59,15 @@ struct tls_credentials {
   std::span<const std::byte, 32> key;
 };
 
-// An application's request for HTTPS: `web::run<Api>(web::https{...}, state...)` serves the
-// table on the host's HTTP port and on `port` (decision 0103).
+// An application's request for HTTPS, a host option (options.hpp):
+// `web::run<Api>(web::https{...}, state...)` serves the table on the host's HTTP port and on
+// `port` (decision 0103).
 struct https {
   tls_credentials credentials; // no default
   std::uint16_t port = 443;    // the Linux host's --https-port replaces it
+  // Its listener, and connection slots for the two accept backlogs (listener_reserve each)
+  // and for connections a flood opens past the budget while they are refused and closing.
+  static constexpr web_host::option_needs needs{.connections = 16, .listeners = 1};
 };
 
 } // namespace vtr::web
@@ -107,6 +115,44 @@ inline bool key_matches_leaf(tls::certificate_chain chain, const tls_signer& key
   if (!cert || cert->key.algorithm != x509::key_algorithm::ec_p256)
     return false;
   return std::ranges::equal(cert->key.key, std::span<const std::byte>(key.public_key()));
+}
+
+// True when the leaf's (chain[0]) subjectAltName has a dNSName matching `name` (RFC 9525
+// 6.3, x509::match_dns; never the subject's common name). A host serving web::mdns beside
+// web::https checks `<label>.local`, so the name it answers for is the one clients verify.
+inline bool leaf_covers(tls::certificate_chain chain, std::string_view name) noexcept {
+  if (chain.empty())
+    return false;
+  const auto cert = x509::parse(chain[0]);
+  if (!cert || !cert->has_san)
+    return false;
+  bool found = false;
+  x509::for_each_name(cert->san, [&](const x509::general_name& entry) {
+    if (entry.type == x509::name_type::dns_name &&
+        x509::match_dns({reinterpret_cast<const char*>(entry.value.data()), entry.value.size()},
+                        name))
+      found = true;
+    return !found;
+  });
+  return found;
+}
+
+// Panics unless the leaf covers `<label>.local`: a host serving web::mdns (whose `label`
+// this is) beside web::https calls it at start, so clients that find the host by its mDNS
+// name can verify it.
+inline void require_leaf_covers(const web::tls_credentials& credentials,
+                                const char* label) noexcept {
+  constexpr std::string_view suffix = ".local";
+  std::array<char, 64 + suffix.size()> name{}; // a label is at most 63 bytes
+  const std::string_view head(label);
+  bool covered = false;
+  if (head.size() + suffix.size() <= name.size()) {
+    std::memcpy(name.data(), head.data(), head.size());
+    std::memcpy(name.data() + head.size(), suffix.data(), suffix.size());
+    covered = leaf_covers(credentials.chain, {name.data(), head.size() + suffix.size()});
+  }
+  if (!covered)
+    vtr::panic("web host: the certificate does not cover the mDNS name (<label>.local)");
 }
 
 // The largest server flight is its first (the chain plus about 400 bytes; tls README), and

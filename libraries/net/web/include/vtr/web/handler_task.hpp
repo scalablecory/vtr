@@ -25,8 +25,11 @@
 // Lifetimes: captures and queries are taken by value (a compile error otherwise), so they
 // live in the frame; state objects, the request, the response and the arena handle outlive
 // the task. Text a handler returns must outlive the frame: a view of state, of the request
-// or of the arena, never of a local. A handler that calls take_arena() keeps the arena it
-// took until the handler finishes, since its frame is there. A coroutine the handler
+// or of the arena, never of a local. A handler that calls take_arena() on its request
+// gets a holder whose arena outlives the frame whatever the holder does: given back while
+// the frame lives (a local of the handler, destroyed before its frame), the arena goes
+// back when the request ends; kept past it (moved into state), when the holder gives it
+// back (detail::frame_arena). A coroutine the handler
 // awaits takes its frame as coro's rules say: a vtr::task awaited at once is elided into
 // the handler's frame under Clang and comes from the default pool under GCC, unless it
 // takes an allocator argument (the request's arena, say).
@@ -112,6 +115,54 @@ struct handler_promise_base {
 template <class T>
 struct handler_promise;
 
+// The request's arena while a coroutine handler that binds `const http::request&` runs
+// from a frame in it, made in that arena by the router. The handler gets `inner`, the
+// request with its arena held by `lent`, whose holder gives it back through this source:
+// so a holder the handler takes (take_arena()) and gives back while its frame lives (a
+// local of the handler, destroyed before final_suspend) keeps the arena. frame_ended(),
+// after the frame is destroyed, returns the arena to the request it came from (the arena
+// goes back when that request ends), unless the handler's holder still holds it, whose
+// release then gives it back to its source. Never destroyed: the arena frees it.
+struct frame_arena {
+  using arena_type = alloc::owned_arena;
+  // Takes `from`'s arena (empty when it has none); `from` must outlive the frame.
+  explicit frame_arena(const http::request& from) noexcept
+      : from_(&from), real_(from.take_arena()), inner(from.with_arena(lent_)) {}
+  frame_arena(const frame_arena&) = delete;
+  frame_arena& operator=(const frame_arena&) = delete;
+
+  // An arena_source over `real_` only: it lends no other.
+  arena_type* acquire() noexcept { return nullptr; }
+  // A holder of `real_` gives it back: kept while the frame lives, else given back to its
+  // source (from a local first: this object is in the arena it frees).
+  void release(arena_type* arena) noexcept {
+    if (running_) {
+      given_back_ = true;
+      return;
+    }
+    alloc::owned_arena last = std::move(*arena);
+    last.release();
+  }
+  // The frame is destroyed (or was never made): the arena goes back to the request, unless
+  // a holder the handler took still holds it.
+  void frame_ended() noexcept {
+    running_ = false;
+    if (lent_ || given_back_)
+      from_->return_arena(std::move(real_));
+  }
+
+private:
+  const http::request* from_;              // where the arena came from and goes back to
+  alloc::owned_arena real_;                // the request's arena, from `from_`
+  alloc::owned_arena lent_{*this, &real_}; // `inner`'s, until the handler takes it
+
+  bool running_ = true;     // frame_ended() not yet called
+  bool given_back_ = false; // a holder released `real_` while running_
+
+public:
+  const http::request inner; // the request the handler binds
+};
+
 } // namespace detail
 
 // A coroutine handler's result (the header comment): lazy, move-only, the frame owned
@@ -192,7 +243,7 @@ struct handler_promise<void> : handler_promise_base {
 // response, or rethrows what it threw after recording its route for on_failure.
 // Destroying it destroys the frame in whatever state (a connection torn down while the
 // handler is suspended): the handler's locals are destroyed, and its awaited operations
-// are abandoned as coro's tasks are.
+// are abandoned as coro's tasks are. The request it was made for must outlive it.
 class [[nodiscard]] awaited_response {
 public:
   // Writes the result, or rethrows: typed by the handler's result.
@@ -201,25 +252,31 @@ public:
   awaited_response() noexcept = default;
   awaited_response(awaited_response&& other) noexcept
       : frame_(std::exchange(other.frame_, {})), promise_(other.promise_), finish_(other.finish_),
-        rs_(other.rs_), current_(other.current_), route_(other.route_) {}
+        rs_(other.rs_), arena_(std::exchange(other.arena_, nullptr)), current_(other.current_),
+        route_(other.route_) {}
   awaited_response& operator=(awaited_response&&) = delete;
   awaited_response(const awaited_response&) = delete;
   awaited_response& operator=(const awaited_response&) = delete;
+  // The frame first, then the arena it was in goes back (detail::frame_arena).
   ~awaited_response() {
     if (frame_)
       frame_.destroy();
+    if (arena_ != nullptr)
+      arena_->frame_ended();
   }
 
-  // Takes a handler's frame (unstarted: await_suspend starts it), its promise, and the
-  // finish that reads it and writes to `rs`. Holds none before (asserted). For the router
-  // only.
+  // Takes a handler's frame (unstarted: await_suspend starts it), its promise, the finish
+  // that reads it and writes to `rs`, and the request's arena kept for it (nullptr when the
+  // handler does not bind the request, so cannot take the arena). Holds none before
+  // (asserted). For the router only.
   void hold(std::coroutine_handle<> frame, detail::handler_promise_base& promise, finish_fn finish,
-            http::response& rs) noexcept {
+            http::response& rs, detail::frame_arena* kept) noexcept {
     VTR_ASSERT(!frame_);
     frame_ = frame;
     promise_ = &promise;
     finish_ = finish;
     rs_ = &rs;
+    arena_ = kept;
   }
   // Where the router records the running route (`out_current`, written on a throw so that
   // on_failure names the route), and this one's index. For the router only.
@@ -252,7 +309,8 @@ private:
   detail::handler_promise_base* promise_ = nullptr; // its promise, for the continuation
   finish_fn finish_ = nullptr;
   http::response* rs_ = nullptr;
-  std::uint16_t* current_ = nullptr; // the router's running route, set on a throw
+  detail::frame_arena* arena_ = nullptr; // the kept arena, ended after the frame; or none
+  std::uint16_t* current_ = nullptr;     // the router's running route, set on a throw
   std::uint16_t route_ = 0;
 };
 

@@ -134,13 +134,12 @@ net::legacy::tcp_listener listen_or_panic(net::stack& st, std::uint16_t port) no
   return std::move(*listener);
 }
 
-net::legacy::udp_socket bind_or_panic(net::stack& st, std::uint16_t port) noexcept {
-  auto socket = net::legacy::udp_bind(st, port);
-  if (!socket) {
-    platform::print("cannot bind UDP port %u\n", static_cast<unsigned>(port));
-    vtr::panic("web host: a service's socket (the stack's UDP table is too small)");
-  }
-  return std::move(*socket);
+void print_ready(const char* hostname, bool https) noexcept {
+  if (std::exchange(reported_ready, true))
+    return;
+  const long long now = running != nullptr ? ms(running->ex.now()) : 0;
+  platform::print("ready: %s.local serving %s at %lld ms since power-on\n", hostname,
+                  https ? "HTTP and HTTPS" : "HTTP", now);
 }
 
 fetcher& fetcher_for(machine& m) noexcept {

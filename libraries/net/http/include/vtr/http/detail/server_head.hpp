@@ -324,11 +324,27 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(vtr::l
   response rs(out);
   detail::detach_state ds{&in, conn_pool_, head_size, b.body_size, b.consumed};
   bool threw = false;
+  // The handler's stop: the server's, or the peer's drop while the handler waits. A request
+  // without a body is watched (watch_peer reads into `in` meanwhile, so the handler holds
+  // no view of it: its head is in the arena); one with a body is not, since a failed read
+  // gives `in`, and the body the handler sees there, back to the pool.
+  io::linked_cancel_source handler_stop(stop);
+  io::cancel_source quit; // ends the watch when the handler is done
+  vtr::task<void> watch;
   // The one place the handler is awaited, so the one catch (decision 0096 item 19). The
   // request and the response stay in this frame until the awaitable completes.
   try {
-    const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, &arena_, stop};
-    co_await (*h_)(rq, rs);
+    const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, &arena_,
+                     handler_stop.token()};
+    auto&& answer = (*h_)(rq, rs);
+    bool at_once = false; // an awaiter that is ready needs no watch (a router's plain route)
+    if constexpr (requires { answer.await_ready(); })
+      at_once = answer.await_ready();
+    if (!at_once && b.body_size == 0 && in.tailroom() != 0) {
+      watch = watch_peer(in, handler_stop.source(), quit.token());
+      watch.handle().resume(); // runs to its read
+    }
+    co_await std::move(answer);
   } catch (const std::exception& e) {
     threw = true;
     handler_failed(head, &e);
@@ -336,7 +352,31 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(vtr::l
     threw = true;
     handler_failed(head, nullptr);
   }
+  if (watch.valid()) {
+    quit.request_cancel();
+    co_await finished{watch};
+    if (in.empty()) {     // the read failed and its buffer went back: the connection ends
+      ds.detached = true; // nothing of `in` to keep for a next request
+      last_ = true;
+    }
+  }
   co_return finish_reply(in, out, rs, ds, threw, head, b, stop);
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
+          alloc::arena_source Arenas>
+vtr::task<void> connection<Stream, Timers, Handler, Frames, Arenas>::watch_peer(
+    vtr::lease& in, io::cancel_source& dropped, io::cancel_token quit) {
+  bool lost = false;
+  try {
+    auto c = co_await s_->read(std::move(in), quit);
+    in = std::move(c.buffer);
+    lost = c.status ? *c.status == 0 : c.status.error() != io::error::canceled;
+  } catch (const vtr::failure&) { // a converted stream's failed read (its buffer went back)
+    lost = true;
+  }
+  if (lost)
+    dropped.request_cancel();
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,

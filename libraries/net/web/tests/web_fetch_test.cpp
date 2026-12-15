@@ -1,16 +1,20 @@
 // web::basic_fetcher over the native stack on a simulated segment: a name resolved by the
 // scripted DNS server (vtr/dns/testing/server.hpp) and a scripted upstream that answers,
 // sends what is not HTTP, says nothing, sends too much or hangs up; each way a get ends,
-// the arena holding what it keeps, and a stop that ends it at once.
+// the arena holding what it keeps, and a stop that ends it at once. bind.hpp comes before
+// fetch.hpp so that GCC's -Wshadow sees fetch.hpp's parameters after `web::arena` exists.
 #include <cstring>
 #include <optional>
 #include <string_view>
+#include <utility>
+#include <vector>
 #include <vtr/allocators/arena.hpp>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/web/bind.hpp>
 #include <vtr/web/fetch.hpp>
 
 using namespace vtr;
@@ -28,7 +32,16 @@ using fetcher_type = web::basic_fetcher<connector_type, exec::executor>;
 // How the upstream answers each connection.
 // large: 10000 bytes after a Content-Length that says so; unframed: the same bytes with
 // no length, the body ended by the close.
-enum class upstream_mode : std::uint8_t { answer, garbage, silent, large, unframed, hang_up };
+// late_hang_up: says nothing for 5 s, then closes.
+enum class upstream_mode : std::uint8_t {
+  answer,
+  garbage,
+  silent,
+  large,
+  unframed,
+  hang_up,
+  late_hang_up
+};
 
 constexpr std::string_view answer_text =
     "HTTP/1.1 200 OK\r\nDate: Mon, 14 Dec 2026 12:00:00 GMT\r\n"
@@ -39,8 +52,9 @@ constexpr std::string_view unframed_text = "HTTP/1.1 200 OK\r\nConnection: close
 
 // The upstream on one connection: the request read to its blank line, then the mode's
 // answer.
-task<void> upstream_connection(net::legacy::tcp_stream s, buffer_pool& pool, upstream_mode mode,
-                               std::string_view* seen_host, io::cancel_token stop) {
+task<void> upstream_connection(net::legacy::tcp_stream s, buffer_pool& pool, exec::executor& ex,
+                               upstream_mode mode, std::string_view* seen_host,
+                               io::cancel_token stop) {
   vtr::lease in = pool.try_acquire();
   while (true) {
     auto c = co_await s.read(std::move(in), stop);
@@ -64,7 +78,9 @@ task<void> upstream_connection(net::legacy::tcp_stream s, buffer_pool& pool, ups
     (void)co_await s.read(std::move(in), stop); // until the client gives up
     co_return;
   }
-  if (mode == upstream_mode::hang_up) {
+  if (mode == upstream_mode::late_hang_up)
+    (void)co_await ex.sleep_for(seconds(5), stop);
+  if (mode == upstream_mode::hang_up || mode == upstream_mode::late_hang_up) {
     s.close();
     co_return;
   }
@@ -96,7 +112,7 @@ task<void> upstream(net::legacy::tcp_listener& listener, buffer_pool& pool, exec
     auto s = co_await listener.accept(stop);
     if (!s)
       co_return;
-    ex.spawn(upstream_connection(std::move(*s), pool, mode, seen_host, stop));
+    ex.spawn(upstream_connection(std::move(*s), pool, ex, mode, seen_host, stop));
   }
 }
 
@@ -235,15 +251,42 @@ task<void> get_with(fetcher_type& fetch, alloc::span_arena& arena, web::fetched*
 }
 } // namespace
 
-TEST_CASE("web fetch: a fetcher whose config is not valid asks nothing: no_resources") {
+TEST_CASE("web fetch: a fetcher whose config is not valid asks nothing: invalid_request") {
   lab t;
   web::fetch_config bad;
   bad.max_body = 0;
   fetcher_type fetch(t.connector, t.sim.ex, t.client_pool, bad);
   web::fetched got;
   REQUIRE(t.sim.run(get_with(fetch, t.arena, &got), seconds(10)));
-  CHECK(got.status == web::fetch_status::no_resources);
+  CHECK(got.status == web::fetch_status::invalid_request);
   CHECK_EQ(t.script.queries, 0u);
+}
+
+namespace {
+task<void> get_target(lab& t, const char* host, std::string_view target, web::fetched* out) {
+  *out = co_await t.fetcher.get(host, 80, target, t.arena, {});
+}
+} // namespace
+
+TEST_CASE("web fetch: a target the client refuses is invalid_request, nothing sent") {
+  for (const std::string_view target : {"/a b"sv, ""sv, "/\x7f"sv, "/a\r\nX: 1"sv}) {
+    lab t;
+    web::fetched got;
+    REQUIRE(t.sim.run(get_target(t, "time.test", target, &got), seconds(30)));
+    CHECK(got.status == web::fetch_status::invalid_request);
+    CHECK_EQ(t.fetcher.stats().client.requests, 0u);
+    CHECK_EQ(t.client_pool.available(), t.client_pool.count());
+  }
+}
+
+TEST_CASE("web fetch: a pool with no buffer for the request is no_resources") {
+  lab t;
+  std::vector<vtr::lease> held; // every client buffer, so the request finds none
+  for (vtr::lease l = t.client_pool.try_acquire(); !l.empty(); l = t.client_pool.try_acquire())
+    held.push_back(std::move(l));
+  CHECK(t.get("time.test").status == web::fetch_status::no_resources);
+  held.clear();
+  CHECK(t.get("time.test").status == web::fetch_status::ok); // the same fetcher, afterwards
 }
 
 TEST_CASE("web fetch: an upstream that never answers is timed_out at the client's head timeout") {
@@ -272,6 +315,34 @@ TEST_CASE("web fetch: a stop while the upstream says nothing ends the get at onc
   CHECK(t.get("time.test", 80, caller.token()).status == web::fetch_status::canceled);
   CHECK(t.sim.ex.now() - start < seconds(2));
   CHECK_EQ(t.client_pool.available(), t.client_pool.count());
+}
+
+// A get's failure is a timeout only when its own client's deadline passed, not another
+// get's of the same fetcher meanwhile (a gateway's 504 instead of its 502).
+namespace {
+// Waits `after`, sets the upstream's mode for the connections it accepts next, then gets.
+task<void> get_into(lab& t, duration after, upstream_mode mode, std::uint16_t port,
+                    web::fetched* out, bool* done) {
+  (void)co_await t.sim.ex.sleep_for(after);
+  t.mode = mode;
+  *out = co_await t.fetcher.get("time.test", port, "/", t.arena, {});
+  *done = true;
+}
+} // namespace
+
+TEST_CASE("web fetch: a get that fails while another times out is bad_response") {
+  lab t;
+  web::fetched first, second;
+  bool first_done = false, second_done = false;
+  // The first times out at the head timeout (10 s); the second starts at 8 s and is hung up
+  // on at about 13 s.
+  t.sim.ex.spawn(get_into(t, {}, upstream_mode::silent, 80, &first, &first_done));
+  t.sim.ex.spawn(get_into(t, seconds(8), upstream_mode::late_hang_up, 8080, &second, &second_done));
+  REQUIRE(t.sim.run_until([&] { return first_done && second_done; }, seconds(60)));
+  CHECK(first.status == web::fetch_status::timed_out);
+  CHECK(second.status == web::fetch_status::bad_response);
+  CHECK_EQ(t.fetcher.stats().client.timeouts, 1u); // each get's counters summed at its end
+  CHECK_EQ(t.fetcher.stats().client.requests, 2u);
 }
 
 TEST_CASE("web fetch: an arena without room for the body is too_large") {

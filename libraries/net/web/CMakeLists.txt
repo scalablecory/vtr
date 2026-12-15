@@ -8,6 +8,9 @@ vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
 vtr_test(NAME web_bind_test SOURCES tests/web_bind_test.cpp DEPS web)
 vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web)
 vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp DEPS web)
+# Coroutine handlers over heap-block arenas: under linux-asan, a frame used after its arena
+# went back is reported.
+vtr_test(NAME web_arena_test SOURCES tests/web_arena_test.cpp DEPS web)
 vtr_test(NAME web_serve_test SOURCES tests/web_serve_test.cpp DEPS web executor simulation)
 vtr_test(NAME web_fetch_test SOURCES tests/web_fetch_test.cpp
   DEPS web dns netstack executor simulation)
@@ -22,7 +25,7 @@ if(TARGET web_example AND VTR_BUILD_TESTS)
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_example>
     --forbid "match_accept" --forbid "media_type_of" --forbid "equal_without_case"
     --forbid "read_fields" --forbid "read_query" --forbid "awaited_response"
-    --forbid "handler_promise" --forbid "finish_route"
+    --forbid "handler_promise" --forbid "finish_route" --forbid "frame_arena"
     --forbid "_GLOBAL__sub_I_(web_example|negotiate|respond)")
   set_tests_properties(web_footprint_unused PROPERTIES LABELS "footprint;build-target:web_example"
     TIMEOUT 60)

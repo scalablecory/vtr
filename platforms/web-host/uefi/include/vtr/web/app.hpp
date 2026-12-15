@@ -3,28 +3,38 @@
 // runs on, and the hook an image with more services than a route table uses instead, are
 // <vtr/web_host/uefi.hpp>'s: entropy, the NIC (here virtio-net, virtio_nic), the native
 // stack, DHCP and the console. `run` serves `Api` on port 80 as that machine's service set
-// (route_services, <vtr/web_host/uefi_routes.hpp>, with its fetcher), and the console
-// prints the ready line at the first lease. `run` returns only when the image cannot start
-// (1); the image then halts. An application that also asks for HTTPS passes a `web::https`
-// first, declared with that overload by <vtr/web/https.hpp> (decision 0103).
+// (option_services over route_app, <vtr/web_host/uefi_services.hpp>, with its fetcher),
+// and the console prints the ready line at the first lease. `run` returns only when the
+// image cannot start (1); the image then halts. Host options (decision 0104,
+// <vtr/web_host/options.hpp>) may be passed among the state, in any order: web::https
+// (<vtr/web/https.hpp>), web::mdns (<vtr/web/mdns.hpp>, which then prints the ready line
+// once the name is announced) and web::test_services (<vtr/web/test_services.hpp>).
 #pragma once
 
+#include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vtr/web_host/options.hpp>
 #include <vtr/web_host/uefi.hpp>
 #include <vtr/web_host/uefi_routes.hpp>
+#include <vtr/web_host/uefi_services.hpp>
 #include <vtr/web_host/virtio_nic.hpp>
 
 namespace vtr::web {
 
-struct https; // <vtr/web/https.hpp>
-
-// Serves `Api` over `state` on port 80 (see the header comment).
-template <class Api, class... State>
-  requires(!(std::is_same_v<std::remove_cvref_t<State>, https> || ...))
-int run(State&&... state) {
-  return uefi_host::run_services<uefi_host::route_services<Api, std::decay_t<State>...>,
-                                 uefi_host::virtio_nic>(std::forward<State>(state)...);
+// Serves `Api` over the state among `args`, with the host options among them (see the header
+// comment).
+template <class Api, class... Args>
+int run(Args&&... args) {
+  return web_host::split_options(
+      []<class... Options, class... State>(std::tuple<const Options&...> options,
+                                           State&&... state) {
+        using set = uefi_host::option_services<uefi_host::route_app<Api, std::decay_t<State>...>,
+                                               uefi_host::virtio_nic, Options...>;
+        return uefi_host::run_services<set, uefi_host::virtio_nic>(options,
+                                                                   std::forward<State>(state)...);
+      },
+      std::forward<Args>(args)...);
 }
 
 } // namespace vtr::web

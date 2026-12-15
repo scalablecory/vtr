@@ -10,6 +10,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   vtr_require(aarch64-kernel)
   set(app ${VTR_ROOT}/examples/web-app)
+  include_directories(${VTR_ROOT}/platforms/web-host/common/include) # app.hpp's bulk services
   # The SD card (sdhci, sd) is read at boot (examples/web-app/rpi_sd.hpp).
   set(deps aarch64-kernel http mdns web dhcp netstack dwc2 usb telemetry executor pools sdhci
     sd)

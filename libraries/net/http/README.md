@@ -109,9 +109,16 @@ bootable web app's footprint gate forbids the streaming code):
   awaitable (`awaited_result`): the request as the buffered kind has it, the awaitable
   awaited from one call site (`respond_awaited`), the response held in its buffer until
   then and sent as the buffered kind's (decision 0102). `request::stop()` is the
-  connection's stop, for what the handler awaits. `web::router` with a coroutine route is
-  one; its handler frames live in the request's arena. A `vtr::task` returned here would
-  be elided into the connection's frame under Clang, for the connection's life.
+  connection's stop joined with the peer's drop, for what the handler awaits: while the
+  awaitable of a request without a body is pending, the connection reads its buffer's
+  spare room (`watch_peer`, one frame from the connection's allocator), and the peer's
+  end of stream or a failed read requests the stop; data (a pipelined request) ends the
+  watch and is kept for the next request; `detach()` is refused meanwhile. A request with
+  a body is not watched (a failed read would give its buffer, and the body, back).
+  `request::with_arena` and `return_arena` let a router keep the arena for a handler
+  frame in it (`web`'s coroutine routes). `web::router` with a coroutine route is one;
+  its handler frames live in the request's arena. A `vtr::task` returned here is held by
+  the connection until it completes, never elided into its frame.
 - **Streaming**, `task<void> stream(const request_head&, auto& body, auto& out)`:
   `co_await body.read()` returns the next piece of the decoded body (borrowed until the
   next read; empty at the end, then `body.trailers()`), so bodies need not fit the buffer
@@ -334,7 +341,9 @@ pooling or name resolution (the composition connects the stream).
   `http_frames_awaited` the same for the awaited kind (`tests/frames_awaited.json`).
 - `tests/http_awaited_test.cpp` (`http_awaited_test`): the awaited kind: the response sent
   only when the awaitable completes, its throw a 500 before the head, pipelining, no
-  response buffer (503), frames from the allocator given.
+  response buffer (503), frames from the allocator given; the peer watch: a half-close or
+  a reset stops the handler, a request with a body is not watched, `detach()` refused
+  while watched.
 - `tests/http_entries_test.cpp` (`http_entries_test`): the head and trailer budgets with
   their entries, and the arenas: lent and given back per request, taken past the
   connection, given back early, exhausted at each allocation site (server, client and

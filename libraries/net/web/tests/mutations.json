@@ -227,8 +227,8 @@
  },
  {
   "file": "libraries/net/web/include/vtr/web/handler_task.hpp",
-  "from": "    if (frame_)\n      frame_.destroy();\n  }",
-  "to": "  }",
+  "from": "    if (frame_)\n      frame_.destroy();\n    if (arena_ != nullptr)",
+  "to": "    if (arena_ != nullptr)",
   "test": "web_coro_test",
   "filter": "destroying an answer while its coroutine handler waits",
   "why": "a destroyed answer leaves its handler's frame, and the handler's locals, alive"
@@ -251,24 +251,24 @@
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
-  "from": "      if (!task.valid()) { // the arena could not hold the frame: the handler never ran",
-  "to": "      if (false) { // the arena could not hold the frame: the handler never ran",
+  "from": "      if (!task.valid()) // the arena could not hold the frame: the handler never ran",
+  "to": "      if (false) // the arena could not hold the frame: the handler never ran",
   "test": "web_coro_test",
   "filter": "an arena too small",
   "why": "a frame the arena could not hold is not answered 500"
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
-  "from": "      if (!task.valid()) { // the arena could not hold the frame: the handler never ran\n        (void)arena.rewind(before);",
-  "to": "      if (!task.valid()) { // the arena could not hold the frame: the handler never ran",
+  "from": "        (void)arena.rewind(before);\n        return no_room;\n      };",
+  "to": "        return no_room;\n      };",
   "test": "web_coro_test",
   "filter": "frame or arena handle that does not fit",
   "why": "a frame that does not fit leaves the arena handle and the decoded values allocated"
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
-  "from": "        if (at == nullptr) {",
-  "to": "        if (false) {",
+  "from": "alignof(alloc::arena_handle));\n        if (at == nullptr)",
+  "to": "alignof(alloc::arena_handle));\n        if (false)",
   "test": "web_coro_test",
   "filter": "frame or arena handle that does not fit",
   "why": "an arena handle that does not fit is built at a null address"
@@ -291,11 +291,11 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "&arena_, stop};\n    co_await (*h_)(rq, rs);",
-  "to": "&arena_};\n    co_await (*h_)(rq, rs);",
+  "from": "  io::linked_cancel_source handler_stop(stop);",
+  "to": "  io::linked_cancel_source handler_stop({});",
   "test": "web_serve_test",
   "filter": "a server stop reaches",
-  "why": "the awaited kind's request carries no stop"
+  "why": "the awaited kind's request carries no server stop (the peer's drop only)"
  },
  {
   "file": "libraries/net/http/include/vtr/http/parser.hpp",
@@ -307,7 +307,7 @@
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
-  "from": "    return has_dot_segment(raw) ? bad_input : bound;",
+  "from": "    return leaves_directory(raw) ? bad_input : bound;",
   "to": "    return bound;",
   "test": "web_test",
   "filter": "a catch-all never binds a dot segment",
@@ -315,7 +315,7 @@
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
-  "from": "  return has_dot_segment(out) || has_control(out) ? bad_input : bound;",
+  "from": "  return leaves_directory(out) || has_control(out) ? bad_input : bound;",
   "to": "  return has_control(out) ? bad_input : bound;",
   "test": "web_test",
   "filter": "a catch-all never binds a dot segment",
@@ -323,8 +323,8 @@
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
-  "from": "  return has_dot_segment(out) || has_control(out) ? bad_input : bound;",
-  "to": "  return has_dot_segment(out) ? bad_input : bound;",
+  "from": "  return leaves_directory(out) || has_control(out) ? bad_input : bound;",
+  "to": "  return leaves_directory(out) ? bad_input : bound;",
   "test": "web_test",
   "filter": "a capture never binds a NUL or another control byte",
   "why": "a catch-all binds a decoded NUL"
@@ -431,7 +431,7 @@
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "      static_cast<closer*>(self)->stream->close();", "to": "      (void)self;", "test": "web_fetch_test", "filter": "a stop while the upstream says nothing", "why": "the caller's stop waits out the client's head timeout"},
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "      return fetch_status::resolver_timeout;", "to": "      return fetch_status::resolver_failure;", "test": "web_fetch_test", "filter": "the connector's outcomes", "why": "a resolver timeout is not told from a resolver failure"},
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "    if (port == 80)", "to": "    if (true)", "test": "web_fetch_test", "filter": "a port other than 80", "why": "the Host field leaves out a port other than 80"},
- {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "    return stats_.client.timeouts > timeouts_before ? fetch_status::timed_out", "to": "    return ((void)timeouts_before, false) ? fetch_status::timed_out", "test": "web_fetch_test", "filter": "never answers is timed_out", "why": "a silent upstream is reported as a bad response"},
+ {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "    if (mine.timeouts != 0)\n      return fetch_status::timed_out;", "to": "    if (mine.timeouts != 0 && false)\n      return fetch_status::timed_out;", "test": "web_fetch_test", "filter": "never answers is timed_out", "why": "a silent upstream is reported as a bad response"},
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "    if (!cfg_.valid()) {", "to": "    if (false) {", "test": "web_fetch_test", "filter": "config is not valid", "why": "a fetcher with no room for a body still connects"},
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "    if (h.body == http::response_framing::length && h.content_length > cfg_.max_body) {", "to": "    if (false) {", "test": "web_fetch_test", "filter": "a body over max_body", "expect": "survives", "why": "the declared length is refused before reading; the read loop's bound refuses the same body after its first max_body bytes, so no outcome differs"},
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "      if (piece->size() > cfg_.max_body - size) {", "to": "      if (false) {", "test": "web_fetch_test", "filter": "no length that runs past", "why": "a body without a length overruns the arena's max_body bytes"},
@@ -448,5 +448,27 @@
  {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    if (!detail::write_allow(rs, every, allow_names.at, rq.arena())) {", "to": "    if (!detail::write_allow(rs, every, allow_names.at, rq.arena()) && false) {", "test": "web_test", "filter": "an OPTIONS * Allow the arena cannot hold", "why": "an OPTIONS * without room for Allow is 200 without it"},
  {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    ++stats_.server_options;", "to": "    (void)0;", "test": "web_test", "filter": "OPTIONS * is 200", "why": "an OPTIONS * is not counted"},
  {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    return std::get<detail::first_clock<State...>()>(states_).unix_time();", "to": "    return std::get<sizeof...(State) - 1>(states_).unix_time();", "test": "web_test", "filter": "a router over a wall clock state", "why": "the last state's clock is read, not the first's"},
- {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    const auto t = uri::split_absolute_target(rq.target());", "to": "    const auto t = uri::split_absolute_target(rq.target().substr(0, 9));", "test": "web_test", "filter": "an absolute-form target routes by its path", "why": "an absolute-form target is not routed by its own path"}
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    const auto t = uri::split_absolute_target(rq.target());", "to": "    const auto t = uri::split_absolute_target(rq.target().substr(0, 9));", "test": "web_test", "filter": "an absolute-form target routes by its path", "why": "an absolute-form target is not routed by its own path"},
+ {"file": "libraries/net/web/include/vtr/web/handler_task.hpp", "from": "    if (running_) {\n      given_back_ = true;", "to": "    if (running_ && false) {\n      given_back_ = true;", "test": "web_coro_test", "filter": "takes the arena into a local keeps it", "why": "a holder the handler gives back while its frame lives returns the arena to its source under the frame"},
+ {"file": "libraries/net/web/include/vtr/web/handler_task.hpp", "from": "    if (running_) {\n      given_back_ = true;", "to": "    if (running_ && false) {\n      given_back_ = true;", "test": "web_arena_test", "filter": "local holder of the arena does not free its frame", "why": "the frame is written after its heap block is freed (ASan on linux-asan; the free count elsewhere)"},
+ {"file": "libraries/net/web/include/vtr/web/handler_task.hpp", "from": "    if (lent_ || given_back_)", "to": "    if (lent_)", "test": "web_arena_test", "filter": "gives the arena back at once still runs in it", "why": "an arena given back while the frame lived is never returned to the request: it leaks"},
+ {"file": "libraries/net/web/include/vtr/web/handler_task.hpp", "from": "    if (lent_ || given_back_)", "to": "    if (given_back_)", "test": "web_arena_test", "filter": "never takes the arena leaves it with the request", "why": "an arena the handler never took stays in the kept object, never back with the request"},
+ {"file": "libraries/net/web/include/vtr/web/handler_task.hpp", "from": "      arena_->frame_ended();", "to": "      (void)arena_;", "test": "web_coro_test", "filter": "takes the arena into a local keeps it", "why": "the arena never goes back to the request after the frame"},
+ {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "        handler_rq = &keep->inner;", "to": "        (void)keep;", "test": "web_coro_test", "why": "the handler binds the request whose arena the router took: its frame cannot be allocated (500)"},
+ {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "    if (seg.empty())\n      return true;", "to": "    if (seg.empty() && false)\n      return true;", "test": "web_test", "filter": "begins with '/' or holds an empty segment", "why": "/files//etc/passwd binds /etc/passwd"},
+ {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "    if (is_dot_segment(seg) || seg.find('\\\\') != std::string_view::npos)", "to": "    if (is_dot_segment(seg))", "test": "web_test", "filter": "never binds a backslash", "why": "a catch-all binds ..\\x"},
+ {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "      if (is_dot_segment(text) || text.find('\\\\') != std::string_view::npos ||", "to": "      if (is_dot_segment(text) ||", "test": "web_test", "filter": "never binds a backslash", "why": "a text capture binds a '\\'"},
+ {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "    http::client<stream_type, Timers> c(stream, *timers_, *pool_, cfg_.client, counted.mine);", "to": "    http::client<stream_type, Timers> c(stream, *timers_, *pool_, cfg_.client, stats_.client);", "test": "web_fetch_test", "filter": "fails while another times out", "why": "a get's failure read from the summed counters: another get's timeout makes it timed_out"},
+ {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "      sum->timeouts += mine.timeouts;", "to": "      (void)mine.timeouts;", "test": "web_fetch_test", "filter": "fails while another times out", "why": "a get's timeouts are not summed into the fetcher's"},
+ {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "      out.status = fetch_status::invalid_request;", "to": "      out.status = fetch_status::no_resources;", "test": "web_fetch_test", "filter": "config is not valid", "why": "an invalid config reported as no buffer"},
+ {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "host_name.empty() ? fetch_status::too_large : fetch_status::invalid_request;", "to": "host_name.empty() ? fetch_status::too_large : fetch_status::no_resources;", "test": "web_fetch_test", "filter": "target the client refuses", "why": "a refused target reported as no buffer"},
+ {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "      out.status = failed(stop, counted.mine, !request_buffer);", "to": "      out.status = failed(stop, counted.mine, ((void)request_buffer, false));", "test": "web_fetch_test", "filter": "no buffer for the request", "why": "an empty pool reported as a bad response"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  if (lost)\n    dropped.request_cancel();", "to": "  if (lost && false)\n    dropped.request_cancel();", "test": "web_serve_test", "filter": "drops while a coroutine handler waits stops", "why": "a dropped peer leaves the handler sleeping its minute"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    if (!at_once && b.body_size == 0 && in.tailroom() != 0) {", "to": "    if (b.body_size == 0 && in.tailroom() != 0) {", "test": "web_serve_test", "expect": "survives", "why": "a ready awaiter (a router's plain route) watched anyway: the watch is canceled at once and joined, so nothing observable changes; it costs a frame and a read per plain request of a coroutine table"},
+ {"file": "libraries/net/web/src/negotiate.cpp", "from": "      if (c == '\\\\')\n        ++i; // the quoted-pair's second octet", "to": "      if (c == '\\\\' && false)\n        ++i; // the quoted-pair's second octet", "test": "web_predicates_test", "filter": "keeps a quoted-pair's quote inside its quoted string", "why": "a quoted-pair's escaped quote ends the quoted string"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "    return close == std::string_view::npos ? host : host.substr(0, close + 1);", "to": "    return close == std::string_view::npos ? host : host.substr(0, host.find(':'));", "test": "web_predicates_test", "filter": "IP literal takes the port off after its bracket", "why": "an IP literal's port is cut at its first ':', not after its ']'"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "(ok = false, s.miss = s.miss ? s.miss : T::infos[I].preds[P].fail, false)", "to": "(ok = false, s.miss = T::infos[I].preds[P].fail, false)", "test": "web_predicates_test", "why": "the last refusing predicate's status wins instead of the first"},
+ {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "    return st == no_room || Q::required ? st : bound;", "to": "    return st;", "test": "web_bind_test", "why": "an invalid escape in an optional query is 400, not the default"},
+ {"file": "libraries/net/web/src/negotiate.cpp", "from": "  if (!is_token(rtype) || !is_token(rsub) || (rtype == \"*\" && rsub != \"*\"))", "to": "  if (!is_token(rtype) || !is_token(rsub))", "test": "web_predicates_test", "filter": "match_accept ignores elements that do not parse", "why": "*/html accepted"},
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    out_path = t->path.empty() ? std::string_view(\"/\") : t->path;", "to": "    out_path = t->path;", "test": "web_test", "filter": "an absolute-form target routes by its path and query", "expect": "survives", "why": "equivalent: node<0> takes an empty path as the root, so an absolute-form target without a path routes as \"/\" either way"}
 ]

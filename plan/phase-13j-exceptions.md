@@ -546,7 +546,10 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   and the executor panics, so one bad request takes an HTTP/2 image down.
                   A catch around the call, 500 before HEADERS and `RST_STREAM` after,
                   `handler_failures` and `on_failure` shared with http. It blocks any
-                  composition serving HTTP/2, not `web`.
+                  composition serving HTTP/2, not `web`. It also closes WEB-6 of
+                  `plan/phase-12d-application-libraries.md` (web's review): `web`'s
+                  plain table throwing under `http2`, and a coroutine table's
+                  `awaited_response`, which `http2` must await or refuse at compile time.
       - [x] Whether `io::byte_stream` gains an abort operation (TCP RST) for item 19's
             aborted stream. Decided: a refinement, `io::abortable_stream` (`abort()
             noexcept`: queues the reset, never awaits; the peer reads `connection_reset`,

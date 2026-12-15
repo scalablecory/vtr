@@ -8,13 +8,22 @@
 // environment owns what `run` built (the application, its pools and the fetcher's) and
 // destroys it: the test runs the stop to its end, and destroys the environment after the
 // simulated stacks, which may hold the pools' buffers until they are gone. Hosted only (the
-// application is on the heap): a test's composition, not an image's. An application that
-// also asks for HTTPS passes a `web::https` first, declared with that overload by
-// <vtr/web/https.hpp> (decision 0103); its server's DRBG is seeded from the environment's
-// seed, so a twin's handshakes are the same in every run.
+// application is on the heap): a test's composition, not an image's.
+//
+// Host options (decision 0104, <vtr/web_host/options.hpp>) may be passed among the state,
+// in any order: web::https (<vtr/web/https.hpp>; its server's DRBG seeded from the
+// environment's seed, so a twin's handshakes are the same in every run), web::mdns
+// (<vtr/web/mdns.hpp>; the responder keyed from that seed, the address the stack's when
+// `run` is called) and web::test_services (<vtr/web/test_services.hpp>). Each is a part,
+// `option_part<Option, Context>`, that the option's header defines
+// (<vtr/web_host/host_*.hpp>); a part may have `run(stop)`, spawned beside the server, and
+// the HTTPS part serves the table on both ports in place of http::serve.
 #pragma once
 
 #include <cstdint>
+#include <tuple>
+#include <type_traits>
+#include <utility>
 #include <vtr/core/panic.hpp>
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/resolver.hpp>
@@ -23,6 +32,7 @@
 #include <vtr/net/legacy.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/web_host/application.hpp>
+#include <vtr/web_host/options.hpp>
 
 namespace vtr::platform {
 // The application file's entry, which calls web::run (the image platforms declare it in
@@ -35,7 +45,13 @@ struct https_stats;       // <vtr/web_host/https.hpp>
 struct connection_budget; // likewise
 } // namespace vtr::web_host
 
+namespace vtr::mdns {
+struct responder_stats; // <vtr/mdns/responder.hpp>
+} // namespace vtr::mdns
+
 namespace vtr::web {
+
+struct https; // <vtr/web/https.hpp>
 
 namespace sim_host {
 using resolver_type = dns::resolver<net::legacy::udp_socket_source, exec::executor, 4>;
@@ -53,7 +69,7 @@ struct environment {
   net::stack* stack = nullptr;                // the simulated host's; outlives the environment
   exec::executor* ex = nullptr;               // the network's; likewise
   io::ipv4_address dns_server{};              // the resolver's server; unspecified: none
-  random::key seed;                           // the resolver's and the TLS DRBG's
+  random::key seed;                           // the resolver's, the TLS DRBG's, mDNS's
   std::uint16_t port = 80;                    // the HTTP listener's
   io::cancel_token stop;                      // ends the server and every request
   const http::server_stats* server = nullptr; // set by run
@@ -62,6 +78,8 @@ struct environment {
   // Set by run when the application asks for HTTPS: the TLS server's counters and budget.
   const web_host::https_stats* https = nullptr;
   const web_host::connection_budget* https_budget = nullptr;
+  // Set by run when the application asks for mDNS: the responder's counters.
+  const vtr::mdns::responder_stats* mdns = nullptr;
 
   explicit environment(random::key resolver_seed) noexcept : seed(resolver_seed) {}
   environment(const environment&) = delete;
@@ -110,21 +128,64 @@ struct no_fetch_parts {
   explicit no_fetch_parts(environment&) noexcept {}
 };
 
-// What `run` builds and the environment owns.
-template <class Api, class... State>
-struct bundle {
+// What each option's part is built from: the environment, the connection pools, and every
+// option of the set (a part may read another's).
+template <class... Options>
+struct part_context {
+  // Whether the set has option `O`.
+  template <class O>
+  static constexpr bool has = web_host::has_option<O, Options...>;
+  static constexpr bool secure = has<https>;
+
+  environment& env;
+  buffer_pool& conn_pool;
+  std::tuple<const Options&...> options; // run's arguments, read while the parts are built
+
+  // The set's option `O`.
+  template <class O>
+  [[nodiscard]] const O& option() const noexcept {
+    return std::get<const O&>(options);
+  }
+};
+
+// The part `Option` adds to the set over `Context` (a part_context): defined by the
+// option's header (the header comment).
+template <class Option, class Context>
+class option_part;
+
+// What `run` builds and the environment owns: the pools, the fetcher's parts, each option's
+// part, and the application.
+template <class Api, class Options, class... State>
+struct bundle;
+
+// The bundle with its options as a std::tuple of their types.
+template <class Api, class... Options, class... State>
+struct bundle<Api, std::tuple<Options...>, State...> {
   using application_type = web_host::application<Api, fetcher, State...>;
   using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
+  using context_type = part_context<Options...>;
+  static constexpr bool secure = context_type::secure;
 
   template <class... Args>
-  explicit bundle(environment& env, Args&&... args)
-      : parts(env), app(pointer(parts), std::forward<Args>(args)...) {}
+  bundle(environment& env, std::tuple<const Options&...> options, Args&&... args)
+      : parts(env), app(pointer(parts), std::forward<Args>(args)...),
+        options_parts(context_of<Options>(env, options)...) {
+    (void)options; // unused when there is no option
+  }
 
   static fetcher* pointer(parts_type& built) noexcept {
     if constexpr (application_type::fetches)
       return &built.fetch;
     else
       return nullptr;
+  }
+  template <class O>
+  context_type context_of(environment& env, std::tuple<const Options&...> options) noexcept {
+    return context_type{env, conn_pool, options};
+  }
+  template <class O>
+  option_part<O, context_type>& part() noexcept {
+    return std::get<option_part<O, context_type>>(options_parts);
   }
 
   fixed_buffer_pool<16384, 8> conn_pool;
@@ -133,6 +194,7 @@ struct bundle {
   application_type app;
   http::server_config cfg = web_host::server_config();
   http::server_stats stats;
+  std::tuple<option_part<Options, context_type>...> options_parts;
 };
 
 // The accept loop, owning its listener: the listener closes when the server stops.
@@ -145,30 +207,56 @@ vtr::task<void> serve(net::legacy::tcp_listener listener, exec::executor& ex,
                        web_host::max_connections, stop);
 }
 
-} // namespace sim_host
+// Spawns `part`'s own task, when it has one.
+template <class Part>
+void start_part(Part& part, environment& env) {
+  if constexpr (requires { part.run(env.stop); })
+    env.ex->spawn(part.run(env.stop));
+}
 
-struct https; // <vtr/web/https.hpp>
-
-// Builds the application from `state` on sim_host::current and starts serving it (see
-// the header comment): 0, or 1 when the port cannot be listened on.
-template <class Api, class... State>
-  requires(!(std::is_same_v<std::remove_cvref_t<State>, https> || ...))
-int run(State&&... state) {
-  sim_host::environment* env = sim_host::current;
-  VTR_ASSERT(env != nullptr && env->stack != nullptr && env->ex != nullptr);
-  using bundle_type = sim_host::bundle<Api, std::decay_t<State>...>;
-  auto* built = new bundle_type(*env, std::forward<State>(state)...);
-  env->own(built, [](void* p) { delete static_cast<bundle_type*>(p); });
-  env->server = &built->stats;
-  env->router = &built->app.stats();
-  if constexpr (bundle_type::application_type::fetches)
-    env->fetches = &built->parts.fetch.stats();
-  auto listener = net::legacy::tcp_listen(*env->stack, env->port);
+// Starts what `built` serves on `env` (see the header comment): 0, or 1 when a port cannot
+// be listened on.
+template <class Bundle>
+int start(Bundle& built, environment& env) {
+  env.server = &built.stats;
+  env.router = &built.app.stats();
+  if constexpr (Bundle::application_type::fetches)
+    env.fetches = &built.parts.fetch.stats();
+  auto listener = net::legacy::tcp_listen(*env.stack, env.port);
   if (!listener)
     return 1;
-  env->ex->spawn(sim_host::serve(std::move(*listener), *env->ex, built->conn_pool, built->resp_pool,
-                                 built->app.handler(), built->cfg, built->stats, env->stop));
+  std::apply([&](auto&... part) { (start_part(part, env), ...); }, built.options_parts);
+  if constexpr (Bundle::secure) {
+    auto& secure = built.template part<https>();
+    if (!secure.listening())
+      return 1;
+    env.ex->spawn(secure.serve(std::move(*listener), built.conn_pool, built.resp_pool,
+                               built.app.handler(), built.cfg, built.stats));
+  } else {
+    env.ex->spawn(serve(std::move(*listener), *env.ex, built.conn_pool, built.resp_pool,
+                        built.app.handler(), built.cfg, built.stats, env.stop));
+  }
   return 0;
+}
+
+} // namespace sim_host
+
+// Builds the application from the state among `args` on sim_host::current, with the host
+// options among them, and starts serving it (see the header comment): 0, or 1 when a port
+// cannot be listened on.
+template <class Api, class... Args>
+int run(Args&&... args) {
+  return web_host::split_options(
+      []<class... Options, class... State>(std::tuple<const Options&...> options,
+                                           State&&... state) {
+        sim_host::environment* env = sim_host::current;
+        VTR_ASSERT(env != nullptr && env->stack != nullptr && env->ex != nullptr);
+        using bundle_type = sim_host::bundle<Api, std::tuple<Options...>, std::decay_t<State>...>;
+        auto* built = new bundle_type(*env, options, std::forward<State>(state)...);
+        env->own(built, [](void* p) { delete static_cast<bundle_type*>(p); });
+        return sim_host::start(*built, *env);
+      },
+      std::forward<Args>(args)...);
 }
 
 } // namespace vtr::web
