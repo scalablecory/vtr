@@ -198,6 +198,11 @@ milestones, open findings go into the next phase, hardware is last.
   Errors`. Every build has exceptions and RTTI (E6), and the kinds and `vtr::raise` are in
   `vtr/core/failure.hpp` (E8): new code throws. Code written before them returns
   failures as values, classified by item 4, until 13j's E9 converts it (item 22).
+- **Priority** (the owner, 2026-12-14): first the hello-web demo's completion (12d's
+  "hello-web, the full demo" and every dependency it needs, pulled forward), then
+  everything else that happens before hardware, then actual hardware. `PLAN.md`'s
+  ordering section is rewritten to it once the owner approves the reorganization
+  proposal (plan/reviews/2026-12-14-plan-reorganization.md).
 - **The development process** (the owner, 2026-12-14): work runs as the lead's loop in
   the `merge-worker` skill (section 0): two build-heavy `vtr-worker` agents in worktrees
   with light ones beside, each merged by the lead, each followed by a self-review whose
