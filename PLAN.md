@@ -54,11 +54,11 @@ Last updated: 2026-12-14. What changed is in [plan/history.md](plan/history.md).
 | [12f](plan/phase-12f-proxies.md) | Proxies: one connection factory concept for direct, SOCKS5 and HTTP CONNECT connects (each a stream), proxy servers, and the `http` client on the factory | Host, QEMU | Not started (added 2026-12-14, the owner) |
 | [13](plan/phase-13-precision-time.md) | Precision time: a multi-source NTP client that converges like chrony or better, NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | In progress: the full NTP client and oscillator statistics landed |
 | [13b](plan/phase-13b-emulated-devices.md) | Boards on emulation: the boot path, the devices the compositions use (USB, SD, GEM, Intel NICs) and the M1 app on QEMU `raspi3b`, `xlnx-zcu102` and `q35` (**M5**, with 13f) | Host, QEMU | Items complete (2026-12-13): the M1 app on raspi3b (Pi 3B, Zero 2 W, the 3B's LAN9514 build), xlnx-zcu102's GEM and q35's e1000e and igb, each with its twin and footprint gate; gaps moved to 13f and 15. Done once last-line passes and the M5 review is through |
-| [13h](plan/phase-13h-workability.md) | Agent workability: the agent-workability review's findings (AW-1 to AW-44) as work, in waves that fan out across agents: true documents, the instructions restructured, checks and ratchets, structural code work, measuring (next, ahead of 13f's remaining items; not an M5 criterion except its correctness questions) | Host | Not started (added 2026-12-13, the owner) |
+| [13h](plan/phase-13h-workability.md) | Agent workability: the agent-workability review's findings (AW-1 to AW-44) as work, in waves that fan out across agents: true documents, the instructions restructured, checks and ratchets, structural code work, measuring (next, ahead of 13f's remaining items; not an M5 criterion except its correctness questions) | Host | In progress (added 2026-12-13, the owner): waves A to C, the header splits (storage, drivers, network protocols), five tool batches and `tools/plan.py` landed; a standing backlog of tool requests and splits continues |
 | [13f](plan/phase-13f-peripheral-drivers.md) | The drivers no composition needs, on QEMU and register models: the BCM2837 peripherals, serial-bus concepts, PCIe enumeration, xHCI, SDIO, SPI NOR, RP1, RP2350 blocks (**M5**, with 13b) | Host, QEMU | Started: the GPIO, SPI, I²C, I²S and PWM concepts (simulated); partial (no review yet): PCIe enumeration on virt, xHCI on qemu-xhci, and the BCM2837's GPIO, clocks, thermal, revision, framebuffer, BSC I²C, SPI0, AUX SPI and DMA on raspi3b (PCM/I²S, PWM and GPCLK open) |
-| [13g](plan/phase-13g-virtual-machines.md) | Virtual-machine targets on QEMU, ahead of phases 14 and 15: GICv3 and ACPI on Arm, virtio-console, microvm, a DHCPv4 server; Hyper-V (enlightenments, VMBus, NetVSC, StorVSC) and the clouds' code (ENA, MANA, images, metadata clients, `uring` NIC features) on QEMU/KVM, models and simulated services | Host, QEMU | Not started (split from 13b, 2026-12-13) |
+| [13g](plan/phase-13g-virtual-machines.md) | Virtual-machine targets on QEMU, ahead of phases 14 and 15: GICv3 and ACPI on Arm, virtio-console, microvm, a DHCPv4 server; Hyper-V (enlightenments, VMBus, NetVSC, StorVSC) and the clouds' code (ENA, MANA, images, metadata clients, `uring` NIC features) on QEMU/KVM, models and simulated services | Host, QEMU | Started (split from 13b, 2026-12-13): one item landed |
 | [13i](plan/phase-13i-general-heap.md) | A general-purpose heap, available to no-OS code where a heap fits (pools and arenas stay preferred where performance calls for them): per-core heaps, huge pages where the CPU has them, a hardened default, a `pmr` resource, a Linux `malloc` shim for testing, a coalescing native page allocator (M5) | Host, QEMU | Not started (added 2026-12-13, the owner) |
-| [13j](plan/phase-13j-exceptions.md) | vtr designed around C++ exceptions, with RTTI, in every build: an in-tree no-OS unwinder and runtime with type info and `dynamic_cast`, propagation through coroutines, values kept for non-failures and line-rate input, every library converted by layer (M5; first after 13b and 13f) | Host, QEMU | Not started (added 2026-12-13, the owner) |
+| [13j](plan/phase-13j-exceptions.md) | vtr designed around C++ exceptions, with RTTI, in every build: an in-tree no-OS unwinder and runtime with type info and `dynamic_cast`, propagation through coroutines, values kept for non-failures and line-rate input, every library converted by layer (M5; first after 13b and 13f) | Host, QEMU | In progress (added 2026-12-13, the owner): the decision, the in-tree runtime and unwinder, coroutine propagation, the error kinds, E1 to E7 and E8's packet devices landed; E8's clock and memory providers, the throw traces' T1 to T10 (decision 0107) and E9 open |
 | [13k](plan/phase-13k-hardware-ready.md) | Hardware-ready: every driver, composition and test phase 15 needs that needs no hardware, written against QEMU or models built from the best references, with each model's uncertain points listed for the board (M5) | Host, QEMU | Not started (added 2026-12-13, the owner's definition of M6) |
 | [13c](plan/phase-13c-radio.md) | Radio networks on simulation: a packet-radio contract and simulated medium, MeshCore over LoRa, a Bluetooth LE host stack, Thread, Matter, Zigbee | Host, QEMU | Not started (added 2026-12-11; Matter and Zigbee added 2026-12-13) |
 | [13d](plan/phase-13d-audio.md) | Contour audio to a measured product: bass-preset and alias measurements, quiet CPU baselines, the general streaming contracts, listening-selected sound targets | Host | Started: eleven experimental `media` audio components and the `contour-wav` application landed from the ad-hoc branch (2026-12-12); 29 open items carried |
@@ -120,7 +120,7 @@ row over ticked items is marked here.
   - The review of phase 13 (plan/reviews/2026-12-11-p13-time.md, 2026-12-11; 15...
   - Interleaved mode ("xleave", draft-ietf-ntp-interleaved-modes): (1 open sub-item)
 - [13b](plan/phase-13b-emulated-devices.md): 0 open, 0 open sub-items, 0 ticked
-- [13h](plan/phase-13h-workability.md): 32 open, 190 open sub-items, 115 ticked (the first 3 of 44 below); the status row says "Not started"
+- [13h](plan/phase-13h-workability.md): 32 open, 190 open sub-items, 115 ticked (the first 3 of 44 below)
   - (ticked) D21: re-point the sixteen rfc9293.md rows that cite next_output. (1 open sub-item)
   - (ticked) C14: the decision template's "Governs:" line, backfilled by script; numbered... (3 open sub-items)
   - (ticked) C1 and C2: sort every rule into enforced, ratcheted or advice; cut CLAUDE.md... (2 open sub-items)
@@ -128,7 +128,7 @@ row over ticked items is marked here.
   - SDHOST, the BCM2835's other SD controller (the card is on the Arasan SDHCI...
   - SDMA and ADMA2 in hal/sdhci (PIO only today).
   - SD speed modes above default speed (CMD6 switch, high speed; UHS where a...
-- [13g](plan/phase-13g-virtual-machines.md): 19 open, 3 open sub-items, 1 ticked (the first 3 of 19 below); the status row says "Not started"
+- [13g](plan/phase-13g-virtual-machines.md): 19 open, 3 open sub-items, 1 ticked (the first 3 of 19 below)
   - Open items of decision 0036, carried from phase 8 (the Arm cloud hosts of...
   - virtio-console:
   - MicroVM targets on QEMU's microvm machine: (1 open sub-item)
@@ -136,7 +136,7 @@ row over ticked items is marked here.
   - Decision record:
   - No-OS wiring:
   - Memory-provider contract:
-- [13j](plan/phase-13j-exceptions.md): 8 open, 67 open sub-items, 59 ticked (the first 3 of 13 below); the status row says "Not started"
+- [13j](plan/phase-13j-exceptions.md): 8 open, 67 open sub-items, 59 ticked (the first 3 of 13 below)
   - (ticked) E3. The DWARF unwinder (CFI parser and row interpreter, .eh_frame_hdr... (2 open sub-items)
   - (ticked) E4. The personality routine, LSDA parser, __cxa_* layer, per-core pool and... (3 open sub-items)
   - At E9's start, research/exceptions-api-conventions/survey.py moves to a new...
