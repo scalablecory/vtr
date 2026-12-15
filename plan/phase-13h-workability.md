@@ -1101,7 +1101,7 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
           12d's run-loop item).
         The vtr-worker brief: measure what an opted-out program pays while choosing a
         design, not after it lands.
-  - [ ] From the 13h storage-splits self-review (2026-12-14):
+  - [x] From the 13h storage-splits self-review (2026-12-14):
         - [x] tools/footprint/symdiff.py: a per-symbol size delta of two builds of one
               image, names folded, the check a split runs (or `footprint.py diff
               --symbols`). Landed as `footprint.py diff A B --symbols [--top N] [--ignore
