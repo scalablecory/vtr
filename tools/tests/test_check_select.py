@@ -12,7 +12,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check  # noqa: E402
 
-KNOWN = ['tls_test', 'tls_fuzz_replay', 'https_server_test', 'tcp_test', 'tcp_test_cubic']
+KNOWN = ['tls_test', 'tls_fuzz_replay', 'https_server_test', 'tcp_test', 'tcp_test_cubic',
+         'x_test']
 DIRS = {'tls_test': 'libraries/security/tls', 'tls_fuzz_replay': 'libraries/security/tls',
         'https_server_test': 'libraries/net/https', 'tcp_test': 'libraries/net/tcp',
         'tcp_test_cubic': 'libraries/net/tcp/tests', 'x_test': 'libraries/net/tcpx'}
