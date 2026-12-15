@@ -49,7 +49,11 @@ N milliseconds regardless of load.
 `checklist-wire.md` (framing and length limits, header injection and smuggling, unasked
 sources, clocks stepping backwards), `checklist-numerical.md` (worst-case arguments,
 special values and branch boundaries against a higher-precision reference) or
-`checklist-audio.md`.
+`checklist-audio.md`. For numerics, ask what each existing test's verdict comes from: the
+C library or libstdc++ is not a reference for doubles. Write mutants of the decision
+branches before building a broad oracle: the mutants find the untested branches, the
+oracle mostly confirms (charconv, 2026-12-15). Search harnesses worth keeping go in the
+patch beside the report.
 
 **Tests that pass anyway.** For the tests the claims rest on, break the behaviour with
 `tools/mutate.py` and see that they fail. A `[SURVIVED]` mutation is a finding; so is a
