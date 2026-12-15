@@ -175,16 +175,16 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "               if (seen[I])\n                 return true;",
-  "to": "               if (true)\n                 return true;",
+  "from": "        if (seen[I])\n          return true;",
+  "to": "        if (true)\n          return true;",
   "test": "json_fields_test",
   "filter": "a missing required member",
   "why": "a required member that is absent is refused"
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "                 member.reset();\n                 return true;",
-  "to": "                 (void)member;\n                 return true;",
+  "from": "          member.reset();\n          return true;",
+  "to": "          (void)member;\n          return true;",
   "test": "web_json_test",
   "filter": "a posted body is read",
   "why": "defensive: every object is read into a value-initialized T or a fresh bounded element, so an absent optional is already empty; the reset keeps read correct if a caller's value is ever reused",
