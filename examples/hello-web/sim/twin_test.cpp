@@ -8,6 +8,8 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -108,6 +110,16 @@ task<void> converse(net::stack& client, buffer_pool& pool, std::string text, std
   }
 }
 
+// The offset a status line shows ("-1.234 ms"), between "offset " and "  synced"; empty when
+// it shows none.
+std::string status_offset(const std::string& line) {
+  const auto from = line.find("  offset ");
+  const auto to = line.find("  synced ");
+  if (from == std::string::npos || to == std::string::npos || to < from + 9)
+    return {};
+  return line.substr(from + 9, to - from - 9);
+}
+
 // /now's body ("2026-12-15T10:20:30.123Z\n") as Unix milliseconds; -1 when it is not one.
 std::int64_t unix_ms_of(const std::string& body) {
   int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0, ms = 0;
@@ -119,10 +131,16 @@ std::int64_t unix_ms_of(const std::string& body) {
   return ((days * 24 + hour) * 60 + minute) * 60'000 + second * 1000 + ms;
 }
 
+// The application host's RTC (environment::rtc): its reading, or why there is none.
+using rtc_reading = std::expected<std::int64_t, std::string_view>;
+
 struct twin {
+  // `rtc`: the application host's real-time clock; none by default (an unseeded clock).
   explicit twin(std::uint64_t seed = 1, sim::link_config link = {},
-                std::initializer_list<ntp_role> roles = {})
+                std::initializer_list<ntp_role> roles = {},
+                std::optional<rtc_reading> rtc = std::nullopt)
       : env(random::key{seed, 2}), sim(seed, link) {
+    env.rtc = rtc;
     sim.add_host(1);
     sim.add_host(2);
     sim.add_host(4);
@@ -470,12 +488,16 @@ TEST_CASE("hello-web twin: the status line shows the NTP state, unsynchronized a
   const std::string before(t.env.status_line(t.env.status_part, out));
   CHECK(before.starts_with("vtr  10.0.0.2  up 0:00:0"));
   CHECK(before.ends_with("  requests 0  ntp not synchronized"));
-  // The step: its offset (the time since the epoch), no stratum yet (the step cleared the
+  // The step: the clock's offset after it, under a millisecond (the step's size, the time
+  // since the epoch, is in its log line only), no stratum yet (the step cleared the
   // associations).
   REQUIRE(t.synchronize());
   const std::string stepped(t.env.status_line(t.env.status_part, out));
   CHECK(stepped.find("  requests 0  ntp  offset ") != std::string::npos);
-  CHECK(stepped.ends_with(".000 s  synced 0 s ago"));
+  CHECK(stepped.ends_with("  synced 0 s ago"));
+  const std::string offset = status_offset(stepped);
+  CHECK(offset.ends_with(" ns") || offset.ends_with(" us"));
+  CHECK(t.logged_line("I ntp clock stepped by ").ends_with(".000 s"));
   // Its age counts on while no other adjustment comes.
   const instant stepped_at = t.sim.ex.now();
   REQUIRE(t.sim.run_until([&] { return t.sim.ex.now() - stepped_at >= seconds(2); }, seconds(60)));
@@ -491,4 +513,60 @@ TEST_CASE("hello-web twin: the status line shows the NTP state, unsynchronized a
   CHECK(slewed.find("  requests 1  ntp stratum 2  offset ") != std::string::npos);
   CHECK(slewed.find(" s  synced") == std::string::npos);
   CHECK(slewed.ends_with("  synced 0 s ago"));
+  // No RTC: nothing said about one.
+  CHECK(t.logged_line("I ntp clock seeded").empty());
+  CHECK(t.logged_line("W ntp ").empty());
+}
+
+TEST_CASE("hello-web twin: an RTC two seconds slow seeds the clock; /now waits for NTP, whose "
+          "step is the two seconds") {
+  twin t(1, {}, four, rtc_reading(hello_twin::start_unix - 2));
+  CHECK_EQ(t.logged_line("I ntp clock seeded"),
+           "I ntp clock seeded from the RTC: 2026-12-15T10:20:28Z"sv);
+  // The seed is not a time source: no time until NTP sets the clock.
+  CHECK_EQ(t.request("/now").code, 503);
+  REQUIRE(t.synchronize());
+  const std::string stepped = t.logged_line("I ntp clock stepped by ");
+  CHECK(stepped.starts_with("I ntp clock stepped by 2.0") ||
+        stepped.starts_with("I ntp clock stepped by 1.9"));
+  CHECK(stepped.ends_with(" s"));
+  const auto now = t.request("/now");
+  REQUIRE(now.code == 200);
+  const std::int64_t got = unix_ms_of(now.body);
+  CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
+}
+
+TEST_CASE("hello-web twin: an RTC on the servers' time seeds the clock, and NTP sets it with a "
+          "slew, no step") {
+  twin t(1, {}, four, rtc_reading(hello_twin::start_unix));
+  CHECK(!t.logged_line("I ntp clock seeded").empty());
+  CHECK_EQ(t.request("/now").code, 503);
+  REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= 1; }, seconds(120)));
+  CHECK_EQ(t.env.ntp->steps, 0u);
+  CHECK(t.logged_line("I ntp clock stepped").empty());
+  const auto now = t.request("/now");
+  REQUIRE(now.code == 200);
+  const std::int64_t got = unix_ms_of(now.body);
+  CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
+}
+
+TEST_CASE("hello-web twin: an RTC that fails is logged as a warning, and the clock is set from "
+          "its epoch as without one") {
+  twin t(1, {}, four, rtc_reading(std::unexpected("the real-time clock failed"sv)));
+  CHECK_EQ(t.logged_line("W ntp "),
+           "W ntp no time from the RTC (the real-time clock failed): the clock starts unseeded"sv);
+  REQUIRE(t.synchronize());
+  // The step is the years since the leap table's last change.
+  CHECK(t.logged_line("I ntp clock stepped by ").starts_with("I ntp clock stepped by 31"));
+  CHECK_EQ(t.request("/now").code, 200);
+}
+
+TEST_CASE("hello-web twin: an RTC before the leap table's last change is implausible: logged, "
+          "and the clock starts unseeded") {
+  twin t(1, {}, four, rtc_reading(946684800)); // 2000-01-01: a clock whose battery ran out
+  CHECK_EQ(t.logged_line("W ntp "),
+           "W ntp the RTC's 2000-01-01T00:00:00Z is implausible: not seeded"sv);
+  CHECK(t.logged_line("I ntp clock seeded").empty());
+  REQUIRE(t.synchronize());
+  CHECK(t.logged_line("I ntp clock stepped by ").starts_with("I ntp clock stepped by 31"));
 }

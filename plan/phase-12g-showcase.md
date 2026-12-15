@@ -203,17 +203,33 @@ still proven by a footprint gate.
               stratum (once known), offset and age. `hello_web_twin` (three cases),
               `hello_web_linux` and `hello_web_qemu` (the added and step lines, the
               status line read back from the screendump).
-              - [ ] The status line's offset is the last adjustment's size, so after the
+              - [x] The status line's offset is the last adjustment's size, so after the
                     first step it reads "offset 314104570.269 s" (seen on kvm-x86_64,
                     2026-12-15): it shows the clock's current offset (the selected
                     sources' combined offset from `ntp::snapshot`, near zero after a
-                    step), and the step's size stays in the log line only.
-              - [ ] The UEFI hosts start the wall clock about ten years from real time
+                    step), and the step's size stays in the log line only. Landed: a
+                    step leaves `ntp::engine`'s system offset at what it left (the
+                    snapshot's too), which `ntp_service` reports for the line;
+                    `ntp_full_client_test` (the offset after a step), `hello_web_twin`
+                    (under a millisecond after the step), `hello_web_qemu`'s
+                    `STATUS_LINE` bounded under a second.
+              - [x] The UEFI hosts start the wall clock about ten years from real time
                     (the first step is 314,104,570 s): seed it at boot from the
                     firmware's RTC (UEFI `GetTime`, before ExitBootServices) so the
                     first NTP adjustment is small, with the RTC's reading logged and
                     `/now` still 503 until NTP sets the clock (an RTC is not a time
-                    source the demo trusts).
+                    source the demo trusts). Landed after ExitBootServices instead, at
+                    no cost to an image that does not call it: `platform::rtc_seconds()`
+                    (x86_64-uefi: GetTime through the runtime services it keeps mapped;
+                    aarch64-uefi, which does not map them: the device tree's PL031,
+                    `hal/arm` `pl031.hpp`), `wall_clock::seed`, `web_host::seed_clock`,
+                    the "clock seeded from the RTC" line (a warning when it fails or is
+                    implausible). `uefi_rtc_test`, `uefi_rtc_fuzz`, `arm_pl031_test`,
+                    `web_wall_clock_test`, `hello_web_twin` (slow, right, failing and
+                    implausible RTCs), `hello_web_qemu` (the seed line, a step under 3 s).
+                    - [ ] The Linux host still starts its clock at the leap table's last
+                          change (a first step of years): it could seed from
+                          CLOCK_REALTIME the same way.
         - [x] mDNS events: `native_mdns` reports each responder state change ("vtr.local
               probing", "announcing", "serving"; a warning when a conflict renamed it).
               - [ ] Untested: no program passes both `web::mdns` and `web::event_log`

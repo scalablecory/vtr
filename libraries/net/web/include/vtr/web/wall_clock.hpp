@@ -9,8 +9,9 @@
 // never sets a system clock.
 //
 // The raw clock starts at the leap table's last change (its newest UTC midnight, as TAI),
-// so the first step brings it to the servers' time (the discipline's initial steps have no
-// panic bound) and the clock always has UTC: NTP's era is resolved about it.
+// or where the host's real-time clock says (`seed`), so the first step brings it to the
+// servers' time (the discipline's initial steps have no panic bound) and the clock always
+// has UTC: NTP's era is resolved about it.
 //
 // `status()` is the service's state as values (amendment A2): ntp's system and per-source
 // snapshots, the pool's replacements and counters; no formatting here. One core: the
@@ -109,6 +110,13 @@ public:
   // it came from and the service's stratum and leap indicator.
   void adjust(const vtr::ntp::adjustment& change, double offset, std::uint8_t stratum,
               std::uint8_t leap) noexcept;
+  // Starts the clock at `unix_s` (UTC seconds since 1970, from the host's real-time clock)
+  // instead of at the leap table's last change, so the service's first adjustment is
+  // small. The time stays unset (now() empty) until that adjustment: a seed is not a time
+  // source. Taken only before the first adjustment and for a plausible time, from the leap
+  // table's last change to 2^31 s after it (NTP's era is resolved about the clock); false,
+  // with nothing changed, otherwise.
+  bool seed(std::int64_t unix_s) noexcept;
   // The service's hooks, read with `ctx`; both must outlive the clock.
   void set_service(const service_hooks* hooks, const void* ctx) noexcept {
     hooks_ = hooks;
@@ -121,7 +129,7 @@ private:
   raw_fn raw_;
   const void* raw_ctx_;
   const timebase::leap_table* leaps_;
-  vtr::ntp::instant epoch_; // the raw clock's zero, as TAI
+  vtr::ntp::instant epoch_; // the raw clock's zero, as TAI; seed moves it
   std::int64_t holdover_ns_;
   vtr::ntp::steered_clock steer_;
   const service_hooks* hooks_ = nullptr;

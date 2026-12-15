@@ -144,6 +144,12 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
       --forbid "map_write_combining")
     set_tests_properties(display_footprint_absent PROPERTIES
       LABELS "footprint;build-target:tick_demo")
+    # Nor the RTC's reading (rtc_seconds), which only an image that calls it links.
+    add_test(NAME rtc_footprint_absent COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:tick_demo>
+      --forbid "rtc_seconds" --forbid "read_rtc" --forbid "unix_seconds")
+    set_tests_properties(rtc_footprint_absent PROPERTIES
+      LABELS "footprint;build-target:tick_demo")
   endif()
 endif()
 # Host tests of the machine and firmware code are in hal/x86_64 and hal/uefi.

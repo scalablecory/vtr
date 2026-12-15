@@ -278,5 +278,13 @@
   "test": "ntp_full_client_test",
   "filter": "ntp pool: an answer longer than servers adds that many and no more",
   "why": "the pool takes more than `servers` addresses"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_select.hpp",
+  "from": "    sys_offset_ -= adj.step;",
+  "to": "    (void)0;",
+  "test": "ntp_full_client_test",
+  "filter": "after a step the system offset is what the step left",
+  "why": "after a step the system offset stays the stepped size until the next selection"
  }
 ]

@@ -14,6 +14,7 @@
 #include <vtr/allocators/provider.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/uefi/gop.hpp>
+#include <vtr/uefi/rtc.hpp>
 
 namespace vtr::platform {
 
@@ -82,6 +83,15 @@ using aarch64::map_write_combining;
 // call and described for text_grid, or why there is none. Call first on the boot core,
 // before start_cores.
 std::expected<text_grid::framebuffer_view, uefi::display_absent> display() noexcept;
+
+// --- real-time clock ------------------------------------------------------------------------
+// As on x86_64-uefi: the real-time clock now as UTC seconds since 1970, or why there is
+// none. Here the platform does not keep the runtime services mapped after ExitBootServices,
+// so it reads the clock AAVMF's GetTime reads: the device tree's PL031 (hal/arm pl031.hpp),
+// mapped on the first call (the boot core's, before start_cores: a first call on another
+// core panics). No PL031 node, or one that is not a running PL031, is no_clock; one that
+// cannot be mapped device_error. Linked only into an image that calls it.
+std::expected<std::int64_t, uefi::rtc_absent> rtc_seconds() noexcept;
 
 // --- boot information ----------------------------------------------------------------------
 struct boot_info {

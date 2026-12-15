@@ -13,6 +13,7 @@
 //   ntp   ntp_adjusted(adjustment, offset, stratum)   the NTP service's (web::ntp) clock
 //         ntp_association(event, server)         a source's state change or kiss
 //         ntp_pool(replaced, server, why)        a source added from the pool or replaced
+//         ntp_seeded(seed)                       the clock seeded from the RTC, or why not
 //   mdns  mdns_state(state, hostname, wanted)    the responder's (web::mdns) state changes
 //
 // The resolvers, the NTP service, the HTTPS server and the mDNS part call them through
@@ -23,11 +24,13 @@
 // a failed one a warning; a lease info, losing it or the carrier a warning; a step info, a
 // slew debug, a refused adjustment a warning; a source selected or combined info, one
 // unreachable, refused or a falseticker a warning, other states debug; a kiss a
-// warning; a source added info, replaced notice; an mDNS state info, probing a name other
+// warning; a source added info, replaced notice; the clock seeded from the RTC info, an
+// RTC unread or refused a warning; an mDNS state info, probing a name other
 // than the one asked for (a conflict renamed it) a warning.
 //
-// The status line (`format_status`) shows the last adjustment (`ntp_status`): its offset,
-// stratum and age.
+// The status line (`format_status`) shows the NTP state as of the last adjustment
+// (`ntp_status`): the clock's offset after it (near zero after a step), the stratum and its
+// age. The step's size is in the "clock stepped by" line only.
 //
 // Which sinks, and where the drain runs, are the host's (its <vtr/web_host/host_log.hpp>):
 // the serial console and the display on the images, stderr on Linux, a recording in the
@@ -48,7 +51,9 @@
 #include <vtr/ntp/pool.hpp>
 #include <vtr/ntp/snapshot.hpp>
 #include <vtr/time/time.hpp>
+#include <vtr/timebase/instant.hpp>
 #include <vtr/web_host/options.hpp>
+#include <vtr/web_host/rtc_seed.hpp>
 
 namespace vtr::web {
 
@@ -72,18 +77,18 @@ struct event_config : log::config {
   static constexpr log::level min_level = Min;
 };
 
-// The NTP state the status line shows: the last adjustment's (host_events::ntp_status).
+// The NTP state the status line shows, as of the last adjustment (host_events::ntp_status).
 struct ntp_sync {
   bool synchronized = false; // an adjustment has been applied
   std::uint8_t stratum = 0;  // the system's at the last adjustment (0: not known, as after a step)
-  time::duration offset{};   // the system offset then (server minus local)
+  time::duration offset{};   // the clock's offset after it (server minus local), not its size
   time::duration ago{};      // since then
 };
 
 // The status line's text the hosts with a display show (`format_status`): the address
 // (or "no address"), the uptime as H:MM:SS, the requests served, and the NTP state:
-// "ntp not synchronized", or the stratum (when known), the offset and the seconds since the
-// last adjustment ("ntp stratum 2  offset -1.234 ms  synced 12 s ago"). Mirrored in
+// "ntp not synchronized", or the stratum (when known), the clock's offset and the seconds
+// since the last adjustment ("ntp stratum 2  offset -1.234 ms  synced 12 s ago"). Mirrored in
 // examples/hello-web/tests/hello_qemu_test.py (STATUS_LINE): change both.
 inline std::string_view format_status(std::span<char> out, io::ipv4_address address,
                                       time::duration up, std::uint64_t requests,
@@ -204,8 +209,10 @@ public:
       lg_.template warning<log::cat::tls, "handshake failed: alert {alert} sent">(alert);
   }
 
-  // `offset_s`: the adjustment's offset (s: the step, or the combined offset a slew
-  // follows); `stratum`: the system's, 0 when not known (just after a step).
+  // `offset_s`: the clock's offset after the adjustment (s: the combined offset, less the
+  // step when it stepped), which the status line shows; the step's size is `made.step`,
+  // which only the log line shows. `stratum`: the system's, 0 when not known (just after a
+  // step).
   void ntp_adjusted(const ntp::adjustment& made, double offset_s, std::uint8_t stratum) noexcept {
     const time::duration offset{static_cast<std::int64_t>(offset_s * 1e9)};
     using kind = ntp::adjustment::kind;
@@ -217,7 +224,8 @@ public:
     }
     switch (made.what) {
     case kind::stepped:
-      lg_.template info<log::cat::ntp, "clock stepped by {step}">(offset);
+      lg_.template info<log::cat::ntp, "clock stepped by {step}">(
+          time::duration{static_cast<std::int64_t>(made.step * 1e9)});
       break;
     case kind::slewed:
       lg_.template debug<log::cat::ntp, "clock slewed, offset {offset}">(offset);
@@ -257,6 +265,24 @@ public:
       break;
     }
   }
+  // The clock seeded from the RTC at boot, or why not (rtc_seed.hpp).
+  void ntp_seeded(const rtc_seed& seed) noexcept {
+    char text[24];
+    const std::string_view when = utc_text(seed.unix_s, text);
+    switch (seed.what) {
+    case rtc_seed::outcome::seeded:
+      lg_.template info<log::cat::ntp, "clock seeded from the RTC: {time}">(when);
+      break;
+    case rtc_seed::outcome::unreadable:
+      lg_.template warning<log::cat::ntp,
+                           "no time from the RTC ({why}): the clock starts unseeded">(seed.why);
+      break;
+    case rtc_seed::outcome::implausible:
+      lg_.template warning<log::cat::ntp, "the RTC's {time} is implausible: not seeded">(when);
+      break;
+    }
+  }
+
   void ntp_pool(bool replaced, const io::ipv6_endpoint& server, ntp::replace_reason why) noexcept {
     if (replaced)
       at_server<log::level::notice, "{server} replaced: {why}">(server,
@@ -301,6 +327,33 @@ public:
   }
 
 private:
+  // `unix_s` as "2026-12-15T10:20:30Z" in `out` (years 0 to 9999; others as "?").
+  static std::string_view utc_text(std::int64_t unix_s, std::span<char, 24> out) noexcept {
+    const std::int64_t days = unix_s >= 0 ? unix_s / 86400 : -((-unix_s + 86399) / 86400);
+    const std::int64_t secs = unix_s - days * 86400;
+    const timebase::civil_date d = timebase::civil_from_days(days);
+    if (d.year < 0 || d.year > 9999)
+      return "?";
+    const auto two = [](char* at, std::int64_t v) {
+      at[0] = static_cast<char>('0' + v / 10);
+      at[1] = static_cast<char>('0' + v % 10);
+    };
+    two(out.data(), d.year / 100);
+    two(out.data() + 2, d.year % 100);
+    out[4] = '-';
+    two(out.data() + 5, d.month);
+    out[7] = '-';
+    two(out.data() + 8, d.day);
+    out[10] = 'T';
+    two(out.data() + 11, secs / 3600);
+    out[13] = ':';
+    two(out.data() + 14, secs / 60 % 60);
+    out[16] = ':';
+    two(out.data() + 17, secs % 60);
+    out[19] = 'Z';
+    return {out.data(), 20};
+  }
+
   static constexpr log::message_text request_text{
       "{method} {target} HTTP/1.{minor} {status} {took}"};
 

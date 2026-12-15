@@ -129,11 +129,16 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
     set_tests_properties(hello_web_footprint_error_page PROPERTIES
       LABELS "footprint;build-target:hello_web" TIMEOUT 60)
     # web::ntp: the service, its pool and the clock are linked (web_footprint_unused holds a
-    # program without the option to none of them).
+    # program without the option to none of them); on UEFI the RTC that seeds the clock too
+    # (rtc_footprint_absent holds an image that does not call it to none of it).
+    set(hello_rtc "")
+    if(VTR_FREESTANDING)
+      set(hello_rtc --require "rtc_seconds" --require "wall_clock::seed")
+    endif()
     add_test(NAME hello_web_footprint_ntp COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
       --require "vtr::ntp::full_client<" --require "vtr::ntp::pool<" --require "ntp_service<"
-      --require "wall_clock::now" --require "time_status_page")
+      --require "wall_clock::now" --require "time_status_page" ${hello_rtc})
     set_tests_properties(hello_web_footprint_ntp PROPERTIES
       LABELS "footprint;build-target:hello_web" TIMEOUT 60)
     foreach(option tls mdns test_services)

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A step leaves the system offset (`engine::system_offset`, the snapshot's) at what the
+  step left of the combined offset, near zero, not at the stepped size until the next
+  selection.
 - State as values and a pool (decision 0108, amendments A1 and A2): `snapshot.hpp`
   (`full_client::snapshot`, `engine::state_of`, `source`, `system`), association events
   (`run(on_adjust, on_event, ctx, stop)`), `full_client::next_due`, `servers`, `server`;

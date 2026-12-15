@@ -4,6 +4,7 @@
 // system pages.
 #include <atomic>
 #include <vtr/allocators/pages.hpp>
+#include <vtr/arm/pl031.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/devicetree/devicetree.hpp>
 #include <vtr/platform/platform.hpp>
@@ -182,6 +183,42 @@ config_access pci_config() noexcept {
     detail::ecam_mapped.store(true, std::memory_order_release);
   }
   return {reinterpret_cast<volatile std::uint32_t*>(b.ecam), static_cast<unsigned>(size >> 20)};
+}
+
+std::expected<std::int64_t, uefi::rtc_absent> rtc_seconds() noexcept {
+  // Found and mapped once, by the boot core before other cores start (mapping changes
+  // pages): a first call from another core is refused. 0: no PL031, or none mappable.
+  static volatile void* rtc = nullptr;
+  static uefi::rtc_absent why = uefi::rtc_absent::no_clock;
+  static std::atomic<bool> looked{false};
+  if (!looked.load(std::memory_order_acquire)) {
+    if (this_core() != 0)
+      panic("rtc_seconds: the first call is the boot core's, before start_cores");
+    // The tree was checked at boot; AAVMF marks the node disabled (the firmware owns the
+    // clock), which does not stop a read here: its runtime services are never called.
+    const auto* dtb = reinterpret_cast<const std::byte*>(detail::boot.dtb);
+    const std::uint32_t total = (std::uint32_t(dtb[4]) << 24) | (std::uint32_t(dtb[5]) << 16) |
+                                (std::uint32_t(dtb[6]) << 8) | std::uint32_t(dtb[7]);
+    std::uint64_t base = 0;
+    if (const auto tree = devicetree::blob::parse({dtb, total}))
+      tree->each_compatible("arm,pl031", [&](const devicetree::node& n) {
+        if (const auto r = n.reg(0))
+          base = r->address;
+        return base == 0;
+      });
+    if (base != 0) {
+      rtc = map_mmio(phys_addr{base}, 0x1000);
+      why = rtc != nullptr ? uefi::rtc_absent::no_clock : uefi::rtc_absent::device_error;
+    }
+    looked.store(true, std::memory_order_release);
+  }
+  if (rtc == nullptr)
+    return std::unexpected(why);
+  regs::block<regs::mmio_bus<>> pl031{regs::mmio_bus<>(rtc)};
+  const auto seconds = arm::pl031::read_seconds(pl031);
+  if (!seconds)
+    return std::unexpected(uefi::rtc_absent::no_clock);
+  return static_cast<std::int64_t>(*seconds);
 }
 
 void print_boot_timing() noexcept {

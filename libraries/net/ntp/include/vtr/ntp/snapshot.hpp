@@ -59,7 +59,7 @@ struct system_snapshot {
   std::uint8_t stratum = 16; // one more than the system peer's (16: unsynchronized)
   std::uint8_t leap = 3;     // the system peer's leap indicator (3: none)
   std::int8_t poll = 0;      // log2 s: the system poll exponent
-  double offset = 0.0;       // the combined offset at the last selection
+  double offset = 0.0;       // the combined offset at the last selection, less a step since
   double jitter = 0.0;       // the system jitter (RFC 5905 11.2.3)
   double frequency = 0.0;    // the frequency correction applied, s/s (x1e6: ppm)
   double root_delay = 0.0;   // through the system peer (what a server would send)
