@@ -29,6 +29,9 @@ between workers instead of only at reviews.
   a line number (a first line that repeats in its file names its parent too), and gives
   the owner's current priority. A design-record brief lists the facts to establish
   (a name clash, whether a handler kind exists), not a reading list of whole documents.
+  A proposal's text fixes go in its move table, not a separate paragraph (one was missed
+  that way). A brief for a mechanical pass over the plan lists, at its top, the moves
+  already approved but not applied.
 - **Merge, then self-review, then file.** Section 2 below: the self-review comes after
   the merge, and its recommendations are filed in the same turn (step 7), so the next
   brief already carries them.

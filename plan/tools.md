@@ -706,3 +706,17 @@ spaces). Ticked items stay as the record.
 - [ ] tools/qemu/qemu_caps.py (new), over QMP: a device's options and a CPU model's
       properties for the pinned build. `-cpu host,help` prints no `hv-*` properties,
       so the research worker had to grep QEMU's source for them.
+- [ ] From the plan reorganization self-review (2026-12-14):
+      - `tools/plan/split.py` (its scratch split and verify scripts promoted): moves a
+        fully ticked subtree to `plan/done/` with its stub, verified by a line multiset,
+        writing into the checkout as `plan.py write` does;
+      - `tools/plan/move.py`: a labelled, word-for-word move of an item (by first line)
+        to a phase's section, with the "From phase N, <old parent>:" bullet (with
+        `plan.py find`, asked for three times now);
+      - `tools/indexes.py diff REV`: each review id's state before and after, so a move
+        that changes an id's state shows before the commit;
+      - the owner's call, not a tool's: `tools/hooks/no_shell_edits.py` judging an
+        inline script's write target rather than its use of `open` (it blocked a
+        read-only script writing only to the scratchpad, and 4,200 verified lines went
+        through Write by four helper agents, about 400k tokens). Loosening the guard
+        needs the owner's approval.
