@@ -94,11 +94,14 @@ public:
     ex.spawn(watch_signals(ring, stop));
     co_await server_->serve(listener, *listener_, ex, ex, conn_pool, resp_pool, router, cfg, stats,
                             stop.token(), vtr::default_frames);
-    // With HTTP/2, what its connections held at most: the measure h2_buffers is sized by.
+    // With HTTP/2, the most connection buffers one of its connections held at once, and
+    // what the shared pool held at most.
     if constexpr (!std::is_same_v<Versions, web_host::h1_only>) {
-      std::printf("h2 buffers: at most %llu of %llu held\n",
-                  static_cast<unsigned long long>(server_->versions().buffers_peak()),
-                  static_cast<unsigned long long>(Versions::buffer_count));
+      std::printf("h2 buffers: at most %llu per connection, %llu of %llu in the pool\n",
+                  static_cast<unsigned long long>(server_->versions().stats.buffers_peak),
+                  static_cast<unsigned long long>(conn_pool.stats().high_water_live /
+                                                  conn_pool.buffer_size()),
+                  static_cast<unsigned long long>(conn_pool.count()));
       std::fflush(stdout);
     }
   }

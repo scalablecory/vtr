@@ -89,7 +89,11 @@ enum class framing : std::uint8_t { none, length, chunked };
 // way, in the request's arena).
 struct request_head {
   std::string_view method, target;
-  std::uint8_t version_minor = 1; // HTTP/1.x
+  // The protocol that carried the request: 1 for HTTP/1.x (version_minor says which), 2
+  // for HTTP/2 (http2's server sets it), 3 for HTTP/3. version_minor keeps its default
+  // when it is not 1.
+  std::uint8_t version_major = 1;
+  std::uint8_t version_minor = 1; // the x of HTTP/1.x
   framing body = framing::none;
   std::uint16_t field_count = 0;
   // Trailer fields of a chunked body (parse_trailers), in their own run.
@@ -103,6 +107,14 @@ struct request_head {
 
   // Back to the state of a new head.
   void clear() noexcept { *this = {}; }
+  // The version as an access log names it: "HTTP/1.0", "HTTP/1.1", "HTTP/2" or "HTTP/3".
+  [[nodiscard]] constexpr std::string_view version_text() const noexcept {
+    if (version_major == 2)
+      return "HTTP/2";
+    if (version_major == 3)
+      return "HTTP/3";
+    return version_minor == 0 ? "HTTP/1.0" : "HTTP/1.1";
+  }
 
   // First field with this name (case-insensitive), or empty.
   [[nodiscard]] std::string_view find(std::string_view name) const noexcept;

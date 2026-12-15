@@ -135,12 +135,14 @@ credentials links the self-signed path too.
 With `web::h2{}` (decision 0108 item 14; `https_h2.hpp`, `h1_h2`) the server offers ALPN
 `h2` then `http/1.1`, serves a connection that chose `h2` with `http2`'s server (the same
 handler: one table for both versions, coroutine routes included) and any other with
-`http`'s; a client offering only other protocols gets `no_application_protocol`. HTTP/2's
-frame buffers come from a pool of its own inside the server (`h2_buffers` of a frame
-each: enough for `h2_connections` connections at once, each holding its input and output
-frames and `h2_request_buffers` bodies; another connection waits for buffers up to the
-idle timeout, counted in `h2.buffer_waits`), its connection storage (`h2_streams` streams) from the default pool with the
-connection's frame. Neither host announces another version in `Alt-Svc` yet: that waits
+`http`'s; a client offering only other protocols gets `no_application_protocol`. An
+HTTP/2 connection takes its buffers from the host's connection pool, as HTTP/1.1's do:
+its input (a frame longer than the buffer comes in pieces), its output while it has
+something to send, and one per request body (at most `http2::server_config`'s
+`max_request_buffers`); its limits, not a pool of its own, bound what it holds. A dry
+pool is back-pressure (`h2.buffer_waits`). The most one connection held is
+`h2.buffers_peak`. Its connection storage (`h2_streams` streams) comes from the default
+pool with the connection's frame. Neither host announces another version in `Alt-Svc` yet: that waits
 for HTTP/3.
 
 ### The event log
@@ -214,7 +216,7 @@ an image on this host for a file that calls `run_services` itself.
   `ipv6.hpp`: what an application includes to ask for an option (the host's `run` and its
   part for the option).
 - `common/include/vtr/web_host/https_h2.hpp`: `web::h2`, `h1_h2` (the HTTP/2 side of
-  `https_server`), `h2_alpn`, `h2_streams`, `h2_buffers`.
+  `https_server`), `h2_alpn`, `h2_streams`.
 - `common/include/vtr/web_host/self_signed.hpp`: `self_signed` (the key, the two
   certificate buffers, `issue`, the fingerprint and pin), `write_pin`,
   `write_fingerprint`; `detail/self_signed.hpp` holds the bodies and `web::tls_identity`'s.

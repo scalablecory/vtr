@@ -64,27 +64,39 @@ bool check_fields(std::span<http::field> f, std::size_t from, stream_slot& s, bo
 } // namespace
 
 event connection::on_headers(const frame_header& h, std::span<const std::byte> p) noexcept {
+  std::size_t prefix = 0, pad = 0;
+  if (event e = start_headers(h, p, prefix, pad); e.kind != event_kind::none)
+    return e;
+  append_block(p.subspan(prefix, h.length - prefix - pad));
+  if (h.flags & flags::end_headers)
+    return on_block();
+  return {};
+}
+
+// `p` holds at least the payload's prefix (the pad length and the priority fields), if not
+// the whole payload: the fragment's size comes from h.length.
+event connection::start_headers(const frame_header& h, std::span<const std::byte> p,
+                                std::size_t& prefix, std::size_t& pad) noexcept {
   if (h.stream == 0)
     return fail(error_code::protocol_error);
-  std::span<const std::byte> frag = p;
-  std::size_t pad = 0;
+  prefix = 0;
+  pad = 0;
   if (h.flags & flags::padded) {
-    if (frag.empty())
+    if (h.length == 0)
       return fail(error_code::frame_size_error);
-    pad = static_cast<std::uint8_t>(frag[0]);
-    frag = frag.subspan(1);
+    pad = static_cast<std::uint8_t>(p[0]);
+    prefix = 1;
   }
   bool self_dependent = false;
   if (h.flags & flags::priority) {
-    if (frag.size() < 5)
+    if (h.length < prefix + 5)
       return fail(error_code::frame_size_error);
-    self_dependent = (read_u32(frag.data()) & 0x7fffffff) == h.stream; // 5.3.1
-    frag = frag.subspan(5);
+    self_dependent = (read_u32(p.data() + prefix) & 0x7fffffff) == h.stream; // 5.3.1
+    prefix += 5;
   }
-  if (pad > frag.size())
+  if (pad > h.length - prefix)
     return fail(error_code::protocol_error); // 6.2
-  frag = frag.first(frag.size() - pad);
-  if (frag.size() > st_.block.size()) {
+  if (h.length - prefix - pad > st_.block.size()) {
     ++stats_->oversized_blocks;
     return fail(error_code::compression_error);
   }
@@ -93,28 +105,35 @@ event connection::on_headers(const frame_header& h, std::span<const std::byte> p
   continuations_ = 0;
   block_end_stream_ = (h.flags & flags::end_stream) != 0;
   block_self_dependent_ = self_dependent;
-  if (!frag.empty())
-    std::memcpy(st_.block.data(), frag.data(), frag.size());
-  block_size_ = static_cast<std::uint32_t>(frag.size());
-  if (h.flags & flags::end_headers)
-    return on_block();
+  block_size_ = 0;
   return {};
 }
 
-event connection::on_continuation(const frame_header& h, std::span<const std::byte> p) noexcept {
+event connection::start_continuation(const frame_header& h) noexcept {
   if (!in_block_ || h.stream != block_stream_)
     return fail(error_code::protocol_error); // 6.10
   if (++continuations_ > cfg_->max_continuations) {
     ++stats_->continuation_floods;
     return fail(error_code::enhance_your_calm);
   }
-  if (p.size() > st_.block.size() - block_size_) {
+  if (h.length > st_.block.size() - block_size_) {
     ++stats_->oversized_blocks;
     return fail(error_code::compression_error);
   }
-  if (!p.empty())
-    std::memcpy(st_.block.data() + block_size_, p.data(), p.size());
-  block_size_ += static_cast<std::uint32_t>(p.size());
+  return {};
+}
+
+// After start_headers or start_continuation, which checked that the frame's fragment fits.
+void connection::append_block(std::span<const std::byte> fragment) noexcept {
+  if (!fragment.empty())
+    std::memcpy(st_.block.data() + block_size_, fragment.data(), fragment.size());
+  block_size_ += static_cast<std::uint32_t>(fragment.size());
+}
+
+event connection::on_continuation(const frame_header& h, std::span<const std::byte> p) noexcept {
+  if (event e = start_continuation(h); e.kind != event_kind::none)
+    return e;
+  append_block(p);
   if (h.flags & flags::end_headers)
     return on_block();
   return {};

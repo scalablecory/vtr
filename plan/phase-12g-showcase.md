@@ -242,30 +242,55 @@ still proven by a footprint gate.
         hello_web_https on kvm-x86_64 is 789,504 bytes smaller. Peaks are checked by
         `hello_web_https_twin` (2) and `hello_web_https_linux` under curl (3). http2's
         connection waits for a pair (`http2_pool_test`).
-      - [ ] No fixed cache of frame buffers (the owner, 2026-12-15): HTTP/2 takes its memory
+      - [x] No fixed cache of frame buffers (the owner, 2026-12-15): HTTP/2 takes its memory
         from the same pools, buffer pools and arenas as the rest of the server, each
         where it fits, so it scales with the load instead of reserving a count of
         16 KiB frames per connection:
-        - frames read and written as leases from the host's shared `pools::buffer_pool`
-          (a frame larger than one buffer is a `buffer::chain`, not a contiguous
-          `SETTINGS_MAX_FRAME_SIZE` buffer), returned as soon as the frame is parsed or
-          sent;
-        - per-connection state (the stream table, HPACK's dynamic tables, flow-control
-          windows) from an `object_pool` of connections, sized with HTTP/1.1's
-          connection budget rather than an h2-only count;
-        - a request's head, body and handler frame in its request arena, as HTTP/1.1's
-          are, released when its stream ends;
-        - growth with load: the pools have no ceiling of their own; where the composition
-          has a growing allocator (the general heap, phase 13i) they grow from it until
-          the system is out of memory and give memory back when idle. What bounds memory
-          is the protocol layer's limits, not the pools: concurrent connections,
-          `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_MAX_HEADER_LIST_SIZE`, the
-          flow-control windows, the body limit (the owner, 2026-12-15). Without a growing
-          allocator a pool is only as large as the memory it was given, and running dry
-          stays back-pressure (a connection or stream waits, it is not refused);
-        - `https_server`'s `h2_buffers`, `h2_connections` and `h2_request_buffers` go;
-          the twin and curl tests check the memory held per idle and per busy
-          connection, and hello_web_https's .bss shrinks by the frame cache.
+        - [x] Frames read and written in the host's shared connection pool's buffers,
+          which need not hold a frame: `connection::receive(in, in_full)` takes a frame
+          longer than a full input in pieces (DATA as several data events, field blocks
+          gathered, SETTINGS entry by entry; `http2_pieces_test`, the fuzz target's
+          capped-input mode), so the server needs `min_full_input` (64) octets of input
+          and `response_room` + 64 of output (`http2_pool_test`'s 4,160-octet buffers).
+          The output buffer goes back to the pool while a read waits with nothing to
+          send; an idle connection holds its input buffer alone, a busy one its output
+          and a body's per request (`http2_pool_test`, `server_stats::buffers_peak`).
+        - [x] Running dry is back-pressure: a request waits for its output buffer and its
+          body's (`buffer_waits`) up to `read_timeout`, then the connection closes
+          (`no_buffer`) or the stream is refused, retryable (`refused_no_buffer`).
+        - [x] `https_server`'s `h2_buffers`, `h2_connections` and `h2_request_buffers` are
+          gone (with `h2_buffer_size`, the body clamp to it, and the h2-only pool): HTTP/2
+          serves from the host's connection pool. The twin checks one idle-to-busy
+          connection's peak (2 with no body), hello_web_linux curl's (3 to 6, with the
+          pool's peak). hello_web on kvm-x86_64 against main: .bss -262,144, .text
+          +7,968 (the pieces and the waits, with the event log's version change beside
+          them), .rodata +112.
+        - [ ] The input buffer is held for the connection's life, not returned between
+          frames: a lease per read (taken when bytes are ready, returned once the frames
+          in it are parsed) needs a readiness wait in `io::byte_stream`, which has none.
+        - [ ] A frame larger than one buffer is taken in pieces, not as a `buffer::chain`;
+          a request body still lives in one connection buffer (as HTTP/1.1's), so a body
+          is bounded by the buffer's size as well as `limits.max_body`.
+        - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
+          block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
+          connection's coroutine frame from the default pool, not an `object_pool` sized
+          by the connection budget: a static pool of `max_https_connections` would add
+          about 1.4 MB of .bss until the field block and decoded list move to leases or
+          the request arena.
+        - [ ] A request's body in its request arena rather than a connection buffer (its
+          head and trailers already are).
+        - [ ] Growth with load: the pools have no ceiling of their own; where the
+          composition has a growing allocator (the general heap, phase 13i) they grow
+          from it until the system is out of memory and give memory back when idle. What
+          bounds memory is the protocol layer's limits, not the pools: concurrent
+          connections, `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_MAX_HEADER_LIST_SIZE`,
+          the flow-control windows, the body limit (the owner, 2026-12-15).
+        - [ ] examples/https keeps its own `h2_request_buffers` and a pool sized by it
+          (`examples/https/https_h2.hpp`): move it onto the shared connection pool as
+          web-host did, or say in its README why it stays.
+        - [ ] A test for the flush before a body wait (`take_body_buffer`'s
+          `out_.size() > 0` flush, an expected survivor in http2's spec): a response
+          written but unsent when a body starts waiting reaches the peer during the wait.
     - [x] A handler naming a version does not compile: `web`'s parameter check refuses a
       type derived from `http::request` or `http::response` (`web_version_refused_*`),
       and `web_h2_test` serves one table's plain and coroutine routes over HTTP/2.
@@ -762,11 +787,14 @@ still proven by a footprint gate.
     9 and 19, and a ready line; decide whether `web::mdns` takes a runtime interface.
     Decision 0108, item 30, settles it: `web::mdns` takes no runtime
     interface (the interface is the host's).
-- [ ] The event log names the wrong HTTP version for HTTP/2 (the lead, from (f)'s QEMU
+- [x] The event log names the wrong HTTP version for HTTP/2 (the lead, from (f)'s QEMU
   screendump, 2026-12-15): after "tls handshake, ALPN h2" the request line reads
   `GET / HTTP/1.1 200`. The access line takes the version from the request (h2, and h3
   when (d) lands), and a twin case and a `hello_web_qemu` check pin `HTTP/2` on an h2
-  request, with a mutation entry.
+  request, with a mutation entry. `http::request_head::version_major` (http2's server
+  sets 2; an HTTP/3 server sets 3) and `version_text()`, which the access line prints;
+  `hello_web_twin`'s "the event log names each request's version" and `hello_web_qemu`'s
+  `HTTPS_LOG_LINES` (curl's `/items/1` and `/items/9` over HTTP/2).
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.

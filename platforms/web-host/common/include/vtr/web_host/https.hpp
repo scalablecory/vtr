@@ -384,7 +384,7 @@ private:
   https_stats stats_{};
   [[no_unique_address]] Reports reports_{}; // set by report_to
   std::array<slot_type, max_https_connections> slots_{};
-  [[no_unique_address]] Versions versions_{}; // their configs, buffers and counters
+  [[no_unique_address]] Versions versions_{}; // their configs and counters
 };
 
 } // namespace vtr::web_host

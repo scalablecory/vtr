@@ -978,7 +978,7 @@
   "libraries/net/http2/include/vtr/http2/priority.hpp": ["local `c` in `bare`", "member `i` of `sf_parser`", "member `s` of `sf_parser`", "parameter `p` of `parse_priority`", "parameter `v` of `parse_priority`"],
   "libraries/net/http2/include/vtr/http2/server.hpp": ["name `l` in `serve`", "parameter `h` of `serve_connection`", "parameter `h` of `serve`", "parameter `p` of `response::use`", "parameter `s` of `serve_connection`", "parameter `t` of `serve_connection`", "parameter `t` of `serve`"],
   "libraries/net/http2/src/connection_headers.cpp": ["local `d` in `connection::on_block`", "local `f` in `connection::request_headers`", "local `f` in `connection::response_headers`", "local `s` in `connection::on_block`"],
-  "libraries/net/http2/src/connection_receive.cpp": ["local `r` in `connection::receive`", "local `s` in `connection::on_data`", "local `v` in `connection::on_settings`"],
+  "libraries/net/http2/src/connection_receive.cpp": ["local `r` in `connection::receive`", "local `v` in `connection::settings_entries`"],
   "libraries/net/http2/src/connection_send.cpp": ["local `n` in `connection::write_control`", "local `r` in `connection::write_data`", "local `s` in `connection::write_data`"],
   "libraries/net/http2/src/hpack.cpp": ["local `b` in `decoder::decode`", "local `c` in `make_canonical`", "local `d` in `decoder::decode`", "local `n` in `huffman_decode`", "name `l` in `huffman_decode`"],
   "libraries/net/http2/tests/adapter_fixture.hpp": ["member `b` of `fixture_t`", "member `h` of `fixture_t`", "member `r` of `slot`", "member `w` of `fixture_t`"],

@@ -21,6 +21,7 @@
 #include <vtr/x509/certificate.hpp>
 
 #include "../../web-app/test_credentials.hpp"
+#include "logged.hpp"
 
 using namespace vtr;
 using namespace vtr::time;
@@ -219,15 +220,7 @@ struct twin {
   // "LEVEL CATEGORY MESSAGE".
   std::vector<std::string> logged() {
     (void)sim.run_until([] { return false; }, milliseconds(1));
-    std::vector<std::string> out;
-    REQUIRE(env.log != nullptr);
-    for (std::size_t i = 0; i < env.log->size(); ++i) {
-      const log::record& r = (*env.log)[i];
-      std::array<char, 256> buf{};
-      out.push_back(std::string(1, log::level_letter(r.lvl())) + " " + std::string(r.cat().text()) +
-                    " " + std::string(env.log->message(i, buf)));
-    }
-    return out;
+    return hello_twin::logged_lines(env.log);
   }
   // The recorded lines that start with `prefix`.
   std::vector<std::string> lines(std::string_view prefix) {
