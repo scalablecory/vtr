@@ -36,7 +36,8 @@ line and the matrix line; existing READMEs are ratcheted in
 `tools/check-release/ratchet.json`). Any other topic is a `###` under the nearest of
 them. What some of them hold:
 
-- Files: one list item per header and source file saying what lives there
+- Files: one list item per header and source file saying what lives there, added in
+  the commit that creates the file (the gate's release step refuses a missing one)
   (`` - `include/vtr/<name>/x.hpp`: ... ``); required once headers plus `src/` exceed
   three files.
 - Limits and frames: every fixed limit, what allocates, coroutine frames per operation,

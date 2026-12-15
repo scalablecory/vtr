@@ -53,7 +53,9 @@ rejects that where Clang does not; write `(void)name;`). To disable a call, guar
 only call trips the unused-function warning. A mutant of a wait's deadline
 keeps the bound finite (`idle_timeout * 720`, not `|| false`): an unbounded pause spins,
 and the hang counts as invalid, not killed. Format a file before writing its mutation entries,
-or their `from` text goes stale. Each
+or their `from` text goes stale. Before writing an entry, trace the path its test's
+input takes to the mutated line: a test that an earlier check rejects passes for the
+wrong reason. Each
 mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Write and run
 each entry right after the test it proves (`--match` for the new entries alone), and rerun
 an entry as soon as its test, filter or oracle changes, not in a batch at the end: weak tests surface while their code is fresh. Keep the

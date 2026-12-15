@@ -924,6 +924,11 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the 12g h2 pool self-review (2026-12-15):
+      - `check.py test --plan`: how many build steps each named test adds (one name
+        added 1,556 steps);
+      - `perf/lock.py status --watch N`: the load and builds while a lock wait runs;
+      - code: an http2 benchmark case that takes long frames in pieces.
 - [ ] From the charconv self-review (2026-12-15):
       - `perf/lock.py status` reports a lock whose holder process is dead as free;
       - `mutate.py --since REV` over several specs, one summary line per spec;

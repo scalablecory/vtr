@@ -187,6 +187,9 @@ Every limit is a template argument or a config value; the defaults:
 - **Whole bodies are buffered.** A request body is gathered into one `conn_pool` buffer
   (up to `limits.max_body`) before the handler runs, and a response into one `resp_pool`
   buffer or a forwarded buffer; there is no streaming on HTTP/2 yet.
+- **A body's buffer wait stalls the connection.** While a stream waits (up to
+  `read_timeout`) for a buffer for its body, the connection reads nothing more, so its
+  other streams wait too.
 - **No whole-request deadline.** A client that keeps a stream open and sends a frame
   before each `read_timeout` holds its request buffer (at most `max_request_buffers` per
   connection) as long as it likes.
