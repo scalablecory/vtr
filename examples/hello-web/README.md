@@ -1,9 +1,11 @@
 # hello-web
 
-The one-screen REST hello world: `hello.cpp` (64 lines, 48 of them code: blank lines
+The one-screen REST hello world: `hello.cpp` (80 lines, 61 of them code: blank lines
 and includes aside) serves, over HTTP and over HTTPS with HTTP/1.1 and HTTP/2, a
-greeting, items by id
-(404 for an unknown one), `/now`, the time of day from NTP (`web::ntp("pool.ntp.org")`,
+greeting, items by id as JSON (404 for an unknown one), `POST /items` reading an item as
+JSON into one of eight fixed slots (`web-json`, decision 0110: 201 with the item and its
+id, 415 for another media type, 400 with an RFC 9457 problem naming the bad member, 413
+past the server's body limit, 507 when the slots are full), `/now`, the time of day from NTP (`web::ntp("pool.ntp.org")`,
 decision 0108: 503 with Retry-After, the seconds to the next poll, until the host's clock
 is set), `/ntp`, the NTP service's state (offset, jitter, frequency, stratum, root delay
 and dispersion, and per source its reach, offset, delay, jitter and selection state, as
@@ -136,7 +138,11 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   refused before any request, three seeds of link faults. `sim/twin_mdns.cpp` (5 cases):
   vtr.local by a legacy unicast query once announced, then GET /; DNS-SD naming
   `_http._tcp` on 80 and `_https._tcp` on 443; another name unanswered; three seeds of
-  loss and duplication.
+  loss and duplication. `sim/twin_json.cpp` (6 cases): an item as JSON, one posted (escapes
+  and a surrogate pair) answered 201 and read back; 415 for no, another and a non-UTF-8
+  media type; 400 problems for a missing member, a wrong type, a number out of range, a
+  name too long and a cut-off body; 413 past the body limit; 507 once the eight slots are
+  full; nothing kept after a refusal; three seeds of link faults.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
   (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged
   once, the fetcher's lookup, a TLS handshake and a refused one in the log; on Linux the
@@ -153,8 +159,9 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   still the time (holdover); DNS-SD's `_http._tcp` and `_https._tcp` by dig; the printed
   fingerprint the served certificate's, reissued for the SLAAC address, verifying for the
   leased one; the routes through curl pinning the key over HTTP/1.1 and HTTP/2, over IPv4
-  and IPv6, `/cert`, then over Python's TLS; each handshake's log line with its ALPN;
-  it prints the ready time since power-on (kvm-x86_64: 7 to
+  and IPv6, `/cert`, POST /items as JSON over each version (201, read back), a bad item
+  (400 and its problem) and a text body (415), then over Python's TLS; each handshake's
+  log line with its ALPN; it prints the ready time since power-on (kvm-x86_64: 7 to
   17 s on a loaded machine, most of it OVMF and the link). On
   a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the event log's lines are
   on the console and the QMP screendump equals, pixel for pixel, the grid those coloured
@@ -168,8 +175,8 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   the time within 2 s, `/ntp`; the routes, each with a Date field, over HTTP and over
   HTTPS from the same table, the certificate the printed one, naming
   127.0.0.1, curl pinning its key over HTTP/1.1 and HTTP/2 (`tests/self_signed_check.py`),
-  and `/cert`; `/fail`'s and `/fail/plain`'s pages with their traces by function name,
-  each then `/` again; SIGTERM's exit 0;
+  `/cert`, and the same POSTs as on QEMU; `/fail`'s and `/fail/plain`'s pages with their
+  traces by function name, each then `/` again; SIGTERM's exit 0;
   `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup, the source added
   and the step among the lines, and the notices for mDNS and IPv6),
   coloured on a pty, plain on a pty with `NO_COLOR`.

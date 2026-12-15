@@ -34,6 +34,10 @@ after it) is the `merge-worker` skill.
   at its limit first, as a move. Start configuring linux-clang (`cmake --preset
   linux-clang`) in the background at the start: an unconfigured preset builds the whole
   tree the first time it is used.
+- A long run (a `mutate.py` spec, a soak) runs in the background with its output to a
+  file, never piped through `tail` and never under a timeout shorter than its
+  `--estimate`: a 20-minute run cut by its timeout lost every verdict (2026-12-15). For
+  a plan item that came from a self-review, read that self-review's section first.
 - Before changing what an interface returns or throws, list every caller outside the
   component (grep the tree's demos, examples, sims and tests too) and convert or file
   each one in the same branch. A Python test helper other tests import is an interface

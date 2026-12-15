@@ -8,9 +8,11 @@ decision 0108 items 18 and 19), on Linux and on QEMU:
 - it verifies as its own root for the address the client connects to (its iPAddress
   subjectAltName, IPv4 or IPv6), in Python's ssl and in curl;
 - curl pinning the key (--pinnedpubkey) gets the same answers over HTTP/1.1 and HTTP/2
-  (ALPN), and /cert serves both lines' values.
+  (ALPN), and /cert serves both lines' values;
+- curl POSTs hello.cpp's JSON items the same way (check_post).
 """
 import hashlib
+import json
 import os
 import re
 import socket
@@ -88,6 +90,58 @@ def check_curl(host, port, checks, cafile, pin, log):
             if got[2] != wanted:
                 return 'curl %s GET %s: HTTP/%s, wanted HTTP/%s' % (version, path, got[2], wanted)
             log('GET %s %d (curl %s, pinned)' % (path, status, version))
+    return None
+
+
+def curl_post(host, port, version, cafile, pin, body, content_type, timeout=20):
+    """(status, body, Content-Type) of curl's POST /items over HTTPS with VERSION, as
+    curl() pins and verifies; or (None, error, None)."""
+    marker = '\n--vtr-status '
+    cmd = ['curl', '-sS', '-g', version, '--tlsv1.3', '--cacert', cafile, '--pinnedpubkey', pin,
+           '--max-time', str(timeout), '-H', 'Content-Type: ' + content_type,
+           '--data-binary', body, '-w', marker + '%{http_code} %{content_type}',
+           'https://%s:%d/items' % (host, port)]
+    run = subprocess.run(cmd, capture_output=True, text=True)
+    if run.returncode != 0 or marker not in run.stdout:
+        return None, (run.stderr or run.stdout).strip(), None
+    answer, _, tail = run.stdout.rpartition(marker)
+    code, _, kind = tail.partition(' ')
+    return int(code), answer, kind
+
+
+def check_post(host, port, cafile, pin, log, get=None):
+    """POST /items through curl over HTTP/1.1 and HTTP/2 (hello.cpp's JSON binding, decision
+    0108 items 1 to 7): each a 201 with the item and the id it was given (read back by
+    GET(path), when given, which returns (status, body, ...)); then a body of the wrong
+    type is a 400 problem naming /name, and a text body 415, neither kept. Each POST that
+    succeeds takes one of hello.cpp's free slots. A problem string, or None."""
+    for version in ('--http1.1', '--http2'):
+        name = 'posted over %s' % version[2:]
+        got = curl_post(host, port, version, cafile, pin, json.dumps({'name': name}),
+                        'application/json')
+        if got[0] != 201 or got[2] != 'application/json':
+            return 'curl %s POST /items: %r, wanted 201 application/json' % (version, got)
+        try:
+            item = json.loads(got[1])
+        except ValueError:
+            return 'curl %s POST /items: %r is not JSON' % (version, got[1])
+        if item.get('name') != name or not isinstance(item.get('id'), int) or item['id'] < 3:
+            return 'curl %s POST /items: %r, wanted the item with a new id' % (version, item)
+        if get is not None:
+            back = get('/items/%d' % item['id'])
+            if back[0] != 200 or json.loads(back[1]) != item:
+                return 'GET /items/%d after the POST: %r, wanted %r' % (item['id'], back[:2], item)
+        log('POST /items 201 %s (curl %s, pinned)' % (got[1], version))
+    bad = curl_post(host, port, '--http2', cafile, pin, '{"name":7}', 'application/json')
+    wanted = {'title': 'Bad Request', 'status': 400, 'detail': 'value of the wrong type',
+              'pointer': '/name'}
+    if bad[0] != 400 or bad[2] != 'application/problem+json' or json.loads(bad[1]) != wanted:
+        return 'curl POST /items of a bad item: %r, wanted 400 %r' % (bad, wanted)
+    log('POST /items 400 %s (curl --http2, pinned)' % bad[1])
+    text = curl_post(host, port, '--http1.1', cafile, pin, 'name=x', 'text/plain')
+    if text[0] != 415:
+        return 'curl POST /items as text/plain: %r, wanted 415' % (text,)
+    log('POST /items 415 (curl --http1.1, pinned)')
     return None
 
 

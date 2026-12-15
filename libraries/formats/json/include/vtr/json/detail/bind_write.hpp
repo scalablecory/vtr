@@ -1,0 +1,47 @@
+// `json::write`'s walk (bind.hpp): a value along its type's description, into a writer.
+#pragma once
+
+#include <tuple>
+#include <type_traits>
+#include <vtr/json/bind.hpp>
+
+namespace vtr::json {
+
+template <writable V, sink Sink, writer_options Options>
+void write(basic_writer<Sink, Options>& out, const V& value) noexcept {
+  if constexpr (detail::is_optional<V>::value) {
+    if (value.has_value())
+      write(out, *value);
+    else
+      out.null();
+  } else if constexpr (detail::is_text<V>) {
+    out.value(value.view());
+  } else if constexpr (detail::is_bounded<V>::value || detail::is_out_array<V>::value) {
+    out.begin_array();
+    for (const auto& element : value)
+      write(out, element);
+    out.end_array();
+  } else if constexpr (described<V>) {
+    static constexpr auto d = description_of<V>();
+    out.begin_object();
+    std::apply(
+        [&](const auto&... f) {
+          (
+              [&] {
+                const auto& member = value.*(f.member);
+                if constexpr (detail::is_optional<std::remove_cvref_t<decltype(member)>>::value)
+                  if (!member.has_value())
+                    return; // an empty optional member is omitted (decision 0108 item 7)
+                out.key(f.name);
+                write(out, member);
+              }(),
+              ...);
+        },
+        d.items);
+    out.end_object();
+  } else {
+    out.value(value);
+  }
+}
+
+} // namespace vtr::json

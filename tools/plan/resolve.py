@@ -60,7 +60,12 @@ def resolve(root):
     lines = text.split('\n')
     spans = hunks(lines)
     if not spans:
-        return 0, ['plan: resolve: PLAN.md holds no conflict']
+        if 'PLAN.md' not in unmerged(root):
+            return 0, ['plan: resolve: PLAN.md holds no conflict']
+        # Still unmerged with no markers left: a `plan.py write` (or a hand edit) ran
+        # first. Regenerate and stage it, as a conflict would be (12g (f) self-review).
+        return stage(root, path, text, 'no markers left in unmerged PLAN.md; '
+                     'regenerated and staged')
     begin = [i for i, line in enumerate(lines) if report.generated_block.begin(report.TOOL)
              .match(line)]
     end = [i for i, line in enumerate(lines) if line == report.generated_block.END]
@@ -72,11 +77,18 @@ def resolve(root):
         return 1, ['plan: resolve: refused: PLAN.md conflicts outside its What\'s left '
                    'section, at lines %s (resolve those by hand, then run it again)'
                    % ', '.join(outside)]
+    return stage(root, path, '\n'.join(first_side(lines, spans)),
+                 '%d conflict(s) in What\'s left settled; PLAN.md regenerated and staged'
+                 % len(spans))
+
+
+def stage(root, path, taken, done):
+    """Regenerates the section in `taken`, writes PLAN.md and stages it; refused while a
+    plan file is still unmerged."""
     others = [p for p in unmerged(root) if p != 'PLAN.md' and p.startswith('plan/')]
     if others:
         return 1, ['plan: resolve: refused: plan files still unmerged, which the section '
                    'is computed from: %s' % ', '.join(others)]
-    taken = '\n'.join(first_side(lines, spans))
     new = report.splice(taken, report.section(root))
     with open(path, 'w', encoding='utf-8') as f:
         f.write(new)
@@ -84,5 +96,4 @@ def resolve(root):
     if add.returncode != 0:
         return 1, ['plan: resolve: wrote PLAN.md, but git add failed: %s'
                    % add.stderr.strip()]
-    return 0, ['plan: resolve: %d conflict(s) in What\'s left settled; PLAN.md regenerated '
-               'and staged' % len(spans)]
+    return 0, ['plan: resolve: %s' % done]

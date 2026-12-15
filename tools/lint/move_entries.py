@@ -35,6 +35,8 @@ sys.path.insert(0, HERE)
 import cxx  # noqa: E402,F401  puts tools/size on the path
 import size_check  # noqa: E402
 import source_lint  # noqa: E402
+sys.path.insert(0, os.path.dirname(HERE))
+from mutate import spec_text  # noqa: E402  a spec's text rewritten in place
 
 MOVABLE = tuple(c for c in source_lint.CHECKS if c not in ('size', 'header-bodies'))
 
@@ -124,42 +126,15 @@ def move_spec_entry(entry, old, new, old_text, new_text):
     return None
 
 
-def entry_spans(text):
-    """[(start, end)] of each object in a spec's top-level list, in order."""
-    dec, spans = json.JSONDecoder(), []
-    k = text.index('[') + 1
-    while True:
-        while k < len(text) and text[k] in ' \t\r\n,':
-            k += 1
-        if k >= len(text) or text[k] == ']':
-            return spans
-        _, end = dec.raw_decode(text, k)
-        spans.append((k, end))
-        k = end
-
-
-def rewrite_entry(chunk, before, after):
-    """The text of one entry, `chunk`, with each changed field's value replaced where it
-    is written as json.dumps writes it; else the entry on one line."""
-    out = chunk
-    for key in ('file', 'from', 'to'):
-        if before.get(key) == after.get(key):
-            continue
-        old = '"%s": %s' % (key, json.dumps(before.get(key)))
-        if out.count(old) != 1:
-            return json.dumps(after)
-        out = out.replace(old, '"%s": %s' % (key, json.dumps(after.get(key))))
-    return out
+FIELDS = ('file', 'from', 'to')  # what a move rewrites in an entry
 
 
 def rewrite_spec(text, entries, changed):
     """`text` with the entries whose index is in `changed` ({index: entry before})
-    rewritten in place; the rest of the file, its layout included, is kept."""
-    spans = entry_spans(text)
-    for i in sorted(changed, reverse=True):
-        start, end = spans[i]
-        text = text[:start] + rewrite_entry(text[start:end], changed[i], entries[i]) + text[end:]
-    return text
+    rewritten in place; the rest of the file, its layout included, is kept
+    (tools/mutate/spec_text.py, shared with `mutate.py --rename-prefix`)."""
+    return spec_text.rewrite_spec(text, [(i, before, entries[i])
+                                         for i, before in changed.items()], FIELDS)
 
 
 def tracked_specs(root):

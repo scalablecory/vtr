@@ -328,6 +328,123 @@ class EveryTrackedSpec(Repo):
         p = self.run_tool('--since', 'HEAD', '--list')
         self.assertIn('one_mutations.json: 1 entry since HEAD (0 added, 1 whose', p.stdout)
 
+    def specs_committed(self):
+        kill = 'grep -q "return 1" lib/a/src/a.cpp lib/a/tests/*.cpp'
+        self.write('one_mutations.json', json.dumps([
+            {'file': 'lib/a/src/a.cpp', 'from': 'return 1', 'to': 'return 0', 'cmd': kill,
+             'why': 'one'}]))
+        self.write('two_mutations.json', json.dumps([
+            {'file': 'tools/t.py', 'from': 'X = 1', 'to': 'X = 0',
+             'cmd': 'grep -q "X = 1" tools/t.py', 'why': 'two'}]))
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'specs')
+
+    def test_ignore_added_skips_an_oracle_that_only_gained_a_file(self):
+        self.specs_committed()
+        self.write('lib/a/tests/c_test.cpp', 'TEST_CASE("c") {}\n')  # untracked
+        p = self.run_tool('--since', 'HEAD', '--indices')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('one_mutations.json: 0\n', p.stdout)
+        p = self.run_tool('--since', 'HEAD', '--ignore-added', '--indices')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn('one_mutations.json', p.stdout)
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'c')  # committed since HEAD~1: still added
+        p = self.run_tool('--since', 'HEAD~1', '--ignore-added', '--indices')
+        self.assertNotIn('one_mutations.json', p.stdout)
+        self.write('lib/a/tests/a_test.cpp', 'TEST_CASE("a2") {}\n')  # a changed one counts
+        p = self.run_tool('--since', 'HEAD~1', '--ignore-added', '--indices')
+        self.assertIn('one_mutations.json: 0\n', p.stdout)
+        self.assertEqual(self.run_tool('--ignore-added', '--spec', 'one_mutations.json',
+                                       '--list').returncode, 2)
+
+    def test_since_over_several_specs_prints_a_summary_line_per_spec(self):
+        self.specs_committed()
+        self.write('lib/a/src/a.cpp', 'int a() { return 1 + 0; }\n')
+        self.write('tools/t.py', 'X = 1\nY = 2\n')
+        p = self.run_tool('--since', 'HEAD', '-q')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('\nmutate: one_mutations.json: 1 of 1 killed\n', p.stdout)
+        self.assertIn('\nmutate: two_mutations.json: 1 of 1 killed\n', p.stdout)
+        self.assertTrue(p.stdout.endswith('\nmutate: 2 of 2 killed\n'), p.stdout)
+
+    def test_only_new_runs_the_entries_head_lacks(self):
+        self.specs_committed()
+        spec = json.loads(Path(self.root, 'one_mutations.json').read_text())
+        spec += [dict(spec[0], why='new one'), dict(spec[0], why='new two')]
+        self.write('one_mutations.json', json.dumps(spec))
+        self.write('two_mutations.json', json.dumps(
+            json.loads(Path(self.root, 'two_mutations.json').read_text())
+            + [{'file': 'tools/t.py', 'from': 'X = 1', 'to': 'X = 3',
+                'cmd': 'grep -q "X = 1" tools/t.py', 'why': 'new three'}]))
+        p = self.run_tool('--spec', 'one_mutations.json', '--only', 'new', '--indices')
+        self.assertIn('one_mutations.json: 1-2\n', p.stdout)
+        p = self.run_tool('--spec', 'one_mutations.json', '--only', '0,new', '--indices')
+        self.assertIn('one_mutations.json: 0-2\n', p.stdout)
+        p = self.run_tool('--spec', 'one_mutations.json,two_mutations.json', '--only', 'new',
+                          '-q')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('mutate: one_mutations.json: 2 of 2 killed\n', p.stdout)
+        self.assertIn('mutate: two_mutations.json: 1 of 1 killed\n', p.stdout)
+        p = self.run_tool('--spec', 'one_mutations.json,two_mutations.json', '--only', '0')
+        self.assertEqual(p.returncode, 2)
+
+    def test_list_at_shows_the_spec_and_selection_as_rev_has_them(self):
+        self.write('.gitignore', 'build/\n')
+        self.specs_committed()
+        old = self.git('rev-parse', 'HEAD')
+        self.write('one_mutations.json', json.dumps([
+            {'file': 'tools/t.py', 'from': 'X = 1', 'to': 'X = 9', 'cmd': 'true',
+             'why': 'now first'}]))
+        self.write('lib/a/src/a.cpp', 'int a() { return 1 + 0; }\n')
+        self.git('commit', '-q', '-am', 'spec rewritten, a changed')
+        p = self.run_tool('--spec', 'one_mutations.json', '--list', '--at', old)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('#0 lib/a/src/a.cpp: one  [grep', p.stdout)
+        self.assertNotIn('now first', p.stdout)
+        p = self.run_tool('--spec', 'one_mutations.json', '--list')
+        self.assertIn('#0 tools/t.py: now first', p.stdout)
+        # The selection too is REV's: a.cpp has not changed since HEAD~1 there.
+        p = self.run_tool('--since', 'HEAD~1', '--indices')
+        self.assertIn('one_mutations.json: 0\n', p.stdout)  # added since
+        p = self.run_tool('--since', old, '--indices', '--at', old)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn('one_mutations.json', p.stdout)
+        p = self.run_tool('--spec', 'three_mutations.json', '--list', '--at', old)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn('three_mutations.json', p.stderr)
+        p = self.run_tool('--spec', 'one_mutations.json', '--list', '--at', 'no-such-rev')
+        self.assertEqual(p.returncode, 2)
+
+    def test_check_spec_reads_a_review_patch_s_cases(self):
+        self.write('CMakePresets.json', json.dumps({'configurePresets': [{'name': 'linux-gcc'}]}))
+        self.write('CMakeLists.txt', 'add_executable(q_test lib/q_test.cpp)\n'
+                   'add_test(NAME q_test COMMAND q_test)\n')
+        self.write('lib/q_test.cpp', 'TEST_CASE("an old case") {}\n')
+        self.write('plan/r.patch', '+++ b/lib/q_test.cpp\n+TEST_CASE("a review case") {}\n')
+        e = {'file': 'tools/t.py', 'from': 'X = 1', 'to': 'X = 0', 'test': 'q_test',
+             'filter': 'a review case'}
+        self.write('plan/r-mutations.json', json.dumps([e]))
+        p = self.run_tool('--check-spec', 'plan/r-mutations.json')
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("'a review case' is in no TEST_CASE name of q_test", p.stdout)
+        p = self.run_tool('--check-spec', 'plan/r-mutations.json', '--with-patch',
+                          'plan/r.patch')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        p = self.run_tool('--spec', 'plan/r-mutations.json', '--check', '--with-patch',
+                          'plan/r.patch')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.write('q_mutations.json', json.dumps([e]))  # a tracked spec, outside plan/
+        self.git('add', 'q_mutations.json')
+        p = self.run_tool('--check-spec', '--changed', 'HEAD')
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        p = self.run_tool('--check-spec', '--changed', 'HEAD', '--with-patch', 'plan/r.patch')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('1 spec(s) changed since HEAD', p.stdout)
+        self.write('plan/r-mutations.json', json.dumps([dict(e, needs_patch=True)]))
+        p = self.run_tool('--check-spec', 'plan/r-mutations.json')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
     def test_check_spec_changed_checks_the_specs_a_branch_touched(self):
         self.write('one_mutations.json', json.dumps([
             {'file': 'tools/t.py', 'from': 'X = 1', 'to': 'X = 0', 'cmd': 'true'}]))

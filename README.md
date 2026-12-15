@@ -18,24 +18,39 @@ This is the whole application: [examples/hello-web/hello.cpp](examples/hello-web
 #include <vtr/web/h2.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/ipv6.hpp>
+#include <vtr/web/json.hpp>
 #include <vtr/web/log.hpp>
 #include <vtr/web/mdns.hpp>
 #include <vtr/web/ntp.hpp>
 
 namespace web = vtr::web;
 
+struct item {
+  std::optional<std::uint32_t> id;
+  vtr::json::bounded<char, 32> name;
+  static constexpr auto json = vtr::json::fields("id", &item::id, "name", &item::name);
+};
+
 struct store {
-  std::string_view items[3] = {"boot", "serve", "ship"};
+  item items[8] = {{0, "boot"}, {1, "serve"}, {2, "ship"}};
+  std::uint32_t count = 3;
 };
 
 std::string_view hello() {
   return "Hello from vtr!\n";
 }
 
-web::result<std::string_view, web::not_found_t> item(store& db, std::uint32_t id) {
-  if (id < 3)
+web::result<item, web::not_found_t> find(store& db, std::uint32_t id) {
+  if (id < db.count)
     return db.items[id];
   return web::not_found();
+}
+
+web::result<web::created_with<item>, web::insufficient_storage_t> add(store& db, item posted) {
+  if (db.count == 8)
+    return web::insufficient_storage();
+  posted.id = db.count;
+  return web::created(db.items[db.count++] = posted);
 }
 
 web::result<std::string_view, web::unavailable_t> now(web::wall_clock& clock, web::arena& arena) {
@@ -58,7 +73,8 @@ struct oops : std::exception {
 
 using api = web::routes<
   web::get<"/", hello>,
-  web::get<"/items/{id}", item>,
+  web::get<"/items/{id}", find>,
+  web::post<"/items", add>,
   web::get<"/now", now>,
   web::get<"/ntp", web::time_status_page>,
   web::get<"/cert", web::tls_identity_page>,
@@ -84,7 +100,7 @@ int vtr::platform::app_main() noexcept {
 Its build is one line:
 
 ```cmake
-vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 TRACES EVENT_LOG DISPLAY)
+vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json TRACES EVENT_LOG DISPLAY)
 ```
 
 ### Reading it top to bottom
@@ -95,18 +111,37 @@ router supplies them: application state by type (`store&`), typed values from th
 `web::arena&`). Nothing is looked up by string at run time, and nothing is registered:
 if a handler asks for something the application does not provide, it does not compile.
 
+**`item`** is a type the API sends and receives as JSON. Its `json` member names each
+field's JSON member and points at it; C++ has no reflection yet, so this one line is the
+mapping, checked when it compiles (a duplicate or non-ASCII name is an error).
+`std::optional` makes `id` optional: a client posting an item leaves it out, and the
+server fills it in. `json::bounded<char, 32>` is a name of at most 32 bytes held inside
+the item, so reading one never allocates and a longer name is refused.
+
 **`store`** is the application's state. It is passed to `web::run` by value, lives as
 long as the server, and every handler that names `store&` gets the same object. It is a
-plain struct; there is no base class or interface to implement.
+plain struct; there is no base class or interface to implement. Its eight slots are all
+the memory items will ever take.
 
 **`hello`** returns text. A `std::string_view` becomes a `200 OK` with a `text/plain`
 body.
 
-**`item`** shows typed path captures and typed results. The `{id}` in `/items/{id}` takes
-its type from `item`'s parameter, so `/items/abc` and `/items/-1` are answered `400 Bad
-Request` before `item` runs. The return type, `web::result<std::string_view,
-web::not_found_t>`, lists every answer the handler can give, here the item or a `404`;
-returning anything else is a compile error, so the type is the handler's documentation.
+**`find`** shows typed path captures and typed results. The `{id}` in `/items/{id}` takes
+its type from `find`'s parameter, so `/items/abc` and `/items/-1` are answered `400 Bad
+Request` before `find` runs. The return type, `web::result<item, web::not_found_t>`,
+lists every answer the handler can give, here the item or a `404`; returning anything
+else is a compile error, so the type is the handler's documentation. An `item` is
+answered as `application/json` (`{"id":1,"name":"serve"}`), written straight into the
+response's buffer.
+
+**`add`** takes a request body. An `item` parameter on a `POST` route is read from the
+body as JSON, and `add` runs only with a whole, valid item. A body of another media type
+is answered `415 Unsupported Media Type`, and one that is not an `item`, `400 Bad
+Request` with an RFC 9457 problem naming the first bad member as a JSON pointer:
+`{"title":"Bad Request","status":400,"detail":"value of the wrong type","pointer":"/name"}`.
+A body larger than the server takes is `413 Content Too Large`. `add` answers `201
+Created` with the item and its new id, or `507 Insufficient Storage` once the store is
+full.
 
 **`now`** reads the time from the clock that `web::ntp` disciplines. `clock.now()` is
 empty until the first NTP exchange sets the clock; until then the handler answers `503
@@ -123,10 +158,10 @@ C++ exceptions work in every build, the bootable image included: the project car
 own unwinder and C++ runtime for it. `[[gnu::noinline]]` keeps each function as its own
 frame, so the stack trace names it.
 
-**`api`** is the route table, and it is a type. Each `web::get<pattern, handler>` is one
-route. The table is turned into matching code at compile time, the equivalent of a
-hand-written `switch` over the path's characters; two routes that overlap are a compile
-error. HEAD requests, `405 Method Not Allowed` with an `Allow` header, and `OPTIONS` are
+**`api`** is the route table, and it is a type. Each `web::get<pattern, handler>` or
+`web::post<pattern, handler>` is one route. The table is turned into matching code at
+compile time, the equivalent of a hand-written `switch` over the path's characters; two
+routes that overlap are a compile error. HEAD requests, `405 Method Not Allowed` with an `Allow` header, and `OPTIONS` are
 answered from the same table. `web::time_status_page` is a handler the library provides:
 it shows the NTP service's state the way chrony's `tracking` and `sources` do.
 `web::tls_identity_page` is another: it shows the server certificate's SHA-256 fingerprint
@@ -167,8 +202,10 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
 
 Leave an argument out and its code is not in the program: each service is a separate
 type chosen at compile time, not a run-time flag, and the build's footprint gates check
-that a program without a service links none of it. (The Linux process serves IPv4 only,
-without mDNS, until the hosted IPv6 sockets land.)
+that a program without a service links none of it. JSON is the same: its code comes with
+`<vtr/web/json.hpp>` and a handler that takes or returns a described type, and a program
+without one links none of it. (The Linux process serves IPv4 only, without mDNS, until
+the hosted IPv6 sockets land.)
 
 The same file builds three ways:
 
@@ -181,16 +218,17 @@ The same file builds three ways:
 A ctest test boots the image under QEMU on a lab network with DHCP, IPv6 router
 advertisements, DHCPv6 and an NTP server. The image leases an address, takes an IPv6
 address, sets its clock from NTP and serves each route over IPv4 and IPv6, on HTTP and
-on HTTPS (curl pinning the certificate the image printed, over HTTP/1.1 and HTTP/2); the
-test reaches it as `vtr.local` through mDNS and reads its screen. The twin test covers the
-same routes on IPv4-only, IPv6-only and dual-stack networks, and adds packet loss,
-reordering and NTP servers that refuse or lie.
+on HTTPS (curl pinning the certificate the image printed, over HTTP/1.1 and HTTP/2, an
+item posted and read back among them); the test reaches it as `vtr.local` through mDNS
+and reads its screen. The twin test covers the same routes on IPv4-only, IPv6-only and
+dual-stack networks, adds packet loss, reordering and NTP servers that refuse or lie, and
+posts each body `add` refuses and a ninth item.
 
 ### What is in the image
 
 <!-- generated by tools/readme_image.py: do not edit by hand -->
-`hello_web.efi` for x86-64 is **1,100,288 bytes**: 886,471 bytes of code, 74,528 of
-read-only data and 11,464 of data. Its buffers and pools, which take no space in the
+`hello_web.efi` for x86-64 is **1,122,816 bytes**: 901,511 bytes of code, 78,192 of
+read-only data and 11,768 of data. Its buffers and pools, which take no space in the
 file, are 10.9 MB. Grouped by role, the code is:
 
 | Part | Libraries | Code |
@@ -206,11 +244,12 @@ file, are 10.9 MB. Grouped by role, the code is:
 | X.509 | certificate parsing, and the writer of the certificate issued at boot | 21.0 KB |
 | HTTP/2 | HTTP/2 server, HPACK | 60.0 KB |
 | HTTP | HTTP/1.1 server, URI parsing | 61.0 KB |
-| The web framework | routing, parameter binding, error pages, the host's services | 80.3 KB |
+| JSON | the reader and writer, typed binding, problem details | 13.7 KB |
+| The web framework | routing, parameter binding, error pages, the host's services | 80.9 KB |
 | Event log and screen | the log, its serial and screen sinks, the text grid and font | 44.6 KB |
 | Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 31.0 KB |
 | Runtime | cooperative executor, allocators and pools, buffers, entropy, clocks, number formatting | 31.8 KB |
-| Other | sorting, memory copies, compiler support | 15.0 KB |
+| Other | sorting, memory copies, compiler support | 15.5 KB |
 
 The same greeting and items with no option, `hello_minimal.efi` (tests/hello-minimal),
 is **312,832 bytes**.

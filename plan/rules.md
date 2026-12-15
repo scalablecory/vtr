@@ -250,6 +250,12 @@ milestones, open findings go into the next phase, hardware is last.
   enforced by the protocol and server code. No per-protocol fixed cache sized to a guess
   (HTTP/2's frame cache, 12g (c)). Without a growing allocator a pool holds what memory
   it was given, and running dry is back-pressure, not a failure.
+- **Bodies stream; buffering is the handler's choice** (the owner, 2026-12-15): a
+  request or response body is never bounded by a buffer's size. The server hands a body
+  to the handler as it arrives, with the protocol's own back-pressure (TCP's window,
+  HTTP/2's and HTTP/3's stream flow control) holding the sender while the handler is
+  slow; whole-body buffering happens only where a handler asks for it (a typed body
+  parameter read into the request arena), bounded by the configured body limit.
 
 ## External test evidence
 

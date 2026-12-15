@@ -25,7 +25,7 @@ still proven by a footprint gate.
   within (c), lands in hello.cpp as soon as what it needs is finished, without waiting
   for the others. In practice (b) and (c)'s h1, TLS and h2 come first; (a) follows
   `json`; h3 follows phase 11. Parts:
-  - [ ] (a) JSON in and out. It needs 12d's `json` (its reader and writer). Then
+  - [x] (a) JSON in and out. It needs 12d's `json` (its reader and writer). Then
     `web`'s JSON binding, in the adapter target `vtr::web-json` (decision 0108,
     items 1 to 7: a parameter is a bare described type; a 400 body is RFC
     9457 `application/problem+json` naming the first bad member by an RFC 6901 JSON
@@ -51,6 +51,14 @@ still proven by a footprint gate.
       400, 413 and 415.
     - Untrusted input: the binding's fuzz target (`web_json_fuzz`), plus JSONTestSuite
       through `json` (the external-evidence item below).
+    - Landed 2026-12-15: decision 0110 (proposed: names and member pointers),
+      `json::fields`, `json::read` and `json::write`, `json::bounded`, and the adapter
+      `vtr::web-json`; hello.cpp grew from 64 to 80 lines for it.
+    - [ ] The adversarial review of `web-json` and `json`'s binding (`fields.hpp`,
+      `bind.hpp`), not yet run.
+    - [ ] `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the
+      server's `max_body` is the only limit.
+    - [ ] `web_json_bench`'s first numbers, on a quiet machine (the `measure` skill).
   - [ ] (b) Time from NTP, not from an upstream HTTP server. The host runs an NTP sync
     loop as a service (`web::ntp("pool.ntp.org")`, the server's name resolved through
     the host's resolver, polled on RFC 5905's schedule with the discipline in
@@ -271,6 +279,35 @@ still proven by a footprint gate.
         - [ ] A frame larger than one buffer is taken in pieces, not as a `buffer::chain`;
           a request body still lives in one connection buffer (as HTTP/1.1's), so a body
           is bounded by the buffer's size as well as `limits.max_body`.
+        - [ ] Request bodies stream (the owner, 2026-12-15: "An HTTP/2 request's body must
+          not be limited by a connection buffer. It should be streamed, so we don't need
+          to buffer the full request unless we want to"). An h2 stream's DATA goes to
+          the handler as it arrives, through the same streaming handler shape HTTP/1.1
+          has (`http::server`'s `stream(head, body, out)` with a `body_reader`), one
+          handler for both versions. Flow control is the back-pressure: the stream's
+          receive window is reopened (WINDOW_UPDATE) only as the handler consumes, so a
+          slow handler holds at most one window per stream, never the whole body, and
+          other streams keep going (this removes the "a body's buffer wait stalls the
+          connection" hazard). Buffering the whole body is the handler's choice, not the
+          server's: `web`'s typed body parameters (JSON, form) read through the stream
+          into the request arena up to `limits.max_body`, and a handler that takes the
+          body reader sees it unbuffered. Tests: a body many times the connection buffer
+          streamed through on h2 and HTTP/1.1 (twin and curl on QEMU), a slow reader
+          whose window stays closed while a second stream on the same connection
+          completes, `max_body` refused with 413 mid-stream, RST_STREAM and a peer
+          closing mid-body, the h2spec flow-control cases. The HTTP/1.1 side gets the
+          same body-larger-than-a-buffer test if it lacks one.
+        - [ ] HTTP/2 requests share one connection in the host tests (the owner,
+          2026-12-15). Today only the twin's helper sends several streams on one
+          connection; on QEMU and Linux the route checks run one curl per request (a TLS
+          handshake each), and the `--parallel` and POST runs in
+          `examples/hello-web/tests/self_signed_check.py` check each answer but not that
+          one connection carried them. Assert it: the eight parallel GETs and the POSTs
+          each produce exactly one "tls handshake, ALPN h2" line and one accepted
+          connection in the server's counters; QEMU's HTTP/2 route checks run as one curl
+          invocation over every URL, on one connection. Plus a test with streams
+          interleaved: a slow request (a large body, a slow read) stays open while fast
+          ones complete on the same connection, the twin pinning the completion order.
         - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
           block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
           connection's coroutine frame from the default pool, not an `object_pool` sized
@@ -713,7 +750,10 @@ still proven by a footprint gate.
       (the DHCP lease, DNS, NTP syncs, requests over each HTTP version, a TLS
       handshake), colors and the status line visible. The screenshot run drives a
       readable mix of traffic, not the QEMU test's `/now` poll (today's test screen is
-      mostly a column of 503 warnings while NTP syncs);
+      mostly a column of 503 warnings while NTP syncs). The screenshot shows HTTP/1.1
+      and HTTP/2 requests at the same time (the owner, 2026-12-15): clients on both
+      versions running together, their log lines interleaved, the HTTP/2 ones several
+      requests over one connection (one handshake line, then its requests);
     - the standard exception page: `/fail` and `/fail/plain` as a browser shows them,
       with the exception's type, what() and the trace (with (b)'s async frames and
       (c)'s names in the image once they land).
@@ -721,7 +761,13 @@ still proven by a footprint gate.
       image under QEMU, drives the requests, takes the display with QMP `screendump`
       and converts it to PNG; the error page is rendered from the image's HTML (a
       headless browser if the lab has one, else a documented fixed render) at a set
-      width. The images live under examples/hello-web/docs/ (sized to keep the
+      width. The console is captured at a small display (the owner, 2026-12-15: today's
+      1280x800 shown at 2x leaves most of the screen empty): pick the resolution and
+      font scale so the status line and a screenful of log lines fill the image with
+      little empty space (for example 800x480 or 640x400 at scale 1, set through the
+      QEMU display's xres/yres), and drive enough traffic to fill it. The root README
+      shows the console screenshot beside its walk-through of `web::event_log{}` and the
+      error page beside `fail`/`fail_plain`, each captioned. The images live under examples/hello-web/docs/ (sized to keep the
       repository small, a few hundred KB at most), each named and captioned with what
       it shows and the build it came from.
     - Every image goes through the best PNG optimizer available before it is committed

@@ -219,6 +219,31 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(self.run_tool('--spec', self.spec, '--only', '3').returncode, 2)
         self.assertEqual(self.run_tool('--spec', self.spec, '--only', 'x').returncode, 2)
 
+    def test_only_takes_ranges(self):
+        kill = 'grep -q alpha %s' % self.file
+        self.spec_of(*[entry(file=self.file, cmd=kill, why='e%d' % i) for i in range(5)])
+        p = self.run_tool('--spec', self.spec, '--only', '1-2,4')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('3 of 5 entries selected', p.stdout)
+        self.assertEqual(re.findall(r'\[killed\] #(\d) ', p.stdout), ['1', '2', '4'])
+        p = self.run_tool('--spec', self.spec, '--only', '3-5')
+        self.assertEqual(p.returncode, 2)
+        self.assertIn('the spec has entries 0 to 4', p.stderr)
+
+    def test_indices_prints_the_selection_as_only_takes_it(self):
+        self.spec_of(*[entry(file=self.file, why='kill' if i in (0, 1, 2, 5) else 'other')
+                       for i in range(6)])
+        second = os.path.join(self.dir.name, 'second.json')
+        Path(second).write_text(json.dumps([entry(file=self.file, why='other')]))
+        self.hold_lock()  # it writes nothing: a live run does not refuse it
+        p = self.run_tool('--spec', '%s,%s' % (self.spec, second), '--match', 'kill',
+                          '--indices')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('\nspec.json: 0-2,5\nsecond.json: none\n', '\n' + p.stdout)
+        self.assertNotIn('[killed]', p.stdout)
+        self.assertEqual(self.run_tool('--spec', self.spec, '--indices', '--check').returncode,
+                         2)
+
     def test_entry_numbers_are_said_to_be_0_based(self):
         note = "#N is an entry's 0-based index in its spec (the first entry is #0)"
         self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='zero'),
@@ -331,6 +356,9 @@ class CommandLine(unittest.TestCase):
         self.assertIn('2 spec(s)', p.stdout)
         self.assertEqual(self.run_tool('--check-spec', self.spec, '--changed').returncode, 2)
         self.assertEqual(self.run_tool('--spec', self.spec, '--changed').returncode, 2)
+        p = self.run_tool('--spec', self.spec, '--with-patch', 'x.patch')
+        self.assertEqual(p.returncode, 2)
+        self.assertIn('--with-patch goes with --check-spec or --check', p.stderr)
 
     def test_match_runs_the_entries_it_finds(self):
         self.spec_of(entry(file=self.file, cmd='true', why='a survivor'),

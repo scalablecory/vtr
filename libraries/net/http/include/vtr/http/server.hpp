@@ -392,6 +392,12 @@ public:
     char d[charconv::max_integer_chars<std::uint64_t>];
     return write({d, charconv::format_integer(v, d)});
   }
+  // Drops the body written so far (a writer that could not finish its body answers
+  // something else instead). A forwarded body stays.
+  void clear_body() noexcept {
+    if (!forwarded_)
+      buf_->clear(buf_->headroom());
+  }
   // Sends a retained buffer as the whole body, without copying it (anything written
   // before is discarded). The budget is refunded once it has been sent.
   void forward(retained r) noexcept {

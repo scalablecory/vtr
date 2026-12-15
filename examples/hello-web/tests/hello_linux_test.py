@@ -15,7 +15,8 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
    fingerprint and key pin it printed, and names 127.0.0.1; the same three, Date included,
    over HTTPS on 8443 (TLS 1.3, verified against that certificate alone), from the same
    table, and through curl pinning the key over HTTP/1.1 and HTTP/2 (self_signed_check.py);
-   /cert serves the fingerprint and pin;
+   /cert serves the fingerprint and pin; curl POSTs an item as JSON over each (201, read
+   back over HTTP), a bad one (400, its problem) and a text body (415);
 5. GET /fail and /fail/plain are 500: with --error-page (hello.cpp passes web::error_page)
    the page (the exception and the trace of its throw by function name), else a bare 500;
    then GET / is still served;
@@ -59,7 +60,8 @@ import netns  # noqa: E402
 import ntp_peer  # noqa: E402
 import self_signed_check  # noqa: E402
 
-CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, 'serve'), ('/items/9', 404, None)]
+CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, '{"id":1,"name":"serve"}'),
+          ('/items/9', 404, None)]
 
 
 # The most connection buffers one HTTP/2 connection may hold: its input and output, and a
@@ -465,6 +467,10 @@ def main():
             if problem is None:
                 problem = self_signed_check.check_cert_route(
                     fingerprint, pin, lambda path: get(8443, path, tls, name='127.0.0.1'))
+            if problem is None:
+                problem = self_signed_check.check_post(
+                    '127.0.0.1', 8443, pem, pin, lambda s: print('hello_linux: ' + s),
+                    lambda path: get(8080, path))
             if problem:
                 raise RuntimeError(problem)
         ports = [(8080, None)] + ([] if tls is None else [(8443, tls)])

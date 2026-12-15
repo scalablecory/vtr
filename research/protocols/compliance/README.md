@@ -95,6 +95,7 @@ compliance`; `tools/ci.sh deps` fails when it is stale. A new matrix needs only 
 | RFC 9113: HTTP/2 | [rfc9113.md](rfc9113.md) |
 | RFC 9293: Transmission Control Protocol | [rfc9293.md](rfc9293.md) |
 | RFC 9438: CUBIC congestion control | [rfc9438.md](rfc9438.md) |
+| RFC 9457: Problem Details for HTTP APIs | [rfc9457.md](rfc9457.md) |
 | RFC 9769: NTP Interleaved Modes (client/server) | [rfc9769.md](rfc9769.md) |
 | IEEE 802.3: Ethernet II framing | [ieee802.3.md](ieee802.3.md) |
 | RIFF/WAVE uncompressed audio profile | [riff-wave.md](riff-wave.md) |

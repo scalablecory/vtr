@@ -177,6 +177,52 @@ class MaxText(unittest.TestCase):
                 self.assertEqual(got, want, (limit, out.getvalue()))
 
 
+class Probe(unittest.TestCase):
+    """`probe BINARY REGEX...`: what a gate's patterns match before the gate is written."""
+
+    def test_every_defined_symbol_is_read_sized_or_not(self):
+        self.assertEqual(footprint.parse_listing(NM), [
+            ('vtr::cxxabi::(anonymous namespace)::states', 0x290, 'b'),
+            ('vtr::cxxabi::this_core_state()', 0x10, 'T'),
+            ('local_no_size', 0, 't'),
+            ('vtr::exec::states_seen', 4, 'B')])
+
+    def test_matches_with_their_bytes_largest_first(self):
+        syms = footprint.parse_listing(NM)
+        self.assertEqual(footprint.probe_lines(syms, ['states', 'size'], top=1), [
+            "probe 'states': 2 symbols, 660 bytes (0 of code)",
+            '       656 b vtr::cxxabi::(anonymous namespace)::states',
+            '    (1 more)',
+            "probe 'size': 1 symbol, 0 bytes (0 of code)",
+            '         0 t local_no_size'])
+        self.assertEqual(footprint.probe_lines(syms, ['this_core'])[0],
+                         "probe 'this_core': 1 symbol, 16 bytes (16 of code)")
+
+    def test_a_pattern_matching_nothing_is_named(self):
+        self.assertEqual(footprint.probe_lines(footprint.parse_listing(NM), ['nope']),
+                         ["probe 'nope': matches nothing (a --require or a limit on it is "
+                          "vacuous)"])
+
+    def test_probe_on_a_compiled_object(self):
+        import io
+        import subprocess
+        import tempfile
+        from contextlib import redirect_stdout
+        with tempfile.TemporaryDirectory() as tmp:
+            src, obj = Path(tmp, 'a.cpp'), Path(tmp, 'a.o')
+            src.write_text('namespace vtr::q { int grow(int x) { return x * 3 + 1; } }\n')
+            subprocess.run(['/usr/bin/g++-14', '-O1', '-c', str(src), '-o', str(obj)],
+                           check=True)
+            with redirect_stdout(io.StringIO()) as out:
+                code = footprint.main(['probe', str(obj), r'vtr::q::grow\(int\)', 'absent'])
+            self.assertEqual(code, 1)
+            self.assertRegex(out.getvalue(), r"probe 'vtr::q::grow\\\\\(int\\\\\)': 1 symbol, "
+                             r"\d+ bytes \(\d+ of code\)\n +\d+ T vtr::q::grow\(int\)\n")
+            self.assertIn("probe 'absent': matches nothing", out.getvalue())
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(footprint.main(['probe', str(obj), 'grow']), 0)
+
+
 class SymbolDiff(unittest.TestCase):
     def test_fold_empties_outer_template_arguments(self):
         self.assertEqual(footprint.fold('vtr::fat::checker<vtr::fat::volume<a<b>>, c>::run(int)'),
