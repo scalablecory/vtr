@@ -1071,3 +1071,16 @@ spaces). Ticked items stay as the record.
       - `footprint.py report --component NAME`: a component's text by object and symbol;
       - code: an integer-only json footprint consumer with a symbol check that no decimal
         code links (the claim is unmeasured).
+- [ ] From the tools batch 5 self-review (2026-12-15):
+      - [ ] rerun the old `tools/tests/mutate_mutations.json` entries that `--since main`
+            selected but batch 5 did not run (202 selected, about 35 minutes; only the
+            46 added or rewritten ran, all killed): `tools/mutate.py --spec
+            tools/tests/mutate_mutations.json --since 7dda18a1~1 --quiet` in the
+            background, with a timeout over an hour and its output in a file, not a pipe;
+      - [ ] the two unused imports `tools/lint/py_lint.py` will refuse when their files
+            next change: `json` in `tools/coverage/coverage.py`, `os` in
+            `tools/tests/test_check_gate.py`;
+      - [ ] `mutate.py --estimate` for `cmd` oracles from their last measured time (it
+            said ~6 min for a 30-entry run of 30 s oracles, and 35 min for 202);
+      - [ ] a `mutate.py` run writes its verdict lines to a file as it goes (a run piped
+            through `tail` and stopped at its timeout lost every result).
