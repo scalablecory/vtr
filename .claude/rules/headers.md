@@ -27,13 +27,18 @@ The rest of this file is advice.
   `inline`: clang gives an explicit `inline` an inlining hint that a body defined in its
   class lacks, and the storage split grew `storage_demo_uefi` by 5440 bytes until it was
   dropped (the drivers' split, kvm-x86_64's virtio images by up to 1,280). A non-template
-  function keeps its `inline`, or its body stays in its class. Before committing, compare
-  per symbol the clang images that include the header with main's: build each at main and
-  at the branch (`tools/check.py build -p PRESET IMAGE`, its line says whether it
-  rebuilt), copy main's out, and run `tools/footprint/footprint.py diff MAIN BRANCH
-  --symbols --same`, which exits 1 when any symbol's size differs. After each move,
-  `tools/lint/move_entries.py --from HEADER --to DETAIL` moves the ratchet, size and
-  mutation entries that name the moved code, dedenting a `from` that left its class.
+  function keeps its `inline`, or its body stays in its class.
+- The procedure: `tools/lint/split_header.py HEADER --dry-run` lists what moves, what
+  stays and what it refuses (with the reason); without `--dry-run` it writes
+  `detail/<file>_impl.hpp`, includes it at the header's end, and runs
+  `tools/lint/move_entries.py --from HEADER --to DETAIL`, which moves the ratchet, size
+  and mutation entries that name the moved code (dedenting a `from` that left its class).
+  Move a refused body by hand, then run `move_entries.py` again. Then `tools/check.py lint
+  --fix --format-only HEADER DETAIL` and `tools/lint/source_lint.py --prune`. Before
+  committing, compare per symbol the clang images that include the header with main's:
+  `tools/footprint/footprint.py diff --symbols --base main IMAGE -p PRESET --same` builds
+  main in its own worktree and the branch here (a medium-load step: two builds of the
+  image), and exits 1 when any symbol's size differs.
 - `detail/` is the component's own: another component never includes it.
 
 ## What is public

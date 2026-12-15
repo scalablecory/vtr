@@ -172,15 +172,18 @@ def read(root, path):
         return f.read()
 
 
-def main(argv=None, root=ROOT, specs=None):
-    """`root` and `specs` (the specs' paths; default: git's) are for the tests."""
+def main(argv=None, root=ROOT, specs=None, texts=None):
+    """`root` and `specs` (the specs' paths; default: git's) are for the tests. `texts`
+    ({path: text}) stands for files not written yet (split_header.py's dry run)."""
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--from', dest='old', required=True, help='the file the code left')
     ap.add_argument('--to', dest='new', required=True, help='the file it went to')
     ap.add_argument('--dry-run', action='store_true', help='print, write nothing')
     args = ap.parse_args(argv)
-    old_text = read(root, args.old) if os.path.exists(os.path.join(root, args.old)) else ''
-    new_text = read(root, args.new)
+    texts = texts or {}
+    old_text = texts.get(args.old) if args.old in texts else (
+        read(root, args.old) if os.path.exists(os.path.join(root, args.old)) else '')
+    new_text = texts[args.new] if args.new in texts else read(root, args.new)
 
     ratchet_path = os.path.join(root, 'tools/lint/ratchet.json')
     ratchet = source_lint.load_ratchet(ratchet_path)

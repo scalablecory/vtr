@@ -1130,9 +1130,25 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
                     open.
   - [ ] From the 13h driver-splits self-review (2026-12-14), more split tooling (two
         workers asked; before the remaining headers):
-        - tools/lint/split_header.py: moves a header's out-of-line bodies to
-          `detail/<file>_impl.hpp` without `inline` on templates, then calls
-          `move_entries.py` (landed above) for the specs and lint findings;
+        - [x] tools/lint/split_header.py: moves a header's out-of-line bodies to
+              `detail/<file>_impl.hpp` without `inline` on templates, then calls
+              `move_entries.py` (landed above) for the specs and lint findings. Landed as
+              `split_header.py HEADER [--dry-run] [--keep-short N]`; it refuses what it
+              cannot move safely and names the reason (`tools/tests/test_split_header.py`,
+              whose fixture compiles and runs the same before and after; mutations in
+              `tools/tests/split_header_mutations.json`). `.claude/rules/headers.md` names
+              it as the split procedure. Tried in a scratch copy on fmath.hpp, e1000
+              nic.hpp, servo two_dac.hpp and http client.hpp: each split header compiled
+              with its component's tests (g++-14 `-fsyntax-only`).
+              - [ ] Not yet used on a committed split, so its output has not had a
+                    footprint diff. Formatting is left to `check.py lint --fix
+                    --format-only`.
+              - [ ] A `constexpr` function the rest of the header uses stays in place, so
+                    fmath.hpp would go from 1,047 to 646 non-blank lines, 53% bodies, and
+                    stay over the limit. Splitting it needs the dependent declarations
+                    reordered by hand.
+              - [ ] Members of non-template classes keep their bodies (the rule allows
+                    it). Moving them to `src/` is by hand.
         - `footprint.py diff --symbols` against a revision (`--base REV`), building the
           base in its own directory;
         - `check.py gate A,B,C`, several components in one call.
