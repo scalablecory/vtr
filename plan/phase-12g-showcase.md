@@ -323,9 +323,10 @@ still proven by a footprint gate.
                           CLOCK_REALTIME the same way.
         - [x] mDNS events: `native_mdns` reports each responder state change ("vtr.local
               probing", "announcing", "serving"; a warning when a conflict renamed it).
-              - [ ] Untested: no program passes both `web::mdns` and `web::event_log`
-                    (`hello_web_mdns` has no log), so no twin or QEMU test sees the
-                    lines.
+              - [x] Tested: hello.cpp passes both `web::mdns` and `web::event_log`;
+                    `hello_web_twin` (`twin_ipv6.cpp`) checks the lines in order (probing,
+                    announcing, again for the SLAAC address, serving) and
+                    `hello_web_qemu` finds each on the console and the screen.
         - [ ] The Linux host logs no address (it has no DHCP); the level is chosen at
               compile time only (`event_log_at<level>`).
         - [x] TLS handshake lines tested end to end: `hello_web_events_twin` (a
@@ -510,9 +511,67 @@ still proven by a footprint gate.
     - mDNS: `web::mdns("vtr")` in hello.cpp, answering for `vtr.local` with A and AAAA
       records and advertising `_http._tcp` and `_https._tcp`. The self-signed
       certificate names `vtr.local` ((c)).
+    - [x] hello.cpp passes `web::mdns("vtr")` and `web::ipv6{}` (44 lines): vtr.local's
+          A and AAAA records on both groups (the responder probes and announces again
+          when the SLAAC address arrives), `_http._tcp`; the ready line is the mDNS one.
+          `hello_web_twin` (AAAA and A on a dual-stack link, AAAA alone on an IPv6-only
+          one), `hello_web_qemu` (`--mdns vtr --ipv6`: the address found as vtr.local,
+          its AAAA records over IPv4 and IPv6 holding the SLAAC address, A the lease).
+          The Linux host prints a notice for each (`hello_web_linux` checks them).
+      - [x] The self-signed leaf ((c)) names the IPv6 addresses: `self_signed::issue`
+            takes the usable IPv6 ones after the IPv4 one (`max_addresses` in all), and
+            with `web::ipv6` the UEFI and simulated HTTPS parts reissue on each change
+            (`ipv6_changed`). `hello_web_https_twin` ("a self-signed leaf names IPv6
+            addresses").
+        - [ ] Untested end to end: no program passes both `web::https` and `web::ipv6`
+              (hello.cpp passes no `web::https`; (f) merges them), so no test sees a
+              reissue on an IPv6 change, nor `_https._tcp` advertised beside IPv6.
+      - [ ] The Linux host's mDNS part (decision 0108 item 30; the "From phase 12d"
+            item).
+      - [ ] (f)'s part: `hello_web_mdns` (`mdns/hello_mdns.cpp`) is now a subset of
+            `hello_web`; delete it with (f), its twin cases and `hello_web_mdns_qemu`
+            moved into `hello_web_twin` and `hello_web_qemu`.
+      - [ ] The ready line comes once vtr.local is announced, which may be before the
+            lease: `hello_web_qemu` may then see no `/now` 503 (it requires the 503 line
+            only when it saw one; the twin tests the 503).
     - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
       one per family, the resolver asking AAAA; on Linux, listeners per family over
       11b's IPv6 hosted sockets (decision 0108, item 29).
+      - [x] UEFI and simulated hosts: `web::ipv6` (`ipv6_option.hpp`, its `needs` sizing
+            the stack's address table), `native_ipv6` (the stateless DHCPv6 client in the
+            RA's mode, the usable addresses and DHCPv6's DNS servers read once a second:
+            the stack has no address-change hook), an RFC 7217 secret from entropy, the
+            HTTP and HTTPS listeners dual-stack, the NTP part's resolver over a dual-stack
+            socket asking the lease's server (mapped) and DHCPv6's (`listed_resolver`),
+            AAAA before A, the first lookup waiting for a server; the event log's `IPv6
+            address` and `DHCPv6 DNS server` lines, no data logged as info, the status
+            line's IPv6 address without IPv4, the UEFI console's address line.
+            `hello_web_twin` (`twin_ipv6.cpp`, 11 cases: dual-stack and IPv6-only, an address after vtr.local is served, no
+            DHCPv6 server, three seeds of link faults), `hello_web_qemu` on kvm-x86_64 and
+            qemu-aarch64 (dnsmasq's RAs and stateless DHCPv6, chronyd on both families:
+            curl -6 to the SLAAC address, `/ntp`'s source over IPv6),
+            `hello_web_footprint_mdns_ipv6` and `_no_ipv6`, `hello_web_mdns_footprint`
+            and `hello_web_https_footprint` forbidding IPv6.
+      - [ ] Decision 0108 item 14 words the listeners as "IPv6-only sockets beside IPv4
+            ones"; the native stack's `tcp6_listen` takes a port from both families
+            (IPv4 clients seen mapped), so each port has one dual-stack listener, which
+            serves both with one connection budget. The record should say so, or the
+            stack gain an IPv6-only listener.
+      - [ ] The Linux host: listeners per family need 11b's IPv6 hosted sockets (open);
+            until then it accepts `web::ipv6` and says on stderr that it serves none.
+      - [ ] The stable secret is drawn per boot on UEFI (no storage), so the SLAAC
+            address changes at each boot (RFC 7217 wants it stable per network).
+      - [ ] The fetcher's resolver (`web::fetcher`'s type does not depend on the
+            options) asks A records over IPv4 alone; hello.cpp does not fetch.
+      - [ ] Not tested on QEMU: DHCPv6's DNS server used alone on UEFI (the lab's DHCPv4
+            lease names the same server); the twin tests the simulated host's path.
+      - [ ] HTTP/3 listeners per family, with (d)'s HTTP/3.
+      - [ ] Untested on QEMU since hello_web passes `web::ipv6`: the UEFI lease
+            resolver's report to the event log (`uefi_routes.hpp`; no image passes
+            `web::event_log` without `web::ipv6`, none fetches), and the UEFI set's
+            `ipv6_changed` to the responder (the lab's RA comes while it still probes);
+            both kept in `mutations.json` as expected survivors, the simulated set's
+            same wiring killed in the twin.
   - [ ] (f) One example, everything at once (the owner, 2026-12-14). When (c)'s TLS
     and (e)'s mDNS are both in hello.cpp, the separate `hello_web_https`
     (`examples/hello-web/https/`) and `hello_web_mdns` (`examples/hello-web/mdns/`)

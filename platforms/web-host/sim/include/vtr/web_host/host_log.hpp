@@ -4,15 +4,18 @@
 // the twin test, stamped by the environment's executor's clock and drained by a task on
 // it. The set points its other parts' reports at these events (<vtr/web/app.hpp>), and the
 // environment's `status_line` gives the line a display would show (web_host::format_status:
-// the stack's address, the executor's time as the uptime, the requests, the NTP state).
+// the stack's address, or with web::ipv6 and none the global IPv6 one, the executor's time
+// as the uptime, the requests, the NTP state).
 #pragma once
 
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vtr/log/drain.hpp>
 #include <vtr/log/recording.hpp>
 #include <vtr/web/app.hpp>
 #include <vtr/web_host/event_log.hpp>
+#include <vtr/web_host/ipv6_option.hpp>
 
 namespace vtr::web::sim_host {
 
@@ -41,17 +44,33 @@ public:
 
   [[nodiscard]] events_type& events() noexcept { return events_; }
 
+  // With web::ipv6: the IPv6 part's view, whose global address the status line shows when
+  // there is no IPv4 one (the set, once every part is built).
+  void use_ipv6(const web_host::ipv6_view& view) noexcept
+    requires Context::template
+  has<ipv6> {
+    view_ = &view;
+  }
+
 private:
+  struct no_view {};
   static std::string_view status_of(const void* part, std::span<char> out) noexcept {
     const auto* self = static_cast<const option_part*>(part);
     const time::instant now = self->env_->ex->now();
+    io::ipv6_address v6{};
+    if constexpr (Context::template has<ipv6>)
+      if (self->view_ != nullptr)
+        v6 = self->view_->global();
     return web_host::format_status(out, self->env_->stack->interface().address,
                                    now - time::instant{}, self->events_.requests(),
-                                   self->events_.ntp_status(now));
+                                   self->events_.ntp_status(now), v6);
   }
 
   environment* env_;
   events_type events_;
+  // With web::ipv6: the IPv6 part's view, set by use_ipv6.
+  [[no_unique_address]] std::conditional_t<Context::template has<ipv6>, const web_host::ipv6_view*,
+                                           no_view> view_{};
 };
 
 } // namespace vtr::web::sim_host

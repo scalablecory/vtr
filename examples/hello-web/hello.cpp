@@ -1,5 +1,7 @@
 // hello.cpp: a REST API that builds as a Linux process, a bootable VM image and a twin.
+#include <vtr/web/ipv6.hpp>
 #include <vtr/web/log.hpp>
+#include <vtr/web/mdns.hpp>
 #include <vtr/web/ntp.hpp>
 
 namespace web = vtr::web;
@@ -37,5 +39,6 @@ using api = web::routes<web::get<"/", hello>, web::get<"/items/{id}", item>, web
                         web::get<"/fail/plain", fail_plain>>;
 
 int vtr::platform::app_main() noexcept {
-  return web::run<api>(store{}, web::ntp("pool.ntp.org"), web::error_page{}, web::event_log{});
+  return web::run<api>(store{}, web::ntp("pool.ntp.org"), web::mdns("vtr"), web::ipv6{},
+                       web::error_page{}, web::event_log{});
 }

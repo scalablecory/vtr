@@ -277,6 +277,8 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
 }
 
 // --- the router -------------------------------------------------------------------------------
+// This router's advertisement and the server's Information-request Reply are mirrored in
+// examples/hello-web/sim/ipv6_link.hpp: change both.
 struct router {
   sim::packet_port port;
   fixed_buffer_pool<2048, 8> pool;

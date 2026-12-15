@@ -86,8 +86,8 @@ Footprint gate: `dns_footprint`
 - `include/vtr/dns/resolv_conf.hpp`: `parse_resolv_conf`, the name servers of a
   resolv.conf text.
 - `include/vtr/dns/testing/server.hpp`: a scripted server over any datagram socket, for
-  tests and simulated twins, which can answer a name as a rotating pool
-  (`answer_max`, `rotate`).
+  tests and simulated twins, which answers A and AAAA records and can answer a name as a
+  rotating pool (`answer_max`, `rotate`).
 
 ## Not supported
 

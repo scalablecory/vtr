@@ -69,8 +69,9 @@ inline self_signed::self_signed(random::entropy_ref entropy, const char* label) 
   issue({});
 }
 
-inline void self_signed::issue(std::span<const io::ipv4_address> addresses) noexcept {
-  std::array<std::array<std::byte, 4>, max_addresses> octets{};
+inline void self_signed::issue(std::span<const io::ipv4_address> addresses,
+                               std::span<const io::ipv6_address> addresses6) noexcept {
+  std::array<std::array<std::byte, 16>, max_addresses> octets{};
   std::array<std::span<const std::byte>, max_addresses> named{};
   std::size_t count = 0;
   for (const io::ipv4_address a : addresses) {
@@ -80,6 +81,15 @@ inline void self_signed::issue(std::span<const io::ipv4_address> addresses) noex
       continue;
     for (int i = 0; i < 4; ++i)
       octets[count][static_cast<std::size_t>(i)] = std::byte{a.octet(i)};
+    named[count] = std::span(octets[count]).first(4);
+    ++count;
+  }
+  for (const io::ipv6_address& a : addresses6) {
+    if (count == max_addresses)
+      break;
+    if (a == io::ipv6_address{})
+      continue;
+    std::memcpy(octets[count].data(), a.bytes.data(), 16);
     named[count] = octets[count];
     ++count;
   }

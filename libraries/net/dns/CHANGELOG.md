@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The testing server answers AAAA queries: a `host_record` with `address6` set has an AAAA
+  record (and no A record when its `address` is unset); a name with no record of the type
+  asked is no data, not NXDOMAIN.
+
 - `named_pool` and `located_set`: every address of a name, for an NTP pool (decision 0108
   amendment A1). The testing server holds eight entries and answers a name as a rotating
   pool (`answer_max`, `rotate`, `turn`).

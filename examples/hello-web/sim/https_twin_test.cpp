@@ -399,6 +399,36 @@ TEST_CASE("hello-web https twin: the self-signed leaf names the host's address, 
   CHECK_EQ(t.request("/cert").body, body);
 }
 
+TEST_CASE("hello-web https twin: a self-signed leaf names IPv6 addresses after the IPv4 one, "
+          "at most max_addresses, the unspecified skipped") {
+  random::seeded_source entropy(7);
+  web_host::self_signed identity(random::entropy_ref(entropy), "vtr");
+  const io::ipv4_address v4 = addr(2);
+  const std::array<io::ipv6_address, 5> v6 = {
+      io::ipv6_address::from_groups(0x2001, 0xdb8, 0x76, 0, 0, 0, 0, 2), io::ipv6_address{},
+      io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 2),
+      io::ipv6_address::from_groups(0x2001, 0xdb8, 0x76, 0, 0, 0, 0, 3),
+      io::ipv6_address::from_groups(0x2001, 0xdb8, 0x76, 0, 0, 0, 0, 4)};
+  identity.issue(std::span(&v4, 1), v6);
+  CHECK_EQ(identity.issued(), 2u);
+  const auto leaf = x509::parse(identity.certificate());
+  REQUIRE(leaf.has_value());
+  std::vector<std::vector<std::byte>> named;
+  x509::for_each_name(leaf->san, [&](const x509::general_name& n) {
+    if (n.type == x509::name_type::ip_address)
+      named.emplace_back(n.value.begin(), n.value.end());
+    return true;
+  });
+  // The IPv4 address, then the IPv6 ones in order, the unspecified skipped, four in all.
+  REQUIRE(named.size() == web_host::self_signed::max_addresses);
+  CHECK_EQ(named[0].size(), 4u);
+  const std::array<std::size_t, 3> want = {0, 2, 3};
+  for (std::size_t i = 0; i < want.size(); ++i) {
+    REQUIRE(named[i + 1].size() == 16u);
+    CHECK(std::memcmp(named[i + 1].data(), v6[want[i]].bytes.data(), 16) == 0);
+  }
+}
+
 TEST_CASE("hello-web https twin: a client pinning another key refuses the server") {
   twin t;
   t.tls_side->auth.pin = "sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";

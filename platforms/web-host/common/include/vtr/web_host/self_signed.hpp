@@ -2,7 +2,8 @@
 // credentials (`web::https{}`, decision 0108 items 18 and 19): a P-256 key from the host's
 // entropy, made once at start, and a self-signed leaf over it (x509::issue's profile)
 // naming the host: commonName the mDNS label (or "vtr" without web::mdns), a dNSName
-// `<label>.local` with web::mdns, and the host's IPv4 addresses as iPAddress entries.
+// `<label>.local` with web::mdns, and the host's IPv4 addresses, then with web::ipv6 its
+// usable IPv6 ones (SLAAC's and the link-local), as iPAddress entries.
 //
 // Reissue (item 18): when the host's addresses change it calls issue() again, which writes
 // the new certificate into the buffer not being served and then points the chain's one
@@ -42,7 +43,7 @@ namespace vtr::web_host {
 // server's config points into it.
 class self_signed {
 public:
-  // The IPv4 addresses a certificate names at most (more are left out).
+  // The addresses (IPv4 and IPv6) a certificate names at most (more are left out).
   static constexpr std::size_t max_addresses = 4;
   // An mDNS label's longest (RFC 1035 2.3.4), so the longest commonName and, with
   // ".local", dNSName.
@@ -64,10 +65,11 @@ public:
   self_signed(const self_signed&) = delete;
   self_signed& operator=(const self_signed&) = delete;
 
-  // Issues a certificate naming `addresses` (the first max_addresses; unspecified ones
-  // skipped) into the buffer not served, then serves it. Call on the host's core, between
-  // tasks (the header comment).
-  void issue(std::span<const io::ipv4_address> addresses) noexcept;
+  // Issues a certificate naming `addresses` and then `addresses6` (web::ipv6's usable ones;
+  // the first max_addresses of both; unspecified ones skipped) into the buffer not served,
+  // then serves it. Call on the host's core, between tasks (the header comment).
+  void issue(std::span<const io::ipv4_address> addresses,
+             std::span<const io::ipv6_address> addresses6 = {}) noexcept;
 
   // The chain (the one certificate) and the key, for the TLS server; both views live as
   // this object, and the chain's element follows each issue().
