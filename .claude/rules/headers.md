@@ -30,7 +30,9 @@ The rest of this file is advice.
   symbol the clang images that include the header with main's: build each at main and
   at the branch (`tools/check.py build -p PRESET IMAGE`, its line says whether it
   rebuilt), copy main's out, and run `tools/footprint/footprint.py diff MAIN BRANCH
-  --symbols --same`, which exits 1 when any symbol's size differs.
+  --symbols --same`, which exits 1 when any symbol's size differs. After each move,
+  `tools/lint/move_entries.py --from HEADER --to DETAIL` moves the ratchet, size and
+  mutation entries that name the moved code, dedenting a `from` that left its class.
 - `detail/` is the component's own: another component never includes it.
 
 ## What is public

@@ -1108,8 +1108,13 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               REGEX] [--same]` (`tools/tests/test_footprint.py`, `SymbolDiff`; mutations
               in `tools/tests/footprint_mutations.json`); `.claude/rules/headers.md` names
               it as a split's check.
-        - tools/lint/move_entries.py: moves ratchet, size-exception and mutation-spec
-          entries with the code they name when a body moves to another file;
+        - [x] `tools/lint/move_entries.py`: moves ratchet, size-exception and
+              mutation-spec entries with the code they name when a body moves to another
+              file. `--from OLD --to NEW [--dry-run]`, decided by what each file yields
+              now; `.claude/rules/headers.md` names it for a split
+              (`tools/tests/test_move_entries.py`; mutations in
+              `tools/tests/move_entries_mutations.json`).
+              - [ ] Not yet run on a real split: the next header split is its first use.
         - [x] `check.py list --exact NAME`, and `size_check.py --prune --paths P...` so a
               prune leaves other components' entries alone (`tools/tests/test_check_list.py`,
               `tools/tests/test_source_lint.py`; mutations in `check_mutations.json` and
