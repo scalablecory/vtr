@@ -541,6 +541,32 @@ are the first application that uses phase 12's storage.
             checks the grid's dimensions and that each event's colored line is there,
             matched against the same rendering of the serial log's text;
           - the Linux process's stderr: colored on a terminal, plain otherwise.
+      - [ ] (e) IPv6 and mDNS in hello-web itself (the owner, 2026-12-14).
+        - IPv6: the UEFI hosts run dual-stack. That means SLAAC with DHCPv6 for the DNS
+          server (`dhcp6`), HTTP, HTTPS and HTTP/3 listening on both families, the
+          resolver asking AAAA as well as A, and NTP over either family. The Linux host
+          listens on both families (11b's IPv6 hosted sockets). The web host README's
+          "IPv6: none is wired by a host for a route table" goes away. Tests: the twin on a
+          v6-only and a dual-stack `sim_network`, and `hello_web_qemu` with the netns
+          lab's router advertisements and dnsmasq's DHCPv6, curl `-6` to the leased
+          address.
+        - mDNS: `web::mdns("vtr")` in hello.cpp, answering for `vtr.local` with A and AAAA
+          records and advertising `_http._tcp` and `_https._tcp`. The self-signed
+          certificate names `vtr.local` ((c)).
+      - [ ] (f) One example, everything at once (the owner, 2026-12-14). When (c)'s TLS
+        and (e)'s mDNS are both in hello.cpp, the separate `hello_web_https`
+        (`examples/hello-web/https/`) and `hello_web_mdns` (`examples/hello-web/mdns/`)
+        builds are deleted with their sources, and their tests become cases of
+        `hello_web_twin` and `hello_web_qemu`. Every part above then lands in that one
+        app.
+        - Pay-for-use still needs its evidence once the example selects everything. A
+          minimal route table (no TLS, mDNS, IPv6, NTP, JSON or log) moves to `web`'s
+          tests or `tests/`, not `examples/`. It keeps the footprint gates now on
+          `hello_web` (`hello_web_footprint_no_tls`, `hello_web_footprint_no_trace`,
+          and the rest) and gains one per new part, so each part's absence is still
+          proven. hello_web's own gates change to `--require` for what it selects.
+        - The root README's "What is in the image" table is measured again on the full
+          image, with the minimal one's size beside it.
     - [ ] The web app rewritten on the router and on the UEFI host (absorbing
       `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services). The split
       (the hello-web self-review, 2026-12-14; about 3.7k lines and 87 CMake tests, images
