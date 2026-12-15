@@ -1,6 +1,7 @@
 # 0108: The hello-web showcase: JSON, NTP time, every HTTP version, the event log, IPv6
 
-- Status: proposed
+- Status: accepted (the owner, 2026-12-14, with the amendments below and the four
+  recommendations of "Open questions")
 - Date: 2026-12-14
 - Phase: 12g
 - Governs: `examples/hello-web/`, `platforms/web-host/`, `libraries/net/web/`,
@@ -328,6 +329,53 @@ as an option, chosen.
   `hello_web_https` and `hello_web_mdns` and their sources go once hello.cpp has `https`
   and `mdns`; their tests become cases of `hello_web_twin` and `hello_web_qemu`.
 
+## Amendments at acceptance (the owner, 2026-12-14)
+
+- **A1. A pool, not a server.** `pool.ntp.org` is a pool: each DNS answer is a few random
+  servers (with a short TTL), and a client is meant to use several of them as independent
+  sources. `web::ntp` treats a name as a pool, as chrony's `pool` directive does, and the
+  `ntp` library supports it (not only the host):
+  - every resolved address is its own source in the engine's selection (falseticker
+    rejection, clustering, combining), never one server with fallbacks;
+  - `.servers` (default 4) is the most sources kept at once; the service keeps resolving
+    until it has that many distinct addresses or the name gives no new ones, mixing A
+    and AAAA under `web::ipv6`, one association per address;
+  - a source is replaced by a fresh address when it is unreachable for `unreach_polls`,
+    ends with DENY or RSTR, or is rejected as a falseticker (or left unselected) for a
+    set number of polls; the replaced address is not taken again for a while;
+  - KoD RATE slows only that source;
+  - a pool name with fewer good servers than `.servers` runs with what it has, and the
+    stats say so.
+  Tests: the twin's scripted DNS answers the pool name with rotating sets of addresses;
+  cases for a dead server replaced, a falseticker replaced, a DENY replaced, a duplicate
+  address in two answers polled once, an answer smaller than `.servers`, and selection
+  across four sources with one falseticker (fixed seeds, loss).
+- **A2. The time's quality on a page.** The demo serves its NTP state, not only the time:
+  a route (`/ntp`, JSON, and the same in the HTML index) with the combined offset,
+  jitter, frequency error (ppm), stratum, root delay and dispersion, leap indicator,
+  poll interval, time since the last update, whether it is synchronized, and per source:
+  address, reach register, stratum, offset, delay, dispersion, its selection state
+  (selected, candidate, falseticker, unreachable) and when it was replaced. The data
+  comes from `ntp`'s own statistics, exposed as a value type (no formatting in `ntp`);
+  `web::wall_clock` gives the handler that value. The event log (part (d)) records each
+  selection change, step and replacement, and the display's status line shows offset
+  and stratum.
+- **A3. Alt-Svc frames, and upgrading by them.** RFC 7838 section 4's HTTP/2 `ALTSVC`
+  frame (type 0xa) is supported in both roles, not only the header:
+  - server: with `web::h3{}`, the host sends an `ALTSVC` frame on stream 0 for its origin
+    after the SETTINGS exchange, besides the header (item 17);
+  - client (`http2`'s client and `web`'s fetcher, phase 11's client half): `ALTSVC`
+    frames on stream 0 (with an origin) and on a request's stream are parsed, validated
+    (an origin it is not authoritative for is ignored, RFC 7838 4) and fed to the same
+    alternative-service cache the header feeds, honoring `ma` and `persist`; the next
+    request to that origin tries the alternative (h3) and falls back to the current
+    connection on failure, as the header path does;
+  - the frame parser is fuzzed (`http2`'s frame fuzz target gains `ALTSVC` seeds), and a
+    peer that sends `ALTSVC` where the RFC forbids it is ignored, not a connection error.
+  Tests: the twin's h2 client receives the frame from the server and its next request
+  goes over h3; a frame for a foreign origin is ignored; curl's `--alt-svc` cache and
+  nghttp2's frame handling as external peers where they support the frame.
+
 ## Consequences
 - Dependency order. Can start now: (d) (`log`, `text-grid`, `gop.hpp`), (b) (the service
   and `ntp`'s `on_event`), (c)'s writer and certificate, ALPN dispatch and the awaited
@@ -374,6 +422,9 @@ as an option, chosen.
   under `http2`'s awaited kind.
 
 ### Open questions for the owner
+
+Answered (the owner, 2026-12-14): all four as recommended.
+
 1. NTP server: the NTP Pool asks vendors that ship a default configuration to use a
    vendor zone, not `pool.ntp.org`. Recommendation: hello.cpp names `pool.ntp.org` (a
    demo run by hand), the README says a product uses its own zone or servers, and the
