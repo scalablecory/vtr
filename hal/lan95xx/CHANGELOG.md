@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `lan95xx.hpp` keeps the declarations and their contracts; the member functions'
+  bodies moved, unchanged, into `detail/lan95xx_impl.hpp`, which it includes. No change
+  in behaviour or API.
 - 13j E8 Packet devices (decision 0096): `device`'s receive and `try_transmit` throw:
   `io_failure` with the code kept (`not_connected` after a loss, sends too, which were
   `closed`; `unsupported` for a second STALL), `state_conflict` (`closed`) after `stop()`,

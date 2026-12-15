@@ -65,7 +65,9 @@ Footprint gate: `usb_footprint`
   port disable, `enumerate_port`).
 - `include/vtr/usb/cdc_descriptors.hpp`: CDC and ECM constants, `find_ecm`,
   `parse_notification`.
-- `include/vtr/usb/cdc_ecm.hpp`: `ecm_device`.
+- `include/vtr/usb/cdc_ecm.hpp`: `ecm_device`, declared with its contracts.
+- `include/vtr/usb/detail/cdc_ecm_impl.hpp`: the bodies of `ecm_device`'s member
+  functions.
 - `include/vtr/usb/hid_keyboard.hpp`: the HID boot keyboard: `find_keyboard`,
   `parse_report`, `to_ascii`, `keyboard` (its model is in `tests/hid_test.cpp`).
 - `include/vtr/usb/recovery.hpp`: `find_function` (the ECM function of an enumerated
@@ -75,6 +77,8 @@ Footprint gate: `usb_footprint`
 - `include/vtr/usb/testing/sim_host.hpp`: hosted test doubles: a host controller over
   simulated functions, a standard function, a CDC-ECM function model and a hub model,
   with faults.
+- `include/vtr/usb/testing/detail/sim_host_impl.hpp`: the bodies of the test doubles'
+  member functions.
 - `tests/usb_test.cpp` (parsers, transfers, enumeration, ECM, hubs) and
   `tests/recovery_test.cpp` (the transmit deadline, teardown and recovery) make one
   `usb_test`; `tests/sim_bench.hpp` is the simulated bus they share.

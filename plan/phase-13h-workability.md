@@ -1339,6 +1339,25 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
 - [ ] D3: `fat` and `exfat`: a shared `sector_cache` and value types; both headers split.
 - [ ] D7: header splits by the header rule (`xhci`, `mdns/responder`, `http/pipeline`,
       `virtio/net`, then the B14 list); `class stack` grouped by protocol.
+      - [x] The drivers: `hal/xhci`'s `xhci.hpp` (1,727 lines to 513, its bodies in
+            `detail/xhci_impl.hpp` and `detail/xhci_events.hpp`), `hal/virtio`'s
+            `net.hpp` and `blk.hpp`, `hal/cadence`'s `gem.hpp`, `hal/lan95xx`'s
+            `lan95xx.hpp`, `hal/dwc2`'s `dwc2.hpp`, and `libraries/platform/usb`'s
+            `cdc_ecm.hpp` and `testing/sim_host.hpp`, each a pure move into `detail/`:
+            their `header-bodies` entries and the two size exceptions are gone, the
+            short-name and history findings moved with the bodies, and the mutation
+            entries point at the detail files.
+      - [ ] `tools/size/size_check.py`'s `functions()` (which `source_lint.py` uses)
+            takes a member template's head (`template <class F> void doom(...)`) or a
+            class template's `class L` parameter for a class scope, so it misses the
+            functions after it: in `xhci/detail/xhci_impl.hpp` and `xhci_events.hpp`
+            the size and short-name checks see almost none of the bodies (12 of the 13
+            short-name locals listed for `xhci.hpp` went unseen there and were pruned
+            as fixed, though the code is unchanged). Fix the scope
+            classifier and record what it then finds.
+      - [ ] The rest of the B14 list (`mdns/responder`, `http/pipeline`, the storage
+            headers and the others in `tools/lint/ratchet.json`'s `header-bodies`) and
+            `class stack` grouped by protocol.
 - [ ] D6: one address-family-parameterized listener and cookie path in netstack.
 - [ ] D8: a `native_composition` for every board; board CMake in `platforms/<board>/`.
 

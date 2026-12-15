@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `dwc2.hpp` keeps the declarations and their contracts; the member functions' bodies
+  moved, unchanged, into `detail/dwc2_impl.hpp`, which it includes. No change in
+  behaviour or API.
 - DMA ordering through `hal/barrier` (decision 0095): a stage's buffer before the
   channel enable (`dma_rmb`, `dma_wmb`) and the halt before the buffer the device wrote
   (`dma_rmb`), which a coherent domain had nothing for. The model checks a `dma_wmb`

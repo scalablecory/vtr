@@ -26,6 +26,14 @@
 // DEVICE_NEEDS_RESET is found by check_device() (call it on a configuration-change
 // interrupt or a timer), which does the same with io_failure.
 //
+// Throws (decision 0096; README, Errors): read, write and flush throw from the awaiter's
+// await_resume, with the lease back in its pool first: `io_failure` for IOERR, a bad
+// status byte, a short used length and NEEDS_RESET; `invalid_argument` (`unsupported`)
+// for UNSUPP and (`invalid_argument`) for a request the checks refuse; `state_conflict`
+// (`read_only`) for a write to an RO device and (`closed`) after shutdown(). Values: the
+// bytes moved, `canceled`, and `no_buffer_space` for a full queue or a lease the domain
+// cannot map. init() returns std::expected<void, blk_init_error>.
+//
 // Negotiated when offered: VERSION_1 (required), BLK_SIZE, SIZE_MAX (bounds one transfer;
 // one below the block size is refused at init), SEG_MAX (a request has one data segment,
 // so a seg_max of 0 is refused at init), RO, FLUSH, RING_EVENT_IDX (cfg).

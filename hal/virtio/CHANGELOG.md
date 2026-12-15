@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `net.hpp` and `blk.hpp` keep the declarations and their contracts; the member
+  functions' bodies moved, unchanged, into `detail/net_impl.hpp` and
+  `detail/blk_impl.hpp`, which they include. No change in behaviour or API.
 - 13j E8 Packet devices (decision 0096): `net_device` and `net_queue` throw their
   failures (`io::packet_failures`): after DEVICE_NEEDS_RESET `io_failure` (was `closed`),
   after `shutdown()` `state_conflict` (`closed`), a refused frame `invalid_argument` (an
