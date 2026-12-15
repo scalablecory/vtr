@@ -1,0 +1,590 @@
+// The bodies of exfat::volume's sector cache (fast, write_back, sector, victim), the boot
+// region (boot_region, write_flags, load_upcase), the FAT and the allocation bitmap,
+// allocation (take_step, alloc_step, grow, extend, attach, release_tail) and chain walks.
+// Their declarations and contracts are in `../exfat.hpp`, which includes this file at its
+// end; included first, it includes exfat.hpp, which then finishes this file's definitions.
+#pragma once
+
+#include <vtr/exfat/exfat.hpp> // IWYU pragma: keep
+
+namespace vtr::exfat {
+
+template <io::block_device D, std::size_t CacheSectors>
+inline std::byte* volume<D, CacheSectors>::fast(std::uint64_t lba, kind k, access a) noexcept {
+  ++clock_;
+  for (std::size_t i = 0; i < CacheSectors; ++i) {
+    cache_entry& e = cache_[i];
+    if (e.valid && e.lba == lba) {
+      ++stats_.cache_hits;
+      e.age = clock_;
+      if (a != access::read) {
+        e.dirty = true;
+        if (k != kind::data)
+          e.k = k;
+      }
+      if (a == access::overwrite) {
+        std::memset(memory(i), 0, ss_);
+        e.fresh = true;
+      }
+      return memory(i);
+    }
+  }
+  if (a != access::overwrite)
+    return nullptr;
+  std::size_t best = CacheSectors;
+  for (std::size_t i = 0; i < CacheSectors; ++i) {
+    const cache_entry& e = cache_[i];
+    if (!e.valid) {
+      best = i;
+      break;
+    }
+    if (!e.dirty && (best == CacheSectors || e.age < cache_[best].age))
+      best = i;
+  }
+  if (best == CacheSectors)
+    return nullptr;
+  if (cache_[best].valid)
+    ++stats_.evictions;
+  std::memset(memory(best), 0, ss_);
+  cache_[best] = {lba, clock_, k, true, true, true};
+  return memory(best);
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<void>> volume<D, CacheSectors>::write_back(std::size_t i) {
+  cache_entry& e = cache_[i];
+  vtr::lease w = vtr::lease::borrow({memory(i), ss_});
+  w.commit(ss_);
+  need_flush_ = true;
+  auto r = co_await dev_->write_blocks(e.lba, std::move(w));
+  ++stats_.sector_writes;
+  if (!r.status)
+    co_return std::unexpected(error::io);
+  e.dirty = false;
+  e.fresh = false;
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<std::byte*>> volume<D, CacheSectors>::sector(std::uint64_t lba, kind k,
+                                                                access a) {
+  if (dev_ == nullptr)
+    co_return std::unexpected(error::invalid_argument);
+  if (a != access::read && ro_)
+    co_return std::unexpected(error::read_only);
+  if (lba >= l_.volume_length && l_.volume_length != 0)
+    co_return std::unexpected(error::corrupt);
+  if (std::byte* p = fast(lba, k, a))
+    co_return p;
+  auto slot = co_await victim();
+  if (!slot)
+    co_return std::unexpected(slot.error());
+  cache_entry& e = cache_[*slot];
+  e.valid = false;
+  if (a == access::overwrite) {
+    std::memset(memory(*slot), 0, ss_);
+  } else {
+    vtr::lease r = vtr::lease::borrow({memory(*slot), ss_});
+    auto c = co_await dev_->read_blocks(lba, 1, std::move(r));
+    ++stats_.sector_reads;
+    if (!c.status)
+      co_return std::unexpected(error::io);
+  }
+  e = {lba, ++clock_, k, true, a != access::read, a == access::overwrite};
+  co_return memory(*slot);
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<std::size_t>> volume<D, CacheSectors>::victim() {
+  std::size_t best = CacheSectors;
+  for (int pass = 0; pass < 2; ++pass) {
+    for (std::size_t i = 0; i < CacheSectors; ++i) {
+      const cache_entry& e = cache_[i];
+      if (!e.valid)
+        co_return i;
+      const bool ok = pass == 0 ? !e.dirty : group(e) == kind::data;
+      if (ok && (best == CacheSectors || e.age < cache_[best].age))
+        best = i;
+    }
+    if (best != CacheSectors)
+      break;
+  }
+  ++stats_.evictions;
+  if (best != CacheSectors) {
+    if (cache_[best].dirty)
+      if (auto r = co_await write_back(best); !r)
+        co_return std::unexpected(r.error());
+    co_return best;
+  }
+  ++stats_.metadata_evictions;
+  if (auto r = co_await sync(); !r)
+    co_return std::unexpected(r.error());
+  best = 0;
+  for (std::size_t i = 1; i < CacheSectors; ++i)
+    if (cache_[i].age < cache_[best].age)
+      best = i;
+  co_return best;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<layout>> volume<D, CacheSectors>::boot_region(std::uint64_t base,
+                                                                 std::uint64_t blocks) {
+  if (blocks < base + 12)
+    co_return std::unexpected(error::not_exfat);
+  auto s = co_await sector(base, kind::boot, access::read);
+  if (!s)
+    co_return std::unexpected(s.error());
+  auto parsed = parse_boot_sector({*s, ss_}, ss_, blocks);
+  if (!parsed)
+    co_return parsed;
+  std::uint32_t sum = 0;
+  for (std::uint32_t i = 0; i < 12; ++i) {
+    const std::byte* p = fast(base + i, kind::boot, access::read);
+    if (p == nullptr) {
+      auto r = co_await sector(base + i, kind::boot, access::read);
+      if (!r)
+        co_return std::unexpected(r.error());
+      p = *r;
+    }
+    if (i < 11) {
+      sum = boot_checksum(sum, {p, ss_}, i);
+      continue;
+    }
+    for (std::uint32_t k = 0; k < ss_; k += 4)
+      if (load_le32(p + k) != sum)
+        co_return std::unexpected(error::not_exfat);
+  }
+  parsed->from_backup = base != 0;
+  co_return parsed;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<void>> volume<D, CacheSectors>::write_flags(std::uint16_t flags) {
+  if (l_.from_backup) { // the main region is damaged: do not write into it
+    l_.flags = flags;
+    co_return result<void>{};
+  }
+  auto s = co_await sector(0, kind::boot, access::write);
+  if (!s)
+    co_return std::unexpected(s.error());
+  store_le16(*s + 106, flags);
+  l_.flags = flags;
+  for (std::size_t i = 0; i < CacheSectors; ++i)
+    if (cache_[i].valid && cache_[i].lba == 0 && cache_[i].dirty)
+      if (auto r = co_await write_back(i); !r)
+        co_return r;
+  ++stats_.flushes;
+  if (auto r = co_await dev_->flush(); !r)
+    co_return std::unexpected(error::io);
+  need_flush_ = false;
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<void>> volume<D, CacheSectors>::load_upcase() {
+  upcase_reader rd;
+  rd.map = &up_;
+  for (std::uint64_t pos = 0; pos < upf_.size;) {
+    std::uint32_t c = 0;
+    for (;;) {
+      std::uint64_t m = 0;
+      const step st = cluster_step(upf_, cluster_index(pos), c, m);
+      if (st == step::ok)
+        break;
+      if (st != step::miss)
+        co_return std::unexpected(error::corrupt);
+      if (auto r = co_await load(m, kind::alloc); !r)
+        co_return r;
+    }
+    const std::uint64_t lba =
+        l_.cluster_sector(c) + ((pos & (l_.cluster_bytes - 1)) >> l_.sector_shift);
+    auto s = co_await sector(lba, kind::data, access::read);
+    if (!s)
+      co_return std::unexpected(s.error());
+    const std::uint64_t n = upf_.size - pos < ss_ ? upf_.size - pos : ss_;
+    rd.feed({*s, static_cast<std::size_t>(n)});
+    if (rd.too_long)
+      co_return std::unexpected(error::corrupt);
+    pos += n;
+  }
+  if (rd.checksum != up_sum_)
+    co_return std::unexpected(error::corrupt);
+  if (rd.overflow)
+    co_return std::unexpected(error::unsupported);
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline bool volume<D, CacheSectors>::fat_peek(std::uint32_t n, std::uint32_t& v,
+                                              std::uint64_t& miss) noexcept {
+  const std::uint64_t lba = l_.fat_sector(n);
+  const std::byte* s = fast(lba, kind::alloc, access::read);
+  if (s == nullptr) {
+    miss = lba;
+    return false;
+  }
+  v = load_le32(s + ((std::size_t{n} * 4) & (ss_ - 1)));
+  return true;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline bool volume<D, CacheSectors>::fat_poke(std::uint32_t n, std::uint32_t v,
+                                              std::uint64_t& miss) noexcept {
+  const std::uint64_t lba = l_.fat_sector(n);
+  std::byte* s = fast(lba, kind::alloc, access::write);
+  if (s == nullptr) {
+    miss = lba;
+    return false;
+  }
+  store_le32(s + ((std::size_t{n} * 4) & (ss_ - 1)), v);
+  return true;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<void>> volume<D, CacheSectors>::fat_put(std::uint32_t n, std::uint32_t v) {
+  for (;;) {
+    std::uint64_t m = 0;
+    if (fat_poke(n, v, m))
+      co_return result<void>{};
+    if (auto r = co_await load(m, kind::alloc); !r)
+      co_return r;
+  }
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline auto volume<D, CacheSectors>::bit_locate(std::uint32_t c, std::uint64_t& lba,
+                                                std::uint32_t& off, std::uint64_t& miss) noexcept
+    -> step {
+  const std::uint64_t byte = (c - 2) / 8;
+  std::uint32_t bc = 0;
+  if (const step st = cluster_step(bm_, cluster_index(byte), bc, miss); st != step::ok)
+    return st;
+  const std::uint64_t in = byte & (l_.cluster_bytes - 1);
+  lba = l_.cluster_sector(bc) + (in >> l_.sector_shift);
+  off = static_cast<std::uint32_t>(in & (ss_ - 1));
+  return step::ok;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline auto volume<D, CacheSectors>::bit_peek(std::uint32_t c, bool& used,
+                                              std::uint64_t& miss) noexcept -> step {
+  std::uint64_t lba = 0;
+  std::uint32_t off = 0;
+  if (const step st = bit_locate(c, lba, off, miss); st != step::ok)
+    return st;
+  const std::byte* s = fast(lba, kind::alloc, access::read);
+  if (s == nullptr) {
+    miss = lba;
+    return step::miss;
+  }
+  used = (std::to_integer<std::uint8_t>(s[off]) >> ((c - 2) % 8)) & 1;
+  return step::ok;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline auto volume<D, CacheSectors>::bit_poke(std::uint32_t c, bool used,
+                                              std::uint64_t& miss) noexcept -> step {
+  std::uint64_t lba = 0;
+  std::uint32_t off = 0;
+  if (const step st = bit_locate(c, lba, off, miss); st != step::ok)
+    return st;
+  std::byte* s = fast(lba, kind::alloc, access::write);
+  if (s == nullptr) {
+    miss = lba;
+    return step::miss;
+  }
+  const auto bit = std::byte{static_cast<std::uint8_t>(1u << ((c - 2) % 8))};
+  s[off] = used ? (s[off] | bit) : (s[off] & ~bit);
+  return step::ok;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<void>> volume<D, CacheSectors>::bit_put(std::uint32_t c, bool used) {
+  for (;;) {
+    std::uint64_t m = 0;
+    const step st = bit_poke(c, used, m);
+    if (st == step::ok)
+      co_return result<void>{};
+    if (st != step::miss)
+      co_return std::unexpected(error::corrupt);
+    if (auto r = co_await load(m, kind::alloc); !r)
+      co_return r;
+  }
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<bool>> volume<D, CacheSectors>::system_clusters_allocated() {
+  for (file f : {bm_, upf_, root_}) {
+    for (std::uint32_t i = 0; i < f.clusters; ++i) {
+      std::uint32_t c = 0;
+      bool used = false;
+      for (step st = step::miss; st != step::ok;) {
+        std::uint64_t m = 0;
+        st = cluster_step(f, i, c, m);
+        if (st == step::ok)
+          st = bit_peek(c, used, m);
+        if (st == step::corrupt)
+          co_return std::unexpected(error::corrupt);
+        if (st == step::miss)
+          if (auto r = co_await load(m, kind::alloc); !r)
+            co_return std::unexpected(r.error());
+      }
+      if (!used)
+        co_return false;
+    }
+  }
+  co_return true;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline auto volume<D, CacheSectors>::take_step(std::uint32_t c, std::uint64_t& miss) noexcept
+    -> step {
+  bool used = false;
+  if (const step st = bit_peek(c, used, miss); st != step::ok)
+    return st;
+  if (used)
+    return step::taken;
+  return bit_poke(c, true, miss);
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline auto volume<D, CacheSectors>::alloc_step(std::uint32_t& out, std::uint64_t& miss) noexcept
+    -> step {
+  std::uint32_t c = next_free_;
+  for (; alloc_tried_ < l_.cluster_count; ++alloc_tried_, ++c) {
+    if (!l_.valid_cluster(c))
+      c = 2;
+    const step st = take_step(c, miss);
+    if (st == step::taken)
+      continue;
+    if (st != step::ok) {
+      next_free_ = c;
+      return st;
+    }
+    next_free_ = c + 1;
+    alloc_tried_ = 0;
+    out = c;
+    return step::ok;
+  }
+  alloc_tried_ = 0;
+  return step::no_space;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<void>> volume<D, CacheSectors>::grow(file& f, std::uint32_t need, bool zero) {
+  const file before = f;
+  auto r = co_await extend(f, need, zero);
+  if (!r) {
+    const error e = r.error();
+    (void)co_await release_tail(f, before.clusters);
+    f.first_cluster = before.first_cluster;
+    f.contiguous = before.contiguous;
+    f.cached_index = f.cached_cluster = 0;
+    co_return std::unexpected(e);
+  }
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<void>> volume<D, CacheSectors>::extend(file& f, std::uint32_t need, bool zero) {
+  while (f.clusters < need) {
+    std::uint32_t c = 0;
+    if (f.clusters > 0 && f.contiguous) {
+      const std::uint64_t next = std::uint64_t{f.first_cluster} + f.clusters;
+      if (l_.valid_cluster(next)) {
+        for (;;) {
+          std::uint64_t m = 0;
+          const step st = take_step(static_cast<std::uint32_t>(next), m);
+          if (st == step::ok)
+            c = static_cast<std::uint32_t>(next);
+          if (st != step::miss)
+            break;
+          if (auto r = co_await load(m, kind::alloc); !r)
+            co_return r;
+        }
+      }
+    }
+    if (c == 0) {
+      for (;;) {
+        std::uint64_t m = 0;
+        const step st = alloc_step(c, m);
+        if (st == step::ok)
+          break;
+        if (st == step::no_space)
+          co_return std::unexpected(error::no_space);
+        if (st != step::miss) {
+          alloc_tried_ = 0;
+          co_return std::unexpected(error::corrupt);
+        }
+        if (auto r = co_await load(m, kind::alloc); !r) {
+          alloc_tried_ = 0;
+          co_return r;
+        }
+      }
+    }
+    if (auto r = co_await attach(f, c); !r) {
+      (void)co_await bit_put(c, false); // not the file's yet: give it back
+      co_return r;
+    }
+    if (zero)
+      for (std::uint32_t i = 0; i < l_.sectors_per_cluster; ++i)
+        if (fast(l_.cluster_sector(c) + i, kind::data, access::overwrite) == nullptr)
+          if (auto s = co_await sector(l_.cluster_sector(c) + i, kind::data, access::overwrite); !s)
+            co_return std::unexpected(s.error());
+  }
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<void>> volume<D, CacheSectors>::attach(file& f, std::uint32_t c) {
+  if (f.clusters == 0) {
+    f.first_cluster = c;
+    f.contiguous = true;
+  } else if (f.contiguous && c != f.first_cluster + f.clusters) {
+    // Not consecutive: the file becomes a chain. Its FAT entries are written now (they go
+    // out with the bitmap, before the entry set drops NoFatChain).
+    ++stats_.conversions;
+    for (std::uint32_t i = 0; i < f.clusters; ++i)
+      if (auto r = co_await fat_put(f.first_cluster + i,
+                                    i + 1 < f.clusters ? f.first_cluster + i + 1 : c);
+          !r)
+        co_return r;
+    if (auto r = co_await fat_put(c, fat_eoc); !r)
+      co_return r;
+    f.contiguous = false;
+    f.cached_index = f.cached_cluster = 0;
+  } else if (!f.contiguous) {
+    std::uint32_t last = 0;
+    for (;;) {
+      std::uint64_t m = 0;
+      const step st = cluster_step(f, f.clusters - 1, last, m);
+      if (st == step::ok)
+        break;
+      if (st != step::miss)
+        co_return std::unexpected(error::corrupt);
+      if (auto r = co_await load(m, kind::alloc); !r)
+        co_return r;
+    }
+    if (auto r = co_await fat_put(c, fat_eoc); !r)
+      co_return r;
+    if (auto r = co_await fat_put(last, c); !r)
+      co_return r;
+  }
+  ++f.clusters;
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<void>> volume<D, CacheSectors>::release_tail(file& f, std::uint32_t keep) {
+  if (f.first_cluster == 0 || keep >= f.clusters) {
+    if (keep < f.clusters)
+      f.clusters = keep;
+    co_return result<void>{};
+  }
+  std::uint32_t prev = 0;
+  for (std::uint32_t i = keep == 0 ? 0 : keep - 1; i < f.clusters; ++i) {
+    std::uint32_t c = 0;
+    for (;;) {
+      std::uint64_t m = 0;
+      const step st = cluster_step(f, i, c, m);
+      if (st == step::ok)
+        break;
+      if (st != step::miss)
+        co_return std::unexpected(error::corrupt);
+      if (auto r = co_await load(m, kind::alloc); !r)
+        co_return r;
+    }
+    if (i + 1 == keep) {
+      prev = c;
+      continue;
+    }
+    if (auto r = co_await bit_put(c, false); !r)
+      co_return r;
+  }
+  if (!f.contiguous && prev != 0)
+    if (auto r = co_await fat_put(prev, fat_eoc); !r)
+      co_return r;
+  f.clusters = keep;
+  if (keep == 0) {
+    f.first_cluster = 0;
+    f.contiguous = false;
+  }
+  f.cached_index = f.cached_cluster = 0;
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline auto volume<D, CacheSectors>::cluster_step(file& f, std::uint32_t index, std::uint32_t& out,
+                                                  std::uint64_t& miss) noexcept -> step {
+  if (index >= f.clusters || f.first_cluster == 0)
+    return step::corrupt;
+  if (f.contiguous) {
+    const std::uint64_t c = std::uint64_t{f.first_cluster} + index;
+    if (!l_.valid_cluster(c))
+      return step::corrupt;
+    out = static_cast<std::uint32_t>(c);
+    return step::ok;
+  }
+  if (f.cached_cluster == 0 || f.cached_index > index) {
+    f.cached_index = 0;
+    f.cached_cluster = f.first_cluster;
+  }
+  while (f.cached_index < index) {
+    const std::uint32_t c = f.cached_cluster;
+    if (!l_.valid_cluster(c))
+      return step::corrupt;
+    std::uint32_t n = 0;
+    if (!fat_peek(c, n, miss))
+      return step::miss;
+    if (!l_.valid_cluster(n))
+      return step::corrupt; // the chain ends (or breaks) before the size does
+    f.cached_cluster = n;
+    ++f.cached_index;
+  }
+  if (!l_.valid_cluster(f.cached_cluster))
+    return step::corrupt;
+  out = f.cached_cluster;
+  return step::ok;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<std::uint32_t>> volume<D, CacheSectors>::chain_length(std::uint32_t first) {
+  std::uint32_t n = 0;
+  for (std::uint32_t c = first;;) {
+    if (!l_.valid_cluster(c) || n >= l_.cluster_count)
+      co_return std::unexpected(error::corrupt);
+    ++n;
+    std::uint32_t v = 0;
+    std::uint64_t m = 0;
+    while (!fat_peek(c, v, m))
+      if (auto r = co_await load(m, kind::alloc); !r)
+        co_return std::unexpected(r.error());
+    if (v == fat_eoc)
+      co_return n;
+    c = v;
+  }
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+inline task<result<bool>> volume<D, CacheSectors>::chain_is_run(std::uint32_t first,
+                                                                std::uint32_t count) {
+  bool run = true;
+  std::uint32_t c = first;
+  for (std::uint32_t i = 0; i < count; ++i) {
+    if (!l_.valid_cluster(c))
+      co_return std::unexpected(error::corrupt);
+    if (c != first + i)
+      run = false;
+    if (i + 1 == count)
+      break;
+    std::uint32_t v = 0;
+    std::uint64_t m = 0;
+    while (!fat_peek(c, v, m))
+      if (auto r = co_await load(m, kind::alloc); !r)
+        co_return std::unexpected(r.error());
+    c = v;
+  }
+  co_return run;
+}
+
+} // namespace vtr::exfat
