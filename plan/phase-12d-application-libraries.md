@@ -366,8 +366,12 @@ are the first application that uses phase 12's storage.
         30 to 40 bytes each; decision 0105, Evidence). No link-time choice removes it;
         capturing in `__cxa_throw` instead (`--wrap` only in a program that opts in on
         Linux, one weak test in cxxabi per image; `find` by the thrown object's address)
-        would, and would trace throws that bypass `raise` too (the sub-item above). The
-        owner weighs it against the bytes; it touches cxxabi (the no-OS presets' gates).
+        would, and would trace throws that bypass `raise` too (the sub-item above).
+        Decided by Claude (2026-12-14): a broken invariant is a defect, not a trade-off;
+        capture moves to `__cxa_throw`, the hook leaves `raise`, and a footprint check
+        shows `raise`'s instantiations at their size before the hook. It touches cxxabi
+        (the no-OS presets' gates). Next in the priority lane, before (b), which builds
+        on the same capture.
       - [x] exported symbols only where the page is: `vtr_app(... TRACE_NAMES)`, given by
         hello_web alone (ENABLE_EXPORTS had made every Linux app's text 940 KB larger in
         hello_web_https).
