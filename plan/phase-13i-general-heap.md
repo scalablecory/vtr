@@ -5,8 +5,10 @@ A high-performance, multi-threaded, general-purpose heap (working name `vtr::ghe
 [research/general-purpose-allocator.md](../research/general-purpose-allocator.md).
 Added on 2026-12-13 at the owner's request. The owner's terms: huge pages are used where
 the CPU supports them (section 5.3a), the design choices are Claude's, and it is
-implemented before any hardware work (phase 15). It is part of M5; it runs after 13j's E1 to E8 and `web`'s routing,
-and its `pmr` resource lands before phase 12d's `json` and `web` need one.
+implemented before any hardware work (phase 15). It is part of M5; it runs after 13j's E1 to E8 and `web`'s routing.
+12d's `json` does not wait for its `pmr` resource: `json` allocates nothing, and the
+binding reads into the request's arena (the owner, 2026-12-14;
+`plan/reviews/2026-12-14-plan-reorganization.md`, question 2).
 
 The heap is the no-OS images' general-purpose allocator (the owner, 2026-12-13): no-OS
 code may use it where a heap is the right tool, and the "no general-purpose heap" rule
