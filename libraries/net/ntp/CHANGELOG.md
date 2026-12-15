@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `ntp::pool` holds a DENY or RSTR address out for its life (RFC 5905 7.4), and any other
+  replaced address for `hold_out` in a hold table of `Held` entries apart from the
+  `replaced()` ring, none overwritten while live but by a refusal; `pool_stats::unheld`
+  and `blocked`, `pool::refusals_full()`. Before, only the last `Held` replacements were
+  held, and a refused address returned once `hold_out` ended.
+- A step moves the filters' sample times, the last event and the last update with the
+  clock (`clock_filter::move_times`): a step of years no longer ages every sample by the
+  step.
+- The system peer is dropped (the system unsynchronized) at the request that finds its
+  reach register empty, until a selection finds another.
 - A step leaves the system offset (`engine::system_offset`, the snapshot's) at what the
   step left of the combined offset, near zero, not at the stepped size until the next
   selection.

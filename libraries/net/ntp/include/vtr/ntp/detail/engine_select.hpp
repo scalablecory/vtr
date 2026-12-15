@@ -101,24 +101,33 @@ engine<N, Interleaved>::clock_select(instant now, std::size_t from, const observ
   }
   const adjustment adj = discipline_.update(now, offset, variance, exp2_seconds(poll_));
   switch (adj.what) {
-  case adjustment::kind::stepped:
+  case adjustment::kind::stepped: {
     ++stats_.steps;
     // The combined offset was measured on the old time: what is left of it after the step.
     sys_offset_ -= adj.step;
+    // Every time kept is moved to the new time, so the step reads as no time passed: a
+    // filter's sample times (its dispersion grows at PHI from them, and a step of years
+    // would make every source unfit), the last event (the frequency correction would
+    // apply over the step) and the last update.
+    const duration by = from_seconds(adj.step);
     for (auto& a : a_)
       if (a.used) {
         a.filter.shift(-adj.step);
+        a.filter.move_times(by);
         // A request in flight was stamped on the old time: its reply, arriving on the
         // new, would measure half the step (the sources polled together, as the burst
         // does, would step the clock back and forth).
         if (a.outstanding)
-          a.t1 = a.t1 + from_seconds(adj.step);
+          a.t1 = a.t1 + by;
         if constexpr (Interleaved)
           a.x.have_prev = false; // its timestamps are on the old time
       }
-    updated_ = now;
+    if (have_event_)
+      event_ = event_ + by;
+    updated_ = now + by;
     ++stats_.clock_updates;
     break;
+  }
   case adjustment::kind::slewed:
     ++stats_.clock_updates;
     updated_ = now;

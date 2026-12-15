@@ -40,6 +40,11 @@ constexpr std::optional<packet> engine<N, Interleaved>::request(std::size_t i, i
     if (a.reach == 0 && a.burst_left == 0 && ++a.unreach >= cfg_.unreach_polls &&
         a.poll < cfg_.max_poll)
       ++a.poll;
+    // The system peer's reach register emptied (RFC 5905 13: unreachable, which fit()
+    // refuses): no system peer, so the clock is unsynchronized, until a selection finds
+    // one among the sources still answering.
+    if (a.reach == 0 && have_peer_ && sys_peer_ == i)
+      have_peer_ = false;
   }
   if (a.burst_left > 0)
     --a.burst_left;

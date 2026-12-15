@@ -217,8 +217,8 @@
  },
  {
   "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
-  "from": "      if (h.used && h.server == e && now - h.when < cfg_.hold_out)",
-  "to": "      if (h.used && h.server == e && now - h.when < cfg_.hold_out && false)",
+  "from": "      if (live(h, now) && h.server == e)",
+  "to": "      if (live(h, now) && h.server == e && false)",
   "test": "ntp_full_client_test",
   "filter": "not taken again within hold_out",
   "why": "a replaced address comes straight back"
@@ -286,5 +286,174 @@
   "test": "ntp_full_client_test",
   "filter": "after a step the system offset is what the step left",
   "why": "after a step the system offset stays the stepped size until the next selection"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "      remember(e, now, why == replace_reason::refused);",
+  "to": "      remember(e, now, false);",
+  "test": "ntp_full_client_test",
+  "filter": "a refused address is never polled again",
+  "why": "a refused address is held only for hold_out, then polled again (RFC 5905 7.4)"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "    return h.used && (h.refused || now - h.when < cfg_.hold_out);",
+  "to": "    return h.used && (now - h.when < cfg_.hold_out);",
+  "test": "ntp_full_client_test",
+  "filter": "a refused address is never polled again",
+  "why": "a refused hold ends with hold_out"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "    if (slot == nullptr && refused)",
+  "to": "    if (slot == nullptr && refused && false)",
+  "test": "ntp_full_client_test",
+  "filter": "a refusal takes the oldest unrefused hold",
+  "why": "a refusal finding the table full of holds is not remembered"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "      if (!h.refused && (oldest == nullptr || h.when < oldest->when))",
+  "to": "      if (!h.refused && (oldest == nullptr || oldest->when < h.when))",
+  "test": "ntp_full_client_test",
+  "filter": "a refusal takes the oldest unrefused hold",
+  "why": "a refusal takes the newest hold, not the oldest"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "      if (!h.refused && (oldest == nullptr || h.when < oldest->when))",
+  "to": "      if (oldest == nullptr || h.when < oldest->when)",
+  "test": "ntp_full_client_test",
+  "filter": "a refusal that finds the table all refusals",
+  "why": "a refusal overwrites an earlier refusal's hold"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "        refusals_full_ = true;",
+  "to": "        (void)0;",
+  "test": "ntp_full_client_test",
+  "filter": "a refusal that finds the table all refusals",
+  "why": "a refusal that could not be held out leaves the pool adding addresses"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "      if (refusals_full_) {",
+  "to": "      if (refusals_full_ && false) {",
+  "test": "ntp_full_client_test",
+  "filter": "a refusal that finds the table all refusals",
+  "why": "a pool that cannot hold a refusal out still adds addresses"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "      if (!live(h, now)) {",
+  "to": "      if (!h.used) {",
+  "test": "ntp_full_client_test",
+  "filter": "an address is taken again once hold_out ends",
+  "why": "a hold past its hold_out is never reused"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "      ++stats_->unheld;",
+  "to": "      (void)0;",
+  "test": "ntp_full_client_test",
+  "filter": "stays held out for hold_out after more replacements",
+  "why": "a replacement the full table could not hold is not counted"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "        good_sent_[i] = sent;",
+  "to": "        (void)sent;",
+  "test": "ntp_full_client_test",
+  "filter": "a selectable source unfit for a poll or two is not replaced",
+  "why": "the unselected count is not 'in a row': a long-selectable source is replaced at its first unfit poll"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "      added_[*i] = now;",
+  "to": "      (void)now;",
+  "test": "ntp_full_client_test",
+  "filter": "an unreachable server is replaced",
+  "why": "added_at is not when the server was added"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "      next_held_ = (next_held_ + 1) % Held;",
+  "to": "      next_held_ = 0;",
+  "test": "ntp_full_client_test",
+  "filter": "stays held out for hold_out after more replacements",
+  "why": "the replaced() ring does not advance: each replacement overwrites slot 0"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  s.kisses = a.stats.kisses;",
+  "to": "  s.kisses = 0;",
+  "test": "ntp_full_client_test",
+  "filter": "on_event reports state changes, a DENY kiss",
+  "why": "a snapshot counts no kisses"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "    return a.unreach >= cfg_.unreach_polls ? source_state::unreachable : source_state::pending;",
+  "to": "    return a.unreach >= 1 ? source_state::unreachable : source_state::pending;",
+  "test": "ntp_full_client_test",
+  "filter": "a silent source reads pending, then unreachable",
+  "why": "a source reads unreachable after one missed poll, not unreach_polls"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  if (s.poll < a.floor)\n    s.poll = static_cast<std::int8_t>(a.floor);",
+  "to": "  if (false)\n    s.poll = static_cast<std::int8_t>(a.floor);",
+  "test": "ntp_full_client_test",
+  "filter": "",
+  "expect": "survives",
+  "why": "defensive: outside a burst a.poll is never below a.floor (a RATE kiss raises both, a reply lowers a.poll to the floor at most), and the burst ends at a RATE kiss, so the reported poll is at the floor already"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "    if (a.reach == 0 && have_peer_ && sys_peer_ == i)\n      have_peer_ = false;",
+  "to": "    if (a.reach == 0 && have_peer_ && sys_peer_ == i)\n      (void)0;",
+  "test": "ntp_full_client_test",
+  "filter": "with every source unreachable the system is unsynchronized",
+  "why": "the system stays synchronized through an unreachable system peer"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_select.hpp",
+  "from": "        a.filter.move_times(by);",
+  "to": "        (void)by;",
+  "test": "ntp_full_client_test",
+  "filter": "after a step of years no source turns unfit",
+  "why": "a step ages every sample by the step: dispersion PHI times the step"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/filter.hpp",
+  "from": "      updated_ = updated_ + by;",
+  "to": "      (void)0;",
+  "test": "ntp_full_client_test",
+  "filter": "after a step of years no source turns unfit",
+  "why": "the filter's dispersion grows from before the step"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/filter.hpp",
+  "from": "      last_.time = last_.time + by;",
+  "to": "      (void)0;",
+  "test": "ntp_full_test",
+  "filter": "moving the times by a step",
+  "why": "the chosen sample's time stays on the old time"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/filter.hpp",
+  "from": "      s.time = s.time + by;",
+  "to": "      (void)s;",
+  "test": "ntp_full_test",
+  "filter": "moving the times by a step",
+  "why": "the stages' times stay on the old time: the chosen stage reads as older than the last output"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_select.hpp",
+  "from": "    updated_ = now + by;",
+  "to": "    updated_ = now;",
+  "test": "ntp_full_test",
+  "filter": "a step after slews is the last update",
+  "why": "the last update stays on the old time: since_update reads the step, and root dispersion grows by PHI times it"
  }
 ]

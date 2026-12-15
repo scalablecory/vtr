@@ -116,6 +116,7 @@ struct adjust_log {
   // When set: the client, whose snapshot's system offset each step records in `after_step`.
   client_t* const* client = nullptr;
   double step = 0.0, after_step = 0.0;
+  double after_step_dispersion = 0.0; // the largest source dispersion just after the step
 };
 void on_adjust(void* ctx, const ntp::adjustment& a) noexcept {
   auto* log = static_cast<adjust_log*>(ctx);
@@ -123,8 +124,13 @@ void on_adjust(void* ctx, const ntp::adjustment& a) noexcept {
   if (a.what == ntp::adjustment::kind::stepped) {
     ++log->steps;
     log->step = a.step;
-    if (log->client != nullptr && *log->client != nullptr)
-      log->after_step = (*log->client)->snapshot().system.offset;
+    if (log->client != nullptr && *log->client != nullptr) {
+      const auto snap = (*log->client)->snapshot();
+      log->after_step = snap.system.offset;
+      for (const auto& s : snap.sources)
+        if (s.has_sample && s.dispersion > log->after_step_dispersion)
+          log->after_step_dispersion = s.dispersion;
+    }
   } else {
     ++log->slews;
   }
@@ -468,6 +474,8 @@ TEST_CASE("full client: on_event reports state changes, a DENY kiss and a remove
   CHECK_EQ(refused, 1u);
   CHECK(selected >= 1u);
   CHECK(client->state_of(3) == ntp::source_state::refused);
+  CHECK_EQ(client->snapshot().sources[3].kisses, 1u);
+  CHECK_EQ(client->snapshot().sources[0].kisses, 0u);
   // A server removed is reported to unused at the next request or reply.
   const std::size_t heard = log.events.size();
   client->remove_server(1);
@@ -536,6 +544,105 @@ TEST_CASE("full client: a server added while run waits for a long poll is polled
 }
 
 namespace {
+// serve(), until `stop` rather than the fixture's.
+task<void> serve_until(fixture& f, std::size_t i, io::cancel_token stop) {
+  auto s = sim::legacy::datagram_socket::bind(f.net, fixture::server_ep(i));
+  VTR_ASSERT(s.has_value());
+  server_t srv(*s, f.ex, f.sclocks[i], leaps, f.pool, f.scfg, f.sstats[i]);
+  co_await srv.run(stop);
+}
+} // namespace
+
+TEST_CASE("full client: after a step of years no source turns unfit") {
+  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
+  for (std::size_t i = 0; i < 3; ++i)
+    f.sclocks.push_back({&f.w, tai(2026, 12, 11), ntp::from_seconds(314104570.0)});
+  for (std::size_t i = 0; i < 3; ++i)
+    f.ex.spawn(serve(f, i));
+  event_log log{.adjust = {&f}, .events = {}, .client = nullptr, .servers = {}};
+  client_t* c = nullptr;
+  log.adjust.client = &c;
+  f.ex.spawn(run_events_client(f, 3, &log, &c));
+  (void)f.run_until([] { return false; }, time::seconds(300));
+  // Just after the step each source's dispersion is what its samples had (under
+  // MAXDISP), not PHI times the step (4,711 s).
+  CHECK(log.adjust.after_step_dispersion > 0.0);
+  CHECK(log.adjust.after_step_dispersion < 16.0);
+  // A source's first replies leave it unfit until its filter holds enough samples (the
+  // empty stages' dispersion); after that none turns unfit.
+  std::size_t unfit = 0;
+  for (const auto& e : log.events)
+    if (e.what == ntp::association_event::kind::state && e.to == ntp::source_state::unfit &&
+        e.from != ntp::source_state::pending)
+      ++unfit;
+  CHECK_EQ(log.adjust.steps, 1u);
+  CHECK_EQ(unfit, 0u);
+  REQUIRE(c != nullptr);
+  const auto snap = c->snapshot();
+  CHECK(snap.system.synchronized);
+  // The dispersion grew from the samples' own times, not from before the step.
+  for (std::size_t i = 0; i < 3; ++i)
+    CHECK(snap.sources[i].dispersion < 1.0);
+  REQUIRE(snap.system.since_update.has_value());
+  CHECK(*snap.system.since_update < 1024.0);
+  f.finish();
+}
+
+TEST_CASE("full client: with every source unreachable the system is unsynchronized") {
+  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
+  f.ecfg.min_poll = 4;
+  f.ecfg.max_poll = 4;
+  for (std::size_t i = 0; i < 3; ++i)
+    f.sclocks.push_back({&f.w, tai(2026, 12, 11), duration::ratio(3, 2)});
+  io::cancel_source servers;
+  for (std::size_t i = 0; i < 3; ++i)
+    f.ex.spawn(serve_until(f, i, servers.token()));
+  adjust_log log{&f};
+  ntp::full_client_end end{};
+  client_t* c = nullptr;
+  f.ex.spawn(run_client(f, 3, &log, &end, &c));
+  (void)f.run_until([] { return false; }, time::seconds(300));
+  REQUIRE(c != nullptr);
+  REQUIRE(c->snapshot().system.synchronized);
+  servers.request_cancel();
+  // Seven polls unanswered: each reach register still holds a reply.
+  (void)f.run_until([] { return false; }, time::seconds(7 * 16 - 8));
+  CHECK(c->snapshot().system.synchronized);
+  // The eighth empties them: no system peer, unsynchronized, leap 3, stratum 16.
+  (void)f.run_until([] { return false; }, time::seconds(3 * 16));
+  const auto sys = c->snapshot().system;
+  CHECK(!sys.synchronized);
+  CHECK(!sys.system_peer.has_value());
+  CHECK_EQ(sys.stratum, 16);
+  CHECK_EQ(sys.leap, 3);
+  CHECK(!c->status().synchronized);
+  f.finish();
+}
+
+TEST_CASE("full client: a silent source reads pending, then unreachable after unreach_polls") {
+  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
+  f.ecfg.min_poll = 4;
+  f.ecfg.max_poll = 4;
+  for (std::size_t i = 0; i < 2; ++i)
+    f.sclocks.push_back({&f.w, tai(2026, 12, 11), duration::ratio(3, 2)});
+  f.ex.spawn(serve(f, 0)); // 1 never answers
+  adjust_log log{&f};
+  ntp::full_client_end end{};
+  client_t* c = nullptr;
+  f.ex.spawn(run_client(f, 2, &log, &end, &c));
+  // The burst (4 requests 2 s apart), then three polls of 16 s: reach empty, three polls
+  // counted towards unreach_polls (8).
+  (void)f.run_until([] { return false; }, time::seconds(8 + 3 * 16 + 4));
+  REQUIRE(c != nullptr);
+  CHECK_EQ(c->state().reach(1), 0);
+  CHECK(c->state_of(1) == ntp::source_state::pending);
+  (void)f.run_until([] { return false; }, time::seconds(6 * 16));
+  CHECK(c->state_of(1) == ntp::source_state::unreachable);
+  CHECK(c->state_of(0) != ntp::source_state::unreachable);
+  f.finish();
+}
+
+namespace {
 // A name's lookup result, as dns::located_set.
 struct answer_set {
   std::size_t count = 0;
@@ -568,7 +675,9 @@ struct scripted_name {
   }
 };
 
-using pool_t = ntp::pool<client_t, scripted_name, exec::executor>;
+template <std::size_t Held>
+using pool_held_t = ntp::pool<client_t, scripted_name, exec::executor, Held>;
+using pool_t = pool_held_t<8>;
 
 // What the pool's on_change heard.
 struct change_log {
@@ -583,15 +692,16 @@ task<void> drive(client_t& c, adjust_log* log, io::cancel_token stop) {
 }
 
 // A client and its pool over `name`, run on the fixture until it finishes.
-struct pool_run {
+template <class Pool>
+struct basic_pool_run {
   fixture& fix;
   sim::legacy::datagram_socket sock;
   client_t client;
   ntp::pool_stats stats;
-  pool_t keeper;
+  Pool keeper;
   change_log changes;
   adjust_log adjust;
-  pool_run(fixture& fx, scripted_name& name, const ntp::pool_config& cfg)
+  basic_pool_run(fixture& fx, scripted_name& name, const ntp::pool_config& cfg)
       : fix(fx), sock(*sim::legacy::datagram_socket::bind(
                      fx.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0})),
         client(sock, fx.ex, fx.cclock, leaps, fx.pool, fx.ecfg, fx.stats),
@@ -599,14 +709,22 @@ struct pool_run {
     fix.ex.spawn(drive(client, &adjust, fix.stop.token()));
     fix.ex.spawn(keeper.run(&on_change, &changes, fix.stop.token()));
   }
-  ~pool_run() { fix.finish(); }
+  ~basic_pool_run() { fix.finish(); }
   [[nodiscard]] bool polls(std::size_t server) const {
     for (std::size_t i = 0; i < client_t::slots; ++i)
       if (client.state().used(i) && client.server(i) == fixture::server_ep(server))
         return true;
     return false;
   }
+  // The association polling `server`, if any.
+  [[nodiscard]] std::optional<std::size_t> slot_of(std::size_t server) const {
+    for (std::size_t i = 0; i < client_t::slots; ++i)
+      if (client.state().used(i) && client.server(i) == fixture::server_ep(server))
+        return i;
+    return std::nullopt;
+  }
 };
+using pool_run = basic_pool_run<pool_t>;
 
 // Servers 0 to n-1 serving time 1.5 s ahead of the client's, bar those in `skip`.
 void serve_all(fixture& f, std::size_t n, std::initializer_list<std::size_t> skip = {}) {
@@ -675,6 +793,13 @@ TEST_CASE("ntp pool: an unreachable server is replaced and not taken again withi
   CHECK(r.changes.events[4].server == fixture::server_ep(3));
   CHECK(r.changes.events[5].server == fixture::server_ep(4));
   CHECK(r.client.status().synchronized);
+  // When each was added: the first four at the first lookup, 4 at the second.
+  REQUIRE(name.asked.size() >= 2u);
+  REQUIRE(r.slot_of(0).has_value());
+  REQUIRE(r.slot_of(4).has_value());
+  CHECK(r.keeper.added_at(*r.slot_of(0)) == name.asked[0]);
+  CHECK(r.keeper.added_at(*r.slot_of(4)) == name.asked[1]);
+  CHECK(name.asked[1] > name.asked[0]);
 }
 
 TEST_CASE("ntp pool: a source ended by a DENY kiss is replaced") {
@@ -727,4 +852,126 @@ TEST_CASE("ntp pool: a failed lookup waits min_retry, doubling to max_retry") {
     CHECK_EQ((name.asked[k] - name.asked[k - 1]).ns / 1'000'000'000, gaps[k - 1]);
   CHECK_EQ(r.stats.lookup_failures, 7u);
   CHECK_EQ(r.client.servers(), 0u);
+}
+
+TEST_CASE("ntp pool: a refused address is never polled again, though the name keeps naming it") {
+  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
+  serve_all(f, 4, {3});
+  f.ex.spawn(kiss_server(f, 3, ntp::deny_code));
+  // The name keeps answering the refused address (a pool whose DNS still lists it), long
+  // past hold_out.
+  scripted_name name{&f.ex, {{0, 1, 2, 3}, {3}}, time::seconds(60)};
+  pool_run r(f, name, {}); // servers 4: short, so it keeps asking
+  (void)f.run_until([] { return false; }, time::seconds(8000));
+  CHECK_EQ(r.stats.replaced_refused, 1u);
+  CHECK_EQ(r.stats.added, 4u);
+  CHECK(r.stats.held_out > 10u);
+  CHECK(!r.polls(3));
+  CHECK_EQ(r.stats.unheld, 0u);
+  CHECK(!r.keeper.refusals_full());
+}
+
+TEST_CASE("ntp pool: a replaced address stays held out for hold_out after more replacements "
+          "than the table holds") {
+  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
+  f.ecfg.min_poll = 4;
+  // Nobody answers: each address is replaced as unreachable. Ten lookups name 0 to 9 in
+  // turn, then 0 again.
+  std::vector<std::vector<std::size_t>> sets;
+  for (std::size_t k = 0; k < 10; ++k)
+    sets.push_back({k});
+  sets.push_back({0});
+  scripted_name name{&f.ex, sets, time::seconds(1)};
+  pool_run r(f, name, {.servers = 1});
+  REQUIRE(f.run_until([&] { return name.asked.size() >= 11; }, time::seconds(3000)));
+  const auto at = f.w.now();
+  (void)f.run_until([] { return false; }, time::seconds(5));
+  CHECK(at.ns < 3'600'000'000'000);
+  CHECK(!r.polls(0)); // replaced well within hold_out
+  CHECK_EQ(r.stats.replaced_unreachable, 10u);
+  // Eight held, the ninth and tenth found the table full of live holds.
+  CHECK_EQ(r.stats.unheld, 2u);
+  CHECK(r.stats.held_out >= 1u);
+  // The ring of the last eight replacements: 2 to 9, the newest before next_replaced().
+  const auto& ring = r.keeper.replaced();
+  for (std::size_t k = 0; k < ring.size(); ++k) {
+    const auto& h = ring[(r.keeper.next_replaced() + k) % ring.size()];
+    CHECK(h.used);
+    CHECK(h.server == fixture::server_ep(2 + k));
+    CHECK(h.why == ntp::replace_reason::unreachable);
+  }
+}
+
+TEST_CASE("ntp pool: a refusal takes the oldest unrefused hold when the table is full") {
+  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
+  f.ecfg.min_poll = 4;
+  serve_all(f, 3, {0, 1, 2}); // 0 and 1 never answer, 2 refuses
+  f.ex.spawn(kiss_server(f, 2, ntp::deny_code));
+  scripted_name name{&f.ex, {{0}, {1}, {2}, {2, 1, 0}}, time::seconds(1)};
+  basic_pool_run<pool_held_t<2>> r(f, name, {.servers = 1});
+  REQUIRE(f.run_until([&] { return r.stats.replaced_refused == 1u && r.polls(0); },
+                      time::seconds(3000)));
+  // 2 and 1 held (2 is refused, 1 inside hold_out); 0's hold went to 2's refusal.
+  CHECK(r.stats.held_out >= 2u);
+  CHECK_EQ(r.stats.replaced_unreachable, 2u);
+  CHECK_EQ(r.stats.unheld, 0u);
+  CHECK(!r.keeper.refusals_full());
+  CHECK(!r.polls(1));
+  CHECK(!r.polls(2));
+}
+
+TEST_CASE("ntp pool: an address is taken again once hold_out ends, its hold entry reused") {
+  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
+  f.ecfg.min_poll = 4;
+  scripted_name name{&f.ex, {{0}}, time::seconds(1)}; // 0 never answers
+  basic_pool_run<pool_held_t<1>> r(f, name, {.servers = 1, .hold_out = time::seconds(600)});
+  (void)f.run_until([] { return false; }, time::seconds(1100));
+  CHECK_EQ(r.stats.added, 2u);
+  CHECK_EQ(r.stats.replaced_unreachable, 2u);
+  CHECK(r.stats.held_out >= 5u); // asked every min_retry while held
+  CHECK_EQ(r.stats.unheld, 0u);  // the second replacement took the expired entry
+}
+
+TEST_CASE("ntp pool: a refusal that finds the table all refusals stops the pool adding") {
+  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
+  serve_all(f, 3, {0, 1});
+  f.ex.spawn(kiss_server(f, 0, ntp::deny_code));
+  f.ex.spawn(kiss_server(f, 1, ntp::rstr_code));
+  scripted_name name{&f.ex, {{0}, {1}, {2}}, time::seconds(1)};
+  basic_pool_run<pool_held_t<1>> r(f, name, {.servers = 1});
+  (void)f.run_until([] { return false; }, time::seconds(1000));
+  CHECK_EQ(r.stats.replaced_refused, 2u);
+  CHECK_EQ(r.stats.unheld, 1u);
+  CHECK(r.keeper.refusals_full());
+  // 1 cannot be held out, so nothing is added: 2 serves, but is not taken.
+  CHECK(r.stats.blocked >= 1u);
+  CHECK(!r.polls(2));
+  CHECK_EQ(r.stats.added, 2u);
+}
+
+TEST_CASE("ntp pool: a selectable source unfit for a poll or two is not replaced") {
+  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
+  f.ecfg.min_poll = 4;
+  f.ecfg.max_poll = 4;
+  serve_all(f, 4);
+  scripted_name name{&f.ex, {{0, 1, 2, 3}}, time::seconds(60)};
+  pool_run r(f, name, {});
+  (void)f.run_until([] { return false; }, time::seconds(600));
+  REQUIRE(r.polls(3));
+  REQUIRE(r.client.state().stats(*r.slot_of(3)).sent > 20u);
+  // Unsynchronized for 64 s (four polls, under unselected_polls): unfit meanwhile.
+  f.sclocks[3].st.synchronized = false;
+  bool unfit = false;
+  (void)f.run_until(
+      [&] {
+        const auto slot = r.slot_of(3);
+        unfit |= slot && r.client.state_of(*slot) == ntp::source_state::unfit;
+        return false;
+      },
+      time::seconds(64));
+  CHECK(unfit);
+  f.sclocks[3].st.synchronized = true;
+  (void)f.run_until([] { return false; }, time::seconds(300));
+  CHECK_EQ(r.stats.replaced_unselected, 0u);
+  CHECK(r.polls(3));
 }

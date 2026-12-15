@@ -6,7 +6,14 @@
 //
 // `pool::run` keeps up to `pool_config::servers` associations, one per distinct address:
 // - It resolves the name while it has fewer, and adds each address not already polled and
-//   not replaced within `hold_out`. A lookup that fails waits `min_retry`, doubling to
+//   not held out: one a DENY or RSTR kiss ended is held for the pool's life (RFC 5905 7.4:
+//   stop sending packets to that server), any other replaced one for `hold_out`. The
+//   holds are a table of `Held` entries, apart from the `replaced()` ring: an entry is
+//   reused only once its `hold_out` has ended, and never while refused. A replacement that
+//   finds no free entry is not held (`pool_stats::unheld`), but for a refusal, which takes
+//   the oldest entry not refused instead; a refusal finding every entry refused cannot be
+//   remembered, so the pool then adds no address again (`refusals_full()`), rather than
+//   risk polling a refused one. A lookup that fails waits `min_retry`, doubling to
 //   `max_retry`, never retried at once; one that gave too few new addresses is asked again
 //   once its TTL has ended (no sooner than `min_retry`), so a pool with fewer good servers
 //   than `servers` runs with what it has (`pool_stats::short_answers` counts it).
@@ -43,6 +50,7 @@ struct pool_config {
   std::size_t servers = 4;       // sources kept at once (at most the client's N)
   unsigned unselected_polls = 8; // a source unfit or a falseticker this many polls is replaced
   time::duration hold_out = time::seconds(3600); // a replaced address is not taken again
+                                                 // (a refused one: never)
   time::duration check = time::seconds(32);      // how often the sources are looked at
   time::duration min_retry = time::seconds(64);  // a failed lookup's first wait; doubles
   time::duration max_retry = time::seconds(1024);
@@ -70,8 +78,10 @@ struct pool_stats {
   std::uint64_t added = 0;
   std::uint64_t replaced_unreachable = 0, replaced_refused = 0, replaced_unselected = 0;
   std::uint64_t duplicates = 0;    // answered addresses already polled
-  std::uint64_t held_out = 0;      // answered addresses replaced within hold_out
+  std::uint64_t held_out = 0;      // answered addresses refused, or replaced within hold_out
   std::uint64_t short_answers = 0; // lookups that left the pool under `servers`
+  std::uint64_t unheld = 0;        // replacements the full hold table could not hold out
+  std::uint64_t blocked = 0;       // answered addresses not taken: refusals_full() (the header)
 };
 
 // A source replaced: its server, when (the timer clock) and why.
@@ -97,7 +107,7 @@ struct pool_event {
 
 // The pool over `client` (a full_client) and `name`, on `timers` (the client's). Each
 // must outlive the pool; `run` is the only writer of the client's associations while it
-// runs. `Held`: replacements remembered (for hold_out and replaced()).
+// runs. `Held`: replacements remembered, both in the hold table and in replaced().
 template <class Client, class Name, io::timer_service Timers, std::size_t Held = 8>
 class pool {
 public:
@@ -160,8 +170,22 @@ public:
     return added_[association_index];
   }
   [[nodiscard]] const pool_config& config() const noexcept { return cfg_; }
+  // The hold table filled with refused addresses and another was refused: the pool adds no
+  // address again (the header comment).
+  [[nodiscard]] bool refusals_full() const noexcept { return refusals_full_; }
 
 private:
+  // An address held out: refused (for the pool's life), or replaced at `when`.
+  struct hold {
+    endpoint server{};
+    time::instant when{};
+    bool refused = false;
+    bool used = false; // false: an empty entry
+  };
+
+  [[nodiscard]] bool live(const hold& h, time::instant now) const noexcept {
+    return h.used && (h.refused || now - h.when < cfg_.hold_out);
+  }
   [[nodiscard]] std::size_t wanted() const noexcept {
     return cfg_.servers < slots ? cfg_.servers : slots;
   }
@@ -172,10 +196,34 @@ private:
     return false;
   }
   [[nodiscard]] bool held(const endpoint& e, time::instant now) const noexcept {
-    for (const auto& h : held_)
-      if (h.used && h.server == e && now - h.when < cfg_.hold_out)
+    for (const auto& h : holds_)
+      if (live(h, now) && h.server == e)
         return true;
     return false;
+  }
+
+  // Holds `e` out (the header comment): an entry free or past its hold_out, else for a
+  // refusal the oldest entry not refused.
+  void remember(const endpoint& e, time::instant now, bool refused) noexcept {
+    hold* slot = nullptr;
+    hold* oldest = nullptr;
+    for (auto& h : holds_) {
+      if (!live(h, now)) {
+        slot = &h;
+        break;
+      }
+      if (!h.refused && (oldest == nullptr || h.when < oldest->when))
+        oldest = &h;
+    }
+    if (slot == nullptr && refused)
+      slot = oldest;
+    if (slot == nullptr) {
+      ++stats_->unheld;
+      if (refused)
+        refusals_full_ = true;
+      return;
+    }
+    *slot = {.server = e, .when = now, .refused = refused, .used = true};
   }
 
   // Adds the answer's addresses that are new, until the pool is full.
@@ -190,6 +238,10 @@ private:
       }
       if (held(e, now)) {
         ++stats_->held_out;
+        continue;
+      }
+      if (refusals_full_) {
+        ++stats_->blocked;
         continue;
       }
       const auto i = client_->add_server(e);
@@ -240,6 +292,7 @@ private:
                                             .server = e,
                                             .why = why});
       client_->remove_server(i);
+      remember(e, now, why == replace_reason::refused);
       held_[next_held_] = {.server = e, .when = now, .why = why, .used = true};
       next_held_ = (next_held_ + 1) % Held;
     }
@@ -252,6 +305,8 @@ private:
   pool_stats* stats_;
   std::array<replaced_source<endpoint>, Held> held_{}; // a ring; next_held_ is the oldest
   std::size_t next_held_ = 0;
+  std::array<hold, Held> holds_{};               // the addresses held out; remember() writes them
+  bool refusals_full_ = false;                   // a refusal found holds_ all refused: add no more
   std::array<time::instant, slots> added_{};     // when each association's server was added
   std::array<std::uint64_t, slots> good_sent_{}; // its requests when it was last selectable
 };

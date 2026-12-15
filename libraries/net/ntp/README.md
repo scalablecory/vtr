@@ -70,8 +70,10 @@ pieces (`to_binary_fixed<32>` and `<16>`), as the `ntp-math` branch arranged.
 - **Pool** (decision 0108 amendment A1, as chrony's `pool`; `pool.hpp`): `ntp::pool` keeps up
   to `pool_config::servers` (4) distinct addresses from a name as independent sources of a
   `full_client`, and replaces one that is unreachable, ended by DENY or RSTR, or unfit or
-  unselected for `unselected_polls` polls, by an address not polled and not replaced within
-  `hold_out`; it looks the name up again when short, at the answer's TTL, and after a failed
+  unselected for `unselected_polls` polls, by an address not polled and not held out (a
+  refused one for the pool's life, any other replaced one for `hold_out`, in a table of
+  `Held` entries that a refusal may take from an older hold, and nothing else overwrites
+  while live); it looks the name up again when short, at the answer's TTL, and after a failed
   lookup waits `min_retry` doubling to `max_retry`. The name comes from any `resolve_all`
   (dns's `named_pool`).
 
@@ -147,6 +149,9 @@ answers in the request's buffer. `query` and `run` end on their token.
   the entropy source.
 - **A clock 68 years off** reads every timestamp in the wrong era (`unwrap` needs a pivot
   within half a wrap).
+- **A pool whose hold table fills with refusals adds no address again** (`pool::refusals_full`):
+  it cannot remember another refused address, so it stops rather than risk polling one
+  (RFC 5905 7.4). It takes more than `Held` (8) refusing servers in one pool's life.
 - **A stale leap table** gives UTC a second off after an unannounced leap second, and the
   server's leap indicator misses it (timebase's hazard; the composition feeds the table).
 - **Address hashing is not keyed per run unless the seed is fresh**: a fixed
@@ -228,7 +233,10 @@ Snapshot, events and pool (`ntp_full_client_test`): the snapshot's system and pe
 values; the events for state changes, a DENY kiss and a removed server; a server added
 during a long poll polled at once; the pool polling a duplicate address once and running
 short; an unreachable source and a DENY source replaced (and not taken again within
-`hold_out`); four sources with a falseticker replaced, on three seeds with 5% loss; a
+`hold_out`, the refused one never, past more replacements than the hold table holds; a
+full table of refusals stopping additions); a source unfit for two polls kept; a step
+of years leaving each source's dispersion its own; every source unreachable leaving the
+system unsynchronized; four sources with a falseticker replaced, on three seeds with 5% loss; a
 failed lookup waiting `min_retry`, doubling to `max_retry`. Rotating DNS answers and
 chronyd as a real peer through hello-web's host (examples/hello-web, `hello_web_twin`,
 `hello_web_linux`, `hello_web_qemu`).

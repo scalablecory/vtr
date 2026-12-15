@@ -95,31 +95,40 @@ still proven by a footprint gate.
         fetch stays covered by `web`'s and the web-app's tests only.
     - [x] The adversarial review of `ntp::pool`, the snapshot and `ntp_service`
       (new-library skill): `plan/reviews/2026-12-15-ntp.md`, repros in its `.patch`.
-      - [ ] NTPR-1: `ntp::pool` polls a DENY or RSTR server again once `hold_out` ends
+      - [x] NTPR-1: `ntp::pool` polls a DENY or RSTR server again once `hold_out` ends
             (RFC 5905 7.4 MUST): hold a refused address for the pool's life; the
-            patch's DENY case, and matrix row 4 back to `met` for the pool.
-      - [ ] NTPR-2: `hold_out` holds only the last `Held` replacements: an address
+            patch's DENY case, and matrix row 4 back to `met` for the pool. Landed: a
+            hold table apart from the `replaced()` ring, refusals held for the pool's
+            life (a table all refusals stops the pool adding: `refusals_full()`).
+      - [x] NTPR-2: `hold_out` holds only the last `Held` replacements: an address
             returns within the hour after eight more are replaced; don't overwrite an
-            entry still inside `hold_out` (the patch's held case).
+            entry still inside `hold_out` (the patch's held case). Landed: a full table
+            counts `unheld` rather than overwrite a live hold; matrix row 17c `met`.
       - [ ] NTPR-3: `ntp_service` gives `wall_clock` stratum 1 (the default
             `server_status`) at the first step, before the discipline's first update;
             guard it as the report path does, and fix the comment that blames the step
             for clearing the associations. NTPR-7 (`/ntp` "synchronized no" while `/now`
             answers until the first slew) is decided with it.
-      - [ ] NTPR-4: a step leaves the filters' times and `event_` on the old time, so
+      - [x] NTPR-4: a step leaves the filters' times and `event_` on the old time, so
             after the Linux host's first step of years every source reads `unfit` until
-            its next reply (an event-log line each): move them with the step.
+            its next reply (an event-log line each): move them with the step. Landed:
+            `clock_filter::move_times`, `event_`, `updated_` and an in-flight `t1`.
+        - [ ] No case kills the mutant that leaves `event_` on the old time: it shows
+              only as the frequency correction over a later step's span, which needs a
+              learned frequency error before a step (an engine rig case).
       - [ ] NTPR-5: `/now`'s Retry-After is 1 s while the pool has no source (DNS
             failing, backing off to 1024 s): answer the pool's next lookup instead.
-      - [ ] NTPR-6: the snapshot stays synchronized while every source is unreachable
-            (`have_peer_` cleared only by a removal or a reply's selection).
+      - [x] NTPR-6: the snapshot stays synchronized while every source is unreachable
+            (`have_peer_` cleared only by a removal or a reply's selection). Landed: the
+            system peer is dropped at the request that empties its reach register.
       - [ ] NTPR-8: `time_status::sources` and `web::ntp::max_servers` agree only by
             value (a `static_assert`); `web::ntp`'s name check accepts empty and 64-byte
             labels; `/now` and `/ntp` answer 200 empty when the arena is full.
-      - [ ] NTPR-9: cases for six surviving mutants (`2026-12-15-ntp-mutations.json`):
+      - [x] NTPR-9: cases for six surviving mutants (`2026-12-15-ntp-mutations.json`):
             the pool's "in a row", `added_at`, two replacements in the ring, a
             snapshot's RATE-floored poll and `kisses`, `unreachable` only after
-            `unreach_polls`.
+            `unreach_polls`. Five killed; the RATE floor is unreachable outside a burst
+            and stays in `tests/mutations.json` as an expected survivor, with why.
     - `/now` answers the time with its offset and the time since the last sync (as
       JSON once (a) lands). Before synchronization it answers 503 with `Retry-After`.
     - It works on every host: the UEFI images and the twin (`sim_network`, a scripted
