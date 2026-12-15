@@ -23,7 +23,7 @@
  {
   "file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp",
   "from": "mark_stale(s, [&](unsigned d) { return m == nullptr || m->iface[d] == iface; });",
-  "to": "(void)m;",
+  "to": "(void)m;\n    (void)iface;",
   "test": "xhci_test",
   "why": "SET_INTERFACE reconfigures the interface's endpoints"
  },
@@ -107,7 +107,7 @@
  {
   "file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp",
   "from": "if (!usable && !(v & bits::portsc_pr))\n    doom(",
-  "to": "if (false)\n    doom(",
+  "to": "if (!usable && !(v & bits::portsc_pr) && false)\n    doom(",
   "test": "xhci_test",
   "why": "a lost port ends its slots (Disable Slot, not_connected)"
  },

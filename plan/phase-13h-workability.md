@@ -557,6 +557,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       - [ ] `a64_stack_overflow_qemu` (qemu-aarch64) took 177 s and missed its "vtr panic:
             unhandled exception" line in a six-preset `ci.sh build-test` under load; alone
             it passes in 6.2 s. Find what the run waits on under load and bound it.
+      - [ ] `coro_exceptions_detached_qemu` (qemu-aarch64) timed out at 175 s in a
+            four-preset `ci.sh build-test` under load (2026-12-14), with no line after
+            the UEFI firmware banner ("coro chain ok", "coro scope ok" and the panic line
+            missing); alone it passes in 6.7 s. Likely the UEFI boot stall filed under
+            phase 13h's QEMU load failures (AAVMF stops before "BdsDxe: loading"); check
+            that before looking in `libraries/core/coro`.
       - [ ] `kernel_smp_raspi4b_qemu` (qemu-aarch64-kernel) timed out at 357 s in the
             same build-test, stuck after "smp: 4 of 4 cores started" with no handoff line;
             alone it passes in 0.5 s. A run stuck for minutes is not slowness: it looks
@@ -1145,6 +1151,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               once, and 0 in 9 runs of the preset's whole ctest. The test now prints what
               a failed fetch received (an empty, cut-off or 503 answer), so the next
               failure says which.
+              - [ ] It failed again on 2026-12-14, in a four-preset `ci.sh build-test`
+                    under load (10.9 s), by another path: the fetches passed ("96 of 96
+                    answered, ... 15 answered 503 and retried"), but its wrk phase got
+                    one non-2xx answer among 22,022 ("Non-2xx or 3xx responses: 1").
+                    Alone it passed in 12.2 s. Find whether wrk's non-2xx is a 503 the
+                    test should accept under load, or a lost answer.
         - [ ] qemu-aarch64 UEFI boots stall under load: AAVMF stops after its
               clear-screen, before "BdsDxe: loading", until something wakes QEMU's main
               loop. A monitor command sent after 180 s let the boot go on at once, and the
@@ -1376,13 +1388,15 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
             kvm-x86_64, qemu-aarch64-kernel and qemu-aarch64 (with `inline`, kvm-x86_64's
             virtio images grew by 240 to 1,280 bytes). Compared by section totals, not
             per symbol.
-      - [ ] Rerunning the drivers' moved mutation entries (`--match detail/`) found five
-            not killed, none caused by the move (code and tests unchanged; the survivors
-            were not rerun at the base): xhci #3 and #15 are INVALID (their `to` leaves
-            `iface` and `usable` unused, an error under -Werror; checked against the base
-            header), xhci #4 (SET_CONFIGURATION marks every endpoint stale) and usb #33
-            (`bounced_`) survive, and lan95xx #3 survives as its `why` says but lacks
-            `"expect": "survives"`. Fix the `to`s, add the tests or the expectation.
+      - [x] Rerunning the drivers' moved mutation entries (`--match detail/`) found five
+            not killed, none caused by the move. Three fixed in the specs: xhci #3 and
+            #15 were INVALID (their `to` left `iface` and `usable` unused, an error under
+            -Werror); with `(void)iface;` and `&& false` both are killed. lan95xx #3 has
+            `"expect": "survives"` (its `why` gives the equivalence) and runs as an
+            expected survivor.
+      - [ ] Two of the drivers' mutation entries survive (not rerun at the base; code
+            and tests unchanged by the move): xhci #4 (SET_CONFIGURATION marks every
+            endpoint stale) and usb #33 (`bounced_`). Add the tests that kill them.
       - [x] The storage headers on the `header-bodies` ratchet, each a pure move into
             `detail/`: `partition.hpp`, `sd/card.hpp`, `sd/testing/sim_card.hpp`,
             `sdhci.hpp`, `nvme.hpp`, `fat/check.hpp`, `fat/fat.hpp` (three detail files)

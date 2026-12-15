@@ -26,6 +26,7 @@
  {
   "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
   "from": "  s.deadline.reset();\n",
+  "expect": "survives",
   "to": "",
   "test": "lan95xx_test",
   "why": "expected survivor (equivalent): the deadline not disarmed at completion; reserve() resets the slot's cancel source and re-arms (destroying the stale deadline) before the next submit, so only the timer-heap entry lives longer",
