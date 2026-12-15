@@ -1,0 +1,248 @@
+// JSON numbers: integers exact to 64 bits with range errors, doubles read correctly
+// rounded and written shortest. The oracle for doubles is libstdc++'s <charconv>
+// (`std::to_chars` shortest) and glibc's `strtod`, both correctly rounded and not
+// the code under test; hand-picked cases cover the boundaries random inputs rarely hit.
+#include <bit>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <string>
+#include <string_view>
+#include <vtr/json/number.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr::json;
+
+namespace {
+
+// SplitMix64: a fixed-seed source of bit patterns.
+struct splitmix {
+  std::uint64_t state;
+  std::uint64_t next() {
+    std::uint64_t z = (state += 0x9e3779b97f4a7c15u);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9u;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebu;
+    return z ^ (z >> 31);
+  }
+};
+
+std::string formatted(double v) {
+  char buf[max_double_chars];
+  const std::size_t n = format_double(v, buf);
+  return {buf, n};
+}
+
+std::string reference(double v) {
+  char buf[64];
+  const auto r = std::to_chars(buf, buf + sizeof buf, v);
+  return {buf, r.ptr};
+}
+
+// glibc's strtod: correctly rounded, signed zero on underflow, infinity on overflow
+// (std::from_chars leaves its output untouched on either).
+double reference_read(const std::string& s) { return std::strtod(s.c_str(), nullptr); }
+
+bool same_bits(double a, double b) {
+  return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b);
+}
+
+// to_double's value, or NaN when it failed (no valid JSON number reads as NaN).
+double read(std::string_view s) {
+  const auto r = to_double(s);
+  return r.has_value() ? *r : std::numeric_limits<double>::quiet_NaN();
+}
+
+} // namespace
+
+TEST_CASE("json number: integers are exact at every width's limits") {
+  CHECK_EQ(*to_integer<std::int64_t>("9223372036854775807"),
+           std::numeric_limits<std::int64_t>::max());
+  CHECK_EQ(*to_integer<std::int64_t>("-9223372036854775808"),
+           std::numeric_limits<std::int64_t>::min());
+  CHECK_EQ(*to_integer<std::uint64_t>("18446744073709551615"),
+           std::numeric_limits<std::uint64_t>::max());
+  CHECK_EQ(*to_integer<std::int8_t>("-128"), std::int8_t{-128});
+  CHECK_EQ(*to_integer<std::int8_t>("127"), std::int8_t{127});
+  CHECK_EQ(*to_integer<std::uint8_t>("255"), std::uint8_t{255});
+  CHECK_EQ(*to_integer<std::uint16_t>("0"), std::uint16_t{0});
+  CHECK_EQ(*to_integer<int>("-0"), 0);
+  CHECK_EQ(*to_integer<unsigned>("-0"), 0u);
+  CHECK_EQ(*to_integer<int>("-42"), -42);
+  static_assert(*to_integer<int>("12345") == 12345); // usable in constant evaluation
+}
+
+TEST_CASE("json number: an integer outside its type is out_of_range") {
+  CHECK_EQ(to_integer<std::int64_t>("9223372036854775808").error(), error::out_of_range);
+  CHECK_EQ(to_integer<std::int64_t>("-9223372036854775809").error(), error::out_of_range);
+  CHECK_EQ(to_integer<std::uint64_t>("18446744073709551616").error(), error::out_of_range);
+  CHECK_EQ(to_integer<std::uint64_t>("99999999999999999999").error(), error::out_of_range);
+  CHECK_EQ(to_integer<std::int8_t>("128").error(), error::out_of_range);
+  CHECK_EQ(to_integer<std::int8_t>("-129").error(), error::out_of_range);
+  CHECK_EQ(to_integer<std::uint8_t>("256").error(), error::out_of_range);
+  CHECK_EQ(to_integer<unsigned>("-1").error(), error::out_of_range);
+  CHECK_EQ(to_integer<std::int64_t>("-123123123123123123123123123123").error(),
+           error::out_of_range); // JSONTestSuite i_number_too_big_neg_int
+}
+
+TEST_CASE("json number: a fraction or exponent is not_integer; bad grammar is invalid_number") {
+  CHECK_EQ(to_integer<int>("1.0").error(), error::not_integer);
+  CHECK_EQ(to_integer<int>("1e2").error(), error::not_integer);
+  CHECK_EQ(to_integer<int>("-0.5").error(), error::not_integer);
+  for (const char* bad : {"", "-", "01", "-01", "+1", "1.", ".5", "1e", "1e+", "0x10", "1 ", " 1",
+                          "1a", "Infinity", "NaN", "--1"}) {
+    CHECK_EQ(to_integer<int>(bad).error(), error::invalid_number);
+    CHECK_EQ(to_double(bad).error(), error::invalid_number);
+  }
+}
+
+TEST_CASE("json number: doubles at the boundaries read correctly rounded") {
+  CHECK(same_bits(read("0"), 0.0));
+  CHECK(same_bits(read("-0"), -0.0));
+  CHECK(same_bits(read("-0.0e-30"), -0.0));
+  CHECK(same_bits(read("0e99999999999"), 0.0));
+  CHECK(same_bits(read("1.5"), 1.5));
+  CHECK(same_bits(read("0.1"), 0.1));
+  CHECK(same_bits(read("1E22"), 1e22));
+  CHECK(same_bits(read("1e23"), 1e23));
+  CHECK(same_bits(read("4.9e-324"), 4.9e-324));
+  CHECK(same_bits(read("2.4703282292062327e-324"), 0.0)); // under half the least subnormal
+  CHECK(same_bits(read("2.4703282292062328e-324"), 4.9e-324));
+  CHECK(same_bits(read("2.2250738585072011e-308"), 2.2250738585072011e-308));
+  CHECK(same_bits(read("2.2250738585072012e-308"), 2.2250738585072012e-308));
+  CHECK(same_bits(read("1.7976931348623157e308"), std::numeric_limits<double>::max()));
+  CHECK(same_bits(read("1.7976931348623158e308"), std::numeric_limits<double>::max()));
+  CHECK(same_bits(read("123e-10000000"), 0.0));                   // i_number_real_underflow
+  CHECK(same_bits(read("123.456e-789"), 0.0));                    // i_number_double_huge_neg_exp
+  CHECK(same_bits(read("9007199254740993"), 9007199254740992.0)); // a tie goes to even
+  CHECK(same_bits(read("9007199254740995"), 9007199254740996.0));
+  CHECK(same_bits(read("9007199254740993.0000000000000000000000000000001"), 9007199254740994.0));
+  // A tie decided by a digit past the 800 the decimal keeps.
+  std::string tie = "9007199254740993.";
+  tie.append(900, '0');
+  CHECK(same_bits(read(tie), 9007199254740992.0));
+  tie += "1";
+  CHECK(same_bits(read(tie), 9007199254740994.0));
+}
+
+TEST_CASE("json number: a double past the largest finite is out_of_range") {
+  CHECK_EQ(to_double("1.7976931348623159e308").error(), error::out_of_range);
+  CHECK_EQ(to_double("1e309").error(), error::out_of_range);
+  CHECK_EQ(to_double("-1e+9999").error(), error::out_of_range);  // i_number_neg_int_huge_exp
+  CHECK_EQ(to_double("1.5e+9999").error(), error::out_of_range); // i_number_pos_double_huge_exp
+  CHECK_EQ(to_double("-123123e100000").error(), error::out_of_range); // i_number_real_neg_overflow
+  CHECK_EQ(to_double("0.4e0066999999999999999999999999999999999999999999999999999999999"
+                     "99999999999999999999999999999999999999999999999969999999006")
+               .error(),
+           error::out_of_range); // i_number_huge_exp
+}
+
+TEST_CASE("json number: doubles are written shortest, as std::to_chars writes them") {
+  CHECK_EQ(formatted(0.0), "0");
+  CHECK_EQ(formatted(-0.0), "-0");
+  CHECK_EQ(formatted(1.0), "1");
+  CHECK_EQ(formatted(100.0), "100");
+  CHECK_EQ(formatted(0.1), "0.1");
+  CHECK_EQ(formatted(-1.5), "-1.5");
+  CHECK_EQ(formatted(1e22), "1e+22");
+  CHECK_EQ(formatted(1e15), "1e+15");
+  CHECK_EQ(formatted(123456.0), "123456");
+  CHECK_EQ(formatted(0.001), "0.001");
+  CHECK_EQ(formatted(1e-5), "1e-05");
+  CHECK_EQ(formatted(5e-324), "5e-324");
+  CHECK_EQ(formatted(std::numeric_limits<double>::max()), "1.7976931348623157e+308");
+  CHECK_EQ(formatted(2.2250738585072014e-308), "2.2250738585072014e-308");
+  CHECK_EQ(formatted(9007199254740992.0), "9007199254740992");
+  // A whole number written in full has the value's own digits (as std::to_chars does).
+  CHECK_EQ(formatted(123456789012345680000.0), "123456789012345683968");
+  CHECK_EQ(formatted(1e21), "1e+21");
+  CHECK_EQ(formatted(-2.2250738585072014e-308).size(), max_double_chars);
+}
+
+TEST_CASE("json number: an even significand's shortest text may lie on its rounding boundary") {
+  // 1e23 is exactly halfway between two doubles; it reads as the even one, so that
+  // double's shortest text is "1e+23" only when the interval includes its ends.
+  CHECK_EQ(formatted(1e23), std::string("1e+23"));
+  CHECK_EQ(formatted(1e23), reference(1e23));
+  CHECK(same_bits(read("1e+23"), 1e23));
+}
+
+TEST_CASE(
+    "json number: powers of two, whose lower neighbour is half as far, are written shortest") {
+  int mismatches = 0;
+  for (int k = -1074; k <= 1023; ++k) {
+    for (const double v : {std::ldexp(1.0, k), std::nextafter(std::ldexp(1.0, k), 0.0)}) {
+      if (formatted(v) != reference(v) && ++mismatches <= 5)
+        CHECK_EQ(formatted(v), reference(v));
+      if (!same_bits(read(formatted(v)), v) && ++mismatches <= 5)
+        CHECK_EQ(formatted(v), std::string("(does not read back)"));
+    }
+  }
+  CHECK_EQ(mismatches, 0);
+}
+
+TEST_CASE("json number: random doubles are written as std::to_chars writes them and read back") {
+  splitmix rng{1};
+  int mismatches = 0;
+  int round_trip_failures = 0;
+  for (int i = 0; i < 200'000; ++i) {
+    std::uint64_t bits = rng.next();
+    if (i % 4 == 1)
+      bits &= 0x800fffffffffffffu; // subnormals
+    else if (i % 4 == 2)
+      bits = (bits & 0x800fffffffffffffu) |
+             (static_cast<std::uint64_t>(1023 + (i % 120) - 60) << 52); // near 1
+    const double v = std::bit_cast<double>(bits);
+    if (!(v - v == 0)) // NaN or infinity
+      continue;
+    const std::string text = formatted(v);
+    if (text != reference(v) && ++mismatches <= 5)
+      CHECK_EQ(text, reference(v));
+    if (!same_bits(read(text), v) && ++round_trip_failures <= 5)
+      CHECK_EQ(text, std::string("(does not read back)"));
+  }
+  CHECK_EQ(mismatches, 0);
+  CHECK_EQ(round_trip_failures, 0);
+}
+
+TEST_CASE("json number: random decimal texts read as strtod reads them") {
+  splitmix rng{2};
+  int mismatches = 0;
+  for (int i = 0; i < 200'000; ++i) {
+    // 1 to 40 digits, a point somewhere or none, an exponent from -350 to 350 or none.
+    std::string text;
+    if (rng.next() % 2 != 0)
+      text += '-';
+    const int digits = 1 + static_cast<int>(rng.next() % 40);
+    const int point = static_cast<int>(rng.next() % (digits + 1));
+    for (int d = 0; d < digits; ++d) {
+      if (d == point && d > 0)
+        text += '.';
+      const char c = static_cast<char>('0' + rng.next() % 10);
+      text += (d == 0 && digits > 1 && point != 1) ? static_cast<char>('1' + rng.next() % 9) : c;
+    }
+    if (rng.next() % 3 != 0)
+      text += "e" + std::to_string(static_cast<int>(rng.next() % 701) - 350);
+    const double expected = reference_read(text);
+    const auto got = to_double(text);
+    const bool ok = (expected - expected == 0) ? got.has_value() && same_bits(*got, expected)
+                                               : !got.has_value();
+    if (!ok && ++mismatches <= 5)
+      CHECK_EQ(text, std::string("(read differently)"));
+  }
+  CHECK_EQ(mismatches, 0);
+}
+
+TEST_CASE("json number: each error maps to one errc and describes itself") {
+  CHECK(to_errc(error::invalid_number) == vtr::errc::malformed);
+  CHECK(to_errc(error::out_of_range) == vtr::errc::out_of_range);
+  CHECK(to_errc(error::not_integer) == vtr::errc::out_of_range);
+  CHECK(to_errc(error::overflow) == vtr::errc::no_buffer_space);
+  CHECK(to_errc(error::not_finite) == vtr::errc::invalid_argument);
+  CHECK_EQ(std::string_view(domain_of(error::too_deep).name), "json");
+  for (int e = 1; e <= static_cast<int>(error::not_finite); ++e)
+    CHECK(std::string_view(describe(static_cast<error>(e))) != "unknown");
+  CHECK_EQ(std::string_view(describe(static_cast<error>(0))), "unknown");
+}
