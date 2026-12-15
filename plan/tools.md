@@ -773,3 +773,13 @@ spaces). Ticked items stay as the record.
       - `check.py gate NAME --only STEP`, to rerun only the steps that failed;
       - code, when multicore images use `log`: the drain's 50 ms `remote_poll` becomes a
         cross-core wake (decision 0093).
+- [ ] From the 12g display self-review (2026-12-15):
+      - `qemu_run.py --firmware` (choose the firmware build), `screen_text.py --crop`;
+      - `check.py list --tests DIR`, including the test names a `foreach` generates;
+      - `ci.sh` with no arguments prints its usage instead of starting a run;
+      - footprint-gate tests carry `build-target:` labels (with the 12g log entry's
+        compile-fail helper);
+      - code: `%.*s` precision in the hal console formatter; a small shared
+        framebuffer-view header so `uefi` stops depending on `text-grid` for two view
+        types (before a second framebuffer source exists); a test that
+        `screen_text.py`'s palette copy matches `pixel.hpp`'s table.
