@@ -1355,6 +1355,14 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
             short-name locals listed for `xhci.hpp` went unseen there and were pruned
             as fixed, though the code is unchanged). Fix the scope
             classifier and record what it then finds.
+      - [ ] Rerunning the moved mutation entries (`--match detail/`) found five not
+            killed, none caused by the move (code and tests unchanged; the survivors
+            were not rerun at the base): xhci #3 and
+            #15 are INVALID (their `to` leaves `iface` and `usable` unused, an error
+            under -Werror; checked against the base header), xhci #4 (SET_CONFIGURATION
+            marks every endpoint stale) and usb #33 (`bounced_`) survive, and lan95xx #3
+            survives as its `why` says but lacks `"expect": "survives"`. Fix the `to`s,
+            add the tests or the expectation.
       - [ ] The rest of the B14 list (`mdns/responder`, `http/pipeline`, the storage
             headers and the others in `tools/lint/ratchet.json`'s `header-bodies`) and
             `class stack` grouped by protocol.
