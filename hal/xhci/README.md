@@ -49,7 +49,11 @@ Footprint gate: `kernel_xhci_footprint`
 - `include/vtr/xhci/spec.hpp`: register offsets and bits, TRB types and fields,
   completion codes, slot and endpoint context fields, the event parser.
 - `include/vtr/xhci/xhci.hpp`: `host`, `port_view`, `limits`, `host_stats`,
-  `init_error`.
+  `init_error`, declared with their contracts.
+- `include/vtr/xhci/detail/xhci_impl.hpp`: the bodies of `host`'s bring-up, port, ring,
+  slot, command and TD functions.
+- `include/vtr/xhci/detail/xhci_events.hpp`: the bodies of the event ring's reader, the
+  event handlers and the teardown.
 - `tests/sim_xhci.hpp`: the register model over host memory with `usb::testing`
   functions on its ports and behind `hub_model`s, and `host_dma`, a coherent DMA domain
   that checks every controller access against live mappings.

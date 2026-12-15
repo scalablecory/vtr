@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `xhci.hpp` keeps the declarations and their contracts; the member functions' bodies
+  moved, unchanged, into `detail/xhci_impl.hpp` and `detail/xhci_events.hpp`, which it
+  includes. No change in behaviour or API.
 - DMA ordering through `hal/barrier` (decision 0095): the C++ fences (`dmb ish*` on
   AArch64) become outer-shareable `dma_wmb`/`dma_rmb`; the events read before ERDP and
   an IN buffer read before it is queued again are now ordered. The model checks a

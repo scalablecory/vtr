@@ -28,49 +28,49 @@
   "why": "uart: receive clears the status before the drain, so a later character is not stranded"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "if (r_.template read<gem_reg::rxstatus>().raw() & gem_bits::rxstatus_bna) {",
   "to": "if (false) {",
   "test": "cadence_gem_test",
   "why": "gem: refill restarts a receiver stopped on a full ring"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "if (r_.template read<gem_reg::rxstatus>().raw() & gem_bits::rxstatus_bna) {",
   "to": "if (true) {",
   "test": "cadence_gem_test",
   "why": "gem: the receiver is restarted only when it stopped, not on every post"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "r_.template write<gem_reg::rxstatus>(gem_bits::rxstatus_bna);\n        r_.template write<gem_reg::nwctrl>(nwctrl_);",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "r_.template write<gem_reg::rxstatus>(gem_bits::rxstatus_bna);\n      r_.template write<gem_reg::nwctrl>(nwctrl_);",
   "to": "r_.template write<gem_reg::rxstatus>(gem_bits::rxstatus_bna);",
   "test": "cadence_gem_test",
   "why": "gem: the restart rewrites the network control register with receive enabled"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "r_.template write<gem_reg::rxstatus>(gem_bits::rxstatus_bna);\n        r_.template write<gem_reg::nwctrl>(nwctrl_);",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "r_.template write<gem_reg::rxstatus>(gem_bits::rxstatus_bna);\n      r_.template write<gem_reg::nwctrl>(nwctrl_);",
   "to": "r_.template write<gem_reg::nwctrl>(nwctrl_);",
   "test": "cadence_gem_test",
   "why": "gem: the restart clears the buffer-not-available bit first"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "if (discarding_ || !sof || !eof) {",
   "to": "if (discarding_ || !(sof || true) || !eof) {",
   "test": "cadence_gem_test",
   "why": "gem: a write-back without start of frame is dropped"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "discarding_ = !eof;",
   "to": "discarding_ = false;",
   "test": "cadence_gem_test",
   "why": "gem: the continuations of a dropped multi-buffer frame are dropped too"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "if (len == 0 || len > filled.tailroom() || len > gem_rx_buffer_bytes) {",
   "to": "if (len == 0) {",
   "test": "cadence_gem_test",
@@ -84,135 +84,135 @@
   "why": "gem: a descriptor with no buffer posted is never read"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "if (!(w1 & gem_bits::tx_used))\n        break;",
-  "to": "if (false)\n        break;",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "if (!(w1 & gem_bits::tx_used))\n      break;",
+  "to": "if (false)\n      break;",
   "test": "cadence_gem_test",
   "why": "gem: a transmit buffer is reclaimed only once the device set its used bit"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "if (tx_in_flight() + 1 >= txn_) {",
   "to": "if (tx_in_flight() >= txn_) {",
   "test": "cadence_gem_test",
   "why": "gem: at most n - 1 frames in flight (one transmit descriptor stays used)"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "if (w1 & gem_bits::tx_errors)\n        ++stats_.tx_errors;",
-  "to": "if (false)\n        ++stats_.tx_errors;",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "if (w1 & gem_bits::tx_errors)\n      ++stats_.tx_errors;",
+  "to": "if (false)\n      ++stats_.tx_errors;",
   "test": "cadence_gem_test",
   "why": "gem: transmit error bits are counted"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "if (mapped->value % 8 != 0) {",
   "to": "if (false) {",
   "test": "cadence_gem_test",
   "why": "gem: a receive buffer the GEM cannot address is not posted"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "for (unsigned q = 1; q < gem_max_queues; ++q)\n      if (queues_ & (1u << q)) {\n        write_at(gem_reg::q_rxqbase",
-  "to": "for (unsigned q = 2; q < gem_max_queues; ++q)\n      if (queues_ & (1u << q)) {\n        write_at(gem_reg::q_rxqbase",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "for (unsigned q = 1; q < gem_max_queues; ++q)\n    if (queues_ & (1u << q)) {\n      write_at(gem_reg::q_rxqbase",
+  "to": "for (unsigned q = 2; q < gem_max_queues; ++q)\n    if (queues_ & (1u << q)) {\n      write_at(gem_reg::q_rxqbase",
   "test": "cadence_gem_test",
   "why": "gem: priority queue 1 is parked"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "r_.template write<gem_reg::spaddr1hi>(std::uint32_t{mac_.bytes[4]} |\n                                          (std::uint32_t{mac_.bytes[5]} << 8));",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "r_.template write<gem_reg::spaddr1hi>(std::uint32_t{mac_.bytes[4]} |\n                                        (std::uint32_t{mac_.bytes[5]} << 8));",
   "to": "(void)0;",
   "test": "cadence_gem_test",
   "why": "gem: the station address's high word is written (it makes the address active)"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "r_.template write<gem_reg::hashlo>(0xffffffffu);\n    r_.template write<gem_reg::hashhi>(0xffffffffu);",
-  "to": "r_.template write<gem_reg::hashlo>(0u);\n    r_.template write<gem_reg::hashhi>(0u);",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "r_.template write<gem_reg::hashlo>(0xffffffffu);\n  r_.template write<gem_reg::hashhi>(0xffffffffu);",
+  "to": "r_.template write<gem_reg::hashlo>(0u);\n  r_.template write<gem_reg::hashhi>(0u);",
   "test": "cadence_gem_test",
   "why": "gem: every multicast hash bucket is open"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "else if (s.mbps == 100)\n      v |= gem_bits::nwcfg_speed100;",
-  "to": "else if (false)\n      v |= gem_bits::nwcfg_speed100;",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "else if (s.mbps == 100)\n    v |= gem_bits::nwcfg_speed100;",
+  "to": "else if (false)\n    v |= gem_bits::nwcfg_speed100;",
   "test": "cadence_gem_test",
   "why": "gem: set_link sets 100 Mb/s"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "if (v != 0)\n      ++stats_.interrupts;",
-  "to": "if (false)\n      ++stats_.interrupts;",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "if (v != 0)\n    ++stats_.interrupts;",
+  "to": "if (false)\n    ++stats_.interrupts;",
   "test": "cadence_gem_test",
   "why": "gem: acknowledge counts interrupts"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "stats_.tx_stop_timeouts += stopped ? 0 : 1;",
   "to": "stats_.tx_stop_timeouts += 0;",
   "test": "cadence_gem_test",
   "why": "gem: a transmitter that never stops is counted"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "} else if (len > fresh.tailroom()) {",
   "to": "} else if (true) {",
   "test": "cadence_gem_test",
   "why": "gem: a frame that fits a caller's small lease is copied into it"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "refill(); // before the receiver is on: the buffers the domain refuses wait as spares",
   "to": "// refill skipped",
   "test": "cadence_gem_test",
   "why": "gem: init fills the receive ring"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "if (!(st & gem_bits::txstatus_go)) {",
   "to": "if (false) {",
   "test": "cadence_gem_test",
   "why": "gem: a lost transmit start is written again"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "if (!(st & gem_bits::txstatus_go)) {",
   "to": "if (true) {",
   "test": "cadence_gem_test",
   "why": "gem: no start is written while the transmitter is busy"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "if (st & gem_bits::txstatus_errors) {",
   "to": "if (false) {",
   "test": "cadence_gem_test",
   "why": "gem: a transmit error resets the transmit ring"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "if (v != 0 && isr_write_clear_)",
   "to": "if (false)",
   "test": "cadence_gem_test",
   "why": "gem: acknowledge writes a clear-on-write status back"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "(void)r_.template read<gem_reg::isr>();\n    if (isr_write_clear_)",
-  "to": "(void)r_.template read<gem_reg::isr>();\n    if (false)",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "(void)r_.template read<gem_reg::isr>();\n  if (isr_write_clear_)",
+  "to": "(void)r_.template read<gem_reg::isr>();\n  if (false)",
   "test": "cadence_gem_test",
   "why": "gem: quiesce writes a clear-on-write status back"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "isr_write_clear_ = !(dcfg1 & gem_bits::dcfg1_irq_read_clear);",
   "to": "isr_write_clear_ = true;",
   "test": "cadence_gem_test",
   "why": "gem: a read-clear status is not written back"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "cfg.pclk_hz != 0\n            ? static_cast",
-  "to": "false\n            ? static_cast",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "cfg.pclk_hz != 0\n          ? static_cast",
+  "to": "false\n          ? static_cast",
   "test": "cadence_gem_test",
   "why": "gem: init sets the MDC divider from the pclk given"
  },
@@ -245,42 +245,42 @@
   "why": "gem: init enables the transmit-complete interrupt"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "if (v & gem_bits::isr_rx_overrun)",
   "to": "if (false)",
   "test": "cadence_gem_test",
   "why": "gem: receive overruns are counted"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
   "from": "if (v & gem_bits::isr_resp_not_ok)",
   "to": "if (false)",
   "test": "cadence_gem_test",
   "why": "gem: bus errors are counted"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "l.clear();\n      const auto mapped = dma_->map(l, machine::dma_direction::from_device);",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "l.clear();\n    const auto mapped = dma_->map(l, machine::dma_direction::from_device);",
   "to": "const auto mapped = dma_->map(l, machine::dma_direction::from_device);",
   "test": "cadence_gem_test",
   "why": "gem: a caller's lease with headroom is posted from its start"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "r_.template write<gem_reg::phymntnc>(v);\n    if (!idle())\n      return std::unexpected(phy::mdio_error::timeout);",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "r_.template write<gem_reg::phymntnc>(v);\n  if (!idle())\n    return std::unexpected(phy::mdio_error::timeout);",
   "to": "r_.template write<gem_reg::phymntnc>(v);",
   "test": "cadence_gem_test",
   "why": "gem: MDIO data is read only after the frame ends"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "    barrier::dma_wmb(); // the address before ownership\n    detail::store32(d + 4, static_cast<std::uint32_t>(l.size()) | gem_bits::tx_last |\n                               (s + 1 == txn_ ? gem_bits::tx_wrap : 0));\n    tx_lease_[s] = std::move(l);\n    tx_tail_ = next(s, txn_);\n    barrier::dma_wmb(); // the descriptor before the start\n",
-  "to": "    detail::store32(d + 4, static_cast<std::uint32_t>(l.size()) | gem_bits::tx_last |\n                               (s + 1 == txn_ ? gem_bits::tx_wrap : 0));\n    tx_lease_[s] = std::move(l);\n    tx_tail_ = next(s, txn_);\n",
+  "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
+  "from": "  barrier::dma_wmb(); // the address before ownership\n  detail::store32(d + 4, static_cast<std::uint32_t>(l.size()) | gem_bits::tx_last |\n                             (s + 1 == txn_ ? gem_bits::tx_wrap : 0));\n  tx_lease_[s] = std::move(l);\n  tx_tail_ = next(s, txn_);\n  barrier::dma_wmb(); // the descriptor before the start\n",
+  "to": "  detail::store32(d + 4, static_cast<std::uint32_t>(l.size()) | gem_bits::tx_last |\n                             (s + 1 == txn_ ? gem_bits::tx_wrap : 0));\n  tx_lease_[s] = std::move(l);\n  tx_tail_ = next(s, txn_);\n",
   "test": "cadence_gem_test",
   "why": "transmit descriptor ordered before ownership and start"
  },
- {"file": "hal/cadence/include/vtr/cadence/gem.hpp", "from": "    if (!wait_tx_stopped()) {\n      failed_ = true;", "to": "    if (!wait_tx_stopped()) {\n      (void)0;", "test": "cadence_gem_test", "filter": "a transmitter that does not stop after an error fails the device until init", "why": "a transmitter that does not stop fails the device: io_failure"},
+ {"file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp", "from": "  if (!wait_tx_stopped()) {\n    failed_ = true;", "to": "  if (!wait_tx_stopped()) {\n    (void)0;", "test": "cadence_gem_test", "filter": "a transmitter that does not stop after an error fails the device until init", "why": "a transmitter that does not stop fails the device: io_failure"},
  {"file": "hal/cadence/include/vtr/cadence/gem.hpp", "from": "    return failed_ ? io::error::io_failure : io::error::closed;", "to": "    return io::error::closed;", "test": "cadence_gem_test", "filter": "contract: a transmitter that does not stop fails receive and transmit", "why": "a failed device's operations carry io_failure, not closed"},
- {"file": "hal/cadence/include/vtr/cadence/gem.hpp", "from": "    failed_ = false;", "to": "    (void)0;", "test": "cadence_gem_test", "filter": "a transmitter that does not stop after an error fails the device until init", "why": "init clears the failure"},
- {"file": "hal/cadence/include/vtr/cadence/gem.hpp", "from": "    if (!io::frame_fits(capabilities().mtu, l.bytes()))", "to": "    if (l.size() == 0 || l.size() > capabilities().mtu + 14u)", "test": "cadence_gem_test", "filter": "contract: an 802.1Q-tagged frame of the MTU is sent whole", "why": "an 802.1Q-tagged frame of the MTU is sent (frame_fits)"}
+ {"file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp", "from": "  failed_ = false;", "to": "  (void)0;", "test": "cadence_gem_test", "filter": "a transmitter that does not stop after an error fails the device until init", "why": "init clears the failure"},
+ {"file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp", "from": "  if (!io::frame_fits(capabilities().mtu, l.bytes()))", "to": "  if (l.size() == 0 || l.size() > capabilities().mtu + 14u)", "test": "cadence_gem_test", "filter": "contract: an 802.1Q-tagged frame of the MTU is sent whole", "why": "an 802.1Q-tagged frame of the MTU is sent (frame_fits)"}
 ]

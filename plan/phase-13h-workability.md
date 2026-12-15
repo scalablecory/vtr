@@ -1397,6 +1397,26 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
 - [ ] D3: `fat` and `exfat`: a shared `sector_cache` and value types; both headers split.
 - [ ] D7: header splits by the header rule (`xhci`, `mdns/responder`, `http/pipeline`,
       `virtio/net`, then the B14 list); `class stack` grouped by protocol.
+      - [x] The drivers: `hal/xhci`'s `xhci.hpp` (1,727 lines to 513, its bodies in
+            `detail/xhci_impl.hpp` and `detail/xhci_events.hpp`), `hal/virtio`'s
+            `net.hpp` and `blk.hpp`, `hal/cadence`'s `gem.hpp`, `hal/lan95xx`'s
+            `lan95xx.hpp`, `hal/dwc2`'s `dwc2.hpp`, and `libraries/platform/usb`'s
+            `cdc_ecm.hpp` and `testing/sim_host.hpp`, each a pure move into `detail/`:
+            their `header-bodies` entries and the two size exceptions are gone, the
+            short-name and history findings moved with the bodies, and the mutation
+            entries point at the detail files. Out-of-line template members carry no
+            `inline`, and the two non-template `either_cancel` constructors stay in their
+            class; every image's `.text` total is then identical to the base's on
+            kvm-x86_64, qemu-aarch64-kernel and qemu-aarch64 (with `inline`, kvm-x86_64's
+            virtio images grew by 240 to 1,280 bytes). Compared by section totals, not
+            per symbol.
+      - [ ] Rerunning the drivers' moved mutation entries (`--match detail/`) found five
+            not killed, none caused by the move (code and tests unchanged; the survivors
+            were not rerun at the base): xhci #3 and #15 are INVALID (their `to` leaves
+            `iface` and `usable` unused, an error under -Werror; checked against the base
+            header), xhci #4 (SET_CONFIGURATION marks every endpoint stale) and usb #33
+            (`bounced_`) survive, and lan95xx #3 survives as its `why` says but lacks
+            `"expect": "survives"`. Fix the `to`s, add the tests or the expectation.
       - [x] The storage headers on the `header-bodies` ratchet, each a pure move into
             `detail/`: `partition.hpp`, `sd/card.hpp`, `sd/testing/sim_card.hpp`,
             `sdhci.hpp`, `nvme.hpp`, `fat/check.hpp`, `fat/fat.hpp` (three detail files)
@@ -1407,9 +1427,9 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
             `sd_test` and `sdhci_test` objects are about 1.1 KB larger (no GCC image
             includes those headers). Every changed component's tests pass on linux-gcc
             and linux-clang.
-      - [ ] The other 32 headers on the `header-bodies` ratchet (`source_lint.py`),
-            `hal/virtio/include/vtr/virtio/blk.hpp` among them: it waits for hal/virtio to be free of
-            other work.
+      - [ ] The other 30 headers on the `header-bodies` ratchet (`source_lint.py`; six of
+            them recorded by the size_check scanner fix below), `mdns/responder` and
+            `http/pipeline` among them, and `class stack` grouped by protocol.
       - [x] The header rule says how a split is checked: no `inline` on template
             definitions in `detail/`, and the clang images that include the header are
             compared per symbol with main's (`.claude/rules/headers.md`, "What goes
@@ -1434,7 +1454,13 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
       - [x] `tools/size/size_check.py` reads a `template <class V>` head before an
             out-of-line definition as a class scope and does not measure the functions
             under it; `fat/detail/check_impl.hpp` writes `typename V` to get around it. A
-            scanner fix changed results tree-wide, so it needs its own item. Done: the
+            scanner fix changed results tree-wide, so it needs its own item. A member
+            template's head (`template <class F> void doom(...)`) or a class template's
+            `class L` parameter does the same: in `xhci/detail/xhci_impl.hpp` and
+            `xhci_events.hpp` the size and short-name checks see almost none of the
+            bodies (12 of the 13 short-name locals listed for `xhci.hpp` went unseen there
+            and were pruned as fixed, though the code is unchanged). Fix the scope
+            classifier and record what it then finds. Done: the
             class-key test skips `template <...>` lists (nested ones whole), and
             `check_impl.hpp` says `class V` again. The scanner now finds 531 more
             function bodies, all member or out-of-line templates; what they hold was

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `gem.hpp` keeps the declarations and their contracts; the member functions' bodies
+  moved, unchanged, into `detail/gem_impl.hpp`, which it includes. No change in
+  behaviour or API.
 - 13j E8 Packet devices (decision 0096): `gem_device` throws its failures
   (`io::packet_failures`): after `shutdown()` `state_conflict` (`closed`), a refused frame
   `invalid_argument` (was `message_too_long`); a transmitter that does not stop after a
