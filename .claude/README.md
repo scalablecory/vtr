@@ -39,9 +39,9 @@ order in `CLAUDE.md` ("When documents disagree") decides.
   Advice that a tool reports without failing (a warning) says so.
 
 Where each check runs: hooks on every Bash call (`.claude/settings.json`);
-`tools/check.py lint` per changed file; `tools/check.py gate NAME` per component (lint,
-deps, which stops it on failure, then tests on three presets, the link probe, standalone,
-release); `tools/ci.sh deps`,
+`tools/check.py lint` per changed file; `tools/check.py gate NAME[,NAME...]` per
+component (lint, deps, which stops it on failure, then tests on three presets, the link
+probe, standalone, release; lint, deps and the probe once for several); `tools/ci.sh deps`,
 `compliance`, `release`, `standalone`, `format` and `tidy` over the tree (the outer and
 last-line tiers).
 

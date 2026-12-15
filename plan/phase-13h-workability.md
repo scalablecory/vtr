@@ -1128,7 +1128,7 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               uses `--exact`.
               - [ ] `source_lint.py --prune` is tree-wide still; a `--paths` for it is
                     open.
-  - [ ] From the 13h driver-splits self-review (2026-12-14), more split tooling (two
+  - [x] From the 13h driver-splits self-review (2026-12-14), more split tooling (two
         workers asked; before the remaining headers):
         - [x] tools/lint/split_header.py: moves a header's out-of-line bodies to
               `detail/<file>_impl.hpp` without `inline` on templates, then calls
@@ -1157,7 +1157,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               `tools/tests/footprint_mutations.json`).
               - [ ] Not yet run against a real build (this worker built no C++): its first
                     use is the next header split.
-        - `check.py gate A,B,C`, several components in one call.
+        - [x] `check.py gate A,B,C`, several components in one call. Lint, `ci.sh deps`
+              and the freestanding link probe run once; each component's tests, release
+              and standalone steps run for each, with a verdict line per component
+              (`tools/tests/test_check_targets.py`, `GateSeveral`; mutations in
+              `tools/tests/check_mutations.json`). Not yet run on real components (no
+              build here).
   - [ ] From the 13h tools-batch-4 self-review (2026-12-14):
         - a duplicate-aware ratchet diff (tools/lint/ratchet_diff.py; a set difference
           once dropped a repeated item), and `source_lint.py --record FILE...` to put

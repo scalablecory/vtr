@@ -150,5 +150,74 @@ class GateRunsDepsFirst(unittest.TestCase):
         self.assertEqual(result, 1)  # the preset could not be configured here
 
 
+class GateSeveral(unittest.TestCase):
+    """`check.py gate A,B`: lint, deps and the freestanding link probe once, each
+    component's own steps for each, and a verdict per component."""
+
+    DIRS = {'core': 'libraries/core/core', 'tcp': 'libraries/net/tcp', 'm1': 'platforms/m1'}
+
+    def run_gate(self, names, verdicts=None):
+        args = argparse.Namespace(component=names, presets='linux-gcc', base='main',
+                                  no_fix=True)
+        labels = []
+
+        def script(label, cmd, timeout=3600):
+            labels.append(label)
+            return True
+        patches = [patch.object(check, 'cmd_lint', return_value=0),
+                   patch.object(check, 'component_dir', side_effect=self.DIRS.get),
+                   patch.object(check, 'gate_script', side_effect=script),
+                   patch.object(check, 'ensure_configured', return_value=True),
+                   patch.object(check, 'hosted_components', return_value=set()),
+                   patch.object(check, 'drop_foreign_cache'),
+                   patch.object(check, 'run', return_value=(0, '', 0.0)),
+                   patch.object(check, 'component_tests', return_value=([], True)),
+                   patch.object(check, 'build', return_value=True)]
+        if verdicts is not None:
+            patches.append(patch.object(check, 'gate_component',
+                                        side_effect=lambda n, d, p: verdicts[n]))
+        out = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            mocks = [stack.enter_context(p) for p in patches]
+            stack.enter_context(contextlib.redirect_stdout(out))
+            result = check.cmd_gate(args)
+        return result, labels, mocks[0], mocks[8], out.getvalue()
+
+    def test_shared_steps_run_once_and_each_component_has_its_own(self):
+        result, labels, lint, build, out = self.run_gate('core,tcp,m1')
+        lint.assert_called_once()
+        self.assertEqual(labels.count('deps'), 1)
+        self.assertEqual([l for l in labels if l.startswith('release')],
+                         ['release core', 'release tcp', 'release m1'])
+        self.assertIn('standalone configure tcp', labels)
+        probes = [c for c in build.call_args_list if c.args[1] == ['freestanding_link_probe']]
+        self.assertEqual(len(probes), 5)  # one per freestanding preset, not per component
+        self.assertIn('no ctest tests built under vtr/tcp', out)
+
+    def test_a_verdict_per_component_and_one_failure_fails_all(self):
+        result, _, _, _, out = self.run_gate('core,tcp', {'core': True, 'tcp': False})
+        self.assertEqual(result, 1)
+        self.assertIn('gate core: its steps passed', out)
+        self.assertIn('gate tcp: FAILED', out)
+        self.assertTrue(out.rstrip().endswith('gate core,tcp: FAILED'))
+        result, _, _, _, out = self.run_gate('core,tcp', {'core': True, 'tcp': True})
+        self.assertEqual(result, 0, out)
+        self.assertIn('gate core,tcp: all steps passed', out)
+
+    def test_an_unknown_component_stops_before_anything_runs(self):
+        result, labels, lint, _, out = self.run_gate('core,nosuch')
+        self.assertEqual(result, 1)
+        self.assertIn("no component 'nosuch'", out)
+        lint.assert_not_called()
+        self.assertEqual(labels, [])
+
+    def test_no_probe_without_a_portable_component(self):
+        result, _, _, build, out = self.run_gate('m1', {'m1': True})
+        self.assertEqual(result, 0, out)
+        self.assertFalse([c for c in build.call_args_list
+                          if c.args[1] == ['freestanding_link_probe']])
+        self.assertIn('[skip] freestanding link probe', out)
+
+
 if __name__ == '__main__':
     unittest.main()
