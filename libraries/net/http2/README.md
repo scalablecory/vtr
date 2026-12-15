@@ -24,10 +24,12 @@ parser (the footprint gates below).
 - `vtr/http2/priority.hpp`: `parse_priority` reads urgency and incremental from a
   Structured Fields Dictionary (RFC 8941), for the Priority field and PRIORITY_UPDATE.
 - `vtr/http2/connection.hpp` (`src/connection.cpp`: construction, stream table, errors;
-  `src/connection_receive.cpp`: framing and frames; `src/connection_headers.cpp`: field
-  blocks and their checks; `src/connection_send.cpp`: output): the sans-I/O connection for
-  either role over `connection_storage<MaxStreams, DecoderTable, EncoderTable, MaxBlock, MaxList,
-  MaxFields>`. `receive()` consumes whole frames and returns at most one event (headers,
+  `src/connection_receive.cpp`: framing and frames; `src/connection_pieces.cpp`: frames
+  longer than the input; `src/connection_headers.cpp`: field blocks and their checks;
+  `src/connection_send.cpp`: output): the sans-I/O connection for either role over
+  `connection_storage<MaxStreams, DecoderTable, EncoderTable, MaxBlock, MaxList,
+  MaxFields>`. `receive()` consumes whole frames, or a frame longer than a full input in
+  pieces (`in_full`), and returns at most one event (headers,
   data, reset, stream error, GOAWAY, connection error); `write_control()` writes what the
   protocol owes (SETTINGS and their acknowledgements, PING answers, WINDOW_UPDATE,
   RST_STREAM, GOAWAY); `write_headers`, `write_request` and `write_data` write a stream's
@@ -96,6 +98,8 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
 - `src/connection.cpp`: construction, the stream table and errors.
 - `src/connection_receive.cpp`: input: the preface, framing and every frame type but the
   field blocks.
+- `src/connection_pieces.cpp`: a frame longer than a full input, taken in pieces
+  (`receive`'s `in_full`).
 - `src/connection_headers.cpp`: HEADERS and CONTINUATION, decoding and the request,
   response and trailer checks.
 - `src/connection_send.cpp`: output: owed control frames, field blocks, DATA within the
@@ -116,15 +120,23 @@ once the response's HEADERS are written, unless the handler took it
 list is counted with 32 octets per field, an entry's size).
 The client copies each response's fields and trailers into the caller's arena
 (`client_response::arena`); one too full fails the response as `too_large` and resets
-the stream, never truncating. The server takes two
-`conn_pool` buffers per connection (input and output; each must hold a frame of
-SETTINGS_MAX_FRAME_SIZE and its header, else the connection is closed and counted in
-`no_buffer`). A dry pool is back-pressure: the connection waits for a pair, holding
-neither, trying every `accept_backoff` (counted in `buffer_waits`) until `idle_timeout`
-or the server stops, then closes, counted in `no_buffer`. It takes one more per request with a body, for the body, until its handler returns (at most
+the stream, never truncating. The server takes its buffers from `conn_pool`, which it
+may share with HTTP/1.1: an input buffer for the connection's life, an output buffer
+while it has something to write (given back before a read that finds nothing to send),
+and one per request with a body, for the body, until its handler returns (at most
 `max_request_buffers` per connection, 4 by default; more are refused with REFUSED_STREAM
-and counted in `refused_no_buffer`), and one `resp_pool` buffer per response until its
-last DATA frame is written. A handler's `forward()`ed body is sent from the retained
+and counted in `refused_no_buffer`); the most one connection held is
+`server_stats::buffers_peak`. A buffer need not hold a frame: the input takes
+`connection::min_full_input` octets (64), the output `response_room` plus 64, and a frame
+longer than the input buffer is taken in pieces (`connection::receive`'s `in_full`);
+one too small closes the connection, counted in `no_buffer`. A dry pool is
+back-pressure, every wait paused by `accept_backoff` and counted in `buffer_waits`: a new
+connection waits for its pair, holding neither, until `idle_timeout` or the server stops,
+then closes (`no_buffer`); a request waits for its output buffer until `read_timeout`,
+then the connection closes (`no_buffer`), and for its body's until `read_timeout`, then
+the stream is refused with REFUSED_STREAM (`refused_no_buffer`). Nothing more is read
+from the connection while it waits. It takes one `resp_pool` buffer per response until
+its last DATA frame is written. A handler's `forward()`ed body is sent from the retained
 buffer and released after. Every read and write has a deadline (`read_timeout` while
 streams are open, `idle_timeout` otherwise, `write_timeout`), always armed (decision
 0093), except that a read has no deadline while an awaited handler runs (the peer is
@@ -218,9 +230,12 @@ Every limit is a template argument or a config value; the defaults:
   streams setting, past `read_timeout`, stopped by a reset, a close and the server's
   stop, a reset stream's slot refusing the next), both kinds' failure boundary, and
   a handler's `always_fields` on handler, error and limit answers.
-- `http2_pool_test`: a dry connection pool is back-pressure: a connection waits for its
-  pair holding neither, is served when buffers come back, and closes after
-  `idle_timeout` without spinning.
+- `http2_pieces_test`: frames longer than a full input (`receive`'s `in_full`), each type
+  taken in pieces with a whole frame's checks.
+- `http2_pool_test`: connection buffers smaller than a frame; what an idle and a busy
+  connection hold; a dry pool is back-pressure: a connection waits for its pair holding
+  neither, a request for its output and body buffers, each served when buffers come back,
+  else closed or refused after its timeout without spinning.
 - `http2_interop`: h2spec 2.6.0 (pinned by SHA-256, decision 0048) against `http2_hello`
   on io_uring sockets, 146 tests, 146 passed; curl 8.5.0 with nghttp2 1.59.0
   (`--http2-prior-knowledge`: GET, a body, three requests on one connection, a 413). Each

@@ -3,7 +3,8 @@ project(vtr-http2 VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME http2 KIND portable DEPS http SOURCES src/hpack.cpp src/connection.cpp
-  src/connection_receive.cpp src/connection_headers.cpp src/connection_send.cpp)
+  src/connection_receive.cpp src/connection_pieces.cpp src/connection_headers.cpp
+  src/connection_send.cpp)
 vtr_test(NAME http2_hpack_test SOURCES tests/http2_hpack_test.cpp DEPS http2)
 if(TARGET http2_hpack_test)
   # The whole hpack-test-case corpus when it is installed (decision 0048), else the
@@ -17,6 +18,7 @@ if(TARGET http2_hpack_test)
   set_tests_properties(http2_hpack_test PROPERTIES TIMEOUT 600)
 endif()
 vtr_test(NAME http2_connection_test SOURCES tests/http2_connection_test.cpp DEPS http2)
+vtr_test(NAME http2_pieces_test SOURCES tests/http2_pieces_test.cpp DEPS http2)
 vtr_test(NAME http2_priority_test SOURCES tests/http2_priority_test.cpp DEPS http2)
 vtr_test(NAME http2_adapter_test SOURCES tests/http2_adapter_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_awaited_test SOURCES tests/http2_awaited_test.cpp DEPS http2 executor simulation)

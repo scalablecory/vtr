@@ -139,8 +139,10 @@ MDNS_LOG_LINES = [r' I mdns vtr\.local probing$', r' I mdns vtr\.local announcin
 IPV6_LOG_LINES = [r' I net  IPv6 address fe80::[0-9a-f:]+$',
                   r' I net  IPv6 address fd00:76:74:0:[0-9a-f:]+$',
                   r' I dhcp DHCPv6 DNS server fd00:76:74::1$']
-# With --https, a handshake for each version curl and Python asked for.
-HTTPS_LOG_LINES = [r' I tls  handshake, ALPN h2$', r' I tls  handshake, ALPN http/1\.1$']
+# With --https, a handshake for each version curl and Python asked for, and curl's HTTP/2
+# requests named as such.
+HTTPS_LOG_LINES = [r' I tls  handshake, ALPN h2$', r' I tls  handshake, ALPN http/1\.1$',
+                   r' I http GET /items/1 HTTP/2 200 ', r' N http GET /items/9 HTTP/2 404 ']
 # The clock starts at the firmware's RTC (UTC, QEMU's default), which counts whole seconds:
 # NTP's first adjustment is that truncation, a step under 3 s, or a slew when it is under
 # the step threshold (128 ms; the slew's line is debug, below the log's level).

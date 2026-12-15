@@ -8,12 +8,20 @@ namespace vtr::http2 {
 
 // --- input ------------------------------------------------------------------------------
 
-receive_result connection::receive(std::span<const std::byte> in) noexcept {
+receive_result connection::receive(std::span<const std::byte> in, bool in_full) noexcept {
   receive_result r;
   for (;;) {
     if (failed_)
       return r;
     const std::span<const std::byte> rest = in.subspan(r.consumed);
+    if (piece_.kind != piece_kind::none) { // the rest of a frame taken in pieces
+      std::size_t taken = 0;
+      r.ev = take_piece(rest, taken);
+      r.consumed += taken;
+      if (r.ev.kind != event_kind::none || taken == 0)
+        return r;
+      continue;
+    }
     if (!preface_done_) {
       const std::size_t k = std::min(rest.size(), client_preface.size());
       for (std::size_t i = 0; i < k; ++i)
@@ -34,8 +42,18 @@ receive_result connection::receive(std::span<const std::byte> in) noexcept {
       r.ev = fail(error_code::frame_size_error);
       return r;
     }
-    if (rest.size() < frame_header_size + h.length)
-      return r;
+    if (rest.size() < frame_header_size + h.length) {
+      // In pieces only from a caller that can hold no more, with its fixed part in `rest`.
+      if (!in_full || rest.size() < min_full_input)
+        return r;
+      ++stats_->frames_received;
+      std::size_t taken = 0;
+      r.ev = start_piece(h, rest.subspan(frame_header_size), taken);
+      r.consumed += frame_header_size + taken;
+      if (r.ev.kind != event_kind::none)
+        return r;
+      continue; // its payload so far
+    }
     r.consumed += frame_header_size + h.length;
     ++stats_->frames_received;
     r.ev = on_frame(h, rest.subspan(frame_header_size, h.length));
@@ -44,12 +62,16 @@ receive_result connection::receive(std::span<const std::byte> in) noexcept {
   }
 }
 
-event connection::on_frame(const frame_header& h, std::span<const std::byte> p) noexcept {
+bool connection::out_of_order(const frame_header& h) const noexcept {
   // The peer's preface ends with a SETTINGS frame (3.4).
   if (!settings_received_ && (h.type != frame_type::settings || (h.flags & flags::ack)))
-    return fail(error_code::protocol_error);
+    return true;
   // A field block is contiguous: only its CONTINUATION frames may follow (6.10).
-  if (in_block_ && h.type != frame_type::continuation)
+  return in_block_ && h.type != frame_type::continuation;
+}
+
+event connection::on_frame(const frame_header& h, std::span<const std::byte> p) noexcept {
+  if (out_of_order(h))
     return fail(error_code::protocol_error);
   switch (h.type) {
   case frame_type::data:
@@ -83,24 +105,37 @@ event connection::on_frame(const frame_header& h, std::span<const std::byte> p) 
 }
 
 event connection::on_data(const frame_header& h, std::span<const std::byte> p) noexcept {
+  std::span<const std::byte> data = p;
+  if (h.stream != 0 && (h.flags & flags::padded) && !p.empty()) {
+    const auto pad = static_cast<std::uint8_t>(p[0]);
+    if (pad < p.size())
+      data = p.subspan(1, p.size() - 1 - pad);
+  }
+  stream_slot* s = nullptr;
+  bool deliver = false;
+  if (event e = start_data(h, data.size(), s, deliver); !deliver)
+    return e;
+  return data_event(s, h.stream, data, (h.flags & flags::end_stream) != 0);
+}
+
+event connection::start_data(const frame_header& h, std::size_t data_size, stream_slot*& to,
+                             bool& deliver) noexcept {
+  deliver = false;
   if (h.stream == 0)
     return fail(error_code::protocol_error);
-  std::span<const std::byte> data = p;
   if (h.flags & flags::padded) {
-    if (p.empty())
+    if (h.length == 0)
       return fail(error_code::frame_size_error);
-    const auto pad = static_cast<std::uint8_t>(p[0]);
-    if (pad >= p.size())
-      return fail(error_code::protocol_error); // 6.1
-    data = p.subspan(1, p.size() - 1 - pad);
+    if (data_size + 1 > h.length)
+      return fail(error_code::protocol_error); // 6.1: padding as long as the payload
   }
   // The whole payload counts against the connection window, whatever the stream (6.9).
   if (h.length > conn_recv_)
     return fail(error_code::flow_control_error);
   conn_recv_ -= h.length;
-  const std::uint32_t overhead = h.length - static_cast<std::uint32_t>(data.size());
-  stream_slot* s = slot(h.stream);
-  if (!s || s->state == stream_state::idle_prioritized) {
+  const std::uint32_t overhead = h.length - static_cast<std::uint32_t>(data_size);
+  stream_slot* target = slot(h.stream);
+  if (!target || target->state == stream_state::idle_prioritized) {
     conn_unacked_ += h.length; // nobody consumes it: return it at once
     if (idle(h.stream))
       return fail(error_code::protocol_error); // 5.1: DATA on an idle stream
@@ -110,43 +145,51 @@ event connection::on_data(const frame_header& h, std::span<const std::byte> p) n
     }
     return fail(error_code::stream_closed);
   }
-  if (s->state == stream_state::half_closed_remote) {
+  if (target->state == stream_state::half_closed_remote) {
     conn_unacked_ += h.length;
     return stream_fail(h.stream, error_code::stream_closed); // 5.1
   }
-  if (!s->headers_received) { // DATA before the (final) field section: malformed
+  if (!target->headers_received) { // DATA before the (final) field section: malformed
     conn_unacked_ += h.length;
     return stream_fail(h.stream, error_code::protocol_error);
   }
-  if (h.length > s->recv_window) {
+  if (h.length > target->recv_window) {
     conn_unacked_ += h.length;
     return stream_fail(h.stream, error_code::flow_control_error);
   }
-  s->recv_window -= h.length;
-  s->recv_unacked += overhead; // padding is returned at once
+  target->recv_window -= h.length;
+  target->recv_unacked += overhead; // padding is returned at once
   conn_unacked_ += overhead;
-  s->data_received += data.size();
+  target->data_received += data_size;
   const bool end = (h.flags & flags::end_stream) != 0;
-  if (s->has_content_length && !s->head_request &&
-      (s->data_received > s->content_length || (end && s->data_received != s->content_length))) {
-    conn_unacked_ += static_cast<std::uint32_t>(data.size());
+  if (target->has_content_length && !target->head_request &&
+      (target->data_received > target->content_length ||
+       (end && target->data_received != target->content_length))) {
+    conn_unacked_ += static_cast<std::uint32_t>(data_size);
     return stream_fail(h.stream, error_code::protocol_error); // 8.1.1
   }
-  if (!data.empty() || end)
+  if (data_size != 0 || end)
     progress();
   else if (!spend_control())
     return fail(error_code::enhance_your_calm); // empty DATA frames without END_STREAM
-  if (overhead && s->recv_unacked >= local_initial_window_ / 2)
+  if (overhead && target->recv_unacked >= local_initial_window_ / 2)
     windows_owed_ = true;
-  event ev;
-  ev.kind = event_kind::data;
-  ev.stream = h.stream;
-  ev.end_stream = end;
-  ev.data = data;
-  if (end)
-    end_remote(*s);
+  to = target;
+  deliver = true;
+  return {};
+}
+
+event connection::data_event(stream_slot* to, std::uint32_t id, std::span<const std::byte> data,
+                             bool end) noexcept {
+  if (end && to != nullptr)
+    end_remote(*to);
   if (data.empty() && !end)
     return {};
+  event ev;
+  ev.kind = event_kind::data;
+  ev.stream = id;
+  ev.end_stream = end;
+  ev.data = data;
   return ev;
 }
 
@@ -203,10 +246,19 @@ event connection::on_rst_stream(const frame_header& h, std::span<const std::byte
 }
 
 event connection::on_settings(const frame_header& h, std::span<const std::byte> p) noexcept {
+  bool first = false;
+  if (event e = start_settings(h, first); e.kind != event_kind::none || (h.flags & flags::ack))
+    return e;
+  if (event e = settings_entries(p, first); e.kind != event_kind::none)
+    return e;
+  return end_settings(first);
+}
+
+event connection::start_settings(const frame_header& h, bool& first) noexcept {
   if (h.stream != 0)
     return fail(error_code::protocol_error);
   if (h.flags & flags::ack) {
-    if (!p.empty())
+    if (h.length != 0)
       return fail(error_code::frame_size_error);
     if (settings_unacked_ == 0) {
       if (!spend_control())
@@ -224,11 +276,15 @@ event connection::on_settings(const frame_header& h, std::span<const std::byte> 
     local_initial_window_ = cfg_->initial_window_size;
     return {};
   }
-  if (p.size() % 6 != 0)
+  if (h.length % 6 != 0)
     return fail(error_code::frame_size_error);
-  const bool first = !settings_received_;
+  first = !settings_received_;
   settings_received_ = true;
-  for (std::size_t i = 0; i < p.size(); i += 6) {
+  return {};
+}
+
+event connection::settings_entries(std::span<const std::byte> p, bool first) noexcept {
+  for (std::size_t i = 0; i + 6 <= p.size(); i += 6) {
     const auto id = static_cast<std::uint16_t>(static_cast<std::uint16_t>(p[i]) << 8 |
                                                static_cast<std::uint16_t>(p[i + 1]));
     const std::uint32_t v = read_u32(p.data() + i + 2);
@@ -277,6 +333,10 @@ event connection::on_settings(const frame_header& h, std::span<const std::byte> 
       break; // unknown settings are ignored (6.5.2)
     }
   }
+  return {};
+}
+
+event connection::end_settings(bool first) noexcept {
   peer_no_rfc7540_known_ = true;
   if (!first && !spend_control())
     return fail(error_code::enhance_your_calm);
@@ -358,16 +418,25 @@ event connection::on_window_update(const frame_header& h, std::span<const std::b
   return {};
 }
 
-event connection::on_priority_update(const frame_header& h, std::span<const std::byte> p) noexcept {
+event connection::priority_update_target(const frame_header& h, std::span<const std::byte> p,
+                                         std::uint32_t& id) noexcept {
   if (cfg_->side == role::client || h.stream != 0)
     return fail(error_code::protocol_error); // RFC 9218 7.1
   if (p.size() < 4)
     return fail(error_code::frame_size_error);
-  const std::uint32_t id = read_u32(p.data()) & 0x7fffffff;
-  if (id == 0 || !peer_initiated(id))
+  const std::uint32_t named = read_u32(p.data()) & 0x7fffffff;
+  if (named == 0 || !peer_initiated(named))
     return fail(error_code::protocol_error); // 0, or a push stream (never promised)
   if (!spend_control())
     return fail(error_code::enhance_your_calm);
+  id = named;
+  return {};
+}
+
+event connection::on_priority_update(const frame_header& h, std::span<const std::byte> p) noexcept {
+  std::uint32_t id = 0;
+  if (event e = priority_update_target(h, p, id); id == 0)
+    return e;
   const std::string_view v(reinterpret_cast<const char*>(p.data() + 4), p.size() - 4);
   if (stream_slot* s = slot(id)) {
     s->prio = parse_priority(v);
