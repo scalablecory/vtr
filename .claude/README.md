@@ -39,9 +39,9 @@ order in `CLAUDE.md` ("When documents disagree") decides.
   Advice that a tool reports without failing (a warning) says so.
 
 Where each check runs: hooks on every Bash call (`.claude/settings.json`);
-`tools/check.py lint` per changed file; `tools/check.py gate NAME` per component (lint,
-deps, which stops it on failure, then tests on three presets, the link probe, standalone,
-release); `tools/ci.sh deps`,
+`tools/check.py lint` per changed file; `tools/check.py gate NAME[,NAME...]` per
+component (lint, deps, which stops it on failure, then tests on three presets, the link
+probe, standalone, release; lint, deps and the probe once for several); `tools/ci.sh deps`,
 `compliance`, `release`, `standalone`, `format` and `tidy` over the tree (the outer and
 last-line tiers).
 
@@ -108,6 +108,7 @@ two places names the second as a pointer.
 | Rule | State | New home |
 |---|---|---|
 | Plan records: tick, status row, "Last updated", history line, `done/` | advice | `rules/plan.md` |
+| A backlog count in a plan cites `tools/lint/backlog.py CHECK`, not a number | advice | `rules/plan.md` |
 | Ad-hoc branches | advice (`tools/adhoc.py list` reports disagreement) | `rules/plan.md` |
 | Self-reviews | advice | `rules/plan.md`, `agents/vtr-worker.md` |
 | GCC TSan under `setarch -R` | advice | `rules/toolchain.md` |
@@ -188,8 +189,8 @@ two places names the second as a pointer.
 | Outputs by value; unwritten parameters `const` | advice | phase 13h's B15 sub-item: tidy's `readability-non-const-parameter` |
 | Named constants with unit and source; units in config names; designated initializers; limits refuse | advice | |
 | File and function size | ratcheted | home `plan/rules.md`; `check.py lint`: `size` (`tools/size/exceptions.json`) |
-| A public header over 400 non-blank lines, half in bodies, is split (`rules/headers.md`) | ratcheted | `check.py lint`: `header-bodies` |
-| A split is a pure move: the images that include the header match main's per symbol (`rules/headers.md`) | enforced when run | `footprint.py diff --symbols --same` |
+| A public header over 400 non-blank lines, half in bodies, is split (`rules/headers.md`) | ratcheted | `check.py lint`: `header-bodies`; the split itself: `tools/lint/split_header.py` (no `inline` on templates, declarations and comments stay, entries moved by `move_entries.py`) |
+| A split is a pure move: the images that include the header match main's per symbol (`rules/headers.md`) | enforced when run | `footprint.py diff --symbols --same` (`--base main IMAGE -p PRESET` builds main's side in its own worktree) |
 | No `<memory>`, `<chrono>`, `<thread>` or stream header in a header under `include/` (`rules/headers.md`) | ratcheted | `check.py lint`: `heavy-include` |
 | Python is found once, in `cmake/vtr.cmake` (`rules/cmake.md`) | checked | `check.py lint`: `find-python` |
 | No `.value()` on `std::optional` or `std::expected` in library code (`rules/code.md`; decision 0096 item 11) | ratcheted | `check.py lint`: `value-call` |

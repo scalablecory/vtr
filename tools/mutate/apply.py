@@ -55,7 +55,9 @@ def entry_path(m, root):
 
 def label_of(m, root, index=None):
     rel = entry_path(m, root)[0]
-    return '%s%s: %s' % ('' if index is None else '#%d ' % index, rel,
+    # A run of several specs labels an entry `SPEC#N`, one spec's `#N`.
+    prefix = '' if index is None else index + ' ' if isinstance(index, str) else '#%d ' % index
+    return '%s%s: %s' % (prefix, rel,
                          m.get('why') or ('%r -> %r' % (m['from'], m['to']))[:80])
 
 

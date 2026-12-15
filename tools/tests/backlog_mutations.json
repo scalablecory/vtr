@@ -1,0 +1,10 @@
+[
+ {"file": "tools/lint/backlog.py", "why": "a header-bodies count is summed as lines", "from": "        if check == 'header-bodies':\n            out.append((check, len(entries), len(entries), 'headers'))", "to": "        if False:\n            out.append((check, len(entries), len(entries), 'headers'))", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"},
+ {"file": "tools/lint/backlog.py", "why": "a repeated finding counts once", "from": "            out.append((check, sum(len(v) for v in entries.values()), len(entries), 'files'))", "to": "            out.append((check, sum(len(set(v)) for v in entries.values()), len(entries), 'files'))", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"},
+ {"file": "tools/lint/backlog.py", "why": "size counts a file twice when it has a function entry too", "from": "                len(set(files) | {k.rsplit(':', 1)[0] for k in functions}),", "to": "                len(files) + len(functions),", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"},
+ {"file": "tools/lint/backlog.py", "why": "the README scans are left out", "from": "        if isinstance(held, dict):\n", "to": "        if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"},
+ {"file": "tools/lint/backlog.py", "why": "--rev reads the working tree", "from": "    if rev:\n", "to": "    if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"},
+ {"file": "tools/lint/backlog.py", "why": "an unknown check is not refused", "from": "    if unknown:\n", "to": "    if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"},
+ {"file": "tools/lint/backlog.py", "why": "named checks do not narrow the list", "from": "        if not args.checks or check in args.checks:", "to": "        if True:", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"},
+ {"file": "tools/lint/backlog.py", "why": "an unknown revision is not an error", "from": "        if p.returncode != 0:\n            raise ValueError", "to": "        if False:\n            raise ValueError", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"}
+]

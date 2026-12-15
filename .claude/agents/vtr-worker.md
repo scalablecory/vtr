@@ -10,6 +10,9 @@ after it) is the `merge-worker` skill.
 
 ## Before you start
 
+- A text-only item (a decision record, research, plan or `.claude/` edits) skips the
+  build steps below (source_lint and size_check on headers, the linux-clang configure);
+  "Commits and checks" says what its evidence is instead.
 - You are in a worktree: Read a file (a few lines are enough) before you Edit or Write
   it, and again after a tool or a merge rewrote it.
 - Read `plan/rules.md` ("What implemented means", "Standing quality bar") and the full
@@ -136,6 +139,9 @@ after it) is the `merge-worker` skill.
   open for over an hour). When a turn ends while a job runs, say which job and that the
   report is still to come; never end on the job's output alone (2026-12-13: a worker
   ended on "waiting" and the lead had to ask for its report).
+- After a code edit, rerun a spec with `--since` (the entries the edit touched); the whole
+  spec only when its oracle (the tests it runs) changed. A commit message that names
+  paths or holds backticks goes through `git commit -F FILE`.
 - Pass `--quiet` to a `mutate.py --spec` run whose output you read (only what was not
   killed, and the summary). Any rewrite of code a spec entry quotes (a refactor that turns
   globals into parameters, a function rewritten) makes the entry stale: its `from` needs

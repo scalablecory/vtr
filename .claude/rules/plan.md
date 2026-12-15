@@ -28,6 +28,9 @@ are in `plan/rules.md`; this file is where things are recorded.
 - Add a line to `plan/history.md` when a phase or milestone changes status; move a
   finished phase's file to `plan/done/`.
 - Keep it consistent with `README.md` and the directory READMEs.
+- An open item about a ratcheted backlog cites the command that counts it
+  (`tools/lint/backlog.py CHECK`), not a number: a hand-written count goes stale within
+  a day.
 - Index tables kept by hand are one short line per entry, sorted, so that two workers'
   additions merge cleanly.
 
