@@ -23,8 +23,6 @@ std::string_view reason_of(std::uint16_t code) noexcept {
     return "Conflict\n";
   case 410:
     return "Gone\n";
-  case 413:
-    return "Content Too Large\n";
   case 415:
     return "Unsupported Media Type\n";
   case 422:
@@ -35,8 +33,6 @@ std::string_view reason_of(std::uint16_t code) noexcept {
     return "Not Implemented\n";
   case 503:
     return "Service Unavailable\n";
-  case 507:
-    return "Insufficient Storage\n";
   default:
     return code >= 500 ? "Server Error\n" : "Client Error\n";
   }

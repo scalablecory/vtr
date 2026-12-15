@@ -299,7 +299,7 @@ TEST_CASE("web json: a full store answers 507") {
   CHECK_EQ(f.send("POST", "/items", R"({"name":"a"})").status, 201);
   const answer a = f.send("POST", "/items", R"({"name":"b"})");
   CHECK_EQ(a.status, 507);
-  CHECK_EQ(a.body, "Insufficient Storage\n");
+  CHECK_EQ(a.body, "Server Error\n"); // the router's phrase for a 5xx it has no name for
 }
 
 TEST_CASE("web json: a result larger than the response buffer is 500 with no body") {

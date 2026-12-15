@@ -199,7 +199,7 @@ TEST_CASE("hello-web IPv6 twin: on a dual-stack link the host forms its SLAAC ad
   // The same listener takes IPv4 (a dual-stack listener: the client is seen mapped).
   const auto over4 = t.request({io::ipv6_address::mapped(addr(2)), 80}, "/items/1");
   CHECK_EQ(over4.first, 200);
-  CHECK_EQ(over4.second, "serve"sv);
+  CHECK_EQ(over4.second, R"({"id":1,"name":"serve"})"sv);
 }
 
 TEST_CASE("hello-web IPv6 twin: on an IPv6-only link the pool's name resolves AAAA through "

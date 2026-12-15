@@ -85,6 +85,12 @@ void write_problem(http::response& rs, const vtr::json::read_failure& failure) n
   (void)rs.write("Bad Request\n");
 }
 
+void write_too_large(http::response& rs) noexcept {
+  rs.clear_body();
+  rs.status = 413;
+  (void)rs.write("Content Too Large\n"); // a buffer too small for it leaves the body empty
+}
+
 void write_failed(http::response& rs) noexcept {
   rs.clear_body();
   rs.status = 500;

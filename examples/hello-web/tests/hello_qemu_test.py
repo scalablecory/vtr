@@ -18,7 +18,8 @@ With --https (hello_web_qemu: hello.cpp passes web::https{} without credentials 
 web::h2{}), step 1 first checks the certificate the image made (self_signed_check.py): the
 one whose fingerprint the console printed last, naming the leased address; GETs /,
 /items/1 and /items/9 through curl pinning the printed key, over HTTP/1.1 and over HTTP/2;
-and /cert. Then it GETs the same over HTTPS on 443 (TLS 1.3, verified against that
+/cert; and POSTs an item as JSON over each (201, read back over HTTP), a bad one (400,
+its problem) and a text body (415). Then it GETs the same over HTTPS on 443 (TLS 1.3, verified against that
 certificate alone), the same answers from the same table, and step 2 /now over HTTPS too;
 with --display the event log has a handshake line for each ALPN.
 
@@ -315,7 +316,7 @@ def check_ipv6(out, mdns, lease, secure, tmp):
         if isinstance(trusted, str):
             return 'HTTPS over IPv6: ' + trusted
         problem = self_signed_check.check_curl(
-            '[%s]' % slaac, 443, [('/items/2', 200, 'ship')], trusted[0], pin,
+            '[%s]' % slaac, 443, [('/items/2', 200, '{"id":2,"name":"ship"}')], trusted[0], pin,
             lambda s: print('hello_qemu: over IPv6, ' + s))
         if problem:
             return 'HTTPS over IPv6: ' + problem
@@ -473,6 +474,10 @@ def check_self_signed(addr, out, tmp, checks):
     if problem is None:
         problem = self_signed_check.check_cert_route(fingerprint, pin,
                                                      lambda path: get(addr, path, tls))
+    if problem is None:
+        problem = self_signed_check.check_post(addr, 443, pem, pin,
+                                               lambda s: print('hello_qemu: ' + s),
+                                               lambda path: get(addr, path, None))
     if problem:
         raise RuntimeError(problem)
     return tls
@@ -542,7 +547,7 @@ def main():
             addr, boot_ms = ready.group(1), int(ready.group(2))
         print('hello_qemu: ready at %s, %d ms since power-on (%.1f s after QEMU started)' %
               (addr, boot_ms, time.monotonic() - started))
-        checks = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, 'serve'),
+        checks = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, '{"id":1,"name":"serve"}'),
                   ('/items/9', 404, None)]
         if mdns:
             sd_problem = check_dns_sd(addr, mdns, secure)

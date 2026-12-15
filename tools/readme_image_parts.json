@@ -21,6 +21,8 @@
   "match": "^vtr::http2\\b"},
  {"part": "HTTP", "libraries": "HTTP/1.1 server, URI parsing",
   "match": "^vtr::(http|uri)\\b"},
+ {"part": "JSON", "libraries": "the reader and writer, typed binding, problem details",
+  "match": "^vtr::(json\\b|web::(json_detail|body_reader|body_writer)\\b)"},
  {"part": "The web framework", "libraries": "routing, parameter binding, error pages, the host's services",
   "match": "^vtr::(web|web_host)\\b"},
  {"part": "Event log and screen", "libraries": "the log, its serial and screen sinks, the text grid and font",

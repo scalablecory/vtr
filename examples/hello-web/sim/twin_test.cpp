@@ -264,7 +264,7 @@ TEST_CASE("hello-web twin: the greeting and the items answer, an unknown item is
   CHECK_EQ(hi.body, "Hello from vtr!\n"sv);
   const auto one = t.request("/items/1");
   CHECK_EQ(one.code, 200);
-  CHECK_EQ(one.body, "serve"sv);
+  CHECK_EQ(one.body, R"({"id":1,"name":"serve"})"sv);
   CHECK_EQ(t.request("/items/7").code, 404);
   CHECK_EQ(t.request("/nowhere").code, 404);
   CHECK(t.env.fetches == nullptr); // no route takes a fetcher
@@ -287,8 +287,8 @@ TEST_CASE("hello-web twin: /fail is the error page with the failure and its name
   // The raise and the handler that raised, by name (the twin exports its symbols).
   CHECK(names_raise(text));
   CHECK(text.find(" fail()+0x") != std::string::npos);
-  CHECK(text.ends_with("boot"));                  // the next request, on the same connection
-  CHECK_EQ(t.request("/items/2").body, "ship"sv); // and on a new one
+  CHECK(text.ends_with(R"({"id":0,"name":"boot"})")); // the next request, on the same connection
+  CHECK_EQ(t.request("/items/2").body, R"({"id":2,"name":"ship"})"sv); // and on a new one
   CHECK_EQ(t.env.router->failures, 1u);
 }
 

@@ -1,24 +1,39 @@
 #include <vtr/web/h2.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/ipv6.hpp>
+#include <vtr/web/json.hpp>
 #include <vtr/web/log.hpp>
 #include <vtr/web/mdns.hpp>
 #include <vtr/web/ntp.hpp>
 
 namespace web = vtr::web;
 
+struct item {
+  std::optional<std::uint32_t> id;
+  vtr::json::bounded<char, 32> name;
+  static constexpr auto json = vtr::json::fields("id", &item::id, "name", &item::name);
+};
+
 struct store {
-  std::string_view items[3] = {"boot", "serve", "ship"};
+  item items[8] = {{0, "boot"}, {1, "serve"}, {2, "ship"}};
+  std::uint32_t count = 3;
 };
 
 std::string_view hello() {
   return "Hello from vtr!\n";
 }
 
-web::result<std::string_view, web::not_found_t> item(store& db, std::uint32_t id) {
-  if (id < 3)
+web::result<item, web::not_found_t> find(store& db, std::uint32_t id) {
+  if (id < db.count)
     return db.items[id];
   return web::not_found();
+}
+
+web::result<web::created_with<item>, web::insufficient_storage_t> add(store& db, item posted) {
+  if (db.count == 8)
+    return web::insufficient_storage();
+  posted.id = db.count;
+  return web::created(db.items[db.count++] = posted);
 }
 
 web::result<std::string_view, web::unavailable_t> now(web::wall_clock& clock, web::arena& arena) {
@@ -41,7 +56,8 @@ struct oops : std::exception {
 
 using api = web::routes<
   web::get<"/", hello>,
-  web::get<"/items/{id}", item>,
+  web::get<"/items/{id}", find>,
+  web::post<"/items", add>,
   web::get<"/now", now>,
   web::get<"/ntp", web::time_status_page>,
   web::get<"/cert", web::tls_identity_page>,

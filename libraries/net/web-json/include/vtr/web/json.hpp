@@ -58,6 +58,10 @@ namespace json_detail {
 // comment); a plain 400 when the problem does not fit the response buffer.
 void write_problem(http::response& rs, const vtr::json::read_failure& failure) noexcept;
 
+// Answers 413 with its reason phrase (written here: the router's own table has none, so a
+// program without this adapter carries no such phrase).
+void write_too_large(http::response& rs) noexcept;
+
 // Answers 500 with no body: the JSON result did not fit, or held a NaN.
 void write_failed(http::response& rs) noexcept;
 
@@ -91,8 +95,10 @@ struct body_reader<T> {
       out = static_cast<T&&>(*got);
       return 0;
     }
-    if (got.error().code == vtr::json::error::overflow) // the arena is full
-      return 413;
+    if (got.error().code == vtr::json::error::overflow) { // the arena is full
+      json_detail::write_too_large(rs);
+      return 413 | body_answered;
+    }
     json_detail::write_problem(rs, got.error());
     return 400 | body_answered;
   }
