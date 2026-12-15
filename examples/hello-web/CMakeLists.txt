@@ -1,7 +1,8 @@
 # hello-web: the one-screen REST hello world (hello.cpp) on every web host
 # (platforms/web-host): a Linux process on io_uring, a UEFI image, and its simulated twin.
 include(${VTR_ROOT}/cmake/vtr-app.cmake)
-vtr_app(NAME hello_web SOURCES hello.cpp)
+# TRACE_NAMES: hello.cpp passes web::error_page, whose trace names its functions.
+vtr_app(NAME hello_web SOURCES hello.cpp TRACE_NAMES)
 
 if(TARGET hello_web_sim)
   # The twin: hello.cpp on the simulated host, with DNS, an upstream and link faults.

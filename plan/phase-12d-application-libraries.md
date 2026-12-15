@@ -360,6 +360,17 @@ are the first application that uses phase 12's storage.
         trace: capture is at `raise` only (decision 0105, the alternatives).
       - [ ] the streaming kind keeps the bare 500 (no `failure_response`), and HTTP/2's
         per-stream boundary does not call it yet (13j).
+      - [ ] strict pay-for-use: the hook in `vtr::raise` (a weak symbol's null test and
+        the call) is code in every program, traced or not: +1,062 bytes of text in
+        hello_web_https on linux-gcc, +1,588 in its kvm-x86_64 image (11 instantiations,
+        30 to 40 bytes each; decision 0105, Evidence). No link-time choice removes it;
+        capturing in `__cxa_throw` instead (`--wrap` only in a program that opts in on
+        Linux, one weak test in cxxabi per image; `find` by the thrown object's address)
+        would, and would trace throws that bypass `raise` too (the sub-item above). The
+        owner weighs it against the bytes; it touches cxxabi (the no-OS presets' gates).
+      - [x] exported symbols only where the page is: `vtr_app(... TRACE_NAMES)`, given by
+        hello_web alone (ENABLE_EXPORTS had made every Linux app's text 940 KB larger in
+        hello_web_https).
     - [ ] The web app rewritten on the router and on the UEFI host (absorbing
       `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services). The split
       (the hello-web self-review, 2026-12-14; about 3.7k lines and 87 CMake tests, images
