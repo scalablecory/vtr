@@ -173,6 +173,7 @@
   "to": "    else\n      (void)0;\n    co_return;",
   "test": "http_failure_test",
   "filter": "http boundary: a stream without abort()",
+  "expect": "survives",
   "why": "a stream without abort() is left open after a throw past the head (survives: serve_connection's stream is destroyed, and closed, as soon as finish() returns, so no test can tell the explicit close from it)"
  },
  {
@@ -406,7 +407,7 @@
  {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "    if (!d_ || d_->detached || d_->in->empty()) {", "to": "    if (!d_ || d_->detached) {", "test": "http_awaited_test", "filter": "cannot detach its request while the peer is watched", "expect": "survives", "why": "defensive: without it the empty buffer's size less the consumed head underflows, and the fresh buffer's tailroom check refuses by accident; the explicit test says why"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_response.hpp", "from": "    put(h_->always_fields().image);", "to": "    (void)h_->always_fields();", "test": "http_always_fields_test", "filter": "go on every response head", "why": "a handler's always_fields do not reach the response heads"},
  {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "    if (!cfg_->valid() || !handler_fields_ok(*h_)) {", "to": "    if (!cfg_->valid()) {", "test": "http_always_fields_test", "filter": "is refused, the connection closed at once", "why": "a connection serves a handler whose always_fields hold Server, Content-Type or a status line"},
- {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "    return always_fields_ok(handler.always_fields());", "to": "    return true;", "test": "http_always_fields_test", "filter": "is refused, the connection closed at once", "why": "handler_fields_ok accepts any set"},
+ {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "    return always_fields_ok(handler.always_fields());", "to": "    return ((void)handler, true);", "test": "http_always_fields_test", "filter": "is refused, the connection closed at once", "why": "handler_fields_ok accepts any set"},
  {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "  { h.always_fields() } -> std::same_as<prepared_view>;", "to": "  { h.always_fields() } -> std::same_as<int>;", "test": "http_always_fields_test", "filter": "go on every response head", "why": "no handler is a fielded_handler: the fields never reach a head"},
  {"file": "libraries/net/http/include/vtr/http/prepared.hpp", "from": "set.status == 0 &&\n", "to": "true &&\n", "test": "http_always_fields_test", "filter": "is refused", "why": "a set with a status line is accepted as always_fields"},
  {"file": "libraries/net/http/include/vtr/http/prepared.hpp", "from": "(set.flags & (has_server | has_content_type)) == 0);", "to": "true);", "test": "http_always_fields_test", "filter": "is refused", "why": "a set with Server or Content-Type is accepted as always_fields"},
