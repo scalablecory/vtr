@@ -199,8 +199,10 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
     if arch == 'riscv32':
         return qemu_command_riscv32(image, smp, semihosting)
     if arch == 'aarch64':
-        return qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp, queues) + \
-            drive_args(drives, nvme_drives)
+        cmd = qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp, queues)
+        for d in devices:
+            cmd += ['-device', d]
+        return cmd + drive_args(drives, nvme_drives)
     # cpu 'host' runs under KVM; 'max' runs QEMU's TCG emulator with every feature it models
     # (RDSEED, for instance, which some hosts lack). TCG is much slower.
     accel = 'kvm' if cpu == 'host' else 'tcg'

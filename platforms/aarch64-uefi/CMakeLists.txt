@@ -105,6 +105,9 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   target_compile_definitions(a64_display_none_demo PRIVATE VTR_DISPLAY_NONE)
   vtr_qemu_test(NAME a64_display_none_qemu IMAGE a64_display_none_demo TIMEOUT 60
     EXPECT "display: none .no Graphics Output Protocol." "display demo ok")
+  # AAVMF's virtio-gpu GOP draws only through Blt: no framebuffer, so no display, no error.
+  vtr_qemu_test(NAME a64_display_bltonly_qemu IMAGE a64_display_none_demo TIMEOUT 60
+    EXPECT "display: none .GOP is PixelBltOnly" "display demo ok" ARGS --device virtio-gpu-pci)
   # An image without the display links none of it (strict pay-for-use).
   if(VTR_BUILD_TESTS)
     add_test(NAME a64_display_footprint_absent COMMAND ${Python3_EXECUTABLE}

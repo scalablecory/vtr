@@ -160,8 +160,11 @@ TEST_CASE("uefi gop: a mode with no record, no pixels or a short buffer is refus
   m.mode.frame_buffer_base = 0x80000000;
   m.mode.frame_buffer_size = 1024u * 768 * 4 - 1;
   CHECK(read_mode(m.mode).error() == display_absent::short_buffer);
-  m.mode.frame_buffer_size = 1024u * 767 * 4 + 1024 * 4; // the last line needs no padding
+  m.info.pixels_per_scan_line = 1056;
+  m.mode.frame_buffer_size = 1056u * 767 * 4 + 1024 * 4; // the last line needs no padding
   CHECK(read_mode(m.mode).has_value());
+  m.mode.frame_buffer_size -= 1;
+  CHECK(read_mode(m.mode).error() == display_absent::short_buffer);
   m.mode.frame_buffer_base = ~std::uint64_t{0} - 4096; // the range wraps
   m.mode.frame_buffer_size = ~std::uint64_t{0};
   CHECK(read_mode(m.mode).error() == display_absent::short_buffer);
@@ -174,6 +177,7 @@ TEST_CASE("uefi gop: the console's GOP is chosen, else the first usable one") {
   using list = std::vector<gop_candidate>;
   CHECK(choose_framebuffer(list{}).error() == display_absent::no_gop);
   CHECK(choose_framebuffer(list{{nullptr, true}}).error() == display_absent::no_gop);
+  CHECK(choose_framebuffer(list{{nullptr, true}, {&a.mode, false}})->base == 0x80000000);
   CHECK(choose_framebuffer(list{{&blt.mode, true}}).error() == display_absent::blt_only);
   CHECK(choose_framebuffer(list{{&blt.mode, false}, {&a.mode, false}, {&b.mode, false}})->base ==
         0x80000000);

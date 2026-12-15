@@ -54,7 +54,7 @@
    "from": "    if (c.mode == nullptr)\n      continue;\n", "to": "    if (c.mode == nullptr)\n      return std::unexpected(display_absent::no_gop);\n",
    "test": "uefi_gop_test", "filter": "console's GOP is chosen"},
   {"file": "hal/uefi/include/vtr/uefi/gop.hpp", "why": "the console GUID is not asked for",
-   "from": "bs.handle_protocol(handles[i], &console_out_device, &console) == success;", "to": "false;",
+   "from": "bs.handle_protocol(handles[i], &console_out_device, &console) == success;", "to": "false;\n    (void)console;",
    "test": "uefi_gop_test", "filter": "locate asks"},
   {"file": "hal/uefi/include/vtr/uefi/gop.hpp", "why": "a handle whose GOP query fails ends the search",
    "from": "!= success || !gop)\n      continue;", "to": "!= success || !gop)\n      break;",

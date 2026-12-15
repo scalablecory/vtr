@@ -122,8 +122,10 @@ reading back the screen.
   independent of the framebuffer's old contents; dirty rows only.
 - `text_grid_render_fuzz`: any bytes as text and operations, with the framebuffer at
   exactly its span (ASan) and the stride padding checked after each paint.
-- On QEMU: `hal/uefi`'s display test images draw a known screen and compare the
-  screendump with `tools/test-runner/screen_text.py`'s rendering (`hal/uefi` README).
+- On QEMU: the UEFI platforms' display images (`display_1024x768_qemu`,
+  `display_1280x800_qemu`, `a64_display_ramfb_qemu`) draw a known screen through
+  `platform::display()` and compare the whole screendump, pixel for pixel, with
+  `tools/test-runner/screen_text.py`'s rendering of the operations they log.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks

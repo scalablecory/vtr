@@ -174,11 +174,34 @@ still proven by a footprint gate.
               checked in the preview at scale 4.
         - [ ] Any other symbol the event log's formats print: the `log` library's
               formats are not written yet; check them against the font when they are.
-      - A text grid of the framebuffer's columns and rows that scrolls by moving
-        pixel rows (or a ring of row offsets), each row colored by level and
-        category, with a status line (address, uptime, request count, last NTP sync).
-      - A fixed palette that reads in every pixel format GOP offers (RGB, BGR, a
-        bit mask).
+      - [x] The GOP framebuffer (decision 0108 item 28): `hal/uefi`'s gop.hpp finds it
+        before ExitBootServices in the firmware's mode; `platform::display()` on both
+        UEFI platforms maps it write-combining (x86 PAT entry 4) or Normal
+        Non-cacheable (AArch64), behind the opt-in `vtr::platform-display` (an image
+        without it is unchanged: `display_footprint_absent`,
+        `a64_display_footprint_absent`). No GOP, or a Blt-only one, is no display and
+        no error. On QEMU: q35 VGA at 1024x768 and 1280x800 (OVMF honours
+        `xres`/`yres`), AArch64 `virt` with `ramfb` (AAVMF gives 800x600; its
+        virtio-gpu GOP is PixelBltOnly), each screendump equal pixel for pixel to
+        `tools/test-runner/screen_text.py`'s rendering of the serial log
+        (`display_*_qemu`, `a64_display_*_qemu`). `uefi_gop_test`, `uefi_gop_fuzz`,
+        `hal/uefi/tests/mutations.json`.
+      - [x] A text grid of the framebuffer's columns and rows, each row colored by
+        level and category, with a status line: `libraries/media/text-grid`
+        (decision 0108 item 26). The record decides the scroll, and differs from this
+        item's "moving pixel rows": a ring of cell rows in RAM, repainted write-only,
+        dirty rows only, never reading the framebuffer. Colours are per cell.
+        `text_grid_test`, `text_grid_pixels_test` (against an independent reference
+        renderer), `text_grid_render_fuzz`, `tests/mutations.json` (42, all killed),
+        `text_grid_bench`.
+        - [ ] The status line's contents (address, uptime, request count, last NTP
+              sync) and the colours of each level and category: the sink adapter's,
+              with the `log` library.
+        - [ ] The display sink adapter over `log`'s sink concept, painting at most
+              once per 50 ms (item 26): waits for the `log` library.
+        - [ ] Adversarial review of `text-grid` and the GOP path (not run).
+      - [x] A fixed palette that reads in every pixel format GOP offers (RGB, BGR, a
+        bit mask up to 8 bits a channel, 1 to 4 bytes a pixel): `text_grid::palette`.
       - Its library home is decided by the record: the framebuffer access is `hal/`,
         the text grid and font portable. Decision 0108 places them: the
         `log` library in libraries/core/log, the grid and font in

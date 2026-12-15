@@ -176,6 +176,21 @@ class Forward(unittest.TestCase):
         self.assertEqual(cmd[i + 1], 'user,id=n0,hostfwd=tcp:127.0.0.1:8080-:80')
         self.assertTrue(cmd[i + 3].startswith('virtio-net-pci,netdev=n0'))
 
+    def test_qemu_command_passes_devices_on_every_uefi_arch(self):
+        for arch in ('x86_64', 'aarch64'):
+            try:
+                cmd = qemu_run.qemu_command('esp.img', 'vars.fd', arch=arch, devices=['ramfb'])
+            except SystemExit:
+                self.skipTest('the pinned QEMU is not built here')
+            i = cmd.index('ramfb')
+            self.assertEqual(cmd[i - 1], '-device', arch)
+
+    def test_screen_options_need_a_screendump_and_no_vga_is_x86_only(self):
+        for argv in (['--screen-text'], ['--save-screen', 'x.png'],
+                     ['--no-vga', '--arch', 'aarch64']):
+            with self.assertRaises(SystemExit, msg=argv):
+                quiet(qemu_run.main, ['--image', '/nonexistent.img'] + argv)
+
     def test_forward_with_netdev_or_serve_with_checks_are_refused(self):
         for argv in (['--forward', '1:2', '--netdev', 'user,id=n0'],
                      ['--serve', '--expect', 'x'], ['--serve', '--forbid', 'x'],
