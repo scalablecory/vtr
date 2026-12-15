@@ -55,6 +55,9 @@ are the first application that uses phase 12's storage.
         integer-only program links no floating-point code (a footprint gate checks it).
   - [ ] Its README, benchmark against `std::to_chars`/`std::from_chars` (hosted), the
         `new-library` gates, and an adversarial review in a fresh session.
+  - [ ] Tests the json fixes left (self-review 2026-12-15): one that fails when
+        `to_double`'s `half_window` margin is too small (texts whose dropped digits sit
+        just inside it), and a unit test of `json_read_fuzz`'s skip checker.
   - [ ] The callers moved onto it, one component per commit, each under its own tests
         and footprint gates, with `footprint.py diff --symbols` on the images that link it:
     - [ ] `log`'s `write_real` first: it scales by repeated division (inexact, and up to

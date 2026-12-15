@@ -923,6 +923,12 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the json review fixes self-review (2026-12-15):
+      - `bench/collect.py` keys results by binary and benchmark, not benchmark alone (a
+        saved base copy beside the new build merged into one table and the base was
+        lost), with an A/B mode printing both columns and the ratio;
+      - `perf/lock.py` or `wait.py`: one call that waits for a queued lock run to finish
+        (today about 25 calls of 100 s).
 - [ ] From the 12g host review fixes self-review (2026-12-15):
       - `mutate.py --check-spec` reports an entry whose `from` text now lives in another
         file of the component (a split left entries pointing at the old file);
