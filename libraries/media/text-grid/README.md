@@ -21,11 +21,17 @@ cursor addressing, escape sequences, combining characters or wide glyphs.
 - UTF-8 text from anyone: ill-formed sequences, controls and characters the font lacks
   draw as U+FFFD (Unicode's maximal-subpart substitution).
 - Painting writes the dirty rows only and never reads the framebuffer.
+- `log_sink`: `log` records drawn as the console prints them (time, level letter,
+  category, message, in the console's SGR colours), the status line the host's, and a
+  paint task that paints at most once per 50 ms and refreshes the status every second.
 
 API: `vtr/text_grid/grid.hpp` (`grid`, `layout_for`, `cells_needed`, `cell`, `error`),
 `vtr/text_grid/pixel.hpp` (`framebuffer_view`, `pixel_format`, `rgbx_8888`, `bgrx_8888`,
 `color`, `palette`, `attribute`), `vtr/text_grid/utf8.hpp` (`decode_utf8`),
-`vtr/text_grid/glyph.hpp` (`glyph_index`), `vtr/text_grid/font_8x16.hpp` (the font).
+`vtr/text_grid/glyph.hpp` (`glyph_index`), `vtr/text_grid/font_8x16.hpp` (the font),
+`vtr/text_grid/log_sink.hpp` (`log_sink`, `paint`, `status_source`, `paint_interval`,
+`status_period`, `status_attribute`). The grid needs `core` alone; the log sink is the one
+part that uses `log` (its record and console formatting) and `async-io`'s timers.
 
 ```cpp
 namespace tg = vtr::text_grid;
@@ -61,8 +67,11 @@ Footprint gate: `text-grid_footprint`.
   `tools/font/gen_font.py` (data only; `--check` in `tools/ci.sh deps`).
 - `font/vtr-8x16.txt`: the font's source, 117 glyphs of 8 by 16 drawn for this project
   (the file's header gives its origin and license).
+- `include/vtr/text_grid/log_sink.hpp`: `log_sink`, the `status_source` concept and the
+  `paint` task.
 - `src/grid.cpp`: the status line, log rows, wrapping and the ring.
 - `src/paint.cpp`: drawing dirty rows, one loop per pixel size.
+- `src/log_sink.cpp`: a record's line, part by part in its colours.
 
 ## Ownership, cancellation, allocation
 
@@ -70,7 +79,12 @@ The caller owns the framebuffer and the cell storage; both must outlive the grid
 keeps a copy of the view and a pointer to the cells. Nothing allocates. Every call is
 synchronous and runs to completion (nothing to cancel). One core: a grid is not for two
 cores at once nor for an interrupt handler; a log sink that takes lines from several
-cores serializes them before the grid.
+cores serializes them before the grid (`log`'s drain does).
+
+`log_sink` keeps a pointer to its grid, which must outlive it. The `paint` task is one
+coroutine frame for the sink's life; it ends at its next suspension after `stop`, and its
+wake-up source is registered with the sink only while it sleeps (a write after the task
+ended wakes nothing).
 
 ### Errors
 
@@ -88,8 +102,9 @@ cores serializes them before the grid.
 At least `min_columns` (8) by `min_rows` (2) cells; the scale is a whole number, so a
 framebuffer between multiples of 1280 by 720 keeps margins right and below (drawn in the
 background colour once, at the first paint). The cell storage is two bytes a cell
-(12 KiB at 1024 by 768). A glyph is one byte, so a font of at most 256 glyphs. No
-coroutines.
+(12 KiB at 1024 by 768). A glyph is one byte, so a font of at most 256 glyphs. The grid
+has no coroutines; `paint` is one frame. `paint_interval` (50 ms) between paints,
+`status_period` (1 s) between status refreshes, so an idle screen wakes once a second.
 
 ## Known hazards
 
@@ -120,13 +135,20 @@ reading back the screen.
   renderer in the test draws from the expected text, in RGB and BGR 8:8:8:8, 5:6:5,
   packed 24-bit and 3:3:2, at scale 2, with stride padding untouched; painting
   independent of the framebuffer's old contents; dirty rows only.
+- `text_grid_log_test` (11 cases): a record's display line equal to the console's, its
+  colours part by part, escaping, UTC and uptime times, the status attribute, and the
+  paint task's first paint, status period, wake on a record, coalescing of a burst into
+  one paint per interval, and its end.
 - `text_grid_render_fuzz`: any bytes as text and operations, with the framebuffer at
   exactly its span (ASan) and the stride padding checked after each paint.
 - On QEMU: the UEFI platforms' display images (`display_1024x768_qemu`,
   `display_1280x800_qemu`, `a64_display_ramfb_qemu`) draw a known screen through
   `platform::display()` and compare the whole screendump, pixel for pixel, with
-  `tools/test-runner/screen_text.py`'s rendering of the operations they log.
-- Mutations: `tests/mutations.json`.
+  `tools/test-runner/screen_text.py`'s rendering of the operations they log;
+  `hello_web_qemu` does the same for `log_sink` with the event log's console lines
+  (`screen_text.py --console`).
+- Mutations: `tests/mutations.json` (one, the paint task's waker taken back, survives:
+  only a sanitizer sees a write to a freed frame).
 
 ## Benchmarks
 

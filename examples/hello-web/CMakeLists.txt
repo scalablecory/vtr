@@ -73,6 +73,15 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
   set(hello_no_mdns --forbid "vtr::mdns::" --forbid "native_mdns")
   set(hello_no_test_services --forbid "serve_bulk" --forbid "bulk_session"
     --forbid "native_test_services" --forbid "tso_pool")
+  # web::event_log (decision 0108 item 23): hello_web asks for it and links the logger, its
+  # console and, on UEFI, the display's sink; hello_web_https and _mdns don't and link none
+  # (the DNS and TLS hooks' null checks are their whole cost).
+  set(hello_no_log --forbid "vtr::log::" --forbid "vtr::text_grid::" --forbid "host_events"
+    --forbid "logged_handler")
+  set(hello_log --require "vtr::log::console_sink<" --require "host_events<")
+  if(VTR_FREESTANDING)
+    list(APPEND hello_log --require "vtr::text_grid::log_sink::write")
+  endif()
   # The error page (decision 0105): hello_web passes web::error_page and links the page and
   # throw-trace's capture, the wraps of the runtime's throw (web_footprint_unused holds a
   # table without one to none of them). hello_web_https and _mdns include hello.cpp with its
@@ -99,12 +108,16 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
       set_tests_properties(hello_web_footprint_no_${option} PROPERTIES
         LABELS "footprint;build-target:hello_web" TIMEOUT 60)
     endforeach()
+    add_test(NAME hello_web_footprint_event_log COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web> ${hello_log})
+    set_tests_properties(hello_web_footprint_event_log PROPERTIES
+      LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   endif()
   if(TARGET hello_web_mdns)
     add_test(NAME hello_web_mdns_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_mdns>
       --require "vtr::mdns::responder<" --require "native_mdns<" ${hello_no_tls}
-      ${hello_no_test_services})
+      ${hello_no_test_services} ${hello_no_log})
     set_tests_properties(hello_web_mdns_footprint PROPERTIES
       LABELS "footprint;build-target:hello_web_mdns" TIMEOUT 60)
   endif()
@@ -112,7 +125,7 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
     add_test(NAME hello_web_https_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_https>
       --require "vtr::tls::server<" --require "web_host::https_server<" --require "hmac_drbg"
-      --forbid "vtr::tls::client<")
+      --forbid "vtr::tls::client<" ${hello_no_log})
     set_tests_properties(hello_web_https_footprint PROPERTIES
       LABELS "footprint;build-target:hello_web_https" TIMEOUT 60)
     # A program that does not ask for traces has no wrap of the runtime's throw and none of
