@@ -411,10 +411,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       killed. B2's backlog cleared (the last three sections written, `FILES_PENDING`
       gone); B5's matrix links written for seven READMEs and one stale name fixed. The
       open parts:
-      - [ ] The ratcheted backlog: the `Names:` line in 90 READMEs, 229 headings outside
-            the fixed set or out of order in 83, 138 test files not named for their
-            component in 53, 66 config structs without `valid()` in 34. Convert a
-            component when it is next opened (AW-25), or in a D-item pass.
+      - [ ] The ratcheted backlog: READMEs without the `Names:` line, headings outside
+            the fixed set or out of order, test files not named for their component,
+            config structs without `valid()` (`tools/lint/backlog.py names-line headings
+            test-files config-valid` counts them). Convert a component when it is next
+            opened (AW-25), or in a D-item pass.
       - [ ] B5's name check is a heuristic: a name resolves if its last `::` segment is
             any word in the tracked code, CMake or tools (not the component's own
             namespace), and single plain words, UPPER_CASE and camelCase names are not
@@ -462,12 +463,10 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       `tools/tests/test_source_lint.py`; mutations:
       `tools/tests/source_lint_mutations.json` (48, all killed). B13 calls
       `source_lint.py --checks size,history,header-bodies,stranded-comment FILE`.
-      - [ ] The ratcheted backlog: 4,997 short names (about 3,030 public parameters, 880
-            `l`, 540 one-letter members, 545 long-lived locals, tests included), 1,009
-            undocumented public types, 777 history citations, 42 headers of bodies
-            (D7; 32 left after the storage group), 39 out-parameter names, 17 header comments (the audio libraries, D11),
-            the 37 size outliers. Convert a file when it is next opened, or in a D-item
-            pass.
+      - [ ] The ratcheted backlog of every check (short names, undocumented public types,
+            history citations, headers of bodies for D7, out-parameter names, header
+            comments for D11, size outliers): `tools/lint/backlog.py` counts it now.
+            Convert a file when it is next opened, or in a D-item pass.
       - [ ] B15's tidy half is not adopted yet. The sizing run (both checks over main's
             linux-clang database, 2 jobs, stopped after 160 of 558 translation units, 55
             minutes on a machine at load 24): `readability-identifier-length` with a
@@ -1171,14 +1170,49 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               FILE...`, which prints its changes in the same form
               (`tools/tests/test_ratchet_diff.py`, `test_source_lint.py`; mutations in
               `tools/tests/ratchet_diff_mutations.json`).
-        - `mutate.py --spec A,B,C` with one summary;
-        - `check.py build`'s still-dirty check covers custom steps (the `.efi` post-link
-          step), not only compile and link;
-        - `move_entries.py` takes several destination files in one run;
+        - [x] `mutate.py --spec A,B,C` with one summary. One baseline over all the
+              specs' oracles, entries labelled `SPEC#N`, `--match`, `--since` and `--check`
+              across them; `--only` refused with several (`tools/tests/test_mutate_cli.py`;
+              mutations in `tools/tests/mutate_mutations.json`);
+        - [x] `check.py build`'s still-dirty check covers custom steps (the `.efi` post-link
+              step), not only compile and link. The `.efi` and ESP are POST_BUILD commands,
+              part of the link step the check already covered; it now also fails on a
+              custom command's output that `ninja -d explain` finds missing, older than an
+              input or built by another command line, and leaves out one dirty only after
+              an always-run target (`tools/tests/test_check_build.py`, a fixture
+              build.ninja run by ninja; mutations in `tools/tests/check_mutations.json`).
+              Run read-only on main's linux-gcc and kvm-x86_64 trees: no custom output
+              flagged;
+        - [x] `move_entries.py` takes several destination files in one run: `--to NEW
+              [NEW...]`, each taking in turn what it yields (`tools/tests/test_move_entries.py`;
+              mutations in `tools/tests/move_entries_mutations.json`);
         - `size_check.py` uses source_lint's parser (`cxx.Source`) instead of its own
-          scanner;
-        - phase files cite the command that counts a backlog, not a hand-written count
-          (the header count read 32, 24 and 30 in one day).
+          scanner. Not done: the two scanners disagree tree-wide, and most of the
+          differences are `cxx`'s errors, not size_check's. Over the 1,494 tracked sources
+          (2026-12-14), size_check finds 396 bodies `cxx.declarations()` does not, `cxx`
+          126 the other does not, and 4,786 shared bodies get different names. Four
+          over-limit sets differ. `cxx` misses three `extern "C"
+          LLVMFuzzerTestOneInput` bodies over the limit (netstack's `stack_input_fuzz`
+          and `stack_input6_fuzz`, tcp's `connection_fuzz`): it reads `extern "C" int f()
+          {` as a linkage block, then counts the lambdas inside as functions. It also
+          reads `libraries/storage/fat/tests/fat_test.cpp` from line 83 to 1,319 as one
+          function. Other misses: a member with a trailing `requires` before its body
+          (bcm2835 `gpio.hpp`'s `poll`), the members after some constructors with
+          brace initializers (`examples/web-app/app.hpp`), and `TEST_CASE` names without
+          their literal (size_check keys `exceptions.json` by them). The comparison
+          script is not kept; it set `size_check.functions()` against
+          `cxx.Source.declarations()` per file.
+          - [ ] Fix `cxx`'s scanner first (`extern "C"` function heads, a trailing
+                `requires`, `TEST_CASE` names with the literal, the fat_test misparse).
+                Then re-prune source_lint tree-wide, since its findings change, and
+                compare again;
+        - [x] phase files cite the command that counts a backlog, not a hand-written count
+              (the header count read 32, 24 and 30 in one day). `tools/lint/backlog.py
+              [CHECK...] [--rev REV]` counts every ratcheted backlog (source checks, size,
+              README scans) (`tools/tests/test_backlog.py`; mutations in
+              `tools/tests/backlog_mutations.json`); the open backlog sub-items of this
+              phase and 13j's `value-call` cite it. Counts recorded as history in ticked
+              items are left as they were.
         The lead's brief: a fix to what a check sees lands before work that prunes
         against it, and a scanner fix re-prunes tree-wide, never one component.
   - [ ] From the 13j Packet devices self-review (2026-12-14):
@@ -1494,7 +1528,8 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
             `sd_test` and `sdhci_test` objects are about 1.1 KB larger (no GCC image
             includes those headers). Every changed component's tests pass on linux-gcc
             and linux-clang.
-      - [ ] The other 30 headers on the `header-bodies` ratchet (`source_lint.py`; six of
+      - [ ] The other headers on the `header-bodies` ratchet (`tools/lint/backlog.py
+            header-bodies` counts them; `tools/lint/split_header.py` splits one; six of
             them recorded by the size_check scanner fix below), `mdns/responder` and
             `http/pipeline` among them, and `class stack` grouped by protocol.
       - [x] The header rule says how a split is checked: no `inline` on template

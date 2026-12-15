@@ -108,6 +108,7 @@ two places names the second as a pointer.
 | Rule | State | New home |
 |---|---|---|
 | Plan records: tick, status row, "Last updated", history line, `done/` | advice | `rules/plan.md` |
+| A backlog count in a plan cites `tools/lint/backlog.py CHECK`, not a number | advice | `rules/plan.md` |
 | Ad-hoc branches | advice (`tools/adhoc.py list` reports disagreement) | `rules/plan.md` |
 | Self-reviews | advice | `rules/plan.md`, `agents/vtr-worker.md` |
 | GCC TSan under `setarch -R` | advice | `rules/toolchain.md` |

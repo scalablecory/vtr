@@ -164,9 +164,9 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             type-infos, `src/std_exceptions.cpp`).
       - [x] A lint rule against `.value()` in library code (R8): `value-call` in
             `tools/lint/source_lint.py`, tests in `tools/tests/test_source_lint.py`.
-      - [ ] The `value-call` backlog in `tools/lint/ratchet.json`: 30 calls of project
-            accessors named `value()` (buffer, sync, gpio, bcm2835, rp1) to rename or
-            exempt, and the
+      - [ ] The `value-call` backlog in `tools/lint/ratchet.json` (`tools/lint/backlog.py
+            value-call` counts it): calls of project accessors named `value()` (buffer,
+            sync, gpio, bcm2835, rp1) to rename or exempt, and the
             `std::expected::value()` in `hal/rp2350/include/vtr/rp2350/clocks.hpp` (E9).
       - [ ] Adversarial review of `libraries/core/cxxabi` (the `adversarial-review`
             skill): not run.

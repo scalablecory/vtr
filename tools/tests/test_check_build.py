@@ -33,6 +33,22 @@ build img: phony img.elf
 build other.o: cc ../../other.cpp
 build other.elf: link other.o
 build stamp: always
+rule CUSTOM_COMMAND
+  command = $COMMAND
+  description = $DESC
+  restat = 1
+build gen.hpp | ${cmake_ninja_workdir}gen.hpp: CUSTOM_COMMAND ../../gen.in
+  COMMAND = cp ../../gen.in gen.hpp
+  DESC = Generating gen.hpp
+build gen: phony gen.hpp
+build CMakeFiles/always_t | ${cmake_ninja_workdir}CMakeFiles/always_t: CUSTOM_COMMAND
+  COMMAND = true
+  DESC = always_t
+build always_t: phony CMakeFiles/always_t
+build after.hpp | ${cmake_ninja_workdir}after.hpp: CUSTOM_COMMAND always_t
+  COMMAND = touch after.hpp
+  DESC = Generating after.hpp
+build after: phony after.hpp
 """
 
 
@@ -42,8 +58,9 @@ class Build(unittest.TestCase):
         self.root = self.tmp.name
         self.bdir = os.path.join(self.root, 'build', 'p')
         os.makedirs(self.bdir)
-        Path(self.bdir, 'build.ninja').write_text(NINJA)
-        for f in ('a.cpp', 'other.cpp'):
+        Path(self.bdir, 'build.ninja').write_text('cmake_ninja_workdir = %s/\n' % self.bdir +
+                                                  NINJA)
+        for f in ('a.cpp', 'other.cpp', 'gen.in'):
             Path(self.root, f).write_text('x\n')
 
     def tearDown(self):
@@ -101,6 +118,35 @@ class Build(unittest.TestCase):
         ok, out = self.build(['stamp'])
         self.assertTrue(ok, out)
         self.assertIn('[ok] build p stamp (1 step)', out)
+
+    def test_a_custom_command_left_undone_fails(self):
+        noop = lambda cmd: (0, 'ninja: no work to do.\n', 0.2)  # noqa: E731
+        ok, out = self.build(['gen'], fake_build=noop)
+        self.assertFalse(ok, out)
+        self.assertIn('custom command still out of date: gen.hpp (missing)', out)
+        ok, out = self.build(['gen'])
+        self.assertTrue(ok, out)
+        self.assertIn('[ok] build p gen (1 step)', out)
+        ok, out = self.build(['gen'])
+        self.assertIn('[ok] build p gen (up to date)', out)
+        # Its input changed since, and the build did not run it.
+        os.utime(os.path.join(self.root, 'gen.in'), (time.time() + 100,) * 2)
+        ok, out = self.build(['gen'], fake_build=noop)
+        self.assertFalse(ok, out)
+        self.assertIn('custom command still out of date: gen.hpp (older than ../../gen.in)', out)
+
+    def test_a_custom_command_after_an_always_run_target_is_not_stale(self):
+        for _ in range(2):
+            ok, out = self.build(['after'])
+            self.assertTrue(ok, out)
+            self.assertNotIn('still out of date', out)
+
+    def test_custom_outputs_leave_out_symbolic_ones(self):
+        text = ('build a$ b.efi c.img | ${w}a$ b.efi: CUSTOM_COMMAND x\n'
+                'build CMakeFiles/t | ${w}CMakeFiles/t: CUSTOM_COMMAND\n'
+                'build lib/CMakeFiles/u.util: CUSTOM_COMMAND\n'
+                'build d.o: CXX_COMPILER d.cpp\n')
+        self.assertEqual(check.custom_outputs(text), {'a b.efi', 'c.img'})
 
     def test_a_failed_dry_run_fails(self):
         ok, out = self.build(['nosuch'], fake_build=lambda cmd: (0, '', 0.1))

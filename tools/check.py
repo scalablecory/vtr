@@ -227,10 +227,49 @@ def build(preset, targets, keep_going=False):
 
 STEP_RX = re.compile(r'^\[(\d+)/(\d+)\] (.*)$', re.M)
 # Steps that make an object, a library or a program: a dry run that still lists one after
-# a build means the build did not do what it was asked. Custom commands are left out, as
-# a target with no outputs (`add_custom_target` without OUTPUT) is out of date every time.
+# a build means the build did not do what it was asked. A POST_BUILD command (the `.efi`
+# and ESP of a UEFI image, an objcopy) runs in its target's link step, so this covers it.
 REAL_STEP_RX = re.compile(r'^(Building \S+ object|Linking \S+ (executable|static library|'
                           r'shared library|shared module)) ')
+# A custom command (`add_custom_command(OUTPUT ...)`) is dirty for a reason of its own when
+# `ninja -d explain` says its output is missing, older than an input, or built by another
+# command line; one dirty only because an `add_custom_target` it depends on always runs
+# is explained only as "is dirty", which is not counted (that target's symbolic outputs
+# under CMakeFiles/ never exist, and are left out).
+EXPLAIN_RX = re.compile(r"^ninja explain: (?:output (\S+) doesn't exist|(?:restat of )?output "
+                        r"(\S+) older than most recent input (\S+)|command line changed for "
+                        r"(\S+))", re.M)
+_NINJA_PATH = re.compile(r'(?:\$.|[^\s$|:])+')
+
+
+def custom_outputs(build_ninja):
+    """The explicit file outputs of the custom-command edges of a build.ninja's text, less
+    CMake's symbolic `CMakeFiles/<target>` outputs."""
+    out = set()
+    for m in re.finditer(r'^build (.*?)(?<!\$): CUSTOM_COMMAND\b', build_ninja, re.M):
+        explicit = m.group(1).split(' | ')[0]
+        for path in _NINJA_PATH.findall(explicit):
+            path = re.sub(r'\$(.)', r'\1', path)
+            if 'CMakeFiles/' not in path:
+                out.add(path)
+    return out
+
+
+def stale_custom(explain, outputs):
+    """['custom command still out of date: OUTPUT (why)'] of the custom outputs `explain`
+    (ninja -d explain's lines) gives a reason of their own."""
+    found = []
+    for m in EXPLAIN_RX.finditer(explain):
+        missing, older, newer, changed = m.groups()
+        path = missing or older or changed
+        if path not in outputs:
+            continue
+        why = ('missing' if missing else 'command line changed' if changed else
+               'older than ' + newer)
+        line = 'custom command still out of date: %s (%s)' % (path, why)
+        if line not in found:
+            found.append(line)
+    return found
 
 
 def ran_steps(out):
@@ -241,16 +280,26 @@ def ran_steps(out):
     return '%d step%s' % (len(steps), '' if len(steps) == 1 else 's')
 
 
-def stale_steps(preset, targets):
-    """The compile and link steps ninja would still run for `targets` (the default target
-    when none) after a build: `ninja -n`, which changes nothing. Empty when up to date."""
-    cmd = ['ninja', '-C', os.path.join(ROOT, 'build', preset), '-n'] + list(targets)
+def stale_steps(preset, targets, build_dir=None):
+    """The compile, link and custom-command steps ninja would still run for `targets` (the
+    default target when none) after a build: `ninja -n -d explain`, which changes nothing.
+    Empty when up to date. `build_dir` (default build/<preset>) is for the tests."""
+    build_dir = build_dir or os.path.join(ROOT, 'build', preset)
+    cmd = ['ninja', '-C', build_dir, '-n', '-d', 'explain'] + list(targets)
     p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     if p.returncode != 0:
         last = (p.stdout + p.stderr).strip().splitlines() or ['exit %d' % p.returncode]
         return ['ninja -n failed: ' + last[-1][:200]]
-    return ['ninja would still run: ' + s[2] for s in STEP_RX.findall(p.stdout)
-            if REAL_STEP_RX.match(s[2])]
+    stale = ['ninja would still run: ' + s[2] for s in STEP_RX.findall(p.stdout)
+             if REAL_STEP_RX.match(s[2])]
+    if 'ninja explain:' in p.stdout + p.stderr:
+        try:
+            with open(os.path.join(build_dir, 'build.ninja'), errors='replace') as f:
+                outputs = custom_outputs(f.read())
+        except OSError:
+            outputs = set()
+        stale += stale_custom(p.stdout + p.stderr, outputs)
+    return stale
 
 
 def ctest_info(preset, name):

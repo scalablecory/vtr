@@ -2,9 +2,10 @@
 """Moves the backlog and mutation entries that name code which moved from one file to
 another (a header's bodies split into detail/, a function moved to a new source).
 
-  tools/lint/move_entries.py --from OLD --to NEW [--dry-run]
+  tools/lint/move_entries.py --from OLD --to NEW [NEW...] [--dry-run]
 
-After the move, both files as they are now decide what moves:
+After the move, the files as they are now decide what moves (with several NEW, each in
+turn takes what it yields, so an entry goes to the first that has its code):
 
   tools/lint/ratchet.json     per check, the items listed for OLD that OLD no longer
                               yields and NEW now does go to NEW (header-bodies, a count
@@ -177,24 +178,30 @@ def main(argv=None, root=ROOT, specs=None, texts=None):
     ({path: text}) stands for files not written yet (split_header.py's dry run)."""
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--from', dest='old', required=True, help='the file the code left')
-    ap.add_argument('--to', dest='new', required=True, help='the file it went to')
+    ap.add_argument('--to', dest='new', required=True, nargs='+', metavar='NEW',
+                    help='the file it went to, or several (the first that yields an entry '
+                         'takes it)')
     ap.add_argument('--dry-run', action='store_true', help='print, write nothing')
     args = ap.parse_args(argv)
     texts = texts or {}
     old_text = texts.get(args.old) if args.old in texts else (
         read(root, args.old) if os.path.exists(os.path.join(root, args.old)) else '')
-    new_text = texts[args.new] if args.new in texts else read(root, args.new)
+    new_texts = [(new, texts[new] if new in texts else read(root, new)) for new in args.new]
 
+    # Each destination in turn: what one takes is no longer OLD's when the next looks.
     ratchet_path = os.path.join(root, 'tools/lint/ratchet.json')
     ratchet = source_lint.load_ratchet(ratchet_path)
-    moved = move_ratchet(ratchet, args.old, args.new, old_text, new_text)
-    for check, item in moved:
-        print('ratchet %s: "%s" to %s' % (check, item, args.new))
+    moved = []
+    for new, new_text in new_texts:
+        for check, item in move_ratchet(ratchet, args.old, new, old_text, new_text):
+            moved.append((check, item))
+            print('ratchet %s: "%s" to %s' % (check, item, new))
 
     sizes_path = os.path.join(root, 'tools/size/exceptions.json')
     sizes = json.loads(read(root, sizes_path)) if os.path.exists(sizes_path) else {}
-    renamed = move_sizes(sizes.setdefault('functions', {}), args.old, args.new, old_text,
-                         new_text)
+    renamed = [pair for new, new_text in new_texts
+               for pair in move_sizes(sizes.setdefault('functions', {}), args.old, new,
+                                      old_text, new_text)]
     for key, target in renamed:
         print('size: %s -> %s' % (key, target))
 
@@ -207,15 +214,19 @@ def main(argv=None, root=ROOT, specs=None, texts=None):
             if not isinstance(entry, dict):
                 continue
             before = dict(entry)
-            note = move_spec_entry(entry, args.old, args.new, old_text, new_text)
-            if note:
-                changed[i] = before
-                print('spec %s: "%s" %s' % (spec, entry.get('why', '?'), note))
+            for new, new_text in new_texts:
+                note = move_spec_entry(entry, args.old, new, old_text, new_text)
+                if note:
+                    changed[i] = before
+                    print('spec %s: "%s" %s%s' % (spec, entry.get('why', '?'), note,
+                                                  ' to ' + new if len(new_texts) > 1 else ''))
+                    break
         if changed:
             changed_specs.append((spec, rewrite_spec(text, entries, changed)))
 
     if not (moved or renamed or changed_specs):
-        print('move_entries: nothing names code that moved from %s to %s' % (args.old, args.new))
+        print('move_entries: nothing names code that moved from %s to %s'
+              % (args.old, ', '.join(args.new)))
         return 0
     if args.dry_run:
         return 0
