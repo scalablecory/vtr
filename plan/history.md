@@ -8,6 +8,12 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 12f, proxies, added (2026-12-14)
+
+- The owner: HTTP and SOCKS proxies that implement streams, one connection factory
+  concept shared by a direct TCP connect and a proxy connect over it, and the `http`
+  client on the factory. Part of M5.
+
 ## The minimal API gets priority (2026-12-13)
 
 - The owner: the minimal API is given priority, after the foundations it builds on.
