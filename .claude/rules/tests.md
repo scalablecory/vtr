@@ -47,7 +47,9 @@ NEW TEST [FILTER]` (or `--spec` for several); it restores the file whatever happ
 concept's refusal is tested at run time (`CHECK(!concept<T>)`), not by `static_assert`:
 a mutated concept must build and fail, or the entry counts as invalid, not killed. A
 mutant that empties an `if` body uses `(void)0;`, not `;` (`-Werror` rejects an empty
-body), and never deletes a name's only use (unused-variable errors). Each
+body), and never deletes a name's only use or leaves a local set but unused (GCC
+rejects that where Clang does not). Format a file before writing its mutation entries,
+or their `from` text goes stale. Each
 mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Keep the
 mutations in `tests/mutations.json` (a list of `file`, `from`, `to`, `test`, `filter`,
 `why`, and `preset` for one only another compiler kills, such as Clang's frame elision

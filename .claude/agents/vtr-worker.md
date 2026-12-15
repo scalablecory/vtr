@@ -60,7 +60,9 @@ after it) is the `merge-worker` skill.
   test's expected output is written from the
   formatter's code, not from memory.
 - On a QEMU item, boot a small probe image on every architecture first, before writing
-  the feature: harness and firmware problems show in the first hour, not the last.
+  the feature: harness and firmware problems show in the first hour, not the last. The
+  probe is the new platform call alone, printed from an existing image (`boot_smoke`),
+  after a baseline run of the test you will change.
 - The first time you cite a decision record in a new place, extend its Governs line in
   the same commit (`decisions.py check` in `ci.sh deps` refuses otherwise).
 - Scratch files go in a subdirectory of the scratchpad named for your task, never its
