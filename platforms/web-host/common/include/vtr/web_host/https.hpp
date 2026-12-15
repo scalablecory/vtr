@@ -35,6 +35,7 @@
 #include <span>
 #include <string_view>
 #include <type_traits>
+#include <vtr/allocators/arena_ref.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/crypto/ecdsa.hpp>
@@ -97,6 +98,12 @@ struct tls_identity {
   [[nodiscard]] std::string_view pin() const noexcept;
   const web_host::self_signed* source = nullptr; // set by the host, which outlives it
 };
+
+// A handler: `identity` as text in the request's arena, "sha256 FINGERPRINT\npin PIN\n"
+// (curl's --pinnedpubkey takes PIN). Route it as `web::get<"/cert", web::tls_identity_page>`.
+// Throws: `vtr::out_of_space` (`errc::no_space`) when the arena has no room for the text.
+[[nodiscard]] std::string_view tls_identity_page(const tls_identity& identity,
+                                                 alloc::arena_handle& scratch);
 
 } // namespace vtr::web
 

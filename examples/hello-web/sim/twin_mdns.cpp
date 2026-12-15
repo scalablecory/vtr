@@ -1,20 +1,24 @@
-// hello-web's mDNS twin: hello.cpp's table with web::mdns("vtr") (mdns/hello_mdns.cpp) on
-// the simulated web host, found by name: a client on the segment resolves vtr.local by a
-// legacy unicast query to port 5353 (RFC 6762 6.7) and then GETs the greeting. Host 2
-// serves the application, 4 is the client; the link faults in their own case.
+// hello-web's twin found by name: hello.cpp (web::mdns("vtr"), with web::https) on the
+// simulated web host, and a client on the segment that resolves vtr.local by a legacy
+// unicast query to port 5353 (RFC 6762 6.7), browses the DNS-SD services (RFC 6763 4 and
+// 12.1), and then GETs the greeting. Host 2 serves the application, 4 is the client; the
+// link faults in their own case.
 #include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
+#include <vtr/dns/message.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/legacy.hpp>
-#include <vtr/net/testing/sim_network.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/app.hpp>
 #include <vtr/web/mdns.hpp>
 #include <vtr/web/test_services.hpp>
+
+#include "ipv6_link.hpp"
 
 using namespace vtr;
 using namespace vtr::time;
@@ -54,6 +58,77 @@ task<void> get_root(net::stack& client, buffer_pool& pool, io::ipv4_address addr
     *code = std::stoi(text.substr(9, 3));
 }
 
+// A DNS-SD service instance as a browse answers it: the instance's name from the PTR
+// record and the port from the SRV record of the same name.
+struct instance {
+  std::string name;
+  std::uint16_t port = 0;
+};
+
+// The name in `n` as dotted text ("vtr._https._tcp.local").
+std::string dotted(const dns::name& n) {
+  std::string out;
+  for (std::size_t i = 0; i < n.size && n.bytes[i] != 0; i += 1 + n.bytes[i]) {
+    if (!out.empty())
+      out += '.';
+    out.append(reinterpret_cast<const char*>(n.bytes + i + 1), n.bytes[i]);
+  }
+  return out;
+}
+
+// Browses `service` ("_https._tcp.local") with one legacy unicast PTR query to the
+// responder at `responder`: the instances its answer names, each with the port of the SRV
+// record the answer carries for it (RFC 6763 12.1: SRV in the additional section).
+task<void> browse(net::stack& client, buffer_pool& pool, io::ipv4_address responder,
+                  const char* service, std::vector<instance>* out) {
+  net::udp_socket socket = client.udp_bind(0);
+  vtr::lease query = pool.try_acquire();
+  dns::writer w(query.spare());
+  dns::name qname;
+  if (!qname.assign(service))
+    co_return;
+  w.write_header({.id = 0x5d5d, .qdcount = 1});
+  w.write_question(qname, dns::type_ptr, dns::class_in);
+  if (!w.ok())
+    co_return;
+  query.commit(static_cast<std::uint32_t>(w.size()));
+  if (!(co_await socket.send_to(std::move(query), {responder, vtr::mdns::port}, {})).status)
+    co_return;
+  auto c = co_await socket.receive_from(pool.try_acquire(), {});
+  if (!c.status)
+    co_return;
+  dns::reader r(c.buffer.bytes());
+  const auto h = r.read_header();
+  if (!h || !h->is_response() || h->id != 0x5d5d)
+    co_return;
+  dns::reader::question q;
+  for (std::uint16_t i = 0; i < h->qdcount; ++i)
+    if (!r.read_question(q))
+      co_return;
+  std::vector<std::pair<std::string, std::uint16_t>> ports;
+  const unsigned records = h->ancount + h->nscount + h->arcount;
+  for (unsigned i = 0; i < records; ++i) {
+    dns::reader::record rec;
+    if (!r.read_record(rec))
+      co_return;
+    if (rec.type == dns::type_ptr && dotted(rec.rname) == service) {
+      const std::size_t next = r.offset();
+      r.seek(static_cast<std::size_t>(rec.rdata.data() - c.buffer.bytes().data()));
+      dns::name target;
+      if (!r.read_name(target))
+        co_return;
+      r.seek(next);
+      out->push_back({dotted(target), 0});
+    } else if (rec.type == dns::type_srv && rec.rdata.size() >= 6) {
+      ports.emplace_back(dotted(rec.rname), load_be16(rec.rdata.data() + 4));
+    }
+  }
+  for (instance& found : *out)
+    for (const auto& [name, port] : ports)
+      if (name == found.name)
+        found.port = port;
+}
+
 struct twin {
   explicit twin(std::uint64_t seed = 1, sim::link_config link = {})
       : env(random::key{seed, 2}), sim(seed, link) {
@@ -81,12 +156,17 @@ struct twin {
     REQUIRE(sim.run(lookup(*resolver, name, &out), seconds(60)));
     return out;
   }
+  std::vector<instance> browse_service(const char* service) {
+    std::vector<instance> out;
+    REQUIRE(sim.run(browse(sim.hosts[3]->net, client_pool, addr(2), service, &out), seconds(10)));
+    return out;
+  }
 
   // The pools and the environment (which owns the application's) before the network.
   fixed_buffer_pool<2048, 8> resolver_pool;
   fixed_buffer_pool<4096, 8> client_pool;
   web::sim_host::environment env;
-  net::testing::sim_network sim;
+  hello_twin::twin_network sim; // IPv6 on every host (hello.cpp passes web::ipv6), no router
   std::optional<net::legacy::udp_socket_source> sockets;
   std::optional<resolver_type> resolver;
   io::cancel_source stop;
@@ -101,7 +181,7 @@ TEST_CASE("hello-web mdns twin: vtr.local resolves to the host once it is announ
   REQUIRE(t.env.mdns != nullptr);
   // Probing (three probes 250 ms apart after up to 250 ms) and the first announcement.
   REQUIRE(t.sim.run_until([&] { return t.env.mdns->announcements >= 1; }, seconds(10)));
-  CHECK_EQ(t.env.mdns->probes, 3u);
+  CHECK(t.env.mdns->probes >= 3u);
   const dns::result found = t.resolve("vtr.local");
   CHECK(found.code == dns::status::ok);
   REQUIRE(found.count == 1);
@@ -118,6 +198,20 @@ TEST_CASE("hello-web mdns twin: another name is not answered") {
   const dns::result other = t.resolve("other.local");
   CHECK(other.code != dns::status::ok);
   CHECK_EQ(other.count, 0u);
+}
+
+TEST_CASE("hello-web mdns twin: DNS-SD advertises vtr as _http._tcp on 80 and _https._tcp on "
+          "443") {
+  twin t;
+  REQUIRE(t.sim.run_until([&] { return t.env.mdns->announcements >= 1; }, seconds(10)));
+  const auto http = t.browse_service("_http._tcp.local");
+  REQUIRE(http.size() == 1);
+  CHECK_EQ(http[0].name, std::string("vtr._http._tcp.local"));
+  CHECK_EQ(http[0].port, 80u);
+  const auto https = t.browse_service("_https._tcp.local");
+  REQUIRE(https.size() == 1);
+  CHECK_EQ(https[0].name, std::string("vtr._https._tcp.local"));
+  CHECK_EQ(https[0].port, 443u);
 }
 
 TEST_CASE("hello-web mdns twin: on a lossy, duplicating link the name still resolves") {

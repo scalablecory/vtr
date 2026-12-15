@@ -231,14 +231,16 @@ class Measure(unittest.TestCase):
         write(self.root, 'parts.json', json.dumps(PARTS))
         self.efi = os.path.join(self.root, 'image.efi')
         write(self.root, 'image.efi', 'x' * 1234567)
+        self.minimal = os.path.join(self.root, 'minimal.efi')
+        write(self.root, 'minimal.efi', 'x' * 7654)
         write(self.root, 'build/kvm-x86_64/CMakeFiles/4.1/CMakeCXXCompiler.cmake',
               'set(CMAKE_CXX_COMPILER_ID "Clang")\nset(CMAKE_CXX_COMPILER_VERSION "20.1")\n')
 
     def measure(self, *extra):
         lines = []
-        rc = ri.main(['measure', '--elf', self.obj, '--efi', self.efi, '--parts',
-                      os.path.join(self.root, 'parts.json'), *extra], root=self.root,
-                     out=lines.append)
+        rc = ri.main(['measure', '--elf', self.obj, '--efi', self.efi, '--minimal-efi',
+                      self.minimal, '--parts', os.path.join(self.root, 'parts.json'), *extra],
+                     root=self.root, out=lines.append)
         return rc, lines
 
     def block(self):
@@ -268,6 +270,8 @@ class Measure(unittest.TestCase):
         self.assertIn('\n| Other | the rest | %s |\n' % ri.kb(other), block)
         self.assertIn('measured on 2030-01-02 by `tools/readme_image.py`', block)
         self.assertIn('(Clang 20)', block)
+        self.assertIn('no option, `hello_minimal.efi` (tests/hello-minimal),\nis **7,654 bytes**.',
+                      block)
         text = Path(self.root, 'README.md').read_text()
         self.assertTrue(text.endswith('<!-- end generated -->\n\nAfter the block.\n'))
         self.assertIn('```cmake\n' + CALL + '```', text)
@@ -334,8 +338,9 @@ class Measure(unittest.TestCase):
 
         def table(*extra):
             lines = []
-            rc = ri.main(['measure', '--elf', elf, '--efi', self.efi, '--parts',
-                          os.path.join(d, 'parts.json'), '--date', '2030-01-02', *extra],
+            rc = ri.main(['measure', '--elf', elf, '--efi', self.efi, '--minimal-efi',
+                          self.minimal, '--parts', os.path.join(d, 'parts.json'), '--date',
+                          '2030-01-02', *extra],
                          root=d, out=lines.append)
             self.assertEqual(rc, 0, lines)
             return self.block()
@@ -348,7 +353,8 @@ class Measure(unittest.TestCase):
         block = table('--map', os.path.join(d, 'other.map'))
         self.assertIn('\n| Web | the framework | %s |\n' % ri.kb(web), block)
         lines = []
-        self.assertEqual(ri.main(['measure', '--elf', elf, '--efi', self.efi, '--map',
+        self.assertEqual(ri.main(['measure', '--elf', elf, '--efi', self.efi, '--minimal-efi',
+                                  self.minimal, '--map',
                                   os.path.join(d, 'gone.map')], root=d, out=lines.append), 2)
         self.assertIn('gone.map does not exist', lines[0])
 
@@ -357,6 +363,28 @@ class Measure(unittest.TestCase):
         rc, lines = self.measure()
         self.assertEqual(rc, 2)
         self.assertTrue(lines[0].endswith('does not exist; pass --build to build it'))
+
+    def test_a_missing_minimal_image_names_build(self):
+        os.remove(self.minimal)
+        rc, lines = self.measure()
+        self.assertEqual(rc, 2)
+        self.assertEqual(lines, ['readme_image: %s does not exist; pass --build to build it'
+                                 % self.minimal])
+
+    def test_the_minimal_image_is_the_default_build_trees(self):
+        write(self.root, 'build/kvm-x86_64/vtr/hello-minimal/hello_minimal.efi', 'x' * 321)
+        lines = []
+        rc = ri.main(['measure', '--elf', self.obj, '--efi', self.efi, '--parts',
+                      os.path.join(self.root, 'parts.json')], root=self.root, out=lines.append)
+        self.assertEqual((rc, lines), (0, ['readme_image: README.md rewritten']))
+        self.assertIn('is **321 bytes**.', self.block())
+
+    def test_check_reports_a_changed_minimal_image(self):
+        self.measure('--date', '2030-01-02')
+        write(self.root, 'minimal.efi', 'x' * 99)
+        rc, lines = self.measure('--check')
+        self.assertEqual(rc, 1)
+        self.assertTrue(any('**99 bytes**' in line for line in lines))
 
 
 if __name__ == '__main__':

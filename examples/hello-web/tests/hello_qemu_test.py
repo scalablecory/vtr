@@ -14,24 +14,28 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    and at most one step (the clock started at the firmware's RTC);
 3. chronyd and dnsmasq stopped: GET /now is still the time (the clock's holdover).
 
-With --https (hello_web_https_qemu: the image that asks for HTTPS without credentials, and
-for HTTP/2), step 1 first checks the certificate the image made (self_signed_check.py): the
+With --https (hello_web_qemu: hello.cpp passes web::https{} without credentials and
+web::h2{}), step 1 first checks the certificate the image made (self_signed_check.py): the
 one whose fingerprint the console printed last, naming the leased address; GETs /,
 /items/1 and /items/9 through curl pinning the printed key, over HTTP/1.1 and over HTTP/2;
 and /cert. Then it GETs the same over HTTPS on 443 (TLS 1.3, verified against that
-certificate alone), the same answers from the same table, and step 2 /now over HTTPS too.
+certificate alone), the same answers from the same table, and step 2 /now over HTTPS too;
+with --display the event log has a handshake line for each ALPN.
 
-With --mdns NAME (hello_web_mdns_qemu: the image that asks for mDNS), step 1 waits for the
-mDNS ready line instead ("ready: NAME.local serving HTTP at ..."), and finds the address by
-resolving NAME.local with an mDNS query (cross-checked with dig to port 5353), not from the
-console.
+With --mdns NAME (hello.cpp passes web::mdns), step 1 waits for the mDNS ready line
+instead ("ready: NAME.local serving HTTP at ..."), and finds the address by resolving
+NAME.local with an mDNS query (cross-checked with dig to port 5353), not from the console;
+DNS-SD (dig to port 5353) names NAME as `_http._tcp` on port 80, and with --https as
+`_https._tcp` on 443.
 
-With --ipv6 (hello_web_qemu: hello.cpp passes web::ipv6), tap0 has HOST_ADDR6 too and
-dnsmasq advertises its prefix for SLAAC with the Other flag and answers stateless DHCPv6
-with itself as the DNS server; pool.ntp.org has an AAAA record of HOST_ADDR6 (asked first)
-and chronyd serves there too. The image's SLAAC address is read from its console line;
-GET / with curl -6 to it is the greeting; the mDNS name's AAAA records hold it (asked
-over IPv4 and over IPv6) and its A record is the lease; /now's source is HOST_ADDR6.
+With --ipv6 (hello.cpp passes web::ipv6), tap0 has HOST_ADDR6 too and dnsmasq advertises
+its prefix for SLAAC with the Other flag and answers stateless DHCPv6 with itself as the
+DNS server; pool.ntp.org has an AAAA record of HOST_ADDR6 (asked first) and chronyd serves
+there too. The image's SLAAC address is read from its console line; GET / with curl -6 to
+it is the greeting; the mDNS name's AAAA records hold it (asked over IPv4 and over IPv6)
+and its A record is the lease; /now's source is HOST_ADDR6. With --https too, step 1 waits
+for the SLAAC address and the certificate reissued for it, and that certificate verifies
+for the SLAAC address: curl over HTTP/1.1 and HTTP/2 to it, pinning the key.
 
 With --error-page (hello_web_qemu: hello.cpp passes web::error_page), /fail and
 /fail/plain are the error page; without it a bare 500.
@@ -73,7 +77,7 @@ HOST_ADDR = '192.168.100.1'
 HOST_ADDR6 = 'fd00:76:74::1'  # a unique local prefix (RFC 4193) for the lab's /64
 NET6 = 'fd00:76:74::/64'
 READY = re.compile(r'ready: serving HTTP on http://([0-9.]+)/ at (\d+) ms since power-on')
-MDNS_READY = r'ready: %s\.local serving HTTP at (\d+) ms since power-on'
+MDNS_READY = r'ready: %s\.local serving HTTP(?: and HTTPS)? at (\d+) ms since power-on'
 # The UEFI host's line for each IPv6 address that became usable (host_ipv6.hpp's
 # ipv6_console_line: change both); the SLAAC one is on the lab's prefix.
 SLAAC_LINE = re.compile(r'IPv6 address (fd00:76:74:0:[0-9a-f:]+) at (\d+) ms since power-on')
@@ -135,6 +139,8 @@ MDNS_LOG_LINES = [r' I mdns vtr\.local probing$', r' I mdns vtr\.local announcin
 IPV6_LOG_LINES = [r' I net  IPv6 address fe80::[0-9a-f:]+$',
                   r' I net  IPv6 address fd00:76:74:0:[0-9a-f:]+$',
                   r' I dhcp DHCPv6 DNS server fd00:76:74::1$']
+# With --https, a handshake for each version curl and Python asked for.
+HTTPS_LOG_LINES = [r' I tls  handshake, ALPN h2$', r' I tls  handshake, ALPN http/1\.1$']
 # The clock starts at the firmware's RTC (UTC, QEMU's default), which counts whole seconds:
 # NTP's first adjustment is that truncation, a step under 3 s, or a slew when it is under
 # the step threshold (128 ms; the slew's line is debug, below the log's level).
@@ -225,9 +231,9 @@ PAGE_PARTS = {
 
 def check_fail(addr, error_page):
     """For /fail and /fail/plain: GET it then GET /items/0 on one connection, then GET / on
-    a new one: why it is wrong, or None. hello_web passes web::error_page: each is the page
-    (PAGE_PARTS), its trace as addresses (an image has no symbol table); the HTTPS and mDNS
-    images do not: a bare 500."""
+    a new one: why it is wrong, or None. With `error_page` (hello.cpp passes
+    web::error_page) each is the page (PAGE_PARTS), its trace as addresses (an image has no
+    symbol table); without it a bare 500."""
     for path, parts in PAGE_PARTS.items():
         c = http.client.HTTPConnection(addr, 80, timeout=20)
         try:
@@ -258,18 +264,37 @@ def check_fail(addr, error_page):
     return None
 
 
-def check_ipv6(out, mdns, lease):
-    """The SLAAC address from the console (waiting up to 20 s for it), GET / to it with
-    curl -6, and with `mdns` the name's AAAA records (asked over IPv4 and over IPv6, as
-    legacy unicast queries) holding it and its A record the lease: why not, or None."""
-    deadline = time.monotonic() + 20
-    found = None
-    while not found and time.monotonic() < deadline:
+def slaac_line(out, wait_s=20):
+    """The console's SLAAC line (waiting up to WAIT_S for it), or a RuntimeError."""
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
         found = SLAAC_LINE.search(output(out))
-        if not found:
-            time.sleep(0.2)
-    if not found:
-        return 'no SLAAC address on the console'
+        if found:
+            return found
+        time.sleep(0.2)
+    raise RuntimeError('no SLAAC address on the console')
+
+
+def wait_reissued(out):
+    """Waits until the console printed the certificate reissued for the SLAAC address (its
+    lines after the SLAAC line), so the certificate stays the same through the checks."""
+    after = slaac_line(out).end()
+    deadline = time.monotonic() + 10
+    while self_signed_check.identity(output(out)[after:]) is None:
+        if time.monotonic() > deadline:
+            raise RuntimeError('no certificate printed after the SLAAC address')
+        time.sleep(0.2)
+    print('hello_qemu: the certificate was reissued for the SLAAC address')
+
+
+def check_ipv6(out, mdns, lease, secure, tmp):
+    """The SLAAC address from the console (waiting up to 20 s for it), GET / to it with
+    curl -6; with `secure` the certificate verifying for it, curl over HTTP/1.1 and HTTP/2
+    to it pinning the key; and with `mdns` the name's AAAA records (asked over IPv4 and
+    over IPv6, as legacy unicast queries) holding it and its A record the lease: why not,
+    or None."""
+    found = slaac_line(out)
+    deadline = time.monotonic() + 20
     slaac, at_ms = found.group(1), int(found.group(2))
     print('hello_qemu: SLAAC address %s at %d ms since power-on' % (slaac, at_ms))
     got = subprocess.run(['curl', '-6', '-sS', '-g', '--max-time', '10',
@@ -277,6 +302,23 @@ def check_ipv6(out, mdns, lease):
     if got.returncode != 0 or got.stdout != 'Hello from vtr!\n':
         return 'curl -6 http://[%s]/: %r %r' % (slaac, got.stdout, got.stderr)
     print('hello_qemu: curl -6 GET / over IPv6 to %s: the greeting' % slaac)
+    if secure:
+        seen = None
+        while seen is None and time.monotonic() < deadline:
+            seen = self_signed_check.identity(output(out))  # None on a read cut short
+            if seen is None:
+                time.sleep(0.2)
+        if seen is None:
+            return 'no certificate lines on the console'
+        fingerprint, pin = seen
+        trusted = self_signed_check.trust(slaac, 443, fingerprint, tmp)
+        if isinstance(trusted, str):
+            return 'HTTPS over IPv6: ' + trusted
+        problem = self_signed_check.check_curl(
+            '[%s]' % slaac, 443, [('/items/2', 200, 'ship')], trusted[0], pin,
+            lambda s: print('hello_qemu: over IPv6, ' + s))
+        if problem:
+            return 'HTTPS over IPv6: ' + problem
     if not mdns:
         return None
     for iface in (None, 'tap0'):
@@ -293,6 +335,31 @@ def check_ipv6(out, mdns, lease):
         if a != lease:
             return '%s.local A over %s: %r, not the lease %s' % (mdns, family, a, lease)
         print('hello_qemu: %s.local over %s: AAAA %s, A %s' % (mdns, family, ' '.join(aaaa), a))
+    return None
+
+
+def dig_mdns(addr, name, qtype):
+    """dig's short answer lines for NAME's QTYPE records, asked of the responder at ADDR on
+    port 5353 (a legacy unicast query, RFC 6762 6.7)."""
+    run = subprocess.run(['dig', '+short', '+time=2', '+tries=2', '-p', '5353', '@' + addr,
+                          name, qtype], capture_output=True, text=True)
+    return [line for line in run.stdout.splitlines() if line]
+
+
+def check_dns_sd(addr, name, secure):
+    """DNS-SD: NAME as `_http._tcp` on port 80, and with `secure` as `_https._tcp` on 443,
+    each a PTR to the instance and its SRV naming NAME.local and the port: why not, or
+    None."""
+    services = [('_http._tcp', 80)] + ([('_https._tcp', 443)] if secure else [])
+    for service, port in services:
+        instance = '%s.%s.local.' % (name, service)
+        ptr = dig_mdns(addr, service + '.local', 'PTR')
+        if ptr != [instance]:
+            return 'DNS-SD %s.local PTR: %r, wanted %s' % (service, ptr, instance)
+        srv = dig_mdns(addr, instance, 'SRV')
+        if len(srv) != 1 or srv[0].split()[2:] != [str(port), '%s.local.' % name]:
+            return 'DNS-SD %s SRV: %r, wanted port %d on %s.local' % (instance, srv, port, name)
+        print('hello_qemu: DNS-SD %s on port %d' % (instance, port))
     return None
 
 
@@ -425,6 +492,7 @@ def main():
     source = HOST_ADDR6 if ipv6 else HOST_ADDR
     wanted = [line % {'source': re.escape(source)} for line in LOG_LINES]
     wanted += (MDNS_LOG_LINES if mdns else []) + (IPV6_LOG_LINES if ipv6 else [])
+    wanted += HTTPS_LOG_LINES if secure else []
     if not ntp_peer.available():
         print('SKIP: chronyd not installed')
         sys.exit(77)
@@ -476,7 +544,13 @@ def main():
               (addr, boot_ms, time.monotonic() - started))
         checks = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, 'serve'),
                   ('/items/9', 404, None)]
+        if mdns:
+            sd_problem = check_dns_sd(addr, mdns, secure)
+            if sd_problem:
+                raise RuntimeError(sd_problem)
         if secure:
+            if ipv6:
+                wait_reissued(out)
             tls = check_self_signed(addr, out, tmp, checks)
         schemes = [None] if tls is None else [None, tls]
         for scheme in schemes:
@@ -498,7 +572,7 @@ def main():
         print('hello_qemu: the clock set %.1f s after the routes' % (time.monotonic() - synced))
         # After /now's 503: these take seconds, in which the clock would be set.
         if ipv6:
-            six_problem = check_ipv6(out, mdns, addr)
+            six_problem = check_ipv6(out, mdns, addr, secure, tmp)
             if six_problem:
                 raise RuntimeError(six_problem)
         peer.stop()
