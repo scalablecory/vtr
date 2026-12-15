@@ -21,7 +21,13 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   endif()
 endif()
 foreach(t der der_writer certificate hostname issue path limbo)
-  vtr_test(NAME x509_${t}_test SOURCES tests/${t}_test.cpp DEPS x509 x509-crypto TIMEOUT 600)
+  # The newer files carry the component's prefix (check_release's test-files rule); the
+  # older ones are held by its ratchet until renamed.
+  set(source tests/x509_${t}_test.cpp)
+  if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${source})
+    set(source tests/${t}_test.cpp)
+  endif()
+  vtr_test(NAME x509_${t}_test SOURCES ${source} DEPS x509 x509-crypto TIMEOUT 600)
   if(TARGET x509_${t}_test)
     target_compile_definitions(x509_${t}_test PRIVATE
       VTR_X509_CERTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/certs"

@@ -16,7 +16,10 @@ vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp DEPS web)
 vtr_test(NAME web_arena_test SOURCES tests/web_arena_test.cpp DEPS web)
 vtr_test(NAME web_serve_test SOURCES tests/web_serve_test.cpp DEPS web executor simulation)
 # The same kind of table served by http2's server (one table for every version).
-vtr_test(NAME web_h2_test SOURCES tests/web_h2_test.cpp DEPS web http2 executor simulation)
+# web_version_refused.cpp's case 0 (it compiles) is built here too, so it has a compile
+# command with http2's headers (clang-tidy reads it) and is held to -Werror.
+vtr_test(NAME web_h2_test SOURCES tests/web_h2_test.cpp tests/web_version_refused.cpp
+  DEPS web http2 executor simulation)
 # Error handlers through http's boundary: the default page (HTML, text, escaping, the
 # trace) and an application's own handler.
 vtr_test(NAME web_error_test SOURCES tests/web_error_test.cpp DEPS web executor simulation)
