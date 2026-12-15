@@ -52,7 +52,7 @@ struct field {
   using owner = C;
   using member_type = M;
   std::string_view name;
-  M C::*member;
+  M C::* member;
 };
 
 // What `fields(...)` returns: the members in order, and whether unknown ones are refused.
@@ -124,13 +124,14 @@ consteval bool plain_name(std::string_view name) {
 inline void fields_refused(const char* why) { (void)why; }
 
 template <class C, class M>
-consteval field<C, M> make_field(std::string_view name, M C::*member) {
+consteval field<C, M> make_field(std::string_view name, M C::* member) {
   return {name, member};
 }
 
 template <class Tuple, std::size_t... I>
 consteval auto pair_up(const Tuple& args, std::index_sequence<I...>) {
-  return std::tuple{make_field(std::string_view(std::get<2 * I>(args)), std::get<2 * I + 1>(args))...};
+  return std::tuple{
+      make_field(std::string_view(std::get<2 * I>(args)), std::get<2 * I + 1>(args))...};
 }
 
 } // namespace detail
@@ -155,8 +156,9 @@ template <class... A>
 consteval auto fields(const A&... args) {
   constexpr bool refuse =
       sizeof...(A) > 0 &&
-      std::same_as<std::remove_cvref_t<std::tuple_element_t<sizeof...(A) - 1, std::tuple<A..., int>>>,
-                   refuse_unknown_t>;
+      std::same_as<
+          std::remove_cvref_t<std::tuple_element_t<sizeof...(A) - 1, std::tuple<A..., int>>>,
+          refuse_unknown_t>;
   constexpr std::size_t count = sizeof...(A) - (refuse ? 1 : 0);
   static_assert(count % 2 == 0, "json::fields: a name and a member pointer for each member");
   const auto args_tuple = std::tuple<const A&...>(args...);
@@ -174,8 +176,11 @@ consteval auto fields(const A&... args) {
         }
       },
       items);
-  return std::apply([](const auto&... f) { return field_list<refuse, std::remove_cvref_t<decltype(f)>...>{{f...}}; },
-                    items);
+  return std::apply(
+      [](const auto&... f) {
+        return field_list<refuse, std::remove_cvref_t<decltype(f)>...>{{f...}};
+      },
+      items);
 }
 
 } // namespace vtr::json

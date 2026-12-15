@@ -94,8 +94,7 @@ consteval std::size_t depth_of() {
                    [](const auto&... f) {
                      std::size_t most = 0;
                      const std::size_t each[] = {
-                         depth_of<typename std::remove_cvref_t<decltype(f)>::member_type>()...,
-                         0};
+                         depth_of<typename std::remove_cvref_t<decltype(f)>::member_type>()..., 0};
                      for (const std::size_t n : each)
                        most = n > most ? n : most;
                      return most;

@@ -82,8 +82,9 @@ inline constexpr vtr::error_domain json_error_domain{
     "json", [](std::uint16_t detail) noexcept { return describe(static_cast<error>(detail)); }};
 constexpr const vtr::error_domain& domain_of(error) noexcept { return json_error_domain; }
 
-// Text errors, and a text that does not match its type, are `malformed`; a number outside its type is `out_of_range`; a full buffer
-// is `no_buffer_space`; a non-finite number given to the writer is `invalid_argument`.
+// Text errors, and a text that does not match its type, are `malformed`; a number outside its type
+// is `out_of_range`; a full buffer is `no_buffer_space`; a non-finite number given to the writer is
+// `invalid_argument`.
 constexpr vtr::errc to_errc(error code) noexcept {
   switch (code) {
   case error::not_integer:

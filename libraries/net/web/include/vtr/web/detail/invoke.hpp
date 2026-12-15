@@ -244,6 +244,12 @@ struct is_result : std::false_type {};
 template <class T, class... E>
 struct is_result<result<T, E...>> : std::true_type {};
 
+// Whether a web::result declares unavailable_t.
+template <class R>
+struct retries : std::false_type {};
+template <class T, class... E>
+struct retries<result<T, E...>> : std::bool_constant<(std::same_as<E, unavailable_t> || ...)> {};
+
 template <class T>
 struct is_created_with : std::false_type {};
 template <class T>
@@ -278,12 +284,17 @@ void write_result(http::response& rs, const R& r) noexcept {
   } else if constexpr (std::same_as<R, unavailable_t>) {
     write_unavailable(rs, r.retry_after_s);
   } else if constexpr (is_result<R>::value) {
-    if (r.has_value())
+    if (r.has_value()) {
       write_value(rs, *r);
-    else if (const auto u = r.unavailable())
-      write_unavailable(rs, u->retry_after_s);
-    else
-      write_status(rs, r.code());
+      return;
+    }
+    // Only a result that declares unavailable_t calls write_unavailable, at -O0 too.
+    if constexpr (retries<R>::value)
+      if (const auto u = r.unavailable()) {
+        write_unavailable(rs, u->retry_after_s);
+        return;
+      }
+    write_status(rs, r.code());
   } else {
     write_value(rs, r);
   }

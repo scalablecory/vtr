@@ -59,9 +59,9 @@ struct problem {
   std::uint16_t status = 0;
   std::string_view detail;
   std::optional<std::string_view> pointer;
-  static constexpr auto json = json::fields("title", &problem::title, "status", &problem::status,
-                                            "detail", &problem::detail, "pointer",
-                                            &problem::pointer, json::refuse_unknown);
+  static constexpr auto json =
+      json::fields("title", &problem::title, "status", &problem::status, "detail", &problem::detail,
+                   "pointer", &problem::pointer, json::refuse_unknown);
 };
 
 std::string_view take(const rich& r) { return r.flag ? "yes" : "no"; }
@@ -105,7 +105,8 @@ void through_router(std::string_view text) {
   head.field_count = 1;
   vtr::alloc::owned_arena arena(*source, source->acquire());
   const vtr::http::request rq(
-      head, std::span<const std::byte>(reinterpret_cast<const std::byte*>(text.data()), text.size()),
+      head,
+      std::span<const std::byte>(reinterpret_cast<const std::byte*>(text.data()), text.size()),
       nullptr, &arena);
   vtr::lease out = pool.try_acquire(vtr::http::response::header_room);
   vtr::http::response rs(out);

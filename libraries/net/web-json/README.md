@@ -88,8 +88,8 @@ with no body, not thrown: the handler has returned by then.
 
 ## Not supported
 
-- `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the server's
-  `max_body` is the only limit.
+- A JSON body limit per route (decision 0108 item 5): the server's `max_body` is the
+  only limit.
 - Content negotiation: a JSON result is JSON whatever Accept says, unless the route has an
   `accepts` predicate.
 - A body parameter on a coroutine handler by reference (a compile error: by value only),

@@ -80,8 +80,8 @@ struct twin {
   }
   reply send(std::string request) {
     reply out;
-    REQUIRE(sim.run(exchange(sim.hosts[1]->net, client_pool, std::move(request), &out),
-                    seconds(120)));
+    REQUIRE(
+        sim.run(exchange(sim.hosts[1]->net, client_pool, std::move(request), &out), seconds(120)));
     return out;
   }
   reply get(std::string_view path) {
@@ -169,7 +169,9 @@ TEST_CASE("hello-web json twin: a full store answers 507") {
 
 TEST_CASE("hello-web json twin: posts and reads survive loss and reordering") {
   for (std::uint64_t seed : {3u, 5u, 7u}) {
-    twin t(seed, {.latency = microseconds(200), .jitter = microseconds(400), .loss = 0.05,
+    twin t(seed, {.latency = microseconds(200),
+                  .jitter = microseconds(400),
+                  .loss = 0.05,
                   .duplicate = 0.02});
     CHECK_EQ(t.post(R"({"name":"lossy"})").code, 201);
     CHECK_EQ(t.get("/items/3").body, R"({"id":3,"name":"lossy"})");

@@ -72,8 +72,8 @@ struct created_with {
   std::string_view location;
 };
 template <class T>
-constexpr created_with<T> created(T value, std::string_view location = {}) noexcept(
-    std::is_nothrow_move_constructible_v<T>) {
+constexpr created_with<T>
+created(T value, std::string_view location = {}) noexcept(std::is_nothrow_move_constructible_v<T>) {
   return {std::move(value), location};
 }
 

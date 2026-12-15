@@ -44,7 +44,7 @@ namespace vtr::web {
 // (`rs`, which must outlive the sink), all or nothing.
 struct response_sink {
   http::response* rs;
-  bool write(std::string_view bytes) noexcept { return rs->write(bytes); }
+  bool write(std::string_view bytes) noexcept { return bytes.empty() || rs->write(bytes); }
 };
 
 namespace json_detail {

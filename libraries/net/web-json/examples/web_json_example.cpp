@@ -71,10 +71,8 @@ int main() {
     std::uint16_t status;
   };
   const exchange script[] = {
-      {"GET", "/items/1", "", 200},
-      {"POST", "/items", R"({"name":"ship"})", 201},
-      {"GET", "/items/2", "", 200},
-      {"POST", "/items", R"({"name":3})", 400},
+      {"GET", "/items/1", "", 200}, {"POST", "/items", R"({"name":"ship"})", 201},
+      {"GET", "/items/2", "", 200}, {"POST", "/items", R"({"name":3})", 400},
       {"GET", "/items/9", "", 404},
   };
   const vtr::http::field type{"Content-Type", "application/json"};
