@@ -122,7 +122,7 @@ def check_fail(error_page):
 # The event log's request lines (log's console format: uptime, level letter, category padded
 # to four columns, the message with the duration last), as stderr shows them plain.
 PLAIN_LINES = [
-    r'^\+\d+\.\d{3} I http GET / HTTP/1\.1 200 \d+\.\d{3} [mu]s$',
+    r'^\+\d+\.\d{3} I http GET / HTTP/1\.1 200 (?:\d+ ns|\d+\.\d{3} (?:us|ms|s))$',
     r'^\+\d+\.\d{3} I http GET /items/1 HTTP/1\.1 200 ',
     r'^\+\d+\.\d{3} N http GET /items/9 HTTP/1\.1 404 ',
     r'^\+\d+\.\d{3} E http GET /fail HTTP/1\.1 threw: 500 ',
