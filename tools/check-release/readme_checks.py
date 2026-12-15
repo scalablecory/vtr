@@ -279,7 +279,9 @@ def _body(text, start):
 
 
 def config_findings(d):
-    """B18: a public struct named *config has a valid() member or a free valid(const X&)."""
+    """B18: a public struct named *config has a valid() member, a free valid(const X&), or,
+    for a configuration given as a derived type's static members (log's `config`), a
+    `template <std::derived_from<X> C> ... valid(const C&)`."""
     headers = sorted(d.glob('include/**/*.hpp'))
     texts = {h: h.read_text(errors='replace') for h in headers}
     every = '\n'.join(texts.values())
@@ -288,7 +290,9 @@ def config_findings(d):
         for m in re.finditer(r'^\s*struct\s+(\w*config)\b[^;{(]*\{', t, re.M):
             name = m.group(1)
             if re.search(r'\bvalid\s*\(\s*\)\s*const', _body(t, m.end() - 1)) or re.search(
-                    r'\bvalid\s*\(\s*(const\s+)?([\w:]*::)?' + name + r'\b', every):
+                    r'\bvalid\s*\(\s*(const\s+)?([\w:]*::)?' + name + r'\b', every) or re.search(
+                    r'derived_from<\s*' + name + r'\s*>\s*(\w+)\s*>[^;{(]*\bvalid\s*\(\s*'
+                    r'(const\s+)?\1\b', every):
                 continue
             out.append(('config-valid', '%s %s' % (h.relative_to(d / 'include'), name)))
     return out

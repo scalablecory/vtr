@@ -29,8 +29,13 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   endforeach()
   # Strict pay-for-use (decision 0108 item 22): a call site whose level or category is
   # compiled out, or whose logger has no sink, is no larger than an empty function, with
-  # the preset's own flags (tests/log_footprint_probe.cpp).
+  # the preset's own flags (tests/log_footprint_probe.cpp). Every preset optimizes (-Og
+  # up); a build with no build type is -O0, where even an always_inline call stores its
+  # arguments, so the probe is compiled at -Og at least there.
   add_library(log_footprint_probe OBJECT tests/log_footprint_probe.cpp)
+  if(NOT CMAKE_BUILD_TYPE)
+    target_compile_options(log_footprint_probe PRIVATE -Og)
+  endif()
   target_link_libraries(log_footprint_probe PRIVATE vtr_log vtr_warnings vtr_profile)
   add_test(NAME log_call_site_footprint COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_OBJECTS:log_footprint_probe>

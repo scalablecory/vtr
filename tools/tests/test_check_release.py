@@ -228,8 +228,15 @@ class ConfigValid(unittest.TestCase):
                 'struct b_config {\n  struct inner { int m; };\n};\n'
                 'bool valid(const b_config& c) noexcept;\n'
                 'struct c_config {\n  int n;\n};\n'
-                'struct d_config;\n')})
-            self.assertEqual(rc.config_findings(d), [('config-valid', 'vtr/x/a.hpp c_config')])
+                'struct d_config;\n'
+                'struct e_config {\n  static constexpr int n = 1;\n};\n'
+                'template <std::derived_from<e_config> C>\n'
+                'constexpr bool valid(const C&) noexcept;\n'
+                'struct f_config {\n  static constexpr int n = 1;\n};\n'
+                'template <std::derived_from<f_config> C>\n'
+                'constexpr bool valid(const int&) noexcept;\n')})
+            self.assertEqual(rc.config_findings(d), [('config-valid', 'vtr/x/a.hpp c_config'),
+                                                     ('config-valid', 'vtr/x/a.hpp f_config')])
 
 
 class Ratchet(unittest.TestCase):
