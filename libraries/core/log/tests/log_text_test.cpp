@@ -3,6 +3,7 @@
 #include "log_fixture.hpp"
 
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -44,10 +45,11 @@ std::string esc(std::string_view v) {
   log::write_escaped(o, v);
   return o.text;
 }
-std::string printf_g(double v) {
+// libstdc++'s shortest round-trip text: the oracle for a real.
+std::string shortest(double v) {
   char buf[64];
-  std::snprintf(buf, sizeof buf, "%g", v);
-  return buf;
+  const auto r = std::to_chars(buf, buf + sizeof buf, v);
+  return {buf, r.ptr};
 }
 
 bool parses(std::string_view t) {
@@ -58,24 +60,23 @@ bool parses(std::string_view t) {
 
 } // namespace
 
-TEST_CASE("log text: reals print as printf's %g") {
+TEST_CASE("log text: reals print as the shortest text that reads back") {
   const double values[] = {
       1.0,     -1.0,        0.5,     2.5,        123456.0,     1234567.0, 0.0001,
       0.00001, 1e-300,      1e300,   3.14159265, -2.718281828, 999999.4,  999999.6,
       0.1,     1.0 / 3,     100.0,   1e6,        123.456,      4.9e-324,  1.7976931348623157e308,
-      12.5,    0.000123456, 65536.0, 1e-5};
+      12.5,    0.000123456, 65536.0, 1e-5,       99999.95,     1e22,      -0.0};
   for (const double v : values)
-    CHECK_EQ(real(v), printf_g(v));
-  CHECK_EQ(real(0.0), std::string("0"));
+    CHECK_EQ(real(v), shortest(v));
+  CHECK_EQ(real(0.1), std::string("0.1"));
   CHECK_EQ(real(-0.0), std::string("-0"));
   CHECK_EQ(real(std::numeric_limits<double>::infinity()), std::string("inf"));
   CHECK_EQ(real(-std::numeric_limits<double>::infinity()), std::string("-inf"));
   CHECK_EQ(real(std::numeric_limits<double>::quiet_NaN()), std::string("nan"));
+  CHECK_EQ(real(-std::numeric_limits<double>::quiet_NaN()), std::string("nan"));
 }
 
-TEST_CASE("log text: reals over the whole range are within one unit of the sixth digit") {
-  // A tie in decimal (99999.95 is 99999.94999... in binary) may round either way: the
-  // scaling is done in double. Seeded sweep of bit patterns, every exponent.
+TEST_CASE("log text: reals over the whole range read back to the same double") {
   std::uint64_t x = 0x9e3779b97f4a7c15u;
   int differ = 0;
   for (int i = 0; i < 20000; ++i) {
@@ -84,21 +85,13 @@ TEST_CASE("log text: reals over the whole range are within one unit of the sixth
     x ^= x << 17;
     double v = 0;
     std::uint64_t bits = x & ~(std::uint64_t{0x7ff} << 52);
-    bits |= (x % 2046 + 1) << 52; // a finite, normal exponent
+    bits |= (x % 2047) << 52; // finite: every normal exponent, and subnormals
     std::memcpy(&v, &bits, sizeof v);
     const std::string ours = real(v);
-    const std::string theirs = printf_g(v);
-    if (ours == theirs)
-      continue;
-    ++differ;
-    const double a = std::strtod(ours.c_str(), nullptr);
-    const double b = std::strtod(theirs.c_str(), nullptr);
-    const double unit = std::fabs(b) * 1.000001e-5; // one unit of six significant digits, or less
-    CHECK(std::fabs(a - b) <= unit);
+    if (ours != shortest(v) || std::strtod(ours.c_str(), nullptr) != v)
+      ++differ;
   }
-  CHECK(differ < 20); // a tie is rare: a mismatch is not the common case
-  const std::string tie = real(99999.95);
-  CHECK(tie == "99999.9" || tie == "100000");
+  CHECK_EQ(differ, 0);
 }
 
 TEST_CASE("log text: durations pick their unit and truncate to three decimals") {

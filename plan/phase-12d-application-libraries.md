@@ -61,7 +61,7 @@ are the first application that uses phase 12's storage.
         just inside it), and a unit test of `json_read_fuzz`'s skip checker.
   - [ ] The callers moved onto it, one component per commit, each under its own tests
         and footprint gates, with `footprint.py diff --symbols` on the images that link it:
-    - [ ] `log`'s `write_real` first: it scales by repeated division (inexact, and up to
+    - [x] `log`'s `write_real` first: it scales by repeated division (inexact, and up to
           about 300 iterations for a large value); it becomes the shortest or fixed form.
     - [ ] The hand-written integer conversions (`'0' +`, `- '0'`, `% 10` loops) in
           `http` (head, parser, prepared fields), `http2`, `mdns`, `web` (`time_page`,
