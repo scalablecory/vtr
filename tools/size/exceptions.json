@@ -10,9 +10,7 @@
   "function": 150
  },
  "files": {
-  "hal/virtio/include/vtr/virtio/net.hpp": 1110,
   "hal/virtio/tests/virtio_test.cpp": 1804,
-  "hal/xhci/include/vtr/xhci/xhci.hpp": 1727,
   "hal/xhci/tests/sim_xhci.hpp": 1565,
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1110,
   "libraries/net/http/include/vtr/http/pipeline.hpp": 1293,
