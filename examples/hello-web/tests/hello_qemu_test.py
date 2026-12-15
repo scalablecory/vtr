@@ -22,7 +22,16 @@ mDNS ready line instead ("ready: NAME.local serving HTTP at ..."), and finds the
 resolving NAME.local with an mDNS query (cross-checked with dig to port 5353), not from the
 console.
 
+With --display DEVICE (hello_web_qemu: hello.cpp passes web::event_log), QEMU has that
+display device (q35's `VGA,xres=W,yres=H`, AArch64's `ramfb`), and at the end, with the
+console quiet: the event log's lines are on the console (the lease, each request, the
+DNS answers and failures), and QEMU's screendump (through its monitor) is the text grid
+those coloured console lines draw (tools/test-runner/screen_text.py's console replay),
+pixel for pixel, its status line read back and matched to STATUS_LINE. --save-screen PNG
+(or $VTR_SAVE_SCREEN_DIR) keeps the screendump, and a copy zoomed twice beside it.
+
 usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https CA] [--mdns NAME]
+                          [--display DEVICE] [--save-screen PNG]
 """
 import http.client
 import http.server
@@ -48,6 +57,21 @@ HOST_ADDR = '192.168.100.1'
 UPSTREAM_DATE = 'Mon, 14 Dec 2026 12:00:00 GMT'
 READY = re.compile(r'ready: serving HTTP on http://([0-9.]+)/ at (\d+) ms since power-on')
 MDNS_READY = r'ready: %s\.local serving HTTP at (\d+) ms since power-on'
+# The display's status line: web_host::format_status
+# (platforms/web-host/common/include/vtr/web_host/event_log.hpp): change both.
+STATUS_LINE = re.compile(
+    r'vtr  192\.168\.100\.\d+  up \d+:[0-5]\d:[0-5]\d  requests (\d+)  ntp not synchronized$')
+# The event log's lines the run must have put on the console (SGR codes removed).
+LOG_LINES = [
+    r' I dhcp address 192\.168\.100\.\d+, DNS server 192\.168\.100\.1$',
+    r' I http GET / HTTP/1\.1 200 ',
+    r' N http GET /items/9 HTTP/1\.1 404 ',
+    r' E http GET /fail HTTP/1\.1 threw: 500 ',
+    r' I dns  example\.com → 192\.168\.100\.1$',
+    r' W http GET /now HTTP/1\.1 502 ',
+    r' W dns  example\.com: timed out$',
+    r' W http GET /now HTTP/1\.1 504 ',
+]
 
 
 class Upstream(http.server.BaseHTTPRequestHandler):
@@ -138,14 +162,73 @@ def output(out):
     return out.read()
 
 
-def boot_command(image, arch, tmp):
+def boot_command(image, arch, tmp, display=None):
     vars_ = os.path.join(tmp, 'vars.fd')
     shutil.copy(qemu_run.vars_template(arch), vars_)
     img = os.path.join(tmp, 'esp.img')
     shutil.copy(image, img)
-    return qemu_run.qemu_command(
+    cmd = qemu_run.qemu_command(
         img, vars_, netdev='tap,id=n0,ifname=tap0,script=no,downscript=no',
-        mac='02:76:74:72:00:03', arch=arch, cpu='host' if arch == 'x86_64' else 'max')
+        mac='02:76:74:72:00:03', arch=arch, cpu='host' if arch == 'x86_64' else 'max',
+        devices=(display,) if display else ())
+    if display:
+        cmd += ['-monitor', 'unix:%s,server=on,wait=off' % os.path.join(tmp, 'monitor')]
+    return cmd
+
+
+def monitor(tmp, command):
+    """Runs COMMAND on QEMU's monitor (its socket in TMP), waiting for the next prompt."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(20)
+        s.connect(os.path.join(tmp, 'monitor'))
+        seen = b''
+        while b'(qemu) ' not in seen:
+            seen += s.recv(4096)
+        s.sendall(command.encode() + b'\n')
+        seen = b''
+        while b'(qemu) ' not in seen:
+            seen += s.recv(4096)
+
+
+def save_screen(ppm, target):
+    """Keeps the screendump at TARGET as a PNG, and zoomed twice beside it (-x2.png)."""
+    st = qemu_run.screen_text_module()
+    w, h, rgb = st.read_ppm(ppm)
+    st.write_png(target, w, h, rgb)
+    zoomed = os.path.splitext(target)[0] + '-x2.png'
+    st.write_png(zoomed, w, h, rgb, 2)
+    print('hello_qemu: screendump saved as %s and %s' % (target, zoomed))
+
+
+def check_screen(out, tmp, image, display, save):
+    """With the console quiet, the log's lines are on it and the screendump is their grid:
+    why not, or None."""
+    st = qemu_run.screen_text_module()
+    ppm = os.path.join(tmp, 'screen.ppm')
+    for _ in range(5):
+        time.sleep(0.5)  # past a paint interval, and the drain's last line
+        before = output(out)
+        monitor(tmp, 'screendump ' + ppm)
+        if output(out) == before:
+            break
+    else:
+        return 'the console never went quiet for a screendump'
+    plain = st.SGR.sub('', before)
+    for want in LOG_LINES:
+        if not re.search(want, plain, re.MULTILINE):
+            return 'no log line matching %r on the console' % want
+    print('hello_qemu: the event log on the console has the %d lines wanted' % len(LOG_LINES))
+    targets = [save] if save else []
+    if os.environ.get('VTR_SAVE_SCREEN_DIR'):
+        name = '%s_%s.png' % (os.path.splitext(os.path.basename(image))[0],
+                              re.sub(r'[^A-Za-z0-9_.=-]+', '_', display))
+        targets.append(os.path.join(os.environ['VTR_SAVE_SCREEN_DIR'], name))
+    for target in targets:
+        save_screen(ppm, target)
+    if not st.check(before, ppm, out=lambda s: print('hello_qemu: ' + s), console=True,
+                    status=STATUS_LINE):
+        return 'the screendump is not the event log the console shows'
+    return None
 
 
 def main():
@@ -156,6 +239,8 @@ def main():
         tls = ssl.create_default_context(cafile=sys.argv[sys.argv.index('--https') + 1])
         tls.minimum_version = ssl.TLSVersion.TLSv1_3
     mdns = sys.argv[sys.argv.index('--mdns') + 1] if '--mdns' in sys.argv else None
+    display = sys.argv[sys.argv.index('--display') + 1] if '--display' in sys.argv else None
+    save = sys.argv[sys.argv.index('--save-screen') + 1] if '--save-screen' in sys.argv else None
     ready_line = re.compile(MDNS_READY % re.escape(mdns)) if mdns else READY
     netns.reexec_in_netns()
     netns.setup_tap('tap0', HOST_ADDR + '/24')
@@ -168,7 +253,7 @@ def main():
         '--dhcp-option=option:dns-server,' + HOST_ADDR, '--log-queries'])
     tmp = tempfile.mkdtemp(prefix='vtr-hello-')
     out = qemu_run.output_file()
-    guest = subprocess.Popen(boot_command(image, arch, tmp), stdout=out,
+    guest = subprocess.Popen(boot_command(image, arch, tmp, display), stdout=out,
                              stderr=subprocess.STDOUT)
     started = time.monotonic()
     problem = None
@@ -220,6 +305,10 @@ def main():
             raise RuntimeError('GET /now with no DNS server: %r, wanted 504' % (got,))
         print('hello_qemu: GET /now 504 with no DNS server, after %.1f s' %
               (time.monotonic() - asked))
+        if display:
+            screen_problem = check_screen(out, tmp, image, display, save)
+            if screen_problem:
+                raise RuntimeError(screen_problem)
     except RuntimeError as e:
         problem = str(e)
     finally:

@@ -17,9 +17,16 @@ and the palette below: an oracle apart from the C++ code, which shares only the 
 drawing. The rendering must equal the screendump pixel for pixel.
 
     screen_text.py --serial LOG --ppm SCREEN.ppm [--png OUT.png] [--zoom N]
+                   [--console [--status REGEX]]
 
 exits 0 when they match; prints the size, the grid, and the first cells that differ.
 `--png` writes the screendump as a PNG (zoomed N times), for a README or a reviewer.
+
+`--console` is for a host's event log (text_grid::log_sink, decision 0108 item 26), which
+echoes nothing: each log line of the serial console (log's console sink, coloured with
+SGR) is the display's line, the SGR colours its cells' palette colours, so the serial log
+itself is the replay. `--status REGEX` reads the status line back from the screendump
+(it shows a clock and counters the serial log has not) and requires it to match.
 """
 import argparse
 import importlib.util
@@ -116,6 +123,70 @@ class Grid:
 
 
 SCREEN = re.compile(r'screen: (?:(status|write) (\d+) (\d+) (.*)|end)$')
+# The status line's colours: text_grid::status_attribute
+# (libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp): change both.
+STATUS = (15, 4)
+# A line of log's console sink (libraries/core/log/include/vtr/log/console.hpp): its time,
+# uptime or UTC, then the level's letter, coloured or not.
+CONSOLE_LINE = re.compile(
+    r'(?:\+\d+\.\d{3}|\d\d:\d\d:\d\d\.\d{3}) (?:\x1b\[\d+m)?[DINWE](?:\x1b\[0m)? ')
+SGR = re.compile(r'\x1b\[(\d+)m')
+
+
+def sgr_attribute(code):
+    """The (fg, bg) a console SGR code selects: 0 the default, 30-37 and 90-97 a palette
+    colour on black (log::sgr_foreground)."""
+    if 30 <= code <= 37:
+        return (code - 30, 0)
+    if 90 <= code <= 97:
+        return (code - 90 + 8, 0)
+    return DEFAULT
+
+
+def replay_console(serial, grid):
+    """Draws each log line of the serial log on GRID as text_grid::log_sink does: the
+    line's text, each part in the colour its SGR codes give, then the end of the line.
+    Returns how many lines."""
+    count = 0
+    for line in serial.splitlines():
+        if not CONSOLE_LINE.match(line):
+            continue
+        count += 1
+        attr, at = DEFAULT, 0
+        for m in SGR.finditer(line):
+            grid.write(line[at:m.start()], attr)
+            attr, at = sgr_attribute(int(m.group(1))), m.end()
+        grid.write(line[at:], attr)
+        grid.end()
+    return count
+
+
+def read_row(rgb, width, scale, row, columns, font, attr):
+    """The text of cell row ROW of the screendump, drawn in ATTR (fg, bg), each cell matched
+    against the font's glyphs; None when a cell has another colour or no glyph's shape."""
+    ink, paper = bytes(PALETTE[attr[0]]), bytes(PALETTE[attr[1]])
+    shapes = {tuple(rows): cp for cp, rows in font.items()}
+    text = []
+    for c in range(columns):
+        rows = []
+        for gy in range(GLYPH_H):
+            y = (row * GLYPH_H + gy) * scale
+            bits = ''
+            for gx in range(GLYPH_W):
+                at = (y * width + (c * GLYPH_W + gx) * scale) * 3
+                pixel = rgb[at:at + 3]
+                if pixel == ink:
+                    bits += '#'
+                elif pixel == paper:
+                    bits += '.'
+                else:
+                    return None
+            rows.append(bits)
+        cp = shapes.get(tuple(rows))
+        if cp is None:
+            return None
+        text.append(chr(cp))
+    return ''.join(text)
 
 
 def replay(serial, grid):
@@ -189,9 +260,12 @@ def write_png(path, width, height, rgb, zoom=1):
         + chunk(b'IDAT', zlib.compress(b''.join(rows), 6)) + chunk(b'IEND', b''))
 
 
-def check(serial, ppm, font=None, out=print):
-    """Whether the screendump at PPM is the grid SERIAL's `screen:` lines draw; prints why
-    not (at most five differing cells)."""
+def check(serial, ppm, font=None, out=print, console=False, status=None):
+    """Whether the screendump at PPM is the grid SERIAL's `screen:` lines draw, or with
+    CONSOLE its log lines (replay_console); prints why not (at most five differing cells).
+    STATUS, a compiled pattern, reads the status line from the screendump instead
+    (read_row, in the STATUS colours) and requires it to match: a host's status shows a
+    clock the serial log does not."""
     font = font or load_font()
     width, height, rgb = read_ppm(ppm)
     m = re.search(r'^display: (\d+)x(\d+),', serial, re.MULTILINE)
@@ -205,10 +279,17 @@ def check(serial, ppm, font=None, out=print):
         return False
     scale, columns, rows = shape
     grid = Grid(columns, rows, font)
-    ops = replay(serial, grid)
+    ops = replay_console(serial, grid) if console else replay(serial, grid)
     if ops == 0:
-        out('screen_text: no `screen:` lines in the serial log')
+        out('screen_text: no %s lines in the serial log' % ('log' if console else '`screen:`'))
         return False
+    if status is not None:
+        shown = read_row(rgb, width, scale, 0, columns, font, STATUS)
+        if shown is None or not status.match(shown.rstrip(' ')):
+            out('screen_text: the status line %r does not match %r' % (shown, status.pattern))
+            return False
+        out('screen_text: the status line is %r' % shown.rstrip(' '))
+        grid.status(shown.rstrip(' '), STATUS)
     cells = grid.cells()
     want = render(cells, width, height, scale, font)
     out('screen_text: %dx%d, %d columns, %d rows, scale %d, %d operations'
@@ -245,8 +326,13 @@ def main(argv=None):
     ap.add_argument('--ppm', required=True, help="QEMU's screendump (P6)")
     ap.add_argument('--png', help='also write the screendump as this PNG')
     ap.add_argument('--zoom', type=int, default=1, help='pixels per screen pixel in --png')
+    ap.add_argument('--console', action='store_true',
+                    help="the serial log's log lines drew the screen (a host's event log)")
+    ap.add_argument('--status', metavar='REGEX',
+                    help='the status line, read from the screendump, must match REGEX')
     args = ap.parse_args(argv)
-    ok = check(Path(args.serial).read_text(encoding='utf-8', errors='replace'), args.ppm)
+    ok = check(Path(args.serial).read_text(encoding='utf-8', errors='replace'), args.ppm,
+               console=args.console, status=re.compile(args.status) if args.status else None)
     if args.png:
         w, h, rgb = read_ppm(args.ppm)
         write_png(args.png, w, h, rgb, args.zoom)

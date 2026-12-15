@@ -128,10 +128,17 @@ endif()
 
 if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
   # The image in a network namespace: dnsmasq's lease and DNS, the routes, /now's 200
-  # through the lease's DNS server, 502 and 504; the boot time is printed.
+  # through the lease's DNS server, 502 and 504; the boot time is printed. On a display
+  # (q35's VGA at 1280x800; AArch64's ramfb, 800x600 from AAVMF) the event log's screendump
+  # is checked against the console's log lines.
+  if(VTR_UEFI_ARCH STREQUAL "x86_64")
+    set(hello_display VGA,xres=1280,yres=800)
+  else()
+    set(hello_display ramfb)
+  endif()
   add_test(NAME hello_web_qemu COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
-    $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH})
+    $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --display ${hello_display})
   set_tests_properties(hello_web_qemu PROPERTIES
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120)
   # The same on hello_web_https, and every route over HTTPS on 443 too (the test root).
