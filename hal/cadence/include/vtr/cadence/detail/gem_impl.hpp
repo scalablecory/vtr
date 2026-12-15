@@ -9,23 +9,23 @@
 namespace vtr::cadence {
 
 template <regs::bus B>
-inline std::expected<std::uint16_t, phy::mdio_error> gem_mdio<B>::read(std::uint8_t phy,
-                                                                       std::uint8_t reg) noexcept {
+std::expected<std::uint16_t, phy::mdio_error> gem_mdio<B>::read(std::uint8_t phy,
+                                                                std::uint8_t reg) noexcept {
   if (phy > phy::max_address || reg > phy::max_c22_register)
     return std::unexpected(phy::mdio_error::bad_frame);
   return frame(gem_bits::mntnc_c22 | gem_bits::mntnc_op_read | field(phy, reg));
 }
 
 template <regs::bus B>
-inline std::expected<void, phy::mdio_error> gem_mdio<B>::write(std::uint8_t phy, std::uint8_t reg,
-                                                               std::uint16_t v) noexcept {
+std::expected<void, phy::mdio_error> gem_mdio<B>::write(std::uint8_t phy, std::uint8_t reg,
+                                                        std::uint16_t v) noexcept {
   if (phy > phy::max_address || reg > phy::max_c22_register)
     return std::unexpected(phy::mdio_error::bad_frame);
   return done(frame(gem_bits::mntnc_c22 | gem_bits::mntnc_op_write | field(phy, reg) | v));
 }
 
 template <regs::bus B>
-inline std::expected<std::uint16_t, phy::mdio_error>
+std::expected<std::uint16_t, phy::mdio_error>
 gem_mdio<B>::read45(std::uint8_t port, std::uint8_t devad, std::uint16_t reg) noexcept {
   if (port > phy::max_address || devad > phy::max_address)
     return std::unexpected(phy::mdio_error::bad_frame);
@@ -35,9 +35,9 @@ gem_mdio<B>::read45(std::uint8_t port, std::uint8_t devad, std::uint16_t reg) no
 }
 
 template <regs::bus B>
-inline std::expected<void, phy::mdio_error>
-gem_mdio<B>::write45(std::uint8_t port, std::uint8_t devad, std::uint16_t reg,
-                     std::uint16_t v) noexcept {
+std::expected<void, phy::mdio_error> gem_mdio<B>::write45(std::uint8_t port, std::uint8_t devad,
+                                                          std::uint16_t reg,
+                                                          std::uint16_t v) noexcept {
   if (port > phy::max_address || devad > phy::max_address)
     return std::unexpected(phy::mdio_error::bad_frame);
   if (auto a = frame(gem_bits::mntnc_op_addr | field(port, devad) | reg); !a)
@@ -46,7 +46,7 @@ gem_mdio<B>::write45(std::uint8_t port, std::uint8_t devad, std::uint16_t reg,
 }
 
 template <regs::bus B>
-inline std::expected<void, phy::mdio_error>
+std::expected<void, phy::mdio_error>
 gem_mdio<B>::done(std::expected<std::uint16_t, phy::mdio_error> r) noexcept {
   if (!r)
     return std::unexpected(r.error());
@@ -54,7 +54,7 @@ gem_mdio<B>::done(std::expected<std::uint16_t, phy::mdio_error> r) noexcept {
 }
 
 template <regs::bus B>
-inline bool gem_mdio<B>::idle() noexcept {
+bool gem_mdio<B>::idle() noexcept {
   for (std::uint32_t i = 0; i < gem_mdio_polls; ++i)
     if (r_.template read<gem_reg::nwstatus>().raw() & gem_bits::nwstatus_mdio_idle)
       return true;
@@ -62,7 +62,7 @@ inline bool gem_mdio<B>::idle() noexcept {
 }
 
 template <regs::bus B>
-inline std::expected<std::uint16_t, phy::mdio_error> gem_mdio<B>::frame(std::uint32_t v) noexcept {
+std::expected<std::uint16_t, phy::mdio_error> gem_mdio<B>::frame(std::uint32_t v) noexcept {
   if (!idle())
     return std::unexpected(phy::mdio_error::timeout);
   r_.template write<gem_reg::phymntnc>(v);
@@ -72,7 +72,7 @@ inline std::expected<std::uint16_t, phy::mdio_error> gem_mdio<B>::frame(std::uin
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline std::expected<void, gem_init_error>
+std::expected<void, gem_init_error>
 gem_device<B, Dma>::init(B bus, Dma& dma, std::span<std::byte> mem, buffer_pool& rx_pool,
                          const gem_config& cfg) noexcept {
   shutdown();
@@ -194,7 +194,7 @@ gem_device<B, Dma>::init(B bus, Dma& dma, std::span<std::byte> mem, buffer_pool&
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool gem_device<B, Dma>::set_link(const phy::link_status& s) noexcept {
+bool gem_device<B, Dma>::set_link(const phy::link_status& s) noexcept {
   if (!ready_ || !s.up)
     return false;
   std::uint32_t v =
@@ -214,7 +214,7 @@ inline bool gem_device<B, Dma>::set_link(const phy::link_status& s) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline std::uint32_t gem_device<B, Dma>::acknowledge() noexcept {
+std::uint32_t gem_device<B, Dma>::acknowledge() noexcept {
   if (!started_)
     return 0;
   const std::uint32_t v = r_.template read<gem_reg::isr>().raw();
@@ -230,7 +230,7 @@ inline std::uint32_t gem_device<B, Dma>::acknowledge() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void gem_device<B, Dma>::shutdown() noexcept {
+void gem_device<B, Dma>::shutdown() noexcept {
   if (!started_)
     return;
   quiesce();
@@ -238,7 +238,7 @@ inline void gem_device<B, Dma>::shutdown() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline io::outcome<void> gem_device<B, Dma>::try_transmit(vtr::lease l) {
+io::outcome<void> gem_device<B, Dma>::try_transmit(vtr::lease l) {
   if (!ready_)
     io::raise_packet_failure(stop_code());
   reclaim_tx();
@@ -269,7 +269,7 @@ inline io::outcome<void> gem_device<B, Dma>::try_transmit(vtr::lease l) {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool gem_device<B, Dma>::poll() noexcept {
+bool gem_device<B, Dma>::poll() noexcept {
   bool progress = false;
   if (ready_) {
     progress = reclaim_tx();
@@ -300,7 +300,7 @@ inline bool gem_device<B, Dma>::poll() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool gem_device<B, Dma>::receive_awaiter::await_ready() noexcept {
+bool gem_device<B, Dma>::receive_awaiter::await_ready() noexcept {
   if (t_.requested()) {
     canceled_ = true;
     return true;
@@ -323,7 +323,7 @@ inline bool gem_device<B, Dma>::receive_awaiter::await_ready() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void gem_device<B, Dma>::receive_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
+void gem_device<B, Dma>::receive_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
   h_ = h;
   d_->waiter_ = this;
   reg_.self = this;
@@ -334,7 +334,7 @@ inline void gem_device<B, Dma>::receive_awaiter::await_suspend(std::coroutine_ha
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline io::completion<std::size_t> gem_device<B, Dma>::receive_awaiter::await_resume() {
+io::completion<std::size_t> gem_device<B, Dma>::receive_awaiter::await_resume() {
   if (done_ && !canceled_)
     return io::packet_received(std::move(result_));
   return io::packet_received(
@@ -342,7 +342,7 @@ inline io::completion<std::size_t> gem_device<B, Dma>::receive_awaiter::await_re
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void gem_device<B, Dma>::quiesce() noexcept {
+void gem_device<B, Dma>::quiesce() noexcept {
   r_.template write<gem_reg::nwctrl>(0);
   wait_tx_stopped();
   r_.template write<gem_reg::idr>(gem_bits::isr_all);
@@ -363,7 +363,7 @@ inline void gem_device<B, Dma>::quiesce() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool gem_device<B, Dma>::wait_tx_stopped() noexcept {
+bool gem_device<B, Dma>::wait_tx_stopped() noexcept {
   bool stopped = false;
   for (std::uint32_t i = 0; i < gem_tx_stop_polls && !stopped; ++i)
     stopped = !(r_.template read<gem_reg::txstatus>().raw() & gem_bits::txstatus_go);
@@ -372,7 +372,7 @@ inline bool gem_device<B, Dma>::wait_tx_stopped() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool gem_device<B, Dma>::check_tx() noexcept {
+bool gem_device<B, Dma>::check_tx() noexcept {
   const std::uint32_t st = r_.template read<gem_reg::txstatus>().raw();
   if (st & gem_bits::txstatus_errors) {
     reset_tx();
@@ -389,7 +389,7 @@ inline bool gem_device<B, Dma>::check_tx() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void gem_device<B, Dma>::reset_tx() noexcept {
+void gem_device<B, Dma>::reset_tx() noexcept {
   ++stats_.tx_resets;
   r_.template write<gem_reg::nwctrl>(nwctrl_ & ~gem_bits::nwctrl_te);
   if (!wait_tx_stopped()) {
@@ -415,14 +415,14 @@ inline void gem_device<B, Dma>::reset_tx() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline std::unexpected<gem_init_error> gem_device<B, Dma>::fail(gem_init_error e) noexcept {
+std::unexpected<gem_init_error> gem_device<B, Dma>::fail(gem_init_error e) noexcept {
   quiesce();
   release_all();
   return std::unexpected(e);
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void gem_device<B, Dma>::release_all() noexcept {
+void gem_device<B, Dma>::release_all() noexcept {
   for (std::uint16_t s = 0; s < gem_max_ring; ++s) {
     release(rx_lease_[s], machine::dma_direction::from_device);
     release(tx_lease_[s], machine::dma_direction::to_device);
@@ -439,7 +439,7 @@ inline void gem_device<B, Dma>::release_all() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void gem_device<B, Dma>::release(vtr::lease& l, machine::dma_direction dir) noexcept {
+void gem_device<B, Dma>::release(vtr::lease& l, machine::dma_direction dir) noexcept {
   if (l.empty())
     return;
   dma_->unmap(l, dir);
@@ -447,7 +447,7 @@ inline void gem_device<B, Dma>::release(vtr::lease& l, machine::dma_direction di
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool gem_device<B, Dma>::refill() noexcept {
+bool gem_device<B, Dma>::refill() noexcept {
   bool posted = false;
   // The descriptors and buffers read before (take_rx, the stack) are read before any
   // is handed back (decision 0095: a load, then a store that returns the slot).
@@ -495,7 +495,7 @@ inline bool gem_device<B, Dma>::refill() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool gem_device<B, Dma>::reclaim_tx() noexcept {
+bool gem_device<B, Dma>::reclaim_tx() noexcept {
   bool any = false;
   while (tx_clean_ != tx_tail_) {
     const std::uint32_t w1 = detail::load32(tx_desc(tx_clean_) + 4);
@@ -512,8 +512,7 @@ inline bool gem_device<B, Dma>::reclaim_tx() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline std::optional<io::completion<std::size_t>>
-gem_device<B, Dma>::take_rx(vtr::lease& fresh) noexcept {
+std::optional<io::completion<std::size_t>> gem_device<B, Dma>::take_rx(vtr::lease& fresh) noexcept {
   std::optional<io::completion<std::size_t>> out;
   bool consumed = false;
   while (!out && rx_available()) {

@@ -9,8 +9,8 @@
 namespace vtr::xhci {
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline std::expected<void, init_error> host<B, Dma, L>::init(B bus, Dma& dma,
-                                                             time::clock_ref clock) noexcept {
+std::expected<void, init_error> host<B, Dma, L>::init(B bus, Dma& dma,
+                                                      time::clock_ref clock) noexcept {
   shutdown();
   r_ = regs::block<B>(bus);
   dma_ = &dma;
@@ -107,7 +107,7 @@ inline std::expected<void, init_error> host<B, Dma, L>::init(B bus, Dma& dma,
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline unsigned host<B, Dma, L>::running() const noexcept {
+unsigned host<B, Dma, L>::running() const noexcept {
   unsigned n = 0;
   for (const auto& s : slots_)
     n += static_cast<unsigned>(std::popcount(s.active));
@@ -115,7 +115,7 @@ inline unsigned host<B, Dma, L>::running() const noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline usb::port_status host<B, Dma, L>::port(unsigned n) noexcept {
+usb::port_status host<B, Dma, L>::port(unsigned n) noexcept {
   if (!ready_ || n == 0 || n > ports_)
     return {};
   const std::uint32_t v = rd(portsc(n));
@@ -128,7 +128,7 @@ inline usb::port_status host<B, Dma, L>::port(unsigned n) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::set_port_reset(unsigned n, bool on) noexcept {
+void host<B, Dma, L>::set_port_reset(unsigned n, bool on) noexcept {
   if (!ready_ || n == 0 || n > ports_ || !on)
     return;
   wr(portsc(n), (rd(portsc(n)) & bits::portsc_preserve) | bits::portsc_pr);
@@ -137,7 +137,7 @@ inline void host<B, Dma, L>::set_port_reset(unsigned n, bool on) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline bool host<B, Dma, L>::poll() noexcept {
+bool host<B, Dma, L>::poll() noexcept {
   if (!ready_) {
     q_.fail_pending(io::error::closed);
     return q_.deliver();
@@ -173,7 +173,7 @@ inline bool host<B, Dma, L>::poll() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::shutdown() noexcept {
+void host<B, Dma, L>::shutdown() noexcept {
   if (!ready_) {
     unmap_memory();
     return;
@@ -185,7 +185,7 @@ inline void host<B, Dma, L>::shutdown() noexcept {
 
 template <regs::bus B, machine::dma_domain Dma, class L>
 template <class F>
-inline bool host<B, Dma, L>::wait(F done, time::duration limit) noexcept {
+bool host<B, Dma, L>::wait(F done, time::duration limit) noexcept {
   const time::instant end = clock_.now() + limit;
   for (std::uint32_t i = 0; i < wait_polls; ++i) {
     if (done())
@@ -197,7 +197,7 @@ inline bool host<B, Dma, L>::wait(F done, time::duration limit) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::read_extended_capabilities() noexcept {
+void host<B, Dma, L>::read_extended_capabilities() noexcept {
   for (auto& p : port_info_)
     p = port_protocol{};
   psi_used_ = 0;
@@ -215,7 +215,7 @@ inline void host<B, Dma, L>::read_extended_capabilities() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::take_ownership(std::uint32_t at) noexcept {
+void host<B, Dma, L>::take_ownership(std::uint32_t at) noexcept {
   const std::uint32_t v = rd(at);
   if (!(v & ext::bios_owned)) {
     wr(at, v | ext::os_owned);
@@ -231,7 +231,7 @@ inline void host<B, Dma, L>::take_ownership(std::uint32_t at) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::read_protocol(std::uint32_t at, std::uint32_t head) noexcept {
+void host<B, Dma, L>::read_protocol(std::uint32_t at, std::uint32_t head) noexcept {
   const std::uint8_t major = static_cast<std::uint8_t>(head >> 24);
   const std::uint32_t d2 = rd(at + 8);
   const unsigned first = d2 & 0xff, count = (d2 >> 8) & 0xff, psic = d2 >> 28;
@@ -246,7 +246,7 @@ inline void host<B, Dma, L>::read_protocol(std::uint32_t at, std::uint32_t head)
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline usb::speed host<B, Dma, L>::speed_of(unsigned n, unsigned psiv) const noexcept {
+usb::speed host<B, Dma, L>::speed_of(unsigned n, unsigned psiv) const noexcept {
   const port_protocol& p = port_info_[n - 1];
   for (unsigned i = 0; i < p.psi_count; ++i)
     if (psi_[p.psi_first + i].value == psiv)
@@ -255,7 +255,7 @@ inline usb::speed host<B, Dma, L>::speed_of(unsigned n, unsigned psiv) const noe
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::begin_input(slot& s, std::uint32_t drop, std::uint32_t add) noexcept {
+void host<B, Dma, L>::begin_input(slot& s, std::uint32_t drop, std::uint32_t add) noexcept {
   std::memset(mem_.input, 0, sizeof(mem_.input));
   std::uint32_t* control = ctx(mem_.input, 0);
   control[0] = drop;
@@ -272,8 +272,8 @@ inline void host<B, Dma, L>::begin_input(slot& s, std::uint32_t drop, std::uint3
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::input_endpoint(unsigned dci, const endpoint& e,
-                                            std::uint64_t dequeue) noexcept {
+void host<B, Dma, L>::input_endpoint(unsigned dci, const endpoint& e,
+                                     std::uint64_t dequeue) noexcept {
   std::uint32_t* c = ctx(mem_.input, 1 + dci);
   const bool interrupt = e.type == ep_ctx::interrupt_in || e.type == ep_ctx::interrupt_out;
   c[0] = ep_ctx::dw0(e.interval);
@@ -285,7 +285,7 @@ inline void host<B, Dma, L>::input_endpoint(unsigned dci, const endpoint& e,
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline bool host<B, Dma, L>::take_ring(endpoint& e) noexcept {
+bool host<B, Dma, L>::take_ring(endpoint& e) noexcept {
   if (e.ring >= 0)
     return true;
   if (ring_free_ == 0) {
@@ -300,7 +300,7 @@ inline bool host<B, Dma, L>::take_ring(endpoint& e) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::reset_ring(endpoint& e) noexcept {
+void host<B, Dma, L>::reset_ring(endpoint& e) noexcept {
   trb* r = mem_.rings[e.ring];
   std::memset(static_cast<void*>(r), 0, sizeof(mem_.rings[0]));
   r[ring_trbs - 1].parameter = bus_of(r);
@@ -310,14 +310,14 @@ inline void host<B, Dma, L>::reset_ring(endpoint& e) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::free_ring(endpoint& e) noexcept {
+void host<B, Dma, L>::free_ring(endpoint& e) noexcept {
   if (e.ring >= 0)
     ring_free_ |= 1u << e.ring;
   e.ring = -1;
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline unsigned host<B, Dma, L>::push(endpoint& e, trb t, bool first) noexcept {
+unsigned host<B, Dma, L>::push(endpoint& e, trb t, bool first) noexcept {
   trb* r = mem_.rings[e.ring];
   const unsigned at = e.enq;
   const bool c = first ? !e.cycle : e.cycle;
@@ -334,8 +334,8 @@ inline unsigned host<B, Dma, L>::push(endpoint& e, trb t, bool first) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::issue(trb t, std::uint8_t kind, int slot_index, unsigned dci,
-                                   std::uint8_t variant) noexcept {
+void host<B, Dma, L>::issue(trb t, std::uint8_t kind, int slot_index, unsigned dci,
+                            std::uint8_t variant) noexcept {
   trb& at = mem_.commands[cmd_enq_];
   at.parameter = t.parameter;
   at.status = t.status;
@@ -362,7 +362,7 @@ inline void host<B, Dma, L>::issue(trb t, std::uint8_t kind, int slot_index, uns
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::bind(usb::transfer& t) noexcept {
+void host<B, Dma, L>::bind(usb::transfer& t) noexcept {
   const usb::pipe& p = *t.p;
   const bool control = p.type == usb::transfer_type::control;
   if (p.max_packet == 0 || p.max_packet > (control ? 512 : 1024) || p.endpoint > 15 ||
@@ -404,7 +404,7 @@ inline void host<B, Dma, L>::bind(usb::transfer& t) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::activate(slot& s, unsigned dci, usb::transfer& t) noexcept {
+void host<B, Dma, L>::activate(slot& s, unsigned dci, usb::transfer& t) noexcept {
   endpoint& e = s.ep[dci];
   e.t = &t;
   e.queued = e.done = e.mapped = e.short_seen = false;
@@ -416,7 +416,7 @@ inline void host<B, Dma, L>::activate(slot& s, unsigned dci, usb::transfer& t) n
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline int host<B, Dma, L>::default_slot() noexcept {
+int host<B, Dma, L>::default_slot() noexcept {
   for (unsigned i = 0; i < L::slots; ++i) {
     const slot& s = slots_[i];
     if (!s.doomed && s.st != slot_state::free && s.st != slot_state::addressed && s.address == 0)
@@ -426,7 +426,7 @@ inline int host<B, Dma, L>::default_slot() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline int host<B, Dma, L>::new_slot(const path& where, usb::speed spd) noexcept {
+int host<B, Dma, L>::new_slot(const path& where, usb::speed spd) noexcept {
   // One device at address 0 at a time: an older one that never took an address goes.
   doom([&](const slot& s) { return s.st != slot_state::addressed; });
   for (unsigned i = 0; i < L::slots; ++i) {
@@ -450,7 +450,7 @@ inline int host<B, Dma, L>::new_slot(const path& where, usb::speed spd) noexcept
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::reset_slot(slot& s) noexcept {
+void host<B, Dma, L>::reset_slot(slot& s) noexcept {
   for (auto& e : s.ep) {
     VTR_ASSERT(e.t == nullptr && e.waiting.empty());
     free_ring(e);
@@ -472,7 +472,7 @@ inline void host<B, Dma, L>::reset_slot(slot& s) noexcept {
 
 template <regs::bus B, machine::dma_domain Dma, class L>
 template <class F>
-inline void host<B, Dma, L>::doom(F which, io::error why) noexcept {
+void host<B, Dma, L>::doom(F which, io::error why) noexcept {
   bool more = true;
   while (more) { // a hub's children go with it
     more = false;
@@ -493,7 +493,7 @@ inline void host<B, Dma, L>::doom(F which, io::error why) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::release(slot& s) noexcept {
+void host<B, Dma, L>::release(slot& s) noexcept {
   for (unsigned d = 1; d < 32; ++d) {
     endpoint& e = s.ep[d];
     if (e.t != nullptr) {
@@ -518,7 +518,7 @@ inline void host<B, Dma, L>::release(slot& s) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::complete(slot& s, unsigned dci, bool next) noexcept {
+void host<B, Dma, L>::complete(slot& s, unsigned dci, bool next) noexcept {
   endpoint& e = s.ep[dci];
   usb::transfer* t = e.t;
   if (e.mapped)
@@ -535,7 +535,7 @@ inline void host<B, Dma, L>::complete(slot& s, unsigned dci, bool next) noexcept
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline bool host<B, Dma, L>::service() noexcept {
+bool host<B, Dma, L>::service() noexcept {
   bool progress = false;
   for (unsigned i = 0; i < L::slots; ++i) {
     slot& s = slots_[i];
@@ -587,7 +587,7 @@ inline bool host<B, Dma, L>::service() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline bool host<B, Dma, L>::ready_to_queue(slot& s, unsigned dci) noexcept {
+bool host<B, Dma, L>::ready_to_queue(slot& s, unsigned dci) noexcept {
   const endpoint& e = s.ep[dci];
   const usb::pipe& p = *e.t->p;
   if (dci == 1) {
@@ -599,7 +599,7 @@ inline bool host<B, Dma, L>::ready_to_queue(slot& s, unsigned dci) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline bool host<B, Dma, L>::next_command() noexcept {
+bool host<B, Dma, L>::next_command() noexcept {
   for (unsigned i = 0; i < L::slots; ++i) {
     slot& s = slots_[i];
     if (s.doomed && s.id != 0 && !s.disabling) {
@@ -621,7 +621,7 @@ inline bool host<B, Dma, L>::next_command() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline bool host<B, Dma, L>::command_for(unsigned i, slot& s, unsigned d) noexcept {
+bool host<B, Dma, L>::command_for(unsigned i, slot& s, unsigned d) noexcept {
   endpoint& e = s.ep[d];
   if (e.cmd_busy)
     return false;
@@ -730,14 +730,14 @@ inline bool host<B, Dma, L>::command_for(unsigned i, slot& s, unsigned d) noexce
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::finish_now(slot& s, unsigned d, io::error why) noexcept {
+void host<B, Dma, L>::finish_now(slot& s, unsigned d, io::error why) noexcept {
   endpoint& e = s.ep[d];
   e.done = true;
   e.result = std::unexpected(why);
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::queue_td(slot& s, unsigned d) noexcept {
+void host<B, Dma, L>::queue_td(slot& s, unsigned d) noexcept {
   endpoint& e = s.ep[d];
   usb::transfer& t = *e.t;
   const usb::pipe& p = *t.p;
@@ -846,7 +846,7 @@ inline void host<B, Dma, L>::queue_td(slot& s, unsigned d) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline unsigned host<B, Dma, L>::chunk_count(std::uint64_t addr, std::uint32_t length) noexcept {
+unsigned host<B, Dma, L>::chunk_count(std::uint64_t addr, std::uint32_t length) noexcept {
   if (length == 0)
     return 1; // a zero-length OUT (or a control transfer's absent data stage)
   unsigned n = 0;
@@ -856,7 +856,7 @@ inline unsigned host<B, Dma, L>::chunk_count(std::uint64_t addr, std::uint32_t l
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline int host<B, Dma, L>::td_position(const endpoint& e, unsigned i) const noexcept {
+int host<B, Dma, L>::td_position(const endpoint& e, unsigned i) const noexcept {
   for (unsigned k = 0, at = e.td_first, n = 0; n < ring_trbs; ++n) {
     if (at == ring_trbs - 1) {
       at = 0;
@@ -873,7 +873,7 @@ inline int host<B, Dma, L>::td_position(const endpoint& e, unsigned i) const noe
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline std::uint32_t host<B, Dma, L>::bytes_before(const endpoint& e, int pos) const noexcept {
+std::uint32_t host<B, Dma, L>::bytes_before(const endpoint& e, int pos) const noexcept {
   std::uint32_t sum = 0;
   for (unsigned k = 0, at = e.td_first; static_cast<int>(k) < pos;) {
     if (at == ring_trbs - 1) {

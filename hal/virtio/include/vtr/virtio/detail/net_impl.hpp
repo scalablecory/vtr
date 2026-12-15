@@ -8,7 +8,7 @@
 namespace vtr::virtio {
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline std::expected<void, init_error>
+std::expected<void, init_error>
 net_device<T, Dma, MaxPairs>::init(T& t, Dma& dma, std::span<std::byte> mem, buffer_pool& rx_pool,
                                    const net_config& cfg) noexcept {
   if (!t.reset())
@@ -162,7 +162,7 @@ net_device<T, Dma, MaxPairs>::init(T& t, Dma& dma, std::span<std::byte> mem, buf
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline std::optional<bool> net_device<T, Dma, MaxPairs>::link_changed() noexcept {
+std::optional<bool> net_device<T, Dma, MaxPairs>::link_changed() noexcept {
   if (!ready())
     return std::nullopt;
   if (t_->status() & status::needs_reset) {
@@ -189,7 +189,7 @@ inline std::optional<bool> net_device<T, Dma, MaxPairs>::link_changed() noexcept
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline void net_device<T, Dma, MaxPairs>::shutdown() noexcept {
+void net_device<T, Dma, MaxPairs>::shutdown() noexcept {
   if (!t_)
     return;
   reset_or_panic();
@@ -199,7 +199,7 @@ inline void net_device<T, Dma, MaxPairs>::shutdown() noexcept {
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline io::packet_capabilities net_device<T, Dma, MaxPairs>::capabilities() const noexcept {
+io::packet_capabilities net_device<T, Dma, MaxPairs>::capabilities() const noexcept {
   io::packet_capabilities c;
   c.tx_checksum_offload = (features_ & feature::net_csum) != 0;
   if (features_ & feature::net_host_tso4)
@@ -208,7 +208,7 @@ inline io::packet_capabilities net_device<T, Dma, MaxPairs>::capabilities() cons
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline std::expected<void, init_error>
+std::expected<void, init_error>
 net_device<T, Dma, MaxPairs>::net_queue::start(buffer_pool& pool) noexcept {
   const auto i = index();
   if (!d_->ready() || i >= d_->pairs_ || started_)
@@ -220,7 +220,7 @@ net_device<T, Dma, MaxPairs>::net_queue::start(buffer_pool& pool) noexcept {
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline io::outcome<void>
+io::outcome<void>
 net_device<T, Dma, MaxPairs>::net_queue::try_transmit_segmented(vtr::lease l,
                                                                 std::uint32_t segment_size) {
   if (segment_size == 0 || segment_size > 0xffff)
@@ -229,8 +229,8 @@ net_device<T, Dma, MaxPairs>::net_queue::try_transmit_segmented(vtr::lease l,
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline io::outcome<void>
-net_device<T, Dma, MaxPairs>::net_queue::transmit(vtr::lease l, std::uint32_t segment_size) {
+io::outcome<void> net_device<T, Dma, MaxPairs>::net_queue::transmit(vtr::lease l,
+                                                                    std::uint32_t segment_size) {
   if (!live()) // stopped, or a pair not started (5.1.6.5.5: none past the pair count)
     io::raise_packet_failure(d_->stop_code());
   reclaim_tx();
@@ -280,7 +280,7 @@ net_device<T, Dma, MaxPairs>::net_queue::transmit(vtr::lease l, std::uint32_t se
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline bool net_device<T, Dma, MaxPairs>::net_queue::poll() noexcept {
+bool net_device<T, Dma, MaxPairs>::net_queue::poll() noexcept {
   if constexpr (multi)
     if (started_ && d_->stopped()) // reset by core 0: this core releases its buffers
       release_all();
@@ -303,7 +303,7 @@ inline bool net_device<T, Dma, MaxPairs>::net_queue::poll() noexcept {
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline bool net_device<T, Dma, MaxPairs>::net_queue::receive_awaiter::await_ready() noexcept {
+bool net_device<T, Dma, MaxPairs>::net_queue::receive_awaiter::await_ready() noexcept {
   if (t_.requested()) {
     canceled_ = true;
     return true;
@@ -319,7 +319,7 @@ inline bool net_device<T, Dma, MaxPairs>::net_queue::receive_awaiter::await_read
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline void net_device<T, Dma, MaxPairs>::net_queue::receive_awaiter::await_suspend(
+void net_device<T, Dma, MaxPairs>::net_queue::receive_awaiter::await_suspend(
     std::coroutine_handle<> h) noexcept {
   h_ = h;
   q_->waiter_ = this; // one receive at a time
@@ -331,7 +331,7 @@ inline void net_device<T, Dma, MaxPairs>::net_queue::receive_awaiter::await_susp
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline io::completion<std::size_t>
+io::completion<std::size_t>
 net_device<T, Dma, MaxPairs>::net_queue::receive_awaiter::await_resume() {
   if (done_ && !canceled_)
     return io::packet_received(std::move(result_));
@@ -340,7 +340,7 @@ net_device<T, Dma, MaxPairs>::net_queue::receive_awaiter::await_resume() {
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline bool net_device<T, Dma, MaxPairs>::net_queue::post_all(buffer_pool& pool) noexcept {
+bool net_device<T, Dma, MaxPairs>::net_queue::post_all(buffer_pool& pool) noexcept {
   for (std::uint16_t s = 0; s < d_->rx_slots_; ++s) {
     vtr::lease l = pool.try_acquire();
     if (l.empty() || l.capacity() < d_->rx_buffer_bytes())
@@ -352,8 +352,7 @@ inline bool net_device<T, Dma, MaxPairs>::net_queue::post_all(buffer_pool& pool)
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline void net_device<T, Dma, MaxPairs>::net_queue::kick(split_queue& vq,
-                                                          std::uint16_t q) noexcept {
+void net_device<T, Dma, MaxPairs>::net_queue::kick(split_queue& vq, std::uint16_t q) noexcept {
   if (vq.needs_notify()) {
     d_->t_->notify(q);
     ++stats_.notifications;
@@ -361,8 +360,7 @@ inline void net_device<T, Dma, MaxPairs>::net_queue::kick(split_queue& vq,
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline bool net_device<T, Dma, MaxPairs>::net_queue::post_rx(std::uint16_t s,
-                                                             vtr::lease l) noexcept {
+bool net_device<T, Dma, MaxPairs>::net_queue::post_rx(std::uint16_t s, vtr::lease l) noexcept {
   l.clear();
   const auto mapped = d_->dma_->map(l, machine::dma_direction::from_device);
   if (!mapped) {
@@ -388,7 +386,7 @@ inline bool net_device<T, Dma, MaxPairs>::net_queue::post_rx(std::uint16_t s,
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline bool net_device<T, Dma, MaxPairs>::net_queue::repost_parked() noexcept {
+bool net_device<T, Dma, MaxPairs>::net_queue::repost_parked() noexcept {
   bool posted = false;
   for (std::uint16_t s = 0; s < d_->rx_slots_ && parked_count_ > 0; ++s) {
     if (parked_[s].empty())
@@ -405,9 +403,8 @@ inline bool net_device<T, Dma, MaxPairs>::net_queue::repost_parked() noexcept {
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline int
-net_device<T, Dma, MaxPairs>::net_queue::slot_of(const used_elem& e, const vtr::lease* leases,
-                                                 unsigned shift, std::uint16_t slots) noexcept {
+int net_device<T, Dma, MaxPairs>::net_queue::slot_of(const used_elem& e, const vtr::lease* leases,
+                                                     unsigned shift, std::uint16_t slots) noexcept {
   const std::uint32_t s = e.id >> shift;
   if ((e.id & ((1u << shift) - 1)) || s >= slots || leases[s].empty()) {
     ++stats_.bad_used;
@@ -417,7 +414,7 @@ net_device<T, Dma, MaxPairs>::net_queue::slot_of(const used_elem& e, const vtr::
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline void net_device<T, Dma, MaxPairs>::net_queue::release_all() noexcept {
+void net_device<T, Dma, MaxPairs>::net_queue::release_all() noexcept {
   for (std::uint16_t s = 0; s < max_queue; ++s) {
     d_->release(rx_lease_[s], machine::dma_direction::from_device);
     d_->release(tx_lease_[s], machine::dma_direction::to_device);
@@ -428,17 +425,16 @@ inline void net_device<T, Dma, MaxPairs>::net_queue::release_all() noexcept {
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline void net_device<T, Dma, MaxPairs>::net_queue::fill_tx_header(std::byte* hdr,
-                                                                    const vtr::lease& l) noexcept {
+void net_device<T, Dma, MaxPairs>::net_queue::fill_tx_header(std::byte* hdr,
+                                                             const vtr::lease& l) noexcept {
   std::memset(hdr, 0, net_hdr_size);
   if (d_->features_ & feature::net_csum)
     mark_checksum(hdr, l.bytes());
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline bool
-net_device<T, Dma, MaxPairs>::net_queue::gso_header(std::byte* hdr, std::span<const std::byte> f,
-                                                    std::uint32_t segment_size) const noexcept {
+bool net_device<T, Dma, MaxPairs>::net_queue::gso_header(
+    std::byte* hdr, std::span<const std::byte> f, std::uint32_t segment_size) const noexcept {
   if (!(d_->features_ & feature::net_host_tso4) || f.size() < 14 + 20)
     return false;
   std::size_t ip_len;
@@ -481,9 +477,8 @@ net_device<T, Dma, MaxPairs>::net_queue::gso_header(std::byte* hdr, std::span<co
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline void
-net_device<T, Dma, MaxPairs>::net_queue::mark_checksum(std::byte* hdr,
-                                                       std::span<const std::byte> f) noexcept {
+void net_device<T, Dma, MaxPairs>::net_queue::mark_checksum(std::byte* hdr,
+                                                            std::span<const std::byte> f) noexcept {
   if (f.size() < 34 || f[12] != std::byte{0x08} || f[13] != std::byte{0x00})
     return;
   const auto vihl = std::to_integer<std::uint8_t>(f[14]);
@@ -508,7 +503,7 @@ net_device<T, Dma, MaxPairs>::net_queue::mark_checksum(std::byte* hdr,
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline bool net_device<T, Dma, MaxPairs>::net_queue::reclaim_tx() noexcept {
+bool net_device<T, Dma, MaxPairs>::net_queue::reclaim_tx() noexcept {
   bool any = false;
   while (tx_.has_used()) {
     const int s = slot_of(tx_.pop_used(), tx_lease_, d_->tx_shift_, d_->tx_slots_);
@@ -522,7 +517,7 @@ inline bool net_device<T, Dma, MaxPairs>::net_queue::reclaim_tx() noexcept {
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline void net_device<T, Dma, MaxPairs>::net_queue::note_rx_flags(std::byte flags) noexcept {
+void net_device<T, Dma, MaxPairs>::net_queue::note_rx_flags(std::byte flags) noexcept {
   last_rx_csum_ok_ = false;
   if (!(d_->features_ & feature::net_guest_csum))
     return;
@@ -537,14 +532,14 @@ inline void net_device<T, Dma, MaxPairs>::net_queue::note_rx_flags(std::byte fla
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline vtr::lease net_device<T, Dma, MaxPairs>::net_queue::unpost_rx(std::uint16_t s) noexcept {
+vtr::lease net_device<T, Dma, MaxPairs>::net_queue::unpost_rx(std::uint16_t s) noexcept {
   vtr::lease l = std::move(rx_lease_[s]);
   d_->dma_->unmap(l, machine::dma_direction::from_device);
   return l;
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline void net_device<T, Dma, MaxPairs>::net_queue::repost_used(std::uint16_t n) noexcept {
+void net_device<T, Dma, MaxPairs>::net_queue::repost_used(std::uint16_t n) noexcept {
   for (; n > 0; --n) {
     const int s = rx_slot_of(rx_.pop_used());
     if (s >= 0)
@@ -553,14 +548,14 @@ inline void net_device<T, Dma, MaxPairs>::net_queue::repost_used(std::uint16_t n
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline void net_device<T, Dma, MaxPairs>::net_queue::discard_returned() noexcept {
+void net_device<T, Dma, MaxPairs>::net_queue::discard_returned() noexcept {
   const std::uint16_t n = rx_.used_count();
   stats_.rx_discarded += n;
   repost_used(n);
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline io::completion<std::size_t>
+io::completion<std::size_t>
 net_device<T, Dma, MaxPairs>::net_queue::take_rx(vtr::lease fresh) noexcept {
   const auto rxq = static_cast<std::uint16_t>(2 * index());
   const bool mergeable = d_->rx_shift_ == 0;
@@ -631,7 +626,7 @@ net_device<T, Dma, MaxPairs>::net_queue::take_rx(vtr::lease fresh) noexcept {
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline std::optional<io::completion<std::size_t>>
+std::optional<io::completion<std::size_t>>
 net_device<T, Dma, MaxPairs>::net_queue::take_merged(const used_elem& e, std::uint16_t s,
                                                      vtr::lease first, std::uint16_t buffers,
                                                      vtr::lease& fresh) noexcept {
@@ -694,7 +689,7 @@ net_device<T, Dma, MaxPairs>::net_queue::take_merged(const used_elem& e, std::ui
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline std::unexpected<init_error> net_device<T, Dma, MaxPairs>::fail(init_error e) noexcept {
+std::unexpected<init_error> net_device<T, Dma, MaxPairs>::fail(init_error e) noexcept {
   reset_or_panic(); // stop any DMA before buffers are released
   t_->set_status(status::failed);
   release_all();
@@ -704,8 +699,7 @@ inline std::unexpected<init_error> net_device<T, Dma, MaxPairs>::fail(init_error
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline void net_device<T, Dma, MaxPairs>::release(vtr::lease& l,
-                                                  machine::dma_direction dir) noexcept {
+void net_device<T, Dma, MaxPairs>::release(vtr::lease& l, machine::dma_direction dir) noexcept {
   if (l.empty())
     return;
   dma_->unmap(l, dir);
@@ -713,7 +707,7 @@ inline void net_device<T, Dma, MaxPairs>::release(vtr::lease& l,
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline void net_device<T, Dma, MaxPairs>::release_all() noexcept {
+void net_device<T, Dma, MaxPairs>::release_all() noexcept {
   for (unsigned i = 0; i < MaxPairs; ++i)
     q_[i].release_all();
   if (!mem_.empty())
@@ -722,8 +716,8 @@ inline void net_device<T, Dma, MaxPairs>::release_all() noexcept {
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline bool net_device<T, Dma, MaxPairs>::setup(T& t, std::uint16_t q, split_queue& vq,
-                                                std::uint16_t vector) noexcept {
+bool net_device<T, Dma, MaxPairs>::setup(T& t, std::uint16_t q, split_queue& vq,
+                                         std::uint16_t vector) noexcept {
   const bool ok = t.setup_queue(q, vq.size(), static_dma(vq.desc_area()),
                                 static_dma(vq.avail_area()), static_dma(vq.used_area()), vector);
   t.enable_queue(q);
@@ -731,15 +725,14 @@ inline bool net_device<T, Dma, MaxPairs>::setup(T& t, std::uint16_t q, split_que
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline bool net_device<T, Dma, MaxPairs>::read_link() const noexcept {
+bool net_device<T, Dma, MaxPairs>::read_link() const noexcept {
   if (!(features_ & feature::net_status))
     return true;
   return (t_->config16(6) & net_s_link_up) != 0; // le16 status after the MAC
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline std::expected<bool, init_error>
-net_device<T, Dma, MaxPairs>::set_pairs(std::uint16_t n) noexcept
+std::expected<bool, init_error> net_device<T, Dma, MaxPairs>::set_pairs(std::uint16_t n) noexcept
   requires(multi)
 {
   std::byte* c = ctl_.command; // class, command | pairs (le16) | ack
@@ -762,7 +755,7 @@ net_device<T, Dma, MaxPairs>::set_pairs(std::uint16_t n) noexcept
 }
 
 template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
-inline bool net_device<T, Dma, MaxPairs>::stopped() const noexcept {
+bool net_device<T, Dma, MaxPairs>::stopped() const noexcept {
   if constexpr (multi)
     return stopped_.load(std::memory_order_acquire);
   else

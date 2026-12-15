@@ -10,7 +10,7 @@
 namespace vtr::xhci {
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline bool host<B, Dma, L>::read_events() noexcept {
+bool host<B, Dma, L>::read_events() noexcept {
   bool any = false;
   for (unsigned n = 0; n < event_trbs; ++n) {
     const trb& raw = mem_.events[ev_deq_];
@@ -35,7 +35,7 @@ inline bool host<B, Dma, L>::read_events() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::on_event(const event& ev) noexcept {
+void host<B, Dma, L>::on_event(const event& ev) noexcept {
   switch (ev.kind) {
   case trb_type::transfer_event:
     on_transfer(ev);
@@ -63,7 +63,7 @@ inline void host<B, Dma, L>::on_event(const event& ev) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline auto host<B, Dma, L>::by_id(std::uint8_t id) noexcept -> slot* {
+auto host<B, Dma, L>::by_id(std::uint8_t id) noexcept -> slot* {
   if (id == 0)
     return nullptr;
   for (auto& s : slots_)
@@ -73,7 +73,7 @@ inline auto host<B, Dma, L>::by_id(std::uint8_t id) noexcept -> slot* {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::on_transfer(const event& ev) noexcept {
+void host<B, Dma, L>::on_transfer(const event& ev) noexcept {
   slot* s = by_id(ev.slot);
   if (s == nullptr || ev.endpoint == 0 || ev.event_data) {
     ++stats_.stray_events;
@@ -154,7 +154,7 @@ inline void host<B, Dma, L>::on_transfer(const event& ev) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::halted(endpoint& e, io::error why, bool keep_toggle) noexcept {
+void host<B, Dma, L>::halted(endpoint& e, io::error why, bool keep_toggle) noexcept {
   e.done = true;
   e.result = std::unexpected(why);
   e.need_stop = false; // a halted endpoint is not stopped
@@ -164,7 +164,7 @@ inline void host<B, Dma, L>::halted(endpoint& e, io::error why, bool keep_toggle
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::td_done(slot& s, unsigned d, std::size_t moved) noexcept {
+void host<B, Dma, L>::td_done(slot& s, unsigned d, std::size_t moved) noexcept {
   endpoint& e = s.ep[d];
   usb::transfer& t = *e.t;
   e.done = true;
@@ -187,8 +187,8 @@ inline void host<B, Dma, L>::td_done(slot& s, unsigned d, std::size_t moved) noe
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::snoop(slot& s, endpoint& e, const usb::transfer& t,
-                                   std::size_t moved) noexcept {
+void host<B, Dma, L>::snoop(slot& s, endpoint& e, const usb::transfer& t,
+                            std::size_t moved) noexcept {
   const usb::setup_packet& r = t.setup;
   const auto data = t.buffer.bytes().last(std::min<std::size_t>(moved, t.buffer.size()));
   const std::uint8_t type = static_cast<std::uint8_t>(r.value >> 8);
@@ -254,7 +254,7 @@ inline void host<B, Dma, L>::snoop(slot& s, endpoint& e, const usb::transfer& t,
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::expect_behind(const slot& s, int me, std::uint8_t port) noexcept {
+void host<B, Dma, L>::expect_behind(const slot& s, int me, std::uint8_t port) noexcept {
   if (s.where.tier >= 5) {
     ++stats_.no_route;
     pending_ = attach{};
@@ -278,7 +278,7 @@ inline void host<B, Dma, L>::expect_behind(const slot& s, int me, std::uint8_t p
 
 template <regs::bus B, machine::dma_domain Dma, class L>
 template <class F>
-inline void host<B, Dma, L>::mark_stale(slot& s, F which) noexcept {
+void host<B, Dma, L>::mark_stale(slot& s, F which) noexcept {
   for (unsigned d = 2; d < 32; ++d)
     if (s.ep[d].configured && !s.ep[d].stale && which(d)) {
       s.ep[d].stale = true;
@@ -287,7 +287,7 @@ inline void host<B, Dma, L>::mark_stale(slot& s, F which) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::read_config_map(slot& s, std::span<const std::byte> data) noexcept {
+void host<B, Dma, L>::read_config_map(slot& s, std::span<const std::byte> data) noexcept {
   const auto head = usb::parse_configuration_header(data);
   if (!head || head->total_length != data.size())
     return;
@@ -319,7 +319,7 @@ inline void host<B, Dma, L>::read_config_map(slot& s, std::span<const std::byte>
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::on_command(const event& ev) noexcept {
+void host<B, Dma, L>::on_command(const event& ev) noexcept {
   if (!cmd_.active || ev.pointer != cmd_.at) {
     ++stats_.stray_events;
     return;
@@ -422,8 +422,8 @@ inline void host<B, Dma, L>::on_command(const event& ev) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::on_configured(slot& s, endpoint& e, const command& c, bool ok,
-                                           std::uint8_t code) noexcept {
+void host<B, Dma, L>::on_configured(slot& s, endpoint& e, const command& c, bool ok,
+                                    std::uint8_t code) noexcept {
   if (c.variant == cfg_hub) {
     e.need_hub = false;
     if (ok) {
@@ -463,14 +463,14 @@ inline void host<B, Dma, L>::on_configured(slot& s, endpoint& e, const command& 
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::fallback(endpoint& e) noexcept {
+void host<B, Dma, L>::fallback(endpoint& e) noexcept {
   ++stats_.recovery_fallbacks;
   if (e.configured)
     e.stale = true;
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::on_port(unsigned n) noexcept {
+void host<B, Dma, L>::on_port(unsigned n) noexcept {
   ++stats_.port_changes;
   const std::uint32_t v = rd(portsc(n));
   if (v & bits::portsc_changes)
@@ -481,7 +481,7 @@ inline void host<B, Dma, L>::on_port(unsigned n) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::halt_and_release() noexcept {
+void host<B, Dma, L>::halt_and_release() noexcept {
   wr(op_ + op::usbcmd, rd(op_ + op::usbcmd) & ~(bits::cmd_run | bits::cmd_inte));
   if (!wait([&] { return (rd(op_ + op::usbsts) & bits::sts_hch) != 0; }, halt_limit))
     ++stats_.halt_timeouts;
@@ -498,7 +498,7 @@ inline void host<B, Dma, L>::halt_and_release() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-inline void host<B, Dma, L>::unmap_memory() noexcept {
+void host<B, Dma, L>::unmap_memory() noexcept {
   if (mapped_)
     dma_->unmap_static(
         std::span<const std::byte>(reinterpret_cast<const std::byte*>(&mem_), sizeof(mem_)));

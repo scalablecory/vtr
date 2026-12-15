@@ -1,31 +1,15 @@
-// The bodies of usb::cdc::ecm_device's member functions and of
-// ecm_detail::either_cancel's constructor (vtr/usb/cdc_ecm.hpp, which declares them with
-// their contracts). Part of cdc_ecm.hpp, which includes it at its end; included first, it
-// includes cdc_ecm.hpp, which then finishes this file's definitions.
+// The bodies of usb::cdc::ecm_device's member functions (vtr/usb/cdc_ecm.hpp, which
+// declares them with their contracts). Part of cdc_ecm.hpp, which includes it at its end;
+// included first, it includes cdc_ecm.hpp, which then finishes this file's definitions.
 #pragma once
 
 #include <vtr/usb/cdc_ecm.hpp> // IWYU pragma: keep
 
-namespace vtr::usb::cdc::ecm_detail {
-
-inline either_cancel::either_cancel(io::cancel_token a, io::cancel_token b) noexcept {
-  a_.self = b_.self = this;
-  if (a.requested() || b.requested()) {
-    src_.request_cancel();
-    return;
-  }
-  a.register_callback(a_, &fire);
-  b.register_callback(b_, &fire);
-}
-
-} // namespace vtr::usb::cdc::ecm_detail
-
 namespace vtr::usb::cdc {
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline task<io::result<void>> ecm_device<H, T, Slots>::start(device& d, const ecm_function& f,
-                                                             vtr::lease scratch,
-                                                             io::cancel_token stop) {
+task<io::result<void>> ecm_device<H, T, Slots>::start(device& d, const ecm_function& f,
+                                                      vtr::lease scratch, io::cancel_token stop) {
   if (scratch.capacity() < 256 || ready_ || in_flight() != 0)
     co_return std::unexpected(io::error::invalid_argument);
   scratch.clear(); // a control OUT sends the lease's bytes: none here
@@ -89,8 +73,8 @@ inline task<io::result<void>> ecm_device<H, T, Slots>::start(device& d, const ec
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline task<io::result<void>> ecm_device<H, T, Slots>::detach(io::cancel_token stop,
-                                                              time::duration limit) {
+task<io::result<void>> ecm_device<H, T, Slots>::detach(io::cancel_token stop,
+                                                       time::duration limit) {
   if (!started_)
     co_return io::result<void>{};
   if (ready_) {
@@ -117,7 +101,7 @@ inline task<io::result<void>> ecm_device<H, T, Slots>::detach(io::cancel_token s
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline io::packet_capabilities ecm_device<H, T, Slots>::capabilities() const noexcept {
+io::packet_capabilities ecm_device<H, T, Slots>::capabilities() const noexcept {
   io::packet_capabilities c;
   c.mtu = static_cast<std::uint16_t>(
       f_.max_segment > ethernet_header ? f_.max_segment - ethernet_header : 0);
@@ -125,7 +109,7 @@ inline io::packet_capabilities ecm_device<H, T, Slots>::capabilities() const noe
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline std::optional<bool> ecm_device<H, T, Slots>::link_changed() noexcept {
+std::optional<bool> ecm_device<H, T, Slots>::link_changed() noexcept {
   if (bounced_) {
     bounced_ = false;
     reported_ = !reported_;
@@ -138,7 +122,7 @@ inline std::optional<bool> ecm_device<H, T, Slots>::link_changed() noexcept {
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline task<void> ecm_device<H, T, Slots>::run(io::cancel_token stop) {
+task<void> ecm_device<H, T, Slots>::run(io::cancel_token stop) {
   if (!ready_ || !f_.notify)
     co_return;
   while (!stop.requested()) {
@@ -179,8 +163,8 @@ inline task<void> ecm_device<H, T, Slots>::run(io::cancel_token stop) {
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline ecm_device<H, T, Slots>::receive_awaiter::receive_awaiter(ecm_device* d, vtr::lease l,
-                                                                 io::cancel_token t) noexcept
+ecm_device<H, T, Slots>::receive_awaiter::receive_awaiter(ecm_device* d, vtr::lease l,
+                                                          io::cancel_token t) noexcept
     : d_(d), caller_(t), cancel_(t, d->detach_.token()) {
   t_.self = this;
   t_.p = &d->in_;
@@ -190,7 +174,7 @@ inline ecm_device<H, T, Slots>::receive_awaiter::receive_awaiter(ecm_device* d, 
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline bool ecm_device<H, T, Slots>::receive_awaiter::await_ready() noexcept {
+bool ecm_device<H, T, Slots>::receive_awaiter::await_ready() noexcept {
   if (caller_.requested()) {
     result_ = std::unexpected(io::error::canceled);
     return true;
@@ -209,22 +193,21 @@ inline bool ecm_device<H, T, Slots>::receive_awaiter::await_ready() noexcept {
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline void
-ecm_device<H, T, Slots>::receive_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
+void ecm_device<H, T, Slots>::receive_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
   waiter_ = h;
   ++d_->rx_ops_;
   d_->h_->submit(t_);
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline io::completion<std::size_t> ecm_device<H, T, Slots>::receive_awaiter::await_resume() {
+io::completion<std::size_t> ecm_device<H, T, Slots>::receive_awaiter::await_resume() {
   if (!result_ && result_.error() == io::error::unsupported)
     vtr::raise<vtr::io_failure>(io::error::unsupported);
   return io::packet_received({std::move(result_), std::move(t_.buffer)});
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline void ecm_device<H, T, Slots>::receive_awaiter::done(transfer& t) noexcept {
+void ecm_device<H, T, Slots>::receive_awaiter::done(transfer& t) noexcept {
   auto* a = static_cast<node&>(t).self;
   ecm_device& d = *a->d_;
   if (!t.status && t.status.error() == io::error::unsupported && !a->cleared_) {
@@ -249,7 +232,7 @@ inline void ecm_device<H, T, Slots>::receive_awaiter::done(transfer& t) noexcept
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline void ecm_device<H, T, Slots>::receive_awaiter::cleared(transfer& t) noexcept {
+void ecm_device<H, T, Slots>::receive_awaiter::cleared(transfer& t) noexcept {
   auto* a = static_cast<node&>(t).self;
   ecm_device& d = *a->d_;
   if (!t.status) { // the clear failed: so does the receive
@@ -266,7 +249,7 @@ inline void ecm_device<H, T, Slots>::receive_awaiter::cleared(transfer& t) noexc
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline void ecm_device<H, T, Slots>::receive_awaiter::finish(io::result<std::size_t> r) noexcept {
+void ecm_device<H, T, Slots>::receive_awaiter::finish(io::result<std::size_t> r) noexcept {
   --d_->rx_ops_;
   if (!r && r.error() == io::error::canceled && !caller_.requested())
     r = std::unexpected(io::error::not_connected);
@@ -275,7 +258,7 @@ inline void ecm_device<H, T, Slots>::receive_awaiter::finish(io::result<std::siz
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline io::outcome<void> ecm_device<H, T, Slots>::try_transmit(vtr::lease l) {
+io::outcome<void> ecm_device<H, T, Slots>::try_transmit(vtr::lease l) {
   if (!ready_ || gone_)
     io::raise_packet_failure(lost_ || gone_ ? io::error::not_connected : io::error::closed);
   if (l.size() == 0 || l.size() > f_.max_segment)
@@ -298,7 +281,7 @@ inline io::outcome<void> ecm_device<H, T, Slots>::try_transmit(vtr::lease l) {
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline auto ecm_device<H, T, Slots>::reserve() noexcept -> tx_slot& {
+auto ecm_device<H, T, Slots>::reserve() noexcept -> tx_slot& {
   for (auto& s : tx_) {
     if (s.in_use)
       continue;
@@ -314,7 +297,7 @@ inline auto ecm_device<H, T, Slots>::reserve() noexcept -> tx_slot& {
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline void ecm_device<H, T, Slots>::launch(tx_slot& s, vtr::lease l) noexcept {
+void ecm_device<H, T, Slots>::launch(tx_slot& s, vtr::lease l) noexcept {
   s.p = &out_;
   s.buffer = std::move(l);
   s.token = s.cancel.token();
@@ -323,7 +306,7 @@ inline void ecm_device<H, T, Slots>::launch(tx_slot& s, vtr::lease l) noexcept {
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline void ecm_device<H, T, Slots>::sent(transfer& t) noexcept {
+void ecm_device<H, T, Slots>::sent(transfer& t) noexcept {
   auto& s = static_cast<tx_slot&>(t);
   ecm_device& d = *s.owner;
   s.deadline.reset();
@@ -355,7 +338,7 @@ inline void ecm_device<H, T, Slots>::sent(transfer& t) noexcept {
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline void ecm_device<H, T, Slots>::out_cleared(transfer& t) noexcept {
+void ecm_device<H, T, Slots>::out_cleared(transfer& t) noexcept {
   auto& d = *static_cast<tx_slot&>(t).owner;
   d.out_clearing_ = false;
   if (t.status)
@@ -365,7 +348,7 @@ inline void ecm_device<H, T, Slots>::out_cleared(transfer& t) noexcept {
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline bool ecm_device<H, T, Slots>::take(transfer& t) noexcept {
+bool ecm_device<H, T, Slots>::take(transfer& t) noexcept {
   if (!t.status) {
     if (t.status.error() != io::error::canceled)
       ++stats_.rx_errors;
@@ -405,7 +388,7 @@ inline bool ecm_device<H, T, Slots>::take(transfer& t) noexcept {
 }
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
-inline void ecm_device<H, T, Slots>::set_link(bool up) noexcept {
+void ecm_device<H, T, Slots>::set_link(bool up) noexcept {
   if (up == link_up_)
     return;
   ++stats_.link_changes;

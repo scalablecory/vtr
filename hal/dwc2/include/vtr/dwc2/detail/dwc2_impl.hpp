@@ -8,7 +8,7 @@
 namespace vtr::dwc2 {
 
 template <regs::bus B, machine::dma_domain Dma>
-inline std::expected<void, init_error> host<B, Dma>::init(B bus, Dma& dma) noexcept {
+std::expected<void, init_error> host<B, Dma>::init(B bus, Dma& dma) noexcept {
   shutdown();
   r_ = regs::block<B>(bus);
   dma_ = &dma;
@@ -85,7 +85,7 @@ inline std::expected<void, init_error> host<B, Dma>::init(B bus, Dma& dma) noexc
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline unsigned host<B, Dma>::running() const noexcept {
+unsigned host<B, Dma>::running() const noexcept {
   unsigned n = 0;
   for (unsigned c = 0; c < channels_; ++c)
     n += ch_[c].t != nullptr;
@@ -93,7 +93,7 @@ inline unsigned host<B, Dma>::running() const noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline usb::port_status host<B, Dma>::port() noexcept {
+usb::port_status host<B, Dma>::port() noexcept {
   if (!ready_)
     return {};
   const std::uint32_t p = r_.template read<reg::hprt0>().raw();
@@ -116,7 +116,7 @@ inline usb::port_status host<B, Dma>::port() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void host<B, Dma>::set_port_reset(bool on) noexcept {
+void host<B, Dma>::set_port_reset(bool on) noexcept {
   if (!ready_)
     return;
   const std::uint32_t p = r_.template read<reg::hprt0>().raw();
@@ -124,7 +124,7 @@ inline void host<B, Dma>::set_port_reset(bool on) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool host<B, Dma>::poll() noexcept {
+bool host<B, Dma>::poll() noexcept {
   bool progress = false;
   if (!ready_) {
     q_.fail_pending(io::error::closed);
@@ -161,7 +161,7 @@ inline bool host<B, Dma>::poll() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void host<B, Dma>::shutdown() noexcept {
+void host<B, Dma>::shutdown() noexcept {
   if (!ready_)
     return;
   for (unsigned c = 0; c < channels_; ++c) {
@@ -186,7 +186,7 @@ inline void host<B, Dma>::shutdown() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool host<B, Dma>::wait_set(std::uint32_t bit) noexcept {
+bool host<B, Dma>::wait_set(std::uint32_t bit) noexcept {
   for (std::uint32_t i = 0; i < reset_polls; ++i)
     if (r_.template read<reg::grstctl>().raw() & bit)
       return true;
@@ -194,7 +194,7 @@ inline bool host<B, Dma>::wait_set(std::uint32_t bit) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool host<B, Dma>::wait_clear(std::uint32_t bit) noexcept {
+bool host<B, Dma>::wait_clear(std::uint32_t bit) noexcept {
   for (std::uint32_t i = 0; i < reset_polls; ++i)
     if (!(r_.template read<reg::grstctl>().raw() & bit))
       return true;
@@ -202,7 +202,7 @@ inline bool host<B, Dma>::wait_clear(std::uint32_t bit) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool host<B, Dma>::service_port() noexcept {
+bool host<B, Dma>::service_port() noexcept {
   const std::uint32_t p = r_.template read<reg::hprt0>().raw();
   const std::uint32_t changes =
       p & (bits::hprt0_conndet | bits::hprt0_enachg | bits::hprt0_ovrcurrchg);
@@ -231,7 +231,7 @@ inline bool host<B, Dma>::service_port() noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool host<B, Dma>::wedged(unsigned c) noexcept {
+bool host<B, Dma>::wedged(unsigned c) noexcept {
   if (!(wedged_ & (1u << c)))
     return false;
   if (read_ch(c, reg::hcchar) & bits::hcchar_chena)
@@ -241,7 +241,7 @@ inline bool host<B, Dma>::wedged(unsigned c) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool host<B, Dma>::wait_halted(unsigned c) noexcept {
+bool host<B, Dma>::wait_halted(unsigned c) noexcept {
   for (std::uint32_t i = 0; i < halt_polls; ++i)
     if (read_ch(c, reg::hcint) & bits::hcint_chhltd)
       return true;
@@ -249,7 +249,7 @@ inline bool host<B, Dma>::wait_halted(unsigned c) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void host<B, Dma>::halt(unsigned c) noexcept {
+void host<B, Dma>::halt(unsigned c) noexcept {
   ch_[c].halting = true;
   const std::uint32_t v = read_ch(c, reg::hcchar);
   if (v & bits::hcchar_chena)
@@ -257,7 +257,7 @@ inline void host<B, Dma>::halt(unsigned c) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void host<B, Dma>::start(unsigned c, usb::transfer& t) noexcept {
+void host<B, Dma>::start(unsigned c, usb::transfer& t) noexcept {
   chan& ch = ch_[c];
   ch = chan{};
   ch.t = &t;
@@ -305,7 +305,7 @@ inline void host<B, Dma>::start(unsigned c, usb::transfer& t) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void host<B, Dma>::begin_setup(unsigned c) noexcept {
+void host<B, Dma>::begin_setup(unsigned c) noexcept {
   chan& ch = ch_[c];
   ch.stage = stage_kind::setup;
   ch.t->setup.encode(std::span<std::byte, 8>(bufs_[c].small, 8));
@@ -313,7 +313,7 @@ inline void host<B, Dma>::begin_setup(unsigned c) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void host<B, Dma>::begin_status(unsigned c) noexcept {
+void host<B, Dma>::begin_status(unsigned c) noexcept {
   chan& ch = ch_[c];
   ch.stage = stage_kind::status;
   const bool in = ch.t->setup.length == 0 || !ch.t->setup.in();
@@ -321,8 +321,8 @@ inline void host<B, Dma>::begin_status(unsigned c) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void host<B, Dma>::program_small(unsigned c, bool in, std::uint32_t bytes,
-                                        std::uint32_t pid) noexcept {
+void host<B, Dma>::program_small(unsigned c, bool in, std::uint32_t bytes,
+                                 std::uint32_t pid) noexcept {
   chan& ch = ch_[c];
   ch.buf = lease::borrow(std::span<std::byte>(bufs_[c].small));
   const auto dir = in ? machine::dma_direction::from_device : machine::dma_direction::to_device;
@@ -340,8 +340,7 @@ inline void host<B, Dma>::program_small(unsigned c, bool in, std::uint32_t bytes
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void host<B, Dma>::begin_data(unsigned c, bool in, std::uint32_t bytes,
-                                     bool toggle) noexcept {
+void host<B, Dma>::begin_data(unsigned c, bool in, std::uint32_t bytes, bool toggle) noexcept {
   chan& ch = ch_[c];
   usb::transfer& t = *ch.t;
   ch.in = in;
@@ -394,8 +393,8 @@ inline void host<B, Dma>::begin_data(unsigned c, bool in, std::uint32_t bytes,
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void host<B, Dma>::program(unsigned c, bool in, std::uint32_t bytes, std::uint32_t packets,
-                                  std::uint32_t pid, dma_addr a) noexcept {
+void host<B, Dma>::program(unsigned c, bool in, std::uint32_t bytes, std::uint32_t packets,
+                           std::uint32_t pid, dma_addr a) noexcept {
   chan& ch = ch_[c];
   const usb::pipe& p = *ch.t->p;
   ch.bytes = bytes;
@@ -423,7 +422,7 @@ inline void host<B, Dma>::program(unsigned c, bool in, std::uint32_t bytes, std:
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline std::uint32_t host<B, Dma>::end_stage(unsigned c) noexcept {
+std::uint32_t host<B, Dma>::end_stage(unsigned c) noexcept {
   chan& ch = ch_[c];
   const std::uint32_t tsiz = read_ch(c, reg::hctsiz);
   barrier::dma_rmb(); // the halt and the count before the buffer the device wrote
@@ -445,14 +444,14 @@ inline std::uint32_t host<B, Dma>::end_stage(unsigned c) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline std::uint32_t host<B, Dma>::packets_moved(unsigned c) noexcept {
+std::uint32_t host<B, Dma>::packets_moved(unsigned c) noexcept {
   const std::uint32_t left =
       (read_ch(c, reg::hctsiz) >> bits::hctsiz_pktcnt_shift) & bits::hctsiz_pktcnt_mask;
   return left <= ch_[c].packets ? ch_[c].packets - left : 0;
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline bool host<B, Dma>::service_channel(unsigned c) noexcept {
+bool host<B, Dma>::service_channel(unsigned c) noexcept {
   const std::uint32_t hcint = read_ch(c, reg::hcint);
   write_ch(c, reg::hcint, hcint); // acknowledged
   if (!(hcint & bits::hcint_chhltd))
@@ -551,7 +550,7 @@ inline bool host<B, Dma>::service_channel(unsigned c) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void host<B, Dma>::begin_data_stage(unsigned c) noexcept {
+void host<B, Dma>::begin_data_stage(unsigned c) noexcept {
   chan& ch = ch_[c];
   ch.stage = stage_kind::data;
   const bool in = ch.t->setup.in();
@@ -559,7 +558,7 @@ inline void host<B, Dma>::begin_data_stage(unsigned c) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma>
-inline void host<B, Dma>::finish(unsigned c, io::result<std::size_t> r) noexcept {
+void host<B, Dma>::finish(unsigned c, io::result<std::size_t> r) noexcept {
   chan& ch = ch_[c];
   usb::transfer* t = ch.t;
   r_.template write<reg::haintmsk>(r_.template read<reg::haintmsk>().raw() & ~(1u << c));

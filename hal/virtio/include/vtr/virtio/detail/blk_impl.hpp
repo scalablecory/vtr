@@ -8,7 +8,7 @@
 namespace vtr::virtio {
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-inline auto blk_device<T, Dma, QueueDepth>::transfer_ops::finish(blk_device&, slot& s) noexcept
+auto blk_device<T, Dma, QueueDepth>::transfer_ops::finish(blk_device&, slot& s) noexcept
     -> result_type {
   if (s.result < 0)
     return {std::unexpected(static_cast<io::error>(-s.result)), std::move(s.buffer)};
@@ -18,7 +18,7 @@ inline auto blk_device<T, Dma, QueueDepth>::transfer_ops::finish(blk_device&, sl
 }
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-inline auto blk_device<T, Dma, QueueDepth>::flush_ops::finish(blk_device&, slot& s) noexcept
+auto blk_device<T, Dma, QueueDepth>::flush_ops::finish(blk_device&, slot& s) noexcept
     -> result_type {
   if (s.result < 0)
     return std::unexpected(static_cast<io::error>(-s.result));
@@ -26,7 +26,7 @@ inline auto blk_device<T, Dma, QueueDepth>::flush_ops::finish(blk_device&, slot&
 }
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-inline std::expected<void, blk_init_error>
+std::expected<void, blk_init_error>
 blk_device<T, Dma, QueueDepth>::init(T& t, Dma& dma, std::span<std::byte> mem,
                                      const blk_config& cfg) noexcept {
   if (!t.reset())
@@ -86,7 +86,7 @@ blk_device<T, Dma, QueueDepth>::init(T& t, Dma& dma, std::span<std::byte> mem,
 }
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-inline bool blk_device<T, Dma, QueueDepth>::poll() noexcept {
+bool blk_device<T, Dma, QueueDepth>::poll() noexcept {
   if (!running_ || !q_.has_used())
     return false;
   bool any = false;
@@ -99,7 +99,7 @@ inline bool blk_device<T, Dma, QueueDepth>::poll() noexcept {
 }
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-inline bool blk_device<T, Dma, QueueDepth>::check_device() noexcept {
+bool blk_device<T, Dma, QueueDepth>::check_device() noexcept {
   if (!running_ || !(t_->status() & status::needs_reset))
     return false;
   ++stats_.needs_reset;
@@ -108,14 +108,14 @@ inline bool blk_device<T, Dma, QueueDepth>::check_device() noexcept {
 }
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-inline void blk_device<T, Dma, QueueDepth>::shutdown() noexcept {
+void blk_device<T, Dma, QueueDepth>::shutdown() noexcept {
   if (t_ == nullptr)
     return;
   stop(io::error::closed);
 }
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-inline std::expected<void, blk_init_error>
+std::expected<void, blk_init_error>
 blk_device<T, Dma, QueueDepth>::read_geometry(const blk_config& cfg) noexcept {
   std::uint64_t sectors = 0;
   std::uint32_t bsize = 512, size_max = 0, seg_max = 1;
@@ -158,7 +158,7 @@ blk_device<T, Dma, QueueDepth>::read_geometry(const blk_config& cfg) noexcept {
 }
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-inline io::result<bool> blk_device<T, Dma, QueueDepth>::submit(slot& s, const params& p) noexcept {
+io::result<bool> blk_device<T, Dma, QueueDepth>::submit(slot& s, const params& p) noexcept {
   s.payload.k = p.k;
   if (!running_)
     return std::unexpected(io::error::closed);
@@ -211,9 +211,8 @@ inline io::result<bool> blk_device<T, Dma, QueueDepth>::submit(slot& s, const pa
 }
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-inline void blk_device<T, Dma, QueueDepth>::post(std::uint16_t t, std::uint32_t type,
-                                                 std::uint64_t sector, std::uint32_t bytes,
-                                                 bool device_writes) noexcept {
+void blk_device<T, Dma, QueueDepth>::post(std::uint16_t t, std::uint32_t type, std::uint64_t sector,
+                                          std::uint32_t bytes, bool device_writes) noexcept {
   std::byte* rec = record(t);
   std::memcpy(rec, &type, 4);
   std::memset(rec + 4, 0, 4);
@@ -239,7 +238,7 @@ inline void blk_device<T, Dma, QueueDepth>::post(std::uint16_t t, std::uint32_t 
 }
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-inline void blk_device<T, Dma, QueueDepth>::complete_used(const used_elem& e) noexcept {
+void blk_device<T, Dma, QueueDepth>::complete_used(const used_elem& e) noexcept {
   if (e.id % 3 != 0 || e.id / 3 >= triples_ || !in_use_[e.id / 3]) {
     ++stats_.bad_used;
     return;
@@ -288,7 +287,7 @@ inline void blk_device<T, Dma, QueueDepth>::complete_used(const used_elem& e) no
 }
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-inline void blk_device<T, Dma, QueueDepth>::stop(io::error e) noexcept {
+void blk_device<T, Dma, QueueDepth>::stop(io::error e) noexcept {
   if (!t_->reset())
     panic("virtio-blk: the device did not reset; its buffers cannot be released");
   running_ = false;
@@ -315,8 +314,7 @@ inline void blk_device<T, Dma, QueueDepth>::stop(io::error e) noexcept {
 }
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-inline std::unexpected<blk_init_error>
-blk_device<T, Dma, QueueDepth>::fail(blk_init_error e) noexcept {
+std::unexpected<blk_init_error> blk_device<T, Dma, QueueDepth>::fail(blk_init_error e) noexcept {
   if (!t_->reset())
     panic("virtio-blk: the device did not reset");
   t_->set_status(status::failed);

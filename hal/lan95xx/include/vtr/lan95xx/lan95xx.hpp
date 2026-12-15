@@ -107,7 +107,15 @@ namespace detail {
 // A token canceled when either of two is (run()'s caller's, and the device's stop()).
 class either_cancel {
 public:
-  either_cancel(io::cancel_token a, io::cancel_token b) noexcept;
+  either_cancel(io::cancel_token a, io::cancel_token b) noexcept {
+    a_.self = b_.self = this;
+    if (a.requested() || b.requested()) {
+      src_.request_cancel();
+      return;
+    }
+    a.register_callback(a_, &fire);
+    b.register_callback(b_, &fire);
+  }
   either_cancel(const either_cancel&) = delete;
   either_cancel& operator=(const either_cancel&) = delete;
   ~either_cancel() {

@@ -1,31 +1,16 @@
-// The bodies of lan95xx::device's member functions and of detail::either_cancel's
-// constructor (vtr/lan95xx/lan95xx.hpp, which declares them with their contracts). Part of
-// lan95xx.hpp, which includes it at its end; included first, it includes lan95xx.hpp,
-// which then finishes this file's definitions.
+// The bodies of lan95xx::device's member functions (vtr/lan95xx/lan95xx.hpp, which
+// declares them with their contracts). Part of lan95xx.hpp, which includes it at its end;
+// included first, it includes lan95xx.hpp, which then finishes this file's definitions.
 #pragma once
 
 #include <vtr/lan95xx/lan95xx.hpp> // IWYU pragma: keep
 
-namespace vtr::lan95xx::detail {
-
-inline either_cancel::either_cancel(io::cancel_token a, io::cancel_token b) noexcept {
-  a_.self = b_.self = this;
-  if (a.requested() || b.requested()) {
-    src_.request_cancel();
-    return;
-  }
-  a.register_callback(a_, &fire);
-  b.register_callback(b_, &fire);
-}
-
-} // namespace vtr::lan95xx::detail
-
 namespace vtr::lan95xx {
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline task<io::result<void>> device<H, T, Slots>::start(usb::device& d, const function& f,
-                                                         vtr::lease scratch, io::cancel_token stop,
-                                                         std::optional<io::mac_address> mac) {
+task<io::result<void>> device<H, T, Slots>::start(usb::device& d, const function& f,
+                                                  vtr::lease scratch, io::cancel_token stop,
+                                                  std::optional<io::mac_address> mac) {
   if (scratch.capacity() < 64 || !usable(f) || !idle())
     co_return std::unexpected(io::error::invalid_argument);
   ready_ = disconnected_ = discarding_ = phy_pending_ = false;
@@ -138,8 +123,7 @@ inline task<io::result<void>> device<H, T, Slots>::start(usb::device& d, const f
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline task<io::result<void>> device<H, T, Slots>::detach(io::cancel_token stop,
-                                                          time::duration limit) {
+task<io::result<void>> device<H, T, Slots>::detach(io::cancel_token stop, time::duration limit) {
   if (!started_)
     co_return io::result<void>{};
   if (!lost_) {
@@ -159,7 +143,7 @@ inline task<io::result<void>> device<H, T, Slots>::detach(io::cancel_token stop,
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline void device<H, T, Slots>::stop() noexcept {
+void device<H, T, Slots>::stop() noexcept {
   ready_ = false;
   stop_src_.request_cancel(); // receives, the notification read, the OUT endpoint's clear
   for (auto& s : tx_) {
@@ -171,21 +155,21 @@ inline void device<H, T, Slots>::stop() noexcept {
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline io::packet_capabilities device<H, T, Slots>::capabilities() const noexcept {
+io::packet_capabilities device<H, T, Slots>::capabilities() const noexcept {
   io::packet_capabilities c;
   c.mtu = max_frame - ethernet_header;
   return c;
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline std::uint32_t device<H, T, Slots>::receive_room() const noexcept {
+std::uint32_t device<H, T, Slots>::receive_room() const noexcept {
   const std::uint32_t mps = in_.max_packet == 0 ? 1 : in_.max_packet;
   const std::uint32_t most = rx_status_bytes + max_frame + fcs_bytes + 3;
   return (most + mps - 1) / mps * mps + mps;
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline std::optional<bool> device<H, T, Slots>::link_changed() noexcept {
+std::optional<bool> device<H, T, Slots>::link_changed() noexcept {
   if (bounced_) {
     bounced_ = false;
     reported_ = !reported_;
@@ -198,7 +182,7 @@ inline std::optional<bool> device<H, T, Slots>::link_changed() noexcept {
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline task<void> device<H, T, Slots>::run(io::cancel_token stop) {
+task<void> device<H, T, Slots>::run(io::cancel_token stop) {
   if (!ready_)
     co_return;
   while (!stop.requested()) {
@@ -214,7 +198,7 @@ inline task<void> device<H, T, Slots>::run(io::cancel_token stop) {
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline task<void> device<H, T, Slots>::read_notification(io::cancel_token t) {
+task<void> device<H, T, Slots>::read_notification(io::cancel_token t) {
   {
     auto c = co_await usb::submit(*h_, notify_, notify_buf_.borrow(), t);
     if (c.status) {
@@ -273,8 +257,8 @@ inline task<void> device<H, T, Slots>::read_notification(io::cancel_token t) {
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline device<H, T, Slots>::receive_awaiter::receive_awaiter(device* d, vtr::lease l,
-                                                             io::cancel_token t) noexcept
+device<H, T, Slots>::receive_awaiter::receive_awaiter(device* d, vtr::lease l,
+                                                      io::cancel_token t) noexcept
     : d_(d), caller_(t), link_(t) {
   t_.self = this;
   stop_reg_.self = this;
@@ -285,7 +269,7 @@ inline device<H, T, Slots>::receive_awaiter::receive_awaiter(device* d, vtr::lea
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline bool device<H, T, Slots>::receive_awaiter::await_ready() noexcept {
+bool device<H, T, Slots>::receive_awaiter::await_ready() noexcept {
   if (caller_.requested()) {
     result_ = std::unexpected(io::error::canceled);
     return true;
@@ -303,8 +287,7 @@ inline bool device<H, T, Slots>::receive_awaiter::await_ready() noexcept {
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline void
-device<H, T, Slots>::receive_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
+void device<H, T, Slots>::receive_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
   waiter_ = h;
   ++d_->receives_;
   d_->stop_src_.token().register_callback(stop_reg_, &on_stop);
@@ -312,14 +295,14 @@ device<H, T, Slots>::receive_awaiter::await_suspend(std::coroutine_handle<> h) n
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline io::completion<std::size_t> device<H, T, Slots>::receive_awaiter::await_resume() {
+io::completion<std::size_t> device<H, T, Slots>::receive_awaiter::await_resume() {
   if (!result_ && result_.error() == io::error::unsupported)
     vtr::raise<vtr::io_failure>(io::error::unsupported);
   return io::packet_received({std::move(result_), std::move(t_.buffer)});
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline void device<H, T, Slots>::receive_awaiter::complete(io::result<std::size_t> r) noexcept {
+void device<H, T, Slots>::receive_awaiter::complete(io::result<std::size_t> r) noexcept {
   stop_reg_.unregister();
   --d_->receives_;
   if (!r && r.error() == io::error::canceled && !caller_.requested() && d_->down())
@@ -329,7 +312,7 @@ inline void device<H, T, Slots>::receive_awaiter::complete(io::result<std::size_
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline void device<H, T, Slots>::receive_awaiter::done(usb::transfer& t) noexcept {
+void device<H, T, Slots>::receive_awaiter::done(usb::transfer& t) noexcept {
   auto* a = static_cast<node&>(t).self;
   device& d = *a->d_;
   if (!t.status && t.status.error() == io::error::unsupported && !a->cleared_ &&
@@ -362,7 +345,7 @@ inline void device<H, T, Slots>::receive_awaiter::done(usb::transfer& t) noexcep
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline void device<H, T, Slots>::receive_awaiter::cleared(usb::transfer& t) noexcept {
+void device<H, T, Slots>::receive_awaiter::cleared(usb::transfer& t) noexcept {
   auto* a = static_cast<node&>(t).self;
   device& d = *a->d_;
   if (!t.status) { // the clear failed: so does the receive
@@ -379,7 +362,7 @@ inline void device<H, T, Slots>::receive_awaiter::cleared(usb::transfer& t) noex
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline io::outcome<void> device<H, T, Slots>::try_transmit(vtr::lease l) {
+io::outcome<void> device<H, T, Slots>::try_transmit(vtr::lease l) {
   if (!ready_)
     io::raise_packet_failure(down() ? io::error::not_connected : io::error::closed);
   const std::uint32_t n = l.size();
@@ -417,7 +400,7 @@ inline io::outcome<void> device<H, T, Slots>::try_transmit(vtr::lease l) {
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline auto device<H, T, Slots>::reserve() noexcept -> tx_slot& {
+auto device<H, T, Slots>::reserve() noexcept -> tx_slot& {
   for (auto& s : tx_) {
     if (s.in_use)
       continue;
@@ -433,7 +416,7 @@ inline auto device<H, T, Slots>::reserve() noexcept -> tx_slot& {
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline void device<H, T, Slots>::launch(tx_slot& s, vtr::lease buffer) noexcept {
+void device<H, T, Slots>::launch(tx_slot& s, vtr::lease buffer) noexcept {
   s.p = &out_;
   s.buffer = std::move(buffer);
   s.token = s.cancel.token();
@@ -442,7 +425,7 @@ inline void device<H, T, Slots>::launch(tx_slot& s, vtr::lease buffer) noexcept 
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline void device<H, T, Slots>::sent(usb::transfer& t) noexcept {
+void device<H, T, Slots>::sent(usb::transfer& t) noexcept {
   auto& s = static_cast<tx_slot&>(t);
   device& d = *s.owner;
   s.deadline.reset();
@@ -477,7 +460,7 @@ inline void device<H, T, Slots>::sent(usb::transfer& t) noexcept {
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline void device<H, T, Slots>::out_cleared(usb::transfer& t) noexcept {
+void device<H, T, Slots>::out_cleared(usb::transfer& t) noexcept {
   auto& d = *static_cast<tx_slot&>(t).owner;
   d.out_clearing_ = false;
   if (t.status)
@@ -487,7 +470,7 @@ inline void device<H, T, Slots>::out_cleared(usb::transfer& t) noexcept {
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline void device<H, T, Slots>::lose() noexcept {
+void device<H, T, Slots>::lose() noexcept {
   if (disconnected_)
     return;
   disconnected_ = true;
@@ -496,7 +479,7 @@ inline void device<H, T, Slots>::lose() noexcept {
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline void device<H, T, Slots>::set_link(bool up) noexcept {
+void device<H, T, Slots>::set_link(bool up) noexcept {
   if (up == link_up_)
     return;
   ++stats_.link_changes;
@@ -506,7 +489,7 @@ inline void device<H, T, Slots>::set_link(bool up) noexcept {
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline bool device<H, T, Slots>::take(usb::transfer& t) noexcept {
+bool device<H, T, Slots>::take(usb::transfer& t) noexcept {
   if (!t.status) {
     if (t.status.error() != io::error::canceled)
       ++stats_.rx_errors;
@@ -546,8 +529,7 @@ inline bool device<H, T, Slots>::take(usb::transfer& t) noexcept {
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline task<io::result<std::uint32_t>> device<H, T, Slots>::read(std::uint16_t r,
-                                                                 io::cancel_token stop) {
+task<io::result<std::uint32_t>> device<H, T, Slots>::read(std::uint16_t r, io::cancel_token stop) {
   scratch_.clear();
   const usb::setup_packet s{usb::request_type::in | usb::request_type::vendor, request_read, 0, r,
                             4};
@@ -564,8 +546,8 @@ inline task<io::result<std::uint32_t>> device<H, T, Slots>::read(std::uint16_t r
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline task<io::result<void>> device<H, T, Slots>::write(std::uint16_t r, std::uint32_t v,
-                                                         io::cancel_token stop) {
+task<io::result<void>> device<H, T, Slots>::write(std::uint16_t r, std::uint32_t v,
+                                                  io::cancel_token stop) {
   scratch_.clear();
   std::byte* p = scratch_.append(4).data();
   for (int i = 0; i < 4; ++i)
@@ -579,8 +561,8 @@ inline task<io::result<void>> device<H, T, Slots>::write(std::uint16_t r, std::u
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline task<io::result<void>>
-device<H, T, Slots>::reset_until_clear(std::uint16_t r, std::uint32_t bit, io::cancel_token stop) {
+task<io::result<void>> device<H, T, Slots>::reset_until_clear(std::uint16_t r, std::uint32_t bit,
+                                                              io::cancel_token stop) {
   auto v = co_await read(r, stop);
   if (!v)
     co_return std::unexpected(v.error());
@@ -598,7 +580,7 @@ device<H, T, Slots>::reset_until_clear(std::uint16_t r, std::uint32_t bit, io::c
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline task<io::result<void>> device<H, T, Slots>::mii_wait(io::cancel_token stop) {
+task<io::result<void>> device<H, T, Slots>::mii_wait(io::cancel_token stop) {
   for (int i = 0; i < mii_polls; ++i) {
     auto v = co_await read(reg::mii_addr, stop);
     if (!v)
@@ -610,8 +592,8 @@ inline task<io::result<void>> device<H, T, Slots>::mii_wait(io::cancel_token sto
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline task<io::result<std::uint16_t>> device<H, T, Slots>::mdio_read(std::uint8_t index,
-                                                                      io::cancel_token stop) {
+task<io::result<std::uint16_t>> device<H, T, Slots>::mdio_read(std::uint8_t index,
+                                                               io::cancel_token stop) {
   if (auto r = co_await mii_wait(stop); !r)
     co_return std::unexpected(r.error());
   if (auto r = co_await write(reg::mii_addr, mii_command(index, false), stop); !r)
@@ -625,8 +607,8 @@ inline task<io::result<std::uint16_t>> device<H, T, Slots>::mdio_read(std::uint8
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline task<io::result<void>>
-device<H, T, Slots>::mdio_write(std::uint8_t index, std::uint16_t value, io::cancel_token stop) {
+task<io::result<void>> device<H, T, Slots>::mdio_write(std::uint8_t index, std::uint16_t value,
+                                                       io::cancel_token stop) {
   if (auto r = co_await mii_wait(stop); !r)
     co_return r;
   if (auto r = co_await write(reg::mii_data, value, stop); !r)
@@ -637,7 +619,7 @@ device<H, T, Slots>::mdio_write(std::uint8_t index, std::uint16_t value, io::can
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-inline task<io::result<void>> device<H, T, Slots>::update_link(io::cancel_token stop) {
+task<io::result<void>> device<H, T, Slots>::update_link(io::cancel_token stop) {
   auto s = co_await mdio_read(phy::bmsr, stop);
   if (s)
     s = co_await mdio_read(phy::bmsr, stop);
