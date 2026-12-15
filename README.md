@@ -15,7 +15,6 @@ directly on a virtual machine, with no operating system underneath it.
 This is the whole application: [examples/hello-web/hello.cpp](examples/hello-web/hello.cpp).
 
 ```cpp
-// hello.cpp: a REST API that builds as a Linux process, a bootable VM image and a twin.
 #include <vtr/web/ipv6.hpp>
 #include <vtr/web/log.hpp>
 #include <vtr/web/mdns.hpp>
@@ -27,7 +26,9 @@ struct store {
   std::string_view items[3] = {"boot", "serve", "ship"};
 };
 
-std::string_view hello() { return "Hello from vtr!\n"; }
+std::string_view hello() {
+  return "Hello from vtr!\n";
+}
 
 web::result<std::string_view, web::not_found_t> item(store& db, std::uint32_t id) {
   if (id < 3)
@@ -35,29 +36,42 @@ web::result<std::string_view, web::not_found_t> item(store& db, std::uint32_t id
   return web::not_found();
 }
 
-// The time from NTP (web::ntp below): 503, retry after the next poll, until it is set.
 web::result<std::string_view, web::unavailable_t> now(web::wall_clock& clock, web::arena& arena) {
   if (const auto time = clock.now())
     return web::format_time(*time, arena);
   return web::unavailable(clock.next_poll_s());
 }
 
-// Failures: a vtr::failure, and an exception of the application's own. Each is a 500; with
-// web::error_page passed to run (opt-in: it shows internals) the 500 is a page with the
-// exception and the stack trace of its raise (noinline: the demo's trace names them).
-[[gnu::noinline]] std::string_view fail() { vtr::raise<vtr::state_conflict>(vtr::errc::closed); }
+[[gnu::noinline]] std::string_view fail() {
+  vtr::raise<vtr::state_conflict>(vtr::errc::closed);
+}
+
 struct oops : std::exception {
   const char* what() const noexcept override { return "<oops> & \"why\""; }
 };
-[[gnu::noinline]] std::string_view fail_plain() { throw oops{}; }
 
-using api = web::routes<web::get<"/", hello>, web::get<"/items/{id}", item>, web::get<"/now", now>,
-                        web::get<"/ntp", web::time_status_page>, web::get<"/fail", fail>,
-                        web::get<"/fail/plain", fail_plain>>;
+[[gnu::noinline]] std::string_view fail_plain() {
+  throw oops{};
+}
+
+using api = web::routes<
+  web::get<"/", hello>,
+  web::get<"/items/{id}", item>,
+  web::get<"/now", now>,
+  web::get<"/ntp", web::time_status_page>,
+  web::get<"/fail", fail>,
+  web::get<"/fail/plain", fail_plain>
+>;
 
 int vtr::platform::app_main() noexcept {
-  return web::run<api>(store{}, web::ntp("pool.ntp.org"), web::mdns("vtr"), web::ipv6{},
-                       web::error_page{}, web::event_log{});
+  return web::run<api>(
+    store{},
+    web::ntp("pool.ntp.org"),
+    web::mdns("vtr"),
+    web::ipv6{},
+    web::error_page{},
+    web::event_log{}
+  );
 }
 ```
 
@@ -67,24 +81,74 @@ Its build is one line:
 vtr_app(NAME hello_web SOURCES hello.cpp DEPS mdns dhcp6 TRACES EVENT_LOG DISPLAY)
 ```
 
-The routes are matched at compile time. `/items/{id}` is parsed into an integer, and an
-id that is not a number is answered with a 400 before the handler runs. Each feature is
-one argument to `web::run`:
+### Reading it top to bottom
 
-- `web::ntp("pool.ntp.org")`: the clock is set and disciplined from an NTP pool found
-  through DNS. `/now` answers 503 with `Retry-After` until it is set; `/ntp` shows the
-  sources and the clock's state.
-- `web::mdns("vtr")`: the server answers as `vtr.local` (A and AAAA, over IPv4 and
-  IPv6).
-- `web::ipv6{}`: a stateless address (SLAAC), DNS servers from DHCPv6, and one
-  dual-stack listener per port; NTP and DNS work over either family. (The Linux process
-  serves IPv4 only, without mDNS, until the hosted IPv6 sockets land.)
-- `web::error_page{}`: a 500 shows the exception and the stack trace of its throw
-  (`/fail` and `/fail/plain` throw on purpose).
+**Handlers are plain functions.** A handler's parameters say what it needs, and the
+router supplies them: application state by type (`store&`), typed values from the path
+(`std::uint32_t id`), and services the host provides (`web::wall_clock&`, the request's
+`web::arena&`). Nothing is looked up by string at run time, and nothing is registered:
+if a handler asks for something the application does not provide, it does not compile.
+
+**`store`** is the application's state. It is passed to `web::run` by value, lives as
+long as the server, and every handler that names `store&` gets the same object. It is a
+plain struct; there is no base class or interface to implement.
+
+**`hello`** returns text. A `std::string_view` becomes a `200 OK` with a `text/plain`
+body.
+
+**`item`** shows typed path captures and typed results. The `{id}` in `/items/{id}` takes
+its type from `item`'s parameter, so `/items/abc` and `/items/-1` are answered `400 Bad
+Request` before `item` runs. The return type, `web::result<std::string_view,
+web::not_found_t>`, lists every answer the handler can give, here the item or a `404`;
+returning anything else is a compile error, so the type is the handler's documentation.
+
+**`now`** reads the time from the clock that `web::ntp` disciplines. `clock.now()` is
+empty until the first NTP exchange sets the clock; until then the handler answers `503
+Service Unavailable` with a `Retry-After` header naming the next poll, so a client knows
+when to come back. Once set, it formats the time (`2026-12-15T10:20:30.123Z`, RFC 3339)
+into the request's arena: memory owned by this one request and released when the
+response has been sent, so a handler never allocates from a heap or worries about
+freeing.
+
+**`fail` and `fail_plain`** throw on purpose, to show what a failure looks like. `fail`
+raises one of vtr's own failure kinds with a code; `fail_plain` throws an ordinary C++
+exception, whose message contains `<`, `&` and `"` to show they are escaped on the page.
+C++ exceptions work in every build, the bootable image included: the project carries its
+own unwinder and C++ runtime for it. `[[gnu::noinline]]` keeps each function as its own
+frame, so the stack trace names it.
+
+**`api`** is the route table, and it is a type. Each `web::get<pattern, handler>` is one
+route. The table is turned into matching code at compile time, the equivalent of a
+hand-written `switch` over the path's characters; two routes that overlap are a compile
+error. HEAD requests, `405 Method Not Allowed` with an `Allow` header, and `OPTIONS` are
+answered from the same table. `web::time_status_page` is a handler the library provides:
+it shows the NTP service's state the way chrony's `tracking` and `sources` do.
+
+**`app_main`** is the program's entry point on every host, and `web::run` starts the
+server: its first argument is the state, and each further argument turns on one service.
+
+- `web::ntp("pool.ntp.org")`: finds NTP servers through DNS and keeps the clock set and
+  disciplined: a large error is stepped out, a small one slewed, and a server that refuses
+  service or disagrees with the others is replaced from the pool. In a UEFI image the
+  clock starts from the machine's real-time clock.
+- `web::mdns("vtr")`: answers as `vtr.local` on the local network, and advertises the
+  server through DNS-SD (`_http._tcp`), so `curl http://vtr.local/` works without any DNS
+  setup.
+- `web::ipv6{}`: takes an IPv6 address without a server (SLAAC), DNS servers from
+  DHCPv6, and listens on both IPv4 and IPv6 through one dual-stack socket per port. NTP,
+  DNS and mDNS then work over either family.
+- `web::error_page{}`: a `500` becomes a page showing the exception and the stack trace
+  of its throw, as HTML or text according to the request's `Accept` header. It is opt-in
+  because it shows internals.
 - `web::event_log{}`: a color-coded, scrolling log of what the server does (leases,
-  addresses, NTP steps, each request), on the serial console and, in a UEFI image, on
-  the screen, under a status line with the address, uptime, request count and clock
-  offset.
+  addresses, NTP steps, each request with its status and time), on the serial console
+  and, in a UEFI image, on the screen under a status line with the address, uptime,
+  request count and clock offset.
+
+Leave an argument out and its code is not in the program: each service is a separate
+type chosen at compile time, not a run-time flag, and the build's footprint gates check
+that a program without a service links none of it. (The Linux process serves IPv4 only,
+without mDNS, until the hosted IPv6 sockets land.)
 
 The same file builds three ways:
 
