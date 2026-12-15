@@ -934,10 +934,15 @@ spaces). Ticked items stay as the record.
 - [ ] From the 12g h2 pool self-review (2026-12-15):
       - `check.py test --plan`: how many build steps each named test adds (one name
         added 1,556 steps);
-      - `perf/lock.py status --watch N`: the load and builds while a lock wait runs;
+      - [x] `perf/lock.py status --watch N`: the load and builds while a lock wait runs.
+            Done 2026-12-15: one line (time, holder, load, build count) every N seconds
+            until the lock is free, 75 at `--timeout` (`tools/tests/test_perf_lock.py`);
       - code: an http2 benchmark case that takes long frames in pieces.
 - [ ] From the charconv self-review (2026-12-15):
-      - `perf/lock.py status` reports a lock whose holder process is dead as free;
+      - [x] `perf/lock.py status` reports a lock whose holder process is dead as free. Done
+            2026-12-15: held only while a process holds the flock and the note's pid runs
+            (a zombie does not); else `free (stale note: ...)`
+            (`tools/tests/test_perf_lock.py`);
       - `mutate.py --since REV` over several specs, one summary line per spec;
       - a `vtr_compile_fail` helper that takes DEPS, so `*_refused` include lists are
         not written by hand;
@@ -949,8 +954,10 @@ spaces). Ticked items stay as the record.
         indices;
       - `footprint.py probe`: shows which symbols a gate's patterns match in an image
         before the gate is written (two required patterns matched nothing);
-      - `plan.py resolve` (the lead): when PLAN.md is still unmerged but already holds no
-        markers (a `plan.py write` ran first), stage it rather than report "no conflict".
+      - [x] `plan.py resolve` (the lead): when PLAN.md is still unmerged but already holds
+            no markers (a `plan.py write` ran first), stage it rather than report "no
+            conflict". Done 2026-12-15: it regenerates the section and stages it, still
+            refusing while a plan file is unmerged (`tools/tests/test_plan_resolve.py`).
 - [ ] From the tools batch 4 self-review (2026-12-15):
       - one shared helper for mutation-spec `entry_spans` and `rewrite_entry`, used by
         `tools/lint/move_entries.py` and `tools/mutate/rename.py` (today a copy);
@@ -964,8 +971,10 @@ spaces). Ticked items stay as the record.
       - `bench/collect.py` keys results by binary and benchmark, not benchmark alone (a
         saved base copy beside the new build merged into one table and the base was
         lost), with an A/B mode printing both columns and the ratio;
-      - `perf/lock.py` or `wait.py`: one call that waits for a queued lock run to finish
-        (today about 25 calls of 100 s).
+      - [x] `perf/lock.py` or `wait.py`: one call that waits for a queued lock run to
+            finish (today about 25 calls of 100 s). Done 2026-12-15: `lock.py wait PID
+            [--every N] [--timeout S]`, a status line every N seconds until PID exits
+            (`tools/tests/test_perf_lock.py`); the measure skill names it.
 - [ ] From the 12g host review fixes self-review (2026-12-15):
       - [x] `mutate.py --check-spec` reports an entry whose `from` text now lives in another
             file of the component (a split left entries pointing at the old file). Done

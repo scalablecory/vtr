@@ -1,0 +1,11 @@
+[
+ {"file": "tools/perf/lock.py", "from": "    if note and held() and (not m", "to": "    if note and (not m", "cmd": "python3 -m unittest -q -f tools/tests/test_perf_lock.py", "why": "a note with no flock behind it reads as held"},
+ {"file": "tools/perf/lock.py", "from": "(not m or alive(int(m.group(1))))", "to": "True", "cmd": "python3 -m unittest -q -f tools/tests/test_perf_lock.py", "why": "a note naming a dead pid reads as held"},
+ {"file": "tools/perf/lock.py", "from": "    except ProcessLookupError:\n        return False", "to": "    except ProcessLookupError:\n        return True", "cmd": "python3 -m unittest -q -f tools/tests/test_perf_lock.py", "why": "a pid that does not exist counts as alive"},
+ {"file": "tools/perf/lock.py", "from": "split()[0] != 'Z'", "to": "split()[0] != 'X'", "cmd": "python3 -m unittest -q -f tools/tests/test_perf_lock.py", "why": "a zombie counts as running, so wait never returns"},
+ {"file": "tools/perf/lock.py", "from": "    except BlockingIOError:\n        return True", "to": "    except BlockingIOError:\n        return False", "cmd": "python3 -m unittest -q -f tools/tests/test_perf_lock.py", "why": "a held flock reads as free"},
+ {"file": "tools/perf/lock.py", "from": "            if state().startswith('free'):\n                return 0", "to": "            if False:\n                return 0", "cmd": "python3 -m unittest -q -f tools/tests/test_perf_lock.py", "why": "--watch does not stop when the lock is free"},
+ {"file": "tools/perf/lock.py", "from": "            if time.monotonic() + a.watch > deadline:", "to": "            if time.monotonic() + a.watch > deadline * 2:", "cmd": "python3 -m unittest -q -f tools/tests/test_perf_lock.py", "why": "--watch ignores its timeout (bounded: the holder exits after 30 s)"},
+ {"file": "tools/perf/lock.py", "from": "    while alive(a.pid):", "to": "    while False:", "cmd": "python3 -m unittest -q -f tools/tests/test_perf_lock.py", "why": "wait returns before the process exits"},
+ {"file": "tools/perf/lock.py", "from": "        if time.monotonic() + a.every > deadline:", "to": "        if time.monotonic() + a.every > deadline * 2:", "cmd": "python3 -m unittest -q -f tools/tests/test_perf_lock.py", "why": "wait ignores its timeout (bounded: the holder exits after 30 s)"}
+]

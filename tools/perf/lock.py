@@ -3,6 +3,11 @@
 
   lock.py run [--max-load 1.0] [--wait 600] -- CMD ...   # measure CMD under the lock
   lock.py status                                        # who holds it, load, builds
+  lock.py status --watch N [--timeout S]                # a line every N s until free
+  lock.py wait PID [--every N] [--timeout S]            # until a queued run PID exits
+
+A note left by a holder that died (SIGKILL skips the clean-up) reads as free: the lock is
+held only while a process holds its flock and the note's pid is alive.
 
 A measurement takes an exclusive lock shared by every checkout and worktree on the
 machine (~/.cache/vtr/perf.lock), then waits until the machine is quiet: the 1-minute
@@ -20,6 +25,7 @@ import argparse
 import contextlib
 import fcntl
 import os
+import re
 import subprocess
 import sys
 import time
@@ -58,6 +64,49 @@ def holder():
             return f.read().strip()
     except OSError:
         return ''
+
+
+NOTE_PID = re.compile(r'\(pid (\d+),')
+
+
+def alive(pid):
+    """Whether process `pid` runs (one of another user's counts; a zombie does not)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    try:
+        with open('/proc/%d/stat' % pid) as f:
+            return f.read().rsplit(')', 1)[1].split()[0] != 'Z'
+    except (OSError, IndexError):
+        return True
+
+
+def held():
+    """Whether the lock is held now: a holder's note alone is not proof, since a run killed
+    by SIGKILL leaves its note behind; a lock no process holds can be taken."""
+    try:
+        fd = os.open(LOCK, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+    return False
+
+
+def state():
+    """The lock's state as one phrase: 'free', 'free (stale note: ...)' or the holder."""
+    note = holder()
+    m = NOTE_PID.search(note)
+    if note and held() and (not m or alive(int(m.group(1)))):
+        return note
+    return 'free (stale note: %s)' % note if note else 'free'
 
 
 class Busy(Exception):
@@ -114,15 +163,48 @@ def cmd_run(a):
         return EX_TEMPFAIL
 
 
-def cmd_status(_):
-    print('lock: %s' % (holder() or 'free'))
+def one_line():
+    """The status as one line: time, lock, load and the number of build processes."""
+    return '%s lock: %s; load %.2f; builds: %d' % (
+        time.strftime('%H:%M:%S'), state(), load(), len(builders()))
+
+
+def cmd_status(a):
+    if a.watch:
+        # One line every N seconds until the lock is free, or --timeout runs out.
+        deadline = time.monotonic() + a.timeout
+        while True:
+            print(one_line(), flush=True)
+            if state().startswith('free'):
+                return 0
+            if time.monotonic() + a.watch > deadline:
+                print('[lock] still held after %g s' % a.timeout)
+                return EX_TEMPFAIL
+            time.sleep(a.watch)
+    print('lock: %s' % state())
     print('load: %.2f' % load())
     b = builders()
     print('builds: %s' % (', '.join('%s[%d]' % (n, p) for p, n in b) or 'none'))
     return 0
 
 
-def main():
+def cmd_wait(a):
+    """Waits for process PID (a queued or running `lock.py run`, or a tool measuring under
+    the lock) to exit, printing one status line every --every seconds; 75 on --timeout."""
+    deadline = time.monotonic() + a.timeout
+    start = time.monotonic()
+    while alive(a.pid):
+        if time.monotonic() + a.every > deadline:
+            print('[lock] pid %d still running after %g s' % (a.pid, a.timeout))
+            return EX_TEMPFAIL
+        print(one_line(), flush=True)
+        time.sleep(a.every)
+    print('[lock] pid %d exited after %.0f s; %s' % (a.pid, time.monotonic() - start,
+                                                     one_line()))
+    return 0
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n\n', 1)[1])
@@ -131,11 +213,18 @@ def main():
     r.add_argument('--max-load', type=float, default=1.0)
     r.add_argument('--wait', type=float, default=600)
     r.add_argument('cmd', nargs=argparse.REMAINDER)
-    sub.add_parser('status')
-    a = ap.parse_args()
+    s = sub.add_parser('status')
+    s.add_argument('--watch', type=float, metavar='N', default=0,
+                   help='print one line every N seconds until the lock is free')
+    s.add_argument('--timeout', type=float, default=3600)
+    w = sub.add_parser('wait')
+    w.add_argument('pid', type=int)
+    w.add_argument('--every', type=float, default=60)
+    w.add_argument('--timeout', type=float, default=3600)
+    a = ap.parse_args(argv)
     if a.sub == 'run' and a.cmd[:1] == ['--']:
         a.cmd = a.cmd[1:]
-    return {'run': cmd_run, 'status': cmd_status}[a.sub](a)
+    return {'run': cmd_run, 'status': cmd_status, 'wait': cmd_wait}[a.sub](a)
 
 
 if __name__ == '__main__':
