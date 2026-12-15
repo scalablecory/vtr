@@ -77,10 +77,12 @@ compliance`; `tools/ci.sh deps` fails when it is stale. A new matrix needs only 
 | RFC 6582: The NewReno modification to TCP's fast recovery | [rfc6582.md](rfc6582.md) |
 | RFC 6762: Multicast DNS (responder) | [rfc6762.md](rfc6762.md) |
 | RFC 6763: DNS-Based Service Discovery (advertiser) | [rfc6763.md](rfc6763.md) |
+| RFC 6901: JavaScript Object Notation (JSON) Pointer | [rfc6901.md](rfc6901.md) |
 | RFC 7301: TLS Application-Layer Protocol Negotiation Extension | [rfc7301.md](rfc7301.md) |
 | RFC 7323: TCP extensions for high performance | [rfc7323.md](rfc7323.md) |
 | RFC 7541: HPACK | [rfc7541.md](rfc7541.md) |
 | RFC 8200: Internet Protocol, Version 6 | [rfc8200.md](rfc8200.md) |
+| RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format | [rfc8259.md](rfc8259.md) |
 | RFC 8415: DHCPv6 (client) | [rfc8415.md](rfc8415.md) |
 | RFC 8446: TLS 1.3 | [rfc8446.md](rfc8446.md) |
 | RFC 8449: Record Size Limit Extension for TLS | [rfc8449.md](rfc8449.md) |
