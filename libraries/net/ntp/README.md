@@ -61,6 +61,19 @@ pieces (`to_binary_fixed<32>` and `<16>`), as the `ntp-math` branch arranged.
   transmit fields two nonces; a reply echoing the receive nonce carries the precise
   transmit time of the previous reply, and the previous exchange's offset is used.
   Requirement matrices: `rfc5905.md` (client rows), `rfc9769.md`.
+- **State as values** (decision 0108 amendment A2; `snapshot.hpp`): `full_client::snapshot()`
+  gives the system variables (offset, jitter, frequency, stratum, root delay and
+  dispersion, the system peer) and per association its reach, filter output and selection
+  state (`source_state`: pending, unreachable, refused, unfit, falseticker, outlier,
+  combined, selected). `run(on_adjust, on_event, ctx, stop)` also reports each state change
+  and each kiss-o'-death as an `association_event`; the plain `run` tracks nothing.
+- **Pool** (decision 0108 amendment A1, as chrony's `pool`; `pool.hpp`): `ntp::pool` keeps up
+  to `pool_config::servers` (4) distinct addresses from a name as independent sources of a
+  `full_client`, and replaces one that is unreachable, ended by DENY or RSTR, or unfit or
+  unselected for `unselected_polls` polls, by an address not polled and not replaced within
+  `hold_out`; it looks the name up again when short, at the answer's TTL, and after a failed
+  lookup waits `min_retry` doubling to `max_retry`. The name comes from any `resolve_all`
+  (dns's `named_pool`).
 
 Example: `examples/ntp_example.cpp` (one exchange without a network: a request, a server's reply, the client's offset and delay). `examples/sntp-tool` (top level) queries and serves on io_uring.
 
@@ -95,7 +108,12 @@ Full NTP (decision 0056):
   a sample, each source's bias, the sample's variance and a step's effect on the
   associations (part of `engine.hpp`).
 - `include/vtr/ntp/full_client.hpp`: `full_client`, the engine's associations over one
-  datagram socket, and `steered_clock`.
+  datagram socket (with `snapshot`, `state_of`, `next_due` and the event form of `run`),
+  and `steered_clock`.
+- `include/vtr/ntp/snapshot.hpp`: `source_state`, `source_snapshot`, `system_snapshot`,
+  `sync_snapshot`, `association_event`.
+- `include/vtr/ntp/pool.hpp`: `pool`, `pool_config`, `pool_stats`, `replace_reason`,
+  `replaced_source`, `pool_event`.
 
 ## Ownership, cancellation, allocation
 Values only; no allocation. Each datagram is a lease from the caller's pool; the server
@@ -205,6 +223,15 @@ before the send, and the frequency holds within 0.02 ppm; read after the complet
 was 2.8 ppm off. Interop (examples/sntp-tool): `ntp_full_interop_chrony_server` (our
 client against chronyd and two of ours) and `ntp_full_interop_chrony` (chronyd -x and
 ours tracking one server at the same time for 50 s).
+
+Snapshot, events and pool (`ntp_full_client_test`): the snapshot's system and per-source
+values; the events for state changes, a DENY kiss and a removed server; a server added
+during a long poll polled at once; the pool polling a duplicate address once and running
+short; an unreachable source and a DENY source replaced (and not taken again within
+`hold_out`); four sources with a falseticker replaced, on three seeds with 5% loss; a
+failed lookup waiting `min_retry`, doubling to `max_retry`. Rotating DNS answers and
+chronyd as a real peer through hello-web's host (examples/hello-web, `hello_web_twin`,
+`hello_web_linux`, `hello_web_qemu`).
 
 ## Benchmarks
 `benchmarks/ntp_bench.cpp` (`ntp_bench`). 2026-12-09, Intel Core i7-4810MQ (2.8 GHz, not

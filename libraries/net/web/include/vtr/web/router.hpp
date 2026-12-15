@@ -24,9 +24,11 @@
 // server itself: 200 with an Allow field listing every method the table routes (HEAD with
 // GET) and no content (Content-Length: 0); "*" with another method is 400.
 //
-// A state object that is a wall clock (the wall_clock concept: `std::int64_t unix_time()
-// const`) gives the router a unix_time() member, so http and http2 send Date (RFC 9110
-// 6.6.1) on every response; without one the router has no such member and Date is omitted.
+// A state object that is a Date source (the date_source concept: `unix_time() const`
+// giving std::int64_t, or std::optional<std::int64_t> empty while its clock is not set)
+// gives the router a unix_time() member of the same type, so http and http2 send Date
+// (RFC 9110 6.6.1) on every response while it has a time; without one the router has no
+// such member and Date is omitted.
 //
 // What it relies on: an origin-form target is split on its first '?' and routed without
 // uri::parse_target, so its caller has refused a target holding a byte outside visible
@@ -49,6 +51,7 @@
 #include <concepts>
 #include <cstdint>
 #include <exception>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <tuple>
@@ -82,19 +85,23 @@ struct router_stats {
   std::uint64_t server_options = 0;  // OPTIONS * answered 200 with Allow
 };
 
-// A state object the router reads the time of day from: seconds since 1970 (UTC). Called on
-// every response, from the server's head formatting, which cannot fail: a throw terminates.
+// A state object the router reads the time of day from: seconds since 1970 (UTC), as
+// std::int64_t, or as std::optional<std::int64_t> that is empty while the clock is not set
+// (no Date is sent then). Called on every response, from the server's head formatting,
+// which cannot fail: a throw terminates.
 template <class T>
-concept wall_clock = requires(const T& clock) {
+concept date_source = requires(const T& clock) {
   { clock.unix_time() } -> std::same_as<std::int64_t>;
+} || requires(const T& clock) {
+  { clock.unix_time() } -> std::same_as<std::optional<std::int64_t>>;
 };
 
 namespace detail {
-// The index of the first wall_clock among `S...` (their count when none is).
+// The index of the first date_source among `S...` (their count when none is).
 template <class... S>
 consteval std::size_t first_clock() noexcept {
   std::size_t at = 0;
-  (void)((wall_clock<S> ? false : (++at, true)) && ...);
+  (void)((date_source<S> ? false : (++at, true)) && ...);
   return at;
 }
 // The index of the first error_handler among `S...` (their count when none is).
@@ -163,10 +170,10 @@ public:
 
   [[nodiscard]] const router_stats& stats() const noexcept { return stats_; }
 
-  // The first wall_clock state's time of day; only a router over one has this member, so
-  // the server sends Date only then.
-  [[nodiscard]] std::int64_t unix_time() const noexcept
-    requires(wall_clock<State> || ...)
+  // The first date_source state's time of day; only a router over one has this member, so
+  // the server sends Date only then (and only while an optional one has a time).
+  [[nodiscard]] auto unix_time() const noexcept
+    requires(date_source<State> || ...)
   {
     return std::get<detail::first_clock<State...>()>(states_).unix_time();
   }

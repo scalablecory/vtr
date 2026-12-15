@@ -137,9 +137,10 @@ bootable web app's footprint gate forbids the streaming code):
   `100 Continue` goes out only when the handler first reads; an unread body is drained
   (or the connection closed if the client still waits for 100).
 
-A handler with `std::int64_t unix_time()` (a wall clock) gets a `Date` field on every
-response; without one, `Date` is omitted (RFC 9110 6.6.1). The Linux web apps have one,
-the bootable image does not.
+A handler with `unix_time()` (a wall clock: `std::int64_t`, or `std::optional<std::int64_t>`
+empty while the clock is not set; `http::dated_handler`) gets a `Date` field on every
+response it has a time for; without one, `Date` is omitted (RFC 9110 6.6.1). The Linux
+web apps have one, the bootable image has one only with an NTP-disciplined clock.
 
 Untrusted input: request heads and bodies from clients, and response heads, bodies and trailers from servers, fuzzed by its own targets (`http_parser_fuzz`, `http_chunked_fuzz`, `http_scan_fuzz`, `http_response_fuzz`, `http_pipeline_fuzz`)
 Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_footprint_uefi`

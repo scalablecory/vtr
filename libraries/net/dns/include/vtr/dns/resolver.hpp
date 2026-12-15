@@ -299,6 +299,33 @@ private:
   std::uint16_t port_;
 };
 
+// Several endpoints and when the earliest answer that gave them ends.
+struct located_set {
+  std::size_t count = 0;
+  time::instant expires{};
+};
+
+// A pool of servers given by one name (an NTP pool, ntp::pool): `resolve_all` looks up
+// `host` and writes every address it gives (at most max_addresses per record type, and
+// `out.size()`) with `port` into `out`: A records for IPv4 endpoints; AAAA then A, mapped,
+// for IPv6 ones (a dual-stack socket reaches both). nullopt when no lookup gave an
+// address (each failure is the resolver's status: no such name, a timeout, ...).
+template <class Resolver>
+class named_pool {
+public:
+  using endpoint = typename Resolver::endpoint;
+  // `resolver` and `host` must outlive the pool.
+  named_pool(Resolver& resolver, const char* host, std::uint16_t port) noexcept
+      : r_(&resolver), host_(host), port_(port) {}
+  vtr::task<std::optional<located_set>> resolve_all(std::span<endpoint> out, io::cancel_token stop);
+  [[nodiscard]] const char* host() const noexcept { return host_; }
+
+private:
+  Resolver* r_;
+  const char* host_;
+  std::uint16_t port_;
+};
+
 } // namespace vtr::dns
 
 #include <vtr/dns/detail/resolver_impl.hpp> // IWYU pragma: export

@@ -477,5 +477,6 @@
   "test": "http2_awaited_test",
   "why": "always_fields holding Server, Content-Type or a status line are accepted",
   "filter": "always_fields holding a status line"
- }
+ },
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (!dated.empty())", "to": "    if (true)", "test": "http2_adapter_test", "why": "an empty Date source sends an empty date field", "filter": "a Date source sends date only while it has a time"}
 ]

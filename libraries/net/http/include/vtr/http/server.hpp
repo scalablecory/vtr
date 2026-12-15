@@ -28,9 +28,11 @@
 //     a handler that stops reading stops the sender (TCP flow control does the rest); the
 //     response is written in pieces, chunked when its length is not declared, each write
 //     awaiting the transport.
-// A handler with a `std::int64_t unix_time()` member (seconds since 1970, from a wall
-// clock) gets a Date field on every response (RFC 9110 6.6.1); without one, Date is
-// omitted, as the RFC requires of a server without a clock.
+// A handler with a `unix_time()` member (seconds since 1970 from a wall clock, as
+// std::int64_t, or as std::optional<std::int64_t> empty while the clock is not set:
+// `dated_handler`, parser.hpp) gets a Date field on every response it has a time for (RFC
+// 9110 6.6.1); without one, Date is omitted, as the RFC requires of a server without a
+// clock.
 //
 // A handler may throw anything (decision 0096 item 19, the server's conversion boundary).
 // The server catches it where it calls or awaits the handler, counts it

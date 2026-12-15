@@ -1,9 +1,10 @@
 // hello-web's simulated twin: hello.cpp, unchanged, on the simulated web host
 // (platforms/web-host/sim) over the native stack, with a scripted DNS server
-// (vtr/dns/testing/server.hpp), a scripted upstream for /now and a client, on one
-// segment with fixed seeds; the link faults (loss, duplication, reordering) in their own
-// cases. Host 1 serves DNS, 2 the application, 3 the upstream, 4 is the client. hello.cpp
-// passes web::event_log: the host's events are in the environment's recording.
+// (vtr/dns/testing/server.hpp), simulated NTP servers named "pool.ntp.org" (ntp_servers.hpp)
+// for /now and /ntp, and a client, on one segment with fixed seeds; the link faults (loss,
+// duplication, reordering) in their own cases. Host 1 serves DNS, 2 the application, 4 is
+// the client, 10 and up are the NTP servers. hello.cpp passes web::event_log: the host's
+// events are in the environment's recording.
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -15,17 +16,20 @@
 #include <vtr/log/recording.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/timebase/instant.hpp>
 #include <vtr/web/app.hpp>
+#include <vtr/web_host/ntp_service.hpp>
 #include <vtr/web_host/reports.hpp>
+
+#include "ntp_servers.hpp"
 
 using namespace vtr;
 using namespace vtr::time;
+using hello_twin::ntp_role;
 using net::testing::addr;
 using std::string_view_literals::operator""sv;
 
 namespace {
-
-constexpr std::string_view upstream_date = "Mon, 14 Dec 2026 12:00:00 GMT";
 
 // Whether the page names /fail's raise: demangled when built by GCC 14, mangled when built
 // by Clang 20, whose constrained-parameter mangling (`Tk`) the toolchain's demangler (GCC
@@ -36,47 +40,22 @@ bool names_raise(const std::string& page) {
              std::string::npos;
 }
 
-// How the upstream answers.
-enum class upstream_mode : std::uint8_t { answer, silent, absent };
-
-// One upstream connection: the request read to its blank line, then a 200 with a Date
-// field and no body (silent: nothing, until the client closes).
-task<void> upstream_connection(net::legacy::tcp_stream s, buffer_pool& pool, upstream_mode mode,
-                               io::cancel_token stop) {
-  std::string seen;
-  vtr::lease in = pool.try_acquire();
-  while (seen.find("\r\n\r\n") == std::string::npos) {
-    auto c = co_await s.read(std::move(in), stop);
-    in = std::move(c.buffer);
-    if (!c.status || *c.status == 0)
-      co_return;
-    seen.append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
-  }
-  if (mode == upstream_mode::answer) {
-    std::string text = "HTTP/1.1 200 OK\r\nDate: ";
-    text.append(upstream_date).append("\r\nContent-Length: 0\r\n\r\n");
-    vtr::lease out = pool.try_acquire();
-    std::memcpy(out.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
-                text.size());
-    (void)co_await io::write_all(s, std::move(out), stop, io::write_option::flush);
-  }
-  (void)co_await s.read(std::move(in), stop); // until the client closes
-}
-
-task<void> upstream(net::legacy::tcp_listener& listener, buffer_pool& pool, exec::executor& ex,
-                    upstream_mode mode, io::cancel_token stop) {
-  while (!stop.requested()) {
-    auto s = co_await listener.accept(stop);
-    if (!s)
-      co_return;
-    ex.spawn(upstream_connection(std::move(*s), pool, mode, stop));
-  }
-}
-
-// What the client saw: the status code (0: no response) and the body.
+// What the client saw: the status code (0: no response), the head and the body.
 struct reply {
   int code = 0;
+  std::string head;
   std::string body;
+  [[nodiscard]] bool has_field(std::string_view name) const {
+    return head.find("\r\n" + std::string(name) + ": ") != std::string::npos;
+  }
+  [[nodiscard]] std::string field(std::string_view name) const {
+    const std::string key = "\r\n" + std::string(name) + ": ";
+    const auto at = head.find(key);
+    if (at == std::string::npos)
+      return {};
+    const auto from = at + key.size();
+    return head.substr(from, head.find("\r\n", from) - from);
+  }
 };
 
 // GET `path` from the application, Connection: close, the response read to its end.
@@ -105,6 +84,7 @@ task<void> get(net::stack& client, buffer_pool& pool, std::string path, reply* o
     co_return;
   out->code = std::stoi(text.substr(9, 3));
   const auto blank = text.find("\r\n\r\n");
+  out->head = text.substr(0, blank == std::string::npos ? text.size() : blank + 2);
   out->body = blank == std::string::npos ? std::string{} : text.substr(blank + 4);
 }
 
@@ -129,21 +109,28 @@ task<void> converse(net::stack& client, buffer_pool& pool, std::string text, std
   }
 }
 
+// /now's body ("2026-12-15T10:20:30.123Z\n") as Unix milliseconds; -1 when it is not one.
+std::int64_t unix_ms_of(const std::string& body) {
+  int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0, ms = 0;
+  if (body.size() != 25 || std::sscanf(body.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d.%3dZ", &year, &month,
+                                       &day, &hour, &minute, &second, &ms) != 7)
+    return -1;
+  const std::int64_t days =
+      timebase::days_from_civil(year, static_cast<unsigned>(month), static_cast<unsigned>(day));
+  return ((days * 24 + hour) * 60 + minute) * 60'000 + second * 1000 + ms;
+}
+
 struct twin {
   explicit twin(std::uint64_t seed = 1, sim::link_config link = {},
-                upstream_mode mode = upstream_mode::answer)
+                std::initializer_list<ntp_role> roles = {})
       : env(random::key{seed, 2}), sim(seed, link) {
     sim.add_host(1);
     sim.add_host(2);
-    sim.add_host(3);
     sim.add_host(4);
     dns_socket.emplace(sim.hosts[0]->net.udp_bind(dns::server_port));
-    script.hosts[0] = {"example.com", addr(3), 300};
     sim.ex.spawn(dns::testing::serve(*dns_socket, dns_pool, script, stop.token()));
-    if (mode != upstream_mode::absent) {
-      listener.emplace(*net::legacy::tcp_listen(sim.hosts[2]->net, 80));
-      sim.ex.spawn(upstream(*listener, upstream_pool, sim.ex, mode, stop.token()));
-    }
+    if (roles.size() != 0)
+      servers.emplace(sim, script, 10, roles, stop.token());
     env.stack = &sim.hosts[1]->net;
     env.ex = &sim.ex;
     env.dns_server = addr(1);
@@ -154,16 +141,25 @@ struct twin {
   }
   ~twin() {
     stop.request_cancel();
-    // Every task (the server, its connections, the DNS server, the upstream) ends before
-    // the pools their leases come from.
+    // Every task (the server, its connections, the NTP service, the DNS and NTP servers)
+    // ends before the pools their leases come from.
     (void)sim.run_until([&] { return sim.ex.stats().live_tasks == 0; }, seconds(60));
   }
   reply request(std::string path) {
     reply out;
-    REQUIRE(sim.run(get(sim.hosts[3]->net, client_pool, std::move(path), &out), seconds(120)));
+    REQUIRE(sim.run(get(sim.hosts[2]->net, client_pool, std::move(path), &out), seconds(120)));
     CHECK_EQ(env.router->no_room, 0u); // every handler's frame fit its arena
     return out;
   }
+  // The servers' time now, in Unix milliseconds.
+  [[nodiscard]] std::int64_t servers_ms() const {
+    return hello_twin::start_unix * 1000 + sim.ex.now().ns / 1'000'000;
+  }
+  // Runs until the clock is set (the service's first step), at most `limit`.
+  bool synchronize(duration limit = seconds(120)) {
+    return sim.run_until([&] { return env.ntp->steps > 0; }, limit);
+  }
+  [[nodiscard]] web::time_status status() const { return env.clock->status(); }
   // What the event log recorded so far (the drain given a millisecond to run), each as
   // "LEVEL CATEGORY MESSAGE".
   std::vector<std::string> logged() {
@@ -189,17 +185,19 @@ struct twin {
   // The pools and the environment (which owns the application's pools) before the
   // network: its stacks hold buffers until they are destroyed.
   fixed_buffer_pool<2048, 4> dns_pool;
-  fixed_buffer_pool<4096, 32> upstream_pool, client_pool;
+  fixed_buffer_pool<4096, 32> client_pool;
   web::sim_host::environment env;
   net::testing::sim_network sim;
   std::optional<net::udp_socket> dns_socket;
-  std::optional<net::legacy::tcp_listener> listener;
   dns::testing::server_script script;
   io::cancel_source stop;
+  std::optional<hello_twin::ntp_servers> servers;
   int started = -1;
 };
 
 using reply_mode = dns::testing::server_script::reply;
+constexpr std::initializer_list<ntp_role> four = {ntp_role::answer, ntp_role::answer,
+                                                  ntp_role::answer, ntp_role::answer};
 
 } // namespace
 
@@ -214,14 +212,14 @@ TEST_CASE("hello-web twin: the greeting and the items answer, an unknown item is
   CHECK_EQ(one.body, "serve"sv);
   CHECK_EQ(t.request("/items/7").code, 404);
   CHECK_EQ(t.request("/nowhere").code, 404);
-  CHECK_EQ(t.env.fetches->gets, 0u); // no fetch but /now's
+  CHECK(t.env.fetches == nullptr); // no route takes a fetcher
 }
 
 TEST_CASE("hello-web twin: /fail is the error page with the failure and its named trace, and "
           "the server serves the next request on the same and on a new connection") {
   twin t;
   std::string text;
-  REQUIRE(t.sim.run(converse(t.sim.hosts[3]->net, t.client_pool,
+  REQUIRE(t.sim.run(converse(t.sim.hosts[2]->net, t.client_pool,
                              "GET /fail HTTP/1.1\r\nHost: hello\r\n\r\n"
                              "GET /items/0 HTTP/1.1\r\nHost: hello\r\nConnection: close\r\n\r\n",
                              &text),
@@ -243,7 +241,7 @@ TEST_CASE("hello-web twin: /fail/plain shows the application's exception, escape
           "trace of its throw, as text when asked") {
   twin t;
   std::string text;
-  REQUIRE(t.sim.run(converse(t.sim.hosts[3]->net, t.client_pool,
+  REQUIRE(t.sim.run(converse(t.sim.hosts[2]->net, t.client_pool,
                              "GET /fail/plain HTTP/1.1\r\nHost: hello\r\nAccept: text/plain\r\n"
                              "Connection: close\r\n\r\n",
                              &text),
@@ -256,7 +254,7 @@ TEST_CASE("hello-web twin: /fail/plain shows the application's exception, escape
   CHECK(text.find("trace (the throw first):\n  #0 0x") != std::string::npos);
   CHECK(text.find(" fail_plain()+0x") != std::string::npos);
   std::string html;
-  REQUIRE(t.sim.run(converse(t.sim.hosts[3]->net, t.client_pool,
+  REQUIRE(t.sim.run(converse(t.sim.hosts[2]->net, t.client_pool,
                              "GET /fail/plain HTTP/1.1\r\nHost: hello\r\nConnection: close\r\n\r\n",
                              &html),
                     seconds(120)));
@@ -264,97 +262,137 @@ TEST_CASE("hello-web twin: /fail/plain shows the application's exception, escape
   CHECK(html.find("<oops>") == std::string::npos);
 }
 
-TEST_CASE("hello-web twin: /now answers the upstream's Date, found by name") {
-  twin t;
+TEST_CASE("hello-web twin: /now is 503 with Retry-After and no Date until the clock is set, then "
+          "the servers' time with Date") {
+  twin t(1, {}, four);
+  const auto early = t.request("/now");
+  CHECK_EQ(early.code, 503);
+  REQUIRE(early.has_field("Retry-After"));
+  CHECK(std::stoi(early.field("Retry-After")) >= 1);
+  CHECK(!early.has_field("Date"));
+  REQUIRE(t.synchronize());
   const auto now = t.request("/now");
   CHECK_EQ(now.code, 200);
-  CHECK_EQ(now.body, upstream_date);
-  CHECK_EQ(t.script.queries, 1u);
-  CHECK_EQ(t.env.fetches->ok, 1u);
+  const std::int64_t got = unix_ms_of(now.body);
+  REQUIRE(got > 0);
+  CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
+  CHECK(now.field("Date").starts_with("Tue, 15 Dec 2026 10:"));
+  CHECK(t.request("/").has_field("Date")); // every response carries it now
+  // The environment shows the host's clock to the twin: the one /now read.
+  REQUIRE(t.env.clock != nullptr);
+  CHECK(t.env.clock->now().has_value());
 }
 
-TEST_CASE("hello-web twin: /now is 502 when the name does not exist (NXDOMAIN)") {
-  twin t;
-  t.script.hosts[0] = {"other.test", addr(3), 300};
-  CHECK_EQ(t.request("/now").code, 502);
+TEST_CASE("hello-web twin: /now stays 503 while the pool's name does not resolve") {
+  twin t; // no NTP servers: "pool.ntp.org" is NXDOMAIN
+  REQUIRE(t.sim.run_until([&] { return t.status().pool.lookup_failures >= 2; }, seconds(300)));
+  const auto now = t.request("/now");
+  CHECK_EQ(now.code, 503);
+  CHECK(std::stoi(now.field("Retry-After")) >= 1);
+  CHECK_EQ(t.status().source_count, 0u);
+  // The failed lookups wait min_retry and then twice that: not a spin.
+  CHECK(t.script.queries <= 6u);
 }
 
-TEST_CASE("hello-web twin: /now is 504 when the DNS server never answers") {
-  twin t;
-  t.script.mode = reply_mode::silent;
-  const instant start = t.sim.ex.now();
-  CHECK_EQ(t.request("/now").code, 504);
-  CHECK(t.sim.ex.now() - start >= seconds(6)); // the resolver's two rounds, 2 s then 4 s
+TEST_CASE("hello-web twin: /ntp shows the system and four distinct sources from a rotating "
+          "pool of six") {
+  twin t(1, {},
+         {ntp_role::answer, ntp_role::answer, ntp_role::answer, ntp_role::answer, ntp_role::answer,
+          ntp_role::answer});
+  REQUIRE(t.synchronize());
+  REQUIRE(t.sim.run_until([&] { return t.status().system.updates >= 2; }, seconds(600)));
+  const auto page = t.request("/ntp");
+  CHECK_EQ(page.code, 200);
+  CHECK(page.body.find("pool pool.ntp.org: 4 of 4 sources\n") != std::string::npos);
+  CHECK(page.body.find("synchronized yes  stratum 2  leap 0") != std::string::npos);
+  CHECK(page.body.find("\noffset ") != std::string::npos);
+  CHECK(page.body.find(" s  jitter ") != std::string::npos);
+  CHECK(page.body.find(" ppm\nroot delay ") != std::string::npos);
+  CHECK(page.body.find(" selected ") != std::string::npos);
+  // Four rows, four addresses: no address polled twice.
+  const auto st = t.status();
+  REQUIRE(st.source_count == 4);
+  for (std::size_t i = 0; i < st.source_count; ++i)
+    for (std::size_t j = i + 1; j < st.source_count; ++j)
+      CHECK(!(st.sources[i].server == st.sources[j].server));
+  CHECK(st.now.has_value());
 }
 
-TEST_CASE("hello-web twin: /now is 502 when the DNS answer is truncated or a failure") {
-  {
-    twin t;
-    t.script.mode = reply_mode::truncated;
-    CHECK_EQ(t.request("/now").code, 502);
+TEST_CASE("hello-web twin: a source that answers DENY or RSTR is replaced from the pool") {
+  twin t(1, {},
+         {ntp_role::deny, ntp_role::answer, ntp_role::restrict, ntp_role::answer, ntp_role::answer,
+          ntp_role::answer});
+  REQUIRE(t.sim.run_until([&] { return t.status().pool.replaced_refused >= 2; }, seconds(900)));
+  CHECK(t.servers->kisses() >= 2);
+  CHECK(t.env.ntp->kisses >= 2);
+  REQUIRE(t.synchronize(seconds(300)));
+  const auto page = t.request("/ntp");
+  CHECK(page.body.find("\nreplaced\n10.0.0.10:123") != std::string::npos ||
+        page.body.find("\n10.0.0.10:123           refused") != std::string::npos);
+  CHECK(page.body.find("refused     ") != std::string::npos);
+  const auto st = t.status();
+  for (std::size_t i = 0; i < st.source_count; ++i) {
+    CHECK(!(st.sources[i].server.v4().address() == addr(10)));
+    CHECK(!(st.sources[i].server.v4().address() == addr(12)));
   }
-  {
-    twin t;
-    t.script.mode = reply_mode::server_failure;
-    CHECK_EQ(t.request("/now").code, 502);
-  }
 }
 
-TEST_CASE("hello-web twin: /now is 502 when the upstream refuses the connection") {
-  twin t(1, {}, upstream_mode::absent);
-  CHECK_EQ(t.request("/now").code, 502);
+TEST_CASE("hello-web twin: an unreachable source is replaced from the pool") {
+  twin t(
+      1, {},
+      {ntp_role::silent, ntp_role::answer, ntp_role::answer, ntp_role::answer, ntp_role::answer});
+  REQUIRE(
+      t.sim.run_until([&] { return t.status().pool.replaced_unreachable >= 1; }, seconds(3600)));
+  const auto st = t.status();
+  CHECK_EQ(st.replaced_count, 1u);
+  CHECK(st.replaced[0].server.v4().address() == addr(10));
+  CHECK(st.replaced[0].why == ntp::replace_reason::unreachable);
+  CHECK(t.request("/ntp").body.find("unreachable") != std::string::npos);
+  CHECK(t.status().system.synchronized);
 }
 
-TEST_CASE("hello-web twin: /now is 504 when the upstream never answers") {
-  twin t(1, {}, upstream_mode::silent);
-  CHECK_EQ(t.request("/now").code, 504);
+TEST_CASE("hello-web twin: a falseticker is replaced, and the clock keeps the truechimers' time") {
+  twin t(1, {},
+         {ntp_role::falseticker, ntp_role::answer, ntp_role::answer, ntp_role::answer,
+          ntp_role::answer});
+  REQUIRE(t.sim.run_until([&] { return t.status().pool.replaced_unselected >= 1; }, seconds(3600)));
+  const auto st = t.status();
+  CHECK(st.replaced[0].server.v4().address() == addr(10));
+  CHECK(st.replaced[0].why == ntp::replace_reason::unselected);
+  const auto now = t.request("/now");
+  REQUIRE(now.code == 200);
+  const std::int64_t got = unix_ms_of(now.body);
+  CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
 }
 
-namespace {
-task<void> get_into(net::stack& client, buffer_pool& pool, reply* out, int* left) {
-  co_await get(client, pool, "/now", out);
-  --*left;
-}
-} // namespace
-
-TEST_CASE("hello-web twin: four /now requests at once are each answered from the upstream") {
-  twin t;
-  reply replies[4];
-  int left = 4;
-  for (auto& r : replies)
-    t.sim.ex.spawn(get_into(t.sim.hosts[3]->net, t.client_pool, &r, &left));
-  REQUIRE(t.sim.run_until([&] { return left == 0; }, seconds(60)));
-  for (const auto& r : replies) {
-    CHECK_EQ(r.code, 200);
-    CHECK_EQ(r.body, upstream_date);
-  }
-  CHECK_EQ(t.env.fetches->ok, 4u);
-  CHECK_EQ(t.env.router->no_room, 0u);
+TEST_CASE("hello-web twin: after the first steps the clock is slewed, not stepped") {
+  twin t(1, {}, four);
+  REQUIRE(t.synchronize());
+  REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= 3; }, seconds(1800)));
+  CHECK(t.env.ntp->steps <= 3u);
+  CHECK(t.status().system.steps == t.env.ntp->steps);
 }
 
-TEST_CASE("hello-web twin: on a lossy, duplicating, reordering link every request is answered") {
+TEST_CASE("hello-web twin: on a lossy, duplicating, reordering link every request is answered "
+          "and the clock is set") {
   const sim::link_config faults{
       .latency = microseconds(200), .jitter = microseconds(400), .loss = 0.05, .duplicate = 0.02};
   for (std::uint64_t seed : {1u, 2u, 3u}) {
-    twin t(seed, faults);
+    twin t(seed, faults, four);
     CHECK_EQ(t.request("/").code, 200);
+    REQUIRE(t.synchronize(seconds(300)));
     const auto now = t.request("/now");
     CHECK_EQ(now.code, 200);
-    CHECK_EQ(now.body, upstream_date);
+    const std::int64_t got = unix_ms_of(now.body);
+    CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
   }
 }
 
-TEST_CASE("hello-web twin: a stop while /now waits on the upstream ends the request at once") {
-  twin t(1, {}, upstream_mode::silent);
-  reply r;
-  int left = 1;
-  t.sim.ex.spawn(get_into(t.sim.hosts[3]->net, t.client_pool, &r, &left));
-  REQUIRE(t.sim.run_until([&] { return t.env.fetches->gets == 1; }, seconds(5)));
-  const instant stopped = t.sim.ex.now();
+TEST_CASE("hello-web twin: a stop ends the NTP service with the server") {
+  twin t(1, {}, four);
+  REQUIRE(t.synchronize());
   t.stop.request_cancel();
-  REQUIRE(t.sim.run_until([&] { return t.env.server->active == 0; }, seconds(5)));
-  CHECK(t.sim.ex.now() - stopped < seconds(2)); // not the client's head timeout
-  CHECK_EQ(t.env.fetches->failed, 1u);
+  CHECK(t.sim.run_until([&] { return t.sim.ex.stats().live_tasks == 0; }, seconds(10)));
 }
 
 TEST_CASE("hello-web twin: the event log records each request, its level by its status") {
@@ -377,20 +415,21 @@ TEST_CASE("hello-web twin: a handler's throw is logged as an error, and later re
   CHECK(!t.logged_line("I http GET /items/0 HTTP/1.1 200 ").empty());
 }
 
-TEST_CASE("hello-web twin: /now's lookup is logged with the address it found") {
-  twin t;
+TEST_CASE("hello-web twin: the NTP pool's lookup is logged with the address it found") {
+  twin t(1, {}, four);
+  REQUIRE(t.synchronize());
+  CHECK_EQ(t.logged_line("I dns "), "I dns pool.ntp.org → 10.0.0.10"sv);
   CHECK_EQ(t.request("/now").code, 200);
-  CHECK_EQ(t.logged_line("I dns "), "I dns example.com → 10.0.0.3"sv);
-  CHECK(!t.logged_line("I http GET /now HTTP/1.1 200 ").empty()); // a coroutine route
-  CHECK(t.logged_line("E http ").empty()); // reported once, when its await ended
+  CHECK(!t.logged_line("I http GET /now HTTP/1.1 200 ").empty());
+  CHECK(t.logged_line("E http ").empty());
 }
 
 TEST_CASE("hello-web twin: a failed lookup is logged as a warning with its answer") {
-  twin t;
-  t.script.hosts[0] = {"other.test", addr(3), 300};
-  CHECK_EQ(t.request("/now").code, 502);
-  CHECK_EQ(t.logged_line("W dns "), "W dns example.com: no such name"sv);
-  CHECK(!t.logged_line("W http GET /now HTTP/1.1 502 ").empty());
+  twin t; // no NTP servers: "pool.ntp.org" is NXDOMAIN
+  CHECK_EQ(t.request("/now").code, 503);
+  REQUIRE(t.sim.run_until([&] { return t.status().pool.lookup_failures >= 1; }, seconds(60)));
+  CHECK_EQ(t.logged_line("W dns "), "W dns pool.ntp.org: no such name"sv);
+  CHECK(!t.logged_line("W http GET /now HTTP/1.1 503 ").empty());
 }
 
 TEST_CASE("hello-web twin: the event log's DNS and TLS hooks are cleared when its host ends") {

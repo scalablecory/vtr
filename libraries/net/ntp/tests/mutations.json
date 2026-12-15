@@ -126,5 +126,157 @@
   "test": "ntp_full_test",
   "filter": "invalid config adds no association",
   "why": "an engine with an invalid config polls"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  if (a.refused)\n    return source_state::refused;",
+  "to": "  if (false)\n    return source_state::refused;",
+  "test": "ntp_full_client_test",
+  "filter": "ntp pool: a source ended by a DENY kiss is replaced",
+  "why": "a source a DENY kiss ended is not told as refused, so the pool keeps it"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "    return a.unreach >= cfg_.unreach_polls ? source_state::unreachable : source_state::pending;",
+  "to": "    return source_state::pending;",
+  "test": "ntp_full_client_test",
+  "filter": "ntp pool: an unreachable server is replaced",
+  "why": "a server that never answers is pending forever, never unreachable"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  case candidate::verdict::system_peer:\n    return source_state::selected;",
+  "to": "  case candidate::verdict::system_peer:\n    return source_state::combined;",
+  "test": "ntp_full_client_test",
+  "filter": "a snapshot gives the system's and each source's state",
+  "why": "the system peer is not told apart from the other survivors"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  s.reach = a.reach;",
+  "to": "  s.reach = 0;",
+  "test": "ntp_full_client_test",
+  "filter": "a snapshot gives the system's and each source's state",
+  "why": "a source's reach register is not in the snapshot"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  s.frequency = discipline_.frequency();",
+  "to": "  s.frequency = 0;",
+  "test": "ntp_full_client_test",
+  "filter": "a snapshot gives the system's and each source's state",
+  "why": "the clock's frequency is not in the snapshot"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/engine.hpp",
+  "from": "    if (have_peer_ && sys_peer_ == i)\n      have_peer_ = false;",
+  "to": "    if (false)\n      have_peer_ = false;",
+  "test": "ntp_full_client_test",
+  "filter": "on_event reports state changes, a DENY kiss and a removed server",
+  "why": "a removed system peer stays the system peer"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/full_client.hpp",
+  "from": "      wake_->request_cancel();",
+  "to": "      (void)0;",
+  "test": "ntp_full_client_test",
+  "filter": "a server added while run waits for a long poll is polled at once",
+  "why": "a server added during a long wait waits for it"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/full_client.hpp",
+  "from": "      if (to != from)\n        on_event(ctx,",
+  "to": "      if (false)\n        on_event(ctx,",
+  "test": "ntp_full_client_test",
+  "filter": "on_event reports state changes",
+  "why": "no state change is reported"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/full_client.hpp",
+  "from": "          if (kiss)\n            on_event(ctx,",
+  "to": "          if (false)\n            on_event(ctx,",
+  "test": "ntp_full_client_test",
+  "filter": "on_event reports state changes, a DENY kiss",
+  "why": "a kiss is not reported"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/full_client.hpp",
+  "from": "      if (to != source_state::unused && !(seen.server[i] == ep_[i]))\n        from = source_state::unused;",
+  "to": "      if (false)\n        from = source_state::unused;",
+  "test": "ntp_full_client_test",
+  "filter": "a server added in a removed one's slot is reported from unused",
+  "why": "a new server in a removed one's slot inherits its state, so its first change is lost"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "      if (polled(e)) {",
+  "to": "      if (false) {",
+  "test": "ntp_full_client_test",
+  "filter": "ntp pool: a duplicate address is polled once",
+  "why": "an address the answer repeats gets a second association"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "      if (h.used && h.server == e && now - h.when < cfg_.hold_out)",
+  "to": "      if (h.used && h.server == e && now - h.when < cfg_.hold_out && false)",
+  "test": "ntp_full_client_test",
+  "filter": "not taken again within hold_out",
+  "why": "a replaced address comes straight back"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "      case source_state::refused:\n        why = replace_reason::refused;\n        ++stats_->replaced_refused;\n        break;",
+  "to": "      case source_state::refused:\n        good_sent_[i] = sent;\n        continue;",
+  "test": "ntp_full_client_test",
+  "filter": "ntp pool: a source ended by a DENY kiss is replaced",
+  "why": "a refused source is kept"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "      case source_state::unreachable:\n        why = replace_reason::unreachable;\n        ++stats_->replaced_unreachable;\n        break;",
+  "to": "      case source_state::unreachable:\n        good_sent_[i] = sent;\n        continue;",
+  "test": "ntp_full_client_test",
+  "filter": "ntp pool: an unreachable server is replaced",
+  "why": "an unreachable source is kept"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "        if (sent - good_sent_[i] < cfg_.unselected_polls)\n          continue;",
+  "to": "        continue;",
+  "test": "ntp_full_client_test",
+  "filter": "the falseticker is replaced",
+  "why": "a falseticker is kept"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "        if (sent - good_sent_[i] < cfg_.unselected_polls)\n          continue;",
+  "to": "        if (false)\n          continue;",
+  "test": "ntp_full_client_test",
+  "filter": "the falseticker is replaced",
+  "why": "a source is replaced on its first unselected verdict, before unselected_polls (truechimers churn)"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "          retry = retry * 2 > cfg_.max_retry ? cfg_.max_retry : retry * 2;",
+  "to": "          retry = retry * 2 > cfg_.max_retry ? cfg_.max_retry : retry;",
+  "test": "ntp_full_client_test",
+  "filter": "a failed lookup waits min_retry, doubling",
+  "why": "failed lookups do not back off"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "          retry = retry * 2 > cfg_.max_retry ? cfg_.max_retry : retry * 2;",
+  "to": "          retry = retry * 2;",
+  "test": "ntp_full_client_test",
+  "filter": "a failed lookup waits min_retry, doubling to max_retry",
+  "why": "the back-off grows past max_retry"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/pool.hpp",
+  "from": "      if (client_->servers() >= wanted())\n        return;",
+  "to": "      if (false)\n        return;",
+  "test": "ntp_full_client_test",
+  "filter": "ntp pool: an answer longer than servers adds that many and no more",
+  "why": "the pool takes more than `servers` addresses"
  }
 ]

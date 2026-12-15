@@ -17,7 +17,7 @@ recursive resolver or a server.
 
 API: `vtr/dns/message.hpp`; `vtr/dns/resolver.hpp` (`dns::resolver<Sockets, Timers,
 Slots, Frames, Streams>`, `dns::build_query`, `dns::parse_response`,
-`named_endpoint`); `vtr/dns/connect.hpp` (`dns::connector`, `connect_status`,
+`named_endpoint`, `named_pool`, `located_set`); `vtr/dns/connect.hpp` (`dns::connector`, `connect_status`,
 `connection`); for tests and twins, `vtr/dns/testing/server.hpp` (a scripted server). Socket sources: `net::udp_socket_source`, `net::udp6_socket_source`,
 `uring::udp_socket_source` (contract `vtr/io/testing/socket_source_contract.hpp`);
 stream sources: `net::tcp_stream_source`, `net::tcp6_stream_source`,
@@ -53,6 +53,9 @@ at most `max_negative_ttl` (1 hour), and not at all without an SOA. A full cache
 the entry that ends first. IDs come from a generator keyed by `config::seed` (no default).
 `named_endpoint` gives a service's endpoint by name: A for IPv4 endpoints; AAAA for IPv6
 ones, then the A record at its mapped address when the name has no AAAA (no data).
+`named_pool` gives every address of a name (an NTP pool's): A records for IPv4 endpoints;
+AAAA then A, mapped, for IPv6 ones; at most the span's size, with the answers' earliest
+expiry (`located_set`), or nullopt when no lookup gave an address.
 `connector::connect(host, port, token)` resolves the name's A records and connects to
 each address in the answer's order until one takes the connection, each attempt bounded
 by `connect_config::attempt_timeout` (5 s). It ends with a `connect_status`, a value:
@@ -76,14 +79,15 @@ Footprint gate: `dns_footprint`
 ## Files
 - `include/vtr/dns/message.hpp`: names, the header, the reader and the writer.
 - `include/vtr/dns/resolver.hpp`: the response parser, the resolver, the socket and
-  stream source concepts, `named_endpoint`, declared with their contracts.
+  stream source concepts, `named_endpoint`, `named_pool`, declared with their contracts.
 - `include/vtr/dns/detail/resolver_impl.hpp`: the bodies of `parse_response` and of
-  `resolver`'s and `named_endpoint`'s member functions.
+  `resolver`'s, `named_endpoint`'s and `named_pool`'s member functions.
 - `include/vtr/dns/connect.hpp`: `connector`, a connection by name.
 - `include/vtr/dns/resolv_conf.hpp`: `parse_resolv_conf`, the name servers of a
   resolv.conf text.
 - `include/vtr/dns/testing/server.hpp`: a scripted server over any datagram socket, for
-  tests and simulated twins.
+  tests and simulated twins, which can answer a name as a rotating pool
+  (`answer_max`, `rotate`).
 
 ## Not supported
 
@@ -124,10 +128,11 @@ take it), and the lookup returns `status::canceled`. No allocation.
 `dns_test` runs scripted servers on the native stack over a simulated segment: caching,
 CNAME chains, negative caching, failover, timeouts, forged answers, an empty pool, and
 the TCP retry against a server that answers, refuses, resets, stalls or lies about the
-length. It also runs the socket and stream source contracts and the parser's limits.
+length. It also runs the socket and stream source contracts and the parser's limits, and
+`named_pool` (every address, the span's bound, a failed lookup; AAAA then A mapped).
 `dns_connect_test` connects by name over the native stack: a name connected to, not
 found, a silent or failing server, a refusal, addresses tried in turn, an address that
-never answers given up at its bound, a stop. `dns_resolv_conf_test` parses resolv.conf
+never answers given up at its bound, a stop; and the testing server's rotating pool. `dns_resolv_conf_test` parses resolv.conf
 texts (order, comments, IPv6 and bad addresses skipped, overflow).
 `dns_message_fuzz` fuzzes the reader and `parse_response`; `dns_resolv_conf_fuzz` the
 resolv.conf parser. `examples/sntp-tool` resolves

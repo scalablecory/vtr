@@ -14,7 +14,9 @@
 // in any order: web::https (<vtr/web/https.hpp>; its server's DRBG seeded from the
 // environment's seed, so a twin's handshakes are the same in every run), web::mdns
 // (<vtr/web/mdns.hpp>; the responder keyed from that seed, the address the stack's when
-// `run` is called), web::test_services (<vtr/web/test_services.hpp>) and web::event_log
+// `run` is called), web::test_services (<vtr/web/test_services.hpp>), web::ntp
+// (<vtr/web/ntp.hpp>; the service's resolver at dns_server, keyed from the seed; its clock
+// the router's Date source, environment::clock) and web::event_log
 // (<vtr/web/log.hpp>; the host's events in a recording sink, environment::log, drained by
 // a task on the executor; every request through web_host::logged_handler). Each is a part,
 // `option_part<Option, Context>`, that the option's header defines
@@ -50,6 +52,7 @@ namespace vtr::web_host {
 struct https_stats;       // <vtr/web_host/https.hpp>
 struct connection_budget; // likewise
 class self_signed;        // <vtr/web_host/self_signed.hpp>
+struct ntp_events;        // <vtr/web_host/ntp_service.hpp>
 } // namespace vtr::web_host
 
 namespace vtr::mdns {
@@ -100,6 +103,10 @@ struct environment {
   const web_host::self_signed* identity = nullptr;
   // Set by run when the application asks for mDNS: the responder's counters.
   const vtr::mdns::responder_stats* mdns = nullptr;
+  // Set by run when the application asks for NTP: the disciplined clock (its status page's
+  // values) and the service's counters.
+  const wall_clock* clock = nullptr;
+  const web_host::ntp_events* ntp = nullptr;
   // Set by run when the application asks for the event log: what the host logged, drained
   // by its task on `ex` (the last log_records records).
   const vtr::log::recording_sink<log_records>* log = nullptr;
@@ -197,7 +204,8 @@ struct events_of<void, Context> {
 // The bundle with its options as a std::tuple of their types.
 template <class Api, class... Options, class... State>
 struct bundle<Api, std::tuple<Options...>, State...> {
-  using application_type = web_host::application<Api, fetcher, State...>;
+  using clock_type = web_host::clock_for<Options...>;
+  using application_type = web_host::application<Api, fetcher, clock_type, State...>;
   using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
   using context_type = part_context<Options...>;
   using log_option = web_host::event_log_of<Options...>;
@@ -207,8 +215,8 @@ struct bundle<Api, std::tuple<Options...>, State...> {
 
   template <class... Args>
   bundle(environment& env, std::tuple<const Options&...> options, Args&&... args)
-      : parts(env), app(pointer(parts), std::forward<Args>(args)...),
-        options_parts(context_of<Options>(env, options)...), served(app.handler(), events()) {
+      : parts(env), options_parts(context_of<Options>(env, options)...),
+        app(pointer(parts), clock(), std::forward<Args>(args)...), served(app.handler(), events()) {
     (void)options; // unused when there is no option
   }
 
@@ -226,6 +234,13 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     else
       return nullptr;
   }
+  // The NTP part's clock, or none.
+  clock_type* clock() noexcept {
+    if constexpr (application_type::clocked)
+      return &part<web::ntp>().clock();
+    else
+      return nullptr;
+  }
   template <class O>
   context_type context_of(environment& env, std::tuple<const Options&...> options) noexcept {
     return context_type{env, conn_pool, options};
@@ -238,10 +253,11 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   fixed_buffer_pool<16384, 8> conn_pool;
   fixed_buffer_pool<4096, 8> resp_pool;
   parts_type parts;
+  // Before the application, whose router may refer to the NTP part's clock.
+  std::tuple<option_part<Options, context_type>...> options_parts;
   application_type app;
   http::server_config cfg = web_host::server_config();
   http::server_stats stats;
-  std::tuple<option_part<Options, context_type>...> options_parts;
   served_type served; // the router, or the router with each request logged
 };
 

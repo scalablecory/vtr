@@ -27,7 +27,9 @@ between workers instead of only at reviews.
   (`.claude/rules/headers.md`). A brief that moves plan items names destinations by the
   receiving phase's section heading, and anchors items by their quoted first line, never
   a line number (a first line that repeats in its file names its parent too), and gives
-  the owner's current priority. A design-record brief lists the facts to establish
+  the owner's current priority. A brief names every merged or in-flight item that
+  touches the task's files, and says to merge main as soon as such an item lands (the
+  NTP worker merged 11 shared files only at its end). A design-record brief lists the facts to establish
   (a name clash, whether a handler kind exists), not a reading list of whole documents.
   A fallback requirement says the outcome it rules out ("a defined outcome, never
   recursion"), not one that may not exist. A brief asking for `ci.sh build-test` on both

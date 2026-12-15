@@ -14,12 +14,14 @@ on the include path of the targets `vtr_app` makes, and `libraries/` never names
 | sim | `sim/include` | hosted presets (the `NAME_sim` library) | the native stack of a simulated host a twin test gives through `sim_host::environment`; `run` starts serving and returns |
 
 `common/include/vtr/web_host/application.hpp` is what they share: the state objects kept
-for the server's life, the router over them with `web::fetcher` bound after them only
-when a route takes one (`web::binds_state`), and the server's settings. Each host names
-`web::fetcher` as `web::basic_fetcher` over its own resolver, connector and timers. A
-host with a wall clock passes it as the last state object (the Linux host's
-`linux_host::realtime_clock`, a `web::wall_clock`), so responses carry Date; the UEFI
-and simulated hosts have none and send no Date.
+for the server's life, the router over them with the NTP clock bound after them with
+`web::ntp` (`clock_for`) and `web::fetcher` bound last only when a route takes one
+(`web::binds_state`), and the server's settings. Each host names `web::fetcher` as
+`web::basic_fetcher` over its own resolver, connector and timers. With `web::ntp` (below)
+the NTP clock, `web::wall_clock`, is the Date source on every host, and no Date is sent
+until it is set. Without it the Linux host passes its realtime clock as the last state
+object (`linux_host::realtime_clock`, a `web::date_source`), so responses carry Date; the
+UEFI and simulated hosts have none and send no Date.
 
 Each host also names `web::error_page`, the error page an application opts into by
 passing it among its state (decision 0105): on the Linux and simulated hosts over
@@ -45,13 +47,22 @@ options from the state.
 | `web::h2{}` (with `https`) | `<vtr/web/h2.hpp>` | HTTP/2 beside HTTP/1.1 on HTTPS, by ALPN (below) | all |
 | `web::mdns("vtr")` | `<vtr/web/mdns.hpp>` | answers for vtr.local, DNS-SD `_http._tcp` (`_https._tcp`), probes again after a carrier change, the ready line once announced; with `https` the leaf must cover vtr.local | uefi, sim |
 | `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own | uefi, sim |
+| `web::ntp("pool.ntp.org")` | `<vtr/web/ntp.hpp>` | the time from NTP (decision 0108 items 8 to 12): up to `.servers` (4) sources from the name as a pool, replaced when unreachable, refused or unselected (`ntp::pool`), polled by `ntp::full_client` on one UDP socket, disciplining `web::wall_clock` (a handler's state, the router's Date); `.holdover_s` (1 day) | all |
 | `web::event_log{}` (`event_log_at<level>`) | `<vtr/web/log.hpp>` | logs each request, DNS answer, TLS handshake, lease and carrier change (below) | all |
 
 ```cpp
 return web::run<api>(store{}, web::mdns("vtr"));
 ```
 
-The label of `web::mdns` is checked at compile time (`consteval`). On a host with the
+The NTP service is one class on every host (`ntp_service.hpp`): the client, the pool over
+`dns::named_pool` and the clock, which reads the host's monotonic timer clock through one
+function pointer; it never sets a system clock. Each host gives it a resolver of its own:
+the environment's DNS server in the twin, the lease's on UEFI (the pool starts once a
+lease names one), /etc/resolv.conf's on Linux. The association events and adjustments go
+to the service's counters (`ntp_events`), not yet to the event log (`web::event_log`).
+
+The label of `web::mdns` and the name of `web::ntp` are checked at compile time
+(`consteval`). On a host with the
 native stack the stack's tables are the host's own plus every option's `needs`, summed at
 compile time, so an option's sockets always bind. Each host defines its parts in
 `<vtr/web_host/host_https.hpp>`, `host_mdns.hpp` and `host_test_services.hpp`; the UEFI and
@@ -162,8 +173,9 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/limits.hpp`: `max_connections`.
 - `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names by
   dladdr and the demangler (Linux and simulated hosts).
-- `common/include/vtr/web/https.hpp`, `h2.hpp`, `mdns.hpp`, `test_services.hpp`: what an
-  application includes to ask for an option (the host's `run` and its part for the option).
+- `common/include/vtr/web/https.hpp`, `h2.hpp`, `mdns.hpp`, `test_services.hpp`, `ntp.hpp`:
+  what an application includes to ask for an option (the host's `run` and its part for the
+  option).
 - `common/include/vtr/web_host/https_h2.hpp`: `web::h2`, `h1_h2` (the HTTP/2 side of
   `https_server`), `h2_alpn`, `h2_streams`, `h2_buffers`.
 - `common/include/vtr/web_host/self_signed.hpp`: `self_signed` (the key, the two
@@ -180,6 +192,9 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/reports.hpp`: `dns_hook`, `tls_hook`, `report_answer`.
 - `common/include/vtr/web_host/reported_resolver.hpp`: `reported_resolver`.
 - `common/include/vtr/web_host/mdns_option.hpp`: `web::mdns`.
+- `common/include/vtr/web_host/ntp_option.hpp`: `web::ntp`, `web::ntp_settings`.
+- `common/include/vtr/web_host/ntp_service.hpp`: `ntp_service`, the NTP client, pool and
+  clock over a host's sockets, timers and resolver; `ntp_events`.
 - `common/include/vtr/web_host/https.hpp`: `web::https`, `web::tls_credentials`,
   `web::tls_identity`, `connect_identity`, `h1_only`, `tls_versions`, `https_server`,
   `connection_budget`, `key_matches_leaf`, `leaf_covers`, `require_leaf_covers`,
@@ -191,7 +206,9 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/bulk.hpp`: `serve_bulk`, the discard and chargen sessions,
   `bulk_stats`.
 - `linux/include/vtr/web/app.hpp`: the Linux host's `run`, `run_with`, `server_for`, its
-  fetch parts, pools and `realtime_clock`.
+  fetch parts, pools, `realtime_clock`, `application_for`, `ntp_part_for`.
+- `linux/include/vtr/web_host/host_ntp.hpp`: `ntp_part`, the service on kernel sockets
+  with resolv.conf's servers.
 - `linux/include/vtr/web_host/host_https.hpp`: the Linux host's HTTPS server
   (`secure_server`, `server_for<true, H2>`) and its self-signed identity; `host_h2.hpp`
   brings HTTP/2's side; `host_mdns.hpp` and `host_test_services.hpp` refuse to compile.
@@ -206,7 +223,8 @@ an image on this host for a file that calls `run_services` itself.
 - `uefi/include/vtr/web_host/uefi_services.hpp`: `option_services`, `part_context`, the
   primary `option_part`.
 - `uefi/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`
-  (`ready_line`), `host_test_services.hpp` (`use_segmentation`): the UEFI host's parts.
+  (`ready_line`), `host_test_services.hpp` (`use_segmentation`), `host_ntp.hpp`: the UEFI
+  host's parts.
 - `uefi/include/vtr/web_host/uefi_https.hpp`: `image_entropy`, `https_server_for` (the
   image's server, its DRBG and clock), `self_signed_for`, `print_identity` and the HTTPS
   part (its reissue on `address_changed`).
@@ -225,7 +243,7 @@ an image on this host for a file that calls `run_services` itself.
 - `sim/include/vtr/web/app.hpp`: the simulated host's `run`, `environment`, `bundle` and
   `part_context`.
 - `sim/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`,
-  `host_test_services.hpp`: the simulated host's parts.
+  `host_test_services.hpp`, `host_ntp.hpp`: the simulated host's parts.
 
 ## Ownership and lifetime
 
@@ -269,10 +287,12 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 ## Verification
 
 - `hello_web_twin` (`examples/hello-web`): the sim host on a simulated segment with DNS,
-  an upstream and link faults.
-- `hello_web_qemu`: the UEFI host in a network namespace with dnsmasq (DHCP and DNS),
-  the routes, `/now`'s 200, 502 and 504, and the boot time; `hello_web_serve_uefi`: the
-  same image through `tools/run.py`'s serve mode.
+  simulated NTP servers as a rotating pool (DENY, RSTR, unreachable and falseticker
+  sources replaced, 503 before the clock is set, step then slews) and link faults.
+- `hello_web_qemu`: the UEFI host in a network namespace with dnsmasq (DHCP and DNS) and
+  chronyd named pool.ntp.org, the routes, `/now`'s 503 then the time, `/ntp`, the
+  holdover, and the boot time; `hello_web_serve_uefi`: the same image through
+  `tools/run.py`'s serve mode.
 - The service sets: `examples/web-app`'s UEFI images run on this host, so `m1_uefi`
   (`_shipped`, `_idle`), `m1_uefi_https` (`_shipped`), `interop_uefi` and
   `run_serve_uefi` test `run_services`, its address and link hooks and the ready line a
@@ -282,9 +302,12 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   `m1_footprint_uefi_e1000e`, `_igb` (and their `_test`) forbid virtio-net and the other
   chip, and require the host's `uefi_host::` code.
 - The Linux host: `hello_web_linux` and `hello_web_https_linux` run the processes in a
-  network namespace, and check every response's Date (within a minute of now) on both
-  schemes; `run_with`, behind both `run`s, asserts at compile time that the router has
-  the realtime clock. `/now` through the system's resolver is run by hand only.
+  network namespace with its own resolv.conf, dnsmasq and chronyd named pool.ntp.org:
+  `/now` 503 then within 2 s of the system's time, `/ntp`, and every response's Date
+  (within a minute of now) on both schemes; `run_with`, behind both `run`s, asserts at
+  compile time that the router has a Date source. Pay-for-use of `web::ntp`:
+  `hello_web_footprint_ntp` requires the service in `hello_web`, `web_footprint_unused`
+  forbids the clock in a program without it.
 - HTTPS (`examples/hello-web`): `hello_web_https_twin` (one table on HTTP, HTTPS/1.1 and
   HTTPS/2, the self-signed leaf's names and pin, `/cert`, a wrong pin and an unknown
   protocol refused, link faults); `hello_web_https_linux` and `hello_web_https_qemu` (the

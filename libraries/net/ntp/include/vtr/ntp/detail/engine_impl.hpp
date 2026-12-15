@@ -215,6 +215,94 @@ constexpr double engine<N, Interleaved>::root_distance(std::size_t i, instant no
 }
 
 template <std::size_t N, bool Interleaved>
+constexpr source_state engine<N, Interleaved>::state_of(std::size_t association_index,
+                                                        instant now) const noexcept {
+  const association& a = a_[association_index];
+  if (!a.used)
+    return source_state::unused;
+  if (a.refused)
+    return source_state::refused;
+  // Its last reply said unsynchronized (leap 3 or stratum 16): answering, unfit.
+  if (!a.synchronized && a.stats.unsynchronized > 0)
+    return source_state::unfit;
+  if (a.reach == 0)
+    return a.unreach >= cfg_.unreach_polls ? source_state::unreachable : source_state::pending;
+  if (!a.filter.has_output())
+    return source_state::pending;
+  if (!fit(a, now))
+    return source_state::unfit;
+  switch (a.verdict) {
+  case candidate::verdict::system_peer:
+    return source_state::selected;
+  case candidate::verdict::survivor:
+    return source_state::combined;
+  case candidate::verdict::outlier:
+    return source_state::outlier;
+  case candidate::verdict::falseticker:
+    break;
+  }
+  return source_state::falseticker;
+}
+
+template <std::size_t N, bool Interleaved>
+constexpr source_snapshot engine<N, Interleaved>::source(std::size_t association_index,
+                                                         instant now) const noexcept {
+  const association& a = a_[association_index];
+  source_snapshot s;
+  s.state = state_of(association_index, now);
+  if (!a.used)
+    return s;
+  s.reach = a.reach;
+  s.stratum = a.stratum;
+  s.leap = a.leap;
+  s.poll = static_cast<std::int8_t>(a.burst_left > 0 ? cfg_.min_poll
+                                                     : (poll_ > a.poll ? poll_ : a.poll));
+  if (s.poll < a.floor)
+    s.poll = static_cast<std::int8_t>(a.floor);
+  if (s.poll > cfg_.max_poll)
+    s.poll = static_cast<std::int8_t>(cfg_.max_poll);
+  s.has_sample = a.filter.has_output();
+  if (s.has_sample) {
+    s.offset = a.filter.offset();
+    s.delay = a.filter.delay();
+    s.dispersion = a.filter.dispersion(now);
+    s.jitter = a.filter.jitter();
+  }
+  s.root_delay = a.root_delay;
+  s.root_dispersion = a.root_dispersion;
+  s.sent = a.stats.sent;
+  s.accepted = a.stats.accepted;
+  s.kisses = a.stats.kisses;
+  return s;
+}
+
+template <std::size_t N, bool Interleaved>
+constexpr system_snapshot engine<N, Interleaved>::system(instant now) const noexcept {
+  system_snapshot s;
+  const server_status st = status(now);
+  s.synchronized = st.synchronized;
+  s.poll = static_cast<std::int8_t>(poll_);
+  s.offset = sys_offset_;
+  s.jitter = sys_jitter_;
+  s.frequency = discipline_.frequency();
+  s.steps = discipline_.steps();
+  s.updates = discipline_.updates();
+  for (const association& a : a_)
+    s.sources += a.used ? 1 : 0;
+  if (have_peer_)
+    s.system_peer = sys_peer_;
+  if (discipline_.updates() > 0)
+    s.since_update = to_seconds(now - updated_);
+  if (st.synchronized) {
+    s.stratum = st.stratum;
+    s.leap = leap();
+    s.root_delay = to_seconds(st.root_delay);
+    s.root_dispersion = to_seconds(st.root_dispersion);
+  }
+  return s;
+}
+
+template <std::size_t N, bool Interleaved>
 constexpr void engine<N, Interleaved>::advance(instant now) noexcept {
   if (have_event_ && discipline_.started()) {
     const double dt = to_seconds(now - event_);

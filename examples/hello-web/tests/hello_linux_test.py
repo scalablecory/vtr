@@ -1,28 +1,32 @@
 #!/usr/bin/env python3
 """hello-web as a Linux process on the Linux web host (ctest hello_web_linux and
-hello_web_https_linux), in an unprivileged network namespace so its ports are its own:
+hello_web_https_linux), in an unprivileged network namespace with its own mounts, so its
+ports and its /etc/resolv.conf are its own. The namespace has a real NTP peer (chronyd
+serving its local clock on 127.0.0.1, ntp_peer.py) and dnsmasq on 127.0.0.1 naming it
+pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
 
 1. the process prints its serving line(s) on --port 8080 (and --https-port 8443);
-2. GET / is the greeting, GET /items/1 an item, GET /items/9 404, over HTTP, each with a
-   Date field (an IMF-fixdate within a minute of now: the host's realtime clock);
-3. with --https: the certificate the host made (web::https{}, self-signed) is the one whose
+2. GET /now is 503 with Retry-After (or already the time) until web::ntp's clock is set,
+   then 200 with the time within 2 s of the system's; GET /ntp shows the step and the
+   source;
+3. GET / is the greeting, GET /items/1 an item, GET /items/9 404, over HTTP, each with a
+   Date field (an IMF-fixdate within a minute of now: the NTP clock);
+4. with --https: the certificate the host made (web::https{}, self-signed) is the one whose
    fingerprint and key pin it printed, and names 127.0.0.1; the same three, Date included,
    over HTTPS on 8443 (TLS 1.3, verified against that certificate alone), from the same
    table, and through curl pinning the key over HTTP/1.1 and HTTP/2 (self_signed_check.py);
    /cert serves the fingerprint and pin;
-4. GET /fail and /fail/plain are 500: hello_web's error page (the exception and the trace
+5. GET /fail and /fail/plain are 500: hello_web's error page (the exception and the trace
    of its throw by function name), hello_web_https's bare 500 (it does not opt in); then
    GET / is still served;
-5. SIGTERM: the process exits 0.
+6. SIGTERM: the process exits 0.
 
 With --event-log (hello_web: it passes web::event_log), the event log on stderr too:
-6. stderr a pipe: a plain line per request, its level by its status (I for 200, N for 404,
-   E for /fail's throw), and no ANSI escape anywhere;
-7. stderr a terminal (a pty), in a second run with GET / alone: the same line coloured (the
+7. stderr a pipe: a plain line per request, its level by its status (I for 200, N for 404,
+   E for /fail's throw), the pool's lookup, and no ANSI escape anywhere;
+8. stderr a terminal (a pty), in a second run with GET / alone: the same line coloured (the
    level letter in its SGR colour, then SGR 0);
-8. a terminal with NO_COLOR=1, in a third: plain again (no-color.org).
-
-/now is not asked: the namespace has no name server.
+9. a terminal with NO_COLOR=1, in a third: plain again (no-color.org).
 
 usage: hello_linux_test.py BINARY [--https] [--event-log]
 """
@@ -43,6 +47,7 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
 import netns  # noqa: E402
+import ntp_peer  # noqa: E402
 import self_signed_check  # noqa: E402
 
 CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, 'serve'), ('/items/9', 404, None)]
@@ -65,8 +70,8 @@ def date_problem(value):
     return None
 
 
-def get(port, path, tls=None):
-    """(status, body, Date field) of GET path on 127.0.0.1, over HTTPS when `tls` is an ssl
+def get(port, path, tls=None, field='Date'):
+    """(status, body, `field`) of GET path on 127.0.0.1, over HTTPS when `tls` is an ssl
     context, or (None, error, None)."""
     if tls is None:
         c = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
@@ -79,7 +84,7 @@ def get(port, path, tls=None):
             c.sock = tls.wrap_socket(raw, server_hostname='127.0.0.1')
         c.request('GET', path, headers={'Host': 'vtr.local'})
         r = c.getresponse()
-        return r.status, r.read().decode('utf-8', 'replace'), r.getheader('Date')
+        return r.status, r.read().decode('utf-8', 'replace'), r.getheader(field)
     except (OSError, http.client.HTTPException) as e:
         return None, str(e), None
     finally:
@@ -124,6 +129,47 @@ def check_fail(error_page):
     return None
 
 
+def check_time():
+    """GET /now until web::ntp's clock is set (503 with Retry-After until then), then the
+    time, and /ntp: why it is wrong, or None."""
+    deadline = time.monotonic() + 30
+    while True:
+        status, body, retry = get(8080, '/now', field='Retry-After')
+        if status == 200:
+            break
+        if status != 503 or retry is None or int(retry) < 1:
+            return 'GET /now: %r (Retry-After %r), wanted 503 with Retry-After' % (
+                (status, body), retry)
+        if time.monotonic() > deadline:
+            return 'GET /now: still 503 after 30 s'
+        time.sleep(0.5)
+    late = ntp_peer.time_problem(body)
+    if late:
+        return late
+    # The first step clears the associations (RFC 5905 10): the system is synchronized again
+    # only at the next poll, a minute on, so the page shows the step and the source.
+    status, page, _ = get(8080, '/ntp')
+    if status != 200 or 'steps 1' not in page or '\n127.0.0.1:123 ' not in page:
+        return 'GET /ntp: %r' % ((status, page),)
+    print('hello_linux: GET /now 200 %s; /ntp shows the step from 127.0.0.1' % body.strip())
+    return None
+
+
+def own_resolver(tmp):
+    """dnsmasq on 127.0.0.1 naming pool.ntp.org 127.0.0.1, and /etc/resolv.conf (in the
+    namespace's mounts) pointing at it: the process's."""
+    conf = os.path.join(tmp, 'resolv.conf')
+    with open(conf, 'w') as f:
+        f.write('nameserver 127.0.0.1\n')
+    netns.sh('mount', '--bind', conf, '/etc/resolv.conf')
+    env = dict(os.environ, LD_PRELOAD=netns._shim(tmp))  # pylint: disable=protected-access
+    return subprocess.Popen(
+        ['dnsmasq', '--user=root', '--group=root', '--port=53', '--conf-file=/dev/null',
+         '--interface=lo', '--bind-interfaces', '--keep-in-foreground', '--no-resolv',
+         '--no-hosts', '--address=/pool.ntp.org/127.0.0.1',
+         '--pid-file=' + os.path.join(tmp, 'pid')], env=env)
+
+
 # The event log's request lines (log's console format: uptime, level letter, category padded
 # to four columns, the message with the duration last), as stderr shows them plain.
 PLAIN_LINES = [
@@ -131,6 +177,7 @@ PLAIN_LINES = [
     r'^\+\d+\.\d{3} I http GET /items/1 HTTP/1\.1 200 ',
     r'^\+\d+\.\d{3} N http GET /items/9 HTTP/1\.1 404 ',
     r'^\+\d+\.\d{3} E http GET /fail HTTP/1\.1 threw: 500 ',
+    r'^\+\d+\.\d{3} I dns  pool\.ntp\.org → 127\.0\.0\.1$',
 ]
 # GET /'s line on a terminal: the letter in the info colour (SGR 37), the category in
 # http's (37), each followed by SGR 0; the message plain.
@@ -200,8 +247,15 @@ def main():
     binary = sys.argv[1]
     secure = '--https' in sys.argv
     tls = None
-    netns.reexec_in_netns()
+    if not ntp_peer.available():
+        print('SKIP: chronyd not installed')
+        sys.exit(77)
+    netns.reexec_in_netns(mount=True)
     netns.sh('ip', 'link', 'set', 'lo', 'up')
+    ntp_peer.own_run_chrony()
+    tmp = tempfile.mkdtemp(prefix='vtr-hello-linux-')
+    dns = own_resolver(tmp)
+    peer = ntp_peer.Chronyd('127.0.0.1', '127.0.0.1')
     args = [binary, '--port', '8080']
     if secure:
         args += ['--https-port', '8443']
@@ -218,7 +272,7 @@ def main():
         def missing():
             return (any(w not in seen for w in wanted) or
                     (secure and self_signed_check.identity('\n'.join(seen)) is None))
-        while missing() and len(seen) < 8:
+        while missing() and len(seen) < 12:
             line = proc.stdout.readline()
             if not line:
                 break
@@ -226,6 +280,9 @@ def main():
         if missing():
             raise RuntimeError('output %r, wanted the lines %r and, with --https, the '
                                'certificate\'s' % (seen, wanted))
+        time_problem = check_time()
+        if time_problem:
+            raise RuntimeError(time_problem)
         if secure:
             fingerprint, pin = self_signed_check.identity('\n'.join(seen))
             trusted = self_signed_check.trust('127.0.0.1', 8443, fingerprint,
@@ -273,6 +330,9 @@ def main():
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+        peer.stop()
+        dns.terminate()
+        dns.wait(timeout=10)
     if problem:
         sys.stdout.write(proc.stdout.read()[-2000:])
         sys.exit('hello_linux FAILED: ' + problem)

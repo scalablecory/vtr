@@ -2,9 +2,12 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-web VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME web KIND portable DEPS core allocators uri http dns throw-trace
-  SOURCES src/negotiate.cpp src/respond.cpp src/error_page.cpp)
+vtr_library(NAME web KIND portable DEPS core allocators uri http dns throw-trace ntp timebase
+  SOURCES src/negotiate.cpp src/respond.cpp src/error_page.cpp src/wall_clock.cpp
+  src/time_page.cpp)
 vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
+vtr_test(NAME web_wall_clock_test SOURCES tests/web_wall_clock_test.cpp DEPS web)
+vtr_test(NAME web_time_page_test SOURCES tests/web_time_page_test.cpp DEPS web)
 vtr_test(NAME web_bind_test SOURCES tests/web_bind_test.cpp DEPS web)
 vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web)
 vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp DEPS web)
@@ -26,7 +29,8 @@ vtr_example(NAME web_example SOURCES examples/web_example.cpp DEPS web RUN FOOTP
 # Pay-for-use: the example's table has no predicate and no coroutine route, and its state no
 # error handler, so none of their code (negotiation, media types, case-blind compares; the
 # awaited response, the handler promise; the error page, the boundary's failure_response,
-# throw-trace's capture) is in it, and none of web's files has a static
+# throw-trace's capture) is in it; nor is the NTP clock, its status page or the 503 writer
+# (no route returns web::unavailable); and none of web's files has a static
 # initializer (a sanitizer's runtime has its own, so the name is the file's). A composition
 # without web (http's example) holds none of it.
 if(TARGET web_example AND VTR_BUILD_TESTS)
@@ -36,8 +40,9 @@ if(TARGET web_example AND VTR_BUILD_TESTS)
     --forbid "read_fields" --forbid "read_query" --forbid "awaited_response"
     --forbid "handler_promise" --forbid "finish_route" --forbid "frame_arena"
     --forbid "write_error_page" --forbid "failure_response" --forbid "__wrap___cxa_"
-    --forbid "throw_trace"
-    --forbid "_GLOBAL__sub_I_(web_example|negotiate|respond|error_page)")
+    --forbid "throw_trace" --forbid "vtr::ntp::" --forbid "wall_clock" --forbid "format_status"
+    --forbid "time_status_page" --forbid "write_unavailable"
+    --forbid "_GLOBAL__sub_I_(web_example|negotiate|respond|error_page|wall_clock|time_page)")
   set_tests_properties(web_footprint_unused PROPERTIES LABELS "footprint;build-target:web_example"
     TIMEOUT 60)
 endif()

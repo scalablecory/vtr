@@ -1,6 +1,7 @@
 // A scripted recursive DNS server for tests and simulated twins, over any
 // io::datagram_socket bound to port 53: an A query for a name in its table gets the
-// name's addresses (one record per table entry with the name, in table order), an AAAA query for
+// name's addresses (one record per table entry with the name, in table order, or rotated
+// and capped as a round-robin pool's: server_script::rotate), an AAAA query for
 // one gets an answer with no records (no data), any other name NXDOMAIN; or, by its mode, no reply
 // at all, a truncated reply (TC, no records) or SERVFAIL. It answers from the socket it was asked
 // on, so a resolver that checks the source (RFC 5452 9.1) takes the answer only when the socket is
@@ -30,7 +31,7 @@ struct host_record {
 
 // What the server answers, and what it saw. A test may change it between queries.
 struct server_script {
-  static constexpr std::size_t max_hosts = 4;
+  static constexpr std::size_t max_hosts = 8;
   // How the server replies to every query.
   enum class reply : std::uint8_t {
     answer,         // from the table, NXDOMAIN for a name not in it
@@ -40,6 +41,11 @@ struct server_script {
   };
   std::array<host_record, max_hosts> hosts{};
   reply mode = reply::answer;
+  // A round-robin pool (pool.ntp.org's servers answer so): at most `answer_max` records an
+  // answer, and with `rotate` each answer for a name starts one entry later than the last.
+  unsigned answer_max = max_hosts;
+  bool rotate = false;
+  unsigned turn = 0;    // answers with records sent so far: where a rotated answer starts
   unsigned queries = 0; // queries read (well-formed ones)
   unsigned replies = 0; // replies sent
 
@@ -72,15 +78,22 @@ inline std::size_t build_reply(const server_script& sc, std::uint16_t id,
     flags |= static_cast<std::uint16_t>(rcode::server_failure);
   else if (known == 0)
     flags |= static_cast<std::uint16_t>(rcode::name_error);
+  const unsigned records = known < sc.answer_max ? known : sc.answer_max;
   writer w(out);
-  w.write_header({id, flags, 1, static_cast<std::uint16_t>(hit ? known : 0), 0, 0});
+  w.write_header({id, flags, 1, static_cast<std::uint16_t>(hit ? records : 0), 0, 0});
   w.write_question(q.qname, q.type, class_in);
-  for (std::size_t i = 0; hit && i < server_script::max_hosts; ++i) {
-    if (!sc.names(i, q.qname))
-      continue;
-    std::byte a[4];
-    store_be32(a, sc.hosts[i].address.value);
-    w.write_record(q.qname, type_a, class_in, sc.hosts[i].ttl, a);
+  // The matches in table order, from the `first`-th, wrapping.
+  const unsigned first = sc.rotate && known > 0 ? sc.turn % known : 0;
+  for (unsigned k = 0; hit && k < records; ++k) {
+    unsigned want = (first + k) % known;
+    for (std::size_t i = 0; i < server_script::max_hosts; ++i) {
+      if (!sc.names(i, q.qname) || want-- != 0)
+        continue;
+      std::byte a[4];
+      store_be32(a, sc.hosts[i].address.value);
+      w.write_record(q.qname, type_a, class_in, sc.hosts[i].ttl, a);
+      break;
+    }
   }
   return w.ok() ? w.size() : 0;
 }
@@ -111,6 +124,8 @@ vtr::task<void> serve(Socket& sock, buffer_pool& pool, server_script& sc, io::ca
     if (n == 0)
       continue;
     out.commit(static_cast<std::uint32_t>(n));
+    if (q.type == type_a && sc.mode == server_script::reply::answer && sc.count(q.qname) > 0)
+      ++sc.turn;
     const auto to = c.status->source;
     c.buffer = {};
     auto sent = co_await sock.send_to(std::move(out), to, stop);

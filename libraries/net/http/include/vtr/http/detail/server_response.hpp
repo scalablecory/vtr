@@ -412,12 +412,10 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 std::size_t connection<Stream, Timers, Handler, Frames, Arenas>::format_head_into(
     char (&h)[response::header_room], const response_fields& rs, body_kind kind,
     std::uint64_t length, bool keep) const noexcept {
-  constexpr bool dated = requires {
-    { h_->unix_time() } -> std::convertible_to<std::int64_t>;
-  };
   char date[29];
-  if constexpr (dated)
-    format_http_date(h_->unix_time(), date);
+  std::string_view dated;
+  if constexpr (dated_handler<Handler>)
+    dated = date_field(*h_, date);
   std::size_t n = 0;
   format_head(
       [&](std::string_view s) {
@@ -425,7 +423,7 @@ std::size_t connection<Stream, Timers, Handler, Frames, Arenas>::format_head_int
           std::memcpy(h + n, s.data(), s.size());
         n += s.size();
       },
-      rs, kind, length, keep, dated ? std::string_view(date, sizeof date) : std::string_view{});
+      rs, kind, length, keep, dated);
   return n;
 }
 

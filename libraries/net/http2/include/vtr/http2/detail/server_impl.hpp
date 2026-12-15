@@ -598,11 +598,10 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::answer(
   if (!(has & http::has_server) && !cfg_->server_name.empty())
     f[count++] = {"server", cfg_->server_name};
   char date[29];
-  if constexpr (requires(Handler& h) {
-                  { h.unix_time() } -> std::convertible_to<std::int64_t>;
-                }) {
-    http::format_http_date(h_->unix_time(), date);
-    f[count++] = {"date", std::string_view(date, 29)};
+  if constexpr (http::dated_handler<Handler>) {
+    const std::string_view dated = http::date_field(*h_, date);
+    if (!dated.empty())
+      f[count++] = {"date", dated};
   }
   // The host's fields (decision 0108 item 17), on error answers too; at most 56 leaves
   // room for content-length, and the added fields are checked against 64 below.

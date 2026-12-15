@@ -5,7 +5,9 @@
 // arenas, with peers driven by hand for request and response trailers.
 #include "adapter_fixture.hpp"
 #include <array>
+#include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 #include <vtr/allocators/testing/arenas.hpp>
@@ -25,6 +27,9 @@ constexpr auto prepared_ok = http2::prepare_response<200>([] {
 // prepared HPACK set; /bad answers status 99.
 struct echo {
   std::string big = std::string(200000, 'z');
+  // A Date source whose clock is not set until a test sets it (then responses carry Date).
+  std::optional<std::int64_t> time;
+  [[nodiscard]] std::optional<std::int64_t> unix_time() const noexcept { return time; }
   void operator()(const http::request& rq, http2::response& rs) {
     if (rq.path() == "/big") {
       rs.write(std::string_view(big).substr(0, 60000)); // the response pool's buffer size
@@ -133,6 +138,26 @@ TEST_CASE("h2 twin: concurrent requests on one connection, each answered") {
   CHECK_EQ(std::string(reinterpret_cast<const char*>(s2.body.data()), r2[0].body_size),
            std::string("GET /3 0"));
   CHECK_EQ(f.sstats.connections, 1u);
+  REQUIRE(f.run(close(c)));
+}
+
+TEST_CASE("h2 twin: a Date source sends date only while it has a time (RFC 9110 6.6.1)") {
+  fixture f;
+  auto s = f.serve();
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  const http2::client_request rq[] = {{.authority = "a", .path = "/d"}};
+  slot unset;
+  http2::client_response r1[] = {unset.r};
+  bool ok = false;
+  REQUIRE(f.run(exchange(c, rq, r1, &ok)));
+  CHECK(ok);
+  CHECK(head(r1[0]).find("date:") == std::string::npos);
+  f.h.time = 784111777;
+  slot set;
+  http2::client_response r2[] = {set.r};
+  REQUIRE(f.run(exchange(c, rq, r2, &ok)));
+  CHECK(ok);
+  CHECK(head(r2[0]).find("date: Sun, 06 Nov 1994 08:49:37 GMT\n") != std::string::npos);
   REQUIRE(f.run(close(c)));
 }
 

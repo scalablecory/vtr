@@ -10,6 +10,7 @@
 //   web::mdns("vtr")                <vtr/web/mdns.hpp>           mDNS for vtr.local, DNS-SD
 //   web::test_services{}            <vtr/web/test_services.hpp>  TCP discard and chargen
 //   web::event_log{}                <vtr/web/log.hpp>            the host's events logged
+//   web::ntp("pool.ntp.org")        <vtr/web/ntp.hpp>            the time from NTP
 //
 // An application includes an option's header only when it passes the option, and each
 // header brings in its host's part for it (<vtr/web_host/host_*.hpp>, one per host), so an

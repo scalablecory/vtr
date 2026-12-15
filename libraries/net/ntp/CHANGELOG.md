@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- State as values and a pool (decision 0108, amendments A1 and A2): `snapshot.hpp`
+  (`full_client::snapshot`, `engine::state_of`, `source`, `system`), association events
+  (`run(on_adjust, on_event, ctx, stop)`), `full_client::next_due`, `servers`, `server`;
+  `pool.hpp`, chrony-style pool sources replaced when unreachable, refused or unselected.
+  A server added while `run` waits is polled at once; removing the system peer clears it.
+
 - `engine.hpp` keeps the declarations and their contracts; the member functions' bodies
   moved, unchanged, into `detail/engine_impl.hpp`, which it includes. No change in
   behaviour or API.

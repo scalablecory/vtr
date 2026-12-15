@@ -9,7 +9,8 @@
 //
 // hello.cpp defines app_main; it is included here with that entry renamed, so this file's
 // app_main is the one the host calls. An application written for HTTPS would just pass the
-// web::https argument in its own app_main.
+// web::https argument in its own app_main; hello.cpp's /now takes the NTP clock, so this
+// passes web::ntp as hello.cpp's does.
 #include <cstring>
 #include <string_view>
 #include <vtr/web/h2.hpp>
@@ -43,5 +44,6 @@ std::string_view cert(const web::tls_identity& id, web::arena& arena) {
 using https_api = web::routes<api, web::get<"/cert", cert>>;
 
 int vtr::platform::app_main() noexcept {
-  return web::run<https_api>(web::https{}, web::h2{}, store{}, web::tls_identity{});
+  return web::run<https_api>(web::https{}, web::h2{}, web::ntp("pool.ntp.org"), store{},
+                             web::tls_identity{});
 }

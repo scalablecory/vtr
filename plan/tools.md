@@ -790,3 +790,14 @@ spaces). Ticked items stay as the record.
       - `check.py test --show REGEX` prints matching lines from a passing test's log;
       - the QMP screendump and "wait for the console to go quiet" code move from
         `examples/hello-web/tests/hello_qemu_test.py` into `qemu_run.py`.
+- [ ] From the 12g NTP pool self-review (2026-12-15):
+      - `mutate.py --touching REV`: every entry whose file or test sources changed
+        since REV, run after each merge (with the `--since` item above);
+      - `check.py gate` skips the standalone step when the component's CMake files are
+        unchanged (4.5 of 12 minutes in `gate ntp`);
+      - the worker brief: build the first unit on linux-gcc and linux-clang together
+        (a GCC-only `-Wshadow` error cost a rebuild);
+      - code: move `examples/hello-web/sim/ntp_servers.hpp` to `ntp/testing/` before a
+        second twin uses it; rename `web::format_status` to `format_time_status`
+        (`web_host::format_status` means something else); a test that replaced
+        sources show newest first.
