@@ -29,10 +29,13 @@ Header-only.
 
 - `include/vtr/fat/fat.hpp`: `volume<D, CacheSectors>` with its sector cache, path
   operations, `file` and `dir_cursor`; `parse_boot_sector` and `layout`; `error`,
-  `mount_options` and `volume_stats`. The bodies are in `detail/`: `fat_impl.hpp` (the
-  boot sector, mount, sync, paths and file operations), `fat_table_impl.hpp` (the sector
-  cache, the dirty flag, the FAT and chains), `fat_dir_impl.hpp` (writes, directory
-  entries and FSInfo).
+  `mount_options` and `volume_stats`.
+- `include/vtr/fat/detail/fat_impl.hpp`: the bodies of `parse_boot_sector`, mount,
+  sync, the path and the file operations.
+- `include/vtr/fat/detail/fat_table_impl.hpp`: the bodies of the sector cache, the dirty
+  flag, the FAT and the chain walks.
+- `include/vtr/fat/detail/fat_dir_impl.hpp`: the bodies of the writes, directory
+  entries and FSInfo.
 - `include/vtr/fat/name.hpp`: 8.3 and long names: UTF-8 and UTF-16 conversion, case
   folding, validity, numeric-tail short names and the short-name checksum.
 - `include/vtr/fat/format.hpp`: `format`: boot sector, FSInfo and backup for FAT32,

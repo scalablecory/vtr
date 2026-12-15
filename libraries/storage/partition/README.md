@@ -21,6 +21,18 @@ from the backup).
 Untrusted input: disk contents (MBR, EBR chain, GPT headers and entry arrays), fuzzed by `partition_fuzz`
 Footprint gate: `partition_footprint`, `m1_footprint_uefi`
 
+## Files
+
+Header-only.
+
+- `include/vtr/partition/partition.hpp`: `guid`, `error`, the MBR and GPT structures,
+  `partition_info` and `table`; the parsers' and `read_table`'s declarations and
+  contracts.
+- `include/vtr/partition/detail/partition_impl.hpp`: the bodies of the parsers and of
+  `read_table` with its readers.
+- `include/vtr/partition/crc32.hpp`: the CRC-32 GPT uses.
+- `include/vtr/partition/build.hpp`: `build_gpt` and `build_mbr`.
+
 ## What is accepted
 
 - LBA 0 without the 0x55AA signature, or an MBR with no entries: `kind::none` (an
