@@ -94,7 +94,7 @@ task<void> distribute(sim::world& w, sim::packet_port& nic,
                       std::vector<std::unique_ptr<guest_core>>& g, buffer_pool& pool,
                       io::cancel_token t) {
   while (!t.requested()) {
-    // The ports' failures throw (decision 0096): a failed receive ends the distributor, as
+    // The ports' failures throw (sim::packet_port): a failed receive ends the distributor, as
     // a code does; a feed that refuses or fails drops the frame.
     io::completion<std::size_t> c{std::unexpected(io::error::canceled), {}};
     try {
