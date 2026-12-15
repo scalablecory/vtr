@@ -52,6 +52,10 @@ namespace vtr::platform {
 int app_main() noexcept;
 } // namespace vtr::platform
 
+namespace vtr::http2 {
+struct server_stats; // <vtr/http2/server.hpp>, with web::h2
+} // namespace vtr::http2
+
 namespace vtr::web_host {
 struct https_stats;       // <vtr/web_host/https.hpp>
 struct connection_budget; // likewise
@@ -115,9 +119,9 @@ struct environment {
   // Set by run when the application asks for HTTPS: the TLS server's counters and budget.
   const web_host::https_stats* https = nullptr;
   const web_host::connection_budget* https_budget = nullptr;
-  // Set by run when the application asks for web::h2: its frame pool's counters (what the
-  // HTTP/2 connections held at most, in high_water_live).
-  const pool_stats* h2_buffers = nullptr;
+  // Set by run when the application asks for web::h2: HTTP/2's counters (buffers_peak: the
+  // most connection buffers one HTTP/2 connection held at once).
+  const http2::server_stats* h2 = nullptr;
   // Set by run when the application asks for HTTPS without credentials: the self-signed
   // identity the host made (its certificate, fingerprint and pin).
   const web_host::self_signed* identity = nullptr;

@@ -105,25 +105,27 @@ server_connection<Stream, Timers, Handler, Storage, Arenas>::run(io::cancel_toke
     if (!out_.empty() || stop.requested() || t_->now() >= give_up)
       break;
     in_.reset();
-    ++stats_->buffer_waits;
-    co_await io::pause_until(*t_, std::min(t_->now() + cfg_->accept_backoff, give_up), stop);
+    co_await io::pause_until(*t_, next_try(give_up), stop);
   }
-  if (in_.empty() || out_.empty() || in_.capacity() < pcfg_.max_frame_size + frame_header_size ||
+  if (in_.empty() || out_.empty() || in_.capacity() < connection::min_full_input ||
       out_.capacity() < response_room + 64) {
     ++stats_->no_buffer;
     s_->close();
     co_return;
   }
+  note_buffers();
   connection c(pcfg_, storage_.view(), stats_->protocol);
   c_ = &c;
   if constexpr (awaited)
     wake_.stop = stop;
   bool stopping = false, goaway = true;
   for (;;) {
-    // Every complete frame already received.
+    // Every complete frame already received, and a frame longer than in_ in pieces once in_
+    // is full (read_more moved its start to the front).
     bool broken = false;
     for (;;) {
-      const receive_result r = c.receive(in_.bytes());
+      const bool full = in_.headroom() == 0 && in_.tailroom() == 0;
+      const receive_result r = c.receive(in_.bytes(), full);
       if (r.ev.kind == event_kind::none) {
         in_.trim_front(static_cast<std::uint32_t>(r.consumed));
         break;
@@ -138,6 +140,11 @@ server_connection<Stream, Timers, Handler, Storage, Arenas>::run(io::cancel_toke
       in_.trim_front(static_cast<std::uint32_t>(r.consumed));
       if (c.failed())
         break;
+      // A request whose body found the pool dry: nothing more is read until it has a buffer.
+      if (body_wanted_ != 0 && !co_await take_body_buffer(stop)) {
+        broken = true;
+        break;
+      }
     }
     if (broken)
       break;
@@ -168,9 +175,14 @@ server_connection<Stream, Timers, Handler, Storage, Arenas>::run(io::cancel_toke
     if (c.peer_going_away() && c.active_streams() == 0)
       break; // the client opens no more streams: our GOAWAY, then close
 
+    out_.reset(); // nothing to write: the buffer goes back to the pool while the read waits
     const read_result rr = co_await read_more(stop, stopping);
-    if (rr == read_result::data)
-      continue;
+    if (rr == read_result::data) {
+      if (co_await take_output(stop))
+        continue;
+      goaway = false; // nothing to write it with
+      break;
+    }
     if (rr == read_result::timeout)
       ++stats_->timeouts;
     goaway = rr != read_result::eof && rr != read_result::failed;
@@ -253,12 +265,79 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::on_request(
   std::uint32_t buffered = 0;
   for (const auto& x : ctx_)
     buffered += x.req.empty() ? 0 : 1;
-  if (buffered < cfg_->max_request_buffers)
-    c->req = conn_pool_->try_acquire();
-  if (c->req.empty()) {
+  if (buffered >= cfg_->max_request_buffers) {
     ++stats_->refused_no_buffer;
     release(ev.stream);
     c_->reset(ev.stream, error_code::refused_stream); // the client may retry it
+    return;
+  }
+  c->req = conn_pool_->try_acquire();
+  if (c->req.empty())
+    body_wanted_ = ev.stream; // the loop waits for one before reading on (back-pressure)
+  else
+    note_buffers();
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+void server_connection<Stream, Timers, Handler, Storage, Arenas>::note_buffers() noexcept {
+  std::uint64_t buffers = (in_.empty() ? 0 : 1) + (out_.empty() ? 0 : 1);
+  for (const auto& x : ctx_)
+    buffers += x.req.empty() ? 0 : 1;
+  stats_->buffers_peak = std::max(stats_->buffers_peak, buffers);
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+vtr::task<bool>
+server_connection<Stream, Timers, Handler, Storage, Arenas>::take_output(io::cancel_token stop) {
+  const time::instant give_up = t_->now() + cfg_->read_timeout;
+  for (;;) {
+    out_ = conn_pool_->try_acquire();
+    if (!out_.empty()) {
+      note_buffers();
+      co_return true;
+    }
+    if (stop.requested() || t_->now() >= give_up) {
+      ++stats_->no_buffer;
+      co_return false;
+    }
+    co_await io::pause_until(*t_, next_try(give_up), stop);
+  }
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+time::instant server_connection<Stream, Timers, Handler, Storage, Arenas>::next_try(
+    time::instant give_up) noexcept {
+  ++stats_->buffer_waits;
+  return std::min(t_->now() + cfg_->accept_backoff, give_up);
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+vtr::task<bool> server_connection<Stream, Timers, Handler, Storage, Arenas>::take_body_buffer(
+    io::cancel_token stop) {
+  if (out_.size() > 0 && !co_await flush()) // the peer gets what is owed while this waits
+    co_return false;
+  // No event runs while this waits, so the stream keeps its slot.
+  stream_ctx* c = ctx(body_wanted_);
+  const time::instant give_up = t_->now() + cfg_->read_timeout;
+  for (;;) {
+    c->req = conn_pool_->try_acquire();
+    if (!c->req.empty()) {
+      body_wanted_ = 0;
+      note_buffers();
+      co_return true;
+    }
+    if (stop.requested() || t_->now() >= give_up) {
+      ++stats_->refused_no_buffer;
+      const std::uint32_t id = std::exchange(body_wanted_, 0);
+      release(id);
+      c_->reset(id, error_code::refused_stream); // the client may retry it
+      co_return true;
+    }
+    co_await io::pause_until(*t_, next_try(give_up), stop);
   }
 }
 
@@ -769,6 +848,8 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 vtr::task<void> server_connection<Stream, Timers, Handler, Storage, Arenas>::finish(bool goaway) {
   if (goaway)
     c_->shutdown();
+  if (out_.empty())
+    out_ = conn_pool_->try_acquire(); // given back while it read; without one, no GOAWAY
   if (!out_.empty()) {
     out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
     (void)co_await flush();

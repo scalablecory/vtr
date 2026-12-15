@@ -5,6 +5,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - A request's head says HTTP/2 (`version_major` 2), so a handler's access log names it.
+- `connection::receive(in, in_full)` takes a frame longer than the caller's full input in
+  pieces (DATA as several data events, field blocks gathered, SETTINGS entry by entry,
+  long GOAWAY debug data and unknown frames skipped), so the server's connection buffers
+  need not hold a SETTINGS_MAX_FRAME_SIZE frame: the input takes
+  `connection::min_full_input` octets, the output `response_room` plus 64.
+- The server gives its output buffer back to `conn_pool` before a read that finds
+  nothing to send, and waits (`buffer_waits`) for it and for a request body's buffer up
+  to `read_timeout` rather than refusing at once; `server_stats::buffers_peak` counts the
+  most one connection held.
 - A connection that finds the pool dry waits for its two buffers (back-pressure, counted
   in `server_stats::buffer_waits`) until `idle_timeout`, instead of closing at once.
 - The server takes http's awaited handler kind (decisions 0102, 0108 item 16): each

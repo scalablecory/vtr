@@ -116,15 +116,23 @@ once the response's HEADERS are written, unless the handler took it
 list is counted with 32 octets per field, an entry's size).
 The client copies each response's fields and trailers into the caller's arena
 (`client_response::arena`); one too full fails the response as `too_large` and resets
-the stream, never truncating. The server takes two
-`conn_pool` buffers per connection (input and output; each must hold a frame of
-SETTINGS_MAX_FRAME_SIZE and its header, else the connection is closed and counted in
-`no_buffer`). A dry pool is back-pressure: the connection waits for a pair, holding
-neither, trying every `accept_backoff` (counted in `buffer_waits`) until `idle_timeout`
-or the server stops, then closes, counted in `no_buffer`. It takes one more per request with a body, for the body, until its handler returns (at most
+the stream, never truncating. The server takes its buffers from `conn_pool`, which it
+may share with HTTP/1.1: an input buffer for the connection's life, an output buffer
+while it has something to write (given back before a read that finds nothing to send),
+and one per request with a body, for the body, until its handler returns (at most
 `max_request_buffers` per connection, 4 by default; more are refused with REFUSED_STREAM
-and counted in `refused_no_buffer`), and one `resp_pool` buffer per response until its
-last DATA frame is written. A handler's `forward()`ed body is sent from the retained
+and counted in `refused_no_buffer`); the most one connection held is
+`server_stats::buffers_peak`. A buffer need not hold a frame: the input takes
+`connection::min_full_input` octets (64), the output `response_room` plus 64, and a frame
+longer than the input buffer is taken in pieces (`connection::receive`'s `in_full`);
+one too small closes the connection, counted in `no_buffer`. A dry pool is
+back-pressure, every wait paused by `accept_backoff` and counted in `buffer_waits`: a new
+connection waits for its pair, holding neither, until `idle_timeout` or the server stops,
+then closes (`no_buffer`); a request waits for its output buffer until `read_timeout`,
+then the connection closes (`no_buffer`), and for its body's until `read_timeout`, then
+the stream is refused with REFUSED_STREAM (`refused_no_buffer`). Nothing more is read
+from the connection while it waits. It takes one `resp_pool` buffer per response until
+its last DATA frame is written. A handler's `forward()`ed body is sent from the retained
 buffer and released after. Every read and write has a deadline (`read_timeout` while
 streams are open, `idle_timeout` otherwise, `write_timeout`), always armed (decision
 0093), except that a read has no deadline while an awaited handler runs (the peer is

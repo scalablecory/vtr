@@ -37,13 +37,22 @@
 // One coroutine per connection reads frames, calls handlers and writes; it reads only
 // when nothing can be written (decision 0048), each write under a deadline, and each read
 // too unless an awaited handler is running (its own deadlines bound it, as http's).
-// Memory: the connection storage (`Storage`, in the connection object), two buffers from
-// `conn_pool` (input and output, each at least max_frame_size + 9 octets), one from
-// `conn_pool` per request with a body (the body, up to limits.max_body), one from
-// `resp_pool` per response until it is sent, and an arena per request from the arena
-// source (`Arenas`, as http::connection's): the head (method, path, authority and fields,
-// copied out of the decoded list when the HEADERS arrive) and the trailers live there,
-// with what the handler allocates, until the stream ends unless the handler takes it.
+// Memory: the connection storage (`Storage`, in the connection object); from `conn_pool`,
+// which it may share with HTTP/1.1's connections, an input buffer for the connection's
+// life, an output buffer while it has something to write (given back before each read
+// that finds nothing to send, taken again after it), and one per request with a body (the
+// body, up to limits.max_body and the buffer's size); one from `resp_pool` per response
+// until it is sent; and an arena per request from the arena source (`Arenas`, as
+// http::connection's): the head (method, path, authority and fields, copied out of the
+// decoded list when the HEADERS arrive) and the trailers live there, with what the handler
+// allocates, until the stream ends unless the handler takes it. A conn_pool buffer needs
+// connection::min_full_input octets for input and response_room + 64 for output, not a
+// whole frame: a frame longer than the input buffer is taken in pieces (connection.hpp,
+// "Input"), and frames are written to fit the output buffer. A pool that runs dry is
+// back-pressure: the connection waits for a buffer (every accept_backoff, counted in
+// buffer_waits): for its first two up to idle_timeout, for its output again or a body's up
+// to read_timeout. Then it closes (no_buffer), or refuses the stream (refused_no_buffer,
+// REFUSED_STREAM: retryable).
 #pragma once
 
 #include <algorithm>
@@ -102,9 +111,10 @@ struct server_config {
 
 struct server_stats {
   std::uint64_t connections = 0, requests = 0, responses = 0,
-                no_buffer = 0, // connections closed for want of their two buffers
-      buffer_waits = 0,        // pauses of a connection waiting for its two buffers
-      refused_no_buffer = 0,   // streams refused: no request buffer, or max_request_buffers
+                no_buffer = 0, // connections closed for want of their input or output buffer
+      buffer_waits = 0,        // pauses of a connection waiting for a conn_pool buffer
+      refused_no_buffer = 0,   // streams refused: max_request_buffers, or no body buffer in time
+      buffers_peak = 0,        // the most conn_pool buffers one connection held at once
       too_large = 0,           // answered 431 (fields over the limits, or the arena full)
       no_arena = 0,            // answered 503: the arena source had no arena
       body_too_large = 0,      // answered 413
@@ -299,6 +309,17 @@ private:
   void response_done(stream_ctx& c) noexcept;
   void fill_output() noexcept;
   static bool needs_room(const event& ev) noexcept;
+  // Counts the conn_pool buffers held now into stats.buffers_peak (after each acquire).
+  void note_buffers() noexcept;
+  // The output buffer again after a read, waiting for one while the pool is dry (the
+  // header comment, "Memory"); false (counted in no_buffer) after read_timeout or `stop`.
+  vtr::task<bool> take_output(io::cancel_token stop);
+  // body_wanted_'s buffer, waiting while the pool is dry; past read_timeout or on `stop`
+  // its stream is refused (REFUSED_STREAM). False only when flushing the output failed.
+  vtr::task<bool> take_body_buffer(io::cancel_token stop);
+  // A wait for a buffer: counts it in buffer_waits and returns when to try again, after
+  // accept_backoff but not past `give_up`.
+  time::instant next_try(time::instant give_up) noexcept;
   vtr::task<bool> flush();
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
   vtr::task<void> finish(bool goaway);
@@ -314,7 +335,8 @@ private:
   held arenas_; // lends each request its arena
   Storage storage_{};
   connection* c_ = nullptr;
-  vtr::lease in_, out_;
+  vtr::lease in_, out_;           // out_ is empty while a read waits
+  std::uint32_t body_wanted_ = 0; // a request whose body found conn_pool dry (on_request)
   std::array<stream_ctx, Storage::max_streams> ctx_{};
   // The awaited kind's wake-up: the read to cancel when a handler ends, the loop to resume
   // when it waits for the last handlers, and whether one ended since the loop last looked.

@@ -193,7 +193,7 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions>::run_tls(
       bool served = false;
       if constexpr (!std::is_same_v<Versions, h1_only>) {
         if (sl.conn->alpn() == "h2") { // RFC 9113 3.2: HTTP/2 from the first octet
-          co_await self.versions_.serve(ts, t, rp, h, stop);
+          co_await self.versions_.serve(ts, t, cp, rp, h, stop);
           served = true;
         }
       }

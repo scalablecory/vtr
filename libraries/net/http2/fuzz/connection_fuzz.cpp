@@ -45,6 +45,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   connection c(cfg, st.view(), s);
 
   static std::byte in[(1 << 16) + 64];
+  // With bit 3 the input buffer holds `cap` octets and says when it is full, so frames
+  // longer than it come in pieces (receive's in_full); a full buffer must always progress.
+  const std::size_t cap = (data[0] & 8) ? connection::min_full_input + 32 * (data[0] >> 4) : 0;
   std::size_t have = 0;
   if (server) {
     std::memcpy(in, client_preface.data(), client_preface.size());
@@ -56,15 +59,20 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   bool first_out = true;
   std::uint32_t opened = 0;
   while (at < size || have) {
-    const std::size_t n = size - at < step ? size - at : step;
+    std::size_t n = size - at < step ? size - at : step;
+    if (cap != 0 && n > cap - have)
+      n = cap - have;
     std::memcpy(in + have, data + at, n);
     have += n;
     at += n;
     // Every event of what has arrived.
     for (;;) {
-      const receive_result r = c.receive({in, have});
+      const bool full = cap != 0 && have == cap;
+      const receive_result r = c.receive({in, have}, full);
       if (r.consumed > have)
         __builtin_trap();
+      if (full && r.consumed == 0 && r.ev.kind == event_kind::none && !c.failed())
+        __builtin_trap(); // a full buffer that makes no progress would stall the caller
       std::memmove(in, in + r.consumed, have - r.consumed);
       have -= r.consumed;
       const event& ev = r.ev;
@@ -126,7 +134,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         c.shutdown();
       have = 0; // the rest of the input is an incomplete frame
     }
-    if (c.failed() && at >= size)
+    if (c.failed() && (at >= size || cap != 0)) // a failed one takes no more: a full cap stays full
       break;
   }
   return 0;
