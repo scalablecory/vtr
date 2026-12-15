@@ -87,11 +87,21 @@ struct core_list {
 // The control's switch (run()'s on_owner_queues), read by the distributor.
 bool owner_queues = false;
 const net::flow_steering* owner_fs = nullptr;
+// What distribute() caught: receives from the NIC that threw (each ends it), and frames a
+// guest feed threw for (dropped).
+unsigned distributor_failures = 0, feed_drops = 0;
 task<void> distribute(sim::world& w, sim::packet_port& nic,
                       std::vector<std::unique_ptr<guest_core>>& g, buffer_pool& pool,
                       io::cancel_token t) {
   while (!t.requested()) {
-    auto c = co_await nic.receive(pool.try_acquire(), t);
+    // The ports' failures throw (sim::packet_port): a failed receive ends the distributor, as
+    // a code does; a feed that refuses or fails drops the frame.
+    io::completion<std::size_t> c{std::unexpected(io::error::canceled), {}};
+    try {
+      c = co_await nic.receive(pool.try_acquire(), t);
+    } catch (const vtr::failure&) {
+      ++distributor_failures;
+    }
     if (!c.status)
       co_return;
     auto k = static_cast<std::size_t>(w.random().below(g.size()));
@@ -99,7 +109,11 @@ task<void> distribute(sim::world& w, sim::packet_port& nic,
       const auto r = net::steer(*owner_fs, c.buffer.bytes());
       k = r.to == net::steer_to::owner ? r.core : k;
     }
-    (void)g[k]->feed.try_transmit(std::move(c.buffer));
+    try {
+      (void)g[k]->feed.try_transmit(std::move(c.buffer));
+    } catch (const vtr::failure&) {
+      ++feed_drops;
+    }
   }
 }
 
@@ -476,4 +490,29 @@ TEST_CASE("mq-http sim: an inbox kept full does not starve the core's other task
   for (int i = 0; i < 100 && ex.stats().live_tasks != 0; ++i)
     ex.run_ready(4);
   CHECK_EQ(ex.stats().live_tasks, 0u);
+}
+
+TEST_CASE("mq-http sim: a failed feed drops the frame, a failed NIC ends the distributor") {
+  net::testing::basic_sim_network<> n(11);
+  sim::packet_port nic(n.seg, guest_mac);
+  sim::packet_port sender(n.seg, {{0x02, 0, 0, 0, 0, 9}});
+  std::vector<std::unique_ptr<guest_core>> g;
+  g.push_back(std::make_unique<guest_core>(n.b));
+  fixed_buffer_pool<2048, 8> pool, out;
+  io::cancel_source stop;
+  distributor_failures = feed_drops = 0;
+  owner_queues = false;
+  n.ex.spawn(distribute(n.w, nic, g, pool, stop.token()));
+  g[0]->feed.fail();
+  lease frame = out.try_acquire();
+  auto bytes = frame.append(60);
+  for (std::size_t i = 0; i < bytes.size(); ++i) // to the guest's MAC, the rest zero
+    bytes[i] = std::byte{i < guest_mac.bytes.size() ? guest_mac.bytes[i] : std::uint8_t{0}};
+  REQUIRE(sender.try_transmit(std::move(frame)).has_value());
+  CHECK(n.run_until([] { return feed_drops == 1; }, time::seconds(1)));
+  CHECK_EQ(n.ex.stats().live_tasks, 1u); // a dropped frame does not end it
+  nic.fail();
+  CHECK(n.run_until([&] { return n.ex.stats().live_tasks == 0; }, time::seconds(1)));
+  CHECK_EQ(distributor_failures, 1u);
+  CHECK_EQ(pool.available(), 8u); // the leases came back: the frame's and the receive's
 }

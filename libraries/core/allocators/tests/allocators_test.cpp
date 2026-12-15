@@ -8,6 +8,24 @@
 
 using namespace vtr::alloc;
 
+namespace {
+// span_provider's shape, but a deallocate() that may throw: not a provider (decision 0096
+// item 15), so provider_contract refuses it at compile time.
+struct throwing_deallocate {
+  std::expected<std::span<std::byte>, alloc_error> allocate(std::size_t, std::size_t) noexcept {
+    return std::unexpected(alloc_error::out_of_memory);
+  }
+  void deallocate(std::span<std::byte>, std::size_t) {}
+  [[nodiscard]] std::size_t page_size() const noexcept { return 4096; }
+};
+} // namespace
+
+TEST_CASE("allocators: a provider whose deallocate may throw is not a memory_provider") {
+  // At run time, so a mutation of the concept is killed rather than failing the build.
+  CHECK(!memory_provider<throwing_deallocate>);
+  CHECK(memory_provider<span_provider>);
+}
+
 TEST_CASE("allocators: span provider passes the provider contract") {
   alignas(4096) static std::byte mem[64 * 1024];
   span_provider p(mem);

@@ -6,20 +6,17 @@
 //   typename F::device_type;  F::device_type& device();
 //   vtr::lease buffer();       // fresh, capacity >= 32 KiB, storage 4096-byte aligned
 //   bool run(vtr::task<void>); // drives the device's event source until the task ends
+//   std::size_t buffers_free(); // leases buffer() can still hand out
 // Optional:
 //   void lose_unflushed();     // power fails with every unflushed write lost, and returns
 //                              // (flush_durable checks durability only with it)
-// and, for a converted implementation (report.hpp's converted_fixture: its failures throw,
-// decision 0096):
-//   static constexpr bool throws_failures = true;
-//   std::size_t buffers_free(); // leases buffer() can still hand out
-// Optional for a converted one:
 //   void fail_device();         // every later request fails as the hardware's does (a
 //                               // medium error, a device that went away); the device
 //                               // stays failed, so failed_device_throws runs last
-// A refused request then throws invalid_argument with its lease back in the pool and the
-// device serving the next request (invalid_requests); a failed device throws io_failure
-// (failed_device_throws). A case that meets a throw it does not expect fails, naming it.
+// The device's failures throw (decision 0096): a refused request throws invalid_argument
+// with its lease back in the pool and the device serving the next request
+// (invalid_requests); a failed device throws io_failure (failed_device_throws). A case that
+// meets a throw it does not expect fails, naming it.
 // The device has at least 64 blocks, none of them read-only unless geometry() says so;
 // the suite overwrites blocks 0 to 31 and the last two.
 #pragma once
@@ -179,65 +176,39 @@ vtr::task<void> read_appends(F& f, report& r) {
   VTR_CONTRACT(r, is_block(c.buffer.bytes().subspan(bs, bs), 12, 4));
 }
 
-// The request is refused with invalid_argument and the lease comes back as it went in; a
-// converted device throws invalid_argument (invalid_argument) instead, the lease released
+// The request is refused: it throws invalid_argument (invalid_argument), the lease released
 // (invalid_requests checks the pool).
 template <class F>
 vtr::task<bool> read_refused(F& f, std::uint64_t lba, std::uint32_t count, vtr::lease l) {
-  if constexpr (converted_fixture<F>) {
-    thrown kind = thrown::none;
-    error code{};
-    try {
-      (void)co_await f.device().read_blocks(lba, count, std::move(l));
-    } catch (const vtr::failure& e) {
-      kind = kind_of(e);
-      code = e.code();
-    }
-    co_return kind == thrown::invalid_argument&& code == error::invalid_argument;
-  } else {
-    const std::byte* s = l.storage();
-    const std::uint32_t off = l.offset(), size = l.size();
-    auto c = co_await f.device().read_blocks(lba, count, std::move(l));
-    co_return !c.status && c.status.error() == error::invalid_argument && c.buffer.storage() == s &&
-        c.buffer.offset() == off && c.buffer.size() == size;
+  thrown kind = thrown::none;
+  error code{};
+  try {
+    (void)co_await f.device().read_blocks(lba, count, std::move(l));
+  } catch (const vtr::failure& e) {
+    kind = kind_of(e);
+    code = e.code();
   }
+  co_return kind == thrown::invalid_argument&& code == error::invalid_argument;
 }
 template <class F>
 vtr::task<bool> write_refused(F& f, std::uint64_t lba, vtr::lease l) {
-  if constexpr (converted_fixture<F>) {
-    thrown kind = thrown::none;
-    error code{};
-    try {
-      (void)co_await f.device().write_blocks(lba, std::move(l));
-    } catch (const vtr::failure& e) {
-      kind = kind_of(e);
-      code = e.code();
-    }
-    co_return kind == thrown::invalid_argument&& code == error::invalid_argument;
-  } else {
-    const std::byte* s = l.storage();
-    const std::uint32_t off = l.offset(), size = l.size();
-    auto c = co_await f.device().write_blocks(lba, std::move(l));
-    co_return !c.status && c.status.error() == error::invalid_argument && c.buffer.storage() == s &&
-        c.buffer.offset() == off && c.buffer.size() == size;
+  thrown kind = thrown::none;
+  error code{};
+  try {
+    (void)co_await f.device().write_blocks(lba, std::move(l));
+  } catch (const vtr::failure& e) {
+    kind = kind_of(e);
+    code = e.code();
   }
+  co_return kind == thrown::invalid_argument&& code == error::invalid_argument;
 }
 
-// The leases buffer() can still hand out, for a converted fixture (0 otherwise: unchecked).
-template <class F>
-std::size_t free_buffers(F& fixture) {
-  if constexpr (converted_fixture<F>)
-    return fixture.buffers_free();
-  else
-    return 0;
-}
-
-// Every malformed request is refused with invalid_argument, the lease back as it was (in
-// its pool, for a converted device), and the device serves the next request.
+// Every malformed request is refused with invalid_argument, the lease back in its pool, and
+// the device serves the next request.
 template <class F>
 vtr::task<void> invalid_requests(F& f, report& r) {
   auto& d = f.device();
-  const std::size_t free_before = free_buffers(f);
+  const std::size_t free_before = f.buffers_free();
   const block_geometry g = d.geometry();
   const std::uint32_t bs = g.block_size;
   const std::uint64_t n = g.block_count;
@@ -271,7 +242,7 @@ vtr::task<void> invalid_requests(F& f, report& r) {
     w.set_region(1, bs);
     VTR_CONTRACT(r, co_await write_refused(f, 0, std::move(w)));
   }
-  VTR_CONTRACT(r, free_buffers(f) == free_before);
+  VTR_CONTRACT(r, f.buffers_free() == free_before);
   // Nothing refused reached the device: block n - 1 still reads as written by write_read
   // when it ran first, and is at least readable.
   auto c = co_await d.read_blocks(n - 1, 1, f.buffer());
@@ -307,10 +278,10 @@ inline bool is_io_failure(const caught& seen) noexcept { return seen.kind == thr
 
 // A device that failed (the fixture's fail_device()) throws io_failure from a read and a
 // write, the code the device's (io_failure, timed_out, ...), with every lease back in its
-// pool. Runs for a converted fixture with fail_device(); the device stays failed.
+// pool. Runs for a fixture with fail_device(); the device stays failed.
 template <class F>
 vtr::task<void> failed_device_throws(F& fixture, report& results) {
-  if constexpr (converted_fixture<F> && requires { fixture.fail_device(); }) {
+  if constexpr (requires { fixture.fail_device(); }) {
     const std::size_t free_before = fixture.buffers_free();
     fixture.fail_device();
     const caught read = co_await read_failure(fixture, 3);

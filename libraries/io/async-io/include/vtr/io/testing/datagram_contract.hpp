@@ -6,14 +6,12 @@
 //                                                               // reach each other
 //   vtr::lease buffer();       // fresh, capacity >= 2048
 //   bool run(vtr::task<void>);
-// and, for a converted implementation (report.hpp's converted_fixture: its failures throw,
-// as concepts.hpp's datagram_socket says):
-//   static constexpr bool throws_failures = true;
 //   std::size_t buffers_free();                   // leases buffer() can still hand out
 //   socket_type bind_same(const socket_type& s);  // binds s's local endpoint again
-// The cases a converted socket alone runs check bind's state_conflict (address_in_use) and
-// the state_conflict (closed) of a closed socket's operations, with the lease back in its
-// pool. A fixture that can make the network report an ICMP error also gives
+// The socket's failures throw, as concepts.hpp's datagram_socket says (decision 0096): cases
+// check bind's state_conflict (address_in_use) and the state_conflict (closed) of a closed
+// socket's operations, with the lease back in its pool. A fixture that can make the network
+// report an ICMP error also gives
 //   vtr::task<std::pair<socket_type, socket_type>> refused_pair();
 // two sockets as open_pair's, where the first sent a datagram to a port nobody is bound to
 // and the network answered (or will answer) with a port unreachable (ICMP, or the
@@ -121,17 +119,14 @@ vtr::task<void> cancel_receive(F& f, report& r) {
 // socket still works.
 template <class F>
 vtr::task<void> bind_in_use(F& fixture, report& rep) {
-  if constexpr (converted_fixture<F>) {
-    auto [a, b] = co_await fixture.open_pair();
-    VTR_CONTRACT_THROWS(rep, fixture.bind_same(a), vtr::state_conflict, error::address_in_use);
-    auto out = fixture.buffer();
-    out.append(1);
-    auto sent = co_await b.send_to(std::move(out), a.local_endpoint());
-    VTR_CONTRACT(rep, sent.status.has_value());
-    auto got = co_await a.receive_from(fixture.buffer());
-    VTR_CONTRACT(rep, got.status && got.status->size == 1);
-  }
-  co_return;
+  auto [a, b] = co_await fixture.open_pair();
+  VTR_CONTRACT_THROWS(rep, fixture.bind_same(a), vtr::state_conflict, error::address_in_use);
+  auto out = fixture.buffer();
+  out.append(1);
+  auto sent = co_await b.send_to(std::move(out), a.local_endpoint());
+  VTR_CONTRACT(rep, sent.status.has_value());
+  auto got = co_await a.receive_from(fixture.buffer());
+  VTR_CONTRACT(rep, got.status && got.status->size == 1);
 }
 
 template <class F, class D>
@@ -149,24 +144,21 @@ vtr::task<void> close_now(D& socket) {
 // a receive and a send started after it throw the same.
 template <class F>
 vtr::task<void> closed_socket_throws(F& fixture, report& rep) {
-  if constexpr (converted_fixture<F>) {
-    static_assert(noexcept(std::declval<typename F::socket_type&>().close()));
-    auto [a, b] = co_await fixture.open_pair();
-    const std::size_t free_before = fixture.buffers_free();
-    co_await vtr::when_all(receive_expect_closed(fixture, b, rep), close_now(b));
-    if (!rep.ok())
-      co_return;
-    VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
-    co_await receive_expect_closed(fixture, b, rep);
-    if (!rep.ok())
-      co_return;
-    auto out = fixture.buffer();
-    out.append(1);
-    VTR_CONTRACT_THROWS(rep, co_await b.send_to(std::move(out), a.local_endpoint()),
-                        vtr::state_conflict, error::closed);
-    VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
-  }
-  co_return;
+  static_assert(noexcept(std::declval<typename F::socket_type&>().close()));
+  auto [a, b] = co_await fixture.open_pair();
+  const std::size_t free_before = fixture.buffers_free();
+  co_await vtr::when_all(receive_expect_closed(fixture, b, rep), close_now(b));
+  if (!rep.ok())
+    co_return;
+  VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
+  co_await receive_expect_closed(fixture, b, rep);
+  if (!rep.ok())
+    co_return;
+  auto out = fixture.buffer();
+  out.append(1);
+  VTR_CONTRACT_THROWS(rep, co_await b.send_to(std::move(out), a.local_endpoint()),
+                      vtr::state_conflict, error::closed);
+  VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
 }
 
 template <class F, class D>

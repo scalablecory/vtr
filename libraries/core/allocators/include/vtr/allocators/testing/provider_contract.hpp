@@ -1,5 +1,7 @@
 // Contract suite every memory provider must pass (hosted, native, simulated).
-// `make` returns a fresh provider with at least `min_capacity` bytes available.
+// `p` is a fresh provider with room for a page and a small allocation besides.
+// The memory_provider constraint checks at compile time that deallocate() is noexcept (the
+// concept's Errors); the cases check the values allocate() returns.
 #pragma once
 
 #include <cstdint>

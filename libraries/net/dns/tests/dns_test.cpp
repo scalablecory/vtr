@@ -788,7 +788,6 @@ namespace {
 // the socket and throws a failure to bind.
 struct native_source_fixture {
   using source_type = net::udp_socket_source;
-  static constexpr bool throws_failures = true;
   net::testing::sim_network n;
   fixed_buffer_pool<2048, 16> pool;
   source_type src{nullptr};
@@ -837,7 +836,6 @@ namespace {
 // source is converted (decision 0096): a refusal throws.
 struct native_stream_source_fixture {
   using source_type = net::tcp_stream_source;
-  static constexpr bool throws_failures = true;
   net::testing::sim_network n;
   fixed_buffer_pool<2048, 16> pool;
   source_type src{nullptr};

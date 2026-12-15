@@ -593,8 +593,6 @@ struct uart_pair {
     co_return std::pair{a.connect(), b.connect()};
   }
   lease buffer() { return pool.try_acquire(); }
-  // The stream contract's converted cases (decision 0096): failures throw, leases go back.
-  static constexpr bool throws_failures = true;
   std::size_t buffers_free() const noexcept { return pool.available(); }
   static bool fires(const arm::testing::pl011_model& m) {
     return (m.raw_status() & m.reg(0x038)) != 0;

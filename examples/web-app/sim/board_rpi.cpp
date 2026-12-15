@@ -69,7 +69,7 @@ bool app_host::step() {
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
   progress |= sdhc.poll(); // the image's SD interrupt
 #endif
-  progress |= pump_frames(fn.from_host, bridge_pool, port);
+  progress |= pump_frames(fn.from_host, bridge_pool, port, port_failed);
   progress |= c.link.poll();
   return progress;
 }
@@ -122,9 +122,13 @@ namespace {
 // Segment frames to the function (the other direction is step()).
 task<void> bridge_in(app_host& h, io::cancel_token stop) {
   while (!stop.requested()) {
-    auto r = co_await h.port.receive(h.bridge_pool.try_acquire(), stop);
-    if (!r.status)
-      co_return;
+    auto r = co_await receive_frame(h.port, h.bridge_pool.try_acquire(), stop, h.port_failed);
+    if (!r.status) {
+      if (ends_receive_loop(r.status.error()))
+        co_return;
+      (void)co_await io::pause_until(h.own_ex, h.own_ex.now() + port_retry, stop);
+      continue;
+    }
     ++h.bridged;
     const auto b = r.buffer.bytes();
     h.fn.to_host.emplace_back(b.begin(), b.end());

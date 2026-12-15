@@ -1,10 +1,7 @@
 // Result reporting for contract suites. Suites are coroutines; a failed check records the
-// expression and stops the case (co_return), so suites need no test framework.
-//
-// A fixture whose implementation is converted to decision 0096 (its failures throw)
-// declares `static constexpr bool throws_failures = true;`: the suites then expect the
-// thrown kinds and run the cases only such an implementation passes, and expect the values
-// otherwise. The flag goes when every implementation of a concept is converted.
+// expression and stops the case (co_return), so suites need no test framework. Every
+// implementation the suites run throws its failures (decision 0096): a case checks a
+// thrown kind with VTR_CONTRACT_THROWS.
 #pragma once
 
 #include <vtr/core/failure.hpp>
@@ -19,9 +16,9 @@ struct report {
   [[nodiscard]] bool ok() const noexcept { return expr == nullptr; }
 };
 
-// Runs one case; a vtr::failure that escapes it (a converted implementation throwing where
-// the case expected a value) fails the case instead of reaching the fixture's detached
-// task. The block and packet suites run each case through it.
+// Runs one case; a vtr::failure that escapes it (an implementation throwing where the case
+// expected a value) fails the case instead of reaching the fixture's detached task. The
+// block and packet suites run each case through it.
 template <class F>
 vtr::task<void> guarded(vtr::task<void> (*fn)(F&, report&), F& fixture, report& results) {
   bool threw = false;
@@ -33,10 +30,6 @@ vtr::task<void> guarded(vtr::task<void> (*fn)(F&, report&), F& fixture, report& 
   if (threw && results.ok())
     results.expr = "an operation threw a vtr::failure the case did not expect";
 }
-
-// Whether fixture `F`'s implementation throws its failures (decision 0096).
-template <class F>
-concept converted_fixture = requires { requires F::throws_failures; };
 
 #define VTR_CONTRACT(r, ...)                                                                       \
   do {                                                                                             \

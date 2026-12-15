@@ -101,6 +101,7 @@ struct app_host {
   std::optional<watch_type> watch;
   bool vouch_all = false;    // the GEM vouches for no checksum: unused
   std::uint64_t bridged = 0; // frames from the segment handed to the device
+  port_failures port_failed; // the bridge's sends and receives `port` threw for
 };
 
 // kernel.cpp's groups (but the platform's frame pool, which this host has not).

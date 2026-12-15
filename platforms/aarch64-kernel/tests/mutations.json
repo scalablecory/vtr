@@ -1,0 +1,5 @@
+[
+ {"file": "platforms/aarch64-kernel/demo/catching.hpp", "from": "    device_threw = {kind, failed.code()};", "to": "    (void)kind;", "test": "kernel_gem_zcu102_qemu", "preset": "qemu-aarch64-kernel", "why": "a demo records what its device threw, so the image fails on it"},
+ {"file": "platforms/aarch64-kernel/demo/catching.hpp", "from": "    device_threw = {kind, failed.code()};", "to": "    (void)kind;", "test": "kernel_xhci_net_virt_qemu", "preset": "qemu-aarch64-kernel", "why": "the ECM catches (a refused frame, a refused receive) are recorded and checked"},
+ {"file": "platforms/aarch64-kernel/demo/gem_demo.cpp", "from": "  nic.shutdown();", "to": "", "test": "kernel_gem_zcu102_qemu", "preset": "qemu-aarch64-kernel", "why": "the receive after shutdown() is caught as state_conflict (closed)"}
+]

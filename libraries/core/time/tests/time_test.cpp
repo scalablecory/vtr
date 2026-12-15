@@ -134,11 +134,16 @@ struct counting_clock {
 struct not_a_clock {
   std::int64_t now() { return 0; }
 };
+// Right type, but a read that may throw: not a clock (decision 0096 item 15).
+struct throwing_clock {
+  instant now() { return {}; }
+};
 } // namespace
 
 TEST_CASE("time: clock_ref reads the clock it refers to, once per call") {
   static_assert(clock<counting_clock>);
   static_assert(!clock<not_a_clock>);
+  CHECK(!clock<throwing_clock>); // at run time, so a mutation of the concept is killed
   counting_clock c;
   clock_ref r(c);
   c.t = 7;

@@ -235,7 +235,6 @@ struct datagram6_fixture {
     auto& st = s.address == n.hosts[0]->net.ipv6_link_local() ? n.hosts[0]->net : n.hosts[1]->net;
     return {st.udp6_bind(s.s.local_endpoint().port()), s.address};
   }
-  static constexpr bool throws_failures = true;
   std::size_t buffers_free() const noexcept { return pool.available(); }
   lease buffer() { return pool.try_acquire(); }
   bool run(task<void> t) { return n.run(std::move(t)); }

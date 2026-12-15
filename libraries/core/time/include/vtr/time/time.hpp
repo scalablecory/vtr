@@ -77,11 +77,15 @@ struct instant {
   static constexpr instant min() noexcept { return {std::numeric_limits<std::int64_t>::min()}; }
 };
 
-// A monotonic clock. Implementations: Linux CLOCK_MONOTONIC (uring), TSC on the native
-// platform, the simulation's virtual clock.
+// A monotonic clock. Implementations: Linux CLOCK_MONOTONIC (uring), the TSC (x86-64), the
+// Arm generic timer (AArch64), the machine timer (RV32) and the board timer (Cortex-M), the
+// simulation's virtual clock; each runs io::testing::clock_contract (async-io).
+// Errors (decision 0096 item 4): none. Reading a clock has no failure, so now() is
+// noexcept, which this concept requires (item 15: a clock is read from interrupt handlers,
+// completion and timer callbacks).
 template <class C>
 concept clock = requires(C& c) {
-  { c.now() } -> std::same_as<instant>;
+  { c.now() } noexcept -> std::same_as<instant>;
 };
 
 // Type-erased reference to a clock, for code that must not be templated on the clock

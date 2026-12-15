@@ -24,7 +24,6 @@ constexpr std::uint32_t buf_size = 32768, buf_count = 16;
 
 struct fixture {
   using device_type = driver;
-  static constexpr bool throws_failures = true;
   explicit fixture(sim_blk_device::options o = {}, virtio::blk_config c = {}) : dev(o) {
     auto r = drv.init(dev, dma, dma_memory, c);
     ok = r.has_value();

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- The GEM, USB and xHCI demos catch what their packet device throws (decision 0096,
+  `demo/catching.hpp`): the kind and code are printed and the image fails. Their QEMU
+  tests check a refused frame and a refused receive (and on the GEM, a receive after
+  `shutdown()`) are caught.
 - PCI Express (phase 13f, decision 0090): `board::find_pci_host` and `src/pci.cpp`
   (`pci_host`, `pci_config` with the ECAM mapped on first use, `pci_bridge`,
   `pci_resources`, `pci_bind_intx`, `pci_dma`); `boot_info` loses its ECAM fields.

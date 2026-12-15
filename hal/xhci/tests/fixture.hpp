@@ -203,9 +203,9 @@ task<void> start_ecm(F& f, usb::device& d, E& e, io::result<void>& out) {
 // The ECM model on a port, enumerated and started, for the packet contract.
 struct ecm_fixture : fixture {
   explicit ecm_fixture(usb::speed spd = usb::speed::super, sim_xhci::options mo = {})
-      : fixture(mo), fn(ecm_at(spd)), e(drv, ex) {
+      : fixture(mo), fn(ecm_at(spd)), e(drv, ex),
+        port(spd == usb::speed::super ? usb3_port : usb2_port) {
     make_speed(fn, spd);
-    const unsigned port = spd == usb::speed::super ? usb3_port : usb2_port;
     dev.attach(port, &fn);
     REQUIRE(ok);
     if (enumerate_on(*this, port, 1, d)) {
@@ -216,10 +216,16 @@ struct ecm_fixture : fixture {
   ecm_model fn;
   usb::device d;
   ecm e;
+  unsigned port; // the root port the function is plugged into
   bool up = false;
 
   using device_type = ecm;
+  // ECM's frame limit is wMaxSegmentSize, tag or not.
+  static constexpr bool refuses_vlan_tag = true;
   ecm& device() { return e; }
+  std::size_t buffers_free() const noexcept { return pool.available(); }
+  // The function is unplugged from its root port: its transfers fail from now on.
+  void fail_device() { dev.detach(port); }
   task<void> inject(std::span<const std::byte> frame) {
     fn.to_host.emplace_back(frame.begin(), frame.end());
     co_return;

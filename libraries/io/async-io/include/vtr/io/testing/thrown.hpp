@@ -42,6 +42,31 @@ inline thrown kind_of(const vtr::failure& caught) noexcept {
   return thrown::out_of_space;
 }
 
+// The kind's name, as its class is spelled ("io_failure"), for a demo or test to print.
+constexpr const char* name_of(thrown kind) noexcept {
+  switch (kind) {
+  case thrown::none:
+    return "none";
+  case thrown::io_failure:
+    return "io_failure";
+  case thrown::connection_failure:
+    return "connection_failure";
+  case thrown::protocol_failure:
+    return "protocol_failure";
+  case thrown::malformed_data:
+    return "malformed_data";
+  case thrown::authentication_failure:
+    return "authentication_failure";
+  case thrown::state_conflict:
+    return "state_conflict";
+  case thrown::invalid_argument:
+    return "invalid_argument";
+  case thrown::out_of_space:
+    return "out_of_space";
+  }
+  return "unknown";
+}
+
 // What an operation threw: its kind and code, kind `none` if it returned.
 struct caught {
   thrown kind = thrown::none;

@@ -1,0 +1,4 @@
+[
+ {"file": "tests/interoperability/tcp_differential.cpp", "from": "      ++dropped_;", "to": "", "test": "tcp_differential_netns", "why": "a frame the native port throws for is a dropped frame the observation names"},
+ {"file": "tests/interoperability/tcp_differential.cpp", "from": "      *failed = {io::testing::kind_of(e), e.code()};", "to": "      (void)e, (void)failed;", "test": "tcp_differential_netns", "why": "a capture that ends on a thrown failure records its kind and code, so the comparison fails naming it"}
+]

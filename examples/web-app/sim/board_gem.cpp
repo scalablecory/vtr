@@ -67,7 +67,7 @@ bool app_host::step() {
     progress = true;
   }
   progress |= nic.poll();
-  progress |= pump_frames(dev.sent, bridge_pool, port);
+  progress |= pump_frames(dev.sent, bridge_pool, port, port_failed);
   progress |= watch->poll();
   return progress;
 }
@@ -103,9 +103,13 @@ namespace {
 // Segment frames to the GEM's model (the other direction is step()).
 task<void> bridge_in(app_host& h, io::cancel_token stop) {
   while (!stop.requested()) {
-    auto c = co_await h.port.receive(h.bridge_pool.try_acquire(), stop);
-    if (!c.status)
-      co_return;
+    auto c = co_await receive_frame(h.port, h.bridge_pool.try_acquire(), stop, h.port_failed);
+    if (!c.status) {
+      if (ends_receive_loop(c.status.error()))
+        co_return;
+      (void)co_await io::pause_until(h.own_ex, h.own_ex.now() + port_retry, stop);
+      continue;
+    }
     ++h.bridged;
     (void)h.dev.deliver(c.buffer.bytes());
   }

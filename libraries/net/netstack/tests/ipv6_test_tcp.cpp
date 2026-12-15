@@ -54,8 +54,6 @@ struct stream6_fixture {
     return l;
   }
   bool run(task<void> t) { return n.run(std::move(t)); }
-  // The stream contract's converted cases (decision 0096): failures throw, leases go back.
-  static constexpr bool throws_failures = true;
   std::size_t buffers_free() const noexcept { return pool.available(); }
 };
 

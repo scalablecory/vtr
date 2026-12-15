@@ -485,7 +485,6 @@ namespace {
 // `dev.err`; fail_device() sets it to `fault`. Every request completes inline.
 struct failing_block_fixture {
   using device_type = testing::failing_block_device;
-  static constexpr bool throws_failures = true;
   testing::failing_block_device dev;
   vtr::fixed_buffer_pool<1024, 4> pool;
   error fault = error::io_failure;

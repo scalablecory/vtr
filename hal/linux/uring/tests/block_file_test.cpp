@@ -71,7 +71,6 @@ opened open_file(uring::ring& r, const char* path, const uring::block_options& o
 
 struct file_fixture {
   using device_type = uring::block_file;
-  static constexpr bool throws_failures = true;
   explicit file_fixture(uring::block_options o = {}, std::size_t bytes = 256 * 4096) : file(bytes) {
     VTR_ASSERT(r.init().has_value());
     auto f = open_file(r, file.path.c_str(), o);

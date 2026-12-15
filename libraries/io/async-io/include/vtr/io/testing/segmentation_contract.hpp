@@ -172,23 +172,17 @@ inline bool check_piece(const std::byte* f, const shape& s, const std::byte* got
 }
 
 // Hands `frame` to try_transmit_segmented: true if the device refused it with
-// invalid_argument (thrown by a converted device, decision 0096 R10; the code returned by
-// one not yet converted), else false with what it returned in `out`. Any other failure a
-// converted device throws passes through.
+// invalid_argument (thrown, decision 0096 R10), else false with what it returned in `out`.
+// Any other failure the device throws passes through.
 template <class F>
 bool refuses(F& fixture, vtr::lease frame, std::uint32_t segment, outcome<void>& out) {
-  if constexpr (converted_fixture<F>) {
-    bool refused = false;
-    try {
-      out = fixture.device().try_transmit_segmented(std::move(frame), segment);
-    } catch (const vtr::invalid_argument& e) {
-      refused = e.code() == error::invalid_argument;
-    }
-    return refused;
-  } else {
+  bool refused = false;
+  try {
     out = fixture.device().try_transmit_segmented(std::move(frame), segment);
-    return !out && out.error() == error::invalid_argument;
+  } catch (const vtr::invalid_argument& e) {
+    refused = e.code() == error::invalid_argument;
   }
+  return refused;
 }
 
 // Sends one frame of shape `s` and checks every piece that reaches the link.

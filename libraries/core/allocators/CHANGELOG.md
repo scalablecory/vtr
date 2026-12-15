@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking (decision 0096 item 15): `memory_provider` requires `deallocate` to be
+  `noexcept`, and its comment gives the provider's errors (moved from async-io's
+  `timer.hpp`): nothing throws; `out_of_memory` is exhaustion, a value. The provider
+  contract's header comment says what its constraint checks.
 - Typed arena allocation and rewinding (decision 0100): `arena_operations` gives every
   arena handle `make<T>`, `make_array<T>` and `copy(string_view)`, for trivially
   destructible types only; `arena_ref` and `owned_arena` mark and rewind (`arena_mark`),

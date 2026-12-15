@@ -88,7 +88,6 @@ struct fixture {
   sdhci::init_error err{};
 
   using device_type = card_t;
-  static constexpr bool throws_failures = true;
   card_t& device() { return card; }
   lease buffer() { return buffers.pool.try_acquire(); }
   std::size_t buffers_free() { return buffers.pool.available(); }

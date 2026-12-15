@@ -126,5 +126,13 @@
   "test": "allocators_arena_test",
   "filter": "test_arenas counts loans",
   "why": "an allocation from a returned arena goes uncounted"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "{ p.deallocate(s, a) } noexcept -> std::same_as<void>;",
+  "to": "{ p.deallocate(s, a) } -> std::same_as<void>;",
+  "test": "allocators_test",
+  "filter": "a provider whose deallocate may throw",
+  "why": "a provider's deallocate must be noexcept (decision 0096 item 15)"
  }
 ]
