@@ -28,7 +28,7 @@ if(TARGET charconv_example AND VTR_BUILD_TESTS)
 endif()
 # The doubles against exact rational arithmetic (tools/reference/exact_double.py), not
 # glibc or libstdc++: tests/exact_oracle.py feeds the probe its cases and checks each.
-vtr_example(NAME charconv_exact_probe SOURCES tests/exact_oracle_probe.cpp DEPS charconv)
+vtr_example(NAME charconv_exact_probe SOURCES tests/charconv_exact_probe.cpp DEPS charconv)
 if(TARGET charconv_exact_probe AND VTR_BUILD_TESTS)
   add_test(NAME charconv_exact_oracle COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/exact_oracle.py $<TARGET_FILE:charconv_exact_probe>)

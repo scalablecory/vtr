@@ -6,7 +6,7 @@ random texts and the overflow edge; format_double's round trip and shortness (as
 significant digits as Python's repr, dtoa's shortest, and as near); format_fixed's
 digits, ties to even.
 
-    exact_oracle.py PROBE   (PROBE: exact_oracle_probe.cpp built against charconv)
+    exact_oracle.py PROBE   (PROBE: charconv_exact_probe.cpp built against charconv)
 
 Prints a count line per conversion and exits 1 on any mismatch. The ctest test
 `charconv_exact_oracle` runs it.

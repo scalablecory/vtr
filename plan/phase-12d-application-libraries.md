@@ -85,10 +85,8 @@ are the first application that uses phase 12's storage.
           division and soft-float doubles on `qemu-riscv32` and `qemu-cortex-m`): a QEMU
           run of fixed cases. Done 2026-12-15: `charconv_values_qemu`
           (`tests/freestanding/charconv_values.cpp`, cases from exact rationals at build
-          time), passing on qemu-riscv32 and qemu-cortex-m; three mutation entries run on
-          those presets.
-      - [ ] Not yet run on kvm-x86_64, qemu-aarch64 and qemu-aarch64-kernel, where it is
-            also registered (hardware doubles there).
+          time), passing on the five no-OS presets; three mutation entries run on
+          qemu-riscv32 and qemu-cortex-m.
     - [x] CCV-6: the fuzz target's oracle (`double_grammar`, `integer_grammar`, the
           expectations) is in `fuzz/charconv_fuzz.cpp`, not in a `fuzz/` header a test
           unit-tests. Done 2026-12-15: `fuzz/charconv_fuzz_grammar.hpp`,

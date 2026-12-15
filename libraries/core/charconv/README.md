@@ -60,7 +60,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md` (its number
 - `src/format_fixed.cpp`: writing a double to a number of fraction digits.
 - `fuzz/charconv_fuzz_grammar.hpp`: the fuzz target's oracle (the double and integer
   grammars, a refusal's error), unit-tested by `charconv_fuzz_check_test`.
-- `tests/exact_oracle.py`, `tests/exact_oracle_probe.cpp`: the doubles against exact
+- `tests/exact_oracle.py`, `tests/charconv_exact_probe.cpp`: the doubles against exact
   rationals (`tools/reference/exact_double.py`), the `charconv_exact_oracle` test.
 - `tests/short_midpoints.py`, `tests/upper_delta_search.py`, `tests/worst_texts.py`:
   searches behind test cases and a surviving mutant (each says which).
@@ -137,7 +137,7 @@ boundary.
   (midpoints at every binary exponent, cut and one unit off, to 900 digits), 36,284
   doubles written (read back, as short and as near as dtoa's), 20,942 fixed writes.
 - `charconv_values_qemu` (every no-OS preset; `tests/freestanding/charconv_values.cpp`
-  at the root): 146 reads, 177 writes and 144 fixed
+  at the root): 145 reads, 176 writes and 146 fixed
   writes on the image's soft float and libgcc division, answers from exact rationals.
 - `charconv_test` (18 cases) and `charconv_format_test` (10): integer limits and
   grammar, ties, interval ends on short decimals, 200,000 random doubles; cross-checked
