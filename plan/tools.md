@@ -924,6 +924,13 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the charconv callers self-review (2026-12-15):
+      - `mutate.py --since`: a header every oracle includes (charconv's `integer.hpp`)
+        reselected about 4.5 hours of entries; narrow the selection to entries whose
+        mutated file or test changed, the header only when the mutant is in it;
+      - `mutate.py --batch`: several specs' entries run in one build per preset;
+      - `footprint.py diff`: a cached base build per preset and target, reused until
+        main moves.
 - [ ] From the 12g (a) JSON self-review (2026-12-15):
       - `check.py lint --since REV`: every file the branch touched, not only the
         working tree's changes;
