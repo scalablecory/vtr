@@ -833,3 +833,9 @@ spaces). Ticked items stay as the record.
       - the owner's call: a hook warning on a shell redirect into the scratchpad's root;
       - code, later: the gate code out of `tools/check.py` into its own module the next
         time it changes.
+- [ ] From the 12g event-log wiring self-review (2026-12-15):
+      - `footprint.py diff --symbols --nonzero`, and a `--mutant` mode, so a zero-cost
+        claim (delete the call, rebuild, compare) repeats with one command;
+      - `check.py test` prints every failed `CHECK_EQ`'s values in its summary;
+      - code: a note on `sim_network::run_until` that it does not advance time to its
+        limit when no event is due, or a `run_for` helper.

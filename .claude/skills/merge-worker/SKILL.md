@@ -34,6 +34,7 @@ between workers instead of only at reviews.
   A fallback requirement says the outcome it rules out ("a defined outcome, never
   recursion"), not one that may not exist. A brief asking for `ci.sh build-test` on both
   linux-gcc and linux-clang budgets about 45 minutes of the machine.
+  A brief that asks for a log or status line names the getter whose value fills it.
   An example path in a brief is marked as a guess when a record names the real one
   (the font brief's path contradicted 0108's). A brief for visual work asks for a
   zoomed preview (scale 4, chosen text) beside the overview. A proposal's text fixes go
