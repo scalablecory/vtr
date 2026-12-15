@@ -4,6 +4,7 @@
     tools/mutate.py FILE --from OLD --to NEW TEST [FILTER] [-p PRESET]
     tools/mutate.py FILE --from OLD --to NEW --cmd 'COMMAND' [--timeout S]
     tools/mutate.py --spec MUTATIONS.json [--since REV] [--only N,..] [--match RX] [-p P]
+    tools/mutate.py --since REV [--quiet]      what REV's changes may affect, in every spec
     tools/mutate.py --spec A.json,B.json,...   several specs, one baseline and one summary
                                                (each line `SPEC#N`; --only takes one spec)
     tools/mutate.py ... [--no-compile] [--no-baseline] [--at REV] [--quiet]
@@ -47,8 +48,14 @@ lines: the entries per oracle (`cmd`, or the test's preset), and how many tests 
 filters were checked, and how many not (a preset it cannot read; a filter after a test
 problem, or on a test whose sources hold no TEST_CASE name).
 
-Selection, for --spec: `--since REV` runs only the entries that are not in the spec's
-copy at REV (all of them when the spec did not exist then); `--only N[,N...]` the
+Selection, for --spec: `--since REV` runs the entries whose verdict may differ from the
+one they had at REV: those not in the spec's copy at REV (all of them when the spec did
+not exist then), and those whose "file", or whose oracle's inputs, changed since the
+merge base of REV and HEAD (uncommitted and untracked files count). A "cmd" oracle's
+inputs are the files its words name (globs expanded); a "test"'s are its executable's
+sources (tools/cmake_tests.py) and the non-source files beside them, or for a test it
+cannot map, the tests/ directory of the entry's component. `--since REV` with no --spec
+selects so from every tracked spec (after a merge: `--since HEAD^1`). `--only N[,N...]` the
 entries at those indices (0-based, as `[STALE] SPEC#N` and each line's `#N` count);
 `--match REGEX` those whose file, why, test, filter, cmd or from REGEX finds. They
 combine. A selection first checks the whole spec as `--check-spec` does: its problems are
@@ -84,12 +91,15 @@ messages may quote them (a test of this tool). `--quiet` (`-q`) leaves out the
 starts with `-` is given as `--from=-x`.
 
 The original of a file being mutated is kept in build/mutate/ until it is restored;
-`--restore` puts back any left by a killed process. This replaces editing the source by
+`--restore` puts back any left by a killed process. A run that writes files (a mutant, a
+restore) holds build/mutate/lock (a flock; the file holds its PID): a second run in the
+same tree is refused, naming that PID, so it never restores a live run's mutant as a
+leftover. The kernel drops a dead run's lock, and the next run takes it over. This replaces editing the source by
 hand, running the test and editing it back (review 2026-12-09: about 60 such rounds in one
 session, and one leftover diff).
 
 The code is the package in tools/mutate/: `apply` (writing a mutant and restoring the
-file), `oracle` (running the oracle, the baseline and the verdicts), `compile` (the
+file, the lock), `since` (`--since`'s selection), `oracle` (running the oracle, the baseline and the verdicts), `compile` (the
 compile pre-pass), `spec` (checking, selecting, appending and merging specs) and `cli`
 (this command line). This file is the entry point every document and spec names.
 """

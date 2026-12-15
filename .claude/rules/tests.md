@@ -60,7 +60,8 @@ break code by editing, running and editing back.
 
 A spec must still apply after the code moves: a change that moves or rewrites a line an
 entry's `from` names updates the entry in the same commit, and reruns it (`--spec F
---since main` runs only the changed entries). Checked: `ci.sh deps` runs
+--since main` runs the entries added since main and those whose file or oracle changed;
+`--since main` alone does that over every spec in the tree). Checked: `ci.sh deps` runs
 `tools/mutate.py --check-spec` (and `check.py lint` on the specs a change touches),
 which fails when an entry's `from` no longer occurs
 exactly once, its `test` is not a ctest name of its preset, or its `filter` is in no
@@ -76,7 +77,8 @@ unmodified tree and refuses to go on if one fails: a failing oracle would count 
 mutant as killed. `--spec F --check --compile` does only the compile pass, no test run;
 `--only N` or `--match REGEX` reruns the entries you fixed. `--quiet` prints
 only the lines that are not `[killed]`, and the summary: use it for a run whose output
-an agent reads.
+an agent reads. One run at a time per tree: a second refuses and names the running one's
+PID.
 
 A tool's own mutation spec runs its tests under that tool (`tools/mutate.py`'s spec runs
 `mutate.py` inside `mutate.py`): keep its environment and its verdict markers out of the

@@ -54,9 +54,10 @@ after it) is the `merge-worker` skill.
   linux-clang, linux-asan and linux-tsan compile with clang-20 under -Werror, and catch
   what gcc does not.
 - `gate` and `lint --fix` rewrite files: don't run them, or edit any source, while
-  `mutate.py` or a build, test or gate of the same tree is running. Never run two
-  `mutate.py` at once in one tree: the second restores the first's live mutant as a
-  leftover and the first crashes. A test's expected output is written from the
+  `mutate.py` or a build, test or gate of the same tree is running. One `mutate.py` at
+  a time in one tree: a second refuses to start and names the running one's PID (a lock
+  in `build/mutate/`); wait for that run's completion notice, don't retry in a loop. A
+  test's expected output is written from the
   formatter's code, not from memory.
 - On a QEMU item, boot a small probe image on every architecture first, before writing
   the feature: harness and firmware problems show in the first hour, not the last.
@@ -148,9 +149,11 @@ after it) is the `merge-worker` skill.
   open for over an hour). When a turn ends while a job runs, say which job and that the
   report is still to come; never end on the job's output alone (2026-12-13: a worker
   ended on "waiting" and the lead had to ask for its report).
-- After a code edit, rerun a spec with `--since` (it selects the entries added to the
-  spec since REV, not old entries on the file you edited: rerun those with `--match`);
-  the whole spec only when its oracle (the tests it runs) changed. A tool that writes
+- After a code edit, rerun a spec with `--spec F --since main`: it selects the entries
+  added since then and the old ones whose file or oracle (the test's sources, a `cmd`'s
+  files) changed, so a refactor that turns an old entry survivor shows. `--since main`
+  without `--spec` does that over every spec in the tree (after merging main: what your
+  changes may have broken in other components' specs). A tool that writes
   plan files is tested on fixture trees, never by writing the checkout's plan. A commit message that names
   paths or holds backticks goes through `git commit -F FILE`.
 - Pass `--quiet` to a `mutate.py --spec` run whose output you read (only what was not
