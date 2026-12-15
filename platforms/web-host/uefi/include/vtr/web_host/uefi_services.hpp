@@ -21,7 +21,9 @@
 //   void address_changed() noexcept, void link_changed(bool up) noexcept   the host's hooks
 //   static constexpr bool reports_ready = true   it prints the ready line, not the host
 // and the HTTPS part `serve(plain_listener, handler, cfg, stats, stop)`, which serves the
-// handler on port 80 and on its own port in place of http::serve.
+// handler on port 80 and on its own port in place of http::serve. With web::event_log
+// (<vtr/web_host/host_log.hpp>) the handler served is the application's wrapped in
+// web_host::logged_handler over that part's events; without it, the application's own.
 #pragma once
 
 #include <cstdint>
@@ -30,6 +32,7 @@
 #include <utility>
 #include <vtr/web_host/application.hpp>
 #include <vtr/web_host/options.hpp>
+#include <vtr/web_host/request_log.hpp>
 #include <vtr/web_host/uefi.hpp>
 
 namespace vtr::web {
@@ -67,6 +70,17 @@ template <class Option, class Context>
 class option_part;
 
 namespace detail {
+// The events type of the event-log part for `Option` over `Context` (void: no event log).
+template <class Option, class Context>
+struct events_of {
+  using type = typename option_part<Option, Context>::events_type;
+};
+// No event log: no events.
+template <class Context>
+struct events_of<void, Context> {
+  using type = void;
+};
+
 template <class App>
 struct frames_of {
   using type = alloc::default_pool;
@@ -99,6 +113,9 @@ public:
   static constexpr net::stack_limits stack_limits =
       web_host::with_needs(default_limits, web_host::needs_of<Options...>);
   static constexpr bool reports_ready = (detail::ready_reporter<part_type<Options>> || ...);
+  using log_option = web_host::event_log_of<Options...>;
+  using events_type = typename detail::events_of<log_option, context_type>::type;
+  using handler_type = std::remove_reference_t<decltype(std::declval<App&>().handler())>;
 
   // `running` lives as the image, and so do `options` (run never returns once serving).
   template <class... State>
@@ -106,7 +123,8 @@ public:
                   State&&... state)
       : machine_(&running), listener_(listen_or_panic(running.stack, 80)),
         parts_(context_of<Options>(running, options)...),
-        app_(running, *this, std::forward<State>(state)...), cfg_(config_of(app_)) {
+        app_(running, *this, std::forward<State>(state)...), cfg_(config_of(app_)),
+        served_(app_.handler(), events()) {
     (void)options; // unused when there is no option
   }
   option_services(const option_services&) = delete;
@@ -152,6 +170,13 @@ private:
                           std::tuple<const Options&...> options) noexcept {
     return context_type{running, frames(), options};
   }
+  // The event log's events, or null without one.
+  events_type* events() noexcept {
+    if constexpr (std::is_void_v<log_option>)
+      return nullptr;
+    else
+      return &std::get<part_type<log_option>>(parts_).events();
+  }
   static http::server_config config_of(const App& app) noexcept {
     if constexpr (requires { app.server_config(); })
       return app.server_config();
@@ -180,11 +205,10 @@ private:
   }
   vtr::task<void> serve(io::cancel_token stop) {
     if constexpr (secure)
-      return std::get<part_type<https>>(parts_).serve(listener_, app_.handler(), cfg_, stats_,
-                                                      stop);
+      return std::get<part_type<https>>(parts_).serve(listener_, served_.get(), cfg_, stats_, stop);
     else
       return http::serve(listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
-                         app_.handler(), cfg_, stats_, web_host::max_connections, stop, frames());
+                         served_.get(), cfg_, stats_, web_host::max_connections, stop, frames());
   }
 
   nic_machine<Nic>* machine_;
@@ -194,6 +218,8 @@ private:
   std::tuple<part_type<Options>...> parts_; // before the application, which reads them
   App app_;
   http::server_config cfg_;
+  // The application's handler, or with web::event_log that handler with each request logged.
+  web_host::served_handler<handler_type, events_type> served_;
 };
 
 } // namespace vtr::web::uefi_host

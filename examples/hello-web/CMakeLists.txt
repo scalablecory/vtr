@@ -3,7 +3,9 @@
 include(${VTR_ROOT}/cmake/vtr-app.cmake)
 # TRACES: hello.cpp passes web::error_page, which shows the trace of every throw (the
 # capture linked on every host) and names its functions (exported symbols on Linux).
-vtr_app(NAME hello_web SOURCES hello.cpp TRACES)
+# EVENT_LOG and DISPLAY: hello.cpp passes web::event_log (decision 0108 item 25): the log's
+# components, and on UEFI the display's entry, so the log shows on the screen too.
+vtr_app(NAME hello_web SOURCES hello.cpp TRACES EVENT_LOG DISPLAY)
 
 if(TARGET hello_web_sim)
   # The twin: hello.cpp on the simulated host, with DNS, an upstream and link faults.
@@ -18,8 +20,10 @@ endif()
 
 # hello.cpp's table on HTTP and HTTPS (https/hello_https.cpp: a web::https argument to
 # run, decision 0103), on every host as hello_web is, with the web-app's TEST credentials.
+# EVENT_LOG for hello.cpp's include of <vtr/web/log.hpp>: this file's run passes no
+# web::event_log, so it links none of the log (hello_web_https_footprint).
 vtr_app(NAME hello_web_https SOURCES https/hello_https.cpp DEPS tls tls-stream crypto x509 random
-  telemetry)
+  telemetry EVENT_LOG)
 if(TARGET hello_web_https_sim)
   # The twin: both schemes from one router, the chain verified by the client, link faults.
   vtr_test(NAME hello_web_https_twin SOURCES sim/https_twin_test.cpp LABELS "sim"
@@ -31,7 +35,7 @@ endif()
 
 # hello.cpp's table found as vtr.local (mdns/hello_mdns.cpp: a web::mdns argument to run,
 # decision 0104), on the UEFI host and in the twin (the Linux host has no mDNS part yet).
-vtr_app(NAME hello_web_mdns SOURCES mdns/hello_mdns.cpp DEPS mdns HOSTS sim uefi)
+vtr_app(NAME hello_web_mdns SOURCES mdns/hello_mdns.cpp DEPS mdns HOSTS sim uefi EVENT_LOG)
 if(TARGET hello_web_mdns_sim)
   # The twin: vtr.local resolved by a legacy unicast query, then the greeting; link faults.
   vtr_test(NAME hello_web_mdns_twin SOURCES sim/mdns_twin_test.cpp LABELS "sim"
@@ -49,6 +53,8 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
       set(tls_args "")
       if(app STREQUAL "hello_web_https")
         set(tls_args --https ${VTR_ROOT}/examples/web-app/tests/test_ca.pem)
+      else()
+        set(tls_args --event-log) # hello.cpp passes web::event_log: stderr's log checked
       endif()
       add_test(NAME ${app}_linux COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_linux_test.py $<TARGET_FILE:${app}> ${tls_args})
@@ -67,6 +73,15 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
   set(hello_no_mdns --forbid "vtr::mdns::" --forbid "native_mdns")
   set(hello_no_test_services --forbid "serve_bulk" --forbid "bulk_session"
     --forbid "native_test_services" --forbid "tso_pool")
+  # web::event_log (decision 0108 item 23): hello_web asks for it and links the logger, its
+  # console and, on UEFI, the display's sink; hello_web_https and _mdns don't and link none
+  # (the DNS and TLS hooks' null checks are their whole cost).
+  set(hello_no_log --forbid "vtr::log::" --forbid "vtr::text_grid::" --forbid "host_events"
+    --forbid "logged_handler")
+  set(hello_log --require "vtr::log::console_sink<" --require "host_events<")
+  if(VTR_FREESTANDING)
+    list(APPEND hello_log --require "vtr::text_grid::log_sink::write")
+  endif()
   # The error page (decision 0105): hello_web passes web::error_page and links the page and
   # throw-trace's capture, the wraps of the runtime's throw (web_footprint_unused holds a
   # table without one to none of them). hello_web_https and _mdns include hello.cpp with its
@@ -93,12 +108,16 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
       set_tests_properties(hello_web_footprint_no_${option} PROPERTIES
         LABELS "footprint;build-target:hello_web" TIMEOUT 60)
     endforeach()
+    add_test(NAME hello_web_footprint_event_log COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web> ${hello_log})
+    set_tests_properties(hello_web_footprint_event_log PROPERTIES
+      LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   endif()
   if(TARGET hello_web_mdns)
     add_test(NAME hello_web_mdns_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_mdns>
       --require "vtr::mdns::responder<" --require "native_mdns<" ${hello_no_tls}
-      ${hello_no_test_services})
+      ${hello_no_test_services} ${hello_no_log})
     set_tests_properties(hello_web_mdns_footprint PROPERTIES
       LABELS "footprint;build-target:hello_web_mdns" TIMEOUT 60)
   endif()
@@ -106,7 +125,7 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
     add_test(NAME hello_web_https_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_https>
       --require "vtr::tls::server<" --require "web_host::https_server<" --require "hmac_drbg"
-      --forbid "vtr::tls::client<")
+      --forbid "vtr::tls::client<" ${hello_no_log})
     set_tests_properties(hello_web_https_footprint PROPERTIES
       LABELS "footprint;build-target:hello_web_https" TIMEOUT 60)
     # A program that does not ask for traces has no wrap of the runtime's throw and none of
@@ -122,10 +141,17 @@ endif()
 
 if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
   # The image in a network namespace: dnsmasq's lease and DNS, the routes, /now's 200
-  # through the lease's DNS server, 502 and 504; the boot time is printed.
+  # through the lease's DNS server, 502 and 504; the boot time is printed. On a display
+  # (q35's VGA at 1280x800; AArch64's ramfb, 800x600 from AAVMF) the event log's screendump
+  # is checked against the console's log lines.
+  if(VTR_UEFI_ARCH STREQUAL "x86_64")
+    set(hello_display VGA,xres=1280,yres=800)
+  else()
+    set(hello_display ramfb)
+  endif()
   add_test(NAME hello_web_qemu COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
-    $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH})
+    $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --display ${hello_display})
   set_tests_properties(hello_web_qemu PROPERTIES
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120)
   # The same on hello_web_https, and every route over HTTPS on 443 too (the test root).

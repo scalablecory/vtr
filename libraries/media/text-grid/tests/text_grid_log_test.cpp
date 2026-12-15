@@ -1,0 +1,269 @@
+// text_grid::log_sink: a record's line on the grid is the console's line, coloured as the
+// console colours it; the status line; and the paint task's coalescing, wake-up and status
+// period on an executor with a clock the test moves.
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <vtr/exec/executor.hpp>
+#include <vtr/log/console.hpp>
+#include <vtr/log/logger.hpp>
+#include <vtr/testing/testing.hpp>
+#include <vtr/text_grid/log_sink.hpp>
+
+using namespace vtr;
+using namespace vtr::text_grid;
+
+namespace {
+
+// A clock that reads what the test set.
+struct manual_clock {
+  time::instant at{};
+  time::instant now() const noexcept { return at; }
+};
+
+// A console output that keeps what it is given.
+struct string_out {
+  std::string* text;
+  void write(std::string_view s) noexcept { text->append(s); }
+};
+
+// A framebuffer of `w` by `h` 32-bit pixels, a grid over it, and a sink on the grid.
+struct screen_fixture {
+  std::vector<std::byte> pixels;
+  std::vector<cell> cells;
+  grid screen;
+  log_sink sink;
+  screen_fixture(std::uint32_t w, std::uint32_t h, time::instant origin)
+      : pixels(std::size_t{w} * h * 4), cells(cells_needed(view(w, h, pixels))),
+        screen(view(w, h, pixels), cells), sink(screen, {.uptime_origin = origin}) {}
+  static framebuffer_view view(std::uint32_t w, std::uint32_t h, std::vector<std::byte>& p) {
+    return {p.data(), w, h, w, bgrx_8888};
+  }
+};
+
+using display_logger = log::logger<log::config, log::sinks<log_sink&>>;
+using console_logger = log::logger<log::config, log::sinks<log::console_sink<string_out>>>;
+
+// Screen row `row` as text (ASCII cells only), trailing spaces dropped.
+std::string row_text(const grid& g, std::uint32_t row) {
+  std::string s;
+  for (std::uint32_t c = 0; c < g.layout().columns; ++c)
+    s += static_cast<char>(font_8x16::code_points[g.at(row, c).glyph]);
+  while (!s.empty() && s.back() == ' ')
+    s.pop_back();
+  return s;
+}
+
+attribute attr_at(const grid& g, std::uint32_t row, std::uint32_t column) {
+  return unpack(g.at(row, column).colors);
+}
+
+// The same record through a console sink (no colours) and through the display sink: the
+// console's line, without its newline, and the display's first log row.
+struct both {
+  manual_clock clock;
+  std::string console_text;
+  console_logger console{time::clock_ref(clock),
+                         log::sinks<log::console_sink<string_out>>(log::console_sink<string_out>(
+                             string_out{&console_text}, {.colors = false, .uptime_origin = {}}))};
+  screen_fixture fx{1024, 768, {}};
+  display_logger display{time::clock_ref(clock), log::sinks<log_sink&>(fx.sink)};
+
+  void drain() {
+    console.drain_some(64);
+    display.drain_some(64);
+  }
+};
+
+// A paint task's status source: counts its calls and sets the status to their number.
+struct counting_status {
+  int calls = 0;
+  void refresh(log_sink& sink, time::instant) noexcept {
+    ++calls;
+    sink.status(calls % 2 == 1 ? "status odd" : "status even");
+  }
+};
+
+// Runs ready tasks and due timers until nothing is left to do now. Bounded, so a spin fails
+// the test instead of hanging it.
+void settle(exec::executor& ex) {
+  for (int i = 0; i < 1000; ++i) {
+    std::size_t n = ex.fire_timers();
+    n += ex.run_ready(1);
+    if (n == 0 && !ex.has_ready())
+      return;
+  }
+  const bool settled = false; // still busy after 1000 steps: a spin
+  CHECK(settled);
+}
+
+// The paint task on an executor over a screen.
+struct painter {
+  manual_clock clock;
+  exec::executor ex{time::clock_ref(clock)};
+  io::cancel_source stop;
+  screen_fixture fx{640, 480, {}};
+  counting_status status;
+  display_logger lg{time::clock_ref(clock), log::sinks<log_sink&>(fx.sink)};
+  painter() { ex.spawn(paint(fx.sink, ex, status, stop.token()), "paint"); }
+  ~painter() {
+    stop.request_cancel();
+    settle(ex);
+  }
+  std::uint64_t paints() const { return fx.screen.stats().paints; }
+  void advance(time::duration d) {
+    clock.at = clock.at + d;
+    settle(ex);
+  }
+};
+
+} // namespace
+
+TEST_CASE("log sink: a record's display line is the console's line") {
+  both b;
+  b.clock.at = time::instant{} + time::milliseconds(2051);
+  const io::ipv4_address addr = io::ipv4_address::from_octets(10, 0, 2, 15);
+  b.display.info<log::cat::dhcp, "lease {addr} for {lease_s}s">(addr, std::uint64_t{86400});
+  b.console.info<log::cat::dhcp, "lease {addr} for {lease_s}s">(addr, std::uint64_t{86400});
+  b.drain();
+  CHECK_EQ(row_text(b.fx.screen, 1), std::string("+2.051 I dhcp lease 10.0.2.15 for 86400s"));
+  CHECK_EQ(b.console_text, row_text(b.fx.screen, 1) + "\n");
+  CHECK_EQ(row_text(b.fx.screen, 2), std::string()); // one line, one row
+}
+
+TEST_CASE("log sink: a short category is padded to the console's columns") {
+  both b;
+  b.display.info<log::cat::log, "x">();
+  b.console.info<log::cat::log, "x">();
+  b.drain();
+  CHECK_EQ(row_text(b.fx.screen, 1), std::string("+0.000 I log  x"));
+  CHECK_EQ(b.console_text, row_text(b.fx.screen, 1) + "\n");
+}
+
+TEST_CASE("log sink: a field text is escaped as the console escapes it") {
+  both b;
+  b.display.warning<log::cat::http, "GET {path}">(std::string_view("/a\x1b[2Jb"));
+  b.drain();
+  CHECK_EQ(row_text(b.fx.screen, 1), std::string("+0.000 W http GET /a\\x1b[2Jb"));
+}
+
+TEST_CASE("log sink: the level letter, the category and a warning's message take their colours") {
+  both b;
+  b.display.info<log::cat::dhcp, "ok">();
+  b.display.warning<log::cat::tls, "bad">();
+  b.drain();
+  const grid& g = b.fx.screen;
+  const attribute plain{};
+  // "+0.000 I dhcp ok": the time, the letter at 7, the category at 9 to 12, the message at 14.
+  CHECK(attr_at(g, 1, 0) == plain);
+  CHECK(attr_at(g, 1, 6) == plain);
+  CHECK(attr_at(g, 1, 7) ==
+        (attribute{static_cast<color>(log::level_color(log::level::info)), color::black}));
+  CHECK(attr_at(g, 1, 8) == plain);
+  CHECK(attr_at(g, 1, 9) == (attribute{static_cast<color>(log::cat::dhcp.color), color::black}));
+  CHECK(attr_at(g, 1, 12) == (attribute{static_cast<color>(log::cat::dhcp.color), color::black}));
+  CHECK(attr_at(g, 1, 13) == plain);
+  CHECK(attr_at(g, 1, 14) == plain); // an info message is plain
+  const attribute warn{static_cast<color>(log::level_color(log::level::warning)), color::black};
+  CHECK(attr_at(g, 2, 7) == warn);
+  CHECK(attr_at(g, 2, 9) == (attribute{static_cast<color>(log::cat::tls.color), color::black}));
+  CHECK(attr_at(g, 2, 14) == warn); // a warning's message in the level's colour
+  CHECK(attr_at(g, 2, 16) == warn);
+}
+
+TEST_CASE("log sink: lines show UTC once an offset is set, uptime again once cleared") {
+  both b;
+  // 1970-01-02 03:04:05.678 UTC at instant 0.
+  b.fx.sink.set_utc_offset(
+      time::duration{((27 * 60 + 4) * 60 + 5) * 1'000'000'000LL + 678'000'000LL});
+  b.display.info<log::cat::app, "a">();
+  b.drain();
+  CHECK_EQ(row_text(b.fx.screen, 1), std::string("03:04:05.678 I app  a"));
+  b.fx.sink.clear_utc_offset();
+  b.display.info<log::cat::app, "b">();
+  b.drain();
+  CHECK_EQ(row_text(b.fx.screen, 2), std::string("+0.000 I app  b"));
+}
+
+TEST_CASE("log sink: the uptime counts from the sink's origin") {
+  manual_clock clock;
+  screen_fixture fx{640, 480, time::instant{} + time::seconds(5)};
+  display_logger lg{time::clock_ref(clock), log::sinks<log_sink&>(fx.sink)};
+  clock.at = time::instant{} + time::milliseconds(7250);
+  lg.info<log::cat::app, "a">();
+  lg.drain_some(8);
+  CHECK_EQ(row_text(fx.screen, 1), std::string("+2.250 I app  a"));
+}
+
+TEST_CASE("log sink: the status line takes the status attribute") {
+  screen_fixture fx{640, 480, {}};
+  fx.sink.status("vtr 10.0.2.15");
+  CHECK_EQ(row_text(fx.screen, 0), std::string("vtr 10.0.2.15"));
+  CHECK(attr_at(fx.screen, 0, 0) == status_attribute);
+  CHECK(attr_at(fx.screen, 0, fx.screen.layout().columns - 1) == status_attribute);
+}
+
+TEST_CASE("log sink: the paint task paints at once, then refreshes the status every period") {
+  painter p;
+  settle(p.ex);
+  CHECK_EQ(p.status.calls, 1);
+  CHECK_EQ(p.paints(), 1u);
+  CHECK_EQ(row_text(p.fx.screen, 0), std::string("status odd"));
+  p.advance(time::milliseconds(999));
+  CHECK_EQ(p.status.calls, 1);
+  CHECK_EQ(p.paints(), 1u);
+  p.advance(time::milliseconds(1));
+  CHECK_EQ(p.status.calls, 2);
+  CHECK_EQ(p.paints(), 2u);
+  CHECK_EQ(row_text(p.fx.screen, 0), std::string("status even"));
+}
+
+TEST_CASE("log sink: an idle paint task sleeps until the status is due, and a record wakes it") {
+  painter p;
+  settle(p.ex);
+  p.advance(paint_interval);
+  CHECK(p.ex.next_timer() == p.clock.at - paint_interval + status_period); // no poll
+  const std::uint64_t before = p.paints();
+  p.lg.info<log::cat::app, "now">();
+  p.lg.drain_some(8);
+  CHECK(p.ex.has_ready()); // the write woke it
+  settle(p.ex);
+  CHECK_EQ(p.paints(), before + 1);
+  CHECK_EQ(row_text(p.fx.screen, 1), std::string("+0.050 I app  now"));
+}
+
+TEST_CASE("log sink: a burst of records is painted once per paint interval") {
+  painter p;
+  settle(p.ex);
+  p.advance(paint_interval);
+  const std::uint64_t before = p.paints();
+  for (int round = 0; round < 3; ++round) {
+    for (int i = 0; i < 10; ++i)
+      p.lg.info<log::cat::app, "burst">();
+    p.lg.drain_some(64);
+    settle(p.ex);
+  }
+  CHECK_EQ(p.paints(), before + 1); // the first round painted; the rest wait for the interval
+  CHECK(p.fx.sink.dirty());
+  p.advance(paint_interval - time::milliseconds(1));
+  CHECK_EQ(p.paints(), before + 1);
+  p.advance(time::milliseconds(1));
+  CHECK_EQ(p.paints(), before + 2);
+  CHECK(!p.fx.sink.dirty());
+}
+
+TEST_CASE("log sink: the paint task ends on stop, and a later write wakes nothing") {
+  manual_clock clock;
+  exec::executor ex{time::clock_ref(clock)};
+  io::cancel_source stop;
+  screen_fixture fx{640, 480, {}};
+  counting_status status;
+  ex.spawn(paint(fx.sink, ex, status, stop.token()), "paint");
+  settle(ex);
+  stop.request_cancel();
+  settle(ex);
+  CHECK_EQ(ex.stats().live_tasks, 0u);
+  fx.sink.status("after"); // the waker is gone: nothing to request
+  CHECK(!ex.has_ready());
+}

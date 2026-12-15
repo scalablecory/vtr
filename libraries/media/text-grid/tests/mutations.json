@@ -1,5 +1,118 @@
 [
  {
+  "file": "libraries/media/text-grid/src/log_sink.cpp",
+  "from": "  out.use(foreground(log::level_color(rec.lvl())));\n  out.write(std::string_view(&letter, 1));",
+  "to": "  out.write(std::string_view(&letter, 1));",
+  "test": "text_grid_log_test",
+  "filter": "take their colours",
+  "why": "the level letter is drawn plain"
+ },
+ {
+  "file": "libraries/media/text-grid/src/log_sink.cpp",
+  "from": "  out.use(foreground(rec.cat().color));",
+  "to": "  out.use(attribute{});",
+  "test": "text_grid_log_test",
+  "filter": "take their colours",
+  "why": "the category is drawn plain"
+ },
+ {
+  "file": "libraries/media/text-grid/src/log_sink.cpp",
+  "from": "  out.write(name);\n  out.use(attribute{});",
+  "to": "  out.write(name);",
+  "test": "text_grid_log_test",
+  "filter": "take their colours",
+  "why": "the category's colour runs into the padding and the message"
+ },
+ {
+  "file": "libraries/media/text-grid/src/log_sink.cpp",
+  "from": "  if (rec.lvl() >= log::level::warning)",
+  "to": "  if (rec.lvl() > log::level::warning)",
+  "test": "text_grid_log_test",
+  "filter": "take their colours",
+  "why": "a warning's message is drawn plain"
+ },
+ {
+  "file": "libraries/media/text-grid/src/log_sink.cpp",
+  "from": "  log::write_timestamp(out, rec.at, opts_.uptime_origin, utc_);",
+  "to": "  log::write_timestamp(out, rec.at, opts_.uptime_origin, std::nullopt);",
+  "test": "text_grid_log_test",
+  "filter": "show UTC",
+  "why": "the display never shows UTC"
+ },
+ {
+  "file": "libraries/media/text-grid/src/log_sink.cpp",
+  "from": "  log::write_timestamp(out, rec.at, opts_.uptime_origin, utc_);",
+  "to": "  log::write_timestamp(out, rec.at, {}, utc_);",
+  "test": "text_grid_log_test",
+  "filter": "counts from the sink's origin",
+  "why": "the uptime ignores the origin"
+ },
+ {
+  "file": "libraries/media/text-grid/src/log_sink.cpp",
+  "from": "  for (std::size_t pad = name.size(); pad < log::category_columns; ++pad)",
+  "to": "  for (std::size_t pad = name.size(); pad < 3; ++pad)",
+  "test": "text_grid_log_test",
+  "filter": "padded to the console's columns",
+  "why": "a short category is not padded as the console pads it"
+ },
+ {
+  "file": "libraries/media/text-grid/src/log_sink.cpp",
+  "from": "  screen_->end_line();\n  wake();",
+  "to": "  wake();",
+  "test": "text_grid_log_test",
+  "filter": "show UTC",
+  "why": "records run together on one line"
+ },
+ {
+  "file": "libraries/media/text-grid/src/log_sink.cpp",
+  "from": "  screen_->end_line();\n  wake();",
+  "to": "  screen_->end_line();",
+  "test": "text_grid_log_test",
+  "filter": "a record wakes it",
+  "why": "an idle paint task never sees a record before the status is due"
+ },
+ {
+  "file": "libraries/media/text-grid/src/log_sink.cpp",
+  "from": "  screen_->status(text, status_attribute);",
+  "to": "  screen_->status(text, attribute{});",
+  "test": "text_grid_log_test",
+  "filter": "takes the status attribute",
+  "why": "the status line is drawn plain"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp",
+  "from": "    co_await io::pause_until(timers, now + paint_interval, stop);",
+  "to": "    co_await io::pause_until(timers, now, stop);",
+  "test": "text_grid_log_test",
+  "filter": "painted once per paint interval",
+  "why": "every write is painted at once: no coalescing"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp",
+  "from": "      status_due = now + status_period;",
+  "to": "      status_due = now + paint_interval;",
+  "test": "text_grid_log_test",
+  "filter": "refreshes the status every period",
+  "why": "the status is refreshed (and the screen painted) twenty times a second"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp",
+  "from": "    if (!sink.dirty() && timers.now() < status_due) {",
+  "to": "    if (timers.now() < status_due) {",
+  "test": "text_grid_log_test",
+  "filter": "a record wakes it",
+  "why": "a dirty grid waits for the status period"
+ },
+ {
+  "file": "libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp",
+  "from": "  ~paint_waker() { sink_->set_waker(nullptr); }",
+  "to": "  ~paint_waker() { (void)sink_; }",
+  "test": "text_grid_log_test",
+  "filter": "ends on stop",
+  "expect": "survives",
+  "why": "a write after the task ended requests a source that is gone: a write into a freed frame, which nothing observable shows outside a sanitizer (the sink has no accessor for its waker)"
+ },
+ {
   "file": "libraries/media/text-grid/include/vtr/text_grid/grid.hpp",
   "from": "  if (view.height / scale_height < s)\n    s = view.height / scale_height;",
   "to": "  if (false)\n    s = view.height / scale_height;",

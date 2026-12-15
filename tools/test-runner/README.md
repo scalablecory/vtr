@@ -58,6 +58,11 @@ architectures use the system QEMU on `PATH`.
 | `--serve` | serve mode (`tools/run.py`): no timeout, no expected status and no checks; prints the first `--forward`'s URL once GET / answers there with any status, and runs until the guest stops (0 if with status 33) or Ctrl-C (0). QEMU runs in its own process group, so Ctrl-C reaches only `qemu_run.py`, which kills it; it gets SIGTERM if `qemu_run.py` dies first |
 | `--forward HOST:GUEST` | QEMU's user-mode network (slirp) as `n0`, host loopback TCP port HOST forwarded to guest port GUEST (repeatable; not with `--netdev`). Slirp's DHCP server leases the guest 10.0.2.15; mDNS does not cross it |
 
+`screen_text.py --console [--status REGEX]` checks a host's event log
+(`text_grid::log_sink`) instead of `screen:` lines: the console's SGR-coloured log lines
+are the replay, and the status line is read back from the screendump and matched
+(`hello_web_qemu` calls its `check` this way).
+
 **As a module.** The Python drivers of the network tests (`examples/web-app/tests/m1_test.py`,
 `interop_test.py`, the multiqueue and storage tests, `tools/netns/m1_lab.py`) import it:
 `Guest(image, netdev, ...)` starts a guest and collects its output (`wait_for(regex,

@@ -44,6 +44,7 @@ options from the state.
 | `web::https{.credentials = ...}` | `<vtr/web/https.hpp>` | the table on HTTPS too (below) | all |
 | `web::mdns("vtr")` | `<vtr/web/mdns.hpp>` | answers for vtr.local, DNS-SD `_http._tcp` (`_https._tcp`), probes again after a carrier change, the ready line once announced; with `https` the leaf must cover vtr.local | uefi, sim |
 | `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own | uefi, sim |
+| `web::event_log{}` (`event_log_at<level>`) | `<vtr/web/log.hpp>` | logs each request, DNS answer, TLS handshake, lease and carrier change (below) | all |
 
 ```cpp
 return web::run<api>(store{}, web::mdns("vtr"));
@@ -78,6 +79,24 @@ application that does not include `<vtr/web/https.hpp>` has no TLS code. A compo
 serves more than a route table uses the server through the UEFI host's set (below) or
 itself (`examples/web-app`'s other compositions), and on Linux the file credentials of
 `linux_tls.hpp`.
+
+### The event log
+
+`web::event_log` (decision 0108 items 23 to 26 and 28) builds a `log::logger` with the
+host's sinks and reports to it through `web_host::host_events` (`event_log.hpp`): each
+request with its status and time (`logged_handler` around the application's handler:
+info below 400, notice for 4xx, warning for 5xx, error when the handler threw), each DNS
+answer of the fetcher's resolver (`reported_resolver`, `lease_resolver`), each TLS
+handshake and its failure, and on UEFI the lease and the carrier. The sinks: on Linux
+the console on stderr, coloured on a terminal unless `NO_COLOR` is set; on UEFI the
+serial console coloured, and the GOP display when the firmware gives one
+(`text_grid::log_sink`, with a status line of the address, uptime and requests, painted
+at most once per 50 ms); in the twin a `log::recording_sink` the test reads through
+`environment::log`. `dns`, `http` and `tls` do not depend on `log`: the TLS and DNS
+reports go through two program-wide hooks (`reports.hpp`), set by the event-log part and
+cleared when it ends. An application without the option has no log code; the hooks'
+calls (a null check each) are its whole cost. `vtr_app(... EVENT_LOG [DISPLAY])` links
+`log` (and `log-linux`, `text-grid`) and the display's entry.
 
 ### The UEFI host's service sets
 
@@ -118,7 +137,15 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web/https.hpp`, `mdns.hpp`, `test_services.hpp`: what an application
   includes to ask for an option (the host's `run` and its part for the option).
 - `common/include/vtr/web_host/options.hpp`: `option_needs`, `web::host_option`,
-  `web::test_services`, `bulk_sessions`, `needs_of`, `has_option`, `split_options`.
+  `web::test_services`, `bulk_sessions`, `needs_of`, `has_option`, `split_options`,
+  `event_log_of`.
+- `common/include/vtr/web/log.hpp`: what an application includes for `web::event_log`.
+- `common/include/vtr/web_host/event_log.hpp`: `web::event_log_at`, `host_events` (the
+  messages, levels and categories), `format_status`.
+- `common/include/vtr/web_host/request_log.hpp`: `request_events`, `logged_handler`,
+  `served_handler`.
+- `common/include/vtr/web_host/reports.hpp`: `dns_hook`, `tls_hook`, `report_answer`.
+- `common/include/vtr/web_host/reported_resolver.hpp`: `reported_resolver`.
 - `common/include/vtr/web_host/mdns_option.hpp`: `web::mdns`.
 - `common/include/vtr/web_host/https.hpp`: `web::https`, `web::tls_credentials`,
   `https_server`, `connection_budget`, `key_matches_leaf`, `leaf_covers`,
@@ -137,6 +164,8 @@ an image on this host for a file that calls `run_services` itself.
 - `linux/include/vtr/web_host/linux_tls.hpp`: credentials from files (`--tls-chain`,
   `--tls-key`, `--https-port`), checked at startup, and `https_server_for`.
 - `linux/include/vtr/web_host/linux_options.hpp`: `parse_port`.
+- `linux/include/vtr/web_host/host_log.hpp`, `uefi/include/vtr/web_host/host_log.hpp`,
+  `sim/include/vtr/web_host/host_log.hpp`: each host's event-log part and its sinks.
 - `linux/src/main.cpp`: `main` (`--port`, `--https-port`), the signals, getrandom(2), the
   realtime clock, `/etc/resolv.conf`.
 - `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on virtio-net.
@@ -196,6 +225,8 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   from `app_main`.
 - aarch64-kernel, the Raspberry Pi boards and the constrained profiles: `vtr_app` builds
   nothing there.
+- In the event log: mDNS events and NTP synchronizations (the status line says "ntp not
+  synchronized"), the Linux host's address, and a log level chosen at run time.
 
 ## Verification
 
@@ -226,3 +257,7 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   `hello_web`, `hello_web_mdns_footprint` requires the responder; web-app's UEFI tests
   run the mDNS, test-services and HTTPS parts. Mutations:
   `examples/hello-web/tests/mutations.json`.
+- The event log: `hello_web_twin` (levels, a throw, DNS answers and failures, the hooks
+  cleared), `hello_web_linux` (stderr plain on a pipe, coloured on a pty, plain with
+  `NO_COLOR`), `hello_web_qemu` (the console's lines, and the screendump equal to them
+  pixel for pixel with the status line read back, on q35's VGA and AArch64's ramfb).

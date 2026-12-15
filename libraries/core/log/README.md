@@ -62,7 +62,9 @@ Footprint gate: `log_footprint`.
 - `include/vtr/log/drain.hpp`: the drain task and `drain_scheduler`.
 - `include/vtr/log/text.hpp`: the formatting of fields and messages, `buffer_out`;
   `detail/text_impl.hpp`: the bodies (UTF-8 checks, reals, durations).
-- `include/vtr/log/console.hpp`: `console_options`, `console_sink`.
+- `include/vtr/log/console.hpp`: `console_options`, `console_sink`, and the line's parts
+  another sink draws the same way (text-grid's `log_sink`): `write_timestamp`,
+  `category_columns`.
 - `include/vtr/log/recording.hpp`: `recording_sink<N>`.
 
 ## Ownership, cancellation, allocation

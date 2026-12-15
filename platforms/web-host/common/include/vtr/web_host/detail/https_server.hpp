@@ -186,11 +186,19 @@ vtr::task<void> https_server<Listener, Frames>::run_tls(
     }
     if (ok) {
       ++self.stats_.handshakes;
+      if (tls_hook.handshake != nullptr)
+        tls_hook.handshake(tls_hook.context, sl.conn->server_name(), sl.conn->alpn());
       io::legacy_stream<decltype(state.handle())> ts(state.handle());
       http::connection<decltype(ts), Timers, Handler, Frames> c(ts, t, cp, rp, h, cfg, st, f);
       co_await c.run(stop);
     } else {
       ++self.stats_.handshake_failures;
+      if (tls_hook.failed != nullptr) {
+        const auto alert = state.failure();
+        tls_hook.failed(tls_hook.context, alert.has_value(),
+                        alert ? static_cast<std::uint8_t>(*alert) : std::uint8_t{0},
+                        state.peer_failed());
+      }
     }
     state.close();
     co_await state.quiesce(); // the last send is done with the slot's buffers
