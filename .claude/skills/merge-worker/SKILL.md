@@ -26,7 +26,8 @@ between workers instead of only at reviews.
   A split brief names the linux-gcc executables to compare as well as the clang images
   (`.claude/rules/headers.md`). A brief that moves plan items names destinations by the
   receiving phase's section heading, and anchors items by their quoted first line, never
-  a line number.
+  a line number (a first line that repeats in its file names its parent too), and gives
+  the owner's current priority.
 - **Merge, then self-review, then file.** Section 2 below: the self-review comes after
   the merge, and its recommendations are filed in the same turn (step 7), so the next
   brief already carries them.
@@ -112,7 +113,11 @@ Read the whole report before merging. Check that each ticked item has its test n
 that each gap is an unticked sub-item.
 
 1. On main: `git merge --no-ff <branch>`. Resolve conflicts by keeping both sides' rows
-   and lines; the usual places are plan lists, index tables and the registry.
+   and lines; the usual places are plan lists, index tables and the registry. PLAN.md's
+   generated "What's left" section: take either side, then `tools/plan.py write`. After
+   every merge that changes phase items, run `tools/plan.py write` (two clean merges can
+   still leave it stale) and `check`; its notes flag a
+   status row that no longer matches its phase (fix the row in the same turn).
 2. A decision number taken on main meanwhile: renumber the branch's record (`git mv`, its
    heading, its row in `design/decisions/README.md`, every citation: `grep -rn
    "decision NNNN\|NNNN-" --include=*.md --include=*.hpp --include=*.cpp --include=*.txt`),

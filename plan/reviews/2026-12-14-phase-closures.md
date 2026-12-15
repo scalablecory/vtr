@@ -2,6 +2,9 @@
 
 Index: ids none. Subject: Which phases close now under the 2026-12-14 closing rule, and where each leftover item goes.
 
+Approved by the owner (2026-12-14): all six questions as recommended. Applied together
+with the reorganization proposal (`plan/reviews/2026-12-14-plan-reorganization.md`).
+
 The rule (`plan/rules.md`, "What a tick claims", the owner, 2026-12-14): a phase closes
 when its goal is met, not when its last item is. Its leftover items move, word for word,
 into the phase that will do them, and the file moves to `plan/done/`. Each closure is

@@ -1286,6 +1286,31 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
                     rerun a timed-out QEMU test alone; only `build-test` does.
         - the caller census before a family conversion is `check.py users NAME` above;
           the vtr-worker brief for a conversion asks for it first.
+  - [x] From the owner (2026-12-14): plan What's left. `tools/plan.py left [PHASE...]
+        [--milestone M] [--depth N] [--ids]` lists each open phase file's open items with
+        counts, in the status table's order; `write` regenerates `PLAN.md`'s generated
+        "What's left" section (one line per open phase with its counts and first three
+        open items; a "Not started" status row over ticked items marked); `check`, in
+        `ci.sh deps`, fails on a stale section and on a phase file in `plan/` with no
+        open item. The generated-block markers moved from `indexes.py` to
+        `tools/generated_block.py`, shared by both. Tests `tools/tests/test_plan.py`;
+        mutations `tools/tests/plan_mutations.json` (25, all killed).
+        - [ ] `plan/phase-13b-emulated-devices.md` has no open item: a stub whose body is
+              in `plan/done/`, kept by its own text until the last line and the M5
+              review, which "Closing a phase" now replaces. Its close is the owner's to
+              approve; until then `plan.py check` lists it in `WAITING`
+              (`tools/plan/report.py`) and prints a note.
+        - [x] Status rows that say "Not started" over ticked items (12d, 12f, 13g, 13h,
+              13j at this commit): the lead's sentences to update; the section marks
+              them, and `plan.py check` notes them without failing. 13h, 13g and 13j
+              rewritten at the merge (c3fd4f9c); 12d and 12f were no longer flagged.
+        - [ ] From its self-review: `plan.py check` also notes "Done" and "Started" rows
+              that disagree with the counts; `left --ids` takes the review-id prefixes
+              from `indexes.py`'s report declarations, so only real ids are listed.
+        - [ ] From the reorganization self-review: `plan.py sections PHASE` (open and
+              ticked per heading); `plan.py find "FIRST LINE"` (an item's phase, parents
+              and open sub-items); `plan.py moves FILE` (a proposal's anchors unique, and
+              each phase's count after its moves).
   - [ ] Research tooling, from the three research self-reviews of 2026-12-13:
         - tools/research/fetch.py (new): downloads files at a pinned revision and keeps
           a manifest of what was fetched;
