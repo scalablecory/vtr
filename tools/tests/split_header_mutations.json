@@ -27,5 +27,5 @@
  {"file": "tools/lint/split_header.py", "why": "the detail file overwrites one that exists", "from": "    if os.path.exists(os.path.join(root, detail)):", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_split_header.py"},
  {"file": "tools/lint/split_header.py", "why": "--dry-run writes", "from": "    if not args.dry_run:\n", "to": "    if True:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_split_header.py"},
  {"file": "tools/lint/split_header.py", "why": "move_entries is not run", "from": "    rc = move_entries.main(", "to": "    rc = 0 and move_entries.main(", "cmd": "python3 -m unittest -q -f tools/tests/test_split_header.py"},
- {"file": "tools/lint/move_entries.py", "why": "an unwritten text is read from disk", "from": "    new_text = texts[args.new] if args.new in texts else read(root, args.new)", "to": "    new_text = read(root, args.new)", "cmd": "python3 -m unittest -q -f tools/tests/test_split_header.py"}
+ {"file": "tools/lint/move_entries.py", "why": "an unwritten text is read from disk", "from": "(new, texts[new] if new in texts else read(root, new))", "to": "(new, read(root, new))", "cmd": "python3 -m unittest -q -f tools/tests/test_split_header.py"}
 ]
