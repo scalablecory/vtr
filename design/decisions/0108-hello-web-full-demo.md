@@ -6,7 +6,7 @@
 - Phase: 12g
 - Governs: `examples/hello-web/`, `platforms/web-host/`, `libraries/net/web/`,
   `libraries/net/ntp/`, `libraries/net/http2/`, `libraries/security/x509/`, `hal/uefi/`,
-  `cmake/vtr-app.cmake`
+  `cmake/vtr-app.cmake`, `libraries/media/text-grid/`, `tools/font/`
 
 ## Context
 The owner's priority (2026-12-14, `plan/rules.md` "Priority") is the hello-web showcase,
