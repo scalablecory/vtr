@@ -86,6 +86,20 @@ class SpecCheck(unittest.TestCase):
         self.assertEqual(len(p), 1)
         self.assertIn('"expect"', p[0])
 
+    def test_a_why_that_says_it_survives_needs_the_expectation(self):
+        whys = ('the hook runs once (survives: no test faults)', 'x. SURVIVES on a host',
+                'Survives, defensive: no input reaches it', 'expected survivor (equivalent)',
+                'a guard; surviving: nothing reaches it')
+        for why in whys:
+            p = self.problems([entry(why=why)])
+            self.assertEqual(len(p), 1, why)
+            self.assertIn('says it survives, but it has no "expect"', p[0])
+            self.assertEqual(self.problems([entry(why=why, expect='survives')]), [], why)
+        # A why about how survivors are handled, not one that records a survivor.
+        for why in ('an expected survivor fails the run', '--append-to records a mutation '
+                    'that survived', 'the survivors are listed', 'it survives the restart'):
+            self.assertEqual(self.problems([entry(why=why)]), [], why)
+
     def test_a_mutation_that_changes_nothing_is_stale(self):
         p = self.problems([entry(to='alpha')])
         self.assertEqual(len(p), 1)

@@ -601,21 +601,7 @@ def lint_source(files):
 def touched_specs(files):
     """The tracked mutation specs that `files` concern: a spec among them, and one with an
     entry whose `file` is among them (its `from` may no longer be found there)."""
-    picked = set(files)
-    out = []
-    for spec in spec_tools.tracked_specs(ROOT):
-        if spec in picked:
-            out.append(spec)
-            continue
-        try:
-            entries = json.loads(spec_tools.read_text(os.path.join(ROOT, spec)))
-        except (OSError, ValueError):
-            out.append(spec)  # --check-spec reports what is wrong with it
-            continue
-        if isinstance(entries, list) and any(isinstance(e, dict) and e.get('file') in picked
-                                             for e in entries):
-            out.append(spec)
-    return out
+    return spec_tools.touched_specs(files, ROOT)
 
 
 def check_touched_specs(files):
