@@ -1,158 +1,158 @@
 [
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "if (tag >= depth_ || !in_use_[tag] || cid_[tag] != c.cid) {",
   "to": "if (tag >= depth_ || !in_use_[tag]) {",
   "test": "nvme_test",
   "why": "the generation in the command identifier refuses a stale completion"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "if (c.sq_id != io_queue_id) {",
   "to": "if (false) {",
   "test": "nvme_test",
   "why": "a completion for another submission queue is ignored"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "if (c.sq_head >= entries_ || moved > submitted)",
   "to": "if (c.sq_head >= entries_)",
   "test": "nvme_test",
   "why": "the submission-queue head is bounded by the tail"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
-  "from": "if (((dw3 >> 16) & 1) != (cq_phase_ ? 1u : 0u))\n        break;",
-  "to": "if (false)\n        break;",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
+  "from": "if (((dw3 >> 16) & 1) != (cq_phase_ ? 1u : 0u))\n      break;",
+  "to": "if (false)\n      break;",
   "test": "nvme_test",
   "why": "the phase tag decides which completions are new"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
-  "from": "cq_head_ = 0;\n        cq_phase_ = !cq_phase_;",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
+  "from": "cq_head_ = 0;\n      cq_phase_ = !cq_phase_;",
   "to": "cq_head_ = 0;",
   "test": "nvme_test",
   "why": "the expected phase flips at the completion queue's wrap"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
-  "from": "// Whether or not it disabled, the controller touches no memory from here on.\n    r_->stop_dma();",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
+  "from": "// Whether or not it disabled, the controller touches no memory from here on.\n  r_->stop_dma();",
   "to": "// stop_dma skipped",
   "test": "nvme_test",
   "why": "shutdown stops the controller's DMA before the buffers return"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "(count - 1) | (fua ? write_fua : 0));",
   "to": "(count - 1));",
   "test": "nvme_test",
   "why": "a FUA write sets the FUA bit"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
-  "from": "if (rest <= page_size)\n      return next;",
-  "to": "if (true)\n      return next;",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
+  "from": "if (rest <= page_size)\n    return next;",
+  "to": "if (true)\n    return next;",
   "test": "nvme_test",
   "why": "a transfer past two pages uses a PRP list"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "if (!ctrl_.volatile_cache) {",
   "to": "if (false) {",
   "test": "nvme_test",
   "why": "no Flush is sent without a volatile write cache"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "if (ms != 0)\n    return std::unexpected(namespace_error::metadata);",
   "to": "if (false)\n    return std::unexpected(namespace_error::metadata);",
   "test": "nvme_test",
   "why": "a format with metadata is refused"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "if (index > nlbaf || index >= 64)",
   "to": "if (index >= 64)",
   "test": "nvme_test",
   "why": "a format index past NLBAF is refused"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "if (ready && (csts & csts_bits::fatal))",
   "to": "if (false)",
   "test": "nvme_test",
   "why": "CSTS.CFS at enable fails init with controller_fatal"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "if (c.sct() == 0 && (c.sc() == sc_invalid_opcode || c.sc() == sc_write_protected)) {",
   "to": "if (false) {",
   "test": "nvme_test",
   "why": "Invalid Command Opcode and Namespace Is Write Protected map to unsupported"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "r_->write32(reg::cc, (cc & ~cc_bits::shn_mask) | cc_bits::shn_normal);",
   "to": "r_->write32(reg::cc, cc & ~cc_bits::shn_mask);",
   "test": "nvme_test",
   "why": "shutdown sends the normal shutdown notification"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "if (ce.cid != cid || ce.sq_id != 0) {",
   "to": "if (false) {",
   "test": "nvme_test",
   "why": "a stray admin completion is skipped"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
-  "from": "if (csts != ~0u && !(csts & csts_bits::fatal))\n      return false;",
-  "to": "if (csts != ~0u)\n      return false;",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
+  "from": "if (csts != ~0u && !(csts & csts_bits::fatal))\n    return false;",
+  "to": "if (csts != ~0u)\n    return false;",
   "test": "nvme_test",
   "why": "check_device finds CSTS.CFS"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
-  "from": "r.start_dma();\n    if (!disable())\n      return fail(init_error::disable_timeout);",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
+  "from": "r.start_dma();\n  if (!disable())\n    return fail(init_error::disable_timeout);",
   "to": "r.start_dma();",
   "test": "nvme_test",
   "why": "init disables a controller left enabled before taking it over"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "if (std::uint64_t{cq_doorbell(io_queue_id)} + 4 > static_cast<std::uint64_t>(r.mapped()))",
   "to": "if (false)",
   "test": "nvme_test",
   "why": "a doorbell stride past the mapped registers is refused at init"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
-  "from": "if (mdts_bytes < g_.block_size)\n        return fail(init_error::transfer_too_small);",
-  "to": "if (false)\n        return fail(init_error::transfer_too_small);",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
+  "from": "if (mdts_bytes < g_.block_size)\n      return fail(init_error::transfer_too_small);",
+  "to": "if (false)\n      return fail(init_error::transfer_too_small);",
   "test": "nvme_test",
   "why": "an MDTS below one block is refused at init"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "barrier::dma_wmb(); // the command (and a write's data) before the doorbell",
   "to": "",
   "test": "nvme_test",
   "why": "I/O command ordered before the SQ doorbell"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "barrier::dma_wmb(); // the command before the doorbell",
   "to": "",
   "test": "nvme_test",
   "why": "admin command ordered before the doorbell"
  },
  {
-  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "barrier::dma_rmb(); // the phase tag before the rest of the entry\n",
   "to": "std::atomic_thread_fence(std::memory_order_acquire);\n",
   "test": "barrier_asm_check",
   "why": "the driver uses barrier::dma_rmb, not a C++ fence (source scan)"
  },
  {"file": "hal/nvme/include/vtr/nvme/nvme.hpp", "from": "  struct ops_common : io::block_failures {", "to": "  struct ops_common {", "test": "nvme_test", "why": "the driver's failures throw (decision 0096), with their kinds"},
- {"file": "hal/nvme/include/vtr/nvme/nvme.hpp", "from": "c.sc() == sc_write_protected ? io::error::read_only : io::error::unsupported", "to": "io::error::unsupported", "test": "nvme_test", "filter": "failure statuses", "why": "Namespace Is Write Protected is read_only (state_conflict), not unsupported"}
+ {"file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp", "from": "c.sc() == sc_write_protected ? io::error::read_only : io::error::unsupported", "to": "io::error::unsupported", "test": "nvme_test", "filter": "failure statuses", "why": "Namespace Is Write Protected is read_only (state_conflict), not unsupported"}
 ]
