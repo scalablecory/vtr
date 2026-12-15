@@ -58,6 +58,9 @@ are the first application that uses phase 12's storage.
     - [ ] The benchmark's absolute numbers on a quiet machine: the README's were taken
           at a 1-minute load of 1.98 to 6.50 (`--max-load 2.0`) and are labelled so.
   - [ ] An adversarial review of `charconv` in a fresh session.
+  - [ ] One shared test helper for the forked panic check, `panics()`, now copied
+        between `json`'s `tests/json_writer_test.cpp` and `charconv`'s
+        `tests/charconv_format_test.cpp` (each marked "mirrored in").
   - [x] Tests the json fixes left (self-review 2026-12-15): one that fails when
         `to_double`'s `half_window` margin is too small (texts whose dropped digits sit
         just inside it), and a unit test of `json_read_fuzz`'s skip checker.
