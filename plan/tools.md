@@ -873,3 +873,13 @@ spaces). Ticked items stay as the record.
       - code: a threaded test for the log ring's negative-gap clamp (an expected survivor
         today); `ntp::pool`'s `replaced()` ring becomes a view of its hold table when
         web-host's `ntp_service` is next changed.
+- [ ] From the 12g (e) IPv6 and mDNS self-review (2026-12-15):
+      - `mutate.py --list` and `--estimate` (entries and oracle build/boot cost per spec),
+        and each spec's summary printed as it finishes, so a timeout keeps results;
+      - `mutate.py --since` does not reselect a spec when its oracle changed only in
+        comments;
+      - `footprint.py diff --base` prints section sizes (`.text` delta) as well as symbols;
+      - `check.py test --like WORD`: every test `check.py list WORD` names;
+      - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
+        every second; one resolver path per image; the QEMU test's line checks
+        order-independent where order is not the claim.
