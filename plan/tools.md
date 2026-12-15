@@ -924,6 +924,11 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the 12g (a) JSON self-review (2026-12-15):
+      - `check.py lint --since REV`: every file the branch touched, not only the
+        working tree's changes;
+      - `tools/wait.py`: a log waiter that knows each tool's summary line (mutate,
+        gate, test) and returns when it appears.
 - [ ] From the charconv review self-review (2026-12-15):
       - [x] `mutate.py --check-spec` on a review spec: entries whose filter names a case
             only the review's patch adds (`--with-patch PATCH`, or a `needs_patch`
