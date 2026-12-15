@@ -19,10 +19,16 @@ enum class alloc_error : std::uint8_t {
   bad_size,      // zero
 };
 
+// A backing-memory provider. Errors (decision 0096 item 4): nothing throws. allocate()
+// returns alloc_error: out_of_memory is exhaustion, a value (4.4: the caller waits or sheds
+// load); bad_size and bad_alignment, the caller's arguments refused, are values too.
+// deallocate() has no failure and is noexcept, which this concept requires (item 15:
+// memory goes back from destructors and during unwinding); giving back memory the provider
+// did not hand out is a contract violation and panics.
 template <class P>
 concept memory_provider = requires(P& p, std::size_t n, std::size_t a, std::span<std::byte> s) {
   { p.allocate(n, a) } -> std::same_as<std::expected<std::span<std::byte>, alloc_error>>;
-  { p.deallocate(s, a) } -> std::same_as<void>;
+  { p.deallocate(s, a) } noexcept -> std::same_as<void>;
   { p.page_size() } -> std::same_as<std::size_t>;
 };
 

@@ -14,9 +14,12 @@ live in the nodes, so it has no storage and no capacity: `insert` cannot fail
 from nanoseconds with 128-bit multiplies and no division, saturating (tested by
 `tsc_math_test`).
 
-Clocks live with their environment: Linux `CLOCK_MONOTONIC` in `uring`, the TSC clock in
-the x86-64 platform, the virtual clock in `simulation`. All pass the clock contract in
-`async-io` (`vtr/io/testing/clock_contract.hpp`). Example: `examples/time_example.cpp`.
+Clocks live with their environment: Linux `CLOCK_MONOTONIC` in `uring`, each no-OS
+platform's (the TSC, the Arm generic timer, the RV32 machine timer, the Cortex-M board
+timer), the virtual clock in `simulation`. All pass the clock contract in `async-io`
+(`vtr/io/testing/clock_contract.hpp`). Reading a clock has no failure: `clock` requires
+`now()` to be `noexcept` (decision 0096 items 4 and 15). Example:
+`examples/time_example.cpp`.
 
 Untrusted input: none
 Footprint gate: `time_footprint`
@@ -58,8 +61,10 @@ saturating at the ends. No coroutines, no frames, no allocation.
   and expiry, 100,000 nodes with no recursion, and random operation sequences against a
   sorted reference model (`tests/heap_model.hpp`); the panics on misuse.
 - `timer_heap_fuzz`: the same model driven by the fuzzer's bytes.
-- The clock contract runs against each clock in its own library (`uring`, the platform's
-  TSC math test, `simulation`).
+- The clock contract runs against each clock: `uring`'s and `simulation`'s in their
+  tests, each no-OS platform's in `clock_contract_qemu` (`tests/freestanding/`, on every
+  no-OS preset). `time_test` checks that a clock whose `now()` may throw is not a
+  `clock`.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
 `tests/mutations.json`.

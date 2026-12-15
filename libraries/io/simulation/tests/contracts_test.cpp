@@ -28,7 +28,6 @@ void print(const io::testing::report& r) {
 
 struct stream_fixture {
   using stream_type = sim::stream;
-  static constexpr bool throws_failures = true;
   explicit stream_fixture(std::uint64_t seed, sim::stream_config c) : w(seed), b(w), cfg(c) {}
   sim::world w;
   sim::io_backend b;
@@ -46,7 +45,6 @@ struct stream_fixture {
 
 struct datagram_fixture {
   using socket_type = sim::datagram_socket;
-  static constexpr bool throws_failures = true;
   datagram_fixture() : w(3), b(w), net(b, {.refuse_unbound = true}) {}
   sim::world w;
   sim::io_backend b;
@@ -155,7 +153,6 @@ static_assert(io::datagram_socket<mapped_socket>);
 
 struct mapped_datagram_fixture {
   using socket_type = mapped_socket;
-  static constexpr bool throws_failures = true;
   datagram_fixture inner;
   task<std::pair<mapped_socket, mapped_socket>> open_pair() {
     auto [a, b] = co_await inner.open_pair();
@@ -173,7 +170,6 @@ struct mapped_datagram_fixture {
 
 struct packet_fixture {
   using device_type = sim::packet_port;
-  static constexpr bool throws_failures = true;
   packet_fixture()
       : w(4), b(w), seg(b), dev(seg, {{0x02, 0, 0, 0, 0, 1}}), peer(seg, {{0x02, 0, 0, 0, 0, 2}}) {}
   sim::world w;

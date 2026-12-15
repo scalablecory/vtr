@@ -6,21 +6,21 @@
 //   vtr::task<std::size_t> capture(std::span<std::byte> out); // next frame the device sent
 //   vtr::lease buffer();       // fresh, capacity >= 1600
 //   bool run(vtr::task<void>);
-// and, for a converted implementation (report.hpp's converted_fixture: its failures throw,
-// as concepts.hpp's packet_device says):
-//   static constexpr bool throws_failures = true;
 //   std::size_t buffers_free(); // leases buffer() can still hand out
 //   void fail_device();         // the device fails as hardware does (its model's fault
 //                               // switch): a broken ring, a device that went away
-// Optional for a converted one:
+// or, in place of fail_device, for a device with no fault switch (one QEMU emulates):
+//   static constexpr bool no_fault_switch = true; // failed_device_throws checks nothing
+// Optional:
 //   static constexpr bool refuses_vlan_tag = true; // the device's own frame limit is the
 //                               // MTU and header, tag or not (a USB ECM function's
 //                               // wMaxSegmentSize): tagged_frame then expects the refusal
-// The cases a converted device alone runs check try_transmit's invalid_argument for a frame
-// the device cannot carry, an 802.1Q-tagged frame of the MTU (packet.hpp's frame_fits),
-// and io_failure from receive (pending and later) and try_transmit once the device has
-// failed, with every lease back in its pool. A case that meets a throw it does not expect
-// fails, naming it (report.hpp's guarded).
+// The device's failures throw, as concepts.hpp's packet_device says (decision 0096): cases
+// check try_transmit's invalid_argument for a frame the device cannot carry, an
+// 802.1Q-tagged frame of the MTU (packet.hpp's frame_fits), and io_failure from receive
+// (pending and later) and try_transmit once the device has failed, with every lease back in
+// its pool. A case that meets a throw it does not expect fails, naming it (report.hpp's
+// guarded).
 #pragma once
 
 #include <array>
@@ -124,32 +124,28 @@ vtr::task<void> cancel_receive(F& f, report& r) {
 // R10), releasing its lease; the device goes on transmitting.
 template <class F>
 vtr::task<void> transmit_refuses(F& fixture, report& rep) {
-  if constexpr (converted_fixture<F>) {
-    auto& dev = fixture.device();
-    const std::size_t free_before = fixture.buffers_free();
-    VTR_CONTRACT_THROWS(rep, dev.try_transmit(fixture.buffer()), vtr::invalid_argument,
-                        error::invalid_argument); // an empty frame
-    {
-      // An untagged frame one byte longer than the MTU and its Ethernet header, when a
-      // buffer holds one; a smaller buffer goes back to the pool at the end of this block.
-      auto big = fixture.buffer();
-      const std::uint32_t too_long = dev.capabilities().mtu + 14u + 1u;
-      if (big.tailroom() >= too_long) {
-        big.commit(
-            static_cast<std::uint32_t>(make_frame(big.spare(), dev.mac(), too_long - 14, 4)));
-        VTR_CONTRACT_THROWS(rep, dev.try_transmit(std::move(big)), vtr::invalid_argument,
-                            error::invalid_argument);
-      }
+  auto& dev = fixture.device();
+  const std::size_t free_before = fixture.buffers_free();
+  VTR_CONTRACT_THROWS(rep, dev.try_transmit(fixture.buffer()), vtr::invalid_argument,
+                      error::invalid_argument); // an empty frame
+  {
+    // An untagged frame one byte longer than the MTU and its Ethernet header, when a
+    // buffer holds one; a smaller buffer goes back to the pool at the end of this block.
+    auto big = fixture.buffer();
+    const std::uint32_t too_long = dev.capabilities().mtu + 14u + 1u;
+    if (big.tailroom() >= too_long) {
+      big.commit(static_cast<std::uint32_t>(make_frame(big.spare(), dev.mac(), too_long - 14, 4)));
+      VTR_CONTRACT_THROWS(rep, dev.try_transmit(std::move(big)), vtr::invalid_argument,
+                          error::invalid_argument);
     }
-    VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
-    auto frame = fixture.buffer();
-    std::size_t n = make_frame(frame.spare(), dev.mac(), 46, 1);
-    frame.commit(static_cast<std::uint32_t>(n));
-    VTR_CONTRACT(rep, dev.try_transmit(std::move(frame)).has_value());
-    std::array<std::byte, 2048> got{};
-    VTR_CONTRACT(rep, co_await fixture.capture(got) == n);
   }
-  co_return;
+  VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
+  auto frame = fixture.buffer();
+  std::size_t n = make_frame(frame.spare(), dev.mac(), 46, 1);
+  frame.commit(static_cast<std::uint32_t>(n));
+  VTR_CONTRACT(rep, dev.try_transmit(std::move(frame)).has_value());
+  std::array<std::byte, 2048> got{};
+  VTR_CONTRACT(rep, co_await fixture.capture(got) == n);
 }
 
 // make_frame's frame with an 802.1Q tag (VID 5) before its EtherType: 18 + payload bytes.
@@ -171,35 +167,32 @@ inline std::size_t make_tagged_frame(std::span<std::byte> out, mac_address src,
 // buffer holds the tagged frame.
 template <class F>
 vtr::task<void> tagged_frame(F& fixture, report& rep) {
-  if constexpr (converted_fixture<F>) {
-    auto& dev = fixture.device();
-    const std::size_t mtu = dev.capabilities().mtu;
-    const std::size_t free_before = fixture.buffers_free();
-    auto frame = fixture.buffer();
-    if (frame.tailroom() < mtu + 19 || mtu + 18 > 2048)
-      co_return;
-    std::array<std::byte, 2048> want{};
-    const std::size_t n = make_tagged_frame(want, dev.mac(), mtu);
-    {
-      auto longer = fixture.buffer();
-      std::memcpy(longer.append(static_cast<std::uint32_t>(n)).data(), want.data(), n);
-      longer.append(1);
-      VTR_CONTRACT_THROWS(rep, dev.try_transmit(std::move(longer)), vtr::invalid_argument,
-                          error::invalid_argument);
-    }
-    std::memcpy(frame.append(static_cast<std::uint32_t>(n)).data(), want.data(), n);
-    if constexpr (requires { requires F::refuses_vlan_tag; }) {
-      VTR_CONTRACT_THROWS(rep, dev.try_transmit(std::move(frame)), vtr::invalid_argument,
-                          error::invalid_argument);
-      VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
-    } else {
-      VTR_CONTRACT(rep, dev.try_transmit(std::move(frame)).has_value());
-      std::array<std::byte, 2048> got{};
-      VTR_CONTRACT(rep, co_await fixture.capture(got) == n);
-      VTR_CONTRACT(rep, std::memcmp(got.data(), want.data(), n) == 0);
-    }
+  auto& dev = fixture.device();
+  const std::size_t mtu = dev.capabilities().mtu;
+  const std::size_t free_before = fixture.buffers_free();
+  auto frame = fixture.buffer();
+  if (frame.tailroom() < mtu + 19 || mtu + 18 > 2048)
+    co_return;
+  std::array<std::byte, 2048> want{};
+  const std::size_t n = make_tagged_frame(want, dev.mac(), mtu);
+  {
+    auto longer = fixture.buffer();
+    std::memcpy(longer.append(static_cast<std::uint32_t>(n)).data(), want.data(), n);
+    longer.append(1);
+    VTR_CONTRACT_THROWS(rep, dev.try_transmit(std::move(longer)), vtr::invalid_argument,
+                        error::invalid_argument);
   }
-  co_return;
+  std::memcpy(frame.append(static_cast<std::uint32_t>(n)).data(), want.data(), n);
+  if constexpr (requires { requires F::refuses_vlan_tag; }) {
+    VTR_CONTRACT_THROWS(rep, dev.try_transmit(std::move(frame)), vtr::invalid_argument,
+                        error::invalid_argument);
+    VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
+  } else {
+    VTR_CONTRACT(rep, dev.try_transmit(std::move(frame)).has_value());
+    std::array<std::byte, 2048> got{};
+    VTR_CONTRACT(rep, co_await fixture.capture(got) == n);
+    VTR_CONTRACT(rep, std::memcmp(got.data(), want.data(), n) == 0);
+  }
 }
 
 // A receive that must throw io_failure, whatever code the device gave it (io_failure, a
@@ -222,10 +215,10 @@ vtr::task<void> fail_now(F& fixture) {
 
 // A device that has failed throws io_failure (with the device's code): from a receive
 // pending when it failed, from later receives and from try_transmit; every lease goes back
-// to its pool.
+// to its pool. Nothing for a fixture with no_fault_switch (the header comment).
 template <class F>
 vtr::task<void> failed_device_throws(F& fixture, report& rep) {
-  if constexpr (converted_fixture<F>) {
+  if constexpr (!requires { requires F::no_fault_switch; }) {
     auto& dev = fixture.device();
     const std::size_t free_before = fixture.buffers_free();
     co_await vtr::when_all(receive_expect_failure(fixture, dev, rep), fail_now(fixture));

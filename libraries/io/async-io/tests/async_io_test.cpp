@@ -7,6 +7,7 @@
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/testing/failing.hpp>
+#include <vtr/io/testing/thrown.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
@@ -365,8 +366,11 @@ TEST_CASE("async-io: raise_failure throws each code as the kind decision 0096 it
     } catch (const vtr::failure& f) {
       CHECK(f.code() == r.code);
       CHECK(f.domain() == nullptr);
+      // testing::kind_of finds the same kind, and name_of spells it as the class is.
+      CHECK_EQ(std::string_view(testing::name_of(testing::kind_of(f))), r.kind);
     }
   }
+  CHECK_EQ(std::string_view(testing::name_of(testing::thrown::none)), std::string_view("none"));
   // A value outside the enum is an io_failure carrying it.
   CHECK_EQ(std::string_view(kind_of_throw(&raise_it, static_cast<error>(200))),
            std::string_view("io_failure"));

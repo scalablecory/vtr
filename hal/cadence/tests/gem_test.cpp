@@ -36,8 +36,6 @@ struct fixture {
   using bus = sim_gem::space::bus_type;
   using driver = cadence::gem_device<bus, host_dma>;
   using device_type = driver;
-  // The contract's converted cases (decision 0096): failures throw, leases go back.
-  static constexpr bool throws_failures = true;
 
   explicit fixture(sim_gem::options o = sim_gem::options(), cadence::gem_config c = small_config())
       : dev(dma, o) {

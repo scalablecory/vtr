@@ -108,10 +108,9 @@ struct ecm_fixture {
   bool ok = false;
   io::error err{};
 
-  // packet contract: converted (decision 0096), failures throw and leases go back; the
-  // function's wMaxSegmentSize (1514, find_ecm's limit) has no room for a VLAN tag.
+  // packet contract: the function's wMaxSegmentSize (1514, find_ecm's limit) has no room
+  // for a VLAN tag.
   using device_type = ecm;
-  static constexpr bool throws_failures = true;
   static constexpr bool refuses_vlan_tag = true;
   ecm& device() { return e; }
   std::size_t buffers_free() const noexcept { return b.pool.available(); }

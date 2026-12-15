@@ -246,7 +246,6 @@ static_assert(packet_device<loop_device>);
 template <bool RefusesTag = false>
 struct loop_fixture {
   using device_type = loop_device;
-  static constexpr bool throws_failures = true;
   static constexpr bool refuses_vlan_tag = RefusesTag;
   vtr::fixed_buffer_pool<2048, 8> pool; // before dev, which may hold a lease from it
   loop_device dev;
@@ -349,7 +348,6 @@ namespace {
 // A segmenting device's refusal as the segmentation suite sees it: `err` thrown as
 // raise_packet_failure throws it, or none.
 struct refusing_fixture {
-  static constexpr bool throws_failures = true;
   struct device_type {
     bool fails = true;
     error err = error::invalid_argument;

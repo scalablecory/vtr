@@ -127,8 +127,6 @@ struct basic_tap_fixture {
   lease buffer() { return pool.try_acquire(); }
   bool run(task<void> t) { return drive(r, std::move(t)); }
 
-  // The packet contract's converted cases (decision 0096).
-  static constexpr bool throws_failures = true;
   std::size_t buffers_free() const { return pool.available(); }
   // The interface deleted under the open descriptor, as an administrator or a namespace
   // teardown does (restore_tap makes it again for the next case).

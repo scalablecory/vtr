@@ -112,9 +112,8 @@ struct fixture {
   static task<void> run_nic(nic_t& n, io::cancel_token t) { co_await n.run(t); }
   void start_run() { start_detached(run_nic(nic, stop.token()), nullptr); }
 
-  // packet contract: converted (decision 0096), failures throw and leases go back
+  // packet contract
   using device_type = nic_t;
-  static constexpr bool throws_failures = true;
   nic_t& device() { return nic; }
   std::size_t buffers_free() const noexcept { return pool.available(); }
   // The adapter is unplugged: its transfers fail with not_connected from now on.

@@ -134,7 +134,12 @@ struct ecm_fixture : fixture {
   bool up = false;
 
   using device_type = ecm;
+  // ECM's frame limit is wMaxSegmentSize, tag or not.
+  static constexpr bool refuses_vlan_tag = true;
   ecm& device() { return e; }
+  std::size_t buffers_free() const noexcept { return pool.available(); }
+  // The function is unplugged from the root port: its transfers fail from now on.
+  void fail_device() { dev.detach(); }
   task<void> inject(std::span<const std::byte> frame) {
     fn.to_host.emplace_back(frame.begin(), frame.end());
     co_return;

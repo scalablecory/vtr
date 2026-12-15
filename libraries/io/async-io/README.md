@@ -41,8 +41,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   value, for callers not yet converted.
 - `stream_util.hpp`: `write_all`, `send_owned` and `write_all_gather` over any stream.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
-- `testing/report.hpp`: result reporting for the contract suites, `VTR_CONTRACT_THROWS`,
-  and `converted_fixture` (a fixture whose implementation throws its failures).
+- `testing/report.hpp`: result reporting for the contract suites and
+  `VTR_CONTRACT_THROWS`.
 - `testing/stream_contract.hpp`, `testing/datagram_contract.hpp`,
   `testing/packet_contract.hpp`, `testing/segmentation_contract.hpp`,
   `testing/block_contract.hpp`, `testing/clock_contract.hpp`: the contract suites every
@@ -53,8 +53,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
 - `testing/failing.hpp`: I/O objects whose every operation fails at once, to test that a
   retry loop suspends on failure (`failing_block_device` and `failing_packet_device`
   among them).
-- `testing/thrown.hpp`: `thrown` and `kind_of`, a caught failure's kind as a value a test
-  records in its handler and checks after it.
+- `testing/thrown.hpp`: `thrown`, `kind_of` and `name_of`, a caught failure's kind as a
+  value a test records in its handler and checks (or prints) after it.
 
 ## Public API
 The headers in `## Files` state each contract; start at `vtr/io/concepts.hpp` (the
@@ -107,12 +107,10 @@ closed by its owner, `close()` and destruction being `noexcept`). `raise_failure
 code its kind (item 10), `raise_failures` applies a predicate to a completion, and a
 `slot_awaiter` policy that declares `outcome` throws through them (`raising_policy`).
 
-The transition: until each family converts (phase 13j's E8 items), an implementation not
-yet converted returns every code as a value in `io::result<T>`, the same type as
-`io::outcome<T>`; `byte_stream` accepts `shutdown_write()` returning either `void` or
-`io::result<void>`, and the contract suites check the thrown kinds only for a fixture
-that declares `throws_failures` (`testing/report.hpp`). The simulated devices are
-converted; `simulation`'s `legacy::stream` and `legacy::datagram_socket` keep the old form
+The transition: every implementation is converted, and the contract suites check the
+thrown kinds of each. `byte_stream` still accepts `shutdown_write()` returning
+`io::result<void>`, the form `legacy_stream<S>` gives its unconverted callers;
+`converted_stream` is the concept that refuses it. The simulated devices are converted; `simulation`'s `legacy::stream` and `legacy::datagram_socket` keep the old form
 for callers not yet converted. `legacy.hpp` is the streams' and datagram sockets'
 conversion boundary until their callers convert (13j's E9): `legacy_stream<S>`,
 `legacy_listener<L>`, `legacy_stream_source<Src>`, `legacy_datagram_socket<S>` and

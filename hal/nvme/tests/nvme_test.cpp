@@ -28,7 +28,6 @@ constexpr std::uint32_t buf_size = 32768, buf_count = 16;
 template <class D = driver>
 struct fixture {
   using device_type = D;
-  static constexpr bool throws_failures = true;
   explicit fixture(sim_controller::options o = {}, nvme::config c = fast()) : dev(o) {
     auto r = drv.init(dev, dma, dma_memory, c);
     ok = r.has_value();

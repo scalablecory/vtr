@@ -41,8 +41,6 @@ struct fixture {
   using bus = typename model::space::bus_type;
   using driver = e1000::nic_device<bus, host_dma, Chip>;
   using device_type = driver;
-  // The contract's converted cases (decision 0096): failures throw, leases go back.
-  static constexpr bool throws_failures = true;
 
   explicit fixture(typename model::options o = typename model::options(),
                    e1000::nic_config c = small_config())

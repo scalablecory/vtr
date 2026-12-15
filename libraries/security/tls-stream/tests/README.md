@@ -7,7 +7,7 @@ were kept, are listed in prose below.
 ## tls_stream_test
 
 The converted byte_stream contract suite (`vtr/io/testing/stream_contract.hpp`, every
-case; the fixture declares `throws_failures` and `buffers_free()`) between a TLS client
+case; the fixture declares `buffers_free()`) between a TLS client
 and server over simulated streams, ideal and over a transport that splits writes into
 700-byte chunks and accepts 30% of writes partly. Its converted cases check the kinds:
 `closed_end_throws`, `misuse_throws`, and `abort_resets_peer` and `abort_before_read`

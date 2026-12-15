@@ -83,7 +83,6 @@ void drive(const bool& done) noexcept {
 template <class D>
 struct contract_fixture {
   using device_type = D;
-  static constexpr bool throws_failures = true;
   D& part;
   device_type& device() { return part; }
   lease buffer() { return pool->try_acquire(); }

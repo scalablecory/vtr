@@ -82,7 +82,6 @@ task<void> quiesce_all(std::list<contract_pair>& pairs) {
 
 struct contract_fixture {
   using stream_type = contract_stream;
-  static constexpr bool throws_failures = true;
   explicit contract_fixture(sim::stream_config c = {}) : w(1), b(w), cfg(c) {}
   ~contract_fixture() { (void)w.run(quiesce_all(pairs)); }
   sim::world w;
