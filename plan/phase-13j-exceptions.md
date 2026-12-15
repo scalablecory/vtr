@@ -467,8 +467,12 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             noinline runner. Probe: `research/exception-traces/async_trace_probe.cpp`
             (its noinline runner is the workaround). `exec::run` has the same shape: add a
             linux-clang test that inlines `exec::run` of a task holding a `try` block,
-            reduce the probe (install cvise under the user directory) and file it with
-            LLVM. No vtr runner is known affected: the linux-clang tests pass.
+            reduce the probe (install cvise under the user directory), and keep the
+            workaround (a noinline runner) wherever a test proves a runner is affected.
+            Filing the reduction as an LLVM bug report is outward-facing and waits for the
+            owner's go-ahead (a bug report, not a feature proposal; "Compilers as they
+            are" in `plan/rules.md`). No vtr runner is known affected: the linux-clang
+            tests pass.
       - [ ] Rerun the elision A/B (`coro_bench`, `http_pipeline_bench`) on a quiet
             machine: the coro README's numbers were taken at load 1.14 to 1.59, the lock
             at `--max-load 1.3`. The binaries are rebuilt from `9ceffe29` (before) and
