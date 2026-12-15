@@ -754,6 +754,11 @@ still proven by a footprint gate.
     9 and 19, and a ready line; decide whether `web::mdns` takes a runtime interface.
     Decision 0108, item 30, settles it: `web::mdns` takes no runtime
     interface (the interface is the host's).
+- [ ] The event log names the wrong HTTP version for HTTP/2 (the lead, from (f)'s QEMU
+  screendump, 2026-12-15): after "tls handshake, ALPN h2" the request line reads
+  `GET / HTTP/1.1 200`. The access line takes the version from the request (h2, and h3
+  when (d) lands), and a twin case and a `hello_web_qemu` check pin `HTTP/2` on an h2
+  request, with a mutation entry.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.
