@@ -1164,9 +1164,13 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               `tools/tests/check_mutations.json`). Not yet run on real components (no
               build here).
   - [ ] From the 13h tools-batch-4 self-review (2026-12-14):
-        - a duplicate-aware ratchet diff (tools/lint/ratchet_diff.py; a set difference
-          once dropped a repeated item), and `source_lint.py --record FILE...` to put
-          backlog entries back without hand-written JSON;
+        - [x] a duplicate-aware ratchet diff (tools/lint/ratchet_diff.py; a set difference
+              once dropped a repeated item), and `source_lint.py --record FILE...` to put
+              backlog entries back without hand-written JSON. Landed: `ratchet_diff.py
+              [--base REV] [--head REV] | --files OLD NEW`, and `--record [--checks A,B]
+              FILE...`, which prints its changes in the same form
+              (`tools/tests/test_ratchet_diff.py`, `test_source_lint.py`; mutations in
+              `tools/tests/ratchet_diff_mutations.json`).
         - `mutate.py --spec A,B,C` with one summary;
         - `check.py build`'s still-dirty check covers custom steps (the `.efi` post-link
           step), not only compile and link;
