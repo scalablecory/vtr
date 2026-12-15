@@ -66,3 +66,15 @@ work, and it is part of M5.
 
   The evidence for `json`, `compress` and the browser harness is in
   [phase 12d](phase-12d-application-libraries.md).
+
+## Carried over from phase 10
+
+Moved word for word at phase 10's close (the owner, 2026-12-14;
+`plan/reviews/2026-12-14-phase-closures.md`).
+
+- From phase 10, "Carried from phase 9's review":
+  - [ ] Hazards recorded, no fix possible in the design: two IPv6 reassembly slots an
+        off-path sender can keep busy (P9V6-16). Surviving mutations shown unobservable
+        through the API: TCP SYN to a joined multicast group (review M1), dns
+        "cancelable send" on the native stack (P9A-16). P9R-10's spin cannot be mutated
+        (the mutant hangs). `segmenting_tap_device` is in no composition yet (P9R-3).

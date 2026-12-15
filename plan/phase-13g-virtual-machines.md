@@ -138,6 +138,17 @@ on hardware").
       - the SPCR console, which may be an SBSA Generic UART. `hal/arm`'s PL011 writes
         IBRD, FBRD and LCR_H, which that subset does not define, so the SBSA subset
         becomes a mode of the driver.
+- From phase 12, `nvme` (moved at its close, 2026-12-14):
+  - [ ] Interrupts, more than one I/O queue pair, and Abort (README "Not
+        supported").
+
+## Carried over from phase 10
+
+Moved word for word at phase 10's close (the owner, 2026-12-14;
+`plan/reviews/2026-12-14-phase-closures.md`).
+
+- From phase 10, "M4 itself":
+  - [ ] The AArch64 TLS image tested (no test runs it).
 
 Exit criteria:
 - the application runs on `virt` with GICv3 and ACPI, and on `microvm`, in ctest, with

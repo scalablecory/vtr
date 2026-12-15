@@ -58,6 +58,23 @@ are the root complex, then GENET with its PHY, then RP1's PIO.
       the report format) is written here and runs on QEMU, where the counts mean
       nothing but the path is tested.
 
+Benchmark numbers on a quiet machine, one item per library, moved word for word from
+the phases that wrote the benchmarks (the owner, 2026-12-14;
+`plan/reviews/2026-12-14-phase-closures.md`, question 3). They need a quiet machine and
+the `measure` skill, not their phase's code.
+
+- From phase 10, the review of crypto and x509:
+  - [ ] P10C-12: benchmark numbers, on a quiet machine (2026-12-11: load 30 to 65 all
+        session, not measured; `x509_crypto_bench` added);
+- From phase 10, "Carried from phase 9's review":
+  - [ ] Benchmark numbers for the phase 9 paths (steering, segmentation, SYN cookies, TCP
+        bursts and SACK/RACK repair, `try_push_with`), on a quiet machine (P9R-14,
+        P9D-13).
+- From phase 12, `exfat`:
+  - [ ] The benchmark's first numbers (not measured: the machine was loaded).
+- From phase 12, the storage review's FAT append fix:
+  - [ ] The benchmark's numbers (not recorded: the machine was loaded).
+
 ## Every board
 
 - [ ] 5. PL011 DMA through the BCM DMA engine, against a register model of the engine
@@ -274,6 +291,10 @@ are the root complex, then GENET with its PHY, then RP1's PIO.
       The console and the profile run on the emulator. GPIO is tested against a register
       model, because the fork models no GPIO matrix, IOMUX or GPIO beyond the strap
       register (`research/hardware-ready-13k-wireless.md`).
+
+- From phase 10, the M4 review's `abort()` for the other freestanding platforms' TLS
+  builds:
+  - [ ] `abort()` on those platforms exercised: no TLS build on them yet.
 
 Exit criteria:
 - every Raspberry Pi board, ESP32 and x86-64 item above runs on QEMU or against its

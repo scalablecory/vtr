@@ -36,7 +36,6 @@
     "plan/done/phase-13b-emulated-devices.md: hal/bcm2835/pm.hpp",
     "plan/done/phase-13b-emulated-devices.md: hal/bcm2835/rng.hpp",
     "plan/done/phase-13b-emulated-devices.md: hal/bcm2835/system_timer.hpp",
-    "plan/phase-12-storage.md: hal/virtio/blk.hpp",
     "plan/phase-12c-local-network.md: research/protocols/peers.md",
     "plan/phase-13d-audio.md: research/smartvektor-patents",
     "plan/phase-13f-peripheral-drivers.md: hal/bcm2835/firmware.hpp",

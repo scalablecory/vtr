@@ -72,4 +72,30 @@ configuration items use phase 12's `fat` and raw flash.
       the 24-hour soak of the M1 composition deferred from M1b (owner, 2026-12-07);
       `tools/soak/summary.py` reads the result.
 
+## Carried over from phase 10
+
+Moved word for word at phase 10's close (the owner, 2026-12-14;
+`plan/reviews/2026-12-14-phase-closures.md`).
+
+- From phase 10, the crypto review's `crypto_ct_test_O2`, `_Os` and `_limb32` item:
+  - [ ] the AArch64, Cortex-M33 and RV32 builds checked, once valgrind or an
+        equivalent runs on them;
+- From phase 10, P10T-5: tests that fail when a secret is not wiped.
+  - [ ] A test of the server's `c_ap_` wipe (none yet: the same secret stays in its
+        read key until a KeyUpdate).
+- [ ] Interoperability testing, fuzzing and an independent security review before any
+      production claim.
+- From phase 10, the M4 review's "`linux_tls.hpp` wipes the key scalar":
+  - [ ] A test that observes these wipes (none can today: they are `crypto::wipe`'s
+        volatile stores).
+
+## Carried over from phase 12
+
+Moved word for word at phase 12's close (the owner, 2026-12-14).
+
+- From phase 12, `exfat`:
+  - [ ] Linked into a bootable image and run on QEMU (storage-demo uses fat; a
+        freestanding instantiation compiles and needs only memcpy, memset, memcmp,
+        memmove, strlen).
+
 Decisions to close: deployment and operations.

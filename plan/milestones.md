@@ -113,7 +113,7 @@ by item.
 
 ## M4 definition
 
-HTTPS ([phase 10](phase-10-tls-m4.md)). M4 is reached when all of these hold:
+HTTPS ([phase 10](done/phase-10-tls-m4.md)). M4 is reached when all of these hold:
 
 1. **The M1 application over TLS 1.3, in every composition.** The same `app.hpp` serves
    HTTP on port 80 and HTTPS on port 443 at once, from the same handler, with the

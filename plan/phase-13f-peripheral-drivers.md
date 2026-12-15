@@ -1,6 +1,6 @@
 # Phase 13f: The drivers no composition needs, on QEMU and register models (M5)
 
-Split from phase 13b (the owner, 2026-12-13). [Phase 13b](phase-13b-emulated-devices.md)
+Split from phase 13b (the owner, 2026-12-13). [Phase 13b](done/phase-13b-emulated-devices.md)
 keeps the boot path, the devices the board compositions use and the compositions
 themselves. This phase holds every other driver that can be stood up before hardware.
 Nothing in 13b waits on an item here, and most items are independent of each other
@@ -295,8 +295,13 @@ QEMU models the blocks of the first six items; the last has register models.
       `partial: only the kernel-image platform composes it`.
 - [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
       SDIO simplified specification.
-- [ ] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item of phase
-      15 starts here.
+- [ ] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item below
+      starts here.
+- [ ] Raw flash and a power-loss-safe filesystem for it, compatible with littlefs. These
+      are the storage for M3's constrained targets, which have flash and no block
+      device. The flash contract has three implementations: memory with power cuts, 13f's
+      SPI NOR on QEMU, and RP2350 QSPI against its model. A decision record comes first
+      (gap review GAP-7).
 
 ## Measurement
 

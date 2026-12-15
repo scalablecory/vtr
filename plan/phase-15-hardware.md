@@ -130,6 +130,9 @@ was done in its phase.
 - [ ] Wi-Fi peer (13k item 19): the owner loads `mac80211_hwsim radios=0` once (root),
       and to keep it, a modules-load.d entry with `options mac80211_hwsim radios=0`.
       Then the hostapd peer test, which skips until then, runs and passes.
+- From phase 10, "Fit the test tiers" (moved at its close, 2026-12-14):
+  - [ ] The GitHub workflows run: not pushed (pushing is the owner's), so neither
+        has run.
 
 ## Precision time
 

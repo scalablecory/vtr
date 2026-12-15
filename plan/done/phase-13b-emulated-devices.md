@@ -1,8 +1,9 @@
 # Phase 13b: Boards on emulation (M5, with phase 13f)
 
 The body of phase 13b, moved here on 2026-12-13 with every item ticked (agent-workability
-review A7). The phase stays open in its [stub](../phase-13b-emulated-devices.md) until
-the last line and the M5 review. An unticked sub-item below is a gap of a ticked item:
+review A7). The phase closed on 2026-12-14 (the owner;
+`plan/reviews/2026-12-14-phase-closures.md`, question 5): its close conditions, the last
+line and the M5 review, are M5's own, and its stub was removed. An unticked sub-item below is a gap of a ticked item:
 each names the phase file that carries it.
 
 Split on 2026-12-13 (the owner). This phase keeps the boot path, the devices the board
