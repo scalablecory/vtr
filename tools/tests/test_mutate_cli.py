@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -32,6 +33,7 @@ def load(name):
 
 
 spec = load('spec')
+apply = load('apply')
 
 
 def entry(**kw):
@@ -122,19 +124,84 @@ class CommandLine(unittest.TestCase):
             {'file': self.file, 'from': 'alpha', 'to': 'omega', 'cmd': 'true'}]))
         # The spec is outside the repository, so HEAD has no copy: every entry is new.
         p = self.run_tool('--spec', self.spec, '--since', 'HEAD')
-        self.assertIn('1 entry added since HEAD', p.stdout)
+        self.assertIn('spec.json: 1 entry since HEAD (1 added, ', p.stdout)
         p = self.run_tool('--spec', self.spec, '--since', 'no-such-rev-xyz')
         self.assertEqual(p.returncode, 2)
 
-    def test_since_leaves_out_entries_already_committed(self):
-        path = 'tools/tests/wait_mutations.json'
-        entries = json.loads((ROOT / path).read_text())
-        if spec.entries_since(str(ROOT / path), entries, 'HEAD', str(ROOT)):
-            self.skipTest('%s differs from HEAD in this checkout' % path)
-        p = self.run_tool('--spec', path, '--since', 'HEAD')
-        self.assertEqual(p.returncode, 0, p.stdout)
-        self.assertIn('0 entries added since HEAD', p.stdout)
-        self.assertIn('0 of 0 killed', p.stdout)
+    def hold_lock(self):
+        """A process that holds the save directory's lock as a live run does, and the PID
+        it wrote; stopped at cleanup."""
+        save = self.env['VTR_MUTATE_SAVE']
+        os.makedirs(save, exist_ok=True)
+        holder = subprocess.Popen([sys.executable, '-c', (
+            'import fcntl, os, sys, time\n'
+            'f = open(sys.argv[1], "a+")\n'
+            'fcntl.flock(f, fcntl.LOCK_EX)\n'
+            'f.write("%d\\n" % os.getpid()); f.flush()\n'
+            'print("held", flush=True)\n'
+            'time.sleep(60)\n'), os.path.join(save, 'lock')], stdout=subprocess.PIPE,
+            text=True)
+        self.addCleanup(holder.stdout.close)
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        self.assertEqual(holder.stdout.readline().strip(), 'held')
+        return holder.pid
+
+    def leftover(self, text):
+        """An original a run saved for target.txt and has not restored yet."""
+        tree = apply.Tree(str(ROOT), self.env['VTR_MUTATE_SAVE'])
+        path = apply.saved_path(tree, os.path.relpath(self.file, str(ROOT)))
+        Path(path).write_text(text)
+        return path
+
+    def test_a_live_run_s_lock_refuses_a_second_run(self):
+        pid = self.hold_lock()
+        orig = self.leftover('the live run saved this\n')
+        for args in ([self.file, '--from', 'alpha', '--to', 'omega', '--cmd', 'true'],
+                     ['--restore']):
+            p = self.run_tool(*args)
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertIn('another mutate.py run (PID %d) holds' % pid, p.stdout)
+            # The live run's mutant stays as it is: its original is its own to restore.
+            self.assertEqual(Path(self.file).read_text(), 'keep alpha here\n')
+            self.assertTrue(os.path.exists(orig), 'a live run\'s original was restored')
+
+    def test_a_run_in_progress_refuses_a_second_one_and_names_its_pid(self):
+        save = self.env['VTR_MUTATE_SAVE']
+        os.makedirs(save)
+        Path(save, 'lock').write_text('99999999\n')  # a dead run's, taken over
+        first = subprocess.Popen(
+            [sys.executable, str(TOOL), self.file, '--from', 'alpha', '--to', 'omega',
+             '--cmd', 'sleep 5', '--no-baseline', '--no-compile'], cwd=ROOT, env=self.env,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(first.wait)
+        self.addCleanup(first.terminate)  # SIGTERM: it restores the file as it ends
+        # Wait (bounded) for its mutant: it holds the lock from before the mutant is written.
+        for _ in range(200):
+            if 'omega' in Path(self.file).read_text():
+                break
+            self.assertIsNone(first.poll(), 'the first run ended before its mutant')
+            time.sleep(0.05)
+        else:
+            self.fail('the first run wrote no mutant')
+        p = self.run_tool(self.file, '--from', 'alpha', '--to', 'omega', '--cmd', 'true')
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn('another mutate.py run (PID %d) holds' % first.pid, p.stdout)
+        self.assertIn('omega', Path(self.file).read_text(), "the first run's mutant was "
+                      'restored under it')
+
+    def test_a_dead_run_s_lock_is_taken_over(self):
+        save = self.env['VTR_MUTATE_SAVE']
+        os.makedirs(save)
+        # A PID past pid_max: no process has it.
+        Path(save, 'lock').write_text('99999999\n')
+        self.leftover('keep alpha here\n')
+        p = self.run_tool(self.file, '--from', 'alpha', '--to', 'omega', '--cmd',
+                          'grep -q alpha %s' % self.file)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('restored first', p.stdout)
+        self.assertIn('[killed]', p.stdout)
+        self.assertNotEqual(Path(save, 'lock').read_text(), '99999999\n')
 
     def spec_of(self, *entries):
         Path(self.spec).write_text(json.dumps(list(entries)))

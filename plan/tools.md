@@ -760,8 +760,16 @@ spaces). Ticked items stay as the record.
       - code, later: one `bridge_receive` helper for the web-app twin's board bridges
         when a fourth board arrives, and the forked accept test on `in_bounded_child`.
 - [ ] From the plan find/move tools self-review (2026-12-15):
-      - `mutate.py --since REV` also selects old entries whose `file` changed since REV
-        (an old entry turned survivor was caught only by a hand-written `--match`);
+      - [x] `mutate.py --since REV` also selects old entries whose `file` changed since REV
+            (an old entry turned survivor was caught only by a hand-written `--match`).
+            Done 2026-12-15 with the 12g NTP pool entry's `--touching`, as one flag: both
+            ask which entries may have a different verdict than at REV, and two flags
+            would let a worker pick the one that misses survivors. It selects the
+            entries added since REV and those whose `file` or oracle (a `cmd`'s files, a
+            test's sources from `tools/cmake_tests.py` and the non-source files beside
+            them, else the component's `tests/`) changed since the merge base of REV and
+            HEAD; without `--spec`, over every tracked spec (`tools/mutate/since.py`,
+            tests `tools/tests/test_mutate_since.py`);
       - code, later: split `tools/plan/move.py` into find and move, and let
         `indexes.plan_citations` take in-memory texts so a move's state check drops
         from about 4 s to under 1 s.
@@ -770,13 +778,17 @@ spaces). Ticked items stay as the record.
         must-not-compile test its build-target label and include directories (the
         unlabeled `log_refused_*` made `check.py test` build 838 steps), and
         `check.py test` naming the unlabeled tests that force a whole-tree build;
-      - `check.py gate NAME --only STEP`, to rerun only the steps that failed;
+      - [x] `check.py gate NAME --only STEP`, to rerun only the steps that failed. Done
+            2026-12-15: `--only STEP[,STEP]` of lint, deps, tests, release, standalone and
+            probe; the last line names the steps that ran (`tools/tests/test_check_gate.py`);
       - code, when multicore images use `log`: the drain's 50 ms `remote_poll` becomes a
         cross-core wake (decision 0093).
 - [ ] From the 12g display self-review (2026-12-15):
       - `qemu_run.py --firmware` (choose the firmware build), `screen_text.py --crop`;
       - `check.py list --tests DIR`, including the test names a `foreach` generates;
-      - `ci.sh` with no arguments prints its usage instead of starting a run;
+      - [x] `ci.sh` with no arguments prints its usage instead of starting a run. Done
+            2026-12-15: it exits 2; `--help` prints it and passes
+            (`tools/tests/test_ci_sh.py`, `Usage`);
       - footprint-gate tests carry `build-target:` labels (with the 12g log entry's
         compile-fail helper);
       - code: `%.*s` precision in the hal console formatter; a small shared
@@ -784,17 +796,28 @@ spaces). Ticked items stay as the record.
         types (before a second framebuffer source exists); a test that
         `screen_text.py`'s palette copy matches `pixel.hpp`'s table.
 - [ ] From the 12g event-log self-review (2026-12-15):
-      - `mutate.py` takes a lock file and refuses a second run in the same tree (two
-        runs collided: one restored the other's live mutant and it crashed);
+      - [x] `mutate.py` takes a lock file and refuses a second run in the same tree (two
+            runs collided: one restored the other's live mutant and it crashed). Done
+            2026-12-15: a flock on `build/mutate/lock` holding the PID, which the refusal
+            names; the kernel drops a dead run's lock, so it is taken over; leftovers are
+            restored only under the lock (`tools/tests/test_mutate_cli.py`). A run of an
+            older `mutate.py` takes no lock, so it is not refused;
       - `footprint.py diff --base` takes several targets from one build of main;
       - `check.py test --show REGEX` prints matching lines from a passing test's log;
       - the QMP screendump and "wait for the console to go quiet" code move from
         `examples/hello-web/tests/hello_qemu_test.py` into `qemu_run.py`.
 - [ ] From the 12g NTP pool self-review (2026-12-15):
-      - `mutate.py --touching REV`: every entry whose file or test sources changed
-        since REV, run after each merge (with the `--since` item above);
-      - `check.py gate` skips the standalone step when the component's CMake files are
-        unchanged (4.5 of 12 minutes in `gate ntp`);
+      - [x] `mutate.py --touching REV`: every entry whose file or test sources changed
+            since REV, run after each merge (with the `--since` item above). Done
+            2026-12-15 as `--since REV` with no `--spec` (the plan find/move entry above
+            says why one flag); after a merge, `mutate.py --since HEAD^1 --quiet`;
+            - [ ] the `merge-worker` skill's post-merge checks name that run (the lead's
+                  document; not changed here);
+      - [x] `check.py gate` skips the standalone step when the component's CMake files are
+            unchanged (4.5 of 12 minutes in `gate ntp`). Done 2026-12-15: unchanged since
+            main's merge base, counting the CMake files of every component it requires and
+            `cmake/`; `--standalone` forces it (`tools/tests/test_check_gate.py`). Not
+            measured on a real gate (no build ran in this batch);
       - the worker brief: build the first unit on linux-gcc and linux-clang together
         (a GCC-only `-Wshadow` error cost a rebuild);
       - code: move `examples/hello-web/sim/ntp_servers.hpp` to `ntp/testing/` before a

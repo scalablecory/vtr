@@ -10,6 +10,7 @@ import sys
 from . import apply
 from . import compile as compile_
 from . import oracle
+from . import since
 from . import spec as specs
 
 # tools/mutate/cli.py: the checkout is two levels up.
@@ -45,7 +46,10 @@ def parse_args(doc, argv=None):
                     help='with --spec: validate the spec without building')
     ap.add_argument('--check-spec', nargs='*', metavar='SPEC',
                     help='validate specs without building (default: every tracked one)')
-    ap.add_argument('--since', metavar='REV', help='with --spec: only entries added since REV')
+    ap.add_argument('--since', metavar='REV',
+                    help='only entries added since REV, or whose file or oracle changed '
+                    'since; without --spec, of every tracked spec')
+    ap.set_defaults(all_specs=False)
     ap.add_argument('--only', metavar='N[,N...]', help='with --spec: only these entries')
     ap.add_argument('--match', metavar='REGEX', help='with --spec: only entries it finds')
     ap.add_argument('--compile', action='store_true',
@@ -75,10 +79,12 @@ def parse_args(doc, argv=None):
     return ap, ap.parse_intermixed_args(argv)
 
 
-def load_selection(ap, a, root):
-    """(index, entry) pairs to run, from --spec and its selectors or a single mutation."""
-    if (a.only or a.match or a.since) and not a.spec:
-        ap.error('--since, --only and --match need --spec')
+def load_selection(ap, a, root, since_state=None):
+    """(index, entry) pairs to run, from --spec and its selectors or a single mutation.
+    `since_state` is (the ctest tables, the files changed since --since's REV), read once
+    for every spec of the run."""
+    if (a.only or a.match) and not a.spec:
+        ap.error('--only and --match need --spec')
     if a.spec:
         muts = json.loads(specs.read_text(a.spec))
         for m in muts:
@@ -87,12 +93,16 @@ def load_selection(ap, a, root):
                          % (a.spec, m.get('file')))
         keep = only = match = None
         if a.since:
-            if subprocess.run(['git', 'rev-parse', '--verify', '-q', a.since + '^{commit}'],
-                              cwd=root, capture_output=True).returncode != 0:
-                ap.error('--since: %s is not a commit' % a.since)
-            keep = specs.entries_since(a.spec, muts, a.since, root)
-            print('mutate: %d entr%s added since %s' % (len(keep), 'y' if len(keep) == 1
-                                                        else 'ies', a.since))
+            tables, changed = since_state
+            added, old = since.select_since(a.spec, muts, a.since, root, tables, changed)
+            keep = added + old
+            # With every tracked spec (--since and no --spec), one that selects nothing
+            # stays silent.
+            if keep or not a.all_specs:
+                print('mutate: %s: %d entr%s since %s (%d added, %d whose file or oracle '
+                      'changed)' % (os.path.basename(a.spec), len(keep),
+                                    'y' if len(keep) == 1 else 'ies', a.since, len(added),
+                                    len(old)))
         if a.only:
             try:
                 only = {int(x) for x in a.only.split(',') if x}
@@ -166,26 +176,48 @@ def main(doc, argv=None, root=ROOT):
         if a.file and os.path.isabs(a.file):
             a.file = os.path.relpath(a.file, root)
         tree = apply.Tree(at)
+    # Everything below writes files of the tree (a mutant, a restore): one run at a time,
+    # and a leftover original is restored only by the run that holds the lock, so never
+    # while the run that saved it is alive. `lock` stays open until main returns.
+    lock, holder = apply.take_lock(tree)
+    if lock is None:
+        print('mutate: refused: another mutate.py run (PID %s) holds %s; wait for it to end, '
+              'or run in another worktree' % (holder, os.path.relpath(apply.lock_path(tree),
+                                                                      tree.root)))
+        return 1
     if a.restore:
         print('%d file(s) restored' % apply.restore_all(tree))
         return 0
+    since_state = None
+    tables = specs.ctest_tables(tree.root)
+    if a.since:
+        if subprocess.run(['git', 'rev-parse', '--verify', '-q', a.since + '^{commit}'],
+                          cwd=tree.root, capture_output=True).returncode != 0:
+            ap.error('--since: %s is not a commit' % a.since)
+        if not spec_list:
+            if a.file:
+                ap.error('--since selects entries of specs: give --spec, or no mutation')
+            # --since alone: every tracked spec (after a merge, every entry it may affect).
+            spec_list = [os.path.join(root, s) for s in specs.tracked_specs(root)]
+            a.all_specs = True
+        since_state = (tables, since.changed_files(a.since, tree.root))
     if len(spec_list) > 1:
         # Each entry's label names its spec: `#N` alone would be ambiguous.
         sel = []
         for s in spec_list:
             a.spec = s
             sel += [('%s#%d' % (os.path.basename(s), i), m)
-                    for i, m in load_selection(ap, a, tree.root)]
+                    for i, m in load_selection(ap, a, tree.root, since_state)]
     else:
         a.spec = spec_list[0] if spec_list else None
-        sel = load_selection(ap, a, tree.root)
+        sel = load_selection(ap, a, tree.root, since_state)
     # A run of some entries checks the whole spec first, without building: an entry it left
     # out may have gone stale (`ci.sh deps` once failed on an entry next to the ones a
     # `--match` run had just passed). The selected entries still run; the exit status says.
     whole = 0
     if spec_list and (a.only or a.match or a.since) and not a.check:
         whole = specs.check_specs([os.path.relpath(os.path.abspath(s), tree.root)
-                                   for s in spec_list], tree.root, specs.ctest_tables(tree.root))
+                                   for s in spec_list], tree.root, tables)
         if whole:
             print('mutate: the whole spec has problems (above); the selected entries run, '
                   'and the exit status is 1')
