@@ -10,6 +10,11 @@
                                            adds one)
   source_lint.py --record --checks A       record a new check's backlog (refused for a
                                            check that has entries: those only shrink)
+  source_lint.py --record [--checks A,B] FILE ...
+                                           set these files' backlog to what the checks
+                                           find now, printing each change: entries a move
+                                           or merge left out go back without hand-written
+                                           JSON (never to hold a new finding)
   source_lint.py --coverage [SUBSTR]       public API comment coverage per component (a
                                            report, not a check)
 
@@ -935,6 +940,38 @@ def record(checks, root=ROOT, path=RATCHET):
     return 0
 
 
+def record_files(files, checks, root=ROOT, path=RATCHET, out=print):
+    """Sets the backlog of each of `files` for `checks` to what the checks find in it now:
+    the entries a move or merge left out go back without hand-written JSON. A file with no
+    finding loses its entry; header-bodies holds its line count when over the limit. Prints
+    each change (tools/lint/ratchet_diff.py's lines). Moves and merges only: a new finding
+    is fixed, never recorded."""
+    import ratchet_diff
+    ratchet = load_ratchet(path)
+    before = json.loads(json.dumps(ratchet))
+    for p in files:
+        text = read(p, root)
+        found = scan(p, text, checks)
+        for check in checks:
+            if check == 'size':
+                continue
+            entries = ratchet.setdefault(check, {})
+            if check == 'header-bodies':
+                nonblank, inside = header_bodies(cxx.Source(text))
+                over = is_public_header(p) and nonblank > HEADER_LINES and inside * 2 > nonblank
+                value = nonblank if over else None
+            else:
+                value = sorted(item for _, item, _ in found.get(check, ())) or None
+            if value is None:
+                entries.pop(p, None)
+            else:
+                entries[p] = value
+    rows = ratchet_diff.changes(before, ratchet)
+    write_ratchet(ratchet, path)
+    ratchet_diff.show(rows, out)
+    return 0
+
+
 def prune(root=ROOT, path=RATCHET, tracked=None):
     """Drops ratchet items no longer found, and lowers header-bodies counts that shrank."""
     ratchet = load_ratchet(path)
@@ -1054,6 +1091,8 @@ def main(argv):
         argv = argv[:i] + argv[i + 2:]
     if argv[:1] == ['--prune']:
         return prune()
+    if argv[:1] == ['--record'] and len(argv) > 1:
+        return record_files(argv[1:], checks)
     if argv[:1] == ['--record']:
         return record(checks if checks != CHECKS else ())
     if argv[:1] == ['--coverage']:

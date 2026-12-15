@@ -121,6 +121,10 @@ def main(doc, argv=None, root=ROOT):
     """Runs the command line `argv` (sys.argv's by default) against the checkout at
     `root`; `doc` is tools/mutate.py's docstring, the help."""
     ap, a = parse_args(doc, argv)
+    # --spec A,B,C: several specs in one run, with one baseline and one summary.
+    spec_list = [s for s in a.spec.split(',') if s] if a.spec else []
+    if len(spec_list) > 1 and a.only:
+        ap.error('--only takes one spec (its indices are that spec\'s); use --match')
     # VTR_MUTATE_SAVE moves the originals' directory (the unit tests: a run of theirs must
     # not restore the files of a real run in progress).
     tree = apply.Tree(root, os.environ.get('VTR_MUTATE_SAVE'))
@@ -140,8 +144,9 @@ def main(doc, argv=None, root=ROOT):
         ap.error('--check needs --spec')
     checked = 0
     if a.check:
-        checked = specs.check_specs([os.path.relpath(os.path.abspath(a.spec), root)], root,
-                                    specs.ctest_tables(root), a.stats)
+        checked = specs.check_specs([os.path.relpath(os.path.abspath(s), root)
+                                     for s in spec_list], root, specs.ctest_tables(root),
+                                    a.stats)
         if not a.compile:
             return checked
     if a.append_to and (a.spec or not a.why):
@@ -152,22 +157,30 @@ def main(doc, argv=None, root=ROOT):
         at = checkout_at(a.at, root)
         if at is None:
             ap.error('--at: %s is not a commit' % a.at)
-        if a.spec:
-            a.spec = os.path.abspath(a.spec)
+        spec_list = [os.path.abspath(s) for s in spec_list]
         if a.file and os.path.isabs(a.file):
             a.file = os.path.relpath(a.file, root)
         tree = apply.Tree(at)
     if a.restore:
         print('%d file(s) restored' % apply.restore_all(tree))
         return 0
-    sel = load_selection(ap, a, tree.root)
+    if len(spec_list) > 1:
+        # Each entry's label names its spec: `#N` alone would be ambiguous.
+        sel = []
+        for s in spec_list:
+            a.spec = s
+            sel += [('%s#%d' % (os.path.basename(s), i), m)
+                    for i, m in load_selection(ap, a, tree.root)]
+    else:
+        a.spec = spec_list[0] if spec_list else None
+        sel = load_selection(ap, a, tree.root)
     # A run of some entries checks the whole spec first, without building: an entry it left
     # out may have gone stale (`ci.sh deps` once failed on an entry next to the ones a
     # `--match` run had just passed). The selected entries still run; the exit status says.
     whole = 0
-    if a.spec and (a.only or a.match or a.since) and not a.check:
-        whole = specs.check_specs([os.path.relpath(os.path.abspath(a.spec), tree.root)],
-                                  tree.root, specs.ctest_tables(tree.root))
+    if spec_list and (a.only or a.match or a.since) and not a.check:
+        whole = specs.check_specs([os.path.relpath(os.path.abspath(s), tree.root)
+                                   for s in spec_list], tree.root, specs.ctest_tables(tree.root))
         if whole:
             print('mutate: the whole spec has problems (above); the selected entries run, '
                   'and the exit status is 1')

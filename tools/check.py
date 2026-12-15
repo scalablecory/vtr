@@ -7,7 +7,9 @@
                                                      build what the tests need, run them
   tools/check.py lint  [--fix] [--all] [FILE ...]    clang-format + clang-tidy on changed files,
                                                      check-spec on the mutation specs they touch
-  tools/check.py gate  [--no-fix] COMPONENT          all new-library gates for one component
+  tools/check.py gate  [--no-fix] COMPONENT[,COMPONENT...]
+                                                     all new-library gates for each component
+                                                     (lint, deps and the link probe once)
   tools/check.py list  [SUBSTR]                      components, tests, test cases, headers
 
 Every step prints one status line, `[ok]` or `[FAIL]`. A failure adds a short excerpt (the
@@ -225,10 +227,49 @@ def build(preset, targets, keep_going=False):
 
 STEP_RX = re.compile(r'^\[(\d+)/(\d+)\] (.*)$', re.M)
 # Steps that make an object, a library or a program: a dry run that still lists one after
-# a build means the build did not do what it was asked. Custom commands are left out, as
-# a target with no outputs (`add_custom_target` without OUTPUT) is out of date every time.
+# a build means the build did not do what it was asked. A POST_BUILD command (the `.efi`
+# and ESP of a UEFI image, an objcopy) runs in its target's link step, so this covers it.
 REAL_STEP_RX = re.compile(r'^(Building \S+ object|Linking \S+ (executable|static library|'
                           r'shared library|shared module)) ')
+# A custom command (`add_custom_command(OUTPUT ...)`) is dirty for a reason of its own when
+# `ninja -d explain` says its output is missing, older than an input, or built by another
+# command line; one dirty only because an `add_custom_target` it depends on always runs
+# is explained only as "is dirty", which is not counted (that target's symbolic outputs
+# under CMakeFiles/ never exist, and are left out).
+EXPLAIN_RX = re.compile(r"^ninja explain: (?:output (\S+) doesn't exist|(?:restat of )?output "
+                        r"(\S+) older than most recent input (\S+)|command line changed for "
+                        r"(\S+))", re.M)
+_NINJA_PATH = re.compile(r'(?:\$.|[^\s$|:])+')
+
+
+def custom_outputs(build_ninja):
+    """The explicit file outputs of the custom-command edges of a build.ninja's text, less
+    CMake's symbolic `CMakeFiles/<target>` outputs."""
+    out = set()
+    for m in re.finditer(r'^build (.*?)(?<!\$): CUSTOM_COMMAND\b', build_ninja, re.M):
+        explicit = m.group(1).split(' | ')[0]
+        for path in _NINJA_PATH.findall(explicit):
+            path = re.sub(r'\$(.)', r'\1', path)
+            if 'CMakeFiles/' not in path:
+                out.add(path)
+    return out
+
+
+def stale_custom(explain, outputs):
+    """['custom command still out of date: OUTPUT (why)'] of the custom outputs `explain`
+    (ninja -d explain's lines) gives a reason of their own."""
+    found = []
+    for m in EXPLAIN_RX.finditer(explain):
+        missing, older, newer, changed = m.groups()
+        path = missing or older or changed
+        if path not in outputs:
+            continue
+        why = ('missing' if missing else 'command line changed' if changed else
+               'older than ' + newer)
+        line = 'custom command still out of date: %s (%s)' % (path, why)
+        if line not in found:
+            found.append(line)
+    return found
 
 
 def ran_steps(out):
@@ -239,16 +280,26 @@ def ran_steps(out):
     return '%d step%s' % (len(steps), '' if len(steps) == 1 else 's')
 
 
-def stale_steps(preset, targets):
-    """The compile and link steps ninja would still run for `targets` (the default target
-    when none) after a build: `ninja -n`, which changes nothing. Empty when up to date."""
-    cmd = ['ninja', '-C', os.path.join(ROOT, 'build', preset), '-n'] + list(targets)
+def stale_steps(preset, targets, build_dir=None):
+    """The compile, link and custom-command steps ninja would still run for `targets` (the
+    default target when none) after a build: `ninja -n -d explain`, which changes nothing.
+    Empty when up to date. `build_dir` (default build/<preset>) is for the tests."""
+    build_dir = build_dir or os.path.join(ROOT, 'build', preset)
+    cmd = ['ninja', '-C', build_dir, '-n', '-d', 'explain'] + list(targets)
     p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     if p.returncode != 0:
         last = (p.stdout + p.stderr).strip().splitlines() or ['exit %d' % p.returncode]
         return ['ninja -n failed: ' + last[-1][:200]]
-    return ['ninja would still run: ' + s[2] for s in STEP_RX.findall(p.stdout)
-            if REAL_STEP_RX.match(s[2])]
+    stale = ['ninja would still run: ' + s[2] for s in STEP_RX.findall(p.stdout)
+             if REAL_STEP_RX.match(s[2])]
+    if 'ninja explain:' in p.stdout + p.stderr:
+        try:
+            with open(os.path.join(build_dir, 'build.ninja'), errors='replace') as f:
+                outputs = custom_outputs(f.read())
+        except OSError:
+            outputs = set()
+        stale += stale_custom(p.stdout + p.stderr, outputs)
+    return stale
 
 
 def ctest_info(preset, name):
@@ -727,29 +778,20 @@ def gate_script(label, cmd, timeout=3600):
 
 
 def cmd_gate(args):
-    """The gates of the new-library skill for one component: formatting and lint, then
-    `ci.sh deps`, which stops the gate when it fails; after it every step runs even after
-    a failure, so one call shows everything that is open."""
-    name = args.component
-    cdir = component_dir(name)
-    if not cdir:
-        print('[FAIL] no component %r under libraries/<area>/, hal/, platforms/ or examples/'
-              % name)
+    """The gates of the new-library skill for one component, or several separated by
+    commas: formatting and lint, then `ci.sh deps`, which stops the gate when it fails (both
+    once, as they cover the tree); then each component's tests, release and standalone
+    checks, and the freestanding link probe once. Every step after deps runs even after a
+    failure, so one call shows everything that is open; the last lines give each
+    component's verdict."""
+    names = [n for n in args.component.split(',') if n]
+    dirs = {n: component_dir(n) for n in names}
+    missing = [n for n in names if not dirs[n]]
+    if missing or not names:
+        print('[FAIL] no component %s under libraries/<area>/, hal/, platforms/ or examples/'
+              % ', '.join(repr(n) for n in missing or [args.component]))
         return 1
-    ok = True
-    presets = args.presets
-    if presets is None:
-        # A platform's tests boot images; its parts' host tests are in hal/ (decision 0025).
-        # A board's firmware (rp2350-*) is tested on its host twin and built for its chip.
-        if cdir.startswith('platforms/rp2350'):
-            presets = 'linux-gcc,linux-clang,linux-asan,qemu-cortex-m'
-        elif cdir.startswith('platforms/'):
-            presets = ('qemu-aarch64-kernel' if 'aarch64-kernel' in cdir else
-                       'qemu-aarch64' if 'aarch64' in cdir else
-                       'qemu-cortex-m' if 'mps2' in cdir else
-                       'qemu-riscv32' if 'riscv32' in cdir else 'kvm-x86_64')
-        else:
-            presets = 'linux-gcc,linux-clang,linux-asan'
+    name = ','.join(names)
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
     # On a branch, what it committed is linted too, not only what is still uncommitted (a
     # gate once linted nothing after the work was committed, 2026-12-12).
@@ -767,6 +809,46 @@ def cmd_gate(args):
     if not gate_script('deps', ['tools/ci.sh', 'deps']):
         print('gate %s: FAILED at deps; fix it and run the gate again' % name)
         return 1
+    verdicts = [(n, gate_component(n, dirs[n], args.presets)) for n in names]
+    probe = [n for n in names if n not in hosted_components() and
+             dirs[n].startswith(('libraries/', 'hal/'))]
+    probe_ok = True
+    if not probe:
+        print('[skip] freestanding link probe: %s is not a portable or driver component' % name)
+    else:
+        # Every freestanding profile (decisions 0036, 0038, 0041); the probe links every
+        # library, so one build covers all the components.
+        for preset in ('kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel', 'qemu-cortex-m',
+                       'qemu-riscv32'):
+            probe_ok &= build(preset, ['freestanding_link_probe'])
+    ok = lint_ok and probe_ok and all(v for _, v in verdicts)
+    if len(names) > 1:
+        for n, v in verdicts:
+            print('gate %s: %s' % (n, 'its steps passed' if v else 'FAILED'))
+    if not lint_ok or not probe_ok:
+        print('gate %s: %s failed (shared by all)' % (name, ' and '.join(
+            w for w, good in (('lint', lint_ok), ('the link probe', probe_ok)) if not good)))
+    print('gate %s: %s' % (name, 'all steps passed (necessary, not sufficient: see '
+                           'plan/rules.md "What implemented means")' if ok else 'FAILED'))
+    return 0 if ok else 1
+
+
+def gate_component(name, cdir, presets):
+    """The per-component steps of the gate: its tests on each preset, the release check,
+    the standalone build. True when every one passed."""
+    ok = True
+    if presets is None:
+        # A platform's tests boot images; its parts' host tests are in hal/ (decision 0025).
+        # A board's firmware (rp2350-*) is tested on its host twin and built for its chip.
+        if cdir.startswith('platforms/rp2350'):
+            presets = 'linux-gcc,linux-clang,linux-asan,qemu-cortex-m'
+        elif cdir.startswith('platforms/'):
+            presets = ('qemu-aarch64-kernel' if 'aarch64-kernel' in cdir else
+                       'qemu-aarch64' if 'aarch64' in cdir else
+                       'qemu-cortex-m' if 'mps2' in cdir else
+                       'qemu-riscv32' if 'riscv32' in cdir else 'kvm-x86_64')
+        else:
+            presets = 'linux-gcc,linux-clang,linux-asan'
     for preset in presets.split(','):
         if not ensure_configured(preset):
             ok = False
@@ -802,16 +884,6 @@ def cmd_gate(args):
             what += ': %d SKIPPED, not passed: %s' % (len(skipped), ', '.join(skipped[:5]))
         report(st == 0 and not skipped, what, secs, log, test_excerpt(out))
         ok &= st == 0 and not skipped
-    if name in hosted_components() or not cdir.startswith(('libraries/', 'hal/')):
-        print('[skip] freestanding link probe: %s is not a portable or driver component' % name)
-    else:
-        # Every freestanding profile (decisions 0036, 0038, 0041).
-        ok &= build('kvm-x86_64', ['freestanding_link_probe'])
-        ok &= build('qemu-aarch64', ['freestanding_link_probe'])
-        ok &= build('qemu-aarch64-kernel', ['freestanding_link_probe'])
-        ok &= build('qemu-cortex-m', ['freestanding_link_probe'])
-        ok &= build('qemu-riscv32', ['freestanding_link_probe'])
-    ok &= lint_ok
     # The release check CI runs (benchmark, example, fuzz target for untrusted input, README
     # and CHANGELOG fields): a gate that skips it passes work `ci.sh all` then refuses.
     if cdir.startswith(('libraries/', 'hal/', 'platforms/')) and ensure_configured('linux-gcc'):
@@ -827,9 +899,7 @@ def cmd_gate(args):
                 'standalone build ' + name, ['cmake', '--build', b]) and gate_script(
                     'standalone tests ' + name,
                     ['ctest', '--test-dir', b, '--output-on-failure', '-j8', '-LE', '^(netns|qemu)$'])
-    print('gate %s: %s' % (name, 'all steps passed (necessary, not sufficient: see '
-                           'plan/rules.md "What implemented means")' if ok else 'FAILED'))
-    return 0 if ok else 1
+    return ok
 
 
 NAMESPACE_RX = re.compile(r'^namespace (vtr(?:::\w+)*)', re.M)
@@ -971,8 +1041,9 @@ def main():
     lint.add_argument('--format-only', action='store_true',
                       help='clang-format (with --fix: rewrite) and the size rule; no tidy')
     lint.add_argument('files', nargs='*')
-    g = sub.add_parser('gate', help='every new-library gate for one component')
-    g.add_argument('component', help='directory name: tcp, async-io, virtio')
+    g = sub.add_parser('gate', help='every new-library gate for a component, or several')
+    g.add_argument('component', help='directory name: tcp, async-io, virtio; several '
+                                     'separated by commas (lint and deps run once)')
     g.add_argument('--presets', default=None,
                    help='default linux-gcc,linux-clang,linux-asan; kvm-x86_64 or qemu-aarch64 '
                         'for a platform')

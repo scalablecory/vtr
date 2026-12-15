@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -150,6 +151,31 @@ class CommandLine(unittest.TestCase):
         self.assertNotIn('#1 ', p.stdout)
         self.assertEqual(self.run_tool('--spec', self.spec, '--only', '3').returncode, 2)
         self.assertEqual(self.run_tool('--spec', self.spec, '--only', 'x').returncode, 2)
+
+    def test_several_specs_run_with_one_summary(self):
+        kill = 'grep -q alpha %s' % self.file
+        self.spec_of(entry(file=self.file, cmd=kill, why='first kill'))
+        second = os.path.join(self.dir.name, 'second.json')
+        Path(second).write_text(json.dumps([entry(file=self.file, cmd=kill, why='second kill'),
+                                            entry(file=self.file, cmd='true', why='survivor')]))
+        p = self.run_tool('--spec', '%s,%s' % (self.spec, second))
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertEqual(len(re.findall(r'(?m)^mutate: \d+ of \d+ killed', p.stdout)), 1,
+                         p.stdout)  # one summary line
+        self.assertIn('2 of 3 killed', p.stdout)
+        self.assertIn('spec.json#0 ', p.stdout)
+        self.assertIn('second.json#1 ', p.stdout)
+        p = self.run_tool('--spec', '%s,%s' % (self.spec, second), '--match', 'kill')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('2 of 2 killed', p.stdout)
+        p = self.run_tool('--spec', '%s,%s' % (self.spec, second), '--only', '0')
+        self.assertEqual(p.returncode, 2)
+        Path(second).write_text(json.dumps([{'file': self.file, 'from': 'gone', 'to': 'x',
+                                             'cmd': 'false'}]))
+        p = self.run_tool('--spec', '%s,%s' % (self.spec, second), '--check')
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('second.json#0', p.stdout)
+        self.assertIn('2 spec(s)', p.stdout)
 
     def test_match_runs_the_entries_it_finds(self):
         self.spec_of(entry(file=self.file, cmd='true', why='a survivor'),

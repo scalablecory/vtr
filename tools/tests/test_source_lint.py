@@ -659,6 +659,58 @@ class Whole(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text()),
                              {'history': {'a.cpp': ['comment: CA-4']}})
 
+    def test_record_files_sets_each_files_backlog_to_its_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / 'libraries').mkdir()
+            # Two findings of one item: both go back (a set would keep one).
+            (root / 'libraries/a.cpp').write_text('// CA-4 and CA-4, CA-5\n')
+            (root / 'libraries/clean.cpp').write_text('// clean\n')
+            path = root / 'ratchet.json'
+            path.write_text(json.dumps({'history': {
+                'libraries/a.cpp': ['comment: CA-4'], 'libraries/clean.cpp': ['comment: CA-1'],
+                'libraries/other.cpp': ['comment: CA-9']}}))
+            lines = []
+            self.assertEqual(sl.record_files(['libraries/a.cpp', 'libraries/clean.cpp'],
+                                             ('history',), str(root), str(path),
+                                             out=lines.append), 0)
+            self.assertEqual(json.loads(path.read_text())['history'], {
+                'libraries/a.cpp': ['comment: CA-4', 'comment: CA-4', 'comment: CA-5'],
+                'libraries/other.cpp': ['comment: CA-9']})
+            self.assertEqual(lines, [
+                '+ history libraries/a.cpp: comment: CA-4',
+                '+ history libraries/a.cpp: comment: CA-5',
+                '- history libraries/clean.cpp: comment: CA-1',
+                'ratchet: +2 -1 items, 0 counts changed, in 2 files'])
+
+    def test_record_files_holds_a_header_bodies_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / HEADER).parent.mkdir(parents=True)
+            text = PREAMBLE + 'int f(int x) {\n%s\n  return x;\n}\n' % body(420)
+            (root / HEADER).write_text(text)
+            path = root / 'ratchet.json'
+            path.write_text('{}')
+            with redirect_stdout(io.StringIO()):
+                sl.record_files([HEADER], ('header-bodies', 'size'), str(root), str(path))
+            nonblank = sum(1 for line in text.split('\n') if line.strip())
+            self.assertEqual(json.loads(path.read_text()),
+                             {'header-bodies': {HEADER: nonblank}})
+            (root / HEADER).write_text(PREAMBLE)
+            with redirect_stdout(io.StringIO()):
+                sl.record_files([HEADER], ('header-bodies',), str(root), str(path))
+            self.assertEqual(json.loads(path.read_text()), {'header-bodies': {}})
+
+    def test_record_with_files_records_them(self):
+        from unittest.mock import patch
+        with patch.object(sl, 'record_files', return_value=0) as files, \
+                patch.object(sl, 'record', return_value=0) as whole:
+            sl.main(['--record', 'a.cpp', 'b.cpp', '--checks', 'history'])
+            files.assert_called_once_with(['a.cpp', 'b.cpp'], ('history',))
+            whole.assert_not_called()
+            sl.main(['--record', '--checks', 'history'])
+            whole.assert_called_once_with(('history',))
+
     def test_the_report_gives_one_remedy_per_check_with_an_example(self):
         lines = []
         sl.report([('a.cpp', 3, 'history', 'cites CA-4'), ('b.cpp', 5, 'history', 'cites x')],

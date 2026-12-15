@@ -132,6 +132,36 @@ class MoveEntries(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('nothing names code that moved', out)
 
+    def test_several_destinations_each_take_what_they_yield(self):
+        other = 'libraries/net/x/src/other.cpp'
+        (self.root / other).parent.mkdir(parents=True)
+        (self.root / other).write_text(
+            '// other.\nint other(int n) {\n  int l = n;\n  return l;\n}\nint gone(int n) {\n'
+            '  int total = n;\n%s\n  return total - 1;\n}\n' % BODY)
+        spec = 'libraries/net/x/tests/mutations.json'
+        with open(self.root / spec) as f:
+            entries = json.load(f)
+        entries.append({'file': OLD, 'why': 'to the second', 'from': '  return total - 1;',
+                        'to': '  return total;', 'cmd': 'true'})
+        (self.root / spec).write_text(json.dumps(entries))
+        with patch.object(me.subprocess, 'run') as run, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            run.return_value.returncode = 0
+            code = me.main(['--from', OLD, '--to', NEW, other], root=str(self.root),
+                           specs=[spec])
+        self.assertEqual(code, 0, out.getvalue())
+        ratchet = self.load('tools/lint/ratchet.json')['short-name']
+        self.assertEqual(ratchet[NEW], ['name `l` in `work`'])
+        self.assertEqual(ratchet[other], ['name `l` in `other`'])
+        self.assertEqual(ratchet[OLD], ['name `l` in `kept`'])
+        sizes = self.load('tools/size/exceptions.json')['functions']
+        self.assertIn(NEW + ':work', sizes)
+        self.assertIn(other + ':gone', sizes)
+        got = self.load(spec)
+        self.assertEqual([e['file'] for e in got], [NEW, NEW, OLD, 'libraries/net/y/y.cpp',
+                                                    other])
+        self.assertIn('"to the second" moved to ' + other, out.getvalue())
+
     def test_dedent_by(self):
         self.assertEqual(me.dedent_by('    a\n\n    b', 2), '  a\n\n  b')
         self.assertIsNone(me.dedent_by('    a\n b', 2))

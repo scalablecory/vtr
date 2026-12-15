@@ -21,6 +21,9 @@ and what the repository does not hold:
   the worker owns);
 - the busy list: every other running worker's item and the components and files it
   changes. A worker cannot find churn in other worktrees; never ask it to look;
+- the order between a fix to what a check sees (a scanner, a lint parser) and work that
+  prunes against that check: the fix lands first, or the pruning worker checks each
+  vanished entry against the code. A scanner fix re-prunes tree-wide, never one component;
 - shared files two workers touch (an index table, a README, a plan list): say who takes
   which rows; and shared entry points (a host's `run`, a composition's constructor):
   name them in both briefs and say which worker owns the signature (2026-12-14: two
@@ -36,6 +39,8 @@ and what the repository does not hold:
 - a reserved decision number for each record the task will write: the next free number
   on main after the ones other running workers hold (2026-12-13: two branches both
   committed 0092);
+- for a brief with several items (a tool batch), the smallest first, each committed when
+  done, so a compaction or a stop loses the least;
 - the goal of a check rather than only its tier ("format, and prove the diff is comments
   only"), so the worker can choose the cheapest check that meets it;
 - for a phase meant to close, where a gap with no home goes;

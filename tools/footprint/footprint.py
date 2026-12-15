@@ -19,6 +19,12 @@
                                                  arguments folded; the totals, then the N
                                                  largest changes; --same exits 1 when any
                                                  name differs (a header split's check)
+  footprint.py diff --symbols --base REV TARGET [-p PRESET] [--workdir DIR] [--same] ...
+                                                 the same for TARGET built at REV (in a git
+                                                 worktree and build directory of its own
+                                                 under DIR, removed after) and built here;
+                                                 two builds of TARGET, the base one cold: a
+                                                 medium-load step. Exits 2 when one fails
   footprint.py consumer BINARY --component C --manifest M
                                                  a library's minimal consumer (its example)
                                                  links nothing from libraries outside C's
@@ -28,8 +34,10 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 NM = 'llvm-nm-20'
 SIZE = 'llvm-size-20'
@@ -354,7 +362,68 @@ def symbol_diff(a, b, top=20, ignore=None, out=print):
     return rows
 
 
-def main():
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def built_file(build_dir, target):
+    """The file ninja builds for `target` in build_dir: the input of its phony edge
+    (`ninja -t query`), or the target itself when it names a file."""
+    p = subprocess.run(['ninja', '-C', build_dir, '-t', 'query', target], capture_output=True,
+                       text=True)
+    lines = p.stdout.splitlines()
+    for k, line in enumerate(lines):
+        if line.strip() == 'input: phony' and k + 1 < len(lines) and \
+                lines[k + 1].startswith('    '):
+            return os.path.join(build_dir, lines[k + 1].strip())
+    return os.path.join(build_dir, target)
+
+
+def build_target(tree, target, preset):
+    """Builds `target` of `preset` in the checkout `tree` with its own tools/check.py.
+    Returns the built file, or None when the build fails (its output is printed)."""
+    p = subprocess.run([sys.executable, os.path.join(tree, 'tools', 'check.py'), 'build', '-p',
+                        preset, target], cwd=tree, capture_output=True, text=True)
+    print((p.stdout + p.stderr).rstrip())
+    if p.returncode != 0:
+        return None
+    path = built_file(os.path.join(tree, 'build', preset), target)
+    return path if os.path.exists(path) else None
+
+
+def base_diff(rev, target, preset, workdir=None, top=20, ignore=None, root=ROOT):
+    """symbol_diff of `target` built at `rev` (in a git worktree and build directory of its
+    own, under a temporary directory in `workdir`, removed after) against `target` built in
+    `root`. Returns the changed rows, or None when a build failed."""
+    tmp = tempfile.mkdtemp(prefix='footprint-base-', dir=workdir)
+    tree = os.path.join(tmp, 'tree')
+    try:
+        add = subprocess.run(['git', '-C', root, 'worktree', 'add', '--detach', tree, rev],
+                             capture_output=True, text=True)
+        if add.returncode != 0:
+            print('footprint: git worktree add %s failed: %s' % (rev, add.stderr.strip()))
+            return None
+        try:
+            print('footprint: building %s at %s in %s' % (target, rev, tree))
+            built = build_target(tree, target, preset)
+            if built is None:
+                print('footprint: %s did not build at %s' % (target, rev))
+                return None
+            base = os.path.join(tmp, os.path.basename(built) + '.base')
+            shutil.copyfile(built, base)
+        finally:
+            subprocess.run(['git', '-C', root, 'worktree', 'remove', '--force', tree],
+                           capture_output=True)
+        print('footprint: building %s here' % target)
+        head = build_target(root, target, preset)
+        if head is None:
+            print('footprint: %s did not build here' % target)
+            return None
+        return symbol_diff(base, head, top, ignore)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
     r = sub.add_parser('report')
@@ -374,8 +443,14 @@ def main():
                    help='the image\'s .text is at most BYTES; with REGEX, the code symbols '
                         'it matches in all')
     d = sub.add_parser('diff')
-    d.add_argument('a')
-    d.add_argument('b')
+    d.add_argument('a', help='a binary; with --base, the target to build')
+    d.add_argument('b', nargs='?', help='the other binary (not with --base)')
+    d.add_argument('--base', metavar='REV',
+                   help='with --symbols: build target A at REV in its own worktree and build '
+                        'directory, and here, and compare the two')
+    d.add_argument('-p', '--preset', default='linux-clang', help='with --base: the preset')
+    d.add_argument('--workdir', help='with --base: where the temporary worktree goes '
+                                     '(default: the system temporary directory)')
     d.add_argument('--symbols', action='store_true',
                    help='per-symbol size delta, names demangled and template arguments folded')
     d.add_argument('--top', type=int, default=20, help='with --symbols: the changes shown')
@@ -388,7 +463,7 @@ def main():
     u.add_argument('--manifest', required=True)
     u.add_argument('--also', action='append', default=[],
                    help='other components the example uses on purpose (e.g. an executor)')
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if args.cmd == 'consumer':
         return consumer(args.binary, args.component, args.manifest, args.also)
     if args.cmd == 'report':
@@ -397,8 +472,16 @@ def main():
     if args.cmd == 'check':
         return check(args.binary, args.forbid, args.require, args.no_init_array,
                      args.atomics_only_in, args.max_size, args.alias, args.max_text)
+    if (args.base is None) == (args.b is None) or (args.base and not args.symbols):
+        ap.error('diff takes A B, or --symbols --base REV TARGET')
     if args.symbols:
-        rows = symbol_diff(args.a, args.b, args.top, args.ignore)
+        if args.base:
+            rows = base_diff(args.base, args.a, args.preset, args.workdir, args.top, args.ignore,
+                             root=ROOT)
+            if rows is None:
+                return 2
+        else:
+            rows = symbol_diff(args.a, args.b, args.top, args.ignore)
         return 1 if args.same and rows else 0
     diff(args.a, args.b)
     return 0

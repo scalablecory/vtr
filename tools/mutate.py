@@ -4,6 +4,8 @@
     tools/mutate.py FILE --from OLD --to NEW TEST [FILTER] [-p PRESET]
     tools/mutate.py FILE --from OLD --to NEW --cmd 'COMMAND' [--timeout S]
     tools/mutate.py --spec MUTATIONS.json [--since REV] [--only N,..] [--match RX] [-p P]
+    tools/mutate.py --spec A.json,B.json,...   several specs, one baseline and one summary
+                                               (each line `SPEC#N`; --only takes one spec)
     tools/mutate.py ... [--compile] [--no-baseline] [--at REV] [--quiet]
     tools/mutate.py --check-spec [SPEC...] [--stats]   (or --spec F --check [--compile])
     tools/mutate.py FILE --from OLD --to NEW TEST|--cmd C --append-to SPEC --why TEXT
