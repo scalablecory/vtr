@@ -21,8 +21,8 @@ between workers instead of only at reviews.
   (one image, one test), never a tree.
 - **Keep the slots full.** When a worker reports, merge it, then refill its slot in the
   same turn: the next item in the plan's order, or, when the next item collides with a
-  running worker's files, work in an area no worker touches (13h's D7 header splits are
-  the standing filler). The busy list in every brief names the running workers' areas.
+  running worker's files, work in an area no worker touches (the header splits of
+  `plan/upkeep.md`'s "Code structure" are the standing filler). The busy list in every brief names the running workers' areas.
   A split brief names the linux-gcc executables to compare as well as the clang images
   (`.claude/rules/headers.md`). A brief that moves plan items names destinations by the
   receiving phase's section heading, and anchors items by their quoted first line, never
@@ -139,10 +139,11 @@ that each gap is an unticked sub-item.
      motivated it in a few words;
    - how workers work: `.claude/agents/vtr-worker.md`;
    - how the lead briefs or merges: this skill (section 1 or 2);
-   - a tool or script: phase 13h, an entry "From the <slug> self-review (<date>)" beside
-     the others, each tool one bullet with what it fixes;
+   - a tool or script: `plan/tools.md`, an entry "From the <slug> self-review (<date>)"
+     beside the others, each tool one bullet with what it fixes;
    - a defect or gap in code: the owning phase's item, as an unticked sub-item;
-   - a test that fails only under load: 13h's load-failure list, with both times;
+   - a test that fails only under load: `plan/upkeep.md`'s "Slow and load-sensitive
+     tests", with both times;
    - anything that moves scope or changes how every session works: the owner's question,
      in the report.
    A recommendation the lead declines is named in the report with the reason.
@@ -179,7 +180,7 @@ Then act on the report's lists:
 - **Decision records added:** list them in the session's report to the owner, who
   accepts them.
 
-After five to ten merges, start an `upkeep` pass in a fresh session (phase 13h's E3).
+After five to ten merges, start an `upkeep` pass in a fresh session (`plan/upkeep.md`'s E3).
 
 ## Merge notes, the message that resumes a worker
 

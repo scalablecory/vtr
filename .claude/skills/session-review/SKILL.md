@@ -16,7 +16,7 @@ The lead already files each self-review's recommendations as it merges them
 cannot do:
 - finds causes that repeat across workers;
 - checks that what was filed took effect: a rule that workers still break, or a filed
-  tool entry ("From the <slug> self-review" in phase 13h) that is still open after
+  tool entry ("From the <slug> self-review" in `plan/tools.md`) that is still open after
   several sessions;
 - groups the open tool entries into the next tools batch.
 

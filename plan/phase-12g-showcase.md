@@ -1,0 +1,282 @@
+# Phase 12g: The hello-web showcase
+
+Added on 2026-12-14 (the owner; `plan/reviews/2026-12-14-plan-reorganization.md`,
+change 1): one example with every HTTP version, NTP time, JSON in and out, IPv6 and
+mDNS, a self-signed certificate, the event log on the console and display, and the
+error page with async frames. It is first in `PLAN.md`'s order and part of M5. The
+items moved here word for word from phase 12d's `web` item; `compress`, `json` and
+`web` the library stay in 12d, and each dependency stays in its own phase, run right
+before the showcase step that needs it (`PLAN.md`, "Ordering").
+
+Goal: (f) holds, one `hello.cpp` of about 60 lines with every part, each part's absence
+still proven by a footprint gate.
+
+## Items
+
+- [ ] hello-web, the full demo (the owner, 2026-12-14): every HTTP version, time from
+  NTP, and JSON in and out, all in the same one-screen `hello.cpp` (count its lines in
+  the README; one screen still means at most about 60). Each part opts in with an
+  argument to `web::run`, as `web::https` and `web::mdns` do, so `hello_web`'s
+  existing footprint gates still say what each part costs, and an application that
+  asks for none of it pays nothing. The decision record for the parts is decision 0108,
+  `design/decisions/0108-hello-web-full-demo.md`, accepted 2026-12-14 with amendments
+  A1 to A3. The plan's order stands, and
+  hello-web grows incrementally (the owner, 2026-12-14): each part, and each step
+  within (c), lands in hello.cpp as soon as what it needs is finished, without waiting
+  for the others. In practice (b) and (c)'s h1, TLS and h2 come first; (a) follows
+  `json`; h3 follows phase 11. Parts:
+  - [ ] (a) JSON in and out. It needs 12d's `json` (its reader and writer). Then
+    `web`'s JSON binding, in the adapter target `vtr::web-json` (decision 0108,
+    items 1 to 7: a parameter is a bare described type; a 400 body is RFC
+    9457 `application/problem+json` naming the first bad member by an RFC 6901 JSON
+    Pointer):
+    - A type says how it maps to JSON without reflection (C++23 has none), in a
+      single declaration beside its members: a constexpr list of names and member
+      pointers. The record compares that with aggregate decomposition plus names,
+      and with a macro, and picks one.
+    - A handler that returns such a type answers 200 with `application/json`,
+      written straight into the response's lease with no intermediate document.
+    - A handler parameter of such a type is read from the request body.
+      `Content-Type` other than JSON is 415. A body that isn't JSON, or doesn't match
+      the type (a missing member, a wrong type, an unknown member when the type
+      refuses them, a number out of range), is 400 with the path of the first bad
+      member. Too large a body is 413. These are values, not exceptions (decision
+      0096: input a peer sends).
+    - Nested types, arrays (`std::span` out, bounded containers in), optional
+      members, strings with escapes and surrogate pairs, and integers and doubles that
+      survive a round trip.
+    - hello.cpp: `GET /items/{id}` returns an `item` object (`{"id":1,"name":"serve"}`),
+      and `POST /items` reads one and answers 201 with it. Its state stays bounded
+      (a fixed number of slots; full is 507). The twin tests the round trip and each
+      400, 413 and 415.
+    - Untrusted input: the binding's fuzz target (`web_json_fuzz`), plus JSONTestSuite
+      through `json` (the external-evidence item below).
+  - [ ] (b) Time from NTP, not from an upstream HTTP server. The host runs an NTP sync
+    loop as a service (`web::ntp("pool.ntp.org")`, the server's name resolved through
+    the host's resolver, polled on RFC 5905's schedule with the discipline in
+    `libraries/net/ntp`). A handler takes `web::wall_clock&`, which reads the
+    disciplined time, or reports "not synchronized" before the first good sample.
+    `web::wall_clock` is a class (decision 0108, items 8 to 12).
+    - [ ] The existing concept named `web::wall_clock` (the Date source) is renamed
+      `web::date_source`, with its callers: `router.hpp`, the Linux host's
+      `realtime_clock`, and the web-app's `front`; a source returning `std::optional`
+      sends no Date while it is empty (0108 item 10).
+    - [ ] A1: a pool name as independent sources, in the `ntp` library (replacement
+      of unreachable, DENY/RSTR and falseticker sources; one association per address;
+      the twin's rotating-pool DNS cases).
+    - [ ] A2: an `/ntp` page with the time's quality (offset, jitter, frequency,
+      stratum, root delay/dispersion, per-source reach/offset/delay/selection state),
+      from `ntp`'s statistics as a value type.
+    - `/now` answers the time with its offset and the time since the last sync (as
+      JSON once (a) lands). Before synchronization it answers 503 with `Retry-After`.
+    - It works on every host: the UEFI images and the twin (`sim_network`, a scripted
+      NTP server with a set offset) on the native stack, and the Linux process on
+      io_uring UDP.
+    - Kiss-o'-Death (RATE, DENY), unreachable servers, a falseticker among several
+      addresses, and a step against a slew are tested in the twin, with fixed seeds
+      and loss.
+    - `hello_web_qemu` runs chronyd in the netns lab as the upstream, and checks
+      `/now` against it.
+    - The upstream-HTTP example it replaces (`web::fetcher`) stays tested in `web`'s
+      own tests and the web-app; hello.cpp no longer uses it.
+  - [ ] (c) Every HTTP version from one route table: HTTP/1.1 cleartext on 80;
+    HTTP/1.1 and HTTP/2 over TLS on 443 (ALPN `http/1.1` and `h2`); HTTP/3 over QUIC
+    on UDP 443 (ALPN `h3`).
+    - A handler is the same function whichever version carries the request: the
+      router's request and response types are version-neutral, and a handler that
+      names a version doesn't compile.
+    - Discovery: responses on 443/TCP carry `Alt-Svc: h3=":443"; ma=...` (RFC 7838).
+      Neither the plain-text upgrade to HTTP/2 nor `Upgrade: h2c` is offered (RFC
+      9113 deprecates it). Cleartext 80 serves HTTP/1.1 only, and announces 443 in
+      `Alt-Svc` too (RFC 7838 section 2.1).
+    - Self-signed certificate: the host makes it at boot. That means a P-256 key from
+      the entropy source and an X.509 v3 certificate signed with it, its subject
+      alternative names the host name (`vtr.local` with mDNS) and the leased
+      addresses. This needs an X.509 DER writer in `x509` (fuzzed through a
+      write-then-parse round trip), which doesn't exist yet. The serial console and
+      `/cert` print the certificate's SHA-256 fingerprint, so a client can pin it.
+      `web::https{}` with no credentials asks for this; given credentials, it uses
+      them. The test credentials stay for the web-app.
+    - Tests:
+      - the twin over every version (with HTTP/3 on the simulated UDP);
+      - `hello_web_qemu`: curl `--http1.1`, `--http2` and `--http3-only` (where the
+        lab's curl has HTTP/3; otherwise aioquic's client, as `quic_interop` uses),
+        each pinning the certificate's fingerprint;
+      - a client that follows `Alt-Svc` from h2 to h3 (curl's `--alt-svc` cache).
+    - Depends on: the HTTP/2 sub-item of the host's HTTPS above (ALPN h2 on
+      `web_host::https_server`); phase 11's HTTP/3 with QPACK, which waits for 11b's
+      verdict (the owner's order, 2026-12-13); phase 11's Alt-Svc item. So h1, TLS
+      and h2 land first, and h3 follows phase 11.
+    - [ ] The options `web::h2{}` (ALPN `h2` on TCP 443) and `web::h3{}` (QUIC on UDP
+      443, ALPN `h3`), each requiring `web::https` (decision 0108, items 14
+      and 15); `https_server` dispatches on `alpn()`.
+    - [ ] `http2`'s server gains `http`'s awaited handler kind (decision 0102): each
+      stream's handler a child task of the connection, at most
+      `SETTINGS_MAX_CONCURRENT_STREAMS` at once, with 13j's per-stream failure table
+      (0108 item 16).
+    - [ ] `server_settings::always_fields` in `http` and `http2`: a prepared field
+      appended to every response, which carries the host's `Alt-Svc` (0108 item 17;
+      no Alt-Svc parser).
+    - [ ] A3: HTTP/2 ALTSVC frames (RFC 7838 section 4): the server sends one on
+      stream 0 with `web::h3{}`.
+    - [ ] Verify before relying on it: 0108 item 18 says reissuing the certificate on
+      an address change is safe because a handshake reads the chain only inside one
+      synchronous write; read `tls::server` to confirm (its author did not), or keep
+      the old chain alive until every handshake that took it completes.
+  - [ ] (d) A color-coded, scrolling event log (the owner, 2026-12-14). It shows on
+    the QEMU display at whatever size the host gives, and on the console on Linux.
+    Typical events: a DHCP lease, DNS queries and answers, NTP syncs and steps, each
+    request (method, path, version, status, duration), TLS handshakes and failures.
+    It needs nothing the other parts wait for, so it can land first. A decision
+    record first, as part of the record above or its own.
+    - [ ] A `log` library (libraries/core/log, standalone, freestanding):
+      - A record holds the time, a level, a category (`dhcp`, `dns`, `ntp`, `http`,
+        `tls`, the application's own) and a message with typed fields. It is
+        formatted by the sink, not at the call site, so a sink that sends structure
+        (JSON, syslog's structured data) gets the fields, not a string.
+      - A `log::sink` concept, so a sink can be:
+        - the console (serial, or stderr on Linux with ANSI colors when it is a
+          terminal, honoring `NO_COLOR`);
+        - the display;
+        - a file (12's `fat`, or a file on Linux);
+        - later, remote ones: 12b's syslog, and an Azure Application Insights or
+          OpenTelemetry (OTLP/HTTP) exporter, which need `json` and the HTTPS client.
+          These are future capabilities of the library, in 12b; hello-web uses none
+          of them (the owner, 2026-12-14). The concept only has to admit them.
+      - Logging never blocks and never fails the caller. A slow sink (a display, the
+        network) drains asynchronously from a bounded per-core ring, counts what it
+        drops and says so in the log. Logging is `noexcept` (decision 0096: a log
+        failure is not the caller's failure).
+      - Pay-for-use: no sink, or a level or category compiled out, costs no code and
+        no formatting at the call sites (a footprint gate). Several sinks at once
+        (a fan-out) is static composition.
+      - The libraries' events go through it, not their own printing: the hosts'
+        DHCP, DNS, NTP, HTTP and TLS hooks in `platforms/web-host`, without adding a
+        dependency on `log` to `dns`, `http` or `tls` (they report through the hooks
+        they have).
+      - Tests: the ring's bounds and drops, every sink against a recording fake, the
+        ordering across cores, and a fuzz target if it parses anything.
+    - [ ] The display sink:
+      - On the UEFI hosts: the Graphics Output Protocol's linear framebuffer, kept
+        after ExitBootServices, in the mode the firmware chose. That is the QEMU
+        window's size: q35's VGA, `xres`/`yres` as given, and `ramfb` or
+        virtio-gpu's GOP on AArch64's `virt`. If no GOP exists, the console sink
+        alone is used, with no error.
+      - A bitmap font made in-tree: generated by a script from a source we own,
+        covering ASCII and the box and arrow characters the log uses. The record
+        names its size and license origin.
+      - A text grid of the framebuffer's columns and rows that scrolls by moving
+        pixel rows (or a ring of row offsets), each row colored by level and
+        category, with a status line (address, uptime, request count, last NTP sync).
+      - A fixed palette that reads in every pixel format GOP offers (RGB, BGR, a
+        bit mask).
+      - Its library home is decided by the record: the framebuffer access is `hal/`,
+        the text grid and font portable. Decision 0108 places them: the
+        `log` library in libraries/core/log, the grid and font in
+        libraries/media/text-grid, and the framebuffer in `hal/uefi`'s gop.hpp (items
+        20, 26 and 28).
+    - [ ] `ntp::full_client` gains an `on_event` callback for association events,
+      shaped as `on_adjust` (decision 0108, item 24: the one library
+      change the log needs).
+    - [ ] hello-web logs through it: the console and display sinks on the images,
+      the colored console on Linux, and a recording sink in the twin. hello.cpp
+      gains at most a line (a sink is the host's choice, an argument to `web::run`
+      or the host's default).
+    - Tests:
+      - unit tests of the grid: scrolling, wrapping, colors and pixel formats,
+        checked against images rendered from expected text;
+      - `hello_web_qemu` at two display sizes (`-device VGA,xres=...,yres=...` and
+        AArch64's `ramfb`): it boots, serves requests, takes a QMP `screendump`, and
+        checks the grid's dimensions and that each event's colored line is there,
+        matched against the same rendering of the serial log's text;
+      - the Linux process's stderr: colored on a terminal, plain otherwise.
+  - [ ] (e) IPv6 and mDNS in hello-web itself (the owner, 2026-12-14).
+    - IPv6: the UEFI hosts run dual-stack. That means SLAAC with DHCPv6 for the DNS
+      server (`dhcp6`), HTTP, HTTPS and HTTP/3 listening on both families, the
+      resolver asking AAAA as well as A, and NTP over either family. The Linux host
+      listens on both families (11b's IPv6 hosted sockets). The web host README's
+      "IPv6: none is wired by a host for a route table" goes away. Tests: the twin on a
+      v6-only and a dual-stack `sim_network`, and `hello_web_qemu` with the netns
+      lab's router advertisements and dnsmasq's DHCPv6, curl `-6` to the leased
+      address.
+    - mDNS: `web::mdns("vtr")` in hello.cpp, answering for `vtr.local` with A and AAAA
+      records and advertising `_http._tcp` and `_https._tcp`. The self-signed
+      certificate names `vtr.local` ((c)).
+    - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
+      one per family, the resolver asking AAAA; on Linux, listeners per family over
+      11b's IPv6 hosted sockets (decision 0108, item 29).
+  - [ ] (f) One example, everything at once (the owner, 2026-12-14). When (c)'s TLS
+    and (e)'s mDNS are both in hello.cpp, the separate `hello_web_https`
+    (`examples/hello-web/https/`) and `hello_web_mdns` (`examples/hello-web/mdns/`)
+    builds are deleted with their sources, and their tests become cases of
+    `hello_web_twin` and `hello_web_qemu`. Every part above then lands in that one
+    app.
+    - Pay-for-use still needs its evidence once the example selects everything. A
+      minimal route table (no TLS, mDNS, IPv6, NTP, JSON or log) moves to `web`'s
+      tests or `tests/`, not `examples/`. Decision 0108, item 31, makes it
+      tests/hello-minimal (plain text, `hello_minimal`), and it moves first, before
+      (f); each part adds its `hello_minimal_footprint_no_<part>` gate with the part. It keeps the footprint gates now on
+      `hello_web` (`hello_web_footprint_no_tls`, `hello_web_footprint_no_trace`,
+      and the rest) and gains one per new part, so each part's absence is still
+      proven. hello_web's own gates change to `--require` for what it selects.
+    - The root README's "What is in the image" table is measured again on the full
+      image, with the minimal one's size beside it.
+- From phase 12d, "hello-web gains a route whose handler throws" (the error page):
+  - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
+    `basic_error_page` prints the record's async frames after its machine frames,
+    each marked as awaited and named by its `Symbols` (the destroy function's name
+    stripped of its clone suffix), and its causes (13j's T6) under "caused by".
+    Done when `hello_web_twin` and `hello_web_linux` (GCC and Clang) show `fail()`'s
+    coroutine and its awaiters up to the connection task, `hello_web_qemu` the same
+    frames as addresses (names are (c)), and `web_error_test` checks the order and
+    marking from a handler two awaits deep, elided under Clang; a table without the
+    page still links none of it (`web_footprint_unused`). With the full tier on
+    (13j's T3) the page also shows each `co_await`'s line on Linux.
+  - [ ] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
+    a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
+    log's or a panic's addresses from the image's ELF (function and line); hello_web,
+    which shows names itself, links the embedded front-coded function table
+    (`TRACE_NAMES` in its image), whose size is gated. Done when `hello_web_qemu`'s
+    page names `fail()` on kvm-x86_64 and qemu-aarch64, the symbolizer names a
+    `coro_exceptions_qemu` panic's frames in its test, and an image without
+    `TRACE_NAMES` carries no table (a footprint gate).
+  - [ ] the streaming kind keeps the bare 500 (no `failure_response`), and HTTP/2's
+    per-stream boundary does not call it yet (13j).
+  - From its "strict pay-for-use" sub-item:
+    - [ ] no Cortex-M or RV32 image links the capture: the wrap under their GCC
+      toolchains' linkers, and the walk through `__wrap___cxa_throw` on the EHABI, are
+      untried (the UEFI images on x86-64 and AArch64 run it in `hello_web_qemu`).
+    - [ ] `throw_trace_bench`'s numbers were taken with the capture at `raise`;
+      remeasure on a quiet machine (`measure` skill), with a throw without the capture
+      beside it.
+- HTTP/2 on the host's HTTPS: decision 0108, item 14, replaces the opt-in
+  `.h2` field of `web::https` with the option `web::h2{}` ((c)'s sub-item above). What
+  the field's item also said stays true of the option: it retires `examples/https`'s
+  copy of the TLS slots (M; its `.text` was never measured, its bss about 3.5 MiB at 24
+  slots).
+  - The same item, as filed under the TLS item:
+    - HTTP/2 (ALPN h2) on the host's HTTPS: `examples/https` keeps its own server
+      for it; `web_host::https_server` offers no ALPN.
+- From phase 12d, "mDNS and the discard, chargen and bulk services" (the web-app
+  rewrite):
+  - [ ] The Linux host has no mDNS or test-services part (its headers refuse them);
+    `hello_web_mdns` builds for UEFI and the twin only. Size S (about 120 to 160
+    lines, from `examples/web-app/linux_sockets.cpp`); uring needs nothing new
+    (`udp_options`' multicast fields, `interface_address`); the host needs
+    `--interface` and `--hostname`, an address poll (no lease event on Linux), port
+    5353 shared with avahi, a refusal message (not a panic) for the privileged ports
+    9 and 19, and a ready line; decide whether `web::mdns` takes a runtime interface.
+    Decision 0108, item 30, settles it: `web::mdns` takes no runtime
+    interface (the interface is the host's).
+- [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
+  routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
+  TLS item; `/now` through a resolver is not tested on Linux.
+- [ ] A footprint gate for hello-web: no resolver, connector or client in an
+  application whose table takes no fetcher.
+- [ ] An X.509 DER writer in `x509`, fuzzed through a write-then-parse round trip
+  (split from (c)'s "Self-signed certificate"): the certificate needs it, and it
+  doesn't exist yet. Its scope is decision 0108, items 18 and 19:
+  `der_writer`, `issue` for exactly the item 18 profile, and `x509_write_fuzz`.
+
+Exit criteria: (f) holds on every host, the twin and `hello_web_qemu` show each part,
+and every part's absence is still proven by a footprint gate.

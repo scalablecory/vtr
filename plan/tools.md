@@ -1,0 +1,708 @@
+# Tools
+
+Tool requests: what the self-reviews and reviews found missing or misleading in
+`tools/`, one item per request with the session that filed it. Like
+[upkeep.md](upkeep.md), this file belongs to no phase and gates no milestone; an item
+is done in a commit of its own when a light slot is idle. The items moved here from
+phase 13h on 2026-12-14 with the owner's approval
+([the reorganization](reviews/2026-12-14-plan-reorganization.md), change 2), word
+for word; the ones nested under Q1 there are top level here (shifted left by two
+spaces). Ticked items stay as the record.
+
+## Tools
+
+- [ ] From the workers' self-reviews (2026-12-13), the tool gaps that this phase's own
+      Python checks hit first:
+      - [x] `tools/mutate.py --cmd CMD` (and a `"cmd"` field in `--spec` files), so a
+            Python tool's unit tests can be the oracle. Each tool's mutations go in a
+            spec beside its tests. A `.py` mutant that does not compile, a run of no
+            test, an all-skipped run and a timeout are `[INVALID]` (`--self-test`).
+      - [x] `check_release.py` reads every preset's test names from its CMake files
+            (`tools/cmake_tests.py`), falls back to ctest where a tree is configured, and
+            reports a preset it can read neither way as unchecked, not as failures;
+            `ci.sh release` configures only linux-gcc (the manifest).
+      - [ ] `compliance.py check` does the same for names it cannot look up in an
+            unconfigured build tree.
+      - [x] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
+            `cmake/registry.json`, and reconfigures or says so: it names the newer file
+            and configures again (80 s once, then 8 s).
+      - [ ] `tools/probe.py --headers H...` compiles each header alone, and `--like
+            TARGET` takes a test target's include paths (A2 workers wrote loops; a twin
+            header could not be compiled alone).
+      - [ ] `tools/review_rows.py REPORT`: each row of a review table with the current
+            text at its cited lines, so rows a later merge fixed show at once (A2 areas
+            05 and 07: 8 of 18 rows were already fixed, found one at a time).
+      - [ ] `ci.sh compliance` skips itself when no matrix and no cited file changed
+            since its last pass.
+      - [ ] `tools/release/bump.py` fails on an `## Unreleased (...)` heading instead of
+            skipping it (four CHANGELOGs had one; made bare 2026-12-13).
+      - [ ] Fan-out prompts give each parallel worker its own anchor line in a shared plan
+            file (four A2 merges conflicted at one line).
+      - [ ] After C3 to C15: each rule's state (enforced, ratcheted, advice) is a tag on
+            its line in its home file, and `.claude/README.md`'s inventory is generated
+            from the tags (the C1/C2 self-review: the state is kept twice and will
+            drift); then CLAUDE.md drops its "Checked:" notes, toward ~120 lines.
+      - [ ] The release ratchet (521 held, 2026-12-13) shrinks: one pass fills the 90
+            `Names:` lines; one reorders the time and media READMEs' headings (~100);
+            the test-file rule narrows to "no generic file name, the ctest target starts
+            with the component" (~15 held, not 138); `check_release.py --findings`
+            prints the ratchet JSON and `--prune` drops only fixed entries.
+      - [ ] A decision record that retires a concept lists the retired phrases on a
+            `Retires:` line, and `tools/decisions.py check` fails on a new hit outside
+            history (`plan/history.md`, `plan/done/`, `plan/reviews/`,
+            `plan/self-reviews/`, CHANGELOGs). Three "cannot be armed" texts survived
+            0093's sweep. Also settle whether the Governs check covers `plan/`.
+      - [ ] `tools/check.py gate` picks a platform's preset from its directory name
+            (`cmd_gate`), so `platforms/rpi-3b` and `rpi-zero-2w` default to
+            `kvm-x86_64`, where they don't build; read the registry's presets instead
+            (the C7 worker, from the code; `add-board` says to pass `--presets` until
+            then). A test with a board platform proves it.
+      - [ ] `deps` without a configure: `cmake_tests.py` reads each component's `KIND`
+            and `DEPS` from `vtr_library(...)` in the CMake files, so `check_deps.py`
+            needs no manifest; until then, the tree-only checks run before the
+            reconfigure (the deps worker: 75 s per CMake-touching merge).
+      - [ ] `tools/indexes.py declare REPORT PREFIX`, so a new review's `Index:` line is
+            one command (84 Read/Edit calls for 42 reports, 2026-12-13).
+      - [ ] `tools/decisions.py`: exempt the area READMEs (`libraries/<area>/README.md`)
+            from the Governs rule as it exempts the top-level indexes, then restore their
+            decision citations; read the working tree, or warn on untracked files (it
+            passed before a commit and found 29 problems after).
+      - [ ] `.clang-tidy`'s `HeaderFilterRegex` names `drivers/`, which does not exist,
+            so tidy never reports in `hal/` headers: name `hal/` and ratchet the backlog
+            it surfaces.
+      - [ ] B15's tidy half: a full `readability-non-const-parameter` run against a
+            fresh compile database, then enable it; a sampled `tidy_size.py` that refuses
+            a stale database; `source_lint.py --survey CHECK [N]` for tuning a check.
+      - [ ] `docs_check.py` flags placeholder tokens (`TIDY_RESULT`) left in plan files.
+      - [x] `mutate.py`: `--check --compile` (each mutant's file compiled alone), a
+            per-entry `preset` so QEMU entries get the test's verdict, flushed `--spec`
+            output, and `--union` for merging specs. Done 2026-12-14: `--compile` (with
+            `--check`, only the compile), `--union SPEC [OTHER...]` (a conflicted spec's
+            two sides too); the per-entry `preset` and the flush were already there.
+      - [x] `mutate.py` runs each distinct oracle once on the unmodified tree and refuses
+            the run when one fails (the 13h tool batch's self-review: a failing oracle
+            made "18 of 18 killed"). Done 2026-12-14; `--no-baseline` skips it.
+      - [ ] `check_release.py` enforces the 15-line Verification limit.
+      - [ ] `mutate.py` builds an entry's test target before deciding it is a script
+            test, and stops with "test binary not built" rather than building the tree
+            and reporting INVALID; `--stale` lists entries whose `from` is gone;
+            `--spec F --match TEXT` runs a subset. (Entries whose `from` is gone: done
+            by `--check-spec`, below; `--match REGEX`: done 2026-12-14.)
+      - [x] A mutation spec entry may be marked as an expected survivor (an unreachable
+            branch, with its reason), so `mutate.py --spec` passes on a spec that records
+            one (tls has one). Done 2026-12-14: `"expect": "survives"`, reported
+            `[survives]`; killed, it fails the run.
+            - [ ] Mark tls's survivor (and any other spec's recorded survivors) with it;
+                  none was marked in this change.
+      - [x] `mutate.py --check-spec`, run by `ci.sh deps`: every entry's `from` occurs
+            exactly once in its file (14 http2 entries went stale after a file split
+            with nothing to say so). `tests.md`: a spec must still apply after code
+            moves. Done 2026-12-14 (with `--since REV` and `--append-to SPEC`); the
+            nine stale entries it found (unwind 7, web 1, tls 1) were updated and rerun,
+            all killed. Specs under `plan/` (review records) are not checked: 10 entries
+            of `plan/reviews/2026-12-12-p13b-sd-lan95xx-mutations.json` are stale.
+      - [ ] A file rename moves its entries in all three ratchet files (one tool, not
+            hand edits).
+      - [ ] `wait.py --cap` defaults to the timeout; `add-board` says a board README has
+            the `Names: images ...` line.
+      - [ ] `check.py` warns when a preset is unconfigured and says how much it will
+            build.
+      - [ ] Every `ci.sh` tier ends with a one-line verdict naming the failed stages, so a
+            truncated read still shows a failure; `docs_check.py --files F...` for
+            text-only work.
+      - [ ] `ci.sh deps` skips its build-manifest stages when the diff has no code or
+            CMake (211 s for a text-only branch); `check.py list` with no argument says
+            how many components it shows (42 of 99).
+      - [ ] `check.py test` and `gate` build only the targets the selected tests depend
+            on. Label the rpi-3b script tests (`build-target:`); a one-driver worker
+            built 2706 targets (939 s) and the whole clang tree (1841 s) for 5 tests.
+      - [ ] `size_check.py --headroom COMPONENT`: files at or near their size entry, so
+            a brief can say "split first, as a move".
+      - [ ] D9: one deadline on the oldest send, re-armed at each completion, in place
+            of a timer per slot (about 1 to 1.5 KB per lan95xx device for 16 slots);
+            measure `sizeof(device)` before and after for both drivers.
+      - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
+            "after" numbers.
+      - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
+            decision number (the timer heap: 0092 to 0093 took about 110 edits).
+- [ ] From the RP1 SPI and I²C self-review (2026-12-13): `tools/wait.py` honours
+      `--timeout` (it returns after 100 s whatever is given) or documents its cap;
+      `mutate.py` counts a mutant stopped by a `static_assert` as killed.
+- [x] From the second tool batch's self-review (2026-12-14), before any further
+      `mutate.py` feature: split it into a tools/mutate/ package (`apply`, `oracle`
+      with the baseline, `compile`, `spec`, `cli`; `tools/mutate.py` stays the entry
+      point; `ROOT` and `SAVE` become parameters, as `--at` rebinds them; the 50 entries
+      of `tools/tests/mutate_mutations.json` move their `file`); then `--quiet` (only
+      lines not `[killed]`, and the summary), `classify()` not reading a timeout line
+      quoted in a unittest failure message as the oracle's, and `--check-spec --stats`.
+      `tests.md`: a tool's own mutation spec runs its tests under that tool, so its
+      environment and verdict markers stay out of the tests' failure messages.
+      (Done 2026-12-14: tools/mutate/ with `apply.Tree(root, save)` in place of the
+      globals; tests `tools/tests/test_mutate_*.py`, one per module; the spec's 68
+      entries all killed.)
+- [ ] From the 12d host-options self-review (2026-12-14): `check.py list --tests NAME
+      -p PRESET`; `mutate.py` prints the first build error of an INVALID mutant; the
+      vtr-worker file says to run emulated cross-preset build-tests first or alone on a
+      shared machine (aarch64's `m1_uefi_idle` timed out at load 20); `tests.md` gives
+      the `(void)name` advice its own bullet. (The before-and-after `.text` mode is the
+      size-delta tool above.)
+- [ ] From the 12d web router fixes' self-review (2026-12-14): an image-size delta tool
+      against a base ref with a filtered symbol diff (one tool with the Intel NICs' and
+      the web-app router's size requests); `check.py test` says when a script test forces
+      a whole-preset build; `check.py list` falls back to ctest test names (`list
+      m1_uefi` finds nothing today).
+- [ ] From the 12d HTTPS-on-host self-review (2026-12-14): `check.py test` refuses a
+      test with no `build-target` label unless asked to build the whole tree (one cost a
+      276 s full build); `lint --format-only` skips deleted paths instead of crashing;
+      a `footprint.py diff` gives before-and-after size tables in one command.
+- [ ] From the 13j Block devices self-review (2026-12-14): `source_lint.py --headroom`
+      shows how close a header is to its ratchet before editing (three headers went
+      past their limit); `check.py list --test`; `check.py lint --changed`;
+      `mutate.py --check-spec --since main`; a build-test FAIL line shows the failing
+      test's time against its timeout and the machine load; a shared `settle` helper in
+      async-io's `testing/thrown.hpp` (the catch-and-record pattern is in six test
+      files); `tests.md`'s volatile-function-pointer advice narrowed to `noexcept` and
+      terminate paths; the vtr-worker file says to configure every build-test preset in
+      the background at the start (an unconfigured preset cost 156 s).
+- [ ] From the 12d Intel NICs self-review (2026-12-14): tools/footprint/sizes.py
+      gives one line per image with `.text`, Berkeley text, data, bss and `.efi` size
+      (with the web-app router self-review's `--against REF`); `tools/cmake_tests.py
+      --diff REV` lists the ctest names a CMake change added or removed; the decisions
+      rule says a citation from outside a record's Governs line extends the line in the
+      same commit; `platforms/web-host/uefi`'s `uefi.hpp` templates move into
+      `uefi_run.hpp` when the next item adds to it; a brief asking for sizes names the
+      measure.
+- [ ] From the 13h tool batch 3 self-review (2026-12-14): `ci.sh deps --profile`
+      prints each step's seconds (whole-stage times swing about 10 s with load);
+      `registry.py --diff REV` prints the components whose namespace regex changed;
+      `tests.md` says a parser's mutation entries are written with its tests, one per
+      condition.
+- [ ] From the 12d web-app router self-review (2026-12-14): `tools/footprint/sizes.py
+      --against REF` (before and after sizes in one table); a per-namespace text-bytes
+      attribution tool; a test that `compliance.py` and `cmake_tests.py` read the same
+      set of ctest names (compliance missed tests in `.cmake` files); the vtr-worker
+      file says to take a size baseline before editing anything.
+- [ ] From the GCC co_await self-review (2026-12-14):
+      - [x] `mutate.py --match` checks the whole spec first (done 2026-12-14: any
+            selection, `--match`, `--only` or `--since`, runs `--check-spec` on its whole
+            spec first, prints the problems, runs the selection and exits 1; tests
+            `test_mutate_cli.py`, 3 entries in `mutate_mutations.json`, killed).
+      - [ ] `tools/probe.py --like TARGET` compiles and links one file as a ctest target
+            would; `tests.md` names `--check-spec` for a Python tool's spec; the
+            vtr-worker file says GCC's bugzilla refuses automated clients; the C++
+            expression helpers move from `source_lint.py` (1075 lines) into `cxx.py`;
+            the 15 `await-operand` backlog sites are rewritten (none changes its result
+            under GCC); `await-operand` reads a lambda with a trailing return type in a
+            loop condition as an initializer list (no test).
+- [ ] From the 13j tls_stream self-review (2026-12-14):
+      - [x] `ci.sh deps` checks that every compliance matrix and survey test citation
+            names an existing `TEST_CASE` (a text scan, seconds; a renamed netstack test
+            broke three rows that only `ci.sh compliance` saw, after the merge). Done
+            2026-12-14: `compliance.py cases` (about 1.5 s), sharing `check`'s citation
+            parsing; a survey's names also resolve against the `check('...')` names of
+            a component's test script (tls's `interop_test.py`, 17 survey rows). It
+            found one stale survey citation (`surveys/rfc8446.md` #182), fixed. Tests
+            `test_compliance.py`, `test_ci_sh.py`; specs `compliance_mutations.json`,
+            `ci_sh_mutations.json`, killed.
+      - [ ] a header-only library's gate skips or shortens the standalone build (207 s
+            for tls-stream).
+- [ ] From the 12d URI fixes' self-review (2026-12-14):
+      - [x] `check_release.py` checks each README "(N cases)" against the test (a stale
+            `web_fetch_test` count went unnoticed). Done 2026-12-14 as the `case-counts`
+            scan of `readme_checks.py`: a static count of the `TEST_CASE`s in the test's
+            linux-gcc sources (`cmake_tests.test_sources`), no binary; README.md and
+            tests/README.md. It found `stability`'s stale count (17 for 19), fixed.
+      - [x] `tools/tests/test_wait.py` is flaky under load (it failed a gate's deps step
+            once and passed on rerun). Done 2026-12-14: the two `--match` tests killed
+            their sleepers on a 0.3 s and a 0.5 s timer, which a late interpreter start
+            could beat; they now act on wait.py's `[wait]` line.
+      - [ ] the decision-record rule says an amendment's items sit under a `## Decision`
+            heading for `decisions.py` to number them.
+- [ ] From the 12d hello-web self-review (2026-12-14):
+      - [x] `cmake_tests.py` names the missing and duplicate tests when the counts differ
+            (done 2026-12-14: `difference()`; a name registered more times on one side
+            was reported as "same names, another order").
+      - [x] `check.py gate` runs `ci.sh deps` first and stops on failure (done 2026-12-14,
+            after the format and lint step, before any configure).
+      - [x] `registry.py`'s `namespace_of` drops a `testing/` header's namespace only when
+            another component owns it (exact, where today a namespace opened only in a
+            testing header goes untracked). Done 2026-12-14 (`owners()`); every footprint
+            gate's forbid regex on the linux-gcc manifest is unchanged (99 components),
+            and so is `namespace_of` of every directory with a CMakeLists.txt under
+            libraries/, hal/, platforms/ and examples/ (125, every preset's components).
+      - [ ] the virtio transport, virtio-net and PCI device constructors say their
+            arguments must outlive them (`headers.md`; it cost three UEFI boots);
+            `tests.md`'s "Shared helpers" names where a fake goes when it needs
+            dependencies the component under test may not have (`simulation`, as
+            `sim_network`); a header moved between components is followed at once by
+            `check_deps.py` and the footprint tests.
+- [ ] From the mutate split's self-review (2026-12-14): `mutate.py --narrow SPEC`,
+      finding each entry's smallest set of killing test files, then narrowing
+      `tools/tests/mutate_mutations.json` at its next full rerun (about 9 minutes loaded
+      to about 3); `--union` and `--append-to` keeping the target spec's entry layout
+      rather than one line per entry. The brief's `--quiet` and call-text lines are done.
+- [ ] From the 12d run-command self-review (2026-12-14): a shared helper in `qemu_run.py`
+      that kills a guest still holding a test's forwarded port, for every QEMU test that
+      can leak one; the import-by-path and literal-scratch-path brief lines are done.
+- [ ] From the 12d web coroutine handlers self-review (2026-12-14): `frames.py budget`
+      writing budgets (done 2026-12-14: `budget SPEC BINARY KEY`), and specs covering
+      several binaries; a standalone build of one
+      component in `check.py` (GCC's `-Wmismatched-new-delete` showed only there and cost
+      two six-minute gates; `build/standalone/<name>` takes about 40 s). The brief's
+      lint-every-new-file line is done.
+- [ ] From the 13j E8 Streams self-review (2026-12-14): `hal/arm/tests/mutations.json`'s
+      three failing entries: the `pl011.hpp` "transmit interrupt masked" mutant does not
+      build (it drops `more`'s only read; write `(void)more;`), and the two
+      `hal/aarch64/src/machine.cpp` QEMU entries (SPI enable, level SPI re-enable)
+      survive, needing an oracle that sees the interrupt (a checked device-interrupt
+      count in every demo mode, or `bind_irq` against a GIC model) and a check that
+      `--cmd` rebuilds the image from the mutated file; a deterministic test for a send a
+      requested cancel cuts short (uring's `cancel_asked`); a shared test helper
+      recording a thrown code (about 60 lines repeated in four test files); a script
+      listing a function's call sites; `no_shell_edits.py` letting a write into the
+      scratchpad through (the `errors.md` audit rule is done). `mutate.py --since` and `--check-spec` and `build-test --keep-going`
+      are filed above.
+- [ ] From the 12d web router self-review (2026-12-14):
+      - [x] `tools/cmake_tests.py` keeps empty list items as CMake's `list(LENGTH)` does
+            (done 2026-12-14: `list()`, `foreach(IN LISTS)` and `if(IN_LIST)` keep
+            them; an unquoted expansion still drops them, as CMake does).
+            - [ ] `web_refused_expect`'s item 0 (`"compiles"`, a workaround) may now be
+                  `""`, with its comment; web was another worker's then.
+      - [ ] a callgrind script counting instructions per operation, so a busy machine
+            still gives usable ratios; `check.py lint --component` covering committed
+            files; the short-name lint reading a lambda in a struct's base list as a
+            one-letter member; a note in the footprint rule that sanitizer builds link
+            their own `operator new` and static initializers, so a hosted gate forbids
+            only the component's own symbols.
+- [ ] From the 13j E8 redesign-core self-review (2026-12-14):
+      - [x] `mutate.py --spec F --check` (every `from` validated without building) and
+            an `"expect": "survives"` field reported with exit 0 (done 2026-12-14).
+      - [ ] `check.py tidy FILE...` (tidy on the translation units that include a
+            header, before the gate); `check.py users NAME` (callers of a type grouped
+            by component); `source_lint.py --since main`; `check_release`'s
+            `config-valid` ratchet keyed by component and struct, not header path;
+            `errors.md` or `tests.md`: a lease-released check in a handler holds the
+            lease in an object outside the `try`.
+- [ ] From the 12d URI and arenas self-review (2026-12-14; the source_lint brief line
+      is done):
+      - [x] `mutate.py --check-spec` (entries whose `from` text is gone) and `--since
+            REV` (done 2026-12-14).
+      - [ ] `check.py test` warns when the selected tests build the whole tree; one
+            `vtr::alloc::detail` namespace only (a second clashed with `pool.hpp`'s
+            inline one); the new-library skill builds `-k` after a change to a widely
+            included core header, before the gate.
+- [ ] From the 13j E7 elision self-review (2026-12-14):
+      - [x] `frames.py check --propose` (measured plus 64, rounded up to 64) and
+            `ci.sh build-test --keep-going` (done 2026-12-14).
+      - [x] `frames.py list --instances` and `list --nested` (done 2026-12-14; `--nested`
+            marks a callee nested N times in one frame `xN`).
+      - [ ] A scan listing every test that reads an allocator's counters, run before changes to `coro` or the
+            allocators; tools/bench/ab_bins.py alternating two saved binaries under the
+            lock and printing the before/after table with the load; the `measure`
+            skill's busy-machine fallback (once at the current load, both sides
+            alternated, provisional, a rerun item); `code.md`: an elided callee lives
+            as long as its caller, so size frame pools from spawned roots; briefs that
+            fence off a component say what to do when a change there is unavoidable;
+            the shell-edit hook resolving a `$VAR` that names the scratchpad.
+- [ ] From the 13j E8 boundary self-review (2026-12-14):
+      - [x] `ci.sh deps` fails on `-fno-exceptions` or `-fno-rtti` set outside `cmake/`
+            (done 2026-12-14: `tools/check-deps/exception_flags.py`; the barrier asm
+            check and the http-parser comparison dropped the flags, and the root
+            CMakeLists.txt's no-table frame carries `exceptions-off:` with its reason);
+            `frames.py diff BEFORE AFTER`; `mutate.py --append-to SPEC`.
+            - [ ] `benchmarks/compare/http-parser`'s recorded numbers were taken with
+                  exceptions off; the next run of it records them with exceptions on.
+      - [ ] `check.py lint` runs check_release's test-file naming rule.
+- [ ] From the 13j E7 self-review (2026-12-14): `tools/bench/collect.py --filter` (the
+      measure skill says it passes one through; it has none) and `--compare`;
+      tools/tree_at.py; a `frames.py elided` report of which callee frames were elided
+      (done 2026-12-14: `frames.py elided BINARY [REGEX]`).
+- [ ] From the 13j E6 self-review (2026-12-14): tools/size/image_sizes.py with
+      `--compare`; tools/footprint/runtime_bytes.py; `ci.sh build-test --fresh P...`;
+      each toolchain file sets a `VTR_ALLOC_MAX_CPUS` CMake variable so the
+      cxxabi-state gate stops parsing `CMAKE_CXX_FLAGS`; the merge-worker skill says a
+      brief that sets a check's criterion cites the probe it came from, and names which
+      gates have numeric baselines.
+- [ ] From the RP1 PWM, I²S and ADC self-review (2026-12-14): `check_release` reads
+      untracked, non-ignored files too (or the gate warns first about untracked files);
+      `mutate.py --spec F --match REGEX` (done 2026-12-14); a `ci.sh finish` runner for the report-time
+      checks with one summary line each; `designware_i2s_test.cpp` (774 lines) split.
+- [ ] From the 13j E5 self-review (2026-12-13): tools/unwind/show_frame.py (one
+      function's prologue with its decoded exidx or CFI); `map_sizes.py` promoted from
+      `research/cxx-exceptions-rtti-noos/` to `tools/footprint/`; `mutate.py --spec F
+      --validate` lists entries whose `from` doesn't match exactly once (done
+      2026-12-14 as `--spec F --check`); a tidy failure
+      on a cross-only source names `TIDY_CROSS`.
+- [ ] From the 13j E4b self-review (2026-12-13): `mutate.py` reports each mutant's
+      result as it finishes and has a mode that builds every mutant before running any
+      (done 2026-12-14: each line is flushed as it lands, and `--compile` compiles each
+      mutant's translation unit first; it does not link or build the test);
+      `check_deps`'s refusal of a quoted include in `libraries/` says to move the header
+      to `include/vtr/<name>/detail/`.
+- [ ] From the 13j E4 self-review (2026-12-13):
+      - `mutate.py` gets a compile-only pre-pass, so a mutant that doesn't build shows
+        up in seconds (done 2026-12-14: `--compile`; a header's mutant in a partition
+        entry: 4 s);
+      - tools/footprint/by_library.py, a library's share of an image from the link
+        map;
+      - `check.py lint` routes tidy for a source missing from linux-clang's compile
+        database to a preset that has it, replacing the `TIDY_CROSS` entries;
+      - the new-library skill: boot a one-throw (or one-call) smoke image before
+        writing host tests around a hand-built input format;
+      - a tests rule: a check that only matters on 32-bit gets a 32-bit oracle where
+        one exists, rather than a recorded survivor;
+      - an upkeep pass renames the project accessors named `value()` (gpio, bcm2835,
+        rp1, the gpio sim, buffer, sync) and empties the `value-call` backlog in
+        `tools/lint/ratchet.json`.
+- [ ] From the RP1 GPIO self-review (2026-12-13): the two GPIO asm-check scripts
+      (`hal/bcm2835/tests/gpio_asm_check.py`, `hal/rp1/tests/rp1_gpio_asm_check.py`)
+      become one parameterized tool; `check_release.py` gains a names-only mode that
+      needs no build; `mutate.py --append` records an entry only after it ran and was
+      killed (done 2026-12-14 as `--append-to SPEC --why TEXT`).
+- [ ] From the RP1 endpoint self-review (2026-12-13):
+      - a tests rule and a lint pattern against `.error() ==` on a result that may
+        hold a value (undefined; it hid a surviving mutant). Use `error_or(...)`;
+      - a constant that rests on another OS's driver behaviour rather than a public
+        specification carries `// unverified: <source>`, so phase 15's checklist is a
+        grep; hal/rp1's clocks and block constants get the tags first;
+      - a fuzz seed generator lives in its component's `fuzz/`, never the scratchpad;
+      - once `mutate.py` can check specs without building (it can since 2026-12-14:
+        `--check-spec`), remove the parameter aliases in
+        `hal/rp1/include/vtr/rp1/detail/chip.hpp` kept only for stable `from` text.
+- [ ] A build directory notices a changed toolchain file. A configured tree keeps its
+      old toolchain flags until `cmake --preset P --fresh`, so after 13j E2 changed
+      the freestanding toolchains, about 20 `*_unwind_tables` tests failed in a stale
+      tree (found by the RP1 endpoint worker, 2026-12-13). `cmake/vtr.cmake` records a
+      hash of the toolchain file and fails configure, naming `--fresh`, when it
+      differs.
+- [ ] From the 13j E2/E3 self-review (2026-12-13): `mutate.py --only N`; `mutate.py`
+      sets `PYTHONDONTWRITEBYTECODE` for its oracles (a stale `.pyc` let a mutant keep
+      running after its restore) and deletes the restored file's `.pyc` on restore, for
+      a `--cmd` oracle that resets its environment (the interrupt-hook self-review: a
+      same-size mutant of `footprint.py` failed five gates) (both done 2026-12-14; the
+      `.pyc` is also deleted when the mutant is written); `tools/bench/collect.py --wait`; `check.py gate`
+      stops at its first failed build; a tests rule that a bound's test states the
+      number, not the constant.
+- [ ] From the exfat benign-sets self-review (2026-12-13):
+      - specifications are cited from their verbatim text, not a fetched summary: a
+        rule in `.claude/rules/` for protocols and file formats, and a kept copy with
+        its provenance (Microsoft's exFAT specification is Markdown in its win32
+        docs repository) under research/;
+      - a tools/size/headroom.py reporting the lines left under each ratchet and size
+        entry (`source_lint` and `size_check` say `[ok]` at exactly the limit);
+      - `--prune` takes a path, so it lowers only the entries a change touched;
+      - `mutate.py --at REV`, to show a surviving mutation predates a change (done
+        2026-12-14: a worktree of REV kept in `build/mutate-at/`);
+      - a `repair_report::misplaced_removed` counter in exfat, and one `classify()`
+        for its scan, with D3.
+- [ ] From the F6 findings' self-review (2026-12-13):
+      - `libraries/platform/acpi/fuzz/tables_fuzz.cpp` copies its input into a global
+        16 KiB buffer, which hides an over-read inside it: copy to a heap buffer of
+        exactly the input's size (the rule is in `.claude/rules/tests.md`, "Fuzz
+        targets");
+      - the fat and exfat checkers' `marked()` and `mark()` are safe for any cluster
+        number, not only for callers that checked first;
+      - a tools/fuzz/seed.py that writes binary seeds, since Write cannot;
+      - a preset per entry in `mutate.py` specs (an ASan-only mutation needed `cmd`)
+        (done: an entry's `"preset"`; `--check-spec` looks its test up there);
+      - briefs name the gates already failing on main.
+- [ ] From the caller-arenas self-review (2026-12-13):
+      - `mutate.py --check-specs`, run in `ci.sh deps` with no build: each entry's
+        `from` occurs exactly once in its file, its test is registered, and its filter
+        matches a test case (three entries on main had gone stale through reformats
+        and a move). Done 2026-12-14 (`--check-spec`, the test and filter from
+        `tools/cmake_tests.py`); it found the three QEMU entries of
+        `platforms/rpi-3b/tests/mutations.json`, which now name their preset;
+      - `mutate.py` and `check.py build` refuse to run while the other holds the same
+        checkout; `.claude/agents/vtr-worker.md` says why (a clang tree build was lost
+        to a mutation run on the same sources). It also says: find callers with grep,
+        not a tree build, and run `check.py lint` before a gate;
+      - http2's frame-by-frame test peer moves into its `tests/harness.hpp`.
+- [ ] From the F6/F10 self-review (2026-12-13). A heap overflow in `fat` went unseen
+      because no tier anyone runs includes ASan:
+      - `ci.sh inner NAME` also runs the component's tests under linux-asan (`fat_test`
+        takes 8 s there);
+      - the outer tier runs linux-asan (265 s of ctest wall time at `-O1`) when its
+        prebuild keeps that tree built; otherwise record why not;
+      - done (2026-12-13, the F6 findings' fix): `ci.sh build-test` runs `run.py
+        ctest`, which fails on an empty selection and passes `--no-tests=error`;
+      - a tools/perf/ctest_times.py that sums and compares ctest logs;
+      - `.claude/agents/vtr-worker.md`: code moved to a new file must pass `source_lint`
+        (ratchet entries don't move with it); build only the targets a measurement
+        needs, not the whole tree;
+      - the six per-target `-O2` overrides: `sync_rings_test`'s goes after one ASan
+        and TSan check; the five GPSDO and clock tests get scenarios that fit about
+        20 s at `-Og`, with the long versions labelled `long`.
+- [ ] From the 13j E1 self-review (2026-12-13): a `decisions.py governs --diff` mode,
+      so a rewrap is told apart from a real change; the merge-worker skill's brief
+      asks for existing paths only in a Governs line, with planned ones in the text.
+- [ ] From the load-failures self-review (2026-12-13):
+      - a reproduction stop rule in `.claude/agents/vtr-worker.md`: about 30 runs under
+        the condition that failed (named in the brief), plus one harsher condition;
+        then record the non-reproduction and add diagnostics so the next failure
+        explains itself;
+      - a new tools/repro.py: a loop runner that keeps every run's log and records the
+        load;
+      - `qemu_run.Guest` dumps the QEMU monitor state before killing a guest on
+        timeout (opt-in by an environment variable);
+      - `qemu_run.output_file()` listed in `.claude/rules/tests.md`'s shared helpers.
+- [ ] From the web minimal-API research self-review (2026-12-13):
+      - `qemu_run.py` stops as soon as `--expect` matches: a 13 s boot took 32 s of
+        wall time;
+      - `check.py lint --format-only` formats C++ under research/ too, so probes can be
+        formatted without `clang-format -i`. Then format research/web-minimal-api/;
+      - `research/FORMAT.md` says how a `file:line` that a sub-agent read is checked
+        before it is cited (the planned `cite_check.py`, or re-reading);
+      - split research/web-minimal-api.md before 12d's routing item starts: the
+        design (about 600 lines), prior art, and measurements;
+      - a symbol-size tool that demangles GCC's names, and a compiler-by-flags matrix
+        mode for `tools/probe.py`.
+- [ ] From the http frames self-review (2026-12-13):
+      - `frames.py check` warns when one callee's frame is nested more than once in
+        a caller's frame (HALO per call site; the DWARF has the nested frames);
+      - `tools/perf/lock.py` refuses, or gives an estimate, when the load stays high.
+        The `measure` skill sets a cut-off, after which the measurement is recorded
+        as a gap instead of waited on (15 minutes were lost at a load of 9 to 17);
+      - `check.py lister TEST`: compares the deps lister with ctest for one test,
+        without running a gate. `.claude/rules/cmake.md` lists the CMake variables
+        the lister understands;
+      - a registry query listing the namespaces a component owns and the header that
+        opened each (a forward declaration of `vtr::alloc` once made `http` own it).
+- [ ] From the 12d error-handler self-review (2026-12-14):
+      - [x] a footprint gate can fail on size (`--max-text`), not only on symbol names,
+            so a change to a shared header that grows every program is caught (the
+            `raise` hook added 1 to 1.6 KB to programs that never opted in, and no gate
+            saw it); the text-delta before and after is `footprint.py diff` above.
+            `footprint.py check --max-text BYTES` bounds an image's `.text` sections,
+            `--max-text REGEX=BYTES` the code symbols a pattern matches
+            (`tools/tests/test_footprint.py`, mutations in
+            `tools/tests/footprint_mutations.json`).
+            - [ ] No gate passes it yet: a `--max-text` budget on a program that opts
+                  out of the `raise` hook (hello-web's images, an example's), set from
+                  its measured `.text` plus a margin. The images were off limits to
+                  this worker and a budget needs them built.
+      - [x] `check.py build` takes comma-separated targets, as `check.py test` does
+            (`tools/tests/test_check_build.py`; mutations in `check_mutations.json`);
+      - the web tests' run-loop fixture, now copied four times, is extracted (with
+        12d's run-loop item).
+      The vtr-worker brief: measure what an opted-out program pays while choosing a
+      design, not after it lands.
+- [x] From the 13h storage-splits self-review (2026-12-14):
+      - [x] tools/footprint/symdiff.py: a per-symbol size delta of two builds of one
+            image, names folded, the check a split runs (or `footprint.py diff
+            --symbols`). Landed as `footprint.py diff A B --symbols [--top N] [--ignore
+            REGEX] [--same]` (`tools/tests/test_footprint.py`, `SymbolDiff`; mutations
+            in `tools/tests/footprint_mutations.json`); `.claude/rules/headers.md` names
+            it as a split's check.
+      - [x] `tools/lint/move_entries.py`: moves ratchet, size-exception and
+            mutation-spec entries with the code they name when a body moves to another
+            file. `--from OLD --to NEW [--dry-run]`, decided by what each file yields
+            now; `.claude/rules/headers.md` names it for a split
+            (`tools/tests/test_move_entries.py`; mutations in
+            `tools/tests/move_entries_mutations.json`).
+            - [ ] Not yet run on a real split: the next header split is its first use.
+      - [x] `check.py list --exact NAME`, and `size_check.py --prune --paths P...` so a
+            prune leaves other components' entries alone (`tools/tests/test_check_list.py`,
+            `tools/tests/test_source_lint.py`; mutations in `check_mutations.json` and
+            `source_lint_mutations.json`). The vtr-worker file's "run every test" line
+            uses `--exact`.
+            - [ ] `source_lint.py --prune` is tree-wide still; a `--paths` for it is
+                  open.
+- [x] From the 13h driver-splits self-review (2026-12-14), more split tooling (two
+      workers asked; before the remaining headers):
+      - [x] tools/lint/split_header.py: moves a header's out-of-line bodies to
+            `detail/<file>_impl.hpp` without `inline` on templates, then calls
+            `move_entries.py` (landed above) for the specs and lint findings. Landed as
+            `split_header.py HEADER [--dry-run] [--keep-short N]`; it refuses what it
+            cannot move safely and names the reason (`tools/tests/test_split_header.py`,
+            whose fixture compiles and runs the same before and after; mutations in
+            `tools/tests/split_header_mutations.json`). `.claude/rules/headers.md` names
+            it as the split procedure. Tried in a scratch copy on fmath.hpp, e1000
+            nic.hpp, servo two_dac.hpp and http client.hpp: each split header compiled
+            with its component's tests (g++-14 `-fsyntax-only`).
+            - [ ] Not yet used on a committed split, so its output has not had a
+                  footprint diff. Formatting is left to `check.py lint --fix
+                  --format-only`.
+            - [ ] A `constexpr` function the rest of the header uses stays in place, so
+                  fmath.hpp would go from 1,047 to 646 non-blank lines, 53% bodies, and
+                  stay over the limit. Splitting it needs the dependent declarations
+                  reordered by hand.
+            - [ ] Members of non-template classes keep their bodies (the rule allows
+                  it). Moving them to `src/` is by hand.
+      - [x] `footprint.py diff --symbols` against a revision (`--base REV`), building the
+            base in its own directory. Landed as `footprint.py diff --symbols --base REV
+            TARGET [-p PRESET] [--workdir DIR]`: a git worktree and build directory under
+            DIR, removed after, and a build here (`tools/tests/test_footprint.py`,
+            `BaseDiff`, with git, check.py and ninja mocked; mutations in
+            `tools/tests/footprint_mutations.json`).
+            - [ ] Not yet run against a real build (this worker built no C++): its first
+                  use is the next header split.
+      - [x] `check.py gate A,B,C`, several components in one call. Lint, `ci.sh deps`
+            and the freestanding link probe run once; each component's tests, release
+            and standalone steps run for each, with a verdict line per component
+            (`tools/tests/test_check_targets.py`, `GateSeveral`; mutations in
+            `tools/tests/check_mutations.json`). Not yet run on real components (no
+            build here).
+- [ ] From the 13h tools-batch-4 self-review (2026-12-14):
+      - [x] a duplicate-aware ratchet diff (tools/lint/ratchet_diff.py; a set difference
+            once dropped a repeated item), and `source_lint.py --record FILE...` to put
+            backlog entries back without hand-written JSON. Landed: `ratchet_diff.py
+            [--base REV] [--head REV] | --files OLD NEW`, and `--record [--checks A,B]
+            FILE...`, which prints its changes in the same form
+            (`tools/tests/test_ratchet_diff.py`, `test_source_lint.py`; mutations in
+            `tools/tests/ratchet_diff_mutations.json`).
+      - [x] `mutate.py --spec A,B,C` with one summary. One baseline over all the
+            specs' oracles, entries labelled `SPEC#N`, `--match`, `--since` and `--check`
+            across them; `--only` refused with several (`tools/tests/test_mutate_cli.py`;
+            mutations in `tools/tests/mutate_mutations.json`);
+      - [x] `check.py build`'s still-dirty check covers custom steps (the `.efi` post-link
+            step), not only compile and link. The `.efi` and ESP are POST_BUILD commands,
+            part of the link step the check already covered; it now also fails on a
+            custom command's output that `ninja -d explain` finds missing, older than an
+            input or built by another command line, and leaves out one dirty only after
+            an always-run target (`tools/tests/test_check_build.py`, a fixture
+            build.ninja run by ninja; mutations in `tools/tests/check_mutations.json`).
+            Run read-only on main's linux-gcc and kvm-x86_64 trees: no custom output
+            flagged;
+      - [x] `move_entries.py` takes several destination files in one run: `--to NEW
+            [NEW...]`, each taking in turn what it yields (`tools/tests/test_move_entries.py`;
+            mutations in `tools/tests/move_entries_mutations.json`);
+      - `size_check.py` uses source_lint's parser (`cxx.Source`) instead of its own
+        scanner. Not done: the two scanners disagree tree-wide, and most of the
+        differences are `cxx`'s errors, not size_check's. Over the 1,494 tracked sources
+        (2026-12-14), size_check finds 396 bodies `cxx.declarations()` does not, `cxx`
+        126 the other does not, and 4,786 shared bodies get different names. Four
+        over-limit sets differ. `cxx` misses three `extern "C"
+        LLVMFuzzerTestOneInput` bodies over the limit (netstack's `stack_input_fuzz`
+        and `stack_input6_fuzz`, tcp's `connection_fuzz`): it reads `extern "C" int f()
+        {` as a linkage block, then counts the lambdas inside as functions. It also
+        reads `libraries/storage/fat/tests/fat_test.cpp` from line 83 to 1,319 as one
+        function. Other misses: a member with a trailing `requires` before its body
+        (bcm2835 `gpio.hpp`'s `poll`), the members after some constructors with
+        brace initializers (`examples/web-app/app.hpp`), and `TEST_CASE` names without
+        their literal (size_check keys `exceptions.json` by them). The comparison
+        script is not kept; it set `size_check.functions()` against
+        `cxx.Source.declarations()` per file.
+        - [ ] Fix `cxx`'s scanner first (`extern "C"` function heads, a trailing
+              `requires`, `TEST_CASE` names with the literal, the fat_test misparse).
+              Then re-prune source_lint tree-wide, since its findings change, and
+              compare again;
+      - [x] phase files cite the command that counts a backlog, not a hand-written count
+            (the header count read 32, 24 and 30 in one day). `tools/lint/backlog.py
+            [CHECK...] [--rev REV]` counts every ratcheted backlog (source checks, size,
+            README scans) (`tools/tests/test_backlog.py`; mutations in
+            `tools/tests/backlog_mutations.json`); the open backlog sub-items of this
+            phase and 13j's `value-call` cite it. Counts recorded as history in ticked
+            items are left as they were.
+      The lead's brief: a fix to what a check sees lands before work that prunes
+      against it, and a scanner fix re-prunes tree-wide, never one component.
+- [ ] From the 13h split-tooling self-review (2026-12-14):
+      - `split_header.py --try`: after the split, in a temporary copy, compiles the
+        header's test sources and reports what moved and the line counts;
+      - `mutate.py --check-spec --touching FILE...`: the specs in other components that
+        quote an edited file (a `split_header` spec quoted `move_entries.py` and only
+        `ci.sh deps` found it stale);
+      - tools/lint/scanner_diff.py: the size_check-against-`cxx` comparison above, kept,
+        for when `cxx` is fixed;
+      - `split_header.py` reuses `cxx`'s declaration scan instead of its own (six scanner
+        bugs came from the rebuild);
+      - `test_check_build.py` runs real `ninja -n -d explain` on its fixture, so a change
+        in ninja's wording fails loudly;
+      - a kernels mode in `split_header.py` (refused `constexpr` bodies to a
+        `detail/<file>_kernels.hpp` included first), only if more of D7's headers are
+        like fmath; fmath itself splits by topic (`.claude/rules/headers.md`).
+- [ ] From the exception-traces research self-review (2026-12-14):
+      - `probe.py --callgrind`: instructions per iteration of a marked loop, which load
+        does not change;
+      - tools/footprint/symbols.py: an image's symbol-table size (raw and front-coded);
+      - `check.py lint --format-only` reports untracked files it skips, and
+        `decisions.py check` lists the records it read new since main;
+      - `research/FORMAT.md` says how to cite a web source read through a subagent.
+- [ ] From the 12d throw-capture self-review (2026-12-14):
+      - `check.py build -p PRESET` with no target refuses unless given `--all` (a worker
+        lost 17 minutes to a whole linux-clang tree build when it wanted one test);
+        CLAUDE.md's line already says to name targets;
+      - `mutate.py --check-spec` takes the `A,B,C` list form `--spec` takes;
+      - `probe.py --compile-like TARGET FILE --include-first DIR`: one file recompiled
+        with a target's flags against another header;
+      - `ci.sh build-test --show REGEX`: the named tests' verdicts and times per preset;
+      - the vtr-worker first-build step runs `check_release.py` for the component (its
+        test-naming rule failed a first gate).
+- [ ] From the 12f decision-0106 self-review (2026-12-14): `tools/probe.py --cxx
+      both` (one call, g++-14 and clang++-20, both results), and a tool that fetches one
+      RFC section and quotes it verbatim (tools/rfc.py RFC SECTION; a second fetch was
+      needed for RFC 9110 9.3.6).
+- [ ] From the network-headers split self-review (2026-12-14):
+      - `footprint.py diff` compares every image of a preset against a base build
+        directory in one run, and ignores the throwaway-credential arrays that each
+        configure regenerates (`web_app::credentials::intermediate`, `leaf`);
+      - `move_entries.py` takes several `--to` files in one run (a split into two
+        detail files printed STALE for entries the second run moved);
+      - `check.py syntax HEADER`: `-fsyntax-only` on every translation unit that
+        includes a header, from the compile database, without ninja (forks' syntax
+        checks took about 15 minutes each at load 22 to 31);
+      - `docs_check.py` takes file paths, to check only what a change touched.
+- [ ] From the 13j Packet devices self-review (2026-12-14):
+      - `check.py test` passes a case filter through to a test run inside a network
+        namespace wrapper (the TAP tests);
+      - [x] `check.py lint` runs `mutate.py --check-spec` on the specs of the components
+            a change touches, so a moved `from` line is found before the mutation run.
+            It checks a changed spec and every spec with an entry quoting a changed
+            file (`tools/tests/test_check_lint.py`; mutations in
+            `tools/tests/check_mutations.json`); about 2 s when specs are touched.
+      - [x] `ci.sh build-test` reruns a QEMU test that timed out alone and reports a
+            timeout that passes alone as a load timeout, apart from failures. When
+            every failure of the run is a `qemu`-labelled test's timeout, `run.py
+            ctest` reruns each alone; one passing is a `load timeout (passed alone in N
+            s)` line under the preset's `[ok]`, one failing alone fails it. A run with
+            any other failure is left as it is (`tools/tests/test_ci_labels.py`,
+            `LoadTimeouts`; `tools/tests/test_ci_sh.py`, `LoadTimeout`; mutations in
+            `check_mutations.json` and `ci_sh_mutations.json`).
+            - [ ] The outer and last-line tiers' preset stages (`stage_preset`) do not
+                  rerun a timed-out QEMU test alone; only `build-test` does.
+      - the caller census before a family conversion is `check.py users NAME` above;
+        the vtr-worker brief for a conversion asks for it first.
+- [x] From the owner (2026-12-14): plan What's left. `tools/plan.py left [PHASE...]
+      [--milestone M] [--depth N] [--ids]` lists each open phase file's open items with
+      counts, in the status table's order; `write` regenerates `PLAN.md`'s generated
+      "What's left" section (one line per open phase with its counts and first three
+      open items; a "Not started" status row over ticked items marked); `check`, in
+      `ci.sh deps`, fails on a stale section and on a phase file in `plan/` with no
+      open item. The generated-block markers moved from `indexes.py` to
+      `tools/generated_block.py`, shared by both. Tests `tools/tests/test_plan.py`;
+      mutations `tools/tests/plan_mutations.json` (25, all killed).
+      - [x] plan/phase-13b-emulated-devices.md has no open item: a stub whose body is
+            in `plan/done/`, kept by its own text until the last line and the M5
+            review, which "Closing a phase" now replaces. Its close is the owner's to
+            approve; until then `plan.py check` lists it in `WAITING`
+            (`tools/plan/report.py`) and prints a note. Closed on 2026-12-14 (the
+            owner): the stub removed, `WAITING` emptied.
+      - [x] Status rows that say "Not started" over ticked items (12d, 12f, 13g, 13h,
+            13j at this commit): the lead's sentences to update; the section marks
+            them, and `plan.py check` notes them without failing. 13h, 13g and 13j
+            rewritten at the merge (c3fd4f9c); 12d and 12f were no longer flagged.
+      - [ ] From its self-review: `plan.py check` also notes "Done" and "Started" rows
+            that disagree with the counts; `left --ids` takes the review-id prefixes
+            from `indexes.py`'s report declarations, so only real ids are listed.
+      - [ ] From the reorganization self-review: `plan.py sections PHASE` (open and
+            ticked per heading); `plan.py find "FIRST LINE"` (wanted twice: the 0108
+            self-review asked for it as `show`, after its item moved mid-task) (an item's phase, parents
+            and open sub-items); `plan.py moves FILE` (a proposal's anchors unique, and
+            each phase's count after its moves).
+- [ ] Research tooling, from the three research self-reviews of 2026-12-13:
+      - tools/research/fetch.py (new): downloads files at a pinned revision and keeps
+        a manifest of what was fetched;
+      - tools/research/pdf_text.py (new): text from a PDF, with its columns kept
+        apart, because `pdftotext` interleaved a paper's two columns into a wrong
+        section number;
+      - tools/lab/host_caps.py (new): which kernel modules, device nodes and test
+        peers (hostapd, btvirt, `mac80211_hwsim`, `/dev/vhci`) this machine has;
+      - docs_check checks that `research/README.md`'s table stays sorted by path;
+      - tools/research/cite_check.py (new): each `file:line` cited from another project
+        checked against a local checkout at its pinned commit. Two research documents
+        had citations written from notes, and both had them wrong;
+      - an inspect mode for `qemu_run.py` that runs `info qtree`, `info mtree` and
+        `info registers` on a machine.
+- [ ] tools/qemu/qemu_caps.py (new), over QMP: a device's options and a CPU model's
+      properties for the pinned build. `-cpu host,help` prints no `hv-*` properties,
+      so the research worker had to grep QEMU's source for them.

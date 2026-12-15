@@ -56,18 +56,68 @@ are the root complex, then GENET with its PHY, then RP1's PIO.
 
       The cycle and latency measurements stay in phase 15. Their harness (PMU access,
       the report format) is written here and runs on QEMU, where the counts mean
-      nothing but the path is tested.
+      nothing but the path is tested. It comes after 13f's PMU counter concept
+      ("PMU cycle and event counting for measurement"), which it uses.
+
+Benchmark numbers on a quiet machine, one item per library, moved word for word from
+the phases that wrote the benchmarks (the owner, 2026-12-14;
+`plan/reviews/2026-12-14-phase-closures.md`, question 3). They need a quiet machine and
+the `measure` skill, not their phase's code.
+
+- From phase 10, the review of crypto and x509:
+  - [ ] P10C-12: benchmark numbers, on a quiet machine (2026-12-11: load 30 to 65 all
+        session, not measured; `x509_crypto_bench` added);
+- From phase 10, "Carried from phase 9's review":
+  - [ ] Benchmark numbers for the phase 9 paths (steering, segmentation, SYN cookies, TCP
+        bursts and SACK/RACK repair, `try_push_with`), on a quiet machine (P9R-14,
+        P9D-13).
+- From phase 12, `exfat`:
+  - [ ] The benchmark's first numbers (not measured: the machine was loaded).
+- From phase 12, the storage review's FAT append fix:
+  - [ ] The benchmark's numbers (not recorded: the machine was loaded).
+
+Moved on 2026-12-14 from the open phases (the owner;
+`plan/reviews/2026-12-14-plan-reorganization.md`, change 6), each under a line naming
+its old parent:
+
+- From phase 11, `http2`'s "Server and client adapters, cleartext prior knowledge":
+  - [ ] The benchmark's first numbers (not yet measured).
+- From phase 11, "**Benchmark.** `http_pipeline_bench`":
+  - [ ] numbers: not yet measured (the machine was shared with other builds);
+- From phase 13h, "The header collection comes from an arena" (`http`):
+  - [ ] The parse cost before and after is not measured: the
+        machine's load stayed at 9 to 10 (another session's builds)
+        and `tools/perf/lock.py` did not get a quiet machine in 15
+        minutes. Compare `http_bench --filter "parse a"` on
+        linux-clang at the commit before the arena and after it,
+        and record both in the http README's Benchmarks.
+- From phase 13h, "Caller-specified arenas, the owner's direction" (`http`):
+  - [ ] Parse cost before and after not measured: the load
+        was 13 to 21 throughout (`tools/perf/lock.py status`).
+- From phase 12d, `uri` ("URI parsing and normalization as a public API"):
+  - [ ] The benchmark's numbers on a quiet machine (the README has none).
+- From phase 12d, `web`'s routing core:
+  - [ ] The benchmark on a quiet machine: the lock refused every attempt (load 8 to
+    12), so the README's times are provisional.
+- From phase 13f, `sd`, `sdhci` and `lan95xx`:
+  - [ ] Benchmark numbers for `sd`, `sdhci` and `lan95xx` on a quiet machine (not
+    recorded: the load was 28 to 37 when they landed; the READMEs say "to be recorded
+    on a quiet machine").
+- From phase 13f, "RP1 endpoint layer, against a simulated RP1 on the simulated PCIe bus":
+  - [ ] Benchmark numbers on a quiet machine.
+- From phase 13f, "RP1 GPIO, pin mux and pads.":
+  - [ ] Benchmark numbers on a quiet machine.
+- From phase 13f, "RP1 DesignWare SSI (SPI) and DesignWare I²C.":
+  - [ ] Benchmark numbers on a quiet machine.
+- From phase 13f, "RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.":
+  - [ ] Benchmark numbers on a quiet machine (rp1, adc, designware).
+- From phase 13f, "RP1 DMA controller.":
+  - [ ] Benchmark numbers (a copy and an SPI transfer over DMA) on a quiet machine.
 
 ## Every board
 
-- [ ] 5. PL011 DMA through the BCM DMA engine, against a register model of the engine
-      (moved from 13b's hardware list).
-- [ ] 6. Precision-time hardware drivers behind the timestamp-source HAL, against register
-      models:
-      - GPIO PPS capture on each board;
-      - the GEM's PTP timestamps (ZynqMP, and RP1's GEM on the Pi 5).
-
-      Moved from phase 13's "hardware timestamps come in phase 15".
+- Items 5 (PL011 DMA) and 6 (precision-time hardware drivers) moved to 13f on
+  2026-12-14 (public registers; the boundary in `plan/rules.md`).
 
 ## x86-64
 
@@ -168,12 +218,8 @@ are the root complex, then GENET with its PHY, then RP1's PIO.
       The STB root complex (item 12's driver) to RP1 and to the external connector, with
       its three MSI schemes (its own, MIP1 with 8 vectors, MIP0 with 64), and NVMe on the
       connector (phase 12's `nvme`), all against models.
-- [ ] 16. **5, RP1:**
-      - the GEM behind RP1, with PTP timestamps (item 6): ETH_CFG's TSU registers are in
-        the public RP1 datasheet, and the GEM's 1588 registers in UG1085;
-      - RP1's two USB controllers, DWC3 v3.30b in host mode. The DWC3 path runs first on
-        QEMU `xlnx-zcu102`, whose DWC3 with xHCI sits at 0xfe200000. vtr's zcu102 tree
-        gains its USB node for that;
+- [ ] 16. **5, RP1:** (the GEM with PTP and the DWC3 USB controllers moved to 13f's RP1
+      section on 2026-12-14)
       - PIO as a service of RP1's Cortex-M3 firmware: a 256-byte buffer in shared SRAM
         at 0x4040ff00, a doorbell in SYSCFG, and GET_FEATURE("PIO ") returning the base
         operation number at run time; the state-machine FIFOs through DMA. Tested against
@@ -274,6 +320,10 @@ are the root complex, then GENET with its PHY, then RP1's PIO.
       The console and the profile run on the emulator. GPIO is tested against a register
       model, because the fork models no GPIO matrix, IOMUX or GPIO beyond the strap
       register (`research/hardware-ready-13k-wireless.md`).
+
+- From phase 10, the M4 review's `abort()` for the other freestanding platforms' TLS
+  builds:
+  - [ ] `abort()` on those platforms exercised: no TLS build on them yet.
 
 Exit criteria:
 - every Raspberry Pi board, ESP32 and x86-64 item above runs on QEMU or against its
