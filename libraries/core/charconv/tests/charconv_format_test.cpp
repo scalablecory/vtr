@@ -6,39 +6,21 @@
 #include <bit>
 #include <charconv>
 #include <cmath>
-#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <string>
 #include <string_view>
-#include <sys/resource.h>
-#include <sys/wait.h>
-#include <unistd.h>
 #include <vector>
 #include <vtr/charconv/floating.hpp>
 #include <vtr/charconv/integer.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::charconv;
+using vtr::testing::panics;
 
 namespace {
-
-// Whether `f` panics (it runs in a child process, which must not return). Mirrored in
-// `libraries/formats/json/tests/json_writer_test.cpp`: change both.
-template <class F>
-bool panics(F f) {
-  const pid_t pid = fork();
-  if (pid == 0) {
-    const rlimit no_core{0, 0}; // no core dump: writing one takes about a second
-    setrlimit(RLIMIT_CORE, &no_core);
-    f();
-    vtr::testing::exit_child(0);
-  }
-  int status = 0;
-  waitpid(pid, &status, 0);
-  return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
-}
 
 // SplitMix64: a fixed-seed source of bit patterns.
 struct splitmix {

@@ -1,17 +1,14 @@
 // The writer: structure, escaping, numbers, a full sink, refused values, misuse panics,
 // and its output read back by the reader.
-#include <csignal>
 #include <cstdint>
 #include <limits>
 #include <span>
 #include <string>
 #include <string_view>
-#include <sys/resource.h>
-#include <sys/wait.h>
-#include <unistd.h>
 #include <vtr/json/number.hpp>
 #include <vtr/json/reader.hpp>
 #include <vtr/json/writer.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::json;
@@ -26,21 +23,7 @@ struct fixture {
   [[nodiscard]] std::string_view text() const { return out.out().view(); }
 };
 
-// Whether `f` panics (it runs in a child process, which must not return). Mirrored in
-// `libraries/core/charconv/tests/charconv_format_test.cpp`: change both.
-template <class F>
-bool panics(F f) {
-  const pid_t pid = fork();
-  if (pid == 0) {
-    const rlimit no_core{0, 0}; // no core dump: writing one takes about a second
-    setrlimit(RLIMIT_CORE, &no_core);
-    f();
-    vtr::testing::exit_child(0);
-  }
-  int status = 0;
-  waitpid(pid, &status, 0);
-  return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
-}
+using vtr::testing::panics;
 
 // A sink that refuses everything after `limit` bytes, and counts its calls.
 struct counting_sink {
