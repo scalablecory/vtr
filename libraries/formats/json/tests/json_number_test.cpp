@@ -6,11 +6,14 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 #include <vtr/json/number.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -245,4 +248,133 @@ TEST_CASE("json number: each error maps to one errc and describes itself") {
   for (int e = 1; e <= static_cast<int>(error::not_finite); ++e)
     CHECK(std::string_view(describe(static_cast<error>(e))) != "unknown");
   CHECK_EQ(std::string_view(describe(static_cast<error>(0))), "unknown");
+}
+
+namespace {
+
+// The exact midpoint between `v` and the next double up, as significant digits (no
+// trailing zeros) and the decimal exponent of the first: a long double holds it exactly
+// (64 significant bits, against the 54 a midpoint needs) and glibc prints it exactly.
+std::pair<std::string, int> midpoint_digits(double v) {
+  const long double mid =
+      (static_cast<long double>(v) + static_cast<long double>(std::nextafter(v, 2 * v + 1))) / 2;
+  std::string buf(1200, '\0');
+  buf.resize(static_cast<std::size_t>(std::snprintf(buf.data(), buf.size(), "%.1100Le", mid)));
+  const std::size_t e = buf.find('e');
+  std::string digits = buf.substr(0, 1) + buf.substr(2, e - 2);
+  while (digits.back() == '0')
+    digits.pop_back();
+  return {digits, std::atoi(buf.c_str() + e + 1)};
+}
+
+std::string number_text(const std::string& digits, int exponent) {
+  return digits.substr(0, 1) + (digits.size() > 1 ? "." + digits.substr(1) : "") + "e" +
+         std::to_string(exponent);
+}
+
+// Doubles whose midpoints the tie tests read near: the edges, then 40 across the
+// exponents.
+std::vector<double> tie_values() {
+  static_assert(std::numeric_limits<long double>::digits >= 54, "a midpoint must be exact");
+  std::vector<double> values = {0.0, // the tie between zero and the least subnormal
+                                std::bit_cast<double>(std::uint64_t{1}),
+                                std::bit_cast<double>(std::uint64_t{0x123456789}),
+                                std::bit_cast<double>(std::uint64_t{0xfffffffffffff}),
+                                std::numeric_limits<double>::min(),
+                                1.0,
+                                0.1,
+                                1e23,
+                                1e300,
+                                std::nextafter(std::numeric_limits<double>::max(), 0.0)};
+  splitmix rng{3};
+  for (int i = 0; i < 40; ++i) // across the exponents
+    values.push_back(std::bit_cast<double>(rng.next() & 0x7fefffffffffffffu));
+  return values;
+}
+
+// `digits` one unit lower in the last place (borrowing through trailing zeros).
+std::string minus_one_unit(std::string digits) {
+  std::size_t at = digits.size() - 1;
+  while (digits[at] == '0')
+    digits[at--] = '9';
+  --digits[at];
+  return digits;
+}
+
+// `digits` one unit higher in the last place (carrying through trailing nines; an
+// all-nines string is not given).
+std::string plus_one_unit(std::string digits) {
+  std::size_t at = digits.size() - 1;
+  while (digits[at] == '9')
+    digits[at--] = '0';
+  ++digits[at];
+  return digits;
+}
+
+} // namespace
+
+TEST_CASE(
+    "json number: texts one unit in the last of 800 digits off a tie read correctly rounded") {
+  int mismatches = 0;
+  for (const double v : tie_values()) {
+    const auto [digits, exponent] = midpoint_digits(v);
+    std::vector<std::string> texts = {number_text(digits, exponent)}; // the tie itself
+    for (const std::size_t length : {digits.size() + 1, std::size_t{790}, std::size_t{800}}) {
+      if (length <= digits.size())
+        continue;
+      const std::string above = digits + std::string(length - digits.size() - 1, '0') + "1";
+      const std::string below = minus_one_unit(digits + std::string(length - digits.size(), '0'));
+      texts.push_back(number_text(above, exponent));
+      texts.push_back(number_text(below, exponent));
+    }
+    for (const std::string& text : texts) {
+      if (!same_bits(read(text), reference_read(text)) && ++mismatches <= 5)
+        CHECK_EQ(text.substr(0, 40) + "...", std::string("(read differently)"));
+    }
+  }
+  CHECK_EQ(mismatches, 0);
+}
+
+// A tie's digits cut short read a hair under it, and the cut one unit up a hair over it:
+// the texts that sit around the first attempt's limit of kept digits, on both sides.
+TEST_CASE("json number: a tie's digits cut short, and one unit over, read correctly rounded") {
+  int mismatches = 0;
+  int texts_read = 0;
+  for (const double v : tie_values()) {
+    const auto [digits, exponent] = midpoint_digits(v);
+    for (const std::size_t length : {20, 30, 37, 38, 39, 40, 45, 58, 59, 60, 61, 62, 100, 300}) {
+      if (length >= digits.size())
+        continue;
+      const std::string cut = digits.substr(0, length);
+      for (const std::string& text :
+           {number_text(cut, exponent), number_text(plus_one_unit(cut), exponent)}) {
+        ++texts_read;
+        if (!same_bits(read(text), reference_read(text)) && ++mismatches <= 5)
+          CHECK_EQ(text.substr(0, 40) + "...", std::string("(read differently)"));
+      }
+    }
+  }
+  CHECK(texts_read > 1000); // most midpoints have hundreds of digits
+  CHECK_EQ(mismatches, 0);
+}
+
+// Long texts at the bottom of the range: the significand scales to under 1 (a decimal
+// with leading zeros past its point) with digits dropped, the first attempt's case that
+// looks at the digit after the point.
+TEST_CASE("json number: long texts around the least subnormal read correctly rounded") {
+  std::string digits;
+  for (int i = 0; i < 70; ++i)
+    digits += static_cast<char>('1' + i % 9);
+  for (int exponent = -331; exponent <= -320; ++exponent) {
+    for (const char lead : {'1', '2', '4', '5', '9'}) {
+      const std::string text = std::string(1, lead) + "." + digits + "e" + std::to_string(exponent);
+      CHECK(same_bits(read(text), reference_read(text)));
+    }
+  }
+}
+
+TEST_CASE("json number: an exponent past int's range saturates") {
+  CHECK_EQ(to_double("1e4294967297").error(), error::out_of_range); // 2^32 + 1
+  CHECK(same_bits(read("1e-4294967297"), 0.0));
+  CHECK_EQ(to_double("1e18446744073709551626").error(), error::out_of_range); // 2^64 + 10
 }

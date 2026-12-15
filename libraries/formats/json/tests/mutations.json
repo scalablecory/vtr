@@ -310,5 +310,164 @@
   "test": "json_writer_test",
   "why": "misuse of the structure panics",
   "filter": "misuse of the structure panics"
+ },
+ {
+  "file": "libraries/formats/json/src/decimal.cpp",
+  "from": "      truncated = true;\n      break;",
+  "to": "      (void)0;\n      break;",
+  "test": "json_number_test",
+  "why": "a right shift that drops a non-zero digit marks the decimal truncated (a text a hair above a tie, near the top of the range)",
+  "filter": "texts one unit in the last of 800 digits off a tie"
+ },
+ {
+  "file": "libraries/formats/json/src/decimal.cpp",
+  "from": "      if (digits[i] != 0)\n        truncated = true;",
+  "to": "      if (digits[i] != 0)\n        (void)0;",
+  "test": "json_number_test",
+  "why": "a left shift that drops a non-zero digit marks the decimal truncated (a text a hair above a tie, small or subnormal)",
+  "filter": "texts one unit in the last of 800 digits off a tie"
+ },
+ {
+  "file": "libraries/formats/json/src/to_double.cpp",
+  "from": "    if (exponent < exponent_clamp)\n      exponent = exponent * 10 + (part[at] - '0');",
+  "to": "    if (true)\n      exponent = exponent * 10 + (part[at] - '0');",
+  "test": "json_number_test",
+  "why": "the exponent saturates instead of overflowing int (\"1e4294967297\" would read 10)",
+  "filter": "an exponent past int's range saturates"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/string.hpp",
+  "from": "  if (next == end || (next + 1 == end && *next == '\\\\'))",
+  "to": "  if (next == end)",
+  "test": "json_reader_test",
+  "why": "a high surrogate's escape then a backslash at the very end is not read past (one byte past the text)",
+  "filter": "cut off by the end of the text is refused"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/string.hpp",
+  "from": "    if (p + i >= end)\n      return std::unexpected(error::unexpected_end);",
+  "to": "    if (p + i >= end)\n      return std::unexpected(error::invalid_escape);",
+  "test": "json_reader_test",
+  "why": "a \\u escape cut off by the end is unexpected_end",
+  "filter": "cut off by the end of the text is refused"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/utf8.hpp",
+  "from": "  if (static_cast<std::size_t>(end - p) < length)\n    return 0;",
+  "to": "  (void)end;\n  if (false)\n    return 0;",
+  "test": "json_reader_test",
+  "why": "a UTF-8 sequence cut off by the end of the text is refused, not read past it",
+  "filter": "cut off by the end of the text is refused"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/writer.hpp",
+  "from": "    if (out_.size() - used_ < bytes.size())\n      return false;",
+  "to": "    if (out_.size() - used_ < bytes.size() - 1 && bytes.size() > 0)\n      return false;",
+  "test": "json_writer_test",
+  "why": "buffer_sink refuses a write one byte longer than its space (the mutant writes past the span)",
+  "filter": "a buffer sink takes exactly its size"
+ },
+ {
+  "file": "libraries/formats/json/src/to_double.cpp",
+  "from": "if (dec.nd == 0 || dec.dp < -330)",
+  "to": "if (dec.nd == 0 || dec.dp < -3300)",
+  "test": "json_number_test",
+  "why": "only a speed cut-off: under half the least subnormal rounds to zero on the full path too",
+  "filter": "texts one unit in the last of 800 digits off a tie",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/formats/json/src/to_double.cpp",
+  "from": "  if (dec.dp > 310)\n    return bits_outcome::overflow;",
+  "to": "  if (dec.dp > 3100)\n    return bits_outcome::overflow;",
+  "test": "json_number_test",
+  "why": "only a speed cut-off: overflow is also caught after scaling",
+  "filter": "texts one unit in the last of 800 digits off a tie",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/formats/json/src/to_double.cpp",
+  "from": "  return digits < detail::decimal::max_shift / 3 ? 3 * digits : detail::decimal::max_shift;",
+  "to": "  return 27 + 0 * digits;",
+  "test": "json_number_test",
+  "why": "only speed: any shift converges to the same scaled decimal (shift() splits one over max_shift), in more passes",
+  "filter": "texts one unit in the last of 800 digits off a tie",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/formats/json/src/format_double.cpp",
+  "from": "  if (exp > min_exponent && 332 * (d.dp - d.nd) >= 100 * (exp - mantissa_bits))",
+  "to": "  if (exp > min_exponent && 332 * (d.dp - d.nd) >= 100 * (exp - mantissa_bits) && false)",
+  "test": "json_number_test",
+  "why": "only a speed cut-off: the digit walk finds the same digits",
+  "filter": "powers of two",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/formats/json/src/format_double.cpp",
+  "from": "  const int exponent_digits = abs_exponent >= 100 ? 3 : 2;",
+  "to": "const int exponent_digits = 2 + 0 * abs_exponent;",
+  "test": "json_number_test",
+  "why": "equivalent: with a three-digit exponent the fixed form is over 100 characters, so the choice does not change",
+  "filter": "written shortest, as std::to_chars",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/writer.hpp",
+  "from": "  template <detail::character T>\n  void value(T) = delete;",
+  "to": "",
+  "test": "json_writer_test",
+  "why": "a character is refused, not written as its code through value(double)",
+  "filter": "a character is not a value"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/reader.hpp",
+  "from": "token current_ = token::none;",
+  "to": "token current_ = token::error;",
+  "test": "json_reader_test",
+  "why": "before the first next() there is no token and no failure",
+  "filter": "before the first next()"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/reader.hpp",
+  "from": "token_begin_(text.data())",
+  "to": "token_begin_(text.data() + 1)",
+  "test": "json_reader_test",
+  "why": "offset() is 0 before the first next()",
+  "filter": "before the first next()"
+ },
+ {
+  "file": "libraries/formats/json/src/to_double.cpp",
+  "from": "  if (dec.limit < detail::decimal::capacity && near_half(dec))",
+  "to": "  if (dec.limit < detail::decimal::capacity && near_half(dec) && false)",
+  "test": "json_number_test",
+  "why": "a first attempt too close to a half to call is redone with every digit",
+  "filter": "tie"
+ },
+ {
+  "file": "libraries/formats/json/src/to_double.cpp",
+  "from": "      return false;\n  return true;\n}\n\n// What to_bits found.",
+  "to": "      return false;\n  return false;\n}\n\n// What to_bits found.",
+  "test": "json_number_test",
+  "why": "a first attempt just under a half (a 4 then nines), with digits dropped, is undecided",
+  "filter": "tie"
+ },
+ {
+  "file": "libraries/formats/json/src/to_double.cpp",
+  "from": "return at >= 0 && at < dec.nd",
+  "to": "return at < dec.nd",
+  "test": "json_number_test",
+  "why": "a significand under 1 (a subnormal rounding to 0 or 1) has no digit before its decimal's start: reading one is out of bounds, which only ASan reports",
+  "filter": "around the least subnormal",
+  "preset": "linux-asan"
+ },
+ {
+  "file": "libraries/formats/json/src/to_double.cpp",
+  "from": "constexpr int first_attempt_digits = 60;",
+  "to": "constexpr int first_attempt_digits = 800;",
+  "test": "json_number_test",
+  "why": "only speed: with every digit kept the first attempt is exact and never undecided",
+  "filter": "tie",
+  "expect": "survives"
  }
 ]

@@ -179,7 +179,10 @@ after it) is the `merge-worker` skill.
   tests on linux-gcc and linux-clang. A first build on a preset names its targets, never
   the whole tree (a whole linux-clang tree is about 40 minutes). A forced one-line edit
   in an off-limits component's tests (a dead variable `-Werror` now rejects) is made and
-  said in the report, not avoided. After a gate fails, fix and rerun only the failed
+  said in the report, not avoided. After ticking review ids, run `tools/indexes.py write
+  reviews` before the first gate (the gate's deps step checks the index). Before
+  deleting or refusing a type, check which aliases name it (`std::uint8_t` is
+  `unsigned char`). After a gate fails, fix and rerun only the failed
   steps (`check.py gate NAME --only tests,release`), then the whole gate once before you
   report. The gate skips the standalone build when no CMake file it reads changed since
   main; a CMake change runs it (`--standalone` forces it).
