@@ -130,8 +130,7 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
   endif()
   # The error page (decision 0105): hello_web passes web::error_page and links the page and
   # throw-trace's capture, the wraps of the runtime's throw (web_footprint_unused holds a
-  # table without one to none of them). hello_web_https and _mdns include hello.cpp with its
-  # app_main renamed and never called: they link none of it (hello_web_footprint_no_trace).
+  # table without one to none of them, hello_minimal_footprint_no_trace an application).
   if(TARGET hello_web)
     # On Linux the capture interposes on libstdc++.so's throw (decision 0107 item 7):
     # libstdc++ stays a shared library, so the program defines none of its runtime.
@@ -163,28 +162,23 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
     # web::mdns and web::ipv6: the UEFI image links the responder, the IPv6 half of the
     # stack (netstack's list, netstack_ipv6_linked shows its names match), the DHCPv6
     # client and the part that watches the addresses; the Linux host, which serves neither,
-    # links none of them (hello_web_footprint_no_mdns, _no_ipv6).
+    # links none of them. (An application that asks for neither links none on any host:
+    # tests/hello-minimal's gates.)
     if(VTR_FREESTANDING)
       set(hello_ipv6 --require "vtr::dhcp6::client<" --require "native_ipv6<")
       foreach(s IN LISTS hello_ipv6_symbols)
         list(APPEND hello_ipv6 --require ${s})
       endforeach()
-      add_test(NAME hello_web_footprint_mdns_ipv6 COMMAND ${Python3_EXECUTABLE}
-        ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
-        --require "vtr::mdns::responder<" --require "native_mdns<" ${hello_ipv6})
-      set_tests_properties(hello_web_footprint_mdns_ipv6 PROPERTIES
-        LABELS "footprint;build-target:hello_web" TIMEOUT 60)
-      set(hello_web_absent tls h2 test_services)
+      set(hello_mdns_ipv6 --require "vtr::mdns::responder<" --require "native_mdns<"
+        ${hello_ipv6})
     else()
-      set(hello_web_absent tls h2 mdns ipv6 test_services)
+      set(hello_mdns_ipv6 ${hello_no_mdns} ${hello_no_ipv6})
     endif()
-    foreach(option IN LISTS hello_web_absent)
-      add_test(NAME hello_web_footprint_no_${option} COMMAND ${Python3_EXECUTABLE}
-        ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
-        ${hello_no_${option}})
-      set_tests_properties(hello_web_footprint_no_${option} PROPERTIES
-        LABELS "footprint;build-target:hello_web" TIMEOUT 60)
-    endforeach()
+    add_test(NAME hello_web_footprint_mdns_ipv6 COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
+      ${hello_mdns_ipv6})
+    set_tests_properties(hello_web_footprint_mdns_ipv6 PROPERTIES
+      LABELS "footprint;build-target:hello_web" TIMEOUT 60)
     add_test(NAME hello_web_footprint_event_log COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web> ${hello_log})
     set_tests_properties(hello_web_footprint_event_log PROPERTIES
@@ -205,14 +199,6 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
       --require "vtr::http2::" --require "self_signed::issue"
       --forbid "vtr::tls::client<" ${hello_no_log} ${hello_no_mdns} ${hello_no_ipv6})
     set_tests_properties(hello_web_https_footprint PROPERTIES
-      LABELS "footprint;build-target:hello_web_https" TIMEOUT 60)
-    # A program that does not ask for traces has no wrap of the runtime's throw and none of
-    # the capture (decision 0105); vtr::raise's size is core_raise_footprint's.
-    add_test(NAME hello_web_footprint_no_trace COMMAND ${Python3_EXECUTABLE}
-      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_https>
-      --forbid "__wrap___cxa_" --forbid "__real___cxa_" --forbid "throw_trace"
-      --forbid "write_error_page")
-    set_tests_properties(hello_web_footprint_no_trace PROPERTIES
       LABELS "footprint;build-target:hello_web_https" TIMEOUT 60)
   endif()
 endif()

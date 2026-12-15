@@ -1,0 +1,56 @@
+# hello_minimal (minimal.cpp): hello.cpp's plain routes with no host option, on the Linux
+# and UEFI web hosts (decision 0108 item 31). Its footprint gates prove that an application
+# that asks for none of examples/hello-web's parts links none of their code, one gate per
+# part: hello_minimal_footprint_no_<part>. A part that lands in hello.cpp adds its gate here
+# in the same commit; hello_web's own gates require what it selects.
+include(${VTR_ROOT}/cmake/vtr-app.cmake)
+vtr_app(NAME hello_minimal SOURCES minimal.cpp HOSTS linux uefi)
+
+if(VTR_BUILD_TESTS AND TARGET hello_minimal)
+  # web::https (decision 0103): no TLS, cryptography, DRBG, HTTPS server or its budget.
+  set(minimal_no_tls --forbid "vtr::tls::" --forbid "vtr::crypto::" --forbid "hmac_drbg"
+    --forbid "https_server" --forbid "connection_budget")
+  # web::https{} without credentials (decision 0108 items 18 and 19): no X.509 writer and no
+  # self-signed certificate.
+  set(minimal_no_x509_writer --forbid "vtr::x509::" --forbid "self_signed")
+  # web::h2 (decision 0108 item 14): no HTTP/2 (its HPACK included).
+  set(minimal_no_h2 --forbid "vtr::http2::" --forbid "h1_h2")
+  # web::mdns (decision 0104): no responder.
+  set(minimal_no_mdns --forbid "vtr::mdns::" --forbid "native_mdns")
+  # web::ipv6 (decision 0108 item 29): no DHCPv6 client, no address watch and none of the
+  # stack's IPv6 (netstack's list of its out-of-line names).
+  get_property(minimal_ipv6_symbols GLOBAL PROPERTY VTR_NETSTACK_IPV6_SYMBOLS)
+  set(minimal_no_ipv6 --forbid "vtr::dhcp6::" --forbid "native_ipv6")
+  foreach(s IN LISTS minimal_ipv6_symbols)
+    list(APPEND minimal_no_ipv6 --forbid ${s})
+  endforeach()
+  # web::ntp (decision 0108 items 8 to 12): no NTP client or pool, no wall clock, no status
+  # page, and on UEFI no RTC read that seeds the clock.
+  set(minimal_no_ntp --forbid "vtr::ntp::" --forbid "ntp_service" --forbid "wall_clock"
+    --forbid "time_status_page" --forbid "rtc_seconds")
+  # web::event_log (decision 0108 item 23): no logger, sink or host events; the parts report
+  # to web_host::no_reports, whose calls are empty (no events_reports).
+  set(minimal_no_log --forbid "vtr::log::" --forbid "host_events" --forbid "logged_handler"
+    --forbid "events_reports")
+  # vtr_app's DISPLAY (decision 0108 item 25): no text grid, font or display entry.
+  set(minimal_no_display --forbid "vtr::text_grid::" --forbid "vtr_display_efi_main"
+    --forbid "log_sink")
+  # web::error_page (decision 0105): no wrap of the runtime's throw and none of the capture;
+  # vtr::raise's size is core_raise_footprint's.
+  set(minimal_no_trace --forbid "__wrap___cxa_" --forbid "__real___cxa_" --forbid "throw_trace"
+    --forbid "write_error_page")
+  # web::test_services: no discard, chargen or segmentation pool.
+  set(minimal_no_test_services --forbid "serve_bulk" --forbid "bulk_session"
+    --forbid "native_test_services" --forbid "tso_pool")
+  # A table that takes no web::fetcher (and no web::ntp): no resolver, connector or HTTP
+  # client.
+  set(minimal_no_fetch --forbid "basic_fetcher" --forbid "fetcher_for" --forbid "vtr::dns::"
+    --forbid "lease_resolver" --forbid "vtr::http::client<")
+  foreach(part tls x509_writer h2 mdns ipv6 ntp log display trace test_services fetch)
+    add_test(NAME hello_minimal_footprint_no_${part} COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_minimal>
+      ${minimal_no_${part}})
+    set_tests_properties(hello_minimal_footprint_no_${part} PROPERTIES
+      LABELS "footprint;build-target:hello_minimal" TIMEOUT 60)
+  endforeach()
+endif()

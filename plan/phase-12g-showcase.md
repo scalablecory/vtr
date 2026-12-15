@@ -417,8 +417,8 @@ still proven by a footprint gate.
               instant before 1970 on the console.
       - [ ] Their benchmark numbers in the READMEs, taken on a quiet machine (the
         `measure` skill).
-      - [ ] Decision 0108 item 31's `hello_minimal_footprint_no_log` gate, once an image
-        selects the log.
+      - [x] Decision 0108 item 31's `hello_minimal_footprint_no_log` gate, once an image
+        selects the log (and `_no_display` for the screen).
     - [ ] The display sink:
       - On the UEFI hosts: the Graphics Output Protocol's linear framebuffer, kept
         after ExitBootServices, in the mode the firmware chose. That is the QEMU
@@ -635,6 +635,14 @@ still proven by a footprint gate.
       proven. hello_web's own gates change to `--require` for what it selects.
     - The root README's "What is in the image" table is measured again on the full
       image, with the minimal one's size beside it.
+    - [x] tests/hello-minimal (`minimal.cpp`, `hello_minimal` on the Linux and UEFI
+      hosts): hello.cpp's `/` and `/items/{id}` with no option (`/now` needs
+      `web::ntp`'s clock). Its gates `hello_minimal_footprint_no_<part>` for `tls`,
+      `x509_writer`, `h2`, `mdns`, `ipv6`, `ntp`, `log`, `display`, `trace`,
+      `test_services` and `fetch` replace `hello_web_footprint_no_tls`, `_no_h2`,
+      `_no_test_services`, `_no_trace`, and on Linux `_no_mdns` and `_no_ipv6` (there
+      `hello_web_footprint_mdns_ipv6` forbids both: the Linux host serves neither).
+      - [ ] `h3` and `json` gates: with (d)'s HTTP/3 and (a)'s JSON, which add them.
   - [ ] (g) Screenshots in the README (the owner, 2026-12-14): the root `README.md` and
     `examples/hello-web/README.md` show what the demo looks like, taken from QEMU, not
     drawn:
@@ -719,8 +727,9 @@ still proven by a footprint gate.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.
-- [ ] A footprint gate for hello-web: no resolver, connector or client in an
-  application whose table takes no fetcher.
+- [x] A footprint gate for hello-web: no resolver, connector or client in an
+  application whose table takes no fetcher. `hello_minimal_footprint_no_fetch` (no
+  `basic_fetcher`, HTTP client, `dns::` code or UEFI lease resolver) on every host.
 - [x] An X.509 DER writer in `x509`, fuzzed through a write-then-parse round trip
   (split from (c)'s "Self-signed certificate"): the certificate needs it, and it
   doesn't exist yet. Its scope is decision 0108, items 18 and 19:

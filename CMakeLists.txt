@@ -216,6 +216,8 @@ endif()
 if(VTR_BUILD_EXAMPLES AND NOT VTR_PLATFORM MATCHES "^(mps2-an505|riscv32-virt|aarch64-kernel)$")
   add_subdirectory(examples/web-app "${CMAKE_BINARY_DIR}/vtr/web-app")
   add_subdirectory(examples/hello-web "${CMAKE_BINARY_DIR}/vtr/hello-web")
+  # hello-web's pay-for-use gates on a table with no option (tests/README.md).
+  add_subdirectory(tests/hello-minimal "${CMAKE_BINARY_DIR}/vtr/hello-minimal")
   add_subdirectory(examples/hosted-http-client "${CMAKE_BINARY_DIR}/vtr/hosted-http-client")
   add_subdirectory(examples/https "${CMAKE_BINARY_DIR}/vtr/https")
   add_subdirectory(examples/reverse-proxy "${CMAKE_BINARY_DIR}/vtr/reverse-proxy")
