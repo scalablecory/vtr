@@ -12,7 +12,8 @@ hello.cpp passes `web::error_page{}` to `run` (decision 0105), so a failure is a
 the standard 500 page: HTML, or plain text when Accept asks for it, with the exception's
 type, code and what() (escaped), and the stack trace of a raise. On the Linux host and in
 the twin the trace names functions (`vtr::raise<vtr::state_conflict>(vtr::errc)`,
-`fail()`; the programs export their symbols); in the image it is addresses. It is opt-in:
+`fail()`; `hello_web` is built with `vtr_app(... TRACE_NAMES)` and the twin with
+ENABLE_EXPORTS, so they export their symbols); in the image it is addresses. It is opt-in:
 `hello_web_https` and `hello_web_mdns` call their own `run` without it, so their 500s are
 bare, as every application's are by default.
 The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web host

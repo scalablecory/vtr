@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The bodies of the parsers and of `read_table` move to `detail/partition_impl.hpp`
+  (a pure move: `partition.hpp` keeps the declarations and their contracts).
 - The tests, fuzzer, example and benchmark run on `block::legacy::memory_device` (13j E8
   Block devices: the block devices throw their failures; the reader keeps the old form
   until 13j's E9, and the legacy adapter gives a borrowed scratch lease back as it went

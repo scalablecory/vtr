@@ -1,0 +1,450 @@
+// The bodies of parse_boot_sector and of exfat::volume's mount, unmount, sync, path and
+// file operations (stat, open, mkdir, remove, rename, next, read, truncate). Their
+// declarations and contracts are in `../exfat.hpp`, which includes this file at its end;
+// included first, it includes exfat.hpp, which then finishes this file's definitions.
+#pragma once
+
+#include <vtr/exfat/exfat.hpp> // IWYU pragma: keep
+
+namespace vtr::exfat {
+
+constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::uint32_t block_size,
+                                           std::uint64_t device_blocks) noexcept {
+  if (s.size() < 512)
+    return std::unexpected(error::not_exfat);
+  const auto b = [&](std::size_t i) { return std::to_integer<std::uint8_t>(s[i]); };
+  constexpr char name[] = "EXFAT   ";
+  if (b(0) != 0xeb || b(1) != 0x76 || b(2) != 0x90 || b(510) != 0x55 || b(511) != 0xaa)
+    return std::unexpected(error::not_exfat);
+  for (int i = 0; i < 8; ++i)
+    if (b(3 + i) != static_cast<std::uint8_t>(name[i]))
+      return std::unexpected(error::not_exfat);
+  for (int i = 11; i < 64; ++i) // MustBeZero: not a FAT BPB
+    if (b(i) != 0)
+      return std::unexpected(error::not_exfat);
+  layout l;
+  l.sector_shift = b(108);
+  const std::uint32_t spc_shift = b(109);
+  if (l.sector_shift < 9 || l.sector_shift > 12 || spc_shift > 25 - l.sector_shift)
+    return std::unexpected(error::not_exfat);
+  l.sector_size = 1u << l.sector_shift;
+  l.sectors_per_cluster = 1u << spc_shift;
+  l.cluster_shift = l.sector_shift + spc_shift;
+  l.cluster_bytes = l.cluster_shift < 32 ? 1u << l.cluster_shift : 0;
+  if (l.sector_size != block_size)
+    return std::unexpected(error::unsupported);
+  l.partition_offset = load_le64(s.data() + 64);
+  l.volume_length = load_le64(s.data() + 72);
+  l.fat_offset = load_le32(s.data() + 80);
+  l.fat_length = load_le32(s.data() + 84);
+  l.heap_offset = load_le32(s.data() + 88);
+  l.cluster_count = load_le32(s.data() + 92);
+  l.root_cluster = load_le32(s.data() + 96);
+  l.serial = load_le32(s.data() + 100);
+  l.revision = load_le16(s.data() + 104);
+  l.flags = load_le16(s.data() + 106);
+  l.num_fats = b(110);
+  l.percent_in_use = b(112);
+  if (l.volume_length < (std::uint64_t{1} << (20 - l.sector_shift)) ||
+      l.volume_length > device_blocks)
+    return std::unexpected(error::not_exfat);
+  if (l.num_fats != 1 && l.num_fats != 2)
+    return std::unexpected(error::not_exfat);
+  l.active_fat = (l.flags & volume_flag::active_fat) ? 1 : 0;
+  if (l.active_fat >= l.num_fats)
+    return std::unexpected(error::not_exfat);
+  const std::uint64_t fats_end =
+      std::uint64_t{l.fat_offset} + std::uint64_t{l.fat_length} * l.num_fats;
+  if (l.fat_offset < 24 || l.fat_length == 0 || fats_end > l.heap_offset || l.cluster_count == 0 ||
+      l.cluster_count > 0xfffffff5u)
+    return std::unexpected(error::not_exfat);
+  if ((std::uint64_t{l.fat_length} << l.sector_shift) < (std::uint64_t{l.cluster_count} + 2) * 4)
+    return std::unexpected(error::not_exfat);
+  if (std::uint64_t{l.heap_offset} + (std::uint64_t{l.cluster_count} << spc_shift) >
+      l.volume_length)
+    return std::unexpected(error::not_exfat);
+  if (!l.valid_cluster(l.root_cluster))
+    return std::unexpected(error::not_exfat);
+  if ((l.revision >> 8) != 1)
+    return std::unexpected(error::unsupported);
+  return l;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> cache,
+                                                  std::span<std::uint32_t> upcase,
+                                                  mount_options o) {
+  if (dev_ != nullptr)
+    co_return std::unexpected(error::invalid_argument);
+  const io::block_geometry g = dev.geometry();
+  if (cache.size() < CacheSectors * g.block_size ||
+      reinterpret_cast<std::uintptr_t>(cache.data()) % g.buffer_alignment)
+    co_return std::unexpected(error::invalid_argument);
+  dev_ = &dev;
+  mem_ = cache;
+  ss_ = g.block_size;
+  for (auto& e : cache_)
+    e = {};
+  need_flush_ = set_dirty_flag_ = was_dirty_ = false;
+  l_ = {};
+  ro_ = true; // nothing is written before the volume is checked
+  label_size_ = 0;
+  // The main boot region, else the backup.
+  result<layout> parsed = std::unexpected(error::not_exfat);
+  for (std::uint64_t base : {std::uint64_t{0}, std::uint64_t{12}}) {
+    parsed = co_await boot_region(base, g.block_count);
+    if (parsed || parsed.error() != error::not_exfat)
+      break;
+  }
+  if (!parsed)
+    co_return fail_mount(parsed.error());
+  l_ = *parsed;
+  // The root directory's size is its chain's length.
+  root_ = {};
+  root_.root = true;
+  root_.attributes = attr::directory;
+  root_.first_cluster = l_.root_cluster;
+  auto n = co_await chain_length(l_.root_cluster);
+  if (!n)
+    co_return fail_mount(n.error());
+  if (std::uint64_t{*n} << l_.cluster_shift > max_dir_bytes)
+    co_return fail_mount(error::corrupt);
+  root_.clusters = *n;
+  root_.size = root_.valid = std::uint64_t{*n} << l_.cluster_shift;
+  if (auto r = co_await read_system_entries(); !r)
+    co_return fail_mount(r.error());
+  up_ = upcase_map(upcase);
+  if (auto r = co_await load_upcase(); !r)
+    co_return fail_mount(r.error());
+  ro_ = o.read_only || g.read_only;
+  time_ = o.time;
+  next_free_ = 2;
+  alloc_tried_ = 0;
+  was_dirty_ = (l_.flags & volume_flag::dirty) != 0;
+  if (!ro_ && !was_dirty_) {
+    if (auto r = co_await write_flags(static_cast<std::uint16_t>(l_.flags | volume_flag::dirty));
+        !r)
+      co_return fail_mount(r.error());
+    set_dirty_flag_ = true;
+  }
+  needs_repair_ = !ro_ && was_dirty_;
+  // The clusters of the bitmap, the up-case table and the root are allocated: one the
+  // bitmap calls free would go to the next file, and mkdir zeroes what it takes (P12S-20).
+  if (!ro_ && !needs_repair_) {
+    auto ok = co_await system_clusters_allocated();
+    if (!ok)
+      co_return fail_mount(ok.error());
+    needs_repair_ = !*ok;
+  }
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::unmount() {
+  if (dev_ == nullptr)
+    co_return std::unexpected(error::invalid_argument);
+  if (!ro_) {
+    if (auto r = co_await sync(); !r)
+      co_return r;
+    if (set_dirty_flag_)
+      if (auto r = co_await write_flags(static_cast<std::uint16_t>(l_.flags & ~volume_flag::dirty));
+          !r)
+        co_return r;
+  }
+  dev_ = nullptr;
+  set_dirty_flag_ = needs_repair_ = false;
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::sync() {
+  if (ro_ || dev_ == nullptr)
+    co_return result<void>{};
+  ++stats_.syncs;
+  for (kind k : {kind::data, kind::alloc, kind::dir}) {
+    for (std::size_t i = 0; i < CacheSectors; ++i) {
+      cache_entry& e = cache_[i];
+      if (!e.valid || !e.dirty || group(e) != k)
+        continue;
+      if (auto r = co_await write_back(i); !r)
+        co_return r;
+    }
+    if (need_flush_) {
+      ++stats_.flushes;
+      if (auto r = co_await dev_->flush(); !r)
+        co_return std::unexpected(error::io);
+      need_flush_ = false;
+    }
+  }
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<entry_info>> volume<D, CacheSectors>::stat(std::string_view path) {
+  file dir;
+  std::string_view leaf;
+  if (auto r = co_await walk_to_parent(path, dir, leaf, 0); !r)
+    co_return std::unexpected(r.error());
+  if (leaf.empty())
+    co_return std::unexpected(error::invalid_argument); // the root has no entry
+  co_return co_await find(dir, leaf);
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<file>> volume<D, CacheSectors>::open(std::string_view path, open_mode m) {
+  if (m.create || m.truncate)
+    if (auto w = may_write(); !w)
+      co_return std::unexpected(w.error());
+  file dir, up;
+  std::string_view leaf;
+  if (auto r = co_await walk_to_parent(path, dir, leaf, 0, &up); !r)
+    co_return std::unexpected(r.error());
+  if (leaf.empty())
+    co_return root();
+  auto e = co_await find(dir, leaf);
+  if (!e && e.error() == error::not_found && m.create) {
+    new_entry ne;
+    ne.attributes = attr::archive;
+    e = co_await create_entry(dir, &up, leaf, ne);
+    if (!e)
+      co_return std::unexpected(e.error());
+  } else if (!e) {
+    co_return std::unexpected(e.error());
+  } else if (m.create && m.exclusive) {
+    co_return std::unexpected(error::exists);
+  }
+  file f = to_file(*e);
+  f.writable = m.write;
+  if (m.truncate && !f.is_dir() && f.size != 0)
+    if (auto r = co_await truncate(f, 0); !r)
+      co_return std::unexpected(r.error());
+  co_return f;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<file>> volume<D, CacheSectors>::mkdir(std::string_view path) {
+  if (auto w = may_write(); !w)
+    co_return std::unexpected(w.error());
+  file dir, up;
+  std::string_view leaf;
+  if (auto r = co_await walk_to_parent(path, dir, leaf, 0, &up); !r)
+    co_return std::unexpected(r.error());
+  if (leaf.empty())
+    co_return std::unexpected(error::exists);
+  if (auto e = co_await find(dir, leaf); e)
+    co_return std::unexpected(error::exists);
+  else if (e.error() != error::not_found)
+    co_return std::unexpected(e.error());
+  // The new directory's cluster, zeroed (no entries: exFAT has no "." or ".."), before
+  // its entry exists.
+  file d;
+  d.attributes = attr::directory;
+  if (auto r = co_await extend(d, 1, true); !r)
+    co_return std::unexpected(r.error());
+  new_entry ne;
+  ne.attributes = attr::directory;
+  ne.first_cluster = d.first_cluster;
+  ne.size = ne.valid = l_.cluster_bytes;
+  ne.contiguous = true;
+  auto e = co_await create_entry(dir, &up, leaf, ne);
+  if (!e) {
+    (void)co_await release_tail(d, 0);
+    co_return std::unexpected(e.error());
+  }
+  co_return to_file(*e);
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::remove(std::string_view path) {
+  if (auto w = may_write(); !w)
+    co_return w;
+  file dir;
+  std::string_view leaf;
+  if (auto r = co_await walk_to_parent(path, dir, leaf, 0); !r)
+    co_return std::unexpected(r.error());
+  if (leaf.empty())
+    co_return std::unexpected(error::invalid_argument);
+  auto e = co_await find(dir, leaf);
+  if (!e)
+    co_return std::unexpected(e.error());
+  file f = to_file(*e);
+  if (e->is_dir()) {
+    auto empty = co_await dir_is_empty(f);
+    if (!empty)
+      co_return std::unexpected(empty.error());
+    if (!*empty)
+      co_return std::unexpected(error::not_empty);
+  }
+  if (auto r = co_await delete_set(*e); !r)
+    co_return r;
+  if (auto r = co_await sync(); !r)
+    co_return r;
+  co_return co_await release_tail(f, 0);
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::rename(std::string_view from, std::string_view to) {
+  if (auto w = may_write(); !w)
+    co_return w;
+  file fdir;
+  std::string_view fleaf;
+  if (auto r = co_await walk_to_parent(from, fdir, fleaf, 0); !r)
+    co_return std::unexpected(r.error());
+  if (fleaf.empty())
+    co_return std::unexpected(error::invalid_argument);
+  auto e = co_await find(fdir, fleaf);
+  if (!e)
+    co_return std::unexpected(e.error());
+  file tdir, up;
+  std::string_view tleaf;
+  // A directory cannot move into itself or below it.
+  if (auto r = co_await walk_to_parent(to, tdir, tleaf, e->is_dir() ? e->first_cluster : 0, &up);
+      !r)
+    co_return std::unexpected(r.error());
+  if (tleaf.empty())
+    co_return std::unexpected(error::invalid_argument);
+  if (auto t = co_await find(tdir, tleaf); t) {
+    if (t->slots[0].lba != e->slots[0].lba || t->slots[0].offset != e->slots[0].offset)
+      co_return std::unexpected(error::exists);
+  } else if (t.error() != error::not_found) {
+    co_return std::unexpected(t.error());
+  }
+  new_entry ne;
+  ne.attributes = e->attributes;
+  ne.first_cluster = e->first_cluster;
+  ne.size = e->size;
+  ne.valid = e->valid;
+  ne.contiguous = e->contiguous;
+  ne.create_time = e->create_time;
+  ne.modify_time = e->modify_time;
+  ne.keep_times = true;
+  auto made = co_await create_entry(tdir, &up, tleaf, ne);
+  if (!made)
+    co_return std::unexpected(made.error());
+  if (auto r = co_await sync(); !r)
+    co_return r;
+  if (auto r = co_await delete_set(*e); !r)
+    co_return r;
+  co_return co_await sync(); // durable when it returns: the window with both names ends
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<entry_info>> volume<D, CacheSectors>::next(dir_cursor& c) {
+  if (!c.dir.is_dir())
+    co_return std::unexpected(error::not_dir);
+  scan_state s;
+  for (;;) {
+    std::uint64_t m = 0;
+    kind mk = kind::dir;
+    switch (scan_step(c, s, m, mk)) {
+    case step::miss:
+      if (auto r = co_await load(m, mk); !r)
+        co_return std::unexpected(r.error());
+      continue;
+    case step::corrupt:
+      co_return std::unexpected(error::corrupt);
+    case step::ok:
+      co_return s.e;
+    default:
+      co_return std::unexpected(error::not_found);
+    }
+  }
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<std::pair<result<std::size_t>, vtr::lease>>
+volume<D, CacheSectors>::read(file& f, std::uint64_t offset, vtr::lease l) {
+  using out = std::pair<result<std::size_t>, vtr::lease>;
+  if (f.is_dir())
+    co_return out{std::unexpected(error::is_dir), std::move(l)};
+  if (l.empty())
+    co_return out{std::unexpected(error::invalid_argument), std::move(l)};
+  if (offset >= f.size)
+    co_return out{std::size_t{0}, std::move(l)};
+  std::uint64_t left = f.size - offset;
+  if (left > l.tailroom())
+    left = l.tailroom();
+  std::size_t done = 0;
+  const std::uint64_t valid = f.valid < f.size ? f.valid : f.size;
+  while (done < left) {
+    const std::uint64_t pos = offset + done;
+    if (pos >= valid) { // past the valid data: zeros, no I/O
+      const auto n = static_cast<std::uint32_t>(left - done);
+      std::memset(l.append(n).data(), 0, n);
+      done += n;
+      break;
+    }
+    std::uint32_t c = 0;
+    for (;;) {
+      std::uint64_t m = 0;
+      const step st = cluster_step(f, cluster_index(pos), c, m);
+      if (st == step::ok)
+        break;
+      if (st != step::miss)
+        co_return out{std::unexpected(error::corrupt), std::move(l)};
+      if (auto r = co_await load(m, kind::alloc); !r)
+        co_return out{std::unexpected(r.error()), std::move(l)};
+    }
+    const std::uint64_t in_cluster = pos & (l_.cluster_bytes - 1);
+    const std::uint64_t lba = l_.cluster_sector(c) + (in_cluster >> l_.sector_shift);
+    const std::uint32_t in_sector = static_cast<std::uint32_t>(in_cluster & (ss_ - 1));
+    std::uint64_t n = ss_ - in_sector;
+    if (n > left - done)
+      n = left - done;
+    if (n > valid - pos)
+      n = valid - pos;
+    const std::byte* s = fast(lba, kind::data, access::read);
+    if (s == nullptr) {
+      auto r = co_await sector(lba, kind::data, access::read);
+      if (!r)
+        co_return out{std::unexpected(r.error()), std::move(l)};
+      s = *r;
+    }
+    std::memcpy(l.append(static_cast<std::uint32_t>(n)).data(), s + in_sector,
+                static_cast<std::size_t>(n));
+    done += static_cast<std::size_t>(n);
+  }
+  co_return out{done, std::move(l)};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::truncate(file& f, std::uint64_t size) {
+  if (!f.writable)
+    co_return std::unexpected(error::read_only);
+  if (auto w = may_write(); !w)
+    co_return w;
+  if (f.is_dir())
+    co_return std::unexpected(error::is_dir);
+  if (size >= f.size) {
+    if (size == f.size)
+      co_return result<void>{};
+    if (size > max_offset)
+      co_return std::unexpected(error::too_large);
+    const std::uint64_t need = clusters_for(size);
+    if (need > l_.cluster_count)
+      co_return std::unexpected(error::no_space);
+    if (auto r = co_await grow(f, static_cast<std::uint32_t>(need), false); !r)
+      co_return r;
+    f.size = size;
+    co_return co_await update_entry(f);
+  }
+  const file old = f;
+  const auto keep = static_cast<std::uint32_t>(clusters_for(size));
+  f.size = size;
+  if (f.valid > size)
+    f.valid = size;
+  f.clusters = keep;
+  if (keep == 0) {
+    f.first_cluster = 0;
+    f.contiguous = false;
+  }
+  f.cached_index = f.cached_cluster = 0;
+  if (auto r = co_await update_entry(f); !r)
+    co_return r;
+  if (auto r = co_await sync(); !r) // the entry no longer reaches the tail
+    co_return r;
+  file tail = old;
+  co_return co_await release_tail(tail, keep);
+}
+
+} // namespace vtr::exfat

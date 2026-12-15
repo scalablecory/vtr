@@ -863,15 +863,16 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                         capture on a thrown failure and record it, so the comparison
                         fails with the kind instead of a panic; a refused send is a
                         dropped frame.
-            - [ ] The bodies of `hal/nvme`'s `nvme.hpp`, `hal/virtio`'s `blk.hpp` and
+            - [x] The bodies of `hal/nvme`'s `nvme.hpp`, `hal/virtio`'s `blk.hpp` and
                   `libraries/storage/sd`'s `card.hpp` move into `detail/` as a pure move
                   (upkeep), so each header gets back a short summary of its errors (the
                   Block devices self-review: three headers at their `header-bodies`
                   limits pushed it into the READMEs).
-                  - [x] `blk.hpp`: its bodies in `detail/blk_impl.hpp`, and its header
-                        comment has the errors summary (`Throws`).
-                  - [ ] `hal/nvme`'s `nvme.hpp` and `libraries/storage/sd`'s `card.hpp`
-                        (the storage header splits).
+                  - [x] `nvme.hpp` (to `detail/nvme_impl.hpp`) and `card.hpp` (to
+                        `detail/card_impl.hpp`): each header's comment has its Errors
+                        paragraph again (kinds, codes, values), the README every case.
+                  - [x] `blk.hpp` (to `detail/blk_impl.hpp`): its header comment has the
+                        errors summary (`Throws`).
             - [x] Block devices: NVMe (`hal/nvme`), virtio-blk (`hal/virtio`), SD
                   (`hal/sdhci`, `libraries/storage/sd`), io_uring's `block_file`,
                   `block`'s `memory_device`, and `block.hpp`'s `check_block_*` helpers

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The bodies of `volume` move to `detail/exfat_impl.hpp`, `exfat_table_impl.hpp` and
+  `exfat_dir_impl.hpp` (a pure move: `exfat.hpp` keeps the declarations and their
+  contracts).
 - The tests, fuzzer, example and benchmark run on `block::legacy::memory_device` (13j E8
   Block devices: the block devices throw their failures; exFAT keeps the old form until
   13j's E9).

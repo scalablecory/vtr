@@ -1,6 +1,6 @@
 [
  {
-  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp",
   "from": "r.response = {w0 << 8, (w1 << 8) | (w0 >> 24), (w2 << 8) | (w1 >> 24), (w3 << 8) | (w2 >> 24)};",
   "to": "r.response = {w0, w1, w2, w3};",
   "test": "sdhci_test",
@@ -8,7 +8,7 @@
   "why": "an R2 response is shifted to the register's numbering"
  },
  {
-  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp",
   "from": "finish(std::unexpected(map_error(st)));",
   "to": "finish({});",
   "test": "sdhci_test",
@@ -24,7 +24,7 @@
   "why": "a slot without card detect counts its card as present"
  },
  {
-  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp",
   "from": "if (!ready_) { // not running: what was submitted since is refused",
   "to": "if (!ready_) { return false;",
   "test": "sdhci_test",
@@ -32,7 +32,7 @@
   "why": "a request after shutdown completes with closed"
  },
  {
-  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp",
   "from": "if (!ready_) { // not running: what was submitted since is refused",
   "to": "if (!ready_) { return false;",
   "test": "sdhci_test",
@@ -40,7 +40,7 @@
   "why": "a request to a shut-down host completes with closed, also through sd::card"
  },
  {
-  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp",
   "from": "} else if (now - inhibit_since_ >= inhibit_limit) {",
   "to": "} else if (false) {",
   "test": "sdhci_test",
@@ -48,7 +48,7 @@
   "why": "the inhibit wait is bounded by inhibit_limit"
  },
  {
-  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp",
   "from": "} else if (now - inhibit_since_ >= inhibit_limit) {",
   "to": "} else if (now - inhibit_since_ >= inhibit_limit / 2) {",
   "test": "sdhci_test",
@@ -56,23 +56,23 @@
   "why": "the inhibit wait is not given up before inhibit_limit"
  },
  {
-  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
-  "from": "if (phase_ != phase::inhibit)\n        line_reset(r.data != sd::data_direction::none);",
-  "to": "if (false)\n        line_reset(r.data != sd::data_direction::none);",
+  "file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp",
+  "from": "if (phase_ != phase::inhibit)\n      line_reset(r.data != sd::data_direction::none);",
+  "to": "if (false)\n      line_reset(r.data != sd::data_direction::none);",
   "test": "sdhci_test",
   "filter": "canceled read resets the DAT line",
   "why": "a canceled request resets the CMD and DAT lines"
  },
  {
-  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
-  "from": "// Stale status from an earlier request must not end this one.\n    r_.template write<reg::interrupt_status>(",
-  "to": "// Stale status from an earlier request must not end this one.\n    if (false) r_.template write<reg::interrupt_status>(",
+  "file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp",
+  "from": "// Stale status from an earlier request must not end this one.\n  r_.template write<reg::interrupt_status>(",
+  "to": "// Stale status from an earlier request must not end this one.\n  if (false) r_.template write<reg::interrupt_status>(",
   "test": "sdhci_test",
   "filter": "stale completion status",
   "why": "stale status is cleared before a command"
  },
  {
-  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp",
   "from": "if (moved_ != r.blocks) {",
   "to": "if (false) {",
   "test": "sdhci_test",
@@ -86,5 +86,5 @@
   "cmd": "tools/check.py test -p qemu-aarch64-kernel rpi_3b_sd_qemu",
   "why": "the card pins are set to ALT3 (at ALT0 QEMU gives the card to SDHOST); a QEMU test, so the oracle names its preset"
  },
- {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "        l.trim_back(l.size() - before);", "to": "        (void)before;", "test": "sdhci_test", "filter": "canceled after blocks arrived", "why": "a canceled read's lease comes back as it went in, the blocks that came trimmed off (sd's simulated host appends only at completion; the SDHCI driver appends a block at a time)"}
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "      l.trim_back(l.size() - before);", "to": "        (void)before;", "test": "sdhci_test", "filter": "canceled after blocks arrived", "why": "a canceled read's lease comes back as it went in, the blocks that came trimmed off (sd's simulated host appends only at completion; the SDHCI driver appends a block at a time)"}
 ]

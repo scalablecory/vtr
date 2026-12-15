@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The bodies of `volume` move to `detail/fat_impl.hpp`, `fat_table_impl.hpp` and
+  `fat_dir_impl.hpp`, and the checker's to `detail/check_impl.hpp` (a pure move: the
+  public headers keep the declarations and their contracts).
 - The tests, fuzzer, example and benchmark run on `block::legacy::memory_device` (13j E8
   Block devices: the block devices throw their failures; FAT keeps the old form until
   13j's E9).

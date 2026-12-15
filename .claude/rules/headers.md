@@ -23,11 +23,13 @@ The rest of this file is advice.
   `detail/`, non-template bodies in `src/`. A public header past about 400 lines that is
   mostly function bodies is split that way. Exemplar: `libraries/net/http`
   (`server.hpp` plus `detail/server_head.hpp`, `server_body.hpp`, `server_response.hpp`).
-- A split that moves bodies out of a class writes a template member's definition without
-  `inline`, and leaves a non-template member's body in its class: an explicit `inline`
-  gives clang an inline hint that an in-class body lacks, and changes `.text` (the
-  drivers' split grew kvm-x86_64's virtio images by up to 1,280 bytes until it was
-  dropped). Compare `.text` with the base after a split.
+- A split is a pure move. An out-of-line template definition in `detail/` carries no
+  `inline`: clang gives an explicit `inline` an inlining hint that a body defined in its
+  class lacks, and the storage split grew `storage_demo_uefi` by 5440 bytes until it was
+  dropped (the drivers' split, kvm-x86_64's virtio images by up to 1,280). A non-template
+  function keeps its `inline`, or its body stays in its class. Before committing, compare
+  per symbol (`nm -S`) the clang images that include the header with main's, built by
+  `ninja -C build/PRESET`.
 - `detail/` is the component's own: another component never includes it.
 
 ## What is public

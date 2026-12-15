@@ -14,8 +14,8 @@ exception tracer: a `throw` that bypasses `raise` has no trace.
   `libraries/core/unwind` in an image), `raise`'s own frame first.
 - A fixed ring of records: no heap, no lock; a record being overwritten is skipped.
 - `find` matches the caught failure's kind, code, domain and detail, the newest first.
-- Pay-for-use: without `find` the program links none of it, and `raise` tests one null
-  address.
+- Pay-for-use, but for the hook: without `find` the program links none of it; `raise`
+  still tests one null address, 30 to 40 bytes per instantiation (decision 0105).
 
 API: `vtr/throw_trace/trace.hpp` (`record`, `find`, `counters`).
 

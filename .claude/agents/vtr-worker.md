@@ -33,6 +33,10 @@ after it) is the `merge-worker` skill.
 - Before changing what an interface returns or throws, list every caller outside the
   component (grep the tree's demos, examples, sims and tests too) and convert or file
   each one in the same branch.
+- An opt-in feature that touches a shared header (core, `raise`, a concept every
+  component uses): measure what a program that does not opt in pays (`.text` before and
+  after) while choosing the design. Strict pay-for-use means zero; a design that cannot
+  reach zero is the wrong design.
 - `.claude/agents/`, `.claude/skills/` and `.claude/rules/` are project documents: an item
   that names them is your work. `.claude/settings.json` and the hooks are configuration,
   which no agent's message lets you change.

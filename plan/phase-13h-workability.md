@@ -465,7 +465,7 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       - [ ] The ratcheted backlog: 4,997 short names (about 3,030 public parameters, 880
             `l`, 540 one-letter members, 545 long-lived locals, tests included), 1,009
             undocumented public types, 777 history citations, 42 headers of bodies
-            (D7), 39 out-parameter names, 17 header comments (the audio libraries, D11),
+            (D7; 32 left after the storage group), 39 out-parameter names, 17 header comments (the audio libraries, D11),
             the 37 size outliers. Convert a file when it is next opened, or in a D-item
             pass.
       - [ ] B15's tidy half is not adopted yet. The sizing run (both checks over main's
@@ -1082,6 +1082,23 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
           the lister understands;
         - a registry query listing the namespaces a component owns and the header that
           opened each (a forward declaration of `vtr::alloc` once made `http` own it).
+  - [ ] From the 12d error-handler self-review (2026-12-14):
+        - a footprint gate can fail on size (`--max-text`), not only on symbol names, so
+          a change to a shared header that grows every program is caught (the `raise`
+          hook added 1 to 1.6 KB to programs that never opted in, and no gate saw it);
+          the text-delta before and after is `footprint.py diff` above;
+        - `check.py build` takes comma-separated targets, as `check.py test` does;
+        - the web tests' run-loop fixture, now copied four times, is extracted (with
+          12d's run-loop item).
+        The vtr-worker brief: measure what an opted-out program pays while choosing a
+        design, not after it lands.
+  - [ ] From the 13h storage-splits self-review (2026-12-14):
+        - tools/footprint/symdiff.py: a per-symbol size delta of two builds of one image,
+          names folded, the check a split runs (or `footprint.py diff --symbols`);
+        - tools/lint/move_entries.py: moves ratchet, size-exception and mutation-spec
+          entries with the code they name when a body moves to another file;
+        - `check.py list --exact NAME`, and `size_check.py --prune --paths P...` so a
+          prune leaves other components' entries alone.
   - [ ] From the 13j Packet devices self-review (2026-12-14):
         - `check.py test` passes a case filter through to a test run inside a network
           namespace wrapper (the TAP tests);
@@ -1143,6 +1160,13 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - [ ] `ci.sh build-test` keeps each run's log (a timestamped name, or the
               previous one rotated) instead of overwriting it: the two failures this
               item started from were lost when the next run overwrote their logs.
+        - [ ] `kernel_bcm_raspi3b_qemu` (qemu-aarch64-kernel) failed 1 of 2
+              `ci.sh build-test` runs under load: "system timer: a compare landed after
+              its time", 4 of 5 matches, status 1. The demo arms a 20 ms compare
+              (`platforms/aarch64-kernel/demo/bcm_demo.cpp:30`) and counts a compare the
+              time already passed as a failure, so a vCPU stall over 20 ms fails it. It
+              passed 5 of 5 runs alone (0.4 s). The demo retries a passed compare, or
+              arms one far enough ahead that a stall cannot pass it.
 - [x] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
       test; `tests.md` says at what load and preset the one-minute limit is measured.
       `fat_crash_test`; on linux-gcc at `-Og` 15.7 s, `fat_test` 3.4 s (load 8 to 14).
@@ -1347,28 +1371,50 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
             their `header-bodies` entries and the two size exceptions are gone, the
             short-name and history findings moved with the bodies, and the mutation
             entries point at the detail files. Out-of-line template members carry no
-            `inline` (it gives clang an inline hint an in-class body lacks, which changed
-            `.text`), so `.text` is identical to the base on kvm-x86_64,
-            qemu-aarch64-kernel and qemu-aarch64.
-      - [ ] `tools/size/size_check.py`'s `functions()` (which `source_lint.py` uses)
-            takes a member template's head (`template <class F> void doom(...)`) or a
-            class template's `class L` parameter for a class scope, so it misses the
-            functions after it: in `xhci/detail/xhci_impl.hpp` and `xhci_events.hpp`
-            the size and short-name checks see almost none of the bodies (12 of the 13
-            short-name locals listed for `xhci.hpp` went unseen there and were pruned
-            as fixed, though the code is unchanged). Fix the scope
+            `inline`, and the two non-template `either_cancel` constructors stay in their
+            class; every image's `.text` total is then identical to the base's on
+            kvm-x86_64, qemu-aarch64-kernel and qemu-aarch64 (with `inline`, kvm-x86_64's
+            virtio images grew by 240 to 1,280 bytes). Compared by section totals, not
+            per symbol.
+      - [ ] Rerunning the drivers' moved mutation entries (`--match detail/`) found five
+            not killed, none caused by the move (code and tests unchanged; the survivors
+            were not rerun at the base): xhci #3 and #15 are INVALID (their `to` leaves
+            `iface` and `usable` unused, an error under -Werror; checked against the base
+            header), xhci #4 (SET_CONFIGURATION marks every endpoint stale) and usb #33
+            (`bounced_`) survive, and lan95xx #3 survives as its `why` says but lacks
+            `"expect": "survives"`. Fix the `to`s, add the tests or the expectation.
+      - [x] The storage headers on the `header-bodies` ratchet, each a pure move into
+            `detail/`: `partition.hpp`, `sd/card.hpp`, `sd/testing/sim_card.hpp`,
+            `sdhci.hpp`, `nvme.hpp`, `fat/check.hpp`, `fat/fat.hpp` (three detail files)
+            and `exfat/exfat.hpp` (three). Out-of-line template definitions carry no
+            `inline`: clang gives an explicit `inline` an inlining hint that an in-class
+            body lacks, which grew `storage_demo_uefi` by 5440 bytes of `.text`. Without
+            it `storage_demo_uefi` and `rpi_3b_sd` match main per symbol; GCC's
+            `sd_test` and `sdhci_test` objects are about 1.1 KB larger (no GCC image
+            includes those headers). Every changed component's tests pass on linux-gcc
+            and linux-clang.
+      - [ ] The other 24 headers on the `header-bodies` ratchet (`source_lint.py`),
+            `mdns/responder` and `http/pipeline` among them, and `class stack` grouped by
+            protocol.
+      - [ ] The header rule says how a split is checked: no `inline` on template
+            definitions in `detail/`, and the clang images that include the header are
+            compared per symbol with main's (`.claude/rules/headers.md`, "What goes
+            where"). A script could do the comparison: a split's images, at main and
+            at the branch, per symbol.
+      - [ ] `tools/check.py build -p PRESET TARGET` reported `[ok]` in 0.2 s for the image
+            targets `storage_demo_uefi`, `rpi_3b_sd` and their `.elf` paths while
+            `ninja -n -d explain` found them dirty, and left the ELF stale; `ninja -C
+            build/PRESET TARGET` rebuilt them. Find why and make it build what it names.
+      - [ ] `tools/size/size_check.py` reads a `template <class V>` head before an
+            out-of-line definition as a class scope and does not measure the functions
+            under it; `fat/detail/check_impl.hpp` writes `typename V` to get around it. A
+            scanner fix changed results tree-wide, so it needs its own item. A member
+            template's head (`template <class F> void doom(...)`) or a class template's
+            `class L` parameter does the same: in `xhci/detail/xhci_impl.hpp` and
+            `xhci_events.hpp` the size and short-name checks see almost none of the
+            bodies (12 of the 13 short-name locals listed for `xhci.hpp` went unseen there
+            and were pruned as fixed, though the code is unchanged). Fix the scope
             classifier and record what it then finds.
-      - [ ] Rerunning the moved mutation entries (`--match detail/`) found five not
-            killed, none caused by the move (code and tests unchanged; the survivors
-            were not rerun at the base): xhci #3 and
-            #15 are INVALID (their `to` leaves `iface` and `usable` unused, an error
-            under -Werror; checked against the base header), xhci #4 (SET_CONFIGURATION
-            marks every endpoint stale) and usb #33 (`bounced_`) survive, and lan95xx #3
-            survives as its `why` says but lacks `"expect": "survives"`. Fix the `to`s,
-            add the tests or the expectation.
-      - [ ] The rest of the B14 list (`mdns/responder`, `http/pipeline`, the storage
-            headers and the others in `tools/lint/ratchet.json`'s `header-bodies`) and
-            `class stack` grouped by protocol.
 - [ ] D6: one address-family-parameterized listener and cookie path in netstack.
 - [ ] D8: a `native_composition` for every board; board CMake in `platforms/<board>/`.
 
