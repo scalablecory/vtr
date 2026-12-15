@@ -285,6 +285,12 @@ still proven by a footprint gate.
           bounds memory is the protocol layer's limits, not the pools: concurrent
           connections, `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_MAX_HEADER_LIST_SIZE`,
           the flow-control windows, the body limit (the owner, 2026-12-15).
+        - [ ] examples/https keeps its own `h2_request_buffers` and a pool sized by it
+          (`examples/https/https_h2.hpp`): move it onto the shared connection pool as
+          web-host did, or say in its README why it stays.
+        - [ ] A test for the flush before a body wait (`take_body_buffer`'s
+          `out_.size() > 0` flush, an expected survivor in http2's spec): a response
+          written but unsent when a body starts waiting reaches the peer during the wait.
     - [x] A handler naming a version does not compile: `web`'s parameter check refuses a
       type derived from `http::request` or `http::response` (`web_version_refused_*`),
       and `web_h2_test` serves one table's plain and coroutine routes over HTTP/2.
