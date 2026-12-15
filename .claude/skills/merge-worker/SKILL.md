@@ -112,7 +112,10 @@ Read the whole report before merging. Check that each ticked item has its test n
 that each gap is an unticked sub-item.
 
 1. On main: `git merge --no-ff <branch>`. Resolve conflicts by keeping both sides' rows
-   and lines; the usual places are plan lists, index tables and the registry.
+   and lines; the usual places are plan lists, index tables and the registry. PLAN.md's
+   generated "What's left" section: take either side, then `tools/plan.py write`. After
+   every merge that changes phase items, run `tools/plan.py check`; its notes flag a
+   status row that no longer matches its phase (fix the row in the same turn).
 2. A decision number taken on main meanwhile: renumber the branch's record (`git mv`, its
    heading, its row in `design/decisions/README.md`, every citation: `grep -rn
    "decision NNNN\|NNNN-" --include=*.md --include=*.hpp --include=*.cpp --include=*.txt`),

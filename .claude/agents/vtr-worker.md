@@ -102,7 +102,8 @@ after it) is the `merge-worker` skill.
   gives you an anchor line for findings, append under it and nowhere else.
 - Do not edit `PLAN.md`, `plan/history.md` or `plan/milestones.md`: the lead does. The
   exception is an item that names one of them as its work: edit what it names, and say
-  so in your report.
+  so in your report. `tools/plan.py write` (PLAN.md's generated "What's left") is not an
+  edit: run it in each commit that ticks or adds items, as `ci.sh deps` checks.
 - Update the READMEs and CHANGELOGs of the components you change, and the indexes
   (`hal/README.md`, `libraries/README.md`, `platforms/README.md`, the registry) when you
   add one.
