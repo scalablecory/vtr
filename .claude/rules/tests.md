@@ -103,6 +103,10 @@ it INVALID rather than killed. To disable a condition, write `&& false` (or `& 0
 mask) rather than deleting what it reads, which trips unused-variable and
 tautological-compare warnings.
 
+A parser's tests read some inputs as views into longer buffers, or as exact-size heap
+copies under ASan: a NUL-terminated literal hides a read past the end (json, 2026-12-15:
+three such mutants survived).
+
 The Edit and Write tools decode a valid `\uXXXX` you type into the character it names,
 even inside a C++ raw string, so a test meant to feed an escape feeds raw UTF-8 and still
 passes (json, 2026-12-15: eleven cases). Write such a backslash as `\x5c` (`"\x5cu00e9"`

@@ -931,6 +931,13 @@ spaces). Ticked items stay as the record.
         `.data`, buffers in `.bss`) and its code by part from the symbol table, with a
         checked-in map from namespaces and files to the parts, and rewrites the README's
         "What is in the image" between markers, dated.
+- [ ] From the 12d json review self-review (2026-12-15):
+      - `tools/probe.py` accepts `--` before program arguments, as its docstring shows;
+      - a path-prefix rename for mutation specs, with an area-rename dry run;
+      - tools/review_patch.py: saves the test edits as the review's `.patch` and restores
+        the files;
+      - `mutate.py` output numbers entries as the spec file does, or says they are
+        0-based (one wrong entry was overwritten).
 - [ ] From the 12d json self-review (2026-12-15):
       - a fuzz-run helper: a 10 s smoke run, then the long run, with executions and
         new-coverage counts printed;
