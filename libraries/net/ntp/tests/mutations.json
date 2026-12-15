@@ -120,9 +120,9 @@
   "why": "an invalid discipline is accepted by the engine"
  },
  {
-  "file": "libraries/net/ntp/include/vtr/ntp/engine.hpp",
-  "from": "    if (!cfg_.valid())\n      return std::nullopt;",
-  "to": "    if (false)\n      return std::nullopt;",
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  if (!cfg_.valid())\n    return std::nullopt;",
+  "to": "  if (false)\n    return std::nullopt;",
   "test": "ntp_full_test",
   "filter": "invalid config adds no association",
   "why": "an engine with an invalid config polls"
