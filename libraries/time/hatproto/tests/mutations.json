@@ -86,5 +86,6 @@
   "test": "hatproto_test",
   "filter": "ns fields at 10^7 ns and beyond are empty",
   "why": "the text ns range ends before 10^7 ns"
- }
+ },
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text.hpp", "from": "charconv::format_integer(v, d, static_cast<std::size_t>(min_digits));", "to": "charconv::format_integer(v, d, static_cast<std::size_t>(0 * min_digits + 1));", "test": "hatproto_test", "why": "a sentence's fixed fields (day, month, satellites, microseconds) are zero-padded"}
 ]
