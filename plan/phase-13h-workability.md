@@ -1092,6 +1092,13 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
           12d's run-loop item).
         The vtr-worker brief: measure what an opted-out program pays while choosing a
         design, not after it lands.
+  - [ ] From the 13h storage-splits self-review (2026-12-14):
+        - tools/footprint/symdiff.py: a per-symbol size delta of two builds of one image,
+          names folded, the check a split runs (or `footprint.py diff --symbols`);
+        - tools/lint/move_entries.py: moves ratchet, size-exception and mutation-spec
+          entries with the code they name when a body moves to another file;
+        - `check.py list --exact NAME`, and `size_check.py --prune --paths P...` so a
+          prune leaves other components' entries alone.
   - [ ] From the 13j Packet devices self-review (2026-12-14):
         - `check.py test` passes a case filter through to a test run inside a network
           namespace wrapper (the TAP tests);
