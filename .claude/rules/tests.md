@@ -160,7 +160,10 @@ the same minute.
 Every parser of network, device or file input has `fuzz/<x>_fuzz.cpp` (see
 `libraries/net/http/fuzz/parser_fuzz.cpp`) and a seed corpus in `fuzz/corpus/`, or
 `fuzz/<target>_corpus/` for each target when the component has several. Ordinary
-builds run it as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real.
+builds run it as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real. A fuzz target's
+checking logic (an oracle beyond "does not crash") lives in a `fuzz/` header that a test
+of the same component includes and unit-tests (`json_fuzz_check_test`); other
+components never include it.
 
 A buffer sized from the input or the state under test is allocated on the heap at
 exactly that size, never as a fixed array sized for the largest case: ASan reports only

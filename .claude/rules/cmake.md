@@ -15,7 +15,9 @@ in `CLAUDE.md` ("The map") and the `new-library` skill (step 1).
 - A component is `vtr_library(NAME <name> KIND ... DEPS ... SOURCES ...)` with
   `vtr_test`, `vtr_fuzz`, `vtr_benchmark` and `vtr_example`, as in
   `libraries/net/http/CMakeLists.txt`. Dependencies are component names (`async-io`),
-  never target names.
+  never target names. A new DEPS entry also goes into the include lists of the
+  component's compile-fail tests (`*_refused`), which are written by hand today (a
+  missed one failed `log_refused`, 2026-12-15).
 - A component's `CMakeLists.txt` is a project of its own (`tools/ci.sh standalone`
   builds it alone; `check_release.py` checks it).
 
