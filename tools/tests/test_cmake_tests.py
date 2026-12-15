@@ -100,6 +100,20 @@ class TestSources(unittest.TestCase):
             want = [os.path.join(d, 'sub', 'a.cpp'), os.path.join(d, 'sub', 'b.cpp')]
             self.assertEqual(got, {'t': want, 'g': want, 's': None})
 
+    def test_dirs_name_the_directory_that_added_each_test(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'CMakePresets.json').write_text(json.dumps(
+                {'configurePresets': [{'name': 'p'}]}))
+            Path(d, 'lib', 'a', 'tests').mkdir(parents=True)
+            Path(d, 'CMakeLists.txt').write_text('add_subdirectory(lib/a)\n'
+                                                 'add_test(NAME top COMMAND x)\n')
+            Path(d, 'lib', 'a', 'CMakeLists.txt').write_text(
+                'add_test(NAME a_test COMMAND x)\nadd_subdirectory(tests)\n')
+            Path(d, 'lib', 'a', 'tests', 'CMakeLists.txt').write_text(
+                'add_test(NAME a_deep COMMAND x)\n')
+            self.assertEqual(ct.test_dirs('p', d), {'top': '.', 'a_test': 'lib/a',
+                                                    'a_deep': 'lib/a/tests'})
+
     def test_case_names_join_wrapped_literals(self):
         text = 'int x;\nTEST_CASE("one" " two") {\n}\n  TEST_CASE("three") {}\n'
         self.assertEqual(list(ct.case_names(text)), [(2, 'one two'), (4, 'three')])

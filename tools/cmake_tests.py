@@ -238,6 +238,7 @@ class Interp:
         self.targets = {}  # name -> type
         self.sources = {}  # executable name -> absolute source paths
         self.commands = {}  # test name -> its COMMAND's first word
+        self.dirs = {}  # test name -> the source directory whose CMakeLists added it
         self.test_names = set()  # every add_test so far, for if(TEST name)
         # A directory's tests, then its subdirectories' in the order they were added: the
         # order ctest lists them in.
@@ -780,6 +781,7 @@ class Interp:
         name = a[a.index('NAME') + 1] if 'NAME' in a else a[0]
         rest = a[a.index('COMMAND') + 1:] if 'COMMAND' in a else a[1:]
         self.commands[name] = rest[0] if rest else ''
+        self.dirs[name] = self.dir
         self.node['tests'].append(name)
         self.test_names.add(name)
 
@@ -827,6 +829,14 @@ def test_sources(preset='linux-gcc', root=ROOT):
         m = re.fullmatch(r'\$<TARGET_FILE:([^>]+)>', cmd)
         out[name] = it.sources.get(m.group(1) if m else cmd)
     return out
+
+
+def test_dirs(preset='linux-gcc', root=ROOT):
+    """{ctest name: the source directory, relative to `root`, whose CMake files added it}
+    for every test the preset would register (a component's tests are added in its
+    directory or one below it)."""
+    it = interpret(preset, root)
+    return {name: os.path.relpath(it.dirs[name], root) for name in it.tests}
 
 
 CASE_RX = re.compile(r'^\s*TEST_CASE\(\s*((?:"(?:[^"\\\n]|\\.)*"\s*)+)\)', re.M)

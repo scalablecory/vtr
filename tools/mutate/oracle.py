@@ -65,8 +65,9 @@ def report(verdict, why, label, m, quiet=False):
     return verdict
 
 
-def summarize(results):
-    """Prints the run's summary line; 0 when every entry passed."""
+def summarize(results, spec=None):
+    """Prints the run's summary line (with `spec`, that spec's, printed as it finishes so a
+    run cut short keeps it); 0 when every entry passed."""
     killed = results.count('killed')
     passed = killed + results.count('expected')
     extra = ''
@@ -74,7 +75,7 @@ def summarize(results):
         extra = ' (%d survived, %d invalid, %d killed but expected to survive)' % (
             results.count('survived'), results.count('invalid'), results.count('unexpected'))
     expected = results.count('expected')
-    print('mutate: %d of %d killed%s%s' % (killed, len(results),
+    print('mutate: %s%d of %d killed%s%s' % (spec + ': ' if spec else '', killed, len(results),
                                            ', %d expected survivor(s)' % expected
                                            if expected else '', extra))
     return 0 if passed == len(results) else 1
@@ -88,12 +89,18 @@ def oracle_key(m, preset, timeout):
     return ('test', m['test'], m.get('filter') or '', m.get('preset') or preset)
 
 
-def baseline(muts, preset, timeout, root):
+def baseline(muts, preset, timeout, root, seen=None):
     """Runs each distinct oracle of `muts` once on the unmodified tree; prints a line for
-    each that does not pass, and returns how many did not."""
-    seen, bad = {}, 0
+    each that does not pass, and returns how many did not. `seen` ({oracle: verdict})
+    carries the oracles an earlier call ran (another spec's): they are not run again, and
+    one that failed then counts again."""
+    seen = {} if seen is None else seen
+    keys = []
     for m in muts:
         key = oracle_key(m, preset, timeout)
+        if key in keys:
+            continue
+        keys.append(key)
         if key in seen:
             continue
         out, status = run_oracle(m, m.get('preset') or preset, None,
@@ -101,12 +108,12 @@ def baseline(muts, preset, timeout, root):
         verdict, why = classify(out, status)
         seen[key] = verdict
         if verdict != 'survived':
-            bad += 1
             tail = ' | '.join(l.strip() for l in out.strip().splitlines()[-3:])
             print('[BASELINE FAILS] %s: %s on the unmodified tree%s' % (
                 m.get('cmd') or m['test'] + (' "%s"' % m['filter'] if m.get('filter') else ''),
                 why or 'it fails', (': ' + tail[:300]) if tail else ''))
-    print('mutate: baseline: %d oracle(s), %d fail on the unmodified tree' % (len(seen), bad))
+    bad = sum(1 for k in keys if seen[k] != 'survived')
+    print('mutate: baseline: %d oracle(s), %d fail on the unmodified tree' % (len(keys), bad))
     return bad
 
 

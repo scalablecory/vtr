@@ -15,7 +15,11 @@ directly on a virtual machine, with no operating system underneath it.
 This is the whole application: [examples/hello-web/hello.cpp](examples/hello-web/hello.cpp).
 
 ```cpp
-#include <vtr/web/app.hpp>
+// hello.cpp: a REST API that builds as a Linux process, a bootable VM image and a twin.
+#include <vtr/web/ipv6.hpp>
+#include <vtr/web/log.hpp>
+#include <vtr/web/mdns.hpp>
+#include <vtr/web/ntp.hpp>
 
 namespace web = vtr::web;
 
@@ -31,37 +35,56 @@ web::result<std::string_view, web::not_found_t> item(store& db, std::uint32_t id
   return web::not_found();
 }
 
-// The time, from the Date field of example.com's answer: 504 when DNS or the server
-// does not answer in time, 502 when anything else fails.
-web::handler_task<web::result<std::string_view, web::status_of<502>, web::status_of<504>>>
-now(web::fetcher& net, web::arena& arena, vtr::io::cancel_token stop) {
-  const auto got = co_await net.get("example.com", 80, "/", arena, stop);
-  if (got.status == web::fetch_status::ok && !got.date.empty())
-    co_return got.date;
-  if (got.status == web::fetch_status::resolver_timeout ||
-      got.status == web::fetch_status::timed_out)
-    co_return web::status_of<504>{};
-  co_return web::status_of<502>{};
+// The time from NTP (web::ntp below): 503, retry after the next poll, until it is set.
+web::result<std::string_view, web::unavailable_t> now(web::wall_clock& clock, web::arena& arena) {
+  if (const auto time = clock.now())
+    return web::format_time(*time, arena);
+  return web::unavailable(clock.next_poll_s());
 }
 
-using api = web::routes<web::get<"/", hello>, web::get<"/items/{id}", item>,
-                        web::get<"/now", now>>;
+// Failures: a vtr::failure, and an exception of the application's own. Each is a 500; with
+// web::error_page passed to run (opt-in: it shows internals) the 500 is a page with the
+// exception and the stack trace of its raise (noinline: the demo's trace names them).
+[[gnu::noinline]] std::string_view fail() { vtr::raise<vtr::state_conflict>(vtr::errc::closed); }
+struct oops : std::exception {
+  const char* what() const noexcept override { return "<oops> & \"why\""; }
+};
+[[gnu::noinline]] std::string_view fail_plain() { throw oops{}; }
 
-int vtr::platform::app_main() noexcept { return web::run<api>(store{}); }
+using api = web::routes<web::get<"/", hello>, web::get<"/items/{id}", item>, web::get<"/now", now>,
+                        web::get<"/ntp", web::time_status_page>, web::get<"/fail", fail>,
+                        web::get<"/fail/plain", fail_plain>>;
+
+int vtr::platform::app_main() noexcept {
+  return web::run<api>(store{}, web::ntp("pool.ntp.org"), web::mdns("vtr"), web::ipv6{},
+                       web::error_page{}, web::event_log{});
+}
 ```
 
-The real file has two more routes, which throw on purpose. They show the 500 error page
-and the stack trace it prints (`web::error_page`). Its build is one line:
+Its build is one line:
 
 ```cmake
-vtr_app(NAME hello_web SOURCES hello.cpp TRACES)
+vtr_app(NAME hello_web SOURCES hello.cpp DEPS mdns dhcp6 TRACES EVENT_LOG DISPLAY)
 ```
 
 The routes are matched at compile time. `/items/{id}` is parsed into an integer, and an
-id that is not a number is answered with a 400 before the handler runs. `/now` is a
-coroutine: it finds `example.com` through DNS, fetches it over HTTP, and returns that
-server's `Date` header. Its coroutine frame comes from the request's memory arena, not
-from a heap.
+id that is not a number is answered with a 400 before the handler runs. Each feature is
+one argument to `web::run`:
+
+- `web::ntp("pool.ntp.org")`: the clock is set and disciplined from an NTP pool found
+  through DNS. `/now` answers 503 with `Retry-After` until it is set; `/ntp` shows the
+  sources and the clock's state.
+- `web::mdns("vtr")`: the server answers as `vtr.local` (A and AAAA, over IPv4 and
+  IPv6).
+- `web::ipv6{}`: a stateless address (SLAAC), DNS servers from DHCPv6, and one
+  dual-stack listener per port; NTP and DNS work over either family. (The Linux process
+  serves IPv4 only, without mDNS, until the hosted IPv6 sockets land.)
+- `web::error_page{}`: a 500 shows the exception and the stack trace of its throw
+  (`/fail` and `/fail/plain` throw on purpose).
+- `web::event_log{}`: a color-coded, scrolling log of what the server does (leases,
+  addresses, NTP steps, each request), on the serial console and, in a UEFI image, on
+  the screen, under a status line with the address, uptime, request count and clock
+  offset.
 
 The same file builds three ways:
 
@@ -71,38 +94,44 @@ The same file builds three ways:
 | `hello_web.efi` (kvm-x86_64, qemu-aarch64) | a UEFI image with no OS, booted by QEMU | `tools/run.py hello-web --host uefi-x86_64 --port 8080` |
 | `hello_web_sim` (hosted presets) | its simulated twin, a deterministic network in one process | `tools/check.py test hello_web_twin` |
 
-A ctest test boots the image under QEMU. The image leases an address over DHCP and serves
-each route. It fetches `/now` by name through the test's DNS server and upstream, and
-answers 502 and 504 when the test stops them.
-The twin test covers the same routes, and adds packet loss, reordering and failing
-upstreams.
+A ctest test boots the image under QEMU on a lab network with DHCP, IPv6 router
+advertisements, DHCPv6 and an NTP server. The image leases an address, takes an IPv6
+address, sets its clock from NTP and serves each route over IPv4 and IPv6; the test
+reaches it as `vtr.local` through mDNS and reads its screen. The twin test covers the
+same routes on IPv4-only, IPv6-only and dual-stack networks, and adds packet loss,
+reordering and NTP servers that refuse or lie.
 
 ### What is in the image
 
-`hello_web.efi` for x86-64 is **393,728 bytes**: 306,029 bytes of code, 27,280 of
-read-only data and 5,632 of data. Its buffers and pools, which take no space in the
+`hello_web.efi` for x86-64 is **691,200 bytes**: 557,599 bytes of code, 38,560 of
+read-only data and 8,512 of data. Its buffers and pools, which take no space in the
 file, are 7.6 MB. Grouped by role, the code is:
 
 | Part | Libraries | Code |
 |---|---|---|
-| Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI | 20.9 KB |
+| Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 23.2 KB |
 | Network driver | virtio-net | 16.5 KB |
-| TCP/IP | Ethernet, ARP, IPv4, UDP, ICMP, TCP | 82.6 KB |
-| Network services | DHCPv4 client, DNS resolver | 36.7 KB |
-| HTTP | HTTP/1.1 server and client, URI parsing | 66.2 KB |
-| The web framework | routing, parameter binding, the fetcher, error pages | 26.5 KB |
-| Runtime | cooperative executor, allocators and pools, buffers, entropy, clocks | 15.1 KB |
-| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 28.5 KB |
-| Other | formatting, compiler support | 8.4 KB |
+| TCP/IP | Ethernet, ARP, IPv4, IPv6 with SLAAC, UDP, ICMP, ICMPv6, TCP | 137.2 KB |
+| Address and name services | DHCPv4 and DHCPv6 clients, DNS resolver | 59.3 KB |
+| mDNS | the `vtr.local` responder, over IPv4 and IPv6 | 51.7 KB |
+| NTP | the pool, the clock discipline, the wall clock | 32.5 KB |
+| HTTP | HTTP/1.1 server, URI parsing | 40.8 KB |
+| The web framework | routing, parameter binding, error pages, the host's services | 67.2 KB |
+| Event log and screen | the log, its serial and screen sinks, the text grid and font | 48.2 KB |
+| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 27.1 KB |
+| Runtime | cooperative executor, allocators and pools, buffers, entropy, clocks | 21.1 KB |
+| Other | sorting, formatting, compiler support | 26.9 KB |
 
-These figures were measured on 2026-12-14, from the symbol table of the kvm-x86_64 build
-(Clang 20). The image has no kernel and no POSIX layer. It runs no threads and has no
+These figures were measured on 2026-12-15, from the symbol table of the kvm-x86_64 build
+(Clang 20), with every option above selected. The image has no kernel and no POSIX layer. It runs no threads and has no
 general-purpose heap. Multitasking is cooperative, written as C++ coroutines. C++ exceptions work in the image: the tree carries its own unwinder and C++
 runtime for it.
 
-Turning on HTTPS (`web::https`, the project's own TLS 1.3) or mDNS (`web::mdns("vtr")`)
-is one more argument to `web::run`. An application that doesn't ask for a feature
-carries none of its code: footprint gates in the build check this. HTTP/2 (`web::h2`)
+An application that doesn't ask for a feature carries none of its code: footprint gates
+in the build check this, per option. HTTPS (`web::https{}`, the project's own TLS 1.3)
+and HTTP/2 over it (`web::h2{}`) are two more arguments, built as `hello_web_https`:
+without credentials the host issues itself a certificate at boot for its name and
+addresses and prints its SHA-256 fingerprint. HTTP/2
 adds a frame pool of 16 buffers of 16,393 bytes (262 KB, in the HTTPS server's
 buffers). That is four connections' worth, each holding its two frames and two request
 bodies. curl's load held at most 3 of them, and the twin's 2. A further connection

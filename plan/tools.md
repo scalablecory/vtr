@@ -840,46 +840,100 @@ spaces). Ticked items stay as the record.
       - code: a note on `sim_network::run_until` that it does not advance time to its
         limit when no event is due, or a `run_for` helper.
 - [ ] From the 12g NTP offset and RTC self-review (2026-12-15):
-      - `tools/testing/src/fuzz_replay.cpp` reports corpus files and edge inputs
-        separately and fails on an empty corpus directory (a wrong `CORPUS` path still
-        prints "replayed 37");
-      - `check.py test --skip-missing`: a test name missing on one preset no longer
-        refuses the whole list;
-      - `mutate.py --since main --dry-run` shows per-spec counts before running (one
-        spec brought 133 old entries);
+      - [x] `tools/testing/src/fuzz_replay.cpp` reports corpus files and edge inputs
+            separately and fails on an empty corpus directory (a wrong `CORPUS` path still
+            prints "replayed 37"). Done 2026-12-15: `replayed N corpus files and M edge
+            inputs`; a path that does not exist, or a directory holding no file, exits 1
+            (`tools/tests/test_fuzz_replay.py` builds it with g++-14 against a stub;
+            mutations `tools/tests/fuzz_replay_mutations.json`). Every `vtr_fuzz`
+            CORPUS in the tree was checked to name a directory with files, but no
+            `*_fuzz_replay` test was rebuilt or rerun in this batch;
+      - [x] `check.py test --skip-missing`: a test name missing on one preset no longer
+            refuses the whole list. Done 2026-12-15: it is left out with a `[skip]` line
+            after one configure (`tools/tests/test_check_select.py`);
+      - [x] `mutate.py --since main --dry-run` shows per-spec counts before running (one
+            spec brought 133 old entries). Done 2026-12-15: `--dry-run` is `--estimate`
+            (the 12g (e) entry below);
       - code: one device-tree read-and-parse helper in aarch64-uefi shared by
         `efi_main` and `rtc_seconds`.
 - [ ] From the 12g every-version (HTTPS, HTTP/2) self-review (2026-12-15):
-      - `check.py test --component-set A,B` runs the tests of several components, only
-        those that exist on the preset (three hand lists were wrong);
-      - `mutate.py` with several `--spec` arguments runs them all or refuses (today the
-        last one wins silently);
-      - `footprint.py diff --workdir` creates the directory;
+      - [x] `check.py test --component-set A,B` runs the tests of several components, only
+            those that exist on the preset (three hand lists were wrong). Done 2026-12-15:
+            the tests whose CMake files lie in each component's directory
+            (`tools/cmake_tests.py`'s `test_dirs`) among the preset's ctest names
+            (`tools/tests/test_check_select.py`);
+      - [x] `mutate.py` with several `--spec` arguments runs them all or refuses (today the
+            last one wins silently). Done 2026-12-15: they add up, as `--spec A,B` does,
+            and so do several `--check-spec` (`tools/tests/test_mutate_cli.py`);
+      - [x] `footprint.py diff --workdir` creates the directory. Done 2026-12-15
+            (`tools/tests/test_footprint.py`, `test_a_missing_workdir_is_made`);
       - `check.py precheck COMPONENT`: clang-tidy's compile-command coverage of each
         changed .cpp and `check_release.py`'s naming rules, in seconds, before a gate;
-      - `mutate.py --check-spec` flags an entry whose `why` says it survives but has no
-        `"expect": "survives"`;
+      - [x] `mutate.py --check-spec` flags an entry whose `why` says it survives but has no
+            `"expect": "survives"`. Done 2026-12-15: "Survives:", "(survives: ...)",
+            "SURVIVES on", "expected survivor", at the start or after punctuation
+            (`tools/tests/test_mutate_spec.py`); the seven entries it found (cortex_m,
+            riscv, cxxabi three, unwind two, uring one) got the field, not rerun here
+            (their oracles are QEMU images and a load-dependent uring case);
       - code: `https_server`'s four template parameters become one policy struct at its
         next change; base64 and hex writers move to core if a third user appears.
 - [ ] From the 12g adversarial reviews self-review (2026-12-15):
-      - `check.py build --lib COMPONENT`, or `probe.py --link` builds a missing library
-        itself (today it needs a ninja target name found in `build.ninja`);
-      - `check.py test` filters: say in the usage that they are substrings, not globs;
+      - [x] `check.py build --lib COMPONENT`, or `probe.py --link` builds a missing library
+            itself (today it needs a ninja target name found in `build.ninja`). Done
+            2026-12-15 as `build --lib A,B` (`vtr_<name>`; a header-only one is skipped),
+            which `probe.py`'s missing-library message names
+            (`tools/tests/test_check_select.py`);
+      - [x] `check.py test` filters: say in the usage that they are substrings, not globs.
+            Done 2026-12-15, in the docstring and the `filter` help;
       - a helper that turns scratch repro files into a `.patch` beside a review.
 - [ ] From the 12g review-fixes self-review (2026-12-15):
-      - `check.py lint --changed` and `mutate.py --check-spec --changed`: the files and
-        specs a branch changed, without naming them;
-      - `check.py gate A,B,C` with one summary line per component;
+      - [x] `check.py lint --changed` and `mutate.py --check-spec --changed`: the files and
+            specs a branch changed, without naming them. Done 2026-12-15: both take an
+            optional REV (main); the specs are those changed or holding an entry whose
+            file changed (`tools/tests/test_check_select.py`,
+            `tools/tests/test_mutate_since.py`);
+      - [x] `check.py gate A,B,C` with one summary line per component. Done 2026-12-15:
+            the per-component line names the steps that failed (`gate tcp: FAILED (tests
+            linux-clang, release)`; `tools/tests/test_check_select.py`). Not run on a
+            real gate in this batch;
       - code: a threaded test for the log ring's negative-gap clamp (an expected survivor
         today); `ntp::pool`'s `replaced()` ring becomes a view of its hold table when
         web-host's `ntp_service` is next changed.
 - [ ] From the 12g (e) IPv6 and mDNS self-review (2026-12-15):
-      - `mutate.py --list` and `--estimate` (entries and oracle build/boot cost per spec),
-        and each spec's summary printed as it finishes, so a timeout keeps results;
-      - `mutate.py --since` does not reselect a spec when its oracle changed only in
-        comments;
-      - `footprint.py diff --base` prints section sizes (`.text` delta) as well as symbols;
-      - `check.py test --like WORD`: every test `check.py list WORD` names;
+      - [x] `mutate.py --list` and `--estimate` (entries and oracle build/boot cost per
+            spec), and each spec's summary printed as it finishes, so a timeout keeps
+            results. Done 2026-12-15: kinds cmd, host and image; the cost uses ctest's
+            last time per test and guessed build and boot times
+            (`tools/mutate/estimate.py`, `tools/tests/test_mutate_estimate.py`); several
+            specs run one after another with a summary line each, a spec whose baseline
+            fails is refused and the others run (`tools/tests/test_mutate_cli.py`);
+            - [ ] the estimate's build and boot constants (30 s per host mutant, 120 s
+                  per image) are guesses: replace them with times measured per preset;
+      - [x] `mutate.py --since` does not reselect a spec when its oracle changed only in
+            comments. Done 2026-12-15: an oracle input (not the mutated file) whose C,
+            C++ or Python change is only to comments and blank lines does not count
+            (`tools/mutate/since.py`'s `code_changed`; `tools/tests/test_mutate_since.py`).
+            A C++ raw string holding `//` is read as a comment from there;
+      - [x] `footprint.py diff --base` prints section sizes (`.text` delta) as well as
+            symbols. Done 2026-12-15: every `diff --symbols` prints a `sections:` line,
+            `.text`, `.rodata`, `.data` and `.bss` with their subsections, before, after
+            and the delta (`tools/tests/test_footprint.py`);
+      - [x] `check.py test --like WORD`: every test `check.py list WORD` names. Done
+            2026-12-15 (`tools/tests/test_check_select.py`);
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] The root README's hello-web section kept current (the owner, 2026-12-15):
+      - a check in `ci.sh deps` that the README's `cpp` block equals
+        `examples/hello-web/hello.cpp` and its `cmake` block the `vtr_app` line of
+        `examples/hello-web/CMakeLists.txt`;
+      - a script that measures the kvm-x86_64 image (file size, `.text`, `.rodata`,
+        `.data`, buffers in `.bss`) and its code by part from the symbol table, with a
+        checked-in map from namespaces and files to the parts, and rewrites the README's
+        "What is in the image" between markers, dated.
+- [ ] From the 12d json self-review (2026-12-15):
+      - a fuzz-run helper: a 10 s smoke run, then the long run, with executions and
+        new-coverage counts printed;
+      - `footprint.py report --component NAME`: a component's text by object and symbol;
+      - code: an integer-only json footprint consumer with a symbol check that no decimal
+        code links (the claim is unmeasured).
