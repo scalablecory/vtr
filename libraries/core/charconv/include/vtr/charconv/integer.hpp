@@ -90,12 +90,13 @@ namespace detail {
 [[gnu::noinline]] constexpr std::size_t format_decimal(bool negative, std::uint64_t magnitude,
                                                        std::span<char> out,
                                                        std::size_t min_digits) noexcept {
-  char reversed[20]; // the digits of the largest 64-bit value
-  std::size_t count = 0;
+  char digits[20]; // room for the largest 64-bit value, filled from the end
+  std::size_t first = sizeof digits;
   do {
-    reversed[count++] = static_cast<char>('0' + magnitude % 10);
+    digits[--first] = static_cast<char>('0' + magnitude % 10);
     magnitude /= 10;
   } while (magnitude != 0);
+  const std::size_t count = sizeof digits - first;
   if (min_digits > out.size())
     return 0;
   const std::size_t width = count < min_digits ? min_digits : count;
@@ -105,10 +106,16 @@ namespace detail {
   std::size_t at = 0;
   if (negative)
     out[at++] = '-';
-  for (std::size_t i = count; i < width; ++i)
-    out[at++] = '0';
-  while (count > 0)
-    out[at++] = reversed[--count];
+  if consteval {
+    for (std::size_t i = count; i < width; ++i)
+      out[at++] = '0';
+    for (std::size_t i = first; i < sizeof digits; ++i)
+      out[at++] = digits[i];
+  } else {
+    // At run time a fill and a copy: as loops, unrolled, they triple the writer's size.
+    __builtin_memset(out.data() + at, '0', width - count);
+    __builtin_memcpy(out.data() + at + (width - count), digits + first, count);
+  }
   return length;
 }
 

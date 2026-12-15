@@ -224,8 +224,8 @@
  },
  {
   "file": "libraries/core/charconv/include/vtr/charconv/integer.hpp",
-  "from": "  for (std::size_t i = count; i < width; ++i)\n    out[at++] = '0';",
-  "to": "  for (std::size_t i = count; i < width && false; ++i)\n    out[at++] = '0';",
+  "from": "    __builtin_memset(out.data() + at, '0', width - count);",
+  "to": "    __builtin_memset(out.data() + at, '1', width - count);",
   "test": "charconv_format_test",
   "why": "zeros pad an integer to its minimum digits",
   "filter": "zero-padded to its minimum digits"
@@ -325,5 +325,7 @@
   "why": "a first attempt with 42 nines after the 4 is still too close to call: 43 misreads a text a hair over a tie (42 is the largest window these texts pass; 38 keeps four digits of room)",
   "filter": "a hair over a tie at every binary exponent"
  },
- {"file": "libraries/core/charconv/include/vtr/charconv/integer.hpp", "from": "[[gnu::noinline]] constexpr std::size_t format_decimal(", "to": "constexpr std::size_t format_decimal(", "test": "charconv_integer_only_footprint", "preset": "linux-clang", "why": "every format_integer shares one out-of-line writer, not an inlined copy per call site (run on linux-clang, whose build inlines it without the attribute)"}
+ {"file": "libraries/core/charconv/include/vtr/charconv/integer.hpp", "from": "[[gnu::noinline]] constexpr std::size_t format_decimal(", "to": "constexpr std::size_t format_decimal(", "test": "charconv_integer_only_footprint", "preset": "linux-clang", "why": "every format_integer shares one out-of-line writer, not an inlined copy per call site (run on linux-clang, whose build inlines it without the attribute)"},
+ {"file": "libraries/core/charconv/include/vtr/charconv/integer.hpp", "from": "    for (std::size_t i = count; i < width; ++i)\n      out[at++] = '0';", "to": "    for (std::size_t i = count; i < width && false; ++i)\n      out[at++] = '0';", "test": "charconv_format_test", "filter": "in constant evaluation", "why": "zeros pad an integer in constant evaluation too"},
+ {"file": "libraries/core/charconv/include/vtr/charconv/integer.hpp", "from": "    __builtin_memcpy(out.data() + at + (width - count), digits + first, count);", "to": "    __builtin_memcpy(out.data() + at + (width - count), digits + first, count - 1);", "test": "charconv_format_test", "filter": "zero-padded to its minimum digits", "why": "every digit is copied at run time"}
 ]
