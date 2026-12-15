@@ -1,6 +1,7 @@
 """tools/footprint/footprint.py: the `--max-size REGEX=BYTES` limit of `check` (the
-per-core C++ runtime state gate) and `--alias NAME=TARGET` (an image without an interrupt
-hook keeps the HAL's route an alias). Mutations: tools/tests/footprint_mutations.json."""
+per-core C++ runtime state gate), `--alias NAME=TARGET` (an image without an interrupt
+hook keeps the HAL's route an alias) and `--max-text [REGEX=]BYTES` (an image's code, or
+the code a pattern matches). Mutations: tools/tests/footprint_mutations.json."""
 from pathlib import Path
 import sys
 import unittest
@@ -77,6 +78,70 @@ class Alias(unittest.TestCase):
             out = footprint.alias_violations(found, [alias])
             self.assertEqual(len(out), 1)
             self.assertIn('vacuous', out[0])
+
+
+NM_CODE = """0000000000001000 0000000000000040 T vtr::raise_hook(int)
+0000000000001040 0000000000000020 t vtr::(anonymous namespace)::capture()
+0000000000001060 0000000000000010 W vtr::task<void>::resume()
+0000000000002000 0000000000000100 D vtr::table
+0000000000003000 0000000000000200 B vtr::buffer
+"""
+
+
+class MaxText(unittest.TestCase):
+    def code(self):
+        return footprint.parse_sized(NM_CODE, footprint.CODE_TYPES)
+
+    def test_only_code_symbols_count(self):
+        self.assertEqual(self.code(), [
+            ('vtr::raise_hook(int)', 0x40),
+            ('vtr::(anonymous namespace)::capture()', 0x20),
+            ('vtr::task<void>::resume()', 0x10)])
+
+    def test_text_sections_are_summed(self):
+        found = {'.text': 100, '.text.startup': 20, '.textual': 7, '.rodata': 50}
+        self.assertEqual(footprint.text_size(found), 120)
+
+    def test_the_image_limit_is_inclusive(self):
+        self.assertEqual(footprint.text_violations(120, [], ['120']), [])
+        out = footprint.text_violations(121, [], ['120'])
+        self.assertEqual(out, ['.text is 121 bytes, over the 120-byte limit (+1)'])
+
+    def test_a_symbol_limit_sums_the_code_it_matches(self):
+        self.assertEqual(footprint.text_violations(0, self.code(), [r'^vtr::=112']), [])
+        out = footprint.text_violations(0, self.code(), [r'^vtr::=111'])
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0].startswith("code: symbols matching '^vtr::' take 112 bytes, "
+                                          'over the 111-byte limit'), out[0])
+
+    def test_data_does_not_count_against_a_code_limit(self):
+        out = footprint.text_violations(0, self.code(), ['vtr::table=0'])
+        self.assertEqual(out, ["code: no symbol matching 'vtr::table' (check is vacuous)"])
+
+    def test_without_types_every_sized_symbol_is_read(self):
+        self.assertEqual(len(footprint.parse_sized(NM_CODE)), 5)
+
+    def test_a_check_fails_on_an_objects_text(self):
+        """End to end on a compiled object: llvm-size and llvm-nm read it as they read an
+        image."""
+        import io
+        import subprocess
+        import tempfile
+        from contextlib import redirect_stdout
+        with tempfile.TemporaryDirectory() as tmp:
+            src, obj = Path(tmp, 'a.cpp'), Path(tmp, 'a.o')
+            # grow_table is data a code limit on `grow` must not count.
+            src.write_text('int grow_table[64] = {1};\n'
+                           'int grow(int x) { return grow_table[x] * 3 + 1; }\n')
+            subprocess.run(['/usr/bin/g++-14', '-O1', '-c', '-ffunction-sections', str(src),
+                            '-o', str(obj)], check=True)
+            size = footprint.text_size(footprint.sections(str(obj)))
+            self.assertGreater(size, 0)
+            for limit, want in ((str(size), 0), (str(size - 1), 1), ('grow=%d' % size, 0),
+                                ('grow=0', 1)):
+                with redirect_stdout(io.StringIO()) as out:
+                    got = footprint.check(str(obj), [], [], False, max_text=[limit])
+                self.assertEqual(got, want, (limit, out.getvalue()))
 
 
 if __name__ == '__main__':

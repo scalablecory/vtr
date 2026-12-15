@@ -1083,10 +1083,18 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - a registry query listing the namespaces a component owns and the header that
           opened each (a forward declaration of `vtr::alloc` once made `http` own it).
   - [ ] From the 12d error-handler self-review (2026-12-14):
-        - a footprint gate can fail on size (`--max-text`), not only on symbol names, so
-          a change to a shared header that grows every program is caught (the `raise`
-          hook added 1 to 1.6 KB to programs that never opted in, and no gate saw it);
-          the text-delta before and after is `footprint.py diff` above;
+        - [x] a footprint gate can fail on size (`--max-text`), not only on symbol names,
+              so a change to a shared header that grows every program is caught (the
+              `raise` hook added 1 to 1.6 KB to programs that never opted in, and no gate
+              saw it); the text-delta before and after is `footprint.py diff` above.
+              `footprint.py check --max-text BYTES` bounds an image's `.text` sections,
+              `--max-text REGEX=BYTES` the code symbols a pattern matches
+              (`tools/tests/test_footprint.py`, mutations in
+              `tools/tests/footprint_mutations.json`).
+              - [ ] No gate passes it yet: a `--max-text` budget on a program that opts
+                    out of the `raise` hook (hello-web's images, an example's), set from
+                    its measured `.text` plus a margin. The images were off limits to
+                    this worker and a budget needs them built.
         - `check.py build` takes comma-separated targets, as `check.py test` does;
         - the web tests' run-loop fixture, now copied four times, is extracted (with
           12d's run-loop item).
