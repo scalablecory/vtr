@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """hello-web as a Linux process on the Linux web host (ctest hello_web_linux and
-hello_web_https_linux), in an unprivileged network namespace so its ports are its own:
+hello_web_https_linux), in an unprivileged network namespace with its own mounts, so its
+ports and its /etc/resolv.conf are its own. The namespace has a real NTP peer (chronyd
+serving its local clock on 127.0.0.1, ntp_peer.py) and dnsmasq on 127.0.0.1 naming it
+pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
 
 1. the process prints its serving line(s) on --port 8080 (and --https-port 8443);
-2. GET / is the greeting, GET /items/1 an item, GET /items/9 404, over HTTP, each with a
-   Date field (an IMF-fixdate within a minute of now: the host's realtime clock);
-3. with --https CA: the same three, Date included, over HTTPS on 8443 (TLS 1.3, the chain verified to the
-   root in CA for vtr.local), from the same table;
-4. GET /fail and /fail/plain are 500: hello_web's error page (the exception and the trace
+2. GET /now is 503 with Retry-After (or already the time) until web::ntp's clock is set,
+   then 200 with the time within 2 s of the system's; GET /ntp shows the step and the
+   source;
+3. GET / is the greeting, GET /items/1 an item, GET /items/9 404, over HTTP, each with a
+   Date field (an IMF-fixdate within a minute of now: the NTP clock);
+4. with --https CA: the same three, Date included, over HTTPS on 8443 (TLS 1.3, the chain
+   verified to the root in CA for vtr.local), from the same table;
+5. GET /fail and /fail/plain are 500: hello_web's error page (the exception and the trace
    of its throw by function name), hello_web_https's bare 500 (it does not opt in); then
    GET / is still served;
-5. SIGTERM: the process exits 0.
-
-/now is not asked: the namespace has no name server.
+6. SIGTERM: the process exits 0.
 
 usage: hello_linux_test.py BINARY [--https CA]
 """
@@ -25,11 +29,15 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
+sys.path.insert(0, HERE)
 import netns  # noqa: E402
+import ntp_peer  # noqa: E402
 
 CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, 'serve'), ('/items/9', 404, None)]
 
@@ -51,8 +59,8 @@ def date_problem(value):
     return None
 
 
-def get(port, path, tls=None):
-    """(status, body, Date field) of GET path on 127.0.0.1, over HTTPS when `tls` is an ssl
+def get(port, path, tls=None, field='Date'):
+    """(status, body, `field`) of GET path on 127.0.0.1, over HTTPS when `tls` is an ssl
     context, or (None, error, None)."""
     if tls is None:
         c = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
@@ -65,7 +73,7 @@ def get(port, path, tls=None):
             c.sock = tls.wrap_socket(raw, server_hostname='vtr.local')
         c.request('GET', path, headers={'Host': 'vtr.local'})
         r = c.getresponse()
-        return r.status, r.read().decode('utf-8', 'replace'), r.getheader('Date')
+        return r.status, r.read().decode('utf-8', 'replace'), r.getheader(field)
     except (OSError, http.client.HTTPException) as e:
         return None, str(e), None
     finally:
@@ -110,14 +118,62 @@ def check_fail(error_page):
     return None
 
 
+def check_time():
+    """GET /now until web::ntp's clock is set (503 with Retry-After until then), then the
+    time, and /ntp: why it is wrong, or None."""
+    deadline = time.monotonic() + 30
+    while True:
+        status, body, retry = get(8080, '/now', field='Retry-After')
+        if status == 200:
+            break
+        if status != 503 or retry is None or int(retry) < 1:
+            return 'GET /now: %r (Retry-After %r), wanted 503 with Retry-After' % (
+                (status, body), retry)
+        if time.monotonic() > deadline:
+            return 'GET /now: still 503 after 30 s'
+        time.sleep(0.5)
+    late = ntp_peer.time_problem(body)
+    if late:
+        return late
+    # The first step clears the associations (RFC 5905 10): the system is synchronized again
+    # only at the next poll, a minute on, so the page shows the step and the source.
+    status, page, _ = get(8080, '/ntp')
+    if status != 200 or 'steps 1' not in page or '\n127.0.0.1:123 ' not in page:
+        return 'GET /ntp: %r' % ((status, page),)
+    print('hello_linux: GET /now 200 %s; /ntp shows the step from 127.0.0.1' % body.strip())
+    return None
+
+
+def own_resolver(tmp):
+    """dnsmasq on 127.0.0.1 naming pool.ntp.org 127.0.0.1, and /etc/resolv.conf (in the
+    namespace's mounts) pointing at it: the process's."""
+    conf = os.path.join(tmp, 'resolv.conf')
+    with open(conf, 'w') as f:
+        f.write('nameserver 127.0.0.1\n')
+    netns.sh('mount', '--bind', conf, '/etc/resolv.conf')
+    env = dict(os.environ, LD_PRELOAD=netns._shim(tmp))  # pylint: disable=protected-access
+    return subprocess.Popen(
+        ['dnsmasq', '--user=root', '--group=root', '--port=53', '--conf-file=/dev/null',
+         '--interface=lo', '--bind-interfaces', '--keep-in-foreground', '--no-resolv',
+         '--no-hosts', '--address=/pool.ntp.org/127.0.0.1',
+         '--pid-file=' + os.path.join(tmp, 'pid')], env=env)
+
+
 def main():
     binary = sys.argv[1]
     tls = None
     if '--https' in sys.argv:
         tls = ssl.create_default_context(cafile=sys.argv[sys.argv.index('--https') + 1])
         tls.minimum_version = ssl.TLSVersion.TLSv1_3
-    netns.reexec_in_netns()
+    if not ntp_peer.available():
+        print('SKIP: chronyd not installed')
+        sys.exit(77)
+    netns.reexec_in_netns(mount=True)
     netns.sh('ip', 'link', 'set', 'lo', 'up')
+    ntp_peer.own_run_chrony()
+    tmp = tempfile.mkdtemp(prefix='vtr-hello-linux-')
+    dns = own_resolver(tmp)
+    peer = ntp_peer.Chronyd('127.0.0.1', '127.0.0.1')
     args = [binary, '--port', '8080']
     if tls is not None:
         args += ['--https-port', '8443']
@@ -135,6 +191,9 @@ def main():
             seen.append(line.strip())
         if any(w not in seen for w in wanted):
             raise RuntimeError('output %r, wanted the lines %r' % (seen, wanted))
+        time_problem = check_time()
+        if time_problem:
+            raise RuntimeError(time_problem)
         ports = [(8080, None)] + ([] if tls is None else [(8443, tls)])
         for port, scheme in ports:
             name = 'https' if scheme else 'http'
@@ -160,6 +219,9 @@ def main():
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+        peer.stop()
+        dns.terminate()
+        dns.wait(timeout=10)
     if problem:
         sys.stdout.write(proc.stdout.read()[-2000:])
         sys.exit('hello_linux FAILED: ' + problem)

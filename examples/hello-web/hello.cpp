@@ -1,5 +1,5 @@
 // hello.cpp: a REST API that builds as a Linux process, a bootable VM image and a twin.
-#include <vtr/web/app.hpp>
+#include <vtr/web/ntp.hpp>
 
 namespace web = vtr::web;
 
@@ -15,17 +15,11 @@ web::result<std::string_view, web::not_found_t> item(store& db, std::uint32_t id
   return web::not_found();
 }
 
-// The time, from the Date field of example.com's answer: 504 when DNS or the server
-// does not answer in time, 502 when anything else fails.
-web::handler_task<web::result<std::string_view, web::status_of<502>, web::status_of<504>>>
-now(web::fetcher& net, web::arena& arena, vtr::io::cancel_token stop) {
-  const auto got = co_await net.get("example.com", 80, "/", arena, stop);
-  if (got.status == web::fetch_status::ok && !got.date.empty())
-    co_return got.date;
-  if (got.status == web::fetch_status::resolver_timeout ||
-      got.status == web::fetch_status::timed_out)
-    co_return web::status_of<504>{};
-  co_return web::status_of<502>{};
+// The time from NTP (web::ntp below): 503, retry after the next poll, until it is set.
+web::result<std::string_view, web::unavailable_t> now(web::wall_clock& clock, web::arena& arena) {
+  if (const auto time = clock.now())
+    return web::format_time(*time, arena);
+  return web::unavailable(clock.next_poll_s());
 }
 
 // Failures: a vtr::failure, and an exception of the application's own. Each is a 500; with
@@ -38,6 +32,9 @@ struct oops : std::exception {
 [[gnu::noinline]] std::string_view fail_plain() { throw oops{}; }
 
 using api = web::routes<web::get<"/", hello>, web::get<"/items/{id}", item>, web::get<"/now", now>,
-                        web::get<"/fail", fail>, web::get<"/fail/plain", fail_plain>>;
+                        web::get<"/ntp", web::time_status_page>, web::get<"/fail", fail>,
+                        web::get<"/fail/plain", fail_plain>>;
 
-int vtr::platform::app_main() noexcept { return web::run<api>(store{}, web::error_page{}); }
+int vtr::platform::app_main() noexcept {
+  return web::run<api>(store{}, web::ntp("pool.ntp.org"), web::error_page{});
+}

@@ -148,10 +148,13 @@ public:
     }
   }
 
-  // The last replacements, oldest overwritten first (entries with `used` false are empty).
+  // The last replacements, a ring whose oldest entry is overwritten first (entries with
+  // `used` false are empty); next_replaced() is the slot the next one takes, so the newest
+  // is the one before it.
   [[nodiscard]] const std::array<replaced_source<endpoint>, Held>& replaced() const noexcept {
     return held_;
   }
+  [[nodiscard]] std::size_t next_replaced() const noexcept { return next_held_; }
   // When an association's server was added (the timer clock), for a status page.
   [[nodiscard]] time::instant added_at(std::size_t association_index) const noexcept {
     return added_[association_index];

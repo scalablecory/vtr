@@ -45,6 +45,7 @@ int app_main() noexcept;
 namespace vtr::web_host {
 struct https_stats;       // <vtr/web_host/https.hpp>
 struct connection_budget; // likewise
+struct ntp_events;        // <vtr/web_host/ntp_service.hpp>
 } // namespace vtr::web_host
 
 namespace vtr::mdns {
@@ -85,6 +86,10 @@ struct environment {
   const web_host::connection_budget* https_budget = nullptr;
   // Set by run when the application asks for mDNS: the responder's counters.
   const vtr::mdns::responder_stats* mdns = nullptr;
+  // Set by run when the application asks for NTP: the disciplined clock (its status page's
+  // values) and the service's counters.
+  const wall_clock* clock = nullptr;
+  const web_host::ntp_events* ntp = nullptr;
 
   explicit environment(random::key resolver_seed) noexcept : seed(resolver_seed) {}
   environment(const environment&) = delete;
@@ -166,21 +171,29 @@ struct bundle;
 // The bundle with its options as a std::tuple of their types.
 template <class Api, class... Options, class... State>
 struct bundle<Api, std::tuple<Options...>, State...> {
-  using application_type = web_host::application<Api, fetcher, State...>;
+  using clock_type = web_host::clock_for<Options...>;
+  using application_type = web_host::application<Api, fetcher, clock_type, State...>;
   using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
   using context_type = part_context<Options...>;
   static constexpr bool secure = context_type::secure;
 
   template <class... Args>
   bundle(environment& env, std::tuple<const Options&...> options, Args&&... args)
-      : parts(env), app(pointer(parts), std::forward<Args>(args)...),
-        options_parts(context_of<Options>(env, options)...) {
+      : parts(env), options_parts(context_of<Options>(env, options)...),
+        app(pointer(parts), clock(), std::forward<Args>(args)...) {
     (void)options; // unused when there is no option
   }
 
   static fetcher* pointer(parts_type& built) noexcept {
     if constexpr (application_type::fetches)
       return &built.fetch;
+    else
+      return nullptr;
+  }
+  // The NTP part's clock, or none.
+  clock_type* clock() noexcept {
+    if constexpr (application_type::clocked)
+      return &part<web::ntp>().clock();
     else
       return nullptr;
   }
@@ -196,10 +209,11 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   fixed_buffer_pool<16384, 8> conn_pool;
   fixed_buffer_pool<4096, 8> resp_pool;
   parts_type parts;
+  // Before the application, whose router may refer to the NTP part's clock.
+  std::tuple<option_part<Options, context_type>...> options_parts;
   application_type app;
   http::server_config cfg = web_host::server_config();
   http::server_stats stats;
-  std::tuple<option_part<Options, context_type>...> options_parts;
 };
 
 // The accept loop, owning its listener: the listener closes when the server stops.

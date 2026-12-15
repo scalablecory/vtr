@@ -83,6 +83,15 @@ public:
       n += engine_.used(i) ? 1 : 0;
     return n;
   }
+  // When the next request is due (the timer clock): the earliest of the associations that
+  // still poll; time::instant::max() when none does.
+  [[nodiscard]] time::instant next_due() const noexcept {
+    time::instant next = time::instant::max();
+    for (std::size_t i = 0; i < N; ++i)
+      if (engine_.used(i) && !engine_.refused(i) && due_[i] < next)
+        next = due_[i];
+    return next;
+  }
 
   // Polls and disciplines until `stop`. Each adjustment goes to `on_adjust` before the
   // next datagram is handled. A failed receive or send (no buffer, a socket error) waits

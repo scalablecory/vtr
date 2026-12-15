@@ -15,6 +15,9 @@
 // `status()` is the service's state as values (amendment A2): ntp's system and per-source
 // snapshots, the pool's replacements and counters; no formatting here. One core: the
 // clock is read and adjusted on the core that runs the service (item 12).
+//
+// The ntp library is named in full (`vtr::ntp::`): in namespace vtr::web, `ntp` is the
+// host option web::ntp once its header is seen.
 #pragma once
 
 #include <array>
@@ -47,7 +50,7 @@ inline constexpr std::size_t max_replaced_sources = 8;
 // it, and how long ago the pool added it.
 struct time_source {
   io::ipv6_endpoint server{};
-  ntp::source_snapshot state{};
+  vtr::ntp::source_snapshot state{};
   double since_added = 0.0; // s
 };
 
@@ -55,19 +58,19 @@ struct time_source {
 struct replaced_time_source {
   io::ipv6_endpoint server{};
   double ago = 0.0; // s
-  ntp::replace_reason why = ntp::replace_reason::unreachable;
+  vtr::ntp::replace_reason why = vtr::ntp::replace_reason::unreachable;
 };
 
 // The service's state at one moment (amendment A2), as values.
 struct time_status {
   const char* name = nullptr; // the pool's name; nullptr: no service
   std::size_t wanted = 0;     // web::ntp's .servers
-  ntp::system_snapshot system{};
+  vtr::ntp::system_snapshot system{};
   std::array<time_source, max_time_sources> sources{};
   std::size_t source_count = 0; // sources[0, source_count) are in use
   std::array<replaced_time_source, max_replaced_sources> replaced{};
   std::size_t replaced_count = 0; // newest first
-  ntp::pool_stats pool{};
+  vtr::ntp::pool_stats pool{};
   std::optional<wall_time> now; // the clock's reading as the status was taken
 };
 
@@ -101,10 +104,10 @@ public:
 
   // For the host's NTP service only:
   // The disciplined clock as TAI: what the full client reads (ntp's tai_clock).
-  [[nodiscard]] ntp::instant tai_now() const noexcept { return steer_.at(raw_tai()); }
+  [[nodiscard]] vtr::ntp::instant tai_now() const noexcept { return steer_.at(raw_tai()); }
   // Applies a step or slew (held and refused ones change nothing), with the combined offset
   // it came from and the service's stratum and leap indicator.
-  void adjust(const ntp::adjustment& change, double offset, std::uint8_t stratum,
+  void adjust(const vtr::ntp::adjustment& change, double offset, std::uint8_t stratum,
               std::uint8_t leap) noexcept;
   // The service's hooks, read with `ctx`; both must outlive the clock.
   void set_service(const service_hooks* hooks, const void* ctx) noexcept {
@@ -113,14 +116,14 @@ public:
   }
 
 private:
-  [[nodiscard]] ntp::instant raw_tai() const noexcept;
+  [[nodiscard]] vtr::ntp::instant raw_tai() const noexcept;
 
   raw_fn raw_;
   const void* raw_ctx_;
   const timebase::leap_table* leaps_;
-  ntp::instant epoch_; // the raw clock's zero, as TAI
+  vtr::ntp::instant epoch_; // the raw clock's zero, as TAI
   std::int64_t holdover_ns_;
-  ntp::steered_clock steer_;
+  vtr::ntp::steered_clock steer_;
   const service_hooks* hooks_ = nullptr;
   const void* hooks_ctx_ = nullptr;
   // The last step or slew: when (raw ns), its offset, the stratum and leap then. `synced`:

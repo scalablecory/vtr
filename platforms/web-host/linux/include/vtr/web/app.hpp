@@ -131,18 +131,41 @@ struct plain_server {
   }
 };
 
+// No NTP part: the application did not pass web::ntp.
+struct no_ntp_part {
+  template <class Options>
+  no_ntp_part(uring::ring& /*ring*/, exec::executor& /*ex*/, const Options& /*options*/) noexcept {}
+  web_host::no_clock* clock() noexcept { return nullptr; }
+  void start(exec::executor& /*ex*/, io::cancel_token /*stop*/) noexcept {}
+};
+// The NTP part for host clock `Clock` (web_host::clock_for): <vtr/web_host/host_ntp.hpp>
+// gives web::wall_clock's.
+template <class Clock>
+struct ntp_part_for {
+  using type = no_ntp_part;
+};
+
+// The application over `State...` with host clock `Clock`: with web::ntp the NTP clock is
+// the Date source; without it, the realtime clock, bound after the state.
+template <class Api, class Clock, class... State>
+using application_for =
+    std::conditional_t<std::is_same_v<Clock, web_host::no_clock>,
+                       web_host::application<Api, fetcher, Clock, State..., realtime_clock>,
+                       web_host::application<Api, fetcher, Clock, State...>>;
+
 // What every run shares: the ring, the executor, the HTTP listener on settings.port, the
-// fetcher's parts when the table takes one, and the application over `state` and the
-// realtime clock; then `server` opens what else it serves (false: run returns 1), and
+// fetcher's parts when the table takes one, the NTP part with web::ntp among `options`,
+// and the application over `state` and the host clock (`Clock`: the NTP clock, else the
+// realtime one); then `server` opens what else it serves (false: run returns 1), and
 // serves until a signal. Both servers answer through that one application's router.
-template <class Api, class Server, class... State>
-int run_with(Server& server, State&&... state) {
-  using application_type =
-      web_host::application<Api, fetcher, std::decay_t<State>..., realtime_clock>;
+template <class Api, class Clock, class Server, class Options, class... State>
+int run_with(Server& server, const Options& options, State&&... state) {
+  using application_type = application_for<Api, Clock, std::decay_t<State>...>;
   static_assert(
       requires(const typename application_type::router_type& r) { r.unix_time(); },
       "the router has the host's wall clock, so responses carry Date");
   using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
+  using ntp_type = typename ntp_part_for<Clock>::type;
   install_signals();
   uring::sized_ring<> ring;
   if (!ring.init()) {
@@ -162,11 +185,19 @@ int run_with(Server& server, State&&... state) {
   fetcher* fetch = nullptr;
   if constexpr (application_type::fetches)
     fetch = &parts.fetch;
-  application_type app(fetch, std::forward<State>(state)..., realtime_clock{});
+  ntp_type time(ring, ex, options);
+  // Built in place (a prvalue): the application is neither copied nor moved.
+  auto app = [&] {
+    if constexpr (application_type::clocked)
+      return application_type(fetch, time.clock(), std::forward<State>(state)...);
+    else
+      return application_type(fetch, time.clock(), std::forward<State>(state)..., realtime_clock{});
+  }();
   std::printf("serving on http://127.0.0.1:%u/\n", unsigned{listener->local_endpoint().port()});
   server.announce();
   std::fflush(stdout);
   io::cancel_source stop;
+  time.start(ex, stop.token());
   exec::run(ex, server.serve(ring, ex, *listener, app.handler(), stop), ring);
   // The connections end on the stop; the ring must not resume them after the executor.
   stop.request_cancel();
@@ -174,14 +205,23 @@ int run_with(Server& server, State&&... state) {
   return 0;
 }
 
-// The server for a set of host options: plain_server for none; <vtr/web_host/host_https.hpp>
-// gives web::https's. This host serves no other option.
+// The server for a set of host options (web::ntp aside, which its own part serves):
+// plain_server for none; <vtr/web_host/host_https.hpp> gives web::https's. This host serves
+// no other option.
 template <class... Options>
 struct server_for;
 // No option: plain HTTP.
 template <>
 struct server_for<> {
   using type = plain_server;
+};
+// server_for over a std::tuple of the options' const references.
+template <class Tuple>
+struct server_of;
+// The tuple's option types, to server_for.
+template <class... Options>
+struct server_of<std::tuple<const Options&...>> {
+  using type = typename server_for<Options...>::type;
 };
 
 } // namespace linux_host
@@ -193,8 +233,10 @@ int run(Args&&... args) {
   return web_host::split_options(
       []<class... Options, class... State>(std::tuple<const Options&...> options,
                                            State&&... state) {
-        typename linux_host::server_for<Options...>::type server(options);
-        return linux_host::run_with<Api>(server, std::forward<State>(state)...);
+        const auto served = web_host::without_option<ntp>(options);
+        typename linux_host::server_of<std::remove_const_t<decltype(served)>>::type server(served);
+        return linux_host::run_with<Api, web_host::clock_for<Options...>>(
+            server, options, std::forward<State>(state)...);
       },
       std::forward<Args>(args)...);
 }

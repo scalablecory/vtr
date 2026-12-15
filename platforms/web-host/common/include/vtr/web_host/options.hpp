@@ -123,6 +123,24 @@ decltype(auto) call_split(F&& fn, std::index_sequence<O...>, std::index_sequence
 
 } // namespace detail
 
+namespace detail {
+template <class Drop, class O>
+auto keep_unless(const O& option) noexcept {
+  if constexpr (std::is_same_v<O, Drop>)
+    return std::tuple<>{};
+  else
+    return std::tuple<const O&>(option);
+}
+} // namespace detail
+
+// `options` (split_options's tuple) without option `Drop`, in their order: for a host that
+// serves `Drop` apart from the rest (the Linux host's NTP part beside its server).
+template <class Drop, class... Options>
+auto without_option(std::tuple<const Options&...> options) noexcept {
+  (void)options; // unused when there is no option
+  return std::tuple_cat(detail::keep_unless<Drop>(std::get<const Options&>(options))...);
+}
+
 // Calls `fn(options, state...)`: `options` a std::tuple of const references to the
 // arguments that are host options, in their order, and `state` the others, forwarded as
 // given. Each option type may appear once. A host's `run` passes a generic lambda,

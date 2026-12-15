@@ -42,7 +42,8 @@ if(TARGET hello_web_mdns_sim)
 endif()
 
 if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
-  # The Linux host's processes in a network namespace: the routes over HTTP (and HTTPS on
+  # The Linux host's processes in a network namespace: /now and /ntp from chronyd named
+  # pool.ntp.org (77, skipped, without chronyd), the routes over HTTP (and HTTPS on
   # --https-port), and SIGTERM's clean exit.
   foreach(app hello_web hello_web_https)
     if(TARGET ${app})
@@ -52,7 +53,8 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
       endif()
       add_test(NAME ${app}_linux COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_linux_test.py $<TARGET_FILE:${app}> ${tls_args})
-      set_tests_properties(${app}_linux PROPERTIES LABELS "netns;build-target:${app}" TIMEOUT 60)
+      set_tests_properties(${app}_linux PROPERTIES LABELS "netns;build-target:${app}" TIMEOUT 60
+        SKIP_RETURN_CODE 77)
     endif()
   endforeach()
 endif()
@@ -85,6 +87,14 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
       --require "__wrap___cxa_allocate_exception" --require "throw_trace::find"
       ${hello_shared_runtime})
     set_tests_properties(hello_web_footprint_error_page PROPERTIES
+      LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+    # web::ntp: the service, its pool and the clock are linked (web_footprint_unused holds a
+    # program without the option to none of them).
+    add_test(NAME hello_web_footprint_ntp COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
+      --require "vtr::ntp::full_client<" --require "vtr::ntp::pool<" --require "ntp_service<"
+      --require "wall_clock::now" --require "time_status_page")
+    set_tests_properties(hello_web_footprint_ntp PROPERTIES
       LABELS "footprint;build-target:hello_web" TIMEOUT 60)
     foreach(option tls mdns test_services)
       add_test(NAME hello_web_footprint_no_${option} COMMAND ${Python3_EXECUTABLE}
@@ -121,13 +131,14 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
 endif()
 
 if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
-  # The image in a network namespace: dnsmasq's lease and DNS, the routes, /now's 200
-  # through the lease's DNS server, 502 and 504; the boot time is printed.
+  # The image in a network namespace: dnsmasq's lease and DNS, the routes, /now's 503 then
+  # the time from chronyd named pool.ntp.org through the lease's DNS server, /ntp, the
+  # holdover (77, skipped, without chronyd); the boot time is printed.
   add_test(NAME hello_web_qemu COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
     $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH})
   set_tests_properties(hello_web_qemu PROPERTIES
-    LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120)
+    LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120 SKIP_RETURN_CODE 77)
   # The same on hello_web_https, and every route over HTTPS on 443 too (the test root).
   if(TARGET hello_web_https)
     add_test(NAME hello_web_https_qemu COMMAND ${Python3_EXECUTABLE}
@@ -135,7 +146,7 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
       $<TARGET_FILE_DIR:hello_web_https>/hello_web_https.img --arch ${VTR_UEFI_ARCH}
       --https ${VTR_ROOT}/examples/web-app/tests/test_ca.pem)
     set_tests_properties(hello_web_https_qemu PROPERTIES
-      LABELS "netns;qemu;build-target:hello_web_https" TIMEOUT 120)
+      LABELS "netns;qemu;build-target:hello_web_https" TIMEOUT 120 SKIP_RETURN_CODE 77)
   endif()
   # The same on hello_web_mdns, its address found by resolving vtr.local with mDNS.
   if(TARGET hello_web_mdns)
@@ -143,7 +154,7 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
       $<TARGET_FILE_DIR:hello_web_mdns>/hello_web_mdns.img --arch ${VTR_UEFI_ARCH} --mdns vtr)
     set_tests_properties(hello_web_mdns_qemu PROPERTIES
-      LABELS "netns;qemu;build-target:hello_web_mdns" TIMEOUT 120)
+      LABELS "netns;qemu;build-target:hello_web_mdns" TIMEOUT 120 SKIP_RETURN_CODE 77)
   endif()
   # tools/run.py's serve mode on this application (QEMU's user-mode network).
   if(VTR_UEFI_ARCH STREQUAL "x86_64")

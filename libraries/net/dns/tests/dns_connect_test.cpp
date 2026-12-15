@@ -1,6 +1,10 @@
 // dns::connector over the native stack on a simulated segment: a name resolved by the
 // scripted server (vtr/dns/testing/server.hpp) and connected to, each way a connect by
-// name can end, and the order and bound of its attempts.
+// name can end, and the order and bound of its attempts; and the scripted server's
+// rotating pool.
+#include <cstddef>
+#include <span>
+#include <string>
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/net/host_adapters.hpp>
@@ -204,4 +208,48 @@ TEST_CASE("dns connect: a stop while the name is resolved is canceled") {
   const auto c = t.connect("web.test", caller.token());
   CHECK(c.status == dns::connect_status::canceled);
   CHECK(t.sim.ex.now() - start < seconds(1));
+}
+
+namespace {
+// The last octets of the A records of the scripted server's answer to `asked`.
+std::string answered(const dns::testing::server_script& sc, const char* asked) {
+  dns::reader::question q;
+  REQUIRE(q.qname.assign(asked));
+  q.type = dns::type_a;
+  q.qclass = dns::class_in;
+  std::byte out[512];
+  const std::size_t n = dns::testing::build_reply(sc, 7, q, out);
+  REQUIRE(n != 0);
+  dns::reader r(std::span<const std::byte>(out, n));
+  const auto h = r.read_header();
+  REQUIRE(h.has_value());
+  dns::reader::question back;
+  REQUIRE(r.read_question(back));
+  std::string got;
+  for (unsigned i = 0; i < h->ancount; ++i) {
+    dns::reader::record rec;
+    REQUIRE(r.read_record(rec));
+    got += std::to_string(static_cast<unsigned>(rec.rdata[3])) + " ";
+  }
+  return got;
+}
+} // namespace
+
+TEST_CASE("dns testing server: a rotating pool answers at most answer_max records, each answer "
+          "one entry later") {
+  dns::testing::server_script sc;
+  for (std::uint8_t i = 0; i < 6; ++i)
+    sc.hosts[i] = {"pool.test", addr(static_cast<std::uint8_t>(10 + i)), 60};
+  sc.hosts[6] = {"other.test", addr(99), 60};
+  CHECK_EQ(answered(sc, "pool.test"), "10 11 12 13 14 15 ");
+  sc.answer_max = 4;
+  CHECK_EQ(answered(sc, "pool.test"), "10 11 12 13 ");
+  sc.rotate = true;
+  sc.turn = 1;
+  CHECK_EQ(answered(sc, "pool.test"), "11 12 13 14 ");
+  sc.turn = 4;
+  CHECK_EQ(answered(sc, "pool.test"), "14 15 10 11 ");
+  sc.turn = 6; // a full turn: from the first again
+  CHECK_EQ(answered(sc, "pool.test"), "10 11 12 13 ");
+  CHECK_EQ(answered(sc, "other.test"), "99 ");
 }

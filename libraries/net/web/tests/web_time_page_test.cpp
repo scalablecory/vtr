@@ -1,0 +1,173 @@
+// The NTP clock as text (time_page.hpp): the time to the millisecond in RFC 3339 form,
+// the status page's system lines, source table, replacements and pool counters, a page
+// cut at a line when it does not fit, and the handler over a clock in the arena.
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vtr/allocators/arena.hpp>
+#include <vtr/allocators/arena_ref.hpp>
+#include <vtr/testing/testing.hpp>
+#include <vtr/web/time_page.hpp>
+
+namespace web = vtr::web;
+namespace ntp = vtr::ntp;
+
+namespace {
+constexpr std::int64_t s = 1'000'000'000;
+
+std::string time_text(std::int64_t unix_ns) {
+  char out[32];
+  return std::string(web::format_time(web::wall_time{.unix_ns = unix_ns}, out));
+}
+
+bool has_line(std::string_view text, std::string_view line) {
+  std::size_t at = 0;
+  while (at < text.size()) {
+    const std::size_t end = text.find('\n', at);
+    const std::string_view got = text.substr(at, end - at);
+    if (got == line)
+      return true;
+    if (end == std::string_view::npos)
+      break;
+    at = end + 1;
+  }
+  return false;
+}
+
+// 192.0.2.`last`:123, mapped, as the status holds it.
+vtr::io::ipv6_endpoint server(std::uint8_t last) {
+  return vtr::io::ipv6_endpoint(
+      vtr::io::ipv4_endpoint(vtr::io::ipv4_address::from_octets(192, 0, 2, last), 123));
+}
+
+web::time_status sample_status() {
+  web::time_status st;
+  st.name = "pool.ntp.org";
+  st.wanted = 4;
+  st.system = {.synchronized = true,
+               .stratum = 2,
+               .leap = 0,
+               .poll = 6,
+               .offset = -0.0001234,
+               .jitter = 0.0000456,
+               .frequency = 1.5e-6,
+               .root_delay = 0.0125,
+               .root_dispersion = 0.034,
+               .since_update = 12.4,
+               .system_peer = 0,
+               .sources = 2,
+               .steps = 1,
+               .updates = 30};
+  st.sources[0] = {.server = server(1),
+                   .state = {.state = ntp::source_state::selected,
+                             .reach = 0377,
+                             .stratum = 1,
+                             .leap = 0,
+                             .poll = 6,
+                             .has_sample = true,
+                             .offset = 0.0001,
+                             .delay = 0.01,
+                             .jitter = 0.00001},
+                   .since_added = 120.0};
+  st.sources[1] = {.server = server(2),
+                   .state = {.state = ntp::source_state::pending, .reach = 0},
+                   .since_added = 3.0};
+  st.source_count = 2;
+  st.replaced[0] = {.server = server(9), .ago = 300.0, .why = ntp::replace_reason::refused};
+  st.replaced_count = 1;
+  st.pool = {.lookups = 3,
+             .lookup_failures = 1,
+             .added = 3,
+             .replaced_unreachable = 0,
+             .replaced_refused = 1,
+             .replaced_unselected = 0,
+             .duplicates = 2,
+             .held_out = 1,
+             .short_answers = 1};
+  st.now = web::wall_time{.unix_ns = 1797330030 * s + 123 * (s / 1000)};
+  return st;
+}
+} // namespace
+
+TEST_CASE("time page: format_time writes UTC to the millisecond, before 1970 too") {
+  CHECK_EQ(time_text(0), "1970-01-01T00:00:00.000Z\n");
+  CHECK_EQ(time_text(1483228799 * s + 999'999'999), "2016-12-31T23:59:59.999Z\n");
+  CHECK_EQ(time_text(951782400 * s), "2000-02-29T00:00:00.000Z\n"); // a 400-year leap day
+  CHECK_EQ(time_text(-1), "1969-12-31T23:59:59.999Z\n");
+  CHECK_EQ(time_text(4107542400 * s), "2100-03-01T00:00:00.000Z\n"); // 2100 has no Feb 29
+  char small[24];
+  CHECK(web::format_time(web::wall_time{}, small).empty()); // 25 bytes do not fit 24
+}
+
+TEST_CASE("time page: the system lines give offset, jitter, frequency, stratum and roots") {
+  char out[web::time_page_max];
+  const std::string_view page = web::format_status(sample_status(), out);
+  CHECK(has_line(page, "pool pool.ntp.org: 2 of 4 sources"));
+  CHECK(has_line(page, "synchronized yes  stratum 2  leap 0  poll 64 s"));
+  CHECK(has_line(page, "offset -0.000123 s  jitter 0.000046 s  frequency +1.500 ppm"));
+  CHECK(has_line(page, "root delay 0.012500 s  root dispersion 0.034000 s"));
+  CHECK(has_line(page, "last update 12 s ago  steps 1  updates 30"));
+  CHECK(has_line(page, "time 2026-12-15T10:20:30.123Z"));
+}
+
+TEST_CASE("time page: each source's reach, offset, delay, jitter and state in columns") {
+  char out[web::time_page_max];
+  const std::string_view page = web::format_status(sample_status(), out);
+  CHECK(has_line(page, "source                  state       reach  stratum offset (s)   "
+                       "delay (s)  jitter (s) added"));
+  CHECK(has_line(page, "192.0.2.1:123           selected    377    1       +0.000100    "
+                       "0.010000   0.000010   120 s ago"));
+  CHECK(has_line(page, "192.0.2.2:123           pending     000    0       -            -"
+                       "          -          3 s ago"));
+}
+
+TEST_CASE("time page: the replacements and the pool's counters") {
+  char out[web::time_page_max];
+  const std::string_view page = web::format_status(sample_status(), out);
+  CHECK(has_line(page, "replaced"));
+  CHECK(has_line(page, "192.0.2.9:123           refused     300 s ago"));
+  CHECK(has_line(page, "lookups 3  failed 1  added 3  replaced 0 unreachable, 1 refused, "
+                       "0 unselected"));
+  CHECK(has_line(page, "duplicates 2  held out 1  short answers 1"));
+}
+
+TEST_CASE("time page: a page that does not fit ends at its last whole line; no service") {
+  char out[60];
+  const std::string_view page = web::format_status(sample_status(), out);
+  CHECK_EQ(page, "pool pool.ntp.org: 2 of 4 sources\n");
+  char tiny[10];
+  CHECK(web::format_status(sample_status(), tiny).empty());
+  char room[64];
+  CHECK_EQ(web::format_status(web::time_status{}, room), "no NTP service\n");
+  web::time_status unset = sample_status();
+  unset.now.reset();
+  unset.system.since_update.reset();
+  char page_out[web::time_page_max];
+  const std::string_view text = web::format_status(unset, page_out);
+  CHECK(has_line(text, "time not set"));
+  CHECK(has_line(text, "last update none  steps 1  updates 30"));
+}
+
+TEST_CASE("time page: the handler writes the clock's status into the arena") {
+  struct raw {
+    static std::int64_t read(const void*) noexcept { return 0; }
+  };
+  const vtr::timebase::leap_table leaps = vtr::timebase::leap_table::builtin();
+  web::wall_clock clock(&raw::read, nullptr, leaps, 60);
+  static constexpr web::wall_clock::service_hooks hooks{
+      .status = [](const void*, web::time_status& out) noexcept { out = sample_status(); },
+      .next_poll_s = [](const void*) noexcept -> std::uint32_t { return 1; }};
+  clock.set_service(&hooks, nullptr);
+  alignas(16) std::byte bytes[web::time_page_max + 64]{};
+  vtr::alloc::span_arena region{bytes};
+  web::arena handle{vtr::alloc::arena_ref(region)};
+  const std::string_view page = web::time_status_page(clock, handle);
+  CHECK(has_line(page, "pool pool.ntp.org: 2 of 4 sources"));
+  CHECK(page.data() >= reinterpret_cast<const char*>(bytes) &&
+        page.data() < reinterpret_cast<const char*>(bytes + sizeof bytes));
+  // The arena has no room for a second page.
+  CHECK(web::time_status_page(clock, handle).empty());
+  CHECK_EQ(web::format_time(web::wall_time{}, handle), "1970-01-01T00:00:00.000Z\n");
+}

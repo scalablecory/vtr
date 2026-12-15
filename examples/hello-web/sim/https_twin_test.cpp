@@ -1,8 +1,9 @@
 // hello-web on HTTPS, simulated: https/hello_https.cpp (hello.cpp's table, with a
 // web::https argument to run) on the simulated web host over the native stack, with a
-// scripted DNS server and upstream for /now, and clients of both schemes on one segment
-// with fixed seeds. The HTTPS clients verify the server's chain to the test root for
-// vtr.local. Host 1 serves DNS, 2 the application, 3 the upstream, 4 is the client.
+// scripted DNS server and simulated NTP servers for /now (ntp_servers.hpp), and clients of
+// both schemes on one segment with fixed seeds. The HTTPS clients verify the server's
+// chain to the test root for vtr.local. Host 1 serves DNS, 2 the application, 4 is the
+// client (3 is unused), 10 to 13 are the NTP servers.
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -19,7 +20,10 @@
 #include <vtr/web/https.hpp>
 #include <vtr/x509/certificate.hpp>
 
+#include <vtr/web_host/ntp_service.hpp>
+
 #include "../../web-app/test_credentials.hpp"
+#include "ntp_servers.hpp"
 
 using namespace vtr;
 using namespace vtr::time;
@@ -28,53 +32,22 @@ using std::string_view_literals::operator""sv;
 
 namespace {
 
-constexpr std::string_view upstream_date = "Mon, 14 Dec 2026 12:00:00 GMT";
-
-// One upstream connection: the request read to its blank line, then a 200 with a Date
-// field and no body.
-task<void> upstream_connection(net::legacy::tcp_stream s, buffer_pool& pool,
-                               io::cancel_token stop) {
-  std::string seen;
-  vtr::lease in = pool.try_acquire();
-  while (seen.find("\r\n\r\n") == std::string::npos) {
-    auto c = co_await s.read(std::move(in), stop);
-    in = std::move(c.buffer);
-    if (!c.status || *c.status == 0)
-      co_return;
-    seen.append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
-  }
-  std::string text = "HTTP/1.1 200 OK\r\nDate: ";
-  text.append(upstream_date).append("\r\nContent-Length: 0\r\n\r\n");
-  vtr::lease out = pool.try_acquire();
-  std::memcpy(out.append(static_cast<std::uint32_t>(text.size())).data(), text.data(), text.size());
-  (void)co_await io::write_all(s, std::move(out), stop, io::write_option::flush);
-  (void)co_await s.read(std::move(in), stop); // until the client closes
-}
-
-task<void> upstream(net::legacy::tcp_listener& listener, buffer_pool& pool, exec::executor& ex,
-                    io::cancel_token stop) {
-  while (!stop.requested()) {
-    auto s = co_await listener.accept(stop);
-    if (!s)
-      co_return;
-    ex.spawn(upstream_connection(std::move(*s), pool, stop));
-  }
-}
-
-// What the client saw: the status code (0: no response), the body, and for HTTPS whether
-// the handshake completed.
+// What the client saw: the status code (0: no response), the head, the body, and for HTTPS
+// whether the handshake completed.
 struct reply {
   int code = 0;
+  std::string head;
   std::string body;
   bool handshake = false;
 };
 
-// The response's status and body from its whole text.
+// The response's status, head and body from its whole text.
 void parse_reply(const std::string& text, reply* out) {
   if (text.size() < 12 || !text.starts_with("HTTP/1.1 "))
     return;
   out->code = std::stoi(text.substr(9, 3));
   const auto blank = text.find("\r\n\r\n");
+  out->head = text.substr(0, blank == std::string::npos ? text.size() : blank + 2);
   out->body = blank == std::string::npos ? std::string{} : text.substr(blank + 4);
 }
 
@@ -184,10 +157,12 @@ struct twin {
     for (std::uint8_t host = 1; host <= 4; ++host)
       sim.add_host(host);
     dns_socket.emplace(sim.hosts[0]->net.udp_bind(dns::server_port));
-    script.hosts[0] = {"example.com", addr(3), 300};
     sim.ex.spawn(dns::testing::serve(*dns_socket, dns_pool, script, stop.token()));
-    listener.emplace(*net::legacy::tcp_listen(sim.hosts[2]->net, 80));
-    sim.ex.spawn(upstream(*listener, upstream_pool, sim.ex, stop.token()));
+    servers.emplace(sim, script, 10,
+                    std::initializer_list<hello_twin::ntp_role>{
+                        hello_twin::ntp_role::answer, hello_twin::ntp_role::answer,
+                        hello_twin::ntp_role::answer, hello_twin::ntp_role::answer},
+                    stop.token());
     env.stack = &sim.hosts[1]->net;
     env.ex = &sim.ex;
     env.dns_server = addr(1);
@@ -198,8 +173,8 @@ struct twin {
   }
   ~twin() {
     stop.request_cancel();
-    // Every task (the servers, their connections, the DNS server, the upstream) ends before
-    // the pools their leases come from.
+    // Every task (the servers, their connections, the NTP service, the DNS and NTP
+    // servers) ends before the pools their leases come from.
     (void)sim.run_until([&] { return sim.ex.stats().live_tasks == 0; }, seconds(60));
   }
   reply request(std::string path) {
@@ -217,14 +192,14 @@ struct twin {
   // The pools and the environment (which owns the application's pools) before the
   // network: its stacks hold buffers until they are destroyed.
   fixed_buffer_pool<2048, 4> dns_pool;
-  fixed_buffer_pool<4096, 32> upstream_pool, client_pool;
+  fixed_buffer_pool<4096, 32> client_pool;
   web::sim_host::environment env;
   net::testing::sim_network sim;
   std::optional<client_tls> tls_side{std::in_place, sim.ex};
   std::optional<net::udp_socket> dns_socket;
-  std::optional<net::legacy::tcp_listener> listener;
   dns::testing::server_script script;
   io::cancel_source stop;
+  std::optional<hello_twin::ntp_servers> servers;
   int started = -1;
 };
 
@@ -259,12 +234,18 @@ TEST_CASE("hello-web https twin: one table answers on HTTP and on HTTPS alike") 
   CHECK_EQ(t.env.https_budget->peak[1], 1u);
 }
 
-TEST_CASE("hello-web https twin: /now over HTTPS awaits the upstream through the fetcher") {
+TEST_CASE("hello-web https twin: /now over HTTPS is 503 until the NTP clock is set, then its "
+          "time with Date") {
   twin t;
+  const auto early = t.request_secure("/now");
+  CHECK_EQ(early.code, 503);
+  CHECK(early.head.find("\r\nRetry-After: ") != std::string::npos);
+  CHECK(early.head.find("\r\nDate: ") == std::string::npos);
+  REQUIRE(t.sim.run_until([&] { return t.env.ntp->steps > 0; }, seconds(120)));
   const auto now = t.request_secure("/now");
   CHECK_EQ(now.code, 200);
-  CHECK_EQ(now.body, upstream_date);
-  CHECK_EQ(t.env.fetches->ok, 1u);
+  CHECK(now.body.starts_with("2026-12-15T10:"));
+  CHECK(now.head.find("\r\nDate: Tue, 15 Dec 2026 10:") != std::string::npos);
   CHECK_EQ(t.env.router->no_room, 0u);
 }
 
