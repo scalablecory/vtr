@@ -9,6 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   saying so (decision 0108 item 13).
 - A table with coroutine routes is served by `http2`'s server too, which now awaits
   http's awaited kind (`web_h2_test`).
+- `wall_clock::seed`: the clock starts at a host's RTC time (from the leap table's last
+  change to 2^31 s after it), still without a time until the first adjustment.
 - Time from NTP (decision 0108 items 10 and 11): the Date-source concept is renamed
   `web::date_source` (it was `web::wall_clock`) and may return `std::optional`, no Date
   being sent while it is empty; `web::wall_clock` is now the class a handler takes for the

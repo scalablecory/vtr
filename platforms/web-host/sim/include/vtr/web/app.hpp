@@ -25,6 +25,8 @@
 #pragma once
 
 #include <cstdint>
+#include <expected>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <tuple>
@@ -91,12 +93,16 @@ namespace sim_host {
 
 // What a twin test gives `run`, and what `run` gives back. Neither copied nor moved.
 struct environment {
-  net::stack* stack = nullptr;                // the simulated host's; outlives the environment
-  exec::executor* ex = nullptr;               // the network's; likewise
-  io::ipv4_address dns_server{};              // the resolver's server; unspecified: none
-  random::key seed;                           // the resolver's, the TLS DRBG's, mDNS's
-  std::uint16_t port = 80;                    // the HTTP listener's
-  io::cancel_token stop;                      // ends the server and every request
+  net::stack* stack = nullptr;   // the simulated host's; outlives the environment
+  exec::executor* ex = nullptr;  // the network's; likewise
+  io::ipv4_address dns_server{}; // the resolver's server; unspecified: none
+  random::key seed;              // the resolver's, the TLS DRBG's, mDNS's
+  std::uint16_t port = 80;       // the HTTP listener's
+  io::cancel_token stop;         // ends the server and every request
+  // The simulated firmware's real-time clock, as the UEFI hosts read theirs: what the NTP
+  // part's clock is seeded from when it starts (UTC seconds since 1970, or why it gives
+  // nothing). Empty: no RTC, an unseeded clock and nothing logged (the Linux host's case).
+  std::optional<std::expected<std::int64_t, std::string_view>> rtc;
   const http::server_stats* server = nullptr; // set by run
   const router_stats* router = nullptr;       // set by run
   const fetch_stats* fetches = nullptr;       // set by run when the table takes a fetcher

@@ -3,18 +3,26 @@
 // and executor, resolving the pool's name through a resolver of its own that follows the
 // lease's DNS server (lease_resolver), both keyed from the root generator. The pool starts
 // once a lease names a DNS server: until then it would only fail its lookups and back off.
+// The clock starts at the firmware's RTC (platform::rtc_seconds, rtc_seed.hpp), still
+// unset until NTP sets it; an RTC that fails or reads an implausible time leaves it
+// unseeded, which the event log says.
 // With web::event_log the service's events and each answer go to the log (the set points
 // the part at it, report_to).
 #pragma once
 
+#include <expected>
+#include <string_view>
+#include <type_traits>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
+#include <vtr/platform/platform.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web_host/ntp_option.hpp>
 #include <vtr/web_host/ntp_service.hpp>
+#include <vtr/web_host/rtc_seed.hpp>
 #include <vtr/web_host/uefi.hpp>
 #include <vtr/web_host/uefi_routes.hpp>
 #include <vtr/web_host/uefi_services.hpp>
@@ -38,7 +46,16 @@ public:
               dns::config{.seed = context.running.new_key()}),
         following_(base_, context.running.host),
         service_(sockets_, context.running.ex, following_, context.template option<web::ntp>(),
-                 context.running.new_key()) {}
+                 context.running.new_key()) {
+    // The firmware's RTC as the clock's start (rtc_seed.hpp): the first step is then its
+    // error, not years.
+    const auto read = platform::rtc_seconds();
+    const web_host::rtc_seed seeded = web_host::seed_clock(
+        service_.clock(), read ? std::expected<std::int64_t, std::string_view>(*read)
+                               : std::unexpected(uefi::describe(read.error())));
+    if constexpr (web_host::reports_anything<reports_type>)
+      seed_ = seeded;
+  }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
 
@@ -48,6 +65,7 @@ public:
   {
     following_.report_to(reports);
     service_.report_to(reports);
+    reports.ntp_seeded(seed_);
   }
 
   // The client's polls from the start (it has no server until the pool adds one), and the
@@ -70,6 +88,9 @@ private:
   base_resolver base_;
   lookup_type following_;
   service_type service_; // after the resolver it refers to
+  // How the clock was seeded, for report_to (only with the event log).
+  [[no_unique_address]] std::conditional_t<web_host::reports_anything<reports_type>,
+                                           web_host::rtc_seed, web_host::no_rtc_seed> seed_{};
 };
 
 } // namespace vtr::web::uefi_host

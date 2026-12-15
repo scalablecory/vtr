@@ -40,12 +40,15 @@ The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web hos
 hello.cpp also passes `web::event_log{}` (decision 0108 items 23 to 28;
 `platforms/web-host/README.md`, "The event log"): every request with its status and
 time, each DNS answer of the NTP pool's lookups, the pool's sources added and replaced,
-their kisses and selection, the clock's step, and on the image the lease and the
+their kisses and selection, the clock's step, and on the image the clock seeded from the
+RTC, the lease and the
 carrier, at info and above. On Linux they go to stderr, coloured on a terminal and plain
 otherwise (or with `NO_COLOR`); on the image to the serial console in colour, and when the
 firmware has a display, to the screen too: the same lines in the same colours under a
-status line (the address, uptime, requests served, and "ntp not synchronized" or the last
-adjustment's stratum, offset and age). `hello_web` is built with `vtr_app(... EVENT_LOG
+status line (the address, uptime, requests served, and "ntp not synchronized" or the
+clock's offset after the last adjustment, with the stratum and its age). On the image the
+clock starts at the firmware's RTC, so NTP's first adjustment is the RTC's error, not
+years; `/now` still waits for NTP. `hello_web` is built with `vtr_app(... EVENT_LOG
 DISPLAY)`; `hello_web_https` and `hello_web_mdns` link none of the log, and their report
 calls cost nothing: against the program-wide hooks they replaced, `footprint.py diff
 --symbols` on kvm-x86_64 shows `hello_web_mdns` 57 bytes and `hello_web_https` 239 bytes
@@ -106,7 +109,9 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   on a new one; `/fail/plain` escaped in HTML and as is in text, its trace naming
   `fail_plain()`; the event log's lines: each request at its level, a throw as an error,
   the pool's DNS answer and its NXDOMAIN, the pool's sources, kiss, replacement, step and
-  selection, the status line before and after the clock is set (19 cases,
+  selection, the status line before and after the clock is set (its offset after a step
+  under a millisecond); the clock seeded from an RTC two seconds slow, one right (a slew,
+  no step), one failing and one implausible (23 cases,
   `router_stats::no_room == 0` in each).
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
   (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged

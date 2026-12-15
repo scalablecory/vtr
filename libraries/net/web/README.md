@@ -38,7 +38,8 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   field; a table without one has no clock code.
 - `web::wall_clock`, the time of day a handler takes by reference: a clock the host's NTP
   service (`web::ntp`, platforms/web-host) disciplines over the host's raw clock, empty
-  before the first adjustment and after the holdover, with the service's state as values
+  before the first adjustment and after the holdover (a host with an RTC seeds where it
+  starts, `seed`, which still leaves it empty), with the service's state as values
   (`time_status`: ntp's system and per-source snapshots, the pool's replacements) for a
   status page (decision 0108 items 10 to 12, amendment A2). It is a `date_source`. Its text
   forms: the time to the millisecond (`format_time`) and a status page like chrony's
@@ -123,7 +124,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9110.md`.
   NTP clock as text).
 - `src/time_page.cpp`: the text writer (fixed point by integer arithmetic), the civil date,
   the page's sections.
-- `src/wall_clock.cpp`: `wall_clock`'s bodies (the raw clock's epoch, adjustments,
+- `src/wall_clock.cpp`: `wall_clock`'s bodies (the raw clock's epoch and its seed, adjustments,
   holdover, Unix time).
 - `include/vtr/web/fetch.hpp`: `basic_fetcher`, a GET by name over a connector and a
   fresh `http::client`.

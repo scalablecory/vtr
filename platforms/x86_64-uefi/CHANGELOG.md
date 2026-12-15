@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `rtc_seconds()`: the firmware's RTC through GetTime in the runtime services, which the
+  platform keeps mapped; linked only into an image that calls it.
 - `display()` and `vtr::platform-display` (decision 0108 item 28): the firmware's GOP
   framebuffer, found before ExitBootServices by the opt-in entry
   `vtr_display_efi_main`, mapped write-combining, described for `text_grid`. An image

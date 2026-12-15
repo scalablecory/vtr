@@ -8,6 +8,7 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/uefi/exit_boot.hpp>
 #include <vtr/uefi/memory_map.hpp>
+#include <vtr/uefi/rtc.hpp>
 #include <vtr/uefi/uefi.hpp>
 
 extern "C" {
@@ -93,6 +94,12 @@ config_access pci_config() noexcept {
 
 // The default; a composition replaces it with a definition of its own.
 [[gnu::weak]] extern const std::size_t heap_bytes = 16u << 20;
+
+std::expected<std::int64_t, uefi::rtc_absent> rtc_seconds() noexcept {
+  if (detail::runtime == nullptr)
+    return std::unexpected(uefi::rtc_absent::no_clock);
+  return uefi::read_rtc(*detail::runtime);
+}
 
 void print_boot_timing() noexcept {
   auto ms = [](std::uint64_t t) {

@@ -9,6 +9,7 @@
 //   ntp_adjusted(adjustment, offset_s, stratum) the NTP client's adjustment of its clock
 //   ntp_association(event, server)              an association's state change or kiss
 //   ntp_pool(event, server)                     a pool source added or replaced
+//   ntp_seeded(seed)                            the clock seeded from the RTC (rtc_seed.hpp)
 //   mdns_state(state, hostname)                 the mDNS responder's state change
 //
 // `Reports` is `no_reports` in a host without web::event_log: empty, each call does nothing,
@@ -47,6 +48,8 @@ struct no_reports {
   template <class... Args>
   void ntp_pool(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
+  void ntp_seeded(const Args&... /*unused*/) const noexcept {}
+  template <class... Args>
   void mdns_state(const Args&... /*unused*/) const noexcept {}
 };
 
@@ -78,6 +81,10 @@ struct events_reports {
   template <class... Args>
   void ntp_pool(const Args&... args) const noexcept {
     events->ntp_pool(args...);
+  }
+  template <class... Args>
+  void ntp_seeded(const Args&... args) const noexcept {
+    events->ntp_seeded(args...);
   }
   template <class... Args>
   void mdns_state(const Args&... args) const noexcept {

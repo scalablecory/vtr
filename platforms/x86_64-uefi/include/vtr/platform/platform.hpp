@@ -13,6 +13,7 @@
 #include <expected>
 #include <vtr/allocators/provider.hpp>
 #include <vtr/uefi/gop.hpp>
+#include <vtr/uefi/rtc.hpp>
 #include <vtr/x86_64/x86_64.hpp>
 
 namespace vtr::platform {
@@ -133,6 +134,13 @@ using x86_64::map_write_combining;
 // otherwise (no GOP, PixelBltOnly, not_linked in an image without the display entry).
 // Call first on the boot core, before start_cores.
 std::expected<text_grid::framebuffer_view, uefi::display_absent> display() noexcept;
+
+// --- real-time clock ------------------------------------------------------------------------
+// The firmware's real-time clock now, as UTC seconds since 1970 (hal/uefi rtc.hpp), or why
+// there is none: GetTime through the runtime services, which the platform keeps mapped
+// after ExitBootServices. Call on the boot core (the firmware's code is not reentrant).
+// Linked only into an image that calls it.
+std::expected<std::int64_t, uefi::rtc_absent> rtc_seconds() noexcept;
 
 // --- boot information ----------------------------------------------------------------------
 struct boot_info {

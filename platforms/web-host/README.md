@@ -131,7 +131,8 @@ replaced, each source's state change and kiss, each step and slew of the clock, 
 mDNS state change, and on UEFI the lease and the carrier. The sinks: on Linux the
 console on stderr, coloured on a terminal unless `NO_COLOR` is set; on UEFI the serial
 console coloured, and the GOP display when the firmware gives one (`text_grid::log_sink`,
-with a status line of the address, uptime, requests and the last NTP adjustment, painted
+with a status line of the address, uptime, requests and the clock's offset after the last
+NTP adjustment, painted
 at most once per 50 ms); in the twin a `log::recording_sink` the test reads through
 `environment::log`. `dns`, `http`, `ntp`, `mdns` and `tls` do not depend on `log`: each
 part that reports takes a `Reports` parameter (`reports.hpp`): `no_reports`, whose calls
@@ -197,6 +198,8 @@ an image on this host for a file that calls `run_services` itself.
   `served_handler`.
 - `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,
   `reports_for`, `reports_anything`, `dns_hook`.
+- `common/include/vtr/web_host/rtc_seed.hpp`: `rtc_seed`, `seed_clock`, `no_rtc_seed`:
+  the NTP clock started at the host's RTC (the UEFI hosts', the twin's configured one).
 - `common/include/vtr/web_host/reported_resolver.hpp`: `reported_resolver`, `reported_t`,
   `reporter_t`, `unreported`.
 - `common/include/vtr/web_host/mdns_option.hpp`: `web::mdns`.
@@ -331,7 +334,8 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   run the mDNS, test-services and HTTPS parts. Mutations:
   `examples/hello-web/tests/mutations.json`.
 - The event log: `hello_web_twin` (levels, a throw, DNS answers and failures, the NTP
-  pool, kisses, step and selection, the status line before and after synchronizing),
+  pool, kisses, step and selection, the status line before and after synchronizing, the
+  RTC seed and its failures),
   `hello_web_events_twin` (an awaited answer and throw, the fetcher's lookups, a TLS
   handshake and its failure), `hello_web_linux` (stderr plain on a pipe, coloured on a
   pty, plain with `NO_COLOR`, the NTP lines), `hello_web_events_linux` (the realtime

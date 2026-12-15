@@ -839,3 +839,13 @@ spaces). Ticked items stay as the record.
       - `check.py test` prints every failed `CHECK_EQ`'s values in its summary;
       - code: a note on `sim_network::run_until` that it does not advance time to its
         limit when no event is due, or a `run_for` helper.
+- [ ] From the 12g NTP offset and RTC self-review (2026-12-15):
+      - `tools/testing/src/fuzz_replay.cpp` reports corpus files and edge inputs
+        separately and fails on an empty corpus directory (a wrong `CORPUS` path still
+        prints "replayed 37");
+      - `check.py test --skip-missing`: a test name missing on one preset no longer
+        refuses the whole list;
+      - `mutate.py --since main --dry-run` shows per-spec counts before running (one
+        spec brought 133 old entries);
+      - code: one device-tree read-and-parse helper in aarch64-uefi shared by
+        `efi_main` and `rtc_seconds`.

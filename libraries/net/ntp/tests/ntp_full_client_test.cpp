@@ -113,14 +113,21 @@ task<void> serve(fixture& f, std::size_t i) {
 struct adjust_log {
   fixture* f;
   unsigned steps = 0, slews = 0;
+  // When set: the client, whose snapshot's system offset each step records in `after_step`.
+  client_t* const* client = nullptr;
+  double step = 0.0, after_step = 0.0;
 };
 void on_adjust(void* ctx, const ntp::adjustment& a) noexcept {
   auto* log = static_cast<adjust_log*>(ctx);
   log->f->cclock.steer.apply(a, log->f->cclock.raw());
-  if (a.what == ntp::adjustment::kind::stepped)
+  if (a.what == ntp::adjustment::kind::stepped) {
     ++log->steps;
-  else
+    log->step = a.step;
+    if (log->client != nullptr && *log->client != nullptr)
+      log->after_step = (*log->client)->snapshot().system.offset;
+  } else {
     ++log->slews;
+  }
 }
 
 task<void> run_client(fixture& f, std::size_t servers, adjust_log* log, ntp::full_client_end* end,
@@ -335,6 +342,27 @@ TEST_CASE("full client: four servers at once on one socket; the clock is stepped
   CHECK_EQ(f.stats.unknown_source, 0u);
   f.finish();
   CHECK(end == ntp::full_client_end::canceled);
+}
+
+TEST_CASE("full client: after a step the system offset is what the step left, not the step") {
+  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
+  // The servers agree on true time 1.5 s ahead of the client's clock: one step of 1.5 s.
+  for (std::size_t i = 0; i < 4; ++i)
+    f.sclocks.push_back({&f.w, tai(2026, 12, 11), duration::ratio(3, 2)});
+  for (std::size_t i = 0; i < 4; ++i)
+    f.ex.spawn(serve(f, i));
+  client_t* c = nullptr;
+  adjust_log log{&f};
+  log.client = &c;
+  ntp::full_client_end end{};
+  f.ex.spawn(run_client(f, 4, &log, &end, &c));
+  REQUIRE(f.run_until([&] { return log.steps == 1u; }, time::seconds(60)));
+  CHECK(log.step > 1.4 && log.step < 1.6);
+  CHECK(log.after_step < 1e-3 && log.after_step > -1e-3);
+  // Read again before the next selection: unchanged.
+  REQUIRE(c != nullptr);
+  CHECK_EQ(c->snapshot().system.offset, log.after_step);
+  f.finish();
 }
 
 TEST_CASE("full client: a snapshot gives the system's and each source's state and server") {

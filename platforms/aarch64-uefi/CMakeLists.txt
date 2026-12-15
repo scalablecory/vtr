@@ -10,6 +10,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   vtr_library(NAME aarch64-uefi KIND platform
     DEPS core random time coro executor allocators buffer pci machine devicetree aarch64 uefi
+      arm regs
     SOURCES src/entry.cpp src/smp.cpp ${runtime} ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/display.cpp)
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
   # The display's opt-in, as on x86_64-uefi: vtr_display_efi_main as the entry.
@@ -116,6 +117,12 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
       --forbid "vtr::platform::display" --forbid "locate_framebuffer"
       --forbid "map_write_combining" --forbid "map_non_cacheable")
     set_tests_properties(a64_display_footprint_absent PROPERTIES
+      LABELS "footprint;build-target:a64_boot_smoke")
+    # Nor the RTC's reading (rtc_seconds), which only an image that calls it links.
+    add_test(NAME a64_rtc_footprint_absent COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:a64_boot_smoke>
+      --forbid "rtc_seconds" --forbid "pl031")
+    set_tests_properties(a64_rtc_footprint_absent PROPERTIES
       LABELS "footprint;build-target:a64_boot_smoke")
   endif()
 endif()

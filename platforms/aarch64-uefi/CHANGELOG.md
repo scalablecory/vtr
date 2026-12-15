@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `rtc_seconds()`: the device tree's PL031 (the RTC AAVMF's GetTime reads; the runtime
+  services are not mapped after ExitBootServices), mapped on first use; linked only into
+  an image that calls it. The platform depends on `arm` and `regs`.
 - `display()` and `vtr::platform-display` (decision 0108 item 28): the firmware's GOP
   framebuffer (ramfb under AAVMF), mapped Normal Non-cacheable, described for
   `text_grid`; an image without the opt-in is unchanged (`a64_display_footprint_absent`).

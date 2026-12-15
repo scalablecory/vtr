@@ -25,6 +25,22 @@ ntp::instant wall_clock::raw_tai() const noexcept {
   return epoch_ + ntp::duration::nanoseconds(raw_(raw_ctx_));
 }
 
+bool wall_clock::seed(std::int64_t unix_s) noexcept {
+  if (synced_ || leaps_->size() == 0)
+    return false;
+  const auto& last = (*leaps_)[leaps_->size() - 1];
+  constexpr std::int64_t era_half = std::int64_t{1} << 31;
+  if (unix_s < last.posix || unix_s - last.posix >= era_half)
+    return false;
+  const auto tai = leaps_->to_tai({unix_s, 0, false});
+  if (!tai)
+    return false;
+  // The raw clock's zero, so that its reading now is `unix_s` (the steering is still the
+  // identity: no adjustment yet).
+  epoch_ = *tai - ntp::duration::nanoseconds(raw_(raw_ctx_));
+  return true;
+}
+
 void wall_clock::adjust(const ntp::adjustment& change, double offset, std::uint8_t stratum,
                         std::uint8_t leap) noexcept {
   const bool stepped = change.what == ntp::adjustment::kind::stepped;
