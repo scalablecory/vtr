@@ -2,8 +2,12 @@
 // beside the hosted libstdc++ std::from_chars / std::to_chars (and glibc's strtod) on the
 // same input: those are not in an image, which is why this library exists.
 #include <charconv>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
+#include <string>
 #include <string_view>
 #include <vtr/bench/bench.hpp>
 #include <vtr/charconv/floating.hpp>
@@ -26,6 +30,55 @@ std::string_view opaque(std::string_view text) {
   const char* volatile data = text.data();
   return {data, text.size()};
 }
+
+// The exact digits of `value` >= 0, the point removed, and how many are integer digits.
+std::string exact_digits(double value, std::size_t& out_integer_digits) {
+  std::string text(max_fixed_chars(max_fraction_digits), '\0');
+  text.resize(format_fixed(value, max_fraction_digits, text));
+  out_integer_digits = text.find('.');
+  text.erase(out_integer_digits, 1);
+  return text;
+}
+
+// The midpoint between doubles `low` < `high` (both >= 0), exactly, as scientific text
+// with `digits` significant digits (zeros appended): a tie to_double must read twice, the
+// second time at all 800 digits.
+std::string midpoint_text(double low, double high, std::size_t digits) {
+  std::size_t low_integer = 0;
+  std::size_t high_integer = 0;
+  std::string a = exact_digits(low, low_integer);
+  const std::string b = exact_digits(high, high_integer);
+  a.insert(0, high_integer - low_integer, '0');
+  std::string sum(b.size() + 1, '0'); // a + b, one digit wider for the carry
+  int carry = 0;
+  for (std::size_t i = b.size(); i-- > 0;) {
+    const int d = (a[i] - '0') + (b[i] - '0') + carry;
+    sum[i + 1] = static_cast<char>('0' + d % 10);
+    carry = d / 10;
+  }
+  sum[0] = static_cast<char>('0' + carry);
+  std::string half; // sum / 2, one digit longer for an odd sum's .5
+  int rest = 0;
+  for (const char c : sum + "0") {
+    const int d = rest * 10 + (c - '0');
+    half += static_cast<char>('0' + d / 2);
+    rest = d % 2;
+  }
+  const std::size_t first = half.find_first_not_of('0');
+  const long exponent = static_cast<long>(high_integer + 1) - static_cast<long>(first) - 1;
+  std::string significant = half.substr(first);
+  significant.erase(significant.find_last_not_of('0') + 1);
+  significant.resize(digits, '0');
+  return significant.substr(0, 1) + "." + significant.substr(1) + "e" + std::to_string(exponent);
+}
+
+const double least_subnormal = std::numeric_limits<double>::denorm_min();
+const double least_normal = std::numeric_limits<double>::min();
+const double largest = std::numeric_limits<double>::max();
+const std::string tie_least_subnormal = midpoint_text(0.0, least_subnormal, 799);
+const std::string tie_least_normal =
+    midpoint_text(least_normal, std::nextafter(least_normal, 1.0), 799);
+const std::string tie_largest = midpoint_text(std::nextafter(largest, 0.0), largest, 799);
 
 } // namespace
 
@@ -87,6 +140,28 @@ BENCHMARK("std: from_chars<double> \"8e307\"", n) {
 BENCHMARK("charconv: to_double \"1e-323\" (exact path, subnormal)", n) {
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(to_double(opaque("1e-323")));
+}
+
+// The slowest texts per byte: a tie between doubles at the ends of the range, in 799
+// significant digits (804 or 805 bytes), which the first 60-digit attempt cannot decide.
+BENCHMARK("charconv: to_double tie at the least subnormal, 805 bytes (read twice)", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(to_double(opaque(tie_least_subnormal)));
+}
+
+BENCHMARK("charconv: to_double tie at the least normal, 805 bytes (read twice)", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(to_double(opaque(tie_least_normal)));
+}
+
+BENCHMARK("charconv: to_double tie below the largest, 804 bytes (read twice)", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(to_double(opaque(tie_largest)));
+}
+
+BENCHMARK("std: from_chars<double> tie at the least normal, 805 bytes", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(std_read<double>(opaque(tie_least_normal)));
 }
 
 BENCHMARK("charconv: format_double 1234.0 (whole number)", n) {

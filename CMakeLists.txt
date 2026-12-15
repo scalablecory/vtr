@@ -141,6 +141,23 @@ if(VTR_FREESTANDING)
     vtr_qemu_test(NAME clock_contract_qemu IMAGE clock_contract TIMEOUT 60
       EXPECT "clock contract ok")
     set_property(TEST clock_contract_qemu APPEND PROPERTY LABELS "build-target:clock_contract")
+    # charconv's doubles on the image's arithmetic (soft float and libgcc's 64-bit
+    # division on RV32 and Cortex-M), against answers from exact rationals made at build
+    # time (tests/freestanding/charconv_cases.py).
+    set(charconv_cases ${CMAKE_CURRENT_BINARY_DIR}/charconv_cases/charconv_cases.inc)
+    add_custom_command(OUTPUT ${charconv_cases}
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/charconv_cases
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/charconv_cases.py
+              ${charconv_cases}
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/charconv_cases.py
+              ${CMAKE_CURRENT_SOURCE_DIR}/tools/reference/exact_double.py
+      COMMENT "charconv's no-OS cases from exact rationals")
+    vtr_image(NAME charconv_values SOURCES tests/freestanding/charconv_values.cpp ${charconv_cases}
+      DEPS ${VTR_PLATFORM} charconv)
+    target_include_directories(charconv_values PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/charconv_cases)
+    vtr_qemu_test(NAME charconv_values_qemu IMAGE charconv_values TIMEOUT 60
+      EXPECT "charconv values ok")
+    set_property(TEST charconv_values_qemu APPEND PROPERTY LABELS "build-target:charconv_values")
     # Pay for use: in an image without a hook (unwind_frames) the HAL's routes are still
     # aliases of its handlers, with no code of their own, and RV32's stack switch is gone.
     if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")

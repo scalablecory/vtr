@@ -8,7 +8,9 @@
 //   `format_fixed` with the ninth byte's fraction digits (up to 63) writes what glibc's
 //   snprintf("%.*f") writes; and the bits as integers are written as std::to_chars
 //   writes them, each into an exact-size buffer.
-// Nothing here throws: the conversions return values.
+// Nothing here throws: the conversions return values. The grammars and the refusals'
+// errors are `charconv_fuzz_grammar.hpp`, unit-tested by `charconv_fuzz_check_test`.
+#include "charconv_fuzz_grammar.hpp"
 #include <bit>
 #include <cerrno>
 #include <charconv>
@@ -31,50 +33,10 @@ void check(bool ok) {
     __builtin_trap();
 }
 
-bool digit(char c) { return c >= '0' && c <= '9'; }
-
-// The double grammar, written apart from to_double.cpp's scanner:
-// `-?(D+(\.D*)?|\.D+)([eE][+-]?D+)?`.
-bool double_grammar(std::string_view s) {
-  std::size_t i = 0;
-  if (i < s.size() && s[i] == '-')
-    ++i;
-  bool any = false;
-  for (; i < s.size() && digit(s[i]); ++i)
-    any = true;
-  if (i < s.size() && s[i] == '.')
-    for (++i; i < s.size() && digit(s[i]); ++i)
-      any = true;
-  if (!any)
-    return false;
-  if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) {
-    ++i;
-    if (i < s.size() && (s[i] == '+' || s[i] == '-'))
-      ++i;
-    if (i == s.size() || !digit(s[i]))
-      return false;
-    while (i < s.size() && digit(s[i]))
-      ++i;
-  }
-  return i == s.size();
-}
-
-// Digits only, after a `-` when `sign` allows one.
-bool integer_grammar(std::string_view s, bool sign) {
-  if (sign && !s.empty() && s[0] == '-')
-    s.remove_prefix(1);
-  if (s.empty())
-    return false;
-  for (const char c : s)
-    if (!digit(c))
-      return false;
-  return true;
-}
-
 void check_text(std::string_view text) {
   const auto d = to_double(text);
   const std::string copy(text);
-  if (!double_grammar(text)) {
+  if (!fuzz::double_grammar(text)) {
     check(!d.has_value() && d.error() == error::invalid);
   } else {
     const double reference = std::strtod(copy.c_str(), nullptr);
@@ -84,15 +46,13 @@ void check_text(std::string_view text) {
       check(d.error() == error::out_of_range && reference - reference != 0);
   }
   const auto i = to_integer<std::int64_t>(text);
-  check(i.has_value() ||
-        i.error() == (integer_grammar(text, true) ? error::out_of_range : error::invalid));
+  check(i.has_value() || i.error() == fuzz::integer_refusal(text, true));
   if (i.has_value()) {
     errno = 0;
     check(std::strtoll(copy.c_str(), nullptr, 10) == *i && errno == 0);
   }
   const auto u = to_integer<std::uint64_t>(text);
-  check(u.has_value() ||
-        u.error() == (integer_grammar(text, false) ? error::out_of_range : error::invalid));
+  check(u.has_value() || u.error() == fuzz::integer_refusal(text, false));
   if (u.has_value()) {
     errno = 0;
     check(std::strtoull(copy.c_str(), nullptr, 10) == *u && errno == 0);

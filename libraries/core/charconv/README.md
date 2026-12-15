@@ -58,6 +58,12 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md` (its number
   at 60 digits, and the exact one when the first is too close to a half to call.
 - `src/format_double.cpp`: writing a double: whole numbers, shortest digits, layout.
 - `src/format_fixed.cpp`: writing a double to a number of fraction digits.
+- `fuzz/charconv_fuzz_grammar.hpp`: the fuzz target's oracle (the double and integer
+  grammars, a refusal's error), unit-tested by `charconv_fuzz_check_test`.
+- `tests/exact_oracle.py`, `tests/exact_oracle_probe.cpp`: the doubles against exact
+  rationals (`tools/reference/exact_double.py`), the `charconv_exact_oracle` test.
+- `tests/short_midpoints.py`, `tests/upper_delta_search.py`, `tests/worst_texts.py`:
+  searches behind test cases and a surviving mutant (each says which).
 
 ## Ownership, cancellation, allocation
 
@@ -88,9 +94,16 @@ boundary.
   is already out of range or zero.
 - Fixed doubles: up to `max_fraction_digits` (1074, every digit a double's exact value
   has); up to `max_fixed_chars(digits)` characters.
-- Stack: `to_double` and `format_fixed` up to 0.9 KiB (one 820-byte decimal),
-  `format_double` up to 2.5 KiB (three), `format_integer` 20 bytes, on the caller's
-  stack.
+- Stack, on the caller's: `format_double` up to 3.0 KiB (three 820-byte decimals),
+  `to_double` up to 1.4 KiB and `format_fixed` up to 1.2 KiB (one each). Measured with
+  `-fstack-usage` on 2026-12-15 at linux-gcc's `-Og`, linux-clang's `-O2` and the
+  `-Os` of qemu-riscv32 and qemu-cortex-m; each figure is the sum of every frame in the
+  function's source file and in `src/decimal.cpp` (an upper bound on the deepest call
+  chain), the largest over the four: `format_double` 3,016 bytes (linux-gcc), 2,912
+  (qemu-riscv32), 2,832 (qemu-cortex-m), 2,728 (linux-clang); `to_double` 1,360, 1,328,
+  1,228, 1,008; `format_fixed` 1,128, 1,152, 1,072, 944. libgcc's soft-float and 64-bit
+  division calls on the 32-bit targets add their own small frames, not measured.
+  `format_integer` holds a 20-byte digit buffer (its frame not measured).
 - No coroutines, no frames.
 
 ## Known hazards
@@ -119,19 +132,20 @@ boundary.
 
 ## Verification
 
-- `charconv_test` (17 cases): integer limits and grammar, the double grammar, ties, 50
-  midpoints read at, cut short of and one unit off in up to 800 digits, texts a hair
-  over a tie at every binary exponent (the first attempt's `half_window`), powers of
-  two, and 200,000 random doubles and texts, against libstdc++'s `std::to_chars` and
-  glibc's `strtod`.
-- `charconv_format_test` (9 cases): every width's integers against `std::to_chars`,
-  padding, buffers one short; fixed doubles against glibc's `snprintf("%.*f")` (ties at
-  every place, 40,000 random doubles, the extremes, NaN and infinities), misuse panics.
-- `charconv_fuzz`: texts against an independent grammar, strtod, strtoll and strtoull;
-  doubles' bits written as `std::to_chars` writes them and read back, fixed as
-  `snprintf` writes them, and as integers.
+- `charconv_exact_oracle` (9 s quiet, 23 s at load 10): the reference for doubles is exact rational
+  arithmetic (`tools/reference/exact_double.py`), not glibc: 194,550 texts read
+  (midpoints at every binary exponent, cut and one unit off, to 900 digits), 36,284
+  doubles written (read back, as short and as near as dtoa's), 20,942 fixed writes.
+- `charconv_values_qemu` (every no-OS preset; `tests/freestanding/charconv_values.cpp`
+  at the root): 146 reads, 177 writes and 144 fixed
+  writes on the image's soft float and libgcc division, answers from exact rationals.
+- `charconv_test` (18 cases) and `charconv_format_test` (10): integer limits and
+  grammar, ties, interval ends on short decimals, 200,000 random doubles; cross-checked
+  against `std::to_chars` (the layout's reference), `strtod` and `snprintf("%.*f")`.
+- `charconv_fuzz`: texts against `fuzz/charconv_fuzz_grammar.hpp` (unit-tested by
+  `charconv_fuzz_check_test`), strtod and strtoll; doubles written and read back.
 - `charconv_integer_only_footprint`: the example links no double conversion.
-- Mutations: `tests/mutations.json`.
+- Mutations: `tests/mutations.json` (three entries run on QEMU presets).
 
 ## Benchmarks
 

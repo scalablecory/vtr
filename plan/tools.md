@@ -945,8 +945,10 @@ spaces). Ticked items stay as the record.
             charconv review's two CCV-1 entries carry the marker;
       - tools/size/stack_usage.py: per-function stack frames at a preset's flags, to
         back READMEs' stack claims;
-      - one shared exact-double reference module for tests and reviews (the second
-        review to write one).
+      - [x] one shared exact-double reference module for tests and reviews (the second
+            review to write one). Done 2026-12-15: `tools/reference/exact_double.py`
+            (`tools/tests/test_exact_double.py`, 12 mutations killed), used by charconv's
+            `exact_oracle.py` and `tests/freestanding/charconv_cases.py`.
 - [ ] From the 12g h2 pool self-review (2026-12-15):
       - [x] `check.py test --plan`: how many build steps each named test adds (one name
             added 1,556 steps). Done 2026-12-15: per test and in all, from `ninja -n` on
