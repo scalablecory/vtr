@@ -854,7 +854,8 @@ spaces). Ticked items stay as the record.
         those that exist on the preset (three hand lists were wrong);
       - `mutate.py` with several `--spec` arguments runs them all or refuses (today the
         last one wins silently);
-      - `footprint.py diff --workdir` creates the directory;
+      - [x] `footprint.py diff --workdir` creates the directory. Done 2026-12-15
+            (`tools/tests/test_footprint.py`, `test_a_missing_workdir_is_made`);
       - `check.py precheck COMPONENT`: clang-tidy's compile-command coverage of each
         changed .cpp and `check_release.py`'s naming rules, in seconds, before a gate;
       - `mutate.py --check-spec` flags an entry whose `why` says it survives but has no
@@ -878,7 +879,10 @@ spaces). Ticked items stay as the record.
         and each spec's summary printed as it finishes, so a timeout keeps results;
       - `mutate.py --since` does not reselect a spec when its oracle changed only in
         comments;
-      - `footprint.py diff --base` prints section sizes (`.text` delta) as well as symbols;
+      - [x] `footprint.py diff --base` prints section sizes (`.text` delta) as well as
+            symbols. Done 2026-12-15: every `diff --symbols` prints a `sections:` line,
+            `.text`, `.rodata`, `.data` and `.bss` with their subsections, before, after
+            and the delta (`tools/tests/test_footprint.py`);
       - `check.py test --like WORD`: every test `check.py list WORD` names;
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks

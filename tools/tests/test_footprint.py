@@ -4,6 +4,7 @@ hook keeps the HAL's route an alias), `--max-text [REGEX=]BYTES` (an image's cod
 the code a pattern matches) and `--no-larger REGEX REFERENCE` (vtr::raise against a copy
 of its body: core_raise_footprint). Mutations: tools/tests/footprint_mutations.json."""
 from pathlib import Path
+import re
 import sys
 import unittest
 
@@ -183,6 +184,12 @@ class SymbolDiff(unittest.TestCase):
         self.assertEqual(footprint.fold('f<int>(std::span<char const, 18446744073709551615ul>)'),
                          'f<>(std::span<>)')
 
+    def test_section_groups_sum_subsections(self):
+        found = {'.text': 10, '.text.f': 5, '.textual': 100, '.rodata.str1.1': 3,
+                 '.data': 2, '.data.rel.ro': 4, '.bss.x': 8, '.comment': 50}
+        self.assertEqual(footprint.section_groups(found),
+                         {'.text': 15, '.rodata': 3, '.data': 6, '.bss': 8})
+
     def test_fold_keeps_comparison_and_shift_operators(self):
         for name in ('bool operator<(a const&, b const&)', 'x::operator<<(int)',
                      'operator<=>(p, q)', 'operator>>=(int)', 'it::operator->()'):
@@ -232,10 +239,19 @@ class SymbolDiff(unittest.TestCase):
             code, out = self.run_main('diff', a, b, '--symbols', '--same', '--top', '1')
             self.assertEqual(code, 1, out)
             lines = out.splitlines()
-            self.assertIn('; 2 names differ', lines[0])
-            self.assertEqual(len(lines), 3, out)
-            self.assertRegex(lines[1], r'^ +\+\d+ +\d+ -> \d+ +use\(\)$')
-            self.assertEqual(lines[2], '(1 more; --top N)')
+            self.assertIn('; 2 names differ', lines[1])
+            self.assertEqual(len(lines), 4, out)
+            self.assertRegex(lines[2], r'^ +\+\d+ +\d+ -> \d+ +use\(\)$')
+            self.assertEqual(lines[3], '(1 more; --top N)')
+            # The section line: b's .text is larger than a's, and the sizes are llvm-size's.
+            text = re.match(r'^sections: \.text (\d+) -> (\d+) \(([+-]\d+)\), \.rodata \d+ '
+                            r'-> \d+ \([+-]\d+\), \.data \d+ -> \d+ \([+-]\d+\), \.bss \d+ '
+                            r'-> \d+ \([+-]\d+\)$', lines[0])
+            self.assertIsNotNone(text, lines[0])
+            before, after, delta = (int(g) for g in text.groups())
+            self.assertGreater(after, before)
+            self.assertEqual(delta, after - before)
+            self.assertEqual(before, footprint.section_groups(footprint.sections(a))['.text'])
             code, out = self.run_main('diff', a, b, '--symbols')
             self.assertEqual(code, 0, out)
             self.assertIn('long twice<>(long) (x0 -> x1)', out)
@@ -312,6 +328,13 @@ class BaseDiff(unittest.TestCase):
         self.assertTrue(builds[0][1].startswith(str(self.work)))  # the base's own check.py
         self.assertEqual(list(self.work.iterdir()), [])  # the worktree and copy are gone
         self.assertTrue(any(c[3:5] == ['worktree', 'remove'] for c in self.calls))
+
+    def test_a_missing_workdir_is_made(self):
+        self.work = Path(self.tmp.name, 'new', 'work')
+        code, out = self.diff()
+        self.assertEqual(code, 0, out)
+        self.assertIn('\nsections: .text ', out)
+        self.assertEqual(list(self.work.iterdir()), [])
 
     def test_a_failed_build_exits_2_and_cleans_up(self):
         for what in ('add', 'base', 'head'):
