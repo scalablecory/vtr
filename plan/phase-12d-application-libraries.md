@@ -48,14 +48,15 @@ are the first application that uses phase 12's storage.
         (about 0.9 µs a byte, "8e294") and 21 to 31 µs to write (`charconv`'s README,
         "Known hazards"): a faster path (Eisel-Lemire before the decimal, Ryu-style
         shortest digits) if a peer's body of such numbers matters.
-  - [ ] The API: integers of every width to and from decimal text (range errors as
+  - [x] The API: integers of every width to and from decimal text (range errors as
         values); text to double, correctly rounded; double to its shortest round-trip
         text; double to fixed precision (a given number of fraction digits, correctly
         rounded) for the log and status pages. Each in its own object file, so an
         integer-only program links no floating-point code (a footprint gate checks it).
   - [ ] Its README, benchmark against `std::to_chars`/`std::from_chars` (hosted), the
-        `new-library` gates, and an adversarial review in a fresh session.
-  - [ ] Tests the json fixes left (self-review 2026-12-15): one that fails when
+        `new-library` gates.
+  - [ ] An adversarial review of `charconv` in a fresh session.
+  - [x] Tests the json fixes left (self-review 2026-12-15): one that fails when
         `to_double`'s `half_window` margin is too small (texts whose dropped digits sit
         just inside it), and a unit test of `json_read_fuzz`'s skip checker.
   - [ ] The callers moved onto it, one component per commit, each under its own tests
