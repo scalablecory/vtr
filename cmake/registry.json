@@ -21,7 +21,7 @@
                  "partition", "fat", "exfat", "usb", "sd", "signal-filter",
                  "audio-sample", "wav", "filter-design", "audio-process", "contour",
                  "signal-envelope", "gain-curve", "audio-dynamics",
-                 "audio-meter", "audio-transition"],
+                 "audio-meter", "audio-transition", "text-grid"],
     "driver": ["barrier", "virtio","bcm2835", "cadence", "nvme", "arm", "e1000", "dwc2", "xhci", "sdhci", "lan95xx",
                "ti", "sciosense", "skyworks", "designware", "rp2350", "rp1"],
     "hosted": ["allocators-hosted", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring"],
