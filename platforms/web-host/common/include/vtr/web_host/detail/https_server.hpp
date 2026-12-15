@@ -26,18 +26,20 @@ inline tls_signer signer_or_panic(const web::tls_credentials& credentials) noexc
   return std::move(*key);
 }
 
-template <io::stream_listener Listener, class Frames, class Reports>
-https_server<Listener, Frames, Reports>::https_server(const web::tls_credentials& credentials,
-                                                      random::entropy_ref entropy,
-                                                      tls::clock_ref clock,
-                                                      time::duration handshake_timeout) noexcept
+template <io::stream_listener Listener, class Frames, class Reports, class Versions>
+https_server<Listener, Frames, Reports, Versions>::https_server(
+    const web::tls_credentials& credentials, random::entropy_ref entropy, tls::clock_ref clock,
+    time::duration handshake_timeout) noexcept
     : drbg_(drbg_or_panic(entropy)), signer_(signer_or_panic(credentials)),
       tls_cfg_{.random = drbg_, .clock = clock, .certificates = credentials.chain, .key = signer_},
-      timeout_(handshake_timeout) {}
+      timeout_(handshake_timeout) {
+  if constexpr (!std::is_same_v<Versions, h1_only>)
+    tls_cfg_.alpn = Versions::alpn;
+}
 
-template <io::stream_listener Listener, class Frames, class Reports>
+template <io::stream_listener Listener, class Frames, class Reports, class Versions>
 template <io::stream_listener Plain, class Timers, class Spawner, class Handler>
-vtr::task<void> https_server<Listener, Frames, Reports>::accept_plain(
+vtr::task<void> https_server<Listener, Frames, Reports, Versions>::accept_plain(
     Plain& listener, Timers& t, Spawner& sp, buffer_pool& cp, buffer_pool& rp, Handler& h,
     const http::server_config& cfg, http::server_stats& st, io::cancel_token stop, Frames& frames) {
   using stream = typename Plain::stream_type;
@@ -91,9 +93,9 @@ vtr::task<void> https_server<Listener, Frames, Reports>::accept_plain(
 // A rejected plain connection's graceful close, as http::serve's: the 503, FIN, then input
 // discarded into the reply's own buffer until the client's FIN, an error or the deadline
 // (reject_timeout + linger). Its frame comes from `frames`, its deadline in the frame.
-template <io::stream_listener Listener, class Frames, class Reports>
+template <io::stream_listener Listener, class Frames, class Reports, class Versions>
 template <class Stream, class Timers>
-vtr::task<void> https_server<Listener, Frames, Reports>::reject_plain(
+vtr::task<void> https_server<Listener, Frames, Reports, Versions>::reject_plain(
     std::allocator_arg_t, Frames&, Stream s, Timers& t, vtr::lease reply,
     const http::server_config& cfg, http::server_stats& st, io::cancel_token stop) {
   {
@@ -115,9 +117,9 @@ vtr::task<void> https_server<Listener, Frames, Reports>::reject_plain(
   --st.rejecting;
 }
 
-template <io::stream_listener Listener, class Frames, class Reports>
+template <io::stream_listener Listener, class Frames, class Reports, class Versions>
 template <class Stream, class Timers, class Handler>
-vtr::task<void> https_server<Listener, Frames, Reports>::run_plain(
+vtr::task<void> https_server<Listener, Frames, Reports, Versions>::run_plain(
     std::allocator_arg_t, Frames& f, Stream s, Timers& t, buffer_pool& cp, buffer_pool& rp,
     Handler& h, const http::server_config& cfg, http::server_stats& st, connection_budget& b,
     io::cancel_token stop) {
@@ -129,9 +131,9 @@ vtr::task<void> https_server<Listener, Frames, Reports>::run_plain(
   b.release(connection_budget::plain);
 }
 
-template <io::stream_listener Listener, class Frames, class Reports>
+template <io::stream_listener Listener, class Frames, class Reports, class Versions>
 template <class Timers, class Spawner, class Handler>
-vtr::task<void> https_server<Listener, Frames, Reports>::accept_tls(
+vtr::task<void> https_server<Listener, Frames, Reports, Versions>::accept_tls(
     Listener& listener, Timers& t, Spawner& sp, buffer_pool& cp, buffer_pool& rp, Handler& h,
     const http::server_config& cfg, http::server_stats& st, io::cancel_token stop, Frames& frames) {
   while (!stop.requested()) {
@@ -160,9 +162,9 @@ vtr::task<void> https_server<Listener, Frames, Reports>::accept_tls(
   }
 }
 
-template <io::stream_listener Listener, class Frames, class Reports>
+template <io::stream_listener Listener, class Frames, class Reports, class Versions>
 template <class Timers, class Handler>
-vtr::task<void> https_server<Listener, Frames, Reports>::run_tls(
+vtr::task<void> https_server<Listener, Frames, Reports, Versions>::run_tls(
     std::allocator_arg_t, Frames& f, stream_type s, slot_type& sl, https_server& self, Timers& t,
     buffer_pool& cp, buffer_pool& rp, Handler& h, const http::server_config& cfg,
     http::server_stats& st, io::cancel_token stop) {
@@ -188,8 +190,17 @@ vtr::task<void> https_server<Listener, Frames, Reports>::run_tls(
       if constexpr (reports_anything<Reports>)
         self.reports_.handshake(sl.conn->server_name(), sl.conn->alpn());
       io::legacy_stream<decltype(state.handle())> ts(state.handle());
-      http::connection<decltype(ts), Timers, Handler, Frames> c(ts, t, cp, rp, h, cfg, st, f);
-      co_await c.run(stop);
+      bool served = false;
+      if constexpr (!std::is_same_v<Versions, h1_only>) {
+        if (sl.conn->alpn() == "h2") { // RFC 9113 3.2: HTTP/2 from the first octet
+          co_await self.versions_.serve(ts, t, rp, h, stop);
+          served = true;
+        }
+      }
+      if (!served) {
+        http::connection<decltype(ts), Timers, Handler, Frames> c(ts, t, cp, rp, h, cfg, st, f);
+        co_await c.run(stop);
+      }
     } else {
       ++self.stats_.handshake_failures;
       if constexpr (reports_anything<Reports>) {

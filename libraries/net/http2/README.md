@@ -47,7 +47,13 @@ parser (the footprint gates below).
 - `vtr/http2/server.hpp`: `serve` (accept loop, at most `max_connections`) and
   `serve_connection` over any `io::byte_stream` and `io::timer_service`, calling the
   buffered HTTP/1.1 handler type, `void operator()(const http::request&, http::response&)`,
-  on each request's END_STREAM: the same handler object serves both protocols. The
+  or its awaited kind (an `http::awaited_result`, decision 0102), on each request's
+  END_STREAM: the same handler object serves both protocols. An awaited handler runs as
+  a child task per stream, at most SETTINGS_MAX_CONCURRENT_STREAMS at once, stopped when
+  its stream is reset, the connection ends or the server stops (decision 0108 item 16).
+  A throw from either kind is answered 500, or by the handler's `failure_response`, and
+  the connection goes on (decision 0096 item 19). `server_config::always_fields` adds
+  the host's fields (Alt-Svc) to every response (decision 0108 item 17). The
   handler's response is an `http2::response`, which also takes an HPACK prepared set.
   Each request's head (method, path, authority, fields) and trailers are copied into an
   arena from the composition's `alloc::arena_source` (as `http`'s server: a
@@ -81,7 +87,9 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
 - `include/vtr/http2/client.hpp`: `client`, which multiplexes a batch of requests over an
   `io::byte_stream` and an `io::timer_service`.
 - `include/vtr/http2/server.hpp`: `serve`, `serve_connection` and `server_connection`,
-  the server over a byte stream with the buffered HTTP/1.1 handler.
+  the server over a byte stream with http's buffered and awaited handler kinds.
+- `include/vtr/http2/detail/server_impl.hpp`: the server's template bodies: the
+  connection loop, the stream events, the awaited handlers' tasks and the response head.
 - `include/vtr/http2/detail/fields.hpp`: the field checks applied to field sections
   received and sent.
 - `src/connection.cpp`: construction, the stream table and errors.
@@ -116,8 +124,27 @@ and counted in `refused_no_buffer`), and one `resp_pool` buffer per response unt
 last DATA frame is written. A handler's `forward()`ed body is sent from the retained
 buffer and released after. Every read and write has a deadline (`read_timeout` while
 streams are open, `idle_timeout` otherwise, `write_timeout`), always armed (decision
-0093). Stopping the server sends GOAWAY(NO_ERROR):
+0093), except that a read has no deadline while an awaited handler runs (the peer is
+waiting for its answer, not idle). Stopping the server sends GOAWAY(NO_ERROR):
 open streams finish, new ones are refused, and the connection closes when none is left.
+
+An awaited handler's task frame comes from `alloc::default_pool`, not from the request's
+arena: the handler may take the arena and give it back while its task still runs. No
+frame is a 503 (`server_stats::no_frame`). The task holds its stream's slot, its request
+buffer and its response buffer until it ends. A reset stream's task is stopped and its
+answer dropped when it ends; until then the slot stays held, and a new stream past the
+slots is refused with REFUSED_STREAM (RFC 9113 8.7, counted in `refused_no_slot`). The
+connection ends only after every task has ended, so no task outlives what it borrows.
+
+### Errors
+The handler boundary (decision 0096 item 19) is the server's one catch: a buffered
+handler's call and an awaited handler's `co_await`. A throw there counts in
+`handler_failures`, calls the handler's `on_failure(head, what)` if it has one, discards
+the response's status, fields and body, and answers 500, or what `failure_response(head,
+what, response)` sets; the connection and its other streams go on. The response is
+always unsent when a handler throws (both kinds are buffered), so no stream needs
+RST_STREAM for it. Frame and field errors from the peer stay values (connection and
+stream errors of RFC 9113 5.4): a peer sends them at line rate.
 
 ## Limits and frames
 Every limit is a template argument or a config value; the defaults:
@@ -150,7 +177,8 @@ Every limit is a template argument or a config value; the defaults:
   connection) as long as it likes.
 
 ## Not supported
-- TLS (ALPN "h2"): waits for the TLS library's ALPN.
+- TLS itself: the server runs over any byte stream, and the composition chooses it on
+  ALPN "h2" (`platforms/web-host`, `examples/https`).
 - Upgrade from HTTP/1.1 (`Upgrade: h2c`): removed by RFC 9113 (3.1); not offered.
 - Server push (the client sends SETTINGS_ENABLE_PUSH = 0; the server never pushes).
 - Extended CONNECT (RFC 8441), and CONNECT tunnels: a CONNECT request reaches the handler
@@ -183,13 +211,18 @@ Every limit is a template argument or a config value; the defaults:
   (lent and given back, taken past the connection, none to lend, exhausted at each
   allocation site of a request and of a response), with request and response trailers
   sent by a peer driven frame by frame.
+- `http2_awaited_test`: the awaited kind (handlers running at once, capped at the
+  streams setting, past `read_timeout`, stopped by a reset, a close and the server's
+  stop, a reset stream's slot refusing the next), both kinds' failure boundary, and
+  `always_fields` on handler, error and limit answers.
 - `http2_interop`: h2spec 2.6.0 (pinned by SHA-256, decision 0048) against `http2_hello`
   on io_uring sockets, 146 tests, 146 passed; curl 8.5.0 with nghttp2 1.59.0
   (`--http2-prior-knowledge`: GET, a body, three requests on one connection, a 413). Each
   tool that is not installed is skipped, never passed.
 - Fuzz targets `http2_connection_fuzz` (either role, with an adapter's actions between
   pieces) and `http2_hpack_fuzz` (blocks sharing a table, round trip through the encoder).
-- Mutations (`tools/mutate.py --spec tests/mutations.json`, 44, each killed): a
+- Mutations (`tools/mutate.py --spec tests/mutations.json`, each killed): the awaited
+  kind's wake, stop, drop and refusal, the failure boundary, `always_fields`; a
   request's fields and trailers reaching the handler, each arena check (none to lend, a
   full one at each site of a request and a response, given back once the HEADERS are
   written), the configs' `valid()` and where each is refused, the rapid-reset budget, the CONTINUATION bound, the block storage bound, block contiguity,

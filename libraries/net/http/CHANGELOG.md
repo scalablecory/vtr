@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `server_config::always_fields` (decision 0108 item 17): a prepared field set put on
+  every response head, error answers included, for the host's fields (Alt-Svc);
+  `always_fields_ok` (`prepared.hpp`) is what `valid()` requires of it, and http2's
+  server takes the same set.
 - A handler's `unix_time()` may return `std::optional<std::int64_t>`: no Date while it is
   empty (`dated_handler`, `date_field` in parser.hpp; decision 0108 item 10).
 

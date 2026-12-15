@@ -166,6 +166,8 @@ public:
         app_(running, *this, std::forward<State>(state)...), cfg_(config_of(app_)),
         served_(app_.handler(), events()) {
     (void)options; // unused when there is no option
+    if constexpr (secure)
+      std::get<part_type<https>>(parts_).connect(app_);
     if constexpr (!std::is_void_v<log_option>) {
       const web_host::reports_for<events_type> reports{events()};
       std::apply([&](auto&... part) { (detail::report_to(part, reports), ...); }, parts_);

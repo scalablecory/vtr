@@ -1,23 +1,30 @@
-// hello-web on HTTPS, simulated: https/hello_https.cpp (hello.cpp's table, with a
-// web::https argument to run) on the simulated web host over the native stack, with a
-// scripted DNS server and simulated NTP servers for /now (ntp_servers.hpp), and clients of
-// both schemes on one segment with fixed seeds. The HTTPS clients verify the server's
-// chain to the test root for vtr.local. Host 1 serves DNS, 2 the application, 4 is the
-// client (3 is unused), 10 to 13 are the NTP servers.
+// hello-web on HTTPS, simulated: https/hello_https.cpp (hello.cpp's table with /cert, and
+// web::https{} and web::h2{} arguments to run) on the simulated web host over the native
+// stack, with a scripted DNS server and simulated NTP servers for /now (ntp_servers.hpp),
+// and clients of HTTP, HTTP/1.1 over TLS and HTTP/2 over TLS (ALPN) on one segment with
+// fixed seeds. The certificate is the one the host made at start: the TLS clients accept
+// it by its key's pin (the host's identity, which /cert also serves), as `curl
+// --pinnedpubkey` does, and the tests read its names. Host 1 serves DNS, 2 the
+// application, 4 is the client (3 is unused), 10 to 13 are the NTP servers.
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <vtr/crypto/hmac_drbg.hpp>
+#include <vtr/crypto/sha2.hpp>
 #include <vtr/dns/testing/server.hpp>
+#include <vtr/http2/client.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/tls/client.hpp>
 #include <vtr/tls_stream/stream.hpp>
-#include <vtr/web/https.hpp>
+#include <vtr/web/h2.hpp>
+#include <vtr/web_host/self_signed.hpp>
 #include <vtr/x509/certificate.hpp>
 
 #include <vtr/web_host/ntp_service.hpp>
@@ -32,13 +39,14 @@ using std::string_view_literals::operator""sv;
 
 namespace {
 
-// What the client saw: the status code (0: no response), the head, the body, and for HTTPS
-// whether the handshake completed.
+// What the client saw: the status code (0: no response), the head, the body, and for
+// HTTPS whether the handshake completed and the protocol ALPN chose.
 struct reply {
   int code = 0;
   std::string head;
   std::string body;
   bool handshake = false;
+  std::string alpn;
 };
 
 // The response's status, head and body from its whole text.
@@ -87,28 +95,49 @@ task<void> get(net::stack& client, buffer_pool& pool, std::string path, reply* o
 }
 
 using provider = tls::default_provider;
-using authenticator = tls::x509_authenticator<provider::schemes>;
-using client_config = tls::client_config<provider, authenticator>;
 
-// Wall time in the simulation: a fixed start plus the virtual time, inside the test
-// certificates' validity.
-struct virtual_wall_clock {
-  exec::executor* ex;
-  std::uint64_t unix_ms() const noexcept {
-    return 1'796'083'200'000ull + static_cast<std::uint64_t>(ex->now().ns / 1'000'000);
+// Accepts the server's leaf by its key's pin (`sha256//` and the base64 of the SHA-256 of
+// its SubjectPublicKeyInfo, curl's --pinnedpubkey), whatever its names: the host's
+// self-signed certificate is trusted by its key alone.
+struct pinned_authenticator {
+  static constexpr std::size_t max_chain = 1;
+  std::string pin; // the pin wanted
+  unsigned accepted = 0, refused = 0;
+  tls::result<x509::public_key_view> authenticate(tls::certificate_chain chain,
+                                                  std::string_view /*host*/,
+                                                  std::int64_t /*now*/) noexcept {
+    if (chain.empty()) {
+      ++refused;
+      return std::unexpected(tls::alert::bad_certificate);
+    }
+    const auto leaf = x509::parse(chain[0]);
+    if (!leaf || leaf->key.algorithm != x509::key_algorithm::ec_p256) {
+      ++refused;
+      return std::unexpected(tls::alert::bad_certificate);
+    }
+    std::array<char, web_host::self_signed::pin_text_size> text{};
+    web_host::write_pin(crypto::sha256::hash(leaf->key.spki), text);
+    if (std::string_view(text.data(), text.size()) != pin) {
+      ++refused;
+      return std::unexpected(tls::alert::bad_certificate);
+    }
+    ++accepted;
+    return leaf->key;
   }
 };
+using client_config = tls::client_config<provider, pinned_authenticator>;
 
-// The client's TLS: a DRBG from a fixed seed, the wall clock, the test root, vtr.local.
+constexpr std::string_view alpn_h2[] = {"h2"};
+constexpr std::string_view alpn_h3[] = {"h3"};
+
+// The client's TLS: a DRBG from a fixed seed, the pin, no ALPN unless a test sets one.
 struct client_tls {
   explicit client_tls(exec::executor& ex) : entropy(0x636c74), clock{&ex} {}
   random::seeded_source entropy;
   crypto::hmac_drbg drbg =
       *crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(entropy)});
-  virtual_wall_clock clock;
-  x509::certificate anchors[1] = {
-      *x509::parse_trust_anchor(std::as_bytes(std::span(web_app::credentials::root)))};
-  authenticator auth{anchors};
+  web_host::uptime_clock<exec::executor> clock;
+  pinned_authenticator auth;
   client_config cfg{.random = drbg,
                     .clock = tls::clock_ref(clock),
                     .authenticator = auth,
@@ -120,32 +149,86 @@ struct client_tls {
   std::array<std::byte, 8192> storage{}; // the server's Certificate, reassembled
 };
 
-// GET `path` over HTTPS on port 443: the handshake, the request, the response read to the
-// server's close.
-task<void> get_secure(net::stack& client, buffer_pool& pool, client_tls& tls_side, std::string path,
-                      reply* out) {
-  auto s = co_await net::legacy::tcp_connect(client, {addr(2), 443}, {});
-  if (!s)
-    co_return;
-  using conn_type = tls::client<provider>;
-  conn_type conn(tls_side.cfg, tls_side.storage);
-  tls::stream_state<conn_type, net::tcp_stream> state(
-      conn, std::move(*s),
-      tls::stream_buffers{.in = tls_side.in, .out = tls_side.out, .plain = tls_side.plain});
+using conn_type = tls::client<provider, pinned_authenticator>;
+using state_type = tls::stream_state<conn_type, net::tcp_stream>;
+
+// The handshake, a failure counted as not completed.
+task<bool> handshake(state_type& state) {
   bool shaken = false;
   try {
     shaken = co_await state.handshake({});
   } catch (const vtr::failure&) {
     shaken = false;
   }
-  out->handshake = shaken;
-  if (shaken) {
+  co_return shaken;
+}
+
+// GET `path` over HTTPS on port 443 as HTTP/1.1: the handshake, the request, the response
+// read to the server's close.
+task<void> get_secure(net::stack& client, buffer_pool& pool, client_tls& tls_side, std::string path,
+                      reply* out) {
+  auto s = co_await net::legacy::tcp_connect(client, {addr(2), 443}, {});
+  if (!s)
+    co_return;
+  conn_type conn(tls_side.cfg, tls_side.storage);
+  state_type state(
+      conn, std::move(*s),
+      tls::stream_buffers{.in = tls_side.in, .out = tls_side.out, .plain = tls_side.plain});
+  out->handshake = co_await handshake(state);
+  out->alpn = std::string(conn.alpn());
+  if (out->handshake) {
     io::legacy_stream<decltype(state.handle())> hs(state.handle());
     if ((co_await hs.write(request_of(pool, path), {}, io::write_option::flush)).status) {
       std::string text;
       co_await read_all(hs, pool, &text);
       parse_reply(text, out);
     }
+  }
+  state.close();
+  co_await state.quiesce();
+}
+
+// GETs `paths` over HTTPS on port 443 as HTTP/2 (ALPN "h2"), one stream each on one
+// connection: their replies in `out` (in order), `alpn` what the server chose.
+task<void> get_h2(net::stack& client, buffer_pool& pool, exec::executor& ex, client_tls& tls_side,
+                  std::vector<std::string> paths, std::vector<reply>* out, std::string* alpn) {
+  out->assign(paths.size(), reply{});
+  auto s = co_await net::legacy::tcp_connect(client, {addr(2), 443}, {});
+  if (!s)
+    co_return;
+  tls_side.cfg.alpn = alpn_h2;
+  conn_type conn(tls_side.cfg, tls_side.storage);
+  state_type state(
+      conn, std::move(*s),
+      tls::stream_buffers{.in = tls_side.in, .out = tls_side.out, .plain = tls_side.plain});
+  const bool shaken = co_await handshake(state);
+  *alpn = std::string(conn.alpn());
+  if (shaken && conn.alpn() == "h2") {
+    io::legacy_stream<decltype(state.handle())> hs(state.handle());
+    http2::client_config ccfg;
+    http2::client_stats cstats;
+    http2::client<decltype(hs), exec::executor> c(hs, ex, pool, ccfg, cstats);
+    std::vector<http2::client_request> rq;
+    for (const auto& path : paths)
+      rq.push_back({.scheme = "https", .authority = "vtr.local", .path = path});
+    std::vector<std::array<std::byte, 1024>> bodies(paths.size());
+    std::vector<std::array<std::byte, 1024>> rooms(paths.size());
+    std::vector<alloc::span_arena> arenas;
+    arenas.reserve(paths.size());
+    std::vector<http2::client_response> rs(paths.size());
+    for (std::size_t i = 0; i < paths.size(); ++i) {
+      arenas.emplace_back(rooms[i]);
+      rs[i].body_storage = bodies[i];
+      rs[i].arena = arenas[i];
+    }
+    (void)co_await c.exchange(rq, rs);
+    for (std::size_t i = 0; i < paths.size(); ++i) {
+      (*out)[i].handshake = true;
+      (*out)[i].alpn = "h2";
+      (*out)[i].code = rs[i].status;
+      (*out)[i].body.assign(reinterpret_cast<const char*>(bodies[i].data()), rs[i].body_size);
+    }
+    co_await c.close();
   }
   state.close();
   co_await state.quiesce();
@@ -170,6 +253,8 @@ struct twin {
     web::sim_host::current = &env;
     started = vtr::platform::app_main();
     web::sim_host::current = nullptr;
+    if (env.identity != nullptr)
+      tls_side->auth.pin = std::string(env.identity->pin());
   }
   ~twin() {
     stop.request_cancel();
@@ -188,11 +273,22 @@ struct twin {
                     seconds(120)));
     return out;
   }
+  std::vector<reply> request_h2(std::vector<std::string> paths, std::string* alpn = nullptr) {
+    std::vector<reply> out;
+    std::string chosen;
+    REQUIRE(sim.run(
+        get_h2(sim.hosts[3]->net, h2_pool, sim.ex, *tls_side, std::move(paths), &out, &chosen),
+        seconds(120)));
+    if (alpn != nullptr)
+      *alpn = chosen;
+    return out;
+  }
 
   // The pools and the environment (which owns the application's pools) before the
   // network: its stacks hold buffers until they are destroyed.
   fixed_buffer_pool<2048, 4> dns_pool;
   fixed_buffer_pool<4096, 32> client_pool;
+  fixed_buffer_pool<16384 + 9, 4> h2_pool; // the HTTP/2 client's frame buffers
   web::sim_host::environment env;
   net::testing::sim_network sim;
   std::optional<client_tls> tls_side{std::in_place, sim.ex};
@@ -205,37 +301,47 @@ struct twin {
 
 } // namespace
 
-TEST_CASE("hello-web https twin: one table answers on HTTP and on HTTPS alike") {
-  twin t;
-  REQUIRE(t.started == 0);
-  REQUIRE(t.env.https != nullptr);
-  const auto plain = t.request("/");
+TEST_CASE("hello-web https twin: one table answers on HTTP, HTTPS/1.1 and HTTPS/2 alike") {
+  twin host;
+  REQUIRE(host.started == 0);
+  REQUIRE(host.env.https != nullptr);
+  REQUIRE(host.env.identity != nullptr);
+  const auto plain = host.request("/");
   CHECK_EQ(plain.code, 200);
   CHECK_EQ(plain.body, "Hello from vtr!\n"sv);
-  const auto secure = t.request_secure("/");
+  const auto secure = host.request_secure("/");
   CHECK(secure.handshake);
+  CHECK_EQ(secure.alpn, ""sv); // the client offered none: HTTP/1.1
   CHECK_EQ(secure.code, 200);
   CHECK_EQ(secure.body, "Hello from vtr!\n"sv);
-  const auto item = t.request_secure("/items/2");
+  const auto item = host.request_secure("/items/2");
   CHECK_EQ(item.code, 200);
   CHECK_EQ(item.body, "ship"sv);
-  CHECK_EQ(t.request_secure("/items/7").code, 404);
-  CHECK_EQ(t.request("/items/7").code, 404);
-  CHECK_EQ(t.request_secure("/nowhere").code, 404);
-  CHECK_EQ(t.request("/nowhere").code, 404);
-  // One router behind both ports: its refusals (a path no route has) and the server's
-  // requests count both schemes.
-  CHECK_EQ(t.env.router->not_found, 2u);
-  CHECK_EQ(t.env.server->requests, 7u);
-  CHECK_EQ(t.env.https->handshakes, 4u);
-  CHECK_EQ(t.env.https->handshake_failures, 0u);
+  CHECK_EQ(host.request_secure("/items/7").code, 404);
+  CHECK_EQ(host.request("/items/7").code, 404);
+  std::string alpn;
+  const auto h2 = host.request_h2({"/", "/items/2", "/items/7", "/nowhere"}, &alpn);
+  CHECK_EQ(alpn, "h2"sv);
+  REQUIRE(h2.size() == 4);
+  CHECK_EQ(h2[0].code, 200);
+  CHECK_EQ(h2[0].body, "Hello from vtr!\n"sv);
+  CHECK_EQ(h2[1].code, 200);
+  CHECK_EQ(h2[1].body, "ship"sv);
+  CHECK_EQ(h2[2].code, 404);
+  CHECK_EQ(h2[3].code, 404);
+  // One router behind both ports and both versions: its refusals count all of them.
+  CHECK_EQ(host.env.router->not_found, 1u);
+  CHECK_EQ(host.env.server->requests, 5u); // HTTP/1.1's, over either scheme
+  CHECK_EQ(host.env.https->handshakes, 4u);
+  CHECK_EQ(host.env.https->handshake_failures, 0u);
+  CHECK_EQ(host.tls_side->auth.accepted, 4u);
   // Each scheme was admitted under the one budget.
-  CHECK_EQ(t.env.https_budget->peak[0], 1u);
-  CHECK_EQ(t.env.https_budget->peak[1], 1u);
+  CHECK_EQ(host.env.https_budget->peak[0], 1u);
+  CHECK_EQ(host.env.https_budget->peak[1], 1u);
 }
 
 TEST_CASE("hello-web https twin: /now over HTTPS is 503 until the NTP clock is set, then its "
-          "time with Date") {
+          "time with Date, over HTTP/1.1 and HTTP/2") {
   twin t;
   const auto early = t.request_secure("/now");
   CHECK_EQ(early.code, 503);
@@ -246,16 +352,94 @@ TEST_CASE("hello-web https twin: /now over HTTPS is 503 until the NTP clock is s
   CHECK_EQ(now.code, 200);
   CHECK(now.body.starts_with("2026-12-15T10:"));
   CHECK(now.head.find("\r\nDate: Tue, 15 Dec 2026 10:") != std::string::npos);
+  const auto h2 = t.request_h2({"/now", "/"});
+  REQUIRE(h2.size() == 2);
+  CHECK_EQ(h2[0].code, 200);
+  CHECK(h2[0].body.starts_with("2026-12-15T10:"));
+  CHECK_EQ(h2[1].code, 200);
   CHECK_EQ(t.env.router->no_room, 0u);
 }
 
-TEST_CASE("hello-web https twin: a client that asked for another name gets no answer") {
+TEST_CASE("hello-web https twin: the self-signed leaf names the host's address, and /cert its "
+          "fingerprint and pin") {
   twin t;
-  // The certificate is for vtr.local: the client refuses the server and sends no request.
-  t.tls_side->cfg.server_name = "other.local";
+  REQUIRE(t.env.identity != nullptr);
+  const auto& identity = *t.env.identity;
+  const auto leaf = x509::parse(identity.certificate());
+  REQUIRE(leaf.has_value());
+  CHECK(std::ranges::equal(leaf->subject, leaf->issuer));
+  CHECK(leaf->has_san);
+  bool names_address = false, names_dns = false;
+  x509::for_each_name(leaf->san, [&](const x509::general_name& n) {
+    if (n.type == x509::name_type::ip_address && n.value.size() == 4) {
+      const io::ipv4_address a = io::ipv4_address::from_octets(
+          std::to_integer<std::uint8_t>(n.value[0]), std::to_integer<std::uint8_t>(n.value[1]),
+          std::to_integer<std::uint8_t>(n.value[2]), std::to_integer<std::uint8_t>(n.value[3]));
+      names_address = names_address || a == addr(2);
+    }
+    names_dns = names_dns || n.type == x509::name_type::dns_name;
+    return true;
+  });
+  CHECK(names_address);
+  CHECK(!names_dns); // no web::mdns: no host name to give
+  // The fingerprint is the DER's SHA-256; the pin the key's.
+  std::array<char, web_host::self_signed::fingerprint_text_size> fingerprint{};
+  web_host::write_fingerprint(crypto::sha256::hash(identity.certificate()), fingerprint);
+  CHECK_EQ(identity.fingerprint(), std::string_view(fingerprint.data(), fingerprint.size()));
+  const std::string body = "sha256 " + std::string(identity.fingerprint()) + "\npin " +
+                           std::string(identity.pin()) + "\n";
+  const auto cert = t.request_secure("/cert");
+  CHECK_EQ(cert.code, 200);
+  CHECK_EQ(cert.body, body);
+  CHECK_EQ(t.request("/cert").body, body);
+}
+
+TEST_CASE("hello-web https twin: a self-signed leaf names IPv6 addresses after the IPv4 one, "
+          "at most max_addresses, the unspecified skipped") {
+  random::seeded_source entropy(7);
+  web_host::self_signed identity(random::entropy_ref(entropy), "vtr");
+  const io::ipv4_address v4 = addr(2);
+  const std::array<io::ipv6_address, 5> v6 = {
+      io::ipv6_address::from_groups(0x2001, 0xdb8, 0x76, 0, 0, 0, 0, 2), io::ipv6_address{},
+      io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 2),
+      io::ipv6_address::from_groups(0x2001, 0xdb8, 0x76, 0, 0, 0, 0, 3),
+      io::ipv6_address::from_groups(0x2001, 0xdb8, 0x76, 0, 0, 0, 0, 4)};
+  identity.issue(std::span(&v4, 1), v6);
+  CHECK_EQ(identity.issued(), 2u);
+  const auto leaf = x509::parse(identity.certificate());
+  REQUIRE(leaf.has_value());
+  std::vector<std::vector<std::byte>> named;
+  x509::for_each_name(leaf->san, [&](const x509::general_name& n) {
+    if (n.type == x509::name_type::ip_address)
+      named.emplace_back(n.value.begin(), n.value.end());
+    return true;
+  });
+  // The IPv4 address, then the IPv6 ones in order, the unspecified skipped, four in all.
+  REQUIRE(named.size() == web_host::self_signed::max_addresses);
+  CHECK_EQ(named[0].size(), 4u);
+  const std::array<std::size_t, 3> want = {0, 2, 3};
+  for (std::size_t i = 0; i < want.size(); ++i) {
+    REQUIRE(named[i + 1].size() == 16u);
+    CHECK(std::memcmp(named[i + 1].data(), v6[want[i]].bytes.data(), 16) == 0);
+  }
+}
+
+TEST_CASE("hello-web https twin: a client pinning another key refuses the server") {
+  twin t;
+  t.tls_side->auth.pin = "sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
   const auto refused = t.request_secure("/");
   CHECK(!refused.handshake);
   CHECK_EQ(refused.code, 0);
+  CHECK_EQ(t.tls_side->auth.refused, 1u);
+  REQUIRE(t.sim.run_until([&] { return t.env.https->handshake_failures == 1; }, seconds(15)));
+  CHECK_EQ(t.env.server->requests, 0u);
+}
+
+TEST_CASE("hello-web https twin: a client offering only a protocol the host lacks is refused") {
+  twin t;
+  t.tls_side->cfg.alpn = alpn_h3; // RFC 7301 3.2: no_application_protocol
+  const auto refused = t.request_secure("/");
+  CHECK(!refused.handshake);
   REQUIRE(t.sim.run_until([&] { return t.env.https->handshake_failures == 1; }, seconds(15)));
   CHECK_EQ(t.env.server->requests, 0u);
 }
@@ -268,12 +452,16 @@ TEST_CASE("hello-web https twin: on a lossy, duplicating, reordering link HTTPS 
     const auto secure = t.request_secure("/items/0");
     CHECK_EQ(secure.code, 200);
     CHECK_EQ(secure.body, "boot"sv);
+    const auto h2 = t.request_h2({"/items/1", "/"});
+    REQUIRE(h2.size() == 2);
+    CHECK_EQ(h2[0].code, 200);
+    CHECK_EQ(h2[0].body, "serve"sv);
     CHECK_EQ(t.request("/").code, 200);
   }
 }
 
-// The check the host makes when an application asks for web::mdns and web::https: the
-// leaf's subjectAltName must cover <label>.local.
+// The check the host makes when an application asks for web::mdns and web::https with
+// credentials: the leaf's subjectAltName must cover <label>.local.
 TEST_CASE("hello-web https twin: the test leaf covers vtr.local and no other mDNS name") {
   const std::span<const std::byte> chain[] = {
       std::as_bytes(std::span(web_app::credentials::leaf)),

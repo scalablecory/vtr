@@ -230,4 +230,12 @@ prepare_response_into(std::uint16_t status, std::span<const field> fields,
                        prepared_for::response};
 }
 
+// Whether `set` can be a server's always_fields (http::server_config, http2::server_config):
+// empty, or a response field set with no status line and neither Server nor Content-Type,
+// which belong to each response.
+constexpr bool always_fields_ok(const prepared_view& set) noexcept {
+  return set.empty() || (set.use == prepared_for::response && set.status == 0 &&
+                         (set.flags & (has_server | has_content_type)) == 0);
+}
+
 } // namespace vtr::http

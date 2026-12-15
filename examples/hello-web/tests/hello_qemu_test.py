@@ -14,9 +14,12 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    and at most one step (the clock started at the firmware's RTC);
 3. chronyd and dnsmasq stopped: GET /now is still the time (the clock's holdover).
 
-With --https CA (hello_web_https_qemu: the image that asks for HTTPS), step 1 also GETs /,
-/items/1 and /items/9 over HTTPS on 443 (TLS 1.3, the chain verified to the root in CA for
-vtr.local), the same answers from the same table, and step 2 /now over HTTPS too.
+With --https (hello_web_https_qemu: the image that asks for HTTPS without credentials, and
+for HTTP/2), step 1 first checks the certificate the image made (self_signed_check.py): the
+one whose fingerprint the console printed last, naming the leased address; GETs /,
+/items/1 and /items/9 through curl pinning the printed key, over HTTP/1.1 and over HTTP/2;
+and /cert. Then it GETs the same over HTTPS on 443 (TLS 1.3, verified against that
+certificate alone), the same answers from the same table, and step 2 /now over HTTPS too.
 
 With --mdns NAME (hello_web_mdns_qemu: the image that asks for mDNS), step 1 waits for the
 mDNS ready line instead ("ready: NAME.local serving HTTP at ..."), and finds the address by
@@ -43,7 +46,7 @@ pixel for pixel, its status line read back and matched to STATUS_LINE (the clock
 under a second shown, not "ntp not synchronized"). --save-screen PNG
 (or $VTR_SAVE_SCREEN_DIR) keeps the screendump, and a copy zoomed twice beside it.
 
-usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https CA] [--mdns NAME] [--ipv6]
+usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https] [--mdns NAME] [--ipv6]
                           [--error-page] [--display DEVICE] [--save-screen PNG]
 """
 import http.client
@@ -51,7 +54,6 @@ import os
 import re
 import shutil
 import socket
-import ssl
 import subprocess
 import sys
 import tempfile
@@ -65,6 +67,7 @@ sys.path.insert(0, HERE)
 import netns  # noqa: E402
 import ntp_peer  # noqa: E402
 import qemu_run  # noqa: E402
+import self_signed_check  # noqa: E402
 
 HOST_ADDR = '192.168.100.1'
 HOST_ADDR6 = 'fd00:76:74::1'  # a unique local prefix (RFC 4193) for the lab's /64
@@ -129,9 +132,9 @@ def _get(addr, path, tls):
         c = http.client.HTTPSConnection(addr, 443, timeout=20, context=tls)
     try:
         if tls is not None:
-            # The certificate is for vtr.local: connect to the address, verify that name.
+            # The self-signed certificate names the leased address: verified as that.
             raw = socket.create_connection((addr, 443), timeout=20)
-            c.sock = tls.wrap_socket(raw, server_hostname='vtr.local')
+            c.sock = tls.wrap_socket(raw, server_hostname=addr)
         c.request('GET', path, headers={'Host': 'vtr.local'})
         r = c.getresponse()
         return r.status, r.read().decode('utf-8', 'replace'), r
@@ -347,13 +350,40 @@ def check_screen(out, tmp, image, display, save, wanted):
     return None
 
 
+def check_self_signed(addr, out, tmp, checks):
+    """The certificate the image made (self_signed_check.py): the one whose fingerprint the
+    console printed last (reissued for the lease), naming ADDR, and CHECKS through curl over
+    HTTP/1.1 and HTTP/2 pinning the printed key, and /cert. The ssl context trusting it, or
+    a RuntimeError."""
+    deadline = time.monotonic() + 10
+    while True:
+        seen = self_signed_check.identity(output(out))
+        trusted = None
+        if seen:
+            trusted = self_signed_check.trust(addr, 443, seen[0], tmp)
+            if not isinstance(trusted, str):
+                break
+        if time.monotonic() > deadline:
+            raise RuntimeError(trusted or 'no certificate lines on the console')
+        time.sleep(0.5)  # the reissue for the lease may not have been printed yet
+    fingerprint, pin = seen
+    pem, tls = trusted
+    print('hello_qemu: the served certificate is the one printed, %s' % fingerprint)
+    problem = self_signed_check.check_curl(addr, 443, checks, pem, pin,
+                                           lambda s: print('hello_qemu: ' + s))
+    if problem is None:
+        problem = self_signed_check.check_cert_route(fingerprint, pin,
+                                                     lambda path: get(addr, path, tls))
+    if problem:
+        raise RuntimeError(problem)
+    return tls
+
+
 def main():
     image = sys.argv[1]
     arch = sys.argv[sys.argv.index('--arch') + 1] if '--arch' in sys.argv else 'x86_64'
     tls = None
-    if '--https' in sys.argv:
-        tls = ssl.create_default_context(cafile=sys.argv[sys.argv.index('--https') + 1])
-        tls.minimum_version = ssl.TLSVersion.TLSv1_3
+    secure = '--https' in sys.argv
     mdns = sys.argv[sys.argv.index('--mdns') + 1] if '--mdns' in sys.argv else None
     display = sys.argv[sys.argv.index('--display') + 1] if '--display' in sys.argv else None
     save = sys.argv[sys.argv.index('--save-screen') + 1] if '--save-screen' in sys.argv else None
@@ -414,6 +444,8 @@ def main():
               (addr, boot_ms, time.monotonic() - started))
         checks = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, 'serve'),
                   ('/items/9', 404, None)]
+        if secure:
+            tls = check_self_signed(addr, out, tmp, checks)
         schemes = [None] if tls is None else [None, tls]
         for scheme in schemes:
             name = 'https' if scheme else 'http'

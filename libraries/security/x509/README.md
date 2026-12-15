@@ -4,10 +4,13 @@ Status: experimental (0.1.0). Not reviewed for production use. Decisions 0045 an
 
 X.509 certificates and certification path validation for the project's TLS 1.3 stack:
 a strict DER reader, the RFC 5280 certificate profile, chain building to a caller's
-trust anchors, and server identity checks (RFC 9525). Portable, freestanding, no
-allocation, no exceptions; parsing is zero-copy over the caller's DER bytes. Signatures
-are checked through a verifier the caller supplies, so x509 names no crypto algorithm
-and links none (decision 0045's pay-for-use).
+trust anchors, server identity checks (RFC 9525), and a DER writer that issues one kind
+of certificate: the self-signed TLS server leaf a host makes at boot (decision 0108
+items 18 and 19). Portable, freestanding, no allocation; parsing is zero-copy over the
+caller's DER bytes and reports errors as values, the writer throws (decision 0096; see
+Errors). Signatures are checked through a verifier the caller supplies and made by a
+signer the caller supplies, so x509 names no crypto algorithm and links none (decision
+0045's pay-for-use).
 
 ## API
 
@@ -22,13 +25,22 @@ Each header opens with its contract; `## Files` says which holds what. The entry
 - `vtr/x509/error.hpp`: one `error` enum for DER, profile and path errors, and
   `to_alert`, its TLS alert.
 - `vtr/x509/der.hpp`: the strict DER reader underneath, usable alone.
+- `vtr/x509/issue.hpp`: `issue(leaf_profile, spki, sign, out)`, the self-signed server
+  leaf (its profile is the header comment: v3, ecdsa-with-SHA256, CN as a UTF8String,
+  validity to 99991231235959Z, critical basicConstraints cA false and keyUsage
+  digitalSignature, extKeyUsage serverAuth, the caller's subjectKeyIdentifier, a
+  subjectAltName of the dNSName and the addresses); `p256_spki`, a P-256 key's
+  SubjectPublicKeyInfo; `leaf_bound`, the buffer a profile needs. A host computes the
+  key identifier (RFC 7093 method 1) and signs: x509 hashes nothing.
+- `vtr/x509/der_writer.hpp`: `der::writer`, DER elements into a caller's buffer, lengths
+  backpatched in place.
 
 Example: `examples/validate.cpp` (an anchor parsed, a chain validated for two host names;
 its verifier accepts everything, so it shows the path logic only). The verifier on
 `vtr::crypto` is the separate library `x509-crypto` (`x509_crypto::verifier`), so x509
 links no crypto; its example validates the same chain with real signatures.
 
-Untrusted input: certificates from a peer's Certificate message (DER), fuzzed by `x509_parse_fuzz` (DER reader and parser) and `x509_path_fuzz` (chains and trust stores through path validation)
+Untrusted input: certificates from a peer's Certificate message (DER), fuzzed by `x509_parse_fuzz` (DER reader and parser) and `x509_path_fuzz` (chains and trust stores through path validation); `x509_write_fuzz` writes fuzzed profiles with `issue` and parses them back, every field equal
 Footprint gate: `x509_footprint`
 
 ## Files
@@ -43,9 +55,13 @@ Footprint gate: `x509_footprint`
   identity checks against subjectAltName.
 - `include/vtr/x509/error.hpp`: `error` for the reader, the profile and validation, with
   `to_alert` and `to_string`.
+- `include/vtr/x509/der_writer.hpp`: `der::writer`, `length_size` and `element_size`.
+- `include/vtr/x509/issue.hpp`: `leaf_profile`, `issue`, `p256_spki`, `leaf_bound`.
 - `include/vtr/x509/detail/oids.hpp`: the profile's object identifiers as DER content
   octets.
 - `src/der.cpp`: integer, OID, bit string and time decoding.
+- `src/der_writer.cpp`: the writer: lengths, integers, times (civil dates from seconds).
+- `src/issue.cpp`: the leaf's TBSCertificate, its checks, and the Certificate around it.
 - `src/certificate.cpp`: certificate parsing and the profile's checks (extensions, names,
   string types).
 - `src/path.cpp`: name comparison (RFC 4518 preparation), name constraints and chain
@@ -121,6 +137,29 @@ the default 8) and searches recursively, one frame per intermediate (at most
 `max_intermediates` + 1 deep). The verifier is called through a function pointer
 (one indirect call per signature); x509 does not copy or keep it.
 
+`issue` writes into the caller's `out` (size it with `leaf_bound`: 447 octets for
+`vtr.local` as its common name and dNSName, with two addresses) and returns a prefix of it; it keeps no
+view of the profile. It calls `sign` once, with the TBSCertificate (a view into `out`),
+then moves the TBSCertificate right in place to put the Certificate's header in front:
+no second buffer.
+
+### Errors
+
+The reader, the parser and path validation return `x509::error` values (a peer sends
+them; E9 of decision 0096's conversion has not reached x509). The writer and `issue`
+throw (decision 0096), each a failure of the caller's own input:
+
+- `der::writer`: `vtr::out_of_space` (`errc::no_space`) for a write past the buffer, or
+  a content over 2^32 - 1 octets; `vtr::invalid_argument` (`errc::invalid_argument`)
+  from `time` for a time before year 0 or after 9999. After a throw the writer holds
+  what it wrote before the failed call (basic guarantee); it is meant to be dropped.
+- `issue`: `vtr::invalid_argument` (`errc::invalid_argument`) for a profile it cannot
+  write (a common name empty, over 64 octets or not printable ASCII; a dNSName that is
+  not a host name; an address of other than 4 or 16 octets; a serial that is zero once
+  its top bit is cleared), checked before anything is written; `vtr::out_of_space`
+  (`errc::no_space`) when `out` is too small; and what `sign` throws. After a throw
+  `out` holds nothing usable. No conversion boundaries: nothing in x509 catches.
+
 ## Limits and frames
 
 - `parse_limits`: `max_extensions` (24), `max_general_names` (256 subjectAltName
@@ -185,9 +224,17 @@ the subject common name as a host name; BER, high tag numbers, version 2 certifi
   covered by a test of ours or out of scope by decision; the RFC 5280 matrix is
   `research/protocols/compliance/rfc5280.md`.
 - `x509_parse_fuzz`, `x509_path_fuzz`, seeded with real certificates and chains.
+- `x509_der_writer_test`: every element type, the length forms at each boundary (127,
+  128, 255, 256, 65535, 65536), UTCTime and GeneralizedTime around 1950, 2050 and
+  9999, and `out_of_space` at each kind of write, each read back by the reader.
+- `x509_issue_test`: an issued leaf parsed field by field, signed with vtr::crypto's
+  P-256 key and verified (cross-checked with OpenSSL), its host-name and address matches,
+  every refusal, every short buffer, and `leaf_bound` against the largest profiles.
+- `x509_write_fuzz`: fuzzed profiles written and parsed back (round trip).
 
-Per-test evidence is in `tests/README.md`, with the mutations run so far (not in the
-tree as `tests/mutations.json` specs).
+Per-test evidence is in `tests/README.md`, with the mutations run so far. The writer's
+and `issue`'s mutations are kept in `tests/mutations.json` (rerun with `tools/mutate.py
+--spec`).
 
 ## Benchmarks
 

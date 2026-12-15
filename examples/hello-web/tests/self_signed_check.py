@@ -1,0 +1,100 @@
+"""What hello_web_https's tests check of the certificate the host made at start
+(web::https{}, decision 0108 items 18 and 19), on Linux and on QEMU:
+
+- the console's two lines (web_host::self_signed: printed by each host; change both),
+  "certificate: self-signed, sha256 fingerprint AB:CD:..." and "certificate: key pin
+  sha256//...", the last of each taken (a reissue prints them again);
+- the certificate the server sends has that fingerprint (SHA-256 of its DER);
+- it verifies as its own root for the address the client connects to (its iPAddress
+  subjectAltName), in Python's ssl and in curl;
+- curl pinning the key (--pinnedpubkey) gets the same answers over HTTP/1.1 and HTTP/2
+  (ALPN), and /cert serves both lines' values.
+"""
+import hashlib
+import os
+import re
+import socket
+import ssl
+import subprocess
+
+FINGERPRINT = re.compile(r'certificate: self-signed, sha256 fingerprint ((?:[0-9A-F]{2}:){31}[0-9A-F]{2})')
+PIN = re.compile(r'certificate: key pin (sha256//[A-Za-z0-9+/]{43}=)')
+
+
+def identity(console):
+    """(fingerprint, pin) last printed on CONSOLE, or None."""
+    prints = FINGERPRINT.findall(console)
+    pins = PIN.findall(console)
+    if not prints or not pins:
+        return None
+    return prints[-1], pins[-1]
+
+
+def served_certificate(host, port, timeout=20):
+    """The DER certificate the server at HOST:PORT sends (not verified)."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    with socket.create_connection((host, port), timeout=timeout) as raw:
+        with ctx.wrap_socket(raw) as s:
+            return s.getpeercert(binary_form=True)
+
+
+def fingerprint_of(der):
+    digest = hashlib.sha256(der).hexdigest().upper()
+    return ':'.join(digest[i:i + 2] for i in range(0, len(digest), 2))
+
+
+def trust(host, port, wanted, directory):
+    """The server's certificate written as a PEM file in DIRECTORY, and an ssl context
+    trusting it alone, once its fingerprint is WANTED: (pem_path, context), or a problem
+    string."""
+    der = served_certificate(host, port)
+    got = fingerprint_of(der)
+    if got != wanted:
+        return 'the served certificate is %s, the console says %s' % (got, wanted)
+    pem = os.path.join(directory, 'self_signed.pem')
+    with open(pem, 'w') as f:
+        f.write(ssl.DER_cert_to_PEM_cert(der))
+    ctx = ssl.create_default_context(cafile=pem)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    return pem, ctx
+
+
+def curl(host, port, path, version, cafile, pin, timeout=20):
+    """(status, body, HTTP version) of curl's GET over HTTPS with VERSION ('--http1.1' or
+    '--http2'), the certificate verified against CAFILE for HOST and its key pinned to
+    PIN; or (None, error, None)."""
+    marker = '\n--vtr-status '
+    cmd = ['curl', '-sS', version, '--tlsv1.3', '--cacert', cafile, '--pinnedpubkey', pin,
+           '--max-time', str(timeout), '-w', marker + '%{http_code} %{http_version}',
+           'https://%s:%d%s' % (host, port, path)]
+    run = subprocess.run(cmd, capture_output=True, text=True)
+    if run.returncode != 0 or marker not in run.stdout:
+        return None, (run.stderr or run.stdout).strip(), None
+    body, _, tail = run.stdout.rpartition(marker)
+    code, http_version = tail.split()
+    return int(code), body, http_version
+
+
+def check_curl(host, port, checks, cafile, pin, log):
+    """Each (path, status, body) of CHECKS through curl over HTTP/1.1 and HTTP/2, and /cert:
+    a problem string, or None."""
+    for version, wanted in (('--http1.1', '1.1'), ('--http2', '2')):
+        for path, status, body in checks:
+            got = curl(host, port, path, version, cafile, pin)
+            if got[0] != status or (body is not None and got[1] != body):
+                return 'curl %s GET %s: %r, wanted %r %r' % (version, path, got[:2], status, body)
+            if got[2] != wanted:
+                return 'curl %s GET %s: HTTP/%s, wanted HTTP/%s' % (version, path, got[2], wanted)
+            log('GET %s %d (curl %s, pinned)' % (path, status, version))
+    return None
+
+
+def check_cert_route(fingerprint, pin, get):
+    """GET /cert (GET(path) gives (status, body, ...)): a problem string, or None."""
+    got = get('/cert')
+    wanted = 'sha256 %s\npin %s\n' % (fingerprint, pin)
+    if got[0] != 200 or got[1] != wanted:
+        return 'GET /cert: %r, wanted 200 %r' % (got[:2], wanted)
+    return None

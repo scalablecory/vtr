@@ -1,0 +1,203 @@
+[
+ {
+  "file": "libraries/security/x509/include/vtr/x509/der_writer.hpp",
+  "from": "  if (length >= 0x80)",
+  "to": "  if (length >= 0x100)",
+  "test": "x509_der_writer_test",
+  "filter": "lengths take the fewest octets",
+  "why": "a length of 128 to 255 written in the short form, which reads as negative or wrong"
+ },
+ {
+  "file": "libraries/security/x509/src/der_writer.cpp",
+  "from": "  at[1] = static_cast<std::byte>(0x80 | (n - 1));",
+  "to": "  at[1] = static_cast<std::byte>(0x80 | n);",
+  "test": "x509_der_writer_test",
+  "filter": "lengths take the fewest octets",
+  "why": "the long form's count of length octets off by one"
+ },
+ {
+  "file": "libraries/security/x509/src/der_writer.cpp",
+  "from": "  (void)reserve(n - 1); // the content moves right by the extra length octets",
+  "to": "  (void)reserve(0); // the content moves right by the extra length octets",
+  "test": "x509_der_writer_test",
+  "filter": "every kind of write past the buffer",
+  "why": "close moves the content past the buffer's end without checking for room"
+ },
+ {
+  "file": "libraries/security/x509/src/der_writer.cpp",
+  "from": "  std::memmove(start + (n - 1), start, content);",
+  "to": "  std::memmove(start + (n - 1), start, 0);",
+  "test": "x509_der_writer_test",
+  "filter": "close backpatches the fewest length octets",
+  "why": "a long-form close leaves the content under its length octets"
+ },
+ {
+  "file": "libraries/security/x509/src/der_writer.cpp",
+  "from": "  while (!big_endian.empty() && big_endian[0] == std::byte{0})",
+  "to": "  while (!big_endian.empty() && big_endian[0] == std::byte{0} && false)",
+  "test": "x509_der_writer_test",
+  "filter": "integers are minimal",
+  "why": "leading zero octets kept: a non-minimal INTEGER the reader refuses"
+ },
+ {
+  "file": "libraries/security/x509/src/der_writer.cpp",
+  "from": "  const bool pad = (static_cast<std::uint8_t>(big_endian[0]) & 0x80) != 0;",
+  "to": "  const bool pad = (static_cast<std::uint8_t>(big_endian[0]) & 0) != 0;",
+  "test": "x509_der_writer_test",
+  "filter": "integers are minimal",
+  "why": "no zero octet before a set top bit: the value reads as negative"
+ },
+ {
+  "file": "libraries/security/x509/src/der_writer.cpp",
+  "from": "  const bool utc = c.year >= 1950 && c.year <= 2049;",
+  "to": "  const bool utc = c.year >= 1950 && c.year <= 2050;",
+  "test": "x509_der_writer_test",
+  "filter": "UTCTime from 1950 to 2049",
+  "why": "2050 as UTCTime, which reads back as 1950 (RFC 5280 4.1.2.5)"
+ },
+ {
+  "file": "libraries/security/x509/src/der_writer.cpp",
+  "from": "  if (t < first || t > last)",
+  "to": "  if (t < first || (t > last && false))",
+  "test": "x509_der_writer_test",
+  "filter": "a time outside years 0 to 9999",
+  "why": "a year past 9999 written with five digits"
+ },
+ {
+  "file": "libraries/security/x509/src/der_writer.cpp",
+  "from": "  if (n > out_.size() - pos_)",
+  "to": "  if (n > out_.size() - pos_ + 1)",
+  "test": "x509_der_writer_test",
+  "filter": "every kind of write past the buffer",
+  "why": "a write one octet past the buffer is not refused"
+ },
+ {
+  "file": "libraries/security/x509/src/der_writer.cpp",
+  "from": "  *reserve(1) = std::byte{unused_bits};",
+  "to": "  (void)unused_bits;\n  *reserve(1) = std::byte{0};",
+  "test": "x509_der_writer_test",
+  "filter": "bit strings",
+  "why": "the unused-bits count dropped from a BIT STRING (keyUsage needs 7)"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "  serial[0] &= std::byte{0x7f}; // positive (RFC 5280 4.1.2.2)",
+  "to": "  serial[0] &= std::byte{0xff}; // positive (RFC 5280 4.1.2.2)",
+  "test": "x509_issue_test",
+  "filter": "the serial's top bit is cleared",
+  "why": "a 17-octet serial with a zero pad, not the 16 the profile gives"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "  good = good && any != 0;",
+  "to": "  good = good && (any != 0 || true);",
+  "test": "x509_issue_test",
+  "filter": "a serial zero below it is refused",
+  "why": "a zero serial written, which RFC 5280 4.1.2.2 forbids and parse refuses"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "p.common_name.size() <= max_common_name",
+  "to": "p.common_name.size() <= max_common_name + 1",
+  "test": "x509_issue_test",
+  "filter": "a profile it cannot write",
+  "why": "a common name over ub-common-name (64) written"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "    if (c < 0x20 || c > 0x7e)",
+  "to": "    if (c < 0x20 || (c > 0x7e && false))",
+  "test": "x509_issue_test",
+  "filter": "a profile it cannot write",
+  "why": "DEL accepted in the common name"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "valid_dns_name(p.dns_name, false)",
+  "to": "valid_dns_name(p.dns_name, true)",
+  "test": "x509_issue_test",
+  "filter": "a profile it cannot write",
+  "why": "a wildcard dNSName written into a host's own certificate"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "(address.size() == 4 || address.size() == 16)",
+  "to": "(address.size() == 4 || address.size() == 16 || true)",
+  "test": "x509_issue_test",
+  "filter": "a profile it cannot write",
+  "why": "an iPAddress of 5 octets written, which parse refuses"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "begin(w, detail::oid::basic_constraints, true)",
+  "to": "begin(w, detail::oid::basic_constraints, false)",
+  "test": "x509_issue_test",
+  "filter": "parses with every field",
+  "why": "basicConstraints not critical (decision 0108 item 18)"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "begin(w, detail::oid::key_usage, true)",
+  "to": "begin(w, detail::oid::key_usage, false)",
+  "test": "x509_issue_test",
+  "filter": "parses with every field",
+  "why": "keyUsage not critical (decision 0108 item 18; parse keeps no flag, so the test finds the encoding)"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "  if (!p.dns_name.empty() || !p.ip_addresses.empty()) {",
+  "to": "  if (true) {",
+  "test": "x509_issue_test",
+  "filter": "without a name or an address",
+  "why": "an empty subjectAltName written, which RFC 5280 4.2.1.6 forbids"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "  std::memmove(out.data() + 2, out.data(), tbs_size);",
+  "to": "  std::memmove(out.data() + 2, out.data(), 0);",
+  "test": "x509_issue_test",
+  "filter": "parses with every field",
+  "why": "the TBS not moved behind the Certificate's header"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "out.size() - tbs_size < 2",
+  "to": "out.size() - tbs_size < 1",
+  "test": "x509_issue_test",
+  "filter": "every buffer shorter",
+  "why": "defensive: with room for the TBS and one octet, the move overruns `out` by one octet, but advance() then throws the same out_of_space; only ASan sees the overrun",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "  w.oid(detail::oid::server_auth);",
+  "to": "  w.oid(detail::oid::client_auth);",
+  "test": "x509_issue_test",
+  "filter": "parses with every field",
+  "why": "extKeyUsage clientAuth instead of serverAuth"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00",
+  "to": "0xce, 0x3d, 0x03, 0x01, 0x08, 0x03, 0x42, 0x00",
+  "test": "x509_issue_test",
+  "filter": "parses with every field",
+  "why": "the SPKI names another curve than prime256v1"
+ },
+ {
+  "file": "libraries/security/x509/include/vtr/x509/issue.hpp",
+  "from": "86400 + 86399",
+  "to": "86400 + 86398",
+  "test": "x509_issue_test",
+  "filter": "parses with every field",
+  "why": "notAfter one second short of 99991231235959Z (decision 0108 item 18)"
+ },
+ {
+  "file": "libraries/security/x509/include/vtr/x509/issue.hpp",
+  "from": "  names += ip_count * element_size(16);",
+  "to": "  names += ip_count * element_size(4);",
+  "test": "x509_issue_test",
+  "filter": "leaf_bound covers the largest profile",
+  "why": "leaf_bound under the size of a leaf with IPv6 addresses"
+ }
+]

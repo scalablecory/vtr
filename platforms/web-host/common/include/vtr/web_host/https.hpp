@@ -18,8 +18,12 @@
 // plaintext held while the transport is busy, the handshake's reassembly storage, the
 // tls::server and the stream state), from a fixed set of max_https_connections in the
 // server; no heap. The handshake runs under a deadline, then http's connection over the TLS
-// stream; the slot is freed once the stream's last send has completed (quiesce()). No ALPN
-// is offered: every connection is HTTP/1.1.
+// stream; the slot is freed once the stream's last send has completed (quiesce()). Without
+// web::h2 no ALPN is offered and every connection is HTTP/1.1; with it (`Versions`,
+// <vtr/web_host/https_h2.hpp>) the server offers "h2" then "http/1.1" (RFC 7301), serves a
+// connection that chose "h2" with http2's server and any other (no ALPN from the client
+// included) with http's; a client offering neither gets no_application_protocol (RFC 7301
+// 3.2, the TLS server's).
 #pragma once
 
 #include <algorithm>
@@ -30,6 +34,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/crypto/ecdsa.hpp>
@@ -49,9 +54,9 @@
 namespace vtr::web {
 
 // The server's certificate chain (DER, leaf first, then its intermediates) and the leaf's
-// P-256 private key, a 32-byte big-endian scalar. No default constructor: a request for
-// HTTPS without credentials does not compile. Both views must outlive the server (an
-// image's constants, or what a host loaded).
+// P-256 private key, a 32-byte big-endian scalar. No default constructor: credentials are
+// given whole. Both views must outlive the server (an image's constants, or what a host
+// loaded).
 struct tls_credentials {
   tls_credentials(tls::certificate_chain certificates,
                   std::span<const std::byte, 32> private_key) noexcept
@@ -62,18 +67,64 @@ struct tls_credentials {
 
 // An application's request for HTTPS, a host option (options.hpp):
 // `web::run<Api>(web::https{...}, state...)` serves the table on the host's HTTP port and on
-// `port` (decision 0103).
+// `port` (decision 0103). Without credentials (`web::https{}`) the host makes a key from its
+// entropy and a self-signed certificate naming itself at start (decision 0108 items 18 and
+// 19; <vtr/web_host/self_signed.hpp>), and prints its fingerprint and key pin.
 struct https {
-  tls_credentials credentials; // no default
-  std::uint16_t port = 443;    // the Linux host's --https-port replaces it
+  std::optional<tls_credentials> credentials{}; // none: self-signed at start
+  std::uint16_t port = 443;                     // the Linux host's --https-port replaces it
   // Its listener, and connection slots for the two accept backlogs (listener_reserve each)
   // and for connections a flood opens past the budget while they are refused and closing.
   static constexpr web_host::option_needs needs{.connections = 16, .listeners = 1};
 };
 
+struct h2; // <vtr/web/h2.hpp>: HTTP/2 over TLS beside HTTP/1.1
+
 } // namespace vtr::web
 
 namespace vtr::web_host {
+class self_signed; // <vtr/web_host/self_signed.hpp>
+} // namespace vtr::web_host
+
+namespace vtr::web {
+
+// A state object an application passes to `run` beside `web::https{}` so its handlers can
+// show the host's self-signed identity (a `/cert` route): the certificate's SHA-256
+// fingerprint and the key's pin. The host connects it at start (web_host::connect_identity);
+// both are empty with given credentials, and the fingerprint follows each reissue.
+struct tls_identity {
+  [[nodiscard]] std::string_view fingerprint() const noexcept;
+  [[nodiscard]] std::string_view pin() const noexcept;
+  const web_host::self_signed* source = nullptr; // set by the host, which outlives it
+};
+
+} // namespace vtr::web
+
+namespace vtr::web_host {
+
+// Points the application's web::tls_identity state, if it passed one, at `identity` (null
+// with given credentials). `App` is web_host::application or a host's application over one
+// (with its `state<T>()`); another (examples/web-app's) has none to point.
+template <class App>
+void connect_identity(App& app, const self_signed* identity) noexcept {
+  if constexpr (requires { app.template state<web::tls_identity>(); }) {
+    if (web::tls_identity* state = app.template state<web::tls_identity>())
+      state->source = identity;
+  } else {
+    (void)app;
+    (void)identity;
+  }
+}
+
+// The HTTP versions an https_server serves over TLS: HTTP/1.1 alone (no ALPN offered), or
+// with web::h2 the specialization <vtr/web_host/https_h2.hpp> gives (ALPN "h2" and
+// "http/1.1"). Its `serve` is called for a connection whose ALPN is "h2".
+struct h1_only {};
+// Picks the versions type for an option set: h1_only unless web::h2 was asked for.
+template <bool H2>
+struct tls_versions {
+  using type = h1_only;
+};
 
 using tls_provider = tls::default_provider;
 using tls_signer = crypto::ecdsa_p256_sha256::signer;
@@ -219,10 +270,11 @@ tls_signer signer_or_panic(const web::tls_credentials& credentials) noexcept;
 // Serves a handler on a plain and a TLS listener (the header comment). `Frames` is the
 // frame source its connections' coroutines take (the composition's, or the platform
 // default); each handshake's end is reported to `Reports` (reports.hpp: a host's event log,
-// or nothing). Built once and never moved: the TLS memory is inside it, so a host makes it
-// static (an image's .bss) or owns it.
+// or nothing); `Versions` is the HTTP versions over TLS (tls_versions). Built once and never
+// moved: the TLS memory is inside it, so a host makes it static (an image's .bss) or owns
+// it.
 template <io::stream_listener Listener, class Frames = alloc::default_pool,
-          class Reports = no_reports>
+          class Reports = no_reports, class Versions = h1_only>
 class https_server {
 public:
   using stream_type = typename Listener::stream_type;
@@ -259,6 +311,8 @@ public:
                         buffer_pool& cp, buffer_pool& rp, Handler& handler,
                         const http::server_config& cfg, http::server_stats& st,
                         io::cancel_token stop, Frames& frames) {
+    if constexpr (!std::is_same_v<Versions, h1_only>)
+      versions_.configure(cfg);
     co_await when_all(accept_plain(plain, timers, sp, cp, rp, handler, cfg, st, stop, frames),
                       accept_tls(secure, timers, sp, cp, rp, handler, cfg, st, stop, frames));
   }
@@ -276,7 +330,11 @@ public:
                                     {"tls_refused", budget_.refused[1]},
                                     telemetry::gauge("slots_in_use", slots_in_use())};
     emit("https", std::span<const telemetry::counter>(c));
+    if constexpr (!std::is_same_v<Versions, h1_only>)
+      versions_.report(emit);
   }
+  // The versions served over TLS beside HTTP/1.1 (their counters).
+  [[nodiscard]] const Versions& versions() const noexcept { return versions_; }
 
 private:
   slot_type* take_slot() noexcept {
@@ -319,6 +377,7 @@ private:
   https_stats stats_{};
   [[no_unique_address]] Reports reports_{}; // set by report_to
   std::array<slot_type, max_https_connections> slots_{};
+  [[no_unique_address]] Versions versions_{}; // their configs, buffers and counters
 };
 
 } // namespace vtr::web_host
