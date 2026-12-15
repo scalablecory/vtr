@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `resolver.hpp` keeps the declarations and their contracts; the bodies of
+  `parse_response` and of `resolver`'s and `named_endpoint`'s member functions moved,
+  unchanged, into `detail/resolver_impl.hpp`, which it includes. No change in behaviour or
+  API.
 - `dns::connector` (`vtr/dns/connect.hpp`): a connection by name over a resolver and a
   stream source, each attempt bounded, its failures (`connect_status`) values.
 - `dns::parse_resolv_conf` (`vtr/dns/resolv_conf.hpp`): the IPv4 name servers of a

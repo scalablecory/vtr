@@ -87,7 +87,10 @@ Full NTP (decision 0056):
 - `include/vtr/ntp/discipline.hpp`: `clock_discipline`, the Kalman-filter clock
   discipline that turns the combined offset into a step or a frequency correction.
 - `include/vtr/ntp/engine.hpp`: `engine`, the sans-I/O protocol core: associations with
-  their polls, reach registers and filters, and the system process over them.
+  their polls, reach registers and filters, and the system process over them, declared
+  with their contracts.
+- `include/vtr/ntp/detail/engine_impl.hpp`: the bodies of `engine`'s member functions but
+  `clock_select` (part of `engine.hpp`).
 - `include/vtr/ntp/detail/engine_select.hpp`: `engine::clock_select`, the selection after
   a sample, each source's bias, the sample's variance and a step's effect on the
   associations (part of `engine.hpp`).
