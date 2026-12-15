@@ -339,7 +339,7 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                 unchanged); hello_web's capture +93 bytes on linux-clang, +143 on
                 linux-gcc (`footprint.py diff --symbols`, both with TTL-2's function).
             - [ ] The eight-thread case has not run under linux-tsan.
-          - [x] TTL-2: the abort when no C++ runtime defines `__cxa_throw` is untested:
+          - [x] TTL-2: the abort when no C++ runtime defines `__cxa_throw` had no test:
                 a death test in a child process. Landed: `definition_or_abort`, the
                 lookup and its abort, tested in a forked child.
         - [x] On linux-clang `hello_web_linux` and `hello_web_twin` failed: the page's
