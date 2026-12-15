@@ -138,7 +138,7 @@ two places names the second as a pointer.
 | Three implementations per abstraction | advice | |
 | A second implementation revises the concept's header and contract suite | advice | |
 | No compatibility layer before 1.0 without a named outside consumer | advice | phase 13h's B12 and D13 report and remove today's |
-| Decisions recorded; status only in the record and index | advice; `Governs:` lines enforced | `tools/decisions.py check` (`ci.sh compliance`) |
+| Decisions recorded; status only in the record and index | advice; `Governs:` lines enforced | `tools/decisions.py check` (`ci.sh deps`) |
 | File and function size | ratcheted | `check.py lint` (`size`: `tools/size/size_check.py`, `exceptions.json`); `ci.sh deps` over the tree |
 | What "implemented" means, items 1 to 5, 7 to 9 (8: code and documents describe what is; 9: the work deletes what it made obsolete) | advice | `adversarial-review` |
 | Item 4: a claim names a test that exists | enforced for matrices | `compliance.py check` |
@@ -167,7 +167,7 @@ two places names the second as a pointer.
 | `adversarial-review` close-out questions (five) | advice | the report must answer each |
 | `debug-network` | advice (a procedure and known traps) | the freestanding-runtime trap is also in `rules/toolchain.md` |
 | `merge-worker`: the loop (slots, refilling, telling running workers), the brief (busy list, per-worker anchor lines, reserved decision numbers), merge, resume for the self-review, file its lessons, then remove the worktree | advice | |
-| `merge-worker`: checks after a merge | enforced when run | `tools/decisions.py check`, `ci.sh deps` (reconfigure first while it cannot detect a stale manifest), `ci.sh compliance`, `ci.sh outer` |
+| `merge-worker`: checks after a merge | enforced when run | `ci.sh deps` (with `tools/decisions.py check`; reconfigure first while it cannot detect a stale manifest), `ci.sh compliance`, `ci.sh outer` |
 | `upkeep`: the scans, pure-move fixes, a trend row per pass in `plan/upkeep.md` | advice (a procedure); each scan enforced when run | `size_check.py`, `ci.sh deps`, `decisions.py`, `compliance.py`, `adhoc.py`, `ci.sh status outer`; the scans of phase 13h's wave 3 and E1 join when they land |
 | `add-board` | advice (a procedure); its tests enforced | the footprint gate, QEMU and netns tests, the twin in ctest |
 | `session-review` | advice (a procedure) | `tools/sessions/stats.py`, `digest.py` |
@@ -233,5 +233,5 @@ two places names the second as a pointer.
 | Update READMEs, CHANGELOGs and indexes | enforced for fields | `check_release.py` |
 | Decision records are `proposed`; the number the brief reserves, else `ls` at commit | advice | |
 | A comment-only change: format and a header compile (a `//` edit in a `.cpp`: format only); a documents-only item builds nothing, greps the text it replaces and every path it cites, and reports those in place of tests and mutations | advice | |
-| Merge main; rerun what it touches; `ci.sh deps` (reconfigure on false errors); `decisions.py check` when a record or a citation changed; `ci.sh compliance` when a matrix, a cited file or a cited decision changed | enforced when run | |
+| Merge main; rerun what it touches; `ci.sh deps` (reconfigure on false errors; it runs `decisions.py check`); `ci.sh compliance` when a matrix or a cited file changed | enforced when run | |
 | The report: items, tests, mutations, gates, code copied, index files edited, decisions added, upkeep items done; the self-review after the merge | advice | |

@@ -1,0 +1,135 @@
+# log
+
+Status: experimental (0.1.0). Decision 0108 (items 20 to 23).
+
+Names: target `vtr::log`, include `<vtr/log/...>`, namespace `vtr::log`.
+
+An event log for code with no OS and no heap: a call site puts a fixed-size record (its
+instant, level, category, message template and typed field values) in its core's ring
+and returns; a drain task writes the records to the sinks, which do the formatting. It
+is standalone and freestanding (it needs `core`, `time`, `coro` and `async-io`, not the
+executor). It is not a printf: a structured sink gets each field's name, type and value.
+
+- Records: a monotonic instant, five levels, a category (`dhcp`, `dns`, `ntp`, `http`,
+  `tls`, `mdns`, `net`, `app`, `log`, or the application's own), a message template
+  checked at compile time (`"lease {addr} for {lease_s}s"`: one argument per
+  placeholder), up to six fields (signed, unsigned, real, bool, duration, IPv4, IPv6,
+  text) and 64 bytes for the texts they copy, truncated at a UTF-8 boundary and flagged.
+- Logging never blocks, never fails and never throws: a full ring drops the record,
+  counts it, and the drain writes "dropped N records on core C" where the gap is.
+- Compile-time filtering: a level below `min_level`, a category `enabled<C>` refuses, or
+  a logger with no sink costs no code at the call site (a footprint gate proves it).
+- Static fan-out: `log::sinks<A, B, ...>` writes each record to every sink in order.
+- Sinks: writing sinks (`write(const record&) noexcept`) and sending sinks (`send`
+  returning `task<void>`, for the remote exporters to come); the console sink, the
+  recording sink; the display's lives in `text-grid`.
+- The console sink: one line per record, uptime or UTC time, ANSI colours on request,
+  field texts escaped so a peer cannot drive the terminal.
+- Multicore: one SPSC ring per core, merged by the drain by instant, ties by core.
+
+API: `vtr/log/logger.hpp` (`logger`, `config`, `valid`, `logger_stats`),
+`vtr/log/record.hpp` (`record`, `level`, `category`, `cat::`), `vtr/log/sink.hpp`
+(`sink`, `writing_sink`, `sending_sink`, `sinks`), `vtr/log/drain.hpp` (`drain`),
+`vtr/log/console.hpp` (`console_sink`), `vtr/log/recording.hpp` (`recording_sink`),
+`vtr/log/text.hpp` (`write_message`, `format_message`).
+
+```cpp
+using console = log::console_sink<x86_64::serial_console>;
+log::logger<log::config, log::sinks<console>> lg(time::clock_ref(clock),
+    log::sinks<console>(console({}, {.colors = true, .uptime_origin = clock.now()})));
+ex.spawn(log::drain(lg, ex, stop.token()), "log");
+lg.info<log::cat::dhcp, "lease {addr} for {lease_s}s">(lease.address, lease.seconds);
+lg.warning<log::cat::tls, "handshake failed: alert {alert}">(alert);
+```
+
+Example: `examples/log_example.cpp` (a console and a recording, a burst larger than the
+ring, the drop report). On Linux, stderr with colours on a terminal is
+`hal/linux/log-linux`.
+
+Untrusted input: field texts a peer controls (a request path, an SNI), escaped for a console; fuzzed by `log_text_fuzz`.
+Footprint gate: `log_footprint`.
+
+## Files
+- `include/vtr/log/log.hpp`: includes the logger, the text formatting and the console.
+- `include/vtr/log/record.hpp`: `level`, `category` and the `cat::` categories, the field
+  types, `site`, `record` (192 bytes) and `field_view`.
+- `include/vtr/log/message.hpp`: `message_text`, the template grammar and its parser,
+  `site_of`, the field types a call accepts and how each is stored.
+- `include/vtr/log/ring.hpp`: the per-core ring, single-core (plain indices) or SPSC.
+- `include/vtr/log/sink.hpp`: the sink concepts and `sinks<...>`.
+- `include/vtr/log/logger.hpp`: `config`, `valid`, `logger_stats`, `logger` and its
+  contracts; `detail/logger_impl.hpp`: the push and the drain's merge.
+- `include/vtr/log/drain.hpp`: the drain task and `drain_scheduler`.
+- `include/vtr/log/text.hpp`: the formatting of fields and messages, `buffer_out`;
+  `detail/text_impl.hpp`: the bodies (UTF-8 checks, reals, durations).
+- `include/vtr/log/console.hpp`: `console_options`, `console_sink`.
+- `include/vtr/log/recording.hpp`: `recording_sink<N>`.
+
+## Ownership, cancellation, allocation
+Nothing allocates. A logger holds its sinks (by value, or by reference when the
+`sinks<>` element is a reference), `cores` rings of `ring_records` records, and one
+record for the drop warning: about 12.5 KiB per core at the defaults. A record owns
+copies of its texts; its site is static. The ring slot a record occupies is the
+producer's until committed, the drain's until consumed; a sending sink's `send` reads
+the record until its task completes. The drain is one coroutine frame (plus each sending
+sink's own per send); on `stop` it returns at its next suspension, a waiting send gets
+the same token, and records left in the rings stay there for `drain_some`.
+
+The drain sleeps when every ring is empty. A record committed on core 0 wakes it by
+requesting cancellation of the source it sleeps on; that source is registered only for
+the wait, and unregistered however the wait ends.
+
+### Errors
+- A logging call is `noexcept` and has no outcome: a full ring is a counted drop
+  (`logger_stats::dropped`), reported in the log (decision 0096: a log failure is not the
+  caller's failure).
+- `drain_some`, `next`, `consume` and the writing sinks are `noexcept`.
+- `drain` catches a `vtr::failure` thrown by a sending sink's `send`, counts it
+  (`sink_failures`), pauses `failure_pause`, and goes on; that record is lost for that
+  sink only. Anything else a `send` throws leaves the drain task (a detached task's
+  hook, or a panic). This catch is the library's one conversion boundary.
+- A malformed template or a wrong argument count is a compile error, not a run-time one.
+
+## Limits and frames
+- `max_fields` (6) fields per record; `text_capacity` (64) bytes of text per record,
+  shared by its text fields in order; a template up to 65535 bytes, names up to 255.
+- `ring_records` (64) records per core, a power of two; `cores` up to 255.
+- `drain_batch` (8) records per drain resumption before it yields.
+- `console_chunk` (128) bytes per console write; a longer line is several writes.
+- A drop count saturates at 2^32 - 1 per gap (the total, `dropped`, is 64-bit).
+- Frames: `drain` is one frame for the logger's life; a sending sink adds `deliver_all`'s
+  frame and its own per record.
+
+## Known hazards
+- Multicore: the drain merges what is already published. A record another core publishes
+  after a later one was written is written when found, out of instant order; each core's
+  own order is always kept. Records on cores other than 0 do not wake the drain: it looks
+  every `remote_poll`.
+- Arguments of a compiled-out call are still evaluated (as any function's): pass values,
+  not computations.
+- Reals print with six significant digits computed in double: at a decimal tie the sixth
+  digit may differ by one from printf's correctly rounded `%g`.
+
+## Not supported
+- Logging from an interrupt handler: the ring has one producer per core, task context.
+  Nothing checks it; a handler that logs can corrupt the slot a task is filling.
+- More than six fields or a field type outside the list: a compile error.
+- Remote sinks (syslog, OTLP, Application Insights) and a file sink: the concept admits
+  them (`sending_sink`), none is in this library.
+- Changing the level or categories at run time: filtering is the configuration's.
+
+## Verification
+`tests/log_test.cpp` (records, field types, truncation, filtering by level, category and
+sink, ring bounds and drop reports, wraps, fan-out, a sink that logs), `tests/log_text_test.cpp`
+(reals against printf and over every exponent, durations, escaping of controls,
+malformed UTF-8, C1 and bidi controls, the grammar, console lines, colours, chunks),
+`tests/log_drain_test.cpp` (wake on a record without a timer, the batch yield, stop,
+sending sinks awaited, failure pause, drops while a send waits),
+`tests/log_cores_test.cpp` (the merge and its ties, per-core drop reports, two producer
+threads against the drain), `log_refused_0` to `_7` (malformed templates and argument
+counts do not compile), and `log_call_site_footprint` (a compiled-out call is no larger
+than an empty function, every preset). Mutations: `tests/mutations.json`.
+
+## Benchmarks
+Not yet measured on a quiet machine (`log_bench`: an enabled call drained to a null sink,
+the same call compiled out, a call and its console line).

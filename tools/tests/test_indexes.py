@@ -4,6 +4,7 @@ import contextlib
 import io
 import os
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 
@@ -185,6 +186,68 @@ class CheckAndWrite(unittest.TestCase):
                 indexes.ROOT = old
         self.assertIn('is stale', out.getvalue())
         self.assertIn('tools/indexes.py write reviews', out.getvalue())
+
+
+def git(root, *args):
+    env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t',
+               GIT_COMMITTER_EMAIL='t@t', GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_CONFIG_SYSTEM=os.devnull)
+    subprocess.run(['git'] + list(args), cwd=root, env=env, check=True, capture_output=True)
+
+
+class Diff(unittest.TestCase):
+    def test_only_changed_ids_are_printed(self):
+        report2 = '# B\n\nIndex: ids `Y-`. Subject: Other.\n\n## Y-1. one\n## Y-2. two\n'
+        with review_tree() as root:
+            git(root, 'init', '-q')
+            git(root, 'add', '-A')
+            git(root, 'commit', '-q', '-m', 'base')
+            # X-2 ticked (fixed), X-3 moved to another phase, X-1 and X-4 unchanged; a
+            # second report is new.
+            Path(root, 'plan/phase-01-a.md').write_text(
+                PLAN.replace('- [ ] Open: X-2', '- [x] Open: X-2')
+                    .replace('      - [ ] Its gap cites X-3.\n', '      - [x] Its gap.\n'))
+            Path(root, 'plan/phase-02-b.md').write_text('- [ ] X-3 moved here.\n')
+            Path(root, 'plan/reviews/2026-12-12-b.md').write_text(report2)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(indexes.diff(root, 'HEAD'), 4)
+        self.assertEqual(out.getvalue().splitlines(), [
+            'X-2: phase 1 -> fixed (2026-12-11-a.md)',
+            'X-3: phase 1 -> phase 2 (2026-12-11-a.md)',
+            '2026-12-12-b.md: 2 id(s) new since then',
+            'indexes: diff HEAD: 4 id(s) changed state'])
+
+    def test_a_report_gone_and_a_bad_revision(self):
+        before = {('r.md', 'X-1'): 'fixed', ('g.md', 'Z-1'): 'not cited'}
+        after = {('r.md', 'X-1'): 'fixed'}
+        self.assertEqual(indexes.diff_states(before, after),
+                         (['g.md: 1 id(s) no longer defined'], 1))
+        with review_tree() as root:
+            git(root, 'init', '-q')
+            with self.assertRaises(ValueError):
+                indexes.diff(root, 'HEAD')
+
+    def test_kinds(self):
+        self.assertEqual([indexes.kind(s) for s in ('fixed', 'not cited', 'phase 2', None)],
+                         ['fixed', 'not cited', 'placed', None])
+
+    def test_command_line(self):
+        with review_tree() as root:
+            git(root, 'init', '-q')
+            git(root, 'add', '-A')
+            git(root, 'commit', '-q', '-m', 'base')
+            old = indexes.ROOT
+            indexes.ROOT = root
+            out = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(indexes.main(['diff', 'HEAD']), 0)
+                    self.assertEqual(indexes.main(['diff', 'nope']), 1)
+            finally:
+                indexes.ROOT = old
+        self.assertIn('indexes: diff HEAD: 0 id(s) changed state', out.getvalue())
+        self.assertIn('indexes: diff: nope:', out.getvalue())
 
 
 class Tree(unittest.TestCase):

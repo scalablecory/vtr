@@ -87,6 +87,10 @@ stage_deps() {
   python3 tools/check-deps/docs_check.py &&
     python3 tools/indexes.py check &&
     python3 tools/plan.py check &&
+    # Each decision record's Governs line covers the files that cite it (2 s; moved here
+    # from `compliance`, which runs after deps in every tier, so a citation outside a
+    # Governs line fails in the first stage and in every gate).
+    python3 tools/decisions.py check &&
     # The text grid's font header is what its source generates.
     python3 tools/font/gen_font.py --check &&
     # Every test case a compliance matrix or survey row quotes exists (a text scan; the
@@ -114,9 +118,8 @@ stage_deps() {
 stage_compliance() {
   # Backticked ctest names in the matrices are looked up in the configured linux-gcc tree.
   [ -f build/linux-gcc/build.ninja ] || cmake --preset linux-gcc >/dev/null
-  # (decisions.py's unit tests run with every tool's in `deps`.)
-  python3 tools/compliance/compliance.py check &&
-    python3 tools/decisions.py check
+  # (decisions.py check and its unit tests run in `deps`.)
+  python3 tools/compliance/compliance.py check
 }
 
 stage_standalone() {

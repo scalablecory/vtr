@@ -2,7 +2,7 @@
 import argparse
 import os
 
-from . import report
+from . import move, report
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 
@@ -22,8 +22,31 @@ def main(doc, argv=None, root=ROOT):
                     help='levels of items shown (1: top-level only)')
     sub.add_parser('check', help='fail on a phase file with no open item or a stale section')
     sub.add_parser('write', help="regenerate PLAN.md's What's left section")
+    fp = sub.add_parser('find', help='where an item is, by its first line')
+    fp.add_argument('needle', metavar='FIRST_LINE')
+    fp.add_argument('--done', action='store_true', help='plan/done/ and plan/adhoc/ too')
+    mp = sub.add_parser('move', help='move an item word for word to a section (dry run)')
+    mp.add_argument('needle', metavar='FIRST_LINE')
+    mp.add_argument('--to', required=True, metavar='PHASE',
+                    help='a phase id (12g), a plan file, upkeep or tools')
+    mp.add_argument('--section', required=True, metavar='HEADING',
+                    help="text of the target section's heading")
+    mp.add_argument('--label', help='the bullet\'s text (default "From phase N, <parent>:")')
+    mp.add_argument('--under', metavar='PARENT', help='only items under a parent holding it')
+    mp.add_argument('--write', action='store_true', help='apply the move')
     a = ap.parse_args(argv)
     try:
+        if a.cmd == 'find':
+            n, lines = move.find_lines(root, a.needle, a.done)
+            for line in lines:
+                print(line)
+            return 0 if n else 1
+        if a.cmd == 'move':
+            code, lines = move.move(root, a.needle, a.to, a.section, a.label, a.under,
+                                    a.write)
+            for line in lines:
+                print(line)
+            return code
         if a.cmd == 'left':
             for line in report.left(root, a.phases, a.milestone, a.depth, a.ids):
                 print(line)

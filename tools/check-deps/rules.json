@@ -15,6 +15,7 @@
     "uring": ["executor"],
     "executor": ["uring"],
     "async-io": ["executor"],
+    "log": ["executor", "uring", "tcp", "netstack"],
     "gpio": ["executor"],
     "spi": ["executor"],
     "i2c": ["executor"],

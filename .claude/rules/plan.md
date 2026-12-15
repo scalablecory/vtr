@@ -41,8 +41,11 @@ are in `plan/rules.md`; this file is where things are recorded.
 - Moving items between phases: moved sub-items go under a one-line bullet "From phase N,
   <old parent>:". That bullet cites a review id only if the id was open before the move;
   a citation added on a ticked or new line changes the id's state in
-  `plan/reviews/README.md`. Order a pass that both moves and splits: structural moves
-  first, then the ticked-body split, then additive edits.
+  `plan/reviews/README.md`. `tools/plan.py move "FIRST LINE" --to PHASE --section
+  HEADING` does such a move (dry run; `--write`) and refuses one that changes an id's
+  state; `tools/plan.py find` shows where an item is, and `tools/indexes.py diff main`
+  the ids whose state a hand edit changed. Order a pass that both moves and splits:
+  structural moves first, then the ticked-body split, then additive edits.
 
 ## Ad-hoc branches
 

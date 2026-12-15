@@ -81,7 +81,8 @@ class LoadTimeout(unittest.TestCase):
 
 
 class Deps(unittest.TestCase):
-    """tools/ci.sh deps runs the compliance citation scan, and fails when it fails. A fake
+    """tools/ci.sh deps runs the compliance citation scan and the decisions check, and fails
+    when either fails. A fake
     `python3` and `cmake` first on PATH record their arguments and run nothing."""
 
     def setUp(self):
@@ -119,6 +120,23 @@ class Deps(unittest.TestCase):
         self.assertEqual(p.returncode, 1, p.stdout)
         self.assertIn('ci: [FAIL] deps', p.stdout)
         self.assertEqual(calls[-1], 'tools/compliance/compliance.py cases')
+
+    def test_deps_runs_the_decisions_check_and_fails_with_it(self):
+        p, calls = self.run_deps()
+        self.assertIn('tools/decisions.py check', calls)
+        self.env['VTR_FAKE_FAIL'] = 'decisions.py check'
+        self.calls.unlink()
+        p, calls = self.run_deps()
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertEqual(calls[-1], 'tools/decisions.py check')
+
+    def test_compliance_no_longer_repeats_the_decisions_check(self):
+        p = subprocess.run(['sh', str(CI), 'compliance'], env=self.env, capture_output=True,
+                           text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        calls = self.calls.read_text().splitlines()
+        self.assertIn('tools/compliance/compliance.py check', calls)
+        self.assertNotIn('tools/decisions.py check', calls)
 
 
 if __name__ == '__main__':

@@ -6,7 +6,7 @@
     tools/mutate.py --spec MUTATIONS.json [--since REV] [--only N,..] [--match RX] [-p P]
     tools/mutate.py --spec A.json,B.json,...   several specs, one baseline and one summary
                                                (each line `SPEC#N`; --only takes one spec)
-    tools/mutate.py ... [--compile] [--no-baseline] [--at REV] [--quiet]
+    tools/mutate.py ... [--no-compile] [--no-baseline] [--at REV] [--quiet]
     tools/mutate.py --check-spec [SPEC...] [--stats]   (or --spec F --check [--compile])
     tools/mutate.py FILE --from OLD --to NEW TEST|--cmd C --append-to SPEC --why TEXT
     tools/mutate.py --union SPEC [OTHER...]
@@ -27,12 +27,13 @@ survive]`: drop the field).
 
 Before any mutant, each distinct oracle runs once on the unmodified tree (the baseline):
 if one fails, the run stops with `[BASELINE FAILS]`, since every mutant would then count
-as killed. `--no-baseline` skips it (a test run green a moment ago). `--compile` builds
-each mutant's file first (a `.py` file compiled; a C or C++ file's translation unit, or
-for a header one that includes it, compiled from build/PRESET's compile database) and
-reports a mutant that does not build `[INVALID]` in seconds, before any oracle runs; a
-mutant it cannot place is `unchecked` and runs as usual. With `--check`, `--compile`
-does only that.
+as killed. `--no-baseline` skips it (a test run green a moment ago). Before that, every
+run compiles each mutant's file (a `.py` file compiled; a C or C++ file's translation
+unit, or for a header one that includes it, compiled from build/PRESET's compile
+database) and reports a mutant that does not build `[INVALID]` in seconds, before any
+oracle builds or runs; a mutant it cannot place is `unchecked` and runs as usual, and so
+is one whose unit does not build unmutated either (a generated header not yet made).
+`--no-compile` skips the pass. `--check --compile` does only that pass.
 
 `--check-spec` validates specs without building: every entry has "file", "from", "to"
 and "test" or "cmd"; its file exists; its `from` occurs exactly once there and differs

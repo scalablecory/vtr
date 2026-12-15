@@ -12,7 +12,7 @@
   "hal_backends": ["linux"],
   "components": {
     "portable": ["core", "wide", "fmath", "linalg", "random", "coro", "time", "buffer", "pools", "unwind",
-                 "throw-trace", "cxxabi", "allocators", "async-io", "executor", "sync", "core-cache", "pci", "acpi",
+                 "throw-trace", "cxxabi", "allocators", "async-io", "executor", "sync", "log", "core-cache", "pci", "acpi",
                  "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "dns", "mdns", "uri", "http", "http2", "web", "ntp",
                  "phy", "telemetry", "topology", "machine", "regs", "devicetree", "stability",
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator",
@@ -24,7 +24,7 @@
                  "audio-meter", "audio-transition", "text-grid"],
     "driver": ["barrier", "virtio","bcm2835", "cadence", "nvme", "arm", "e1000", "dwc2", "xhci", "sdhci", "lan95xx",
                "ti", "sciosense", "skyworks", "designware", "rp2350", "rp1"],
-    "hosted": ["allocators-hosted", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring"],
+    "hosted": ["allocators-hosted", "log-linux", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring"],
     "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat"]
   },
@@ -37,7 +37,7 @@
   },
   "footprint": {
     "_doc": "shared: implementations that use their contract's namespace (a gate counts them as that component). untracked: components a consumer gate cannot tell apart by symbol (the root namespace, the build's own tools).",
-    "shared": {"allocators-hosted": "allocators", "random-linux": "random",
+    "shared": {"allocators-hosted": "allocators", "log-linux": "log", "random-linux": "random",
                "throw-trace-linux": "throw-trace", "topology-linux": "topology",
                "tls-stream": "tls"},
     "untracked": ["core", "buffer", "coro", "pools", "bench", "testing"]
