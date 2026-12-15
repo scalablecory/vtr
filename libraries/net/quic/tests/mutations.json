@@ -472,9 +472,9 @@
   "filter": "kept ticket of any size"
  },
  {
-  "file": "libraries/security/tls/include/vtr/tls/client.hpp",
-  "from": "    if (!hello && offer_psk_) {",
-  "to": "    if (false) {",
+  "file": "libraries/security/tls/include/vtr/tls/detail/client_impl.hpp",
+  "from": "  if (!hello && offer_psk_) {",
+  "to": "  if (false) {",
   "test": "quic_tls_test",
   "why": "P11T-2: a ClientHello too large with its ticket goes without it, end to end",
   "filter": "kept ticket of any size"

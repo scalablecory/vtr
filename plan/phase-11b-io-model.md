@@ -20,6 +20,11 @@ once, on the contract that stands. Phase 10's TLS adapter and phase 11's HTTP/2 
 are already written against the current contract. They move by adapter first, then
 natively.
 
+Moved forward (the owner, 2026-12-14; `plan/reviews/2026-12-14-plan-reorganization.md`,
+question 3): the prototype and verdict are the showcase lane's h3 step (`PLAN.md`,
+"Ordering"), their measurements taken in the machine's quiet windows. "IPv6 on the
+hosted sockets" goes earlier still, for 12g's (e): it does not wait for the verdict.
+
 ## The prototype
 
 On its own ad-hoc branch, measured against main with `tools/perf/ab.py` on a quiet

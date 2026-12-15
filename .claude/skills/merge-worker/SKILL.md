@@ -21,8 +21,20 @@ between workers instead of only at reviews.
   (one image, one test), never a tree.
 - **Keep the slots full.** When a worker reports, merge it, then refill its slot in the
   same turn: the next item in the plan's order, or, when the next item collides with a
-  running worker's files, work in an area no worker touches (13h's D7 header splits are
-  the standing filler). The busy list in every brief names the running workers' areas.
+  running worker's files, work in an area no worker touches (the header splits of
+  `plan/upkeep.md`'s "Code structure" are the standing filler). The busy list in every brief names the running workers' areas.
+  A split brief names the linux-gcc executables to compare as well as the clang images
+  (`.claude/rules/headers.md`). A brief that moves plan items names destinations by the
+  receiving phase's section heading, and anchors items by their quoted first line, never
+  a line number (a first line that repeats in its file names its parent too), and gives
+  the owner's current priority. A design-record brief lists the facts to establish
+  (a name clash, whether a handler kind exists), not a reading list of whole documents.
+  An example path in a brief is marked as a guess when a record names the real one
+  (the font brief's path contradicted 0108's). A brief for visual work asks for a
+  zoomed preview (scale 4, chosen text) beside the overview. A proposal's text fixes go
+  in its move table, not a separate paragraph (one was missed
+  that way). A brief for a mechanical pass over the plan lists, at its top, the moves
+  already approved but not applied.
 - **Merge, then self-review, then file.** Section 2 below: the self-review comes after
   the merge, and its recommendations are filed in the same turn (step 7), so the next
   brief already carries them.
@@ -108,7 +120,11 @@ Read the whole report before merging. Check that each ticked item has its test n
 that each gap is an unticked sub-item.
 
 1. On main: `git merge --no-ff <branch>`. Resolve conflicts by keeping both sides' rows
-   and lines; the usual places are plan lists, index tables and the registry.
+   and lines; the usual places are plan lists, index tables and the registry. PLAN.md's
+   generated "What's left" section: take either side, then `tools/plan.py write`. After
+   every merge that changes phase items, run `tools/plan.py write` (two clean merges can
+   still leave it stale) and `check`; its notes flag a
+   status row that no longer matches its phase (fix the row in the same turn).
 2. A decision number taken on main meanwhile: renumber the branch's record (`git mv`, its
    heading, its row in `design/decisions/README.md`, every citation: `grep -rn
    "decision NNNN\|NNNN-" --include=*.md --include=*.hpp --include=*.cpp --include=*.txt`),
@@ -129,10 +145,11 @@ that each gap is an unticked sub-item.
      motivated it in a few words;
    - how workers work: `.claude/agents/vtr-worker.md`;
    - how the lead briefs or merges: this skill (section 1 or 2);
-   - a tool or script: phase 13h, an entry "From the <slug> self-review (<date>)" beside
-     the others, each tool one bullet with what it fixes;
+   - a tool or script: `plan/tools.md`, an entry "From the <slug> self-review (<date>)"
+     beside the others, each tool one bullet with what it fixes;
    - a defect or gap in code: the owning phase's item, as an unticked sub-item;
-   - a test that fails only under load: 13h's load-failure list, with both times;
+   - a test that fails only under load: `plan/upkeep.md`'s "Slow and load-sensitive
+     tests", with both times;
    - anything that moves scope or changes how every session works: the owner's question,
      in the report.
    A recommendation the lead declines is named in the report with the reason.
@@ -169,7 +186,7 @@ Then act on the report's lists:
 - **Decision records added:** list them in the session's report to the owner, who
   accepts them.
 
-After five to ten merges, start an `upkeep` pass in a fresh session (phase 13h's E3).
+After five to ten merges, start an `upkeep` pass in a fresh session (`plan/upkeep.md`'s E3).
 
 ## Merge notes, the message that resumes a worker
 

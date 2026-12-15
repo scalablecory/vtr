@@ -5,7 +5,8 @@
 - Date: 2026-12-14
 - Phase: 13j
 - Governs: `libraries/core/coro/`, `libraries/core/throw-trace/`, `libraries/core/cxxabi/`,
-  `libraries/io/executor/`, `libraries/net/web/`, `tools/`
+  `libraries/io/executor/`, `libraries/net/web/`, `tools/`, `hal/linux/throw-trace-linux/`,
+  `cmake/vtr-app.cmake`, `examples/hello-web/`
 
 ## Context
 Decision 0105 captures a machine trace at every throw (`--wrap=__cxa_throw` in a program
@@ -191,5 +192,13 @@ line-rate input (the research's section 7 compares the alternatives). It gains:
 - 2026-12-14, `research/exception-traces/interpose_probe.cpp`: a `__cxa_throw` defined in
   the program sees libstdc++.so's own `vector::at` throw on GCC 14 and Clang 20 (Ubuntu's
   libstdc++.so.6, not `-Bsymbolic`).
+- 2026-12-14, item 7 built (`hal/linux/throw-trace-linux`: `--defsym=__cxa_throw=
+  __wrap___cxa_throw` and the allocation's, exported, the `__real___` ends through
+  `dlsym(RTLD_NEXT)`): `throw_trace_linux_test` (7 cases, `vector::at`'s and
+  `bad_alloc`'s throws from inside libstdc++.so traced) and `throw_trace_test` on
+  linux-gcc, linux-clang, linux-asan and linux-tsan (compiler-rt's in-executable
+  `__cxa_throw` interceptor kept in the path). `llvm-size` text of hello_web, main against
+  this: linux-gcc 747,061 to 522,588 (-224,473), linux-clang 501,719 to 276,787
+  (-224,932).
 - 2026-12-14, `build/kvm-x86_64/vtr/web-app/web_app_uefi.elf`: 299,123 bytes of text, 512
   function symbols, 65,437 bytes of mangled names, 31,244 front-coded.

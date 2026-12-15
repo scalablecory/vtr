@@ -8,6 +8,7 @@ allocates nothing; storage belongs to the caller.
 |---|---|
 | [`color`](color/README.md) | Typed color values and spaces, conversions planned at compile time, differences, gamut mapping, pixel formats, Y'CbCr, BT.2100 HDR |
 | [`signal-filter`](signal-filter/README.md) | Normalized second-order section arithmetic, independent of audio formats and sample rates |
+| [`text-grid`](text-grid/README.md) | Not yet a component: the display's font (vtr-8x16); the text grid comes with phase 12g |
 | [`filter-design`](filter-design/README.md) | Preparing section coefficients (the design step), checked before any processing |
 | [`audio-sample`](audio-sample/README.md) | PCM and float sample conversion |
 | [`wav`](wav/README.md) | RIFF/WAVE files, their samples through `audio-sample` |

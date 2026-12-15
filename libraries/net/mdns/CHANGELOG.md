@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `responder.hpp` keeps the declarations and their contracts; the member functions'
+  bodies moved, unchanged, into `detail/responder_impl.hpp` and
+  `detail/responder_answer.hpp`, which it includes. No change in behaviour or API. The
+  README gains its `## Files` section.
 - `config::hostname` over `max_hostname` (50) bytes, or empty, is refused: the responder
   has no name, `run()` returns at once and nothing is sent (`valid_hostname()` says which
   are taken). It was cut to 50 bytes without a word. The checks of a hostname, a service

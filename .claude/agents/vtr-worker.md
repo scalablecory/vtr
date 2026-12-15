@@ -12,7 +12,8 @@ after it) is the `merge-worker` skill.
 
 - A text-only item (a decision record, research, plan or `.claude/` edits) skips the
   build steps below (source_lint and size_check on headers, the linux-clang configure);
-  "Commits and checks" says what its evidence is instead.
+  "Commits and checks" says what its evidence is instead. A Python-only tool item skips
+  the linux-clang configure too (its tests are `tools/tests/`), but not the lint.
 - You are in a worktree: Read a file (a few lines are enough) before you Edit or Write
   it, and again after a tool or a merge rewrote it.
 - Read `plan/rules.md` ("What implemented means", "Standing quality bar") and the full
@@ -102,7 +103,8 @@ after it) is the `merge-worker` skill.
   gives you an anchor line for findings, append under it and nowhere else.
 - Do not edit `PLAN.md`, `plan/history.md` or `plan/milestones.md`: the lead does. The
   exception is an item that names one of them as its work: edit what it names, and say
-  so in your report.
+  so in your report. `tools/plan.py write` (PLAN.md's generated "What's left") is not an
+  edit: run it in each commit that ticks or adds items, as `ci.sh deps` checks.
 - Update the READMEs and CHANGELOGs of the components you change, and the indexes
   (`hal/README.md`, `libraries/README.md`, `platforms/README.md`, the registry) when you
   add one.
@@ -166,6 +168,12 @@ after it) is the `merge-worker` skill.
   a change broke).
 - Never filter a check's output to its last lines: a tier's failures may be at the top.
   Read the log the check names, or its summary, whole.
+- Rules load from the main checkout, so they can name a tool your branch lacks: when one
+  does, merge main before you start the work it applies to (2026-12-14: a split did nine
+  moves by hand that `move_entries.py`, landed meanwhile, would have done). Likewise when
+  the brief says another worker is moving plan files: merge main before you read the plan,
+  and again before you cite an item (2026-12-14: 0108's item moved from 12d to 12g
+  mid-task).
 - Before you report, merge main into your branch. Main gains checks and conventions while
   you work (2026-12-13: three branches failed on ones added after their base). Then:
   - rebuild and retest what the merge touches, and run the preset-wide checks the brief
@@ -199,7 +207,8 @@ The lead reads only your final message. Make it complete and checkable:
 - the shared index files you edited (READMEs' tables, the registry, `rules.json`), so the
   lead can expect the conflicts;
 - the decision records you added, with their numbers;
-- the upkeep items (`plan/upkeep.md`, phase 13h's D items) your work completes;
+- the upkeep items (`plan/upkeep.md`, `plan/tools.md`, phase 13h's D items) your work
+  completes;
 - open gaps, and anything the lead may hit after merging (a slow test, a size warning, a
   changed shared API);
 - the branch name and its final commit.

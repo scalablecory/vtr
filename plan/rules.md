@@ -130,6 +130,18 @@ is an unticked sub-item under the item, never `partial:` or `untested` text unde
 tick. Phase files hold open work: a finished phase's file, and the ticked body of a
 phase still open, move to `plan/done/`, with a one-line stub where the body was.
 
+Closing a phase (the owner, 2026-12-14): a phase closes when its goal is met, not when
+its last item is. Its leftover items move, word for word, into the phase that will do
+them (or a "Carried over" section of the next one), and the file moves to `plan/done/`.
+Each closure's list (the phase, and where each leftover goes) is the owner's to approve,
+as any move of scope is. A phase file with no open item is in `plan/done/`, and the
+open work is the generated "What's left" section of `PLAN.md`, never a hand count. At
+the move, a moved sub-item goes under a one-line bullet naming its old parent, and a
+group heading left open only by sub-items that moved is ticked. "The next phase", for
+carried items and review findings, is the next open phase in `PLAN.md`'s ordering
+section that does that kind of work, not the next number (13h and 13j run before 11 and
+12b).
+
 ## Resource policies
 
 One policy each, so that components do not choose locally (review
@@ -176,8 +188,8 @@ milestones, open findings go into the next phase, hardware is last.
 - **The general heap** (phase 13i, 2026-12-13): its design choices are Claude's; it uses
   huge pages where the CPU supports them; it is done before any hardware work.
 - **The transactional store** (phase 12e, 2026-12-13): its design choices are Claude's,
-  toward performance and flexibility; the owner's own decisions are numbered in its
-  phase file; it is done before any hardware work.
+  toward performance and flexibility; the owner's own decisions are numbered in
+  `design/txstore.md`; it is done before any hardware work.
 - **C++ exceptions and RTTI** (the owner, 2026-12-13): vtr is designed around exceptions,
   with RTTI, in every build, used appropriately. This is not an opt-in mode. It is phase
   13j, whose E1 to E8 come before 12d's `web` (`PLAN.md`), done before any hardware
@@ -186,11 +198,16 @@ milestones, open findings go into the next phase, hardware is last.
   Errors`. Every build has exceptions and RTTI (E6), and the kinds and `vtr::raise` are in
   `vtr/core/failure.hpp` (E8): new code throws. Code written before them returns
   failures as values, classified by item 4, until 13j's E9 converts it (item 22).
+- **Priority** (the owner, 2026-12-14): first the hello-web demo's completion (12d's
+  "hello-web, the full demo" and every dependency it needs, pulled forward), then
+  everything else that happens before hardware, then actual hardware. `PLAN.md`'s
+  ordering section is rewritten to it once the owner approves the reorganization
+  proposal (plan/reviews/2026-12-14-plan-reorganization.md).
 - **The development process** (the owner, 2026-12-14): work runs as the lead's loop in
   the `merge-worker` skill (section 0): two build-heavy `vtr-worker` agents in worktrees
   with light ones beside, each merged by the lead, each followed by a self-review whose
-  lessons the lead files into the rules, the worker brief, the skills or phase 13h's
-  tool list before the next brief. A change to the process itself is the owner's.
+  lessons the lead files into the rules, the worker brief, the skills or the tool list
+  (`plan/tools.md`) before the next brief. A change to the process itself is the owner's.
 - **Compilers as they are** (the owner, 2026-12-14): no compiler is patched and no
   feature is proposed to a compiler project; designs work with the released toolchains
   the tree uses. A design that needs a compiler change is out of scope.
@@ -213,6 +230,12 @@ milestones, open findings go into the next phase, hardware is last.
     root on the development machine) moves to phase 15's "The owner's items", so M5
     waits on nothing the owner must do (the owner, 2026-12-13). Anything Claude can do
     without root (a per-user build, unpacked -dev packages) is done, not moved.
+  - The 13f, 13k and 15 boundary (the owner, 2026-12-14): a driver whose device QEMU
+    models or whose registers are public is 13f's; a part known only from references
+    (device trees, other systems' drivers), a board composition, a bring-up image, or a
+    measurement that needs no board is 13k's; anything that needs a board, a unit or the
+    owner is 15's. A README's "To verify on hardware" list is walked by phase 15, not
+    filed as an item in 13f.
 - **Per-request arenas** (the owner, 2026-12-13): every request or response has an
   arena, specified by the caller, for any allocation made for it, so the caller controls
   the lifetime of what it holds. `http` first (13h's caller-specified arenas item), then

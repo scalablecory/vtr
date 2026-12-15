@@ -1,12 +1,22 @@
 # Phase 10: Crypto, X.509, TLS (M4)
 
+Closed on 2026-12-14 (the owner; `plan/reviews/2026-12-14-phase-closures.md`): M4 was
+declared on 2026-12-13. Its open items moved word for word: P10C-7's, P10T-5's and
+M4R-3's remainders and the independent security review to phase 12b ("Security"), the
+recorded phase 9 hazards to 12c, the AArch64 TLS image to 13g, the benchmark numbers
+(P10C-12; P9R-14 and P9D-13) and M4R-11's `abort()` to 13k, the GitHub workflows' run
+to phase 15 ("The owner's items"). Dropped as carried elsewhere: the constrained
+profiles' TRNG (13f), the last-line run (M5's definition, item 5) and
+AEAD_AES_SIV_CMAC_256 (phase 13's NTS item). Group items open only through those are
+ticked.
+
 Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, in the
 `security` area (decision 0045).
 
-- [ ] Established primitives only, constant-time, with CPU acceleration selected at
+- [x] Established primitives only, constant-time, with CPU acceleration selected at
       initialization. Validation against published test vectors. Broken down (Claude,
       under the delegation, 2026-12-11; decision 0045):
-  - [ ] `crypto` skeleton, the `security` area, SHA-256/384/512, HMAC, HKDF
+  - [x] `crypto` skeleton, the `security` area, SHA-256/384/512, HMAC, HKDF
         (FIPS 180-4 and CAVP vectors, RFC 4231, RFC 5869), benchmarks.
   - [x] Constant-time check: a ctest target running the secret-handling operations
         under valgrind memcheck with secrets marked undefined; it fails on a planted
@@ -20,7 +30,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         P-256 and P-384 ECDH and ECDSA with hedged RFC 6979 nonces, Ed25519 (RFC 8032),
         RSA PKCS#1 v1.5 and PSS verification (Wycheproof for each).
   - [x] HMAC-DRBG (SP 800-90A) seeded from the platform entropy source.
-  - [ ] The review of crypto and x509 (`plan/reviews/2026-12-11-p10-crypto-x509.md`,
+  - [x] The review of crypto and x509 (`plan/reviews/2026-12-11-p10-crypto-x509.md`,
         2026-12-11; 14 findings), each fix landing with a test that failed first
         (shown with `tools/mutate.py`):
     - [x] P10C-1: a moved-from DRBG refuses to generate and to reseed (`crypto_drbg_test`
@@ -39,8 +49,6 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
           every real signature with it, OpenSSL only cross-checking;
     - [x] P10C-7: `crypto_ct_test_O2`, `_Os` and `_limb32` (32-bit limbs at -O3) beside
           `crypto_ct_test`;
-          - [ ] the AArch64, Cortex-M33 and RV32 builds checked, once valgrind or an
-                equivalent runs on them;
     - [x] P10C-8: with AES and carry-less multiplication guaranteed by the target, the
           portable AES and GHASH are not compiled and keys hold no bitsliced round keys
           (`crypto_aes_gcm_guaranteed_test`, `crypto_footprint_aes_guaranteed`);
@@ -48,22 +56,16 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
     - [x] P10C-10: `reference_identity` copies the host name (`x509_hostname_test`);
     - [x] P10C-11: `verify_options::max_name_comparisons` (16,384) bounds the
           name-constraint work (`x509_path_test` "max_name_comparisons");
-    - [ ] P10C-12: benchmark numbers, on a quiet machine (2026-12-11: load 30 to 65 all
-          session, not measured; `x509_crypto_bench` added);
     - [x] P10C-13 and P10C-14: tests that kill mutations M4 (a self-issued leaf), M15
           (the interval clamp) and M16 (the PSS length guard).
 - [x] An entropy source on each native target. x86-64 (RDSEED/RDRAND) and AArch64
       (RNDR) exist.
-      - [ ] The constrained profiles, which have no TRNG under QEMU (the AN505 has none;
-            Hazard3 has no Zkr): the RP2350 TRNG driver against its register model, moved
-            to phase 13f's TRNG item on 2026-12-13 (the owner), so this phase does not
-            wait for it.
 - [x] X.509 parsing and path validation: a DER reader, certificates (RFC 5280 profile),
       chain building to trust anchors, validity, basicConstraints, keyUsage and
       extendedKeyUsage, name constraints, host-name matching (RFC 6125/9525),
       signature verification through the provider (`x509-crypto` on `vtr::crypto`,
       review P10C-6). Fuzz targets with seed corpora.
-- [ ] TLS 1.3 state machines, record layer, ALPN and resumption behind a crypto-provider
+- [x] TLS 1.3 state machines, record layer, ALPN and resumption behind a crypto-provider
       interface: client and server, HelloRetryRequest, SNI, PSK tickets, KeyUpdate,
       close_notify (RFC 8448 traces as vectors); not 0-RTT or client certificates
       (decision 0045). Broken down (Claude, under the delegation, 2026-12-11; decision 0047):
@@ -118,15 +120,11 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
       a test-only derived class (no accessor in the library), the ECDHE key found by
       scanning the object; every wipe (client `c_hs_`, `s_hs_`, `master_`, share;
       server `c_hs_`, `s_hs_`, `master_`) killed by a mutation.
-      - [ ] A test of the server's `c_ap_` wipe (none yet: the same secret stays in its
-            read key until a KeyUpdate).
     - P10T-6: `examples/https` takes its private key on the command line and does not
       wipe its copies; read it from a file and wipe. Fixed (2026-12-11): `serve
       --key-file K` reads the key's 32 bytes unbuffered into a `crypto::secret`, wiped
       once the signer holds it; `interop_test.py` writes the file mode 0600
       (`https_interop`).
-- [ ] Interoperability testing, fuzzing and an independent security review before any
-      production claim.
 - [x] Write options through TLS (phase 7 contract): `flush` seals buffered plaintext
       into records and flushes the transport; `flush_and_shutdown_write` also sends
       close_notify (TLS 1.3 half-close, RFC 8446 6.1), coalesced with the last record
@@ -141,7 +139,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
       (`https_sim`), curl and `openssl s_server` interop (`https_interop`),
       `https_footprint_plaintext` (2026-12-11).
 
-- [ ] Carried from phase 9's review (Claude, under the delegation, 2026-12-11; ids in
+- [x] Carried from phase 9's review (Claude, under the delegation, 2026-12-11; ids in
       `plan/reviews/2026-12-11-p9-*.md`):
   - [x] IPv6 flow labels (RFC 6437, RFC 8200 3's SHOULD) and an ICMPv6 echo request API
         (RFC 4443 4.1's SHOULD): `rfc8200.md` row 3 and `rfc4443.md` row 28 are `not
@@ -178,14 +176,6 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         the test is built with -O2 in every preset (27 s on linux-gcc, 131 s on
         linux-asan, at load 10 to 20). 2026-12-12: the model threads are fibers, not OS
         threads (7 s on linux-gcc, 15 s on linux-asan; the same schedules).
-  - [ ] Benchmark numbers for the phase 9 paths (steering, segmentation, SYN cookies, TCP
-        bursts and SACK/RACK repair, `try_push_with`), on a quiet machine (P9R-14,
-        P9D-13).
-  - [ ] Hazards recorded, no fix possible in the design: two IPv6 reassembly slots an
-        off-path sender can keep busy (P9V6-16). Surviving mutations shown unobservable
-        through the API: TCP SYN to a joined multicast group (review M1), dns
-        "cancelable send" on the native stack (P9A-16). P9R-10's spin cannot be mutated
-        (the mutant hangs). `segmenting_tap_device` is in no composition yet (P9R-3).
   - The `ntp_full_interop_chrony` miss under load (an NTP discipline bug) moved to
     phase 13 on 2026-12-13 (the owner): it is not about HTTPS. The test passes at its
     50 s size, so the tiers below do not wait for the fix.
@@ -242,13 +232,8 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
 
         The outer tier passed. Every last-line stage passed at least once, after fixes to
         the ASan twin limits, the linux-aarch64 test commands and three READMEs. M4 was
-        declared ([milestones.md](milestones.md#m4-definition)). (Phase 9 was closed on
+        declared ([milestones.md](../milestones.md#m4-definition)). (Phase 9 was closed on
         2026-12-13 by the owner, ahead of this run: what its review left is here.)
-        - [ ] The GitHub workflows run: not pushed (pushing is the owner's), so neither
-              has run.
-        - [ ] `tools/ci.sh status last-line` shows everything passed at one tree. The
-              stages passed at different trees; the owner moved the last-line validation
-              to once M5 is done, because the runs took too long.
 
 - [x] M4 itself (declared 2026-12-13): the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
       and plain HTTP at the same time (the owner, 2026-12-11): port 443 and port 80 from
@@ -263,11 +248,10 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
       32-connection budget, 8 guaranteed per listener); tests `m1_linux_sockets_https`,
       `m1_linux_tap_https`, `m1_uefi_https`, `m1_sim_https`, `m1_sim_https_budget`; gates
       `m1_footprint_*_tls` and the plaintext gates' TLS forbids. The evidence is in the
-      [M4 definition](milestones.md#m4-definition). Fixes for the review
+      [M4 definition](../milestones.md#m4-definition). Fixes for the review
       `plan/reviews/2026-12-12-m4-web-app-https.md` (2026-12-12), which found that no
       starvation held only on Linux io_uring (M4R-1), each with the test that fails
       first (placed by Claude under the delegation, 2026-12-12), are the sub-items below.
-  - [ ] The AArch64 TLS image tested (no test runs it).
   - [x] M4R-1 (blocker): peers that stop acknowledging after the server's FIN keep
         FIN-WAIT-1 entries for minutes, fill the native stack's TCP table and starve the
         other port (TAP, UEFI, twin). Reclaim orphaned closing connections under table
@@ -294,8 +278,6 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         key file is read with read(2) onto the stack (no stdio buffer, no growing
         vector), text and scalar wiped with `crypto::wipe`; the parser refuses anything
         but hex digits and whitespace (a `0x` shifted the key); `uefi.cpp` wipes its copy.
-        - [ ] A test that observes these wipes (none can today: they are `crypto::wipe`'s
-              volatile stores).
   - [x] M4R-4: the plaintext footprint gates forbid `vtr::crypto::`. Done 2026-12-12
         (`m1_forbid_tls`).
   - [x] M4R-5, M4R-6: a test of the 10 s handshake deadline; the resource-exhaustion
@@ -335,7 +317,6 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         frames (measured with 24 TLS connections in their HTTP phase: M4RR-6);
         `abort()` in the `mps2-an505` and `riscv32-virt` runtimes (`aarch64-kernel`
         shares uefi-common's).
-        - [ ] `abort()` on those platforms exercised: no TLS build on them yet.
       Fixes for the M4 re-review (`plan/reviews/2026-12-12-m4-rereview.md`, 2026-12-12;
       placed and decided by Claude under the delegation, no RFC deviations):
   - [x] M4RR-1 (blocker): closed connections a slow reader drains (a small window,
@@ -383,15 +364,12 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
   - [x] M4RR-7: `tools/mutate.py` took a test's own "timed out after" (curl's) for a
         hang. Done 2026-12-12: only check.py's timeout line and ctest's `***Timeout`;
         `mutate.py --self-test` (ci.sh deps) fails on the old marker.
-- [ ] From the gap review (`plan/reviews/2026-12-11-gaps/`; placed by Claude under the
+- [x] From the gap review (`plan/reviews/2026-12-11-gaps/`; placed by Claude under the
       delegation, 2026-12-11):
   - [x] TLS exporters (RFC 8446 7.5, the RFC 5705 interface) in `tls`, needed by NTS in
         phase 13 (GAP-1): `export_keying_material`, `with_exporter`, checked against
         OpenSSL in `tls_interop` (2026-12-11).
-        - [ ] The other half of this item, AEAD_AES_SIV_CMAC_256 (RFC 5297) in `crypto`:
-              moved to phase 13's NTS item on 2026-12-13 (the owner), since only NTS
-              uses it.
-  - [ ] The handshake runs through an interface that either a record layer or QUIC can
+  - [x] The handshake runs through an interface that either a record layer or QUIC can
         sit behind. For QUIC that means handshake bytes in CRYPTO frames, secrets per
         encryption level, the `quic_transport_parameters` extension, and header
         protection from raw AES and ChaCha20 blocks (RFC 9001; GAP-8). Check this

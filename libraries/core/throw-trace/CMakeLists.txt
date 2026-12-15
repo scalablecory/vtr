@@ -9,17 +9,20 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # calls find() links none of it.
 vtr_library(NAME throw-trace KIND portable SOURCES src/capture.cpp)
 
-# The opt-in: a program linked with it sends every __cxa_throw through the capture. A
-# hosted one links libstdc++ statically, so the standard library's own throws (inside
-# libstdc++.so they would bypass the wrap) are wrapped too. An image's runtime
-# (libraries/core/cxxabi) is already static: the wrap is its one change.
+# The opt-in: a program linked with it sends every __cxa_throw through the capture. An
+# image's runtime (libraries/core/cxxabi) is static: the linker's wrap is its one change.
+# On Linux the program interposes on libstdc++.so's throw instead, so the standard
+# library's own throws reach the capture too (hal/linux/throw-trace-linux, decision 0107
+# item 7).
 add_library(vtr_throw_trace_capture INTERFACE)
 add_library(vtr::throw-trace-capture ALIAS vtr_throw_trace_capture)
-target_link_libraries(vtr_throw_trace_capture INTERFACE vtr_throw_trace)
-target_link_options(vtr_throw_trace_capture INTERFACE
-  LINKER:--wrap=__cxa_throw LINKER:--wrap=__cxa_allocate_exception)
-if(NOT VTR_FREESTANDING)
-  target_link_options(vtr_throw_trace_capture INTERFACE -static-libstdc++)
+if(VTR_FREESTANDING)
+  target_link_libraries(vtr_throw_trace_capture INTERFACE vtr_throw_trace)
+  target_link_options(vtr_throw_trace_capture INTERFACE
+    LINKER:--wrap=__cxa_throw LINKER:--wrap=__cxa_allocate_exception)
+else()
+  vtr_require(throw-trace-linux)
+  target_link_libraries(vtr_throw_trace_capture INTERFACE vtr_throw_trace_linux_capture)
 endif()
 
 vtr_test(NAME throw_trace_test SOURCES tests/throw_trace_test.cpp DEPS throw-trace core)
