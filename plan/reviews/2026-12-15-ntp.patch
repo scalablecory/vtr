@@ -1,0 +1,112 @@
+diff --git a/libraries/net/ntp/tests/ntp_full_client_test.cpp b/libraries/net/ntp/tests/ntp_full_client_test.cpp
+index fae95537..7b6d0c40 100644
+--- a/libraries/net/ntp/tests/ntp_full_client_test.cpp
++++ b/libraries/net/ntp/tests/ntp_full_client_test.cpp
+@@ -728,3 +728,107 @@ TEST_CASE("ntp pool: a failed lookup waits min_retry, doubling to max_retry") {
+   CHECK_EQ(r.stats.lookup_failures, 7u);
+   CHECK_EQ(r.client.servers(), 0u);
+ }
++
++// --- review repros (NTPR-), not to be committed ---
++TEST_CASE("review: a DENY server is not polled again after hold_out") {
++  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
++  serve_all(f, 4, {3});
++  f.ex.spawn(kiss_server(f, 3, ntp::deny_code));
++  // The name keeps answering the refused address (a pool whose DNS still lists it).
++  scripted_name name{&f.ex, {{0, 1, 2, 3}, {3}}, time::seconds(60)};
++  pool_run r(f, name, {}); // servers 4: short, so it keeps asking
++  (void)f.run_until([] { return false; }, time::seconds(8000));
++  std::printf("NTPR deny: replaced_refused %llu added %llu held_out %llu\n",
++              static_cast<unsigned long long>(r.stats.replaced_refused),
++              static_cast<unsigned long long>(r.stats.added),
++              static_cast<unsigned long long>(r.stats.held_out));
++  CHECK_EQ(r.stats.replaced_refused, 1u); // RFC 5905 7.4: stop sending to that server
++}
++
++TEST_CASE("review: a replaced address stays held out for hold_out even after Held replacements") {
++  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
++  f.ecfg.min_poll = 4;
++  // Nobody answers: each address is replaced as unreachable. Ten lookups name 0..9, then 0.
++  std::vector<std::vector<std::size_t>> sets;
++  for (std::size_t k = 0; k < 10; ++k)
++    sets.push_back({k});
++  sets.push_back({0});
++  scripted_name name{&f.ex, sets, time::seconds(1)};
++  pool_run r(f, name, {.servers = 1});
++  (void)f.run_until([&] { return name.asked.size() >= 11; }, time::seconds(3000));
++  const double t = static_cast<double>(f.w.now().ns) * 1e-9;
++  std::printf("NTPR held: lookups %zu at %.0f s, replaced %llu, held_out %llu, polls 0 again %d\n",
++              name.asked.size(), t, static_cast<unsigned long long>(r.stats.replaced_unreachable),
++              static_cast<unsigned long long>(r.stats.held_out), r.polls(0) ? 1 : 0);
++  (void)f.run_until([] { return false; }, time::seconds(5));
++  CHECK(t < 3600.0);
++  CHECK(!r.polls(0)); // replaced well within hold_out (3600 s)
++}
++
++namespace {
++struct status_at_step {
++  adjust_log adjust;
++  client_t** client = nullptr;
++  bool seen = false;
++  ntp::server_status st{};
++};
++void on_adjust_status(void* ctx, const ntp::adjustment& a) noexcept {
++  auto* s = static_cast<status_at_step*>(ctx);
++  on_adjust(&s->adjust, a);
++  if (a.what == ntp::adjustment::kind::stepped && !s->seen && *s->client != nullptr) {
++    s->seen = true;
++    s->st = (*s->client)->status();
++  }
++}
++task<void> run_status_client(fixture& f, status_at_step* s, client_t** out) {
++  auto cs =
++      sim::legacy::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
++  VTR_ASSERT(cs.has_value());
++  client_t c(*cs, f.ex, f.cclock, leaps, f.pool, f.ecfg, f.stats);
++  for (std::size_t i = 0; i < 4; ++i)
++    VTR_ASSERT(c.add_server(fixture::server_ep(i), 0x0a000101u + static_cast<std::uint32_t>(i)));
++  *out = &c;
++  (void)co_await c.run(&on_adjust_status, s, f.stop.token());
++  *out = nullptr;
++}
++} // namespace
++
++TEST_CASE("review: the status at the first step names the service's stratum") {
++  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
++  for (std::size_t i = 0; i < 4; ++i)
++    f.sclocks.push_back({&f.w, tai(2026, 12, 11), duration::ratio(3, 2)});
++  for (std::size_t i = 0; i < 4; ++i)
++    f.sclocks[i].st.stratum = 2;
++  for (std::size_t i = 0; i < 4; ++i)
++    f.ex.spawn(serve(f, i));
++  client_t* c = nullptr;
++  status_at_step s{.adjust = {&f}, .client = &c};
++  f.ex.spawn(run_status_client(f, &s, &c));
++  REQUIRE(f.run_until([&] { return s.seen; }, time::seconds(60)));
++  std::printf("NTPR stratum: at the first step synchronized %d stratum %u\n",
++              s.st.synchronized ? 1 : 0, static_cast<unsigned>(s.st.stratum));
++  // What ntp_service::adjusted passes to wall_clock::adjust as the stratum.
++  CHECK_EQ(s.st.stratum, 3);
++  f.finish();
++}
++
++TEST_CASE("review: after a step of years no source turns unfit") {
++  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
++  for (std::size_t i = 0; i < 3; ++i)
++    f.sclocks.push_back({&f.w, tai(2026, 12, 11), ntp::from_seconds(314104570.0)});
++  for (std::size_t i = 0; i < 3; ++i)
++    f.ex.spawn(serve(f, i));
++  event_log log{.adjust = {&f}, .events = {}, .client = nullptr, .servers = {}};
++  client_t* c = nullptr;
++  f.ex.spawn(run_events_client(f, 3, &log, &c));
++  (void)f.run_until([] { return false; }, time::seconds(300));
++  std::size_t unfit = 0;
++  for (const auto& e : log.events)
++    if (e.what == ntp::association_event::kind::state && e.to == ntp::source_state::unfit)
++      ++unfit;
++  std::printf("NTPR big step: steps %u slews %u, events %zu, to unfit %zu\n", log.adjust.steps,
++              log.adjust.slews, log.events.size(), unfit);
++  CHECK_EQ(log.adjust.steps, 1u);
++  CHECK_EQ(unfit, 0u);
++  f.finish();
++}

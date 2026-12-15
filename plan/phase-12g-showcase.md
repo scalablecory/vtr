@@ -93,8 +93,33 @@ still proven by a footprint gate.
       kept as survivors now.
       - [ ] Not on UEFI (no image of it), and its fetch is plain HTTP: the HTTPS
         fetch stays covered by `web`'s and the web-app's tests only.
-    - [ ] The adversarial review of `ntp::pool`, the snapshot and `ntp_service`
-      (new-library skill), not run.
+    - [x] The adversarial review of `ntp::pool`, the snapshot and `ntp_service`
+      (new-library skill): `plan/reviews/2026-12-15-ntp.md`, repros in its `.patch`.
+      - [ ] NTPR-1: `ntp::pool` polls a DENY or RSTR server again once `hold_out` ends
+            (RFC 5905 7.4 MUST): hold a refused address for the pool's life; the
+            patch's DENY case, and matrix row 4 back to `met` for the pool.
+      - [ ] NTPR-2: `hold_out` holds only the last `Held` replacements: an address
+            returns within the hour after eight more are replaced; don't overwrite an
+            entry still inside `hold_out` (the patch's held case).
+      - [ ] NTPR-3: `ntp_service` gives `wall_clock` stratum 1 (the default
+            `server_status`) at the first step, before the discipline's first update;
+            guard it as the report path does, and fix the comment that blames the step
+            for clearing the associations. NTPR-7 (`/ntp` "synchronized no" while `/now`
+            answers until the first slew) is decided with it.
+      - [ ] NTPR-4: a step leaves the filters' times and `event_` on the old time, so
+            after the Linux host's first step of years every source reads `unfit` until
+            its next reply (an event-log line each): move them with the step.
+      - [ ] NTPR-5: `/now`'s Retry-After is 1 s while the pool has no source (DNS
+            failing, backing off to 1024 s): answer the pool's next lookup instead.
+      - [ ] NTPR-6: the snapshot stays synchronized while every source is unreachable
+            (`have_peer_` cleared only by a removal or a reply's selection).
+      - [ ] NTPR-8: `time_status::sources` and `web::ntp::max_servers` agree only by
+            value (a `static_assert`); `web::ntp`'s name check accepts empty and 64-byte
+            labels; `/now` and `/ntp` answer 200 empty when the arena is full.
+      - [ ] NTPR-9: cases for six surviving mutants (`2026-12-15-ntp-mutations.json`):
+            the pool's "in a row", `added_at`, two replacements in the ring, a
+            snapshot's RATE-floored poll and `kisses`, `unreachable` only after
+            `unreach_polls`.
     - `/now` answers the time with its offset and the time since the last sync (as
       JSON once (a) lands). Before synchronization it answers 503 with `Retry-After`.
     - It works on every host: the UEFI images and the twin (`sim_network`, a scripted
@@ -315,8 +340,30 @@ still proven by a footprint gate.
                     `web::fetcher`'s type, so it cannot depend on the options): a
                     program that fetches without the log pays a null check per lookup.
                     Neither hello-web image fetches.
-      - [ ] The adversarial review of `log` and `log-linux` (new-library skill), not
-        run.
+      - [x] The adversarial review of `log` and `log-linux` (new-library skill):
+        `plan/reviews/2026-12-15-log.md`, repros in its `.patch`.
+        - [ ] LOG-1: the Linux web host does not ignore SIGPIPE, so `hello_web 2>&1 |
+              head` kills the server at its next log line (`fd_out`'s EPIPE is never
+              reached); ignore it at start, with a `hello_web_linux` case.
+        - [ ] LOG-2: a stderr nobody reads stops the Linux web server (1,631 requests,
+              then none): the drain's blocking `write(2)` runs on the server's only
+              executor. A console that never blocks the core (an awaited io_uring write,
+              or a non-blocking descriptor that drops), and the "the drain, not the call
+              site, waits" lines corrected.
+        - [ ] LOG-3: the images' serial console polls the UART per byte, about 9 ms a
+              line and 70 ms a drain batch at 115,200 baud on hardware: state it in the
+              hazards now; an interrupt-driven transmit or a byte budget per resumption
+              before phase 15.
+        - [ ] LOG-4: `fd_out` drops the rest of a piece, not of the line, so a line can
+              lose its middle and its SGR reset.
+        - [ ] LOG-5: escaping writes `\` as is, so a peer's literal `\x1b` reads like an
+              escaped control: escape the backslash.
+        - [ ] LOG-6: drops at the end of a burst, with no later record from that core,
+              are never written to the log.
+        - [ ] LOG-7: cases for four surviving mutants (`2026-12-15-log-mutations.json`):
+              the waker taken back when a stopped drain's frame ends (under ASan), a
+              reused slot's text area, a sequence cut by the end of the text, an
+              instant before 1970 on the console.
       - [ ] Their benchmark numbers in the READMEs, taken on a quiet machine (the
         `measure` skill).
       - [ ] Decision 0108 item 31's `hello_minimal_footprint_no_log` gate, once an image
@@ -370,7 +417,33 @@ still proven by a footprint gate.
               once per 50 ms (item 26): `text_grid::log_sink` and its `paint` task,
               the status refreshed every second (`text_grid_log_test`, 11 cases;
               `tests/mutations.json`, 13 killed and one that survives).
-        - [ ] Adversarial review of `text-grid` and the GOP path (not run).
+        - [x] Adversarial review of `text-grid` and the GOP path:
+              `plan/reviews/2026-12-15-text-grid.md`.
+          - [ ] TG-1: a scroll repaints every pixel in one synchronous `paint()` on the
+                network's core (1.2 ms at 800x600, 1.9 ms at 1024x768, 5.2 ms at
+                1920x1080, 10.7 ms at 3840x2160, once per 50 ms while the log scrolls):
+                bound the rows a pass paints and yield between passes, with a test that
+                bounds one step.
+          - [ ] TG-2: no host calls `set_utc_offset` on the console or the display
+                sink, so lines show uptime after NTP has set the clock: call it on the
+                first adjustment, or drop the promise from `log_sink.hpp` and
+                `console.hpp`.
+          - [ ] TG-3: AArch64 maps the framebuffer Normal Non-cacheable with no clean
+                and invalidate of lines the firmware wrote through write-back: `DC CIVAC`
+                over the range before the first paint, or the assumption recorded in the
+                `hal/aarch64` and `aarch64-uefi` READMEs.
+          - [ ] TG-4: `display()` maps and `reserve_framebuffer` reserves the firmware's
+                FrameBufferSize, not the span the view draws (a whole-BAR size wastes
+                page tables or leaves no display, and `base + size` can wrap): map and
+                reserve the span.
+          - [ ] TG-5: a GOP handle with a null Mode reports `no_gop`, not `no_mode` as
+                `gop.hpp`'s enum says: fix the code or the comment, and `uefi_gop_test`.
+          - [ ] TG-6: cases for five surviving mutants: storage not blank before the
+                constructor, a status line set after a log row before one paint, the
+                glyph search's bound (under ASan, or an `expect: survives` entry), a
+                ninth GOP handle.
+          - [ ] TG-7: `text_grid_render_fuzz` never reaches a scale of 2 or more: let a
+                seed byte choose the scale.
         - [ ] `text_grid_bench`'s numbers in the README retaken on a quiet machine
               under the `measure` skill (the first ones were taken at load 5.3).
       - [x] A fixed palette that reads in every pixel format GOP offers (RGB, BGR, a

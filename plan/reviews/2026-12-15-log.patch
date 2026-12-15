@@ -1,0 +1,106 @@
+diff --git a/libraries/core/log/tests/review/sigpipe_probe.cpp b/libraries/core/log/tests/review/sigpipe_probe.cpp
+new file mode 100644
+index 0000000..741f382
+--- /dev/null
++++ b/libraries/core/log/tests/review/sigpipe_probe.cpp
+@@ -0,0 +1,30 @@
++// Review repro (LOG-): log-linux's fd_out on a pipe whose reader has gone, in a process
++// that, like the Linux web host, does not ignore SIGPIPE. The header promises EPIPE is a
++// counted failure; the default disposition kills the process first.
++#include <cstdio>
++#include <sys/wait.h>
++#include <unistd.h>
++#include <vtr/log/linux.hpp>
++
++int main() {
++  int fds[2];
++  if (::pipe(fds) != 0)
++    return 2;
++  ::close(fds[0]); // the reader is gone (a `| head` that exited)
++  const pid_t child = ::fork();
++  if (child == 0) {
++    vtr::log::linux_stderr::fd_out out(fds[1]);
++    out.write("a log line\n");
++    std::printf("child: write returned, failures %llu\n",
++                static_cast<unsigned long long>(out.failures()));
++    std::fflush(stdout);
++    ::_exit(0);
++  }
++  int status = 0;
++  ::waitpid(child, &status, 0);
++  if (WIFSIGNALED(status))
++    std::printf("child killed by signal %d (SIGPIPE is %d)\n", WTERMSIG(status), SIGPIPE);
++  else
++    std::printf("child exited %d\n", WEXITSTATUS(status));
++  return 0;
++}
+diff --git a/libraries/core/log/tests/review/stderr_repro.py b/libraries/core/log/tests/review/stderr_repro.py
+new file mode 100644
+index 0000000..170c148
+--- /dev/null
++++ b/libraries/core/log/tests/review/stderr_repro.py
+@@ -0,0 +1,64 @@
++"""Review repro (LOG-): hello_web on Linux with its event log on stderr.
++
++Run inside `unshare -Urn` (a private loopback). Case 1: stderr a pipe nobody reads: the
++log drain's blocking write stalls the only executor, so the server stops answering.
++Case 2: stderr a pipe whose reader closes: SIGPIPE kills the server.
++"""
++import http.client
++import subprocess
++import sys
++import time
++
++binary = sys.argv[1]
++subprocess.run(['ip', 'link', 'set', 'lo', 'up'], check=True)
++
++
++def get(path='/'):
++    c = http.client.HTTPConnection('127.0.0.1', 8080, timeout=2)
++    c.request('GET', path)
++    r = c.getresponse()
++    r.read()
++    c.close()
++    return r.status
++
++
++def start():
++    p = subprocess.Popen([binary, '--port', '8080'], stdout=subprocess.DEVNULL,
++                         stderr=subprocess.PIPE)
++    for _ in range(100):
++        try:
++            get()
++            return p
++        except OSError:
++            time.sleep(0.05)
++    raise SystemExit('no server')
++
++
++# Case 1: nobody reads stderr.
++p = start()
++answered = 0
++try:
++    for i in range(5000):
++        get()
++        answered += 1
++except OSError as e:
++    print(f'case 1: stopped answering after {answered} requests ({type(e).__name__}); '
++          f'alive={p.poll() is None}')
++else:
++    print(f'case 1: answered all {answered}')
++p.kill()
++p.wait()
++
++# Case 2: the reader goes away.
++p = start()
++p.stderr.read(1)
++p.stderr.close()
++try:
++    for _ in range(5):
++        get()
++except OSError as e:
++    print(f'case 2: request failed ({type(e).__name__})')
++time.sleep(0.2)
++print(f'case 2: server exit status {p.poll()} (-13 is SIGPIPE)')
++if p.poll() is None:
++    p.kill()
