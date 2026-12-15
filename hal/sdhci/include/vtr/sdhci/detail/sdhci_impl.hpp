@@ -9,7 +9,8 @@
 namespace vtr::sdhci {
 
 template <regs::bus B>
-std::expected<void, init_error> host<B>::init(B bus, time::clock_ref clock, options o) noexcept {
+inline std::expected<void, init_error> host<B>::init(B bus, time::clock_ref clock,
+                                                     options o) noexcept {
   shutdown();
   r_ = regs::block<B>(bus);
   clock_ = clock;
@@ -43,7 +44,7 @@ std::expected<void, init_error> host<B>::init(B bus, time::clock_ref clock, opti
 }
 
 template <regs::bus B>
-io::result<std::uint32_t> host<B>::set_clock(std::uint32_t hz) noexcept {
+inline io::result<std::uint32_t> host<B>::set_clock(std::uint32_t hz) noexcept {
   if (!ready_ || hz == 0)
     return std::unexpected(io::error::invalid_argument);
   std::uint32_t n = 0, actual = base_hz_;
@@ -77,7 +78,7 @@ io::result<std::uint32_t> host<B>::set_clock(std::uint32_t hz) noexcept {
 }
 
 template <regs::bus B>
-io::result<void> host<B>::set_bus_width(std::uint8_t width) noexcept {
+inline io::result<void> host<B>::set_bus_width(std::uint8_t width) noexcept {
   if (!ready_ || (width != 1 && width != 4))
     return std::unexpected(io::error::invalid_argument);
   std::uint32_t hc = r_.template read<reg::host_control>().raw() & 0x0000'ffff;
@@ -87,7 +88,7 @@ io::result<void> host<B>::set_bus_width(std::uint8_t width) noexcept {
 }
 
 template <regs::bus B>
-bool host<B>::poll() noexcept {
+inline bool host<B>::poll() noexcept {
   if (!ready_) { // not running: what was submitted since is refused
     bool any = false;
     while (sd::request* r = q_.pop_front()) {
@@ -124,7 +125,7 @@ bool host<B>::poll() noexcept {
 }
 
 template <regs::bus B>
-void host<B>::shutdown() noexcept {
+inline void host<B>::shutdown() noexcept {
   if (!ready_)
     return;
   if (cur_ != nullptr) {
@@ -141,7 +142,7 @@ void host<B>::shutdown() noexcept {
 }
 
 template <regs::bus B>
-bool host<B>::start_next() noexcept {
+inline bool host<B>::start_next() noexcept {
   sd::request* r = q_.pop_front();
   if (r == nullptr)
     return false;
@@ -153,7 +154,7 @@ bool host<B>::start_next() noexcept {
 }
 
 template <regs::bus B>
-bool host<B>::step() noexcept {
+inline bool host<B>::step() noexcept {
   sd::request& r = *cur_;
   if (r.token.requested()) {
     ++stats_.cancels;
@@ -247,7 +248,7 @@ bool host<B>::step() noexcept {
 }
 
 template <regs::bus B>
-bool host<B>::issue(sd::request& r) noexcept {
+inline bool host<B>::issue(sd::request& r) noexcept {
   if (!card_present()) {
     ++stats_.removals;
     finish(std::unexpected(io::error::not_connected));
@@ -315,7 +316,7 @@ bool host<B>::issue(sd::request& r) noexcept {
 }
 
 template <regs::bus B>
-void host<B>::read_response(sd::request& r) noexcept {
+inline void host<B>::read_response(sd::request& r) noexcept {
   const std::uint32_t w0 = r_.template read<reg::response0>().raw();
   if (r.cmd.response == sd::response_type::none) {
     r.response = {};
@@ -332,7 +333,7 @@ void host<B>::read_response(sd::request& r) noexcept {
 }
 
 template <regs::bus B>
-io::error host<B>::map_error(std::uint32_t st) noexcept {
+inline io::error host<B>::map_error(std::uint32_t st) noexcept {
   if (st & bits::err_cmd_timeout) {
     ++stats_.command_timeouts;
     return io::error::timed_out;
@@ -354,7 +355,7 @@ io::error host<B>::map_error(std::uint32_t st) noexcept {
 }
 
 template <regs::bus B>
-void host<B>::line_reset(bool dat) noexcept {
+inline void host<B>::line_reset(bool dat) noexcept {
   ++stats_.line_resets;
   if (!reset(bits::reset_cmd | (dat ? bits::reset_dat : 0u)))
     ++stats_.reset_timeouts;
@@ -364,7 +365,7 @@ void host<B>::line_reset(bool dat) noexcept {
 }
 
 template <regs::bus B>
-bool host<B>::reset(std::uint32_t which) noexcept {
+inline bool host<B>::reset(std::uint32_t which) noexcept {
   const std::uint32_t cc = r_.template read<reg::clock_control>().raw() & 0x00ff'ffff;
   r_.template write<reg::clock_control>(cc | which);
   for (std::uint32_t i = 0; i < reset_polls; ++i)
