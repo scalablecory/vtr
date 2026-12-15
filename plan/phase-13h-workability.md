@@ -1256,6 +1256,16 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         both` (one call, g++-14 and clang++-20, both results), and a tool that fetches one
         RFC section and quotes it verbatim (tools/rfc.py RFC SECTION; a second fetch was
         needed for RFC 9110 9.3.6).
+  - [ ] From the network-headers split self-review (2026-12-14):
+        - `footprint.py diff` compares every image of a preset against a base build
+          directory in one run, and ignores the throwaway-credential arrays that each
+          configure regenerates (`web_app::credentials::intermediate`, `leaf`);
+        - `move_entries.py` takes several `--to` files in one run (a split into two
+          detail files printed STALE for entries the second run moved);
+        - `check.py syntax HEADER`: `-fsyntax-only` on every translation unit that
+          includes a header, from the compile database, without ninja (forks' syntax
+          checks took about 15 minutes each at load 22 to 31);
+        - `docs_check.py` takes file paths, to check only what a change touched.
   - [ ] From the 13j Packet devices self-review (2026-12-14):
         - `check.py test` passes a case filter through to a test run inside a network
           namespace wrapper (the TAP tests);

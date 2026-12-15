@@ -23,6 +23,10 @@ between workers instead of only at reviews.
   same turn: the next item in the plan's order, or, when the next item collides with a
   running worker's files, work in an area no worker touches (13h's D7 header splits are
   the standing filler). The busy list in every brief names the running workers' areas.
+  A split brief names the linux-gcc executables to compare as well as the clang images
+  (`.claude/rules/headers.md`). A brief that moves plan items names destinations by the
+  receiving phase's section heading, and anchors items by their quoted first line, never
+  a line number.
 - **Merge, then self-review, then file.** Section 2 below: the self-review comes after
   the merge, and its recommendations are filed in the same turn (step 7), so the next
   brief already carries them.
