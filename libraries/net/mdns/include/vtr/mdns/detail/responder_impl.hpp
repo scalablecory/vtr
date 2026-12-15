@@ -1,0 +1,634 @@
+// The bodies of mdns::responder's member functions for setup, probing, announcing and the
+// records written (vtr/mdns/responder.hpp, which declares them with their contracts); a
+// received message and its answer are in detail/responder_answer.hpp. Part of
+// responder.hpp, which includes it after the class; included first, it includes
+// responder.hpp, which then finishes this file's definitions.
+#pragma once
+
+#include <vtr/mdns/responder.hpp> // IWYU pragma: keep
+
+namespace vtr::mdns {
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+bool responder<Socket, Timers, Observer, Frames, MaxServices>::set_services(
+    std::span<const service> list) noexcept
+  requires(with_services)
+{
+  if (svc_.running) // the old records would go without goodbyes, the new ones unprobed
+    return false;
+  svc_.n = 0;
+  if (list.size() > MaxServices)
+    return false;
+  for (std::size_t i = 0; i < list.size(); ++i) {
+    detail::service_entry& e = svc_.s[i];
+    e = {};
+    e.def = &list[i];
+    if (!list[i].instance || !list[i].type || !valid_service_type(list[i].type) ||
+        !valid_txt(list[i].txt))
+      return false; // the label's length is checked by build_instance
+    char t[32];
+    const std::size_t tl = std::strlen(list[i].type); // at most 21 (valid_service_type)
+    std::memcpy(t, list[i].type, tl);
+    std::memcpy(t + tl, ".local", 7);
+    if (!e.type_name.assign(t))
+      return false;
+    e.lists_type = true;
+    for (std::size_t j = 0; j < i; ++j)
+      if (equal(svc_.s[j].type_name, e.type_name))
+        e.lists_type = false;
+    const std::size_t il = std::strlen(list[i].instance);
+    if (il >= sizeof e.label)
+      return false;
+    for (std::size_t k = 0; k < il; ++k) { // no ASCII control characters (RFC 6763 4.1.1)
+      const auto c = static_cast<unsigned char>(list[i].instance[k]);
+      if (c < 0x20 || c == 0x7f)
+        return false;
+    }
+    std::memcpy(e.label, list[i].instance, il + 1);
+    if (!build_instance(e))
+      return false;
+  }
+  if (!services_fit(list.size()))
+    return false;
+  svc_.n = list.size();
+  return true;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+vtr::task<void>
+responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token stop) {
+  time::instant next = timers_->now();
+  // One block for every received message's handle() frame (decision 0040).
+  handle_frames frames(frames_.get());
+  if constexpr (with_services)
+    svc_.running = true;
+  while (!stop.requested() && label_[0] != '\0') { // no label: an invalid hostname
+    const address_set a = read_addresses();
+    if (relink_ && a == address_ && !a.empty()) {
+      relink_ = false;
+      ++stats_.reprobes;
+      set_state(state::probing);
+      step_ = 0;
+      next = timers_->now() +
+             time::microseconds(rng_.between(0, cfg_.max_initial_probe_delay.count_us()));
+    }
+    relink_ = false;
+    if (a != address_) {
+      // A changed address replaces the old in caches through the cache-flush bit of the
+      // announcements, so a goodbye is sent only for a type whose records all go away
+      // (8.4): every record when the interface loses its last address.
+      if (announced_) {
+        const mask gone = lost_types(a);
+        if (gone != 0)
+          co_await goodbye(gone, a.empty() ? all_services() : 0);
+      }
+      deferred_.active = false;
+      address_ = a;
+      set_state(a.empty() ? state::waiting_address : state::probing);
+      step_ = 0;
+      // RFC 6762 8.1: wait a random 0-250 ms before the first probe, so hosts that start
+      // together do not probe in lockstep.
+      next = timers_->now() +
+             time::microseconds(rng_.between(0, cfg_.max_initial_probe_delay.count_us()));
+    }
+    const time::instant now = timers_->now();
+    if (deferred_.active && now >= deferred_.at) {
+      co_await send_deferred(now);
+      continue;
+    }
+    if (now >= next) {
+      next = act(now);
+      if (state_ == state::probing || state_ == state::announcing)
+        co_await send_pending();
+      continue;
+    }
+    // Wait for a packet, the next action, address_changed(), or a periodic address check.
+    time::instant until = next;
+    if (cfg_.address_poll > time::duration::zero())
+      until = std::min(until, now + cfg_.address_poll);
+    if (deferred_.active)
+      until = std::min(until, deferred_.at);
+    io::linked_cancel_source src(stop);
+    std::optional<typename Timers::deadline> dl;
+    if (until != time::instant::max())
+      dl.emplace(*timers_, src.source(), until);
+    vtr::lease l = pool_->try_acquire();
+    if (l.empty()) {
+      co_await io::pause_until(*timers_, std::min(until, now + time::seconds(1)), stop);
+      continue;
+    }
+    wake_ = &src.source();
+    auto c = co_await sock_->receive_from(std::move(l), src.token());
+    wake_ = nullptr;
+    if (!c.status) {
+      // The deadline or stop cancels the receive; any other failure is not a timeout and
+      // waits out the same time, so a broken socket cannot spin the loop.
+      if (c.status.error() != io::error::canceled) {
+        ++stats_.receive_errors;
+        co_await io::pause_until(*timers_, until, stop);
+      }
+      continue;
+    }
+    ++stats_.received;
+    if (from_self(c.status->source))
+      continue; // our own multicast looped back (a local querier uses another port)
+    switch (co_await handle(std::allocator_arg, frames, c.buffer.bytes(), c.status->source,
+                            c.status->destination)) {
+    case verdict::none:
+      break;
+    case verdict::rename: // a response defends the name while we probe it
+      ++stats_.conflicts;
+      if (announced_)
+        co_await goodbye(records_of(announced_set_), announced_services_);
+      set_label(++rename_);
+      set_state(state::probing);
+      step_ = 0;
+      next = timers_->now() + cfg_.conflict_wait;
+      break;
+    case verdict::rename_service: // a response defends an instance name while we probe it
+      ++stats_.conflicts;
+      if constexpr (with_services) {
+        const std::size_t s = conflict_service_;
+        const svc_mask its = service_bits(s) & announced_services_;
+        if (announced_ && its != 0)
+          co_await goodbye(0, its);
+        announced_services_ &= ~its;
+        ++stats_.service_renames;
+        rename_service(svc_.s[s]);
+      }
+      set_state(state::probing);
+      step_ = 0;
+      next = timers_->now() + cfg_.conflict_wait;
+      break;
+    case verdict::reprobe: // conflict after probing: probe the same names again (9)
+      ++stats_.conflicts;
+      ++stats_.reprobes;
+      set_state(state::probing);
+      step_ = 0;
+      next = timers_->now();
+      break;
+    case verdict::defer: // lost a simultaneous-probe tie-break (8.2)
+      ++stats_.tiebreaks_lost;
+      set_state(state::probing);
+      step_ = 0;
+      next = timers_->now() + cfg_.tiebreak_wait;
+      break;
+    }
+  }
+  if (announced_)
+    co_await goodbye(records_of(announced_set_), announced_services_);
+  if constexpr (with_services)
+    svc_.running = false;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+auto responder<Socket, Timers, Observer, Frames, MaxServices>::service_bits(
+    std::size_t s) const noexcept -> svc_mask {
+  if constexpr (with_services) {
+    svc_mask m = svc_bit(s, svc_ptr) | svc_bit(s, svc_srv) | svc_bit(s, svc_txt);
+    if (svc_.s[s].lists_type)
+      m |= svc_bit(s, svc_enum);
+    return m;
+  } else {
+    (void)s;
+    return 0;
+  }
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+auto responder<Socket, Timers, Observer, Frames, MaxServices>::all_services() const noexcept
+    -> svc_mask {
+  svc_mask m = 0;
+  if constexpr (with_services)
+    for (std::size_t s = 0; s < svc_.n; ++s)
+      m |= service_bits(s);
+  return m;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+auto responder<Socket, Timers, Observer, Frames, MaxServices>::read_addresses() noexcept
+    -> address_set {
+  address_set s{};
+  if (addr_fn_)
+    s.v4 = addr_fn_(addr_ctx_);
+  if constexpr (dual_stack) {
+    if (v6_.addresses) {
+      std::array<io::ipv6_address, max_ipv6_addresses> got{};
+      const std::size_t n = std::min(v6_.addresses(addr_ctx_, got), got.size());
+      std::sort(got.begin(), got.begin() + static_cast<std::ptrdiff_t>(n));
+      for (std::size_t i = 0; i < n; ++i)
+        if (!got[i].is_any() && (s.n6 == 0 || s.v6[s.n6 - 1] != got[i]))
+          s.v6[s.n6++] = got[i];
+    }
+  }
+  return s;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+auto responder<Socket, Timers, Observer, Frames, MaxServices>::lost_types(
+    const address_set& next) const noexcept -> mask {
+  const mask had = records_of(announced_set_), now = records_of(next);
+  mask gone = 0;
+  if ((had & a_bit) && !(now & a_bit))
+    gone |= a_bit;
+  if ((had & aaaa_bits) && !(now & aaaa_bits))
+    gone |= had & aaaa_bits;
+  return gone;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+bool responder<Socket, Timers, Observer, Frames, MaxServices>::from_self(
+    const endpoint& from) const noexcept {
+  if (from.port() != port || address_.empty())
+    return false;
+  if constexpr (dual_stack) {
+    if (from.address().is_v4_mapped())
+      return !address_.v4.is_any() && from.address().v4() == address_.v4;
+    return find6(from.address().bytes.data(), 16) >= 0;
+  } else {
+    return from.address() == address_.v4;
+  }
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+bool responder<Socket, Timers, Observer, Frames, MaxServices>::on_link(
+    const address_type& a) const noexcept {
+  if constexpr (dual_stack) {
+    if (a.is_v4_mapped())
+      return !cfg_.on_link || cfg_.on_link(addr_ctx_, a.v4());
+    return a.is_link_local() || !v6_.on_link || v6_.on_link(addr_ctx_, a);
+  } else {
+    return !cfg_.on_link || cfg_.on_link(addr_ctx_, a);
+  }
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+int responder<Socket, Timers, Observer, Frames, MaxServices>::find6(
+    const void* rdata, std::size_t size) const noexcept {
+  if constexpr (dual_stack) {
+    if (size == 16)
+      for (unsigned i = 0; i < address_.n6; ++i)
+        if (std::memcmp(address_.v6[i].bytes.data(), rdata, 16) == 0)
+          return static_cast<int>(i);
+  }
+  (void)rdata;
+  (void)size;
+  return -1;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+auto responder<Socket, Timers, Observer, Frames, MaxServices>::ours(
+    const dns::reader::record& rr) const noexcept -> std::optional<mask> {
+  if (rr.type == dns::type_a) {
+    if (address_.v4.is_any())
+      return mask{0};
+    if (rr.rdata.size() == 4 && load_be32(rr.rdata.data()) == address_.v4.value)
+      return a_bit;
+    return std::nullopt;
+  }
+  if constexpr (dual_stack) {
+    if (rr.type == dns::type_aaaa) {
+      if (address_.n6 == 0)
+        return mask{0};
+      const int i = find6(rr.rdata.data(), rr.rdata.size());
+      if (i >= 0)
+        return static_cast<mask>(2u << i);
+      return std::nullopt;
+    }
+  }
+  return mask{0};
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+void responder<Socket, Timers, Observer, Frames, MaxServices>::set_label(unsigned n) noexcept {
+  if (!valid_hostname(cfg_.hostname))
+    return;
+  std::size_t i = std::strlen(cfg_.hostname);
+  std::memcpy(label_, cfg_.hostname, i);
+  if (n > 0) {
+    char digits[12];
+    int d = 0;
+    for (unsigned v = n + 1; v; v /= 10)
+      digits[d++] = static_cast<char>('0' + v % 10);
+    label_[i++] = '-';
+    while (d)
+      label_[i++] = digits[--d];
+  }
+  label_[i] = '\0';
+  char full[72];
+  std::memcpy(full, label_, i);
+  std::memcpy(full + i, ".local", 7);
+  name_.assign(full);
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+bool responder<Socket, Timers, Observer, Frames, MaxServices>::services_fit(
+    std::size_t n) const noexcept {
+  const std::size_t host = name_.size + 8;    // a rename adds "-N"
+  std::size_t need = 12 + (host + 4) +        // header, the host question
+                     (host + 14) +            // A
+                     (host + 10 + host + 10); // NSEC
+  if constexpr (dual_stack)
+    need += max_ipv6_addresses * (host + 26);
+  constexpr std::size_t enum_name = 30; // _services._dns-sd._udp.local
+  for (std::size_t s = 0; s < n; ++s) {
+    const detail::service_entry& e = svc_.s[s];
+    // The label at its longest: a rename appends " (N)" (rename_service, up to 63 bytes).
+    const std::size_t inst =
+        1 + std::min<std::size_t>(63, std::strlen(e.label) + 13) + e.type_name.size;
+    need += (inst + 4) +                                                // probe question
+            (e.type_name.size + 10 + inst) +                            // PTR
+            (inst + 16 + host) +                                        // SRV
+            (inst + 10 + std::max<std::size_t>(1, e.def->txt.size())) + // TXT
+            (enum_name + 10 + e.type_name.size) +                       // enumeration PTR
+            (inst + 10 + inst + 9);                                     // NSEC
+  }
+  return need <= pool_->buffer_size();
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+bool responder<Socket, Timers, Observer, Frames, MaxServices>::build_instance(
+    detail::service_entry& e) noexcept {
+  const std::size_t len = std::strlen(e.label);
+  if (len == 0 || len > 63 || 1 + len + e.type_name.size > dns::max_name)
+    return false;
+  e.instance.bytes[0] = static_cast<std::uint8_t>(len);
+  std::memcpy(e.instance.bytes + 1, e.label, len);
+  std::memcpy(e.instance.bytes + 1 + len, e.type_name.bytes, e.type_name.size);
+  e.instance.size = 1 + len + e.type_name.size;
+  return true;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+void responder<Socket, Timers, Observer, Frames, MaxServices>::rename_service(
+    detail::service_entry& e) noexcept {
+  ++e.renames;
+  char suffix[16];
+  int d = 0;
+  char digits[12];
+  for (unsigned v = e.renames + 1; v; v /= 10)
+    digits[d++] = static_cast<char>('0' + v % 10);
+  std::size_t k = 0;
+  suffix[k++] = ' ';
+  suffix[k++] = '(';
+  while (d)
+    suffix[k++] = digits[--d];
+  suffix[k++] = ')';
+  std::size_t base = std::strlen(e.def->instance);
+  if (base + k > 63) {
+    base = 63 - k;
+    // Not inside a UTF-8 character (RFC 6763 4.1.1): back up over continuation bytes.
+    while (base > 0 && (static_cast<unsigned char>(e.def->instance[base]) & 0xc0) == 0x80)
+      --base;
+  }
+  std::memcpy(e.label, e.def->instance, base);
+  std::memcpy(e.label + base, suffix, k);
+  e.label[base + k] = '\0';
+  (void)build_instance(e);
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+time::instant
+responder<Socket, Timers, Observer, Frames, MaxServices>::act(time::instant now) noexcept {
+  pending_ = pending::none;
+  switch (state_) {
+  case state::waiting_address:
+  case state::serving:
+    return time::instant::max();
+  case state::probing:
+    if (step_ < cfg_.probes) {
+      pending_ = pending::probe;
+      ++step_;
+      return now + cfg_.probe_interval;
+    }
+    set_state(state::announcing);
+    step_ = 0;
+    [[fallthrough]];
+  case state::announcing:
+    if (step_ < cfg_.announcements) {
+      pending_ = pending::announce;
+      ++step_;
+      return now + cfg_.announce_interval;
+    }
+    set_state(state::serving);
+    return time::instant::max();
+  }
+  return time::instant::max();
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+void responder<Socket, Timers, Observer, Frames, MaxServices>::write_records(
+    dns::writer& w, const dns::name& n, const address_set& s, mask m, std::uint16_t cls,
+    std::uint32_t ttl) noexcept {
+  if (m & a_bit) {
+    std::byte b[4];
+    store_be32(b, s.v4.value);
+    w.write_record(n, dns::type_a, cls, ttl, b);
+  }
+  if constexpr (dual_stack) {
+    for (unsigned i = 0; i < s.n6; ++i)
+      if (m & (2u << i))
+        w.write_record(n, dns::type_aaaa, cls, ttl, std::as_bytes(std::span(s.v6[i].bytes)));
+  }
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+std::size_t responder<Socket, Timers, Observer, Frames, MaxServices>::srv_rdata(
+    std::byte* out, std::uint16_t p, const dns::name& host) noexcept {
+  store_be16(out, 0);
+  store_be16(out + 2, 0);
+  store_be16(out + 4, p);
+  std::memcpy(out + 6, host.bytes, host.size);
+  return 6 + host.size;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+void responder<Socket, Timers, Observer, Frames, MaxServices>::write_services(
+    dns::writer& w, svc_mask m, bool flush, std::uint32_t ttl_cap, bool old) const noexcept {
+  if constexpr (with_services) {
+    const auto unique = static_cast<std::uint16_t>(dns::class_in | (flush ? cache_flush : 0));
+    for (std::size_t s = 0; s < svc_.n; ++s) {
+      const detail::service_entry& e = svc_.s[s];
+      const dns::name& inst = old ? e.announced_instance : e.instance;
+      if (m & svc_bit(s, svc_ptr))
+        w.write_record(e.type_name, dns::type_ptr, dns::class_in, std::min(service_ttl, ttl_cap),
+                       as_rdata(inst));
+      if (m & svc_bit(s, svc_srv)) {
+        std::byte b[6 + dns::max_name + 1];
+        const std::size_t n = srv_rdata(b, e.def->port, old ? announced_name_ : name_);
+        w.write_record(inst, dns::type_srv, unique, std::min(cfg_.ttl, ttl_cap), {b, n});
+      }
+      if (m & svc_bit(s, svc_txt))
+        w.write_record(inst, dns::type_txt, unique, std::min(service_ttl, ttl_cap), txt_of(*e.def));
+      if (m & svc_bit(s, svc_enum))
+        w.write_record(svc_.enumeration, dns::type_ptr, dns::class_in,
+                       std::min(service_ttl, ttl_cap), as_rdata(e.type_name));
+    }
+  } else {
+    (void)w, (void)m, (void)flush, (void)ttl_cap, (void)old;
+  }
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+std::span<const std::byte>
+responder<Socket, Timers, Observer, Frames, MaxServices>::nsec_rdata() noexcept {
+  std::memcpy(nsec_bytes_, name_.bytes, name_.size);
+  std::size_t n = name_.size;
+  const mask m = records_of(address_);
+  const bool aaaa = (m & aaaa_bits) != 0;
+  nsec_bytes_[n++] = std::byte{0};
+  nsec_bytes_[n++] = std::byte{static_cast<std::uint8_t>(aaaa ? 4 : 1)};
+  nsec_bytes_[n++] = std::byte{static_cast<std::uint8_t>((m & a_bit) ? 0x40 : 0)};
+  if (aaaa) {
+    nsec_bytes_[n++] = std::byte{0};
+    nsec_bytes_[n++] = std::byte{0};
+    nsec_bytes_[n++] = std::byte{0x08};
+  }
+  return {nsec_bytes_, n};
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+std::span<const std::byte>
+responder<Socket, Timers, Observer, Frames, MaxServices>::service_nsec_rdata(
+    const dns::name& inst) noexcept {
+  std::memcpy(nsec_bytes_, inst.bytes, inst.size);
+  std::size_t n = inst.size;
+  const std::uint8_t bitmap[7] = {0, 5, 0, 0, 0x80, 0, 0x40};
+  for (std::uint8_t b : bitmap)
+    nsec_bytes_[n++] = std::byte{b};
+  return {nsec_bytes_, n};
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+vtr::task<void>
+responder<Socket, Timers, Observer, Frames, MaxServices>::goodbye(mask gone, svc_mask services) {
+  if (gone == records_of(announced_set_) && gone != 0)
+    announced_ = false;
+  ++stats_.goodbyes;
+  const address_set old = announced_set_;
+  const dns::name old_name = announced_name_;
+  const auto n = static_cast<std::uint16_t>(count(gone) + std::popcount(services));
+  auto fill = [&](dns::writer& w) {
+    w.write_header({0, dns::flag_qr | dns::flag_aa, 0, n, 0, 0});
+    write_records(w, old_name, old, gone, dns::class_in, 0);
+    write_services(w, services, false, 0, true);
+  };
+  co_await emit_groups(announced_fams_, fill);
+  if (!announced_)
+    announced_services_ = 0;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+vtr::task<void> responder<Socket, Timers, Observer, Frames, MaxServices>::send_pending() {
+  const mask all = records_of(address_);
+  const svc_mask svcs = all_services();
+  const std::size_t nsvc = std::popcount(svcs & ~(svc_shared)) / 2; // services: SRV + TXT
+  const unsigned fams = families_of(address_);
+  if (pending_ == pending::probe) {
+    if (step_ == 1)
+      last_qu_ = timers_->now();
+    const auto qd = static_cast<std::uint16_t>(1 + nsvc);
+    const auto ns = static_cast<std::uint16_t>(count(all) + 2 * nsvc);
+    auto fill = [&](dns::writer& w) {
+      w.write_header({0, 0, qd, 0, ns, 0});
+      // QU on the first probe (RFC 6762 8.1); every record we propose in the authority
+      // section, for the tie-break (8.2): the host's, then each instance's SRV and TXT.
+      const auto qc =
+          static_cast<std::uint16_t>(dns::class_in | (step_ == 1 ? unicast_response : 0));
+      w.write_question(name_, dns::type_any, qc);
+      if constexpr (with_services)
+        for (std::size_t s = 0; s < svc_.n; ++s)
+          w.write_question(svc_.s[s].instance, dns::type_any, qc);
+      write_records(w, name_, address_, all, dns::class_in, cfg_.ttl);
+      write_services(w, svcs & ~svc_shared, false, ~std::uint32_t{0}, false);
+    };
+    if (co_await emit_groups(fams, fill))
+      ++stats_.probes;
+    else
+      --step_;
+  } else if (pending_ == pending::announce) {
+    const auto an = static_cast<std::uint16_t>(count(all) + std::popcount(svcs));
+    auto fill = [&](dns::writer& w) {
+      w.write_header({0, dns::flag_qr | dns::flag_aa, 0, an, 0, 0});
+      write_records(w, name_, address_, all, dns::class_in | cache_flush, cfg_.ttl);
+      write_services(w, svcs, true, ~std::uint32_t{0}, false);
+    };
+    if (co_await emit_groups(fams, fill)) {
+      ++stats_.announcements;
+      const time::instant now = timers_->now();
+      svc_plan sp{};
+      if constexpr (with_services)
+        sp.recs = svcs;
+      for (unsigned f = 0; f < families; ++f)
+        if (fams & (1u << f))
+          mark_multicast(f, all, false, sp, now);
+      announced_ = true;
+      announced_name_ = name_;
+      announced_set_ = address_;
+      announced_fams_ = static_cast<std::uint8_t>(fams);
+      announced_services_ = svcs;
+      if constexpr (with_services)
+        for (std::size_t s = 0; s < svc_.n; ++s)
+          svc_.s[s].announced_instance = svc_.s[s].instance;
+    } else {
+      --step_;
+    }
+  }
+  pending_ = pending::none;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+template <class Fill>
+vtr::task<bool> responder<Socket, Timers, Observer, Frames, MaxServices>::emit_to(endpoint to,
+                                                                                  unsigned fams,
+                                                                                  Fill& fill) {
+  bool ok = true;
+  for (unsigned f = 0; f < (fams == 0 ? 1u : families); ++f) {
+    if (fams != 0 && !(fams & (1u << f)))
+      continue;
+    vtr::lease l = pool_->try_acquire();
+    if (l.empty()) {
+      ++stats_.send_failures;
+      ok = false;
+      continue;
+    }
+    dns::writer w(l.spare());
+    fill(w);
+    if (!w.ok()) {
+      ok = false;
+      continue;
+    }
+    l.commit(static_cast<std::uint32_t>(w.size()));
+    auto r = co_await sock_->send_to(std::move(l), fams == 0 ? to : group_of(f));
+    if (!r.status) {
+      ++stats_.send_failures;
+      ok = false;
+    }
+  }
+  co_return ok;
+}
+
+} // namespace vtr::mdns

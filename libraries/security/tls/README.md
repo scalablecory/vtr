@@ -90,9 +90,12 @@ signing or RSA.
 - `include/vtr/tls/connection.hpp`: what client and server share: the step interface,
   record input and output, the transcript, secrets, application data, KeyUpdate and
   closure.
-- `include/vtr/tls/client.hpp`: `client` and `client_config`, the client state machine.
+- `include/vtr/tls/client.hpp`: `client` and `client_config`, the client state machine,
+  declared with their contracts.
+- `include/vtr/tls/detail/client_impl.hpp`: the bodies of `client`'s member functions.
 - `include/vtr/tls/server.hpp`: `server`, `server_config` and `tls_signer`, the server
-  state machine.
+  state machine, declared with their contracts.
+- `include/vtr/tls/detail/server_impl.hpp`: the bodies of `server`'s member functions.
 - `include/vtr/tls/ticket.hpp`: stateless session tickets: `ticket_state` and its codec,
   `ticket_sealer` and the rotating `ticket_keys`.
 - `include/vtr/tls/authenticate.hpp`: `x509_signature_verifier` and

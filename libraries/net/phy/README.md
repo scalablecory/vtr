@@ -45,7 +45,9 @@ Footprint gate: `phy_footprint`.
 - `include/vtr/phy/mdio.hpp`: the MDIO bus concepts, the MMD numbers, clause 45 over
   clause 22.
 - `include/vtr/phy/phy.hpp`: the register constants, identification, the resolution
-  tables, `c22_phy`, `c45_phy`, `find_c22`.
+  tables, `c22_phy`, `c45_phy`, `find_c22`, declared with their contracts.
+- `include/vtr/phy/detail/phy_impl.hpp`: the bodies of `resolve_autoneg`, `c45_speed`,
+  `find_c22` and the two PHYs' member functions.
 - `tests/sim_phy.hpp`: a register model of clause 22 and 45 PHYs on one bus (latched
   link, negotiation against a partner, reset, MMD indirect access, QEMU's GEM PHY
   behaviour, bus failures); the cadence tests use it too.

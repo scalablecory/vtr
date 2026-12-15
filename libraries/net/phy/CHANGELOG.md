@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `phy.hpp` keeps the declarations and their contracts; the bodies of the resolution
+  functions, `find_c22` and the PHYs' member functions moved, unchanged, into
+  `detail/phy_impl.hpp`, which it includes. No change in behaviour or API.
 - README: the `Names:` line.
 
 ## 0.1.0

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `engine.hpp` keeps the declarations and their contracts; the member functions' bodies
+  moved, unchanged, into `detail/engine_impl.hpp`, which it includes. No change in
+  behaviour or API.
 - A `valid()` on each config, refused where it is used: `client_config` (`query`, `run`
   and `run_named` return the new `query_error::invalid_config` at once, sending nothing),
   `server_config` (every request dropped; a burst whose tolerance overflowed int64 had

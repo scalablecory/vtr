@@ -1,71 +1,71 @@
 [
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
   "from": "    if (pref > valid) // RFC 8415 21.6: MUST discard",
   "to": "    if (pref > valid && false) // RFC 8415 21.6: MUST discard",
   "test": "dhcp6_test",
   "why": "RFC 8415 21.6: an address with preferred lifetime over valid is discarded"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
   "from": "  if (m.t1 > m.t2 && m.t2 != 0) {",
   "to": "  if (m.t1 > m.t2 && m.t2 != 0 && false) {",
   "test": "dhcp6_test",
   "why": "RFC 8415 21.4: an IA with T1 over T2 is discarded"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
   "from": "        if (x >= 60 && x <= 86400) // RFC 8415 21.24, 21.25: others are ignored",
   "to": "        if (x >= 59 && x <= 86401) // RFC 8415 21.24, 21.25: others are ignored",
   "test": "dhcp6_test",
   "why": "SOL_MAX_RT outside 60 to 86400 is ignored"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
   "from": "    if (m.has_address || (st && *st != status::success))",
   "to": "    if (m.has_address)",
   "test": "dhcp6_test",
   "why": "an address's own status code is read"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
   "from": "      if (v.size() % 16 == 0 && m.dns_count == 0)",
   "to": "      if (m.dns_count == 0)",
   "test": "dhcp6_test",
   "why": "a DNS servers option not a multiple of 16 bytes is refused"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
   "from": "  if (t != 2 && t != 7 && t != 10)",
   "to": "  if (t == 0)",
   "test": "dhcp6_test",
   "why": "only server message types are parsed"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "      if (m && m->type == want && m->xid == xid && !m->server_id.empty() && m->client_id == duid_)",
-  "to": "      if (m && m->type == want && m->xid == xid && !m->server_id.empty())",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    if (m && m->type == want && m->xid == xid && !m->server_id.empty() && m->client_id == duid_)",
+  "to": "    if (m && m->type == want && m->xid == xid && !m->server_id.empty())",
   "test": "dhcp6_test",
   "why": "a reply without our Client Identifier is discarded (RFC 8415 16.10)"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "          if (!m->has_address || m->status_code == status::no_addrs_avail) {",
-  "to": "          if (m->status_code == status::no_addrs_avail) {",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "        if (!m->has_address || m->status_code == status::no_addrs_avail) {",
+  "to": "        if (m->status_code == status::no_addrs_avail) {",
   "test": "dhcp6_test",
   "why": "an Advertise without an address is ignored (16.3)"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "          if (!r.collect || sent > 0 || m->preference == 255)",
-  "to": "          if (!r.collect || sent > 0 || m->preference == 254)",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "        if (!r.collect || sent > 0 || m->preference == 255)",
+  "to": "        if (!r.collect || sent > 0 || m->preference == 254)",
   "test": "dhcp6_test",
   "why": "an Advertise of preference 255 is taken at once"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "          if (!best || m->preference > best->preference)",
-  "to": "          if (!best)",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "        if (!best || m->preference > best->preference)",
+  "to": "        if (!best)",
   "test": "dhcp6_test",
   "why": "the Advertise of the highest preference wins"
  },
@@ -77,135 +77,135 @@
   "why": "the first Solicit's RAND is positive (18.2.1)"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "      if (r.mrt > time::duration::zero() && rt > r.mrt)",
-  "to": "      if (r.mrt > time::duration::zero() && rt > r.mrt && false)",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    if (r.mrt > time::duration::zero() && rt > r.mrt)",
+  "to": "    if (r.mrt > time::duration::zero() && rt > r.mrt && false)",
   "test": "dhcp6_test",
   "why": "the retransmission time is capped at MRT"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "            r.mrt = sol_max_rt_;",
-  "to": "            (void)0;",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "          r.mrt = sol_max_rt_;",
+  "to": "          (void)0;",
   "test": "dhcp6_test",
   "why": "SOL_MAX_RT is taken from an Advertise even when it is discarded"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "      if ((r.mrc != 0 && sent >= r.mrc) || now >= r.end)",
-  "to": "      if ((r.mrc != 0 && sent >= r.mrc + 1) || now >= r.end)",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    if ((r.mrc != 0 && sent >= r.mrc) || now >= r.end)",
+  "to": "    if ((r.mrc != 0 && sent >= r.mrc + 1) || now >= r.end)",
   "test": "dhcp6_test",
   "why": "an exchange stops after MRC transmissions"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "      f.elapsed_cs = static_cast<std::uint16_t>(std::min<std::int64_t>(cs, 0xffff));",
-  "to": "      f.elapsed_cs = static_cast<std::uint16_t>(std::min<std::int64_t>(cs / 10, 0xffff));",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    f.elapsed_cs = static_cast<std::uint16_t>(std::min<std::int64_t>(cs, 0xffff));",
+  "to": "    f.elapsed_cs = static_cast<std::uint16_t>(std::min<std::int64_t>(cs / 10, 0xffff));",
   "test": "dhcp6_test",
   "why": "Elapsed Time is in hundredths of a second"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "    co_await wait_out(timers_->now() + random_below(time::seconds(1)), stop);\n    if (stop.requested() || !host_->managed())",
-  "to": "    co_await wait_out(timers_->now() + random_below(time::seconds(3)), stop);\n    if (stop.requested() || !host_->managed())",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  co_await wait_out(timers_->now() + random_below(time::seconds(1)), stop);\n  if (stop.requested() || !host_->managed())",
+  "to": "  co_await wait_out(timers_->now() + random_below(time::seconds(3)), stop);\n  if (stop.requested() || !host_->managed())",
   "test": "dhcp6_test",
   "why": "the first Solicit waits at most SOL_MAX_DELAY"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "    co_await wait_out(timers_->now() + cfg_.dad_wait, stop);",
-  "to": "    co_await wait_out(timers_->now(), stop);",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  co_await wait_out(timers_->now() + cfg_.dad_wait, stop);",
+  "to": "  co_await wait_out(timers_->now(), stop);",
   "test": "dhcp6_test",
   "why": "the address is used only after DAD's wait"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "    if (host_->duplicate(lease_.address)) {",
-  "to": "    if (host_->duplicate(lease_.address) && false) {",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  if (host_->duplicate(lease_.address)) {",
+  "to": "  if (host_->duplicate(lease_.address) && false) {",
   "test": "dhcp6_test",
   "why": "a duplicate address is declined"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "      co_await wait_out(timers_->now() + cfg_.failure_wait, stop);\n      co_return;\n    }\n    // DAD",
-  "to": "      co_return;\n    }\n    // DAD",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    co_await wait_out(timers_->now() + cfg_.failure_wait, stop);\n    co_return;\n  }\n  // DAD",
+  "to": "    co_return;\n  }\n  // DAD",
   "test": "dhcp6_test",
   "why": "an exhausted Request waits before starting again, not a spin"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "    l.t1 = m.t1 != 0 ? m.t1 : part(1, 2);",
-  "to": "    l.t1 = m.t1 != 0 ? m.t1 : part(2, 3);",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  l.t1 = m.t1 != 0 ? m.t1 : part(1, 2);",
+  "to": "  l.t1 = m.t1 != 0 ? m.t1 : part(2, 3);",
   "test": "dhcp6_test",
   "why": "T1 of 0 defaults to half the preferred lifetime"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "    l.t2 = m.t2 != 0 ? m.t2 : part(4, 5);",
-  "to": "    l.t2 = m.t2 != 0 ? m.t2 : part(9, 10);",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  l.t2 = m.t2 != 0 ? m.t2 : part(4, 5);",
+  "to": "  l.t2 = m.t2 != 0 ? m.t2 : part(9, 10);",
   "test": "dhcp6_test",
   "why": "T2 of 0 defaults to four fifths of the preferred lifetime"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "    l.t1 = m.t1 != 0 ? m.t1 : part(1, 2);",
-  "to": "    l.t1 = part(1, 2);",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  l.t1 = m.t1 != 0 ? m.t1 : part(1, 2);",
+  "to": "  l.t1 = part(1, 2);",
   "test": "dhcp6_test",
   "why": "the server's T1 is used when given"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "    if (t == message_type::renew)\n      f.server = &server;",
-  "to": "    f.server = &server;",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  if (t == message_type::renew)\n    f.server = &server;",
+  "to": "  f.server = &server;",
   "test": "dhcp6_test",
   "why": "a Rebind carries no Server Identifier"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "    if (m.ia_status == status::no_binding && t == message_type::renew) {",
-  "to": "    if (m.ia_status == status::no_binding && t == message_type::rebind) {",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  if (m.ia_status == status::no_binding && t == message_type::renew) {",
+  "to": "  if (m.ia_status == status::no_binding && t == message_type::rebind) {",
   "test": "dhcp6_test",
   "why": "NoBinding to a Renew sends a Request"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "    if (m.has_ia || (m.address_withdrawn && m.withdrawn == lease_.address)) {",
-  "to": "    if (m.has_ia && false) {",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  if (m.has_ia || (m.address_withdrawn && m.withdrawn == lease_.address)) {",
+  "to": "  if (m.has_ia && false) {",
   "test": "dhcp6_test",
   "why": "a withdrawn address ends the binding"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "    if (timers_->now() >= expiry) {\n      ++stats_.expirations;\n      unbind();",
-  "to": "    if (timers_->now() >= expiry && false) {\n      ++stats_.expirations;\n      unbind();",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  if (timers_->now() >= expiry) {\n    ++stats_.expirations;\n    unbind();",
+  "to": "  if (timers_->now() >= expiry && false) {\n    ++stats_.expirations;\n    unbind();",
   "test": "dhcp6_test",
   "why": "the binding ends at the valid lifetime"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "    if (m && m->status_code == status::not_on_link) {",
-  "to": "    if (m && m->status_code == status::not_on_link && false) {",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  if (m && m->status_code == status::not_on_link) {",
+  "to": "  if (m && m->status_code == status::not_on_link && false) {",
   "test": "dhcp6_test",
   "why": "NotOnLink to a Confirm starts over"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "    if (refresh < 600)\n      refresh = 600;",
-  "to": "    if (refresh < 60)\n      refresh = 600;",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  if (refresh < 600)\n    refresh = 600;",
+  "to": "  if (refresh < 60)\n    refresh = 600;",
   "test": "dhcp6_test",
   "why": "the information refresh is at least IRT_MINIMUM"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "      if (cfg_.release_on_stop) {",
-  "to": "      if (cfg_.release_on_stop && false) {",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    if (cfg_.release_on_stop) {",
+  "to": "    if (cfg_.release_on_stop && false) {",
   "test": "dhcp6_test",
   "why": "a Release is sent on stop when configured"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "        if (state_ == state::confirming)",
-  "to": "        if (state_ == state::confirming && false)",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "      if (state_ == state::confirming)",
+  "to": "      if (state_ == state::confirming && false)",
   "test": "dhcp6_test",
   "why": "a Confirm is sent on link return"
  },
@@ -217,7 +217,7 @@
   "why": "flags arriving late wake the client"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
   "from": "    const bool info = f.type == message_type::information_request;",
   "to": "    const bool info = false;",
   "test": "dhcp6_test",
@@ -252,9 +252,9 @@
   "why": "the link-local address cannot be removed"
  },
  {
-  "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "        ++stats_.receive_no_buffer;\n        co_await wait_out(until, stop);",
-  "to": "        ++stats_.receive_no_buffer;",
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "      ++stats_.receive_no_buffer;\n      co_await wait_out(until, stop);",
+  "to": "      ++stats_.receive_no_buffer;",
   "test": "dhcp6_test",
   "why": "a receive with no buffer waits out its attempt, not a spin"
  },

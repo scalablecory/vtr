@@ -1,0 +1,424 @@
+// The bodies of resolver.hpp's parse_response and of resolver's and named_endpoint's
+// member functions (vtr/dns/resolver.hpp, which declares them with their contracts). Part
+// of resolver.hpp, which includes it at its end; included first, it includes
+// resolver.hpp, which then finishes this file's definitions.
+#pragma once
+
+#include <vtr/dns/resolver.hpp> // IWYU pragma: keep
+
+namespace vtr::dns {
+
+inline std::optional<response> parse_response(std::span<const std::byte> msg, std::uint16_t id,
+                                              const name& q, std::uint16_t type) noexcept {
+  reader r(msg);
+  const auto h = r.read_header();
+  if (!h || !h->is_response() || h->id != id || h->opcode() != 0 || h->qdcount != 1)
+    return std::nullopt;
+  reader::question qq;
+  if (!r.read_question(qq) || !equal(qq.qname, q) || qq.type != type || qq.qclass != class_in)
+    return std::nullopt;
+  response out;
+  out.code = static_cast<rcode>(h->flags & 0xf);
+  out.truncated = (h->flags & flag_tc) != 0;
+  out.recursion_available = (h->flags & flag_ra) != 0;
+  if (out.truncated)
+    return out; // the rest may be cut short; the caller does not use it
+  const std::size_t want = detail::address_size(type);
+  name target = q;
+  std::uint32_t ttl = 0xffffffffu;
+  const auto clamp = [](std::uint32_t t) { return t & 0x80000000u ? 0u : t; };
+  // Answers: follow the CNAME chain from the question's name (RFC 1034 3.6.2), records
+  // in any order; at most max_cname_chain links.
+  const std::size_t answers_at = r.offset();
+  for (unsigned hop = 0; hop <= max_cname_chain; ++hop) {
+    reader a(msg);
+    a.seek(answers_at);
+    bool moved = false;
+    for (unsigned i = 0; i < h->ancount; ++i) {
+      reader::record rec;
+      if (!a.read_record(rec))
+        return std::nullopt;
+      if (rec.rclass != class_in || !equal(rec.rname, target))
+        continue;
+      if (rec.type == type_cname && !moved) {
+        name next;
+        if (!detail::rdata_name(msg, rec.rdata, next))
+          return std::nullopt;
+        ttl = std::min(ttl, clamp(rec.ttl));
+        target = next;
+        moved = true;
+      }
+    }
+    if (!moved)
+      break;
+    if (hop == max_cname_chain)
+      return std::nullopt; // a longer chain, or a loop
+  }
+  reader a(msg);
+  a.seek(answers_at);
+  for (unsigned i = 0; i < h->ancount; ++i) {
+    reader::record rec;
+    if (!a.read_record(rec))
+      return std::nullopt;
+    if (rec.type != type || rec.rclass != class_in || !equal(rec.rname, target) ||
+        rec.rdata.size() != want)
+      continue;
+    ttl = std::min(ttl, clamp(rec.ttl));
+    if (out.count < max_addresses)
+      std::memcpy(out.addresses[out.count++].data(), rec.rdata.data(), want);
+    else
+      ++out.dropped;
+  }
+  out.ttl = out.count ? ttl : 0;
+  // A negative answer's TTL: the SOA's in the authority section, at most its MINIMUM. NS
+  // records there without an SOA make it a referral (RFC 2308 2.2).
+  if (out.count == 0 && (out.code == rcode::name_error || out.code == rcode::no_error)) {
+    bool ns = false;
+    for (unsigned i = 0; i < h->nscount; ++i) {
+      reader::record rec;
+      if (!a.read_record(rec))
+        return std::nullopt;
+      ns |= rec.type == type_ns;
+      if (rec.type != type_soa || rec.rdata.size() < 22 || out.negative_ttl)
+        continue;
+      // MINIMUM is the last field, after two names and four 32-bit values.
+      const std::uint32_t minimum = load_be32(rec.rdata.data() + rec.rdata.size() - 4);
+      out.negative_ttl = std::min(clamp(rec.ttl), clamp(minimum));
+    }
+    out.referral = ns && !out.negative_ttl && out.code == rcode::no_error;
+  }
+  return out;
+}
+
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams>
+void resolver<Sockets, Timers, Slots, Frames, Streams>::set_servers(
+    std::span<const endpoint> servers) noexcept {
+  server_count_ = 0;
+  for (const auto& e : servers) {
+    if (server_count_ == max_servers)
+      break;
+    servers_[server_count_++] = e.port() == 0 ? endpoint{e.address(), server_port} : e;
+  }
+  flush();
+}
+
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams>
+vtr::task<result>
+resolver<Sockets, Timers, Slots, Frames, Streams>::resolve(const char* host, std::uint16_t type,
+                                                           io::cancel_token stop) {
+  result out;
+  out.type = type;
+  name q;
+  if (!host || !q.assign(host) || detail::address_size(type) == 0) {
+    out.code = status::bad_name;
+    co_return out;
+  }
+  if (auto* e = lookup(q, type)) {
+    out = e->answer;
+    out.from_cache = true;
+    ++(out.code == status::ok ? stats_.cache_hits : stats_.negative_hits);
+    co_return out;
+  }
+  if (server_count_ == 0) {
+    out.code = status::no_servers;
+    co_return out;
+  }
+  ++stats_.queries;
+  bool any_failure = false, no_resources = false;
+  time::duration wait = cfg_.timeout;
+  for (unsigned round = 0; round < cfg_.attempts && !stop.requested(); ++round) {
+    for (std::size_t i = 0; i < server_count_ && !stop.requested(); ++i) {
+      auto r = co_await ask(servers_[i], q, type, wait, stop);
+      if (r.kind == outcome::answer) {
+        store(q, type, r.answer);
+        co_return r.answer;
+      }
+      any_failure |= r.kind == outcome::failure;
+      no_resources |= r.kind == outcome::no_resources;
+    }
+    wait = time::duration{wait.ns * 2};
+  }
+  out.code = stop.requested() ? status::canceled
+             : any_failure    ? status::server_failure
+             : no_resources   ? status::no_resources
+                              : status::timed_out;
+  co_return out;
+}
+
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams>
+auto resolver<Sockets, Timers, Slots, Frames, Streams>::ask(endpoint server, const name& q,
+                                                            std::uint16_t type, time::duration wait,
+                                                            io::cancel_token stop)
+    -> vtr::task<attempt> {
+  attempt a;
+  auto sock = sockets_->open();
+  if (!sock) {
+    ++stats_.no_socket;
+    a.kind = outcome::no_resources;
+    co_await wait_out(timers_->now() + wait, stop); // a failure is not a spin
+    co_return a;
+  }
+  const auto id = static_cast<std::uint16_t>(rng_.next32());
+  vtr::lease l = pool_->try_acquire();
+  if (l.empty()) {
+    ++stats_.no_buffer;
+    a.kind = outcome::no_resources;
+    co_await wait_out(timers_->now() + wait, stop);
+    co_return a;
+  }
+  const std::size_t n = build_query(l.spare(), id, q, type);
+  if (n == 0) {
+    a.kind = outcome::failure;
+    co_return a;
+  }
+  l.commit(static_cast<std::uint32_t>(n));
+  const time::instant sent = timers_->now();
+  const time::instant until = sent + wait;
+  (void)co_await sock->send_to(std::move(l), server, stop);
+  while (!stop.requested() && timers_->now() < until) {
+    io::linked_cancel_source src(stop);
+    typename Timers::deadline dl(*timers_, src.source(), until);
+    vtr::lease rl = pool_->try_acquire();
+    if (rl.empty()) {
+      ++stats_.no_buffer;
+      a.kind = outcome::no_resources;
+      co_await wait_out(until, stop);
+      co_return a;
+    }
+    auto c = co_await sock->receive_from(std::move(rl), src.token());
+    if (!c.status) {
+      if (c.status.error() != io::error::canceled) // a socket error: wait the attempt out
+        co_await wait_out(until, stop);
+      break;
+    }
+    // From the server we asked, at its port (RFC 5452 9.1).
+    if (!(c.status->source == server)) {
+      ++stats_.ignored;
+      continue;
+    }
+    auto r = parse_response(c.buffer.bytes(), id, q, type);
+    if (!r) {
+      ++stats_.ignored;
+      continue;
+    }
+    if (r->truncated) {
+      ++stats_.truncated;
+      if constexpr (has_tcp) { // the same question over TCP (RFC 7766 5, RFC 1123 6.1.3.2)
+        a = co_await ask_tcp(server, q, type, wait, stop);
+        co_return a;
+      }
+      a.kind = outcome::failure; // without TCP: another server may answer in full
+      co_return a;
+    }
+    co_return judge(*r, type, sent);
+  }
+  ++stats_.timeouts;
+  co_return a;
+}
+
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams>
+auto resolver<Sockets, Timers, Slots, Frames, Streams>::judge(const response& r, std::uint16_t type,
+                                                              time::instant sent) noexcept
+    -> attempt {
+  attempt a;
+  a.kind = outcome::failure;
+  if (r.code != rcode::no_error && r.code != rcode::name_error) {
+    ++stats_.server_failures;
+    return a;
+  }
+  // No addresses and no SOA, with NS records (a referral) or from a server that does not
+  // recurse (RA clear: a lame or authoritative-only server): no answer to cache, and the
+  // next server may have one (RFC 2308 2.2, RFC 1034 5.3.3).
+  if (r.code == rcode::no_error && r.count == 0 && !r.negative_ttl &&
+      (r.referral || !r.recursion_available)) {
+    ++stats_.referrals;
+    return a;
+  }
+  ++stats_.answers;
+  a.kind = outcome::answer;
+  a.answer = make_result(r, type, sent);
+  return a;
+}
+
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams>
+auto resolver<Sockets, Timers, Slots, Frames, Streams>::ask_tcp(endpoint server, const name& q,
+                                                                std::uint16_t type,
+                                                                time::duration wait,
+                                                                io::cancel_token stop)
+    -> vtr::task<attempt>
+  requires has_tcp
+{
+  attempt a;
+  a.kind = outcome::failure;
+  ++tcp_stats_.queries;
+  io::linked_cancel_source src(stop);
+  typename Timers::deadline dl(*timers_, src.source(), timers_->now() + wait);
+  vtr::lease l = pool_->try_acquire();
+  if (l.empty()) {
+    ++stats_.no_buffer;
+    a.kind = outcome::no_resources;
+    co_return a;
+  }
+  const auto id = static_cast<std::uint16_t>(rng_.next32());
+  const std::size_t n = l.tailroom() > 2 ? build_query(l.spare().subspan(2), id, q, type) : 0;
+  if (n == 0) {
+    ++tcp_stats_.failures;
+    co_return a;
+  }
+  store_be16(l.spare().data(), static_cast<std::uint16_t>(n));
+  l.commit(static_cast<std::uint32_t>(n + 2));
+  const time::instant sent = timers_->now();
+  auto conn = co_await streams_->connect(server, src.token());
+  if (!conn) {
+    a.kind = tcp_failed(src, stop);
+    co_return a;
+  }
+  auto&& f = coroutine_frame_allocator();
+  auto w = co_await io::write_all(std::allocator_arg, f, *conn, std::move(l), src.token(),
+                                  io::write_option::flush);
+  if (!w.status) {
+    a.kind = tcp_failed(src, stop);
+    co_return a;
+  }
+  // The answer: its length, then that many bytes, into the same lease.
+  l = std::move(w.buffer);
+  l.clear();
+  std::size_t want = 2;
+  bool have_length = false;
+  while (l.size() < want) {
+    auto c = co_await conn->read(std::move(l), src.token());
+    l = std::move(c.buffer);
+    if (!c.status || *c.status == 0) { // an error, a timeout, or the end of the stream
+      a.kind = tcp_failed(src, stop);
+      co_return a;
+    }
+    if (!have_length && l.size() >= 2) {
+      have_length = true;
+      const std::size_t len = load_be16(l.bytes().data());
+      if (len < 12) { // shorter than a header: not a DNS message
+        a.kind = tcp_failed(src, stop);
+        co_return a;
+      }
+      if (len + 2 > l.capacity()) { // past what this lease can hold
+        ++tcp_stats_.too_long;
+        a.kind = tcp_failed(src, stop);
+        co_return a;
+      }
+      want = len + 2;
+    }
+  }
+  auto r = parse_response(l.bytes().subspan(2, want - 2), id, q, type);
+  if (!r || r->truncated) { // not the answer to this query, or truncated over TCP too
+    ++tcp_stats_.failures;
+    co_return a;
+  }
+  co_return judge(*r, type, sent);
+}
+
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams>
+auto resolver<Sockets, Timers, Slots, Frames, Streams>::tcp_failed(io::linked_cancel_source& src,
+                                                                   io::cancel_token stop) noexcept
+    -> outcome {
+  ++tcp_stats_.failures;
+  if (src.token().requested() && !stop.requested()) {
+    ++tcp_stats_.timeouts;
+    return outcome::timeout;
+  }
+  return outcome::failure;
+}
+
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams>
+result resolver<Sockets, Timers, Slots, Frames, Streams>::make_result(
+    const response& r, std::uint16_t type, time::instant sent) const noexcept {
+  result out;
+  out.type = type;
+  std::uint32_t ttl;
+  if (r.count > 0) {
+    out.code = status::ok;
+    out.count = r.count;
+    out.addresses = r.addresses;
+    ttl = std::min(r.ttl, cfg_.max_ttl);
+  } else {
+    out.code = r.code == rcode::name_error ? status::no_such_name : status::no_data;
+    ttl = std::min(r.negative_ttl.value_or(0), cfg_.max_negative_ttl); // no SOA: not cached
+  }
+  // TTLs count from when the query went out (RFC 1035 7.3 caches by the time received;
+  // the earlier instant never overstays).
+  out.expires = sent + time::seconds(ttl);
+  return out;
+}
+
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams>
+auto resolver<Sockets, Timers, Slots, Frames, Streams>::lookup(const name& q,
+                                                               std::uint16_t type) noexcept
+    -> entry* {
+  const time::instant now = timers_->now();
+  for (auto& e : cache_) {
+    if (!e.used() || e.type != type || !equal(e.q, q))
+      continue;
+    if (now < e.answer.expires)
+      return &e;
+    e = {}; // expired
+  }
+  return nullptr;
+}
+
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams>
+void resolver<Sockets, Timers, Slots, Frames, Streams>::store(const name& q, std::uint16_t type,
+                                                              const result& r) noexcept {
+  if constexpr (Slots > 0) {
+    const time::instant now = timers_->now();
+    if (!(now < r.expires))
+      return; // TTL 0: used once, not kept (RFC 1035 3.2.1)
+    entry* slot = nullptr;
+    for (auto& e : cache_)
+      if (!e.used() || !(now < e.answer.expires) || (e.type == type && equal(e.q, q))) {
+        slot = &e;
+        break;
+      }
+    if (!slot) { // the entry that ends first gives way
+      slot = &cache_[0];
+      for (auto& e : cache_)
+        if (e.answer.expires < slot->answer.expires)
+          slot = &e;
+      ++stats_.evictions;
+    }
+    slot->q = q;
+    slot->type = type;
+    slot->answer = r;
+  }
+}
+
+template <class Resolver>
+vtr::task<std::optional<located<typename Resolver::endpoint>>>
+named_endpoint<Resolver>::resolve(io::cancel_token stop) {
+  constexpr bool v6 = std::is_same_v<endpoint, io::ipv6_endpoint>;
+  auto a = co_await r_->resolve(host_, v6 ? type_aaaa : type_a, stop);
+  if constexpr (v6) {
+    // A name with only IPv4 addresses: the dual-stack socket reaches one at its mapped
+    // address.
+    if (a.code == status::no_data) {
+      a = co_await r_->resolve(host_, type_a, stop);
+      if (a.code != status::ok || a.count == 0)
+        co_return std::nullopt;
+      co_return located<endpoint>{{io::ipv6_address::mapped(a.v4(0)), port_}, a.expires};
+    }
+  }
+  if (a.code != status::ok || a.count == 0)
+    co_return std::nullopt;
+  if constexpr (v6)
+    co_return located<endpoint>{{a.v6(0), port_}, a.expires};
+  else
+    co_return located<endpoint>{{a.v4(0), port_}, a.expires};
+}
+
+} // namespace vtr::dns

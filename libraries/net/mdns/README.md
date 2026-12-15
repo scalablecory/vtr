@@ -83,6 +83,17 @@ stack, over time; seeds in `fuzz/corpus/`) and the `dns` library's codec target
 (`dns_message_fuzz`)
 Footprint gate: `mdns_footprint`
 
+## Files
+
+- `include/vtr/mdns/names.hpp`: the host label, service type and TXT checks the responder
+  applies to what its composition gives it.
+- `include/vtr/mdns/responder.hpp`: `responder`, `config`, `service`, `ipv6_options`,
+  `responder_stats`, declared with their contracts.
+- `include/vtr/mdns/detail/responder_impl.hpp`: the bodies of `responder`'s setup,
+  probing, announcing and record writing.
+- `include/vtr/mdns/detail/responder_answer.hpp`: the bodies of `responder`'s handling of a
+  received message: conflicts, tie-breaks, known answers, rate limits, deferred answers.
+
 ## Ownership, cancellation, allocation
 
 The responder borrows its socket, timer service and a `buffer_pool`; each receive or send

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `client.hpp` and `server.hpp` keep the declarations and their contracts; the member
+  functions' bodies moved, unchanged, into `detail/client_impl.hpp` and
+  `detail/server_impl.hpp`, which they include. No change in behaviour or API.
 - The alert as a decision 0096 error domain (`alert_domain`, `to_errc`, `raise_alert` in
   `alert.hpp`): a refused certificate, signature, MAC, PSK or access is
   `authentication_failure`, internal_error and the warnings `connection_failure`, every

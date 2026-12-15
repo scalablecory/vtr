@@ -1,6 +1,6 @@
 [
  {
-  "file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp",
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
   "from": "  if (out.size() < max_request_size)\n    return 0;",
   "to": "",
   "test": "dhcp_test",
@@ -16,8 +16,8 @@
   "why": "max_request_size is the longest message"
  },
  {
-  "file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp",
-  "from": "  if (n == 0) {\n      ++stats_.send_short_buffer;\n      co_return false;\n    }",
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "if (n == 0) {\n    ++stats_.send_short_buffer;\n    co_return false;\n  }",
   "to": "",
   "test": "dhcp_test",
   "filter": "too short",

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `icmp6.hpp` keeps the declarations and their contracts; the parsers' and builders'
+  bodies moved, unchanged, into `detail/icmp6_impl.hpp`, which it includes. No change in
+  behaviour or API.
 - Phase 9 review (`plan/reviews/2026-12-11-p9-ipv6.md`): the Nonce option (RFC 7527:
   `nd::option::nonce`, `options::nonce`, `write_ns`'s optional nonce);
   `nd::for_each_prefix` (every Prefix Information option, not only `max_prefixes`) and

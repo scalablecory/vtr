@@ -1564,9 +1564,27 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
             `sd_test` and `sdhci_test` objects are about 1.1 KB larger (no GCC image
             includes those headers). Every changed component's tests pass on linux-gcc
             and linux-clang.
+      - [x] The network protocol headers on the `header-bodies` ratchet, each a pure move
+            into `detail/` in its own commit: `mdns/responder.hpp` (1,620 lines to 532;
+            `detail/responder_impl.hpp` and `detail/responder_answer.hpp`), `dhcp.hpp`,
+            `dhcp6.hpp`, `dns/resolver.hpp`, `ip/icmp6.hpp`, `ntp/engine.hpp`,
+            `phy/phy.hpp`, and `tls`'s `client.hpp` and `server.hpp`. Template
+            definitions carry no `inline`; the non-template parsers and builders keep
+            theirs. `tools/lint/move_entries.py` moved the ratchet, size and mutation
+            entries; `--prune` dropped the nine `header-bodies` entries, mdns's file-size
+            exception and the two `type-comment` entries the class comments fixed. Every
+            `.elf` image of kvm-x86_64, qemu-aarch64-kernel and qemu-aarch64 matches the
+            merge base per symbol (`footprint.py diff --symbols --same`), but for
+            `web_app_uefi_tls`'s two certificate arrays, which differ by a byte because
+            each configure makes fresh throwaway credentials. GCC -Og inlines a body
+            declared inline (an in-class one is) and not an out-of-line template
+            definition, so `mdns`'s `kinds_of` and `tls::server`'s `retry_invariant` stay
+            in their classes: then twelve linux-gcc example executables (`web_app_linux*`,
+            `web_app_tap*`, `m1_sim*`, `hello_web*`, `https`, `sntp_tool`,
+            `reverse_proxy`) match the base per symbol too.
       - [ ] The other headers on the `header-bodies` ratchet (`tools/lint/backlog.py
             header-bodies` counts them; `tools/lint/split_header.py` splits one; six of
-            them recorded by the size_check scanner fix below), `mdns/responder` and
+            them recorded by the size_check scanner fix below),
             `http/pipeline` among them, and `class stack` grouped by protocol.
       - [x] The header rule says how a split is checked: no `inline` on template
             definitions in `detail/`, and the clang images that include the header are

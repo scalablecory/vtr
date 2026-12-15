@@ -44,7 +44,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc791.md`, `rfc792.md`
   advertisements, neighbor solicitations and advertisements and redirects with each
   validity check of 6.1, 7.1 and 8.1, options (link-layer addresses, prefix information,
   MTU, RDNSS from RFC 8106), builders for RS, NS and NA; MLDv2 (RFC 3810) queries of both
-  versions and reports.
+  versions and reports; declared with their contracts.
+- `include/vtr/ip/detail/icmp6_impl.hpp`: the bodies of `icmp6.hpp`'s parsers and builders.
 
 ## Ownership, cancellation, allocation
 
