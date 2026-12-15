@@ -11,6 +11,11 @@
 //   (sendkey) arrive as characters;
 // - VTR_XHCI_HUB: usb-hub with usb-net behind its port 1 (a route string, the hub's slot
 //   fields): ARP through the hub.
+// ECM's receive and try_transmit are caught (catching.hpp): a failure is printed and the
+// demo fails. Before the ARP a frame over the segment size and a receive into an empty
+// lease show the catches hold (each invalid_argument).
+#include "catching.hpp"
+
 #include <optional>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
@@ -89,12 +94,14 @@ task<bool> arp(ecm_t& e, exec::executor& ex) {
     std::memcpy(f + 22, me.bytes.data(), 6);
     std::memcpy(f + 28, my_ip, 4);
     std::memcpy(f + 38, gateway, 4);
-    if (!e.try_transmit(std::move(out)))
+    if (!demo::transmit("xhci", e, std::move(out)))
       co_return false;
     io::cancel_source src;
     exec::executor::deadline dl(ex, src, ex.now() + time::seconds(1));
     for (;;) {
-      auto c = co_await e.receive(pool.try_acquire(), src.token());
+      auto c = co_await demo::receive("xhci", e, pool.try_acquire(), src.token());
+      if (!c.status && demo::device_threw.kind != io::testing::thrown::none)
+        co_return false; // printed where it was caught
       if (!c.status)
         break;
       const auto b = c.buffer.bytes();
@@ -133,7 +140,9 @@ void describe(const usb::device& d, unsigned port) {
   const auto m = e.mac();
   platform::print("xhci: ECM MAC %02x:%02x:%02x:%02x:%02x:%02x, MTU %u\n", m.bytes[0], m.bytes[1],
                   m.bytes[2], m.bytes[3], m.bytes[4], m.bytes[5], e.capabilities().mtu);
-  const bool ok = co_await arp(e, ex);
+  bool ok = false;
+  if (co_await demo::ecm_catches_hold("xhci", e, pool.try_acquire()))
+    ok = co_await arp(e, ex);
   (void)co_await e.detach({});
   co_return ok;
 }
@@ -326,7 +335,7 @@ int vtr::platform::app_main() noexcept {
         static_cast<ull>(s.short_packets), static_cast<ull>(s.stalls), static_cast<ull>(s.cancels),
         static_cast<ull>(s.stray_events));
   hc.shutdown();
-  if (!done_ok)
+  if (!done_ok || demo::device_threw.kind != io::testing::thrown::none)
     return 1;
   print("xhci demo ok\n");
   return 0;

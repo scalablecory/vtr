@@ -144,10 +144,51 @@ struct server_tls {
 };
 #endif
 
+// The twin's own sends and receives on a segment port (the boards' bridges, the flood's
+// raw port). A port's failures throw (decision 0096); these catch them as a service loop
+// does (.claude/rules/errors.md, "Coroutines"), so a failed port is counted, not a panic.
+struct port_failures {
+  std::uint64_t sends = 0;    // frames try_transmit threw for: dropped
+  std::uint64_t receives = 0; // receives that threw, each followed by a pause
+};
+// The pause after a receive that failed, before the next.
+inline constexpr vtr::time::duration port_retry = vtr::time::milliseconds(10);
+
+// try_transmit; a thrown failure drops the frame and is counted. True when it was queued.
+inline bool send_frame(sim::packet_port& port, lease frame, port_failures& failed) {
+  try {
+    return port.try_transmit(std::move(frame)).has_value();
+  } catch (const vtr::failure&) {
+    ++failed.sends;
+  }
+  return false;
+}
+
+// One receive on `port`: its completion, or a thrown failure counted and returned as its
+// code with no lease (the port released it).
+inline task<io::completion<std::size_t>>
+receive_frame(sim::packet_port& port, lease buffer, io::cancel_token stop, port_failures& failed) {
+  vtr::errc code{};
+  try {
+    co_return co_await port.receive(std::move(buffer), stop);
+  } catch (const vtr::failure& e) {
+    ++failed.receives;
+    code = e.code();
+  }
+  co_return io::completion<std::size_t>{std::unexpected(code), {}};
+}
+
+// Whether a receive loop ends on `code`: cancellation and a closed port end it; anything
+// else (exhaustion, a failed port) is waited out, port_retry at a time.
+constexpr bool ends_receive_loop(vtr::errc code) noexcept {
+  return code == vtr::errc::canceled || code == vtr::errc::closed;
+}
+
 // Frames the device sent, from `sent` (front first) onto the segment through `bridge`;
-// true if any moved.
+// true if any moved (a frame the port refused or failed for is dropped and counted in
+// `failed`).
 template <class Queue>
-bool pump_frames(Queue& sent, buffer_pool& bridge, sim::packet_port& port) {
+bool pump_frames(Queue& sent, buffer_pool& bridge, sim::packet_port& port, port_failures& failed) {
   bool moved = false;
   while (!sent.empty()) {
     auto f = std::move(sent.front());
@@ -156,7 +197,7 @@ bool pump_frames(Queue& sent, buffer_pool& bridge, sim::packet_port& port) {
     if (l.empty())
       break;
     std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
-    (void)port.try_transmit(std::move(l));
+    (void)send_frame(port, std::move(l), failed);
     moved = true;
   }
   return moved;

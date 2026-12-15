@@ -1,7 +1,9 @@
 """tools/mutate/compile.py: the compile pre-pass's pieces, with a compile database of the
 test's own."""
+import contextlib
 import importlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -97,6 +99,40 @@ class Compile(unittest.TestCase):
         Path(self.d, 'lone.cpp').write_text('')
         self.assertEqual(build.compile_check(os.path.join(self.d, 'lone.cpp'), self.db)[0],
                          'unchecked')
+
+
+@unittest.skipUnless(os.path.exists('/usr/bin/g++-14'), 'needs g++-14')
+class Pass(unittest.TestCase):
+    """compile_pass over a tree of the test's own, its database in build/linux-gcc/."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        root = self.root = self.dir.name
+        Path(root, 'a.cpp').write_text('int f() { return 1; }\n')
+        Path(root, 'b.cpp').write_text('#include "made_by_the_build.hpp"\n'
+                                       'int g() { return 2; }\n')
+        os.makedirs(os.path.join(root, 'build', 'linux-gcc'))
+        Path(root, 'build', 'linux-gcc', 'compile_commands.json').write_text(json.dumps([
+            {'directory': root, 'file': os.path.join(root, f), 'output': f + '.o',
+             'command': '/usr/bin/g++-14 -o %s.o -c %s' % (f, os.path.join(root, f))}
+            for f in ('a.cpp', 'b.cpp')]))
+        self.tree = load('apply').Tree(root, os.path.join(root, 'save'))
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_a_broken_mutant_is_invalid_and_one_whose_unit_never_built_is_unchecked(self):
+        muts = [(0, {'file': 'a.cpp', 'from': 'return 1;', 'to': 'return 1'}),
+                (1, {'file': 'a.cpp', 'from': 'return 1;', 'to': 'return 3;'}),
+                (2, {'file': 'b.cpp', 'from': 'return 2;', 'to': 'return 2'})]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            keep, invalid = build.compile_pass(muts, 'linux-gcc', self.tree)
+        self.assertEqual(invalid, 1, out.getvalue())
+        self.assertEqual([i for i, _ in keep], [1, 2])
+        self.assertIn('[INVALID] #0 ', out.getvalue())
+        self.assertIn('3 mutant(s), 1 built, 1 did not, 1 unchecked', out.getvalue())
+        self.assertEqual(Path(self.root, 'a.cpp').read_text(), 'int f() { return 1; }\n')
 
 
 if __name__ == '__main__':

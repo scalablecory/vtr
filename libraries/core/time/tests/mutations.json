@@ -63,5 +63,13 @@
   "to": "",
   "test": "timer_owner_test",
   "why": "the debug check in erase catches any other heap's node (decision 0093)"
+ },
+ {
+  "file": "libraries/core/time/include/vtr/time/time.hpp",
+  "from": "{ c.now() } noexcept -> std::same_as<instant>;",
+  "to": "{ c.now() } -> std::same_as<instant>;",
+  "test": "time_test",
+  "filter": "clock_ref reads the clock it refers to",
+  "why": "a clock's now() must be noexcept (decision 0096 item 15): one that may throw is not a clock"
  }
 ]

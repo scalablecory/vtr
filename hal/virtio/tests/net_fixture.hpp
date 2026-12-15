@@ -24,8 +24,6 @@ inline constexpr std::size_t rx_count = 288;
 
 struct net_fixture {
   using device_type = net_driver;
-  // The contract's converted cases (decision 0096): failures throw, leases go back.
-  static constexpr bool throws_failures = true;
   explicit net_fixture(sim_net_device::options o = sim_net_device::options(),
                        std::uint16_t qsize = 256, net_config c = {})
       : dev(o) {

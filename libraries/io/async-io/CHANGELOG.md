@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking, 13j E8's sweep: every contract fixture is converted, so the suites lose their
+  unconverted branches and `testing/report.hpp` its `converted_fixture` (a fixture's
+  `throws_failures` means nothing now). The packet suite needs `fail_device()` unless the
+  fixture declares `no_fault_switch` (a device QEMU cannot fail); the stream and block
+  suites need `buffers_free()`. `byte_stream`'s `io::result<void>` `shutdown_write()`
+  stays while `legacy_stream` has callers. `testing/thrown.hpp`'s `name_of`. The clock
+  and memory-provider sentences of `timer.hpp` moved to `time::clock` and
+  `memory_provider`, whose concepts now require `noexcept`; `clock_contract` relies on
+  the concept for it.
 - 13j E8 Packet devices: `packet.hpp` (`frame_fits`: an 802.1Q or 802.1ad tag adds 4
   bytes over the MTU and header; `is_packet_outcome`, `raise_packet_failure`,
   `packet_failures`, `packet_received`, `transmit_failed`). The packet suite's converted

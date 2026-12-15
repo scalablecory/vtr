@@ -49,7 +49,6 @@ struct mem_fixture {
       : media(blocks * o.block_size), cache(o.volatile_cache ? blocks * o.block_size : 0),
         log(log_blocks * o.block_size), dev(o, media, cache, log) {}
   using device_type = memory_device<Q, P>;
-  static constexpr bool throws_failures = true;
   std::vector<std::byte> media, cache, log;
   memory_device<Q, P> dev;
   aligned_pool buffers;
@@ -203,7 +202,6 @@ namespace {
 // A slice of a mem_fixture's device, as a contract fixture.
 struct slice_fixture {
   using device_type = block::slice<memory_device<>>;
-  static constexpr bool throws_failures = true;
   mem_fixture<>& outer;
   device_type& window;
   device_type& device() { return window; }

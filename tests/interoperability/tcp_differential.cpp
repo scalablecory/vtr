@@ -10,6 +10,7 @@
 
 #include <vtr/core/failure.hpp>
 #include <vtr/ethernet/ethernet.hpp>
+#include <vtr/io/testing/thrown.hpp>
 #include <vtr/ip/icmp6.hpp>
 #include <vtr/ip/ipv4.hpp>
 #include <vtr/ip/ipv6.hpp>
@@ -53,6 +54,10 @@ class target {
 public:
   virtual ~target() = default;
   virtual void send(const frame& f) = 0;
+  // What went wrong outside the scenario's segments (a capture that ended on a thrown
+  // failure, frames the target's port refused), as lines the observation ends with, so
+  // the comparison fails and names it; empty when nothing did.
+  virtual std::string trouble() const { return {}; }
   // The frames the target sent in the next `d` (its ARP requests for the peer answered).
   std::vector<frame> wait(duration d) {
     std::vector<frame> out;
@@ -232,10 +237,17 @@ private:
 
 // The native stack at 10.0.0.1 on a simulated segment, running the same application.
 using frame_pool = fixed_buffer_pool<2048, 64>;
+// The peer port's frames into `out`. A receive that throws ends the capture with its kind
+// and code in `failed`, which the scenario's observation then carries (native_target).
 task<void> capture(sim::packet_port& p, frame_pool& pool, std::vector<frame>* out,
-                   io::cancel_token t) {
+                   io::testing::caught* failed, io::cancel_token t) {
   for (;;) {
-    auto c = co_await p.receive(pool.try_acquire(), t);
+    io::completion<std::size_t> c{std::unexpected(io::error::canceled), {}};
+    try {
+      c = co_await p.receive(pool.try_acquire(), t);
+    } catch (const vtr::failure& e) {
+      *failed = {io::testing::kind_of(e), e.code()};
+    }
     if (!c.status)
       co_return;
     auto b = c.buffer.bytes();
@@ -294,7 +306,7 @@ public:
     }
     listener_ = listen(st, listen_port);
     greeter_ = listen(st, greeting_port);
-    n_.ex.spawn(capture(port_, pool_, &got_, stop_.token()));
+    n_.ex.spawn(capture(port_, pool_, &got_, &capture_failed_, stop_.token()));
     n_.ex.spawn(serve(listener_, n_.ex, app_pool_, false, stop_.token()));
     n_.ex.spawn(serve(greeter_, n_.ex, app_pool_, true, stop_.token()));
   }
@@ -307,8 +319,29 @@ public:
   void send(const frame& f) override {
     auto l = pool_.try_acquire();
     std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
-    (void)port_.try_transmit(std::move(l));
+    try {
+      (void)port_.try_transmit(std::move(l));
+    } catch (const vtr::failure&) { // refused or failed: the frame is dropped
+      ++dropped_;
+    }
   }
+  std::string trouble() const override {
+    std::string r;
+    char b[96];
+    if (capture_failed_.kind != io::testing::thrown::none) {
+      std::snprintf(b, sizeof b, "the capture ended: %s (errc %d)\n",
+                    io::testing::name_of(capture_failed_.kind),
+                    static_cast<int>(capture_failed_.code));
+      r += b;
+    }
+    if (dropped_ != 0) {
+      std::snprintf(b, sizeof b, "the port refused %u frames\n", dropped_);
+      r += b;
+    }
+    return r;
+  }
+  // The peer's port fails (sim::packet_port::fail()), for the test of the above.
+  void fail_port() noexcept { port_.fail(); }
 
 protected:
   std::vector<frame> collect(duration d) override {
@@ -330,6 +363,8 @@ private:
   sim::packet_port port_;
   frame_pool pool_, app_pool_;
   std::vector<frame> got_;
+  io::testing::caught capture_failed_; // set by capture() when a receive threw
+  unsigned dropped_ = 0;               // frames send() caught a throw for
   std::conditional_t<Six, net::tcp6_listener, net::tcp_listener> listener_, greeter_;
   io::cancel_source stop_;
 };
@@ -554,13 +589,13 @@ bool same_over(const char* name, scenario sc) {
     linux_target t(Six);
     session s{t, port};
     sc(s);
-    lin = s.text;
+    lin = s.text + t.trouble();
   }
   {
     native_target<Six> t;
     session s{t, port};
     sc(s);
-    nat = s.text;
+    nat = s.text + t.trouble();
   }
   if (lin != nat || std::getenv("SHOW"))
     std::fprintf(stderr, "  %s (%s)\n  linux:\n%s  native:\n%s", name, Six ? "IPv6" : "IPv4",
@@ -839,4 +874,15 @@ TEST_CASE("tcp-diff: data with FIN is acknowledged with the FIN, then closed") {
     s.send(FIN | ACK | PSH, s.snd, s.rcv(), 50);
     s.observe("50 bytes and FIN");
   }));
+}
+
+TEST_CASE("tcp-diff: a failed native port ends the capture and names the failure") {
+  native_target<false> t;
+  CHECK_EQ(t.trouble(), std::string());
+  t.fail_port();
+  t.send(frame(60));
+  (void)t.wait(milliseconds(20));
+  CHECK_EQ(t.trouble(), std::string("the capture ended: io_failure (errc ") +
+                            std::to_string(static_cast<int>(vtr::errc::io_failure)) +
+                            ")\nthe port refused 1 frames\n");
 }

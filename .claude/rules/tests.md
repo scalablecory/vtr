@@ -24,7 +24,8 @@ to 4). This file is how tests are written here.
 ## Cases
 
 - One behaviour per `TEST_CASE`, named for it as a sentence, so a matrix row can cite it
-  and a failure says what broke. No review ids, phases or dates in names (ratcheted:
+  and a failure says what broke. A count in output is asserted as a whole line or word,
+  never a substring ("1 item(s)" also matches "11 item(s)"). No review ids, phases or dates in names (ratcheted:
   the `history` check of `tools/check.py lint`).
 - A scenario records what it saw; a `TEST_CASE` checks the observable fields with
   `CHECK_EQ`, so a failure prints the values.
@@ -40,7 +41,9 @@ to 4). This file is how tests are written here.
 ## Proving a test
 
 Show that a test fails without the behaviour with `tools/mutate.py FILE --from OLD --to
-NEW TEST [FILTER]` (or `--spec` for several); it restores the file whatever happens. Each
+NEW TEST [FILTER]` (or `--spec` for several); it restores the file whatever happens. A
+concept's refusal is tested at run time (`CHECK(!concept<T>)`), not by `static_assert`:
+a mutated concept must build and fail, or the entry counts as invalid, not killed. Each
 mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Keep the
 mutations in `tests/mutations.json` (a list of `file`, `from`, `to`, `test`, `filter`,
 `why`, and `preset` for one only another compiler kills, such as Clang's frame elision
@@ -65,10 +68,11 @@ it, and fails once something kills it. `--append-to SPEC --why TEXT` writes a si
 killed mutation into a spec; `--union SPEC` resolves a merge conflict in one by keeping
 both sides' entries.
 
-Every run first runs each oracle on the unmodified tree and refuses to go on if one
-fails: a failing oracle would count every mutant as killed. Write a spec's C++ entries,
-then run `--spec F --check --compile` (each mutant compiled, no test run) before the
-full run; `--only N` or `--match REGEX` reruns the entries you fixed. `--quiet` prints
+Every run first compiles each mutant's file alone and reports one that does not build
+`[INVALID]` in seconds (`--no-compile` skips that), then runs each oracle on the
+unmodified tree and refuses to go on if one fails: a failing oracle would count every
+mutant as killed. `--spec F --check --compile` does only the compile pass, no test run;
+`--only N` or `--match REGEX` reruns the entries you fixed. `--quiet` prints
 only the lines that are not `[killed]`, and the summary: use it for a run whose output
 an agent reads.
 

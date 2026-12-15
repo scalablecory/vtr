@@ -7,10 +7,8 @@
 // bounds what it guards. pause_until below is the wait after a failure.
 // Under decision 0096 item 4 nothing here throws: a sleep's outcome is success or canceled
 // (4.5), now() is noexcept (item 15: read from completion callbacks), and a deadline's
-// constructor and destructor cannot fail. The clocks behind it (vtr::time::clock, in the
-// time library) are the same: now() is noexcept and has no failure. A memory provider
-// (the allocators library) returns its empty form when it is exhausted (4.4: the caller
-// waits or sheds load); only 13i's operator new throws, std::bad_alloc.
+// constructor and destructor cannot fail. The clocks behind it have no failure either
+// (vtr::time::clock's comment).
 #pragma once
 
 #include <concepts>

@@ -1,8 +1,7 @@
 // Contract suite for sources of TCP connections (`dns::stream_source`: the native stack's
 // `net::tcp_stream_source`, io_uring's `uring::tcp_stream_source`). `connect(to, token)`
-// gives a byte stream to a listening peer, connection_refused from a port nobody listens
-// on, and `canceled` with a canceled token. A fixture whose source is converted (decision
-// 0096: the refusal throws) declares `static constexpr bool throws_failures = true`.
+// gives a byte stream to a listening peer, connection_failure (connection_refused) thrown
+// from a port nobody listens on (decision 0096), and `canceled` with a canceled token.
 //
 // Fixture requirements:
 //   typename F::source_type;          // connect(endpoint, token) -> awaitable result<stream>
@@ -45,19 +44,12 @@ vtr::task<void> connects(F& f, report& r) {
   VTR_CONTRACT(r, got.status && *got.status == 1 && got.buffer.bytes()[0] == std::byte{9});
 }
 
-// A port nobody listens on: an error (the peer's reset: connection_refused), not a stream;
-// a converted source (the fixture's throws_failures, decision 0096) throws it as
-// connection_failure.
+// A port nobody listens on: the peer's reset, thrown as connection_failure
+// (connection_refused), not a stream.
 template <class F>
 vtr::task<void> refused(F& f, report& r) {
-  if constexpr (converted_fixture<F>) {
-    VTR_CONTRACT_THROWS(r, co_await f.source().connect(f.closed_endpoint(), cancel_token{}),
-                        vtr::connection_failure, error::connection_refused);
-  } else {
-    auto c = co_await f.source().connect(f.closed_endpoint(), cancel_token{});
-    VTR_CONTRACT(r, !c.has_value());
-    VTR_CONTRACT(r, c.error() == error::connection_refused);
-  }
+  VTR_CONTRACT_THROWS(r, co_await f.source().connect(f.closed_endpoint(), cancel_token{}),
+                      vtr::connection_failure, error::connection_refused);
 }
 
 // A connect whose token is already canceled gives no stream, even to a listener.

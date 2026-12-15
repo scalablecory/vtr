@@ -154,6 +154,7 @@ struct app_host {
   // peer that sends garbage headers with correct checksums (virtio-net only).
   bool vouch_all = false;
   std::uint64_t bridged = 0; // frames from the segment handed to the device
+  port_failures port_failed; // the bridge's sends and receives `port` threw for
 };
 
 // The same groups as the bootable image (uefi.cpp).

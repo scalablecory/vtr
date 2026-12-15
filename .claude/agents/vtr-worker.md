@@ -141,8 +141,10 @@ after it) is the `merge-worker` skill.
   open for over an hour). When a turn ends while a job runs, say which job and that the
   report is still to come; never end on the job's output alone (2026-12-13: a worker
   ended on "waiting" and the lead had to ask for its report).
-- After a code edit, rerun a spec with `--since` (the entries the edit touched); the whole
-  spec only when its oracle (the tests it runs) changed. A commit message that names
+- After a code edit, rerun a spec with `--since` (it selects the entries added to the
+  spec since REV, not old entries on the file you edited: rerun those with `--match`);
+  the whole spec only when its oracle (the tests it runs) changed. A tool that writes
+  plan files is tested on fixture trees, never by writing the checkout's plan. A commit message that names
   paths or holds backticks goes through `git commit -F FILE`.
 - Pass `--quiet` to a `mutate.py --spec` run whose output you read (only what was not
   killed, and the summary). Any rewrite of code a spec entry quotes (a refactor that turns
@@ -150,7 +152,12 @@ after it) is the `merge-worker` skill.
   rewriting, not just its `file`; run `mutate.py --check-spec` right after the rewrite.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`,
   not a full gate; a changed or added behaviour needs the gate. To remove an overload,
-  delete it first and let `check.py build -k` list its callers.
+  delete it first and let `check.py build -k` list its callers. In a sweep, gate only
+  the components whose library code changed; a test-only edit runs that component's
+  tests on linux-gcc and linux-clang. A first build on a preset names its targets, never
+  the whole tree (a whole linux-clang tree is about 40 minutes). A forced one-line edit
+  in an off-limits component's tests (a dead variable `-Werror` now rejects) is made and
+  said in the report, not avoided.
 - Run `tools/lint/source_lint.py` on every new or moved header, source and test file at its first
   build (a new component's or not), not first at its gate, and before writing mutation specs (2026-12-13: a first run
   at the gate found 100 findings and cost a rename pass, a split and reruns; 2026-12-14:
@@ -182,13 +189,12 @@ after it) is the `merge-worker` skill.
     `kvm-x86_64-1core` to the no-OS presets (2026-12-14: the interrupt hook broke its
     single-core atomics gate, and the five-preset build-tests never ran it);
   - `tools/ci.sh deps` (if it reports dependency errors on files you did not touch,
-    reconfigure linux-gcc first: `cmake --preset linux-gcc`, and rerun);
-  - `tools/decisions.py check` when your branch or the merge added or changed a decision
-    record, or text that cites one;
+    reconfigure linux-gcc first: `cmake --preset linux-gcc`, and rerun); it runs
+    `tools/decisions.py check`, so a decision record or a citation of one needs nothing
+    more;
   - `tools/ci.sh compliance` only when your branch or the merge changed a matrix
     (`research/protocols/compliance/`), a file one cites (grep the matrices for its
-    path), text that cites a decision record (its Governs line must cover the file), or
-    renamed, removed or moved the definition of a `TEST_CASE` or a ctest test (a matrix
+    path), or renamed, removed or moved the definition of a `TEST_CASE` or a ctest test (a matrix
     may name it) (2026-12-13: two comment-only workers spent 150 s each on it;
     2026-12-14: two merges broke rows this way);
   - when you removed or renamed an API, grep again for it: the merge may bring new
@@ -216,7 +222,7 @@ The lead reads only your final message. Make it complete and checkable:
 For a text-only item, the tests, QEMU runs and mutations lines say "none: text only"
 once, and the report gives in their place: the paths, commands and names you checked
 exist, the older text you found and replaced or left (with where), and the checks run
-(`ci.sh deps`, `decisions.py check`, a header compile).
+(`ci.sh deps`, which runs `decisions.py check`; a header compile).
 
 ## After the merge: your self-review
 

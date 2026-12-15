@@ -63,7 +63,7 @@ app_host::app_host(network& n, std::uint64_t seed)
 
 bool app_host::step() {
   bool progress = nic.poll();
-  progress |= pump_frames(dev->sent, bridge_pool, port);
+  progress |= pump_frames(dev->sent, bridge_pool, port, port_failed);
   // The image's link-change interrupt (the UEFI web host's watch_link,
   // <vtr/web_host/uefi.hpp>'s detail::watch_link), here checked on every pass.
   if (auto up = nic.link_changed()) {
@@ -121,9 +121,13 @@ namespace {
 // Segment frames to the device model (the other direction is step()).
 task<void> bridge_in(app_host& h, io::cancel_token stop) {
   while (!stop.requested()) {
-    auto c = co_await h.port.receive(h.bridge_pool.try_acquire(), stop);
-    if (!c.status)
-      co_return;
+    auto c = co_await receive_frame(h.port, h.bridge_pool.try_acquire(), stop, h.port_failed);
+    if (!c.status) {
+      if (ends_receive_loop(c.status.error()))
+        co_return;
+      (void)co_await io::pause_until(*h.ex, h.ex->now() + port_retry, stop);
+      continue;
+    }
     ++h.bridged;
 #ifndef VTR_WEB_APP_SIM_INTEL
     h.dev->rx_flags =

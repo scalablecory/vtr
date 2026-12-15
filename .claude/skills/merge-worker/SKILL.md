@@ -162,16 +162,15 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
 
 ## 3. Checks after a merge
 
-- `tools/decisions.py check` (seconds): Governs lines and item citations, which a merge
-  of two branches can break when neither did alone.
 - `tools/ci.sh deps`. It reconfigures itself when the build manifest is stale (about 75 s),
-  and runs `tools/lint/source_lint.py --all` and the tool tests.
+  and runs `tools/decisions.py check` (Governs lines and item citations, which a merge of
+  two branches can break when neither did alone), `tools/lint/source_lint.py --all` and
+  the tool tests.
 - A conflict in a ratchet file (`tools/lint/ratchet.json`, `tools/size/exceptions.json`,
   `tools/check-release/ratchet.json`, `tools/check-deps/*.json`): take main's side, then
   run the tool's `--prune` on the merged tree. Never hand-merge entries. A finding the
   branch added that is still new fails, which is the point.
-- `tools/ci.sh compliance` when the branch changed a matrix, a file one cites or a
-  decision record.
+- `tools/ci.sh compliance` when the branch changed a matrix or a file one cites.
 - The worker's removed or renamed APIs (its report): grep main for the old names, since
   a branch merged meanwhile may call them.
 - `tools/ci.sh outer` in the background after the merges of a batch, and `tools/ci.sh

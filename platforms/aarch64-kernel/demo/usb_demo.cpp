@@ -4,7 +4,12 @@
 // root port. The demo resets the port, enumerates the function, finds its CDC-ECM
 // configuration, brings it up (usb::cdc::ecm_device) and asks QEMU's user network for the
 // gateway's MAC address with an ARP request; the reply proves both bulk directions,
-// the device's DMA into and out of memory, and the interrupt path.
+// the device's DMA into and out of memory, and the interrupt path. The function's receive
+// and try_transmit are caught (catching.hpp): a failure is printed and the demo fails.
+// Before the ARP a frame over the segment size and a receive into an empty lease show the
+// catches hold (each invalid_argument).
+#include "catching.hpp"
+
 #include <cstring>
 #include <optional>
 #include <vtr/dwc2/dwc2.hpp>
@@ -53,7 +58,8 @@ void put16(std::byte* p, std::uint16_t v) {
 task<void> arp(ecm_t& e, exec::executor& ex, bool quiet = false) {
   const io::mac_address me = e.mac();
   constexpr std::uint8_t my_ip[4] = {10, 0, 2, 15}, gateway[4] = {10, 0, 2, 2};
-  for (int attempt = 0; attempt < 5 && !arp_ok; ++attempt) {
+  for (int attempt = 0;
+       attempt < 5 && !arp_ok && demo::device_threw.kind == io::testing::thrown::none; ++attempt) {
     lease out = pool.try_acquire();
     std::byte* f = out.append(60).data();
     std::memset(f, 0, 60);
@@ -68,14 +74,14 @@ task<void> arp(ecm_t& e, exec::executor& ex, bool quiet = false) {
     std::memcpy(f + 22, me.bytes.data(), 6);
     std::memcpy(f + 28, my_ip, 4);
     std::memcpy(f + 38, gateway, 4);
-    if (!e.try_transmit(std::move(out))) {
+    if (!demo::transmit("usb", e, std::move(out))) {
       platform::print("usb: ARP request not sent\n");
       co_return;
     }
     io::cancel_source src;
     exec::executor::deadline dl(ex, src, ex.now() + time::seconds(1));
     while (!arp_ok) {
-      auto c = co_await e.receive(pool.try_acquire(), src.token());
+      auto c = co_await demo::receive("usb", e, pool.try_acquire(), src.token());
       if (!c.status)
         break;
       const auto b = c.buffer.bytes();
@@ -160,7 +166,8 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
       platform::print("usb: ECM configuration %u, MAC %02x:%02x:%02x:%02x:%02x:%02x, MTU %u\n",
                       f->configuration, m.bytes[0], m.bytes[1], m.bytes[2], m.bytes[3], m.bytes[4],
                       m.bytes[5], e.capabilities().mtu);
-      co_await arp(e, ex);
+      if (co_await demo::ecm_catches_hold("usb", e, pool.try_acquire()))
+        co_await arp(e, ex);
 #ifdef VTR_USB_DEMO_BENCH
       if (arp_ok)
         co_await bench(e, ex);
@@ -218,7 +225,7 @@ int vtr::platform::app_main() noexcept {
       static_cast<unsigned long long>(s.stalls), static_cast<unsigned long long>(s.naks),
       static_cast<unsigned long long>(s.bounced), static_cast<unsigned long long>(s.cancels));
   hc.shutdown();
-  if (!arp_ok)
+  if (!arp_ok || demo::device_threw.kind != io::testing::thrown::none)
     return 1;
   platform::print("usb demo ok\n");
   return 0;

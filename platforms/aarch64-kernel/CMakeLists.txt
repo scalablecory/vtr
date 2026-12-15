@@ -134,6 +134,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     EXPECT "usb: DWC2 host, 8 channels, bus address of RAM 0xc0000000"
     "usb: device 0525:a4a2 at address 1, full speed, 2 configurations"
     "usb: ECM configuration 1, MAC [0-9a-f]{2}(:[0-9a-f]{2}){5}, MTU 1500"
+    "usb: caught a refused frame and a refused receive"
     "usb: ARP reply from 10.0.2.2 at [0-9a-f]{2}(:[0-9a-f]{2}){5}" "usb demo ok")
   # The console UART's interrupt through bind_irq: a GIC SPI on raspi4b, virt and
   # xlnx-zcu102, a BCM2835 line on raspi3b. The PL011 as an interrupt-driven byte stream
@@ -174,9 +175,10 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   vtr_qemu_test(NAME kernel_gem_zcu102_qemu IMAGE kernel_gem_demo TIMEOUT 120
     ARGS ${zcu102} EXPECT "PHY 23 ID 0x01410cc2, loopback" "contract identity: ok"
     "contract transmit: ok" "contract receive: ok" "contract cancel_receive: ok"
+    "contract transmit_refuses: ok" "contract tagged_frame: ok"
     "gem: 67 frames around rings of 32"
     "gem: 40 frames sent at a ring of 32: 32 received in order, then one more after the restart"
-    "gem demo ok")
+    "gem: caught a refused frame and a receive after shutdown" "gem demo ok")
 
   # PCIe enumeration on virt (phase 13f, decision 0090): root ports, a PCIe-to-PCI bridge
   # with two functions, a PCI bridge, an empty root port, NVMe, a switch; every bus numbered
@@ -237,6 +239,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "xhci: port 1: device 46f4:0001 class 00 at address 1 .slot [0-9]+., super speed, EP0 512 bytes"
     "xhci: port 6: device 0525:a4a2 class 02 at address 2 .slot [0-9]+., (high|full) speed, EP0 64 bytes"
     "xhci: ECM MAC [0-9a-f]{2}(:[0-9a-f]{2}){5}, MTU 1500"
+    "xhci: caught a refused frame and a refused receive"
     "xhci: ARP reply from 10.0.2.2 at [0-9a-f]{2}(:[0-9a-f]{2}){5}"
     "xhci: usb-storage enumerated at super speed" "xhci demo ok")
   vtr_kernel_image(NAME kernel_xhci_kbd_demo SOURCES demo/xhci_demo.cpp
@@ -256,6 +259,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     --device usb-hub,bus=xhci.0,port=1 --device usb-net,netdev=n0,bus=xhci.0,port=1.1
     EXPECT "xhci: port 5: device 0409:55aa class 09 at address 1"
     "xhci: hub with 8 ports on port 5" "xhci: behind hub port 1: xhci: port 5: device 0525:a4a2"
+    "xhci: caught a refused frame and a refused receive"
     "xhci: ARP reply from 10.0.2.2" "xhci demo ok")
   # Pay for use: an image without xHCI links none of it, and the DWC2 image (the Pis'
   # USB) none either.

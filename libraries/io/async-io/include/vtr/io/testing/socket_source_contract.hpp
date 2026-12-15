@@ -5,9 +5,7 @@
 // the next one's).
 //
 // Fixture requirements:
-//   typename F::source_type;          // open() -> io::result<socket_type>, or for a
-//                                     // converted source (report.hpp's converted_fixture:
-//                                     // throws_failures) socket_type, a failure thrown
+//   typename F::source_type;          // open() -> socket_type, a failure thrown
 //   source_type& source();
 //   peer_type& peer();                // a bound datagram socket the source's sockets reach
 //   endpoint_type peer_endpoint();    // its address, as the source's sockets name it
@@ -29,17 +27,13 @@ namespace vtr::io::testing {
 
 namespace socket_source_cases {
 
-// One socket from the source, as an object with has_value() and `->` either way: a
-// converted source's open() returns the socket (and throws a failure to bind), an
-// unconverted one's an io::result.
+// One socket from the source (open() returns it, and throws a failure to bind), held so
+// the cases can open it where they declare it.
 template <class F>
 auto open_one(F& fixture) {
-  if constexpr (converted_fixture<F>) {
-    using socket = typename F::source_type::socket_type;
-    static_assert(std::same_as<decltype(fixture.source().open()), socket>);
-    return std::optional<socket>(fixture.source().open());
-  } else
-    return fixture.source().open();
+  using socket = typename F::source_type::socket_type;
+  static_assert(std::same_as<decltype(fixture.source().open()), socket>);
+  return std::optional<socket>(fixture.source().open());
 }
 
 // `s` sends to the peer, which sees the datagram from `s`'s local port and answers it there.

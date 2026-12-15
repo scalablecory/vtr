@@ -1558,7 +1558,6 @@ namespace {
 // The shared packet contract on pair 2 of a four-pair device.
 struct pair_fixture {
   using device_type = driver4::net_queue;
-  static constexpr bool throws_failures = true;
   pair_fixture() : m(with_pairs(4)) { ok = m.ok && m.drv.queue(2).start(m.pools[2]).has_value(); }
   std::size_t buffers_free() const noexcept { return pool.available(); }
   void fail_device() { // core 0 sees DEVICE_NEEDS_RESET; pair 2's core then fails at its poll

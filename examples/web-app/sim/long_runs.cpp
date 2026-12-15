@@ -194,3 +194,70 @@ TEST_CASE("m1-sim: a failing bulk accept backs off instead of spinning") {
   CHECK(!WIFSIGNALED(status)); // SIGALRM: the accept loop spun
   CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
+
+namespace {
+// Runs `body` in a forked child bounded by an alarm and checks it exited 0: a loop that
+// spins on a failure raises SIGALRM instead of hanging the test.
+template <class Body>
+void in_bounded_child(Body body) {
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(30);
+    vtr::testing::exit_child(body() ? 0 : 1);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(!WIFSIGNALED(status)); // SIGALRM: a receive loop spun on the failure
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+// Receives on a failed port, one per port_retry, over a second of virtual time.
+constexpr bool paced(std::uint64_t receives) noexcept { return receives >= 90 && receives <= 110; }
+} // namespace
+
+TEST_CASE("m1-sim: a failed raw port is counted and waited out by the flood's drain") {
+  in_bounded_child([] {
+    network n(3);
+    sim::packet_port port(n.seg, io::mac_address{{0x02, 0, 0, 0, 0, 0xee}});
+    fixed_buffer_pool<2048, 4> pool;
+    attack_stats as;
+    io::cancel_source stop;
+    n.ex.spawn(drain(n, port, pool, as, stop.token()));
+    port.fail();
+    (void)n.run_until([&] { return n.ex.now() >= instant{seconds(1).ns}; });
+    const bool receives_paced = paced(as.port.receives);
+    // A send on the failed port is a dropped frame, counted, its lease back in the pool.
+    lease frame = pool.try_acquire();
+    (void)frame.append(60);
+    const bool dropped = !send_frame(port, std::move(frame), as.port) && as.port.sends == 1;
+    stop.request_cancel();
+    (void)n.run_until([] { return false; }, milliseconds(20));
+    std::fprintf(stderr, "  drain: %llu failed receives in 1 s, %llu failed sends\n",
+                 static_cast<unsigned long long>(as.port.receives),
+                 static_cast<unsigned long long>(as.port.sends));
+    return receives_paced && dropped && pool.available() == 4 && n.ex.stats().live_tasks == 0;
+  });
+}
+
+TEST_CASE("m1-sim: a failed segment port is counted and waited out by the board's bridge") {
+  in_bounded_child([] {
+    world_cfg c;
+    c.seed = 17;
+    c.clients_per_host = 0;
+    sim_world w(c);
+    w.start();
+    w.run_for(seconds(2));
+    const auto bridged = w.app->bridged;
+    w.app->port.fail();
+    const auto receives0 = w.app->port_failed.receives;
+    w.run_for(seconds(1));
+    const auto receives = w.app->port_failed.receives - receives0;
+    // The board keeps sending (DHCP, mDNS): each frame it sends is dropped and counted.
+    w.run_for(seconds(30));
+    std::fprintf(stderr, "  bridge: %llu failed receives in 1 s, %llu failed sends\n",
+                 static_cast<unsigned long long>(receives),
+                 static_cast<unsigned long long>(w.app->port_failed.sends));
+    return bridged > 0 && paced(receives) && w.app->port_failed.sends > 0 && w.spins == 0;
+  });
+}

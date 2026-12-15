@@ -38,6 +38,12 @@ if(NOT VTR_FREESTANDING)
       m1_sim_props(${binary}_${n} "m1;sim" ${seconds})
     endforeach()
   endfunction()
+  # A failed segment port (sim/long_runs.cpp): the board's bridge and the flood's drain
+  # count its failures and wait each out (host.hpp's port_failures), as <binary>_port.
+  function(m1_sim_port_failure binary)
+    add_test(NAME ${binary}_port COMMAND ${binary} "a failed")
+    m1_sim_props(${binary}_port "m1;sim" 60)
+  endfunction()
   set(m1_fault_rows loss duplication corruption "vouched corruption" jitter "every fault")
   # The twin's sources (sim/twin.hpp): the peers, the scenarios and the long runs, with a
   # board's host (sim/board_*.cpp) and, but on the Pi boards, the app's environment
@@ -63,6 +69,7 @@ if(NOT VTR_FREESTANDING)
     m1_sim_props(${binary}_stats "m1;sim" 60)
     add_test(NAME ${binary}_idle COMMAND ${binary} "an idle app wakes")
     m1_sim_props(${binary}_idle "m1;sim" 60)
+    m1_sim_port_failure(${binary})
     add_test(NAME ${binary}_long COMMAND ${binary} "a long run with renewals")
     m1_sim_props(${binary}_long "m1;sim" 90)
     foreach(r IN LISTS ARGN)

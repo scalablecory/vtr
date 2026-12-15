@@ -93,8 +93,6 @@ struct stream_fixture {
     return l;
   }
   bool run(task<void> t) { return drive(r, std::move(t)); }
-  // The stream contract's converted cases (decision 0096): failures throw, leases go back.
-  static constexpr bool throws_failures = true;
   std::size_t buffers_free() const noexcept { return pool.available(); }
   bool zero_copy = false;     // owned writes as IORING_OP_SEND_ZC
   bool small_buffers = false; // 4 KiB socket buffers: large sends are taken in parts
@@ -133,8 +131,6 @@ struct datagram_fixture {
   }
   lease buffer() { return pool.try_acquire(); }
   bool run(task<void> t) { return drive(r, std::move(t)); }
-  // The datagram contract's converted cases (decision 0096): failures throw, leases go back.
-  static constexpr bool throws_failures = true;
   std::size_t buffers_free() const noexcept { return pool.available(); }
 };
 
@@ -142,7 +138,6 @@ struct datagram_fixture {
 // peer on loopback.
 struct socket_source_fixture {
   using source_type = uring::udp_socket_source;
-  static constexpr bool throws_failures = true; // open() returns the socket (decision 0096)
   uring::sized_ring<> r;
   fixed_buffer_pool<2048, 64> pool;
   source_type src{&r};
@@ -163,7 +158,6 @@ struct socket_source_fixture {
 // was closed (nobody listens there).
 struct stream_source_fixture {
   using source_type = uring::tcp_stream_source;
-  static constexpr bool throws_failures = true; // a refusal throws (decision 0096)
   uring::sized_ring<> r;
   fixed_buffer_pool<2048, 64> pool;
   source_type src{&r};

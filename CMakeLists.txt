@@ -134,6 +134,13 @@ if(VTR_FREESTANDING)
       ARGS --expect-status 35 EXPECT "interrupt hook fatal: " "vtr panic: std::terminate")
     set_property(TEST interrupt_hook_throw_qemu APPEND PROPERTY LABELS
       "build-target:interrupt_hook_throw")
+    # The board's clock against the shared clock contract (the third implementation of the
+    # clock beside uring's and the simulation's).
+    vtr_image(NAME clock_contract SOURCES tests/freestanding/clock_contract.cpp
+      DEPS ${VTR_PLATFORM} async-io)
+    vtr_qemu_test(NAME clock_contract_qemu IMAGE clock_contract TIMEOUT 60
+      EXPECT "clock contract ok")
+    set_property(TEST clock_contract_qemu APPEND PROPERTY LABELS "build-target:clock_contract")
     # Pay for use: in an image without a hook (unwind_frames) the HAL's routes are still
     # aliases of its handlers, with no code of their own, and RV32's stack switch is gone.
     if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
