@@ -97,15 +97,17 @@ are the first application that uses phase 12's storage.
             `parse_integer`.
       - [x] `http`: the parser's Content-Length and Host port (`parse_decimal`), the
             clients' request Content-Length (`detail/request_head.hpp`).
-      - [ ] `http`'s server head (`detail/server_response.hpp`'s `put_num`,
+      - [x] `http`'s server head (`detail/server_response.hpp`'s `put_num`,
             `server.hpp`'s length digits) and the fixed-width fields (`parser.hpp`'s
             date digits, `prepared.hpp`'s status, the parser's version and status
             digits: a comment each).
-      - [ ] `http2` (its server too), `mdns` (the rename suffix in
+      - [x] `http2` (its server too), `mdns` (the rename suffix in
             `detail/responder_impl.hpp`), `x509` (DER time), `fat` (`name.hpp`'s
             `with_tail`), `nmea`, `hatproto` (`text.hpp`'s `uint`), `stability`
             (`telemetry.hpp`), `log`'s `write_unsigned`, web-host's event log, and the
-            UEFI and aarch64 demos and entries.
+            UEFI and aarch64 demos and entries. Fixed-width fields stayed in place with a
+            comment each (DER time, the event log's RFC 3339 time, `:status`, the demos'
+            digits); the Linux hosts' `parse_port` moved too.
       - [ ] `web`'s status page writes its fixed decimals (`writer::fixed`, half away
             from zero from a scaled double) with `charconv::format_fixed`.
 - [ ] `web`: the high-level framework (routing, middleware, service lifecycle). Each of
