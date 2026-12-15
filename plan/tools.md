@@ -861,3 +861,8 @@ spaces). Ticked items stay as the record.
         `"expect": "survives"`;
       - code: `https_server`'s four template parameters become one policy struct at its
         next change; base64 and hex writers move to core if a third user appears.
+- [ ] From the 12g adversarial reviews self-review (2026-12-15):
+      - `check.py build --lib COMPONENT`, or `probe.py --link` builds a missing library
+        itself (today it needs a ninja target name found in `build.ninja`);
+      - `check.py test` filters: say in the usage that they are substrings, not globs;
+      - a helper that turns scratch repro files into a `.patch` beside a review.
