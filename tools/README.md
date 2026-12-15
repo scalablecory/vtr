@@ -73,9 +73,14 @@ Components:
   size delta of two builds of one program: names demangled and template argument lists
   folded (`checker<...>::scan` is `checker<>::scan`, its instantiations summed), the
   totals, then the N largest changes; `--same` exits 1 when any name's size or count
-  differs, the check of a header split (`.claude/rules/headers.md`). Tests
-  `tools/tests/test_footprint.py`, mutations `tools/tests/footprint_mutations.json`, 32,
-  all killed. `propagating_saves.py IMAGE
+  differs, the check of a header split (`.claude/rules/headers.md`). `footprint.py diff
+  --symbols --base REV TARGET [-p PRESET] [--workdir DIR]` builds TARGET (default preset
+  linux-clang) at REV in a git worktree and build directory of its own under DIR (the
+  system temporary directory by default; pass the scratchpad), removed after, and here,
+  and compares the two; it exits 2 when a build fails. It builds: the base build is cold,
+  a medium-load step, so count it as one of the two build-heavy jobs. Tests
+  `tools/tests/test_footprint.py` (`BaseDiff` mocks git, check.py and ninja), mutations
+  `tools/tests/footprint_mutations.json`, 43, all killed. `propagating_saves.py IMAGE
   [SYMBOL...]` disassembles a Cortex-M image's propagating exception entries and fails
   one that writes a callee-saved register it does not push (`cortex_m_propagating_saves`;
   tests `tools/tests/test_propagating_saves.py`, mutations

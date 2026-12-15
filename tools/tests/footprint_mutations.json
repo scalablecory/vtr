@@ -94,5 +94,16 @@
    "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
   {"file": "tools/footprint/footprint.py", "why": "--same fails identical builds",
    "from": "        return 1 if args.same and rows else 0", "to": "        return 1 if args.same else 0",
-   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"}
+   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "--base builds the base in this tree", "from": "            built = build_target(tree, target, preset)", "to": "            built = build_target(root, target, preset)", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "the base worktree is left behind", "from": "            subprocess.run(['git', '-C', root, 'worktree', 'remove', '--force', tree],\n                           capture_output=True)", "to": "            pass", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "the temporary directory is left behind", "from": "        shutil.rmtree(tmp, ignore_errors=True)", "to": "        pass", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "the worktree goes outside --workdir", "from": "    tmp = tempfile.mkdtemp(prefix='footprint-base-', dir=workdir)", "to": "    tmp = tempfile.mkdtemp(prefix='footprint-base-')", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "a failed worktree add goes on", "from": "        if add.returncode != 0:", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "a failed base build goes on", "from": "            if built is None:", "to": "            if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "a failed build here goes on", "from": "        if head is None:", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "a failed build exits 0", "from": "            if rows is None:\n                return 2", "to": "            if rows is None:\n                return 0", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "the phony's input is not followed", "from": "        if line.strip() == 'input: phony' and k + 1 < len(lines) and \\", "to": "        if False and \\", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "--base without --symbols is taken", "from": "    if (args.base is None) == (args.b is None) or (args.base and not args.symbols):", "to": "    if (args.base is None) == (args.b is None):", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "a second binary with --base is taken", "from": "    if (args.base is None) == (args.b is None) or (args.base and not args.symbols):", "to": "    if (args.base is None and args.b is None) or (args.base and not args.symbols):", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"}
 ]

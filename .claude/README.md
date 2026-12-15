@@ -189,7 +189,7 @@ two places names the second as a pointer.
 | Named constants with unit and source; units in config names; designated initializers; limits refuse | advice | |
 | File and function size | ratcheted | home `plan/rules.md`; `check.py lint`: `size` (`tools/size/exceptions.json`) |
 | A public header over 400 non-blank lines, half in bodies, is split (`rules/headers.md`) | ratcheted | `check.py lint`: `header-bodies`; the split itself: `tools/lint/split_header.py` (no `inline` on templates, declarations and comments stay, entries moved by `move_entries.py`) |
-| A split is a pure move: the images that include the header match main's per symbol (`rules/headers.md`) | enforced when run | `footprint.py diff --symbols --same` |
+| A split is a pure move: the images that include the header match main's per symbol (`rules/headers.md`) | enforced when run | `footprint.py diff --symbols --same` (`--base main IMAGE -p PRESET` builds main's side in its own worktree) |
 | No `<memory>`, `<chrono>`, `<thread>` or stream header in a header under `include/` (`rules/headers.md`) | ratcheted | `check.py lint`: `heavy-include` |
 | Python is found once, in `cmake/vtr.cmake` (`rules/cmake.md`) | checked | `check.py lint`: `find-python` |
 | No `.value()` on `std::optional` or `std::expected` in library code (`rules/code.md`; decision 0096 item 11) | ratcheted | `check.py lint`: `value-call` |

@@ -1149,8 +1149,14 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
                     reordered by hand.
               - [ ] Members of non-template classes keep their bodies (the rule allows
                     it). Moving them to `src/` is by hand.
-        - `footprint.py diff --symbols` against a revision (`--base REV`), building the
-          base in its own directory;
+        - [x] `footprint.py diff --symbols` against a revision (`--base REV`), building the
+              base in its own directory. Landed as `footprint.py diff --symbols --base REV
+              TARGET [-p PRESET] [--workdir DIR]`: a git worktree and build directory under
+              DIR, removed after, and a build here (`tools/tests/test_footprint.py`,
+              `BaseDiff`, with git, check.py and ninja mocked; mutations in
+              `tools/tests/footprint_mutations.json`).
+              - [ ] Not yet run against a real build (this worker built no C++): its first
+                    use is the next header split.
         - `check.py gate A,B,C`, several components in one call.
   - [ ] From the 13h tools-batch-4 self-review (2026-12-14):
         - a duplicate-aware ratchet diff (tools/lint/ratchet_diff.py; a set difference
