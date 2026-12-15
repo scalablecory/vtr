@@ -34,7 +34,9 @@ in `<path>`: change both" comment on each copied block.
 - A portable library goes in `libraries/<area>/<name>/`, the area (decisions 0024, 0031,
   0033, 0045, 0051) being `core`, `io`, `net`, `platform`, `time`, `media`, `security` or
   `storage`. Anything that names an OS, device, hypervisor or firmware API goes in `hal/`
-  (decision 0025): `hal/<backend>/<name>/` (`hal/linux/uring`) or `hal/<name>/`
+  (decision 0025), and so does code needing any non-standard header (`<dlfcn.h>`,
+  `<unistd.h>`: portable code may include only `STD_HEADERS` in
+  `tools/check-deps/check_deps.py`): `hal/<backend>/<name>/` (`hal/linux/uring`) or `hal/<name>/`
   (`hal/virtio`), kind `hosted`, `driver` or `machine`; check-deps enforces both. Each has
   `CMakeLists.txt`, `README.md`, `include/vtr/<name>/`, `src/` (if compiled), `tests/`,
   `fuzz/`, `benchmarks/`. At depth three the CMakeLists includes

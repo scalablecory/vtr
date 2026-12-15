@@ -722,3 +722,12 @@ spaces). Ticked items stay as the record.
         read-only script writing only to the scratchpad, and 4,200 verified lines went
         through Write by four helper agents, about 400k tokens). Loosening the guard
         needs the owner's approval.
+- [ ] From the 13j T4 interposition self-review (2026-12-14):
+      - `footprint.py diff --base` prints the text, data and bss of both builds, not
+        only the delta;
+      - hello-web's twin prints the response page when a page check fails (the
+        linux-clang failure had two causes that one printed page would have shown;
+        the worker paid for a second worktree and a print edit instead);
+      - `ci.sh build-test linux-clang` took 1770 s, near the outer tier's budget on its
+        own (linux-gcc 1028 s): find what makes clang's build twice as slow and
+        shrink it.
