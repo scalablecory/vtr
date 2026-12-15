@@ -75,7 +75,7 @@ struct event_config : log::config {
 // The NTP state the status line shows: the last adjustment's (host_events::ntp_status).
 struct ntp_sync {
   bool synchronized = false; // an adjustment has been applied
-  std::uint8_t stratum = 0;  // the system's, at the last adjustment that knew it (0: none)
+  std::uint8_t stratum = 0;  // the system's at the last adjustment (0: not known, as after a step)
   time::duration offset{};   // the system offset then (server minus local)
   time::duration ago{};      // since then
 };
@@ -212,8 +212,7 @@ public:
     if (made.what == kind::stepped || made.what == kind::slewed) {
       sync_.synchronized = true;
       sync_.offset = offset;
-      if (stratum != 0)
-        sync_.stratum = stratum;
+      sync_.stratum = stratum;
       synced_at_ = now();
     }
     switch (made.what) {
