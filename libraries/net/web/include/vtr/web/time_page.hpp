@@ -23,8 +23,8 @@ inline constexpr std::size_t time_page_max = 4096;
 // "2026-12-15T10:20:30.123Z\n": the reading's UTC time to the millisecond (RFC 3339), in
 // `out`; empty when it does not fit (24 bytes).
 [[nodiscard]] std::string_view format_time(const wall_time& time, std::span<char> out) noexcept;
-// As above, in `arena`; empty when the arena is full.
-[[nodiscard]] std::string_view format_time(const wall_time& time, arena& arena) noexcept;
+// As above, in `scratch` (the request's arena); empty when it is full.
+[[nodiscard]] std::string_view format_time(const wall_time& time, arena& scratch) noexcept;
 
 // The status page's text for `status` (the header comment) in `out`, cut at a line
 // boundary when it does not fit.
@@ -33,6 +33,6 @@ inline constexpr std::size_t time_page_max = 4096;
 
 // A handler: `clock`'s status page in the request's arena (time_page_max bytes; empty
 // when the arena is full). Route it as `web::get<"/ntp", web::time_status_page>`.
-[[nodiscard]] std::string_view time_status_page(wall_clock& clock, arena& arena) noexcept;
+[[nodiscard]] std::string_view time_status_page(wall_clock& clock, arena& scratch) noexcept;
 
 } // namespace vtr::web

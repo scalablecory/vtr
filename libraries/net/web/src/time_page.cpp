@@ -287,8 +287,8 @@ void write_pool(writer& out, const time_status& status) noexcept {
   out.put('\n');
 }
 
-std::span<char> from_arena(arena& arena, std::size_t bytes) noexcept {
-  auto* at = static_cast<char*>(arena.allocate(bytes, 1));
+std::span<char> from_arena(arena& scratch, std::size_t bytes) noexcept {
+  auto* at = static_cast<char*>(scratch.allocate(bytes, 1));
   return at == nullptr ? std::span<char>{} : std::span<char>(at, bytes);
 }
 
@@ -301,9 +301,9 @@ std::string_view format_time(const wall_time& time, std::span<char> out) noexcep
   return text.full() ? std::string_view{} : text.text();
 }
 
-std::string_view format_time(const wall_time& time, arena& arena) noexcept {
+std::string_view format_time(const wall_time& time, arena& scratch) noexcept {
   constexpr std::size_t room = 32; // a year past 9999 widens the 24 bytes
-  return format_time(time, from_arena(arena, room));
+  return format_time(time, from_arena(scratch, room));
 }
 
 std::string_view format_status(const time_status& status, std::span<char> out) noexcept {
@@ -322,8 +322,8 @@ std::string_view format_status(const time_status& status, std::span<char> out) n
   return last == std::string_view::npos ? std::string_view{} : cut.substr(0, last + 1);
 }
 
-std::string_view time_status_page(wall_clock& clock, arena& arena) noexcept {
-  return format_status(clock.status(), from_arena(arena, time_page_max));
+std::string_view time_status_page(wall_clock& clock, arena& scratch) noexcept {
+  return format_status(clock.status(), from_arena(scratch, time_page_max));
 }
 
 } // namespace vtr::web

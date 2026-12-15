@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `named_pool` and `located_set`: every address of a name, for an NTP pool (decision 0108
+  amendment A1). The testing server holds eight entries and answers a name as a rotating
+  pool (`answer_max`, `rotate`, `turn`).
+
 - `resolver.hpp` keeps the declarations and their contracts; the bodies of
   `parse_response` and of `resolver`'s and `named_endpoint`'s member functions moved,
   unchanged, into `detail/resolver_impl.hpp`, which it includes. No change in behaviour or
