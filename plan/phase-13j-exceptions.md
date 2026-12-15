@@ -329,7 +329,14 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             footprint gate re-baselined), and decision 0105's item 5 text is superseded
             in 0107's acceptance. Landed as `hal/linux/throw-trace-linux` (linux-gcc
             hello_web text 747,061 to 522,588 bytes; linux-clang 276,787).
-        - [ ] The new component's adversarial review (the `adversarial-review` skill).
+        - [x] The new component's adversarial review (the `adversarial-review` skill):
+              `plan/reviews/2026-12-15-throw-trace-linux.md`.
+          - [ ] TTL-1: every thread's throw goes through the capture's one four-slot
+                ring, written without a lock (TSan: 21 races at 4 threads; 56.8% of
+                catches find no record at 8 threads): a ring per thread when hosted (per
+                core through T5), or a documented single-thread limit with a test.
+          - [ ] TTL-2: the abort when no C++ runtime defines `__cxa_throw` is untested:
+                a death test in a child process.
         - [x] On linux-clang `hello_web_linux` and `hello_web_twin` failed: the page's
               frames stay mangled (`__cxa_demangle` refuses Clang 20's `Tk`
               constrained-parameter mangling in `vtr::raise<state_conflict>`) and
