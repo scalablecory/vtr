@@ -38,6 +38,11 @@ are in `plan/rules.md`; this file is where things are recorded.
   a day.
 - Index tables kept by hand are one short line per entry, sorted, so that two workers'
   additions merge cleanly.
+- Moving items between phases: moved sub-items go under a one-line bullet "From phase N,
+  <old parent>:". That bullet cites a review id only if the id was open before the move;
+  a citation added on a ticked or new line changes the id's state in
+  `plan/reviews/README.md`. Order a pass that both moves and splits: structural moves
+  first, then the ticked-body split, then additive edits.
 
 ## Ad-hoc branches
 

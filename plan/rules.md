@@ -188,8 +188,8 @@ milestones, open findings go into the next phase, hardware is last.
 - **The general heap** (phase 13i, 2026-12-13): its design choices are Claude's; it uses
   huge pages where the CPU supports them; it is done before any hardware work.
 - **The transactional store** (phase 12e, 2026-12-13): its design choices are Claude's,
-  toward performance and flexibility; the owner's own decisions are numbered in its
-  phase file; it is done before any hardware work.
+  toward performance and flexibility; the owner's own decisions are numbered in
+  `design/txstore.md`; it is done before any hardware work.
 - **C++ exceptions and RTTI** (the owner, 2026-12-13): vtr is designed around exceptions,
   with RTTI, in every build, used appropriately. This is not an opt-in mode. It is phase
   13j, whose E1 to E8 come before 12d's `web` (`PLAN.md`), done before any hardware
@@ -206,8 +206,8 @@ milestones, open findings go into the next phase, hardware is last.
 - **The development process** (the owner, 2026-12-14): work runs as the lead's loop in
   the `merge-worker` skill (section 0): two build-heavy `vtr-worker` agents in worktrees
   with light ones beside, each merged by the lead, each followed by a self-review whose
-  lessons the lead files into the rules, the worker brief, the skills or phase 13h's
-  tool list before the next brief. A change to the process itself is the owner's.
+  lessons the lead files into the rules, the worker brief, the skills or the tool list
+  (`plan/tools.md`) before the next brief. A change to the process itself is the owner's.
 - **Compilers as they are** (the owner, 2026-12-14): no compiler is patched and no
   feature is proposed to a compiler project; designs work with the released toolchains
   the tree uses. A design that needs a compiler change is out of scope.
@@ -230,6 +230,12 @@ milestones, open findings go into the next phase, hardware is last.
     root on the development machine) moves to phase 15's "The owner's items", so M5
     waits on nothing the owner must do (the owner, 2026-12-13). Anything Claude can do
     without root (a per-user build, unpacked -dev packages) is done, not moved.
+  - The 13f, 13k and 15 boundary (the owner, 2026-12-14): a driver whose device QEMU
+    models or whose registers are public is 13f's; a part known only from references
+    (device trees, other systems' drivers), a board composition, a bring-up image, or a
+    measurement that needs no board is 13k's; anything that needs a board, a unit or the
+    owner is 15's. A README's "To verify on hardware" list is walked by phase 15, not
+    filed as an item in 13f.
 - **Per-request arenas** (the owner, 2026-12-13): every request or response has an
   arena, specified by the caller, for any allocation made for it, so the caller controls
   the lifetime of what it holds. `http` first (13h's caller-specified arenas item), then

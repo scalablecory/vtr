@@ -1180,7 +1180,8 @@ tree (`brcm,bcm2712-iommu`), a lead to check before the Pi 5 justifies an SMMUv3
 
 ### SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash
 
-**State.** Nothing in the tree. Phase 12's raw-flash item (`plan/phase-12-storage.md`)
+**State.** Nothing in the tree. Phase 12's raw-flash item (now in
+`plan/phase-13f-peripheral-drivers.md`, moved at phase 12's close)
 names "13f's SPI NOR on QEMU" as one of the flash contract's three implementations and
 puts the contract's decision record first (GAP-7).
 

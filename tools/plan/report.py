@@ -15,11 +15,7 @@ SECTION_WIDTH = 80   # characters of an item's text there
 # Phase files with no open item that stay in plan/ until the owner approves their close
 # (plan/rules.md, "Closing a phase"): file -> why. `check` notes each, and fails on an
 # entry whose file is gone or has an open item again, so the list only shrinks.
-WAITING = {
-    'plan/phase-13b-emulated-devices.md':
-        'a stub kept open until the last line and the M5 review; its body is in '
-        'plan/done/, and its close waits on the owner under "Closing a phase"',
-}
+WAITING = {}
 
 
 def phases(root, wanted=(), milestone=None):

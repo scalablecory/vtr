@@ -75,7 +75,7 @@ returns `std::optional`; one that acts on its target throws `state_conflict`
 ## `noexcept` (item 15)
 
 - Required: interrupt handlers, completion and timer callbacks, the executor loop and
-  what an ISR calls (13h's D23 checks the concepts that take them), destructors, moves,
+  what an ISR calls (13j's D23 checks the concepts that take them), destructors, moves,
   `swap`, `close()`, `abort()`, an awaiter's `await_ready` and `await_suspend`, a
   promise's `unhandled_exception` and `final_suspend`, a clock's `now()`, and a hook the
   library calls from inside a `catch` (`on_failure`).

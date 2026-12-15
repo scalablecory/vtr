@@ -10,9 +10,7 @@ virtual machines. Everything here runs on QEMU on the development machine.
       - ACPI on Arm (`virt` with `acpi=on`: MADT, GTDT, MCFG, SPCR) through `acpi`;
       - an entropy fallback for cores without FEAT_RNG (virtio-rng, or EFI_RNG_PROTOCOL
         before ExitBootServices);
-      - [x] `pl011` and `gicv2` moved to their own components (`hal/arm/<block>`) when the
-        `raspi3b` platform becomes their second consumer. Done (decision 0059): one
-        component, `hal/arm` (`vtr::arm`, target `arm`), holding both.
+      - [x] `pl011` and `gicv2` moved... (done: plan/done/phase-13g-virtual-machines.md)
       - The entropy fallback is also needed on `xlnx-zcu102` (A53, no FEAT_RNG, no
         BCM2835 RNG). Done there (decision 0066, proposed): `board_entropy` falls back to
         `/chosen/rng-seed`, which QEMU fills with random bytes when it loads the tree
@@ -31,10 +29,7 @@ virtual machines. Everything here runs on QEMU on the development machine.
             boot against OVMF. OVMF took 4 to 6 s of the 10 to 12 s measured at load 15
             to 18 (`research/web-minimal-api.md`, section 2). If PVH wins, it becomes
             the default for 12d's run command and the hello-world image.
-- [ ] A minimal DHCPv4 server in `dhcp` (one pool, no relay, its own target), together
-      with the optional gadget mode of 13b's DWC2 item, since a USB Ethernet gadget has
-      to give the host an address (GAP-15). It would also let the lab stop borrowing
-      dnsmasq.
+- The minimal DHCPv4 server moved to phase 12c (2026-12-14).
 
 ## Hyper-V, ahead of the real host (moved from phase 15, 2026-12-13)
 
@@ -140,6 +135,17 @@ on hardware").
       - the SPCR console, which may be an SBSA Generic UART. `hal/arm`'s PL011 writes
         IBRD, FBRD and LCR_H, which that subset does not define, so the SBSA subset
         becomes a mode of the driver.
+- From phase 12, `nvme` (moved at its close, 2026-12-14):
+  - [ ] Interrupts, more than one I/O queue pair, and Abort (README "Not
+        supported").
+
+## Carried over from phase 10
+
+Moved word for word at phase 10's close (the owner, 2026-12-14;
+`plan/reviews/2026-12-14-phase-closures.md`).
+
+- From phase 10, "M4 itself":
+  - [ ] The AArch64 TLS image tested (no test runs it).
 
 Exit criteria:
 - the application runs on `virt` with GICv3 and ACPI, and on `microvm`, in ctest, with

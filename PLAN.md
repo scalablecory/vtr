@@ -42,27 +42,28 @@ Last updated: 2026-12-14. What changed is in [plan/history.md](plan/history.md).
 | [7](plan/done/phase-07-multicore-m2.md) | Library areas and compile-time HAL, multicore executor, write options, HTTP client with prepared headers and buffering, SNTP, standalone library releases (**M2**) | Host | Done; M2 declared 2026-12-09 |
 | [8](plan/done/phase-08-second-arch-m3.md) | Second architecture and a constrained no-heap profile, on QEMU (**M3**) | QEMU | Done; M3 declared 2026-12-09 |
 | [9](plan/done/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | Done (closed 2026-12-13); what its review left is in phase 10 |
-| [10](plan/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | M4 declared 2026-12-13 (its last-line run moved to before M5, the owner). Open: benchmark numbers, the AArch64 TLS image, QUIC's handshake interface, the security review |
+| [10](plan/done/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | Done (closed 2026-12-14, the owner); M4 declared 2026-12-13. Its leftovers moved to 12b, 12c, 13g, 13k and 15 |
 | [11](plan/phase-11-http2-http3.md) | HTTP/2, QUIC, HTTP/3, connection pooling | Host, QEMU | In progress: `http2` and `quic` landed (the QUIC review's findings fixed); HTTP/2 over TLS (ALPN h2) and QUIC over the TLS library (interop with aioquic) landed and reviewed (findings fixed, one partial); HTTP/3 and the pool are open and wait for 11b's verdict |
 | [11b](plan/phase-11b-io-model.md) | One I/O model: the stream contract judged on a prototype (decisions 0053 and 0054), then buffer rings and multishot in io_uring and IPv6 hosted sockets | Host | Not started (added 2026-12-11); its prototype comes before phase 11's HTTP/3 |
 | [11c](plan/phase-11c-io-backends.md) | More I/O backends: epoll, Windows IOCP, Registered I/O and I/O rings | Host, Windows VM | Not started (split from 11b, 2026-12-13) |
-| [12](plan/phase-12-storage.md) | Storage: block devices, NVMe, partitions, FAT, exFAT, raw flash | Host, QEMU | In progress (from 2026-12-11): block devices, nvme, partitions, FAT and exFAT landed and reviewed; review fixes and raw flash are open |
-| [12b](plan/phase-12b-operability.md) | Operability and hardening: diagnostics, telemetry, signed images and update, configuration, overload defence, soak | Host, QEMU | Not started (split from 12, 2026-12-13) |
-| [12c](plan/phase-12c-local-network.md) | The local link and interfaces: mDNS querier, IPv4 link-local, IGMPv3, the multiple-interface decision, AF_XDP, external test evidence for the network libraries | Host | Not started (split from 12, 2026-12-13) |
-| [12d](plan/phase-12d-application-libraries.md) | Application libraries: `compress`, `json`, `web` | Host | Not started (split from 12, 2026-12-13) |
-| [12e](plan/phase-12e-transactional-store.md) | A transactional store: files, ordered collections and embedding collections in one optimistic transaction | Host, QEMU | Not started (added 2026-12-13; the design is decided in its file, the decision record is its first item) |
-| [12f](plan/phase-12f-proxies.md) | Proxies: one connection factory concept for direct, SOCKS5 and HTTP CONNECT connects (each a stream), proxy servers, and the `http` client on the factory | Host, QEMU | Not started (added 2026-12-14, the owner) |
+| [12](plan/done/phase-12-storage.md) | Storage: block devices, NVMe, partitions, FAT, exFAT, raw flash | Host, QEMU | Done (closed 2026-12-14, the owner): block devices, nvme, partitions, FAT and exFAT landed and reviewed; raw flash moved to 13f, the rest to 12b, 13g and 13k |
+| [12b](plan/phase-12b-operability.md) | Operability, hardening and security: diagnostics, telemetry, signed images and update, configuration, overload defence, soak; post-quantum key exchange and phase 10's carried security items | Host, QEMU | Not started (split from 12, 2026-12-13) |
+| [12c](plan/phase-12c-local-network.md) | The local link and interfaces: mDNS querier, IPv4 link-local, IGMPv3, the multiple-interface decision, AF_XDP, a DHCPv4 server, external test evidence for the network libraries | Host | Not started (split from 12, 2026-12-13) |
+| [12d](plan/phase-12d-application-libraries.md) | Application libraries: `compress`, `json`, `web` | Host | In progress (split from 12, 2026-12-13): `uri`, the routing core, coroutine handlers, the host compositions with `vtr_app` and the run command landed and reviewed |
+| [12e](plan/phase-12e-transactional-store.md) | A transactional store: files, ordered collections and embedding collections in one optimistic transaction | Host, QEMU | Not started (added 2026-12-13; the design is decided in [design/txstore.md](design/txstore.md), the decision record is its first item) |
+| [12f](plan/phase-12f-proxies.md) | Proxies: one connection factory concept for direct, SOCKS5 and HTTP CONNECT connects (each a stream), proxy servers, and the `http` client on the factory | Host, QEMU | Started (added 2026-12-14, the owner): decision 0106 drafted and the owner's answers recorded |
+| [12g](plan/phase-12g-showcase.md) | The hello-web showcase: one example with every HTTP version, NTP time, JSON in and out, IPv6 and mDNS, a self-signed certificate, the event log on the console and display, and the error page with async frames (M5; first in the order) | Host, QEMU | Not started (added 2026-12-14, the owner; its items moved from 12d) |
 | [13](plan/phase-13-precision-time.md) | Precision time: a multi-source NTP client that converges like chrony or better, NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | In progress: the full NTP client and oscillator statistics landed |
-| [13b](plan/phase-13b-emulated-devices.md) | Boards on emulation: the boot path, the devices the compositions use (USB, SD, GEM, Intel NICs) and the M1 app on QEMU `raspi3b`, `xlnx-zcu102` and `q35` (**M5**, with 13f) | Host, QEMU | Items complete (2026-12-13): the M1 app on raspi3b (Pi 3B, Zero 2 W, the 3B's LAN9514 build), xlnx-zcu102's GEM and q35's e1000e and igb, each with its twin and footprint gate; gaps moved to 13f and 15. Done once last-line passes and the M5 review is through |
-| [13h](plan/phase-13h-workability.md) | Agent workability: the agent-workability review's findings (AW-1 to AW-44) as work, in waves that fan out across agents: true documents, the instructions restructured, checks and ratchets, structural code work, measuring (next, ahead of 13f's remaining items; not an M5 criterion except its correctness questions) | Host | In progress (added 2026-12-13, the owner): waves A to C, the header splits (storage, drivers, network protocols), five tool batches and `tools/plan.py` landed; a standing backlog of tool requests and splits continues |
+| [13b](plan/done/phase-13b-emulated-devices.md) | Boards on emulation: the boot path, the devices the compositions use (USB, SD, GEM, Intel NICs) and the M1 app on QEMU `raspi3b`, `xlnx-zcu102` and `q35` (**M5**, with 13f) | Host, QEMU | Items complete (2026-12-13): the M1 app on raspi3b (Pi 3B, Zero 2 W, the 3B's LAN9514 build), xlnx-zcu102's GEM and q35's e1000e and igb, each with its twin and footprint gate; gaps moved to 13f and 15. Done (closed 2026-12-14, the owner: its last-line and review conditions are M5's own) |
+| [13h](plan/phase-13h-workability.md) | Agent workability: the agent-workability review's findings (AW-1 to AW-44) as work, in waves that fan out across agents: true documents, the instructions restructured, checks and ratchets, structural code work, measuring (part of M5, like every phase but 14 and 15; its correctness questions first) | Host | In progress (added 2026-12-13, the owner): waves A to C, the header splits (storage, drivers, network protocols), five tool batches and `tools/plan.py` landed; its standing tool requests and splits moved to `plan/tools.md` and `plan/upkeep.md` (2026-12-14) |
 | [13f](plan/phase-13f-peripheral-drivers.md) | The drivers no composition needs, on QEMU and register models: the BCM2837 peripherals, serial-bus concepts, PCIe enumeration, xHCI, SDIO, SPI NOR, RP1, RP2350 blocks (**M5**, with 13b) | Host, QEMU | Started: the GPIO, SPI, I²C, I²S and PWM concepts (simulated); partial (no review yet): PCIe enumeration on virt, xHCI on qemu-xhci, and the BCM2837's GPIO, clocks, thermal, revision, framebuffer, BSC I²C, SPI0, AUX SPI and DMA on raspi3b (PCM/I²S, PWM and GPCLK open) |
-| [13g](plan/phase-13g-virtual-machines.md) | Virtual-machine targets on QEMU, ahead of phases 14 and 15: GICv3 and ACPI on Arm, virtio-console, microvm, a DHCPv4 server; Hyper-V (enlightenments, VMBus, NetVSC, StorVSC) and the clouds' code (ENA, MANA, images, metadata clients, `uring` NIC features) on QEMU/KVM, models and simulated services | Host, QEMU | Started (split from 13b, 2026-12-13): one item landed |
+| [13g](plan/phase-13g-virtual-machines.md) | Virtual-machine targets on QEMU, ahead of phases 14 and 15: GICv3 and ACPI on Arm, virtio-console, microvm; Hyper-V (enlightenments, VMBus, NetVSC, StorVSC) and the clouds' code (ENA, MANA, images, metadata clients, `uring` NIC features) on QEMU/KVM, models and simulated services | Host, QEMU | Started (split from 13b, 2026-12-13): one item landed |
 | [13i](plan/phase-13i-general-heap.md) | A general-purpose heap, available to no-OS code where a heap fits (pools and arenas stay preferred where performance calls for them): per-core heaps, huge pages where the CPU has them, a hardened default, a `pmr` resource, a Linux `malloc` shim for testing, a coalescing native page allocator (M5) | Host, QEMU | Not started (added 2026-12-13, the owner) |
 | [13j](plan/phase-13j-exceptions.md) | vtr designed around C++ exceptions, with RTTI, in every build: an in-tree no-OS unwinder and runtime with type info and `dynamic_cast`, propagation through coroutines, values kept for non-failures and line-rate input, every library converted by layer (M5; first after 13b and 13f) | Host, QEMU | In progress (added 2026-12-13, the owner): the decision, the in-tree runtime and unwinder, coroutine propagation, the error kinds, E1 to E7 and E8's packet devices landed; E8's clock and memory providers, the throw traces' T1 to T10 (decision 0107) and E9 open |
 | [13k](plan/phase-13k-hardware-ready.md) | Hardware-ready: every driver, composition and test phase 15 needs that needs no hardware, written against QEMU or models built from the best references, with each model's uncertain points listed for the board (M5) | Host, QEMU | Not started (added 2026-12-13, the owner's definition of M6) |
 | [13c](plan/phase-13c-radio.md) | Radio networks on simulation: a packet-radio contract and simulated medium, MeshCore over LoRa, a Bluetooth LE host stack, Thread, Matter, Zigbee | Host, QEMU | Not started (added 2026-12-11; Matter and Zigbee added 2026-12-13) |
-| [13d](plan/phase-13d-audio.md) | Contour audio to a measured product: bass-preset and alias measurements, quiet CPU baselines, the general streaming contracts, listening-selected sound targets | Host | Started: eleven experimental `media` audio components and the `contour-wav` application landed from the ad-hoc branch (2026-12-12); 29 open items carried |
-| [13e](plan/phase-13e-gpsdo-hat.md) | The GPSDO HAT for the Raspberry Pi: BOM, schematic and routed board ready to order, the RP2350 firmware as a vtr image with its twin, the update paths | Host, QEMU | Started: the HAT's libraries, drivers, firmware composition and twin, and its schematic and placement, landed from the ad-hoc branch (2026-12-12, incomplete); routing, reviews and 28 items open |
+| [13d](plan/phase-13d-audio.md) | Contour audio to a measured product: bass-preset and alias measurements, quiet CPU baselines, the general streaming contracts, listening-selected sound targets | Host | Started: eleven experimental `media` audio components and the `contour-wav` application landed from the ad-hoc branch (2026-12-12); its open items carried (counts in "What's left") |
+| [13e](plan/phase-13e-gpsdo-hat.md) | The GPSDO HAT for the Raspberry Pi: BOM, schematic and routed board ready to order, the RP2350 firmware as a vtr image with its twin, the update paths | Host, QEMU | Started: the HAT's libraries, drivers, firmware composition and twin, and its schematic and placement, landed from the ad-hoc branch (2026-12-12, incomplete); routing, reviews and the other open items left (counts in "What's left") |
 | [14](plan/phase-14-clouds.md) | Clouds, bring-up only: 13g's code run and verified on AWS and Azure instances, and the measurements that need a cloud host's NIC (**M7**, after M5) | Cloud accounts | Not started |
 | [15](plan/phase-15-hardware.md) | Hardware bring-up only: subsystems turned on one by one with each board's bring-up image, contract suites and each README's "To verify on hardware" list, on Hyper-V, x86-64, the microcontrollers and the Raspberry Pi boards; no new drivers (**M6**, after M5) | Hardware | Not started |
 
@@ -73,14 +74,10 @@ fails when it is stale. The status sentences above are written by hand; a "Not s
 row over ticked items is marked here.
 
 <!-- generated by tools/plan.py: do not edit by hand -->
-23 phase files open: 318 open, 457 open sub-items, 398 ticked. Each lists its first 3 open items (a ticked one has open gaps); `tools/plan.py left [PHASE...] [--depth 2]` lists them all.
+21 phase files open: 347 open, 305 open sub-items, 240 ticked. Each lists its first 3 open items (a ticked one has open gaps); `tools/plan.py left [PHASE...] [--depth 2]` lists them all.
 
-- [10](plan/phase-10-tls-m4.md): 5 open, 15 open sub-items, 55 ticked (the first 3 of 7 below)
-  - Established primitives only, constant-time, with CPU acceleration selected... (4 open sub-items)
-  - (ticked) An entropy source on each native target. (1 open sub-item)
-  - TLS 1.3 state machines, record layer, ALPN and resumption behind a... (1 open sub-item)
-- [11](plan/phase-11-http2-http3.md): 12 open, 19 open sub-items, 48 ticked (the first 3 of 13 below)
-  - HTTP/2 with HPACK, flow control, stream limits and prioritization. (4 open sub-items)
+- [11](plan/phase-11-http2-http3.md): 12 open, 18 open sub-items, 37 ticked (the first 3 of 13 below)
+  - HTTP/2 with HPACK, flow control, stream limits and prioritization. (3 open sub-items)
   - Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): (1 open sub-item)
   - quic: transport, streams, recovery, congestion control, migration. (6 open sub-items)
 - [11b](plan/phase-11b-io-model.md): 11 open, 0 open sub-items, 0 ticked (the first 3 of 11 below)
@@ -91,44 +88,43 @@ row over ticked items is marked here.
   - A Linux epoll backend, passing the same contract suites, with a benchmark...
   - The Windows toolchain:
   - Registered I/O (GAP-33), then Windows I/O rings (GAP-34), starting with the...
-- [12](plan/phase-12-storage.md): 3 open, 5 open sub-items, 26 ticked
-  - block, virtio-blk, nvme (QEMU's emulated controller), partition, fat, exfat. (5 open sub-items)
-  - Power-loss and corruption fault injection for storage.
-  - Raw flash and a power-loss-safe filesystem for it, compatible with littlefs.
-- [12b](plan/phase-12b-operability.md): 5 open, 10 open sub-items, 0 ticked (the first 3 of 5 below)
-  - Production operability: (8 open sub-items)
-  - telemetry histograms and tracing (architecture sections 5 and 12; GAP-7). (2 open sub-items)
+- [12b](plan/phase-12b-operability.md): 10 open, 9 open sub-items, 0 ticked (the first 3 of 10 below)
+  - Production operability: (9 open sub-items)
+  - telemetry histograms and tracing (architecture sections 5 and 12; GAP-7).
   - Slow-sender and connection-exhaustion defence (scheduled by the owner...
-- [12c](plan/phase-12c-local-network.md): 5 open, 18 open sub-items, 0 ticked (the first 3 of 5 below)
+- [12c](plan/phase-12c-local-network.md): 7 open, 18 open sub-items, 0 ticked (the first 3 of 7 below)
   - Zero configuration on the local link (GAP-11, GAP-12, GAP-14). (3 open sub-items)
   - More than one interface (GAP-13): (1 open sub-item)
   - AF_XDP as a packet device in hal/linux (GAP-7).
-- [12d](plan/phase-12d-application-libraries.md): 4 open, 53 open sub-items, 51 ticked (the first 3 of 4 below); the status row says "Not started"
+- [12d](plan/phase-12d-application-libraries.md): 4 open, 37 open sub-items, 38 ticked (the first 3 of 4 below)
   - compress: inflate first (a client must accept what servers send), deflate...
   - json: a streaming reader and writer that don't allocate (RFC 8259), useful...
-  - web: the high-level framework (routing, middleware, service lifecycle). (53 open sub-items)
+  - web: the high-level framework (routing, middleware, service lifecycle). (37 open sub-items)
 - [12e](plan/phase-12e-transactional-store.md): 17 open, 3 open sub-items, 0 ticked (the first 3 of 17 below)
   - 1. Decision record (the next free number; - Governs: the new directories):
   - 2. reduce: the concept, the scalar reference with its fixed summation order...
   - 3. txstore skeleton (the new-library layout) with the format:
-- [12f](plan/phase-12f-proxies.md): 11 open, 0 open sub-items, 2 ticked (the first 3 of 11 below); the status row says "Not started"
+- [12f](plan/phase-12f-proxies.md): 11 open, 0 open sub-items, 1 ticked (the first 3 of 11 below)
   - The direct factories on the concept:
   - SOCKS5 client as a factory over an inner factory (RFC 1928; username and...
   - SOCKS4 and SOCKS4a clients and servers (the owner, 2026-12-14; decision 0106...
+- [12g](plan/phase-12g-showcase.md): 10 open, 20 open sub-items, 1 ticked (the first 3 of 10 below); the status row says "Not started"
+  - hello-web, the full demo (the owner, 2026-12-14): (20 open sub-items)
+  - (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
+  - (c) names in an image (decision 0107 item 10; 13j's T9):
 - [13](plan/phase-13-precision-time.md): 11 open, 8 open sub-items, 19 ticked (the first 3 of 13 below)
   - (ticked) A full NTP client: (2 open sub-items)
   - The review of phase 13 (plan/reviews/2026-12-11-p13-time.md, 2026-12-11; 15...
   - Interleaved mode ("xleave", draft-ietf-ntp-interleaved-modes): (1 open sub-item)
-- [13b](plan/phase-13b-emulated-devices.md): 0 open, 0 open sub-items, 0 ticked
-- [13h](plan/phase-13h-workability.md): 32 open, 191 open sub-items, 116 ticked (the first 3 of 44 below)
+- [13h](plan/phase-13h-workability.md): 30 open, 68 open sub-items, 65 ticked (the first 3 of 41 below)
   - (ticked) D21: re-point the sixteen rfc9293.md rows that cite next_output. (1 open sub-item)
   - (ticked) C14: the decision template's "Governs:" line, backfilled by script; numbered... (3 open sub-items)
   - (ticked) C1 and C2: sort every rule into enforced, ratcheted or advice; cut CLAUDE.md... (2 open sub-items)
-- [13f](plan/phase-13f-peripheral-drivers.md): 29 open, 50 open sub-items, 19 ticked (the first 3 of 34 below)
+- [13f](plan/phase-13f-peripheral-drivers.md): 32 open, 39 open sub-items, 19 ticked (the first 3 of 37 below)
   - SDHOST, the BCM2835's other SD controller (the card is on the Arasan SDHCI...
   - SDMA and ADMA2 in hal/sdhci (PIO only today).
   - SD speed modes above default speed (CMD6 switch, high speed; UHS where a...
-- [13g](plan/phase-13g-virtual-machines.md): 19 open, 3 open sub-items, 1 ticked (the first 3 of 19 below)
+- [13g](plan/phase-13g-virtual-machines.md): 20 open, 3 open sub-items, 1 ticked (the first 3 of 20 below)
   - Open items of decision 0036, carried from phase 8 (the Arm cloud hosts of...
   - virtio-console:
   - MicroVM targets on QEMU's microvm machine: (1 open sub-item)
@@ -136,11 +132,11 @@ row over ticked items is marked here.
   - Decision record:
   - No-OS wiring:
   - Memory-provider contract:
-- [13j](plan/phase-13j-exceptions.md): 8 open, 68 open sub-items, 60 ticked (the first 3 of 13 below)
+- [13j](plan/phase-13j-exceptions.md): 9 open, 68 open sub-items, 58 ticked (the first 3 of 14 below)
   - (ticked) E3. The DWARF unwinder (CFI parser and row interpreter, .eh_frame_hdr... (2 open sub-items)
   - (ticked) E4. The personality routine, LSDA parser, __cxa_* layer, per-core pool and... (3 open sub-items)
   - At E9's start, research/exceptions-api-conventions/survey.py moves to a new...
-- [13k](plan/phase-13k-hardware-ready.md): 23 open, 3 open sub-items, 0 ticked (the first 3 of 23 below)
+- [13k](plan/phase-13k-hardware-ready.md): 38 open, 3 open sub-items, 0 ticked (the first 3 of 38 below)
   - 1. Decision record:
   - 2. A bring-up image per board, built from the 13b validation image.
   - 3. The real-hardware tests written and passing where they can run:
@@ -160,7 +156,7 @@ row over ticked items is marked here.
   - AWS: the image (13g) boots on an instance with ENA and NVMe, x86-64 and...
   - Azure: the image (13g) boots with VMBus, NetVSC and MANA (accelerated...
   - Verify the multiple-interface support (phase 12c) on an instance with two NICs.
-- [15](plan/phase-15-hardware.md): 27 open, 3 open sub-items, 0 ticked (the first 3 of 27 below)
+- [15](plan/phase-15-hardware.md): 29 open, 3 open sub-items, 0 ticked (the first 3 of 29 below)
   - The bring-up image on every board and revision, to its last step.
   - The compositions and contract suites on the board, and the DMA...
   - Verify what emulation could not show (moved from 13b on 2026-12-13):
@@ -175,11 +171,12 @@ Every exit criterion in those phases is checked by a test that runs in CI on emu
 simulated devices.
 
 Final hardware bring-up waits until everything else is complete, and as much as possible
-is stood up on QEMU first (the owner's direction, 2026-12-09). Phase 13b therefore runs
-every driver that has a QEMU device model, and gives every other block with a public
-register specification a simulated register model. Phase 15 is left with two kinds of
-work: verifying on boards what emulation stood in for, and the few drivers that have
-neither emulation nor public registers.
+is stood up on QEMU first (the owner's direction, 2026-12-09). Phase 13f (after 13b)
+therefore runs every driver that has a QEMU device model, and gives every other block
+with a public register specification a simulated register model; 13k writes the parts
+known only from references, the board compositions and the bring-up images (the 13f,
+13k and 15 boundary in `plan/rules.md`). Phase 15 is left with verifying on boards what
+emulation and the models stood in for.
 
 Phases 14 and 15 depend on things that may not be available (a Hyper-V host, cloud
 accounts, boards). Nothing in an earlier phase may wait on them. When a design question
@@ -188,80 +185,65 @@ earlier phase records the assumption and moves on; phase 15 verifies it.
 
 ## Ordering
 
-Phases are not strictly sequential:
+The owner's priority (2026-12-14): first the hello-web showcase (12g), complete; then
+everything else before hardware, M5's criteria first; then hardware and the clouds.
 
 - Linux with io_uring is a first-class target, not a later port. Every I/O abstraction has
   a Linux implementation, a no-OS implementation and a simulated one (see
   [plan/rules.md](plan/rules.md)), and Linux is where most development and debugging
   happens.
-- Phase 13h (agent workability) runs next, ahead of 13f's remaining items (the owner,
-  2026-12-13). Most of it builds nothing, so it fans out wide; its code items take the
-  two build slots in turn. Its correctness questions (A5) come before the boards work.
-- M5 is every phase but 14 and 15 (the owner folded M5b into M5, 2026-12-13). 13b's
-  needs (phase 8's AArch64 and driver foundations, phase 12's `block` and `nvme`) have
-  landed, and its items are complete.
-- The minimal API (12d `web`'s routing and its one-screen bootable hello world) has
-  priority, after the foundations it builds on (the owner, 2026-12-13). Two lanes, one
-  per build slot (Claude, 2026-12-13):
-  1. **The priority lane:**
-     1. 13h's caller-specified arenas (under way) and 13h's other code items;
-     2. 13j's decision record and runtime (E1 to E8), which settle the error
-        conventions the router is written to;
-     3. 12d `web`, in its file's order up to and including coroutine handlers: URI
-        parsing, the routing core, the host compositions with `vtr_app` and the
-        hello-world example, the run command, coroutine handlers. None of it needs 13i's
-        heap (`research/web-minimal-api.md`, section 7);
-     4. then the order below from its step 2.
-  2. **The other lane:** 13f's remaining drivers in their file's order, then the 13h
-     items that remain, then whatever the order below reaches next.
-
-  Text-only work (research, decision drafts, reviews) runs beside both lanes.
-- Phases 10 to 13g can be reordered by interest. The exceptions:
-  - 11b's prototype needs phase 10's TLS record code, and its verdict comes before
-    phase 11's HTTP/3 and connection pool, so that those are written once.
+- Two build slots (Claude, 2026-12-14). Text-only work (research, decision drafts,
+  reviews) runs beside both.
+  1. **The showcase lane**, in this order; each part lands in `hello.cpp` as soon as
+     what it needs is finished (the owner, 2026-12-14):
+     1. 12g's decision record for the parts; (d) the `log` library, the display sink and
+        hello-web logging through them; (b) time from NTP.
+     2. The error page: 13j's T1, T2 and T6, then 12g's (b) async frames; 13j's T9,
+        then 12g's (c) names in an image.
+     3. (c) without h3: 13j's "HTTP/2's per-stream table" (under E8), ALPN h2 on the
+        host's HTTPS, the X.509 DER writer, the self-signed certificate.
+     4. (e): 11b's "IPv6 on the hosted sockets" (ahead of 11b's prototype; it does not
+        wait for the verdict), the Linux host's mDNS part, then dual-stack hosts and
+        `web::mdns` in hello.cpp.
+     5. (a): 12d's `json`, then the binding.
+     6. h3: 11b's prototype and verdict (moved forward; the verdict still comes before
+        phase 11's HTTP/3, the owner, 2026-12-13), then phase 11's HTTP/3 with QPACK,
+        its QPACK images, Alt-Svc on the server, and the single-protocol footprint
+        check for h3.
+     7. (f): one example; hello_web_https and hello_web_mdns deleted.
+  2. **The M5 lane**, beside it: 13h's correctness questions (A5) first, then 13f in its
+     file's order, then 13h's remaining backlog. When the showcase lane is free, it
+     takes the order below.
+- After the showcase, M5's criteria (`plan/milestones.md`, M5 definition) in this order:
+  1. 13j's E6 and E8 to E11 (the tree exception-first, criterion 4).
+  2. 13i, the heap (criterion 4). Its decision record first.
+  3. 13f, then 13k (criteria 1 and 3). 13k's 4B and 5 items need 13f's PCIe, xHCI,
+     SDIO and RP1 layers, and its Wi-Fi item its own crypto prerequisites.
+  4. 13g (criterion 3: the code phases 14 and 15 run), its GICv3 and ACPI items first.
+- Then every other phase before M5 (criterion 2), reorderable by interest, except:
+  - 12d's rest: `compress`, `web`'s filters, OpenAPI and static files (on `fat`), the
+    web-app rewrite on the router.
+  - 12b's image and configuration items need `fat` and raw flash; its ACME client and
+    OTLP sinks need `json` and 12g's `log`.
+  - 12e comes after 13j and after phase 12's block and SD work.
+  - 12f comes after 13j's E9 conversion of the stream sources, and before phase 11's
+    connection pool, which is written on its factory concept.
   - 11c follows 11 and 11b. Its Windows items need the owner's VM.
-  - 12b's image and configuration items need phase 12's `fat` and raw flash, and its
-    ACME client needs 12d's `json`.
-  - 13f's items are independent of 13b's compositions, and 13b waits for none of them.
-    Within 13f, the concept libraries and PCIe enumeration come first (its file gives
-    the order).
-  - 13g comes before phase 14, whose Arm hosts need its GICv3 and ACPI items.
-  - 13c's Thread item needs phase 12c's multiple-interface item.
-  - 13d's listening and its ZO-fidelity items (a unit or calibrated captures) are phase
-    15's; neither blocks its software items.
+  - 13c's Thread item needs 12c's multiple-interface item.
+  - 13d's listening and ZO-fidelity items and 13e's ordering and bring-up are phase
+    15's; neither blocks the software items.
   - Every item that needs the owner (approvals, the Windows VM runs, listening, root on
     this machine) is in phase 15 (M6), "The owner's items" (the owner, 2026-12-13).
-  - 13e ends at a board ready to order; ordering and bring-up are phase 15's.
-  - 13i's `pmr` resource lands before 12d's `json` and `web`'s JSON binding and static
-    files; `web`'s routing does not need it.
-  - 13j's E1 to E8 come before 12d's `web`, so that 13i, 12d and later work is written
-    exception-first.
-  - 12e comes after 13j and after phase 12's block and SD work.
-  - 12f comes after 12d's `web` fetcher and 13j's E9 conversion of the stream sources,
-    and before phase 11's connection pool, which is written on its factory concept.
-  - The order of the rest (Claude, 2026-12-13; `web`'s routing goes first, above):
-    1. 13j's decision record and runtime (E1 to E8). This settles the error conventions
-       every later item writes to.
-    2. In parallel:
-       - 13j's library conversion (E9 to E11);
-       - 13i, the heap;
-       - 12e, the store, from its decision record on. Its views follow 13j's
-         conventions, and it needs phase 12's open block and SD items closed first.
-    3. The rest of 12d: `compress`, `json` (after 13i's `pmr` resource), then `web`'s
-       JSON binding, filters, OpenAPI and static files. Then 12b and 12c, and the
-       remaining 13-series phases, 13g and 13k included. 13k's 4B and 5 items need 13f's
-       PCIe, xHCI, SDIO and RP1 layers, and its Wi-Fi item needs phase 10's crypto.
-
-    Phases 14 and 15 write no new drivers or features: their code is in 13g and 13k, and
-    they only bring it up (the owner, 2026-12-13). Phase 15 (M6, hardware) and phase 14
-    (M7, clouds) start only after M5 is declared, independently of each other.
-
-  Each phase starts with the items carried into it (open review findings, open items of
-  merged ad-hoc branches).
-- Repository upkeep (file splits, README structure) is in
-  [plan/upkeep.md](plan/upkeep.md). It belongs to no phase and gates no milestone.
-- Phases 14 (clouds, M7) and 15 (hardware, M6) come last, after M5. Neither waits for
-  the other.
+  - Each phase starts with the items carried into it (open review findings, open items
+    of merged ad-hoc branches).
+- M5 is declared after `tools/ci.sh status last-line` passes on the tree that closes the
+  last phase before it (that run also stands for M4's).
+- Phases 14 (clouds, M7) and 15 (hardware, M6) come last, after M5, independently of each
+  other. They write no new drivers or features: their code is in 13g and 13k (the
+  owner, 2026-12-13).
+- Standing work is in [plan/upkeep.md](plan/upkeep.md) and [plan/tools.md](plan/tools.md)
+  (the tool requests from self-reviews, the ratchets, slow and load-sensitive tests). It
+  belongs to no phase and gates no milestone; it takes a light slot when one is idle.
 - From 6c on, a phase is declared done by the owner, after the `adversarial-review` skill
   has been run over it in a fresh session ([plan/rules.md](plan/rules.md)).
 

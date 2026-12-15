@@ -87,6 +87,8 @@ stage_deps() {
   python3 tools/check-deps/docs_check.py &&
     python3 tools/indexes.py check &&
     python3 tools/plan.py check &&
+    # The text grid's font header is what its source generates.
+    python3 tools/font/gen_font.py --check &&
     # Every test case a compliance matrix or survey row quotes exists (a text scan; the
     # rest of the matrices' checks are `ci.sh compliance`'s).
     python3 tools/compliance/compliance.py cases &&

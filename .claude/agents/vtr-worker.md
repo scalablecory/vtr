@@ -170,7 +170,10 @@ after it) is the `merge-worker` skill.
   Read the log the check names, or its summary, whole.
 - Rules load from the main checkout, so they can name a tool your branch lacks: when one
   does, merge main before you start the work it applies to (2026-12-14: a split did nine
-  moves by hand that `move_entries.py`, landed meanwhile, would have done).
+  moves by hand that `move_entries.py`, landed meanwhile, would have done). Likewise when
+  the brief says another worker is moving plan files: merge main before you read the plan,
+  and again before you cite an item (2026-12-14: 0108's item moved from 12d to 12g
+  mid-task).
 - Before you report, merge main into your branch. Main gains checks and conventions while
   you work (2026-12-13: three branches failed on ones added after their base). Then:
   - rebuild and retest what the merge touches, and run the preset-wide checks the brief
@@ -204,7 +207,8 @@ The lead reads only your final message. Make it complete and checkable:
 - the shared index files you edited (READMEs' tables, the registry, `rules.json`), so the
   lead can expect the conflicts;
 - the decision records you added, with their numbers;
-- the upkeep items (`plan/upkeep.md`, phase 13h's D items) your work completes;
+- the upkeep items (`plan/upkeep.md`, `plan/tools.md`, phase 13h's D items) your work
+  completes;
 - open gaps, and anything the lead may hit after merging (a slow test, a size warning, a
   changed shared API);
 - the branch name and its final commit.
