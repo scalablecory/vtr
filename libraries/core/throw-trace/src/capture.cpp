@@ -13,8 +13,8 @@
 // here by its ABI names, so this file needs neither <unwind.h> nor the in-tree header.
 //
 // `__real___cxa_throw` and `__real___cxa_allocate_exception` are the runtime's own entry
-// points, so named by the linker's `--wrap` (CMakeLists.txt, vtr::throw-trace-capture):
-// the toolchain's libsupc++ when hosted, libraries/core/cxxabi's abi.cpp in an image. The
+// points: so named by the linker's `--wrap` in an image (libraries/core/cxxabi's abi.cpp),
+// and on Linux hal/linux/throw-trace-linux's calls of libstdc++.so's (CMakeLists.txt). The
 // destructor's type is the Itanium ABI's; 32-bit Arm's EHABI returns `void*` from it, a
 // pointer passed through unchanged either way.
 // NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the ABI's names

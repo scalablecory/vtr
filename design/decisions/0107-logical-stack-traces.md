@@ -5,7 +5,8 @@
 - Date: 2026-12-14
 - Phase: 13j
 - Governs: `libraries/core/coro/`, `libraries/core/throw-trace/`, `libraries/core/cxxabi/`,
-  `libraries/io/executor/`, `libraries/net/web/`, `tools/`
+  `libraries/io/executor/`, `libraries/net/web/`, `tools/`, `hal/linux/throw-trace-linux/`,
+  `cmake/vtr-app.cmake`, `examples/hello-web/`
 
 ## Context
 Decision 0105 captures a machine trace at every throw (`--wrap=__cxa_throw` in a program

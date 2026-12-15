@@ -1,13 +1,13 @@
 // The stack trace of a thrown exception, captured where it was thrown (decision 0105).
 //
-// The capture wraps the C++ runtime's throw at link time: a program linked with
-// `vtr::throw-trace-capture` (CMakeLists.txt; `-Wl,--wrap=__cxa_throw` and
-// `--wrap=__cxa_allocate_exception`) sends every `__cxa_throw` through this component's
+// The capture replaces the C++ runtime's throw at link time: a program linked with
+// `vtr::throw-trace-capture` (CMakeLists.txt; `--wrap` in an image, interposition on Linux
+// through hal/linux/throw-trace-linux) sends every `__cxa_throw` through this component's
 // `__wrap___cxa_throw`, which walks the throwing core's machine stack with
 // `_Unwind_Backtrace` (the toolchain's unwinder when hosted, libraries/core/unwind's in an
 // image) into a record in a fixed ring (no heap, no lock), then throws. Every throw is
-// recorded: a `vtr::raise`, an application's own `throw`, and the standard library's (a
-// hosted program that opts in links libstdc++ statically, so its throws are wrapped too).
+// recorded: a `vtr::raise`, an application's own `throw`, and the standard library's
+// (libstdc++.so's own calls of `__cxa_throw` bind to the program's interposed one).
 // A program that does not opt in has no wrap and none of this code; `vtr::raise` holds
 // nothing for it.
 //

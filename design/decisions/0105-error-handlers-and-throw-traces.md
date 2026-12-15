@@ -1,6 +1,9 @@
 # 0105: Error handlers and the stack trace of a raise
 
 - Status: proposed
+- Amended by: decision 0107 item 7 (2026-12-14, accepted): on Linux the capture is ELF
+  interposition (`hal/linux/throw-trace-linux`), not `--wrap` with `-static-libstdc++`;
+  item 5's hosted half and the "+225 KB" consequence are superseded. Images keep the wrap.
 - Date: 2026-12-14
 - Phase: 12d
 - Governs: `libraries/core/throw-trace/`, `libraries/core/core/`, `libraries/net/http/`,
@@ -100,7 +103,10 @@ an image) are open in the plan and add their items here.
   earlier exception, caught and freed, at the same place). `find(e)` takes the newest
   record of e's most derived object (`dynamic_cast<const void*>`). `find` reads
   `__real___cxa_allocate_exception`, so a program that calls it without the wrap fails to
-  link (`throw_trace_needs_capture`) instead of finding no trace.
+  link (`throw_trace_needs_capture`) instead of finding no trace. (Superseded on Linux by
+  decision 0107 item 7: no wrap and no `-static-libstdc++`; the program defines
+  `__cxa_throw` and `__cxa_allocate_exception` as the wraps, and `hal/linux/throw-trace-linux`
+  defines the `__real___` ends through `dlsym(RTLD_NEXT)`.)
 - **6. Rethrow**: `throw;`, `std::rethrow_exception` and a copied `std::exception_ptr`
   raise the same object without `__cxa_throw` (a dependent exception in an image): `find`
   answers the original throw's record, the place the exception was made and first thrown,
@@ -124,9 +130,9 @@ an image) are open in the plan and add their items here.
 - A record older than four throws is gone, a caught one included: a handler that throws
   and catches four times inside before the page is written loses its own trace.
 - Strict pay-for-use: a program that does not opt in has no wrap, none of the capture, and
-  `raise` is its throw alone (Evidence). An opted-in Linux program carries libstdc++'s
-  members statically (hello_web: +225 KB of text); an opted-in image carries the capture
-  alone.
+  `raise` is its throw alone (Evidence). An opted-in Linux program carried libstdc++'s
+  members statically (hello_web: +225 KB of text) until decision 0107 item 7; an opted-in
+  image carries the capture alone.
 - The opt-in is a link option, not a header choice: an application that passes the page
   must also say `TRACES` (or link `vtr::throw-trace-capture`); forgetting it is a link
   error naming `__real___cxa_allocate_exception`, never a page without traces.
