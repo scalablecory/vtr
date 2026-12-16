@@ -1283,6 +1283,10 @@ line), each part's absence still proven by a footprint gate.
     - [ ] The test-services refusal takes its reason from `errno` after uring's throw
       (the failure carries no errno): a uring listen that reports its errno would make
       it exact.
+    - [ ] Found by the hello-web gate on linux-asan: `hello_web_footprint_error_page`
+      fails there, since ASan's interceptors (`___interceptor___cxa_rethrow_primary_exception`)
+      match its `--forbid "__cxa_rethrow"`; the gate's linux-asan step fails on every
+      branch until the check skips sanitizer builds or anchors its pattern.
 - [x] The event log names the wrong HTTP version for HTTP/2 (the lead, from (f)'s QEMU
   screendump, 2026-12-15): after "tls handshake, ALPN h2" the request line reads
   `GET / HTTP/1.1 200`. The access line takes the version from the request (h2, and h3
