@@ -420,6 +420,19 @@ class Appended(unittest.TestCase):
         with self.assertRaises(trace_names.Unreadable):
             trace_names.load_base(b'MZ' + bytes(100))
 
+    def test_the_base_skips_other_segments_and_takes_the_loads_offset_away(self):
+        # An ELF64 header with two program headers at 64: a PT_PHDR, then a PT_LOAD whose
+        # file offset 0x1000 is loaded at 0x401000, so its first byte would be at 0x400000.
+        header = bytearray(64)
+        header[:6] = b'\x7fELF\x02\x01'
+        struct.pack_into('<Q', header, 0x20, 64)
+        struct.pack_into('<HH', header, 0x36, 56, 2)
+        phdr = struct.pack('<IIQQ', 6, 4, 64, 0x400040).ljust(56, b'\0')
+        load = struct.pack('<IIQQ', 1, 5, 0x1000, 0x401000).ljust(56, b'\0')
+        self.assertEqual(trace_names.load_base(bytes(header) + phdr + load), 0x400000)
+        with self.assertRaisesRegex(trace_names.Unreadable, 'no loaded segment'):
+            trace_names.load_base(bytes(header) + phdr + phdr)
+
     def test_the_table_follows_the_program_with_its_footer_and_offsets_from_the_base(self):
         program = self.link(['-g', '-static', '-no-pie'])
         before = self.read(program)

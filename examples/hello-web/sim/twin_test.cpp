@@ -6,8 +6,10 @@
 // the client, 10 and up are the NTP servers. hello.cpp passes web::event_log: the host's
 // events are in the environment's recording.
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <dlfcn.h>
 #include <expected>
 #include <optional>
 #include <regex>
@@ -60,6 +62,21 @@ constexpr const char* fail_awaited =
     R"((?:  #\d+ 0x[0-9a-f]+ .* \(awaited\)\n)*)"
     R"(  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n)"
     R"(</span>  \(\* the application's frames; the others are the platform's\)\n)";
+
+// Whether take()'s frame on the page (fail_take) gives the offset from take's start that
+// the dynamic symbol table gives for its address (take is exported): the table's start and
+// the page's `+0x` agree.
+bool take_offset_is_dladdrs(const std::string& page) {
+  std::smatch found;
+  if (!std::regex_search(page, found,
+                         std::regex(R"(#1 \* 0x([0-9a-f]+) take\(\.\.\.\)\+0x([0-9a-f]+))")))
+    return false;
+  const auto pc = static_cast<std::uintptr_t>(std::stoull(found[1].str(), nullptr, 16));
+  const auto offset = static_cast<std::uintptr_t>(std::stoull(found[2].str(), nullptr, 16));
+  Dl_info info{};
+  return dladdr(reinterpret_cast<void*>(pc - 1), &info) != 0 && info.dli_saddr != nullptr &&
+         pc - reinterpret_cast<std::uintptr_t>(info.dli_saddr) == offset;
+}
 
 // What the client saw: the status code (0: no response), the head and the body.
 struct reply {
@@ -325,6 +342,7 @@ TEST_CASE("hello-web twin: /fail is the error page with the failure, its trace a
   // Every frame named and classed (fail_raise to fail_awaited).
   CHECK(has(text, fail_raise));
   CHECK(has(text, fail_take));
+  CHECK(take_offset_is_dladdrs(text));
   CHECK(has(text, fail_ship));
   CHECK(has(text, fail_awaited));
   CHECK(text.ends_with(R"({"id":0,"name":"boot"})")); // the next request, on the same connection

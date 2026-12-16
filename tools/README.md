@@ -127,7 +127,7 @@ Components:
   appends to an image referring to `__trace_names` (`--max-bytes N` is an image's size
   gate), and `--append PROGRAM` to a hosted executable's file (CMake's
   `vtr_trace_names`); tests `tools/tests/test_trace_names.py`, mutations
-  `tools/tests/trace_names_mutations.json`, 18, 17 killed and one expected survivor.
+  `tools/tests/trace_names_mutations.json`, 46, 45 killed and one expected survivor.
 - `symbolize/`: `symbolize.py ELF [LOG...] [--expect REGEX] [-- COMMAND...]` names a
   panic's, a serial log's or an error page's frames (`#N 0x...`) with function, file and
   line from the image's ELF (llvm-symbolizer-20), placed by the log's `image: build ID at

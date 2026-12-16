@@ -98,7 +98,9 @@ No limits; no coroutines.
   executable, whose table `vtr_trace_names` appended, naming and classing one of its
   functions at its offset from `__ehdr_start`.
 - throw-trace's `throw_trace_test` runs with this capture on every hosted preset.
-- Mutations: `tests/mutations.json`; the one that survives by design says why there.
+- Mutations: `tests/mutations.json`; the four that survive by design say why there (the
+  kept lookup, ASan's interceptor, a size check pread(2) repeats, and the unmapping no
+  case can see).
 
 ## Benchmarks
 `throw_trace_linux_bench` (linux-clang, i7-4810MQ, 2026-12-14, load average 9.5 from other
