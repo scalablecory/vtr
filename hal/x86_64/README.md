@@ -35,7 +35,8 @@ image does at boot).
   which the platform fills from the MCFG); RDSEED/RDRAND
   (`x86_rng`, `cpu_entropy`); `crypto_features()` (`crypto_features.hpp`: AES-NI, and
   PCLMULQDQ with SSSE3, from CPUID, for `crypto::cpu_features`; unprivileged, so Linux
-  processes on x86-64 use it too); the COM1 console (`print`, `format`, `serial_console`).
+  processes on x86-64 use it too); the COM1 console (`print`, `format`, `serial_console`,
+  and `write_some`, a FIFO's worth when it is empty, for a writer that must not wait).
   The machine services also satisfy the `machine` concepts (`dma_domain`, `mmio_mapper`,
   `interrupt_lines`, `console`).
 - `include/vtr/x86_64/cpu.hpp`: instruction wrappers (port I/O, MSRs, CPUID, `cli`/`sti`).
@@ -164,7 +165,8 @@ use MSI), PCI segments other than 0 (the MCFG's other windows), power management
   sleeps and 20 interrupt handoffs on its own executor), `smp_overflow_qemu` (core 1's
   guard page) and `mq_echo_uefi` (one virtio-net queue pair per core). The interrupt
   hook: `interrupt_hook_qemu` and `interrupt_hook_throw_qemu`
-  (`tests/freestanding/interrupt_hook.cpp`, the same on every no-OS HAL).
+  (`tests/freestanding/interrupt_hook.cpp`, the same on every no-OS HAL). `write_some`
+  under a serial reader that stops: `hello_web_serial_stall_qemu` (`examples/hello-web`).
 - The mutation specs are in `tests/mutations.json`, and the one recorded without a
   spec in `tests/README.md`.
 

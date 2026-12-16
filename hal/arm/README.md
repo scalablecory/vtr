@@ -14,7 +14,8 @@ raspi4b, virt, xlnx-zcu102).
   interfaces, SGIs (also to this core alone on a uniprocessor GIC), the device tree's
   three-cell specifier decoded, and one interrupt entry's IARs sorted and ended.
 - The v2m MSI frame's SPI range, frames outside the SPIs refused.
-- The PL011 (DDI 0183) as a polled console, and interrupt-driven with a rounded baud
+- The PL011 (DDI 0183) as a polled console (with `put_some`, the bytes the transmit FIFO
+  takes now, for a writer that must not wait), and interrupt-driven with a rounded baud
   divisor, bounded service, and receive interrupts masked while the caller has no room.
 - The PL011 as an `io::byte_stream`: receive and transmit rings run from the UART's
   interrupt, a BREAK as the end of the stream both ways, no wait on the clock.
@@ -28,6 +29,15 @@ Example: `examples/arm_example.cpp` (a PL011 line and an SGI over the models).
 
 Untrusted input: the bytes and line conditions arriving at the PL011 (`port::poll`), fuzzed by `arm_pl011_fuzz`
 Footprint gate: `arm_footprint`, `a64_footprint`, `kernel_footprint`
+
+## Files
+- `include/vtr/arm/gicv2.hpp`: the GICv2 distributor and CPU interface, SGIs,
+  `take_pending`, `decode_spi`, and the v2m MSI frame (`msi_frame`).
+- `include/vtr/arm/pl011.hpp`: the PL011's registers, `baud_divisor`, and `uart` (the
+  polled console, `put_some`, and the interrupt-driven port's register work).
+- `include/vtr/arm/pl011_stream.hpp`: `port` and its `stream`, the PL011 as an
+  `io::byte_stream`.
+- `include/vtr/arm/pl031.hpp`: the PL031 RTC's count (`read_seconds`).
 
 ## Ownership and lifetime
 The drivers own no memory beyond their counters. A `port` owns its two rings and holds
@@ -75,7 +85,8 @@ None. A `port` is its rings (512 bytes each by default) plus a few words.
 ## Verification
 - `arm_test` drives the GIC and PL011 against register models (`tests/pl011_model.hpp`,
   written from DDI 0183, counts misuse); two ports back to back pass the shared byte
-  stream contract, BREAK as end of stream, with level and edge receive interrupts.
+  stream contract, BREAK as end of stream, with level and edge receive interrupts; the
+  console's `put_some` fills the transmit FIFO and takes nothing while it is full.
 - `arm_pl031_test`: the PL031's count read with no write, a stopped counter and another
   part refused; booted on `qemu-aarch64` by `hello_web_qemu` (the clock seeded from it).
 - Booted on `qemu-aarch64-kernel`: loopback, typed input and bulk transfers through the

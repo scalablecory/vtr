@@ -28,6 +28,7 @@
 #include <type_traits>
 #include <vtr/log/console.hpp>
 #include <vtr/log/drain.hpp>
+#include <vtr/log/paced.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/text_grid/grid.hpp>
 #include <vtr/text_grid/log_sink.hpp>
@@ -69,7 +70,9 @@ class option_part<event_log_at<Min>, Context> {
   static constexpr bool rtc = Context::template has<ntp>;
 
 public:
-  using console_type = log::console_sink<platform::serial_console, rtc>;
+  // The serial console, paced: the drain suspends while the UART's FIFO is full
+  // (<vtr/log/paced.hpp>), so a line never holds the only core for its transmit time.
+  using console_type = log::paced_console<platform::serial_console, exec::executor, rtc>;
   using grid_sink_type = std::conditional_t<rtc, text_grid::marked_log_sink, text_grid::log_sink>;
   using sinks_type = log::sinks<console_type, display_out<grid_sink_type>>;
   using events_type = web_host::host_events<event_log_at<Min>, sinks_type, rtc>;
@@ -77,7 +80,7 @@ public:
   explicit option_part(const Context& context) noexcept
       : running_(&context.running),
         events_(detail::stack_clock(),
-                sinks_type(console_type(platform::serial_console{},
+                sinks_type(console_type(platform::serial_console{}, context.running.ex,
                                         {.colors = true, .uptime_origin = time::instant{}}),
                            display_out<grid_sink_type>{open_display()})) {
     if constexpr (rtc)
