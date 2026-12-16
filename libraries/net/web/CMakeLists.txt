@@ -11,7 +11,7 @@ vtr_test(NAME web_wall_clock_test SOURCES tests/web_wall_clock_test.cpp DEPS web
 vtr_test(NAME web_time_page_test SOURCES tests/web_time_page_test.cpp DEPS web)
 vtr_test(NAME web_bind_test SOURCES tests/web_bind_test.cpp DEPS web)
 vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web)
-vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp DEPS web)
+vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp tests/web_coro_refused.cpp DEPS web)
 # A body route's router pulls the body into the request's arena (scripted pieces).
 vtr_test(NAME web_pull_test SOURCES tests/web_pull_test.cpp DEPS web)
 # Coroutine handlers over heap-block arenas: under linux-asan, a frame used after its arena
@@ -102,6 +102,22 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     if(NOT n EQUAL 0)
       set_tests_properties(web_version_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "a handler names no HTTP version")
+    endif()
+  endforeach()
+  # A coroutine handler without the arena that holds its frame, or taking a capture or a
+  # query by reference, does not compile (decision 0102); case 0 compiles (and is built
+  # into web_coro_test too, so -Werror and clang-tidy see it).
+  set(web_coro_refused_expect "compiles" "takes web::arena& or const http::request&"
+    "takes its captures, queries and body by value"
+    "takes its captures, queries and body by value")
+  foreach(n 0 1 2 3)
+    add_test(NAME web_coro_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
+      -DVTR_CASE=${n} ${web_version_includes} ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_coro_refused.cpp)
+    set_tests_properties(web_coro_refused_${n} PROPERTIES LABELS "build-target:web_test"
+      TIMEOUT 60)
+    if(NOT n EQUAL 0)
+      list(GET web_coro_refused_expect ${n} expect)
+      set_tests_properties(web_coro_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
     endif()
   endforeach()
 endif()

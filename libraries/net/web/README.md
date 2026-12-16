@@ -375,6 +375,9 @@ is no conversion boundary in this component.
 - `web_version_refused_0` to `web_version_refused_2`: one table serves every HTTP version
   (decision 0108 item 13), so a handler naming a version's own request or response type
   (`http2::response&`) fails with its diagnostic.
+- `web_coro_refused_0` to `web_coro_refused_3`: a coroutine handler that keeps its rules
+  compiles; one without `web::arena&` or the request, or taking a capture or a query by
+  reference, fails with the rule's diagnostic.
 - `web_match_fuzz`: the router against a reference matcher on 22 routes (an `accepts`
   group, a HEAD route, a `from_text` capture, a 405 whose `Allow` is a union); its seeds
   reach negotiation and each refusal. 300 s, 13.1 million runs, clean, on the 17-route

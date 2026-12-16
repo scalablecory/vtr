@@ -218,9 +218,12 @@ are the first application that uses phase 12's storage.
     - [ ] A second fuzz table covering Accept negotiation.
     - [ ] A `created` result with a `Location` field (results cover the statuses only).
   - [x] coroutine handlers (M), decision 0102. (done: plan/done/phase-12d-application-libraries.md)
-    - [ ] Compile-failure tests for the coroutine handler's rules (no arena parameter, a
-      capture or query by reference): they are `static_assert`s, untested; a test like
-      `web_refused_*` needs `http`'s include closure.
+    - [x] Compile-failure tests for the coroutine handler's rules (no arena parameter, a
+      capture or query by reference): `web_coro_refused_0` to `_3`
+      (`tests/web_coro_refused.cpp`, case 0 also built into `web_coro_test`), each rule's
+      mutation killed.
+      - [ ] A body parameter by reference has no case: it needs a body adapter
+            (`web-json`), so its test belongs in `web-json`'s refused tests.
     - [ ] A coroutine handler's awaited `vtr::task` callees take coro's default pool
       under GCC (elided into the handler's arena frame under Clang); a way to give them
       the request's arena without an allocator argument on each is open.
