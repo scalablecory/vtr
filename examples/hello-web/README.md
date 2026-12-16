@@ -31,11 +31,6 @@ since GCC 14's demangler refuses Clang's constrained-parameter mangling; `fail()
 is addresses. It is opt-in: an application that does not pass it answers a bare 500 and
 links none of the capture (`hello_minimal_footprint_no_trace`, tests/hello-minimal).
 
-<img src="docs/error-page-fail.png" alt="The error page for GET /fail" width="374"> <img src="docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain" width="374">
-
-*`/fail` and `/fail/plain` as the image under QEMU serves them, in a headless browser
-([docs/README.md](docs/README.md) has the build).*
-
 The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web host
 (`platforms/web-host/README.md`):
 

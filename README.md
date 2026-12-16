@@ -158,14 +158,6 @@ C++ exceptions work in every build, the bootable image included: the project car
 own unwinder and C++ runtime for it. `[[gnu::noinline]]` keeps each function as its own
 frame, so the stack trace names it.
 
-<img src="examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: 500 Internal Server Error, the exception vtr::state_conflict, its code and what(), and the stack trace" width="374"> <img src="examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception 4oops, its what() with markup escaped, and the stack trace" width="374">
-
-*`/fail` and `/fail/plain` in a browser, served by the booted image under QEMU: the
-exception's type, its code and `what()` (escaped), and the stack trace of the throw. The
-image shows the trace as addresses until it carries its own symbol names. Taken by
-`tools/screenshots/screenshots.py`; the build is in
-[examples/hello-web/docs/README.md](examples/hello-web/docs/README.md).*
-
 **`api`** is the route table, and it is a type. Each `web::get<pattern, handler>` or
 `web::post<pattern, handler>` is one route. The table is turned into matching code at
 compile time, the equivalent of a hand-written `switch` over the path's characters; two
