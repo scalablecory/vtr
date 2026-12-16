@@ -106,7 +106,11 @@ struct service {
 enum class state : std::uint8_t { waiting_address, probing, announcing, serving };
 
 // Told of every state change, with the current hostname: the composition's boot milestones
-// come from here rather than from polling. The default observer compiles away.
+// come from here rather than from polling. The default observer compiles away. An observer
+// may also have `void address_changed(io::ipv4_address, bool usable) noexcept` (and for a
+// dual-stack responder the same with `const io::ipv6_address&`): each address the records
+// gain (usable) or lose, before the state change it causes, so a log names why the
+// responder probes and announces again. Without it nothing of that is compiled.
 struct no_observer {
   void state_changed(state, const char*) noexcept {}
 };
@@ -331,6 +335,11 @@ private:
     if (changed)
       observer_.state_changed(s, label_);
   }
+  // An observer with `address_changed(address, usable)` is told of each address the
+  // records gained (usable) or lost, before the state change they cause.
+  static constexpr bool observes_addresses =
+      requires(Observer& o) { o.address_changed(io::ipv4_address{}, true); };
+  void report_addresses(const address_set& old, const address_set& now) noexcept;
 
   // label_ = hostname, or hostname-(n+1) after n conflicts; name_ = label_.local. With an
   // invalid hostname both stay empty, and run() refuses to start.

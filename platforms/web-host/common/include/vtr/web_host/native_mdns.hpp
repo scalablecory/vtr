@@ -53,7 +53,8 @@ constexpr std::string_view describe(vtr::mdns::state now) noexcept {
 }
 
 // `Inner` (an mDNS observer) with each state change also reported to `*reports`: whether
-// the hostname is the one asked for (`wanted`) says whether a conflict renamed it.
+// the hostname is the one asked for (`wanted`) says whether a conflict renamed it. Each
+// address the responder's records gain or lose is reported too, as its cause.
 template <class Inner, class Reports>
 struct reported_states {
   Inner inner;
@@ -63,6 +64,12 @@ struct reported_states {
     inner.state_changed(now, hostname);
     reports->mdns_state(describe(now), std::string_view(hostname),
                         std::string_view(hostname) != std::string_view(wanted));
+  }
+  // An address the records gained or lost (`Address`: IPv4 or IPv6), before the state it
+  // causes: the event log's cause line.
+  template <class Address>
+  void address_changed(const Address& address, bool usable) noexcept {
+    reports->mdns_address(address, usable);
   }
 };
 } // namespace detail

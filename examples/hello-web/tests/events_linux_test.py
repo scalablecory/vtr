@@ -28,7 +28,7 @@ from hello_linux_test import date_problem, get  # noqa: E402
 
 # The event log's lines on stderr (plain: a pipe), as hello_linux_test.py's PLAIN_LINES.
 LOG_LINES = [
-    r'^\+\d+\.\d{3} I http GET / HTTP/1\.1 200 ',
+    r'^\+\d+\.\d{3} I http 127\.0\.0\.1 GET / HTTP/1\.1 200 ',
     r'^\+\d+\.\d{3} I tls  handshake, ALPN \(none\)$',
 ]
 

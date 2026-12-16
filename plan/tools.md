@@ -930,6 +930,11 @@ spaces). Ticked items stay as the record.
       without printing the free line (a race between the holder's exit and the last read),
       or whether the test's 0.6 s hold is too short for that load; fix the tool or the test,
       and prove it with a loaded run.
+- [ ] From the hello-web directions self-review (2026-12-15):
+      - `mutate.py --since`: print the estimated time and the entry count first, and
+        refuse past a limit without `--yes` (the hello-web spec's `--since main` selected
+        136 entries, about 2.8 h, because hello.cpp is in every oracle);
+      - `check.py gate --changed`: run only the steps a branch's changed files reach.
 - [ ] From the web router gaps self-review (2026-12-15):
       - an instruction-count tool (callgrind per request, load-independent), e.g. a
         tools/perf/insn.py or a fixed-count mode in `bench.hpp`: the claim had a

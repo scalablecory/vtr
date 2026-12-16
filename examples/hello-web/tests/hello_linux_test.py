@@ -150,17 +150,21 @@ def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1'):
 
 
 # What hello_web's error page holds for each failing route: the exception, and its trace
-# naming the throw and the handler (the process exports its symbols). /fail raises a
-# vtr::failure; /fail/plain throws the application's own exception, traced as well. A part
-# that is a tuple is met by any of its forms: the raise is demangled when built by GCC 14,
-# but shown mangled when built by Clang 20, whose constrained-parameter mangling (`Tk`) the
-# toolchain's demangler (GCC 14's libstdc++) refuses, and the page then shows the symbol
-# as it is.
+# naming the throw (the process exports its symbols). /fail is a coroutine that awaits
+# before it raises a vtr::failure: after the machine frames come the coroutines the
+# exception left (AWAITED), fail's and those that awaited it, as addresses: a coroutine's
+# resume and destroy functions have internal linkage, which dladdr does not name.
+# /fail/plain throws the application's own exception from a plain function, named. A part
+# that is a tuple is met by any of its forms, one that is a pattern by a match: the raise is
+# demangled when built by GCC 14, but shown mangled when built by Clang 20, whose
+# constrained-parameter mangling (`Tk`) the toolchain's demangler (GCC 14's libstdc++)
+# refuses, and the page then shows the symbol as it is.
 RAISE_FRAME = ('vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x',
                '_ZN3vtr5raiseITkNS_12failure_kindENS_14state_conflictEEEvNS_4errcE+0x')
+AWAITED = re.compile(r'^(?:  #\d+ 0x[0-9a-f]+(?: \S.*)? \(awaited\)\n){3,}', re.M)
 FAIL_PAGES = [
     ('/fail', ('<title>500 Internal Server Error</title>', 'exception: vtr::state_conflict',
-               'what: closed', RAISE_FRAME, ' fail()+0x')),
+               'what: closed', RAISE_FRAME, '\n  #1 0x', AWAITED)),
     ('/fail/plain', ('<title>500 Internal Server Error</title>', 'exception: oops',
                      'trace (the throw first):\n  #0 0x', ' fail_plain()+0x')),
 ]
@@ -176,6 +180,10 @@ def check_fail(error_page):
             return 'GET %s: %r, wanted 500' % (path, status)
         if error_page:
             for part in parts:
+                if isinstance(part, re.Pattern):
+                    if not part.search(body):
+                        return 'GET %s: the page lacks %r:\n%s' % (path, part.pattern, body)
+                    continue
                 forms = part if isinstance(part, tuple) else (part,)
                 if not any(form in body for form in forms):
                     return 'GET %s: the page lacks %r:\n%s' % (path, part, body)
@@ -234,12 +242,13 @@ def own_resolver(tmp):
 # (HH:MM:SS.mmm; log's console format).
 WHEN = r'(?:\+\d+\.\d{3}|\d{2}:\d{2}:\d{2}\.\d{3})'
 # The event log's request lines (log's console format: the time, level letter, category
-# padded to four columns, the message with the duration last), as stderr shows them plain.
+# padded to four columns, the message: the peer, here the test on 127.0.0.1, and the
+# duration last), as stderr shows them plain.
 PLAIN_LINES = [
-    r'^' + WHEN + r' I http GET / HTTP/1\.1 200 (?:\d+ ns|\d+\.\d{3} (?:us|ms|s))$',
-    r'^' + WHEN + r' I http GET /items/1 HTTP/1\.1 200 ',
-    r'^' + WHEN + r' N http GET /items/9 HTTP/1\.1 404 ',
-    r'^' + WHEN + r' E http GET /fail HTTP/1\.1 threw: 500 ',
+    r'^' + WHEN + r' I http 127\.0\.0\.1 GET / HTTP/1\.1 200 (?:\d+ ns|\d+\.\d{3} (?:us|ms|s))$',
+    r'^' + WHEN + r' I http 127\.0\.0\.1 GET /items/1 HTTP/1\.1 200 ',
+    r'^' + WHEN + r' N http 127\.0\.0\.1 GET /items/9 HTTP/1\.1 404 ',
+    r'^' + WHEN + r' E http 127\.0\.0\.1 GET /fail HTTP/1\.1 threw: 500 ',
     r'^' + WHEN + r' I dns  pool\.ntp\.org → 127\.0\.0\.1$',
     r'^' + WHEN + r' I ntp  127\.0\.0\.1 added from the pool$',
     r'^' + WHEN + r' I ntp  clock stepped by -?\d+\.\d{3} (?:us|ms|s)$',
@@ -250,7 +259,7 @@ PLAIN_LINES = [
 # GET /'s line on a terminal: the letter in the info colour (SGR 37), the category in
 # http's (37), each followed by SGR 0; the message plain.
 COLOURED_LINE = re.compile(
-    WHEN + r' \x1b\[37mI\x1b\[0m \x1b\[37mhttp\x1b\[0m GET / HTTP/1\.1 200 ')
+    WHEN + r' \x1b\[37mI\x1b\[0m \x1b\[37mhttp\x1b\[0m 127\.0\.0\.1 GET / HTTP/1\.1 200 ')
 
 
 def utc_problem(text, done_at):
@@ -258,7 +267,8 @@ def utc_problem(text, done_at):
     show UTC within 5 s before `done_at` (the system's time once they were made; the NTP
     peer serves the system's clock), or None."""
     shown = [line[:12] for line in text.splitlines()
-             if re.match(r'^\d{2}:\d{2}:\d{2}\.\d{3} I http GET / HTTP/1\.1 200 ', line)]
+             if re.match(r'^\d{2}:\d{2}:\d{2}\.\d{3} I http 127\.0\.0\.1 GET / HTTP/1\.1 200 ',
+                         line)]
     if not shown:
         return 'no GET / line in UTC after the clock was set:\n%s' % text[-2000:]
     now = done_at.hour * 3600 + done_at.minute * 60 + done_at.second + done_at.microsecond / 1e6
@@ -428,7 +438,7 @@ def check_terminal_log(args):
         return 'no coloured GET / line on a terminal: %r' % (coloured or '')[-600:]
     print('hello_linux: the event log on a terminal is coloured')
     plain = terminal_run(args, no_color=True)
-    if plain is None or '\x1b' in plain or ' I http GET / HTTP/1.1 200 ' not in plain:
+    if plain is None or '\x1b' in plain or ' I http 127.0.0.1 GET / HTTP/1.1 200 ' not in plain:
         return 'with NO_COLOR, not a plain GET / line: %r' % (plain or '')[-600:]
     print('hello_linux: with NO_COLOR, the event log on a terminal is plain')
     return None
@@ -538,7 +548,7 @@ def main():
             if not log_problem and secure:
                 # The load follows check_fail, whose last request is GET / over HTTP/1.1.
                 log_problem = self_signed_check.check_h2_load_log(
-                    logged.splitlines(), r' http GET / HTTP/1\.1 200 ')
+                    logged.splitlines(), r' http 127\.0\.0\.1 GET / HTTP/1\.1 200 ')
                 if not log_problem:
                     print('hello_linux: the HTTP/2 load logged %d handshakes for its %d '
                           'requests' % (self_signed_check.H2_LOAD_RUNS,

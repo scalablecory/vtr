@@ -164,6 +164,9 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 - `include/vtr/http/parser.hpp`: the sans-I/O parsers: `head_parser` and `request_head`,
   `chunked_decoder`, `response_parser` and `response_head`, trailers, `limits`, and the
   token, reason-phrase and HTTP-date helpers.
+- `include/vtr/http/peer.hpp`: `peer_handler` and `peer_stream`: a handler callable as
+  `h(rq, rs, peer)` gets the connection's remote address from both servers when the stream
+  has `peer_endpoint()` (an IPv4 peer mapped); every other call is `h(rq, rs)`, unchanged.
 - `include/vtr/http/prepared.hpp`: `prepare`, `prepare_request_fields` and
   `prepare_response`: header sets validated and serialized once, at compile time where
   possible; `head_type`, `prepared_head`, `head_list`, `heads_of_t`,

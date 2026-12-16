@@ -52,30 +52,31 @@ parser (the footprint gates below).
   values with leading or trailing whitespace.
 - `vtr/http2/server.hpp`: `serve` (accept loop, at most `max_connections`) and
   `serve_connection` over any `io::byte_stream` and `io::timer_service`, calling the
-  buffered HTTP/1.1 handler type, `void operator()(const http::request&, http::response&)`,
-  or its awaited kind (an `http::awaited_result`, decision 0102), on each request's
-  END_STREAM: the same handler object serves both protocols. An awaited handler runs as
-  a child task per stream, at most SETTINGS_MAX_CONCURRENT_STREAMS at once, stopped when
-  its stream is reset, the connection ends or the server stops (decision 0108 item 16).
-  Two kinds read the request body as its DATA arrives, their handler started at the
-  request's HEADERS: http's streaming kind, `task<void> stream(head, body, out)`, through
+  buffered HTTP/1.1 handler type,
+  `void operator()(const http::request&, http::response&)`, or its awaited kind (an
+  `http::awaited_result`, decision 0102), on each request's END_STREAM: the same handler
+  object serves both protocols. A handler that asks for the peer (`http::peer_handler`) is
+  called with its address, as HTTP/1.1's is. An awaited handler runs as a child task per
+  stream, at most SETTINGS_MAX_CONCURRENT_STREAMS at once, stopped when its stream is
+  reset, the connection ends or the server stops (decision 0108 item 16). Two kinds read
+  the request body as its DATA arrives, their handler started at the request's HEADERS:
+  http's streaming kind, `task<void> stream(head, body, out)`, through
   `server_connection::body_reader` and `response_stream` (the shapes of
   `http::connection`'s, so one handler serves both versions), and a pulling awaited
   handler (`http::pulling_handler`) through `request::streamed_body()`. The stream's
   receive window reopens only for what the handler has read, so a slow reader holds its
-  own sender back while the connection's other streams go on.
-  A throw from any kind is answered 500, or by the handler's `failure_response`, and
-  the connection goes on (decision 0096 item 19). A handler's `always_fields()`
-  (`http::fielded_handler`) adds the host's fields (Alt-Svc) to every response (decision
-  0108 item 17). The
-  handler's response is an `http2::response`, which also takes an HPACK prepared set.
-  Each request's head (method, path, authority, fields) and trailers are copied into an
-  arena from the composition's `alloc::arena_source` (as `http`'s server: a
-  `default_arenas` per connection when none is given), which the handler allocates from
-  and may take. Requests are answered 413 (body over `limits.max_body`), 431 (fields over
-  `max_header_list_size`, or an arena too full for the head or the trailers), 500 (an
-  invalid status, or response fields over 4096 octets) or 503 (no response buffer, or no
-  arena) without ending the connection.
+  own sender back while the connection's other streams go on. A throw from any kind is
+  answered 500, or by the handler's `failure_response`, and the connection goes on
+  (decision 0096 item 19). A handler's `always_fields()` (`http::fielded_handler`) adds
+  the host's fields (Alt-Svc) to every response (decision 0108 item 17). The handler's
+  response is an `http2::response`, which also takes an HPACK prepared set. Each request's
+  head (method, path, authority, fields) and trailers are copied into an arena from the
+  composition's `alloc::arena_source` (as `http`'s server: a `default_arenas` per
+  connection when none is given), which the handler allocates from and may take. Requests
+  are answered 413 (body over `limits.max_body`), 431 (fields over `max_header_list_size`,
+  or an arena too full for the head or the trailers), 500 (an invalid status, or response
+  fields over 4096 octets) or 503 (no response buffer, or no arena) without ending the
+  connection.
 - `vtr/http2/client.hpp`: `http2::client`, one connection, `exchange()` sending a batch of
   requests multiplexed (as many at once as the server's SETTINGS_MAX_CONCURRENT_STREAMS
   allows) and collecting the responses into caller storage: each body into its storage,

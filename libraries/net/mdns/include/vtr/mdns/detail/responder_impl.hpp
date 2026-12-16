@@ -76,6 +76,8 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
     }
     relink_ = false;
     if (a != address_) {
+      if constexpr (observes_addresses)
+        report_addresses(address_, a);
       // A changed address replaces the old in caches through the cache-flush bit of the
       // announcements, so a goodbye is sent only for a type whose records all go away
       // (8.4): every record when the interface loses its last address.
@@ -227,6 +229,29 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::read_addresses() 
     }
   }
   return s;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+void responder<Socket, Timers, Observer, Frames, MaxServices>::report_addresses(
+    const address_set& old, const address_set& now) noexcept {
+  if (now.v4 != old.v4) {
+    if (!now.v4.is_any())
+      observer_.address_changed(now.v4, true);
+    else
+      observer_.address_changed(old.v4, false);
+  }
+  if constexpr (dual_stack) {
+    const auto holds = [](const address_set& s, const io::ipv6_address& a) {
+      return std::find(s.v6.begin(), s.v6.begin() + s.n6, a) != s.v6.begin() + s.n6;
+    };
+    for (std::size_t i = 0; i < now.n6; ++i)
+      if (!holds(old, now.v6[i]))
+        observer_.address_changed(now.v6[i], true);
+    for (std::size_t i = 0; i < old.n6; ++i)
+      if (!holds(now, old.v6[i]))
+        observer_.address_changed(old.v6[i], false);
+  }
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,

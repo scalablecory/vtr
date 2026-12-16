@@ -16,6 +16,7 @@
 #include <vtr/net/legacy.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/web/app.hpp>
+#include <vtr/web_host/hook_signal.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/listed_resolver.hpp>
 #include <vtr/web_host/ntp_option.hpp>
@@ -50,12 +51,7 @@ public:
         reporter_(reporter_of(resolver_)),
         service_(sockets_, *context.env.ex, lookups(), context.template option<web::ntp>(),
                  key(context.env, 0x6e74705f6e6f6e63ull)) {
-    if constexpr (!dual) {
-      if (context.env.dns_server != io::ipv4_address{}) {
-        const io::ipv4_endpoint server{context.env.dns_server, dns::server_port};
-        resolver_.set_servers(std::span(&server, 1));
-      }
-    }
+    follow();
     context.env.clock = &service_.clock();
     context.env.ntp = &service_.events();
     if (context.env.rtc)
@@ -74,22 +70,30 @@ public:
       reports.ntp_seeded(*seed_);
   }
 
-  // How often, with web::ipv6, the part looks for a DNS server before the pool's first
-  // lookup (the UEFI host's lease_check).
-  static constexpr time::duration server_check = time::milliseconds(250);
-
-  // The pool's upkeep beside the client's polls until `stop`, then the socket closed: the
-  // environment, which owns this, goes after the simulated stack. With web::ipv6 the upkeep
-  // starts once there is a DNS server (the environment's, or DHCPv6's on an IPv6-only
-  // link), as the UEFI host's waits for its lease.
+  // The client's polls and the pool's upkeep until `stop`, then the socket closed: the
+  // environment, which owns this, goes after the simulated stack. Both start once there is
+  // a DNS server (the environment's, or with web::ipv6 DHCPv6's on an IPv6-only link), as
+  // the UEFI host's wait for its lease: told by the hooks, not by a timer, so the part
+  // takes no wakeups before it.
   vtr::task<void> run(io::cancel_token stop) {
-    if constexpr (dual) {
-      ex_->spawn(keep_once_served(stop));
-    } else {
+    while (!stop.requested() && !has_server())
+      co_await served_.wait(*ex_, stop);
+    if (!stop.requested()) {
       ex_->spawn(service_.keep(stop));
+      co_await service_.poll(stop);
     }
-    co_await service_.poll(stop);
     service_.close();
+  }
+  // The hooks (environment::address_changed; with web::ipv6 the IPv6 part's watch): the
+  // resolver at the environment's DNS server now, and a run still waiting for one told.
+  void address_changed() noexcept {
+    follow();
+    served_.notify();
+  }
+  void ipv6_changed() noexcept
+    requires dual
+  {
+    served_.notify();
   }
 
   // With web::ipv6: where DHCPv6's DNS servers are (the set, once every part is built).
@@ -109,14 +113,19 @@ private:
   using reporter_type = std::conditional_t<dual, web_host::listed_resolver<base_type, reports_type>,
                                            web_host::reporter_t<resolver_type, reports_type>>;
 
-  // The pool's upkeep, once a DNS server is known.
-  vtr::task<void> keep_once_served(io::cancel_token stop)
-    requires dual
-  {
-    while (!stop.requested() && !reporter_.has_servers())
-      co_await io::pause_until(*ex_, ex_->now() + server_check, stop);
-    if (!stop.requested())
-      co_await service_.keep(stop);
+  [[nodiscard]] bool has_server() const noexcept {
+    if constexpr (dual)
+      return reporter_.has_servers();
+    else
+      return env_->dns_server != io::ipv4_address{};
+  }
+  // Without web::ipv6: the resolver at the environment's DNS server now (none when it is
+  // unspecified). With it the listed resolver reads the servers at each lookup.
+  void follow() noexcept {
+    if constexpr (!dual) {
+      const io::ipv4_endpoint server{env_->dns_server, dns::server_port};
+      resolver_.set_servers(std::span(&server, env_->dns_server != io::ipv4_address{} ? 1 : 0));
+    }
   }
   // A key of its own from the environment's seed.
   static random::key key(const environment& env, std::uint64_t salt) noexcept {
@@ -168,6 +177,7 @@ private:
   [[no_unique_address]] std::conditional_t<dual, const web_host::ipv6_view*, no_view> view_{};
   service_type service_;                   // after the resolver it refers to
   std::optional<web_host::rtc_seed> seed_; // how the clock was seeded; empty: no RTC
+  web_host::hook_signal served_;           // the hooks' signal: a DNS server may have come
 };
 
 } // namespace vtr::web::sim_host

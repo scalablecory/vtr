@@ -1,11 +1,16 @@
 // The host's wrapper around an application's handler that reports each request (decision
 // 0108 item 24): `logged_handler<Handler, Events>` is an http handler of the same kind as
 // `Handler` (buffered, or awaited: web::router's), which calls it and then tells `Events`
-// what was asked and answered:
+// what was asked, by whom, and what was answered:
 //
-//   events.request(head, status, took)   the response's status; `took` from the call to the
-//                                        end of the handler (the response not yet sent)
-//   events.request_failed(head, took)    the handler threw (the server answers 500)
+//   events.request(head, peer, status, took)   the response's status; `took` from the call
+//                                              to the end of the handler (the response
+//                                              not yet sent)
+//   events.request_failed(head, peer, took)    the handler threw (the server answers 500)
+//
+// `peer` is the connection's remote end, which the servers give a handler that asks for it
+// (vtr/http/peer.hpp; an IPv4 peer mapped); over a stream that does not know it, the
+// unspecified address.
 //
 // The report is made where the handler's call (a plain route) or its await (a coroutine
 // route) ends, by a guard that sees whether it ended by a throw; the wrapper catches
@@ -21,38 +26,46 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/http/server.hpp>
+#include <vtr/io/address.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::web_host {
 
 // What a request report is given; every member is called on the server's core.
 template <class E>
-concept request_events = requires(E& e, const http::request_head& head, time::duration took) {
-  { e.request(head, std::uint16_t{200}, took) } noexcept;
-  { e.request_failed(head, took) } noexcept;
+concept request_events = requires(E& e, const http::request_head& head,
+                                  const io::ipv6_address& peer, time::duration took) {
+  { e.request(head, peer, std::uint16_t{200}, took) } noexcept;
+  { e.request_failed(head, peer, took) } noexcept;
   { e.now() } noexcept -> std::same_as<time::instant>;
 };
 
 namespace detail {
+
+// What a report names besides the outcome: the request's head, its peer and its start.
+struct request_seen {
+  const http::request_head* head;
+  io::ipv6_address peer;
+  time::instant start;
+};
 
 // Reports one request when it is destroyed: the response's status when finish() was
 // called, a failure otherwise (the handler's call or await ended by a throw).
 template <class Events>
 class request_report {
 public:
-  request_report(Events& events, const http::request_head& head, const http::response& rs,
-                 time::instant start) noexcept
-      : events_(&events), head_(&head), rs_(&rs), start_(start) {}
+  request_report(Events& events, const request_seen& seen, const http::response& rs) noexcept
+      : events_(&events), seen_(&seen), rs_(&rs) {}
   request_report(const request_report&) = delete;
   request_report& operator=(const request_report&) = delete;
   ~request_report() {
     if (handed_off_)
       return;
-    const time::duration took = events_->now() - start_;
+    const time::duration took = events_->now() - seen_->start;
     if (finished_)
-      events_->request(*head_, rs_->status, took);
+      events_->request(*seen_->head, seen_->peer, rs_->status, took);
     else
-      events_->request_failed(*head_, took);
+      events_->request_failed(*seen_->head, seen_->peer, took);
   }
   void finish() noexcept { finished_ = true; }
   // Another report makes this one's (an awaited answer's, when its await ends).
@@ -60,9 +73,8 @@ public:
 
 private:
   Events* events_;
-  const http::request_head* head_;
+  const request_seen* seen_;
   const http::response* rs_;
-  time::instant start_;
   bool finished_ = false;   // the handler returned; set by finish
   bool handed_off_ = false; // set by hand_off: this one reports nothing
 };
@@ -71,9 +83,9 @@ private:
 template <class Answer, class Events>
 class reported_answer {
 public:
-  reported_answer(Answer&& answer, Events& events, const http::request_head& head,
-                  const http::response& rs, time::instant start) noexcept
-      : answer_(std::move(answer)), events_(&events), head_(&head), rs_(&rs), start_(start) {}
+  reported_answer(Answer&& answer, Events& events, const request_seen& seen,
+                  const http::response& rs) noexcept
+      : answer_(std::move(answer)), events_(&events), seen_(seen), rs_(&rs) {}
 
   [[nodiscard]] bool await_ready() noexcept { return answer_.await_ready(); }
   decltype(auto) await_suspend(std::coroutine_handle<> caller) noexcept {
@@ -81,7 +93,7 @@ public:
   }
   // Throws: what the handler let escape (reported as a failure first).
   void await_resume() {
-    request_report<Events> report(*events_, *head_, *rs_, start_);
+    request_report<Events> report(*events_, seen_, *rs_);
     answer_.await_resume();
     report.finish();
   }
@@ -89,9 +101,8 @@ public:
 private:
   Answer answer_;
   Events* events_;
-  const http::request_head* head_;
+  request_seen seen_;
   const http::response* rs_;
-  time::instant start_;
 };
 
 } // namespace detail
@@ -109,22 +120,27 @@ public:
   // The handler's prepared heads (http::head_list), so http2 sends their HPACK images.
   using prepared_heads = http::heads_of_t<Handler>;
 
-  // Answers as `Handler` does, and reports the request.
+  // Answers as `Handler` does, and reports the request from `peer` (http::peer_handler:
+  // the servers call this form when their stream knows the peer).
   // Throws: what the handler throws (reported as a failure first).
-  decltype(auto) operator()(const http::request& rq, http::response& rs) {
-    const time::instant start = events_->now();
+  decltype(auto) operator()(const http::request& rq, http::response& rs,
+                            const io::ipv6_address& peer) {
+    const detail::request_seen seen{&rq.head, peer, events_->now()};
     using answer = decltype((*handler_)(rq, rs));
     // A plain route's throw comes from the call, a coroutine route's from the await.
-    detail::request_report<Events> report(*events_, rq.head, rs, start);
+    detail::request_report<Events> report(*events_, seen, rs);
     if constexpr (std::is_void_v<answer>) {
       (*handler_)(rq, rs);
       report.finish();
     } else {
-      detail::reported_answer<answer, Events> reported((*handler_)(rq, rs), *events_, rq.head, rs,
-                                                       start);
+      detail::reported_answer<answer, Events> reported((*handler_)(rq, rs), *events_, seen, rs);
       report.hand_off();
       return reported;
     }
+  }
+  // As above, from a peer the stream does not know: the unspecified address.
+  decltype(auto) operator()(const http::request& rq, http::response& rs) {
+    return (*this)(rq, rs, io::ipv6_address{});
   }
 
   void on_failure(const http::request_head& head, const std::exception* thrown) noexcept

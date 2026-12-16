@@ -24,3 +24,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `invalid_argument`. `abort()` is forwarded to the transport (no close_notify), so the
   stream is an `io::abortable_stream` when its transport is. The header's bodies moved
   to `detail/stream_state.hpp`.
+- `stream::peer_endpoint()` gives the transport's, when the transport has one, so an HTTP
+  server over TLS names its peer (`http::peer_stream`).

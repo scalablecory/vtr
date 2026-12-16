@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- An observer with `address_changed(address, usable)` is told of each IPv4 or IPv6
+  address the records gain or lose, before the state change it causes; an observer
+  without it compiles none of it.
 - A renamed host's `-N` and a renamed instance's ` (N)` are written with
   `charconv::format_integer`: `mdns` depends on `charconv`.
 - `responder.hpp` keeps the declarations and their contracts; the member functions'

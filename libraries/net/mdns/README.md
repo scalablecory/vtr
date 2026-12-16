@@ -72,7 +72,9 @@ The address is read every `config::address_poll` (1 s); a composition that calls
 `address_changed()` whenever it may have changed sets it to zero, and an idle responder
 then takes no timer wakeups. A third template parameter, an observer with
 `state_changed(state, hostname)`, is told of every state change (the default compiles
-away).
+away); one that also has `address_changed(address, usable)` is told of each address the
+records gain or lose, before the state change it causes (a log's reason for probing
+again), and one without it compiles none of that.
 
 Example: `examples/mdns_example.cpp` (the codec: a query and an answer written and read
 back).

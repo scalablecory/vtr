@@ -220,7 +220,11 @@ after it) is the `merge-worker` skill.
 - Before the first gate, run every test `tools/check.py list --exact <component>` names
   (`--exact` leaves out names that only contain it: `sd` matched gpsdo's), not the
   ones whose names look relevant (2026-12-13: a guessed set missed the one RFC trace test
-  a change broke).
+  a change broke), on linux-gcc and linux-clang both (a clang-only frame budget,
+  `http_frames_awaited`, failed at the gate, 2026-12-15).
+- Before rewriting a demo feature whose output a host renders (a page, a trace, a log
+  line), probe that output on every host first: hosted builds could not name a
+  coroutine's frames, found only after `/fail` was rewritten (2026-12-15).
 - Never filter a check's output to its last lines: a tier's failures may be at the top.
   Read the log the check names, or its summary, whole.
 - Rules load from the main checkout, so they can name a tool your branch lacks: when one

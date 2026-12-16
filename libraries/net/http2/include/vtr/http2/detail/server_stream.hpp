@@ -483,7 +483,7 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage, Arenas>::
   // The one place the handler is awaited, so the one catch (decision 0096 item 19).
   try {
     const http::request rq(*c.head, {}, &lent, &c.arena, handler_stop.token());
-    co_await (*self.h_)(rq, rs);
+    co_await http::detail::call_handler(*self.h_, rq, rs, *self.s_);
   } catch (const std::exception& e) {
     self.handler_failed(*c.head, &e, rs, rb);
   } catch (...) {
