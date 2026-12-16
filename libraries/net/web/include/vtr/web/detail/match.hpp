@@ -66,8 +66,8 @@ inline bool equals_lower(std::string_view text) noexcept {
   constexpr std::size_t N = Lower.size;
   if (text.size() != N)
     return false;
-  return [&]<std::size_t... W>(std::index_sequence<W...>) {
-    return ([&] {
+  return [&]<std::size_t... W>(std::index_sequence<W...>) VTR_WEB_FOLD {
+    return ([&] VTR_WEB_FOLD {
       constexpr std::size_t bytes = N - W * 8 < 8 ? N - W * 8 : 8;
       std::uint64_t loaded = 0;
       std::memcpy(&loaded, text.data() + W * 8, bytes);
@@ -124,7 +124,7 @@ struct matcher {
   // The id of `m` among the table's methods, or 0xff.
   static std::uint8_t method_id(std::string_view m) noexcept {
     std::uint8_t id = 0xff;
-    [&]<std::size_t... I>(std::index_sequence<I...>) {
+    [&]<std::size_t... I>(std::index_sequence<I...>) VTR_WEB_FOLD {
       (void)((m.size() == T::methods.at[I].size() &&
                       std::memcmp(m.data(), T::methods.at[I].data(), T::methods.at[I].size()) == 0
                   ? (id = static_cast<std::uint8_t>(I), true)
@@ -142,7 +142,7 @@ struct matcher {
   // whether it repeats. Compiled only when some predicate reads a field.
   static void read_fields(state& s, const http::request_head& h) noexcept {
     for (const http::field& f : h.all_fields())
-      [&]<std::size_t... I>(std::index_sequence<I...>) {
+      [&]<std::size_t... I>(std::index_sequence<I...>) VTR_WEB_FOLD {
         (void)((equals_lower<field_text<I>>(f.name)
                     ? (s.field_seen[I] == 0 ? (s.field[I] = f.value, s.field_seen[I] = 1)
                                             : (s.field_seen[I] = 2),
@@ -156,7 +156,7 @@ struct matcher {
   // first parameter of each name (compared as it decodes).
   static void read_query(state& s, std::string_view query) noexcept {
     for (const uri::query_param p : uri::query_params(query))
-      [&]<std::size_t... I>(std::index_sequence<I...>) {
+      [&]<std::size_t... I>(std::index_sequence<I...>) VTR_WEB_FOLD {
         (void)((!s.query_seen[I] && uri::decodes_to(p.name, T::queries.at[I], uri::plus::space)
                     ? (s.query[I] = p.has_value ? p.value : std::string_view{},
                        s.query_seen[I] = true)
@@ -214,7 +214,7 @@ private:
       const std::string_view next = after.substr(slash);
       if constexpr (nd.edge_count > 0) {
         bool taken = false;
-        const bool hit = [&]<std::size_t... E>(std::index_sequence<E...>) {
+        const bool hit = [&]<std::size_t... E>(std::index_sequence<E...>) VTR_WEB_FOLD {
           return ((literal_is<nd.first_edge + E>(s, seg)
                        ? (taken = node<tree.edges[nd.first_edge + E].child>(s, sink, next), true)
                        : false) ||
@@ -292,7 +292,7 @@ private:
   // kept for the answer.
   template <std::size_t I>
   static bool predicates_ok(state& s) noexcept {
-    return [&]<std::size_t... P>(std::index_sequence<P...>) {
+    return [&]<std::size_t... P>(std::index_sequence<P...>) VTR_WEB_FOLD {
       bool ok = true;
       (void)((predicate_ok<I, P>(s) ||
               (ok = false, s.miss = s.miss ? s.miss : T::infos[I].preds[P].fail, false)) &&
@@ -364,7 +364,7 @@ private:
     if constexpr (Count == 0) {
       return false;
     } else if constexpr (!negotiates<First, Count>) {
-      return [&]<std::size_t... K>(std::index_sequence<K...>) {
+      return [&]<std::size_t... K>(std::index_sequence<K...>) VTR_WEB_FOLD {
         return (try_route<tree.ids[First + K], has_head<First, Count>>(s, sink) || ...);
       }(std::make_index_sequence<Count>{});
     } else {
@@ -374,8 +374,8 @@ private:
       weight best_weight = 0;
       bool offered = false;
       weight weights[types]{}; // rated once, when the first candidate is offered
-      const bool taken = [&]<std::size_t... K>(std::index_sequence<K...>) {
-        return ([&] {
+      const bool taken = [&]<std::size_t... K>(std::index_sequence<K...>) VTR_WEB_FOLD {
+        return ([&] VTR_WEB_FOLD {
           constexpr std::size_t i = tree.ids[First + K];
           if constexpr (T::infos[i].accept < 0) {
             return try_route<i, head_beside>(s, sink);
@@ -398,8 +398,8 @@ private:
       if (taken)
         return true;
       if (best != Count) {
-        [&]<std::size_t... K>(std::index_sequence<K...>) {
-          (void)(([&] {
+        [&]<std::size_t... K>(std::index_sequence<K...>) VTR_WEB_FOLD {
+          (void)(([&] VTR_WEB_FOLD {
                    constexpr std::size_t i = tree.ids[First + K];
                    if constexpr (T::infos[i].accept >= 0) {
                      if (best == K) {

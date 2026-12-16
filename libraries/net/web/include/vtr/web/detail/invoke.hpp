@@ -376,7 +376,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
   static constexpr bool coroutine = is_handler_task<R>::value;
   static constexpr auto& pat = Placed::info.pat;
   static constexpr auto depth_of = capture_depths<Placed>();
-  return [&]<std::size_t... J>(std::index_sequence<J...>) -> bind_status {
+  return [&]<std::size_t... J>(std::index_sequence<J...>) VTR_WEB_FOLD -> bind_status {
     using arg_t = std::tuple<std::tuple_element_t<J, args>...>;
     static constexpr param_kind kinds[] = {classify<std::tuple_element_t<J, args>, S...>()...,
                                            param_kind::state};
@@ -417,7 +417,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
         coroutine || (decodes && marks) ? arena.mark() : alloc::arena_mark{};
     bind_status st = bound;
     (void)((
-               [&] {
+               [&] VTR_WEB_FOLD {
                  if constexpr (kinds[J] == param_kind::capture) {
                    constexpr std::size_t k = [] {
                      std::size_t n = 0;

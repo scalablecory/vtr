@@ -426,9 +426,12 @@ are the first application that uses phase 12's storage.
           Clang 922 to 873 (the twin, given the same compare, 853 to 801), GCC 934 to 881
           (855 to 803); a JSON POST 717 (Clang). With WRP-1, hello_web -400 B on
           kvm-x86_64 and -228 on qemu-aarch64 against main; hello_minimal unchanged.
-    - [ ] WRP-3: the matcher's fold lambdas are outlined (the root's literal fold builds
-          a five-pointer closure per request). Forced inline: -23 / -36 a request, 744 /
-          2,031 bytes smaller; `compile_time.py` at 200 routes to be rerun.
+    - [x] WRP-3: the matcher's and binder's fold lambdas are inlined where called
+          (`VTR_WEB_FOLD`, always_inline). Instructions per request: Clang 873 to 845, GCC
+          881 to 841 (the twin unchanged, 801 / 803). `compile_time.py` at 200 routes,
+          before and after (load 2 to 4): GCC 12.5 to 12.2 s, `.text` 104,884 to 98,338
+          B; Clang 14.5 to 13.7 s, 91,974 to 89,586 B. hello_web against main with WRP-1
+          and 2: -655 B on kvm-x86_64, -396 on qemu-aarch64; hello_minimal unchanged.
     - [ ] WRP-4: `use_text_head` walks the heads with the handlers' 200 last (54
           instructions for `GET /`). Handlers' statuses first: -16 / -16, no code.
     - [ ] WRP-5: a single-pass Accept scanner on top of WRP-1: -11 / -14 a request,
