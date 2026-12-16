@@ -893,10 +893,12 @@ line), each part's absence still proven by a footprint gate.
       boundary gives the chain.
     - [ ] hello-web shows it: its `/fail` is a plain handler, whose exception the server
       catches inside its own coroutine, so its record has no awaited part (only the full
-      tier, 13j's T3, would give one). Shown once `/fail` is a coroutine handler, which
-      adds a line to the 80-line `hello.cpp` the owner accepted (the owner's call); then
-      `hello_web_twin`, `hello_web_linux` (GCC and Clang) and `hello_web_qemu` check
-      `fail`'s coroutine and its awaiters, and the error pages go back into the READMEs.
+      tier, 13j's T3, would give one). The owner, 2026-12-15: "make `/fail` a coroutine
+      and have it perform a co_await before throwing, so we can see the async stack trace"
+      (the lines `hello.cpp` grows by are accepted with it). Then `hello_web_twin`,
+      `hello_web_linux` (GCC and Clang) and `hello_web_qemu` check `fail`'s coroutine and
+      its awaiters, the screenshots are retaken, and the error pages go back into both
+      READMEs.
     - [ ] Causes under "caused by" (13j's T6).
   - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
     a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
