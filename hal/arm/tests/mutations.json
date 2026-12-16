@@ -147,5 +147,13 @@
   "test": "arm_pl031_test",
   "filter": "a stopped counter and another part",
   "why": "another part's register is read as a PL031's count"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011.hpp",
+  "from": "for (; i < size && !r_.template get<txff>(); ++i)",
+  "to": "for (; i < size; ++i)",
+  "test": "arm_test",
+  "filter": "put_some fills the transmit FIFO",
+  "why": "put_some stops at a full transmit FIFO instead of writing DR into it"
  }
 ]

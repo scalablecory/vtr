@@ -339,6 +339,21 @@ TEST_CASE("arm pl011: init unmasks nothing and turns the transmitter on; a stuck
   CHECK_EQ(u.s.faults(), 0u);
 }
 
+TEST_CASE("arm pl011: put_some fills the transmit FIFO, takes nothing while it is full") {
+  arm::testing::pl011_model m;
+  m.step_on_fr = false; // the transmit FIFO keeps what it is given
+  arm::pl011::uart uart(m.bus());
+  uart.init();
+  const std::string text(40, 'x');
+  CHECK_EQ(uart.put_some(text.data(), text.size()), std::size_t{arm::testing::pl011_model::depth});
+  CHECK_EQ(uart.put_some(text.data(), text.size()), 0u); // full: nothing waits
+  m.step();                                              // one character leaves
+  CHECK_EQ(uart.put_some(text.data(), text.size()), 1u);
+  CHECK_EQ(uart.put_some(text.data(), 0), 0u);
+  CHECK_EQ(m.tx.size(), std::size_t{arm::testing::pl011_model::depth});
+  CHECK_EQ(m.misuse, 0u); // no write to DR with the FIFO full
+}
+
 TEST_CASE("arm pl011: the baud divisor, rounded to 1/64, and rates it cannot give") {
   namespace p = arm::pl011;
   // 48 MHz (raspi4b's UART clock), 115200: 26.042 -> 26 + 3/64.

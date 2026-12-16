@@ -153,7 +153,8 @@ More than eight cores, a core stopping (PSCI CPU_OFF), running at EL2 (a core en
 - Host: `aarch64_drivers_test` (page tables, blocks, permissions, the window map with
   its guards) and `aarch64_crypto_features_test` (the ID register mapping, and on
   `linux-aarch64` the register read against `getauxval`). The GIC and PL011 are tested
-  in `hal/arm`'s `arm_test`.
+  in `hal/arm`'s `arm_test` (the console's `write_some` there as `put_some`). A stalled
+  serial reader is not shown on QEMU: its PL011 blocks the CPU's thread in the write.
 - Booted on `qemu-aarch64-kernel` (raspi3b, raspi4b, virt, xlnx-zcu102): SMP start on
   all four cores, also at EL2, the doorbells and cache coherence (`kernel_smp_*_qemu`,
   `kernel_doorbell_*_qemu`, `kernel_coherence_*_qemu`).

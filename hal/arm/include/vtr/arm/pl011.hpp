@@ -3,6 +3,7 @@
 // stream on (both FIFOs, receive and transmit interrupts, line errors, BREAK).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vtr/regs/regs.hpp>
@@ -99,6 +100,14 @@ public:
       }
     r_.template write<dr>(static_cast<std::uint8_t>(c));
     return true;
+  }
+  // Without waiting: the first of the `size` bytes at `text` that the transmit FIFO has
+  // room for now (FR.TXFF clear), as they are; returns how many.
+  std::size_t put_some(const char* text, std::size_t size) noexcept {
+    std::size_t i = 0;
+    for (; i < size && !r_.template get<txff>(); ++i)
+      r_.template write<dr>(static_cast<std::uint8_t>(text[i]));
+    return i;
   }
   [[nodiscard]] std::uint64_t dropped() const noexcept { return dropped_; }
 

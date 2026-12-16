@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `paced_console<Port, Sched, Marks>` (`vtr/log/paced.hpp`): the console sink's lines on a
+  UART as a sending sink that writes what the transmit FIFO takes and suspends a FIFO
+  drain time while it is full; a line the port does not take for `stall_drains` drain
+  times, or that a synchronous write ends, is cut, counted (`cut_lines`) and noted before
+  the next line.
+
 - `console_sink<Out, Marks>`: with `Marks`, `set_approximate_utc_offset` stamps lines
   `~HH:MM:SS.cc` (`write_approximate_timestamp`), a real-time clock's time before NTP's
   (decision 0108 amendment A4); without it the sink is unchanged.
