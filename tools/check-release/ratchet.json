@@ -28,7 +28,7 @@
     "i2s": ["vtr/i2s/i2s.hpp stream_config"],
     "ip": ["vtr/ip/ipv4.hpp interface_config"],
     "mdns": ["vtr/mdns/responder.hpp config"],
-    "netstack": ["vtr/net/stack.hpp stack_config", "vtr/net/stack.hpp ipv6_config"],
+    "netstack": ["vtr/net/stack_config.hpp ipv6_config", "vtr/net/stack_config.hpp stack_config"],
     "nmea": ["vtr/nmea/framer.hpp framer_config"],
     "nvme": ["vtr/nvme/nvme.hpp config"],
     "oscillator": ["vtr/oscillator/model.hpp model_config"],
