@@ -27,7 +27,10 @@ which waits for a quiet machine and refuses rather than measure a busy one.
   after it: your own builds keep the lock from being granted. Queue the benchmark's run
   as soon as its binary builds, in the background with a long `--wait`, so it takes the
   first quiet window rather than the last (2026-12-15: two workers' runs never got the
-  lock at load 5 to 13).
+  lock at load 5 to 13). When `lock.py status` shows other workers' builds holding the
+  load up, don't hold your turn open for the lock: stop the queued run, leave the numbers
+  as an unticked sub-item, and make no speed claim until they are taken (2026-12-15: a
+  90-minute wait at load 11 kept a finished worker open).
 - Record the machine and the load with every number (the tools print both).
 
 ## 2. Micro-benchmarks

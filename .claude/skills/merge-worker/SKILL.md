@@ -92,7 +92,10 @@ and what the repository does not hold:
   from `footprint.py report`): a baseline taken before editing goes stale when main
   changes the same images; a task touching web-host or another shared composition header
   diffs hello_minimal first, at the first build (a template's +10 bytes there cost the
-  streaming-bodies worker a second design pass);
+  streaming-bodies worker a second design pass); when the feature is on by default (every
+  router gets it), the brief says how much hello_minimal may grow, or that the worker
+  measures it before the rest and asks (prepared heads grew it 677 bytes against a "+0"
+  brief, 2026-12-15);
 - for findings that several workers append to one plan list, one anchor line per worker,
   committed on main before they start, and named in each prompt (2026-12-13: parallel
   A2 workers conflicted at one shared line four times);
