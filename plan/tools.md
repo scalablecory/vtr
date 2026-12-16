@@ -924,6 +924,12 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the build-target labels self-review (2026-12-15):
+      - a `vtr_footprint_check` CMake helper that labels its test, emptying most of
+        `tools/check-deps/unlabelled-tests.json`;
+      - `allocators_make_refused_*` labelled `build-nothing`;
+      - the label check moved into `tools/check-deps/`;
+      - `rewrap.py` refills a tool docstring's indented usage paragraphs.
 - [ ] From the request bodies stream self-review (2026-12-15):
       - [x] `build-target:` labels on the interop tests (`http2_interop`,
             `http2_stream_interop`, ...), and a check that flags a ctest test without one
