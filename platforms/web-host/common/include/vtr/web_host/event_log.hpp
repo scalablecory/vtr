@@ -7,7 +7,10 @@
 //         ipv6_dns(server)                       a DNS server from DHCPv6 (web::ipv6)
 //   net   link(up)                               the UEFI host's carrier changes
 //         ipv6_address(addr, usable)             an IPv6 address usable or gone (web::ipv6)
-//   dns   answered(name, type, answer)           each lookup, from the resolvers
+//         link_local(change)                     the IPv4 link-local address bound, lost
+//                                                to a conflict, replaced by a lease or
+//                                                dropped (web::link_local)
+//   dns  answered(name, type, answer)           each lookup, from the resolvers
 //   http  request(head, peer, status, took),     each request, through logged_handler
 //         request_failed(head, peer, took)       (request_log.hpp); a throw is an error
 //   tls   handshake(name, alpn),                 each HTTPS handshake, from https_server
@@ -30,7 +33,8 @@
 // asked (no data: an IPv6-only name's A, an IPv4-only name's AAAA) info, any other answer a
 // warning; a handshake info,
 // a failed one a warning; a lease info, losing it or the carrier a warning; an IPv6 address
-// or DHCPv6 DNS server info, an address gone a warning; a step info, a
+// or DHCPv6 DNS server info, an address gone a warning; a link-local address lost to a
+// conflict a warning, its other changes info; a step info, a
 // slew debug, a refused adjustment a warning; a source selected or combined info, one
 // unreachable, refused or a falseticker a warning, other states debug; a kiss a
 // warning; a source added info, replaced notice; the time from the RTC info, an RTC unread
@@ -69,6 +73,7 @@
 #include <vtr/time/time.hpp>
 #include <vtr/timebase/instant.hpp>
 #include <vtr/web_host/address_line.hpp>
+#include <vtr/web_host/link_local_option.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/request_line.hpp>
 #include <vtr/web_host/rtc_seed.hpp>
@@ -181,6 +186,16 @@ public:
   // A DNS server DHCPv6 named (RFC 8415 21.1; RFC 3646's option 23).
   void ipv6_dns(const io::ipv6_address& server) noexcept {
     lg_.template info<log::cat::dhcp, "DHCPv6 DNS server {dns}">(server);
+  }
+  // The link-local part's change (native_link_local.hpp): "link-local address A bound", "...
+  // lost to a conflict", "... given up for a lease", "... given up". One template at both
+  // levels, so one logger call's code.
+  void link_local(link_local_change change) noexcept {
+    const std::string_view what = web_host::describe(change.event);
+    if (change.event == link_local_event::lost)
+      lg_.template warning<log::cat::net, link_local_text>(change.address, what);
+    else
+      lg_.template info<log::cat::net, link_local_text>(change.address, what);
   }
   void link(bool up) noexcept {
     if (up)
@@ -438,6 +453,8 @@ private:
   // The mDNS address line (mdns_addresses): one template at both levels, so one logger
   // call's code; `change` is "X added", "Y lost" or "X added, Y lost" (address_line).
   static constexpr log::message_text address_text{"{name}.local advertises {addresses} ({change})"};
+  // The link-local line (link_local): the address and what happened to it (describe).
+  static constexpr log::message_text link_local_text{"link-local address {addr} {change}"};
   static constexpr std::size_t status_columns = 3; // "200"
   static constexpr std::size_t threw_columns = 10; // "threw: 500"
 

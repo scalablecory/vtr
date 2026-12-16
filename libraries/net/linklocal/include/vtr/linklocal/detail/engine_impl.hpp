@@ -75,6 +75,21 @@ inline void engine::next_candidate(time::instant now) noexcept {
   }
 }
 
+inline action engine::interrupted(time::instant now) noexcept {
+  if (!in_series())
+    return {action::kind::none, candidate_, at_};
+  ++stats_.interrupted;
+  // Never sooner than a whole PROBE_WAIT (nor zero, so a long series of another prober's is
+  // waited out, not spun on), and never sooner than a rate limit's wait already set.
+  const time::instant again =
+      now + (times_.probe_wait < times_.probe_max ? times_.probe_max : times_.probe_wait);
+  if (state_ != state::waiting || at_ < again)
+    at_ = again;
+  state_ = state::waiting;
+  sent_ = 0;
+  return {action::kind::none, candidate_, at_};
+}
+
 inline time::instant engine::first_wait(time::instant now) noexcept {
   return now + time::microseconds(rng_.between(0, times_.probe_wait.count_us()));
 }

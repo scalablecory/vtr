@@ -230,7 +230,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/segmentation.hpp`: software TCP segmentation and checksum completion,
   the reference for devices with offload.
 - `include/vtr/net/host_adapters.hpp`: `dhcp_host_adapter`, `dhcp6_host_adapter`,
-  `link_local_host_adapter` (a `linklocal::host`: prefix 0, no router), the
+  `link_local_host_adapter` (a `linklocal::host`: prefix 0, no router), `probe_series`
+  (one prober's share of the stack's RFC 5227 probe series, for two probers), the
   socket sources and the interface-address callbacks that attach the protocol clients to
   a stack.
 - `include/vtr/net/legacy.hpp`: `net::legacy`, the TCP streams, listeners, connects and

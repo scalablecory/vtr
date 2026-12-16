@@ -8,7 +8,15 @@
 //   void bind(io::ipv4_address)    configure the address (the stack announces and defends it)
 //   void unbind()                  drop it
 //
-// The same probe calls as `dhcp::dhcp_host`. The host tells the agent through lost() when
+// The same probe calls as `dhcp::dhcp_host`. A host that shares the stack's one probe
+// series with another prober (a DHCP client) also has
+//
+//   bool probe_taken() const       the stack's series is not the agent's: another's runs,
+//                                  or replaced the agent's
+//
+// and while it is true the agent ends its own series and probes the same candidate again
+// from the start later (engine::interrupted), so neither prober's verdict is the other's
+// (netstack's adapter: net::probe_series). The host tells the agent through lost() when
 // the stack gives the bound address up (its address-lost hook). Nothing here throws but
 // the constructor; run() is one task with one frame for its whole life.
 #pragma once
@@ -61,6 +69,14 @@ public:
   [[nodiscard]] const engine& state() const noexcept { return engine_; }
 
 private:
+  // The host's `probe_taken()` while a series runs; false for a host without it.
+  [[nodiscard]] bool series_taken() const noexcept {
+    if constexpr (requires { host_->probe_taken(); })
+      return engine_.in_series() && host_->probe_taken();
+    else
+      return false;
+  }
+
   Timers* timers_;
   Host* host_;
   engine engine_;
@@ -77,8 +93,15 @@ vtr::task<void> agent<Timers, Host>::run(io::cancel_token stop) {
       lost_ = false;
       engine_.lost(timers_->now());
     }
-    // The engine reads the verdict only while its series runs.
-    const action next = engine_.step(timers_->now(), host_->conflict());
+    // The engine reads the verdict only while its series runs, and only its own (a host
+    // that shares the stack's series with another prober says when it is not).
+    action next;
+    if (series_taken()) {
+      host_->probe_done(); // ends nothing of the other prober's
+      next = engine_.interrupted(timers_->now());
+    } else {
+      next = engine_.step(timers_->now(), host_->conflict());
+    }
     switch (next.what) {
     case action::kind::probe:
       host_->probe(next.address);

@@ -2,6 +2,8 @@
 // ipv4_test.hpp).
 #include "ipv4_test.hpp"
 
+#include <vtr/net/host_adapters.hpp>
+
 // --- address defence ------------------------------------------------------------------------
 
 TEST_CASE("netstack-ipv4: the configured address is defended once, then given up") {
@@ -71,6 +73,45 @@ TEST_CASE("netstack-ipv4: any ARP packet from the probed address is a conflict (
     advance(n, milliseconds(1));
     CHECK(h.net.probe_conflict());
   }
+}
+
+TEST_CASE("netstack-ipv4: two probe series on one stack: neither reads nor ends the other's") {
+  sim_network n(36);
+  net::stack& st = n.add_host(2, false).net;
+  raw_peer peer(n.seg);
+  const io::ipv4_address other = addr(60);
+  net::probe_series first(st);
+  net::probe_series second(st);
+  // The first prober's series sees a conflict; the second has not started and reads none,
+  // and is told the stack's series is another's.
+  first.probe(probed);
+  advance(n, milliseconds(1));
+  peer.send(peer_arp(ethernet::arp_op::request, {}, probed));
+  advance(n, milliseconds(1));
+  CHECK(first.conflict());
+  CHECK(!first.taken());
+  CHECK(!second.conflict());
+  CHECK(second.taken());
+  // Ending the second (it holds no series) leaves the first's running.
+  second.done();
+  CHECK(st.probing() == probed);
+  CHECK(first.conflict());
+  // The second starts its own: it replaces the first's, whose verdict no longer stands
+  // and which is told so; the second's begins clean.
+  second.probe(other);
+  CHECK(first.taken());
+  CHECK(!first.conflict());
+  CHECK(!second.conflict());
+  // The first ending its series ends nothing of the second's.
+  first.done();
+  CHECK(st.probing() == other);
+  peer.send(peer_arp(ethernet::arp_op::reply, other, addr(99)));
+  advance(n, milliseconds(1));
+  CHECK(second.conflict());
+  second.done();
+  CHECK(st.probing().is_any());
+  CHECK(!first.taken());
+  CHECK(!second.taken());
 }
 
 TEST_CASE("netstack-ipv4: a defence is one broadcast ARP announcement (RFC 5227 2.4)") {

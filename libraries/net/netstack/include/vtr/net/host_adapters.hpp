@@ -48,19 +48,55 @@ private:
   stack* s_;
 };
 
+// One prober's share of the stack's probe series (stack::probe_address), for a stack with
+// two probers: a DHCP client probing a lease (RFC 5227 2.1.1) and the link-local agent
+// (RFC 3927 2.2). The stack runs one series; a series this prober did not start is not
+// its own: conflict() never reports another's verdict, done() never ends another's, and
+// taken() tells this prober that another's series runs or replaced its own, so it waits
+// and probes again from the start (the link-local agent does; a DHCP client's probe always
+// starts its series, replacing the agent's). A stack with one prober needs none of it.
+class probe_series {
+public:
+  // `net` must outlive this.
+  explicit probe_series(stack& net) noexcept : s_(&net) {}
+  // Sends a probe for `address`; the first, or one for another address, starts the series.
+  void probe(io::ipv4_address address) noexcept {
+    mine_ = address;
+    s_->probe_address(address);
+  }
+  // Whether this prober's series saw its address claimed or probed by another host.
+  [[nodiscard]] bool conflict() const noexcept {
+    return !mine_.is_any() && s_->probing() == mine_ && s_->probe_conflict();
+  }
+  // Ends this prober's series, if it is still the stack's.
+  void done() noexcept {
+    if (!mine_.is_any() && s_->probing() == mine_)
+      s_->end_probe();
+    mine_ = {};
+  }
+  // The stack's series is not this prober's: another's runs, or replaced this one's.
+  [[nodiscard]] bool taken() const noexcept { return s_->probing() != mine_; }
+
+private:
+  stack* s_;
+  io::ipv4_address mine_{}; // the address of the series this prober started; done() clears
+};
+
 // The IPv4 link-local host (linklocal::host, decision 0112) on the stack: probes through
-// the stack's RFC 5227 series (one series at a time, shared with the DHCP host's), and the
-// claimed address configured with prefix length 0 and no router, so every destination is
-// on the link and is ARPed for (RFC 3927 2.6.2) and broadcast is 255.255.255.255 (2.8).
-// unbind() drops the address only while it is still the interface's: a lease that
-// replaced it stays.
+// its share of the stack's RFC 5227 series (probe_series: a DHCP client's series runs
+// first, and the agent probes again once it ends), and the claimed address configured with
+// prefix length 0 and no router, so every destination is on the link and is ARPed for (RFC
+// 3927 2.6.2) and broadcast is 255.255.255.255 (2.8). unbind() drops the address only while
+// it is still the interface's: a lease that replaced it stays.
 class link_local_host_adapter {
 public:
   // `net` must outlive the adapter.
-  explicit link_local_host_adapter(stack& net) noexcept : s_(&net) {}
-  void probe(io::ipv4_address address) noexcept { s_->probe_address(address); }
-  void probe_done() noexcept { s_->end_probe(); }
-  [[nodiscard]] bool conflict() const noexcept { return s_->probe_conflict(); }
+  explicit link_local_host_adapter(stack& net) noexcept : s_(&net), series_(net) {}
+  void probe(io::ipv4_address address) noexcept { series_.probe(address); }
+  void probe_done() noexcept { series_.done(); }
+  [[nodiscard]] bool conflict() const noexcept { return series_.conflict(); }
+  // The agent's series is not the stack's (linklocal::agent then probes again later).
+  [[nodiscard]] bool probe_taken() const noexcept { return series_.taken(); }
   void bind(io::ipv4_address address) noexcept {
     bound_ = address;
     s_->configure({address, 0, {}});
@@ -75,6 +111,7 @@ public:
 
 private:
   stack* s_;
+  probe_series series_;
   io::ipv4_address bound_{}; // set by bind, cleared by unbind
 };
 

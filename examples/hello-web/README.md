@@ -179,11 +179,12 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   client offering only `h3` refused before any request, three seeds of link faults.
   `sim/twin_mdns.cpp` (5 cases): vtr.local by a legacy unicast query once announced, then
   GET /; DNS-SD naming `_http._tcp` on 80 and `_https._tcp` on 443; another name
-  unanswered; three seeds of loss and duplication. `sim/twin_link_local.cpp` (4 cases): no
+  unanswered; three seeds of loss and duplication. `sim/twin_link_local.cpp` (5 cases): no
   DHCP, so after the wait a 169.254/16 address with prefix 0, vtr.local and GET / on it
   from a link-local client; a lease replacing it (vtr.local re-announced with the lease)
-  and its loss bringing one back after the wait; an address another host takes replaced; a
-  lease before the wait ends, no claim. `sim/twin_json.cpp` (6 cases): an item as JSON,
+  and its loss bringing one back after the wait; the event log's line for each change
+  (bound, given up for a lease, bound again; a warning for one lost to a conflict); an
+  address another host takes replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (6 cases): an item as JSON,
   one posted (escapes and a surrogate pair) answered 201 and read back; 415 for no,
   another and a non-UTF-8 media type; 400 problems for a missing member, a wrong type, a
   number out of range, a name too long and a cut-off body; 413 past the body limit; 507
@@ -201,6 +202,11 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   `HELLO_EVENTS_IPV6` (`hello_web_events6`, Linux alone: it passes `web::ipv6`): the
   fetch asks AAAA through resolv.conf's IPv6 server and connects over IPv6, and to the A
   record's address when IPv6 refuses.
+- `hello_web_link_local_qemu` (`tests/link_local_qemu_test.py`, labels netns and qemu):
+  the image with no DHCP server, its console's and event log's link-local lines, the
+  address as vtr.local by the in-tree mDNS querier and GET / on it; then dnsmasq, whose
+  offer reaches the image by the BROADCAST flag, the link-local address given up for the
+  lease (console and log) and GET / at the lease (kvm-x86_64 37 s, qemu-aarch64 44 s).
 - `hello_web_qemu` (`tests/hello_qemu_test.py`, labels netns and qemu): the image in a
   network namespace, dnsmasq leasing the address, sending RAs, answering stateless DHCPv6
   and `pool.ntp.org` (A and AAAA) with the host, where chronyd serves its clock on both

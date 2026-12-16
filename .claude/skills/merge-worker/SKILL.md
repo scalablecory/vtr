@@ -76,6 +76,9 @@ and what the repository does not hold:
   were found already done mid-task, 2026-12-15);
 - an example output line, measured against the width rule the brief states before it
   is sent (the owner's mDNS example was 103 columns under a 100-column rule);
+- a test the brief names to check new output, after confirming its scenario produces
+  that output (`hello_web_qemu`'s image holds a lease from the start and never prints a
+  link-local line);
 - the owner's words that bear on it, and the findings it acts on, by file and section
   (for a review backlog item, the area note's finding and table, and the exact sections
   the worker owns);
@@ -239,6 +242,10 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   failing deps run was pushed that way). Read the job's exit status before anything else:
   a chain whose push was skipped leaves main ahead, and the next small commit's push then
   carries the unchecked merge out (2026-12-15: a README size drift reached origin so).
+  Lessons drafted while a push is pending are stashed for the self-review's merge, then
+  popped: never chain a commit after `git stash pop`. A pop that conflicts leaves markers
+  in the file and the chain commits them (2026-12-16, a 12c plan file); check `git
+  status` for `UU` after the pop, and run `git diff --check` before the commit.
 
 Then act on the report's lists:
 

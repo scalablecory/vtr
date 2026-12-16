@@ -222,6 +222,57 @@ TEST_CASE("linklocal: from MAX_CONFLICTS on, a new candidate waits RATE_LIMIT_IN
   CHECK(e.step(now + time::seconds(60), false).what == action::kind::probe);
 }
 
+TEST_CASE("linklocal: a series another prober took starts again for the same candidate, later") {
+  linklocal::engine e(config_for(mac_a));
+  time::instant now = at_s(0);
+  e.start(now);
+  REQUIRE(next_act(e, now).what == action::kind::probe);
+  REQUIRE(next_act(e, now).what == action::kind::probe); // two probes sent
+  const io::ipv4_address first = e.address();
+  const action a = e.interrupted(now);
+  CHECK(a.what == action::kind::none);
+  CHECK(a.address == first);
+  CHECK(e.current() == state::waiting);
+  CHECK(a.next == now + time::seconds(2)); // PROBE_MAX, longer than PROBE_WAIT
+  CHECK_EQ(e.stats().interrupted, 1u);
+  CHECK_EQ(e.stats().conflicts, 0u); // not a conflict: the candidate is kept
+  // Nothing before then; then a whole series of three for the same address.
+  CHECK(e.step(now + time::milliseconds(1999), false).what == action::kind::none);
+  now = a.next;
+  std::vector<time::instant> probes;
+  action next{};
+  for (;;) {
+    next = next_act(e, now);
+    if (next.what != action::kind::probe)
+      break;
+    CHECK(next.address == first);
+    probes.push_back(now);
+  }
+  CHECK_EQ(probes.size(), 3u);
+  CHECK(next.what == action::kind::bind);
+  CHECK(next.address == first);
+}
+
+TEST_CASE("linklocal: a taken series waits out the rate limit and does nothing once bound") {
+  linklocal::engine e(config_for(mac_a));
+  time::instant now = at_s(0);
+  e.start(now);
+  for (unsigned i = 1; i <= 10; ++i) {
+    REQUIRE(next_act(e, now).what == action::kind::probe);
+    REQUIRE(e.step(now, true).what == action::kind::retry);
+  }
+  // Waiting RATE_LIMIT_INTERVAL: an interruption does not bring the next probe forward.
+  CHECK(e.interrupted(now).next == now + time::seconds(60));
+  // Bound: nothing to interrupt.
+  linklocal::engine b(config_for(mac_b));
+  time::instant at = at_s(0);
+  (void)claim(b, at);
+  REQUIRE(b.current() == state::bound);
+  CHECK(b.interrupted(at).next == time::instant::max());
+  CHECK(b.current() == state::bound);
+  CHECK_EQ(b.stats().interrupted, 0u);
+}
+
 TEST_CASE("linklocal: candidates after a conflict stay in range and differ between hosts") {
   linklocal::timing t{};
   t.max_conflicts = 1'000'000;

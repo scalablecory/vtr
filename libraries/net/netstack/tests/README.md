@@ -18,7 +18,8 @@ time exceeded, slot eviction, fragments without reassembly, option handling, por
 unreachable delivered to the sender's socket, the ICMP token bucket, forged ICMP errors
 outside the TCP window, path MTU discovery through a simulated router (fragmentation
 needed with and without the next-hop MTU, a black hole, forged errors, UDP, ageing back
-up), IGMP timers, suppression and Leave, and address defense.
+up), IGMP timers, suppression and Leave, address defense, and two probe series on one
+stack (`probe_series`: neither reads nor ends the other's).
 
 ## netstack_ipv6_test
 
