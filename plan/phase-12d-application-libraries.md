@@ -208,6 +208,13 @@ are the first application that uses phase 12's storage.
       bytes, but it may add an indirect call: measure it last); or give the twin the
       same duties and compare again. Instruction counts by callgrind give ratios a busy
       machine cannot spoil.
+      - [x] `Allow` strings for each trie leaf's method set as constants
+            (`detail/allow.hpp`); a table where one path can reach two leaves still builds
+            their union in the arena. Callgrind: Clang 953 to 928 instructions per request
+            (1.25 to 1.22 times the twin's), GCC 967 to 944; hello_minimal on kvm-x86_64
+            415 bytes smaller (`write_allow` no longer linked).
+      - [ ] Its wall time on a quiet machine (`web_bench`, both dispatchers, before and
+            after), for the README's provisional table.
     - [ ] A second fuzz table covering Accept negotiation.
     - [ ] A `created` result with a `Location` field (results cover the statuses only).
   - [x] coroutine handlers (M), decision 0102. (done: plan/done/phase-12d-application-libraries.md)

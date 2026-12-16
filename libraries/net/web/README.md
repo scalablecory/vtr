@@ -44,7 +44,8 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   image. The server fills in what varies (`Server`, `Date`, `Content-Length`, added
   fields). A handler that binds the response, and a body type's own content type, get the
   run-time head.
-- HEAD served by GET routes; `Allow` built from the routes the path matched; 501 for a
+- HEAD served by GET routes; `Allow` from the routes the path matched (a compile-time
+  constant per leaf); 501 for a
   method no route names and no standard defines; `OPTIONS *` answered with the table's
   methods.
 - A Date source among the state objects (`web::date_source`: seconds as `std::int64_t`,
@@ -164,6 +165,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   its handler and writing its result, or building a coroutine handler's task.
 - `include/vtr/web/detail/respond.hpp`: status bodies, text, `Allow`, the standard
   methods.
+- `include/vtr/web/detail/allow.hpp`: the `Allow` values of a table's leaves and of every
+  method, built at compile time, and whether a path may reach two leaves.
 - `include/vtr/web/detail/heads.hpp`: the prepared heads: `text_head`, the statuses a
   result type names, a router's table of heads.
 - `src/negotiate.cpp`: Accept parsing and media-type comparison.
@@ -176,12 +179,15 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 ## Ownership, cancellation, allocation
 
 A router holds a reference to each state object given to its constructor; they must
-outlive it. Matching borrows from the request: captures, query values and predicate
-fields are views into the request's head until bound. A capture or query value without
-an escape is bound as a view into the request; one with an escape is decoded into the
-request's arena (`uri::decode`), once, after its route is chosen. The `Allow` field of a
-405 is built in the same arena. Every such view lives as long as the request; a handler
-that keeps one copies it. The router allocates nothing else, holds no buffer, and has no
+outlive it. Matching borrows from the request: captures, query values and predicate fields
+are views into the request's head until bound. A capture or query value without an escape
+is bound as a view into the request; one with an escape is decoded into the request's
+arena (`uri::decode`), once, after its route is chosen. The `Allow` field of a 405 and of
+`OPTIONS *` is a constant built at compile time, one per trie leaf's method set
+(`detail/allow.hpp`); only a 405 whose path reached leaves of different sets (a table
+where matching falls through, a literal's refusal tried again as a capture) builds their
+union in the same arena. Every such view lives as long as the request; a handler that
+keeps one copies it. The router allocates nothing else, holds no buffer, and has no
 coroutine of its own.
 
 A coroutine handler's frame is allocated from the request's arena after its parameters
@@ -311,9 +317,10 @@ is no conversion boundary in this component.
 - `web_test`: matching, precedence and fall-through, capture syntax and conversion,
   escapes (borrowed, decoded, invalid, no room, reserved ones against a literal), the
   catch-all, dot segments, empty segments, '/', '\' and control bytes refused, 404, 405
-  and `Allow`, HEAD, method case, 501 and a routed custom method, `OPTIONS *` and "*"
-  otherwise, target forms, the Date source (an optional one too), `unavailable`'s 503 and
-  Retry-After rounded up to a power of two (36 cases).
+  and `Allow` (a leaf's constant with a full arena, a union of leaves, which tables build
+  one), HEAD, method case, 501 and a routed custom method, `OPTIONS *` and "*" otherwise,
+  target forms, the Date source (an optional one too), `unavailable`'s 503 and
+  Retry-After rounded up to a power of two (39 cases).
 - `web_heads_test`: which responses use a prepared head (text, declared outcomes,
   `created`, a run-time status the table names, the refusals, `OPTIONS *`) and which do
   not (an unnamed status, a body type's content type, a handler binding the response);
@@ -368,9 +375,10 @@ is no conversion boundary in this component.
 - `web_version_refused_0` to `web_version_refused_2`: one table serves every HTTP version
   (decision 0108 item 13), so a handler naming a version's own request or response type
   (`http2::response&`) fails with its diagnostic.
-- `web_match_fuzz`: the router against a reference matcher on 21 routes (an `accepts`
-  group, a HEAD route, a `from_text` capture); its seeds reach negotiation and each
-  refusal. 300 s, 13.1 million runs, clean, on the 17-route table.
+- `web_match_fuzz`: the router against a reference matcher on 22 routes (an `accepts`
+  group, a HEAD route, a `from_text` capture, a 405 whose `Allow` is a union); its seeds
+  reach negotiation and each refusal. 300 s, 13.1 million runs, clean, on the 17-route
+  table.
 - `web_footprint`, `web_footprint_unused`, `web_footprint_absent`: the example links
   nothing outside web's closure, no predicate code when the table has none, none of the
   awaited path when it has no coroutine route, none of the error page or throw-trace (no
@@ -409,11 +417,16 @@ Code size of the two dispatchers, everything but the handlers and the helpers bo
 
 Where the difference goes (callgrind, by function): the generated side does work the
 hand-written twin skips. It reads every predicate field in one generic pass and tracks
-repeats; it reads Accept across repeated fields; it interns the method once; it scans
-the path for '%' to decide whether literals need decoding; it builds `Allow` in the
-arena from the refused routes' methods, where the twin writes constant strings (about
-250 instructions per 405, a quarter of the gap); and it counts each refusal. Each node is
-a function of its own, so the code is spread over 18 functions where the twin is one.
+repeats; it reads Accept across repeated fields; it interns the method once; it scans the
+path for '%' to decide whether literals need decoding; and it counts each refusal. Its
+`Allow` values are constants per trie leaf, as the twin's are (they were built in the
+arena: about 200 instructions per 405). Callgrind, 2026-12-15, the same driver before and
+after that change: Clang 953 to 928 instructions per request generated against 760
+hand-written (1.25 to 1.22), GCC 14 `-O2` 967 to 944 against 760 (1.27 to 1.24); the table
+can reach two leaves on one path (`/todos/stats` beside `/todos/{id}`), so it keeps the
+arena-built union as well, and Clang's generated code grew from 8,091 to 8,357 B. Each
+node is a function of its own, so the code is spread over 18 functions where the twin is
+one.
 
 Compile time and code size against the number of routes
 (`benchmarks/compile_time.py OUTDIR`: four route shapes under distinct first literals,

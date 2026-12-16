@@ -67,6 +67,7 @@
 #include <vtr/http/server.hpp>
 #include <vtr/uri/uri.hpp>
 #include <vtr/web/bind.hpp>
+#include <vtr/web/detail/allow.hpp>
 #include <vtr/web/detail/heads.hpp>
 #include <vtr/web/detail/invoke.hpp>
 #include <vtr/web/detail/match.hpp>
@@ -87,9 +88,9 @@ struct router_stats {
   std::uint64_t not_acceptable = 0;     // 406
   std::uint64_t unsupported_media = 0;  // 415
   std::uint64_t bad_request = 0;        // 400: a bad target, capture, query, escape or body
-  std::uint64_t no_room = 0;         // 500: the arena could not hold a decoded value or the Allow
-  std::uint64_t refused = 0;         // another status: a header predicate's, a body's 413
-  std::uint64_t failures = 0;        // handlers that threw (on_failure)
+  std::uint64_t no_room = 0;  // 500: the arena could not hold a decoded value or a built Allow
+  std::uint64_t refused = 0;  // another status: a header predicate's, a body's 413
+  std::uint64_t failures = 0; // handlers that threw (on_failure)
   std::uint64_t not_implemented = 0; // 501: a method no route names and no standard defines
   std::uint64_t server_options = 0;  // OPTIONS * answered 200 with Allow
 };
@@ -476,8 +477,15 @@ private:
     return out;
   }();
 
+  // 405 with Allow: a leaf's constant (detail/allow.hpp), or, in a table whose paths may
+  // reach several leaves, a union of their sets built in the request's arena (500 when it
+  // cannot hold it). The router added no field before: there is room for this one.
   void refuse_method(const http::request& rq, http::response& rs, std::uint32_t allow) noexcept {
-    if (!detail::write_allow(rs, allow, allow_names.at, rq.arena())) {
+    using values = detail::allow_values<table>;
+    const std::string_view value = values::find(allow);
+    if (!values::unions || !value.empty()) {
+      (void)rs.add_field("Allow", value);
+    } else if (!detail::write_allow(rs, allow, allow_names.at, rq.arena())) {
       ++stats_.no_room;
       write_status(rs, 500);
       return;
@@ -486,16 +494,11 @@ private:
     write_status(rs, 405);
   }
 
-  // OPTIONS * (RFC 9110 9.3.7): 200, Allow with every method the table routes, no content.
+  // OPTIONS * (RFC 9110 9.3.7): 200, Allow with every method the table routes (a constant),
+  // no content.
   void answer_options(const http::request& rq, http::response& rs) noexcept {
-    constexpr std::uint32_t every = table::methods.size >= 32
-                                        ? ~std::uint32_t{0}
-                                        : (std::uint32_t{1} << table::methods.size) - 1;
-    if (!detail::write_allow(rs, every, allow_names.at, rq.arena())) {
-      ++stats_.no_room;
-      write_status(rs, 500);
-      return;
-    }
+    (void)rq;
+    (void)rs.add_field("Allow", detail::allow_values<table>::all()); // the first field added
     ++stats_.server_options;
     write_status(rs, 200);
   }

@@ -196,11 +196,68 @@ TEST_CASE("web: Allow lists the methods of every route the path matched") {
   CHECK_EQ(f.send(r, "PATCH", "/").allow, "GET, HEAD"sv); // a standard method no route names
 }
 
-TEST_CASE("web: an Allow the arena cannot hold is 500") {
+TEST_CASE("web: a 405 whose path reached one leaf takes no arena for its Allow") {
   fixture f;
   web::router<api> r;
-  f.source->fail_at = 1;
+  f.source->fail_at = 1; // the first allocation from the request's arena fails
   const auto a = f.send(r, "POST", "/");
+  CHECK_EQ(a.status, 405);
+  CHECK_EQ(a.allow, "GET, HEAD"sv);
+  const auto b = f.send(r, "DELETE", "/users/ada"); // GET and PUT end at the capture
+  CHECK_EQ(b.status, 405);
+  CHECK_EQ(b.allow, "GET, PUT, HEAD"sv);
+  CHECK_EQ(r.stats().no_room, 0u);
+  CHECK_EQ(r.stats().method_not_allowed, 2u);
+}
+
+namespace {
+// /jobs/run (POST) falls through to /jobs/{id} (GET): no leaf's set, nor every method (PUT
+// too), is their union.
+using union_api = web::routes<web::post<"/jobs/run", root>, web::get<"/jobs/{id}", user_by_name>,
+                              web::put<"/other", root>>;
+} // namespace
+
+TEST_CASE("web: a 405 whose path reached leaves of different sets lists their union") {
+  fixture f;
+  web::router<union_api> r;
+  const auto a = f.send(r, "DELETE", "/jobs/run");
+  CHECK_EQ(a.status, 405);
+  CHECK_EQ(a.allow, "POST, GET, HEAD"sv);
+  CHECK_EQ(f.send(r, "DELETE", "/jobs/7").allow, "GET, HEAD"sv);
+}
+
+namespace {
+using one_way_api = web::routes<web::get<"/", root>, web::get<"/items/{id}", todo>,
+                                web::post<"/items", root>, web::get<"/files/{path...}", file>>;
+using root_rest_api = web::routes<web::get<"/", root>, web::put<"/{path...}", file>>;
+template <class Api>
+constexpr bool builds_unions = web::detail::allow_values<web::detail::table<Api>>::unions;
+} // namespace
+
+// Only a node with two ways on (a literal beside a capture, two capture kinds, a catch-all
+// beside either, the root's "/" beside a catch-all) lets one path reach two leaves.
+TEST_CASE("web: only a table whose paths may reach two leaves builds an Allow at run time") {
+  CHECK(builds_unions<api>);
+  CHECK(builds_unions<union_api>);
+  CHECK(builds_unions<root_rest_api>);
+  CHECK(!builds_unions<one_way_api>);
+  fixture f;
+  web::router<one_way_api> r;
+  f.source->fail_at = 1;
+  CHECK_EQ(f.send(r, "PUT", "/items").allow, "POST"sv);
+  CHECK_EQ(f.send(r, "PUT", "/items/1").allow, "GET, HEAD"sv);
+  CHECK_EQ(f.send(r, "PUT", "/files/a").allow, "GET, HEAD"sv);
+  CHECK_EQ(f.send(r, "PUT", "/").allow, "GET, HEAD"sv);
+  CHECK_EQ(f.send(r, "OPTIONS", "*").allow, "GET, POST, HEAD"sv);
+  web::router<root_rest_api> b;
+  CHECK_EQ(f.send(b, "POST", "/").allow, "GET, PUT, HEAD"sv);
+}
+
+TEST_CASE("web: a union of leaves' Allow sets the arena cannot hold is 500") {
+  fixture f;
+  web::router<union_api> r;
+  f.source->fail_at = 1;
+  const auto a = f.send(r, "DELETE", "/jobs/run");
   CHECK_EQ(a.status, 500);
   CHECK(!a.has_allow);
   CHECK_EQ(r.stats().no_room, 1u);
@@ -286,15 +343,15 @@ TEST_CASE("web: * with a method other than OPTIONS is 400") {
   CHECK_EQ(r.stats().server_options, 0u);
 }
 
-TEST_CASE("web: an OPTIONS * Allow the arena cannot hold is 500") {
+TEST_CASE("web: OPTIONS * takes no arena for its Allow") {
   fixture f;
   web::router<api> r;
-  f.source->fail_at = 1;
+  f.source->fail_at = 1; // the first allocation from the request's arena fails
   const auto a = f.send(r, "OPTIONS", "*");
-  CHECK_EQ(a.status, 500);
-  CHECK(!a.has_allow);
-  CHECK_EQ(r.stats().no_room, 1u);
-  CHECK_EQ(r.stats().server_options, 0u);
+  CHECK_EQ(a.status, 200);
+  CHECK_EQ(a.allow, "GET, PUT, HEAD"sv);
+  CHECK_EQ(r.stats().no_room, 0u);
+  CHECK_EQ(r.stats().server_options, 1u);
 }
 
 TEST_CASE("web: an absolute-form target routes by its path and query") {

@@ -13,7 +13,7 @@
 //   - when the reference takes a route the router answers its body or a binding's 400 or
 //     500; when it takes none, the router answers 400, 404, 405, 415 or 500, never 200;
 //   - a method no standard defines is 501 and nothing else is (every route's method is
-//     standard); OPTIONS * is 200 with no content (or 500 when the arena fails);
+//     standard); OPTIONS * is 200 with no content, whichever arena allocation fails;
 //   - nothing throws: every rejection is a value.
 #include <array>
 #include <cstdint>
@@ -73,7 +73,10 @@ using api =
                 web::get<"/doc", [] { return "r17"; }, web::accepts<"application/json">>,
                 web::get<"/doc", [] { return "r18"; }, web::accepts<"text/html">>,
                 web::head<"/h", [] { return "r19"; }>,
-                web::get<"/code/{c}", [](code) { return "r20"; }>>;
+                web::get<"/code/{c}", [](code) { return "r20"; }>,
+                // Beside /x/{a}/{b}: a 405 on /x/y/z lists a union no leaf has (built in the
+                // arena, so the first byte's failure reaches it).
+                web::post<"/x/y/{b}", [](sv) { return "r21"; }>>;
 using table = web::detail::table<api>;
 
 struct request {
@@ -247,7 +250,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return 0;
   // OPTIONS * is the server's own answer: Allow with the table's methods, no content.
   if (rq.target == "*" && rq.method == "OPTIONS") {
-    check((rs.status == 200 && body.empty()) || rs.status == 500);
+    check(rs.status == 200 && body.empty()); // its Allow is a constant: no arena to fail
     return 0;
   }
   // The reference sees origin-form targets only; others are checked for their status.

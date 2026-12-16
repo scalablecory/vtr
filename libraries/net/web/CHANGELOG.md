@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `Allow` (a 405's and `OPTIONS *`'s) is a constant per trie leaf's method set, built at
+  compile time (`detail/allow.hpp`); only a 405 whose path reached leaves of different
+  sets builds their union in the request's arena, and only a table where one path can
+  reach two leaves has that code. `OPTIONS *` no longer answers 500 for a full arena.
+
 - Prepared heads (decisions 0028 and 0048): the statuses a table answers with a text body
   or none have their status line and `Content-Type` prepared at compile time
   (`http::prepared_head` of `detail::text_head`), used by the router's results and
