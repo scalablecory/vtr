@@ -6,7 +6,10 @@
 - Phase: 13j
 - Governs: `libraries/core/coro/`, `libraries/core/throw-trace/`, `libraries/core/cxxabi/`,
   `libraries/io/executor/`, `libraries/net/web/`, `tools/`, `hal/linux/throw-trace-linux/`,
-  `cmake/vtr-app.cmake`, `examples/hello-web/`
+  `cmake/vtr-app.cmake`, `cmake/vtr-native.cmake`, `CMakeLists.txt`, `examples/hello-web/`,
+  `tests/hello-minimal/`, `platforms/uefi-common/src/runtime.cpp`, `platforms/web-host/`,
+  `platforms/aarch64-kernel/`, `platforms/mps2-an505/`, `platforms/riscv32-virt/`,
+  `platforms/rp2350-gpsdo-hat/`
 
 ## Context
 Decision 0105 captures a machine trace at every throw (`--wrap=__cxa_throw` in a program
@@ -202,3 +205,10 @@ line-rate input (the research's section 7 compares the alternatives). It gains:
   (-224,932).
 - 2026-12-14, `build/kvm-x86_64/vtr/web-app/web_app_uefi.elf`: 299,123 bytes of text, 512
   function symbols, 65,437 bytes of mangled names, 31,244 front-coded.
+- 2026-12-15, item 10 built for hello_web (kvm-x86_64, 1,571 functions): front-coded
+  names, mangled 83 KB, demangled in full 107 KB (one name is 28,516 bytes of template
+  arguments), demangled with template arguments as `<...>` and parameters as `()` or
+  `(...)` 23 KB (chosen: readable on a page, the full name and line are the
+  symbolizer's). The table (rows of start, size and name index, 12 bytes per function)
+  is 48,571 bytes; its reader and the page's symbols add 1.3 KB of text, the panic's
+  image line and walk 1.4 KB to every VM image (`footprint.py diff --symbols`).

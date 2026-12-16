@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A `symbol_source` may describe its image (`image(out)`): the default error page then
+  prints an `image:` line before the trace (decision 0107 item 10), which
+  `tools/symbolize/symbolize.py` reads.
 - An integer capture or query parameter converts through `charconv::to_integer`, the
   fetcher's Host port and the status page's integers are written with
   `charconv::format_integer`: `web` depends on `charconv`. A character type is no longer

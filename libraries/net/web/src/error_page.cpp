@@ -193,6 +193,10 @@ void write_error_page(const http::request_head& head, const std::exception* thro
       }
     }
     out.line("what: ", thrown->what());
+    if (symbols.image != nullptr) {
+      char image[line_room];
+      out.line("image: ", symbols.image(std::span<char>(image)));
+    }
     write_trace(out, *thrown, symbols);
   }
   if (out.html)

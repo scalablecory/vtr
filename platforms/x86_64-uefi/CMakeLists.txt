@@ -9,7 +9,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   set(display ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/display.cpp)
   vtr_library(NAME x86_64-uefi KIND platform
-    DEPS core random time coro executor allocators buffer pci acpi machine x86_64 uefi
+    DEPS core random time coro executor allocators buffer pci acpi machine x86_64 uefi unwind
     SOURCES src/entry.cpp src/smp.cpp ${runtime} ${display})
   # The C runtime functions must not be turned back into calls to themselves.
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)

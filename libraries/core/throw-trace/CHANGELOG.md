@@ -10,5 +10,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   found by the catch with `find`, by the thrown object's address. Rethrows show the
   original throw. (First captured at `vtr::raise` through a weak observer in core, which
   cost every program; replaced before release.)
+- `name_table` (`vtr/throw_trace/names.hpp`, decision 0107 item 10): the reader of an
+  image's embedded front-coded name table, which `tools/image-builder/trace_names.py`
+  writes; fuzzed (`throw_trace_names_fuzz`).
 - Hosted, the ring and its counters are per thread (`thread_local`, constant-initialized):
   every thread's throw reached one four-slot ring written without a lock.

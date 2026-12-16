@@ -20,6 +20,8 @@ SECTIONS
   .image_def : ALIGN(4) { KEEP(*(.image_def)) } > FLASH
   .text : { *(.text .text.*) } > FLASH
   .rodata : ALIGN(4) { *(.rodata .rodata.*) } > FLASH
+  /* The build id (decision 0107 item 10), as in tools/image-builder/uefi.ld. */
+  .note.gnu.build-id : ALIGN(4) { __build_id_start = .; KEEP(*(.note.gnu.build-id)) __build_id_end = .; } > FLASH
   /* The EHABI unwind tables (decision 0096): the index, sorted by the linker, and the
      entries too long to sit in it; counted in the flash budget. */
   .ARM.extab : { __extab_start = .; *(.ARM.extab .ARM.extab.*) __extab_end = .; } > FLASH

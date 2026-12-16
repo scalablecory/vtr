@@ -385,6 +385,15 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             microcontroller images rely on the build id and the offline symbolizer unless
             one opts in. Done also requires a panic on kvm-x86_64 and qemu-aarch64 that
             names its frames, and each VM image's table size in its README.
+            - [x] The build id in every image, the offline symbolizer
+                  (`tools/symbolize/symbolize.py`, tested on
+                  `coro_exceptions_detached_qemu`'s panic), the table and its reader,
+                  embedded in an image whose error page names `__trace_names`
+                  (hello_web), its size gated: 12g's (c).
+            - [ ] By default in every VM image (today only an image whose application
+                  passes `web::error_page` has one), so a panic names its frames with no
+                  tool (it prints addresses and the image line); the aarch64-kernel
+                  image's `.img` has no append step for it.
       - [ ] T10. Debugger commands (0107 item 9): `vtr-bt` for gdb and lldb, printing
             the async chain from the current frame (T3) or from a coroutine handle,
             reading only the header layout of T1. Done when a scripted gdb session

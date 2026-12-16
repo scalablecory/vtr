@@ -219,6 +219,16 @@ bool has(const std::string& s, std::string_view part) { return s.find(part) != s
 constexpr std::string_view status_500 = "HTTP/1.1 500 Internal Server Error\r\n";
 using page_t = web::basic_error_page<test_symbols>;
 
+// Symbols that also describe their image, as an image's do (web_host::image_symbols).
+struct imaged_symbols : test_symbols {
+  static std::string_view image(std::span<char> out) noexcept {
+    (void)out;
+    return "build 0123abcd at 0x0000000010000000";
+  }
+};
+static_assert(web::symbol_source<imaged_symbols>);
+using imaged_page_t = web::basic_error_page<imaged_symbols>;
+
 // Whether http's boundary finds a failure_response on `Router`.
 template <class Router>
 concept answers_failures = requires(Router& r, const http::request_head& head, http::response& rs) {
@@ -250,6 +260,24 @@ TEST_CASE("web errors: the default page shows a raised failure's kind, code, dom
   CHECK(reply.ends_with("plain\n"));
   CHECK_EQ(r.stats().failures, 1u);
   CHECK_EQ(f.stats.handler_failures, 1u);
+}
+
+TEST_CASE("web errors: symbols that describe their image put an image line before the trace") {
+  fixture f;
+  imaged_page_t page;
+  web::router<api, sleeper, imaged_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/raise"), &reply)));
+  CHECK(has(reply, "what: stuck &lt;&amp;&gt; &quot;here&quot;\n"
+                   "image: build 0123abcd at 0x0000000010000000\n"
+                   "trace (the throw first):\n"));
+  // Symbols without one print none.
+  fixture g;
+  page_t plain;
+  web::router<api, sleeper, page_t> q(g.sleep, plain);
+  std::string other;
+  REQUIRE(g.run(exchange(g, q, get("/raise"), &other)));
+  CHECK(!has(other, "image:"));
 }
 
 TEST_CASE("web errors: the default page is plain text when Accept prefers it or refuses HTML") {

@@ -158,7 +158,8 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   network namespace, dnsmasq leasing the address, sending RAs, answering stateless DHCPv6
   and `pool.ntp.org` (A and AAAA) with the host, where chronyd serves its clock on both
   families (`tests/ntp_peer.py`); the address found as vtr.local; the routes, `/fail`'s and
-  `/fail/plain`'s pages (their traces as addresses), each then a request on that
+  `/fail/plain`'s pages (their frames and types named from the image's embedded table,
+  `fail()` and `fail_plain()` among them, and the image line), each then a request on that
   connection and on a new one; `/now` the time within 2 s with Date (503 before, when the
   run asks before the clock is set), `/ntp` with the IPv6 source; the SLAAC address from
   the console, GET / with curl -6 to it, vtr.local's AAAA records holding it and its A

@@ -36,9 +36,11 @@ if(VTR_BUILD_TESTS AND TARGET hello_minimal)
   set(minimal_no_display --forbid "vtr::text_grid::" --forbid "vtr_display_efi_main"
     --forbid "log_sink")
   # web::error_page (decision 0105): no wrap of the runtime's throw and none of the capture;
-  # vtr::raise's size is core_raise_footprint's.
+  # vtr::raise's size is core_raise_footprint's. On UEFI no embedded name table (decision
+  # 0107 item 10): nothing names __trace_names, so the image has none (elf2efi.py adds one
+  # only for an image that does), and none of its reader.
   set(minimal_no_trace --forbid "__wrap___cxa_" --forbid "__real___cxa_" --forbid "throw_trace"
-    --forbid "write_error_page")
+    --forbid "write_error_page" --forbid "__trace_names" --forbid "image_symbols")
   # web::test_services: no discard, chargen or segmentation pool.
   set(minimal_no_test_services --forbid "serve_bulk" --forbid "bulk_session"
     --forbid "native_test_services" --forbid "tso_pool")

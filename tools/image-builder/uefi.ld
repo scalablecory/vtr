@@ -16,6 +16,10 @@ SECTIONS {
      __data_start, everything else no-execute. */
   __rodata_start = .;
   .rodata : ALIGN(4096) { *(.rodata .rodata.*) } :rodata
+  /* The image's build id (decision 0107 item 10; --build-id, cmake/vtr-native.cmake): the
+     GNU note, which the panic and the error page print so tools/symbolize names their
+     addresses from the matching ELF. */
+  .note.gnu.build-id : { __build_id_start = .; KEEP(*(.note.gnu.build-id)) __build_id_end = .; } :rodata
   /* The unwind tables (decision 0096): the search table --eh-frame-hdr builds, the CFI
      and the LSDAs, read through these symbols by the in-tree unwinder
      (libraries/core/unwind, image_tables.cpp) and personality routine
@@ -44,5 +48,10 @@ SECTIONS {
   .bss : ALIGN(64) { __bss_start = .; *(.bss .bss.*) *(COMMON) __bss_end = .; } :data
   . = ALIGN(4096);
   __image_end = .;
+  /* The embedded name table (TRACE_NAMES, decision 0107 item 10): defined only when the
+     image refers to it (web_host::image_symbols), and then elf2efi.py appends the table
+     tools/image-builder/trace_names.py writes here, past every segment, so no address
+     depends on its size. */
+  PROVIDE(__trace_names = __image_end);
   /DISCARD/ : { *(.comment) *(.note*) *(.interp) }
 }

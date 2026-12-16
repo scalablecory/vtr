@@ -7,7 +7,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # the description devicetree (board.hpp), the BCM2835-family and Cadence blocks the
 # drivers in hal/bcm2835 and hal/cadence. QEMU's raspi3b, raspi4b, virt and xlnx-zcu102.
 set(kernel_deps core random time coro executor allocators buffer pci machine devicetree regs
-  aarch64 bcm2835 cadence phy)
+  aarch64 bcm2835 cadence phy unwind)
 if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   set(VTR_KERNEL_LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/kernel.ld CACHE INTERNAL "")

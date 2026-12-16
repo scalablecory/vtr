@@ -830,7 +830,7 @@ line), each part's absence still proven by a footprint gate.
     marking from a handler two awaits deep, elided under Clang; a table without the
     page still links none of it (`web_footprint_unused`). With the full tier on
     (13j's T3) the page also shows each `co_await`'s line on Linux.
-  - [ ] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
+  - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
     a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
     log's or a panic's addresses from the image's ELF (function and line); hello_web,
     which shows names itself, links the embedded front-coded function table
@@ -838,6 +838,24 @@ line), each part's absence still proven by a footprint gate.
     page names `fail()` on kvm-x86_64 and qemu-aarch64, the symbolizer names a
     `coro_exceptions_qemu` panic's frames in its test, and an image without
     `TRACE_NAMES` carries no table (a footprint gate).
+    - Landed: `--build-id=sha1` on every image kind, the note kept by each linker script
+      (`__build_id_start`); `tools/image-builder/trace_names.py` writes the table
+      (demangled short names: `<...>` for template arguments, `()` or `(...)`; type
+      names too) and `elf2efi.py` appends it at `__image_end` only to an image that
+      names `__trace_names` (uefi.ld's `PROVIDE`); throw-trace's `name_table` reads it;
+      `web_host::image_symbols` is the UEFI host's `web::error_page` symbols, with the
+      page's `image: build ID at 0xSTART` line; the VM platforms' panic prints the same
+      line and its frames (`_Unwind_Backtrace`); `tools/symbolize/symbolize.py` names
+      them from the ELF, and `vtr_qemu_test(... SYMBOLIZED ...)` runs
+      `coro_exceptions_detached_qemu` through it. Gates: `hello_web_trace_names_size`
+      (64 KiB; 48,571 bytes on kvm-x86_64), `hello_web_footprint_trace_names`,
+      `hello_minimal_footprint_no_trace` (no `__trace_names`, no `image_symbols`).
+    - [ ] The panic's image line and trace cost every VM image about 1.4 KB of text
+      (`hello_minimal` kvm-x86_64: `_Unwind_Backtrace` 677, `vtr_image_line`, the walk);
+      no option turns them off.
+    - [ ] Only UEFI images get a table: an aarch64-kernel image that names
+      `__trace_names` would get none (its `.img` is `objcopy -O binary`, with no append
+      step), and the microcontroller images print no image line or panic trace.
   - [ ] the streaming kind keeps the bare 500 (no `failure_response`); HTTP/2's
     per-stream boundary calls it (`http2_awaited_test`).
   - From its "strict pay-for-use" sub-item:

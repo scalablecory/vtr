@@ -156,7 +156,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `src/respond.cpp`: status reasons, the response writers, `Allow`, the standard methods.
 - `include/vtr/web/errors.hpp`: `error_handler`, `symbol_source`, `no_symbols`,
   `basic_error_page`.
-- `src/error_page.cpp`: the default error page (HTML or text, escaping, the trace).
+- `src/error_page.cpp`: the default error page (HTML or text, escaping, the `image:` line
+  when the symbols describe their image, the trace).
 
 ## Ownership, cancellation, allocation
 
