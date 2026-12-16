@@ -1147,6 +1147,29 @@ line), each part's absence still proven by a footprint gate.
   sets 2; an HTTP/3 server sets 3) and `version_text()`, which the access line prints;
   `hello_web_twin`'s "the event log names each request's version" and `hello_web_qemu`'s
   `HTTPS_LOG_LINES` (curl's `/items/1` and `/items/9` over HTTP/2).
+- [ ] The wall clock gives the RTC's time until NTP's, with its quality (the owner,
+  2026-12-16, on the log's "clock seeded from the RTC" line, which reads as if the clock
+  were set while `now()` stays empty until NTP's first adjustment: "i think
+  `clock.now()` should return RTC time until NTP time is available, but also return the
+  'quality' of the time it is returning"). This amends decision 0108 items 10 and 24 (the
+  RTC was a seed, not a time source) and is recorded there as an amendment.
+  - `web::wall_clock::now()` gives a time from the RTC's seed onward, its reading
+    carrying where the time comes from: the RTC (not synchronized: no offset, stratum or
+    sync age to claim), NTP (synchronized: the stratum, offset and time since the last
+    adjustment it has today), and NTP past its holdover, if the record keeps a time
+    there; with neither an RTC reading nor an adjustment it is still empty. The quality
+    is a value a handler can branch on, not text.
+  - What reads it decides per quality, each choice in the record with its source: the
+    router's Date header (RFC 9110 6.6.1: an origin without a clock giving a reasonable
+    approximation sends none), `hello.cpp`'s `/now` (shows the quality beside the time),
+    the status line and `/ntp` page, and the TLS certificate's validity if it reads the
+    clock.
+  - The log's RTC line says what happened ("time from the RTC: ..., not yet
+    synchronized" or the like), and NTP's first adjustment says the clock moved from the
+    RTC's time to NTP's and by how much.
+  - Tests: `wall_clock`'s cases for each quality and each change between them; the twin
+    (an RTC, none, an implausible one) and `hello_web_qemu`'s lines; mutation entries.
+    The showcase and `examples/hello-web/README.md` describe it.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.
