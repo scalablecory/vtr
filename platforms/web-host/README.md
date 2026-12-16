@@ -122,7 +122,7 @@ its leaf). On UEFI the console prints `link-local address A at T ms since power-
 the NIC is attached through `linklocal::broadcast_link_local_arp` (ARP from a link-local
 address goes as broadcast, RFC 3927 2.5), the stack's address-lost hook goes to the agent
 while it holds the address and to the DHCP client otherwise, and the image's DHCP host
-(`broadcasting_dhcp_host`, the type `option_services` names as its `dhcp_host` when the
+(`link_local_dhcp_host`, the type `option_services` names as its `dhcp_host` when the
 set has `web::link_local`, so the machine is built on it; the part refuses to compile on
 any other) has the client set the BROADCAST flag while it holds no lease, so a server's
 offer reaches a host whose address is link-local. The twin has no DHCP client:

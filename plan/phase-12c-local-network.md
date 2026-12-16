@@ -30,14 +30,18 @@ work, and it is part of M5.
       (`console_dhcp_host`'s `leased_` and `broadcast_replies()`), which
       `.claude/rules/compositions.md` ("Variant macros") forbids: make it a template
       parameter or a config the image passes, so a mismatch fails to compile, and drop
-      the macro (the lead, at the merge, 2026-12-16). Now `broadcasting_dhcp_host`, the
+      the macro (the lead, at the merge, 2026-12-16). Now `link_local_dhcp_host`, the
       set's `dhcp_host` with `web::link_local`, `nic_machine<Nic, Host>`, and a
       `static_assert` in the part; `hello_minimal` and `hello_web` .text -16 bytes.
     - [ ] The event log has a link-local line (bound, replaced, given up for a lease), as
       the UEFI console prints today; the twin and `hello_web_qemu` check it.
-    - [ ] One probe series per stack: a DHCP probe during the agent's probing restarts
+    - [x] One probe series per stack: a DHCP probe during the agent's probing restarts
       the other's series. Serialize them or give each its own, with a test of both at
-      once.
+      once. Now `net::probe_series` gives each prober its share (neither reads nor ends
+      the other's), the DHCP probe goes first, and the agent waits and starts its series
+      again (`engine::interrupted`); `linklocal_stack_test`'s "a DHCP client's probe
+      while the agent probes". The UEFI `link_local_dhcp_host` probes through one; a
+      composition pairing the agent with a plain `net::dhcp_host_adapter` does not.
     - [ ] `tools/lint/rewrap.py` joined the netstack README's `Untrusted input:`,
       `Footprint gate:` and matrix lines into one paragraph (release then failed): it
       keeps such labelled lines apart, with a fixture.

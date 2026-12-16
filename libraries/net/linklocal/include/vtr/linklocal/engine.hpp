@@ -87,6 +87,7 @@ struct engine_stats {
   std::uint64_t conflicts = 0;    // candidates given up while probing, and bound addresses lost
   std::uint64_t claimed = 0;      // addresses bound
   std::uint64_t rate_limited = 0; // attempts delayed by the rate limit
+  std::uint64_t interrupted = 0;  // series started again: another prober held the stack's
 };
 
 // What the driver does now (step()'s result), then it sleeps until `next` or until an
@@ -124,6 +125,16 @@ public:
   void lost(time::instant now) noexcept;
   // What to do at `now`; `conflict` is the stack's probe series' verdict so far.
   action step(time::instant now, bool conflict) noexcept;
+  // In place of step() while claiming: another prober holds the stack's probe series (a
+  // DHCP client probing a lease) or replaced this one's, so its verdict is not this
+  // candidate's. The same candidate is probed again from the start, no sooner than
+  // PROBE_WAIT and PROBE_MAX after `now` (not a conflict: RFC 3927 2.2.1 counts only
+  // another host's claim or probe). Does nothing when idle or bound.
+  action interrupted(time::instant now) noexcept;
+  // Whether a probe series runs or is about to (waiting, probing or claiming).
+  [[nodiscard]] bool in_series() const noexcept {
+    return state_ == state::waiting || state_ == state::probing || state_ == state::claiming;
+  }
 
 private:
   void next_candidate(time::instant now) noexcept;

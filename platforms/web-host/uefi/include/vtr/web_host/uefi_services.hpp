@@ -71,8 +71,9 @@ struct part_context {
   using listener_type =
       std::conditional_t<dual, net::legacy::tcp6_listener, net::legacy::tcp_listener>;
   using log_option = web_host::event_log_of<Options...>; // void: no event log
-  // web::link_local: the DHCP client asks for broadcast replies while it holds no lease.
-  using dhcp_host = std::conditional_t<has<link_local>, broadcasting_dhcp_host, console_dhcp_host>;
+  // web::link_local: the DHCP client asks for broadcast replies while it holds no lease, and
+  // shares the stack's probe series with the link-local agent.
+  using dhcp_host = std::conditional_t<has<link_local>, link_local_dhcp_host, console_dhcp_host>;
   using machine_type = nic_machine<Nic, dhcp_host>;
 
   // Listens on `port` in the set's families; panics when it cannot (listen_or_panic).

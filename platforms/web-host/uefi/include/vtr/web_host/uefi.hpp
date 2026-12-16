@@ -34,7 +34,7 @@
 //                                                     otherwise)
 //   static constexpr bool reports_ready = true         S prints its own ready line; the
 //                                                     host's, at the first lease, is not
-//   using dhcp_host = broadcasting_dhcp_host;          the DHCP client's host type, and so
+//   using dhcp_host = link_local_dhcp_host;          the DHCP client's host type, and so
 //                                                     nic_machine<Nic, dhcp_host>, which S is
 //                                                     built from (console_dhcp_host otherwise)
 //   void address_changed() noexcept                    after each lease bound or given up
@@ -128,9 +128,16 @@ private:
 // it as its dhcp_host): the client sets the BROADCAST flag while no lease is held, as the
 // host may hold a link-local address a server's unicast reply would not reach
 // (dhcp::broadcast_host, RFC 2131 4.1). Every other image's host is console_dhcp_host.
-class broadcasting_dhcp_host : public console_dhcp_host {
+// Its probes of a lease go through its own share of the stack's probe series
+// (net::probe_series), as the link-local agent's do: a lease's probe replaces the agent's
+// series, and neither reads the other's verdict.
+class link_local_dhcp_host : public console_dhcp_host {
 public:
-  using console_dhcp_host::console_dhcp_host;
+  // `st` must outlive this.
+  explicit link_local_dhcp_host(net::stack& st) noexcept : console_dhcp_host(st), series_(st) {}
+  void probe(io::ipv4_address address) noexcept { series_.probe(address); }
+  void probe_done() noexcept { series_.done(); }
+  [[nodiscard]] bool conflict() const noexcept { return series_.conflict(); }
   template <class Lease>
   void bind(const Lease& lease) noexcept {
     leased_ = true;
@@ -143,10 +150,11 @@ public:
   [[nodiscard]] bool broadcast_replies() const noexcept { return !leased_; }
 
 private:
+  net::probe_series series_;
   bool leased_ = false; // bind sets, unbind clears
 };
 
-// The DHCP client over the host `Host` (console_dhcp_host or broadcasting_dhcp_host).
+// The DHCP client over the host `Host` (console_dhcp_host or link_local_dhcp_host).
 template <class Host>
 using dhcp_client_for = dhcp::client<net::legacy::udp_socket, exec::executor, Host>;
 using dhcp_client = dhcp_client_for<console_dhcp_host>;
@@ -214,13 +222,13 @@ struct started_machine {
 };
 // Enables reassembly on `st` (the NIC already attached), binds the DHCP socket and builds
 // the DHCP client over a `Host` for `mac`; null when the socket cannot be bound. Defined in
-// src/host.cpp for console_dhcp_host and broadcasting_dhcp_host, called once per image.
+// src/host.cpp for console_dhcp_host and link_local_dhcp_host, called once per image.
 template <class Host>
 started_machine<Host> finish_start(net::stack& st, io::mac_address mac) noexcept;
 extern template started_machine<console_dhcp_host> finish_start(net::stack&,
                                                                 io::mac_address) noexcept;
-extern template started_machine<broadcasting_dhcp_host> finish_start(net::stack&,
-                                                                     io::mac_address) noexcept;
+extern template started_machine<link_local_dhcp_host> finish_start(net::stack&,
+                                                                   io::mac_address) noexcept;
 // The receive pool and the executor's interrupt source start_platform built.
 buffer_pool& rx_buffers() noexcept;
 exec::interrupt_source& interrupts() noexcept;

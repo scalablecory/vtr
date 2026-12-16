@@ -4,10 +4,10 @@
 // stack's other address losses on to the DHCP client. It attaches the NIC again through the
 // ARP rewrite (RFC 3927 2.5: ARP from a link-local address goes as broadcast), prints each
 // change of its link-local address on the console (and with web::event_log, logs it), and
-// the set (uefi_services.hpp) points its changes at
-// every part's address_changed. The DHCP client sets the BROADCAST flag while it holds no
-// lease: the set's DHCP host is broadcasting_dhcp_host (`part_context::dhcp_host`), which
-// the part requires at compile time.
+// the set (uefi_services.hpp) points its changes at every part's address_changed. The set's
+// DHCP host is link_local_dhcp_host (`part_context::dhcp_host`), which the part requires at
+// compile time: the client sets the BROADCAST flag while it holds no lease, and its lease
+// probes share the stack's probe series with the agent's (net::probe_series).
 #pragma once
 
 #include <type_traits>
