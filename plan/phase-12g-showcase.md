@@ -884,6 +884,11 @@ line), each part's absence still proven by a footprint gate.
       (c)'s names are in the image (today the trace is addresses): rerun the script and
       commit its output. Run it outside 16:00 to 17:00 PST (around midnight UTC), so the
       screen's UTC clock does not read as a reset (the first set shows 00:00:45 UTC).
+      Capture on an unloaded machine (the owner, 2026-12-15: the GIF's request times
+      read 900 to 10,000 ns under the workers' builds; quiet, they are faster and steadier):
+      `screenshots.py` takes the measurement lock (`tools/perf/lock.py`) and waits for a
+      quiet machine, and `docs/README.md` records the load beside the build; the
+      committed set is taken by the lead with no build-heavy worker running.
       Until then the READMEs do not show the error pages (the owner, 2026-12-15: "isn't
       really impressive yet without the demangling and async stack traces"); the images
       stay in `examples/hello-web/docs/` and go back into both READMEs, beside the `fail`
