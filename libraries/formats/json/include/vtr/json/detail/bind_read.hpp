@@ -10,6 +10,13 @@
 
 namespace vtr::json::detail {
 
+// The number of members `M`'s description names. binder::object sizes its arrays and index
+// packs with this qualified name, never a local constant: GCC 14.2 crashes instantiating it
+// when the local's name is also a function at namespace scope in the program
+// (research/gcc14-ice-shadowed-constant.md; `json_fields_test` declares such functions).
+template <class M>
+inline constexpr std::size_t member_count = description_of<M>().size;
+
 // One read: the reader, the store for decoded strings, and the first refusal.
 template <class T, class Store>
 class binder {
@@ -135,21 +142,20 @@ private:
   template <class M>
   bool object(M& out) noexcept {
     static constexpr auto desc = description_of<M>();
-    constexpr std::size_t count = desc.size;
-    using index = std::make_index_sequence<count>;
-    bool seen[count == 0 ? 1 : count]{};
+    using index = std::make_index_sequence<detail::member_count<M>>;
+    bool seen[detail::member_count<M> == 0 ? 1 : detail::member_count<M>]{};
     for (;;) {
       const token t = r_.next();
       if (t == token::end_object)
         break;
       if (t == token::error)
         return fail_reader();
-      std::size_t at = count; // t is token::key
+      std::size_t at = detail::member_count<M>; // t is token::key
       [&]<std::size_t... I>(std::index_sequence<I...>) {
         (void)((raw_equals(r_.text(), std::get<I>(desc.items).name) ? (at = I, true) : false) ||
                ...);
       }(index{});
-      if (at == count) {
+      if (at == detail::member_count<M>) {
         if constexpr (desc.refuses_unknown)
           return fail(error::unknown_member);
         if (r_.skip() == token::error)

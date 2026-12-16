@@ -279,6 +279,7 @@ TEST_CASE("web json: each kind of bad body names its member") {
       {R"({"count":1,"count":2})", "member named twice", "/count"},
       {R"({"count":1,"note":null,"lines":[]})", "value of the wrong type", "/note"},
       {R"({"count":1,)", "unexpected end of text", ""},
+      {R"({"count":1)", "unexpected end of text", ""}, // the object's, not "/count"
       {"{\"count\":1,\"note\":\"\xff\"}", "invalid UTF-8", "/note"},
       {"", "unexpected end of text", ""},
   };

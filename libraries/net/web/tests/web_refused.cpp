@@ -59,6 +59,10 @@ using table = web::routes<web::get<"/{rest...}/x", by_name>>;
 using table = web::routes<web::group<"/a", web::get<"/b", any>>, web::get<"/a/b", any>>;
 #elif VTR_CASE == 15 // a catch-all crossing a longer route: "a" beside {x}, {rest...} under it
 using table = web::routes<web::get<"/a/{rest...}", by_name>, web::get<"/{x}/b/c", by_name>>;
+#elif VTR_CASE == 16 // two body limits on one route
+using table = web::routes<web::post<"/a", any, web::json_limit<10>, web::json_limit<20>>>;
+#elif VTR_CASE == 17 // a body limit on a route whose handler binds no body
+using table = web::routes<web::post<"/a", any, web::json_limit<10>>>;
 #endif
 
 static_assert(web::route_count<table> > 0);

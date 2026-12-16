@@ -74,14 +74,6 @@ consteval param_kind classify() noexcept {
   }
 }
 
-// Whether a handler's parameters (a std::tuple) may hold a body parameter: the router then
-// looks for body_answered in the binding's status.
-template <class Args>
-struct reads_body : std::false_type {};
-template <class... A>
-struct reads_body<std::tuple<A...>>
-    : std::bool_constant<(body_parameter<std::remove_cvref_t<A>>::enabled || ...)> {};
-
 // The index of the state object of type U among S....
 template <class U, class... S>
 consteval std::size_t state_index() noexcept {

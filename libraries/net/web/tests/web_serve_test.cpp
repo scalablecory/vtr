@@ -23,6 +23,8 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/router.hpp>
 
+#include "text_body.hpp"
+
 namespace web = vtr::web;
 namespace http = vtr::http;
 using namespace vtr::time;
@@ -521,4 +523,46 @@ TEST_CASE("web: a served OPTIONS * is 200 with Allow and Content-Length 0") {
   CHECK(first.ends_with("\r\n\r\n"));
   CHECK_EQ(r.stats().server_options, 1u);
   CHECK_EQ(r.stats().not_implemented, 1u);
+}
+
+namespace {
+std::string_view posted(web_testing::text_body body) {
+  return body.text.size() <= 1000 ? "posted\n" : "over\n";
+}
+struct limited_api
+    : web::routes<web::post<"/posted", posted, web::json_limit<1000>>, web::get<"/plain", plain>> {
+};
+std::string post_of(std::size_t size) {
+  return "POST /posted HTTP/1.1\r\nHost: a\r\nContent-Length: " + std::to_string(size) +
+         "\r\n\r\n" + std::string(size, 'a');
+}
+} // namespace
+
+// RFC 9110 15.5.14: a body over the route's limit is 413. On HTTP/1.1 the server reads and
+// discards what the router left (at most its own max_body: a longer declared length is the
+// server's 413, before the router), so the connection is kept for the next request.
+TEST_CASE("web: a served body over a json_limit is 413 and the connection is kept") {
+  fixture f;
+  web::router<limited_api> r;
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, post_of(2000) + "GET /plain HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK(reply.starts_with("HTTP/1.1 413 "));
+  CHECK(reply.find("over\n") == std::string::npos); // the handler was not called
+  CHECK(reply.ends_with("\r\n\r\nplain\n"));
+  CHECK_EQ(r.stats().refused, 1u);
+  std::string exact;
+  REQUIRE(f.run(exchange(f, r, post_of(1000), &exact)));
+  CHECK(exact.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(exact.ends_with("\r\n\r\nposted\n"));
+}
+
+TEST_CASE("web: a declared length over the server's max_body is the server's 413, then close") {
+  fixture f;
+  f.cfg.limits.max_body = 1500;
+  web::router<limited_api> r;
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, post_of(2000) + "GET /plain HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK(reply.starts_with("HTTP/1.1 413 "));
+  CHECK(reply.find("plain\n") == std::string::npos); // closed: the next request unread
+  CHECK_EQ(r.stats().refused, 0u);                   // the router never saw it
 }

@@ -28,6 +28,9 @@ its marker and hanging indent.
 
 - Tick its checkbox in the phase file in the same commit as the work. A gap left is an
   unticked sub-item under it, never `partial:` or `untested` text under a tick.
+- An open item states the defect and its evidence; a fix it names is a suggestion, and
+  the worker checks it first ("rename `count`" would not have stopped GCC 14.2's crash:
+  any local named like a namespace-scope function does it).
 - Run `tools/plan.py write` in the commit that ticks or adds items: it regenerates
   `PLAN.md`'s "What's left" section (a line per open phase, so two branches conflict
   there only when both tick in one phase), and `ci.sh deps` fails when it is stale. A

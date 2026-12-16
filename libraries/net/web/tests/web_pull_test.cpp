@@ -20,27 +20,11 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/router.hpp>
 
+#include "text_body.hpp"
+
 namespace web = vtr::web;
 namespace http = vtr::http;
-
-namespace {
-
-// A body parameter of the test's own: the whole body as text, as an adapter reads it.
-struct text_body {
-  std::string_view text;
-};
-
-} // namespace
-
-template <>
-struct vtr::web::body_parameter<text_body> {
-  static constexpr bool enabled = true;
-  static std::uint16_t read(const http::request& rq, http::response& /*rs*/,
-                            text_body& out) noexcept {
-    out.text = {reinterpret_cast<const char*>(rq.body.data()), rq.body.size()};
-    return 0;
-  }
-};
+using web_testing::text_body;
 
 namespace {
 
@@ -62,6 +46,10 @@ std::string_view get_text(seen& s) {
 
 struct api : web::routes<web::post<"/text", post_text>, web::get<"/text", get_text>> {};
 struct plain_api : web::routes<web::get<"/text", get_text>> {};
+// The same POST with a body limit, beside a body route without one (PUT).
+constexpr std::size_t text_limit = 100;
+struct limited_api : web::routes<web::post<"/text", post_text, web::json_limit<text_limit>>,
+                                 web::put<"/text", post_text>, web::get<"/text", get_text>> {};
 
 // A body given in pieces, as a server's reader gives them: each read() the next piece,
 // then an empty one, or a failure in place of the end with `fails`. With `squat`, each
@@ -226,6 +214,65 @@ TEST_CASE("web pull: a body the arena cannot hold is 413, the route not called")
   CHECK_EQ(f.send(r, "POST", chunked, 0).first, 413);
   CHECK_EQ(s.posts, 0u);
   CHECK_EQ(r.stats().refused, 2u); // 413 counts with the other refusals
+}
+
+TEST_CASE("web pull: a declared length over a route's json_limit is 413 before a byte is read") {
+  pull_fixture<64 * 1024> f;
+  seen s;
+  web::router<limited_api, seen> r(s);
+  scripted_reader over{.pieces = {pattern(text_limit + 1, 'a')}};
+  CHECK_EQ(f.send(r, "POST", over, text_limit + 1).first, 413);
+  CHECK_EQ(over.reads, 0u);
+  CHECK_EQ(f.used, std::size_t{0}); // nothing allocated for it
+  CHECK_EQ(s.posts, 0u);
+  CHECK_EQ(r.stats().refused, 1u);
+  scripted_reader exact{.pieces = {pattern(text_limit, 'a')}};
+  CHECK_EQ(f.send(r, "POST", exact, text_limit).first, 200);
+  CHECK_EQ(s.posts, 1u);
+  CHECK_EQ(s.body.size(), text_limit);
+}
+
+TEST_CASE("web pull: a chunked body is 413 as soon as the bytes read pass the json_limit") {
+  pull_fixture<64 * 1024> f;
+  seen s;
+  web::router<limited_api, seen> r(s);
+  scripted_reader over{.pieces = {pattern(60, 'a'), pattern(41, 'b'), pattern(500, 'c')}};
+  CHECK_EQ(f.send(r, "POST", over, 0).first, 413);
+  CHECK_EQ(over.reads, 2u); // stopped at the piece that passed it: the rest is the server's
+  CHECK_EQ(s.posts, 0u);
+  scripted_reader exact{.pieces = {pattern(60, 'a'), pattern(40, 'b')}};
+  CHECK_EQ(f.send(r, "POST", exact, 0).first, 200);
+  CHECK_EQ(s.body.size(), text_limit);
+  // The table's route without a limit takes more.
+  scripted_reader unlimited{.pieces = {pattern(60, 'a'), pattern(41, 'b'), pattern(500, 'c')}};
+  CHECK_EQ(f.send(r, "PUT", unlimited, 0).first, 200);
+  CHECK_EQ(s.body.size(), std::size_t{601});
+}
+
+TEST_CASE("web pull: a body given whole over a route's json_limit is 413") {
+  seen s;
+  web::router<limited_api, seen> r(s);
+  const std::string over = pattern(text_limit + 1, 'a');
+  const std::string exact = pattern(text_limit, 'a');
+  std::vector<std::byte> memory(vtr::buffer_pool::memory_required(2048, 1));
+  vtr::buffer_pool pool(memory, 2048, 1);
+  const auto answer = [&](const std::string& body) {
+    http::request_head head{};
+    head.method = "POST";
+    head.target = "/text";
+    head.host = "example.com";
+    head.body = http::framing::length;
+    head.content_length = body.size();
+    const http::request rq(head, std::as_bytes(std::span(body.data(), body.size())));
+    vtr::lease out = pool.try_acquire(http::response::header_room);
+    http::response rs(out);
+    (void)r(rq, rs); // given whole: answered within the call
+    return rs.status;
+  };
+  CHECK_EQ(answer(over), 413);
+  CHECK_EQ(s.posts, 0u);
+  CHECK_EQ(answer(exact), 200);
+  CHECK_EQ(s.posts, 1u);
 }
 
 TEST_CASE("web pull: a body that fails is left to the server: no answer from the router") {

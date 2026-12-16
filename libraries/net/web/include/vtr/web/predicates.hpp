@@ -16,6 +16,7 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 #include <vtr/web/detail/pattern.hpp>
@@ -115,5 +116,35 @@ template <class P>
 concept predicate = requires {
   { P::info } -> std::convertible_to<const detail::predicate_info&>;
 };
+
+// A route option, given after the handler as a predicate is, but taking no part in matching:
+// the body the route's body parameter reads (a JSON one: `vtr/web/json.hpp`, decision 0108
+// item 5) is at most `Bytes` long, else 413 (RFC 9110 15.5.14) and the handler not called.
+//
+//   web::post<"/items", add, web::json_limit<4096>>
+//
+// A declared Content-Length over it is refused before a byte is read or allocated; a body
+// without one (chunked, or HTTP/2 DATA frames) as soon as the bytes read pass it. The rest
+// is the server's: HTTP/1.1 reads and discards it, HTTP/2 resets the stream after the 413
+// (RFC 9113 8.1), so the window is not opened past what was read. The server's
+// `limits.max_body` still applies first, with its own 413, so a route's limit is in effect
+// the smaller of the two; one above it changes nothing and is not refused, since max_body is
+// a run-time setting the table cannot see. At most one per route, only on a route whose
+// handler binds a body (compile errors). A table without one has none of its code.
+template <std::size_t Bytes>
+struct json_limit {
+  static_assert(Bytes > 0, "web::json_limit: a body limit is at least one byte");
+  static constexpr std::size_t body_limit = Bytes;
+};
+
+// A body limit option (json_limit): a type with a static `body_limit`, in bytes.
+template <class P>
+concept body_limit_option = requires {
+  { P::body_limit } -> std::convertible_to<std::size_t>;
+};
+
+// What a route takes after its handler: predicates and body limit options.
+template <class P>
+concept route_option = predicate<P> || body_limit_option<P>;
 
 } // namespace vtr::web

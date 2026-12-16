@@ -50,6 +50,9 @@ and since).
   response in plain functions. A frame holds no byte buffer or large table (the owner);
   `tools/frames/frames.py check` holds a component to its budgets (`http`'s
   `tests/frames.json`).
+- A compile-time choice between two awaits is two statements under `if constexpr`, not an
+  immediately invoked lambda that returns the awaitable: the lambda cost `web`'s
+  `pull_body` 68 bytes in tables that never take the other branch.
 - No `&&`, `||`, `?:` or comma operand after a `co_await` in one full-expression, and no
   `co_await` beside `&&` or `||` in a loop condition: GCC 13 and 14 build the later
   operand's class-type objects (a `string_view`, a by-value argument) before the await,

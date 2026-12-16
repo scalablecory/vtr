@@ -108,9 +108,9 @@ row over ticked items is marked here.
   - The direct factories on the concept:
   - SOCKS5 client as a factory over an inner factory (RFC 1928; username and...
   - SOCKS4 and SOCKS4a clients and servers (the owner, 2026-12-14; decision 0106...
-- [12g](plan/phase-12g-showcase.md): 7 open, 71 open sub-items, 114 ticked (the first 3 of 8 below)
-  - hello-web, the full demo (the owner, 2026-12-14): (63 open sub-items)
-  - (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2): (6 open sub-items)
+- [12g](plan/phase-12g-showcase.md): 7 open, 67 open sub-items, 118 ticked (the first 3 of 8 below)
+  - hello-web, the full demo (the owner, 2026-12-14): (60 open sub-items)
+  - (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2): (5 open sub-items)
   - (ticked) (c) names in an image (decision 0107 item 10; 13j's T9): (2 open sub-items)
 - [13](plan/phase-13-precision-time.md): 11 open, 8 open sub-items, 19 ticked (the first 3 of 13 below)
   - (ticked) A full NTP client: (2 open sub-items)

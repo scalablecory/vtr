@@ -87,6 +87,9 @@ after it) is the `merge-worker` skill.
   the feature: harness and firmware problems show in the first hour, not the last. The
   probe is the new platform call alone, printed from an existing image (`boot_smoke`),
   after a baseline run of the test you will change.
+- Before changing what a library outputs (an error's pointer, a line, a body), grep the
+  compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output: the
+  twin's `/name` pointer check was found only at the end.
 - The first time you cite a decision record in a new place, extend its Governs line in
   the same commit (`decisions.py check` in `ci.sh deps` refuses otherwise).
 - Scratch files go in a subdirectory of the scratchpad named for your task, never its

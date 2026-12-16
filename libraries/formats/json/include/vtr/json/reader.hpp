@@ -127,7 +127,9 @@ public:
 
   // Where the current token is: for a value (or `key`), the member names and indices
   // that lead to it; for `begin_*` and `end_*`, to the container itself; after an error,
-  // to the value being read (or its container, when the error is in a member name).
+  // to the value being read, or to its container when the error is in a member name or
+  // where the container's `,` or close is due (a text cut off right after a value
+  // included: `{"a":1` names "", not "/a").
   [[nodiscard]] constexpr std::span<const path_element> path() const noexcept
     requires(Options.track_path)
   {
@@ -154,6 +156,9 @@ private:
   };
 
   token fail(error e, const char* where) noexcept;
+  // Fails at pos_ where a container's `,` or close is due (after_value, so depth_ > 0): the
+  // last value is whole, so the error concerns the container, not that value.
+  token fail_between(error e) noexcept;
   token read_value() noexcept;
   token read_key() noexcept;
   token read_string(token kind) noexcept;
