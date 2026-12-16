@@ -62,6 +62,19 @@ std::string_view get_text(seen& s) {
 
 struct api : web::routes<web::post<"/text", post_text>, web::get<"/text", get_text>> {};
 struct plain_api : web::routes<web::get<"/text", get_text>> {};
+// A body route chosen by Accept: matched twice (before the body and after), answered once.
+struct negotiated_api : web::routes<web::post<"/text", post_text, web::accepts<"text/plain">>> {};
+
+// The Vary fields a response holds: response_fields keeps its added fields for the
+// connection, so they are read through a member pointer named from a derived class.
+struct peek : http::response {
+  static std::size_t varies(const http::response& r) {
+    std::size_t n = 0;
+    for (const http::field& f : std::span(r.*(&peek::extra_), r.*(&peek::extra_count_)))
+      n += f.name == "Vary" ? 1 : 0;
+    return n;
+  }
+};
 
 // A body given in pieces, as a server's reader gives them: each read() the next piece,
 // then an empty one, or a failure in place of the end with `fails`. With `squat`, each
@@ -140,6 +153,7 @@ struct pull_fixture {
       answer.first = rs.status;
       const auto bytes = out.bytes();
       answer.second.assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+      varies = peek::varies(rs);
       used = arena.mark().position;
       squat_intact = reader.squatted_intact(); // before the arena goes back
     }
@@ -156,6 +170,7 @@ struct pull_fixture {
   vtr::buffer_pool pool;
   std::unique_ptr<arenas_t> source;
   std::size_t used = 0;      // what the request left allocated in its arena
+  std::size_t varies = 0;    // the Vary fields the answer holds
   bool squat_intact = false; // the reader's squatted bytes, unwritten by the router
 };
 
@@ -213,6 +228,17 @@ TEST_CASE("web pull: a chunked body is copied to a larger block when the arena m
   CHECK(s.body == whole);
   CHECK_EQ(reader.squatted.size(), 4u);
   CHECK(f.squat_intact); // the body moved rather than run over what others took
+}
+
+TEST_CASE("web pull: a body route chosen by Accept says Vary once, though matched twice") {
+  pull_fixture<64 * 1024> f;
+  seen s;
+  web::router<negotiated_api, seen> r(s);
+  scripted_reader reader{.pieces = {"some text"}};
+  const auto [status, body] = f.send(r, "POST", reader, 9);
+  CHECK_EQ(status, 200);
+  CHECK_EQ(body, "taken");
+  CHECK_EQ(f.varies, 1u);
 }
 
 TEST_CASE("web pull: a body the arena cannot hold is 413, the route not called") {

@@ -124,8 +124,7 @@ void write_coded(http::response& rs) noexcept {
 void write_problem(http::response& rs, const vtr::json::read_failure& failure) noexcept {
   rs.clear_body();
   rs.status = 400;
-  vtr::json::basic_writer<response_sink, vtr::json::writer_options{.max_depth = 1}> out{
-      response_sink{&rs}};
+  response_writer<1> out{response_sink{&rs}}; // the results' writer: one in the program
   out.begin_object();
   out.key("title");
   out.value("Bad Request");

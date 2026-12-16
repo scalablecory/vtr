@@ -9,10 +9,11 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    /fail/plain are 500 (with --error-page the page, the trace of the throw named and
    classed from the image's embedded table; else bare),
    and the image serves the next request on that connection and on a new one;
-2. GET /now: the firmware RTC's time, "(RTC, not synchronized)" and no Date, until the
+2. GET /now: the firmware RTC's time, JSON with "quality":"rtc" and no Date, until the
    image's NTP clock is set from chronyd (503 with Retry-After instead while there is no
-   time), then NTP's, "(NTP, stratum N)", within 2 s of the host's, and a Date field; GET
-   /ntp shows the source and at most one step (the clock started at the firmware's RTC);
+   time), then NTP's, "synchronized" with its stratum, offset and age, within 2 s of the
+   host's, and a Date field; GET /ntp shows the source and at most one step (the clock
+   started at the firmware's RTC);
 3. chronyd and dnsmasq stopped: GET /now is still NTP's time (the clock's holdover).
 
 With --https (hello_web_qemu: hello.cpp passes web::https{} without credentials and web::h2{}), step
@@ -222,11 +223,11 @@ def check_time(addr, tls, source):
     while True:
         status, body, fields = get(addr, '/now', tls, ('Retry-After', 'Date'))
         quality = ntp_peer.now_quality(body) if status == 200 else None
-        if status == 200 and quality is not None and quality.startswith('NTP, stratum '):
+        if status == 200 and quality is not None and quality.startswith('synchronized stratum '):
             break
         if status == 200:
             # The RTC's: QEMU's, the host's own time to a second, and no Date.
-            late = ntp_peer.time_problem(body, slack=3.0, source='RTC, not synchronized')
+            late = ntp_peer.time_problem(body, slack=3.0, source='rtc')
             if late or fields['Date'] is not None:
                 return 'GET /now (%s) before NTP: %s, Date %r' % (name, late, fields['Date'])
             RTC_SEEN.append(name)

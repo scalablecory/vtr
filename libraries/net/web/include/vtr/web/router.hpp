@@ -22,6 +22,11 @@
 // matched with other methods (HEAD with every GET), else 404. A target that is not a request-target
 // is 400. Each rejection has a short text body.
 //
+// A response chosen by the Accept field carries `Vary: Accept` (RFC 9110 12.5.5): every
+// response of a route with an accepts predicate (before its handler runs, which may add
+// up to http::response_fields::max_extra less one fields of its own), and the 406 when
+// no route's type is acceptable. A table without an accepts predicate has none of it.
+//
 // Before routing: a method no route names and no standard defines (RFC 9110 9.3's eight and
 // RFC 5789's PATCH) is 501 (RFC 9110 15.6.2), whatever its target; a route naming one
 // (route<"BREW", ...>) routes it. `OPTIONS *` (RFC 9110 9.3.7, RFC 9112 3.2.4) asks about the
@@ -420,6 +425,8 @@ private:
           return;
         }
       }
+      if constexpr (table::infos[I].accept >= 0)
+        (void)rs.add_field("Vary", "Accept"); // the first field added: there is room
       const detail::bind_status st = std::apply(
           [&](State&... states) {
             return detail::invoke<typename table::template at<I>, head_codes>(out, s, rq, rs, query,
@@ -457,6 +464,9 @@ private:
 
   void refuse(const http::request& rq, http::response& rs, std::uint16_t code) noexcept {
     (void)rq;
+    if constexpr (negotiates)
+      if (code == 406) // Accept chose the answer (the header comment)
+        (void)rs.add_field("Vary", "Accept");
     count(code);
     write_status(rs, code);
   }
@@ -466,6 +476,14 @@ private:
     detail::write_status(rs, code);
     detail::use_text_head(rs, detail::head_table<head_codes>::views);
   }
+
+  // Whether some route has an accepts predicate: only then can a 406 come from Accept.
+  static constexpr bool negotiates = [] {
+    for (const detail::route_info& info : table::infos)
+      if (info.accept >= 0)
+        return true;
+    return false;
+  }();
 
   // The table's methods by id, for an Allow field.
   static constexpr auto allow_names = [] {

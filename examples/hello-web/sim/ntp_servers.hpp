@@ -34,11 +34,12 @@ inline constexpr std::int64_t start_unix = 1797330030;
 
 // What one simulated server does.
 enum class ntp_role : std::uint8_t {
-  answer,      // answers with its clock
-  falseticker, // answers with its clock `skew` ahead of the others'
-  deny,        // answers every request with a DENY kiss
-  restrict,    // answers every request with an RSTR kiss
-  silent,      // never answers (the host is there, the server is not)
+  answer,       // answers with its clock
+  falseticker,  // answers with its clock `skew` ahead of the others'
+  deny,         // answers every request with a DENY kiss
+  restrict,     // answers every request with an RSTR kiss
+  silent,       // never answers (the host is there, the server is not)
+  rate_limited, // answers with its clock, but a client over `strict_limit` gets a RATE kiss
 };
 
 // A server's clock: the start plus the virtual time, plus its skew.
@@ -103,7 +104,9 @@ public:
         clock.skew = ntp::from_seconds(falseticker_skew_s);
       auto& stats = *stats_.emplace_back(std::make_unique<ntp::server_stats>());
       if (role == ntp_role::answer || role == ntp_role::falseticker)
-        sim.ex.spawn(serve(host.net, clock, stats));
+        sim.ex.spawn(serve(host.net, clock, stats, cfg_));
+      else if (role == ntp_role::rate_limited)
+        sim.ex.spawn(serve(host.net, clock, stats, strict_cfg_));
       else if (role == ntp_role::deny || role == ntp_role::restrict)
         sim.ex.spawn(kiss(host.net, role == ntp_role::deny ? ntp::deny_code : ntp::rstr_code));
       ++octet;
@@ -120,6 +123,10 @@ public:
   }
   // Kisses sent by the kiss servers.
   [[nodiscard]] std::uint64_t kisses() const noexcept { return kisses_; }
+  // Server `index`'s counters (an answering one's: answer, falseticker, rate_limited).
+  [[nodiscard]] const ntp::server_stats& stats(std::size_t index) const noexcept {
+    return *stats_[index];
+  }
 
 private:
   // The server's socket on port 123, dual-stack with `Dual`.
@@ -129,10 +136,11 @@ private:
     else
       return net::legacy::udp_bind(stack, ntp::port);
   }
-  vtr::task<void> serve(net::stack& stack, server_clock& clock, ntp::server_stats& stats) {
+  vtr::task<void> serve(net::stack& stack, server_clock& clock, ntp::server_stats& stats,
+                        const ntp::server_config& cfg) {
     auto socket = bind(stack);
     VTR_ASSERT(socket.has_value());
-    server_type server(*socket, sim_->ex, clock, leaps_, pool_, cfg_, stats);
+    server_type server(*socket, sim_->ex, clock, leaps_, pool_, cfg, stats);
     co_await server.run(stop_);
   }
   // Answers every request with the kiss `code` (RFC 5905 7.4).
@@ -168,6 +176,11 @@ private:
   timebase::leap_table leaps_ = timebase::leap_table::builtin();
   fixed_buffer_pool<128, 32> pool_;
   ntp::server_config cfg_{.seed = random::key{0x6e7470, 0x736572}, .burst = 16};
+  // A rate_limited server's: two requests at once, then one per 16 s. A client's initial
+  // burst (web::ntp's four requests two seconds apart) gets a RATE kiss on its third; its
+  // polls after that (64 s and up) are within the limit.
+  ntp::server_config strict_cfg_{
+      .seed = random::key{0x6e7470, 0x726174}, .min_interval = time::seconds(16), .burst = 2};
   std::vector<std::unique_ptr<server_clock>> clocks_;
   std::vector<std::unique_ptr<ntp::server_stats>> stats_;
   std::uint64_t kisses_ = 0;

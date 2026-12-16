@@ -36,6 +36,12 @@ inline constexpr std::size_t time_page_max = 4096;
 // host's handler room is too small: a 500, not an empty 200).
 [[nodiscard]] std::string_view format_time(const wall_time& time, arena& scratch);
 
+// A source's server as the status page writes it, in `out`: an IPv4 one (a mapped address)
+// dotted ("192.0.2.1:123"), any other bracketed ("[2001:db8::1]:123"); its length.
+// vtr/web/time_json.hpp writes servers with it too.
+[[nodiscard]] std::size_t format_server(const io::ipv6_endpoint& server,
+                                        std::span<char, io::ipv6_endpoint::text_max> out) noexcept;
+
 // The status page's text for `status` (the header comment) in `out`, cut at a line
 // boundary when it does not fit.
 [[nodiscard]] std::string_view format_status(const time_status& status,
