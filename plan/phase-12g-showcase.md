@@ -772,8 +772,15 @@ line), each part's absence still proven by a footprint gate.
               with the `log` library. `web_host::format_status` and the console's
               colours (`log::level_color`, each category's `color`), drawn as the
               console's line (`text_grid_log_test`).
-          - [ ] The last NTP sync: the line says "ntp not synchronized" until the
-                host has NTP events.
+          - [x] The last NTP sync: the line gives the last adjustment's age, offset,
+                stratum and server ("synced 12 s ago from 10.0.0.10": the system peer
+                last selected), "ntp not synchronized" before the first, and a kiss
+                ("kiss DENY from 10.0.0.10") while not synchronized or for
+                `status_kiss_shown` after it came; the server and the kiss only where the
+                grid's columns hold them, never cut. Kept only by a host with `web::ntp`
+                (`host_events`' Rtc). `hello_web_twin` (three new cases and the status
+                case), `hello_web_qemu`'s screendump (the server required on q35's VGA),
+                `examples/hello-web/tests/mutations.json`.
         - [x] The display sink adapter over `log`'s sink concept, painting at most
               once per 50 ms (item 26): `text_grid::log_sink` and its `paint` task,
               the status refreshed every second (`text_grid_log_test`, 11 cases;
@@ -801,10 +808,14 @@ line), each part's absence still proven by a footprint gate.
                 offset (console, display), and the status line shows `HH:MM:SS UTC` in
                 place of the uptime; checked by the twin, `hello_web_linux` and
                 `hello_web_qemu`'s screen.
-          - [ ] TG-3: AArch64 maps the framebuffer Normal Non-cacheable with no clean
-                and invalidate of lines the firmware wrote through write-back: `DC CIVAC`
-                over the range before the first paint, or the assumption recorded in the
-                `hal/aarch64` and `aarch64-uefi` READMEs.
+          - [x] TG-3: AArch64's framebuffer mapping cleans and invalidates the lines
+                the firmware wrote through write-back: `aarch64::map_write_combining`
+                runs `clean_invalidate_dcache` (`DC CIVAC`, then DSB SY) over the range
+                after mapping it Normal Non-cacheable, before the first paint; the
+                assumption is recorded in the `hal/aarch64` and `aarch64-uefi` READMEs.
+            - [ ] Unverified on hardware (phase 15): TCG models no caches, so no QEMU
+                  test sees the difference (the call's mutant survives
+                  `a64_display_*_qemu` and `hello_web_qemu`).
           - [x] TG-4: `display()` maps and `reserve_framebuffer` reserves the firmware's
                 FrameBufferSize, not the span the view draws (a whole-BAR size wastes
                 page tables or leaves no display, and `base + size` can wrap): map and

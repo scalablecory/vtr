@@ -72,16 +72,21 @@ read-execute and rodata read-only, nothing at address 0. `map_mmio` maps device-
 pages on demand and returns nullptr for an empty, wrapping or out-of-range request, a
 range overlapping RAM, or an exhausted pool. `map_write_combining` (a framebuffer) maps
 Normal Non-cacheable pages (MAIR index 1) with the same refusals, and keeps pages already
-mapped that way; `page_non_cacheable` reports a page's type. The switch from the firmware's tables happens
-with the MMU briefly off, so no instruction is fetched under a half-written
+mapped that way; it then cleans and invalidates the range (`clean_invalidate_dcache`, DC
+CIVAC), so no line the firmware wrote through its write-back mapping is evicted later over
+the new stores. The assumption that this suffices (DC CIVAC by the Non-cacheable alias
+reaches every line of the physical address, as the Arm ARM's maintenance by VA says) is
+unverified on hardware until phase 15: TCG models no caches, so no QEMU test can see the
+difference. `page_non_cacheable` reports a page's type. The switch from the firmware's
+tables happens with the MMU briefly off, so no instruction is fetched under a half-written
 configuration. DMA is identity mapped; `identity_dma` assumes cache-coherent devices (true
 for QEMU's virtio; recorded for phase 15), and `noncoherent_dma` does the cache
-maintenance a non-coherent device needs (decision 0039: DC CVAC before a device reads,
-DC CIVAC around its writes, DSB SY; `a64_dma_qemu` runs it, but TCG models no caches, so
-it is `partial: unverified on non-coherent hardware`). Interrupt handlers acknowledge, mask the timer or mark an
-`interrupt_source` line, and return; the executor does the work in task context. An
-image's interrupt hook (`interrupt_hook.hpp`) runs before that, on the exception stack.
-Nothing allocates.
+maintenance a non-coherent device needs (decision 0039: DC CVAC before a device reads, DC
+CIVAC around its writes, DSB SY; `a64_dma_qemu` runs it, but TCG models no caches, so it
+is `partial: unverified on non-coherent hardware`). Interrupt handlers acknowledge, mask
+the timer or mark an `interrupt_source` line, and return; the executor does the work in
+task context. An image's interrupt hook (`interrupt_hook.hpp`) runs before that, on the
+exception stack. Nothing allocates.
 
 Code runs on SP_EL0: `main_stack_bytes` (256 KiB) in `.bss` with an unmapped guard page
 below it. Exceptions run on SP_EL1 (16 KiB), so an overflow into the guard is reported as

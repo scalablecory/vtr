@@ -76,7 +76,9 @@ Linux they go to stderr, coloured on a terminal and plain otherwise (or with `NO
 on the image to the serial console in colour, and when the firmware has a display, to the
 screen too: the same lines in the same colours under a status line (the address, the time,
 requests served, and "ntp not synchronized" or the clock's offset after the last
-adjustment, with the stratum and its age, or "past holdover"). On the image the clock
+adjustment, with the stratum, its age and the server it was made from, or "past holdover";
+then a kiss-o'-death, while not synchronized or for ten minutes after it came, as the
+display's columns allow). On the image the clock
 starts at the firmware's RTC and gives its time at once: `/now` answers it with
 `"quality":"rtc"`, and every line is stamped with it marked `~HH:MM:SS.cc`, then with
 NTP's `HH:MM:SS.mmm` from NTP's first adjustment, which is the RTC's error, not years (the
@@ -176,10 +178,12 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   `/fail/plain` escaped in HTML and as is in text, its trace naming `fail_plain()`; the
   event log's lines: each request at its level, a throw as an error, the pool's DNS answer
   and its NXDOMAIN, the pool's sources, kiss, replacement, step and selection, the status
-  line before and after the clock is set (its offset after a step under a millisecond); an
+  line before and after the clock is set (its offset after a step under a millisecond, the
+  server it was made from), a lone source's DENY kiss on it, a RATE kiss on it for
+  `status_kiss_shown`, and a server or kiss its columns cannot hold left out; an
   RTC two seconds slow (its time on `/now` and the status line, no Date, then NTP's and
   the move from it), one right (a slew, no step), one failing and one implausible (no time
-  until NTP's), and past the holdover (32 cases, `router_stats::no_room == 0` in each).
+  until NTP's), and past the holdover (35 cases, `router_stats::no_room == 0` in each).
   `sim/twin_ipv6.cpp` (12 cases): a dual-stack and an IPv6-only segment, a router
   advertising the prefix and a DHCPv6 server (`sim/ipv6_link.hpp`): the SLAAC address and
   DHCPv6's DNS server, GET over IPv6 and over IPv4 to the one listener, the pool's AAAA
@@ -217,7 +221,9 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   arena. Its output is the showcase's memory table.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
   (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged
-  once, the fetcher's lookup, a TLS handshake and a refused one in the log; on Linux the
+  once, the fetcher's lookup, a TLS handshake and a refused one in the log, the status
+  line's kiss timed on a clock the test sets (kept while not synchronized, then
+  `status_kiss_shown` from its arrival); on Linux the
   realtime clock's Date on both schemes, and `/fetch` by name over IPv4 though the name
   has an AAAA record. `hello_web_events6_linux`, the same program built with
   `HELLO_EVENTS_IPV6` (`hello_web_events6`, Linux alone: it passes `web::ipv6`): the
@@ -252,7 +258,9 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   link). On a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the event log's
   lines are on the console and the QMP screendump equals, pixel for pixel, the grid those
   coloured lines draw (`tools/test-runner/screen_text.py --console`), its status line read
-  back from the pixels and matched; `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps
+  back from the pixels and matched (naming chronyd's address as its server wherever the
+  display's columns hold it: q35's VGA, not the 100 of AArch64's ramfb);
+  `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps
   it, with a copy zoomed twice.
 - `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the same lab with a lease that names no DNS
   server, so the image finds pool.ntp.org through DHCPv6's alone: the routes, then `/now`

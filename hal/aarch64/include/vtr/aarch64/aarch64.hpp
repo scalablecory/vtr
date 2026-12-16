@@ -253,9 +253,11 @@ static_assert(io::blocking_event_source<idle_source>);
 // attributes is not allowed) or past what the page tables cover.
 volatile void* map_mmio(phys_addr phys, std::uint64_t size) noexcept;
 // Maps [phys, phys+size) Normal Non-cacheable (Arm's write-combining: stores gather, no
-// line is cached, so a scanning device sees them without cache maintenance) and returns
-// its identity address; nullptr, as map_mmio, for a range mapped otherwise already (RAM)
-// or past the page tables. For a framebuffer.
+// line is cached, so a scanning device sees them without cache maintenance), cleans and
+// invalidates the lines the range has in the caches from another mapping (the firmware's
+// write-back one: clean_invalidate_dcache), and returns its identity address; nullptr, as
+// map_mmio, for a range mapped otherwise already (RAM) or past the page tables. For a
+// framebuffer.
 volatile void* map_write_combining(phys_addr phys, std::uint64_t size) noexcept;
 // Whether the page mapping `addr` is present and Normal Non-cacheable: for tests.
 bool page_non_cacheable(std::uint64_t addr) noexcept;
