@@ -1,11 +1,13 @@
 // hello_web_events (tests/events_app.cpp) on the simulated web host: its event log seen
 // end to end where hello.cpp does not reach it. An awaited route's answer and its throw,
-// the fetcher's DNS answers, and the TLS handshakes, completed and failed. Host 1 serves
+// the fetcher's DNS answers, and the TLS handshakes, completed and failed; and on host
+// events of their own, the mDNS address line fitted to the console. Host 1 serves
 // DNS (upstream.test is host 3), 2 the application, 3 the upstream (a 200 with a Date and
 // no body), 4 is the client; one segment, fixed seeds.
 #include <array>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,11 +15,13 @@
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/log/recording.hpp>
+#include <vtr/log/sink.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/tls/client.hpp>
 #include <vtr/tls_stream/stream.hpp>
 #include <vtr/web/https.hpp>
+#include <vtr/web_host/event_log.hpp>
 #include <vtr/x509/certificate.hpp>
 
 #include "../../web-app/test_credentials.hpp"
@@ -301,4 +305,111 @@ TEST_CASE("hello-web events twin: a handshake the client refuses is logged as a 
   REQUIRE(failed.size() == 1u);
   CHECK(failed[0].starts_with("W tls handshake failed: the client's alert "));
   CHECK(t.lines("I tls ").empty());
+}
+
+// --- the mDNS address line, on host_events of its own ---------------------------------------
+
+namespace {
+// An mdns::address_change's shape (host_events takes any): the lists now, gained and lost.
+struct listed {
+  io::ipv4_address v4{};
+  std::span<const io::ipv6_address> v6{};
+};
+struct changed {
+  listed now, added, lost;
+};
+struct still_clock {
+  [[nodiscard]] instant now() const noexcept { return {}; }
+};
+// The line host_events writes for `change` to the hostname "vtr", as "LEVEL CATEGORY
+// MESSAGE", checked to fit the console's 100 columns with the record's 20-column prefix.
+std::string address_line_of(const changed& change) {
+  using sinks_type = log::sinks<log::recording_sink<4>>;
+  still_clock clock;
+  web_host::host_events<web::event_log, sinks_type> events(clock_ref(clock),
+                                                           sinks_type(log::recording_sink<4>{}));
+  events.mdns_addresses(change, "vtr"sv);
+  (void)events.logger().drain_some(4);
+  const auto& recording = events.logger().sinks().get<0>();
+  REQUIRE(recording.size() == 1u);
+  const std::string line = hello_twin::logged_lines(&recording)[0];
+  CHECK(line.size() - 7 + web_host::prefix_columns <= web_host::console_columns); // "I mdns "
+  return line;
+}
+// 2001:db8:1111:2222:3333:4444:5555:666<last>, 38 columns.
+io::ipv6_address long_v6(std::uint16_t last) {
+  return io::ipv6_address::from_groups(0x2001, 0xdb8, 0x1111, 0x2222, 0x3333, 0x4444, 0x5555,
+                                       static_cast<std::uint16_t>(0x6660 + last));
+}
+} // namespace
+
+TEST_CASE("hello-web events twin: an mDNS address line gives the change in full and the set as "
+          "a count when four long IPv6 addresses do not fit the console") {
+  const std::array<io::ipv6_address, 4> four = {long_v6(1), long_v6(2), long_v6(3), long_v6(4)};
+  changed c;
+  c.now = {addr(79), four};
+  c.added = {{}, std::span(four).subspan(3)};
+  CHECK_EQ(address_line_of(c), "I mdns vtr.local advertises 5 addresses "
+                               "(2001:db8:1111:2222:3333:4444:5555:6664 added)");
+  // All four gained at once: the change as a count too.
+  c.now = {{}, four};
+  c.added = {{}, four};
+  CHECK_EQ(address_line_of(c), "I mdns vtr.local advertises 4 addresses (4 addresses added)");
+}
+
+TEST_CASE("hello-web events twin: an mDNS address line lists the addresses that fit, then "
+          "\"and N more\"; a lost one is a warning") {
+  const std::array<io::ipv6_address, 4> four = {long_v6(1), long_v6(2), long_v6(3), long_v6(4)};
+  changed c;
+  c.now = {addr(2), four};
+  c.lost = {addr(1), {}};
+  CHECK_EQ(address_line_of(c), "W mdns vtr.local advertises 10.0.0.2 and 4 more (10.0.0.1 lost)");
+  // One long address beside: 48 columns, three more than the line has left.
+  c.now = {addr(2), std::span(four).first(1)};
+  CHECK_EQ(address_line_of(c), "W mdns vtr.local advertises 10.0.0.2 and 1 more (10.0.0.1 lost)");
+  const std::array<io::ipv6_address, 2> two = {
+      io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1),
+      io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 2)};
+  c.now = {addr(2), two};
+  CHECK_EQ(address_line_of(c),
+           "W mdns vtr.local advertises 10.0.0.2, 2001:db8::1, 2001:db8::2 (10.0.0.1 lost)");
+  // At the edge: the set has 43 columns. Two addresses of 43 columns fit; of 44 they do not.
+  std::array<io::ipv6_address, 1> one = {
+      io::ipv6_address::from_groups(0x2001, 0xdb8, 0x11, 0x2222, 0x3333, 0x4444, 0x5555, 1)};
+  c.now = {addr(2), one};
+  CHECK_EQ(address_line_of(c), "W mdns vtr.local advertises 10.0.0.2, "
+                               "2001:db8:11:2222:3333:4444:5555:1 (10.0.0.1 lost)");
+  one[0] = io::ipv6_address::from_groups(0x2001, 0xdb8, 0x111, 0x2222, 0x3333, 0x4444, 0x5555, 1);
+  CHECK_EQ(address_line_of(c), "W mdns vtr.local advertises 10.0.0.2 and 1 more (10.0.0.1 lost)");
+  // Two that fit (36 columns) but not with " and 1 more" after them.
+  const std::array<io::ipv6_address, 2> middling = {
+      io::ipv6_address::from_groups(0x2001, 0xdb8, 0x1111, 0x2222, 0x3333, 0, 0, 1), long_v6(1)};
+  c.now = {addr(2), middling};
+  CHECK_EQ(address_line_of(c), "W mdns vtr.local advertises 10.0.0.2 and 2 more (10.0.0.1 lost)");
+}
+
+TEST_CASE("hello-web events twin: an mDNS address line names what was added and lost, and says "
+          "when no address is left") {
+  const std::array<io::ipv6_address, 1> link_local = {
+      io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 1)};
+  changed c;
+  c.now = {addr(2), link_local};
+  c.added = {addr(2), {}};
+  CHECK_EQ(address_line_of(c), "I mdns vtr.local advertises 10.0.0.2, fe80::1 (10.0.0.2 added)");
+  c.lost = {addr(1), {}};
+  CHECK_EQ(address_line_of(c),
+           "W mdns vtr.local advertises 10.0.0.2, fe80::1 (10.0.0.2 added, 10.0.0.1 lost)");
+  // At the edge: with both words and the comma, the set has 27 columns.
+  std::array<io::ipv6_address, 1> beside = {
+      io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 1, 2, 3, 4)};
+  c.now = {addr(2), beside};
+  CHECK_EQ(
+      address_line_of(c),
+      "W mdns vtr.local advertises 10.0.0.2, 2001:db8::1:2:3:4 (10.0.0.2 added, 10.0.0.1 lost)");
+  beside[0] = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 1, 2, 3, 0x44);
+  CHECK_EQ(address_line_of(c),
+           "W mdns vtr.local advertises 10.0.0.2 and 1 more (10.0.0.2 added, 10.0.0.1 lost)");
+  c = {};
+  c.lost = {{}, link_local};
+  CHECK_EQ(address_line_of(c), "W mdns vtr.local advertises no address (fe80::1 lost)");
 }
