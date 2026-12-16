@@ -161,8 +161,10 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
   # stays a shared library, so the program defines none of its runtime.
   set(hello_shared_runtime "")
   if(NOT VTR_FREESTANDING)
-    set(hello_shared_runtime --require "__real___cxa_throw" --forbid "__cxa_begin_catch"
-      --forbid "__cxa_rethrow")
+    # Whole names: ASan's interceptors (___interceptor___cxa_rethrow_primary_exception)
+    # contain them, and are not the runtime.
+    set(hello_shared_runtime --require "__real___cxa_throw" --forbid "^__cxa_begin_catch$"
+      --forbid "^__cxa_rethrow$")
   endif()
   add_test(NAME hello_web_footprint_error_page COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
