@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- IPv6 (`vtr/uring/net6.hpp`): `tcp6_stream`, `tcp6_listener`, `connect` to an
+  `io::ipv6_endpoint` and `udp6_socket`, dual-stack as the native stack's sockets
+  (`IPV6_V6ONLY` off whatever `net.ipv6.bindv6only` says; IPv4 peers seen mapped; a
+  datagram's destination from `IPV6_PKTINFO`), converted (decision 0096); their legacy
+  forms in `legacy.hpp`. Each slot's address room is a `sockaddr_in6`. `uring_ipv6_test`
+  runs the stream and datagram contracts over ::1 and over IPv4 through them.
 - The TAP devices throw (decision 0096, 13j E8 Packet devices; README, Errors): receive
   `io_failure` for a failed read (the interface deleted), `state_conflict` (`closed`)
   after the descriptor's close; `try_transmit` `invalid_argument` for a refused frame

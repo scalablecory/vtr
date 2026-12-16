@@ -79,9 +79,19 @@ machine. The steps are file 08's, "The I/O prototype".
   - registered buffers for zero-copy sends and `block_file` (2);
   - one enter instead of two when a loop pass both submits and waits (4);
   - a registered ring descriptor (6).
-- [ ] IPv6 on the hosted sockets: `uring`'s TCP and UDP over `sockaddr_in6`. The Linux
+- [x] IPv6 on the hosted sockets: `uring`'s TCP and UDP over `sockaddr_in6`. The Linux
       composition lags the no-OS one there, and the three-implementations rule is unmet
-      for IPv6 streams and datagrams (GAP-29).
+      for IPv6 streams and datagrams (GAP-29). `vtr/uring/net6.hpp`: `tcp6_stream`,
+      `tcp6_listener`, `connect` and `udp6_socket`, dual-stack as the native stack's
+      (`IPV6_V6ONLY` off whatever `net.ipv6.bindv6only` says, IPv4 peers mapped, the
+      destination from `IPV6_PKTINFO`); `uring_ipv6_test` runs the stream and datagram
+      contracts over ::1 and over IPv4 through them (the native stack and the simulator
+      pass the same suites), mutations in `uring`'s `tests/mutations.json`.
+  - [ ] Multicast group joins and the hop limit on `udp6_socket` (the IPv4 socket's
+        `multicast_group` and `set_ttl`): no Linux composition needs them until a Linux
+        mDNS or DHCPv6 part.
+  - [ ] IPv6 socket and stream sources for a resolver (`udp6_socket_source`,
+        `tcp6_stream_source`), and a scope id for link-local peers.
 - [ ] Later, below the items above, each measured first:
   - direct descriptors and `IORING_OP_CLOSE` (GAP-27 item 5);
   - slot payloads per operation kind (item 8).

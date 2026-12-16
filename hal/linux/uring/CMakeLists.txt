@@ -5,6 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME uring KIND hosted DEPS async-io coro
   SOURCES src/ring.cpp src/net.cpp src/tap.cpp src/doorbell.cpp src/block.cpp)
 vtr_test(NAME uring_test SOURCES tests/uring_test.cpp DEPS uring pools)
+vtr_test(NAME uring_ipv6_test SOURCES tests/ipv6_test.cpp DEPS uring pools)
 vtr_test(NAME uring_block_test SOURCES tests/block_file_test.cpp DEPS uring pools)
 vtr_test(NAME uring_tap_test SOURCES tests/tap_test.cpp DEPS uring pools)
 # The tests below run rings too: registered only where io_uring exists (VTR_URING_RUNS,

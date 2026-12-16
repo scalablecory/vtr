@@ -8,7 +8,8 @@ include(${VTR_ROOT}/cmake/vtr-app.cmake)
 # tls to http2: web::https{} and web::h2{} (decisions 0103 and 0108 items 14, 18 and 19):
 # TLS 1.3 on a self-signed certificate the host issues, HTTP/2 by ALPN.
 # mdns and dhcp6: hello.cpp passes web::mdns and web::ipv6 (decision 0108 items 29 and 30),
-# served on UEFI and in the twin; the Linux host accepts both and says it serves neither.
+# served on UEFI and in the twin; the Linux host serves IPv6 on dual-stack listeners (the
+# OS owns the addresses) and says it does not serve mDNS.
 # web-json: hello.cpp's item is JSON in and out (decision 0108 items 1 to 7).
 vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json TRACES EVENT_LOG DISPLAY)
 
@@ -59,10 +60,11 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
   # The Linux process in a network namespace: /now and /ntp from chronyd named pool.ntp.org
   # (77, skipped, without chronyd), the routes over HTTP and HTTPS (--https-port: the
   # self-signed certificate checked by its printed pin, curl over HTTP/1.1 and HTTP/2), the
-  # error page, the event log on stderr, and SIGTERM's clean exit.
+  # error page, the event log on stderr, the routes over ::1 too (web::ipv6: one dual-stack
+  # listener per port), and SIGTERM's clean exit.
   add_test(NAME hello_web_linux COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_linux_test.py $<TARGET_FILE:hello_web>
-    --https --error-page --event-log)
+    --https --error-page --event-log --ipv6)
   set_tests_properties(hello_web_linux PROPERTIES LABELS "netns;build-target:hello_web"
     TIMEOUT 60 SKIP_RETURN_CODE 77)
 endif()
@@ -136,8 +138,8 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   # web::mdns and web::ipv6: the UEFI image links the responder, the IPv6 half of the
   # stack (netstack's list, netstack_ipv6_linked shows its names match), the DHCPv6
-  # client and the part that watches the addresses; the Linux host, which serves neither,
-  # links none of them.
+  # client and the part that watches the addresses; the Linux host, which has no mDNS and
+  # whose OS owns the IPv6 addresses, links none of them.
   get_property(hello_ipv6_symbols GLOBAL PROPERTY VTR_NETSTACK_IPV6_SYMBOLS)
   if(VTR_FREESTANDING)
     set(hello_mdns_ipv6 --require "vtr::mdns::responder<" --require "native_mdns<"

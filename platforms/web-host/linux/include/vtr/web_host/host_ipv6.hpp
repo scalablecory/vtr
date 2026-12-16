@@ -1,7 +1,9 @@
-// The Linux host has no part for web::ipv6 (decision 0108 item 29: listeners per family need
-// the hosted sockets' IPv6, which io_uring's do not have yet): <vtr/web/ipv6.hpp> includes
-// this, and the host's run accepts the option and says on stderr that it serves IPv4 only
-// (linux_host::unserved_ipv6). The UEFI host and the twin serve it.
+// The Linux host's part for web::ipv6 (decision 0108 items 14 and 29), which
+// <vtr/web/ipv6.hpp> includes: the option alone. The OS owns the addresses (SLAAC, DHCPv6)
+// and the resolver's servers; the host's run makes each listener (HTTP, HTTPS) one
+// dual-stack io_uring socket on the unspecified address (uring::tcp6_listener, IPv4
+// clients seen mapped), prints the ::1 serving lines beside 127.0.0.1's, and names ::1 in
+// its self-signed certificate (<vtr/web/app.hpp>, <vtr/web_host/host_https.hpp>).
 #pragma once
 
 #include <vtr/web_host/ipv6_option.hpp>
