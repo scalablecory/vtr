@@ -31,9 +31,12 @@ when it is needed, beside the rules on its subject, and merge it with one it ext
 | `skills/new-library/*.md` | read from its `SKILL.md` when the work is of that kind | `conventions.md`, `readme-template.md`, `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md` |
 | `agents/vtr-worker.md` | a worker's prompt | reading, designing a change, the shared machine, quality, plan records, gates, the report, the self-review |
 
-`plan/rules.md` is outside this directory and loads with neither: it binds every phase,
-and `CLAUDE.md` and the worker file send agents to it. When documents disagree, the
-order in `CLAUDE.md` ("When documents disagree") decides.
+`plan/rules.md` is outside this directory and loads with neither: it holds the plan's
+policy (scope and who decides it, what a claim needs, the quality bar, library
+obligations, the owner's standing directions), and `CLAUDE.md` and the worker file send
+agents to it. This directory holds how the work is done; a policy repeated here is a
+pointer to its home there. When documents disagree, the order in `CLAUDE.md` ("When
+documents disagree") decides.
 
 ## States
 
@@ -148,7 +151,8 @@ second as a pointer.
 | Item 4: a claim names a test that exists | enforced for matrices | `compliance.py check` |
 | Item 6: deferral is the owner's; protocol deviations (none on output; on input a named compatibility exception; a later RFC's update or a BCP is a reason) | advice | home `plan/rules.md`; `rules/protocols.md` points to it |
 | Status vocabulary: `compliance.py`'s `VOCABULARY` | enforced for matrices; advice for READMEs and plan files | `compliance.py check` |
-| A tick names its evidence; a gap is an unticked sub-item; finished bodies move to `plan/done/` | advice (phase 13h's B7 enforces "no `partial:` under a tick") | `rules/plan.md` points to it |
+| A tick names its evidence; a gap is an unticked sub-item | advice (phase 13h's B7 enforces "no `partial:` under a tick") | `rules/plan.md` points to it; how ticks, moves and `plan/done/` are recorded is `rules/plan.md`'s |
+| Closing a phase: when its goal is met; leftovers move word for word; the owner approves each list; "the next phase" is by `PLAN.md`'s order | advice | `tools/plan.py check` (a phase file with no open item) |
 | Exhaustion policy by layer; absorbed exhaustion counted; retry suspends | advice | |
 | Timers: arming cannot fail; armed and disarmed only on the owning executor's core | enforced for `arm()`'s signature and part of the ownership (decision 0093); advice otherwise | `exec::executor::arm` is `void ... noexcept`; `timer_heap` panics on a foreign root |
 | The owner's standing directions (delegation under the M5 goal, ad-hoc decisions, start the next phase, phase 13i's terms, exceptions as an open direction) | advice | home `plan/rules.md`; memory keeps the owner's copy |
@@ -194,7 +198,7 @@ second as a pointer.
 | Out-parameters named `out` (non-const reference or pointer to a scalar, public functions) | ratcheted | `check.py lint`: `out-name` |
 | Outputs by value; unwritten parameters `const` | advice | phase 13h's B15 sub-item: tidy's `readability-non-const-parameter` |
 | Named constants with unit and source; units in config names; designated initializers; limits refuse | advice | |
-| File and function size | ratcheted | home `plan/rules.md`; `check.py lint`: `size` (`tools/size/exceptions.json`) |
+| File and function size: the ratchet's mechanics | ratcheted | the limits are `plan/rules.md`'s; `check.py lint`: `size` (`tools/size/exceptions.json`) |
 | A public header over 400 non-blank lines, half in bodies, is split (`rules/headers.md`) | ratcheted | `check.py lint`: `header-bodies`; the split itself: `tools/lint/split_header.py` (no `inline` on templates, declarations and comments stay, entries moved by `move_entries.py`) |
 | A split is a pure move: the images that include the header match main's per symbol (`rules/headers.md`) | enforced when run | `footprint.py diff --symbols --same` (`--base main IMAGE -p PRESET` builds main's side in its own worktree) |
 | No `<memory>`, `<chrono>`, `<thread>` or stream header in a header under `include/` (`rules/headers.md`) | ratcheted | `check.py lint`: `heavy-include` |
@@ -231,7 +235,7 @@ second as a pointer.
 | A surviving mutant on a defensive line no model reaches is recorded in Verification | advice | `"expect": "survives"` in the spec, which `mutate.py --spec` holds to |
 | A mutation spec still applies after the code moves | enforced | `mutate.py --check-spec` in `ci.sh deps`, and in `check.py lint` on the specs a change touches |
 | No `-fno-exceptions` or `-fno-rtti` outside `cmake/` without a reason (decision 0096) | enforced | `exception_flags.py` in `ci.sh deps` |
-| Removing an API: delete what it made obsolete, grep for the old name (again after merging main) | advice | |
+| Removing an API: grep for the old name (again after merging main); what it made obsolete goes (home `plan/rules.md` item 9) | advice | |
 | Gaps and open findings as unticked sub-items, under the brief's anchor line | advice (phase 13h's B7 enforces "no `partial:` under a tick") | home `rules/plan.md` |
 | Don't edit `PLAN.md`, `history.md`, `milestones.md` unless the item names them | advice | |
 | Update READMEs, CHANGELOGs and indexes | enforced for fields | `check_release.py` |

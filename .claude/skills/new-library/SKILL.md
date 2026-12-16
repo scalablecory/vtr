@@ -89,8 +89,7 @@ The gates are necessary, not sufficient. First write down, per mechanism: the pe
 caller behaviours it must survive, with a test each; each resource it acquires or awaits,
 with tests for exhaustion, permanent failure and cancellation; arithmetic that can wrap,
 tested at the limit; for each matrix row marked `implemented`, the test that fails when
-the behaviour breaks (else `partial: <gap>` or `untested`). Deferrals and deviations are
-proposed to the owner, not accepted by you.
+the behaviour breaks (else `partial: <gap>` or `untested`).
 
 Then run `tools/check.py gate <name>` (it formats changed files first and names them:
 Read them again before the next Edit; a skipped test fails it) and
