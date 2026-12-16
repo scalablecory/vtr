@@ -374,8 +374,9 @@ def main():
         if kind == 'linux-sockets':
             netns.setup_dummy('eth0', HOST_ADDR + '/24')
             out = qemu_run.output_file()  # read while the app writes: appended to
-            app = subprocess.Popen([target, '--interface', 'eth0', '--port', '80', '--hostname', NAME]
-                                   + tls_args, stdout=out, stderr=subprocess.STDOUT)
+            app = subprocess.Popen([target, '--interface', 'eth0', '--port', '80',
+                                    '--hostname', NAME] + tls_args,
+                                   stdout=out, stderr=subprocess.STDOUT)
             procs.append(('app', app, out))
         else:
             netns.setup_tap('tap0', HOST_ADDR + '/24')
@@ -419,9 +420,11 @@ def main():
                     mac='02:76:74:72:00:02', arch='aarch64') + [
                     '-monitor', 'unix:%s,server,nowait' % mon]
             if kind == 'uefi' and arch == 'x86_64':
-                cmd = [qemu_run.qemu_binary('qemu-system-x86_64'), '-machine', 'q35,accel=kvm', '-cpu', 'host', '-m', '256',
+                cmd = [qemu_run.qemu_binary('qemu-system-x86_64'), '-machine', 'q35,accel=kvm',
+                       '-cpu', 'host', '-m', '256',
                        '-display', 'none', '-serial', 'stdio', '-no-reboot',
-                       '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd',
+                       '-drive', 'if=pflash,format=raw,readonly=on,'
+                       'file=/usr/share/OVMF/OVMF_CODE_4M.fd',
                        '-drive', 'if=pflash,format=raw,file=' + vars_,
                        '-drive', 'format=raw,snapshot=on,file=' + target,
                        '-netdev', 'tap,id=n0,ifname=tap0,script=no,downscript=no',
@@ -474,7 +477,8 @@ def main():
             raise RuntimeError('clockless image sent Date: %s' % date)
         if not native:
             import email.utils
-            if date is None or abs(email.utils.parsedate_to_datetime(date).timestamp() - time.time()) > 5:
+            if date is None or abs(email.utils.parsedate_to_datetime(date).timestamp() -
+                                   time.time()) > 5:
                 raise RuntimeError('missing or wrong Date: %r' % date)
         c.request('GET', '/nope')
         r = c.getresponse()
@@ -486,7 +490,8 @@ def main():
         r = c.getresponse()
         r.read()
         if r.status != 405 or r.getheader('Allow') != 'GET, HEAD':
-            raise RuntimeError('http.client POST /: %d, Allow %r' % (r.status, r.getheader('Allow')))
+            raise RuntimeError('http.client POST /: %d, Allow %r' %
+                               (r.status, r.getheader('Allow')))
         c.request('BREW', '/')
         r = c.getresponse()
         r.read()
