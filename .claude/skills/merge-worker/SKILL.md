@@ -137,6 +137,15 @@ worker's plan section go to a new worker, not to that one: place them under anot
 anchor (2026-12-13: seven A2 rows grew into the A5 worker's section mid-task, and it
 found them only at merge, which doubled its session).
 
+## 1b. Quiet windows for measurements
+
+A worker's `MEASURE:` message is a request for a quiet window, which only the lead can
+make: the procedure (`PAUSE`, `paused`, `GO`, `done`, `RESUME`) is the `measure` skill's
+section 1. Keep the queue in the conversation and the intents in the plan (each request
+is an unticked sub-item, so a compaction loses nothing); open a window at the next lull,
+within about 30 minutes of the first request, and batch what is queued. Open sub-items
+that ask for a quiet machine (`tools/plan.py find "quiet machine"`) join the next window.
+
 ## 2. When a worker reports
 
 Read the whole report before merging. Check that each ticked item has its test names and
