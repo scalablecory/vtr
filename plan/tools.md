@@ -924,14 +924,19 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
-- [ ] From the rewrap selftest self-review (2026-12-15):
-      - `mutate.py --only branch`: the entries added since the branch left main (and a
-        hint in the "0 of N entries selected" line when `--only new` selects nothing
-        after a commit);
-      - `rewrap.py --selftest-tree --changed`: only the files changed since main, fast
-        enough for `ci.sh deps`;
-      - `check.py lint --fix` refills overlong comments with rewrap before clang-format,
-        which breaks them unevenly.
+- [x] From the rewrap selftest self-review (2026-12-15):
+      - [x] `mutate.py --only branch`: the entries added since the branch left main (and
+            a hint in the "0 of N entries selected" line when `--only new` selects
+            nothing after a commit). Done 2026-12-15 (`test_mutate_since.py`,
+            `test_mutate_spec.py`; 14 entries of `tools/tests/mutate_mutations.json`);
+      - [x] `rewrap.py --selftest-tree --changed`: only the files changed since main, fast
+            enough for `ci.sh deps`. Done 2026-12-15: the last 25 merged branches' files
+            took 0.01 to 4.7 s at a load of 12 to 14, so `ci.sh deps` runs it when the
+            checkout has a main (`test_rewrap.py`, `SelftestChanged`);
+      - [x] `check.py lint --fix` refills overlong comments with rewrap before
+            clang-format, which breaks them unevenly. Done 2026-12-15 for `//` comments
+            of the C++ files it formats (`test_check_lint.py`); `lint --fix` rewrites no
+            `.py` file, so Python comments are left to `rewrap.py --fix`.
 - [x] From the rewrap self-review (2026-12-15):
       - [x] `tools/lint/rewrap.py --selftest-tree`: the in-memory sweep of every tracked
             file (idempotent, every word kept, Python still parses), rerun after any

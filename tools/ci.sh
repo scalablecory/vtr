@@ -15,7 +15,8 @@
 #                         directories, __GXX_MERGED_TYPEINFO_NAMES on every no-OS
 #                         compile command, the documents' rows, links, paths and ticks, the
 #                         generated indexes, the test cases the compliance matrices and
-#                         surveys quote, every mutation spec's `from` texts, no
+#                         surveys quote, every mutation spec's `from` texts, rewrap's
+#                         sweep of the files changed since main, no
 #                         -fno-exceptions or -fno-rtti outside cmake/ (decision 0096)
 #                         without a reason, every tool's unit tests (configures
 #                         build/linux-gcc when its manifest is older than a CMake file)
@@ -102,6 +103,10 @@ stage_deps() {
     # Every mutation spec still applies (each entry's `from` once in its file), and no
     # build file or script outside cmake/ turns exceptions or RTTI off without a reason.
     python3 tools/mutate.py --check-spec &&
+    # rewrap refills every paragraph of the files changed since main without losing,
+    # adding or moving a word (0 to 5 s; a checkout with no main, as CI's, skips it).
+    { ! git rev-parse -q --verify main >/dev/null ||
+      python3 tools/lint/rewrap.py --selftest-tree --changed; } &&
     python3 tools/check-deps/exception_flags.py &&
     python3 -m unittest discover -q -s tools/tests -p 'test_*.py' &&
     python3 tools/check-deps/check_deps.py --self-test &&

@@ -12,6 +12,9 @@ block, a C or C++ `//` comment block, or a Markdown paragraph or list item.
       checkout) in memory, writing nothing, and print each paragraph that loses, adds
       or reorders a word, stops Python parsing, or changes on a second refill (exit 1);
       run it after any change to this tool (2,846 files: 21 s at a load of 11, 55 at 16)
+  tools/lint/rewrap.py --selftest-tree --changed [ROOT]
+      the same over the files changed since the merge base of main and HEAD (committed,
+      staged or not; untracked files are not swept)
 
 The limit: 100 for Python (`tools/lint/py_lint.py`'s LIMIT) and C or C++ (`.clang-format`'s
 ColumnLimit), 90 for Markdown, which no check bounds but the tree wraps at (nearly every
@@ -378,12 +381,35 @@ def selftest_text(path, text, width):
     return out
 
 
-def selftest_tree(root):
+def git_files(root, args):
+    """The paths `git ARGS -z` lists under `root`, or None when git fails."""
+    p = subprocess.run(['git'] + args + ['-z'], cwd=root, capture_output=True, text=True)
+    return [f for f in p.stdout.split('\0') if f] if p.returncode == 0 else None
+
+
+def changed_files(root):
+    """The tracked files under `root` changed since the merge base of main and HEAD
+    (committed, staged or not; deleted ones left out), or None with no such base."""
+    p = subprocess.run(['git', 'merge-base', 'main', 'HEAD'], cwd=root, capture_output=True,
+                       text=True)
+    listed = git_files(root, ['diff', '--name-only', p.stdout.strip()]) if (
+        p.returncode == 0) else None
+    if listed is None:
+        return None
+    return [f for f in listed if os.path.isfile(os.path.join(root, f))]
+
+
+def selftest_tree(root, changed=False):
     """Refills every paragraph of every tracked Python, Markdown, C and C++ file under
-    `root` in memory, writing nothing; prints each failure and a summary. 1 on any."""
+    `root` (or, `changed`, of those changed since the merge base of main and HEAD) in
+    memory, writing nothing; prints each failure and a summary. 1 on any, 2 when
+    `changed` finds no merge base."""
     start = time.monotonic()
-    listed = subprocess.run(['git', 'ls-files', '-z'], cwd=root, capture_output=True,
-                            text=True, check=True).stdout.split('\0')
+    listed = changed_files(root) if changed else git_files(root, ['ls-files'])
+    if listed is None:
+        print('rewrap --selftest-tree: %s' % ('no merge base of main and HEAD' if changed
+                                              else 'not a git tree'), file=sys.stderr)
+        return 2
     files = [f for f in listed if f.endswith(('.py', '.md') + CXX)]
     widths, skipped, failures = {}, 0, 0
     for f in files:
@@ -416,11 +442,14 @@ def main(argv=None, root=ROOT):
     ap.add_argument('--fix', action='store_true')
     ap.add_argument('--width', type=int)
     ap.add_argument('--selftest-tree', nargs='?', const=root, metavar='ROOT')
+    ap.add_argument('--changed', action='store_true')
     a = ap.parse_args(argv)
+    if a.changed and not a.selftest_tree:
+        ap.error('--changed goes with --selftest-tree')
     if a.selftest_tree:
         if a.args or a.check or a.fix or a.width:
-            ap.error('--selftest-tree takes no other argument')
-        return selftest_tree(a.selftest_tree)
+            ap.error('--selftest-tree takes no other argument but --changed')
+        return selftest_tree(a.selftest_tree, a.changed)
     if not a.args:
         ap.error('give FILE LINE [LINE...], --check or --fix FILE..., or --selftest-tree')
     if a.check and a.fix:
