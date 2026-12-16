@@ -165,7 +165,10 @@ after it) is the `merge-worker` skill.
   job per command, and no polling of its output. Never wait on `pgrep -f PATTERN`: other
   workers run the same commands, so such a loop waits on their jobs and may never end
   (2026-12-13: two loops on `mutate.py --spec` and `ci.sh deps` held finished workers
-  open for over an hour). When a turn ends while a job runs, say which job and that the
+  open for over an hour). Nor loop on a marker in an output file (`until grep -q ...`):
+  if the job ends without printing it, the loop never ends and outlives the worker
+  (2026-12-15: one such loop ran for hours after its worker was merged and its worktree
+  removed). When a turn ends while a job runs, say which job and that the
   report is still to come; never end on the job's output alone (2026-12-13: a worker
   ended on "waiting" and the lead had to ask for its report).
 - After a code edit, rerun a spec with `--spec F --since main`: it selects the entries
