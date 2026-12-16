@@ -59,7 +59,7 @@ compliance`; `tools/ci.sh deps` fails when it is stale. A new matrix needs only 
 | RFC 2132: DHCP options and BOOTP vendor extensions (client) | [rfc2132.md](rfc2132.md) |
 | RFC 1112 and RFC 2236: host multicast and IGMPv2 | [rfc2236.md](rfc2236.md) |
 | RFC 3168: Explicit congestion notification (TCP) | [rfc3168.md](rfc3168.md) |
-| RFC 3376: Internet Group Management Protocol Version 3 (host) | [rfc3376.md](rfc3376.md) |
+| RFC 3376: Internet Group Management Protocol, Version 3 (host) | [rfc3376.md](rfc3376.md) |
 | RFC 3396: encoding long options in DHCPv4 (client, as a receiver) | [rfc3396.md](rfc3396.md) |
 | RFC 3442: classless static route option for DHCPv4 (client) | [rfc3442.md](rfc3442.md) |
 | RFC 3810: Multicast Listener Discovery Version 2 (host) | [rfc3810.md](rfc3810.md) |

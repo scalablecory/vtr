@@ -616,7 +616,7 @@
   "libraries/platform/pci/include/vtr/pci/topology.hpp": 529,
   "libraries/time/gpsdo/include/vtr/gpsdo/clock_ensemble.hpp": 552,
   "libraries/time/hatproto/include/vtr/hatproto/payloads.hpp": 702,
-  "libraries/time/nmea/include/vtr/nmea/fields.hpp": 570,
+  "libraries/time/nmea/include/vtr/nmea/fields.hpp": 568,
   "libraries/time/servo/include/vtr/servo/two_dac.hpp": 484,
   "libraries/time/stability/include/vtr/stability/confidence.hpp": 621,
   "platforms/aarch64-kernel/include/vtr/platform/board.hpp": 497

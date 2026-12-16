@@ -16,6 +16,7 @@ namespace vtr::net {
 
 inline constexpr std::uint32_t default_tcp_buffer = 16 * 1024;
 
+// What one interface's stack is built with: its secret, addresses and protocol settings.
 struct stack_config {
   // The stack's secret, from the platform entropy source. It keys TCP initial sequence
   // numbers (RFC 6528), ephemeral port selection (RFC 6056 algorithm 3), table hashing, SYN
@@ -40,8 +41,8 @@ struct stack_config {
   unsigned icmp_errors_per_second = 10;
   unsigned icmp_error_burst = 10;
   // The next four bytes sit in what was padding before `neighbors` (8-byte aligned): the
-  // configuration is no larger for them (P9R-6; netstack_test "the configuration's small
-  // fields sit in padding" checks it on 64-bit targets).
+  // configuration is no larger for them (netstack_test "the configuration's small fields
+  // sit in padding" checks it on 64-bit targets).
   // SYN cookies (RFC 4987 3.6): a SYN that finds no free connection slot is answered
   // without state instead of evicting the oldest half-open connection; the ACK that
   // returns a valid cookie (within two minutes) takes a slot then. Off: eviction alone
