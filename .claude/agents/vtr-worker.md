@@ -228,18 +228,21 @@ after it) is the `merge-worker` skill.
   rewriting, not just its `file`; run `mutate.py --check-spec` right after the rewrite.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`,
   not a full gate; a changed or added behaviour needs the gate. To remove an overload,
-  delete it first and let `check.py build -k` list its callers. In a sweep, gate only
-  the components whose library code changed; a test-only edit runs that component's
-  tests on linux-gcc and linux-clang. A first build on a preset names its targets, never
-  the whole tree (a whole linux-clang tree is about 40 minutes). A forced one-line edit
-  in an off-limits component's tests (a dead variable `-Werror` now rejects) is made and
-  said in the report, not avoided. After ticking review ids, or any plan item that cites
-  one (a GAP-N closes with it), run `tools/indexes.py write reviews` before the first gate (the gate's deps step checks the index). Before
-  deleting or refusing a type, check which aliases name it (`std::uint8_t` is
-  `unsigned char`). After a gate fails, fix and rerun only the failed
-  steps (`check.py gate NAME --only tests,release`), then the whole gate once before you
-  report. The gate skips the standalone build when no CMake file it reads changed since
-  main; a CMake change runs it (`--standalone` forces it).
+  delete it first and let `check.py build -k` list its callers. In a sweep, gate only the
+  components whose library code changed; a test-only edit runs that component's tests on
+  linux-gcc and linux-clang. A first build on a preset names its targets, never the whole
+  tree (a whole linux-clang tree is about 40 minutes). A forced one-line edit in an
+  off-limits component's tests (a dead variable `-Werror` now rejects) is made and said in
+  the report, not avoided. After ticking review ids, or any plan item that cites one (a
+  GAP-N closes with it), run `tools/indexes.py write reviews` before the first gate (the
+  gate's deps step checks the index). Before deleting or refusing a type, check which
+  aliases name it (`std::uint8_t` is `unsigned char`). After a gate fails, fix and rerun
+  only the failed steps (`check.py gate NAME --only tests,release`), then the whole gate
+  once before you report. Before the first whole gate of a new or changed component, run
+  `--only release` (seconds): README fields and `valid()` are the release step's, and two
+  full gates failed on it alone (2026-12-16). The gate skips the standalone build when no
+  CMake file it reads changed since main; a CMake change runs it (`--standalone` forces
+  it).
 - Run `tools/lint/source_lint.py` on every new or moved header, source and test file at its first
   build (a new component's or not), not first at its gate, and before writing mutation specs (2026-12-13: a first run
   at the gate found 100 findings and cost a rename pass, a split and reruns; 2026-12-14:
