@@ -295,19 +295,54 @@ are the first application that uses phase 12's storage.
         `Content-Type` written field by field), on HTTP/1.1 and HTTP/2 alike. The route
         table is a type and each handler's result type lists every outcome, so the heads
         are known at compile time:
-    - [ ] per (handler, outcome), a `constexpr` `http::prepare_response` image (status
+    - [x] per (handler, outcome), a `constexpr` `http::prepare_response` image (status
           line, `Content-Type`, `Server` when the name is a constant, the host's always
           fields) and its `http2::prepare_response` HPACK image, one shared image per
-          distinct (status, content type, fields) across the table;
-    - [ ] at run time only what varies: `Date` (formatted once a second and shared),
+          distinct (status, content type, fields) across the table: the router prepares
+          one text head (status line and the default `Content-Type`) per status its
+          routes declare (`web/detail/heads.hpp`), lists them as `prepared_heads`, and
+          HTTP/2 sends a listed head as its HPACK image (`http2::head_pairs`);
+          `web_heads_test`, `web_serve_test`, `web_h2_test`, `http_heads_test`,
+          `http2_heads_test`.
+      - [ ] `Server` and the host's always fields stay run-time fields: the server name
+            is a run-time config string and always_fields a run-time view; a head with
+            them needs the name as a type (a host template parameter).
+      - [ ] a body type's own `Content-Type` (web-json's `application/json`, a
+            `body_writer` specialization) and a handler that binds the response get no
+            prepared head: their heads would come from the body type (web-json is
+            another worker's component).
+      - [ ] hello_minimal grows by 677 bytes on kvm-x86_64 (`.rodata` +448: six
+            HTTP/1.1 images; `.data` +144: the head table; `.text` +96 net:
+            `use_text_head`), which the brief asked not to happen: a program without
+            HTTP/2 still pays for the HTTP/1.1 images it now sends. Smaller: drop the
+            refusal heads, or keep the images and not the table.
+    - [x] at run time only what varies: `Date` (formatted once a second and shared),
           `Content-Length` (through `charconv`), per-request fields such as
           `Retry-After`, and the body; the built-in refusals (400, 404, 405 with `Allow`
-          for the path's routes, 406, 415, 501) prepared the same way;
+          for the path's routes, 406, 415, 501) prepared the same way: the router's
+          400, 404, 405, 413, 415, 500 and 501, each predicate's failure status (406
+          for `accepts`) and its OPTIONS 200 use their heads; `Allow` and `Retry-After`
+          stay added fields; http's run-time head now writes `Content-Type` before
+          `Server`, so a prepared head is the same bytes.
+      - [ ] `Date` is still formatted per response (`http::date_field`), not once a
+            second and shared.
     - [ ] evidence: `http_bench`/`web` benchmark requests per second and bytes written
           per head before and after, on a quiet machine; `footprint.py diff --symbols` on
           hello_web and hello_web_https (the read-only images against the head-building
           code removed); the twin and curl tests unchanged byte for byte on the wire;
-    - [ ] after HTTPS and HTTP/2 are in hello.cpp (12g (f)), since it changes the same
+      - [x] `footprint.py diff --symbols --base main` on kvm-x86_64: hello_web (which is
+            the HTTPS and HTTP/2 image) +2951 bytes (`.rodata` +3168: ten HTTP/1.1 and
+            ten HPACK images and the pair table; `.text` +1408: the router's `invoke`
+            inlined twice, +842, and HTTP/2's lookup in `write_head`, +329), no
+            head-building code removed (the run-time path stays for the heads not
+            prepared); hello_minimal +677 (the gap above). The twin (60 cases) and
+            `hello_web_linux` pass unchanged; the HTTP/1.1 wire order of `Server` and
+            `Content-Type` changed (`Content-Type` first), which neither checks.
+      - [ ] prepared heads: http_bench before/after on a quiet machine, under the lock
+            (`http_bench` "minimal GET, keep-alive, prepared head" against "minimal GET,
+            keep-alive"; the lock did not grant at load about 11 while two workers
+            built, and the run was stopped). No speed claim is made until it is measured.
+    - [x] after HTTPS and HTTP/2 are in hello.cpp (12g (f)), since it changes the same
           server paths.
   - [ ] filters on routes and groups, as a compile-time chain (S to M);
   - [ ] an OpenAPI document generated at compile time from the route types (M, optional);

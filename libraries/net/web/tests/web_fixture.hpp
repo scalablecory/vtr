@@ -24,7 +24,8 @@ struct answer {
   std::string allow; // the Allow field's value, if any
   bool has_allow = false;
   std::string content_type;
-  std::string retry_after; // the Retry-After field's value, if any
+  std::string retry_after;    // the Retry-After field's value, if any
+  const char* head = nullptr; // the prepared head's image the response uses, if any
 };
 
 struct fixture {
@@ -56,6 +57,7 @@ struct fixture {
       r(rq, rs);
       a.status = rs.status;
       a.content_type = std::string(rs.content_type);
+      a.head = peek::prepared_of(rs).image.data();
       const auto bytes = out.bytes();
       a.body.assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
       for (const vtr::http::field& x : extra_fields(rs))
@@ -81,6 +83,9 @@ private:
   struct peek : vtr::http::response {
     static std::span<const vtr::http::field> of(const vtr::http::response& r) {
       return {r.*(&peek::extra_), r.*(&peek::extra_count_)};
+    }
+    static vtr::http::prepared_view prepared_of(const vtr::http::response& r) {
+      return r.*(&peek::prepared_);
     }
   };
   static std::span<const vtr::http::field> extra_fields(const vtr::http::response& r) {

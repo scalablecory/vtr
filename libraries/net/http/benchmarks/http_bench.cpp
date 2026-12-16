@@ -157,6 +157,20 @@ struct still_timers {
 struct hello {
   void operator()(const http::request&, http::response& rs) { rs.write("Hello from vtr!\n"); }
 };
+// The same response from a head prepared at compile time (prepared_head): the status line
+// and Content-Type copied, the rest written per response. The bytes are hello's.
+struct text_ok {
+  static constexpr std::uint16_t status = 200;
+  static constexpr auto fields() noexcept {
+    return std::array{http::field{"Content-Type", http::default_content_type()}};
+  }
+};
+struct hello_prepared {
+  void operator()(const http::request&, http::response& rs) {
+    (void)rs.use(http::prepared_head<text_ok>);
+    rs.write("Hello from vtr!\n");
+  }
+};
 
 // Four extra fields per response, added per message or prepared once (decision 0028).
 struct dynamic_fields {
@@ -296,6 +310,10 @@ BENCHMARK("http: static head image borrowed as its own segment (2 sends)", n) {
 
 BENCHMARK("http: request round trip in memory, minimal GET, keep-alive", n) {
   round_trips(n, "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n");
+}
+// The same exchange with the head prepared at compile time (decisions 0028 and 0048).
+BENCHMARK("http: request round trip in memory, minimal GET, keep-alive, prepared head", n) {
+  round_trips<hello_prepared>(n, "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n");
 }
 BENCHMARK("http: request round trip in memory, 480-byte browser GET, keep-alive", n) {
   round_trips(n, browser_get);

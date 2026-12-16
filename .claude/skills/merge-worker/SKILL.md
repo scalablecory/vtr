@@ -92,7 +92,10 @@ and what the repository does not hold:
   from `footprint.py report`): a baseline taken before editing goes stale when main
   changes the same images; a task touching web-host or another shared composition header
   diffs hello_minimal first, at the first build (a template's +10 bytes there cost the
-  streaming-bodies worker a second design pass);
+  streaming-bodies worker a second design pass); when the feature is on by default (every
+  router gets it), the brief says how much hello_minimal may grow, or that the worker
+  measures it before the rest and asks (prepared heads grew it 677 bytes against a "+0"
+  brief, 2026-12-15);
 - for findings that several workers append to one plan list, one anchor line per worker,
   committed on main before they start, and named in each prompt (2026-12-13: parallel
   A2 workers conflicted at one shared line four times);
@@ -133,6 +136,15 @@ A brief's scope is fixed when the worker starts. Findings that land under a runn
 worker's plan section go to a new worker, not to that one: place them under another
 anchor (2026-12-13: seven A2 rows grew into the A5 worker's section mid-task, and it
 found them only at merge, which doubled its session).
+
+## 1b. Quiet windows for measurements
+
+A worker's `MEASURE:` message is a request for a quiet window, which only the lead can
+make: the procedure (`PAUSE`, `paused`, `GO`, `done`, `RESUME`) is the `measure` skill's
+section 1. Keep the queue in the conversation and the intents in the plan (each request
+is an unticked sub-item, so a compaction loses nothing); open a window at the next lull,
+within about 30 minutes of the first request, and batch what is queued. Open sub-items
+that ask for a quiet machine (`tools/plan.py find "quiet machine"`) join the next window.
 
 ## 2. When a worker reports
 

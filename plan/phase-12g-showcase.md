@@ -893,6 +893,11 @@ line), each part's absence still proven by a footprint gate.
       (c)'s names are in the image (today the trace is addresses): rerun the script and
       commit its output. Run it outside 16:00 to 17:00 PST (around midnight UTC), so the
       screen's UTC clock does not read as a reset (the first set shows 00:00:45 UTC).
+      Capture on an unloaded machine (the owner, 2026-12-15: the GIF's request times
+      read 900 to 10,000 ns under the workers' builds; quiet, they are faster and steadier):
+      `screenshots.py` takes the measurement lock (`tools/perf/lock.py`) and waits for a
+      quiet machine, and `docs/README.md` records the load beside the build; the
+      committed set is taken by the lead with no build-heavy worker running.
       Until then the READMEs do not show the error pages (the owner, 2026-12-15: "isn't
       really impressive yet without the demangling and async stack traces"); the images
       stay in `examples/hello-web/docs/` and go back into both READMEs, beside the `fail`
@@ -900,6 +905,43 @@ line), each part's absence still proven by a footprint gate.
       event log is current, and the pages in `docs/` name their frames and show the image
       line, but have no awaited frames until (b)'s hello-web sub-item, so they stay out of
       the READMEs and are retaken with it.
+  - [ ] (h) The showcase is its own document (the owner, 2026-12-15), the first of
+    several ("this is just the first showcase"): a root directory showcases/ with one
+    document per showcase (showcases/hello-web.md the full hello-web walk-through) and a
+    README indexing them (title, one line, the teaser image); the root README keeps a
+    teaser of hello-web and links to the index. The directory goes into `CLAUDE.md`'s
+    map and `ARCHITECTURE.md` if it lists the top level.
+    - [ ] The root README's teaser: the event-log GIF, a short excerpt of hello.cpp (the
+      options and a route or two; every line of it a line of hello.cpp, in order, checked
+      by `tools/readme_image.py sources`), a very brief and plain statement that it runs
+      with no OS and that everything in it is the project's own code (network stack, TLS,
+      HTTP/1.1 and HTTP/2, DHCP, mDNS, NTP, drivers, runtime), the image's size in one
+      line, and a link to the showcase. What the README has today about hello-web beyond
+      that moves to the showcase.
+    - [ ] The showcase: the whole hello.cpp (the checked block moves here), the
+      walk-through, the screenshots and error pages, the generated size block
+      (`readme_image.py` measures into showcases/hello-web.md; the README's one-line size is
+      generated too), and new sections, each claim with its number, build and machine:
+      - prepared responses: what is built at compile time (the status line and fields,
+        the HPACK images), what it costs in the image, and what it saves per response,
+        from `http_bench`'s prepared-head case on a quiet machine (no speed claim until
+        then);
+      - arenas: where a request's memory comes from (the per-connection arena, the
+        frames, the pools), what that removes (no general-purpose heap, no free on the
+        hot path, no fragmentation), with counts from a run (allocations per request,
+        peak arena use);
+      - the size breakdown, explained part by part;
+      - one program, one image: the application, libraries, drivers and runtime are
+        compiled together, so the compiler inlines across what would be library and
+        system-call boundaries elsewhere, and drops what no route uses. Measured, not
+        asserted: e.g. functions inlined across component boundaries, what an unused
+        option removes (the footprint gates' numbers), and a comparison build (with
+        inlining limited, or the protocols behind a non-inlined seam) with its size and
+        `http_bench` delta.
+    - [ ] The tools, skills and memory that name the README's hello-web block
+      (`readme_image.py`, merge-worker's section 3, the screenshots tool's captions,
+      `docs/README.md`) point at the new places; `examples/hello-web/README.md` links to
+      the showcase rather than repeating it.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,

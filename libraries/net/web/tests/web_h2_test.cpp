@@ -65,6 +65,15 @@ struct api : web::routes<web::get<"/slow", slow>, web::get<"/fails", fails>,
 
 using router_t = web::router<api, app>;
 
+// /plain's answer and a 404, written by handlers that bind the response (no prepared head).
+void bound_plain(vtr::http::response& rs) { (void)rs.write("plain\n"); }
+void bound_missing(vtr::http::response& rs) {
+  rs.status = 404;
+  (void)rs.write("Not Found\n");
+}
+struct heads_api : web::routes<web::get<"/plain", plain>, web::get<"/bound/plain", bound_plain>,
+                               web::get<"/bound/missing", bound_missing>> {};
+
 // One simulated world with an executor, the server's pools, config and arenas.
 struct fixture {
   fixture()
@@ -99,7 +108,8 @@ struct fixture {
     }
     return true;
   }
-  stream_t serve(router_t& router) {
+  template <class Router>
+  stream_t serve(Router& router) {
     auto [client, server] = vtr::sim::legacy::make_stream_pair(backend);
     ex.spawn(http2::serve_connection(std::move(server), ex, conn_pool, resp_pool, router, cfg,
                                      stats, stop.token(), *arenas));
@@ -139,6 +149,13 @@ struct batch {
   [[nodiscard]] std::string body(std::size_t i) const {
     return {reinterpret_cast<const char*>(bodies[i].data()), rs[i].body_size};
   }
+  // The status, then "name: value\n" per field, of response `i`.
+  [[nodiscard]] std::string head(std::size_t i) const {
+    std::string out = std::to_string(rs[i].status) + "\n";
+    for (const vtr::http::field& f : rs[i].fields)
+      out.append(f.name).append(": ").append(f.value).append("\n");
+    return out;
+  }
   std::vector<std::string> paths;
   std::vector<std::vector<std::byte>> bodies, rooms;
   std::vector<vtr::alloc::span_arena> arenas;
@@ -171,6 +188,23 @@ TEST_CASE("web over h2: plain and coroutine routes of one table on one connectio
   CHECK_EQ(f.state.runs, 2u);
   REQUIRE(f.run(close(c)));
   REQUIRE(f.run_until([&] { return f.arenas->lent == f.arenas->returned; }, seconds(5)));
+}
+
+// Decisions 0028 and 0048: a prepared head's HPACK image decodes to the fields the server
+// writes without it (http2_heads_test shows the image is what goes out).
+TEST_CASE("web over h2: a prepared head decodes to the fields written without it") {
+  fixture f;
+  web::router<heads_api> r;
+  auto s = f.serve(r);
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  batch b({"/plain", "/bound/plain", "/nowhere", "/bound/missing"});
+  REQUIRE(f.run(exchange(c, b)));
+  CHECK(b.ok);
+  CHECK(b.head(0).starts_with("200\ncontent-type: text/plain; charset=utf-8\nserver: vtr\n"));
+  CHECK_EQ(b.head(0), b.head(1));
+  CHECK(b.head(2).starts_with("404\n"));
+  CHECK_EQ(b.head(2), b.head(3));
+  REQUIRE(f.run(close(c)));
 }
 
 TEST_CASE("web over h2: a coroutine handler's throw is a 500 and the connection goes on") {

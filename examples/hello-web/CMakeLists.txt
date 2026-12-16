@@ -73,11 +73,14 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
   # What hello_web selects it links, one gate per part (decision 0108 item 31); that an
   # application which selects none links none of them is tests/hello-minimal's gates.
   # web::https{} and web::h2{}: the TLS server, the DRBG, the host's server, the self-signed
-  # issuer and HTTP/2's server; no TLS client.
+  # issuer and HTTP/2's server; no TLS client. The router's prepared heads reach HTTP/2
+  # through the host's handler (web_host::logged_handler's prepared_heads): their HPACK
+  # images' table.
   add_test(NAME hello_web_footprint_https COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
     --require "vtr::tls::server<" --require "web_host::https_server<" --require "hmac_drbg"
     --require "self_signed::issue" --require "vtr::http2::server_connection<"
+    --require "vtr::http2::head_pairs<"
     --require "tls_identity_page" --forbid "vtr::tls::client<")
   set_tests_properties(hello_web_footprint_https PROPERTIES
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
