@@ -10,6 +10,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 TOOL = Path(__file__).resolve().parents[1] / 'readme_image.py'
 spec = importlib.util.spec_from_file_location('readme_image', TOOL)
@@ -57,15 +58,36 @@ def write(root, rel, text):
 
 
 def pe_image(sections, size, signature=b'PE\0\0'):
-    """A PE file of size bytes whose section table holds [(name, virtual size)], laid out
-    as elf2efi.py writes one: the DOS header, PE signature at 0x40, the COFF header and a
-    240-byte optional header; the rest is zeros."""
+    """A PE file of size bytes whose section table holds [(name, virtual size)] or [(name,
+    virtual size, RVA, file size, file offset)], laid out as elf2efi.py writes one: the DOS
+    header, PE signature at 0x40, the COFF header and a 240-byte optional header; the rest
+    is zeros."""
     out = bytearray(b'MZ' + bytes(0x3a) + struct.pack('<I', 0x40) + signature)
     out += struct.pack('<HHIIIHH', 0x8664, len(sections), 0, 0, 0, 240, 0x22) + bytes(240)
-    for name, vsize in sections:
-        out += struct.pack('<8sIIIIIIHHI', name.encode(), vsize, 0, 0, 0, 0, 0, 0, 0, 0)
+    for name, vsize, *where in sections:
+        rva, raw_size, raw_ptr = where or (0, 0, 0)
+        out += struct.pack('<8sIIIIIIHHI', name.encode(), vsize, rva, raw_size, raw_ptr, 0, 0,
+                           0, 0, 0)
     assert len(out) <= size
     return bytes(out) + bytes(size - len(out))
+
+
+def elf_image(sections):
+    """An ELF64 file whose section table holds [(name, address, size, loaded, nobits)]
+    after a null section, and its name table last; no contents."""
+    names = b'\0' + b''.join(s[0].encode() + b'\0' for s in sections) + b'.shstrtab\0'
+    shoff = 64 + len(names)
+    head = bytearray(b'\x7fELF\x02\x01\x01' + bytes(9))
+    head += struct.pack('<HHIQQQIHHHHHH', 3, 62, 1, 0, 0, shoff, 0, 64, 0, 0, 64,
+                        len(sections) + 2, len(sections) + 1)
+    table = bytes(64)
+    at = 1
+    for name, addr, size, loaded, nobits in sections:
+        table += struct.pack('<IIQQQQIIQQ', at, 8 if nobits else 1, 2 if loaded else 0, addr,
+                             0, size, 0, 0, 1, 0)
+        at += len(name) + 1
+    table += struct.pack('<IIQQQQIIQQ', at, 3, 0, 0, 64, len(names), 0, 0, 1, 0)
+    return bytes(head) + names + table
 
 
 IMAGE = [('.text', 5000), ('.rdata', 300), ('.vtrn', 48777), ('.reloc', 1568)]
@@ -269,6 +291,78 @@ class FileLayout(unittest.TestCase):
         self.assertEqual([r[2] for r in ri.file_rows(m)], [0, 0, 0, 0, 0, 0, 10])
 
 
+class Layout(unittest.TestCase):
+    """`layout`: each PE section with the ELF sections inside it, those no row counts
+    marked, and the file's headers and padding."""
+
+    # .text.hot lies in .text's file alignment, past its virtual size; .bss's PE section has
+    # no file bytes (and no file offset).
+    ELF = [('.text', 0x1000, 0x8f0, True, False), ('.text.hot', 0x1900, 0x10, True, False),
+           ('.rodata', 0x2000, 0x100, True, False),
+           ('.note.gnu.build-id', 0x2100, 0x24, True, False),
+           ('.eh_frame', 0x2124, 0x40, True, False), ('.data', 0x3000, 0x10, True, False),
+           ('.bss', 0x3010, 0x5000, True, True), ('.comment', 0, 0x30, False, False),
+           ('.tdata', 0x9000, 0x8, True, False)]
+    PE = [('.text', 0x900, 0x1000, 0xa00, 0x400), ('.rdata', 0x164, 0x2000, 0x200, 0xe00),
+          ('.data', 0x5010, 0x3000, 0x200, 0x1000), ('.vtrn', 0x50, 0x9000 - 0x1000, 0x200,
+                                                     0x1200), ('.bss', 0x10, 0xa000, 0, 0)]
+
+    def run_layout(self, elf=None, efi=None, files=True):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        if files:
+            Path(d, 'a.elf').write_bytes(elf if elf is not None else elf_image(self.ELF))
+            Path(d, 'a.efi').write_bytes(efi if efi is not None else pe_image(self.PE, 0x1400))
+        lines = []
+        rc = ri.main(['layout', '--elf', os.path.join(d, 'a.elf')], root=d, out=lines.append)
+        return rc, lines
+
+    def test_each_pe_section_lists_the_elf_sections_it_holds(self):
+        rc, lines = self.run_layout()
+        self.assertEqual(rc, 0, lines)
+        want = [
+            'section                 address       size    file at  file size',
+            '.text                    0x1000      2,304      0x400      2,560',
+            '  .text                  0x1000      2,288',
+            '  .text.hot              0x1900         16',
+            '.rdata                   0x2000        356      0xe00        512',
+            '  .rodata                0x2000        256',
+            '  .note.gnu.build-id     0x2100         36  (no row)',
+            '  .eh_frame              0x2124         64',
+            '.data                    0x3000     20,496     0x1000        512',
+            '  .data                  0x3000         16',
+            '  .bss                   0x3010     20,480',
+            '.vtrn                    0x8000         80     0x1200        512',
+            '.bss                     0xa000         16        0x0          0',
+            '.tdata                   0x9000          8  (in no PE section)',
+            '',
+            'headers: 1,024 bytes before the first section',
+            'padding: 844 bytes (the file less its headers and its sections\' contents)',
+            'ELF bytes no row counts: 36']
+        self.assertTrue(lines == want, '\n'.join(lines))
+
+    def test_a_section_with_no_file_bytes_says_so(self):
+        elf = elf_image([('.bss', 0x9000, 0x10, True, True)])
+        rc, lines = self.run_layout(elf=elf)
+        self.assertEqual(rc, 0)
+        self.assertIn('.bss                     0x9000         16  (in no PE section, no file '
+                      'bytes)', lines)
+
+    def test_files_that_are_not_elf_and_pe_are_refused(self):
+        for elf, efi in ((b'x' * 100, None), (None, b'MZ' + bytes(100)),
+                         (elf_image(self.ELF)[:40], None), (elf_image(self.ELF)[:-10], None),
+                         (b'\x7fELF\x01' + elf_image(self.ELF)[5:], None)):  # 32-bit
+            rc, lines = self.run_layout(elf=elf, efi=efi)
+            self.assertEqual(rc, 2)
+            self.assertIn('is not an ELF64 file or', lines[0])
+
+    def test_missing_files_name_the_build(self):
+        rc, lines = self.run_layout(files=False)
+        self.assertEqual(rc, 2)
+        self.assertIn('does not exist; build it with tools/check.py build -p kvm-x86_64 '
+                      'hello_web', lines[0])
+
+
 @unittest.skipUnless(all(shutil.which(t) for t in ('clang++-20', ri.NM, ri.SIZE, ri.CXXFILT)),
                      'needs clang++-20 and the LLVM 20 tools')
 class Measure(unittest.TestCase):
@@ -298,6 +392,36 @@ class Measure(unittest.TestCase):
         write(self.root, 'minimal.efi', 'x' * 7654)
         write(self.root, 'build/kvm-x86_64/CMakeFiles/4.1/CMakeCXXCompiler.cmake',
               'set(CMAKE_CXX_COMPILER_ID "Clang")\nset(CMAKE_CXX_COMPILER_VERSION "20.1")\n')
+        # The fixture's file is mostly headers and alignment; the bound has tests of its own.
+        bound = patch.object(ri, 'HEADERS_BOUND', 10 ** 7)
+        bound.start()
+        self.addCleanup(bound.stop)
+
+    def last_row(self):
+        numbers = ri.measure(self.obj, self.efi, PARTS, self.minimal)
+        return ri.file_rows(numbers)[-1][2]
+
+    def test_a_last_row_past_its_bound_fails_and_writes_nothing(self):
+        rest = self.last_row()
+        before = Path(self.root, 'README.md').read_text()
+        with patch.object(ri, 'HEADERS_BOUND', rest - 1):
+            for extra in ((), ('--check',)):
+                rc, lines = self.measure(*extra)
+                self.assertEqual(rc, 1)
+                self.assertEqual(lines, [
+                    'readme_image: the headers and alignment row is %s bytes, outside 0 to %s:'
+                    ' a section no row counts? See `tools/readme_image.py layout`; README.md is'
+                    ' unchanged' % (format(rest, ','), format(rest - 1, ','))])
+        self.assertEqual(Path(self.root, 'README.md').read_text(), before)
+        with patch.object(ri, 'HEADERS_BOUND', rest):
+            self.assertEqual(self.measure()[0], 0)
+
+    def test_a_file_smaller_than_its_rows_fails(self):
+        rest = self.last_row()
+        Path(self.efi).write_bytes(pe_image(IMAGE, 1234567 - rest - 1))
+        rc, lines = self.measure()
+        self.assertEqual(rc, 1)
+        self.assertIn('row is -1 bytes', lines[0])
 
     def measure(self, *extra):
         lines = []
@@ -357,12 +481,12 @@ class Measure(unittest.TestCase):
     def test_check_reports_drift_and_writes_nothing(self):
         self.measure('--date', '2030-01-02')
         before = Path(self.root, 'README.md').read_text()
-        Path(self.efi).write_bytes(pe_image(IMAGE, 9999))
+        Path(self.efi).write_bytes(pe_image(IMAGE, 1239999))
         rc, lines = self.measure('--check')
         self.assertEqual(rc, 1)
         self.assertEqual(Path(self.root, 'README.md').read_text(), before)
         self.assertTrue(lines[0].startswith("readme_image: README.md's image numbers drifted"))
-        self.assertIn('**9,999 bytes**', lines[1])
+        self.assertIn('**1,239,999 bytes**', lines[1])
         self.assertFalse(any('| TCP/IP |' in line for line in lines))  # unchanged rows
 
     def test_a_second_run_leaves_the_readme_unchanged(self):

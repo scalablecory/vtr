@@ -92,7 +92,7 @@ elseif(NOT VTR_FREESTANDING)
     foreach(n 0 1 2 3)
       add_test(NAME m1_tls_credentials_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
         -fsyntax-only -DVTR_CASE=${n} ${CMAKE_CURRENT_SOURCE_DIR}/tests/credentials_refused.cpp)
-      set_tests_properties(m1_tls_credentials_refused_${n} PROPERTIES LABELS "m1")
+      set_tests_properties(m1_tls_credentials_refused_${n} PROPERTIES LABELS "m1;build-nothing")
     endforeach()
     set_tests_properties(m1_tls_credentials_refused_1 m1_tls_credentials_refused_2 PROPERTIES
       WILL_FAIL TRUE)
@@ -103,7 +103,7 @@ elseif(NOT VTR_FREESTANDING)
     add_test(NAME m1_tls_credentials_throwaway_asked COMMAND ${CMAKE_COMMAND}
       -DVTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS=ON -P ${CMAKE_CURRENT_SOURCE_DIR}/credentials.cmake)
     set_tests_properties(m1_tls_credentials_required m1_tls_credentials_throwaway_asked
-      PROPERTIES LABELS "m1")
+      PROPERTIES LABELS "m1;build-nothing")
     set_tests_properties(m1_tls_credentials_required PROPERTIES
       PASS_REGULAR_EXPRESSION "CMake Error at [^\n]*credentials[.]cmake")
     set_tests_properties(m1_tls_credentials_throwaway_asked PROPERTIES

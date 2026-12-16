@@ -45,8 +45,26 @@ class ScriptBuildTargets(unittest.TestCase):
         self.assertEqual(result, 0)
         build.assert_called_once_with('linux-asan', [])
 
+    def test_build_nothing_runs_with_no_build(self):
+        result, build = self.run_plan({'refused': (
+            ['/usr/bin/g++-14', '-fsyntax-only', 'x.cpp'], {'LABELS': ['build-nothing']})})
+        self.assertEqual(result, 0)
+        build.assert_not_called()
+
+    def test_build_nothing_plans_no_steps(self):
+        args = argparse.Namespace(preset='linux-asan', test='refused', filter=None, plan=True)
+        info = (['/usr/bin/g++-14', 'x.cpp'], {'LABELS': 'm1;build-nothing'})
+        with patch.object(check, 'ensure_configured', return_value=True), \
+                patch.object(check, 'find_test', return_value=info), \
+                patch.object(check.subprocess, 'run') as run, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(check.cmd_test(args), 0)
+        run.assert_not_called()
+        self.assertEqual(out.getvalue().strip(), 'plan refused: 0 steps (nothing)')
+
     def test_invalid_label_refuses_before_build(self):
-        result, build = self.run_plan({'cli': (['python3', 'test.py'], {'LABELS': ['build-target:']})})
+        result, build = self.run_plan({'cli': (['python3', 'test.py'],
+                                               {'LABELS': ['build-target:']})})
         self.assertEqual(result, 1)
         build.assert_not_called()
 

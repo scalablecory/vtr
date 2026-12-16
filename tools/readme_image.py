@@ -13,16 +13,23 @@
       is matched against a code symbol's qualified name; the first match wins, an empty one
       takes the rest). From the .efi's section table it reads what elf2efi.py appends: the
       function-name table (.vtrn) and the PE relocations (.reloc). The rows add up to the
-      file's size: the last, headers and alignment, takes what the others leave. A name
-      no other regex takes (a function in an anonymous namespace, a static initializer) is
-      placed by its object file's library, read from the link map (hello_web.map beside the
-      ELF, or --map): an object of libvtr_NAME.a counts as `vtr::NAME`. It also gives the
+      file's size: the last, headers and alignment, takes what the others leave, and must
+      lie between 0 and HEADERS_BOUND bytes (else exit 1, writing nothing: a section no row
+      counts is hiding there; `layout` shows which). A name no other regex takes (a
+      function in an anonymous namespace, a static initializer) is placed by its object
+      file's library, read from the link map (hello_web.map beside the ELF, or --map): an
+      object of libvtr_NAME.a counts as `vtr::NAME`. It also gives the
       size of tests/hello-minimal's hello_minimal.efi, the same table with no option, for
       comparison. Rewrites the README's "What is in the image" block between its generated
       markers, dated today (--date to set it). --check writes nothing and exits 1 when the
       numbers drifted (the block's own date is kept for the comparison). --build builds both
       images first (`tools/check.py build -p kvm-x86_64 hello_web,hello_minimal`); without
       it they must exist.
+  readme_image.py layout [--elf ELF] [--efi EFI]
+      How the image's PE sections hold the ELF's loaded sections: each PE section (address,
+      size, file offset and size) with the ELF sections inside it, those no README row
+      counts marked `(no row)`, the ELF sections in no PE section, and the file's headers,
+      padding and uncounted bytes.
 
 A name the demangler leaves mangled is placed by the namespace its mangling starts with.
 """
@@ -54,6 +61,11 @@ CODE_TYPES = frozenset('tTwW')
 UNWIND = ('.eh_frame_hdr', '.eh_frame', '.gcc_except_table')
 SECTIONS = ('.text', '.rodata', '.data', '.bss', '.rela.dyn') + UNWIND
 NAMES = '.vtrn'  # the function-name table elf2efi.py appends (image-builder/trace_names.py)
+# The last row, headers and alignment, takes what the others leave: the PE headers (1 KB),
+# each section's padding to its 512-byte file alignment and the ELF's small dynamic-link
+# sections, 2.6 KB in hello_web.efi (2026-12-15). Past this, a section no row counts is
+# hiding there, and `measure` fails.
+HEADERS_BOUND = 6000
 WIDTH = 88
 
 
@@ -252,9 +264,9 @@ def section_sizes(elf):
             for s in SECTIONS}
 
 
-def pe_sections(path):
-    """{name: virtual size} of the PE image's section table (the bytes each section holds,
-    before its file alignment), or None when path is not a PE image."""
+def pe_table(path):
+    """[(name, virtual size, RVA, file size, file offset)] of the PE image's section table,
+    in its order, or None when path is not a PE image."""
     with open(path, 'rb') as f:
         data = f.read(4096)
     if len(data) < 0x40 or data[:2] != b'MZ':
@@ -266,12 +278,91 @@ def pe_sections(path):
     table = pe + 24 + opt_size
     if table + 40 * count > len(data):
         return None
-    found = {}
+    rows = []
     for i in range(count):
-        raw_name, vsize = struct.unpack_from('<8sI', data, table + 40 * i)
-        name = raw_name.rstrip(b'\0').decode('ascii', 'replace')
+        raw_name, vsize, rva, raw_size, raw_ptr = struct.unpack_from('<8sIIII', data,
+                                                                     table + 40 * i)
+        rows.append((raw_name.rstrip(b'\0').decode('ascii', 'replace'), vsize, rva, raw_size,
+                     raw_ptr))
+    return rows
+
+
+def pe_sections(path):
+    """{name: virtual size} of the PE image's section table (the bytes each section holds,
+    before its file alignment), or None when path is not a PE image."""
+    table = pe_table(path)
+    if table is None:
+        return None
+    found = {}
+    for name, vsize, _, _, _ in table:
         found[name] = found.get(name, 0) + vsize
     return found
+
+
+SHF_ALLOC, SHT_NOBITS = 2, 8
+
+
+def elf_sections(path):
+    """[(name, address, size, file bytes)] of an ELF64 file's loaded (SHF_ALLOC) sections,
+    in address order (file bytes 0 for .bss), or None when path is not an ELF64 file."""
+    with open(path, 'rb') as f:
+        head = f.read(64)
+        if len(head) < 64 or head[:5] != b'\x7fELF\x02':
+            return None
+        shoff = struct.unpack_from('<Q', head, 0x28)[0]
+        entsize, count, strndx = struct.unpack_from('<HHH', head, 0x3a)
+        f.seek(shoff)
+        table = f.read(entsize * count)
+        if entsize < 64 or len(table) < entsize * count or strndx >= count:
+            return None
+        headers = [struct.unpack_from('<IIQQQQ', table, i * entsize) for i in range(count)]
+        f.seek(headers[strndx][4])
+        names = f.read(headers[strndx][5])
+    out = []
+    for name_at, kind, flags, addr, _, size in headers:
+        if flags & SHF_ALLOC:
+            name = names[name_at:names.index(b'\0', name_at)].decode('ascii', 'replace')
+            out.append((name, addr, size, 0 if kind == SHT_NOBITS else size))
+    return sorted(out, key=lambda s: s[1])
+
+
+def counted(name):
+    """Whether a README row counts ELF section `name` (SECTIONS and their subsections)."""
+    return any(name == s or name.startswith(s + '.') for s in SECTIONS)
+
+
+def layout(elf, efi):
+    """The lines of `layout`: each PE section with the ELF sections it holds, marking
+    those no README row counts, then the file's bytes in no section and the totals."""
+    pe, sections = pe_table(efi), elf_sections(elf)
+    if pe is None or sections is None:
+        return None
+    lines = ['%-20s %10s %10s %10s %10s' % ('section', 'address', 'size', 'file at',
+                                            'file size')]
+    placed, uncounted = set(), 0
+    for name, vsize, rva, raw_size, raw_ptr in pe:
+        lines.append('%-20s %#10x %10s %#10x %10s' % (name, rva, format(vsize, ','), raw_ptr,
+                                                      format(raw_size, ',')))
+        for s in sections:
+            if rva <= s[1] < rva + max(vsize, raw_size):
+                placed.add(s[0])
+                mark = ''
+                if not counted(s[0]):
+                    mark = '  (no row)'
+                    uncounted += s[3]
+                lines.append('  %-18s %#10x %10s%s' % (s[0], s[1], format(s[2], ','), mark))
+    outside = [s for s in sections if s[0] not in placed]
+    for s in outside:
+        lines.append('%-20s %#10x %10s  (in no PE section%s)' % (
+            s[0], s[1], format(s[2], ','), ', no file bytes' if not s[3] else ''))
+    size = os.path.getsize(efi)
+    in_sections = sum(min(vsize, raw_size) for _, vsize, _, raw_size, _ in pe)
+    first = min((p[4] for p in pe if p[3]), default=size)
+    lines += ['', 'headers: %s bytes before the first section' % format(first, ','),
+              'padding: %s bytes (the file less its headers and its sections\' contents)'
+              % format(size - first - in_sections, ','),
+              'ELF bytes no row counts: %s' % format(uncounted, ',')]
+    return lines
 
 
 def compiler(build_dir):
@@ -397,6 +488,12 @@ def cmd_measure(a, root=ROOT, out=print):
     if numbers['pe'] is None:
         out('readme_image: %s is not a PE image' % efi)
         return 2
+    rest = file_rows(numbers)[-1][2]
+    if not 0 <= rest <= HEADERS_BOUND:
+        out('readme_image: the headers and alignment row is %s bytes, outside 0 to %s: '
+            'a section no row counts? See `%s layout`; README.md is unchanged'
+            % (format(rest, ','), format(HEADERS_BOUND, ','), TOOL))
+        return 1
     new = render(numbers, parts, date, compiler(build_dir))
     if a.check:
         if old == new:
@@ -430,12 +527,30 @@ def main(argv=None, root=ROOT, out=print):
     m.add_argument('--parts', default=PARTS, help='the map of name regexes to parts')
     m.add_argument('--check', action='store_true', help='report drift and write nothing')
     m.add_argument('--date', help='the date the block names (default: today)')
+    lay = sub.add_parser('layout', help='how the PE sections hold the ELF\'s')
+    lay.add_argument('--elf', help='the image ELF (default: the kvm-x86_64 build tree\'s)')
+    lay.add_argument('--efi', help='the PE image (default: the ELF\'s name with .efi)')
     a = ap.parse_args(argv)
     if a.cmd == 'sources':
         problems = source_problems(root)
         for p in problems:
             out('readme_image: ' + p)
         return 1 if problems else 0
+    if a.cmd == 'layout':
+        elf = a.elf or os.path.join(root, 'build', PRESET, 'vtr', 'hello-web', APP + '.elf')
+        efi = a.efi if a.efi else os.path.splitext(elf)[0] + '.efi'
+        for path in (elf, efi):
+            if not os.path.isfile(path):
+                out('readme_image: %s does not exist; build it with tools/check.py build -p '
+                    '%s %s' % (path, PRESET, APP))
+                return 2
+        lines = layout(elf, efi)
+        if lines is None:
+            out('readme_image: %s is not an ELF64 file or %s not a PE image' % (elf, efi))
+            return 2
+        for line in lines:
+            out(line)
+        return 0
     return cmd_measure(a, root, out)
 
 

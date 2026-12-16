@@ -25,7 +25,9 @@ after it) is the `merge-worker` skill.
   (`tools/decisions.py items NNNN`, `tools/compliance/compliance.py show SPEC PATTERN`).
 - For a new or finished library, driver or composition, follow the `new-library` skill;
   for a board composition, `add-board`; for a network failure, `debug-network`; for a
-  benchmark or soak, `measure`.
+  benchmark or soak, `measure`. Ask for the measurement lock as soon as the benchmark
+  binary builds, not after the gates: the gates' load keeps it refused (the
+  streaming-bodies benchmark never ran, 2026-12-15).
 - The rules for the kind of file you change (code, headers, tests, drivers, protocols,
   compositions, CMake, READMEs, the plan) are in `.claude/rules/`; each loads when you
   read a file it covers. `.claude/README.md` says which rules a check enforces.
@@ -113,7 +115,8 @@ after it) is the `merge-worker` skill.
   helper. When you remove or rename an API, grep the tree for the old name, the agent,
   skill and rule files included.
 - A small old defect in a file you touch (an overlong line, an unclosed file, a stale
-  comment) is fixed in its own commit, not only reported.
+  comment) is fixed in its own commit, not only reported; when it shares a hunk with your
+  change, fix it in that commit and name it in the message.
 - If an item proves much bigger than expected, finish the rest fully, and leave the
   remainder as open gaps rather than half-doing everything.
 - Wherever a claim is less than complete, say so. A gate passing is not evidence of
