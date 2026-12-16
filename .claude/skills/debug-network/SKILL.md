@@ -11,13 +11,13 @@ iteration and loses reproducibility.
 ## 1. Reproduce in the simulator first
 The simulator is deterministic: a seed reproduces a failure exactly, and virtual time
 makes hour-long timers instant.
-- Stack, DHCP, mDNS: `libraries/io/simulation/include/vtr/net/testing/sim_network.hpp` (`sim_network`,
-  `add_host`, `run_until`). Link faults go through `sim::link_config` (`loss`,
-  `duplicate`, `corrupt`, and `jitter` for reordering).
+- Stack, DHCP, mDNS: `libraries/io/simulation/include/vtr/net/testing/sim_network.hpp`
+  (`sim_network`, `add_host`, `run_until`). Link faults go through `sim::link_config`
+  (`loss`, `duplicate`, `corrupt`, and `jitter` for reordering).
 - HTTP: the simulated streams in `libraries/net/http/tests/http_test.cpp`.
 - virtio: `hal/virtio/tests/sim_device.hpp` (a device model with hostile modes).
-- Run one case: `tools/check.py test netstack_test "zero window"`. Failed checks print with
-  their values; the full output is in `build/logs/`.
+- Run one case: `tools/check.py test netstack_test "zero window"`. Failed checks print
+  with their values; the full output is in `build/logs/`.
 - Sanitizers: `tools/check.py test -p linux-asan <test>`.
 If the bug only appears on TAP or QEMU, write the simulator test that shows it once you
 understand it, so it stays fixed.
@@ -70,15 +70,10 @@ It prints one line per step and keeps artifacts in `build/lab/<time>/`:
   only when the source port is 5353 (legacy unicast queriers use other ports).
 - QEMU option ROM: `romfile=` on the virtio-net device saves about 3 s of boot
   (`tools/test-runner/qemu_run.py` sets it).
-- A freestanding link error (`undefined symbol: memchr`) means the platform runtime lacks
-  a function the library needs: add it to `platforms/uefi-common/src/runtime.cpp`.
-  `freestanding_link_probe` catches these per library.
-
 - Lab, soak and QEMU runs are long: start them in the background and act on the
-  completion notice. Don't poll with `sleep`; don't read whole captures or serial logs
-  (grep them, or Read a range). `tools/wait.py --file target.log --until '^ready'` blocks
-  on a target started elsewhere; `tools/soak/summary.py` reduces a soak's counter dumps to
-  gauges and trouble counters.
+  completion notice; grep captures and serial logs, or Read a range.
+  `tools/wait.py --file target.log --until '^ready'` blocks on a target started
+  elsewhere; `tools/soak/summary.py` reduces a soak's counter dumps.
 
 ## 4. When it is fixed
 Add the regression test at the lowest level that shows it (simulator before lab), run

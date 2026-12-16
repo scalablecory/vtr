@@ -26,23 +26,22 @@ boundaries are intended rather than missing.
 already has (a second file system, NIC driver or board, the IPv6 side of an IPv4 path),
 list what the first already has (cache, converters, value types, fixture, model), extract
 what both need into a shared component or `testing/` header in its own commit, then write
-the second against it. Copies diverge (fat's and exfat's sector caches already differ in
-a bounds check). If extracting is out of scope, say so in the report and put a "mirrored
-in `<path>`: change both" comment on each copied block.
+the second against it: copies diverge. If extracting is out of scope, say so in the report
+and put a "mirrored in `<path>`: change both" comment on each copied block.
 
 ## 1. Layout and registration
 - A portable library goes in `libraries/<area>/<name>/`, the area (decisions 0024, 0031,
   0033, 0045, 0051, 0109) being `core`, `io`, `net`, `platform`, `time`, `media`,
-  `security`, `storage` or `formats`. Anything that names an OS, device, hypervisor or firmware API goes in `hal/`
-  (decision 0025), and so does code needing any non-standard header (`<dlfcn.h>`,
-  `<unistd.h>`: portable code may include only `STD_HEADERS` in
-  `tools/check-deps/check_deps.py`): `hal/<backend>/<name>/` (`hal/linux/uring`) or `hal/<name>/`
-  (`hal/virtio`), kind `hosted`, `driver` or `machine`; check-deps enforces both. Each has
-  `CMakeLists.txt`, `README.md`, `include/vtr/<name>/`, `src/` (if compiled), `tests/`,
-  `fuzz/`, `benchmarks/`. A private header shared by `src/` files goes in
-  `include/vtr/<name>/detail/` (check-deps refuses a quoted include of one in `src/`);
-  run `ci.sh deps` after the first commit, not at the end. Smoke-run each fuzz target
-  for 10 s before a long run: a harness bug otherwise costs the whole run. At depth three the CMakeLists includes
+  `security`, `storage` or `formats`. Anything that names an OS, device, hypervisor or
+  firmware API goes in `hal/` (decision 0025), and so does code needing any non-standard
+  header (`<dlfcn.h>`, `<unistd.h>`: portable code may include only `STD_HEADERS` in
+  `tools/check-deps/check_deps.py`): `hal/<backend>/<name>/` (`hal/linux/uring`) or
+  `hal/<name>/` (`hal/virtio`), kind `hosted`, `driver` or `machine`; check-deps enforces
+  both. Each has `CMakeLists.txt`, `README.md`, `include/vtr/<name>/`, `src/` (if
+  compiled), `tests/`, `fuzz/`, `benchmarks/`. A private header shared by `src/` files
+  goes in `include/vtr/<name>/detail/` (check-deps refuses a quoted include of one in
+  `src/`); run `ci.sh deps` after the first commit, not at the end. Smoke-run each fuzz
+  target for 10 s before a long run. At depth three the CMakeLists includes
   `${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake` and the CHANGELOG links start
   `../../../` (one level less in `hal/<name>/`).
 - `CMakeLists.txt` follows `libraries/net/http/CMakeLists.txt`:
@@ -61,8 +60,7 @@ in `<path>`: change both" comment on each copied block.
   (`docs_check` fails without it); the area README's table row waits for the README it
   links.
 - Before naming the component, a public type or a header, run `tools/check.py list
-  NAME` and pick another if it is taken (`pool_stats`, `lease`, `secret` and
-  `address.hpp` each mean two things today).
+  NAME` and pick another if it is taken.
 - A dependency rule from CLAUDE.md (like `http` not needing the executor) goes in
   `tools/check-deps/rules.json`.
 - Create the files with Write, not `touch`.
@@ -109,23 +107,25 @@ tools/ci.sh deps
 tools/ci.sh standalone                            # builds the library on its own
 tools/check-release/check_release.py build/linux-gcc --only <name>   # what ci.sh release checks
 ```
-Run `check_release.py --only <name>` as soon as the README is written, not at the gate:
-it names what the release step will refuse, and every library needs a `vtr_benchmark`
-and a `vtr_example` (link-local lost two gate cycles finding that out).
-A composition that selects the library gets a footprint gate (`.claude/rules/compositions.md`).
-The standalone build (`ci.sh standalone`) has no build type, so it compiles at -O0: a
-footprint probe that measures code at a call site must hold there or set its own `-Og`.
-Run `tools/ci.sh standalone` once early, with the first tests, not first at the gate: an
--O0-only failure (a function linked only when not inlined) shows nowhere else
-(2026-12-15). Run the composition's `footprint.py diff --symbols` at the first build too.
-A kernel or state machine is built and linted after its first state is written: lint's
-function-size limit caught a 241-line `run()` only after its tests passed, and the split
-cost a rebuild and retest (2026-12-16).
-Every image, the freestanding link probe included, links the in-tree runtime
-(`libraries/core/unwind` and `cxxabi`) with exceptions and RTTI on; the probe throws and
-catches through it on each no-OS preset (decision 0096 item 7). A fuzz target catches only the kinds its entry
-documents (anything else, `std::terminate` or a panic is a crash), and once the library
-throws, its README records executions per second before and after (item 8).
+Run early, with the first tests, not first at the gate:
+- `check_release.py --only <name>` as soon as the README is written: it names what the
+  release step will refuse (every library needs a `vtr_benchmark` and a `vtr_example`);
+- `tools/ci.sh standalone`: it has no build type, so it compiles at -O0, where a failure
+  (a function linked only when not inlined) shows nowhere else, and a footprint probe
+  that measures code at a call site must hold or set its own `-Og`;
+- the composition's `footprint.py diff --symbols`, at the first build;
+- build and lint a kernel or state machine after its first state is written, before the
+  function-size limit forces a split of tested code.
+
+A composition that selects the library gets a footprint gate
+(`.claude/rules/compositions.md`). Every image, the freestanding link probe included,
+links the in-tree runtime (`libraries/core/unwind` and `cxxabi`) with exceptions and RTTI
+on; the probe throws and catches through it on each no-OS preset (decision 0096 item 7).
+A probe link error (`undefined symbol: memchr`) means the platform runtime lacks a
+function: add it to `platforms/uefi-common/src/runtime.cpp`. A fuzz target catches only
+the kinds its entry documents (anything else, `std::terminate` or a panic is a crash),
+and once the library throws, its README records executions per second before and after
+(item 8).
 
 ## 5. Docs (same commit)
 - `CHANGELOG.md` with an entry for the `project()` version; a new library starts at

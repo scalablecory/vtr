@@ -13,8 +13,8 @@ config field for one has no default).
 
 A host's output sink (a log drain, a console) never blocks the executor: its writes are
 non-blocking, dropping and counting when the reader stalls, and a host writing to a pipe
-ignores SIGPIPE. On a single-core host the drain's core runs everything, so a blocked
-`write(2)` stops the server (review LOG-1 and LOG-2). The dropped lines are reported on
+ignores SIGPIPE: on a single-core host the drain's core runs everything, so a blocked
+`write(2)` stops the server. The dropped lines are reported on
 the same sink, before the next line that goes out ("log: N lines dropped: ..."), and a
 sink that cannot be made non-blocking says so once at start-up rather than silently
 blocking (`log-linux`'s `fd_out::never_blocking`).
@@ -26,8 +26,7 @@ blocking (`log-linux`'s `fd_out::never_blocking`).
   composition bug reproduces before it reaches TAP or QEMU.
 - The twin lives in `examples/<app>/sim/`, as the web app's does.
 - A twin case checks what a client can see change (a fresh mDNS announcement on the
-  link, an answer at the new address), not only the state the test reads from the host:
-  two hello-web link-local mutants survived checks of the host's own fields.
+  link, an answer at the new address), not only the state the test reads from the host.
 
 ## Where builds are defined
 
@@ -51,12 +50,10 @@ blocking (`log-linux`'s `fd_out::never_blocking`).
 
 A composition that selects a library gets a footprint gate
 (`tools/footprint/footprint.py check --forbid/--require`, as in
-`examples/web-app/cmake/uefi.cmake`), so the compositions that don't select it stay free of
-it. Checked: the gates are ctest tests, and `check_release.py` checks that a README's
+`examples/web-app/cmake/uefi.cmake`), so the compositions that don't select it stay free
+of it. Checked: the gates are ctest tests, and `check_release.py` checks that a README's
 `Footprint gate:` names a registered one.
 
-A change that renames, replaces or stops linking a function grep the CMake files for it
+A change that renames, replaces or stops linking a function greps the CMake files for it
 first (`grep -rn NAME --include=CMakeLists.txt --include='*.cmake'`): a `--require`
-naming it fails only on the image presets, which a library's gate does not build
-(2026-12-16: the RTC change drew lines through `marked_log_sink`, and
-`hello_web_footprint_event_log` failed on kvm-x86_64 until another worker reported it).
+naming it fails only on the image presets, which a library's gate does not build.

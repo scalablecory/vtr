@@ -80,8 +80,8 @@ composition class over the simulator, with the driver against its register model
 - `tools/check.py test -p <image preset> <test>[,<test>...]` for the image's QEMU,
   footprint and network tests (`tools/check.py list <board>` names them), and
   `tools/check.py test m1_sim_<board>` on linux-gcc for the twin.
-- `tools/check.py gate <board> --presets <image preset>,linux-gcc`: give the presets, since
-  the default guesses the preset from the directory name and does not recognise every
-  board.
+- `tools/check.py gate <board> --presets <image preset>,linux-gcc`: give the presets,
+  since the default guesses the preset from the directory name and does not recognise
+  every board.
 - Tick the item in its phase file, with the test names; a path QEMU cannot exercise (a
   device it does not model) is an unticked sub-item naming the model-only evidence.

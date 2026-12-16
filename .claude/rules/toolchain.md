@@ -14,14 +14,9 @@ paths:
 
 # Toolchains, images and QEMU
 
-The host-compiler warning (llvm-mos on PATH; use the `-20` and `g++-14` names) is in
-`CLAUDE.md`, because a wrong `clang` breaks any session. `design/toolchains.md` has a
-section per non-x86 target: read the one you build or boot.
-
-## Host compilers
-
-- GCC TSan binaries run under `setarch -R` (high ASLR entropy); clang-20 TSan runs as is.
-- Pin compilers by absolute path in CMake presets (`.claude/rules/cmake.md`).
+The host compilers are in `CLAUDE.md` ("Toolchain"). `design/toolchains.md` has a section
+per non-x86 target: read the one you build or boot. GCC TSan binaries run under `setarch
+-R` (high ASLR entropy); clang-20 TSan runs as is.
 
 ## x86-64 UEFI images
 
@@ -39,13 +34,19 @@ sit at address 0, over the image's first function, and `llvm-symbolizer` names t
 function from another file (the image's name table classes and `symbolize.py` read them).
 It is part of every image's build id.
 
+A change that reads or rewrites an image (its name table, a step in
+`tools/image-builder/`) runs that step on an already-built image first, before the design
+is built out: what an image holds (debug ranges, ccache objects naming another worktree's
+files) shows only there. A change under `tools/image-builder/` rebuilds every image's
+table, so it runs `hello_web_qemu` on kvm-x86_64 and qemu-aarch64 before the report.
+
 ## QEMU
 
 Every QEMU run uses the build in `~/.local/opt/qemu-11.1.4` (decision 0049, built by
 `tools/qemu/build-qemu.sh`), never the distribution's 8.2 on PATH (the owner,
-2026-12-13). In code, take the binary from `qemu_run.qemu_binary('qemu-system-<arch>')`.
-`VTR_QEMU_PREFIX` names another build. `tools/tests/test_qemu_binary.py` refuses a bare
-`qemu-system-*` command. By hand, type the full path.
+2026-12-13). In code, take the binary from `qemu_run.qemu_binary('qemu-system-<arch>')`
+(`VTR_QEMU_PREFIX` names another build; `tools/tests/test_qemu_binary.py` refuses a bare
+`qemu-system-*` command). By hand, type the full path.
 
 Boot by hand (`tools/check.py test -p kvm-x86_64 ...` and `qemu_run.py` do this for tests):
 

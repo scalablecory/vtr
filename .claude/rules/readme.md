@@ -48,8 +48,7 @@ them. What some of them hold:
 - Known hazards (`plan/rules.md`, "What implemented means" item 5): "None known" with the
   reason when there are none.
 - Verification: a summary of at most fifteen lines. Measured results and per-test
-  evidence go in `tests/README.md`, mutation specs in `tests/mutations.json` (phase
-  13h's D20 moves the existing long sections).
+  evidence go in `tests/README.md`, mutation specs in `tests/mutations.json`.
 - Benchmarks: the first numbers, with the machine and its load.
 
 ## What a README says

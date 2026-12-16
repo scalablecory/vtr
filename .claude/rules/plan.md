@@ -29,13 +29,12 @@ its marker and hanging indent.
 - Tick its checkbox in the phase file in the same commit as the work. A gap left is an
   unticked sub-item under it, never `partial:` or `untested` text under a tick. When
   ticking, reword the item's first clause from the defect to what landed (docs-check
-  refuses a ticked line that still says "untested"; three deps runs failed so).
+  refuses a ticked line that still says "untested").
 - A decision not to do a planned item (it cannot be done as written, or should not be)
   is the owner's: leave the item open with an unticked sub-item saying why and what would
   let it be done, and report it; never tick or close it.
 - An open item states the defect and its evidence; a fix it names is a suggestion, and
-  the worker checks it first ("rename `count`" would not have stopped GCC 14.2's crash:
-  any local named like a namespace-scope function does it).
+  the worker checks it first.
 - Run `tools/plan.py write` in the commit that ticks or adds items: it regenerates
   `PLAN.md`'s "What's left" section (a line per open phase, so two branches conflict
   there only when both tick in one phase), and `ci.sh deps` fails when it is stale. A
@@ -48,8 +47,7 @@ its marker and hanging indent.
   finished phase's file to `plan/done/`.
 - Keep it consistent with `README.md` and the directory READMEs.
 - An open item about a ratcheted backlog cites the command that counts it
-  (`tools/lint/backlog.py CHECK`), not a number: a hand-written count goes stale within
-  a day.
+  (`tools/lint/backlog.py CHECK`), not a number, which goes stale.
 - Index tables kept by hand are one short line per entry, sorted, so that two workers'
   additions merge cleanly.
 - Moving items between phases: moved sub-items go under a one-line bullet "From phase N,

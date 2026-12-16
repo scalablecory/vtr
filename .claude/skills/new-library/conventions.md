@@ -2,8 +2,7 @@
 
 One way to do each recurring job. New components follow this table; an existing one is
 converted when it is next opened for other work, not for its own sake. The tree holds
-other variants (the 2026-12-13 workability review, AW-25, counted them); don't copy a
-variant from a neighbour because it is nearby.
+other variants; don't copy one from a neighbour because it is nearby.
 
 | Job | Convention |
 |---|---|
