@@ -38,8 +38,7 @@ Standards: RFC 3927 (May 2005).
 
 Untrusted input: none (the stack parses the ARP packets; the engine reads only its
 verdict, and the rewrite reads frames the stack built).
-Footprint gate: none (no composition selects it alone; `hello_minimal` is unchanged by
-it, decision 0112).
+Footprint gate: `linklocal_footprint`
 Compliance matrices (`research/protocols/compliance/`): `rfc3927.md`.
 
 ## Files
@@ -68,9 +67,9 @@ One task per agent, one frame, no buffers. A host with `max_conflicts` conflicts
 row probes one candidate per `rate_limit_interval` (60 s) from then on.
 
 ## Known hazards
-- The stack has one probe series. A DHCP client probing an acknowledged address while
-  the agent probes would reset each other's verdict, so the web hosts stop the agent
-  when the DHCP client starts probing.
+- The stack has one probe series. A DHCP client's probe of an acknowledged address that
+  starts while the agent probes restarts the agent's series, and the reverse (decision
+  0112 item 7); neither loses a conflict, but the later series decides.
 - The rewrite is not applied to frames the device segments (TCP only), which are never
   ARP.
 
@@ -86,8 +85,11 @@ rate limit, loss, stop and restart, `valid()`), the rewrite on crafted frames, a
 agent over the simulator's executor with a scripted host. `linklocal_stack_test`: the
 agent on native stacks in the simulator (distinct addresses, an address in use passed
 over, a lost address replaced, a lease kept on stop, ARP replies seen broadcast by a
-third NIC). Mutations: `tests/mutations.json`. The hosts' fallback runs in the hello-web
-twin.
+third NIC, another host's probe for the candidate). `linklocal_example_runs`: a claim
+past a taken address. Mutations: `tests/mutations.json`. The hosts' fallback runs in the
+hello-web twin (`examples/hello-web/sim/twin_link_local.cpp`).
 
 ## Benchmarks
-None: nothing here is on a hot path (a few events per minute at most).
+`linklocal_bench`: a whole claim through the engine, and the ARP rewrite on a frame that
+is not ARP (every frame a host with the option sends). Not yet measured on a quiet
+machine; the engine runs a few times a minute at most, the rewrite once per frame.

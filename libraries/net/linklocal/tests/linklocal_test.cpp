@@ -299,7 +299,8 @@ TEST_CASE("linklocal: stop reports a bound address and a restart probes the same
   CHECK(a.what == action::kind::probe);
   CHECK(a.address == held);
   CHECK(!e.stop()); // probing, not bound
-  CHECK(e.step(now + time::seconds(10), false).what == action::kind::none); // stopped
+  // Stopped, it sends nothing however late it is stepped.
+  CHECK(e.step(now + time::seconds(10), false).what == action::kind::none);
   // Stopped after one probe, a restart sends a whole series again.
   CHECK_EQ(claim(e, now).size(), 3u);
   CHECK(e.current() == state::bound);

@@ -7,3 +7,6 @@ vtr_test(NAME linklocal_test SOURCES tests/linklocal_test.cpp DEPS linklocal exe
          TIMEOUT 60)
 vtr_test(NAME linklocal_stack_test SOURCES tests/linklocal_stack.cpp
          DEPS linklocal netstack executor simulation TIMEOUT 60)
+vtr_example(NAME linklocal_example SOURCES examples/linklocal_example.cpp DEPS linklocal RUN
+            FOOTPRINT linklocal)
+vtr_benchmark(NAME linklocal_bench SOURCES benchmarks/linklocal_bench.cpp DEPS linklocal)

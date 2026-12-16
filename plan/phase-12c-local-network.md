@@ -24,6 +24,7 @@ work, and it is part of M5.
           never sent to the router (`rfc3927.md` row 21; today it goes by the routing
           table), at no cost to an image without the option.
     - [ ] The adversarial review of `linklocal` and the host parts.
+    - [ ] `linklocal_bench`'s first numbers on a quiet machine, in the README.
   - [x] IGMPv3 on the host side (RFC 3376), mirroring the MLDv2 code.
     - [ ] A check against Linux's IGMP querier (a bridge with `multicast_querier` set)
           in the namespace lab: the reports and answers seen by a real querier.
