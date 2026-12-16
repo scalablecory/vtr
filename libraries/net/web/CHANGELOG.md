@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The default error page prints the record's awaited frames after its machine frames
+  (decision 0107 items 1 to 3): each coroutine the exception left, numbered on from the
+  machine frames, named by the page's symbols without its clone suffix and marked
+  `(awaited)`. `handler_task`'s promise derives from `vtr::async_frame`.
+- A `symbol_source` may describe its image (`image(out)`): the default error page then
+  prints an `image:` line before the trace (decision 0107 item 10), which
+  `tools/symbolize/symbolize.py` reads.
 - An integer capture or query parameter converts through `charconv::to_integer`, the
   fetcher's Host port and the status page's integers are written with
   `charconv::format_integer`: `web` depends on `charconv`. A character type is no longer

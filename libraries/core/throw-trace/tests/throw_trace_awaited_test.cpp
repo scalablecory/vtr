@@ -1,0 +1,163 @@
+// throw-trace's awaited part: the coroutines an exception left, walked from the innermost
+// one's async frame (vtr/coro/async_frame.hpp) when it first crossed a coroutine boundary.
+#include <coroutine>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <stdexcept>
+#include <vtr/coro/async_frame.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/testing/testing.hpp>
+#include <vtr/throw_trace/trace.hpp>
+
+namespace trace = vtr::throw_trace;
+
+namespace {
+
+// Writes the function naming the awaiting coroutine's frame (what the walk reads there)
+// to `out`, without suspending it.
+struct own_frame {
+  std::uintptr_t* out;
+  bool await_ready() noexcept { return false; }
+  bool await_suspend(std::coroutine_handle<> self) noexcept {
+    *out = vtr::frame_function(self.address());
+    return false;
+  }
+  void await_resume() noexcept {}
+};
+
+// What a test's coroutines saw: each one's frame function, and the record its catch found.
+struct seen {
+  std::uintptr_t level[4]{};
+  trace::record found{};
+  bool caught = false;
+};
+
+vtr::task<void> level3(seen* s) {
+  co_await own_frame{&s->level[3]};
+  throw std::runtime_error("three awaits deep");
+}
+vtr::task<void> level2(seen* s) {
+  co_await own_frame{&s->level[2]};
+  co_await level3(s);
+}
+vtr::task<void> level1(seen* s) {
+  co_await own_frame{&s->level[1]};
+  co_await level2(s);
+}
+vtr::task<void> catches_three_deep(seen* s) {
+  co_await own_frame{&s->level[0]};
+  try {
+    co_await level1(s);
+  } catch (const std::runtime_error& e) {
+    if (const auto r = trace::find(e))
+      s->found = *r;
+    s->caught = true;
+  }
+}
+
+vtr::task<void> passes(std::uintptr_t* out) { co_await own_frame{out}; }
+vtr::task<void> fails_in_child(seen* s) {
+  co_await own_frame{&s->level[1]};
+  throw std::runtime_error("in a when_all child");
+}
+vtr::task<void> catches_from_when_all(seen* s) {
+  co_await own_frame{&s->level[0]};
+  std::uintptr_t sibling = 0;
+  try {
+    co_await vtr::when_all(passes(&sibling), fails_in_child(s));
+  } catch (const std::runtime_error& e) {
+    if (const auto r = trace::find(e))
+      s->found = *r;
+    s->caught = true;
+  }
+}
+
+vtr::task<void> catches_where_thrown(seen* s) {
+  try {
+    throw std::runtime_error("caught in its coroutine");
+  } catch (const std::runtime_error& e) {
+    if (const auto r = trace::find(e))
+      s->found = *r;
+    s->caught = true;
+  }
+  co_return;
+}
+
+// A chain of `depth` coroutines over a leaf that throws.
+vtr::task<void> recurse(int depth) {
+  if (depth == 0)
+    throw std::runtime_error("at the bottom");
+  co_await recurse(depth - 1);
+}
+vtr::task<void> catches_deep(seen* s, int depth) {
+  try {
+    co_await recurse(depth);
+  } catch (const std::runtime_error& e) {
+    if (const auto r = trace::find(e))
+      s->found = *r;
+    s->caught = true;
+  }
+}
+
+} // namespace
+
+TEST_CASE("throw-trace: a throw three awaits deep records each awaiting coroutine, the "
+          "innermost first") {
+  seen s;
+  vtr::start_detached(catches_three_deep(&s));
+  REQUIRE(s.caught);
+  // level3, level2, level1, the catching task and the detached starter that runs it.
+  CHECK_EQ(s.found.awaited, 5u);
+  CHECK(!s.found.awaited_truncated);
+  CHECK_EQ(s.found.awaiters[0], s.level[3]);
+  CHECK_EQ(s.found.awaiters[1], s.level[2]);
+  CHECK_EQ(s.found.awaiters[2], s.level[1]);
+  CHECK_EQ(s.found.awaiters[3], s.level[0]);
+  CHECK(s.level[3] != s.level[2] && s.level[2] != s.level[1]);
+  // The machine part is kept too.
+  CHECK(s.found.count > 0);
+}
+
+TEST_CASE("throw-trace: a throw out of a when_all child records the child, then the "
+          "coroutine awaiting the when_all") {
+  seen s;
+  vtr::start_detached(catches_from_when_all(&s));
+  REQUIRE(s.caught);
+  // The failing child, when_all's runner of it, the catching task and the starter.
+  CHECK_EQ(s.found.awaited, 4u);
+  CHECK_EQ(s.found.awaiters[0], s.level[1]);
+  CHECK_EQ(s.found.awaiters[2], s.level[0]);
+}
+
+TEST_CASE("throw-trace: an exception caught in the coroutine that threw it has no awaited "
+          "frames") {
+  seen s;
+  vtr::start_detached(catches_where_thrown(&s));
+  REQUIRE(s.caught);
+  CHECK(s.found.count > 0);
+  CHECK_EQ(s.found.awaited, 0u);
+}
+
+TEST_CASE("throw-trace: a chain longer than max_frames keeps the innermost coroutines and "
+          "says it went on") {
+  seen s;
+  vtr::start_detached(catches_deep(&s, static_cast<int>(trace::max_frames) + 4));
+  REQUIRE(s.caught);
+  CHECK_EQ(s.found.awaited, trace::max_frames);
+  CHECK(s.found.awaited_truncated);
+  // Every kept frame but the last is recurse's (the same function at each depth).
+  CHECK_EQ(s.found.awaiters[0], s.found.awaiters[trace::max_frames - 1]);
+}
+
+TEST_CASE("throw-trace: a chain of exactly max_frames coroutines is kept whole") {
+  seen s;
+  // recurse(depth) is depth + 1 coroutines; with the catching task and the starter,
+  // depth + 3 in all.
+  vtr::start_detached(catches_deep(&s, static_cast<int>(trace::max_frames) - 3));
+  REQUIRE(s.caught);
+  CHECK_EQ(s.found.awaited, trace::max_frames);
+  CHECK(!s.found.awaited_truncated);
+}

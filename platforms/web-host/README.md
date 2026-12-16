@@ -26,7 +26,10 @@ UEFI and simulated hosts have none and send no Date.
 Each host also names `web::error_page`, the error page an application opts into by
 passing it among its state (decision 0105): on the Linux and simulated hosts over
 `web_host::hosted_symbols`, which names a trace's frames with dladdr; in the image over
-`web::no_symbols`, so the trace is addresses. An application passing the page is built
+`web_host::image_symbols` (decision 0107 item 10), which names frames and types from the
+image's embedded name table (`TRACE_NAMES`: passing the page is what puts the table in
+the image, 48 KB in hello_web) and prints the page's `image:` line (build id and load
+address) for `tools/symbolize/symbolize.py`. An application passing the page is built
 with `vtr_app(... TRACES)`: every build of it links throw-trace's capture, and the Linux
 program is linked with exported symbols, which only such an application asks for (they
 made a hello-web build with HTTPS 940 KB larger in text); a twin that shows names sets ENABLE_EXPORTS

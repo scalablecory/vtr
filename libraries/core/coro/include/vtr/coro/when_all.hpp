@@ -28,7 +28,10 @@ struct when_all_state {
 };
 
 struct when_all_child {
-  struct promise_type : frame_allocation {
+  // Its header's continuation is the awaiting parent (set when the child starts), so a
+  // chain walked from inside a child goes on through the parent; its failure holds the
+  // child's exception only inside unhandled_exception (the first one goes to the state).
+  struct promise_type : async_frame, frame_allocation {
     when_all_state* state = nullptr;
     when_all_child get_return_object() noexcept {
       return {std::coroutine_handle<promise_type>::from_promise(*this)};
@@ -47,10 +50,13 @@ struct when_all_child {
     };
     final_awaiter final_suspend() noexcept { return {}; }
     void return_void() noexcept {}
-    // Keeps the first child's exception; a later one is released at the handler's end.
+    // Keeps the first child's exception in the state; a later one is released here. Taken
+    // through the header's own slot, as every boundary is (async_frame.hpp).
     void unhandled_exception() noexcept {
+      vtr_coro_keep_exception(&failure);
       if (!state->failure)
-        keep_current_exception(state->failure);
+        state->failure = std::exchange(failure, nullptr);
+      failure = nullptr;
     }
   };
   std::coroutine_handle<promise_type> h;
@@ -84,11 +90,23 @@ struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {
     VTR_ASSERT(state.remaining == 0);
   }
   bool await_ready() noexcept { return N == 0; }
+  // The parent's promise starts with an async frame, as a task's awaiter requires.
+  template <class P>
+  bool await_suspend(std::coroutine_handle<P> parent) noexcept {
+    static_assert(is_async_frame_promise<P>,
+                  "vtr::when_all is awaited from a coroutine whose promise derives first "
+                  "from vtr::async_frame (vtr/coro/async_frame.hpp)");
+    return await_suspend(std::coroutine_handle<>{parent});
+  }
+  // From an awaiter that wraps this one and passes the parent on type-erased: not
+  // checked, as task's awaiter.
   bool await_suspend(std::coroutine_handle<> parent) noexcept {
     started = true;
     state.parent = parent;
-    for (auto& c : children)
+    for (auto& c : children) {
       c.h.promise().state = &state;
+      c.h.promise().continuation = parent;
+    }
     for (auto& c : children)
       c.h.resume();
     // All finished synchronously: continue without suspending. Otherwise the last child

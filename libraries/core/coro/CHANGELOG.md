@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The async frame header (decision 0107 items 1 to 3, `vtr/coro/async_frame.hpp`):
+  every promise (`task`'s, `when_all`'s children, the detached starter) derives first
+  from `vtr::async_frame`, which holds the continuation and the stored exception;
+  `task` and `when_all` refuse at compile time to be awaited from a coroutine whose
+  promise does not. Every `unhandled_exception` calls the `extern "C"`
+  `vtr_coro_keep_exception`, coro's first source file (`src/async_frame.cpp`), which
+  throw-trace's capture wraps. A `when_all` child's frame and a detached starter's grow
+  by two words.
 - Clang elides an awaited task's frame again (decision 0096 item 5): `task` and
   `when_all`'s awaiter are `[[clang::coro_await_elidable]]` (`VTR_CORO_AWAIT_ELIDABLE`)
   and `when_all`'s children `coro_await_elidable_argument`, so a call awaited at once

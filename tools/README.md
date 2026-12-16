@@ -122,7 +122,18 @@ Components:
 - `lint/`: the source checks (`source_lint.py`, above), their C++ declaration scanner
   (`cxx.py`) and their ratchet (`ratchet.json`); `rewrap.py`, which rewraps comments,
   docstrings and Markdown to the line limit.
-- `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image.
+- `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image; `trace_names.py`,
+  the embedded name table (`TRACE_NAMES`, decision 0107 item 10) that `elf2efi.py`
+  appends to an image referring to `__trace_names` (`--max-bytes N` is an image's size
+  gate); tests `tools/tests/test_trace_names.py`, mutations
+  `tools/tests/trace_names_mutations.json`, 18, 17 killed and one expected survivor.
+- `symbolize/`: `symbolize.py ELF [LOG...] [--expect REGEX] [-- COMMAND...]` names a
+  panic's, a serial log's or an error page's frames (`#N 0x...`) with function, file and
+  line from the image's ELF (llvm-symbolizer-20), placed by the log's `image: build ID at
+  0xSTART` line and refused when the build id is another's; `vtr_qemu_test(...
+  SYMBOLIZED regex...)` runs a QEMU test through it. Tests
+  `tools/tests/test_symbolize.py`, mutations `tools/tests/symbolize_mutations.json`, 9,
+  all killed.
 - `netns/`: unprivileged network namespace helpers (`netns.py`), the dnsmasq
   `nosetgroups` shim, `run_in_netns.py` and the lab.
 - `screenshots/`: the README's screenshots of hello-web (`screenshots.py`, its usage says

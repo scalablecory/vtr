@@ -21,6 +21,11 @@ else()
   set(VTR_MCU_IMAGES OFF CACHE INTERNAL "")
 endif()
 
+# Every image carries a build id (decision 0107 item 10): the linker writes the GNU note
+# (--build-id), each linker script keeps it in read-only data between __build_id_start
+# and __build_id_end, and tools/symbolize/symbolize.py matches a log to its ELF by it.
+# Each image kind below links with -Wl,--build-id=sha1.
+
 # Every image gets the post-link unwind check (decision 0096 item 1): each function has
 # an unwind entry, but for the stubs tools/footprint/unwind_exempt.json lists and the
 # toolchain's libgcc helpers on the microcontroller profiles. Test <n>_unwind_tables,
@@ -61,12 +66,14 @@ function(vtr_uefi_image)
   cmake_parse_arguments(A "NOT_BUILT" "NAME" "SOURCES;DEPS" ${ARGN})
   _vtr_image_deps(deps ${A_DEPS})
   add_executable(${A_NAME} ${A_SOURCES})
-  set_target_properties(${A_NAME} PROPERTIES SUFFIX ".elf")
+  # elf2efi.py and trace_names.py run after the link: a change to either relinks too.
+  set_target_properties(${A_NAME} PROPERTIES SUFFIX ".elf" LINK_DEPENDS
+    "${VTR_ROOT}/tools/image-builder/uefi.ld;${VTR_ROOT}/tools/image-builder/elf2efi.py;${VTR_ROOT}/tools/image-builder/trace_names.py")
   target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_warnings vtr_profile)
   target_link_options(${A_NAME} PRIVATE
     -Wl,-T,${VTR_ROOT}/tools/image-builder/uefi.ld -Wl,--no-dynamic-linker
     -Wl,-z,notext -Wl,--gc-sections -Wl,-Map,$<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.map
-    -Wl,--pack-dyn-relocs=none)
+    -Wl,--pack-dyn-relocs=none -Wl,--build-id=sha1)
   target_compile_options(${A_NAME} PRIVATE -ffunction-sections -fdata-sections)
   add_custom_command(TARGET ${A_NAME} POST_BUILD
     COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/image-builder/elf2efi.py
@@ -96,7 +103,7 @@ function(vtr_mcu_image)
   set_target_properties(${A_NAME} PROPERTIES SUFFIX ".elf")
   target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_warnings vtr_profile)
   target_link_options(${A_NAME} PRIVATE -T ${A_LINKER_SCRIPT} -Wl,--gc-sections
-    -Wl,-Map,$<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.map)
+    -Wl,-Map,$<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.map -Wl,--build-id=sha1)
   set_target_properties(${A_NAME} PROPERTIES LINK_DEPENDS ${A_LINKER_SCRIPT})
   _vtr_unwind_check(${A_NAME})
 endfunction()
@@ -113,7 +120,7 @@ function(vtr_kernel_image)
   target_link_options(${A_NAME} PRIVATE
     -Wl,-T,${VTR_KERNEL_LINKER_SCRIPT} -Wl,--no-dynamic-linker
     -Wl,-z,notext -Wl,--gc-sections -Wl,-Map,$<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.map
-    -Wl,--pack-dyn-relocs=none)
+    -Wl,--pack-dyn-relocs=none -Wl,--build-id=sha1)
   target_compile_options(${A_NAME} PRIVATE -ffunction-sections -fdata-sections)
   add_custom_command(TARGET ${A_NAME} POST_BUILD
     COMMAND /usr/bin/llvm-objcopy-20 -O binary $<TARGET_FILE:${A_NAME}>
@@ -151,9 +158,12 @@ function(vtr_image)
   endif()
 endfunction()
 
-# vtr_qemu_test(NAME t IMAGE target [EXPECT regex...] [ARGS runner args...])
+# vtr_qemu_test(NAME t IMAGE target [EXPECT regex...] [SYMBOLIZED regex...]
+#               [ARGS runner args...])
+# SYMBOLIZED: the run's output goes through tools/symbolize/symbolize.py with the image's
+# ELF, and each regex must match the named output (a panic's frames named by function).
 function(vtr_qemu_test)
-  cmake_parse_arguments(A "" "NAME;IMAGE;TIMEOUT" "EXPECT;ARGS" ${ARGN})
+  cmake_parse_arguments(A "" "NAME;IMAGE;TIMEOUT" "EXPECT;ARGS;SYMBOLIZED" ${ARGN})
   set(expect_args "")
   foreach(e IN LISTS A_EXPECT)
     list(APPEND expect_args --expect "${e}")
@@ -180,8 +190,17 @@ function(vtr_qemu_test)
   if(VTR_MCU_IMAGES)
     set(image $<TARGET_FILE:${A_IMAGE}>)
   endif()
+  set(symbolize "")
+  if(A_SYMBOLIZED)
+    set(symbolize ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/symbolize/symbolize.py
+      $<TARGET_FILE:${A_IMAGE}>)
+    foreach(e IN LISTS A_SYMBOLIZED)
+      list(APPEND symbolize --expect "${e}")
+    endforeach()
+    list(APPEND symbolize --)
+  endif()
   add_test(NAME ${A_NAME}
-    COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/test-runner/qemu_run.py
+    COMMAND ${symbolize} ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/test-runner/qemu_run.py
             --arch ${VTR_UEFI_ARCH} --timeout ${guest_timeout}
             --image ${image} ${expect_args} ${A_ARGS})
   set(labels qemu)

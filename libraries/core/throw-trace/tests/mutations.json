@@ -97,5 +97,118 @@
   "test": "throw_trace_test",
   "filter": "every throw is counted",
   "why": "throws are not counted and all write one slot"
- }
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "  if (load16(4) != version || t.block_ == 0 || total > bytes.size() || total < header_bytes)",
+  "to": "  if (t.block_ == 0 || total > bytes.size() || total < header_bytes)",
+  "test": "throw_trace_names_test",
+  "filter": "not a table are refused",
+  "why": "a table of another version is read as this one"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "  if (load16(4) != version || t.block_ == 0 || total > bytes.size() || total < header_bytes)",
+  "to": "  if (load16(4) != version || t.block_ == 0 || total < header_bytes)",
+  "test": "throw_trace_names_test",
+  "filter": "not a table are refused",
+  "why": "a table longer than the bytes given is read past their end"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "  if (names_at > total)\n    return std::nullopt;",
+  "to": "  if (false)\n    return std::nullopt;",
+  "test": "throw_trace_names_test",
+  "filter": "not a table are refused",
+  "why": "rows that run past the table are read"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "  t.bytes_ = bytes.first(total);",
+  "to": "  t.bytes_ = bytes;",
+  "test": "throw_trace_names_test",
+  "filter": "past the table are not part of it",
+  "why": "the bytes after a table are taken as part of it"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "  return open({at, std::max<std::size_t>(load32(header, 8), header_bytes)});",
+  "to": "  return open({at, header_bytes});",
+  "test": "throw_trace_names_test",
+  "filter": "open_at takes the table's size",
+  "why": "open_at reads only the header: an image's table is never opened"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "  if (restart >= end - names_at_)\n    return {};",
+  "to": "  if (false)\n    return {};",
+  "test": "throw_trace_names_test",
+  "filter": "restart point past the table",
+  "why": "a restart offset past the table is followed; survives on a 64-bit host: the loop's own end check then refuses it, and the guard matters only where size_t is 32 bits and names_at_ + restart wraps",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "      shared = std::min(static_cast<std::size_t>(bytes_[at++]), length);",
+  "to": "      shared = 0;\n      ++at;",
+  "test": "throw_trace_names_test",
+  "filter": "found by any offset inside it",
+  "why": "the prefix a name shares with the one before is dropped"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "        std::min({static_cast<std::size_t>(bytes_[at++]), end - at, max_name - shared});",
+  "to": "        std::min({static_cast<std::size_t>(bytes_[at++]), max_name - shared});",
+  "test": "throw_trace_names_test",
+  "filter": "a damaged name is cut",
+  "why": "a name's length is trusted past the table's end"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "  const std::size_t size = std::min(length, out.size());",
+  "to": "  const std::size_t size = length;",
+  "test": "throw_trace_names_test",
+  "filter": "cut to a smaller buffer",
+  "why": "a name is written past a small buffer"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "  if (offset - start >= word(row + 4))\n    return {};",
+  "to": "  if (false)\n    return {};",
+  "test": "throw_trace_names_test",
+  "filter": "outside every function has no name",
+  "why": "an offset past a function's end is named by it"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "  if (low == 0)\n    return {};",
+  "to": "  if (false)\n    return {};",
+  "test": "throw_trace_names_test",
+  "filter": "outside every function has no name",
+  "why": "an offset before the first function reads the row before the table's first"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "  out_into = offset - start;",
+  "to": "  out_into = offset;",
+  "test": "throw_trace_names_test",
+  "filter": "found by any offset inside it",
+  "why": "the offset into the function is the offset into the image"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "    if (at == offset)\n      return name(word(rows + std::size_t{mid} * type_row + 4), out);",
+  "to": "    if (at <= offset && offset < at + 16)\n      return name(word(rows + std::size_t{mid} * type_row + 4), out);",
+  "test": "throw_trace_names_test",
+  "filter": "a type is found by its name string's offset, exactly",
+  "why": "a type is found by an offset inside its name string, not at its start"
+ },
+ {"file": "libraries/core/throw-trace/src/awaited.cpp", "from": "  if (object != nullptr)\n    vtr::throw_trace::detail::attach_awaited(", "to": "  if (object != nullptr && false)\n    vtr::throw_trace::detail::attach_awaited(", "test": "throw_trace_awaited_test", "filter": "three awaits deep", "why": "a coroutine boundary attaches no awaited frames"},
+ {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "      if (s.held.awaited != 0)\n        return;", "to": "      if (s.held.awaited != 0 && false)\n        return;", "test": "throw_trace_awaited_test", "filter": "three awaits deep", "why": "each outer boundary the rethrow crosses replaces the chain with a shorter one"},
+ {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "      s.held.awaited_truncated = more;", "to": "      s.held.awaited_truncated = false;", "test": "throw_trace_awaited_test", "filter": "longer than max_frames", "why": "a chain cut at max_frames does not say so"},
+ {"file": "libraries/core/coro/include/vtr/coro/async_frame.hpp", "from": "    if (count == limit) {", "to": "    if (count + 1 == limit) {", "test": "throw_trace_awaited_test", "filter": "exactly max_frames", "why": "a chain of exactly the limit loses its last frame"},
+ {"file": "libraries/core/coro/include/vtr/coro/async_frame.hpp", "from": "    if (next == nullptr || next == end)", "to": "    if (next == nullptr || (next == end && false))", "test": "throw_trace_awaited_test", "filter": "three awaits deep", "why": "the walk goes on into the no-op coroutine"},
+ {"file": "libraries/core/coro/include/vtr/coro/when_all.hpp", "from": "      c.h.promise().continuation = parent;", "to": "      c.h.promise().continuation = std::noop_coroutine();", "test": "throw_trace_awaited_test", "filter": "when_all child", "why": "a chain from a when_all child stops at its runner"},
+ {"file": "libraries/core/coro/include/vtr/coro/when_all.hpp", "from": "      vtr_coro_keep_exception(&failure);", "to": "      failure = std::current_exception();", "test": "throw_trace_awaited_test", "filter": "when_all child", "expect": "survives", "why": "a when_all child's boundary goes around the capture's wrap; survives: the child's body only awaits the task it runs, whose own boundary always attaches the chain first, so the child's is never the first an exception crosses"},
+ {"file": "libraries/core/coro/include/vtr/coro/task.hpp", "from": "  void unhandled_exception() noexcept { vtr_coro_keep_exception(&failure); }", "to": "  void unhandled_exception() noexcept { failure = std::current_exception(); }", "test": "throw_trace_awaited_test", "filter": "three awaits deep", "why": "a task's boundary goes around the capture's wrap"}
 ]

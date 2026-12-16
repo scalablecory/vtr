@@ -835,7 +835,10 @@ line), each part's absence still proven by a footprint gate.
       Until then the READMEs do not show the error pages (the owner, 2026-12-15: "isn't
       really impressive yet without the demangling and async stack traces"); the images
       stay in `examples/hello-web/docs/` and go back into both READMEs, beside the `fail`
-      and `fail_plain` walk-through, with the retake.
+      and `fail_plain` walk-through, with the retake. Retaken once (c) landed: the
+      event log is current, and the pages in `docs/` name their frames and show the image
+      line, but have no awaited frames until (b)'s hello-web sub-item, so they stay out of
+      the READMEs and are retaken with it.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
@@ -847,7 +850,20 @@ line), each part's absence still proven by a footprint gate.
     marking from a handler two awaits deep, elided under Clang; a table without the
     page still links none of it (`web_footprint_unused`). With the full tier on
     (13j's T3) the page also shows each `co_await`'s line on Linux.
-  - [ ] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
+    - [x] The page's awaited frames: after the machine frames, numbered on from them,
+      each named by `Symbols` without its clone suffix and marked `(awaited)`, from the
+      record's awaited part (13j's T1, below); `web_error_test`'s "a handler two awaits
+      above the throw" checks the order, the marking, the numbering and the suffix on
+      linux-gcc and linux-clang, and its coroutine-handler case that a handler's own
+      boundary gives the chain.
+    - [ ] hello-web shows it: its `/fail` is a plain handler, whose exception the server
+      catches inside its own coroutine, so its record has no awaited part (only the full
+      tier, 13j's T3, would give one). Shown once `/fail` is a coroutine handler, which
+      adds a line to the 80-line `hello.cpp` the owner accepted (the owner's call); then
+      `hello_web_twin`, `hello_web_linux` (GCC and Clang) and `hello_web_qemu` check
+      `fail`'s coroutine and its awaiters, and the error pages go back into the READMEs.
+    - [ ] Causes under "caused by" (13j's T6).
+  - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
     a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
     log's or a panic's addresses from the image's ELF (function and line); hello_web,
     which shows names itself, links the embedded front-coded function table
@@ -855,6 +871,27 @@ line), each part's absence still proven by a footprint gate.
     page names `fail()` on kvm-x86_64 and qemu-aarch64, the symbolizer names a
     `coro_exceptions_qemu` panic's frames in its test, and an image without
     `TRACE_NAMES` carries no table (a footprint gate).
+    - Landed: `--build-id=sha1` on every image kind, the note kept by each linker script
+      (`__build_id_start`); `tools/image-builder/trace_names.py` writes the table
+      (demangled short names: `<...>` for template arguments, `()` or `(...)`; type
+      names too) and `elf2efi.py` appends it at `__image_end` only to an image that
+      names `__trace_names` (uefi.ld's `PROVIDE`); throw-trace's `name_table` reads it;
+      `web_host::image_symbols` is the UEFI host's `web::error_page` symbols, with the
+      page's `image: build ID at 0xSTART` line; the VM platforms' panic prints the same
+      line and its frames (`_Unwind_Backtrace`); `tools/symbolize/symbolize.py` names
+      them from the ELF, and `vtr_qemu_test(... SYMBOLIZED ...)` runs
+      `coro_exceptions_detached_qemu` through it. Gates: `hello_web_trace_names_size`
+      (64 KiB; 48,571 bytes on kvm-x86_64), `hello_web_footprint_trace_names`,
+      `hello_minimal_footprint_no_trace` (no `__trace_names`, no `image_symbols`).
+    - [ ] The panic's image line and trace cost every VM image 1,410 bytes of text
+      (`hello_minimal` kvm-x86_64: `_Unwind_Backtrace` 677, `vtr_image_line` 576, the
+      walk and handler 147, `_Unwind_GetIP` 8); no option turns them off.
+    - [ ] Only UEFI images get a table: an aarch64-kernel image that names
+      `__trace_names` would get none (its `.img` is `objcopy -O binary`, with no append
+      step), and the microcontroller images print no image line or panic trace.
+    - [ ] The root README's size block (`tools/readme_image.py`) counts the table in
+      the file's size but does not name it: the sentence lists code, read-only data and
+      data only, so about 50 KB of the 1,175,552 bytes goes unexplained.
   - [ ] the streaming kind keeps the bare 500 (no `failure_response`); HTTP/2's
     per-stream boundary calls it (`http2_awaited_test`).
   - From its "strict pay-for-use" sub-item:

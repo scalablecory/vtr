@@ -51,7 +51,8 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
 - Error handlers (decision 0105): a state object that is a `web::error_handler` answers a
   handler's failure in place of the bare 500; the default, `basic_error_page`, is the
   standard 500 page (HTML or text by Accept, escaped) with the exception and the stack
-  trace of its throw (throw-trace). Opt-in: without one nothing of it is linked; a program
+  trace of its throw (throw-trace), then the coroutines that awaited the one it left,
+  innermost first, each marked `(awaited)` (decision 0107 items 1 to 3). Opt-in: without one nothing of it is linked; a program
   that passes one links throw-trace's capture (`vtr_app(... TRACES)`), or fails to link.
 - Fetching from another web server by name, for a coroutine handler: resolve, connect,
   one request on a fresh `http` client, the status, Date field and body in the arena, and
@@ -156,7 +157,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `src/respond.cpp`: status reasons, the response writers, `Allow`, the standard methods.
 - `include/vtr/web/errors.hpp`: `error_handler`, `symbol_source`, `no_symbols`,
   `basic_error_page`.
-- `src/error_page.cpp`: the default error page (HTML or text, escaping, the trace).
+- `src/error_page.cpp`: the default error page (HTML or text, escaping, the `image:` line
+  when the symbols describe their image, the trace and its awaited frames).
 
 ## Ownership, cancellation, allocation
 
@@ -335,7 +337,9 @@ is no conversion boundary in this component.
   code, domain, escaped what() and named trace as HTML, plain text by Accept, a
   std::exception with the trace of its throw, one never thrown (no trace), a non-std
   throw, a line cut at its room, a trace cut at the record's size, a coroutine handler's
-  failure, an application's own handler, a router without one (10 cases).
+  failure (with the awaited frames its own boundary gives), a handler two awaits above
+  the throw (its coroutines after the machine frames, innermost first, marked awaited),
+  the image line, an application's own handler, a router without one (12 cases).
 - `web_refused_0` to `web_refused_15`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic.
 - `web_version_refused_0` to `web_version_refused_2`: one table serves every HTTP version

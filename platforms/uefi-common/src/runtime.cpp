@@ -37,6 +37,20 @@ frame_counters default_frames() noexcept {
 }
 } // namespace vtr::platform
 
+// The linker script's (tools/image-builder/uefi.ld, the kernel's kernel.ld): the image's
+// first byte and its build-id note. The unwinder's walk (libraries/core/unwind), for the
+// panic's trace.
+// NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the ABI's names
+extern "C" {
+extern const char __image_start[];
+extern const char __build_id_start[];
+extern const char __build_id_end[];
+struct _Unwind_Context;
+int _Unwind_Backtrace(int (*step)(_Unwind_Context*, void*), void* argument);
+std::uintptr_t _Unwind_GetIP(_Unwind_Context* frame);
+}
+// NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)
+
 extern "C" {
 
 // Measured on x86-64 by runtime_bench (platforms/x86_64-uefi README "Benchmarks"): rep
@@ -162,9 +176,77 @@ int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
 // record layer's emplace links it (web_app_uefi_tls); an image that never calls it drops it.
 [[noreturn]] void abort() { vtr_panic_handler("abort", "", 0); }
 
+// The image's identity (decision 0107 item 10): "build <the GNU build id in hex> at 0x<the
+// image's start>", into `out` (cut to `size`, not terminated); the length written. The
+// panic prints it, and web_host::image_symbols the error page's "image:" line, so
+// tools/symbolize/symbolize.py checks the log against an ELF and places its addresses.
+// Written digit by digit, not through vtr::platform::format: that would link a second
+// printf instance (over a buffer) into every image, about 2.8 KB.
+std::size_t vtr_image_line(char* out, std::size_t size) noexcept {
+  constexpr char digits[] = "0123456789abcdef";
+  std::size_t at = 0;
+  const auto put = [&](char c) {
+    if (at < size)
+      out[at++] = c;
+  };
+  for (const char c : {'b', 'u', 'i', 'l', 'd', ' '})
+    put(c);
+  // The GNU note (both ends 4-aligned): namesz, descsz, type, the name padded to 4, the id.
+  const auto* note = reinterpret_cast<const std::uint32_t*>(__build_id_start);
+  const std::size_t note_bytes = static_cast<std::size_t>(__build_id_end - __build_id_start);
+  std::size_t id_bytes = 0;
+  if (note_bytes >= 4 * sizeof(std::uint32_t)) {
+    const std::size_t from = 12 + ((note[0] + 3) & ~std::uint32_t{3});
+    const std::size_t bytes = note[1] < 32 ? note[1] : 32;
+    const auto* raw = reinterpret_cast<const unsigned char*>(__build_id_start);
+    for (; id_bytes < bytes && from + id_bytes < note_bytes; ++id_bytes) {
+      put(digits[raw[from + id_bytes] >> 4]);
+      put(digits[raw[from + id_bytes] & 15]);
+    }
+  }
+  if (id_bytes == 0)
+    put('-');
+  for (const char c : {' ', 'a', 't', ' ', '0', 'x'})
+    put(c);
+  const auto start = reinterpret_cast<std::uintptr_t>(__image_start);
+  for (int shift = 60; shift >= 0; shift -= 4)
+    put(digits[(start >> shift) & 15]);
+  return at;
+}
+
+namespace {
+// The panic's trace: each frame's return address, the panic handler's caller first.
+constexpr int urc_no_reason = 0;
+constexpr int urc_end_of_stack = 5;
+constexpr unsigned panic_frames = 24;
+struct panic_walk {
+  unsigned frame = 0;
+};
+int panic_step(_Unwind_Context* frame, void* argument) {
+  auto& walk = *static_cast<panic_walk*>(argument);
+  const std::uintptr_t pc = _Unwind_GetIP(frame);
+  if (pc == 0 || walk.frame == panic_frames)
+    return urc_end_of_stack;
+  vtr::platform::print("  #%u 0x%lx\n", walk.frame++, static_cast<unsigned long>(pc));
+  return urc_no_reason;
+}
+// Set once a panic has begun: a fault while walking the stack panics again, which then
+// stops without a trace.
+bool panicking = false;
+} // namespace
+
 [[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept {
   vtr::platform::disable_interrupts();
   vtr::platform::print("\nvtr panic: %s (%s:%u)\n", message, file, line);
+  if (!panicking) {
+    panicking = true;
+    char image[96];
+    const std::size_t length = vtr_image_line(image, sizeof image - 1);
+    image[length] = '\0';
+    vtr::platform::print("image: %s\ntrace (the panic first):\n", image);
+    panic_walk walk;
+    (void)_Unwind_Backtrace(panic_step, &walk);
+  }
   vtr::platform::finish(1);
 }
 }

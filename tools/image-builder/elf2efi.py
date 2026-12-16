@@ -4,10 +4,18 @@
 Each PT_LOAD segment becomes one PE section at the same RVA (the linker script places the
 first segment at 0x1000 so RVA 0 is free for the PE headers). R_X86_64_RELATIVE and
 R_AARCH64_RELATIVE relocations become IMAGE_REL_BASED_DIR64 base relocations; any other
-dynamic relocation is an error.
+dynamic relocation is an error. An image that refers to `__trace_names` gets its
+embedded name table (trace_names.py) as one more read-only section at `__image_end`.
 """
+import importlib.util
+import os
 import struct
 import sys
+
+_SPEC = importlib.util.spec_from_file_location(
+    'trace_names', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'trace_names.py'))
+trace_names = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(trace_names)
 
 IMAGE_BASE = 0x10000000
 SECTION_ALIGN = 0x1000
@@ -55,14 +63,15 @@ def main(src, dst, subsystem=10):
 
     relocs = []
     for i in range(e_shnum):
-        (sh_name, sh_type, _, sh_addr, sh_offset, sh_size, _, _, _, sh_entsize) = struct.unpack_from(
-            '<IIQQQQIIQQ', elf, e_shoff + i * e_shentsize)
+        (sh_name, sh_type, _, sh_addr, sh_offset, sh_size, _, _, _,
+         sh_entsize) = struct.unpack_from('<IIQQQQIIQQ', elf, e_shoff + i * e_shentsize)
         if sh_type != SHT_RELA:
             continue
         for off in range(sh_offset, sh_offset + sh_size, 24):
             r_offset, r_info, r_addend = struct.unpack_from('<QQq', elf, off)
             if (r_info & 0xffffffff) != relative:
-                sys.exit('elf2efi: unsupported relocation type %d at %#x' % (r_info & 0xffffffff, r_offset))
+                sys.exit('elf2efi: unsupported relocation type %d at %#x'
+                         % (r_info & 0xffffffff, r_offset))
             struct.pack_into('<Q', image, r_offset, IMAGE_BASE + r_addend)
             relocs.append(r_offset)
 
@@ -92,6 +101,16 @@ def main(src, dst, subsystem=10):
             name = b'.rdata'
         raw = bytes(image[v:v + len(data)])
         sections.append((name, v, memsz, raw, ch))
+    # The embedded name table (trace_names.py), for an image that refers to
+    # __trace_names: a read-only section of its own at __image_end, past every segment.
+    _, _, _, names_rva = trace_names.symbols(elf)
+    if names_rva is not None:
+        names = trace_names.table(elf)
+        if names_rva != image_end:
+            sys.exit('elf2efi: __trace_names is at %#x, not at the image end %#x '
+                     '(check the linker script)' % (names_rva, image_end))
+        sections.append((b'.vtrn', names_rva, len(names), names, 0x40000040))
+        image_end = align(names_rva + len(names), SECTION_ALIGN)
     reloc_rva = image_end
     if reloc:
         sections.append((b'.reloc', reloc_rva, len(reloc), bytes(reloc), 0x42000040))

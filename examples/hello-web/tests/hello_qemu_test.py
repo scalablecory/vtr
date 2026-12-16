@@ -6,22 +6,22 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
 
 1. boot: the serial console's ready line, its time since power-on recorded (the boot
    time); GET / is the greeting, GET /items/1 an item, GET /items/9 404; GET /fail and
-   /fail/plain are 500 (with --error-page the page, the trace of the throw as addresses;
-   else bare),
+   /fail/plain are 500 (with --error-page the page, the trace of the throw named from the
+   image's embedded table; else bare),
    and the image serves the next request on that connection and on a new one;
 2. GET /now: 503 with Retry-After until the image's NTP clock is set from chronyd, then
    200 with the time within 2 s of the host's, and a Date field; GET /ntp shows the source
    and at most one step (the clock started at the firmware's RTC);
 3. chronyd and dnsmasq stopped: GET /now is still the time (the clock's holdover).
 
-With --https (hello_web_qemu: hello.cpp passes web::https{} without credentials and
-web::h2{}), step 1 first checks the certificate the image made (self_signed_check.py): the
-one whose fingerprint the console printed last, naming the leased address; GETs /,
-/items/1 and /items/9 through curl pinning the printed key, over HTTP/1.1 and over HTTP/2;
-/cert; and POSTs an item as JSON over each (201, read back over HTTP), a bad one (400,
-its problem) and a text body (415). Then it GETs the same over HTTPS on 443 (TLS 1.3, verified against that
-certificate alone), the same answers from the same table, and step 2 /now over HTTPS too;
-with --display the event log has a handshake line for each ALPN.
+With --https (hello_web_qemu: hello.cpp passes web::https{} without credentials and web::h2{}), step
+1 first checks the certificate the image made (self_signed_check.py): the one whose fingerprint the
+console printed last, naming the leased address; GETs /, /items/1 and /items/9 through curl pinning
+the printed key, over HTTP/1.1 and over HTTP/2; /cert; and POSTs an item as JSON over each (201,
+read back over HTTP), a bad one (400, its problem) and a text body (415). Then it GETs the same over
+HTTPS on 443 (TLS 1.3, verified against that certificate alone), the same answers from the same
+table, and step 2 /now over HTTPS too; with --display the event log has a handshake line for each
+ALPN.
 
 With --mdns NAME (hello.cpp passes web::mdns), step 1 waits for the mDNS ready line
 instead ("ready: NAME.local serving HTTP at ..."), and finds the address by resolving
@@ -221,22 +221,31 @@ def check_time(addr, tls, source):
 
 
 # What hello_web's error page holds for each failing route: /fail raises a vtr::failure,
-# /fail/plain throws the application's own exception; both have the trace of their throw.
+# /fail/plain throws the application's own exception; both have the trace of their throw,
+# its frames and the type named from the image's embedded table (decision 0107 item 10),
+# and the image line tools/symbolize/symbolize.py reads.
 PAGE_PARTS = {
     '/fail': ('<title>500 Internal Server Error</title>', 'exception: vtr::state_conflict\n',
               'what: closed\n', 'trace (the throw first):\n  #0 0x'),
-    # The image names a type by its mangled name (no_symbols: no demangler), so `4oops`.
-    '/fail/plain': ('<title>500 Internal Server Error</title>',
+    '/fail/plain': ('<title>500 Internal Server Error</title>', 'exception: oops\n',
                     'what: &lt;oops&gt; &amp; &quot;why&quot;\n',
                     'trace (the throw first):\n  #0 0x'),
+}
+# Each page's image line, and the frame that names the route's function: a raise is
+# vtr::raise's own frame first, then fail()'s; the plain throw's first frame is
+# fail_plain()'s.
+PAGE_IMAGE = re.compile(r'^image: build [0-9a-f]{40} at 0x[0-9a-f]{16}$', re.M)
+PAGE_NAMED = {
+    '/fail': re.compile(r'^  #1 0x[0-9a-f]+ fail\(\)\+0x[0-9a-f]+$', re.M),
+    '/fail/plain': re.compile(r'^  #0 0x[0-9a-f]+ fail_plain\(\)\+0x[0-9a-f]+$', re.M),
 }
 
 
 def check_fail(addr, error_page):
     """For /fail and /fail/plain: GET it then GET /items/0 on one connection, then GET / on
     a new one: why it is wrong, or None. With `error_page` (hello.cpp passes
-    web::error_page) each is the page (PAGE_PARTS), its trace as addresses (an image has no
-    symbol table); without it a bare 500."""
+    web::error_page) each is the page (PAGE_PARTS), its image line and the route's
+    function named in its trace (PAGE_IMAGE, PAGE_NAMED); without it a bare 500."""
     for path, parts in PAGE_PARTS.items():
         c = http.client.HTTPConnection(addr, 80, timeout=20)
         try:
@@ -256,6 +265,10 @@ def check_fail(addr, error_page):
             for part in parts:
                 if part not in body:
                     return 'GET %s: the page lacks %r:\n%s' % (path, part, body)
+            for want in (PAGE_IMAGE, PAGE_NAMED[path]):
+                if not want.search(body):
+                    return 'GET %s: the page lacks a line matching %r:\n%s' % (
+                        path, want.pattern, body)
         elif body:
             return 'GET %s: a body %r without the error page' % (path, body[:200])
         if after != (200, '{"id":0,"name":"boot"}'):

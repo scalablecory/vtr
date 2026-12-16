@@ -286,6 +286,24 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             check shows `coro`'s await and frame code identical to before for a program
             without the capture; the mutations killed (`coro`'s and throw-trace's
             `tests/mutations.json`).
+            - [x] The header (`vtr/coro/async_frame.hpp`) as the first base of `task`'s,
+                  `when_all`'s children's, the detached starter's, `web::handler_task`'s
+                  and http2's stream run's promises; `task` and `when_all` refuse at
+                  compile time an awaiter whose promise is not one
+                  (`web::awaited_response` cannot: web_host's request log wraps it and
+                  passes the handle type-erased) (`sync_test`'s and `executor_test`'s promises await
+                  no task, so stay as they are); `vtr_coro_keep_exception` in coro's
+                  first source file; throw-trace's `src/awaited.cpp` wraps it and writes
+                  the record's awaited part (`awaited`, `awaiters`,
+                  `awaited_truncated`). `throw_trace_awaited_test` on linux-gcc and
+                  linux-clang: three awaits deep, a `when_all` child, a throw caught
+                  where thrown, sixteen kept whole and a longer chain cut.
+            - [ ] A `task_scope` case in `throw_trace_awaited_test` (exec's).
+            - [ ] `coro_exceptions_qemu` prints the chain on the five no-OS presets: the
+                  panic for an exception that leaves a detached task prints no record.
+            - [ ] The footprint check that a program without the capture has `coro`'s
+                  await and frame code as before (measured by hand with `footprint.py
+                  diff`, not gated).
       - [ ] T2. Records live as long as their exception (0107 item 6): in an image one
             record per exception slot per core, indexed by the slot `cxxabi` names for a
             thrown object (a dependent exception names its primary's); on Linux a bounded
@@ -385,6 +403,15 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             microcontroller images rely on the build id and the offline symbolizer unless
             one opts in. Done also requires a panic on kvm-x86_64 and qemu-aarch64 that
             names its frames, and each VM image's table size in its README.
+            - [x] The build id in every image, the offline symbolizer
+                  (`tools/symbolize/symbolize.py`, tested on
+                  `coro_exceptions_detached_qemu`'s panic), the table and its reader,
+                  embedded in an image whose error page names `__trace_names`
+                  (hello_web), its size gated: 12g's (c).
+            - [ ] By default in every VM image (today only an image whose application
+                  passes `web::error_page` has one), so a panic names its frames with no
+                  tool (it prints addresses and the image line); the aarch64-kernel
+                  image's `.img` has no append step for it.
       - [ ] T10. Debugger commands (0107 item 9): `vtr-bt` for gdb and lldb, printing
             the async chain from the current frame (T3) or from a coroutine handle,
             reading only the header layout of T1. Done when a scripted gdb session

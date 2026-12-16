@@ -207,9 +207,17 @@ if(VTR_FREESTANDING)
         DEPS ${VTR_PLATFORM} unwind cxxabi coro executor)
       target_compile_definitions(coro_exceptions_${name} PRIVATE
         VTR_CORO_EXCEPTIONS_FATAL=${number})
+      # On the VM images the panic prints the image line and its frames, which the
+      # offline symbolizer names from the ELF (decision 0107 item 10).
+      set(panic_names "")
+      if(NOT VTR_MCU_IMAGES AND name STREQUAL "detached")
+        set(panic_names SYMBOLIZED "#0 0x[0-9a-f]+ +vtr_panic_handler at "
+          "0x[0-9a-f]+ +.*spawns_failing\\(vtr::exec::executor&\\).* at tests/freestanding/coro_exceptions.cpp:"
+          "fatal_case\\(int\\)")
+      endif()
       vtr_qemu_test(NAME coro_exceptions_${name}_qemu IMAGE coro_exceptions_${name} TIMEOUT 60
         ARGS --expect-status 35 EXPECT "coro chain ok" "coro scope ok" "coro held ok"
-             "coro fatal: " "vtr panic: ${message}")
+             "coro fatal: " "vtr panic: ${message}" ${panic_names})
       set_property(TEST coro_exceptions_${name}_qemu APPEND PROPERTY LABELS
         "build-target:coro_exceptions_${name}")
     endforeach()

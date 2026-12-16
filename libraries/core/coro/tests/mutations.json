@@ -1,7 +1,8 @@
 [
+ {"file": "libraries/core/coro/include/vtr/coro/when_all.hpp", "from": "        state->failure = std::exchange(failure, nullptr);", "to": "        (void)0;", "test": "coro_exception_test", "filter": "when_all waits for every child", "why": "a child's exception never reaches the state, so when_all rethrows nothing"},
  {
   "file": "libraries/core/coro/include/vtr/coro/task.hpp",
-  "from": "void unhandled_exception() noexcept { keep_current_exception(failure); }",
+  "from": "void unhandled_exception() noexcept { vtr_coro_keep_exception(&failure); }",
   "to": "void unhandled_exception() noexcept {}",
   "test": "coro_exception_test",
   "why": "a task's promise keeps what its body lets escape"

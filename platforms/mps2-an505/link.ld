@@ -13,6 +13,8 @@ SECTIONS
   .vectors : ALIGN(1024) { KEEP(*(.vectors)) } > CODE
   .text : { *(.text .text.*) } > CODE
   .rodata : ALIGN(4) { *(.rodata .rodata.*) } > CODE
+  /* The build id (decision 0107 item 10), as in tools/image-builder/uefi.ld. */
+  .note.gnu.build-id : ALIGN(4) { __build_id_start = .; KEEP(*(.note.gnu.build-id)) __build_id_end = .; } > CODE
   /* The EHABI unwind tables (decision 0096): the index, sorted by the linker, and the
      entries too long to sit in it. */
   .ARM.extab : { __extab_start = .; *(.ARM.extab .ARM.extab.*) __extab_end = .; } > CODE
