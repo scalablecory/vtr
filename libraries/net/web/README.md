@@ -18,8 +18,9 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   lambdas.
 - Patterns of literals, typed captures (`{id}`, typed by the handler's parameter) and a
   trailing catch-all (`{path...}`); literals take precedence over captures.
-- Predicates: `header`, `content_type`, `accepts` (negotiated per RFC 9110 12.5.1),
-  `host`, `query_is`; their fields read once, none read when no route has one.
+- Predicates: `header`, `content_type`, `accepts` (negotiated per RFC 9110 12.5.1, its
+  answers and its 406 with `Vary: Accept`, 12.5.5), `host`, `query_is`; their fields read
+  once, none read when no route has one.
 - Bindings: state objects by type, `web::arena`, the request and the response, the
   connection's stop (`io::cancel_token`), captures, `web::query` with a default and
   `web::required_query`.
@@ -69,8 +70,8 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   (`time_status`: ntp's system and per-source snapshots, the pool's replacements) for a
   status page (decision 0108 items 10 to 12, amendment A2). It is a `date_source`. Its text
   forms: the time to the millisecond (`format_time`) and a status page like chrony's
-  `tracking` and `sources` (`time_status_page`, a handler). Until the json library lands
-  the page is text; then a handler returns `time_status` as a described type.
+  `tracking` and `sources` (`time_status_page`, a handler), each server as
+  `format_server` writes it; the JSON forms are `web-json`'s `vtr/web/time_json.hpp`.
 - Error handlers (decision 0105): a state object that is a `web::error_handler` answers a
   handler's failure in place of the bare 500; the default, `basic_error_page`, is the
   standard 500 page (HTML or text by Accept, escaped) with the exception and the stack
@@ -87,8 +88,8 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
 API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`),
 `vtr/web/router.hpp` (`router`, `router_stats`, `route_name`, `binds_state`, `date_source`),
 `vtr/web/wall_clock.hpp` (`wall_clock`, `wall_time`, `time_status`, `time_source`,
-`replaced_time_source`), `vtr/web/time_page.hpp` (`format_time`, `format_status`,
-`time_status_page`),
+`replaced_time_source`), `vtr/web/time_page.hpp` (`format_time`, `format_server`,
+`format_status`, `time_status_page`),
 `vtr/web/fetch.hpp` (`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`),
 `vtr/web/bind.hpp`
 (`arena`, `query`, `required_query`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
@@ -150,8 +151,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   `date_source`; the request's path from the target, the refusals, `OPTIONS *`.
 - `include/vtr/web/wall_clock.hpp`: `wall_clock`, `wall_time`, `time_quality`,
   `time_status` and its source rows.
-- `include/vtr/web/time_page.hpp`: `format_time`, `format_status`, `time_status_page` (the
-  NTP clock as text).
+- `include/vtr/web/time_page.hpp`: `format_time`, `format_server`, `format_status`,
+  `time_status_page` (the NTP clock as text).
 - `src/time_page.cpp`: the text writer (fixed point by integer arithmetic), the civil date,
   the page's sections.
 - `src/wall_clock.cpp`: `wall_clock`'s bodies (the raw clock's epoch and its seed, adjustments,
@@ -362,16 +363,18 @@ is no conversion boundary in this component.
 - `web_pull_test`: a body route makes the router a pulling handler; a body in pieces
   read whole into the arena (one block for a declared length, grown in place or copied
   when chunked), 413 when the arena cannot hold it, a failed body left to the server, a
-  route without a body answered unread, and a `json_limit`: a declared length over it
-  refused before a byte is read, a chunked body as soon as it passes it, a body given
-  whole, exactly the limit taken (10 cases).
+  route without a body answered unread, a body route chosen by Accept saying Vary once
+  though matched twice, and a `json_limit`: a declared length over it refused before a
+  byte is read, a chunked body as soon as it passes it, a body given whole, exactly the
+  limit taken (11 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
   field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and
   its timeout decided per get, a stop, no arena room, a refused target, an empty pool
   (14 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
-  negotiation, split Accept, a quoted-pair, an IP-literal host, no field loop without
-  field predicates (17 cases).
+  negotiation, `Vary: Accept` on its answers and its 406 and on no other route, split
+  Accept, a quoted-pair, an IP-literal host, no field loop without field predicates (18
+  cases).
 - `web_coro_test`: coroutine handlers at the router: lazy start, the frame in the arena,
   plain routes and refusals ready at once, an arena without room for the frame or the
   handle, bindings by value, a throw naming its route, a destroyed answer, the stop, a

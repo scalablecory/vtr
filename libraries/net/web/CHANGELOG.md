@@ -6,6 +6,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - The status page's source table has each source's poll and the kisses it sent, so a
   source a RATE kiss slowed shows its longer poll.
+- A response an `accepts` route gives, and the 406 when no route's type is acceptable,
+  carry `Vary: Accept` (RFC 9110 12.5.5); a table without an `accepts` predicate has none
+  of it. `format_server`: a source's server as the status page writes it, for the JSON
+  form too.
 - `web::json_limit<N>` (decision 0108 item 5): a body limit per route, given after the
   handler as a predicate is; past it 413, a declared length refused before a byte is read.
   Two on one route, or one on a route that binds no body, do not compile. A table without

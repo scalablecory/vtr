@@ -79,17 +79,32 @@ void write_too_large(http::response& rs) noexcept;
 // string that is not UTF-8 (the writer's refusals).
 void write_failed(http::response& rs) noexcept;
 
-// Writes `value` as the response's JSON body (the header comment's results).
-template <class V>
-void write_body(http::response& rs, const V& value) noexcept {
-  constexpr std::size_t depth = vtr::json::depth<V> == 0 ? 1 : vtr::json::depth<V>;
-  vtr::json::basic_writer<response_sink, vtr::json::writer_options{.max_depth = depth}> out{
-      response_sink{&rs}};
-  vtr::json::write(out, value);
+// The writer of every result up to the default writer's 64 levels: one type, so a program
+// with results of several depths instantiates the writer once (its state is the same size
+// for any depth up to 64).
+template <std::size_t Depth>
+using response_writer =
+    vtr::json::basic_writer<response_sink,
+                            vtr::json::writer_options{
+                                .max_depth = Depth <= vtr::json::writer_options{}.max_depth
+                                                 ? vtr::json::writer_options{}.max_depth
+                                                 : Depth}>;
+
+// Answers 200 `application/json` when `out` wrote a whole text, else the 500 (write_failed).
+template <class Writer>
+void finish_body(http::response& rs, const Writer& out) noexcept {
   if (out.complete())
     rs.content_type = "application/json";
   else
     write_failed(rs);
+}
+
+// Writes `value` as the response's JSON body (the header comment's results).
+template <class V>
+void write_body(http::response& rs, const V& value) noexcept {
+  response_writer<vtr::json::depth<V>> out{response_sink{&rs}};
+  vtr::json::write(out, value);
+  finish_body(rs, out);
 }
 
 } // namespace json_detail

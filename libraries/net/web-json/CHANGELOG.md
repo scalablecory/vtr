@@ -17,3 +17,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - The body parameter specializes `web::body_parameter` (web's trait, renamed from
   `web::body_reader`); the router has pulled the body into the request's arena before it
   reads, so a body is not bounded by a connection buffer, only by `limits.max_body`.
+- `<vtr/web/time_json.hpp>`: `web`'s NTP clock as JSON, a reading (`web::reading`,
+  `time_reading`) and `web::time_status` as a result (`time_status_json`).
+- Every result and the 400 problem share one writer type (`json_detail::response_writer`,
+  64 levels), so a program instantiates the writer once whatever its results' depths.

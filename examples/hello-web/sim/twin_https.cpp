@@ -32,6 +32,7 @@
 #include "../../web-app/test_credentials.hpp"
 #include "ipv6_link.hpp"
 #include "logged.hpp"
+#include "now_json.hpp"
 #include "ntp_servers.hpp"
 
 using namespace vtr;
@@ -440,13 +441,13 @@ TEST_CASE("hello-web https twin: /now over HTTPS is 503 until the NTP clock is s
   REQUIRE(t.sim.run_until([&] { return t.env.ntp->steps > 0; }, seconds(120)));
   const auto now = t.request_secure("/now");
   CHECK_EQ(now.code, 200);
-  CHECK(now.body.starts_with("2026-12-15T10:"));
-  CHECK(now.body.ends_with("Z (NTP, stratum 2)\n"));
+  CHECK(now.body.starts_with(R"({"time":"2026-12-15T10:)"));
+  CHECK_EQ(hello_twin::quality_of(now.body), "synchronized stratum 2");
   CHECK(now.head.find("\r\nDate: Tue, 15 Dec 2026 10:") != std::string::npos);
   const auto h2 = t.request_h2({"/now", "/"});
   REQUIRE(h2.size() == 2);
   CHECK_EQ(h2[0].code, 200);
-  CHECK(h2[0].body.starts_with("2026-12-15T10:"));
+  CHECK_EQ(hello_twin::quality_of(h2[0].body), "synchronized stratum 2");
   CHECK_EQ(h2[1].code, 200);
   CHECK_EQ(t.env.router->no_room, 0u);
 }

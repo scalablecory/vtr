@@ -23,6 +23,7 @@
 #include <vtr/web_host/ntp_service.hpp>
 
 #include "ipv6_link.hpp"
+#include "now_json.hpp"
 #include "ntp_servers.hpp"
 
 using namespace vtr;
@@ -269,9 +270,9 @@ TEST_CASE("hello-web IPv6 twin: on an IPv6-only link the pool's name resolves AA
   CHECK(t.script.replies >= 1u);
   const auto now = t.request({t.slaac(), 80}, "/now");
   CHECK_EQ(now.first, 200);
-  // "2026-12-15T10:20:30.123Z (NTP, stratum 2)\n": NTP's time, over IPv6.
-  CHECK_EQ(now.second.size(), 42u);
-  CHECK(now.second.ends_with("Z (NTP, stratum 2)\n"));
+  // NTP's time, over IPv6.
+  CHECK_EQ(hello_twin::quality_of(now.second), "synchronized stratum 2");
+  CHECK(hello_twin::unix_ms_of(now.second) > 0);
 }
 
 TEST_CASE("hello-web IPv6 twin: on a dual-stack link NTP takes AAAA records first and polls "

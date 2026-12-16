@@ -104,6 +104,29 @@ TEST_CASE("web: an Accept that allows none of a group's types is 406") {
   CHECK_EQ(r.stats().not_acceptable, 4u);
 }
 
+TEST_CASE("web: a response Accept chose, its 406 included, says Vary: Accept, once; others do "
+          "not") {
+  fixture f;
+  web::router<api> r;
+  for (const char* accept : {"application/json", "text/html", "*/*"}) {
+    const auto a = f.send(r, "GET", "/items", {{"Accept", accept}});
+    CHECK_EQ(a.status, 200);
+    CHECK_EQ(a.vary, "Accept"); // one field: "Accept, Accept" would show two
+  }
+  CHECK_EQ(f.send(r, "GET", "/items").vary, "Accept"); // without Accept too: it would vary
+  CHECK_EQ(f.send(r, "GET", "/plain").vary, "Accept"); // a group of one
+  const auto refused = f.send(r, "GET", "/items", {{"Accept", "image/png"}});
+  CHECK_EQ(refused.status, 406);
+  CHECK_EQ(refused.vary, "Accept");
+  // Routes no Accept chooses, and their refusals, in a table that negotiates elsewhere.
+  CHECK(!f.send(r, "GET", "/todos").has_vary);
+  CHECK(!f.send(r, "POST", "/todos", {{"Content-Type", "text/plain"}}).has_vary); // 415
+  CHECK(!f.send(r, "GET", "/api", {{"X-Api-Version", "2"}}).has_vary);
+  CHECK(!f.send(r, "GET", "/nowhere").has_vary);
+  web::router<plain_api> plain;
+  CHECK(!f.send(plain, "GET", "/").has_vary);
+}
+
 TEST_CASE("web: Accept split across fields is read as one list") {
   fixture f;
   web::router<api> r;

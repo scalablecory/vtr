@@ -54,3 +54,9 @@ A composition that selects a library gets a footprint gate
 `examples/web-app/cmake/uefi.cmake`), so the compositions that don't select it stay free of
 it. Checked: the gates are ctest tests, and `check_release.py` checks that a README's
 `Footprint gate:` names a registered one.
+
+A change that renames, replaces or stops linking a function grep the CMake files for it
+first (`grep -rn NAME --include=CMakeLists.txt --include='*.cmake'`): a `--require`
+naming it fails only on the image presets, which a library's gate does not build
+(2026-12-16: the RTC change drew lines through `marked_log_sink`, and
+`hello_web_footprint_event_log` failed on kvm-x86_64 until another worker reported it).
