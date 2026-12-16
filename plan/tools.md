@@ -924,6 +924,10 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the readme_image .vtrn row self-review (2026-12-15): the size block's last
+      row ("Headers and alignment") takes whatever the others leave, unchecked; bound it
+      (a few KB) so a new linker section fails `measure --check` instead of hiding there,
+      and a `readme_image.py layout` mode printing how the PE and ELF sections line up.
 - [ ] From the 12g names and async frames self-review (2026-12-15):
       - `footprint.py diff-main TARGET`: the symbol diff against the merge base with
         main, built there in a scratch worktree;

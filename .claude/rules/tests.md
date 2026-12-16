@@ -58,7 +58,9 @@ oracle's baseline time, at least 20 s, so such a hang shows as `[INVALID]` in se
 only call trips the unused-function warning. A mutant of a wait's deadline
 keeps the bound finite (`idle_timeout * 720`, not `|| false`): an unbounded pause spins,
 and the hang counts as invalid, not killed. Format a file before writing its mutation entries,
-or their `from` text goes stale. Before writing an entry, trace the path its test's
+or their `from` text goes stale; copy an entry's `from` from the file, never retype it,
+and run `--check-spec` after any reflow of a line an entry quotes. Before writing an
+entry, trace the path its test's
 input takes to the mutated line: a test that an earlier check rejects passes for the
 wrong reason. Each
 mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Write and run
