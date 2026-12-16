@@ -25,6 +25,19 @@ work, and it is part of M5.
           table), at no cost to an image without the option.
     - [ ] The adversarial review of `linklocal` and the host parts.
     - [ ] `linklocal_bench`'s first numbers on a quiet machine, in the README.
+    - [ ] `VTR_WEB_LINK_LOCAL` changes a member of the shared `uefi.hpp`
+      (`console_dhcp_host`'s `leased_` and `broadcast_replies()`), which
+      `.claude/rules/compositions.md` ("Variant macros") forbids: make it a template
+      parameter or a config the image passes, so a mismatch fails to compile, and drop
+      the macro (the lead, at the merge, 2026-12-16).
+    - [ ] The event log has a link-local line (bound, replaced, given up for a lease), as
+      the UEFI console prints today; the twin and `hello_web_qemu` check it.
+    - [ ] One probe series per stack: a DHCP probe during the agent's probing restarts
+      the other's series. Serialize them or give each its own, with a test of both at
+      once.
+    - [ ] `tools/lint/rewrap.py` joined the netstack README's `Untrusted input:`,
+      `Footprint gate:` and matrix lines into one paragraph (release then failed): it
+      keeps such labelled lines apart, with a fixture.
   - [x] IGMPv3 on the host side (RFC 3376), mirroring the MLDv2 code.
     - [ ] A check against Linux's IGMP querier (a bridge with `multicast_querier` set)
           in the namespace lab: the reports and answers seen by a real querier.
