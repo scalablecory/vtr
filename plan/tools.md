@@ -935,6 +935,12 @@ spaces). Ticked items stay as the record.
       per round ("watch decides on the state it printed", failing on the old code with no
       timing involved). The test reads its own lock file (`lock.LOCK` is patched), not
       the machine's.
+- [ ] From the 12g /now JSON self-review (2026-12-16):
+      - `mutate.py --since` warns when most of its selection comes from changed oracles
+        rather than changed entries (186 selected, 4 the branch's);
+      - `footprint.py diff` caches the base build per commit (each diff rebuilt main's
+        base, about 40 min over two rounds of cuts) and adds `--group` subtotals by
+        feature.
 - [ ] From the 12g Linux mDNS self-review (2026-12-16):
       - `mutate.py` rebuilds the restored target at the end of a run (or warns): the last
         mutant's binary stayed built and confused hand runs of netns tests;
