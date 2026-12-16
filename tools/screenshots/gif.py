@@ -1,10 +1,9 @@
-"""An animated GIF (GIF89a) of a screen's frames, exact to the pixel, for the README's
-event log (tools/screenshots/screenshots.py). No color reduction: every frame's colors
-together must be at most 256 (the text grid's fixed palette is a handful), and they are
-the global color table. Each frame after the first stores only the rectangle that changed
-since the one before, drawn over it (disposal 1, "do not dispose"), LZW-coded; a frame
-that changed nothing lengthens the one before instead. The animation loops forever
-(the NETSCAPE2.0 extension).
+"""An animated GIF (GIF89a) of a screen's frames, exact to the pixel, for hello-web's event log
+(tools/screenshots/screenshots.py). No color reduction: every frame's colors together must be at
+most 256 (the text grid's fixed palette is a handful), and they are the global color table. Each
+frame after the first stores only the rectangle that changed since the one before, drawn over it
+(disposal 1, "do not dispose"), LZW-coded; a frame that changed nothing lengthens the one before
+instead. The animation loops forever (the NETSCAPE2.0 extension).
 
 Pictures are (width, height, rgb), as in png.py.
 """

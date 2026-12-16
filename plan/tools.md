@@ -924,12 +924,23 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
-- [ ] `tools/tests/test_perf_lock.py`'s "watch prints lines until the lock is free"
+- [x] `tools/tests/test_perf_lock.py`'s "watch prints lines until the lock is free"
       failed once in `ci.sh deps` under a load of 11 (2026-12-15): `status --watch` exited 0
       with its last line still "lock: bench (pid ...)". Find whether `watch` can exit 0
       without printing the free line (a race between the holder's exit and the last read),
       or whether the test's 0.6 s hold is too short for that load; fix the tool or the test,
-      and prove it with a loaded run.
+      and prove it with a loaded run. Failed again at load 8 (2026-12-16). The race it
+      was: `watch` printed one reading of the lock and decided on a second, so a holder
+      that let go between them left "held" as the last line of a 0 exit. It now reads once
+      per round ("watch decides on the state it printed", failing on the old code with no
+      timing involved). The test reads its own lock file (`lock.LOCK` is patched), not
+      the machine's.
+- [ ] From the showcase self-review (2026-12-16):
+      - `mutate.py --presets A,B`: run selected entries on two presets in one run;
+      - rename `tools/readme_image.py` to a name for what it now checks (the showcase and
+        the README's teaser), in an upkeep pass;
+      - the web serve loop that `web_serve_test` and `hello_web_memory` both carry, in a
+        testing header of `web` (they are mirrored today).
 - [ ] From the hello-web directions self-review (2026-12-15):
       - `mutate.py --since`: print the estimated time and the entry count first, and
         refuse past a limit without `--yes` (the hello-web spec's `--since main` selected
@@ -939,9 +950,7 @@ spaces). Ticked items stay as the record.
       - an instruction-count tool (callgrind per request, load-independent), e.g. a
         tools/perf/insn.py or a fixed-count mode in `bench.hpp`: the claim had a
         hand-made driver;
-      - `footprint.py diff --base main` over several targets in one run;
-      - `test_perf_lock.py` must never read the machine's real lock (the deps flake above
-        may be this).
+      - `footprint.py diff --base main` over several targets in one run.
 - [ ] From the uring IPv6 self-review (2026-12-15):
       - a parameter-renaming helper for `short-name` fixes (29 one-letter parameters
         copied from `net.hpp` were renamed by hand);

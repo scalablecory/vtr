@@ -94,8 +94,9 @@ stage_deps() {
     python3 tools/decisions.py check &&
     # The text grid's font header is what its source generates.
     python3 tools/font/gen_font.py --check &&
-    # The root README shows examples/hello-web/hello.cpp and its vtr_app call as they are
-    # (its image numbers are `readme_image.py measure --check`'s, which needs a build).
+    # showcases/hello-web.md shows examples/hello-web/hello.cpp and its vtr_app call as they
+    # are, the root README an excerpt (their image numbers are `readme_image.py measure
+    # --check`'s, which needs a build).
     python3 tools/readme_image.py sources &&
     # Every test case a compliance matrix or survey row quotes exists (a text scan; the
     # rest of the matrices' checks are `ci.sh compliance`'s).

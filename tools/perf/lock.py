@@ -163,10 +163,11 @@ def cmd_run(a):
         return EX_TEMPFAIL
 
 
-def one_line():
-    """The status as one line: time, lock, load and the number of build processes."""
+def one_line(now=None):
+    """The status as one line: time, lock, load and the number of build processes. `now`:
+    the lock's state as already read (so a caller's decision matches the line it printed)."""
     return '%s lock: %s; load %.2f; builds: %d' % (
-        time.strftime('%H:%M:%S'), state(), load(), len(builders()))
+        time.strftime('%H:%M:%S'), state() if now is None else now, load(), len(builders()))
 
 
 def cmd_status(a):
@@ -174,8 +175,11 @@ def cmd_status(a):
         # One line every N seconds until the lock is free, or --timeout runs out.
         deadline = time.monotonic() + a.timeout
         while True:
-            print(one_line(), flush=True)
-            if state().startswith('free'):
+            # One reading per round: deciding on a second one could exit on "free" after
+            # printing "held", as the holder let go between the two.
+            now = state()
+            print(one_line(now), flush=True)
+            if now.startswith('free'):
                 return 0
             if time.monotonic() + a.watch > deadline:
                 print('[lock] still held after %g s' % a.timeout)

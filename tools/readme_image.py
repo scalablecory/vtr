@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Keep the root README's hello-web section true to the tree.
+"""Keep the hello-web showcase (showcases/hello-web.md) and the root README's teaser of it
+true to the tree.
 
   readme_image.py sources
-      The README's first `cpp` block is examples/hello-web/hello.cpp byte for byte, and its
-      first `cmake` block is that directory's `vtr_app(NAME hello_web ...)` call. Exit 1
-      naming each mismatch (`ci.sh deps` runs it).
+      The showcase's first `cpp` block is examples/hello-web/hello.cpp byte for byte, and
+      its first `cmake` block is that directory's `vtr_app(NAME hello_web ...)` call; the
+      README's first `cpp` block is an excerpt: each of its lines a line of hello.cpp, in
+      hello.cpp's order. Exit 1 naming each mismatch (`ci.sh deps` runs it).
   readme_image.py measure [--build] [--elf ELF] [--efi EFI] [--minimal-efi EFI] [--map MAP]
                           [--check] [--date YYYY-MM-DD]
       Measures the kvm-x86_64 hello_web image: the size of hello_web.efi, the .text,
@@ -20,14 +22,15 @@
       file's library, read from the link map (hello_web.map beside the ELF, or --map): an
       object of libvtr_NAME.a counts as `vtr::NAME`. It also gives the
       size of tests/hello-minimal's hello_minimal.efi, the same table with no option, for
-      comparison. Rewrites the README's "What is in the image" block between its generated
-      markers, dated today (--date to set it). --check writes nothing and exits 1 when the
-      numbers drifted (the block's own date is kept for the comparison). --build builds both
+      comparison. Rewrites the showcase's "What is in the image" block between its generated
+      markers, dated today (--date to set it), and the README's one-line size block. --check
+      writes nothing and exits 1 when the numbers in either drifted (the showcase block's own
+      date is kept for the comparison). --build builds both
       images first (`tools/check.py build -p kvm-x86_64 hello_web,hello_minimal`); without
       it they must exist.
   readme_image.py layout [--elf ELF] [--efi EFI]
       How the image's PE sections hold the ELF's loaded sections: each PE section (address,
-      size, file offset and size) with the ELF sections inside it, those no README row
+      size, file offset and size) with the ELF sections inside it, those no table row
       counts marked `(no row)`, the ELF sections in no PE section, and the file's headers,
       padding and uncounted bytes.
 
@@ -49,6 +52,8 @@ import generated_block  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = 'tools/readme_image.py'
+README = 'README.md'
+SHOWCASE = 'showcases/hello-web.md'
 APP_DIR = 'examples/hello-web'
 APP = 'hello_web'
 MINIMAL = 'hello_minimal'  # tests/hello-minimal: hello.cpp's plain routes, no option
@@ -88,30 +93,53 @@ def app_call(cmake, name):
 
 
 def source_problems(root=ROOT):
-    """A line for each way the README's hello-web blocks differ from the example."""
-    with open(os.path.join(root, 'README.md')) as f:
+    """A line for each way the showcase's hello-web blocks differ from the example, and the
+    README's excerpt from hello.cpp."""
+    with open(os.path.join(root, SHOWCASE)) as f:
+        showcase = f.read()
+    with open(os.path.join(root, README)) as f:
         readme = f.read()
     with open(os.path.join(root, APP_DIR, 'hello.cpp')) as f:
         source = f.read()
     with open(os.path.join(root, APP_DIR, 'CMakeLists.txt')) as f:
         call = app_call(f.read(), APP)
     problems = []
-    cpp = first_block(readme, 'cpp')
+    cpp = first_block(showcase, 'cpp')
     if cpp != source:
-        problems.append('README.md: the first cpp block is not %s/hello.cpp%s'
-                        % (APP_DIR, first_difference(cpp, source)))
+        problems.append('%s: the first cpp block is not %s/hello.cpp%s'
+                        % (SHOWCASE, APP_DIR, first_difference(cpp, source)))
     if call is None:
         problems.append('%s/CMakeLists.txt: no vtr_app(NAME %s ...) call' % (APP_DIR, APP))
-    elif first_block(readme, 'cmake') != call:
-        problems.append('README.md: the first cmake block is not %s/CMakeLists.txt\'s %s'
-                        % (APP_DIR, call.strip()))
+    elif first_block(showcase, 'cmake') != call:
+        problems.append('%s: the first cmake block is not %s/CMakeLists.txt\'s %s'
+                        % (SHOWCASE, APP_DIR, call.strip()))
+    excerpt = excerpt_problem(first_block(readme, 'cpp'), source)
+    if excerpt:
+        problems.append('%s: the first cpp block is not an excerpt of %s/hello.cpp%s'
+                        % (README, APP_DIR, excerpt))
     return problems
+
+
+def excerpt_problem(shown, source):
+    """'' when every line of shown is a line of source, in source's order (lines may be left
+    out between them); else ' (line N ...)' naming the first that is not."""
+    if not shown:
+        return ' (it has none)'
+    lines = source.splitlines()
+    at = 0
+    for i, line in enumerate(shown.splitlines()):
+        while at < len(lines) and lines[at] != line:
+            at += 1
+        if at == len(lines):
+            return ' (line %d is not a later line of hello.cpp)' % (i + 1)
+        at += 1
+    return ''
 
 
 def first_difference(shown, source):
     """' (line N differs)' for the first line where shown and source differ."""
     if shown is None:
-        return ' (the README has none)'
+        return ' (it has none)'
     a, b = shown.splitlines(), source.splitlines()
     for i, (x, y) in enumerate(zip(a, b)):
         if x != y:
@@ -327,13 +355,13 @@ def elf_sections(path):
 
 
 def counted(name):
-    """Whether a README row counts ELF section `name` (SECTIONS and their subsections)."""
+    """Whether a table row counts ELF section `name` (SECTIONS and their subsections)."""
     return any(name == s or name.startswith(s + '.') for s in SECTIONS)
 
 
 def layout(elf, efi):
     """The lines of `layout`: each PE section with the ELF sections it holds, marking
-    those no README row counts, then the file's bytes in no section and the totals."""
+    those no table row counts, then the file's bytes in no section and the totals."""
     pe, sections = pe_table(efi), elf_sections(elf)
     if pe is None or sections is None:
         return None
@@ -378,7 +406,7 @@ def compiler(build_dir):
 
 
 def measure(elf, efi, parts, minimal_efi, link_map=None):
-    """The numbers the README shows: file size, sections and code by part (with
+    """The numbers the showcase shows: file size, sections and code by part (with
     `link_map`, the names no regex takes placed by their library), and the minimal image's
     file size."""
     objects = map_objects(link_map) if link_map else None
@@ -442,6 +470,13 @@ def render(m, parts, date, compiled_by):
     return '\n'.join(lines)
 
 
+def render_line(m):
+    """The README's size block: the image's size, then the link to the showcase's table on a
+    line of its own, so that no wrap splits it."""
+    return ('The x86-64 image, `%s.efi`, is **%s bytes**:\n[what is in it](%s#what-is-in-the-'
+            'image).' % (APP, format(m['file'], ','), SHOWCASE))
+
+
 def current_block(readme):
     """The generated block's body in readme, or None."""
     start = generated_block.begin(TOOL).search(readme)
@@ -469,14 +504,15 @@ def cmd_measure(a, root=ROOT, out=print):
             out('readme_image: %s does not exist; pass --build to build it' % path)
             return 2
     parts = load_parts(a.parts)
-    readme_path = os.path.join(root, 'README.md')
-    with open(readme_path) as f:
-        readme = f.read()
-    old = current_block(readme)
-    if old is None:
-        out('readme_image: README.md has no `<!-- generated by %s -->` block' % TOOL)
-        return 2
-    kept = re.search(r'measured on (\d{4}-\d{2}-\d{2})', old)
+    texts, olds = {}, {}
+    for rel in (SHOWCASE, README):
+        with open(os.path.join(root, rel)) as f:
+            texts[rel] = f.read()
+        olds[rel] = current_block(texts[rel])
+        if olds[rel] is None:
+            out('readme_image: %s has no `<!-- generated by %s -->` block' % (rel, TOOL))
+            return 2
+    kept = re.search(r'measured on (\d{4}-\d{2}-\d{2})', olds[SHOWCASE])
     date = a.date or (kept.group(1) if a.check and kept else datetime.date.today().isoformat())
     link_map = a.map or os.path.splitext(elf)[0] + '.map'
     if not os.path.exists(link_map):
@@ -491,32 +527,39 @@ def cmd_measure(a, root=ROOT, out=print):
     rest = file_rows(numbers)[-1][2]
     if not 0 <= rest <= HEADERS_BOUND:
         out('readme_image: the headers and alignment row is %s bytes, outside 0 to %s: '
-            'a section no row counts? See `%s layout`; README.md is unchanged'
-            % (format(rest, ','), format(HEADERS_BOUND, ','), TOOL))
+            'a section no row counts? See `%s layout`; %s and %s are unchanged'
+            % (format(rest, ','), format(HEADERS_BOUND, ','), TOOL, SHOWCASE, README))
         return 1
-    new = render(numbers, parts, date, compiler(build_dir))
+    news = {SHOWCASE: render(numbers, parts, date, compiler(build_dir)),
+            README: render_line(numbers)}
     if a.check:
-        if old == new:
-            out('readme_image: README.md matches %s' % os.path.relpath(elf, root))
+        drifted = [rel for rel in news if olds[rel] != news[rel]]
+        if not drifted:
+            out('readme_image: %s and %s match %s' % (SHOWCASE, README,
+                                                      os.path.relpath(elf, root)))
             return 0
-        out('readme_image: README.md\'s image numbers drifted; run %s measure to rewrite '
-            'them. Now:' % TOOL)
-        for line in drift(old, new):
-            out('  ' + line)
+        for rel in drifted:
+            out('readme_image: %s\'s image numbers drifted; run %s measure to rewrite them. '
+                'Now:' % (rel, TOOL))
+            for line in drift(olds[rel], news[rel]):
+                out('  ' + line)
         return 1
-    text = generated_block.splice(readme, new, 'README.md', TOOL, 'README.md')
-    if text != readme:
-        with open(readme_path, 'w') as f:
-            f.write(text)
-    out('readme_image: README.md %s' % ('rewritten' if text != readme else 'unchanged'))
+    for rel, new in news.items():
+        text = generated_block.splice(texts[rel], new, rel, TOOL, rel)
+        if text != texts[rel]:
+            with open(os.path.join(root, rel), 'w') as f:
+                f.write(text)
+        out('readme_image: %s %s' % (rel, 'rewritten' if text != texts[rel] else 'unchanged'))
     return 0
 
 
 def main(argv=None, root=ROOT, out=print):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
-    sub.add_parser('sources', help='the README shows hello.cpp and its vtr_app call')
-    m = sub.add_parser('measure', help='measure the image and rewrite the README block')
+    sub.add_parser('sources', help='the showcase shows hello.cpp and its vtr_app call, the '
+                   'README an excerpt')
+    m = sub.add_parser('measure', help='measure the image and rewrite the showcase\'s and the '
+                       'README\'s blocks')
     m.add_argument('--build', action='store_true', help='build the kvm-x86_64 image first')
     m.add_argument('--elf', help='the image ELF (default: the kvm-x86_64 build tree\'s)')
     m.add_argument('--efi', help='the PE image (default: the ELF\'s name with .efi)')
