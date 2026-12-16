@@ -271,7 +271,8 @@ after it) is the `merge-worker` skill.
   not `--no-edit` (a merge after `plan.py resolve` went out without them, 2026-12-16).
   Then:
   - rebuild and retest what the merge touches, and run the preset-wide checks the brief
-    names (`ci.sh build-test` and the like) after this merge, not before it; a change to
+    names (`ci.sh build-test` and the like), its QEMU test and `readme_image.py measure
+    --build --check` after the last merge, not before it; a change to
     `hal/` interrupt, ISR or atomic code, or to what an image links, adds
     `kvm-x86_64-1core` to the no-OS presets (2026-12-14: the interrupt hook broke its
     single-core atomics gate, and the five-preset build-tests never ran it);

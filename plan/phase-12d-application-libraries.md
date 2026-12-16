@@ -407,6 +407,10 @@ are the first application that uses phase 12's storage.
             against 872 and 571 (Clang; GCC 912 / 651 against 807 / 579);
       - [ ] wall time on a quiet machine.
   - [ ] The changes the owner picks from it, with `web_bench` numbers on a quiet machine.
+        Picked (the owner, 2026-12-16): WRP-1 to WRP-4 and WRP-6, the goal being
+        compile-time routing that comes close to hand-written routing. Done when, against
+        WRP-6's twin with the same duties, the router is within a few percent of its
+        instructions on both compilers and hello_web's images do not grow.
     - [x] WRP-1: an Accept value rates a negotiated group's types in one pass, once per
           request (`match_accepts`; `match_accept` its one-type case, the error page's two
           types one call, tchar a bit table). Instructions per request: Clang 1,064 to 922
@@ -425,7 +429,9 @@ are the first application that uses phase 12's storage.
     - [ ] WRP-4: `use_text_head` walks the heads with the handlers' 200 last (54
           instructions for `GET /`). Handlers' statuses first: -16 / -16, no code.
     - [ ] WRP-5: a single-pass Accept scanner on top of WRP-1: -11 / -14 a request,
-          +555 / +198 bytes; for Accept-heavy tables only.
+          +555 / +198 bytes; for Accept-heavy tables only. Not picked (the owner,
+          2026-12-16): left open, to be reconsidered if a table where Accept negotiation
+          is the common path shows it in a measurement.
     - [x] WRP-6: `web_bench` has a second hand-written twin with the router's duties (the
           501, the '%' scan, a counter per refusal checked against the router's, a
           prepared head for every status), and routes and requests for a `query_is`, a

@@ -200,11 +200,20 @@ fingerprint and the key's pin (`sha256//...`, curl's `--pinnedpubkey`) on its co
 passes at them, so a route can serve them: `web::tls_identity_page` is that handler
 (`sha256 FINGERPRINT` and `pin PIN` lines; hello-web routes it as `/cert`). With
 `web::ipv6` the leaf also names the usable IPv6 addresses, and is reissued on the same key
-when they change. A reissue writes the other of two buffers and then points the chain at
-it: a handshake reads the chain only in the synchronous step that answers its ClientHello
-(`tls::server`'s `answer`), so none in flight sees it change. The choice is made at run
-time (`https::credentials` is a `std::optional`), so an image with credentials links the
-self-signed path too.
+when they change. With `web::mdns` it follows the name the responder answers for: after a
+conflict renames it (RFC 6762 9, `vtr-2`), the leaf is reissued naming `vtr-2.local` (the
+mDNS part's `watch_names`, a `name_watch` its observer calls at each state change, which
+the set or `run_with` points at the HTTPS part's `named`; with `self_signed::rename`), and
+the console prints the new fingerprint. A reissue writes the other of two buffers and then
+points the chain at it: a handshake reads the chain only in the synchronous step that
+answers its ClientHello (`tls::server`'s `answer`), so none in flight sees it change. The
+choice is the option's type: `web::https` is a template over its credentials, so
+`web::https{}` deduces `https<self_signed_credentials>` and
+`web::https{.credentials = ...}` deduces `https<tls_credentials>`; hosts find either by
+its `serves_https` flag (`web_host::https_of`), and a part given credentials holds and
+calls nothing of the self-signed identity (about 9.4 KB of the web-app's TLS image on
+kvm-x86_64, 8.3 KB on qemu-aarch64, before the change; `m1_footprint_uefi_tls` forbids it
+there).
 
 With `web::h2{}` (decision 0108 item 14; `https_h2.hpp`, `h1_h2`) the server offers ALPN
 `h2` then `http/1.1`, serves a connection that chose `h2` with `http2`'s server (the same
@@ -473,8 +482,8 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 - HTTP/3, `Alt-Svc` announcements (a handler's `always_fields()` in `http` and `http2`
   carries them once a host has another version to announce), TLS session tickets, and on Linux a route
   table's credentials from files (the application gives them, or none: self-signed).
-- A self-signed certificate naming more than the configured mDNS label (a name the
-  responder takes after a conflict), or more than `self_signed::max_addresses` addresses
+- A self-signed certificate naming more than one mDNS label (the one answered for now, not
+  the configured one it replaced), or more than `self_signed::max_addresses` addresses
   (with `web::ipv6`, the IPv4 one first, then the usable IPv6 ones).
 - A service set that cannot bind its sockets: `listen_or_panic` and the mDNS part panic
   (the stack is fresh and sized from the options, so it is a sizing bug) rather than return
@@ -514,11 +523,12 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   `web_footprint_unused` forbid the clock in a program without it.
 - HTTPS (`examples/hello-web`): `hello_web_twin`'s `sim/twin_https.cpp` (one table on
   HTTP, HTTPS/1.1 and HTTPS/2, the self-signed leaf's names and pin, `/cert`, the leaf
-  reissued for the SLAAC address and both versions over IPv6, a wrong pin and an unknown
-  protocol refused, link faults); `hello_web_linux` and `hello_web_qemu` (the printed
-  fingerprint is the served certificate's, it verifies for the address, curl pinning the
-  key over HTTP/1.1 and HTTP/2, over IPv6 too on QEMU); `hello_web_footprint_https`
-  requires the server side, HTTP/2 and `/cert` in `hello_web`,
+  reissued for the SLAAC address and both versions over IPv6, the leaf reissued for
+  `vtr-2.local` after another host holds `vtr.local`, which a client resolves and verifies
+  by name, a wrong pin and an unknown protocol refused, link faults); `hello_web_linux`
+  and `hello_web_qemu` (the printed fingerprint is the served certificate's, it verifies
+  for the address, curl pinning the key over HTTP/1.1 and HTTP/2, over IPv6 too on QEMU);
+  `hello_web_footprint_https` requires the server side, HTTP/2 and `/cert` in `hello_web`,
   `hello_minimal_footprint_no_tls`, `_no_x509_writer` and `_no_h2` forbid them in a
   program without the options; the web-app's TLS tests run the host's server with
   credentials.

@@ -1,14 +1,14 @@
-// The Linux host's server for web::https (decision 0103), which <vtr/web/https.hpp>
-// includes: `web::run<Api>(web::https{...}, state...)` serves the table on the host's port
-// and on HTTPS (the application's port, or `--https-port N`), one router and one budget
-// (web_host::https_server), until a signal. The server's DRBG comes from getrandom(2), its
-// clock is the wall clock; both, and the server with its TLS memory, are static. Without
-// credentials (`web::https{}`) the host makes a key and a self-signed certificate naming
-// 127.0.0.1, and ::1 with web::ipv6 (commonName "vtr"; with web::mdns its label as
-// commonName and `<label>.local` as dNSName) at start and prints its fingerprint and key pin
-// on stdout; given credentials must cover `<label>.local` with web::mdns, or the host
-// panics at start. With web::h2 the server offers HTTP/2 by ALPN. With web::ipv6 the HTTPS
-// listener is dual-stack, as the HTTP one.
+// The Linux host's server for web::https (decision 0103), which <vtr/web/https.hpp> includes:
+// `web::run<Api>(web::https{...}, state...)` serves the table on the host's port and on HTTPS (the
+// application's port, or `--https-port N`), one router and one budget (web_host::https_server),
+// until a signal. The server's DRBG comes from getrandom(2), its clock is the wall clock; both, and
+// the server with its TLS memory, are static. Without credentials (`web::https{}`) the host makes a
+// key and a self-signed certificate naming 127.0.0.1, and ::1 with web::ipv6 (commonName "vtr";
+// with web::mdns its label as commonName and `<label>.local` as dNSName) at start and prints its
+// fingerprint and key pin on stdout, and again after reissuing it for the label a conflict made the
+// responder take (named); given credentials must cover `<label>.local` with web::mdns, or the host
+// panics at start. With web::h2 the server offers HTTP/2 by ALPN. With web::ipv6 the HTTPS listener
+// is dual-stack, as the HTTP one.
 #pragma once
 
 #include <cstdio>
@@ -35,10 +35,12 @@ inline web_host::self_signed& self_signed_identity(const char* label) noexcept {
 
 // HTTP and HTTPS: the second listener (dual-stack with web::ipv6: `V6`), then both accept
 // loops with the signal watcher; the handshakes reported to `Reports`. `Versions` are the
-// HTTP versions over TLS (web_host::tls_versions).
-template <class Reports, class Versions, bool V6>
+// HTTP versions over TLS (web_host::tls_versions). `Https` is the option's type: given
+// credentials (https<tls_credentials>) nothing of the self-signed identity is compiled.
+template <class Https, class Reports, class Versions, bool V6>
 class secure_server {
 public:
+  static constexpr bool self_signed = Https::self_signed;
   using server_type =
       web_host::https_server<listener_type<V6>, alloc::default_pool, Reports, Versions>;
 
@@ -46,14 +48,15 @@ public:
   // the others are the run's.
   template <class... Options>
   explicit secure_server(std::tuple<const Options&...> options) noexcept
-      : secure_(&std::get<const https&>(options)), label_(mdns_label(options)) {}
+      : secure_(&std::get<const Https&>(options)), label_(mdns_label(options)) {}
 
   // Listens on the HTTPS port and builds the TLS server (a panic when getrandom fails, the
   // key is not the leaf's, or with web::mdns given credentials whose leaf does not cover
   // `<label>.local`); false when the port cannot be listened on.
   bool open(uring::ring& ring) {
-    if (secure_->credentials && label_ != nullptr)
-      web_host::require_leaf_covers(*secure_->credentials, label_);
+    if constexpr (!self_signed)
+      if (label_ != nullptr)
+        web_host::require_leaf_covers(secure_->credentials, label_);
     const std::uint16_t port = settings.https_port != 0 ? settings.https_port : secure_->port;
     auto listener = listen_on<V6>(ring, port);
     if (!listener) {
@@ -61,20 +64,13 @@ public:
       return false;
     }
     listener_.emplace(std::move(*listener));
-    if (!secure_->credentials) {
+    if constexpr (self_signed) {
       identity_ = &self_signed_identity(label_);
-      const io::ipv4_address loopback = io::ipv4_address::from_octets(127, 0, 0, 1);
-      if constexpr (V6) {
-        const io::ipv6_address loopback6 = io::ipv6_address::loopback();
-        identity_->issue(std::span(&loopback, 1), std::span(&loopback6, 1));
-      } else {
-        identity_->issue(std::span(&loopback, 1));
-      }
+      reissue();
     }
     static random::getrandom_source entropy; // the DRBG reseeds from it
     static unix_clock wall;
-    static server_type tls(identity_ != nullptr ? identity_->credentials() : *secure_->credentials,
-                           random::entropy_ref(entropy), tls::clock_ref(wall));
+    static server_type tls(credentials(), random::entropy_ref(entropy), tls::clock_ref(wall));
     server_ = &tls;
     return true;
   }
@@ -85,18 +81,29 @@ public:
   }
   void announce() const {
     print_serving<V6>("https", listener_->local_endpoint().port());
-    if (identity_ != nullptr) {
-      const auto fingerprint = identity_->fingerprint();
-      const auto pin = identity_->pin();
-      std::printf("certificate: self-signed, sha256 fingerprint %.*s\n",
-                  static_cast<int>(fingerprint.size()), fingerprint.data());
-      std::printf("certificate: key pin %.*s\n", static_cast<int>(pin.size()), pin.data());
-    }
+    if constexpr (self_signed)
+      print_identity();
+  }
+  // With web::mdns and no credentials, the mDNS part's name watch (run_with points it
+  // here): `label` is the name answered for, and when a conflict changed it (RFC 6762 9) the
+  // certificate is reissued naming it, and its fingerprint printed again.
+  static void named(void* server, const char* label) noexcept
+    requires self_signed
+  {
+    auto* self = static_cast<secure_server*>(server);
+    if (!self->identity_->rename(label))
+      return;
+    self->reissue();
+    self->print_identity();
+    std::fflush(stdout);
   }
   // Points the application's web::tls_identity, if it has one, at the identity.
   template <class App>
   void connect(App& app) const noexcept {
-    web_host::connect_identity(app, identity_);
+    if constexpr (self_signed)
+      web_host::connect_identity(app, identity_);
+    else
+      web_host::connect_identity(app, nullptr);
   }
   // The HTTPS port listened on (after open), which web::mdns advertises.
   [[nodiscard]] std::uint16_t https_port() const noexcept {
@@ -136,17 +143,53 @@ private:
     }
   }
 
-  const https* secure_;
+  // Issues the self-signed certificate naming 127.0.0.1, and ::1 with web::ipv6.
+  void reissue() noexcept
+    requires self_signed
+  {
+    const io::ipv4_address loopback = io::ipv4_address::from_octets(127, 0, 0, 1);
+    if constexpr (V6) {
+      const io::ipv6_address loopback6 = io::ipv6_address::loopback();
+      identity_->issue(std::span(&loopback, 1), std::span(&loopback6, 1));
+    } else {
+      identity_->issue(std::span(&loopback, 1));
+    }
+  }
+  // The certificate's fingerprint and the key's pin on stdout (hello_linux_test.py reads
+  // them).
+  void print_identity() const noexcept
+    requires self_signed
+  {
+    const auto fingerprint = identity_->fingerprint();
+    const auto pin = identity_->pin();
+    std::printf("certificate: self-signed, sha256 fingerprint %.*s\n",
+                static_cast<int>(fingerprint.size()), fingerprint.data());
+    std::printf("certificate: key pin %.*s\n", static_cast<int>(pin.size()), pin.data());
+  }
+
+  // The option's credentials, or the self-signed identity's (after open made it).
+  tls_credentials credentials() const noexcept {
+    if constexpr (self_signed)
+      return identity_->credentials();
+    else
+      return secure_->credentials;
+  }
+
+  struct no_identity {};
+  const Https* secure_;
   const char* label_; // web::mdns's label, which the certificate covers; nullptr: none
   std::optional<listener_type<V6>> listener_; // the HTTPS port's, from open
-  web_host::self_signed* identity_ = nullptr; // without credentials, from open
+  // Without credentials, the self-signed identity, from open; nothing otherwise.
+  [[no_unique_address]] std::conditional_t<self_signed, web_host::self_signed*, no_identity>
+      identity_{};
   server_type* server_ = nullptr;
 };
 
 // web::https: the secure server, with HTTP/2 when the set has web::h2.
-template <bool H2, class Reports, bool V6>
-struct server_for<true, H2, Reports, V6> {
-  using type = secure_server<Reports, typename web_host::tls_versions<H2>::type, V6>;
+template <class Https, bool H2, class Reports, bool V6>
+  requires web_host::https_option<Https>
+struct server_for<Https, H2, Reports, V6> {
+  using type = secure_server<Https, Reports, typename web_host::tls_versions<H2>::type, V6>;
 };
 
 } // namespace linux_host

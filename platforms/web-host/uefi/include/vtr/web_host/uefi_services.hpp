@@ -27,7 +27,8 @@
 //                                    IPv6 part's view of the addresses and DNS servers
 //   void ipv6_changed() noexcept     with web::ipv6: after each change of that view
 // With web::link_local the link-local part's address changes reach every part's
-// address_changed as the host's do.
+// address_changed as the host's do. With web::mdns and a self-signed web::https, the name
+// the mDNS part answers for reaches the HTTPS part's `named` (watch_names).
 // and the HTTPS part `serve(plain_listener, handler, cfg, stats, stop)`, which serves the
 // handler on port 80 and on its own port in place of http::serve. With web::event_log
 // (<vtr/web_host/host_log.hpp>) the handler served is the application's wrapped in
@@ -44,7 +45,6 @@
 #include <vtr/web_host/uefi.hpp>
 
 namespace vtr::web {
-struct https;      // <vtr/web/https.hpp>
 struct mdns;       // <vtr/web/mdns.hpp>
 struct ipv6;       // <vtr/web/ipv6.hpp>
 struct link_local; // <vtr/web/link_local.hpp>
@@ -65,7 +65,9 @@ struct part_context {
   // Whether the set has option `O`.
   template <class O>
   static constexpr bool has = web_host::has_option<O, Options...>;
-  static constexpr bool secure = has<https>;
+  // The set's web::https (its type says whether credentials were given), or void.
+  using https_type = web_host::https_of<Options...>;
+  static constexpr bool secure = !std::is_void_v<https_type>;
   // web::ipv6: every listener is the stack's dual-stack one (both families on its port).
   static constexpr bool dual = has<ipv6>;
   using listener_type =
@@ -175,7 +177,7 @@ public:
         served_(app_.handler(), events()) {
     (void)options; // unused when there is no option
     if constexpr (secure)
-      std::get<part_type<https>>(parts_).connect(app_);
+      std::get<part_type<typename context_type::https_type>>(parts_).connect(app_);
     if constexpr (!std::is_void_v<log_option>) {
       const web_host::reports_for<events_type> reports{events()};
       std::apply([&](auto&... part) { (detail::report_to(part, reports), ...); }, parts_);
@@ -188,6 +190,12 @@ public:
     }
     if constexpr (has<link_local>) // its addresses to every part that watches addresses
       std::get<part_type<link_local>>(parts_).watch(&addresses_changed, this);
+    if constexpr (has<mdns> && web_host::makes_identity<typename context_type::https_type>) {
+      // The name mDNS answers for to the HTTPS part, whose certificate names it.
+      using https_part = part_type<typename context_type::https_type>;
+      std::get<part_type<mdns>>(parts_).watch_names(&https_part::named,
+                                                    &std::get<https_part>(parts_));
+    }
   }
   option_services(const option_services&) = delete;
   option_services& operator=(const option_services&) = delete;
@@ -291,7 +299,8 @@ private:
   }
   vtr::task<void> serve(io::cancel_token stop) {
     if constexpr (secure)
-      return std::get<part_type<https>>(parts_).serve(listener_, served_.get(), cfg_, stats_, stop);
+      return std::get<part_type<typename context_type::https_type>>(parts_).serve(
+          listener_, served_.get(), cfg_, stats_, stop);
     else
       return http::serve(listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
                          served_.get(), cfg_, stats_, web_host::max_connections, stop, frames());

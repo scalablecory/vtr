@@ -1017,10 +1017,10 @@ spaces). Ticked items stay as the record.
         136 entries, about 2.8 h, because hello.cpp is in every oracle);
       - `check.py gate --changed`: run only the steps a branch's changed files reach.
 - [ ] From the web router gaps self-review (2026-12-15):
-      - an instruction-count tool (callgrind per request, load-independent), e.g. a
-        tools/perf/insn.py or a fixed-count mode in `bench.hpp`: the claim had a
-        hand-made driver;
-      - `footprint.py diff --base main` over several targets in one run.
+  - [x] An instruction-count tool: `tools/perf/insn.py` (callgrind instructions per
+        operation of a bench binary less a zero-iteration run, `--by-function`, `--base`)
+        over the harness's new `--iterations N` (`bench.hpp`).
+  - [ ] `footprint.py diff --base main` over several targets in one run.
 - [ ] From the uring IPv6 self-review (2026-12-15):
       - a parameter-renaming helper for `short-name` fixes (29 one-letter parameters
         copied from `net.hpp` were renamed by hand);
@@ -1335,3 +1335,17 @@ spaces). Ticked items stay as the record.
             (the 0113 record took every figure from `nm` by hand).
       - [ ] `rewrap.py --check FILE --lines A-B`: check only an edited range of a long
             plan file.
+      - [ ] `mutate.py` selecting only entries whose mutated file changed (not their
+            oracle's sources): the https/mDNS work's `--since main` selected 235 entries
+            (about 5.3 h), about an hour by file; and per-entry progress lines under
+            `--quiet`.
+      - [ ] `check.py test` keeps a failed run's log under its own name (a passing rerun
+            overwrote both of `hello_web_qemu`'s failure logs), and says when a named
+            test is registered only on another preset instead of failing.
+      - [ ] `readme_image.py resolve`: settle a conflict in its generated blocks only (a
+            whole-file `--theirs` on the showcase dropped a hand-written line).
+      - [ ] A code-size proxy without an image build: compile one image source (as
+            `hello.cpp`) against an overriding include directory and report its
+            symbols, so a prototype's cost reads in seconds (12d's analysis).
+      - [ ] `bench.hpp` per-item mode, so `insn.py` counts a single request of a
+            benchmark's set.
