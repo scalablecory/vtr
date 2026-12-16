@@ -108,6 +108,12 @@ line), each part's absence still proven by a footprint gate.
       `hello_web_linux` against chronyd named pool.ntp.org; DENY, RSTR, unreachable,
       falseticker and step-then-slew cases in the twin with three lossy seeds;
       `hello_web_footprint_ntp`, `web_footprint_unused` forbids the clock.
+    - [ ] The NTP part learns of a lease through `address_changed()` (and with web::ipv6,
+      `ipv6_changed()`), not by polling every 250 ms for a DNS server (the owner,
+      2026-12-15): `run` waits on a signal the hooks set, so an idle part takes no timer
+      wakeups before the first lease and starts the pool's upkeep within the lease's turn;
+      the same on every host with a `host_ntp.hpp`, tested in the twin (no wakeups before
+      the lease, the pool started after it, a lease given up and bound again).
     - [ ] `/now`'s offset and time since the last sync: `/now` gives the time alone
       (text); the offset and the last update are on `/ntp`. With (a)'s JSON, `/now`
       returns an object with all three and `/ntp` returns `web::time_status` as JSON.
