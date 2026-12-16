@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 from . import apply
 
@@ -33,14 +34,51 @@ def run_oracle(m, preset, path, timeout, root):
     return p.stdout + p.stderr, p.returncode
 
 
-def mutate(m, preset, tree, timeout=300, index=None, quiet=False):
+# A "cmd" oracle's limit when neither the entry nor --timeout gives one.
+DEFAULT_TIMEOUT = 300
+# A mutant's run of a script oracle is cut at SCALE times its baseline time, but never
+# under FLOOR seconds (a loaded machine runs a quick oracle a few times slower) nor over
+# the limit an explicit one would have been: a mutant that makes a test slow (unittest
+# diffing a 40,000-element list) is then a hang in seconds, not after five minutes.
+SCALE = 5
+FLOOR = 20
+# Words of a command that builds: its mutant's run may rebuild what the baseline found
+# built, so its baseline time says nothing about the mutant's.
+BUILDS = re.compile(r'(?:^|[\s/;&|(])(?:check\.py|ci\.sh|cmake|ctest|ninja|make|qemu_run\.py)'
+                    r'(?=$|[\s;&|)])')
+SCRIPT = ('.py', '.sh')
+
+
+def limit(m, timeout, baseline_s):
+    """The seconds a mutant's "cmd" oracle may run: the entry's "timeout", else an explicit
+    --timeout (`timeout`), else the default, cut to SCALE times the oracle's baseline time
+    (`baseline_s`, None if it did not run) with a floor of FLOOR, when the mutated file is
+    a script the oracle runs as it is and the command builds nothing."""
+    if m.get('timeout'):
+        return m['timeout']
+    if timeout:
+        return timeout
+    if (baseline_s is not None and m['file'].endswith(SCRIPT)
+            and not BUILDS.search(m.get('cmd') or '')):
+        return min(DEFAULT_TIMEOUT, max(FLOOR, int(SCALE * baseline_s + 1)))
+    return DEFAULT_TIMEOUT
+
+
+def mutate(m, preset, tree, timeout=None, index=None, quiet=False, times=None):
+    """Runs the mutant's oracle and prints its line; returns its verdict. `timeout` is an
+    explicit --timeout or None; `times` ({oracle key: seconds}) the baselines' times."""
     label = apply.label_of(m, tree.root, index)
+    base = (times or {}).get(oracle_key(m, preset, timeout))
+    seconds = limit(m, timeout, base)
     got, why = apply.with_mutant(m, tree, lambda path: run_oracle(
-        m, m.get('preset') or preset, path, m.get('timeout') or timeout, tree.root))
+        m, m.get('preset') or preset, path, seconds, tree.root))
     if got is None:
         print('[INVALID] %s: %s' % (label, why))
         return 'invalid'
     verdict, why = classify(*got)
+    if verdict == 'invalid' and 'timed out' in why and seconds != limit(m, timeout, None):
+        why += ' (the limit, %d s, is %d times its baseline\'s %.1f s, at least %d s; ' \
+               '--timeout S sets it)' % (seconds, SCALE, base, FLOOR)
     return report(verdict, why, label, m, quiet)
 
 
@@ -89,11 +127,12 @@ def oracle_key(m, preset, timeout):
     return ('test', m['test'], m.get('filter') or '', m.get('preset') or preset)
 
 
-def baseline(muts, preset, timeout, root, seen=None):
+def baseline(muts, preset, timeout, root, seen=None, times=None):
     """Runs each distinct oracle of `muts` once on the unmodified tree; prints a line for
     each that does not pass, and returns how many did not. `seen` ({oracle: verdict})
     carries the oracles an earlier call ran (another spec's): they are not run again, and
-    one that failed then counts again."""
+    one that failed then counts again. `times` ({oracle: seconds}), when given, gets each
+    run's time, from which `limit` scales a mutant's."""
     seen = {} if seen is None else seen
     keys = []
     for m in muts:
@@ -103,8 +142,11 @@ def baseline(muts, preset, timeout, root, seen=None):
         keys.append(key)
         if key in seen:
             continue
-        out, status = run_oracle(m, m.get('preset') or preset, None,
-                                 m.get('timeout') or timeout, root)
+        start = time.monotonic()
+        out, status = run_oracle(m, m.get('preset') or preset, None, m.get('timeout')
+                                 or timeout or DEFAULT_TIMEOUT, root)
+        if times is not None:
+            times[key] = time.monotonic() - start
         verdict, why = classify(out, status)
         seen[key] = verdict
         if verdict != 'survived':
@@ -128,7 +170,8 @@ INVALID_MARKERS = (('no ctest test named', 'no such test'),
                    ('FILTER applies to one', 'FILTER with several tests'),
                    ('no test case ran', 'the filter matches no test case'),
                    ('SKIPPED', 'the test skipped'),
-                   ('check.py: timed out after', 'the run timed out (a hang is not a failed check)'),
+                   ('check.py: timed out after',
+                    'the run timed out (a hang is not a failed check)'),
                    ('***Timeout', 'the run timed out (a hang is not a failed check)'),
                    # A --cmd oracle that is a unittest run.
                    ('NO TESTS RAN', 'the command ran no test'))

@@ -924,21 +924,31 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
-- [ ] From the web-json review self-review (2026-12-15): `mutate.py` runs a
+- [x] From the web-json review self-review (2026-12-15): `mutate.py` runs a
       `needs_patch` entry on the working tree when the review's patch file does not exist
-      yet (it is being written), instead of reporting it `[STALE]`.
+      yet (it is being written), instead of reporting it `[STALE]`. Done 2026-12-15: the
+      entry is checked against the working tree's cases, and a stale filter's line says
+      the patch is not written yet; `--with-patch` naming a missing file is still a
+      problem (`tools/tests/test_mutate_spec.py`).
 - [ ] From the 12g screenshots self-review (2026-12-15):
-      - `mutate.py`: a per-entry timeout scaled from the oracle's baseline time;
-      - the hello-web QEMU lab (netns, dnsmasq, chronyd) as a module both
-        `examples/hello-web/tests/hello_qemu_test.py` and `tools/screenshots/` import;
-      - `tools/screenshots/screenshots.py --keep DIR`: keep a run's logs and
-        screendumps.
+      - [x] `mutate.py`: a per-entry timeout scaled from the oracle's baseline time. Done
+            2026-12-15: a `.py` or `.sh` mutant whose `cmd` builds nothing runs at most 5
+            times its oracle's baseline time, at least 20 s and at most the 300 s default;
+            an entry's `timeout` or `--timeout` is used as given
+            (`tools/tests/test_mutate_oracle.py`, `tools/tests/test_mutate_cli.py`);
+      - [ ] the hello-web QEMU lab (netns, dnsmasq, chronyd) as a module both
+            `examples/hello-web/tests/hello_qemu_test.py` and `tools/screenshots/` import;
+      - [ ] `tools/screenshots/screenshots.py --keep DIR`: keep a run's logs and
+            screendumps.
 - [ ] From the charconv CCV fixes self-review (2026-12-15):
-      - `mutate.py --test NAME`: the entries whose oracle is that test;
-      - a host test of `tests/freestanding/charconv_cases.py`'s layout against
-        `std::to_chars` (the generator lost "-0"'s sign; only QEMU caught it);
-      - the no-OS console's formatting has no `%.*s`: name what it supports in
-        tests/freestanding/README.md (new) or support it.
+      - [x] `mutate.py --test NAME`: the entries whose oracle is that test. Done
+            2026-12-15: a `test` list's name, a test a `cmd`'s `tools/check.py test`
+            runs, or a `cmd` word (globs match); with no `--spec`, every tracked spec
+            (`tools/tests/test_mutate_since.py`, `tools/tests/test_mutate_cli.py`);
+      - [ ] a host test of `tests/freestanding/charconv_cases.py`'s layout against
+            `std::to_chars` (the generator lost "-0"'s sign; only QEMU caught it);
+      - [ ] the no-OS console's formatting has no `%.*s`: name what it supports in
+            tests/freestanding/README.md (new) or support it.
 - [ ] From the charconv callers self-review (2026-12-15):
       - `mutate.py --since`: a header every oracle includes (charconv's `integer.hpp`)
         reselected about 4.5 hours of entries; narrow the selection to entries whose
