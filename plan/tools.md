@@ -924,6 +924,12 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] `tools/tests/test_perf_lock.py`'s "watch prints lines until the lock is free"
+      failed once in `ci.sh deps` under a load of 11 (2026-12-15): `status --watch` exited 0
+      with its last line still "lock: bench (pid ...)". Find whether `watch` can exit 0
+      without printing the free line (a race between the holder's exit and the last read),
+      or whether the test's 0.6 s hold is too short for that load; fix the tool or the test,
+      and prove it with a loaded run.
 - [ ] From the build-target labels self-review (2026-12-15):
       - a `vtr_footprint_check` CMake helper that labels its test, emptying most of
         `tools/check-deps/unlabelled-tests.json`;
