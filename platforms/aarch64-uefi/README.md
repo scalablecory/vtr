@@ -24,7 +24,9 @@ up the CPU, switches to its own stack and calls `vtr::platform::app_main()`.
   pools, the panic handler.
 - `../uefi-common/src/display.cpp` (shared with `x86_64-uefi`): `display()` and the
   opt-in entry `vtr_display_efi_main` (link `vtr::platform-display`), as on x86-64; the
-  framebuffer is mapped Normal Non-cacheable (`hal/aarch64`'s `map_write_combining`).
+  framebuffer is mapped Normal Non-cacheable (`hal/aarch64`'s `map_write_combining`),
+  and its range cleaned and invalidated (DC CIVAC) before the first paint, so no line the
+  firmware left dirty through its write-back mapping lands over the grid later.
   AAVMF offers a linear framebuffer with `ramfb` (800x600, XRGB, in reserved RAM);
   its virtio-gpu GOP is PixelBltOnly, which is no display.
 - `smoke/boot_smoke.cpp`, `demo/tick_demo.cpp` (timer ticks, a GIC-raised interrupt handoff,
@@ -56,8 +58,9 @@ statuses); without semihosting the trap is skipped and PSCI SYSTEM_OFF ends the 
   three times the x86 ones (`vtr_qemu_test`). Timing-sensitive checks (the tick demo's
   window of 500 to 1500 ms) can fail on a heavily loaded host.
 - The hardware assumptions of `hal/aarch64` (coherent identity DMA, EL1 entry, coherent
-  caches across cores, the firmware's UART baud rate and CNTFRQ_EL0) are unverified on
-  hardware until phase 15.
+  caches across cores, the firmware's UART baud rate and CNTFRQ_EL0, and that DC CIVAC
+  over the framebuffer's Non-cacheable mapping drops the firmware's write-back lines) are
+  unverified on hardware until phase 15: TCG models no caches.
 
 ## Not supported
 

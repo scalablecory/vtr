@@ -10,7 +10,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   first.
 
 - `map_write_combining` and `page_non_cacheable`: a range mapped Normal Non-cacheable,
-  for the display's framebuffer (decision 0108 item 28).
+  for the display's framebuffer (decision 0108 item 28); `map_write_combining` cleans and
+  invalidates the range's lines (DC CIVAC) after mapping it, so none the firmware left
+  dirty through its write-back mapping is evicted over the new stores.
 
 - `interrupt_hook.hpp`: `VTR_AARCH64_INTERRUPT_HOOK`, an image's own code on one
   exception vector. The vectors call `vtr_a64_route`, a weak alias of `vtr_a64_exception`.

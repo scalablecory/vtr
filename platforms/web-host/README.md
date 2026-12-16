@@ -258,8 +258,10 @@ noted in the log once it reads again; the host ignores SIGPIPE, so a reader that
 costs the same); on UEFI the serial console coloured and paced (`log::paced_console`: the
 drain writes what the UART's FIFO takes and suspends while it is full, so a line never
 holds the only core for its transmit time), and the GOP display when the firmware gives
-one (`text_grid::log_sink`, with a status line of the address, the time, requests and the
-clock's offset after the last NTP adjustment (`status_line.hpp`), painted at most once per
+one (`text_grid::log_sink`, with a status line of the address, the time, requests, the
+clock's offset after the last NTP adjustment and the server it was made from, and a recent
+kiss-o'-death (`status_line.hpp`; the server and the kiss as the grid's columns allow;
+only a host with `web::ntp` keeps them), painted at most once per
 50 ms, a bounded pass at a time); in the twin a `log::recording_sink` the test reads
 through `environment::log`. Each line's time is UTC once web::ntp's clock is set
 (`HH:MM:SS.mmm`), on every sink that shows one, and the status line's time likewise

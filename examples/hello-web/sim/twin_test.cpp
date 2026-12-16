@@ -24,6 +24,7 @@
 #include <vtr/timebase/instant.hpp>
 #include <vtr/web/app.hpp>
 #include <vtr/web_host/ntp_service.hpp>
+#include <vtr/web_host/status_line.hpp>
 
 #include "ipv6_link.hpp"
 #include "logged.hpp"
@@ -181,6 +182,17 @@ std::int64_t status_utc_s(const std::string& line) {
   return (hour * 60 + minute) * 60 + second;
 }
 
+// The address of the source NTP selected (the system peer), as the status line shows it;
+// empty when none is.
+std::string selected_server(const web::time_status& st) {
+  for (std::size_t i = 0; i < st.source_count; ++i)
+    if (st.sources[i].state.state == ntp::source_state::selected) {
+      char text[16];
+      return {text, io::format(st.sources[i].server.v4().address(), text)};
+    }
+  return {};
+}
+
 // The application host's RTC (environment::rtc): its reading, or why there is none.
 using rtc_reading = std::expected<std::int64_t, std::string_view>;
 
@@ -259,10 +271,12 @@ struct twin {
   // The NTP servers stop answering (their hosts stay): the clock gets no more adjustments.
   void silence_servers() { servers_stop.source().request_cancel(); }
   [[nodiscard]] web::time_status status() const { return env.clock->status(); }
-  // The status line a display would show now.
-  std::string status_line() {
-    std::array<char, 128> out{};
-    return std::string(env.status_line(env.status_part, out));
+  // The status line a display would show now, on a display 128 columns wide (1024 pixels),
+  // or 160 with `wide` (1280).
+  std::string status_line(bool wide = false) {
+    std::array<char, 160> out{};
+    return std::string(
+        env.status_line(env.status_part, std::span(out).first(wide ? out.size() : 128)));
   }
   // What the event log recorded so far (the drain given a millisecond to run), each as
   // "LEVEL CATEGORY MESSAGE".
@@ -836,7 +850,10 @@ TEST_CASE("hello-web twin: the status line shows the NTP state, unsynchronized a
   CHECK(shown >= 0);
   CHECK(shown - servers_s <= 1 && servers_s - shown <= 1);
   CHECK(stepped.find(" UTC  requests 0  ntp stratum 2  offset ") != std::string::npos);
-  CHECK(stepped.ends_with("  synced 0 s ago"));
+  // The server the step was made from: the system peer, one of the four.
+  const std::string peer = selected_server(t.status());
+  CHECK(peer.starts_with("10.0.0.1"));
+  CHECK(stepped.ends_with("  synced 0 s ago from " + peer));
   const std::string offset = status_offset(stepped);
   CHECK(offset.ends_with(" ns") || offset.ends_with(" us"));
   CHECK(t.logged_line("I ntp clock stepped by ").ends_with(".000 s"));
@@ -848,7 +865,7 @@ TEST_CASE("hello-web twin: the status line shows the NTP state, unsynchronized a
   REQUIRE(t.env.ntp->slews == slews_at_step);
   const std::string later(t.env.status_line(t.env.status_part, out));
   const std::int64_t age = (t.sim.ex.now() - stepped_at).ns / 1'000'000'000;
-  CHECK(later.ends_with("  synced " + std::to_string(age) + " s ago"));
+  CHECK(later.ends_with("  synced " + std::to_string(age) + " s ago from " + peer));
   // The time counts on with the clock: the servers' still.
   const std::int64_t later_shown = status_utc_s(later);
   const std::int64_t later_servers = t.servers_ms() / 1000 % 86'400;
@@ -860,11 +877,99 @@ TEST_CASE("hello-web twin: the status line shows the NTP state, unsynchronized a
   const std::string slewed(t.env.status_line(t.env.status_part, out));
   CHECK(slewed.find("  requests 1  ntp stratum 2  offset ") != std::string::npos);
   CHECK(slewed.find(" s  synced") == std::string::npos);
-  CHECK(slewed.ends_with("  synced 0 s ago"));
+  CHECK(slewed.ends_with("  synced 0 s ago from " + selected_server(t.status())));
   // No RTC: nothing said about one, and the first step is a step, not a move from its time.
   CHECK(t.logged_line("I ntp time from the RTC").empty());
   CHECK(t.logged_line("I ntp clock moved").empty());
   CHECK(t.logged_line("W ntp ").empty());
+}
+
+TEST_CASE("hello-web twin: the status line shows a lone source's DENY kiss while not "
+          "synchronized") {
+  twin t(1, {}, {ntp_role::deny});
+  REQUIRE(t.sim.run_until([&] { return t.env.ntp->kisses >= 1; }, seconds(120)));
+  CHECK(t.status_line().ends_with("  requests 0  ntp not synchronized  kiss DENY from 10.0.0.10"));
+  // No other source, so no adjustment: it stays.
+  (void)t.sim.run_until([] { return false; }, seconds(600));
+  CHECK_EQ(t.env.ntp->steps, 0u);
+  CHECK(t.status_line().ends_with("  ntp not synchronized  kiss DENY from 10.0.0.10"));
+}
+
+TEST_CASE("hello-web twin: the status line shows a RATE kiss for a while after it came, "
+          "though the clock is synchronized") {
+  twin t(1, {},
+         {ntp_role::rate_limited, ntp_role::answer, ntp_role::answer, ntp_role::answer,
+          ntp_role::answer});
+  REQUIRE(t.synchronize());
+  REQUIRE(t.sim.run_until([&] { return t.env.ntp->kisses >= 1; }, seconds(60)));
+  const instant kissed_at = t.sim.ex.now();
+  // A display wide enough for the server and the kiss whatever the offset's digits.
+  const std::string kissed = t.status_line(true);
+  CHECK(kissed.find(" s ago from 10.0.0.1") != std::string::npos);
+  CHECK(kissed.ends_with("  kiss RATE from 10.0.0.10"));
+  // Still there half of status_kiss_shown on, with adjustments made since; gone after it.
+  // (The simulator runs from event to event, so "just before" is not a time it stops at.)
+  const std::uint64_t slews = t.env.ntp->slews;
+  REQUIRE(t.sim.run_until(
+      [&] { return t.sim.ex.now() - kissed_at >= web_host::status_kiss_shown / 2; }, seconds(900)));
+  REQUIRE(t.sim.ex.now() - kissed_at < web_host::status_kiss_shown);
+  CHECK(t.env.ntp->slews > slews);
+  CHECK(t.status_line(true).ends_with("  kiss RATE from 10.0.0.10"));
+  REQUIRE(t.sim.run_until([&] { return t.sim.ex.now() - kissed_at >= web_host::status_kiss_shown; },
+                          seconds(900)));
+  const std::string after = t.status_line(true);
+  CHECK(after.find(" kiss ") == std::string::npos);
+  CHECK(after.ends_with(" s ago from " + selected_server(t.status())));
+}
+
+TEST_CASE("hello-web twin: the status line leaves out a server or a kiss its columns cannot "
+          "hold, and shows a kiss code's unprintable bytes as ?") {
+  std::array<char, 160> out{};
+  web_host::ntp_sync sync{
+      .synchronized = true, .stratum = 2, .offset = milliseconds(1), .ago = seconds(5)};
+  const auto line = [&](const web_host::ntp_marks& marks,
+                        std::size_t columns = web_host::status_columns) {
+    return std::string(
+        web_host::format_status(out, addr(2), seconds(5), 0, sync, {}, marks, columns));
+  };
+  const auto v4 = [](std::uint8_t host) { return io::ipv6_address::mapped(addr(host)); };
+  const std::string plain = line({});
+  CHECK_EQ(plain, "vtr  10.0.0.2  up 0:00:05  requests 0  ntp stratum 2  offset 1.000 ms  "
+                  "synced 5 s ago"sv);
+  CHECK_EQ(plain.size(), 85u);
+  // " from 10.0.0.10" ends the line at the 100th column: shown; one column more is not.
+  CHECK_EQ(line({.server = v4(10)}), plain + " from 10.0.0.10");
+  CHECK_EQ(line({.server = v4(100)}), plain);
+  CHECK_EQ(line({.server = v4(100)}, 101), plain + " from 10.0.0.100");
+  // The output buffer bounds it too: never a cut address.
+  CHECK_EQ(std::string(web_host::format_status(std::span(out).first(100), addr(2), seconds(5), 0,
+                                               sync, {}, {.server = v4(100)}, 200)),
+           plain);
+  // A long IPv6 server (38 columns) needs 129.
+  const auto v6 =
+      io::ipv6_address::from_groups(0x2001, 0xdb8, 0xaaaa, 0xbbbb, 0xcccc, 0xdddd, 0xeeee, 0xffff);
+  CHECK_EQ(line({.server = v6}), plain);
+  CHECK_EQ(line({.server = v6}, 128), plain);
+  CHECK_EQ(line({.server = v6}, 129), plain + " from 2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff");
+  // A kiss with the server, when both fit; a code's unprintable bytes as "?".
+  const std::string both =
+      line({.server = v4(10), .kiss_code = 0x52017aff, .kiss_from = v4(11)}, 128);
+  CHECK_EQ(both, plain + " from 10.0.0.10  kiss R?z? from 10.0.0.11");
+  CHECK_EQ(line({.server = v4(10), .kiss_code = 0x52415445, .kiss_from = v4(11)}),
+           plain + " from 10.0.0.10");
+  // Not synchronized: the kiss after the state, if the columns hold all of it.
+  sync = {};
+  const std::string unsynced = line({.kiss_code = 0x44454e59, .kiss_from = v4(11)});
+  CHECK_EQ(unsynced, "vtr  10.0.0.2  up 0:00:05  requests 0  ntp not synchronized  kiss DENY "
+                     "from 10.0.0.11"sv);
+  CHECK_EQ(line({.kiss_code = 0x44454e59, .kiss_from = v4(11)}, unsynced.size()), unsynced);
+  CHECK_EQ(line({.kiss_code = 0x44454e59, .kiss_from = v4(11)}, unsynced.size() - 1),
+           "vtr  10.0.0.2  up 0:00:05  requests 0  ntp not synchronized"sv);
+  // Past the holdover: the kiss after it, no server.
+  sync.synchronized = true;
+  CHECK(
+      line({.past_holdover = true, .server = v4(10), .kiss_code = 0x52415445, .kiss_from = v4(11)})
+          .ends_with("  past holdover  kiss RATE from 10.0.0.11"));
 }
 
 TEST_CASE("hello-web twin: an RTC two seconds slow gives its time, not synchronized and with no "

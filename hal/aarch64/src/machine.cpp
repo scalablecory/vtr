@@ -363,6 +363,10 @@ volatile void* map_write_combining(phys_addr at, std::uint64_t size) noexcept {
     return nullptr;
   if (!detail::map_non_cacheable(detail::page_down(phys), detail::page_up(phys + size)))
     return nullptr;
+  // Lines the firmware left in the caches through its own write-back mapping of the range:
+  // written back and dropped now (DC CIVAC by this mapping's address applies to any line of
+  // the physical address), so none is evicted later over what is stored through this one.
+  clean_invalidate_dcache(reinterpret_cast<const void*>(phys), size);
   return reinterpret_cast<volatile void*>(phys);
 }
 

@@ -7,7 +7,8 @@
 // its task at most once per text_grid::paint_interval, with the status line
 // (web_host::format_status: the address, IPv4 or without one, with web::ipv6, the global
 // IPv6 one; the uptime, UTC once web::ntp's clock is set; the requests served, the last NTP
-// adjustment, "past holdover" past it) refreshed every second. Both sinks print each line's
+// adjustment and its server, "past holdover" past it, a kiss since; the server and the kiss
+// as the grid's columns allow) refreshed every second. Both sinks print each line's
 // time as UTC once the clock is set (host_events::ntp_wall_time), with web::ntp the RTC's
 // time marked `~` before that (ntp_rtc_time), the uptime since power-on with neither.
 // Without a display
@@ -124,9 +125,9 @@ public:
     web_host::ntp_marks marks;
     if constexpr (rtc)
       marks = events_.ntp_marks_at(now, holdover_);
-    sink.status(web_host::format_status(text, running_->stack.interface().address,
-                                        now - time::instant{}, events_.requests(),
-                                        events_.ntp_status(now), v6, marks));
+    sink.status(web_host::format_status(
+        text, running_->stack.interface().address, now - time::instant{}, events_.requests(),
+        events_.ntp_status(now), v6, marks, grid_->layout().columns));
   }
 
   [[nodiscard]] events_type& events() noexcept { return events_; }

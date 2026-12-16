@@ -5,7 +5,7 @@
 // it. The set points its other parts' reports at these events (<vtr/web/app.hpp>), and the
 // environment's `status_line` gives the line a display would show (web_host::format_status:
 // the stack's address, or with web::ipv6 and none the global IPv6 one, the executor's time
-// as the uptime, the requests, the NTP state).
+// as the uptime, the requests, the NTP state, on a display as wide as the caller's buffer).
 #pragma once
 
 #include <span>
@@ -71,9 +71,10 @@ private:
     web_host::ntp_marks marks;
     if constexpr (rtc)
       marks = self->events_.ntp_marks_at(now, self->holdover_);
+    // A display as wide as `out`.
     return web_host::format_status(out, self->env_->stack->interface().address,
                                    now - time::instant{}, self->events_.requests(),
-                                   self->events_.ntp_status(now), v6, marks);
+                                   self->events_.ntp_status(now), v6, marks, out.size());
   }
 
   environment* env_;
