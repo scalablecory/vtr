@@ -1,16 +1,16 @@
 // The NTP clock as text (decision 0108 amendment A2): the time a handler answers, and the status
 // page (`/ntp` in examples/hello-web) that shows the service's state the way chrony's `tracking`
 // and `sources` do: the system's offset, jitter, frequency, stratum, root delay and dispersion, and
-// per source its reach, offset, delay, jitter and selection state, with the pool's replacements and
-// counters. Its "synchronized" line is the clock's, the one a handler reads: "yes" exactly while
-// `wall_clock::now()` is `synchronized`, from the first adjustment, a step included, until the
-// holdover ends; "no, past holdover" after that; "no" before (the RTC's time, or none). Its stratum
-// and leap are the system's once the discipline has an update, before that the clock's from its
-// last adjustment (`wall_time`); its "time" line is the reading with its quality, as /now shows it
-// (format_time). "last update" and "updates" show the discipline's own count. Plain text, written
-// into the request's arena; the JSON form is web-json's `vtr/web/time_json.hpp`, which writes
-// servers with format_server too. Numbers are fixed point, formatted with integer arithmetic (no
-// printf: an image has none).
+// per source its reach, poll (a RATE kiss lengthens it), offset, delay, jitter, kisses received and
+// selection state, with the pool's replacements and counters. Its "synchronized" line is the
+// clock's, the one a handler reads: "yes" exactly while `wall_clock::now()` is `synchronized`, from
+// the first adjustment, a step included, until the holdover ends; "no, past holdover" after that;
+// "no" before (the RTC's time, or none). Its stratum and leap are the system's once the discipline
+// has an update, before that the clock's from its last adjustment (`wall_time`); its "time" line is
+// the reading with its quality, as /now shows it (format_time). "last update" and "updates" show
+// the discipline's own count. Plain text, written into the request's arena; the JSON form is
+// web-json's `vtr/web/time_json.hpp`, which writes servers with format_server too. Numbers are
+// fixed point, formatted with integer arithmetic (no printf: an image has none).
 #pragma once
 
 #include <cstddef>
@@ -39,6 +39,13 @@ inline constexpr std::size_t time_page_max = 4096;
 // vtr/web/time_json.hpp writes servers with it too.
 [[nodiscard]] std::size_t format_server(const io::ipv6_endpoint& server,
                                         std::span<char, io::ipv6_endpoint::text_max> out) noexcept;
+
+// The system's variables as the clock reports them, the page's and the JSON form's alike
+// (decision 0108 amendment A5): `synchronized` exactly while `status.now` is (from the
+// first step, before the discipline's first update too); while ntp's system is not
+// synchronized (before that update, or with no system peer) and the clock is set, the stratum
+// and leap are the clock's from its last adjustment; the rest is ntp's.
+[[nodiscard]] vtr::ntp::system_snapshot clock_system(const time_status& status) noexcept;
 
 // The status page's text for `status` (the header comment) in `out`, cut at a line
 // boundary when it does not fit.

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The status's `system` says `synchronized`, `stratum` and `leap` as the text page does,
+  the clock's view (`web::clock_system`): synchronized from the first step, before the
+  discipline's first update too (decision 0108 amendment A5).
 - Experimental (decisions 0108 items 1 to 7, 0110): `<vtr/web/json.hpp>` makes a
   JSON-described type a handler result (200 `application/json`, written into the
   response buffer; spans as arrays; inside `web::result` and `web::created`) and a handler

@@ -140,6 +140,10 @@ time, forever. A test that fails only under load is a defect, not a timeout to r
 Moved from phase 13h on 2026-12-14 with the owner's approval (the reorganization,
 change 2), each under a line naming its old parent.
 
+- [ ] `https_testssl_1` and `https_testssl_2` take about 71 s each on linux-gcc (the 12g
+      https shared-pool worker, 2026-12-16), over the one-minute limit: split the
+      testssl.sh checks across more tests or narrow each run's checks.
+
 - From phase 13h, the tool gaps of the workers' self-reviews (2026-12-13):
   - [ ] `fat_test` (80 s at load 20, 42 s quieter) and `gpsdo_test` (48 s) are near
         or past the one-minute limit: split or shrink their scenarios.

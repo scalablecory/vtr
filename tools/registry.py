@@ -25,6 +25,19 @@ def components(kind):
     return tuple(_REG['components'][kind])
 
 
+def header_set(name):
+    """(directory, tested_by) of a header set (cmake/registry.json's header_sets: headers
+    with no target of their own, such as platforms/web-host), or None when `name` is not
+    one. `tested_by` is the component whose tests cover it."""
+    entry = _REG.get('header_sets', {}).get(name)
+    return (entry['dir'], entry['tested_by']) if entry else None
+
+
+def header_sets():
+    """The names of every header set."""
+    return tuple(_REG.get('header_sets', {}))
+
+
 def freestanding(processor):
     """{'platform': name, 'components': [...]} of a freestanding profile, keyed as in
     cmake/registry.json (VTR_FREESTANDING_PROFILE: x86_64, aarch64, aarch64-kernel, arm,

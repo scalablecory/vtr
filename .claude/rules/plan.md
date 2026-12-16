@@ -27,7 +27,12 @@ its marker and hanging indent.
 ## When work lands
 
 - Tick its checkbox in the phase file in the same commit as the work. A gap left is an
-  unticked sub-item under it, never `partial:` or `untested` text under a tick.
+  unticked sub-item under it, never `partial:` or `untested` text under a tick. When
+  ticking, reword the item's first clause from the defect to what landed (docs-check
+  refuses a ticked line that still says "untested"; three deps runs failed so).
+- A decision not to do a planned item (it cannot be done as written, or should not be)
+  is the owner's: leave the item open with an unticked sub-item saying why and what would
+  let it be done, and report it; never tick or close it.
 - An open item states the defect and its evidence; a fix it names is a suggestion, and
   the worker checks it first ("rename `count`" would not have stopped GCC 14.2's crash:
   any local named like a namespace-scope function does it).

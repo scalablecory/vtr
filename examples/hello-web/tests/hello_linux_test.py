@@ -231,8 +231,9 @@ def check_time():
             return 'GET /now: still 503 after 30 s'
         time.sleep(0.5)
     # The Linux host has no RTC seed: NTP's first step is the whole distance from the raw
-    # clock's epoch, bounded only by the time since 1970.
-    late = ntp_peer.time_problem(body, max_offset_s=time.time())
+    # clock's epoch, but the offset is what it left (decision 0108 amendment A5), within the
+    # default slack as on every host.
+    late = ntp_peer.time_problem(body)
     if late:
         return late
     # /now answered, so the clock is set: the page says synchronized as /now does (the
@@ -243,8 +244,8 @@ def check_time():
             not re.search(r'^synchronized yes  stratum ([2-9]|1[0-5])  ', page, re.M)):
         return 'GET /ntp: %r' % ((status, page),)
     # Asked for JSON, the same status as a document (vtr/web/time_json.hpp), varying by Accept:
-    # the clock's reading synchronized (the system's own flag waits for the discipline's
-    # first update, which may not have come yet), and the step.
+    # the clock's reading synchronized, and the system synchronized as the text page says it,
+    # the clock's view (the discipline's first update may not have come yet), and the step.
     status, doc, vary = get(8080, '/ntp', field='Vary', accept='application/json')
     try:
         report = json.loads(doc)
@@ -253,7 +254,7 @@ def check_time():
     if (status != 200 or vary != 'Accept' or not isinstance(report, dict) or
             report.get('name') != 'pool.ntp.org' or
             report.get('time', {}).get('quality') != 'synchronized' or
-            'synchronized' not in report.get('system', {}) or
+            report.get('system', {}).get('synchronized') is not True or
             report['system'].get('steps') != 1 or
             [s.get('server') for s in report.get('sources', [])] != ['127.0.0.1:123']):
         return 'GET /ntp as JSON: %r' % ((status, vary, doc),)

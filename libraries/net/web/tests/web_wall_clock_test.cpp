@@ -43,12 +43,13 @@ TEST_CASE("wall clock: no time before the first adjustment; a step sets it") {
   clock.adjust({.what = ntp::adjustment::kind::held, .step = 9.0, .frequency = 0.0}, 0.0, 2, 0);
   clock.adjust({.what = ntp::adjustment::kind::refused, .step = 9.0, .frequency = 0.0}, 0.0, 2, 0);
   CHECK(!clock.now().has_value());
-  // A step of 1000 s.
-  clock.adjust(step(1000.0), 0.0, 2, 0);
+  // A step of 1000 s, from no time, leaving 0.0004 s: the offset is what is left, not the
+  // step, which no clock was off by (decision 0108 amendment A5).
+  clock.adjust(step(1000.0), 0.0004, 2, 0);
   const auto t = clock.now();
   REQUIRE(t.has_value());
   CHECK_EQ(t->unix_ns, (epoch_unix + 5 + 1000) * s);
-  CHECK_EQ(t->offset, 1000.0);
+  CHECK_EQ(t->offset, 0.0004);
   CHECK_EQ(t->since_sync, 0.0);
   CHECK_EQ(t->stratum, 2);
   CHECK_EQ(t->leap, 0);
@@ -85,7 +86,7 @@ TEST_CASE("wall clock: a slew changes the rate from then on and records the offs
 TEST_CASE("wall clock: a step's time is synchronized; past the holdover it runs on as such") {
   raw_clock raw{};
   web::wall_clock clock(&raw_clock::read, &raw, leaps, 60);
-  clock.adjust(step(10.0), 0.0, 2, 0);
+  clock.adjust(step(10.0), -0.0002, 2, 0);
   raw.ns = 60 * s;
   REQUIRE(clock.now().has_value());
   CHECK(clock.now()->quality == web::time_quality::synchronized);
@@ -97,7 +98,7 @@ TEST_CASE("wall clock: a step's time is synchronized; past the holdover it runs 
   CHECK(late->quality == web::time_quality::past_holdover);
   CHECK_EQ(late->since_sync, 60.000000001);
   CHECK_EQ(late->unix_ns / s, epoch_unix + 70);
-  CHECK_EQ(late->offset, 10.0);
+  CHECK_EQ(late->offset, -0.0002);
   CHECK_EQ(late->stratum, 2);
   CHECK(clock.unix_time() == std::optional<std::int64_t>(epoch_unix + 70));
   // An adjustment makes it synchronized again.
@@ -132,13 +133,14 @@ TEST_CASE("wall clock: a seed gives the RTC's time, not synchronized, until a st
   raw.ns += 100'000 * s;
   CHECK(clock.now()->quality == web::time_quality::rtc);
   raw.ns -= 100'000 * s;
-  // The first step corrects what is left: 0.25 s, and the time is NTP's.
-  clock.adjust(step(0.25), 0.0, 2, 0);
+  // The first step corrects the RTC's error, 0.25 s, and the time is NTP's; its offset is
+  // what the step left, not the RTC's error.
+  clock.adjust(step(0.25), 0.0001, 2, 0);
   const auto t = clock.now();
   REQUIRE(t.has_value());
   CHECK(t->quality == web::time_quality::synchronized);
   CHECK_EQ(t->unix_ns, (rtc + 2) * s + s / 4);
-  CHECK_EQ(t->offset, 0.25);
+  CHECK_EQ(t->offset, 0.0001);
   CHECK_EQ(t->stratum, 2);
   CHECK(clock.unix_time() == std::optional<std::int64_t>(rtc + 2));
   // After an adjustment a seed changes nothing.

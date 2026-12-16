@@ -5,7 +5,16 @@ Composition roots for a web application file: `web::run<Api>(state...)`, declare
 `vtr::platform::app_main()` and calls `run`) builds as a Linux process, a bootable UEFI
 image and a simulated twin. `cmake/vtr-app.cmake`'s `vtr_app(NAME SOURCES DEPS)` picks
 the host from the preset. Not a registry component: like `uefi-common`, its headers are
-on the include path of the targets `vtr_app` makes, and `libraries/` never names it.
+on the include path of the targets `vtr_app` makes, and `libraries/` never names it. It is
+a header set in `cmake/registry.json`, tested by `examples/hello-web`: `tools/check.py
+gate web-host` runs this README's release scans and hello-web's tests.
+
+Names: include `<vtr/web_host/...>` (`common/include`, `linux/include`, `uefi/include`,
+`sim/include`), namespace `vtr::web_host`.
+
+Untrusted input: none of its own (the network's input is parsed by the libraries it composes, each fuzzed there; the Linux host reads only the kernel's netlink messages and the local `/etc/resolv.conf`).
+
+Footprint gate: `hello_web_footprint_ntp`, `hello_minimal_footprint_no_ntp`.
 
 | Host | Include dir | Preset | What it wires |
 |---|---|---|---|
@@ -402,7 +411,7 @@ an image on this host for a file that calls `run_services` itself.
   `host_test_services.hpp`, `host_ntp.hpp`, `host_ipv6.hpp`, `host_link_local.hpp`: the
   simulated host's parts.
 
-## Ownership and lifetime
+## Ownership, cancellation, allocation
 
 The application's state objects are moved into the host's application object, which
 lives as long as the server: the process (linux), the image (uefi, a function-local
