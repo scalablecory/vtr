@@ -56,8 +56,23 @@ line), each part's absence still proven by a footprint gate.
       `json::fields`, `json::read` and `json::write`, `json::bounded`, and the adapter
       `vtr::web-json`; hello.cpp grew from 64 to 80 lines for it, which the owner
       accepted (2026-12-15).
-    - [ ] The adversarial review of `web-json` and `json`'s binding (`fields.hpp`,
-      `bind.hpp`), not yet run.
+    - [x] The adversarial review of `web-json` and `json`'s binding (`fields.hpp`,
+      `bind.hpp`): `plan/reviews/2026-12-15-web-json.md` (repros in its `.patch` and
+      `-mutations.json`).
+    - [ ] WJR-1: `json::fields` accepts one member under two names, so a body naming
+      both sets it twice without `duplicate_member`: refuse a repeated member pointer at
+      compile time (`json_fields_refused_4` in the review's patch).
+    - [ ] WJR-2: `json::fields()` with no members does not compile (only with
+      `refuse_unknown`): make an empty description compile (`json_fields_refused_3`).
+    - [ ] WJR-3: a request `Content-Encoding` is ignored and the coded body read as JSON:
+      refuse a coding other than `identity` with 415 (RFC 9110 8.4, 15.5.16).
+    - [ ] WJR-4: the media type check splits parameters at a `;` inside a quoted string
+      (a false 415): skip quoted strings (RFC 9110 5.6.4).
+    - [ ] WJR-5: the branches the review's mutation spec shows no test kills: add the
+      killing cases and move the entries into `json`'s and `web-json`'s specs.
+    - [ ] WJR-6: the wrong comments and README lines in the review's table (500 for a
+      result that is not UTF-8, the doubles hazard, `router_stats`' `bad_request` and
+      `refused`, decision 0110 item 2).
     - [ ] `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the
       server's `max_body` is the only limit.
     - [ ] `web_json_bench`'s first numbers, on a quiet machine (the `measure` skill).
