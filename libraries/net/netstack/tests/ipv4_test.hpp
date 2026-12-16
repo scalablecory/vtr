@@ -1,5 +1,5 @@
 // Stack-level tests for the IPv4 layer and the TCP slot handling over it: option handling,
-// fragment reassembly, ICMP errors, path MTU, IGMPv2 and ARP address defense, SYN eviction,
+// fragment reassembly, ICMP errors, path MTU, IGMP and ARP address defense, SYN eviction,
 // cookies, offload, backlogs and configuration (the sections below). A raw peer on the
 // simulated segment crafts frames and captures replies.
 //
@@ -12,7 +12,8 @@
 //   ipv4_test_pmtu.cpp      path MTU
 //   ipv4_test_tcp.cpp       SYN eviction, offload, accept backlogs and connection slots
 //   ipv4_test_config.cpp    configuration; RFC 791, 792 and 1122 rows; RFC 9293 3.9 rows
-//   ipv4_test_arp_igmp.cpp  IGMP and address defence; ARP and address conflicts; IGMP
+//   netstack_arp_test.cpp   address defence; ARP and address conflicts
+//   netstack_igmp_test.cpp  IGMPv3 and its older-querier modes; multicast reception
 // `tools/check.py list "netstack-ipv4: <words>"` finds a case by name.
 #pragma once
 

@@ -1,5 +1,5 @@
-// IPv4 (RFC 791), ICMP echo (RFC 792), IGMPv2 (RFC 2236) codecs and the Internet checksum
-// (RFC 1071). Codecs only: fragment reassembly is the netstack's (stack::enable_reassembly;
+// IPv4 (RFC 791) and ICMP (RFC 792) codecs and the Internet checksum (RFC 1071); IGMP's are
+// in igmp.hpp. Codecs only: fragment reassembly is the netstack's (stack::enable_reassembly;
 // without a reassembly pool it drops fragments and counts them).
 #pragma once
 
@@ -161,12 +161,34 @@ inline void write(std::span<std::byte> out, const header& h) noexcept {
   store_be16(out.data() + 10, checksum(out.first(h.header_length)));
 }
 
-// The Router Alert option (RFC 2113), which IGMP messages carry (RFC 2236 section 2).
+// The Router Alert option (RFC 2113), which IGMP messages carry (RFC 2236 2, RFC 3376 4).
 inline constexpr std::size_t router_alert_size = 4;
 inline void write_router_alert(std::span<std::byte> out) noexcept {
   out[0] = std::byte{option::router_alert};
   out[1] = std::byte{4};
   out[2] = out[3] = std::byte{0};
+}
+// Whether an option area carries a Router Alert option (RFC 2113: type 148, length 4); a
+// malformed area (check_options) has none past the fault.
+inline bool has_router_alert(std::span<const std::byte> options) noexcept {
+  for (std::size_t i = 0; i < options.size();) {
+    const auto kind = std::to_integer<std::uint8_t>(options[i]);
+    if (kind == option::end)
+      return false;
+    if (kind == option::nop) {
+      ++i;
+      continue;
+    }
+    if (i + 1 >= options.size())
+      return false;
+    const auto len = std::to_integer<std::uint8_t>(options[i + 1]);
+    if (len < 2 || i + len > options.size())
+      return false;
+    if (kind == option::router_alert && len == router_alert_size)
+      return true;
+    i += len;
+  }
+  return false;
 }
 
 // --- interface addressing ----------------------------------------------------------------
@@ -276,19 +298,5 @@ inline std::optional<error_info> parse_error(std::span<const std::byte> d,
   return e;
 }
 } // namespace icmp
-
-// --- IGMPv2 -------------------------------------------------------------------------------
-namespace igmp {
-inline constexpr std::uint8_t membership_query = 0x11, v2_report = 0x16, leave = 0x17,
-                              v1_report = 0x12;
-inline constexpr std::size_t size = 8;
-inline void write(std::span<std::byte> out, std::uint8_t type, io::ipv4_address group) noexcept {
-  out[0] = std::byte{type};
-  out[1] = std::byte{0};
-  store_be16(out.data() + 2, 0);
-  store_be32(out.data() + 4, group.value);
-  store_be16(out.data() + 2, checksum(out.first(size)));
-}
-} // namespace igmp
 
 } // namespace vtr::ip

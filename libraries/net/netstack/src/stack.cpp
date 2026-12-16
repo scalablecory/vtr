@@ -1,7 +1,7 @@
 // The stack's core: construction, device attachment, wakeups, polling and timers, and the
-// protocol hooks. The rest is split by section: stack_frames.cpp (output, ARP, IGMP),
+// protocol hooks. The rest is split by section: stack_frames.cpp (output, ARP),
 // stack_input.cpp (frames in, IPv4, reassembly), stack_protocols.cpp (ICMP, path MTU,
-// IGMP, UDP and TCP input), stack_tcp.cpp (connection slots), stack_streams.cpp
+// UDP and TCP input), stack_igmp.cpp (IGMP), stack_tcp.cpp (connection slots), stack_streams.cpp
 // (sockets, tcp_stream, tcp_listener, connect), stack_udp.cpp (udp_socket), stack_echo.cpp
 // (ping). IPv6: stack_ipv6.cpp (addresses, input, ICMPv6, timers), stack_nd6.cpp
 // (neighbor discovery), stack_mld6.cpp (MLD), stack_output6.cpp (output),
@@ -20,7 +20,7 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
       index_key_(random::derive(cfg.secret, purpose_index)),
       cookie_key_(random::derive(cfg.secret, purpose_cookie)), clock_(clock), pool_(&tx_pool),
       pending_(t.pending), conns_(t.conns), conn_index_(t.conn_index), timer_heap_(t.timer_heap),
-      due_(t.due), listeners_(t.listeners), udps_(t.udps), groups_(t.groups),
+      due_(t.due), listeners_(t.listeners), udps_(t.udps), groups_(t.groups), igmp_(t.igmp),
       rng_(random::derive(cfg.secret, purpose_rng)), reasm_(t.reasm), tcp_memory_(tcp_memory),
       path_mtus_(t.path_mtus), routes_(t.routes) {
   VTR_ASSERT(cfg.ttl != 0); // RFC 1122 3.2.1.7: MUST NOT send a datagram with TTL 0
@@ -148,8 +148,8 @@ void stack::recompute_deadline() noexcept {
     t = std::min(t, conns_[timer_heap_[0]].timer_at);
   for (auto& r : reasm_)
     t = std::min(t, r.deadline);
-  for (auto& g : groups_)
-    t = std::min(t, g.report_at);
+  if (igmp_)
+    t = std::min(t, igmp_->due);
   for (const auto& p : path_mtus_)
     if (p.mtu != 0)
       t = std::min(t, p.expires);
@@ -206,8 +206,8 @@ void stack::service_timers(time::instant now) noexcept {
   expire_path_mtus(now);
   if (hooks_->reasm_expire)
     hooks_->reasm_expire(*this, now);
-  if (hooks_->igmp_service)
-    hooks_->igmp_service(*this, now);
+  if (igmp_ && igmp_->service)
+    igmp_->service(*this, now);
   if (hooks_->v6_service)
     hooks_->v6_service(*this, now);
   recompute_deadline();
@@ -220,8 +220,6 @@ void stack::hook_tcp_retry_output(stack& s) noexcept { s.retry_blocked_output();
 void stack::hook_tcp_input(stack& s, const ip::parsed& pk) noexcept { s.on_tcp(pk); }
 void stack::hook_reasm_input(stack& s, const ip::parsed& pk) noexcept { s.on_fragment(pk); }
 void stack::hook_reasm_expire(stack& s, time::instant now) noexcept { s.expire_reassembly(now); }
-void stack::hook_igmp_input(stack& s, const ip::parsed& pk) noexcept { s.on_igmp(pk); }
-void stack::hook_igmp_service(stack& s, time::instant now) noexcept { s.service_groups(now); }
 
 void stack::hook_tcp_abort_all(stack& s) noexcept {
   // The IPv4 address was lost (lose_address): its connections, IPv4 and IPv4-mapped ones.

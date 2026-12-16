@@ -11,8 +11,9 @@ validation (source-routed datagrams dropped), fragment reassembly into leases fr
 optional pool (`enable_reassembly`), ICMP echo and rate-limited errors (port and protocol
 unreachable, reassembly time exceeded), received ICMP errors delivered to TCP (RFC 5927
 window check, RFC 5461 soft errors) and UDP (`udp_socket::take_error`; a connected
-socket's refusal also on its next receive or send), IGMPv2 membership
-with delayed query responses, report suppression, IGMPv1 querier compatibility and Leave,
+socket's refusal also on its next receive or send), IGMPv3 group membership (RFC 3376:
+State-Change Reports, delayed answers to general, group and source-specific queries) with
+the IGMPv2 and IGMPv1 compatibility modes an older querier selects (see "IGMP" below),
 UDP sockets (bound to a port, or connected to a peer with `udp_connect`: a connected one
 takes its peer's datagrams ahead of an unconnected one on the port, so sockets share a
 port with different peers) and TCP listeners/streams that satisfy the async-io concepts
@@ -51,21 +52,49 @@ path MTU estimates, multicast groups, static routes; defaults 32, 8, 16, 16, 4, 
 `stack&`. The tables are arrays inside the `sized_stack`, so a zero leaves one out.
 `sized_stack<L>::tcp_memory_needed(cfg)` sizes the TCP buffer memory.
 
-Pay-for-use per protocol: zero connections, reassembly slots or groups also leave out
-TCP, reassembly or IGMP code. The core reaches them only through `protocol_hooks`, a
-constant table `sized_stack<L>` picks at compile time; every vtr build compiles with
-function sections and links with section GC (`cmake/vtr.cmake`), so code no hook names
-is not in the program. Without TCP a segment draws ICMP protocol unreachable; without
-reassembly a fragment is dropped and counted (`fragments_dropped`); without groups IGMP
-is an unknown protocol and `join_group` fails. What stays: the hooks pointer, the
-challenge-ACK limiter and the TCP counters in `stack_stats` (data, a few dozen bytes).
+Pay-for-use per protocol: zero connections or reassembly slots also leave out TCP or
+reassembly code. The core reaches them only through `protocol_hooks`, a constant table
+`sized_stack<L>` picks at compile time; every vtr build compiles with function sections
+and links with section GC (`cmake/vtr.cmake`), so code no hook names is not in the
+program. Without TCP a segment draws ICMP protocol unreachable; without reassembly a
+fragment is dropped and counted (`fragments_dropped`). IGMP's code is linked by a call of
+`join_group`, which installs its entry points (`igmp::state`) at the first join: a program
+that joins no IPv4 group links none of it whatever its limits, and until the first join
+IGMP messages are ignored; without groups (`groups = 0`, no `igmp::state`) IGMP is an
+unknown protocol and `join_group` fails. What stays: the hooks pointer, the IGMP state
+pointer, the challenge-ACK limiter and the TCP counters in `stack_stats` (data, a few
+dozen bytes).
 Two TCP mechanisms stay runtime choices in every stack with TCP, by decision 0042: SYN
 cookies (`stack_config::syn_cookies`: `make_cookie`, `check_cookie`, `send_cookie`,
 `accept_cookie`, their subkey and two counters) and segmentation offload (`tso_pool_`,
 `tso_frames`, the burst branches of TCP output), which a device offers or not at run
 time. Their TCP features are per build (`VTR_TCP_*`, selectable as CMake options).
-`netstack_udp_only` checks that the example links no TCP, reassembly or IGMP symbols;
-`netstack_all_protocols` shows the same patterns match in `netstack_test`.
+`netstack_udp_only` checks that the example links no TCP, reassembly, echo or IGMP
+symbols; `netstack_all_protocols` and `netstack_echo_linked` show the same patterns match
+in `netstack_test` and `netstack_ipv4_test`.
+
+### IGMP
+
+`join_group` and `leave_group` (RFC 3376; matrices `rfc3376.md`, `rfc2236.md`): a join
+or leave sends a State-Change Report at once (TO_EX {} or TO_IN {}, a whole-group join;
+there are no source filters), repeated Robustness Variable less one times within the
+1 s Unsolicited Report Interval, a later change to the same group replacing the earlier
+one's repeats. A leave stops accepting the group at once. Queries are answered after a
+random delay in (0, Max Resp Time]: a General Query with every group's IS_EX {}, a
+Group-Specific one with that group's, a Group-and-Source-Specific one with IS_IN of the
+queried sources (merged across queries, eight at most for one group at a time; past that
+the group's full state, `igmp_stats().query_sources_dropped`). Queries of a length no
+version has, with a bad checksum, IGMPv2 and IGMPv3 ones without Router Alert, and
+General Queries not to 224.0.0.1 are ignored (`queries_ignored`). A nonzero QRV and QQIC
+are adopted. An IGMPv1 query or an IGMPv2 General Query starts its Older Version Querier
+Present timer (Robustness Variable times the Query Interval plus the query's Max Resp
+Time), and while one runs the host speaks that version (RFC 3376 7.2.1): IGMPv1 or IGMPv2
+reports to the group, per-group delays that another member's report suppresses, an
+IGMPv2 Leave Group to 224.0.0.2 when ours was the last report, none in IGMPv1. A change
+of mode cancels everything pending. In IGMPv3 mode older reports are ignored (7.2.2's MAY
+is not offered). 224.0.0.1 is always accepted and never reported. Delays are drawn from
+the stack's generator, keyed from `stack_config::secret`. Joins are not counted: one
+`leave_group` leaves.
 
 Echo requests (`stack::ping`, RFC 1122 3.2.2.6 and RFC 4443 4.1, both SHOULD; since
 2026-12-11): one call for both families (an IPv4 address as is or mapped: ICMP; an IPv6
@@ -179,15 +208,18 @@ Example: `examples/netstack_example.cpp` (frames in, frames out, with no device 
 Untrusted input: frames from the network, fuzzed by its own target (`netstack_input_fuzz`; IPv6 by `netstack_input6_fuzz`)
 Footprint gate: `netstack_footprint`, `netstack_udp_only`, `netstack_all_protocols`, `netstack_ipv6_linked`, `m1_footprint_tap`, `m1_footprint_uefi` (the M1 images: IPv4 with TCP, no IPv6 symbol, from the list `netstack_ipv6_linked` shows matching)
 Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.md`, `rfc791.md`,
-`rfc792.md`, `rfc826.md`, `rfc1122.md`, `rfc2236.md`, `rfc3442.md`, `rfc3810.md`, `rfc4443.md`,
+`rfc792.md`, `rfc826.md`, `rfc1122.md`, `rfc2236.md`, `rfc3376.md`, `rfc3442.md`, `rfc3810.md`, `rfc4443.md`,
 `rfc4861.md`, `rfc4862.md`, `rfc5227.md`, `rfc5961.md`, `rfc6056.md`, `rfc6528.md`,
 `rfc8200.md`, `rfc8415.md`, `rfc9293.md`.
 
 ## Files
 
-- `include/vtr/net/stack.hpp`: `stack` for one interface, its `stack_config` and
-  `stack_limits`, the sockets (`tcp_stream`, `tcp_listener`, `udp_socket` and their IPv6
-  forms) and `sized_stack`, which carries the storage its limits ask for.
+- `include/vtr/net/stack.hpp`: `stack` for one interface, the sockets (`tcp_stream`,
+  `tcp_listener`, `udp_socket` and their IPv6 forms) and `sized_stack`, which carries the
+  storage its limits ask for.
+- `include/vtr/net/stack_config.hpp`: `stack_config`, `stack_limits` and `ipv6_config`.
+- `include/vtr/net/detail/igmp_tables.hpp`: the IGMP group table, its timers and the
+  state the first join installs (`igmp::state`, `igmp::stats`).
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
   `packet_device` to a stack (`steered_receive_loop` for per-core stacks).
@@ -211,9 +243,11 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `src/stack_input.cpp`: frames in: Ethernet, ARP, IPv4 acceptance and options, delivery
   and fragment reassembly.
 - `src/stack_frames.cpp`: frames out: IPv4 and Ethernet headers, ARP resolution, address
-  configuration and conflicts, IGMPv2 membership.
-- `src/stack_protocols.cpp`: input above IPv4: ICMP, path MTU discovery, IGMP, UDP
-  delivery, TCP segments and resets.
+  configuration and conflicts.
+- `src/stack_protocols.cpp`: input above IPv4: ICMP, path MTU discovery, UDP delivery,
+  TCP segments and resets.
+- `src/stack_igmp.cpp`: IGMPv3 group membership with the IGMPv2 and IGMPv1 compatibility
+  modes, linked only by a call of `join_group`.
 - `src/stack_tcp.cpp`: TCP connection slots: allocation and reclaim, ISNs, ephemeral
   ports, output, the connection index and the timer heap.
 - `src/stack_streams.cpp`: binding and listening, `tcp_stream`, `tcp_listener` and
@@ -466,14 +500,15 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   (`stack_limits::ipv6_reassembly`) raise the cost of the attack, not its possibility.
 - **A full group table delays a join.** A group being left keeps its entry until its
   leave's reports are sent (a few seconds); a join that finds no other entry fails
-  (`groups_full`) and must be retried.
+  (`join_group6` counts `groups_full`; `join_group` returns false) and must be retried.
 
 ## Verification
 - `netstack_test`: two or three simulated hosts on a shared segment
   (`simulation`'s `vtr/net/testing/sim_network.hpp`) pass the stream and datagram contract suites, also over loss,
   duplication, jitter and corruption; ARP, ICMP, hostile frames, slot recycling.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
-  discovery through a simulated router, IGMP, address defense.
+  discovery through a simulated router, IGMPv3 and its compatibility modes
+  (`tests/netstack_igmp_test.cpp`), address defense.
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
   SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in

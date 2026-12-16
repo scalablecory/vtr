@@ -229,7 +229,7 @@
     "gpio": ["tests/asm_probe.cpp"],
     "gpsdo": ["tests/capture_test.cpp", "tests/clock_ensemble_test.cpp"],
     "ip": ["tests/ipv6_test.cpp"],
-    "netstack": ["tests/ipv4_test_arp_igmp.cpp", "tests/ipv4_test_config.cpp", "tests/ipv4_test_icmp.cpp", "tests/ipv4_test_pmtu.cpp", "tests/ipv4_test_tcp.cpp", "tests/ipv4_test_udp.cpp", "tests/ipv6_test_groups.cpp", "tests/ipv6_test_icmp.cpp", "tests/ipv6_test_mld.cpp", "tests/ipv6_test_nd.cpp", "tests/ipv6_test_slaac.cpp", "tests/ipv6_test_tcp.cpp", "tests/ipv6_test_udp.cpp", "tests/steering_test.cpp", "tests/tso_test.cpp"],
+    "netstack": ["tests/ipv4_test_config.cpp", "tests/ipv4_test_icmp.cpp", "tests/ipv4_test_pmtu.cpp", "tests/ipv4_test_tcp.cpp", "tests/ipv4_test_udp.cpp", "tests/ipv6_test_groups.cpp", "tests/ipv6_test_icmp.cpp", "tests/ipv6_test_mld.cpp", "tests/ipv6_test_nd.cpp", "tests/ipv6_test_slaac.cpp", "tests/ipv6_test_tcp.cpp", "tests/ipv6_test_udp.cpp", "tests/steering_test.cpp", "tests/tso_test.cpp"],
     "nmea": ["tests/fields_test.cpp", "tests/framer_test.cpp", "tests/pstm_writer_test.cpp", "tests/sentences_test.cpp"],
     "pci": ["tests/pcie_test.cpp", "tests/topology_test.cpp"],
     "quic": ["tests/adapter_test.cpp", "tests/codec_test.cpp", "tests/connection_test.cpp", "tests/endpoint_test.cpp", "tests/misbehaviour_test.cpp", "tests/protection_test.cpp", "tests/recovery_test.cpp", "tests/tls_test.cpp"],

@@ -10,7 +10,9 @@ work, and it is part of M5.
         it (RFC 6762 3).
   - [ ] IPv4 link-local addresses (RFC 3927): taken when DHCP fails, given up when a
         lease arrives.
-  - [ ] IGMPv3 on the host side (RFC 3376), mirroring the MLDv2 code.
+  - [x] IGMPv3 on the host side (RFC 3376), mirroring the MLDv2 code.
+    - [ ] A check against Linux's IGMP querier (a bridge with `multicast_querier` set)
+          in the namespace lab: the reports and answers seen by a real querier.
 - [ ] More than one interface (GAP-13): a decision record that chooses between stacks
       composed side by side and one stack with an interface table. Either way, a
       single-interface build must not grow, and the web server's API stays what it is
