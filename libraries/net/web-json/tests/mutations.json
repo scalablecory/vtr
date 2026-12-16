@@ -20,8 +20,8 @@
   "from": "      rs.status = 201;",
   "to": "      rs.status = 200;",
   "test": "web_json_test",
-  "filter": "a posted body is read, answered 201 with Location, and kept",
-  "why": "web::created answers 201"
+  "filter": "web::created without a location sends no Location field",
+  "why": "web::created without a location answers 201 (with one, write_location sets it)"
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
@@ -74,7 +74,7 @@
  {
   "file": "libraries/net/web-json/include/vtr/web/json.hpp",
   "from": "  if (out.complete())\n    rs.content_type = \"application/json\";",
-  "to": "  if (true)\n    rs.content_type = \"application/json\";",
+  "to": "  if (true || out.complete())\n    rs.content_type = \"application/json\";",
   "test": "web_json_test",
   "filter": "a result larger than the response buffer is 500 with no body",
   "why": "a result that did not fit is 500, not a truncated 200"

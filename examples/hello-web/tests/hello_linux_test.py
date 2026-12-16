@@ -224,8 +224,9 @@ def check_time():
         if time.monotonic() > deadline:
             return 'GET /now: still 503 after 30 s'
         time.sleep(0.5)
-    # The Linux host has no RTC: NTP's first step sets the clock from nothing.
-    late = ntp_peer.time_problem(body, unseeded=True)
+    # The Linux host has no RTC seed: NTP's first step is the whole distance from the raw
+    # clock's epoch, bounded only by the time since 1970.
+    late = ntp_peer.time_problem(body, max_offset_s=time.time())
     if late:
         return late
     # /now answered, so the clock is set: the page says synchronized as /now does (the

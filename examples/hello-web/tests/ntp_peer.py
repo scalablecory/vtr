@@ -76,13 +76,13 @@ def now_quality(body):
     return reading['quality']
 
 
-def time_problem(body, slack=2.0, source='synchronized stratum ', unseeded=False):
+def time_problem(body, slack=2.0, source='synchronized stratum ', max_offset_s=None):
     """Why /now's body is not the time now within `slack` seconds, its quality (now_quality)
     starting with `source`, or None. NTP's reading's offset (the last adjustment's) is also
-    within `slack`, and its age under a day (web::ntp's holdover). `unseeded`: the host's
-    clock had no RTC seed, so its first step, which may be the latest adjustment, is the
-    whole distance from the raw clock's epoch: the offset is then bounded only by the time
-    since 1970."""
+    within `max_offset_s` (default `slack`), and its age under a day (web::ntp's holdover).
+    The latest adjustment may be NTP's first step, whose offset is how far the clock was
+    off before it: a host's RTC seed's error, or on a host with no seed the whole distance
+    from the raw clock's epoch; the caller bounds it accordingly."""
     quality = now_quality(body)
     if quality is None or not quality.startswith(source):
         return '/now %r is not a time from %r' % (body, source)
@@ -95,7 +95,7 @@ def time_problem(body, slack=2.0, source='synchronized stratum ', unseeded=False
     off = abs((got - datetime.datetime.now(datetime.timezone.utc)).total_seconds())
     if off > slack:
         return '/now %r is %.3f s from now' % (reading['time'], off)
-    max_offset = got.timestamp() + slack if unseeded else slack
+    max_offset = slack if max_offset_s is None else max_offset_s
     if 'offset_s' in reading and not (abs(reading['offset_s']) <= max_offset and
                                       0 <= reading['since_sync_s'] < 86400):
         return '/now %r: an offset or age out of range' % body

@@ -211,6 +211,8 @@ def _get(addr, path, tls):
 # the run, and its log has no such line.
 UNSYNCED_SEEN = []
 RTC_SEEN = []
+# How far the RTC's time may be from the host's (s): QEMU's RTC gives whole seconds.
+RTC_SLACK_S = 3.0
 
 
 def check_time(addr, tls, source):
@@ -227,7 +229,7 @@ def check_time(addr, tls, source):
             break
         if status == 200:
             # The RTC's: QEMU's, the host's own time to a second, and no Date.
-            late = ntp_peer.time_problem(body, slack=3.0, source='rtc')
+            late = ntp_peer.time_problem(body, slack=RTC_SLACK_S, source='rtc')
             if late or fields['Date'] is not None:
                 return 'GET /now (%s) before NTP: %s, Date %r' % (name, late, fields['Date'])
             RTC_SEEN.append(name)
@@ -240,7 +242,9 @@ def check_time(addr, tls, source):
         if time.monotonic() > deadline:
             return 'GET /now (%s): not NTP\'s time after 30 s: %r' % (name, body)
         time.sleep(0.5)
-    late = ntp_peer.time_problem(body)
+    # NTP's first step from the RTC's time is the seed's error, which the check above allows
+    # 3 s (a whole second read once at boot, then QEMU's drift).
+    late = ntp_peer.time_problem(body, max_offset_s=RTC_SLACK_S + 2.0)
     if late:
         return late
     if fields['Date'] is None:
