@@ -62,7 +62,7 @@ consteval param_kind classify() noexcept {
     static_assert(((std::same_as<U, State> ? 1 : 0) + ...) == 1,
                   "web::router: two state objects of one type");
     return param_kind::state;
-  } else if constexpr (body_reader<U>::enabled &&
+  } else if constexpr (body_parameter<U>::enabled &&
                        (std::same_as<A, U> || std::same_as<A, const U&>)) {
     return param_kind::body;
   } else {
@@ -79,7 +79,7 @@ template <class Args>
 struct reads_body : std::false_type {};
 template <class... A>
 struct reads_body<std::tuple<A...>>
-    : std::bool_constant<(body_reader<std::remove_cvref_t<A>>::enabled || ...)> {};
+    : std::bool_constant<(body_parameter<std::remove_cvref_t<A>>::enabled || ...)> {};
 
 // The index of the state object of type U among S....
 template <class U, class... S>
@@ -354,7 +354,7 @@ consteval bool takes_body() {
 // the decoded values) and given to `started`, not run: the server awaits it. Returns the
 // binding's status: 0 when the handler was called or its task built, else 400 or 500
 // (the handler not called, the arena rewound to before the binding; 500 too when the
-// arena cannot hold the task's frame or arena handle), or a body_reader's status (415,
+// arena cannot hold the task's frame or arena handle), or a body_parameter's status (415,
 // 413, or 400 with `body_answered` when it wrote its own response).
 template <class Placed, class Out, class State, class... S>
 bind_status invoke(Out& started, const State& m, const http::request& rq, http::response& rs,
@@ -422,7 +422,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
                    st = bind_query(query, arena, std::get<J>(values));
                  } else if constexpr (kinds[J] == param_kind::body) {
                    using U = std::remove_cvref_t<std::tuple_element_t<J, arg_t>>;
-                   st = body_reader<U>::read(rq, rs, std::get<J>(values));
+                   st = body_parameter<U>::read(rq, rs, std::get<J>(values));
                  }
                }(),
                st == bound) &&

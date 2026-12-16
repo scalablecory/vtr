@@ -18,14 +18,15 @@
 //
 // Parameters: a described `T` (by value or `const T&`; at most one, on POST, PUT or PATCH:
 // bind.hpp) is read from the request body by `json::read` (bind.hpp says what it accepts),
-// its escaped strings decoded into the request's arena. The refusals are values, as a
-// peer sends them (decision 0096 item 4), and the handler is not called:
+// its escaped strings decoded into the request's arena; the router has pulled the whole
+// body into that arena first. The refusals are values, as a peer sends them (decision
+// 0096 item 4), and the handler is not called:
 //   - 415 when Content-Type is absent, is not `application/json` or `<type>/<x>+json`, or
 //     has a `charset` other than `utf-8`; and when Content-Encoding names a coding other
 //     than `identity` (RFC 9110 8.4, 15.5.16: no coding is decoded here), answered with
 //     `Accept-Encoding: identity`;
 //   - 413 when the arena cannot hold the decoded strings (a body over the server's
-//     `max_body` is the server's own 413, before the router);
+//     `max_body` is the server's own 413, and one the arena cannot hold the router's);
 //   - 400 for anything else `json::read` refuses, answered as an RFC 9457 problem
 //     (`application/problem+json`: `title`, `status`, `detail` from `json::describe`, and
 //     the extension member `pointer`, the RFC 6901 JSON Pointer of the first bad member).
@@ -95,7 +96,7 @@ void write_body(http::response& rs, const V& value) noexcept {
 // A described type as a handler parameter, read from the body (the header comment).
 template <class T>
   requires vtr::json::described<T> && vtr::json::readable<T>
-struct body_reader<T> {
+struct body_parameter<T> {
   static constexpr bool enabled = true;
   static std::uint16_t read(const http::request& rq, http::response& rs, T& out) noexcept {
     if (!json_detail::is_json_media_type(rq.head.find("content-type")))

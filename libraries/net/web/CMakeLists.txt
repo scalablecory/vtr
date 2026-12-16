@@ -11,6 +11,8 @@ vtr_test(NAME web_time_page_test SOURCES tests/web_time_page_test.cpp DEPS web)
 vtr_test(NAME web_bind_test SOURCES tests/web_bind_test.cpp DEPS web)
 vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web)
 vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp DEPS web)
+# A body route's router pulls the body into the request's arena (scripted pieces).
+vtr_test(NAME web_pull_test SOURCES tests/web_pull_test.cpp DEPS web)
 # Coroutine handlers over heap-block arenas: under linux-asan, a frame used after its arena
 # went back is reported.
 vtr_test(NAME web_arena_test SOURCES tests/web_arena_test.cpp DEPS web)

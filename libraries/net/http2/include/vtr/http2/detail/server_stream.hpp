@@ -1,0 +1,625 @@
+// The pulled kinds of server.hpp's server_connection: a streaming handler's body_reader and
+// response_stream, and a pulling handler's body, with the loop's side of both (storing
+// DATA for the reader, taking the writer's pieces, parking what does not fit). Part of
+// server.hpp, which includes it after server_impl.hpp; included first, it includes
+// server.hpp.
+//
+// How the two sides meet: a handler's task only stores into its stream's pulled_state and
+// waits; the loop moves the bytes and writes the frames, then wakes the task by canceling
+// its wait (a cancellation's waiter is posted, never resumed inline: io/concepts.hpp), and
+// the task wakes the loop the same way (wake()). So neither runs inside the other.
+#pragma once
+
+#include <vtr/http2/server.hpp> // IWYU pragma: keep
+
+namespace vtr::http2 {
+
+// A request body a handler pulls (http::connection::body_reader's shape): each piece is
+// borrowed until the next read(); an empty piece means the body ended (then trailers()
+// holds its trailer fields). The stream's receive window reopens (WINDOW_UPDATE) only for
+// what read() has taken, so a reader that stops holds the sender back and holds at most
+// body_buffers connection buffers. An error ends the body for good: timed_out (nothing
+// arrived for read_timeout: 408 is answered if the response has not started),
+// invalid_argument (over limits.max_body: 413; trailers too large: 431), connection_reset
+// (the stream was reset), canceled (the server stops).
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+class server_connection<Stream, Timers, Handler, Storage, Arenas>::body_reader {
+public:
+  vtr::task<io::result<std::span<const std::byte>>> read() {
+    pulled_state& q = c_->body;
+    if (q.handed != 0) { // the last piece is taken: its window reopens
+      q.seg[0].trim_front(static_cast<std::uint32_t>(q.handed));
+      s_->c_->consume_stream(c_->id, q.handed);
+      q.handed = 0;
+      if (q.seg[0].size() == 0 && (q.count > 1 || q.seg[0].tailroom() == 0)) {
+        for (std::uint32_t i = 1; i < q.count; ++i)
+          q.seg[i - 1] = std::move(q.seg[i]);
+        q.seg[--q.count].reset();
+      }
+      s_->wake(); // a WINDOW_UPDATE may be due, and parked DATA may fit now
+    }
+    for (;;) {
+      if (q.failed)
+        co_return std::unexpected(q.error);
+      if (q.count != 0 && q.seg[0].size() != 0) {
+        q.handed = q.seg[0].size();
+        co_return std::span<const std::byte>(q.seg[0].bytes());
+      }
+      if (c_->request_done) {
+        finish();
+        co_return std::span<const std::byte>{};
+      }
+      const time::instant until = s_->t_->now() + s_->cfg_->read_timeout;
+      {
+        io::linked_cancel_source woken(stop_);
+        q.reader = &woken.source();
+        co_await io::pause_until(*s_->t_, until, woken.token());
+        q.reader = nullptr;
+      }
+      if (q.failed || (q.count != 0 && q.seg[0].size() != 0) || c_->request_done)
+        continue;
+      if (stop_.requested())
+        s_->fail_body(*c_, io::error::canceled, 0);
+      else if (s_->t_->now() >= until) {
+        ++s_->stats_->timeouts;
+        s_->fail_body(*c_, io::error::timed_out, 408);
+      }
+    }
+  }
+  [[nodiscard]] bool done() const noexcept { return finished_; }
+  // Body bytes taken by read() so far (the piece it last returned included).
+  [[nodiscard]] std::uint64_t received() const noexcept {
+    return c_->body.received - (queued() - c_->body.handed);
+  }
+  [[nodiscard]] std::span<const http::field> trailers() const noexcept {
+    return c_->head->trailers();
+  }
+  // The request's arena (as http::request::arena()), for what the handler allocates for
+  // this request: it lives, with the head, until the stream ends, unless taken.
+  [[nodiscard]] alloc::arena_ref arena() const noexcept { return c_->arena; }
+  // Takes the request's arena into `out` when the body ends (at once if it has), as
+  // http::connection::body_reader::take_arena; `out` must outlive the handler call.
+  void take_arena(alloc::owned_arena& out) noexcept {
+    if (finished_ && !c_->body.failed)
+      out = std::move(c_->arena);
+    else
+      take_into_ = &out;
+  }
+
+private:
+  friend class server_connection;
+  body_reader(server_connection& s, stream_ctx& c, io::cancel_token stop) noexcept
+      : s_(&s), c_(&c), stop_(stop), finished_(c.request_done && c.body.count == 0) {}
+  // Bytes stored and not yet trimmed (the piece handed out last included).
+  [[nodiscard]] std::uint64_t queued() const noexcept {
+    std::uint64_t n = 0;
+    for (std::uint32_t i = 0; i < c_->body.count; ++i)
+      n += c_->body.seg[i].size();
+    return n;
+  }
+  void finish() noexcept {
+    finished_ = true;
+    if (take_into_) {
+      *take_into_ = std::move(c_->arena);
+      take_into_ = nullptr;
+    }
+  }
+
+  server_connection* s_;
+  stream_ctx* c_; // valid while the stream's task runs (the slot is held until it ends)
+  io::cancel_token stop_;
+  // Where take_arena() asked the arena to go at the body's end; cleared once the handler
+  // call ends, since `out` may not outlive it.
+  alloc::owned_arena* take_into_ = nullptr;
+  bool finished_;
+};
+
+// The response of a streaming handler (http::connection::response_stream's shape): set
+// status, content_type, fields and optionally content_length before the first write; the
+// head goes out with the first piece. Writes are copied into response buffers; each full
+// one is handed to the connection, and write returns once the connection has taken it (the
+// one before it sent: back-pressure at one buffer in flight). Without a declared length
+// the response carries no content-length; one finished before anything was flushed gets
+// one. A write returning false means the response failed (the stream reset, no response
+// buffer, or no progress for write_timeout): stop writing. finish() is called for the
+// handler if it returns without. Not offered: trailers (add_trailer refuses each).
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+class server_connection<Stream, Timers, Handler, Storage, Arenas>::response_stream
+    : public http::response_fields {
+public:
+  static constexpr std::uint64_t unknown_length = ~std::uint64_t{0};
+  std::uint64_t content_length = unknown_length;
+
+  using http::response_fields::use;
+  // A prepared HPACK set (prepared.hpp), as http2::response::use.
+  bool use(prepared_view p) noexcept {
+    if (p.use != http::prepared_for::response)
+      return false;
+    h2_ = p;
+    if (p.status != 0)
+      status = p.status;
+    return true;
+  }
+  // HTTP/2 trailers are not sent: refused, so a handler written for both versions sees it.
+  bool add_trailer(std::string_view name, std::string_view value) noexcept {
+    (void)name;
+    (void)value;
+    return false;
+  }
+  vtr::task<bool> write(std::string_view s) {
+    co_return co_await write(std::span(reinterpret_cast<const std::byte*>(s.data()), s.size()));
+  }
+  vtr::task<bool> write(std::span<const std::byte> data) {
+    if (!admit(data.size()))
+      co_return false;
+    while (!data.empty()) {
+      if (failed_)
+        co_return false;
+      if (dropped()) { // HEAD, or a status without content: counted, not sent
+        written_ += data.size();
+        co_return true;
+      }
+      if (pending_.empty() && (pending_ = s_->resp_pool_->try_acquire()).empty())
+        co_return fail();
+      const std::size_t n = std::min<std::size_t>(pending_.tailroom(), data.size());
+      std::memcpy(pending_.append(static_cast<std::uint32_t>(n)).data(), data.data(), n);
+      data = data.subspan(n);
+      written_ += n;
+      if (pending_.tailroom() == 0 && !co_await post(false))
+        co_return false;
+    }
+    co_return !failed_;
+  }
+  // As write(span): the bytes are copied (HTTP/2's DATA is written into the connection's
+  // output buffer in any case).
+  vtr::task<bool> write(vtr::lease piece) {
+    co_return co_await write(std::span<const std::byte>(piece.bytes()));
+  }
+  vtr::task<bool> write_borrowed(std::span<const std::byte> data) {
+    co_return co_await write(data);
+  }
+  // Hands what is buffered (and the head, the first time) to the connection.
+  vtr::task<bool> flush() {
+    if (failed_)
+      co_return false;
+    if (c_->body.head_sent && (pending_.empty() || pending_.size() == 0))
+      co_return true;
+    co_return co_await post(false);
+  }
+  // Ends the response (END_STREAM). A declared length not met resets the stream instead,
+  // as abort().
+  vtr::task<bool> finish() {
+    if (finished_)
+      co_return !failed_;
+    finished_ = true;
+    if (failed_)
+      co_return false;
+    if (!c_->body.head_sent && content_length == unknown_length)
+      content_length = pending_.empty() ? 0 : pending_.size();
+    if (content_length != unknown_length && written_ != content_length && !dropped()) {
+      abort();
+      co_return false;
+    }
+    co_return co_await post(true);
+  }
+  // Gives up on the response: nothing more is sent, and the stream is reset
+  // (INTERNAL_ERROR), so the client never takes a cut body for a whole one.
+  void abort() noexcept {
+    finished_ = true;
+    failed_ = true;
+    pending_.reset();
+    c_->body.reset = true;
+    s_->wake();
+  }
+  [[nodiscard]] bool started() const noexcept { return c_->body.head_sent; }
+  [[nodiscard]] std::uint64_t written() const noexcept { return written_; }
+
+  // For the connection's head: the fields added and the prepared sets.
+  [[nodiscard]] std::span<const http::field> added() const noexcept {
+    return {extra_, extra_count_};
+  }
+  [[nodiscard]] const http::prepared_view& h1_prepared() const noexcept { return prepared_; }
+  [[nodiscard]] const prepared_view& h2_prepared() const noexcept { return h2_; }
+  // Whether the response carries no content (HEAD, or 1xx, 204, 304): the head ends the
+  // stream and writes are dropped.
+  [[nodiscard]] bool dropped() const noexcept {
+    return c_->head->method == "HEAD" || without_content();
+  }
+
+private:
+  friend class server_connection;
+  response_stream(server_connection& s, stream_ctx& c, io::cancel_token stop) noexcept
+      : s_(&s), c_(&c), stop_(stop) {}
+
+  bool fail() noexcept {
+    failed_ = true;
+    return false;
+  }
+  // Bytes beyond a declared length are refused before any of them is sent, failing the
+  // response.
+  bool admit(std::size_t n) noexcept {
+    if (failed_)
+      return false;
+    if (content_length != unknown_length &&
+        (accepted_ > content_length || n > content_length - accepted_)) {
+      abort();
+      return false;
+    }
+    accepted_ += n;
+    return true;
+  }
+  // Hands `pending_` (perhaps empty; `end`: the response's last) to the loop, and waits
+  // until it is taken, up to write_timeout.
+  vtr::task<bool> post(bool end) {
+    pulled_state& q = c_->body;
+    q.posted = std::move(pending_);
+    q.end = end;
+    q.posting = true;
+    q.refused = false;
+    s_->wake();
+    const time::instant until = s_->t_->now() + s_->cfg_->write_timeout;
+    while (q.posting) {
+      {
+        io::linked_cancel_source woken(stop_);
+        q.writer = &woken.source();
+        co_await io::pause_until(*s_->t_, until, woken.token());
+        q.writer = nullptr;
+      }
+      if (q.posting && (stop_.requested() || s_->t_->now() >= until)) {
+        q.posting = false;
+        q.posted.reset();
+        q.reset = true; // a response that cannot go on is reset, not left cut short
+        s_->wake();
+        co_return fail();
+      }
+    }
+    if (q.refused)
+      co_return fail();
+    co_return true;
+  }
+
+  server_connection* s_;
+  stream_ctx* c_; // valid while the stream's task runs
+  io::cancel_token stop_;
+  vtr::lease pending_; // what is written and not yet handed to the loop
+  prepared_view h2_{};
+  std::uint64_t accepted_ = 0, written_ = 0;
+  bool finished_ = false, failed_ = false;
+};
+
+// --- the loop's side ------------------------------------------------------------------
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+bool server_connection<Stream, Timers, Handler, Storage, Arenas>::store_data(
+    std::uint32_t id, std::span<const std::byte> data, bool end) noexcept {
+  stream_ctx* entry = ctx(id);
+  if (entry == nullptr || entry->body.failed || !entry->run.task || entry->run.ended ||
+      entry->sent) {
+    // Nobody reads it (answered, refused, or the handler is done): dropped, its window
+    // returned.
+    c_->consume_stream(id, data.size());
+    if (entry != nullptr && end)
+      entry->request_done = true;
+    return true;
+  }
+  pulled_state& q = entry->body;
+  if (data.size() > cfg_->limits.max_body - std::min(q.received, cfg_->limits.max_body)) {
+    ++stats_->body_too_large;
+    c_->consume_stream(id, data.size());
+    fail_body(*entry, io::error::invalid_argument, 413);
+    if (end)
+      entry->request_done = true;
+    return true;
+  }
+  bool stored = false;
+  while (!data.empty()) {
+    vtr::lease* tail = q.count != 0 ? &q.seg[q.count - 1] : nullptr;
+    if (tail == nullptr || tail->tailroom() == 0) {
+      if (q.count == q.seg.size())
+        break;
+      vtr::lease fresh = conn_pool_->try_acquire();
+      if (fresh.empty())
+        break;
+      q.seg[q.count++] = std::move(fresh);
+      note_buffers();
+      continue;
+    }
+    const std::size_t n = std::min<std::size_t>(tail->tailroom(), data.size());
+    std::memcpy(tail->append(static_cast<std::uint32_t>(n)).data(), data.data(), n);
+    data = data.subspan(n);
+    q.received += n;
+    stored = true;
+  }
+  if (!data.empty()) {
+    ++stats_->parked;
+    parked_ = {id, data, end, t_->now()};
+    if (stored)
+      wake_reader(*entry);
+    return false;
+  }
+  if (end)
+    entry->request_done = true;
+  if (stored || end)
+    wake_reader(*entry);
+  return true;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+bool server_connection<Stream, Timers, Handler, Storage, Arenas>::retry_parked() noexcept {
+  const parked_data p = parked_;
+  parked_ = {};
+  if (store_data(p.stream, p.data, p.end))
+    return true;
+  parked_.since = p.since; // still parked: its wait runs from the first try
+  --stats_->parked;
+  return false;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+bool server_connection<Stream, Timers, Handler, Storage, Arenas>::still_parked() noexcept {
+  if constexpr (pulled)
+    return parked_.stream != 0 && !retry_parked();
+  else
+    return false;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+vtr::task<void>
+server_connection<Stream, Timers, Handler, Storage, Arenas>::wait_parked(io::cancel_token stop) {
+  const time::instant give_up = parked_.since + cfg_->read_timeout;
+  if (stop.requested() || t_->now() >= give_up) {
+    // Back-pressure past its bound: the stream is given up, the connection goes on.
+    ++stats_->parked_resets;
+    const std::uint32_t id = parked_.stream;
+    parked_ = {};
+    abandon(id, error_code::cancel);
+    co_return;
+  }
+  ++stats_->buffer_waits;
+  io::linked_cancel_source src(stop);
+  wake_.reading = &src.source(); // a reader's take (wake) ends the wait
+  co_await io::pause_until(*t_, std::min(t_->now() + cfg_->accept_backoff, give_up), src.token());
+  wake_.reading = nullptr;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+void server_connection<Stream, Timers, Handler, Storage, Arenas>::fail_body(
+    stream_ctx& c, io::error error, std::uint16_t status) noexcept {
+  pulled_state& q = c.body;
+  if (!q.failed) {
+    q.failed = true;
+    q.error = error;
+    q.status = status;
+  }
+  wake_reader(c);
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+void server_connection<Stream, Timers, Handler, Storage, Arenas>::wake_reader(
+    stream_ctx& c) noexcept {
+  if (c.body.reader != nullptr)
+    c.body.reader->request_cancel();
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+void server_connection<Stream, Timers, Handler, Storage, Arenas>::abandon(
+    std::uint32_t id, error_code code) noexcept {
+  c_->reset(id, code);
+  stream_ctx* c = ctx(id);
+  if (c == nullptr)
+    return;
+  c->request_done = true;
+  if (c->run.task) {
+    c->run.orphaned = true; // released when its task ends (answer_ended)
+    if (!c->run.ended)
+      c->run.stop->request_cancel();
+    fail_body(*c, io::error::connection_reset, 0);
+    return;
+  }
+  release(id);
+}
+
+// A pulled request's head says how its body is framed: none (END_STREAM on HEADERS),
+// length (content-length, which the connection holds DATA to), or chunked (a length not
+// declared); then its handler's task starts.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+void server_connection<Stream, Timers, Handler, Storage, Arenas>::start_pulled(
+    stream_ctx& c) noexcept {
+  if (c.request_done) {
+    c.head->body = http::framing::none;
+  } else if (const stream_slot* s = c_->find(c.id); s != nullptr && s->has_content_length) {
+    c.head->body = http::framing::length;
+    c.head->content_length = s->content_length;
+  } else {
+    c.head->body = http::framing::chunked;
+  }
+  detail::stream_run run;
+  if constexpr (streaming) {
+    run = run_streaming(*this, c, wake_.stop);
+  } else {
+    vtr::lease rb = resp_pool_->try_acquire();
+    if (rb.empty()) {
+      ++stats_->no_response_buffer;
+      refuse(c, 503);
+      return;
+    }
+    run = run_pulled(*this, c, std::move(rb), wake_.stop);
+  }
+  if (!run.handle) { // the pool had no frame
+    ++stats_->no_frame;
+    refuse(c, 503);
+    return;
+  }
+  c.run.task = run.handle;
+  ++wake_.running;
+  run.handle.resume(); // to the handler's first suspension, or its end
+}
+
+// A pulling handler's task: run_handler's, with the body to pull instead of a buffered one.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+detail::stream_run server_connection<Stream, Timers, Handler, Storage, Arenas>::run_pulled(
+    server_connection& self, stream_ctx& c, vtr::lease rb, io::cancel_token stop) {
+  response rs(rb);
+  io::linked_cancel_source handler_stop(stop); // the server's, or a reset of its stream
+  c.run.stop = &handler_stop.source();
+  c.run.rs = &rs;
+  c.run.rb = &rb;
+  body_reader reader(self, c, handler_stop.token());
+  http::body_stream source(reader);
+  vtr::lease none; // nothing to detach: request::detach refuses
+  http::detail::detach_state lent{
+      &none, nullptr, 0, 0, 0, true, c.head->body == http::framing::none ? nullptr : &source};
+  // The one place the handler is awaited, so the one catch (decision 0096 item 19).
+  try {
+    const http::request rq(*c.head, {}, &lent, &c.arena, handler_stop.token());
+    co_await (*self.h_)(rq, rs);
+  } catch (const std::exception& e) {
+    self.handler_failed(*c.head, &e, rs, rb);
+  } catch (...) {
+    self.handler_failed(*c.head, nullptr, rs, rb);
+  }
+  co_await end_of_run{&self, &c};
+}
+
+// A streaming handler's task: the handler awaited from its one call site, then what its end
+// leaves for the loop (answer_ended): a failure before its head answered 500 (408, 413
+// for a body that failed so), one after it a reset; else the response finished.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+detail::stream_run server_connection<Stream, Timers, Handler, Storage, Arenas>::run_streaming(
+    server_connection& self, stream_ctx& c, io::cancel_token stop) {
+  io::linked_cancel_source handler_stop(stop); // the server's, or a reset of its stream
+  c.run.stop = &handler_stop.source();
+  body_reader reader(self, c, handler_stop.token());
+  response_stream out(self, c, handler_stop.token());
+  c.body.out = &out;
+  bool threw = false;
+  try {
+    co_await self.h_->stream(*c.head, reader, out);
+  } catch (const std::exception& e) {
+    threw = true;
+    self.handler_failed(*c.head, &e);
+  } catch (...) {
+    threw = true;
+    self.handler_failed(*c.head, nullptr);
+  }
+  reader.take_into_ = nullptr;
+  pulled_state& q = c.body;
+  if (threw) {
+    if (q.head_sent)
+      q.reset = true;
+    else
+      q.answer = 500;
+  } else if (q.failed && q.status != 0 && !q.head_sent) {
+    q.answer = q.status;
+  } else if (!out.finished_) {
+    (void)co_await out.finish();
+  }
+  q.out = nullptr;
+  co_await end_of_run{&self, &c};
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+void server_connection<Stream, Timers, Handler, Storage, Arenas>::took(pulled_state& q,
+                                                                       bool refused) noexcept {
+  q.posting = false;
+  q.refused = refused;
+  q.posted.reset();
+  if (q.writer != nullptr)
+    q.writer->request_cancel();
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+void server_connection<Stream, Timers, Handler, Storage, Arenas>::reset_response(
+    stream_ctx& c) noexcept {
+  c_->reset(c.id, error_code::internal_error);
+  c_->set_pending(c.id, 0, false);
+  c.resp.reset();
+  c.request_done = true;
+  c.sent = true;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+void server_connection<Stream, Timers, Handler, Storage, Arenas>::take_posts() noexcept {
+  for (auto& c : ctx_) {
+    if (c.id == 0 || !c.run.task || c.run.ended)
+      continue;
+    pulled_state& q = c.body;
+    if (q.reset && !c.sent)
+      reset_response(c);
+    if (!q.posting)
+      continue;
+    if (c.sent || c.answered || c.run.orphaned || q.out == nullptr) { // reset, or ended
+      took(q, !(q.out != nullptr && q.out->dropped() && q.head_sent));
+      continue;
+    }
+    if (!q.head_sent && !take_head(c))
+      continue;
+    if (c.resp.size() != 0)
+      continue; // the piece before it is still being sent
+    const std::size_t n = q.posted.size();
+    if (n == 0 && !q.end) { // a flush: the head is out
+      took(q, false);
+      continue;
+    }
+    c.resp = std::move(q.posted);
+    q.end_after = q.end;
+    c_->set_pending(c.id, n, q.end);
+    took(q, false);
+  }
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+bool server_connection<Stream, Timers, Handler, Storage, Arenas>::take_head(
+    stream_ctx& c) noexcept {
+  pulled_state& q = c.body;
+  if (out_.tailroom() < response_room + 64)
+    return false; // after the flush
+  const bool end = q.out->dropped() || (q.end && q.posted.size() == 0);
+  const std::uint64_t* length =
+      q.out->content_length != response_stream::unknown_length ? &q.out->content_length : nullptr;
+  if (!q.out->valid_status()) {
+    ++stats_->invalid_status;
+    answer(c.id, 500, &c); // the stream ended: released when its task does
+    took(q, true);
+    return false;
+  }
+  if (!write_head(c.id, q.out->status, &c, q.out, length, end)) {
+    took(q, true); // answered 500 instead, or reset
+    return false;
+  }
+  q.head_sent = true;
+  if (end) {
+    response_done(c);
+    took(q, false);
+    return false;
+  }
+  return true;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
+          alloc::arena_source Arenas>
+bool server_connection<Stream, Timers, Handler, Storage, Arenas>::ends_after(
+    const stream_ctx& c) noexcept {
+  if constexpr (streaming)
+    return c.body.end_after;
+  else
+    return true;
+}
+
+} // namespace vtr::http2

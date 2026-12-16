@@ -10,7 +10,7 @@
 //     `std::string_view`, or a type with `from_text` (below). A catch-all `{name...}` binds
 //     a `std::string_view`;
 //   - `web::query<"name", T, default>` and `web::required_query<"name", T>`;
-//   - a type an adapter reads from the request body (`body_reader`, below: with
+//   - a type an adapter reads from the request body (`body_parameter`, below: with
 //     `<vtr/web/json.hpp>`, a JSON-described type), by value or `const T&`: at most one per
 //     handler, and only on a POST, PUT or PATCH route (both compile errors).
 //
@@ -69,12 +69,15 @@ concept from_text = requires(std::string_view text) {
 // the router answers as its own refusals (its reason phrase as the body), or one with
 // `body_answered` set when `read` wrote the response itself (the router then only counts
 // it). After a refusal the router rewinds the request's arena to before the binding. A
-// program that includes no adapter has no body parameter and none of this code.
+// program that includes no adapter has no body parameter and none of this code. `rq.body`
+// holds the whole body: a router with a body route pulls it into the request's arena
+// first (router.hpp). Not to be confused with a server's body_reader (http, http2), which
+// a streaming handler reads a body through.
 template <class T>
-struct body_reader {
+struct body_parameter {
   static constexpr bool enabled = false;
 };
-// Set in body_reader::read's status when it wrote the response (its body and fields).
+// Set in body_parameter::read's status when it wrote the response (its body and fields).
 inline constexpr std::uint16_t body_answered = 0x8000;
 
 // A from_text type that opts out of the default refusals of decoded text (the header

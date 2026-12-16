@@ -24,7 +24,7 @@ schema: Accept is not consulted, and what a body may hold is its type's descript
 - A result that does not fit the response buffer, or holds a NaN, an infinity or a string
   that is not UTF-8, is 500 with no body.
 
-API: `vtr/web/json.hpp` (`body_reader` and `body_writer` for described types,
+API: `vtr/web/json.hpp` (`body_parameter` and `body_writer` for described types,
 `response_sink`); the types' side is `json`'s `vtr/json/fields.hpp` and `vtr/json/bind.hpp`.
 
 ```cpp
@@ -53,15 +53,15 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9457.md`, `rfc8259.m
 
 ## Files
 
-- `include/vtr/web/json.hpp`: `body_reader` and `body_writer` for described types (the
+- `include/vtr/web/json.hpp`: `body_parameter` and `body_writer` for described types (the
   binding's templates), `response_sink`.
 - `src/json.cpp`: the media type check, the 400 problem and the 500.
 
 ## Ownership, cancellation, allocation
 
 A parameter read from the body is the handler's for the call: its `std::string_view`
-members borrow the request's body (no escape) or the request's arena (decoded), so they
-live as long as the request; a handler that keeps one copies it (into a
+members borrow the request's body, which the router pulled into the request's arena
+(`web`'s README), or are decoded into that arena, so they live as long as the request; a handler that keeps one copies it (into a
 `json::bounded<char, N>`, which holds its own text). A result is written into the
 response buffer while the handler's value is alive; nothing is kept after. Nothing
 suspends, nothing is canceled, and nothing allocates but the decoded strings and, on a
@@ -77,7 +77,8 @@ with no body, not thrown: the handler has returned by then.
 
 ## Limits and frames
 
-- A body: the server's `max_body` (its own 413); its strings: the request's arena.
+- A body: the server's `max_body` (its own 413) and the request's arena, which holds the
+  body and its decoded strings (the router's 413 when the body does not fit).
 - Nesting: a described type's own depth plus `json::extra_depth` levels for unknown
   members, `too_deep` (400) past that.
 - A result: the response buffer (500 past it).
@@ -116,7 +117,7 @@ with no body, not thrown: the handler has returned by then.
   `hello_web_linux` and `hello_web_qemu`: POST with curl over HTTP/1.1 and HTTP/2.
 - Pay-for-use: `hello_minimal_footprint_no_json` holds a program without the adapter to
   none of its names, and `hello_web_footprint_json` hello_web to them; the hooks `web`
-  gained for it (`body_reader`, `body_writer`, `body_answered`) cost such a program
+  gained for it (`body_parameter`, `body_writer`, `body_answered`) cost such a program
   nothing (`footprint.py diff --symbols` of `hello_minimal` against main on kvm-x86_64).
 - Mutations: `tests/mutations.json`.
 

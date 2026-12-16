@@ -2,7 +2,11 @@
 // buffered `http::handler`, the type given to `http::serve`. A table with a coroutine
 // route (a handler returning a handler_task, handler_task.hpp) makes it http's awaited
 // kind: its call returns an awaited_response, and the chosen coroutine handler runs when
-// the server awaits that; a table without one instantiates none of it.
+// the server awaits that; a table without one instantiates none of it. A table with a body
+// route (a parameter read from the body, bind.hpp) makes it a pulling handler
+// (http::pulling_handler): the server calls it after the head, and the body of a request a
+// body route takes is pulled into the request's arena before its parameters bind; a table
+// without one instantiates none of that.
 //
 //   store db;
 //   web::router<api, store> app(db);   // api: a web::routes<...> table
@@ -48,14 +52,18 @@
 // on_failure names it though other requests ran meanwhile.
 #pragma once
 
+#include <algorithm>
 #include <concepts>
+#include <coroutine>
 #include <cstdint>
+#include <cstring>
 #include <exception>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vtr/coro/task.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/uri/uri.hpp>
 #include <vtr/web/bind.hpp>
@@ -78,9 +86,9 @@ struct router_stats {
   std::uint64_t not_acceptable = 0;     // 406
   std::uint64_t unsupported_media = 0;  // 415
   std::uint64_t bad_request = 0;        // 400: a bad target, capture, query, escape or body
-  std::uint64_t no_room = 0;  // 500: the arena could not hold a decoded value or the Allow
-  std::uint64_t refused = 0;  // another status a header predicate or a body binding gave (413)
-  std::uint64_t failures = 0; // handlers that threw (on_failure)
+  std::uint64_t no_room = 0;         // 500: the arena could not hold a decoded value or the Allow
+  std::uint64_t refused = 0;         // another status: a header predicate's, a body's 413
+  std::uint64_t failures = 0;        // handlers that threw (on_failure)
   std::uint64_t not_implemented = 0; // 501: a method no route names and no standard defines
   std::uint64_t server_options = 0;  // OPTIONS * answered 200 with Allow
 };
@@ -113,6 +121,30 @@ consteval std::size_t first_error_handler() noexcept {
 }
 } // namespace detail
 
+// What router::operator() returns for a table with a body route, which the server awaits
+// (http's awaited kind): ready when the call answered the request (a table without a
+// coroutine route, given a request with no body to pull: none, or a caller that gave it
+// whole in `body`); else it holds the task that pulls the body, binds and answers
+// (router::pull_body), run when awaited. Not [[nodiscard]]: a caller that gives the whole
+// body may drop a ready one. Throws from the await: what the handler threw.
+class pulled_response {
+public:
+  pulled_response() noexcept = default;
+  explicit pulled_response(vtr::task<void> pulling) noexcept : task_(std::move(pulling)) {}
+
+  [[nodiscard]] bool await_ready() const noexcept { return !task_.valid(); }
+  std::coroutine_handle<> await_suspend(std::coroutine_handle<> caller) noexcept {
+    return vtr::task<void>::awaiter{task_.handle()}.await_suspend(caller);
+  }
+  void await_resume() {
+    if (task_.valid())
+      vtr::task<void>::awaiter{task_.handle()}.await_resume();
+  }
+
+private:
+  vtr::task<void> task_; // the pulling task, owned; empty when ready
+};
+
 // A route as a log names it: "GET" and "/todos/{id}" (static strings).
 struct route_name {
   std::string_view method, path;
@@ -127,18 +159,40 @@ template <class Table, class... State>
 class router {
   using table = detail::table<Table>;
   using matcher = detail::matcher<table>;
+  // Whether a route binds a body parameter (bind.hpp): the router then pulls the body.
+  static constexpr bool body_routes = []<std::size_t... I>(std::index_sequence<I...>) {
+    return (detail::reads_body<typename table::template at<I>::traits::args>::value || ...);
+  }(std::make_index_sequence<table::count>{});
+  // What a dispatch builds a coroutine route's task into (nothing without such a route).
+  using pending = std::conditional_t<table::coroutines, awaited_response, detail::no_pending>;
 
 public:
   explicit router(State&... states) noexcept : states_(states...) {}
 
-  // Answers one request (http::handler). Without a coroutine route it returns nothing, the
-  // response written. With one (a handler returning a handler_task) it returns an
-  // awaited_response, which the server awaits (http's awaited kind): ready when a plain
-  // route or a refusal answered; else the chosen handler runs when it is awaited and the
-  // response is written when it finishes. Throws what a plain handler throws; what a
-  // coroutine handler throws comes from the await.
+  // With a body route the router is a pulling handler (http::pulling_handler): the server
+  // calls it once a request's head is in, and it pulls the body itself, only for a route
+  // that binds one.
+  static constexpr bool pulls_body = body_routes;
+
+  // Answers one request (http::handler). Without a coroutine or body route it returns
+  // nothing, the response written. With a coroutine route (a handler returning a
+  // handler_task) it returns an awaited_response, which the server awaits (http's awaited
+  // kind): ready when a plain route or a refusal answered; else the chosen handler runs when
+  // it is awaited and the response is written when it finishes. With a body route it
+  // returns a pulled_response, whose task (frame from the default pool) pulls a body route's
+  // body into the request's arena, then binds and calls as the others do. Throws what a
+  // plain handler throws; what a coroutine handler throws comes from the await.
   decltype(auto) operator()(const http::request& rq, http::response& rs) {
-    if constexpr (table::coroutines) {
+    if constexpr (body_routes) {
+      if constexpr (!table::coroutines) {
+        if (rq.streamed_body() == nullptr) { // nothing to pull: answered now
+          detail::no_pending out;
+          dispatch(rq, rs, out);
+          return pulled_response{};
+        }
+      }
+      return pulled_response(pull_body(rq, rs));
+    } else if constexpr (table::coroutines) {
       awaited_response out;
       dispatch(rq, rs, out);
       return out;
@@ -191,10 +245,92 @@ public:
   }
 
 private:
+  // A body-route table's request: matched once; when the route chosen binds a body, the body
+  // is pulled into the request's arena (read_whole) and the request matched again with it
+  // (the same route: matching reads only the head), else answered by that first dispatch.
+  // A body that fails is the server's to answer (408, 413, 400; nothing for a peer gone),
+  // one the arena cannot hold the router's 413.
+  vtr::task<void> pull_body(const http::request& rq, http::response& rs) {
+    pending out;
+    bool wanted = false;
+    dispatch(rq, rs, out, &wanted);
+    http::request whole = rq; // the same head, arena and stop, with the body pulled
+    if (wanted) {
+      const pulled got = co_await read_whole(rq, whole.body);
+      if (got == pulled::whole)
+        dispatch(whole, rs, out, nullptr);
+      else if (got == pulled::too_large)
+        refuse(rq, rs, 413);
+    }
+    if constexpr (table::coroutines)
+      co_await out;
+  }
+
+  // How read_whole ended: the body in the arena, too large for it, or failed (the server
+  // answers that: 408, 413, 400, or nothing for a peer gone).
+  enum class pulled : std::uint8_t { whole, too_large, failed };
+
+  // Pulls the request's whole body into its arena as one span (`out`). A declared length is
+  // allocated at once; else the span grows, in place while the arena's next bytes follow
+  // it, by a copy otherwise.
+  static vtr::task<pulled> read_whole(const http::request& rq, std::span<const std::byte>& out) {
+    http::body_stream* const stream = rq.streamed_body();
+    if (stream == nullptr) { // no body, or a caller that gave it whole
+      out = rq.body;
+      co_return pulled::whole;
+    }
+    const alloc::arena_ref memory = rq.arena();
+    std::byte* data = nullptr;
+    std::size_t size = 0, room = 0;
+    if (rq.head.body == http::framing::length && rq.head.content_length != 0) {
+      room = static_cast<std::size_t>(rq.head.content_length);
+      data = static_cast<std::byte*>(memory.allocate(room, 1));
+      if (data == nullptr)
+        co_return pulled::too_large;
+    }
+    for (;;) {
+      auto piece = co_await stream->read();
+      if (!piece)
+        co_return pulled::failed;
+      if (piece->empty())
+        break;
+      if (piece->size() > room - size && !grow(memory, data, size, room, piece->size()))
+        co_return pulled::too_large;
+      std::memcpy(data + size, piece->data(), piece->size());
+      size += piece->size();
+    }
+    out = {data, size};
+    co_return pulled::whole;
+  }
+
+  // Makes room for `more` bytes after `size` in `data` (of `room`), in place when the
+  // arena's next bytes follow it, else in a copy; false when the arena is full.
+  static bool grow(alloc::arena_ref memory, std::byte*& data, std::size_t size, std::size_t& room,
+                   std::size_t more) noexcept {
+    const std::size_t extra = std::max(more - (room - size), room); // at least doubles
+    auto* next = static_cast<std::byte*>(memory.allocate(extra, 1));
+    if (next == nullptr)
+      return false;
+    if (data == nullptr || next == data + room) {
+      data = data == nullptr ? next : data;
+      room += extra;
+      return true;
+    }
+    // Something else took the bytes after it: a block of both sizes, `next` left unused.
+    auto* moved = static_cast<std::byte*>(memory.allocate(room + extra, 1));
+    if (moved == nullptr)
+      return false;
+    std::memcpy(moved, data, size);
+    data = moved;
+    room += extra;
+    return true;
+  }
+
   // Matches the request and binds and calls (or, for a coroutine route, builds into `out`)
-  // the chosen route's handler, or answers the refusal.
+  // the chosen route's handler, or answers the refusal. With `wanted`, a route that binds
+  // a body is not called: *wanted is set instead (pull_body).
   template <class Out>
-  void dispatch(const http::request& rq, http::response& rs, Out& out) {
+  void dispatch(const http::request& rq, http::response& rs, Out& out, bool* wanted = nullptr) {
     typename matcher::state s{};
     s.head = &rq.head;
     s.method = matcher::method_id(rq.method());
@@ -217,7 +353,7 @@ private:
         matcher::read_fields(s, rq.head);
     if constexpr (table::queries.size > 0)
       matcher::read_query(s, query);
-    sink<Out> k{*this, rq, rs, query, out};
+    sink<Out> k{*this, rq, rs, query, out, wanted};
     if (matcher::match(s, k, path))
       return;
     if (s.miss != 0)
@@ -237,9 +373,16 @@ private:
     http::response& rs;
     std::string_view query;
     Out& out;
+    bool* wanted; // non-null: a body route's body is to be pulled first (dispatch)
     template <std::size_t I>
     void take(const typename matcher::state& s) {
       self.current_ = static_cast<std::uint16_t>(I);
+      if constexpr (detail::reads_body<typename table::template at<I>::traits::args>::value) {
+        if (wanted != nullptr) {
+          *wanted = true;
+          return;
+        }
+      }
       const detail::bind_status st = std::apply(
           [&](State&... states) {
             return detail::invoke<typename table::template at<I>>(out, s, rq, rs, query, states...);

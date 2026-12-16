@@ -205,11 +205,13 @@ task<void> get_secure(net::stack& client, buffer_pool& pool, client_tls& tls_sid
 }
 
 // GETs `paths` over HTTPS on `to` as HTTP/2 (ALPN "h2"), one stream each on one
-// connection: their replies in `out` (in order), `alpn` what the server chose.
+// connection: their replies in `out` (in order), `alpn` what the server chose. A path with
+// a non-empty entry in `posted` (when given) is POSTed that body as application/json.
 template <class Endpoint>
 task<void> get_h2(net::stack& client, buffer_pool& pool, exec::executor& ex, client_tls& tls_side,
                   Endpoint to, std::vector<std::string> paths, std::vector<reply>* out,
-                  std::string* alpn) {
+                  std::string* alpn, std::vector<std::string> posted = {}) {
+  static constexpr http::field json_type[] = {{"content-type", "application/json"}};
   out->assign(paths.size(), reply{});
   auto s = co_await connect_to(client, to);
   if (!s)
@@ -227,8 +229,14 @@ task<void> get_h2(net::stack& client, buffer_pool& pool, exec::executor& ex, cli
     http2::client_stats cstats;
     http2::client<decltype(hs), exec::executor> c(hs, ex, pool, ccfg, cstats);
     std::vector<http2::client_request> rq;
-    for (const auto& path : paths)
-      rq.push_back({.scheme = "https", .authority = "vtr.local", .path = path});
+    for (std::size_t i = 0; i < paths.size(); ++i) {
+      rq.push_back({.scheme = "https", .authority = "vtr.local", .path = paths[i]});
+      if (i < posted.size() && !posted[i].empty()) {
+        rq.back().method = "POST";
+        rq.back().fields = json_type;
+        rq.back().body = std::as_bytes(std::span(posted[i].data(), posted[i].size()));
+      }
+    }
     std::vector<std::array<std::byte, 1024>> bodies(paths.size());
     std::vector<std::array<std::byte, 1024>> rooms(paths.size());
     std::vector<alloc::span_arena> arenas;
@@ -301,15 +309,16 @@ struct twin {
                 seconds(120)));
     return out;
   }
-  // GET `paths` over HTTPS/2 on one connection to `to`.
+  // GET `paths` over HTTPS/2 on one connection to `to` (POST those with a body in `bodies`).
   template <class Endpoint = io::ipv4_endpoint>
   std::vector<reply> request_h2(std::vector<std::string> paths, std::string* alpn = nullptr,
-                                Endpoint to = io::ipv4_endpoint{addr(2), 443}) {
+                                Endpoint to = io::ipv4_endpoint{addr(2), 443},
+                                std::vector<std::string> bodies = {}) {
     std::vector<reply> out;
     std::string chosen;
-    REQUIRE(sim.run(
-        get_h2(sim.hosts[3]->net, h2_pool, sim.ex, *tls_side, to, std::move(paths), &out, &chosen),
-        seconds(120)));
+    REQUIRE(sim.run(get_h2(sim.hosts[3]->net, h2_pool, sim.ex, *tls_side, to, std::move(paths),
+                           &out, &chosen, std::move(bodies)),
+                    seconds(120)));
     if (alpn != nullptr)
       *alpn = chosen;
     return out;
@@ -385,6 +394,27 @@ TEST_CASE("hello-web https twin: one table answers on HTTP, HTTPS/1.1 and HTTPS/
   // Each scheme was admitted under the one budget.
   CHECK_EQ(host.env.https_budget->peak[0], 1u);
   CHECK_EQ(host.env.https_budget->peak[1], 1u);
+}
+
+TEST_CASE("hello-web https twin: an HTTP/2 POST body several times the connection buffer "
+          "streams beside GETs on one connection") {
+  twin host;
+  REQUIRE(host.started == 0);
+  const std::string big = "{\"name\":\"big\"" + std::string(60000 - 14, ' ') + "}";
+  REQUIRE(big.size() == 60000u);
+  const auto h2 =
+      host.request_h2({"/items", "/items/1", "/items/2"}, nullptr, io::ipv4_endpoint{addr(2), 443},
+                      std::vector<std::string>{big, "", ""});
+  REQUIRE(h2.size() == 3);
+  CHECK_EQ(h2[0].code, 201);
+  CHECK_EQ(h2[0].body, R"({"id":3,"name":"big"})"sv);
+  CHECK_EQ(h2[1].code, 200);
+  CHECK_EQ(h2[2].code, 200);
+  CHECK_EQ(host.request_h2({"/items/3"})[0].body, R"({"id":3,"name":"big"})"sv);
+  CHECK_EQ(host.env.https->handshakes, 2u); // one connection for the three streams
+  // The body held no more than the stream's buffers: in, out and body_buffers + 1.
+  CHECK(host.env.h2->buffers_peak <= 7u);
+  CHECK(host.env.h2->buffers_peak >= 3u);
 }
 
 TEST_CASE("hello-web https twin: the event log names each request's version, HTTP/2 on h2") {

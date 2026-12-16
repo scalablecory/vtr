@@ -23,6 +23,11 @@
 //     (`vtr::task`) is not placed in the connection's frame (`web::router` returns one
 //     whose handler frames live in the request's arena). While it waits, a request without
 //     a body is watched for the peer's drop (request::stop(), connection::watch_peer).
+//     One that pulls the body (pulling_handler) is called as soon as the head is in, the
+//     body left unread for it to pull through request::streamed_body() (the body_reader
+//     below), so the body need not fit the buffer; what it leaves is read and discarded
+//     after it, and a body that fails is answered by its status (408, 400, 413) instead
+//     of the handler's response, or, its peer gone, not answered at all.
 //   - streaming: `task<void> stream(const request_head&, auto& body, auto& out)`. The body
 //     is pulled piece by piece (`co_await body.read()`), so it need not fit the buffer and
 //     a handler that stops reading stops the sender (TCP flow control does the rest); the
@@ -64,6 +69,7 @@
 #include <exception>
 #include <optional>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/pool.hpp>
@@ -189,13 +195,49 @@ private:
   std::uint32_t charged_ = 0;
 };
 
+// A request body pulled piece by piece, whichever server and HTTP version carries it: the
+// type-erased face of a connection's body reader (http::connection::body_reader,
+// http2::server_connection::body_reader), which must outlive it. What a handler whose server
+// pulls the body (pulling_handler) reads a request's body through: request::streamed_body().
+class body_stream {
+public:
+  using piece = io::result<std::span<const std::byte>>;
+  template <class Reader>
+  explicit body_stream(Reader& reader) noexcept : reader_(&reader), read_(&read_of<Reader>) {}
+
+  // The next piece, borrowed until the next read(); an empty piece when the body has ended.
+  // An error ends the body for good, and the server answers it, whatever the handler wrote
+  // (408 for a body that stopped arriving, 413 for one over limits.max_body, 400 for bad
+  // framing; nothing when the peer went away): the reader's comment says which.
+  vtr::task<piece> read() { return read_(reader_); }
+
+private:
+  template <class Reader>
+  static vtr::task<piece> read_of(void* reader) {
+    return static_cast<Reader*>(reader)->read();
+  }
+  void* reader_;
+  vtr::task<piece> (*read_)(void*);
+};
+
+// A handler whose server calls it as soon as a request's head is in, its body not yet read
+// (an awaited handler, below, with `static constexpr bool pulls_body = true`): the request's
+// `body` is empty and streamed_body() pulls the body, whose bytes reach the handler as they
+// arrive (TCP's window, HTTP/2's stream window holding the sender while it is slow). What
+// it does not read the server reads and discards after it (or, on HTTP/2, resets the
+// stream). A compile-time choice: a server whose handler does not pull has none of it.
+template <class H>
+concept pulling_handler = requires { requires H::pulls_body; };
+
 namespace detail {
-// What a request needs to give its buffer away (filled by the connection).
+// What a request needs to give its buffer away (filled by the connection), and the body
+// stream of a pulling handler's request with a body (nullptr otherwise).
 struct detach_state {
   vtr::lease* in;
   buffer_pool* pool;
   std::size_t body_from, body_size, consumed;
   bool detached = false;
+  body_stream* stream = nullptr;
 };
 } // namespace detail
 
@@ -219,6 +261,11 @@ public:
   }
   // Trailer fields of a chunked body (empty otherwise).
   [[nodiscard]] std::span<const field> trailers() const noexcept { return head.trailers(); }
+  // The body to pull, for a pulling handler's request that has one (pulling_handler): the
+  // request's `body` is then empty. nullptr for any other request.
+  [[nodiscard]] http::body_stream* streamed_body() const noexcept {
+    return d_ ? d_->stream : nullptr;
+  }
 
   // The request's arena (the composition's arena source lent it), for what the handler
   // allocates for this request: it lives as long as the head, until the request ends
@@ -582,6 +629,8 @@ private:
       !streaming && requires(Handler& h, const request& rq, response& rs) {
         { h(rq, rs) } -> awaited_result;
       };
+  // An awaited handler that pulls the body (pulling_handler): called once the head is in.
+  static constexpr bool pulling = awaited && pulling_handler<Handler>;
 
   read_phase phase(time::instant at, io::cancel_token stop) noexcept { return {*t_, at, stop}; }
 
@@ -596,12 +645,28 @@ private:
     std::uint16_t status = 0; // 0: close without answering
     const char* why = "";
   };
-  // A buffered request's body, read into `in` behind the head (detail/server_head.hpp).
+  // A pulling handler's request (pulled_request): its body's reader, and the stream the
+  // handler pulls it through when the request has a body.
+  struct pulled_body {
+    body_reader* reader = nullptr;
+    body_stream* stream = nullptr;
+  };
+  struct not_pulled {};
+  // A buffered request's body, read into `in` behind the head (detail/server_head.hpp); a
+  // pulling handler's is not read before the handler (`pulled`).
   struct body_read {
     bool ok = false;
     failure error{};
     std::size_t body_size = 0, consumed = 0; // consumed: bytes of `in` this request used
+    [[no_unique_address]] std::conditional_t<pulling, pulled_body, not_pulled> pulled{};
   };
+  // Whether `b` is a pulling handler's request with a body, which `in` holds the rest of.
+  static constexpr bool unread(const body_read& b) noexcept {
+    if constexpr (pulling)
+      return b.pulled.stream != nullptr;
+    else
+      return false;
+  }
   // What a buffered handler's response sends: `first`, then `second` when not empty;
   // neither when the response is held (decision 0052). `refund` holds a forwarded body's
   // budget charge until the sends are done.
@@ -639,9 +704,15 @@ private:
                                   chunk_state& ck, const limits& lim) noexcept;
   reply respond(vtr::lease& in, std::size_t head_size, const request_head& head, const body_read& b,
                 io::cancel_token stop) noexcept;
-  // As respond, for the awaited kind: the one place its handler is awaited.
+  // As respond, for the awaited kind: the one place its handler is awaited. A pulling
+  // handler's body is read to its end after the handler (what it left, discarded), and `b`
+  // then says what of `in` the request used, or the body's failure to answer.
   vtr::task<reply> respond_awaited(vtr::lease& in, std::size_t head_size, const request_head& head,
-                                   const body_read& b, io::cancel_token stop);
+                                   body_read& b, io::cancel_token stop);
+  // A pulling handler's request: the handler called with the head and the body's stream,
+  // then the response sent as buffered_request sends one.
+  vtr::task<bool> pulled_request(vtr::lease& in, std::size_t head_size, request_head& head,
+                                 io::cancel_token stop);
   // While an awaited handler runs: reads into `in`'s spare room, and requests `dropped` (the
   // handler's stop) when the peer ends its stream or the read fails, the peer gone. Data
   // (a pipelined request, appended to `in`) or `quit` ends it. Started by resuming its

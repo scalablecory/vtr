@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The server takes http's streaming handler kind (`stream(head, body, out)`, through
+  `server_connection::body_reader` and `response_stream`) and a pulling awaited handler
+  (`http::pulling_handler`): the request body reaches the handler as its DATA arrives,
+  through at most `body_buffers` connection buffers per stream, and the stream's window
+  reopens only as the handler reads. `connection::consume` splits into
+  `consume_connection` and `consume_stream`. New counts: `server_stats::parked`,
+  `parked_resets`. `http2_stream_hello` runs h2spec and curl against a streaming handler.
 - A stream's run coroutine's promise derives from `vtr::async_frame` (decision 0107
   item 1), so the handler tasks it awaits can be walked through it; two words per
   stream's frame.

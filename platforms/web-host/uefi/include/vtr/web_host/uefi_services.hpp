@@ -238,7 +238,7 @@ private:
     if constexpr (requires { app.server_config(); })
       return app.server_config();
     else
-      return web_host::server_config();
+      return web_host::server_config_for<handler_type>();
   }
   template <class Part>
   static void tell_address(Part& part) noexcept {

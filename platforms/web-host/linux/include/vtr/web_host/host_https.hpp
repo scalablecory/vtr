@@ -89,14 +89,16 @@ public:
   vtr::task<void> serve(uring::ring& ring, exec::executor& ex,
                         uring::legacy::tcp_listener& listener, Router& router,
                         io::cancel_source& stop) {
-    const http::server_config cfg = web_host::server_config();
+    const http::server_config cfg = web_host::server_config_for<Router>();
     http::server_stats stats;
     ex.spawn(watch_signals(ring, stop));
     co_await server_->serve(listener, *listener_, ex, ex, conn_pool, resp_pool, router, cfg, stats,
                             stop.token(), vtr::default_frames);
-    // With HTTP/2, the most connection buffers one of its connections held at once, and
-    // what the shared pool held at most.
+    // With HTTP/2, the connections it served, the most connection buffers one of them
+    // held at once, and what the shared pool held at most.
     if constexpr (!std::is_same_v<Versions, web_host::h1_only>) {
+      std::printf("h2 connections: %llu\n",
+                  static_cast<unsigned long long>(server_->versions().stats.connections));
       std::printf("h2 buffers: at most %llu per connection, %llu of %llu in the pool\n",
                   static_cast<unsigned long long>(server_->versions().stats.buffers_peak),
                   static_cast<unsigned long long>(conn_pool.stats().high_water_live /

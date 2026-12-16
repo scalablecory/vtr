@@ -14,3 +14,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `Accept-Encoding: identity` (RFC 9110 15.5.16); it was read as JSON. The media type
   check skips a `;` inside a quoted parameter value and unquotes a quoted charset (RFC 9110
   5.6.4); it split the value there.
+- The body parameter specializes `web::body_parameter` (web's trait, renamed from
+  `web::body_reader`); the router has pulled the body into the request's arena before it
+  reads, so a body is not bounded by a connection buffer, only by `limits.max_body`.
