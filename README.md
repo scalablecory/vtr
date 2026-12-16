@@ -158,6 +158,14 @@ C++ exceptions work in every build, the bootable image included: the project car
 own unwinder and C++ runtime for it. `[[gnu::noinline]]` keeps each function as its own
 frame, so the stack trace names it.
 
+<img src="examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: 500 Internal Server Error, the exception vtr::state_conflict, its code and what(), and the stack trace" width="374"> <img src="examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception 4oops, its what() with markup escaped, and the stack trace" width="374">
+
+*`/fail` and `/fail/plain` in a browser, served by the booted image under QEMU: the
+exception's type, its code and `what()` (escaped), and the stack trace of the throw. The
+image shows the trace as addresses until it carries its own symbol names. Taken by
+`tools/screenshots/screenshots.py`; the build is in
+[examples/hello-web/docs/README.md](examples/hello-web/docs/README.md).*
+
 **`api`** is the route table, and it is a type. Each `web::get<pattern, handler>` or
 `web::post<pattern, handler>` is one route. The table is turned into matching code at
 compile time, the equivalent of a hand-written `switch` over the path's characters; two
@@ -199,6 +207,15 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
   addresses, NTP steps, each request with its status and time), on the serial console
   and, in a UEFI image, on the screen under a status line with the address, the time
   (uptime until NTP sets the clock, then UTC), the request count and the clock's offset.
+
+  ![The event log on the QEMU display, from boot through a mix of HTTP/1.1 and HTTP/2 requests](examples/hello-web/docs/event-log.gif)
+
+  *The image's screen under QEMU, from boot: the lease, mDNS and the NTP pool's lookup,
+  the clock stepped and the times turning to UTC, then HTTP/1.1 requests interleaved with
+  HTTP/2 ones multiplexed on one TLS connection (one handshake line, then its requests),
+  JSON posted and read, a 404, a 400 and the two failing routes in red. Each frame is a
+  QMP screendump, exact to the pixel ([still](examples/hello-web/docs/event-log.png);
+  the build is in [docs/README.md](examples/hello-web/docs/README.md)).*
 
 Leave an argument out and its code is not in the program: each service is a separate
 type chosen at compile time, not a run-time flag, and the build's footprint gates check
