@@ -14,6 +14,15 @@
 #include <vtr/json/bind.hpp>
 #include <vtr/testing/testing.hpp>
 
+// Functions at namespace scope named like locals of json::read's walk: GCC 14.2 crashed
+// instantiating `binder::object` in such a program while it sized an array with a local
+// constant of the same name (research/gcc14-ice-shadowed-constant.md). Every read below
+// instantiates it with these visible; the case "a program with functions named like the
+// walk's locals reads" names the check.
+int count(int& out);
+int desc(int& out);
+int seen(int& out);
+
 namespace json = vtr::json;
 using json::error;
 using namespace std::literals;
@@ -186,6 +195,15 @@ TEST_CASE("json fields: a type with no members reads and writes an empty object"
   CHECK(read_copy<nothing>("{}", s).result.has_value());
   CHECK(read_copy<nothing>(R"({"later":[1,2]})", s).result.has_value());
   CHECK_EQ(refused<nothing>("[]").code, error::wrong_type);
+}
+
+// The check is that this file compiles under GCC 14 (the functions above `namespace json`);
+// the case reads one object so a failure names what it read.
+TEST_CASE("json fields: a program with functions named like the walk's locals reads") {
+  store s(64);
+  const auto got = read_copy<point>(R"({"y":2,"x":1})", s).result;
+  REQUIRE(got.has_value());
+  CHECK_EQ(*got, (point{.across = 1, .down = 2}));
 }
 
 TEST_CASE("json fields: a whole described type reads, nested types and arrays included") {

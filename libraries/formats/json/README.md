@@ -182,9 +182,10 @@ second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to
   against a full read, the text rewritten and read back the same.
 - `json_fuzz_check_test` (3 cases): the fuzz target's `skip()` oracle
   (`fuzz/read_fuzz_skip.hpp`) on hand-built token lists.
-- `json_fields_test` (23 cases): described types read and written, every member kind,
+- `json_fields_test` (24 cases): described types read and written, every member kind,
   round trips, escapes and surrogate pairs, each refusal's code and pointer, a text cut
-  off, a full store, the names and members a description accepts, an empty type.
+  off, a full store, the names and members a description accepts, an empty type, and a
+  read beside namespace-scope functions named like the walk's locals (GCC 14.2 crashed).
 - `json_fields_refused_*`: a description with a name that is not plain ASCII, a name
   twice, or a member under two names does not compile; one with no members does.
 - `web_json_fuzz` (in `web-json`): `read` on any text, an accepted value rewritten and

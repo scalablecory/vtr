@@ -1105,11 +1105,13 @@ line), each part's absence still proven by a footprint gate.
           function's file.
         - [ ] The error-page screenshots retaken with the classes shown (the lead, in a
           quiet window; `examples/hello-web/docs/README.md` is regenerated with them).
-      - [ ] json's `binder::object` (`detail/bind_read.hpp`) renames its local `count`:
+      - [x] json's `binder::object` (`detail/bind_read.hpp`) renames its local `count`:
         GCC 14.2 crashes (an internal compiler error) instantiating it in a program with
         a function named `count` at namespace scope
         (`research/gcc14-ice-shadowed-constant.md`, a reduced repro; GCC 13 and Clang 20
-        compile it).
+        compile it). Not a rename (the `desc` local crashed it too): the bound is the
+        qualified `detail::member_count<M>`; `json_fields_test` declares `count`, `desc`
+        and `seen` at namespace scope and crashes GCC 14.2 with the old header.
       - [ ] Rerun `examples/hello-web/tests/mutations.json` over the entries whose file or
         oracle these changes touched: `--since main` selected all 136 (about 2.8 h, 37 of
         them on QEMU), since hello.cpp and the web-host headers feed every oracle. The 22

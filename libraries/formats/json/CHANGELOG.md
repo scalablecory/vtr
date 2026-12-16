@@ -33,3 +33,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `fields` refuses one member pointer under two names at compile time (a body naming both
   set the member twice without `duplicate_member`), and `fields()` with no members
   compiles, describing an empty object (it failed inside `<tuple>`).
+- `read<T>` compiles under GCC 14.2 in a program with a function named `count` (or
+  `desc`) at namespace scope: the walk sizes its member array with a qualified constant
+  rather than a local one, which crashed the compiler.
+- `json_bench`'s smoke run (`--quick`) makes 10 passes over its documents, not 1000.
