@@ -516,6 +516,42 @@ TEST_CASE("ntp engine: a step after slews is the last update, on the stepped clo
   CHECK(*sys.since_update < 1.0);
 }
 
+TEST_CASE("ntp engine: after a step the frequency correction runs from the step, not over it") {
+  xleave_rig<false, false> r(true);
+  constexpr double drift = 20e-6; // the server gains on true time: a frequency to learn
+  double t = 0;
+  for (; t < 64 && r.eng.discipline().updates() == 0; t += 2) {
+    r.server_error = drift * t;
+    (void)r.exchange(t);
+  }
+  REQUIRE(r.eng.discipline().updates() > 0u);
+  constexpr double jump = 100.0; // persists past the stepout: stepped
+  for (; t < 4000 && r.steps == 0; t += 64) {
+    r.server_error = drift * t + (r.eng.discipline().updates() > 4 ? jump : 0.0);
+    (void)r.exchange(t);
+  }
+  REQUIRE(r.steps == 1u);
+  const double fe = r.eng.discipline().frequency_error();
+  REQUIRE(std::fabs(fe) > 1e-8); // learned before the step, kept by it
+  const double t_step = t - 64 + r.one_way + 1e-3 + r.late + r.one_way; // the step's reply
+  const ntp::instant stepped_at = r.local(t_step);
+  // Two replies lost; the third request, finding three polls unanswered, moves the
+  // filter's offset to its time with the frequency error (the engine's advance).
+  for (int k = 0; k < 2; ++k, t += 64) {
+    r.server_error = drift * t + jump;
+    r.lose_next_reply = true;
+    (void)r.exchange(t);
+  }
+  const double before = r.eng.filter(r.id).offset();
+  const ntp::instant t1 = r.local(t);
+  REQUIRE(r.eng.request(r.id, t1, r.leaps).has_value());
+  const double moved = r.eng.filter(r.id).offset() - before;
+  const double expected = -fe * ntp::to_seconds(t1 - stepped_at);
+  std::printf("frequency error %.3g; moved %.3g s, expected %.3g s\n", fe, moved, expected);
+  // Measured over the step's span too, it would move by the frequency error times the step.
+  CHECK(std::fabs(moved - expected) < std::fabs(fe) * jump / 10);
+}
+
 TEST_CASE("ntp filter: a large departure soon after the last output waits (popcorn)") {
   ntp::clock_filter f;
   f.set_poll_hint(64);

@@ -237,9 +237,12 @@ line), each part's absence still proven by a footprint gate.
             after the Linux host's first step of years every source reads `unfit` until
             its next reply (an event-log line each): move them with the step. Landed:
             `clock_filter::move_times`, `event_`, `updated_` and an in-flight `t1`.
-        - [ ] No case kills the mutant that leaves `event_` on the old time: it shows
+        - [x] No case kills the mutant that leaves `event_` on the old time: it shows
               only as the frequency correction over a later step's span, which needs a
-              learned frequency error before a step (an engine rig case).
+              learned frequency error before a step (an engine rig case). Landed:
+              `ntp_full_test` "after a step the frequency correction runs from the step,
+              not over it" (a server drifting 20 ppm, a 100 s step, three polls
+              unanswered); its entry in ntp's `tests/mutations.json` killed.
       - [x] NTPR-5: `/now`'s Retry-After is 1 s while the pool has no source (DNS
             failing, backing off to 1024 s): answer the pool's next lookup instead.
             Landed: `ntp::pool::next_lookup()`, which Retry-After follows with no source.
@@ -252,9 +255,11 @@ line), each part's absence still proven by a footprint gate.
             the `static_assert` in `ntp_service`; `web_host::pool_name_problem` (labels
             of 1 to 63 letters, digits and inner hyphens, names to 253 bytes); a full
             arena throws `out_of_space` (500).
-        - [ ] web's `tests/mutations.json` entry #138 (the version-refusal mutant of
+        - [x] web's `tests/mutations.json` entry #138 (the version-refusal mutant of
               `detail/invoke.hpp`, `false && (...) ||`) does not build under GCC
-              (`-Werror=parentheses`): parenthesize its `to` and rerun it.
+              (`-Werror=parentheses`): parenthesize its `to` and rerun it. Landed: its
+              `to` was parenthesized in the async-frames commit (now #136, 0-based);
+              rerun on linux-gcc with #137, both killed.
         - [ ] `platforms/web-host` has no gate (`check.py gate web-host`: no component
               under the paths it searches), so its headers' README, release and lint
               checks run only through hello-web's tests: give the host a gate or a

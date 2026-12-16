@@ -205,29 +205,30 @@ replayed or stale interleaved reply is ignored); then the simulated twin
 paths, true time known) asserting decision 0056's bounds B1 to B6 (as amended) over 12
 hours, each scenario on seeds 1 to 12: one step at 6 s (up to 198 s with 30% loss);
 |time error| under 1 ms after 112 to 192 s (up to 624 s with loss); largest |time
-error| after 30 minutes 187 to 307 us (471 us with loss); the 900-s frequency under
-1e-6 after 17 to 20 minutes (26 with loss); RMS 25 to 40 us from 2 to 12 h (42 to 78
-us with loss) about the asymmetry's mean of -77 to -151 us; the liar never a survivor
-after 10 minutes; a server stepping 1 s at 4 h a falseticker, never chosen on a stepped
-sample, and the clock not stepped; at poll 1 (2 s) over a loopback-like path, a 30 ppm
-clock 0.25 s off steps once and holds |time error| under 89 us from 12 s and its
-frequency estimate within 0.44 ppm from 40 s, and with 2 us of queueing (chrony's noise
-on loopback) within 1 ppm from 12 to 28 s. Unit tests of the clock filter (least delay,
-jitter, popcorn), the selection, the discipline (stepout, panic, holds) and the engine
-(loop detection, unsynchronized and unreachable servers, only samples the filter took
-reach the discipline, the interleaved resets and move to now). DENY and RSTR end an
-association's polling, RATE lengthens it. `discipline_config::valid` and
-`engine_config::valid`, and a discipline (every update refused) or engine (no association
-added) built with an invalid config. Mutations of every `valid()` and its refusal:
-`tests/mutations.json` (`tools/mutate.py --spec`). `tests/ntp_full_client_test.cpp`
-(`ntp_full_client_test`): the driver in the simulator, four servers 1.5 s ahead on one
-socket: one step, then slews, within 1 ms after ten minutes. Without correcting a
-request in flight across a step the clock stepped three times (0.75 s back and forth).
-A socket whose send completions come 50 to 450 us late (a loaded host): T1 is read
-before the send, and the frequency holds within 0.02 ppm; read after the completion it
-was 2.8 ppm off. Interop (examples/sntp-tool): `ntp_full_interop_chrony_server` (our
-client against chronyd and two of ours) and `ntp_full_interop_chrony` (chronyd -x and
-ours tracking one server at the same time for 50 s).
+error| after 30 minutes 187 to 307 us (471 us with loss); the 900-s frequency under 1e-6
+after 17 to 20 minutes (26 with loss); RMS 25 to 40 us from 2 to 12 h (42 to 78 us with
+loss) about the asymmetry's mean of -77 to -151 us; the liar never a survivor after 10
+minutes; a server stepping 1 s at 4 h a falseticker, never chosen on a stepped sample, and
+the clock not stepped; at poll 1 (2 s) over a loopback-like path, a 30 ppm clock 0.25 s
+off steps once and holds |time error| under 89 us from 12 s and its frequency estimate
+within 0.44 ppm from 40 s, and with 2 us of queueing (chrony's noise on loopback) within 1
+ppm from 12 to 28 s. Unit tests of the clock filter (least delay, jitter, popcorn), the
+selection, the discipline (stepout, panic, holds) and the engine (loop detection,
+unsynchronized and unreachable servers, only samples the filter took reach the discipline,
+the interleaved resets and move to now, a step moving the last update and the last event,
+so a learned frequency error applies from the step). DENY and RSTR end an association's
+polling, RATE lengthens it. `discipline_config::valid` and `engine_config::valid`, and a
+discipline (every update refused) or engine (no association added) built with an invalid
+config. Mutations of every `valid()` and its refusal: `tests/mutations.json`
+(`tools/mutate.py --spec`). `tests/ntp_full_client_test.cpp` (`ntp_full_client_test`): the
+driver in the simulator, four servers 1.5 s ahead on one socket: one step, then slews,
+within 1 ms after ten minutes. Without correcting a request in flight across a step the
+clock stepped three times (0.75 s back and forth). A socket whose send completions come 50
+to 450 us late (a loaded host): T1 is read before the send, and the frequency holds within
+0.02 ppm; read after the completion it was 2.8 ppm off. Interop (examples/sntp-tool):
+`ntp_full_interop_chrony_server` (our client against chronyd and two of ours) and
+`ntp_full_interop_chrony` (chronyd -x and ours tracking one server at the same time for 50
+s).
 
 Snapshot, events and pool (`ntp_full_client_test`): the snapshot's system and per-source
 values; the events for state changes, a DENY kiss and a removed server; a server added
