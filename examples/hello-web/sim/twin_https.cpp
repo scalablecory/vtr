@@ -635,8 +635,7 @@ TEST_CASE("hello-web https twin: the test leaf covers vtr.local and no other mDN
 // so a host given credentials compiles nothing of the self-signed identity (the footprint
 // gates hello_web_footprint_given_credentials and m1_footprint_uefi_tls check what links).
 TEST_CASE("hello-web https twin: web::https{} and web::https{.credentials} are different types") {
-  const std::span<const std::byte> chain[] = {
-      std::as_bytes(std::span(web_app::credentials::leaf))};
+  const std::span<const std::byte> chain[] = {std::as_bytes(std::span(web_app::credentials::leaf))};
   const web::tls_credentials credentials(
       chain, std::as_bytes(std::span<const std::uint8_t, 32>(web_app::credentials::key)));
   const auto made = web::https{};

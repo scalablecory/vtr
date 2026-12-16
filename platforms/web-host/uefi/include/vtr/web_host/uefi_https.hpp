@@ -5,13 +5,13 @@
 // 80 and on HTTPS (what `web::run<Api>(web::https{...}, state...)` runs, decision 0104). An
 // image that does not ask for HTTPS includes none of this.
 //
-// Without credentials (`web::https{}`, https<self_signed_credentials>) the part makes the
-// host's key and a self-signed
-// certificate at start (web_host::self_signed: the mDNS name with web::mdns, no address yet)
-// and reissues it after each lease bound or given up (address_changed; with web::ipv6 after
-// each change of the usable IPv6 addresses too, which it names), each time printing
-// the certificate's fingerprint and the key's pin on the console. With web::h2 in the set
-// the server offers HTTP/2 by ALPN (<vtr/web_host/https_h2.hpp>).
+// Without credentials (`web::https{}`, https<self_signed_credentials>) the part makes the host's
+// key and a self-signed certificate at start (web_host::self_signed: the mDNS name with web::mdns,
+// no address yet) and reissues it after each lease bound or given up (address_changed; with
+// web::ipv6 after each change of the usable IPv6 addresses too, which it names), each time printing
+// the certificate's fingerprint and the key's pin on the console. Given credentials
+// (https<tls_credentials>) none of that is compiled. With web::h2 in the set the server offers
+// HTTP/2 by ALPN (<vtr/web_host/https_h2.hpp>).
 #pragma once
 
 #include <cstdint>
@@ -92,9 +92,9 @@ public:
         listener_(
             Context::listen(context.running.stack, context.template option<option_type>().port)),
         identity_(identity_of(context)),
-        server_(&https_server_for<typename Context::frames_type, reports_type, versions_type,
-                                  listener_type>(context.running,
-                                                 credentials_of(context, identity_))) {
+        server_(
+            &https_server_for<typename Context::frames_type, reports_type, versions_type,
+                              listener_type>(context.running, credentials_of(context, identity_))) {
     if constexpr (self_signed)
       print_identity(*identity_);
     else if constexpr (Context::template has<mdns>)

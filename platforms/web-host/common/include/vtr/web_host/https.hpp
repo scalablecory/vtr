@@ -77,19 +77,31 @@ struct self_signed_credentials {};
 // <vtr/web_host/self_signed.hpp>), and prints its fingerprint and key pin. Given credentials
 // (`web::https{.credentials = tls_credentials(...)}`, so https<tls_credentials>) it serves
 // them, and links none of the self-signed code: the choice is the type's.
+// Its listener, and connection slots for the two accept backlogs (listener_reserve each)
+// and for connections a flood opens past the budget while they are refused and closing:
+// both forms' `needs`.
+inline constexpr web_host::option_needs https_needs{.connections = 16, .listeners = 1};
+
 template <class Credentials = self_signed_credentials>
 struct https {
   // A host finds the option by this flag (web_host::https_option).
   static constexpr bool serves_https = true;
   // Whether the host makes its own certificate (no credentials given).
-  static constexpr bool self_signed = std::is_same_v<Credentials, self_signed_credentials>;
-  [[no_unique_address]] Credentials credentials; // with tls_credentials: must outlive the host
+  static constexpr bool self_signed = false;
+  Credentials credentials;  // given whole; must outlive the host
   std::uint16_t port = 443; // the Linux host's --https-port replaces it
-  // Its listener, and connection slots for the two accept backlogs (listener_reserve each)
-  // and for connections a flood opens past the budget while they are refused and closing.
-  static constexpr web_host::option_needs needs{.connections = 16, .listeners = 1};
+  static constexpr web_host::option_needs needs = https_needs;
 };
-static_assert(!https<tls_credentials>::self_signed && https<>::self_signed);
+// `web::https{}`: the same members, the credentials empty and defaulted, so
+// `web::https{.port = N}` names every member it must.
+template <>
+struct https<self_signed_credentials> {
+  static constexpr bool serves_https = true;
+  static constexpr bool self_signed = true;
+  [[no_unique_address]] self_signed_credentials credentials{};
+  std::uint16_t port = 443;
+  static constexpr web_host::option_needs needs = https_needs;
+};
 
 struct h2; // <vtr/web/h2.hpp>: HTTP/2 over TLS beside HTTP/1.1
 

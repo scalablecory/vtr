@@ -181,25 +181,26 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   log's address, DNS server and mDNS state lines, the status line's IPv6 address without
   IPv4, vtr.local's AAAA (and A only with IPv4), an address after the name is served
   probed at once, no DHCPv6 server (no lookup, no spin), three seeds of link faults, and
-  the stack limits web::ipv6 adds. `sim/twin_https.cpp` (12 cases): the same routes over
+  the stack limits web::ipv6 adds. `sim/twin_https.cpp` (13 cases): the same routes over
   HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key the host made), the router's and
   the server's counters shared by all, `/now` over HTTPS on both versions, the leaf naming
   the address and vtr.local and `/cert` serving its fingerprint and pin, no dNSName
   without a label, IPv6 SANs, the leaf reissued on the same key for the SLAAC address and
   both versions answering over IPv6, a wrong pin and a client offering only `h3` refused
-  before any request, three seeds of link faults. `sim/twin_mdns.cpp` (5 cases): vtr.local
-  by a legacy unicast query once announced, then GET /; DNS-SD naming `_http._tcp` on 80
-  and `_https._tcp` on 443; another name unanswered; three seeds of loss and duplication.
-  `sim/twin_link_local.cpp` (5 cases): no DHCP, so after the wait a 169.254/16 address
-  with prefix 0, vtr.local and GET / on it from a link-local client; a lease replacing it
-  (vtr.local re-announced with the lease) and its loss bringing one back after the wait;
-  the event log's line for each change (bound, given up for a lease, bound again; a
-  warning for one lost to a conflict); an address another host takes replaced; a lease
-  before the wait ends, no claim. `sim/twin_json.cpp` (7 cases): an item as JSON, one
-  posted (escapes and a surrogate pair) answered 201 and read back; 415 for no, another
-  and a non-UTF-8 media type; 400 problems for a missing member, a wrong type, a number
-  out of range, a name too long and a cut-off body; 413 past the body limit; a body
-  several times the connection buffer read whole; 507 once the eight slots are full;
+  before any request, three seeds of link faults, and `web::https{}` and
+  `web::https{.credentials = ...}` deducing different types. `sim/twin_mdns.cpp` (5
+  cases): vtr.local by a legacy unicast query once announced, then GET /; DNS-SD naming
+  `_http._tcp` on 80 and `_https._tcp` on 443; another name unanswered; three seeds of
+  loss and duplication. `sim/twin_link_local.cpp` (5 cases): no DHCP, so after the wait a
+  169.254/16 address with prefix 0, vtr.local and GET / on it from a link-local client; a
+  lease replacing it (vtr.local re-announced with the lease) and its loss bringing one
+  back after the wait; the event log's line for each change (bound, given up for a lease,
+  bound again; a warning for one lost to a conflict); an address another host takes
+  replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (7 cases): an item
+  as JSON, one posted (escapes and a surrogate pair) answered 201 and read back; 415 for
+  no, another and a non-UTF-8 media type; 400 problems for a missing member, a wrong type,
+  a number out of range, a name too long and a cut-off body; 413 past the body limit; a
+  body several times the connection buffer read whole; 507 once the eight slots are full;
   nothing kept after a refusal; three seeds of link faults.
 - `hello_web_memory` (`sim/memory_test.cpp`): hello.cpp's table served as the hosts
   serve it, over simulated streams; per request from the default pool one arena block,
@@ -292,7 +293,9 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   `_mdns_ipv6` (on UEFI the responder, the DHCPv6 client, the address watch and the
   stack's IPv6; the Linux process the responder and its own `mdns_part`, none of the
   rest), `_ntp` (the NTP client, pool, service and clock), `_event_log` (the logger, its
-  console sink and on UEFI the display's sink), `_error_page`. What it does not, on
+  console sink and on UEFI the display's sink), `_error_page`; and
+  `hello_web_footprint_given_credentials`, `hello_web_events` given credentials: the TLS
+  server and nothing of the self-signed identity or x509's writer. What it does not, on
   tests/hello-minimal's `hello_minimal`, the table with no option:
   `hello_minimal_footprint_no_<part>` for tls, x509_writer, h2, mdns, ipv6, ntp, log,
   display, trace, test_services and fetch.

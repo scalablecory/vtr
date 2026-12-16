@@ -352,9 +352,16 @@ line), each part's absence still proven by a footprint gate.
       - [x] IPv6 addresses in the leaf ((e); tested end to end since (f)).
       - [ ] The name the mDNS responder takes after a conflict (the leaf keeps the
         configured label).
-      - [ ] An image with credentials links the self-signed path too
-        (`https::credentials` is a runtime `std::optional`): measure the web-app's
-        https image and make the choice static if it is worth the bytes.
+      - [x] An image given credentials links none of the self-signed path: the choice is
+        the option's type (`web::https<Credentials>`; `web::https{}` deduces
+        `https<self_signed_credentials>`, `web::https{.credentials = ...}`
+        `https<tls_credentials>`), and each host's part given credentials holds and calls
+        nothing of `web_host::self_signed`. It was 9,420 bytes loaded and 4,096 of .bss
+        of `web_app_uefi_tls_test` on kvm-x86_64, 8,316 loaded on qemu-aarch64. Evidence:
+        `m1_footprint_uefi_tls`, `m1_footprint_uefi_tls_test` and
+        `hello_web_footprint_given_credentials` forbid it; `hello_web_footprint_https`
+        requires it; the twin case "web::https{} and web::https{.credentials} are
+        different types".
     - [x] Tests without HTTP/3: `hello_web_https_twin` over HTTP, HTTPS/1.1 and
       HTTPS/2 (the client pinning the key; a wrong pin and an `h3`-only client refused;
       link faults), `hello_web_https_qemu` and `hello_web_https_linux` with curl

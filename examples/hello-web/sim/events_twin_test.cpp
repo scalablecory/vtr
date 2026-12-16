@@ -284,6 +284,9 @@ TEST_CASE("hello-web events twin: the fetcher's lookup is logged with the addres
 
 TEST_CASE("hello-web events twin: an HTTPS handshake is logged with its ALPN") {
   twin t;
+  // Given credentials, the host made no self-signed identity: the client's chain is the test
+  // root's, which a self-signed leaf would fail.
+  CHECK(t.env.identity == nullptr);
   const auto secure = t.request_secure("/");
   CHECK(secure.handshake);
   CHECK_EQ(secure.code, 200);
