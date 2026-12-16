@@ -85,6 +85,7 @@ compliance`; `tools/ci.sh deps` fails when it is stale. A new matrix needs only 
 | RFC 7541: HPACK | [rfc7541.md](rfc7541.md) |
 | RFC 8200: Internet Protocol, Version 6 | [rfc8200.md](rfc8200.md) |
 | RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format | [rfc8259.md](rfc8259.md) |
+| RFC 8305: Happy Eyeballs version 2 | [rfc8305.md](rfc8305.md) |
 | RFC 8415: DHCPv6 (client) | [rfc8415.md](rfc8415.md) |
 | RFC 8446: TLS 1.3 | [rfc8446.md](rfc8446.md) |
 | RFC 8449: Record Size Limit Extension for TLS | [rfc8449.md](rfc8449.md) |

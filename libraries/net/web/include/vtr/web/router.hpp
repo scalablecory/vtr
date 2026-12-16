@@ -187,6 +187,15 @@ class router {
     constexpr std::size_t named =
         (std::size_t{0} + ... + detail::code_array(route_codes<I>{}).size());
     detail::code_set<named + 7 + table::count * detail::max_predicates> s{};
+    // The handlers' statuses first: use_text_head walks the list in this order, and a
+    // handler's answer (200 most often) is the common one.
+    (
+        [&] {
+          if (!detail::binds_response_v<typename table::template at<I>::traits::args>)
+            for (const std::uint16_t c : detail::code_array(route_codes<I>{}))
+              s.add(c);
+        }(),
+        ...);
     constexpr std::uint16_t own[] = {400, 404, 405, 500, 501};
     for (const std::uint16_t c : own)
       s.add(c);
@@ -197,13 +206,6 @@ class router {
     for (const detail::route_info& r : table::infos)
       for (std::uint8_t p = 0; p < r.npreds; ++p)
         s.add(r.preds[p].fail);
-    (
-        [&] {
-          if (!detail::binds_response_v<typename table::template at<I>::traits::args>)
-            for (const std::uint16_t c : detail::code_array(route_codes<I>{}))
-              s.add(c);
-        }(),
-        ...);
     return s;
   }(std::make_index_sequence<table::count>{});
   using head_codes = typename detail::codes_from<head_code_set>::type;

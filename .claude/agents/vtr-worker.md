@@ -57,7 +57,10 @@ after it) is the `merge-worker` skill.
   +173 bytes surfaced only at report time and was redone; so did 12g (c)'s two-argument
   coroutine boundary, 7 to 48 bytes a coroutine, and a second printf from `format`).
   Rerun the diff after every later refactor of such a header, not only at the end (the
-  RTC stamp's shared writer took a bool, went out of line and cost +192 unseen).
+  RTC stamp's shared writer took a bool, went out of line and cost +192 unseen). This
+  holds for any change to a library an image links, not only core headers: WRP-1's first
+  `match_accepts` (in `negotiate.hpp`) grew hello_web 312 bytes, found after its tests
+  and entries were committed, which the redesign rewrote (2026-12-16).
   The same holds for a host header every image of an application includes
   (`event_log.hpp`): measure the image that opts in too, at the first build, before
   mutation entries (the mDNS address line's three templates cost +7,024 bytes, found
@@ -88,11 +91,13 @@ after it) is the `merge-worker` skill.
   linux-clang, linux-asan and linux-tsan compile with clang-20 under -Werror, and catch
   what gcc does not.
 - `gate` and `lint --fix` rewrite files: don't run them, or edit any source, while
-  `mutate.py` or a build, test or gate of the same tree is running. One `mutate.py` at
-  a time in one tree: a second refuses to start and names the running one's PID (a lock
-  in `build/mutate/`); wait for that run's completion notice, don't retry in a loop. A
-  test's expected output is written from the
-  formatter's code, not from memory.
+  `mutate.py` or a build, test or gate of the same tree is running. "The same tree" is the
+  source checkout, not a build directory: `mutate.py` rewrites sources, so no build of any
+  preset (`readme_image.py --build`, `footprint.py`) runs beside it, or it may link a
+  mutant. One `mutate.py` at a time in one tree: a second refuses to start and names the
+  running one's PID (a lock in `build/mutate/`); wait for that run's completion notice,
+  don't retry in a loop. A test's expected output is written from the formatter's code,
+  not from memory.
 - On a QEMU item, boot a small probe image on every architecture first, before writing
   the feature: harness and firmware problems show in the first hour, not the last. The
   probe is the new platform call alone, printed from an existing image (`boot_smoke`),

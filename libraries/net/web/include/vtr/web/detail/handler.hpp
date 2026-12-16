@@ -11,6 +11,12 @@
 #include <vtr/web/bind.hpp>
 #include <vtr/web/detail/pattern.hpp>
 
+// Written after an immediately invoked lambda's parameter list (`[&]<...>(...)
+// VTR_WEB_FOLD {`): the lambda is inlined where it is called. The matcher's and the
+// binder's folds over a table are such lambdas, and both compilers otherwise outline some
+// of them, each call then building a closure of pointers on the stack per request.
+#define VTR_WEB_FOLD __attribute__((always_inline))
+
 namespace vtr::web {
 template <class T>
 class handler_task; // handler_task.hpp

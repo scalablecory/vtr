@@ -1349,3 +1349,14 @@ spaces). Ticked items stay as the record.
             symbols, so a prototype's cost reads in seconds (12d's analysis).
       - [ ] `bench.hpp` per-item mode, so `insn.py` counts a single request of a
             benchmark's set.
+      - [ ] `insn.py` builds a GCC `-O2` binary itself (linux-gcc is Debug: the routing
+            work built GCC's by hand), and an instruction-count ratchet per benchmark,
+            as the footprint gates ratchet bytes (WRP-3's inlining has no other guard).
+      - [ ] `footprint.py diff --base` defaulting to the merge base (a diff against a
+            main that had moved showed only main's drift), and `tools/footprint/linkers.py
+            SYMBOL_REGEX`: the built binaries that link a symbol, so a brief names the
+            binaries to measure (the dual connector is in `hello_web_events6`, not
+            `hello_web`).
+      - [ ] `footprint.py` one line per image summary mode; and the build tools refuse
+            to start while the checkout's `mutate.py` lock is held (an image build ran
+            beside a mutation run that was rewriting sources).

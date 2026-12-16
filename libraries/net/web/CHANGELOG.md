@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A router's prepared heads list its handlers' statuses first, so the common answer (a
+  200) is found first. The matcher's and binder's fold lambdas are inlined where called
+  (Clang built a closure per request for an outlined one). With the two entries below,
+  `web_bench`'s router takes 1.035 (Clang 20) and 1.026 (GCC 14) of a hand-written
+  dispatcher's instructions with the same duties, from 1.07 and 1.08.
+- The router compares field names, a Content-Type's media type and a Host against its
+  constants a word at a time (the constant's words and letter mask built while
+  compiling), not a byte at a time lowering both sides.
+- `match_accepts`: an Accept value rates several media types in one pass, each element
+  parsed once. The router rates a negotiated group's types with it once per request
+  (it parsed the value again for each candidate route), and the error page its two
+  types; `match_accept` is its one-type case. tchar is a table lookup.
 - The default error page names an exception's causes (decision 0107 item 8): each level
   of a `std::throw_with_nested` nest, up to three, under "caused by" with its own trace;
   the outer frames a cause shares with the trace above are one line. The legend is
