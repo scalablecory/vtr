@@ -793,6 +793,38 @@ def lint_python(files, base=None):
     return not found
 
 
+def refill_hints(files):
+    """`tools/lint/rewrap.py FILE LINE` for each line of the C++ `files` (relative to ROOT)
+    over the limit in a `//` comment paragraph that a rewrap shortens."""
+    out = []
+    for f in files:
+        with open(os.path.join(ROOT, f), encoding='utf-8', errors='replace') as fh:
+            text = fh.read()
+        out += ['overlong comment: tools/lint/rewrap.py %s %d' % (f, n)
+                for n in sorted(rewrap.refillable(f, text, rewrap.limit_of(f)))]
+    return out
+
+
+def refill_comments(files):
+    """Refills, in place, each `//` comment paragraph of the C++ `files` (relative to ROOT)
+    with a line over the limit that a rewrap shortens, as `tools/lint/rewrap.py --fix`
+    does: clang-format would break such a line unevenly. The files it rewrote."""
+    out = []
+    for f in files:
+        path = os.path.join(ROOT, f)
+        with open(path, encoding='utf-8') as fh:
+            text = fh.read()
+        width = rewrap.limit_of(f)
+        targets = [p.start for p in rewrap.overlong(f, text, width)]
+        if not targets:
+            continue
+        new, _ = rewrap.rewrap(f, text, targets, width)
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write(new)
+        out.append(f)
+    return out
+
+
 def cmd_lint(args):
     # --changed [REV]: what this branch changed since its merge base with REV (main), as
     # --base does, without naming the files.
@@ -813,6 +845,10 @@ def cmd_lint(args):
     log = log_path('lint-format')
     if args.fix:
         before = {f: open(os.path.join(ROOT, f), 'rb').read() for f in files}
+        refilled = refill_comments(files)
+        if refilled:
+            print('    refilled long comments (tools/lint/rewrap.py): ' +
+                  ', '.join(refilled[:12]) + (' ...' if len(refilled) > 12 else ''))
         st, out, secs = run(['clang-format-20', '-i'] + files, log)
         changed = [f for f in files if open(os.path.join(ROOT, f), 'rb').read() != before[f]]
         report(st == 0, 'format --fix (%d files, %d reformatted)' % (len(files), len(changed)),
@@ -825,7 +861,12 @@ def cmd_lint(args):
         bad = sorted({m.group(1) for m in re.finditer(r'^(\S+):\d+:\d+: error', out, re.M)})
         excerpt = ['needs formatting: ' + os.path.relpath(b, ROOT) for b in bad[:20]]
         if bad:
-            excerpt.append('fix with: tools/check.py lint --fix')
+            hints = refill_hints(files)
+            excerpt += hints[:10] + (['(%d more)' % (len(hints) - 10)] if len(hints) > 10
+                                     else [])
+            excerpt.append('fix with: tools/check.py lint --fix' + (
+                ' (it refills those comments with rewrap before clang-format)' if hints
+                else ''))
         report(st == 0, 'format (%d files)' % len(files), secs, log, excerpt)
     ok &= st == 0
     ok &= lint_source(checked)
@@ -872,6 +913,7 @@ import cmake_tests  # noqa: E402  test names without a configure
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
 import py_lint  # noqa: E402  the Python checks (tools/lint/)
+import rewrap  # noqa: E402  the comment refill lint names (tools/lint/)
 from mutate import spec as spec_tools  # noqa: E402  mutation specs (the package tools/mutate/)
 
 LIBRARY_AREAS = registry.AREAS  # decisions 0024, 0031, 0033
@@ -1380,7 +1422,8 @@ def main():
     t.add_argument('filter', nargs='?', help='a substring of TEST_CASE names, not a glob or '
                    'regex (one TEST only)')
     lint = sub.add_parser('lint')
-    lint.add_argument('--fix', action='store_true', help='rewrite files with clang-format')
+    lint.add_argument('--fix', action='store_true',
+                      help='rewrite files: refill long // comments (rewrap), then clang-format')
     lint.add_argument('--all', action='store_true', help='every source, not just changed ones')
     lint.add_argument('--base', help='lint files changed since this commit (CI)')
     lint.add_argument('--changed', nargs='?', const='main', metavar='REV',

@@ -9,5 +9,7 @@
  {"file": "tools/lint/py_lint.py", "from": "int(m.group(2) or 1)", "to": "int(m.group(2) or 0)", "cmd": "python3 -m unittest -q -f tools/tests/test_py_lint.py", "why": "a one-line hunk (+N, no count) adds no line"},
  {"file": "tools/lint/py_lint.py", "from": "    if not git(['ls-files', path], root).strip():\n        return None", "to": "    if False:\n        return None", "cmd": "python3 -m unittest -q -f tools/tests/test_py_lint.py", "why": "an untracked file's lines are not all new"},
  {"file": "tools/lint/py_lint.py", "from": "    files |= set(git(['ls-files', '--others', '--exclude-standard'], root).split())", "to": "    files |= set()", "cmd": "python3 -m unittest -q -f tools/tests/test_py_lint.py", "why": "an untracked .py file is not checked"},
- {"file": "tools/lint/py_lint.py", "from": "        return [(e.lineno or 0, 'does not compile: %s' % e.msg)]", "to": "        return []", "cmd": "python3 -m unittest -q -f tools/tests/test_py_lint.py", "why": "a file that does not compile passes"}
+ {"file": "tools/lint/py_lint.py", "from": "        return [(e.lineno or 0, 'does not compile: %s' % e.msg)]", "to": "        return []", "cmd": "python3 -m unittest -q -f tools/tests/test_py_lint.py", "why": "a file that does not compile passes"},
+ {"file": "tools/lint/py_lint.py", "from": "            if i in refill:", "to": "            if True:", "cmd": "python3 -m unittest -q -f tools/tests/test_py_lint.py", "why": "a long line of code is given a rewrap command"},
+ {"file": "tools/lint/py_lint.py", "from": "            if i in refill:", "to": "            if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_py_lint.py", "why": "a long comment line is not given its rewrap command"}
 ]

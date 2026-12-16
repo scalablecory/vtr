@@ -11,9 +11,12 @@ before (tools batch 4 self-review: line lengths checked with awk). An import is 
 when its name appears nowhere else in the module, as a name or in a string (an
 `__all__`); a line holding `noqa`, `from __future__` and `__init__.py` files are left
 out. The length rule holds for added lines only, since 347 lines of the tree were longer
-when it came; a file given by name is checked whole.
+when it came; a file given by name is checked whole. A long line in a docstring or `#`
+comment paragraph that `tools/lint/rewrap.py` can shorten is reported with the command
+that refills it.
 """
 import ast
+import importlib.util
 import os
 import re
 import subprocess
@@ -21,6 +24,10 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LIMIT = 100
+_spec = importlib.util.spec_from_file_location(
+    'rewrap', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rewrap.py'))
+rewrap = importlib.util.module_from_spec(_spec)  # names the command that refills a line
+_spec.loader.exec_module(rewrap)
 HUNK = re.compile(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@')
 
 
@@ -33,9 +40,15 @@ def problems(path, text, added=None):
         return [(e.lineno or 0, 'does not compile: %s' % e.msg)]
     out = []
     lines = text.splitlines()
+    refill = None
     for i, line in enumerate(lines, 1):
         if len(line) > LIMIT and (added is None or i in added):
-            out.append((i, 'line of %d characters (at most %d)' % (len(line), LIMIT)))
+            if refill is None:
+                refill = rewrap.refillable(path, text, LIMIT)
+            why = 'line of %d characters (at most %d)' % (len(line), LIMIT)
+            if i in refill:
+                why += '; refill it: tools/lint/rewrap.py %s %d' % (path, i)
+            out.append((i, why))
     if not os.path.basename(path) == '__init__.py':
         out += unused_imports(tree, lines)
     return sorted(out)

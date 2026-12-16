@@ -3,13 +3,13 @@
 
     tools/mutate.py FILE --from OLD --to NEW TEST [FILTER] [-p PRESET]
     tools/mutate.py FILE --from OLD --to NEW --cmd 'COMMAND' [--timeout S]
-    tools/mutate.py --spec MUTATIONS.json [--since REV] [--only N,A-B,new] [--match RX]
+    tools/mutate.py --spec MUTATIONS.json [--since REV] [--only N,A-B,new,branch] [--match RX]
     tools/mutate.py --since REV [--ignore-added] [--quiet]   what REV's changes may affect,
                                                in every spec (or the --spec ones)
     tools/mutate.py --spec A.json,B.json,...   several specs (or --spec A --spec B), a
                                                summary line per spec as it finishes and one
                                                for the run (each line `SPEC#N`; --only
-                                               takes one spec, but for `--only new`)
+                                               takes one spec, but for new and branch)
     tools/mutate.py ... --list | --estimate    what a run would run, and a rough cost; runs
                                                nothing (--dry-run is --estimate)
     tools/mutate.py ... --indices              each spec's selected indices on one line
@@ -96,8 +96,10 @@ still run). `--since REV` with no --spec
 selects so from every tracked spec (after a merge: `--since HEAD^1`). `--only N[,N...]` the
 entries at those indices (0-based, as `[STALE] SPEC#N` and each line's `#N` count: the
 first entry is #0, and a run, `--list` and a `[STALE]` report say so in a line); a word
-may be a range `A-B` (both ends in), or `new`: the entries not in HEAD's copy of the spec
-(the only word that several specs take);
+may be a range `A-B` (both ends in), `new`: the entries not in HEAD's copy of the spec,
+or `branch`: those not in its copy at the merge base of main and HEAD, committed or not
+(the two words several specs take; when `new` selects nothing but the branch has
+committed entries, the "0 of N entries selected" line says to use `branch`);
 `--match REGEX` those whose file, why, test, filter, cmd or from REGEX finds;
 `--test NAME[,NAME...]` those whose oracle is one of these tests: a name of the entry's
 "test" list, a test a `tools/check.py test` in its "cmd" runs, or a word of its "cmd" (a

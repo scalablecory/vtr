@@ -924,12 +924,31 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
-- [ ] From the rewrap self-review (2026-12-15):
-      - `tools/lint/rewrap.py --selftest-tree`: the in-memory sweep of every tracked
-        file (idempotent, every word kept, Python still parses), rerun after any change
-        to it;
-      - `tools/check.py lint` prints the rewrap command beside an overlong comment line
-        it reports.
+- [x] From the rewrap selftest self-review (2026-12-15):
+      - [x] `mutate.py --only branch`: the entries added since the branch left main (and
+            a hint in the "0 of N entries selected" line when `--only new` selects
+            nothing after a commit). Done 2026-12-15 (`test_mutate_since.py`,
+            `test_mutate_spec.py`; 14 entries of `tools/tests/mutate_mutations.json`);
+      - [x] `rewrap.py --selftest-tree --changed`: only the files changed since main, fast
+            enough for `ci.sh deps`. Done 2026-12-15: the last 25 merged branches' files
+            took 0.01 to 4.7 s at a load of 12 to 14, so `ci.sh deps` runs it when the
+            checkout has a main (`test_rewrap.py`, `SelftestChanged`);
+      - [x] `check.py lint --fix` refills overlong comments with rewrap before
+            clang-format, which breaks them unevenly. Done 2026-12-15 for `//` comments
+            of the C++ files it formats (`test_check_lint.py`); `lint --fix` rewrites no
+            `.py` file, so Python comments are left to `rewrap.py --fix`.
+- [x] From the rewrap self-review (2026-12-15):
+      - [x] `tools/lint/rewrap.py --selftest-tree`: the in-memory sweep of every tracked
+            file (idempotent, every word kept, Python still parses), rerun after any
+            change to it. Done 2026-12-15: 2,846 files in 21 s to 55 s by load (the C++
+            comment scanner now jumps between the characters that can open a comment or
+            literal); a manual step, too slow for `ci.sh deps`
+            (`tools/tests/test_rewrap.py`, `SelftestTree`);
+      - [x] `tools/check.py lint` prints the rewrap command beside an overlong comment
+            line it reports. Done 2026-12-15: `py_lint.py` on a long docstring or `#`
+            comment line, and the format step's failure on a long `//` comment line
+            (`test_py_lint.py`, `test_check_lint.py`). No check reports long Markdown
+            lines, so none names it there.
 - [ ] From the mutate tool items self-review (2026-12-15):
       - [x] a rewrap tool (`tools/lint/rewrap.py`): rewrap a docstring or comment
             paragraph to the line limit (touching a file with overlong lines cost about
