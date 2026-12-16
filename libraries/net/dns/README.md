@@ -134,24 +134,20 @@ take it), and the lookup returns `status::canceled`. No allocation.
 - **The cache is flushed by `set_servers`.**
 
 ## Verification
-`dns_test` runs scripted servers on the native stack over a simulated segment: caching,
-CNAME chains, negative caching, failover, timeouts, forged answers, an empty pool, and
-the TCP retry against a server that answers, refuses, resets, stalls or lies about the
-length. It also runs the socket and stream source contracts and the parser's limits, and
-`named_pool` (every address, the span's bound, a failed lookup; AAAA then A mapped).
-`dns_connect_test` connects by name over the native stack: a name connected to, not
-found, a silent or failing server, a refusal, addresses tried in turn, an address that
-never answers given up at its bound, a stop; and the testing server's rotating pool.
-`dns_connect_dual_test` (11 cases) connects over dual-stack streams among IPv6 hosts:
-AAAA first, A alone at the mapped address, a refusing IPv6 address falling back, the
-families interleaved, NXDOMAIN with A not asked, a timeout, SERVFAIL, a stop.
-`dns_resolv_conf_test` parses resolv.conf texts (order, comments, IPv6 and bad addresses
-skipped, overflow; into IPv6 addresses, IPv4 mapped and link-local skipped).
-`dns_message_fuzz` fuzzes the reader and `parse_response`; `dns_resolv_conf_fuzz` the
-resolv.conf parser. `examples/sntp-tool` resolves
-an NTP server by name, against dnsmasq and in its simulated twin `sntp_sim`. Per-test
-evidence and the one surviving mutant are in `tests/README.md`; the mutation specs are in
-`tests/mutations.json`.
+`dns_test` runs scripted servers over a simulated segment: caching, CNAME chains,
+negative caching, failover, timeouts, forged answers, an empty pool, the TCP retry
+against a server that answers, refuses, resets, stalls or lies about the length; the
+source contracts, the parser's limits and `named_pool`. `dns_connect_test` connects by
+name: found, not found, a silent or failing server, a refusal, addresses in turn, one
+given up at its bound, a stop, the rotating pool. `dns_connect_dual_test` (11 cases)
+connects over dual-stack streams: AAAA first, A alone at the mapped address, a refusing
+IPv6 address falling back, families interleaved, NXDOMAIN with A not asked, a timeout,
+SERVFAIL, a stop. `dns_resolv_conf_test` parses resolv.conf texts (order, comments, bad
+addresses, overflow; into IPv6 addresses, IPv4 mapped, link-local skipped).
+`dns_message_fuzz` fuzzes the reader and `parse_response`, `dns_resolv_conf_fuzz` the
+resolv.conf parser. `examples/sntp-tool` resolves an NTP server by name against dnsmasq
+and in its twin `sntp_sim`. Per-test evidence and the one surviving mutant are in
+`tests/README.md`; the mutation specs in `tests/mutations.json`.
 
 ## Benchmarks
 

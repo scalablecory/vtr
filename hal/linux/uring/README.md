@@ -261,11 +261,10 @@ Separate library; nothing else depends on it except Linux composition roots.
 ## Verification
 `uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment),
 `uring_ipv6_test` (the stream, datagram, socket source and stream source contracts over
-::1 and over IPv4 through the dual-stack sockets; IPv4 peers seen mapped, the port taken
-in both families, IPv4 still through them with `net.ipv6.bindv6only` set in a namespace of
-its own), `uring_tap_netns` (packet contract on a TAP in a network namespace, its
-converted cases with the interface deleted under the device, and the packet and
-segmentation contracts on the segmenting TAP), `uring_echo_examples`, `uring_block_test`
+::1 and over IPv4 through dual-stack sockets; IPv4 peers seen mapped, the port taken in
+both families, IPv4 still through them with `net.ipv6.bindv6only` set), `uring_tap_netns`
+(packet contract on a TAP in a namespace, the interface deleted under the device, packet
+and segmentation contracts on the segmenting TAP), `uring_echo_examples`, `uring_block_test`
 (the block contract on a file, buffered and with `O_DIRECT` at 4096 bytes, a skip where
 the file system refuses it; writes at the right offset; a file shrunk under it giving a
 short read, and `RLIMIT_FSIZE` half-way through a write giving a short write, both thrown
