@@ -17,6 +17,8 @@ arriving) is the host's policy: the web hosts' `web::link_local` option.
 - A conflict while probing or during ANNOUNCE_WAIT moves to the next candidate; from
   MAX_CONFLICTS on, one candidate per RATE_LIMIT_INTERVAL.
 - A bound address the stack gives up (its RFC 5227 2.4 defence) is replaced.
+- Beside a DHCP client probing a lease on the same stack, the agent's probe series waits
+  for the client's and starts again (a host with `probe_taken()`).
 - ARP packets from a link-local address go as link-layer broadcast (2.5), through a
   transmit rewrite a composition opts into.
 
@@ -67,9 +69,12 @@ One task per agent, one frame, no buffers. A host with `max_conflicts` conflicts
 row probes one candidate per `rate_limit_interval` (60 s) from then on.
 
 ## Known hazards
-- The stack has one probe series. A DHCP client's probe of an acknowledged address that
-  starts while the agent probes restarts the agent's series, and the reverse (decision
-  0112 item 7); neither loses a conflict, but the later series decides.
+- The stack has one probe series, which a DHCP client and the agent share through
+  `net::probe_series` (decision 0112 item 7): a DHCP probe replaces the agent's series,
+  the agent waits until the client's ends and probes the same candidate again from the
+  start (`engine::interrupted`), and neither reads the other's verdict. A host that
+  probes through a plain `net::dhcp_host_adapter` beside the agent still shares the raw
+  series; the UEFI host's `link_local_dhcp_host` does not.
 - The rewrite is not applied to frames the device segments (TCP only), which are never
   ARP.
 
@@ -80,13 +85,14 @@ row probes one candidate per `rate_limit_interval` (60 s) from then on.
 
 ## Verification
 `linklocal_test`: the engine driven with time passed in (the candidate sequence, the
-timing of probes and the claim, conflicts while probing and during ANNOUNCE_WAIT, the
-rate limit, loss, stop and restart, `valid()`), the rewrite on crafted frames, and the
-agent over the simulator's executor with a scripted host. `linklocal_stack_test`: the
-agent on native stacks in the simulator (distinct addresses, an address in use passed
-over, a lost address replaced, a lease kept on stop, ARP replies seen broadcast by a
-third NIC, another host's probe for the candidate). `linklocal_example_runs`: a claim
-past a taken address. Mutations: `tests/mutations.json`. The hosts' fallback runs in the
+timing of probes and the claim, conflicts while probing and during ANNOUNCE_WAIT, the rate
+limit, loss, stop and restart, `valid()`, a series another prober took started again), the
+rewrite on crafted frames, and the agent over the simulator's executor with a scripted
+host. `linklocal_stack_test`: the agent on native stacks in the simulator (distinct
+addresses, an address in use passed over, a lost address replaced, a lease kept on stop,
+ARP replies seen broadcast by a third NIC, another host's probe for the candidate, a DHCP
+client's probe series while the agent probes). `linklocal_example_runs`: a claim past a
+taken address. Mutations: `tests/mutations.json`. The hosts' fallback runs in the
 hello-web twin (`examples/hello-web/sim/twin_link_local.cpp`).
 
 ## Benchmarks

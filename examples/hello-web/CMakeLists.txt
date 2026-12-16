@@ -220,6 +220,15 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
     --error-page --https --mdns vtr --ipv6)
   set_tests_properties(hello_web_qemu PROPERTIES
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120 SKIP_RETURN_CODE 77)
+  # web::link_local on the image (tests/link_local_qemu_test.py): no DHCP server, so a
+  # 169.254/16 address, vtr.local and GET / on it; then dnsmasq, whose offer the image
+  # takes by the BROADCAST flag, the link-local address given up for the lease (console
+  # and event log).
+  add_test(NAME hello_web_link_local_qemu COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/link_local_qemu_test.py
+    $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH})
+  set_tests_properties(hello_web_link_local_qemu PROPERTIES
+    LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120)
   # tools/run.py's serve mode on this application (QEMU's user-mode network).
   if(VTR_UEFI_ARCH STREQUAL "x86_64")
     add_test(NAME hello_web_serve_uefi COMMAND ${Python3_EXECUTABLE}

@@ -34,6 +34,9 @@
 //                                                     otherwise)
 //   static constexpr bool reports_ready = true         S prints its own ready line; the
 //                                                     host's, at the first lease, is not
+//   using dhcp_host = link_local_dhcp_host;          the DHCP client's host type, and so
+//                                                     nic_machine<Nic, dhcp_host>, which S is
+//                                                     built from (console_dhcp_host otherwise)
 //   void address_changed() noexcept                    after each lease bound or given up
 //   void link_changed(bool up) noexcept                after each carrier change, once DHCP
 //                                                     has been told
@@ -104,47 +107,65 @@ public:
   void bind(const Lease& lease) noexcept {
     dhcp_host_adapter::bind(lease);
     dns_ = lease.dns;
-#if VTR_WEB_LINK_LOCAL
-    leased_ = true;
-#endif
     changed();
   }
   void unbind() noexcept {
     dhcp_host_adapter::unbind();
     dns_ = {};
-#if VTR_WEB_LINK_LOCAL
-    leased_ = false;
-#endif
     changed();
   }
   // The lease's DNS server; unspecified before a lease, after one is given up, or when the
   // lease names none.
   [[nodiscard]] io::ipv4_address dns_server() const noexcept { return dns_; }
-#if VTR_WEB_LINK_LOCAL
-  // An image with web::link_local (vtr_app's LINK_LOCAL, decision 0112): the client sets
-  // the BROADCAST flag while no lease is held, as the host may hold a link-local address a
-  // server's unicast reply would not reach (dhcp::broadcast_host, RFC 2131 4.1).
-  [[nodiscard]] bool broadcast_replies() const noexcept { return !leased_; }
-#endif
 
 private:
   void changed() const noexcept;
   net::stack* stack_;
   io::ipv4_address dns_{}; // the bound lease's DNS server; bind and unbind change it
-#if VTR_WEB_LINK_LOCAL
-  bool leased_ = false; // bind sets, unbind clears
-#endif
 };
 
-using dhcp_client = dhcp::client<net::legacy::udp_socket, exec::executor, console_dhcp_host>;
+// The DHCP host of a service set with web::link_local (decision 0112 item 8; the set names
+// it as its dhcp_host): the client sets the BROADCAST flag while no lease is held, as the
+// host may hold a link-local address a server's unicast reply would not reach
+// (dhcp::broadcast_host, RFC 2131 4.1). Every other image's host is console_dhcp_host.
+// Its probes of a lease go through its own share of the stack's probe series
+// (net::probe_series), as the link-local agent's do: a lease's probe replaces the agent's
+// series, and neither reads the other's verdict.
+class link_local_dhcp_host : public console_dhcp_host {
+public:
+  // `st` must outlive this.
+  explicit link_local_dhcp_host(net::stack& st) noexcept : console_dhcp_host(st), series_(st) {}
+  void probe(io::ipv4_address address) noexcept { series_.probe(address); }
+  void probe_done() noexcept { series_.done(); }
+  [[nodiscard]] bool conflict() const noexcept { return series_.conflict(); }
+  template <class Lease>
+  void bind(const Lease& lease) noexcept {
+    leased_ = true;
+    console_dhcp_host::bind(lease);
+  }
+  void unbind() noexcept {
+    leased_ = false;
+    console_dhcp_host::unbind();
+  }
+  [[nodiscard]] bool broadcast_replies() const noexcept { return !leased_; }
 
-// The running machine, whatever its NIC: what start() brought up, for the image's life.
+private:
+  net::probe_series series_;
+  bool leased_ = false; // bind sets, unbind clears
+};
+
+// The DHCP client over the host `Host` (console_dhcp_host or link_local_dhcp_host).
+template <class Host>
+using dhcp_client_for = dhcp::client<net::legacy::udp_socket, exec::executor, Host>;
+using dhcp_client = dhcp_client_for<console_dhcp_host>;
+
+// The running machine, whatever its NIC and DHCP host: what start() brought up, for the
+// image's life.
 struct machine {
   exec::executor& ex;
   net::stack& stack;
-  dhcp_client& dhcp;
-  console_dhcp_host& host;
-  random::generator& rng; // keyed from the platform's entropy before start() returns
+  console_dhcp_host& host; // the DHCP client's host, whichever type it is
+  random::generator& rng;  // keyed from the platform's entropy before start() returns
   // The host's own pools, for a service set's counters.
   const buffer_pool& tx_pool;
   const buffer_pool& rx_pool;
@@ -155,9 +176,12 @@ struct machine {
   [[nodiscard]] random::key new_key() noexcept { return random::key{rng.next(), rng.next()}; }
 };
 
-// The machine with its NIC `Nic` (the header comment), for a service set's NIC counters.
-template <class Nic>
+// The machine with its NIC `Nic` (the header comment), for a service set's NIC counters, and
+// its DHCP client over `Host` (the set's dhcp_host).
+template <class Nic, class Host = console_dhcp_host>
 struct nic_machine : machine {
+  using dhcp_host = Host;
+  dhcp_client_for<Host>& dhcp;
   typename Nic::device& nic;
   bool link_irq; // the NIC's link-state vector is wired: the run loop watches it
 };
@@ -190,9 +214,21 @@ buffer_pool& tx_buffers() noexcept;
 // generator at each boot (the image keeps nothing across restarts, so its stable addresses
 // are stable for one boot), and the reassembly pool, IPv4's too.
 net::ipv6_config ipv6_config() noexcept;
+// What finish_start built: the machine and its DHCP client (both null when it failed).
+template <class Host>
+struct started_machine {
+  machine* base = nullptr;
+  dhcp_client_for<Host>* dhcp = nullptr;
+};
 // Enables reassembly on `st` (the NIC already attached), binds the DHCP socket and builds
-// the DHCP client for `mac`; null when the socket cannot be bound.
-machine* finish_start(net::stack& st, io::mac_address mac) noexcept;
+// the DHCP client over a `Host` for `mac`; null when the socket cannot be bound. Defined in
+// src/host.cpp for console_dhcp_host and link_local_dhcp_host, called once per image.
+template <class Host>
+started_machine<Host> finish_start(net::stack& st, io::mac_address mac) noexcept;
+extern template started_machine<console_dhcp_host> finish_start(net::stack&,
+                                                                io::mac_address) noexcept;
+extern template started_machine<link_local_dhcp_host> finish_start(net::stack&,
+                                                                   io::mac_address) noexcept;
 // The receive pool and the executor's interrupt source start_platform built.
 buffer_pool& rx_buffers() noexcept;
 exec::interrupt_source& interrupts() noexcept;
@@ -202,8 +238,8 @@ void tell_link(bool up) noexcept;
 
 // Link-state changes arrive on link_line; carrier loss and return reach DHCP, which
 // confirms the lease on return, and then the services.
-template <class Device>
-vtr::task<void> watch_link(Device& nic, dhcp_client& dhcp, io::cancel_token stop) {
+template <class Device, class Dhcp>
+vtr::task<void> watch_link(Device& nic, Dhcp& dhcp, io::cancel_token stop) {
   exec::interrupt_source& irq = interrupts();
   while (!stop.requested()) {
     if (!co_await irq.wait(link_line, stop))
@@ -216,8 +252,9 @@ vtr::task<void> watch_link(Device& nic, dhcp_client& dhcp, io::cancel_token stop
   }
 }
 
-template <class Nic>
-vtr::task<void> main_task(nic_machine<Nic>& m, vtr::task<void> serving, io::cancel_source& stop) {
+template <class Nic, class Host>
+vtr::task<void> main_task(nic_machine<Nic, Host>& m, vtr::task<void> serving,
+                          io::cancel_source& stop) {
   m.ex.spawn(net::receive_loop(m.stack, m.nic, rx_buffers(), stop.token()));
   m.ex.spawn(m.dhcp.run(stop.token()));
   if (m.link_irq)
@@ -226,10 +263,11 @@ vtr::task<void> main_task(nic_machine<Nic>& m, vtr::task<void> serving, io::canc
 }
 } // namespace detail
 
-// Brings the machine up on `Nic` with a stack of `Limits` (see the header comment); null,
-// with the reason on the console, when it cannot start. Called once per image.
-template <class Nic, net::stack_limits Limits = default_limits>
-nic_machine<Nic>* start() noexcept {
+// Brings the machine up on `Nic` with a stack of `Limits` and a DHCP client over `Host` (see
+// the header comment); null, with the reason on the console, when it cannot start. Called
+// once per image.
+template <class Nic, net::stack_limits Limits = default_limits, class Host = console_dhcp_host>
+nic_machine<Nic, Host>* start() noexcept {
   using stack_type = net::sized_stack<Limits>;
   static_assert(Limits.reassembly <= default_limits.reassembly,
                 "web host: the reassembly pool holds default_limits.reassembly datagrams");
@@ -249,17 +287,17 @@ nic_machine<Nic>* start() noexcept {
                         detail::tx_buffers(), tcp_memory);
   }();
   net::attach_device(st, *nic.device);
-  machine* base = detail::finish_start(st, nic.device->mac());
-  if (base == nullptr)
+  const detail::started_machine<Host> base = detail::finish_start<Host>(st, nic.device->mac());
+  if (base.base == nullptr)
     return nullptr;
-  static nic_machine<Nic> running{*base, *nic.device, nic.link_irq};
+  static nic_machine<Nic, Host> running{*base.base, *base.dhcp, *nic.device, nic.link_irq};
   return &running;
 }
 
 // Runs `serving` with the receive loop, the DHCP client and the link watch until it ends,
 // calling `hooks` on address and link changes.
-template <class Nic>
-void run_loop(nic_machine<Nic>& running, vtr::task<void> serving, io::cancel_source& stop,
+template <class Nic, class Host>
+void run_loop(nic_machine<Nic, Host>& running, vtr::task<void> serving, io::cancel_source& stop,
               const service_hooks& hooks) noexcept {
   detail::use_hooks(hooks);
   platform::idle_source idle;
@@ -275,6 +313,16 @@ consteval net::stack_limits limits_of() noexcept {
   else
     return default_limits;
 }
+// The DHCP host `S` names (dhcp_host), or console_dhcp_host.
+template <class S>
+struct dhcp_host_of {
+  using type = console_dhcp_host;
+};
+template <class S>
+  requires requires { typename S::dhcp_host; }
+struct dhcp_host_of<S> {
+  using type = typename S::dhcp_host;
+};
 template <class S>
 void address_hook(void* s) noexcept {
   static_cast<S*>(s)->address_changed();
@@ -288,12 +336,14 @@ void link_hook(void* s, bool up) noexcept {
 // Brings the machine up on `Nic`, builds `S` from it and `args`, and runs it (the header
 // comment).
 template <class S, class Nic, class... Args>
-  requires std::constructible_from<S, nic_machine<Nic>&, Args&&...> &&
+  requires std::constructible_from<S, nic_machine<Nic, typename detail::dhcp_host_of<S>::type>&,
+                                   Args&&...> &&
            requires(S& s, io::cancel_token stop) {
              { s.run(stop) } -> std::same_as<vtr::task<void>>;
            }
 int run_services(Args&&... args) {
-  nic_machine<Nic>* m = start<Nic, detail::limits_of<S>()>();
+  using host_type = typename detail::dhcp_host_of<S>::type;
+  nic_machine<Nic, host_type>* m = start<Nic, detail::limits_of<S>(), host_type>();
   if (m == nullptr)
     return 1;
   static S s(*m, std::forward<Args>(args)...);

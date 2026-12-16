@@ -156,7 +156,7 @@ private:
     return &*sink_;
   }
 
-  nic_machine<typename Context::nic_type>* running_;
+  typename Context::machine_type* running_;
   std::optional<text_grid::grid> grid_; // the display's grid; open_display sets it
   std::optional<grid_sink_type> sink_;  // its log sink; likewise
   events_type events_;                  // after the sink, which it writes to

@@ -584,12 +584,12 @@ public:
   [[nodiscard]] igmp::stats igmp_stats() const noexcept {
     return igmp_ ? igmp_->st : igmp::stats{};
   }
-  // RFC 5227 address probe: sends an ARP probe for `a`. probe_conflict() reports whether
-  // another host claimed `a` (or probed for it) since the first probe of the series;
-  // a series ends with end_probe() or a probe for another address.
+  // RFC 5227 ARP probe for `a`; probe_conflict(): another host claimed or probed `a` since the
+  // series began; it ends at end_probe() or a probe of another address. probing(): its address.
   void probe_address(io::ipv4_address a) noexcept;
   void end_probe() noexcept;
   [[nodiscard]] bool probe_conflict() const noexcept { return probe_conflict_; }
+  [[nodiscard]] io::ipv4_address probing() const noexcept { return probing_; }
   // RFC 5227 2.4 ongoing defense of the configured address: the first conflicting ARP is
   // answered by one announcement (policy b); a second within 10 s means the address is
   // lost. The stack then resets its TCP connections, stops using the address (it is

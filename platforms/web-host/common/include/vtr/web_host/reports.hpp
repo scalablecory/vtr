@@ -16,6 +16,9 @@
 //   mdns_addresses(change, hostname)            the addresses the responder advertises changed
 //   ipv6_address(address, usable)               an IPv6 address became usable or went
 //   ipv6_dns(server)                            DHCPv6 named a DNS server (web::ipv6)
+//   link_local(change)                          the link-local address bound, lost to a
+//                                               conflict, replaced by a lease or dropped
+//                                               (web::link_local)
 //
 // `Reports` is `no_reports` in a host without web::event_log: empty, each call does nothing,
 // so such a host compiles no report and holds no pointer. With the event log it is
@@ -66,6 +69,8 @@ struct no_reports {
   void ipv6_address(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
   void ipv6_dns(const Args&... /*unused*/) const noexcept {}
+  template <class... Args>
+  void link_local(const Args&... /*unused*/) const noexcept {}
 };
 
 // Each report passed to `Events` (the event log's host_events), which must outlive it.
@@ -124,6 +129,10 @@ struct events_reports {
   template <class... Args>
   void ipv6_dns(const Args&... args) const noexcept {
     events->ipv6_dns(args...);
+  }
+  template <class... Args>
+  void link_local(const Args&... args) const noexcept {
+    events->link_local(args...);
   }
 };
 

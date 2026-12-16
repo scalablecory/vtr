@@ -11,10 +11,12 @@
 //   claiming   the agent runs until a lease arrives; it binds an address and replaces one
 //              the stack loses
 // A lease that arrives while the agent runs stops it, and the agent's unbind leaves the
-// lease alone (net::link_local_host_adapter). Each address the agent binds or drops, and
-// each it loses, is told to watch()'s function, which the host points at every part's
-// address_changed (mDNS answers with the new address, NTP and HTTPS read it again); the
-// part's own address_changed ignores those, as they are not leases.
+// lease alone (net::link_local_host_adapter). Each address the agent binds or drops, each
+// it loses, and each a lease replaces is told to watch()'s function with what happened
+// (link_local_change); the host prints and logs it, and points all but `leased` (the
+// lease's hook has done it) at every part's address_changed (mDNS answers with the new
+// address, NTP and HTTPS read it again); the part's own address_changed ignores those, as
+// they are not leases.
 //
 // The stack has one address-lost hook: the part takes it and passes a loss to the agent
 // while it holds the address, and to `forward` (the DHCP client's address_lost, on the UEFI
@@ -63,17 +65,22 @@ public:
   native_link_local(const native_link_local&) = delete;
   native_link_local& operator=(const native_link_local&) = delete;
 
-  // Points the part's address changes at `fn(ctx)` (the header comment). Once, before run.
-  void watch(void (*fn)(void*) noexcept, void* ctx) noexcept {
+  // Points the part's address changes at `fn(ctx, change)` (the header comment). Once,
+  // before run.
+  void watch(void (*fn)(void*, link_local_change) noexcept, void* ctx) noexcept {
     changed_ = fn;
     changed_ctx_ = ctx;
   }
 
   // The host's hook after a lease change (or any address change: the part reads the stack).
+  // A lease that arrives while the agent holds an address replaces it (`leased`).
   void address_changed() noexcept {
     const bool lease = leased();
-    if ((phase_ == phase::leased) != lease)
+    if ((phase_ == phase::leased) != lease) {
+      if (lease && phase_ == phase::claiming && !address().is_any())
+        tell({link_local_event::leased, address()});
       wake();
+    }
   }
 
   // Until `stop`: the phases of the header comment. A link-local address held at `stop` is
@@ -98,13 +105,14 @@ private:
         : link_local_host_adapter(st), owner(&part) {}
     void bind(io::ipv4_address address) noexcept {
       link_local_host_adapter::bind(address);
-      owner->tell();
+      owner->tell({link_local_event::bound, address});
     }
     void unbind() noexcept {
-      const bool held = stack_has(bound());
+      const io::ipv4_address held = bound();
+      const bool had = stack_has(held);
       link_local_host_adapter::unbind();
-      if (held)
-        owner->tell();
+      if (had)
+        owner->tell({link_local_event::dropped, held});
     }
     [[nodiscard]] bool stack_has(io::ipv4_address address) const noexcept {
       return !address.is_any() && owner->stack_->interface().address == address;
@@ -122,16 +130,17 @@ private:
     if (wake_ != nullptr)
       wake_->request_cancel();
   }
-  void tell() const noexcept {
+  void tell(link_local_change change) const noexcept {
     if (changed_ != nullptr)
-      changed_(changed_ctx_);
+      changed_(changed_ctx_, change);
   }
   static void lost_hook(void* self) noexcept {
     auto* part = static_cast<native_link_local*>(self);
     if (part->phase_ == phase::claiming &&
         part->agent_.state().current() == linklocal::state::bound) {
+      const io::ipv4_address gone = part->address();
       part->agent_.lost();
-      part->tell(); // the address is gone until the agent binds the next
+      part->tell({link_local_event::lost, gone}); // gone until the agent binds the next
     } else if (part->forward_ != nullptr) {
       part->forward_(part->forward_ctx_);
     }
@@ -144,7 +153,7 @@ private:
   agent_type agent_;
   void (*forward_)(void*) noexcept;
   void* forward_ctx_;
-  void (*changed_)(void*) noexcept = nullptr; // watch()'s
+  void (*changed_)(void*, link_local_change) noexcept = nullptr; // watch()'s
   void* changed_ctx_ = nullptr;
   io::cancel_source* wake_ = nullptr; // run()'s current wait or agent run; wake() ends it
   phase phase_ = phase::fallback;     // run() changes it
