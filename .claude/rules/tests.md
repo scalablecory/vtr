@@ -62,7 +62,9 @@ or their `from` text goes stale. Before writing an entry, trace the path its tes
 input takes to the mutated line: a test that an earlier check rejects passes for the
 wrong reason. Each
 mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Write and run
-each entry right after the test it proves (`--match` for the new entries alone), and rerun
+each entry right after the test it proves (`--match` or `--only new` for the new entries
+alone, never `--since main` mid-work: a tool spec whose oracles share one glob selects
+hundreds), and rerun
 an entry as soon as its test, filter or oracle changes, not in a batch at the end: weak tests surface while their code is fresh. Keep the
 mutations in `tests/mutations.json` (a list of `file`, `from`, `to`, `test`, `filter`,
 `why`, and `preset` for one only another compiler kills, such as Clang's frame elision
