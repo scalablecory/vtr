@@ -8,22 +8,26 @@ with what it shows and the build it came from.
 usage: tools/screenshots/screenshots.py [--image IMG] [--no-build] [--out DIR]
                                         [--display WxH] [--interval S] [--page-width PX]
 
-To retake them (after a change to what they show: the event log's lines or colors, the
-status line, the error page, the routes): run it with no arguments (about a minute), look
-at the pictures, and commit them with docs/README.md. It builds hello_web on kvm-x86_64
-(--image IMG and --no-build use an image already built), then in an unprivileged network
-namespace (the lab of examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and
-DNS, chronyd as pool.ntp.org) boots it under QEMU with `VGA,xres=W,yres=H` (--display,
-800x480 by default: the text grid's scale 1, 100 columns for the status line and 29 rows
-of log, so the log fills the picture). From the grid's first picture it takes a QMP
-screendump every --interval seconds (0.25). It waits for NTP to step the clock (a boot
-whose clock NTP slews, the firmware's RTC having been close, is booted again: the step is
-part of the show), then drives TRAFFIC: HTTP/1.1 on port 80 and HTTP/2 on port 443
-alternating, the HTTP/2 requests on one connection (one handshake line, then its
-requests), JSON GETs and POSTs, a 404, a 400 and the two failing routes. Then, the
-console quiet, the last screendump; and each failing route's page (fetched as text/html
-during the traffic) rendered by headless Chromium (Playwright's, in ~/.cache/ms-playwright)
-or else `firefox --headless` at --page-width pixels, cropped to its content.
+To retake them (after a change to what they show: the event log's lines or colors, the status line,
+the error page, the routes): run it with no arguments (about a minute), look at the pictures, and
+commit them with docs/README.md. It builds hello_web on kvm-x86_64 (--image IMG and --no-build use
+an image already built), then takes the measurement lock (tools/perf/lock.py: the 1-minute load
+under --max-load, 1.0, and no build running, waiting up to --wait seconds, 60, else it refuses with
+exit 75; the lead takes the set in a quiet window, `measure` skill): the request times on the log
+are the machine's, so a run under load shows them slow and uneven. docs/README.md records the load
+at the start and the end. --unlocked takes a draft without the lock, and docs/README.md says so:
+such a set is for looking at, not for committing. Then in an unprivileged network namespace (the lab
+of examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and DNS, chronyd as pool.ntp.org)
+boots it under QEMU with `VGA,xres=W,yres=H` (--display, 800x480 by default: the text grid's scale
+1, 100 columns for the status line and 29 rows of log, so the log fills the picture). From the
+grid's first picture it takes a QMP screendump every --interval seconds (0.25). It waits for NTP to
+step the clock (a boot whose clock NTP slews, the firmware's RTC having been close, is booted again:
+the step is part of the show), then drives TRAFFIC: HTTP/1.1 on port 80 and HTTP/2 on port 443
+alternating, the HTTP/2 requests on one connection (one handshake line, then its requests), JSON
+GETs and POSTs, a 404, a 400 and the two failing routes. Then, the console quiet, the last
+screendump; and each failing route's page (fetched as text/html during the traffic) rendered by
+headless Chromium (Playwright's, in ~/.cache/ms-playwright) or else `firefox --headless` at
+--page-width pixels, cropped to its content.
 
 The GIF is written by gif.py, exact (the screen's colors are its color table), each frame
 the rectangle that changed, played faster than the run took (BOOT_SPEED until the traffic
@@ -59,6 +63,16 @@ sys.path.insert(0, HERE)
 import gif  # noqa: E402
 import h2  # noqa: E402
 import png  # noqa: E402
+import importlib.util  # noqa: E402
+
+# tools/perf/lock.py by path: its module name `lock` is too plain to put on sys.path.
+_LOCK_SPEC = importlib.util.spec_from_file_location(
+    'vtr_perf_lock', os.path.join(ROOT, 'tools', 'perf', 'lock.py'))
+perf_lock = importlib.util.module_from_spec(_LOCK_SPEC)
+_LOCK_SPEC.loader.exec_module(perf_lock)
+# The run inside the lock: the parent holding it sets this to the load phrase it saw at the
+# start, and the run it starts (the script again) skips the build and the lock.
+LOAD_ENV = 'VTR_SHOTS_LOAD'
 
 PRESET = 'kvm-x86_64'
 IMAGE = os.path.join(ROOT, 'build', PRESET, 'vtr', 'hello-web', 'hello_web.img')
@@ -140,6 +154,12 @@ def parse_args(argv):
                     help='seconds between the animation\'s screendumps (default: 0.25)')
     ap.add_argument('--page-width', type=int, default=760,
                     help='the browser\'s width for the error page, in pixels')
+    ap.add_argument('--max-load', type=float, default=1.0,
+                    help='the 1-minute load the lock waits to fall under (default: 1.0)')
+    ap.add_argument('--wait', type=float, default=60,
+                    help='seconds to wait for the lock and a quiet machine (default: 60)')
+    ap.add_argument('--unlocked', action='store_true',
+                    help='a draft without the measurement lock, said so in docs/README.md')
     return ap.parse_args(argv)
 
 
@@ -229,14 +249,21 @@ def build_note(run=subprocess.run):
     return 'commit %s%s' % (head or 'unknown', ' with uncommitted changes' if dirty else '')
 
 
-def captions(shots, build, display, page_width, day, sizes):
+def start_note(locked, load):
+    """How the run began, for LOAD_ENV: under the lock or not, and the 1-minute load."""
+    return '%s, the 1-minute load %.2f at the start' % (
+        'under the measurement lock' if locked else 'a draft without the measurement lock',
+        load)
+
+
+def captions(shots, build, display, page_width, day, sizes, load):
     """docs/README.md: each picture named and captioned, with the build and run it came
-    from. SIZES: {file: bytes}."""
+    from. SIZES: {file: bytes}; LOAD: the run's lock and load, as a phrase."""
     lines = ['# hello-web screenshots', '',
              'Taken by `tools/screenshots/screenshots.py` (rerun it to retake them) on %s, '
              'from hello_web on %s built at %s: the display at %dx%d under QEMU, the error '
-             'pages in a headless browser %d pixels wide. Generated: do not edit by hand.'
-             % (day, PRESET, build, display[0], display[1], page_width), '']
+             'pages in a headless browser %d pixels wide; %s. Generated: do not edit by hand.'
+             % (day, PRESET, build, display[0], display[1], page_width, load), '']
     for name, _, caption in shots:
         lines += ['- `%s` (%d bytes): %s' % (name, sizes[name], caption)]
     return '\n'.join(lines) + '\n'
@@ -475,8 +502,24 @@ def take(args, optimizer):
     return sizes
 
 
+def locked_run(argv, args, run=subprocess.run):
+    """Runs the script again (ARGV with --no-build) holding the measurement lock, LOAD_ENV
+    naming the load the lock saw: its exit status, or EX_TEMPFAIL when the machine did not
+    get quiet within --wait."""
+    try:
+        with perf_lock.measuring('hello-web screenshots', args.max_load, args.wait) as info:
+            env = dict(os.environ, **{LOAD_ENV: start_note(True, info['load_start'])})
+            return run([sys.executable, os.path.abspath(__file__)] + list(argv) +
+                       ['--no-build'], env=env).returncode
+    except perf_lock.Busy as e:
+        print('screenshots: refused, the machine is not quiet (retake in a quiet window; '
+              '--unlocked takes a draft): %s' % e, file=sys.stderr)
+        return perf_lock.EX_TEMPFAIL
+
+
 def main(argv=None):
-    args = parse_args(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    args = parse_args(argv)
     optimizer = png.find_optimizer()
     if optimizer is None:
         sys.exit('screenshots: no PNG optimizer (oxipng, zopflipng or optipng): '
@@ -486,13 +529,18 @@ def main(argv=None):
                         '-p', PRESET, 'hello_web'], check=True)
     note = build_note()  # before the namespace: git there sees another owner
     os.environ.setdefault('VTR_SHOTS_BUILD', note)
+    if LOAD_ENV not in os.environ:
+        if not args.unlocked:
+            sys.exit(locked_run(argv, args))
+        os.environ[LOAD_ENV] = start_note(False, perf_lock.load())
     try:
         sizes = take(args, optimizer)
     except RuntimeError as e:
         sys.exit('screenshots FAILED: %s' % e)
     day = datetime.date.today().isoformat()
+    load = '%s and %.2f at the end' % (os.environ[LOAD_ENV], perf_lock.load())
     text = captions(SHOTS, os.environ['VTR_SHOTS_BUILD'], args.display, args.page_width, day,
-                    sizes)
+                    sizes, load)
     with open(os.path.join(args.out, 'README.md'), 'w') as f:
         f.write(text)
     print('screenshots: wrote %s' % ', '.join(os.path.join(args.out, n) for n in sizes))

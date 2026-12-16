@@ -150,16 +150,27 @@ struct environment {
     if (destroy_ != nullptr)
       destroy_(app_);
   }
-  // For run only: takes what it built, destroyed with the environment.
-  void own(void* app, void (*destroy)(void*)) noexcept {
+  // For run only: takes what it built, destroyed with the environment, and what tells its
+  // parts of an address change.
+  void own(void* app, void (*destroy)(void*), void (*changed)(void*) noexcept) noexcept {
     VTR_ASSERT(app_ == nullptr);
     app_ = app;
     destroy_ = destroy;
+    changed_ = changed;
+  }
+  // The simulated lease: the test changes the stack's IPv4 address and `dns_server` (bound,
+  // or given up: both unspecified), then calls this, as the UEFI host's DHCP calls its
+  // services' address_changed. The parts that watch (the NTP part, mDNS, the fetcher's
+  // resolver) read them again. Nothing before run.
+  void address_changed() noexcept {
+    if (changed_ != nullptr)
+      changed_(app_);
   }
 
 private:
   void* app_ = nullptr;
   void (*destroy_)(void*) = nullptr;
+  void (*changed_)(void*) noexcept = nullptr;
 };
 
 // The environment app_main's run uses: set by the test before it calls app_main.
@@ -173,10 +184,12 @@ struct fetch_parts {
         resolver(sockets, *env.ex, resolver_pool, dns::config{.seed = env.seed}),
         reported(resolver), connector(reported, streams, *env.ex),
         fetch(connector, *env.ex, client_pool) {
-    if (env.dns_server != io::ipv4_address{}) {
-      const io::ipv4_endpoint server{env.dns_server, dns::server_port};
-      resolver.set_servers(std::span(&server, 1));
-    }
+    follow(env);
+  }
+  // The resolver at `env`'s DNS server now (none when it is unspecified).
+  void follow(const environment& env) noexcept {
+    const io::ipv4_endpoint server{env.dns_server, dns::server_port};
+    resolver.set_servers(std::span(&server, env.dns_server != io::ipv4_address{} ? 1 : 0));
   }
   fixed_buffer_pool<2048, 8> resolver_pool;
   fixed_buffer_pool<8192, 16> client_pool; // two per get: request and response
@@ -271,7 +284,7 @@ struct bundle<Api, std::tuple<Options...>, State...> {
 
   template <class... Args>
   bundle(environment& env, std::tuple<const Options&...> options, Args&&... args)
-      : parts(env), options_parts(context_of<Options>(env, options)...),
+      : home(&env), parts(env), options_parts(context_of<Options>(env, options)...),
         app(pointer(parts), clock(), std::forward<Args>(args)...), served(app.handler(), events()) {
     (void)options; // unused when there is no option
     if constexpr (!std::is_void_v<log_option>) {
@@ -302,6 +315,19 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   static void ipv6_changed(void* self) noexcept {
     std::apply([](auto&... each) { (tell_ipv6(each), ...); },
                static_cast<bundle*>(self)->options_parts);
+  }
+  template <class Part>
+  static void tell_address(Part& each) noexcept {
+    if constexpr (requires { each.address_changed(); })
+      each.address_changed();
+  }
+  // environment::address_changed (`self` is this): the fetcher's resolver at the
+  // environment's DNS server now, and every part that watches told.
+  static void address_changed(void* self) noexcept {
+    auto* built = static_cast<bundle*>(self);
+    if constexpr (application_type::fetches)
+      built->parts.follow(*built->home);
+    std::apply([](auto&... each) { (tell_address(each), ...); }, built->options_parts);
   }
 
   // The event log's events, or null without one.
@@ -334,6 +360,7 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     return std::get<option_part<O, context_type>>(options_parts);
   }
 
+  environment* home; // the one run built this on, which owns it
   fixed_buffer_pool<16384, 8> conn_pool;
   fixed_buffer_pool<4096, 8> resp_pool;
   parts_type parts;
@@ -401,7 +428,9 @@ int run(Args&&... args) {
         VTR_ASSERT(env != nullptr && env->stack != nullptr && env->ex != nullptr);
         using bundle_type = sim_host::bundle<Api, std::tuple<Options...>, std::decay_t<State>...>;
         auto* built = new bundle_type(*env, options, std::forward<State>(state)...);
-        env->own(built, [](void* p) { delete static_cast<bundle_type*>(p); });
+        env->own(
+            built, [](void* p) { delete static_cast<bundle_type*>(p); },
+            &bundle_type::address_changed);
         return sim_host::start(*built, *env);
       },
       std::forward<Args>(args)...);

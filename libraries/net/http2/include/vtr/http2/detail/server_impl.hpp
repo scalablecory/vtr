@@ -533,7 +533,8 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::call_handler(
     response rs(rb);
     try {
       const http::request rq(*c->head, body, nullptr, &c->arena);
-      (*h_)(rq, rs); // an http::response& parameter binds to it; a generic one sees response
+      // An http::response& parameter binds to rs; a generic one sees response.
+      http::detail::call_handler(*h_, rq, rs, *s_);
     } catch (const std::exception& e) {
       handler_failed(*c->head, &e, rs, rb);
     } catch (...) {

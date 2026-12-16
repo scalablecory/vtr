@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A handler that asks for the connection's peer (`http::peer_handler`, `vtr/http/peer.hpp`)
+  is called as `h(rq, rs, peer)` when the connection's stream knows it, buffered and
+  awaited alike, as the HTTP/1.1 server does.
 - `prepared_head<H>`, the HPACK image of an `http::head_type`: the server sends a
   response that uses `http::prepared_head<H>` as it when its handler lists `H`
   (`prepared_heads`), rather than encoding the lines field by field.

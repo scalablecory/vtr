@@ -23,6 +23,7 @@ vtr_test(NAME http2_priority_test SOURCES tests/http2_priority_test.cpp DEPS htt
 vtr_test(NAME http2_adapter_test SOURCES tests/http2_adapter_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_awaited_test SOURCES tests/http2_awaited_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_heads_test SOURCES tests/http2_heads_test.cpp DEPS http2 executor simulation)
+vtr_test(NAME http2_peer_test SOURCES tests/http2_peer_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_pool_test SOURCES tests/http2_pool_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_streaming_test SOURCES tests/http2_streaming_test.cpp DEPS http2 executor simulation)
 vtr_fuzz(NAME http2_hpack_fuzz SOURCES fuzz/hpack_fuzz.cpp DEPS http2 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/hpack_corpus)

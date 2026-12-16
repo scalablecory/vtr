@@ -50,7 +50,7 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage, Arenas>::
   // request and the response stay in this frame until the connection has answered.
   try {
     const http::request rq(*c.head, body, nullptr, &c.arena, handler_stop.token());
-    co_await (*self.h_)(rq, rs);
+    co_await http::detail::call_handler(*self.h_, rq, rs, *self.s_);
   } catch (const std::exception& e) {
     self.handler_failed(*c.head, &e, rs, rb);
   } catch (...) {

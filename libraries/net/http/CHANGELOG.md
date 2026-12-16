@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `peer.hpp`: a handler callable as `h(rq, rs, peer)` (`peer_handler`) is called so, with
+  the connection's remote address (an IPv4 peer as its IPv4-mapped address), when the
+  connection's stream has `peer_endpoint()` (`peer_stream`); every other handler, and
+  every call over a stream without it, is `h(rq, rs)` as before, at no cost.
 - A response head writes Content-Type right after the status line, then Server (it was
   Server, Date and the always fields first), so a head prepared with its status and
   Content-Type is the same bytes. Heads as types: `head_type`, `prepared_head<H>`,

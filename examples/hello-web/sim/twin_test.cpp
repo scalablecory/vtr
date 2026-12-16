@@ -43,6 +43,15 @@ bool names_raise(const std::string& page) {
              std::string::npos;
 }
 
+// How many of the page's frames are coroutines the exception left (the awaited part).
+std::size_t awaited_frames(const std::string& page) {
+  std::size_t count = 0;
+  for (std::size_t at = page.find(" (awaited)\n"); at != std::string::npos;
+       at = page.find(" (awaited)\n", at + 1))
+    ++count;
+  return count;
+}
+
 // What the client saw: the status code (0: no response), the head and the body.
 struct reply {
   int code = 0;
@@ -149,9 +158,11 @@ using rtc_reading = std::expected<std::int64_t, std::string_view>;
 
 struct twin {
   // `rtc`: the application host's real-time clock; none by default (an unseeded clock).
+  // `leased` false: the host starts without a DNS server, as an image before its lease;
+  // lease() and give_up() then stand for DHCP.
   explicit twin(std::uint64_t seed = 1, sim::link_config link = {},
                 std::initializer_list<ntp_role> roles = {},
-                std::optional<rtc_reading> rtc = std::nullopt)
+                std::optional<rtc_reading> rtc = std::nullopt, bool leased = true)
       : env(random::key{seed, 2}), sim(seed, link) {
     env.rtc = rtc;
     sim.add_host(1);
@@ -163,7 +174,8 @@ struct twin {
       servers.emplace(sim, script, 10, roles, stop.token());
     env.stack = &sim.hosts[1]->net;
     env.ex = &sim.ex;
-    env.dns_server = addr(1);
+    if (leased)
+      env.dns_server = addr(1);
     env.stop = stop.token();
     web::sim_host::current = &env;
     started = vtr::platform::app_main();
@@ -184,6 +196,29 @@ struct twin {
   // The servers' time now, in Unix milliseconds.
   [[nodiscard]] std::int64_t servers_ms() const {
     return hello_twin::start_unix * 1000 + sim.ex.now().ns / 1'000'000;
+  }
+  // The simulated DHCP: a lease bound with host 1 as its DNS server and the application's
+  // address `address`, or given up (neither), then the host's hook.
+  void lease(io::ipv4_address address = addr(2)) {
+    sim.hosts[1]->net.configure(with_address(address));
+    env.dns_server = addr(1);
+    env.address_changed();
+  }
+  void give_up() {
+    sim.hosts[1]->net.configure(with_address(io::ipv4_address{}));
+    env.dns_server = {};
+    env.address_changed();
+  }
+  [[nodiscard]] ip::interface_config with_address(io::ipv4_address address) const {
+    ip::interface_config c = sim.hosts[1]->net.interface();
+    c.address = address;
+    return c;
+  }
+  // Timers the network's executor fired while running `span` with nothing asked.
+  std::uint64_t timers_fired_in(duration span) {
+    const std::uint64_t before = sim.ex.stats().timers_fired;
+    (void)sim.run_until([] { return false; }, span);
+    return sim.ex.stats().timers_fired - before;
   }
   // Runs until the clock is set (the service's first step), at most `limit`.
   bool synchronize(duration limit = seconds(120)) {
@@ -263,8 +298,9 @@ TEST_CASE("hello-web twin: the greeting and the items answer, an unknown item is
   CHECK(t.env.fetches == nullptr); // no route takes a fetcher
 }
 
-TEST_CASE("hello-web twin: /fail is the error page with the failure and its named trace, and "
-          "the server serves the next request on the same and on a new connection") {
+TEST_CASE("hello-web twin: /fail is the error page with the failure, its trace and the "
+          "coroutines it left, and the server serves the next request on the same and on a "
+          "new connection") {
   twin t;
   std::string text;
   REQUIRE(t.sim.run(converse(t.sim.hosts[2]->net, t.client_pool,
@@ -277,9 +313,13 @@ TEST_CASE("hello-web twin: /fail is the error page with the failure and its name
   CHECK(text.find("<title>500 Internal Server Error</title>") != std::string::npos);
   CHECK(text.find("exception: vtr::state_conflict\n") != std::string::npos);
   CHECK(text.find("what: closed\n") != std::string::npos);
-  // The raise and the handler that raised, by name (the twin exports its symbols).
+  // The raise by name (the twin exports its symbols), then the coroutine fail's frame, and
+  // the coroutines the exception left: fail's, the router's and the connection's, as
+  // addresses (a coroutine's resume and destroy functions have internal linkage, which
+  // dladdr does not name).
   CHECK(names_raise(text));
-  CHECK(text.find(" fail()+0x") != std::string::npos);
+  CHECK(text.find("\n  #1 0x") != std::string::npos);
+  CHECK(awaited_frames(text) >= 3);
   CHECK(text.ends_with(R"({"id":0,"name":"boot"})")); // the next request, on the same connection
   CHECK_EQ(t.request("/items/2").body, R"({"id":2,"name":"ship"})"sv); // and on a new one
   CHECK_EQ(t.env.router->failures, 1u);
@@ -447,12 +487,60 @@ TEST_CASE("hello-web twin: a stop ends the NTP service with the server") {
   CHECK(t.sim.run_until([&] { return t.sim.ex.stats().live_tasks == 0; }, seconds(10)));
 }
 
+TEST_CASE("hello-web twin: before its lease NTP takes no timer wakeups, starts the pool in the "
+          "lease's turn, and keeps the clock through a lease given up and bound again") {
+  twin t(1, {}, four, std::nullopt, /*leased=*/false);
+  REQUIRE(t.started == 0);
+  // The other parts' timers (the stack's IPv6, DHCPv6's retries with no server, mDNS's
+  // probes) fire 41 in these 30 s; a 250 ms poll for the lease would add 120, the NTP
+  // client's one-second wait for a server 30.
+  CHECK(t.timers_fired_in(seconds(30)) < 50u);
+  CHECK_EQ(t.status().pool.lookups, 0u);
+  t.lease();
+  // The hook ends the part's wait: the pool's first lookup in the same millisecond.
+  (void)t.sim.run_until([] { return false; }, milliseconds(1));
+  CHECK(t.status().pool.lookups >= 1u);
+  REQUIRE(t.synchronize());
+  const std::uint64_t steps = t.env.ntp->steps;
+  t.give_up();
+  (void)t.sim.run_until([] { return false; }, seconds(30));
+  t.lease();
+  CHECK_EQ(t.request("/now").code, 200);
+  CHECK_EQ(t.env.ntp->steps, steps); // the clock kept, not set again
+}
+
+TEST_CASE("hello-web twin: mDNS logs the address it lost, then the new one before it probes and "
+          "announces again") {
+  twin t;
+  REQUIRE(t.sim.run_until([&] { return !t.logged_line("I mdns vtr.local serving").empty(); },
+                          seconds(10)));
+  t.give_up();
+  (void)t.sim.run_until([] { return false; }, seconds(5));
+  t.lease(addr(3));
+  (void)t.sim.run_until([] { return false; }, seconds(5));
+  // The IPv4 lines (each twin host's link-local IPv6 address is the responder's too).
+  std::vector<std::string> v4;
+  for (const std::string& line : t.logged())
+    if (line.find(" mdns ") == 1 && line.find("fe80:") == std::string::npos)
+      v4.push_back(line);
+  // Each address before the probing it causes; the link-local address keeps the name
+  // served while there is no IPv4 one, so the loss alone is probed and announced too.
+  CHECK_EQ(v4, (std::vector<std::string>{
+                   "I mdns address changed to 10.0.0.2", "I mdns vtr.local probing",
+                   "I mdns vtr.local announcing", "I mdns vtr.local probing",
+                   "I mdns vtr.local announcing", "I mdns vtr.local serving",
+                   "W mdns address 10.0.0.2 lost", "I mdns vtr.local probing",
+                   "I mdns vtr.local announcing", "I mdns vtr.local serving",
+                   "I mdns address changed to 10.0.0.3", "I mdns vtr.local probing",
+                   "I mdns vtr.local announcing", "I mdns vtr.local serving"}));
+}
+
 TEST_CASE("hello-web twin: the event log records each request, its level by its status") {
   twin t;
   CHECK_EQ(t.request("/").code, 200);
   CHECK_EQ(t.request("/items/9").code, 404);
-  const std::string ok = t.logged_line("I http GET / HTTP/1.1 200 ");
-  const std::string missing = t.logged_line("N http GET /items/9 HTTP/1.1 404 ");
+  const std::string ok = t.logged_line("I http 10.0.0.4 GET / HTTP/1.1 200 ");
+  const std::string missing = t.logged_line("N http 10.0.0.4 GET /items/9 HTTP/1.1 404 ");
   CHECK(!ok.empty());
   CHECK(!missing.empty());
   CHECK(ok.ends_with(" us") || ok.ends_with(" ms") || ok.ends_with(" ns")); // the duration
@@ -463,8 +551,23 @@ TEST_CASE("hello-web twin: a handler's throw is logged as an error, and later re
   twin t;
   CHECK_EQ(t.request("/fail").code, 500);
   CHECK_EQ(t.request("/items/0").code, 200);
-  CHECK(!t.logged_line("E http GET /fail HTTP/1.1 threw: 500 ").empty());
-  CHECK(!t.logged_line("I http GET /items/0 HTTP/1.1 200 ").empty());
+  CHECK(!t.logged_line("E http 10.0.0.4 GET /fail HTTP/1.1 threw: 500 ").empty());
+  CHECK(!t.logged_line("I http 10.0.0.4 GET /items/0 HTTP/1.1 200 ").empty());
+}
+
+TEST_CASE("hello-web twin: a request line's long method is cut to its width, the path kept") {
+  twin t;
+  std::string text;
+  // A token of 26 letters is a method (RFC 9110 9.1); the router does not implement it.
+  REQUIRE(t.sim.run(converse(t.sim.hosts[2]->net, t.client_pool,
+                             "ABCDEFGHIJKLMNOPQRSTUVWXYZ /items/0 HTTP/1.1\r\nHost: hello\r\n"
+                             "Connection: close\r\n\r\n",
+                             &text),
+                    seconds(120)));
+  CHECK_EQ(text.substr(0, 13), "HTTP/1.1 501 ");
+  const std::string line = t.logged_line("W http 10.0.0.4 ");
+  CHECK_EQ(line.substr(0, line.find(" 501 ")),
+           "W http 10.0.0.4 ABCDEFGHIJKLM... /items/0 HTTP/1.1"); // 13 letters, "...": 16 columns
 }
 
 TEST_CASE("hello-web twin: the NTP pool's lookup is logged with the address it found") {
@@ -474,7 +577,7 @@ TEST_CASE("hello-web twin: the NTP pool's lookup is logged with the address it f
   CHECK_EQ(t.logged_line("I dns pool.ntp.org: "), "I dns pool.ntp.org: no records of the type"sv);
   CHECK_EQ(t.logged_line("I dns pool.ntp.org → "), "I dns pool.ntp.org → 10.0.0.10"sv);
   CHECK_EQ(t.request("/now").code, 200);
-  CHECK(!t.logged_line("I http GET /now HTTP/1.1 200 ").empty());
+  CHECK(!t.logged_line("I http 10.0.0.4 GET /now HTTP/1.1 200 ").empty());
   CHECK(t.logged_line("E http ").empty());
 }
 
@@ -483,7 +586,7 @@ TEST_CASE("hello-web twin: a failed lookup is logged as a warning with its answe
   CHECK_EQ(t.request("/now").code, 503);
   REQUIRE(t.sim.run_until([&] { return t.status().pool.lookup_failures >= 1; }, seconds(60)));
   CHECK_EQ(t.logged_line("W dns "), "W dns pool.ntp.org: no such name"sv);
-  CHECK(!t.logged_line("W http GET /now HTTP/1.1 503 ").empty());
+  CHECK(!t.logged_line("W http 10.0.0.4 GET /now HTTP/1.1 503 ").empty());
 }
 
 TEST_CASE("hello-web twin: the NTP pool's sources, the step and the selection are logged") {

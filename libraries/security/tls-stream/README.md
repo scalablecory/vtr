@@ -11,10 +11,11 @@ production use (decision 0045). Decision 0047 amendment 2 records the design.
 
 ## API
 
-`vtr/tls_stream/stream.hpp`, whose file comment states the buffers, the write options
-and what each read result means: `stream_state<Conn, Inner, Frames>` owns the transport
-and runs the handshake; `stream<Conn, Inner, Frames>` is the `io::byte_stream` handle to
-it, an `io::abortable_stream` when the transport is one.
+`vtr/tls_stream/stream.hpp`, whose file comment states the buffers, the write options and
+what each read result means: `stream_state<Conn, Inner, Frames>` owns the transport and
+runs the handshake; `stream<Conn, Inner, Frames>` is the `io::byte_stream` handle to it,
+an `io::abortable_stream` when the transport is one, and with `peer_endpoint()` (the
+transport's) when the transport has it.
 
 - Writes coalesce into one record while the transport is busy; `flush` and
   `flush_and_shutdown_write` (decision 0027) carry through to the transport, with

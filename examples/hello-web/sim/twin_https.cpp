@@ -424,10 +424,10 @@ TEST_CASE("hello-web https twin: the event log names each request's version, HTT
   const auto h2 = t.request_h2({"/items/1", "/items/7"});
   REQUIRE(h2.size() == 2);
   CHECK_EQ(t.logged("I tls handshake, ALPN h2").size(), 1u);
-  CHECK_EQ(t.logged("I http GET /items/2 HTTP/1.1 200 ").size(), 1u);
-  CHECK_EQ(t.logged("I http GET /items/1 HTTP/2 200 ").size(), 1u);
-  CHECK_EQ(t.logged("N http GET /items/7 HTTP/2 404 ").size(), 1u);
-  CHECK(t.logged("I http GET /items/1 HTTP/1").empty()); // not also as HTTP/1.x
+  CHECK_EQ(t.logged("I http 10.0.0.4 GET /items/2 HTTP/1.1 200 ").size(), 1u);
+  CHECK_EQ(t.logged("I http 10.0.0.4 GET /items/1 HTTP/2 200 ").size(), 1u);
+  CHECK_EQ(t.logged("N http 10.0.0.4 GET /items/7 HTTP/2 404 ").size(), 1u);
+  CHECK(t.logged("I http 10.0.0.4 GET /items/1 HTTP/1").empty()); // not also as HTTP/1.x
 }
 
 TEST_CASE("hello-web https twin: /now over HTTPS is 503 until the NTP clock is set, then its "

@@ -108,23 +108,57 @@ line), each part's absence still proven by a footprint gate.
       `hello_web_linux` against chronyd named pool.ntp.org; DENY, RSTR, unreachable,
       falseticker and step-then-slew cases in the twin with three lossy seeds;
       `hello_web_footprint_ntp`, `web_footprint_unused` forbids the clock.
-    - [ ] The NTP part learns of a lease through `address_changed()` (and with web::ipv6,
+    - [x] The NTP part learns of a lease through `address_changed()` (and with web::ipv6,
       `ipv6_changed()`), not by polling every 250 ms for a DNS server (the owner,
       2026-12-15): `run` waits on a signal the hooks set, so an idle part takes no timer
       wakeups before the first lease and starts the pool's upkeep within the lease's turn;
       the same on every host with a `host_ntp.hpp`, tested in the twin (no wakeups before
       the lease, the pool started after it, a lease given up and bound again).
-    - [ ] mDNS logs why it probes and announces again (the owner, 2026-12-15): on
+      `web_host::hook_signal`; the UEFI and sim parts start the client with the pool (its
+      one-second wait for a server went too); the Linux part has no lease and starts at
+      once. The twin's lease is `environment::address_changed`; `hello_web_twin`'s "before
+      its lease NTP takes no timer wakeups".
+      - [ ] The sim part without web::ipv6 (its environment's DNS server followed on the
+        hook) and the fetcher's resolver following the twin's lease are compiled, not run:
+        no twin passes web::ntp without web::ipv6, or a fetcher with a lease change.
+      - [ ] On UEFI each hook alone is untested: `hello_web_qemu`'s lab gives both the
+        lease's and DHCPv6's DNS server, so removing either hook's notify survives (two
+        `"expect": "survives"` entries in `examples/hello-web/tests/mutations.json`); a
+        run of the image with web::ntp and without web::ipv6 (or a lab without DHCPv6)
+        would prove the IPv4 one.
+    - [x] mDNS logs why it probes and announces again (the owner, 2026-12-15): on
       `address_changed()` (and `ipv6_changed()`) the responder's event says the address
       changed, naming the new address (or "address lost"), before its "probing" line, so the
       event log shows the cause of a second announcement; in the twin's and
       `hello_web_qemu`'s line checks, and in the retaken event-log GIF.
-    - [ ] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
+      - Landed: the responder tells an observer with `address_changed(address, usable)` of
+        each IPv4 or IPv6 address its records gain or lose, before the state change it
+        causes (mdns6_test "an observer is told each IPv4 and IPv6 address gained or lost
+        before the state it causes"); the host's observer logs "I mdns address changed to
+        A" or "W mdns address A lost". Checked by the twin ("mDNS logs the address it
+        lost, then the new one before it probes and announces again", and the SLAAC
+        address before probing in twin_ipv6) and `hello_web_qemu --mdns` (the lease's
+        address before the first probing, and with `--ipv6` the global address).
+      - [ ] In the retaken event-log GIF: the retake waits for a quiet machine (the
+        retake sub-item under (g)).
+    - [x] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
       `web_host::logged_handler`'s request line carries the connection's remote address
       (IPv4 dotted, IPv6 compressed, a mapped IPv4 shown as IPv4), on HTTP/1.1 and HTTP/2
       alike, on every host; a line still fits the console's 100 columns with an IPv6
       address (the path shortened first). In the twin's, `hello_web_linux`'s and
       `hello_web_qemu`'s line checks, and in the retaken GIF.
+      - Landed: `vtr/http/peer.hpp` (`peer_handler`, `peer_stream`): both servers call a
+        handler that asks as `h(rq, rs, peer)` when the stream has `peer_endpoint()`
+        (`tls::stream` forwards its transport's); `logged_handler` asks, and
+        `host_events` writes "{peer} {method} {target} {version} {status} {took}", a
+        method over 16 columns and then the path cut with "..." to fit 80 columns of
+        message (`request_line.hpp`, counting the log's escapes). Tests: http_peer_test,
+        http2_peer_test, the twins (10.0.0.4 in every line; an IPv6 peer compressed and a
+        mapped one as IPv4; a long path of backslashes cut; a long method cut),
+        `hello_web_linux` (127.0.0.1), `hello_web_qemu` (the lab's addresses).
+      - [ ] A pulling HTTP/2 handler that asks for the peer is untested (an expected
+        survivor in `libraries/net/http2/tests/mutations.json`).
+      - [ ] In the retaken GIF: the retake waits for a quiet machine.
     - [ ] `/now`'s offset and time since the last sync: `/now` gives the time alone
       (text); the offset and the last update are on `/ntp`. With (a)'s JSON, `/now`
       returns an object with all three and `/ntp` returns `web::time_status` as JSON.
@@ -898,13 +932,16 @@ line), each part's absence still proven by a footprint gate.
       `screenshots.py` takes the measurement lock (`tools/perf/lock.py`) and waits for a
       quiet machine, and `docs/README.md` records the load beside the build; the
       committed set is taken by the lead with no build-heavy worker running.
-      Until then the READMEs do not show the error pages (the owner, 2026-12-15: "isn't
-      really impressive yet without the demangling and async stack traces"); the images
-      stay in `examples/hello-web/docs/` and go back into both READMEs, beside the `fail`
-      and `fail_plain` walk-through, with the retake. Retaken once (c) landed: the
-      event log is current, and the pages in `docs/` name their frames and show the image
-      line, but have no awaited frames until (b)'s hello-web sub-item, so they stay out of
-      the READMEs and are retaken with it.
+      The error pages were out of the READMEs until (b)'s hello-web sub-item (the owner,
+      2026-12-15: "isn't really impressive yet without the demangling and async stack
+      traces"); they are back in both, beside the `fail` and `fail_plain` walk-through,
+      at their paths in `examples/hello-web/docs/`, and the retake replaces those files.
+      Retaken once (c) landed: the event log is current, and the pages in `docs/` name
+      their frames and show the image line, but have no awaited frames yet.
+      - [x] `screenshots.py` takes the measurement lock after its build (`--max-load`
+        1.0, `--wait` 60 s, then exit 75) and runs itself again inside it;
+        `docs/README.md` records the 1-minute load at the start and the end, and
+        `--unlocked` takes a draft captioned as one (`tools/tests/test_screenshots.py`).
   - [ ] (h) The showcase is its own document (the owner, 2026-12-15), the first of
     several ("this is just the first showcase"): a root directory showcases/ with one
     document per showcase (showcases/hello-web.md the full hello-web walk-through) and a
@@ -959,7 +996,7 @@ line), each part's absence still proven by a footprint gate.
       above the throw" checks the order, the marking, the numbering and the suffix on
       linux-gcc and linux-clang, and its coroutine-handler case that a handler's own
       boundary gives the chain.
-    - [ ] hello-web shows it: its `/fail` is a plain handler, whose exception the server
+    - [x] hello-web shows it: its `/fail` is a plain handler, whose exception the server
       catches inside its own coroutine, so its record has no awaited part (only the full
       tier, 13j's T3, would give one). The owner, 2026-12-15: "make `/fail` a coroutine
       and have it perform a co_await before throwing, so we can see the async stack trace"
@@ -967,6 +1004,30 @@ line), each part's absence still proven by a footprint gate.
       `hello_web_linux` (GCC and Clang) and `hello_web_qemu` check `fail`'s coroutine and
       its awaiters, the screenshots are retaken, and the error pages go back into both
       READMEs.
+      - Landed: `fail` is a `web::handler_task` taking `web::arena&` that awaits
+        `stocked`, a `vtr::task`, then raises. `hello_web_qemu` checks `#1 fail(...)+0x`
+        and the awaited part named from the image's table, in order: `fail(...)`, the
+        router's `pull_body`, the frames between, `run_detached`. The twin and
+        `hello_web_linux` (GCC and Clang) check the raise named, frame #1 and at least
+        three awaited frames. Both READMEs show the error pages again, beside the
+        walk-through, at the existing paths.
+      - [ ] The Linux process and the twin name a coroutine's frames: today `fail`'s
+        frame and every awaited one show as addresses, since a coroutine's resume and
+        destroy functions (GCC's `.actor`/`.destroy`, Clang's `.resume`/`.destroy`) have
+        internal linkage and `web_host::hosted_symbols` names through dladdr's dynamic
+        table. Two routes, to be compared first: (A) a `.symtab` fallback in
+        `hosted_symbols` (the executable's own ELF; a new parser, so a fuzz target), or
+        (C) the images' embedded name table (`tools/image-builder/trace_names.py`, read
+        by `web_host::image_symbols`) put into the Linux executable and the twin by a
+        post-link step, with no new ELF parser on the read side. Then the twin and
+        `hello_web_linux` check the names as `hello_web_qemu` does.
+      - [ ] The error pages retaken with the awaited frames: the retake sub-item under
+        (g), taken by the lead on a quiet machine.
+      - [ ] json's `binder::object` (`detail/bind_read.hpp`) renames its local `count`:
+        GCC 14.2 crashes (an internal compiler error) instantiating it in a program with
+        a function named `count` at namespace scope
+        (`research/gcc14-ice-shadowed-constant.md`, a reduced repro; GCC 13 and Clang 20
+        compile it).
     - [ ] Causes under "caused by" (13j's T6).
   - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
     a build id, and `tools/` gains an offline symbolizer that names a page's, a serial

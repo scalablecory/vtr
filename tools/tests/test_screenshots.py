@@ -1,6 +1,7 @@
 """tools/screenshots/screenshots.py: the traffic driver, the traffic itself, the
 captions, the build note, the page's rendering and crop, and the refusal without an
 optimizer, on fixtures (no QEMU run). Mutations: tools/tests/screenshots_mutations.json."""
+import contextlib
 import importlib.util
 import io
 import os
@@ -127,13 +128,21 @@ class ArgsTest(unittest.TestCase):
 class CaptionsTest(unittest.TestCase):
     def test_each_picture_is_named_with_its_size_and_caption(self):
         text = shots.captions(shots.SHOTS, 'commit abc', (640, 480), 760, '2026-12-15',
-                              {name: 1000 + i for i, (name, _, _) in enumerate(shots.SHOTS)})
+                              {name: 1000 + i for i, (name, _, _) in enumerate(shots.SHOTS)},
+                              'the load')
         for i, (name, _, caption) in enumerate(shots.SHOTS):
             self.assertIn('- `%s` (%d bytes): %s\n' % (name, 1000 + i, caption), text)
         self.assertIn('on 2026-12-15, from hello_web on kvm-x86_64 built at commit abc: the '
                       'display at 640x480 under QEMU, the error pages in a headless browser '
-                      '760 pixels wide.', text)
+                      '760 pixels wide; the load.', text)
         self.assertTrue(text.startswith('# hello-web screenshots\n'))
+
+    def test_the_start_says_whether_the_lock_was_held_and_the_load(self):
+        self.assertEqual(shots.start_note(True, 0.4251),
+                         'under the measurement lock, the 1-minute load 0.43 at the start')
+        self.assertEqual(shots.start_note(False, 3.5),
+                         'a draft without the measurement lock, the 1-minute load 3.50 at the '
+                         'start')
 
 
 class BuildNoteTest(unittest.TestCase):
@@ -288,19 +297,108 @@ class MainTest(unittest.TestCase):
         take.assert_not_called()
         run.assert_not_called()
 
-    def test_the_captions_are_written_beside_the_pictures(self):
+    def written(self, argv, load_env=None, load=1.25):
+        """docs/README.md as main(ARGV) writes it, `take` faked, LOAD_ENV set to LOAD_ENV
+        (unset when None) and the machine's load LOAD."""
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(png, 'find_optimizer', return_value=('oxipng', 'x')), \
                 mock.patch.object(shots, 'build_note', return_value='commit c'), \
                 mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch.object(shots.perf_lock, 'load', return_value=load), \
+                mock.patch.object(shots, 'locked_run') as locked, \
                 mock.patch.object(shots, 'take',
                                   return_value={n: 5 for n, _, _ in shots.SHOTS}), \
                 mock.patch('sys.stdout', io.StringIO()):
             os.environ.pop('VTR_SHOTS_BUILD', None)
-            shots.main(['--no-build', '--out', tmp])
-            text = Path(tmp, 'README.md').read_text()
+            os.environ.pop(shots.LOAD_ENV, None)
+            if load_env is not None:
+                os.environ[shots.LOAD_ENV] = load_env
+            shots.main(argv + ['--out', tmp])
+            locked.assert_not_called()
+            return Path(tmp, 'README.md').read_text()
+
+    def test_the_captions_are_written_beside_the_pictures(self):
+        text = self.written(['--no-build'], load_env='under the lock at 0.30')
         self.assertIn('built at commit c:', text)
         self.assertIn('- `event-log.png` (5 bytes)', text)
+
+    def test_the_run_under_the_lock_records_the_load_at_its_start_and_end(self):
+        text = self.written(['--no-build'], load_env='under the lock at 0.30', load=0.9)
+        self.assertIn('wide; under the lock at 0.30 and 0.90 at the end. Generated', text)
+
+    def test_a_draft_says_it_was_taken_without_the_lock(self):
+        text = self.written(['--no-build', '--unlocked'], load=3.5)
+        self.assertIn('wide; a draft without the measurement lock, the 1-minute load 3.50 at '
+                      'the start and 3.50 at the end.', text)
+
+    def test_without_the_lock_nothing_is_taken_here(self):
+        # The run is the script again, under the lock: this process takes nothing.
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(png, 'find_optimizer', return_value=('oxipng', 'x')), \
+                mock.patch.object(shots, 'build_note', return_value='commit c'), \
+                mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch.object(shots, 'locked_run', return_value=0) as locked, \
+                mock.patch.object(shots, 'take') as take:
+            os.environ.pop(shots.LOAD_ENV, None)
+            with self.assertRaises(SystemExit) as end:
+                shots.main(['--no-build', '--out', tmp])
+            self.assertFalse(os.path.exists(os.path.join(tmp, 'README.md')))
+        self.assertEqual(end.exception.code, 0)
+        locked.assert_called_once()
+        take.assert_not_called()
+
+
+class LockedRunTest(unittest.TestCase):
+    """locked_run with the lock's measuring() faked: what it runs, and its refusal."""
+
+    @staticmethod
+    def measuring(busy):
+        @contextlib.contextmanager
+        def held(what, max_load, wait):
+            if busy:
+                raise shots.perf_lock.Busy('machine not quiet: load 4.00')
+            yield {'load_start': 0.5}
+        return held
+
+    def test_the_script_runs_again_under_the_lock_without_a_build(self):
+        args = shots.parse_args(['--max-load', '0.8', '--wait', '30'])
+        seen = []
+
+        def run(command, env):
+            seen.append((command, env))
+            return subprocess.CompletedProcess(command, 3)
+
+        with mock.patch.object(shots.perf_lock, 'measuring', self.measuring(False)):
+            self.assertEqual(shots.locked_run(['--display', '640x480'], args, run=run), 3)
+        command, env = seen[0]
+        self.assertEqual(command[1:], [os.path.abspath(shots.__file__), '--display', '640x480',
+                                       '--no-build'])
+        self.assertEqual(env[shots.LOAD_ENV],
+                         'under the measurement lock, the 1-minute load 0.50 at the start')
+
+    def test_the_lock_is_asked_with_the_load_and_wait_given(self):
+        asked = []
+
+        @contextlib.contextmanager
+        def held(what, max_load, wait):
+            asked.append((max_load, wait))
+            yield {'load_start': 0.1}
+
+        args = shots.parse_args(['--max-load', '0.8', '--wait', '30'])
+        with mock.patch.object(shots.perf_lock, 'measuring', held):
+            shots.locked_run([], args, run=lambda c, env: subprocess.CompletedProcess(c, 0))
+        self.assertEqual(asked, [(0.8, 30.0)])
+
+    def test_a_machine_that_is_not_quiet_is_refused_and_nothing_runs(self):
+        run = mock.Mock()
+        with mock.patch.object(shots.perf_lock, 'measuring', self.measuring(True)), \
+                mock.patch('sys.stderr', io.StringIO()) as err:
+            self.assertEqual(shots.locked_run([], shots.parse_args([]), run=run), 75)
+        run.assert_not_called()
+        self.assertIn('refused, the machine is not quiet', err.getvalue())
+
+    def test_the_default_wait_is_short(self):
+        self.assertEqual(shots.parse_args([]).wait, 60)
 
 
 if __name__ == '__main__':

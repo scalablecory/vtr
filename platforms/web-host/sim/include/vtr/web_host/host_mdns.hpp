@@ -2,8 +2,9 @@
 // includes: the native stack's responder (<vtr/web_host/native_mdns.hpp>) on the
 // environment's stack, keyed from its seed, advertising the environment's port (and the
 // HTTPS port with web::https), its state changes reported to the event log with
-// web::event_log. The simulated host's address is static: the responder reads it when it
-// starts. Its counters are the environment's `mdns`.
+// web::event_log. The responder reads the stack's address when it starts and again at each
+// environment::address_changed (the simulated lease). Its counters are the environment's
+// `mdns`.
 #pragma once
 
 #include <vtr/web/app.hpp>

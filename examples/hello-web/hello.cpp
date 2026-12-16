@@ -42,7 +42,12 @@ web::result<std::string_view, web::unavailable_t> now(web::wall_clock& clock, we
   return web::unavailable(clock.next_poll_s());
 }
 
-[[gnu::noinline]] std::string_view fail() {
+vtr::task<std::uint32_t> stocked(store& db) {
+  co_return db.count;
+}
+
+web::handler_task<std::string_view> fail(store& db, web::arena&) {
+  (void)co_await stocked(db);
   vtr::raise<vtr::state_conflict>(vtr::errc::closed);
 }
 
