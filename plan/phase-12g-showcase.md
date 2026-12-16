@@ -935,6 +935,24 @@ line), each part's absence still proven by a footprint gate.
               `connect_config::attempt_timeout` (5 s) before the next (section 5 starts
               the next attempt 250 ms after the last); so an IPv6 address that drops SYNs
               delays a fetch by 5 s before the IPv4 one is tried.
+          - [ ] (0) The plan. The RFC's decisions in a sans-I/O class
+                (`dns::happy_eyeballs`: answers, attempt ends and time in; "start address
+                i", "wait until T", "wait for an event" or "done" out), unit-tested alone.
+                The dual-stack connect drives it: each lookup and each attempt a child
+                coroutine of a small dns-internal type (an async frame like `when_all`'s
+                children, ending by waking the parent), the parent sleeping on the timer
+                service with a wake source the children cancel (dns needs no executor);
+                a race-wide source canceled on the win or the caller's stop; the parent
+                returns only after every child ended. Child frames come from a new
+                `Frames` template parameter (the default pool by default, as the
+                resolver's), at most 2 lookups and 2 x `max_addresses` attempts at once.
+                The IPv4 connect, its constructor and fields unchanged; the racing config
+                a separate struct held only by the dual-stack connector. Cost: hello_web's
+                UEFI images link no `dns::connector` (nm on main's kvm-x86_64 and
+                qemu-aarch64 `hello_web.elf`), so +0 there; the Linux host's one dual
+                instantiation is estimated at +4 to +6 KB of .text (the class's sort and
+                step, about 150 lines; three coroutines with ramps and destroys, about 1
+                KB each under clang), to be checked against the first footprint diff.
           - [ ] (1) Both lookups in flight together (AAAA asked first), section 3's
                 Resolution Delay of 50 ms when A answers first, late answers merged into
                 the addresses not yet tried (sections 3 and 6).
