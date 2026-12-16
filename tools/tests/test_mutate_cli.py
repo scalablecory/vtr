@@ -2,6 +2,7 @@
 on files of the test's own and a private save directory (VTR_MUTATE_SAVE), so they never
 touch a real run's originals; `--at` runs in a repository of the test's own."""
 import contextlib
+import gc
 import importlib
 import importlib.util
 import io
@@ -16,6 +17,7 @@ import tempfile
 import time
 import unittest
 from unittest import mock
+import warnings
 
 TOOLS = Path(__file__).resolve().parents[1]
 TOOL = TOOLS / 'mutate.py'
@@ -144,6 +146,21 @@ class CommandLine(unittest.TestCase):
             self.assertIn('[INVALID]', out)
             self.assertNotIn('its baseline', out)
         self.assertEqual(script.read_text(), 'X = "alpha"\n')
+
+    def test_a_run_in_process_leaves_no_file_open(self):
+        script = Path(self.dir.name, 'target.py')
+        script.write_text('X = "alpha"\n')
+        self.spec_of({'file': str(script), 'from': 'alpha', 'to': 'omega',
+                      'cmd': 'grep -q alpha %s' % script})
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter('always', ResourceWarning)
+            # A .py mutant is compiled twice: before any oracle, and by its oracle's run.
+            out, status = self.run_in_process('--spec', self.spec)
+            gc.collect()
+        self.assertEqual(status, 0, out)
+        self.assertIn('[killed]', out)
+        unclosed = [str(w.message) for w in seen if w.category is ResourceWarning]
+        self.assertEqual(unclosed, [])
 
     def test_test_runs_the_entries_whose_oracle_is_that_test(self):
         log = Path(self.dir.name, 'log')

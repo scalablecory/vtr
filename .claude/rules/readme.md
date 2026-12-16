@@ -11,6 +11,9 @@ enforces the fields listed in its docstring: the `Status:` line, the ownership, 
 supported" and "Verification" sections, the `Untrusted input:` and `Footprint gate:`
 lines, `## Files`, and the CHANGELOG entry. The list is not repeated here.
 
+Prose is wrapped at 90 characters (tables are not); `tools/lint/rewrap.py FILE LINE`
+refills a paragraph or list item after an edit.
+
 ## Sections, in order
 
 Copy the shape of `libraries/net/phy/README.md`; the skeleton is

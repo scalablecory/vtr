@@ -20,6 +20,10 @@ are in `plan/rules.md`; this file is where things are recorded.
 - `plan/upkeep.md`: repository upkeep outside the phases.
 - `plan/reviews/`: review reports. `plan/self-reviews/`: author retrospectives.
 
+Prose lines are wrapped at 90 characters (no check bounds them; tables are not wrapped).
+`tools/lint/rewrap.py FILE LINE` refills the paragraph or list item holding LINE, keeping
+its marker and hanging indent.
+
 ## When work lands
 
 - Tick its checkbox in the phase file in the same commit as the work. A gap left is an

@@ -1,0 +1,25 @@
+---
+paths:
+  - "a very long front matter line that is not prose and stays exactly as it is written here"
+---
+
+# A heading that is long and is never wrapped, however far past the limit it goes
+
+A paragraph whose lines are uneven: short, then long enough
+to wrap, with `a code span that holds several words` and a
+list of things.
+
+- [ ] A checkbox item whose text is long enough to need a
+      second line, with its hanging indent kept.
+  - a nested item, long enough to wrap onto a second line
+    under its own marker here
+1. An ordered item that is long enough to wrap onto a second
+   line of its own text.
+
+| a table row that is long and is never wrapped, however far past the limit it goes |
+
+```
+a fenced line of code that is long and is never wrapped, however far past the limit
+```
+
+> a quote that is long and is never wrapped, however far past the limit it goes here

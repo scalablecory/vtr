@@ -97,8 +97,10 @@ def compile_check(path, db, test=None, root=None):
     """('built' | 'invalid' | 'unchecked', why) for the mutated file at `path`; paths
     under `root` are shown relative to it."""
     if path.endswith('.py'):
+        with open(path, encoding='utf-8') as f:
+            source = f.read()
         try:
-            compile(open(path, encoding='utf-8').read(), path, 'exec')
+            compile(source, path, 'exec')
         except SyntaxError as e:
             return 'invalid', 'the mutant does not compile: %s' % e
         return 'built', ''

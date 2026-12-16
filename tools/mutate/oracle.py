@@ -18,8 +18,10 @@ def run_oracle(m, preset, path, timeout, root):
     run from `root`. `path` is the mutated file (None for the baseline run)."""
     if m.get('cmd'):
         if path and path.endswith('.py'):
+            with open(path, encoding='utf-8') as f:
+                source = f.read()
             try:
-                compile(open(path, encoding='utf-8').read(), path, 'exec')
+                compile(source, path, 'exec')
             except SyntaxError as e:
                 return 'mutate: [FAIL] build: the mutant does not compile: %s\n' % e, 1
         try:
