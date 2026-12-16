@@ -9,6 +9,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `vtr_allocators_hosted_pages`, which `cmake/vtr.cmake` links into every hosted
   executable). A chunk given back is released (`MADV_DONTNEED`) but stays mapped, for
   reuse; larger runs are unmapped. `allocators_hosted_pages_test`.
+- Known hazards (README): the system page source keeps the address space of its peak.
 
 ## 0.4.0 (2026-12-09, milestone M2)
 
