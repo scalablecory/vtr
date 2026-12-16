@@ -454,12 +454,21 @@ search for '%', a counter per refusal, a prepared head for every status), which 
 fair comparison.
 
 Instructions per request (callgrind over 1,000 passes of the 38 requests, less a run that
-sends none; the load does not change them), 2026-12-16, `-O2`:
+sends none; the load does not change them), 2026-12-16, `-O2`. The twins call the same
+Accept, case-blind compare and head helpers as the router, so the ratio is the router's
+own overhead:
 
 | Compiler | Generated | Hand-written with duties | Ratio | Bare | Ratio |
 |---|---|---|---|---|---|
-| Clang 20 | 1,064 | 994 | 1.07 | 859 | 1.24 |
-| GCC 14 | 1,032 | 955 | 1.08 | 824 | 1.25 |
+| Clang 20 | 829 | 801 | 1.035 | 666 | 1.24 |
+| GCC 14 | 824 | 803 | 1.026 | 673 | 1.22 |
+
+Before one-pass Accept rating, word-at-a-time compares, inlined folds and the handlers'
+heads first, the same requests took 1,064 against 994 (Clang, 1.07) and 1,032 against
+955 (GCC, 1.08); the CHANGELOG has each step. Code size of the dispatchers on these 14
+routes (`benchmarks/dispatch_size.py`): Clang 8,158 B in 23 functions against the bare
+twin's 3,617 B in 4 (2.26), GCC 9,845 B in 11 against 5,082 B in 7 (1.94). Wall time
+for these numbers is not yet measured on a quiet machine.
 
 The numbers below this point predate the fair twin and the two predicates' routes: 12
 routes, 32 requests, against the bare dispatcher.

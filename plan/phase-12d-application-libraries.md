@@ -386,11 +386,11 @@ are the first application that uses phase 12's storage.
   - [ ] HTTP caching (RFC 9111), last.
   - [ ] Health endpoints in `web` (liveness and readiness) that Aspire's health checks
         can probe.
-- [ ] `web`'s routing as fast as hand-written dispatch (the owner, 2026-12-16): the
-      generated router takes about 1.25 times a hand-written dispatcher of the same 12
-      routes (README "Benchmarks", 231 against 184 ns a request on Clang 20, measured at
-      load 9), and an `accepts` group parses the Accept field once per candidate
-      (`accept_weight_of` calls `match_accept` per route).
+- [x] `web`'s routing as fast as hand-written dispatch (the owner, 2026-12-16): the
+      generated router takes 1.035 (Clang 20) and 1.026 (GCC 14) of the instructions of a
+      hand-written dispatcher of the same 14 routes with the same duties (README
+      "Benchmarks"; it took 1.07 and 1.08, and 1.25 against the bare twin), and an
+      `accepts` group rates the Accept field once per request; hello_web's images shrank.
   - [x] The analysis: `plan/reviews/2026-12-16-web-routing-perf.md`, where the time goes
         per request (callgrind, both compilers) and the changes ranked, each prototyped
         in a scratch copy and measured; the items measured and not proposed are WRP-7.
@@ -398,15 +398,16 @@ are the first application that uses phase 12's storage.
         router in instructions; WRP-1 to 5 together take the router from 931 to 689
         instructions a request (Clang) and 927 to 715 (GCC).
     - [ ] Not measured (WRP-8):
-      - [ ] hello_web's kvm-x86_64 and qemu-aarch64 images (the code costs come from the
-            bench binary and a hosted `hello.cpp.o`);
+      - [x] hello_web's kvm-x86_64 and qemu-aarch64 images: with WRP-1 to 4, -655 B
+            (`.text` -752) and -396 B against main (`footprint.py diff --symbols`);
+            hello_minimal, which routes with no predicate, unchanged on both;
       - [x] the query pass: `web_bench`'s `/search` requests (a `query_is` taking and
             refusing), 1,180 and 929 instructions generated against 1,084 and 848 for the
             twin with duties (Clang; GCC 1,126 / 888 against 1,061 / 869);
       - [x] the Host predicate: `/admin` with a Host taking and refusing, 980 and 667
             against 872 and 571 (Clang; GCC 912 / 651 against 807 / 579);
       - [ ] wall time on a quiet machine.
-  - [ ] The changes the owner picks from it, with `web_bench` numbers on a quiet machine.
+  - [x] The changes the owner picks from it, with `web_bench` instruction numbers.
         Picked (the owner, 2026-12-16): WRP-1 to WRP-4 and WRP-6, the goal being
         compile-time routing that comes close to hand-written routing. Done when, against
         WRP-6's twin with the same duties, the router is within a few percent of its
@@ -432,10 +433,12 @@ are the first application that uses phase 12's storage.
           before and after (load 2 to 4): GCC 12.5 to 12.2 s, `.text` 104,884 to 98,338
           B; Clang 14.5 to 13.7 s, 91,974 to 89,586 B. hello_web against main with WRP-1
           and 2: -655 B on kvm-x86_64, -396 on qemu-aarch64; hello_minimal unchanged.
-    - [ ] WRP-4: `use_text_head` walks the heads with the handlers' 200 last (54
-          instructions for `GET /`). Handlers' statuses first: -16 / -16, no code.
-    - [ ] WRP-5: a single-pass Accept scanner on top of WRP-1: -11 / -14 a request,
-          +555 / +198 bytes; for Accept-heavy tables only. Not picked (the owner,
+    - [x] WRP-4: the prepared heads list the handlers' statuses first (`head_code_set`),
+          so `use_text_head` finds a 200 first. Instructions per request: Clang 845 to
+          829, GCC 841 to 824 (the twin 801 / 803: 1.035 and 1.026); `GET /` 423 against
+          387 (Clang). hello_web and hello_minimal unchanged by it on both images.
+    - [ ] WRP-5: a single-pass Accept scanner on top of `match_accepts`: -11 / -14 a
+          request, +555 / +198 bytes; for Accept-heavy tables only. Not picked (the owner,
           2026-12-16): left open, to be reconsidered if a table where Accept negotiation
           is the common path shows it in a measurement.
     - [x] WRP-6: `web_bench` has a second hand-written twin with the router's duties (the
