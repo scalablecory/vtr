@@ -835,7 +835,10 @@ line), each part's absence still proven by a footprint gate.
       Until then the READMEs do not show the error pages (the owner, 2026-12-15: "isn't
       really impressive yet without the demangling and async stack traces"); the images
       stay in `examples/hello-web/docs/` and go back into both READMEs, beside the `fail`
-      and `fail_plain` walk-through, with the retake.
+      and `fail_plain` walk-through, with the retake. Retaken once (c) landed: the
+      event log is current, and the pages in `docs/` name their frames and show the image
+      line, but have no awaited frames until (b)'s hello-web sub-item, so they stay out of
+      the READMEs and are retaken with it.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
@@ -886,6 +889,9 @@ line), each part's absence still proven by a footprint gate.
     - [ ] Only UEFI images get a table: an aarch64-kernel image that names
       `__trace_names` would get none (its `.img` is `objcopy -O binary`, with no append
       step), and the microcontroller images print no image line or panic trace.
+    - [ ] The root README's size block (`tools/readme_image.py`) counts the table in
+      the file's size but does not name it: the sentence lists code, read-only data and
+      data only, so about 50 KB of the 1,175,552 bytes goes unexplained.
   - [ ] the streaming kind keeps the bare 500 (no `failure_response`); HTTP/2's
     per-stream boundary calls it (`http2_awaited_test`).
   - From its "strict pay-for-use" sub-item:
