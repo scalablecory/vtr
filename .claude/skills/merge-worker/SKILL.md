@@ -88,14 +88,15 @@ and what the repository does not hold:
   workers both changed the Linux host's `web::run` and the merge conflicted);
 - protocol conformance as "no deviation on input or output" unless a named
   compatibility exception applies ("on output" alone was read as leaving input open);
-- a size comparison against main at the merge base, with its measure named (`.text`
-  from `footprint.py report`): a baseline taken before editing goes stale when main
-  changes the same images; a task touching web-host or another shared composition header
-  diffs hello_minimal first, at the first build (a template's +10 bytes there cost the
-  streaming-bodies worker a second design pass); when the feature is on by default (every
-  router gets it), the brief says how much hello_minimal may grow, or that the worker
-  measures it before the rest and asks (prepared heads grew it 677 bytes against a "+0"
-  brief, 2026-12-15);
+- a size comparison against main at the merge base, with its measure named (`.text` from
+  `footprint.py report`): a baseline taken before editing goes stale when main changes the
+  same images; a task touching web-host or another shared composition header diffs
+  hello_minimal first, then hello_web when the change reaches an API hello.cpp uses (the
+  router gaps worker diffed only hello_minimal and committed a +2.3 KB check), at the
+  first build (a template's +10 bytes there cost the streaming-bodies worker a second
+  design pass); when the feature is on by default (every router gets it), the brief says
+  how much hello_minimal may grow, or that the worker measures it before the rest and asks
+  (prepared heads grew it 677 bytes against a "+0" brief, 2026-12-15);
 - for findings that several workers append to one plan list, one anchor line per worker,
   committed on main before they start, and named in each prompt (2026-12-13: parallel
   A2 workers conflicted at one shared line four times);
@@ -228,7 +229,9 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   failing check means fix first, then push. Gate the push on the check's own exit status,
   never on a pipe's: `tools/ci.sh deps > LOG 2>&1 && git push ...`, then read LOG's last
   line; `ci.sh deps | tail -1 && git push` pushes whatever `tail` returns (2026-12-15: a
-  failing deps run was pushed that way).
+  failing deps run was pushed that way). Read the job's exit status before anything else:
+  a chain whose push was skipped leaves main ahead, and the next small commit's push then
+  carries the unchecked merge out (2026-12-15: a README size drift reached origin so).
 
 Then act on the report's lists:
 
