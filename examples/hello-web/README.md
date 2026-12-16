@@ -181,13 +181,15 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   log's address, DNS server and mDNS state lines, the status line's IPv6 address without
   IPv4, vtr.local's AAAA (and A only with IPv4), an address after the name is served
   probed at once, no DHCPv6 server (no lookup, no spin), three seeds of link faults, and
-  the stack limits web::ipv6 adds. `sim/twin_https.cpp` (13 cases): the same routes over
+  the stack limits web::ipv6 adds. `sim/twin_https.cpp` (15 cases): the same routes over
   HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key the host made), the router's and
   the server's counters shared by all, `/now` over HTTPS on both versions, the leaf naming
   the address and vtr.local and `/cert` serving its fingerprint and pin, no dNSName
   without a label, IPv6 SANs, the leaf reissued on the same key for the SLAAC address and
-  both versions answering over IPv6, a wrong pin and a client offering only `h3` refused
-  before any request, three seeds of link faults, and `web::https{}` and
+  both versions answering over IPv6, a renamed identity naming its new label from the next
+  issue, another host holding vtr.local so the leaf is reissued for vtr-2.local, which a
+  client resolves by mDNS and verifies by name, a wrong pin and a client offering only
+  `h3` refused before any request, three seeds of link faults, and `web::https{}` and
   `web::https{.credentials = ...}` deducing different types. `sim/twin_mdns.cpp` (5
   cases): vtr.local by a legacy unicast query once announced, then GET /; DNS-SD naming
   `_http._tcp` on 80 and `_https._tcp` on 443; another name unanswered; three seeds of

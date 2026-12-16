@@ -14,10 +14,13 @@
 namespace vtr::web::sim_host {
 
 // The responder of the mDNS part over `Context`: with web::ipv6 in the set, the dual-stack
-// one (AAAA beside A, told of each change of the usable IPv6 addresses).
+// one (AAAA beside A, told of each change of the usable IPv6 addresses); with a self-signed
+// web::https, the name answered for goes to the HTTPS part (the set's watch_names).
 template <class Context>
-using mdns_part_base = web_host::native_mdns<alloc::default_pool, vtr::mdns::no_observer,
-                                             reports_of<Context>, Context::template has<ipv6>>;
+using mdns_part_base =
+    web_host::native_mdns<alloc::default_pool, vtr::mdns::no_observer, reports_of<Context>,
+                          Context::template has<ipv6>,
+                          web_host::makes_identity<typename Context::https_type>>;
 
 // The mDNS part of the set over `Context` (<vtr/web/app.hpp>).
 template <class Context>

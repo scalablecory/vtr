@@ -134,6 +134,13 @@ struct first_https<O, Rest...> {
 template <class... Options>
 using https_of = typename detail::first_https<Options...>::type;
 
+// Whether `Https` (https_of's result: an HTTPS option, or void) makes the host's own
+// self-signed certificate, which then follows the mDNS name (name_watch, mdns_reports.hpp).
+template <class Https>
+inline constexpr bool makes_identity = false;
+template <https_option Https>
+inline constexpr bool makes_identity<Https> = Https::self_signed;
+
 // The options' needs, summed.
 template <class... Options>
 inline constexpr option_needs needs_of{

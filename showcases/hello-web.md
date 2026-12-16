@@ -222,11 +222,12 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
 
 - `web::https{}`: serves the same route table on port 443 over TLS 1.3, written from
   scratch in this project like everything under it: the handshake, the record layer, the
-  ciphers, and the X.509 code. Given no certificate, the host issues itself one at boot:
-  a P-256 key from the machine's entropy, and a certificate naming `vtr.local` and each
-  address the host holds, issued again when an address changes. Its SHA-256 fingerprint
-  and key pin are printed on the console, so a client can pin it (`curl
-  --pinnedpubkey`), and `/cert` serves both.
+  ciphers, and the X.509 code. Given no certificate, the host issues itself one at boot: a
+  P-256 key from the machine's entropy, and a certificate naming `vtr.local` and each
+  address the host holds, issued again when an address changes, or when another host
+  already answers for `vtr.local` and this one takes `vtr-2.local`. Its SHA-256
+  fingerprint and key pin are printed on the console, so a client can pin it
+  (`curl --pinnedpubkey`), and `/cert` serves both.
 - `web::h2{}`: HTTP/2 beside HTTP/1.1 on port 443. The client picks one in the TLS
   handshake (ALPN, `h2` or `http/1.1`); the same route table answers both, and nothing in
   a handler says which version carried its request.

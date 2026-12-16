@@ -5,8 +5,9 @@
 // handshake reported to the event log with web::event_log. With web::mdns in the set, a
 // given leaf must cover `<name>.local` (a panic otherwise). Without credentials the part
 // makes a self-signed identity from another source seeded likewise, naming the mDNS name and
-// the stack's address when `run` is called (the environment's `identity`), and with web::ipv6
-// reissued naming the usable IPv6 addresses too after each change. With web::h2 in
+// the stack's address when `run` is called (the environment's `identity`), with web::ipv6
+// reissued naming the usable IPv6 addresses too after each change, and with web::mdns
+// reissued naming the label a conflict made the responder take (named). With web::h2 in
 // the set the server offers HTTP/2 by ALPN.
 #pragma once
 
@@ -100,10 +101,18 @@ public:
   void ipv6_changed() noexcept
     requires(self_signed && Context::template has<ipv6>)
   {
-    if (view_ == nullptr)
-      return;
-    const io::ipv4_address address = env_->stack->interface().address;
-    identity_.identity.issue(std::span(&address, 1), view_->usable());
+    if (view_ != nullptr)
+      reissue();
+  }
+  // With web::mdns and no credentials, the mDNS part's name watch (the set points it here):
+  // `label` is the name answered for, and when a conflict changed it (RFC 6762 9) the
+  // certificate is reissued naming it and the addresses it named.
+  static void named(void* part, const char* label) noexcept
+    requires(self_signed && Context::template has<mdns>)
+  {
+    auto* self = static_cast<option_part*>(part);
+    if (self->identity_.identity.rename(label))
+      self->reissue();
   }
 
   // The self-signed identity, or null when the option gave credentials.
@@ -141,6 +150,20 @@ private:
     web_host::self_signed identity;
   };
   using identity_type = std::conditional_t<self_signed, made_identity, no_identity>;
+  // Issues the self-signed certificate again naming the stack's IPv4 address, and with
+  // web::ipv6 the usable IPv6 addresses once the view is set.
+  void reissue() noexcept
+    requires self_signed
+  {
+    const io::ipv4_address address = env_->stack->interface().address;
+    if constexpr (Context::template has<ipv6>) {
+      if (view_ != nullptr) {
+        identity_.identity.issue(std::span(&address, 1), view_->usable());
+        return;
+      }
+    }
+    identity_.identity.issue(std::span(&address, 1));
+  }
   // The option's credentials, or the self-signed identity's.
   tls_credentials credentials_of(const Context& context) const noexcept {
     if constexpr (self_signed) {

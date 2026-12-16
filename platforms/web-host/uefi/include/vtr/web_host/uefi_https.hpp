@@ -8,8 +8,9 @@
 // Without credentials (`web::https{}`, https<self_signed_credentials>) the part makes the host's
 // key and a self-signed certificate at start (web_host::self_signed: the mDNS name with web::mdns,
 // no address yet) and reissues it after each lease bound or given up (address_changed; with
-// web::ipv6 after each change of the usable IPv6 addresses too, which it names), each time printing
-// the certificate's fingerprint and the key's pin on the console. Given credentials
+// web::ipv6 after each change of the usable IPv6 addresses too, which it names) and after a
+// conflict renamed the mDNS name (named, which the set connects to the mDNS part), each time
+// printing the certificate's fingerprint and the key's pin on the console. Given credentials
 // (https<tls_credentials>) none of that is compiled. With web::h2 in the set the server offers
 // HTTP/2 by ALPN (<vtr/web_host/https_h2.hpp>).
 #pragma once
@@ -147,6 +148,16 @@ public:
     requires(self_signed && Context::template has<ipv6>)
   {
     address_changed();
+  }
+  // With web::mdns and no credentials, the mDNS part's name watch (the set points it here):
+  // `label` is the name answered for, and when a conflict changed it (RFC 6762 9) the
+  // certificate is reissued naming it, as address_changed does.
+  static void named(void* part, const char* label) noexcept
+    requires(self_signed && Context::template has<mdns>)
+  {
+    auto* self = static_cast<option_part*>(part);
+    if (self->identity_->rename(label))
+      self->address_changed();
   }
 
   // Points the application's web::tls_identity, if it has one, at the identity (the set

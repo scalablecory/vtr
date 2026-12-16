@@ -1,14 +1,14 @@
-// The Linux host's server for web::https (decision 0103), which <vtr/web/https.hpp>
-// includes: `web::run<Api>(web::https{...}, state...)` serves the table on the host's port
-// and on HTTPS (the application's port, or `--https-port N`), one router and one budget
-// (web_host::https_server), until a signal. The server's DRBG comes from getrandom(2), its
-// clock is the wall clock; both, and the server with its TLS memory, are static. Without
-// credentials (`web::https{}`) the host makes a key and a self-signed certificate naming
-// 127.0.0.1, and ::1 with web::ipv6 (commonName "vtr"; with web::mdns its label as
-// commonName and `<label>.local` as dNSName) at start and prints its fingerprint and key pin
-// on stdout; given credentials must cover `<label>.local` with web::mdns, or the host
-// panics at start. With web::h2 the server offers HTTP/2 by ALPN. With web::ipv6 the HTTPS
-// listener is dual-stack, as the HTTP one.
+// The Linux host's server for web::https (decision 0103), which <vtr/web/https.hpp> includes:
+// `web::run<Api>(web::https{...}, state...)` serves the table on the host's port and on HTTPS (the
+// application's port, or `--https-port N`), one router and one budget (web_host::https_server),
+// until a signal. The server's DRBG comes from getrandom(2), its clock is the wall clock; both, and
+// the server with its TLS memory, are static. Without credentials (`web::https{}`) the host makes a
+// key and a self-signed certificate naming 127.0.0.1, and ::1 with web::ipv6 (commonName "vtr";
+// with web::mdns its label as commonName and `<label>.local` as dNSName) at start and prints its
+// fingerprint and key pin on stdout, and again after reissuing it for the label a conflict made the
+// responder take (named); given credentials must cover `<label>.local` with web::mdns, or the host
+// panics at start. With web::h2 the server offers HTTP/2 by ALPN. With web::ipv6 the HTTPS listener
+// is dual-stack, as the HTTP one.
 #pragma once
 
 #include <cstdio>
@@ -66,13 +66,7 @@ public:
     listener_.emplace(std::move(*listener));
     if constexpr (self_signed) {
       identity_ = &self_signed_identity(label_);
-      const io::ipv4_address loopback = io::ipv4_address::from_octets(127, 0, 0, 1);
-      if constexpr (V6) {
-        const io::ipv6_address loopback6 = io::ipv6_address::loopback();
-        identity_->issue(std::span(&loopback, 1), std::span(&loopback6, 1));
-      } else {
-        identity_->issue(std::span(&loopback, 1));
-      }
+      reissue();
     }
     static random::getrandom_source entropy; // the DRBG reseeds from it
     static unix_clock wall;
@@ -87,13 +81,21 @@ public:
   }
   void announce() const {
     print_serving<V6>("https", listener_->local_endpoint().port());
-    if constexpr (self_signed) {
-      const auto fingerprint = identity_->fingerprint();
-      const auto pin = identity_->pin();
-      std::printf("certificate: self-signed, sha256 fingerprint %.*s\n",
-                  static_cast<int>(fingerprint.size()), fingerprint.data());
-      std::printf("certificate: key pin %.*s\n", static_cast<int>(pin.size()), pin.data());
-    }
+    if constexpr (self_signed)
+      print_identity();
+  }
+  // With web::mdns and no credentials, the mDNS part's name watch (run_with points it
+  // here): `label` is the name answered for, and when a conflict changed it (RFC 6762 9) the
+  // certificate is reissued naming it, and its fingerprint printed again.
+  static void named(void* server, const char* label) noexcept
+    requires self_signed
+  {
+    auto* self = static_cast<secure_server*>(server);
+    if (!self->identity_->rename(label))
+      return;
+    self->reissue();
+    self->print_identity();
+    std::fflush(stdout);
   }
   // Points the application's web::tls_identity, if it has one, at the identity.
   template <class App>
@@ -139,6 +141,30 @@ private:
       (void)options;
       return nullptr;
     }
+  }
+
+  // Issues the self-signed certificate naming 127.0.0.1, and ::1 with web::ipv6.
+  void reissue() noexcept
+    requires self_signed
+  {
+    const io::ipv4_address loopback = io::ipv4_address::from_octets(127, 0, 0, 1);
+    if constexpr (V6) {
+      const io::ipv6_address loopback6 = io::ipv6_address::loopback();
+      identity_->issue(std::span(&loopback, 1), std::span(&loopback6, 1));
+    } else {
+      identity_->issue(std::span(&loopback, 1));
+    }
+  }
+  // The certificate's fingerprint and the key's pin on stdout (hello_linux_test.py reads
+  // them).
+  void print_identity() const noexcept
+    requires self_signed
+  {
+    const auto fingerprint = identity_->fingerprint();
+    const auto pin = identity_->pin();
+    std::printf("certificate: self-signed, sha256 fingerprint %.*s\n",
+                static_cast<int>(fingerprint.size()), fingerprint.data());
+    std::printf("certificate: key pin %.*s\n", static_cast<int>(pin.size()), pin.data());
   }
 
   // The option's credentials, or the self-signed identity's (after open made it).

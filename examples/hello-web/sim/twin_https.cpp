@@ -4,8 +4,9 @@
 // on one segment with fixed seeds. The certificate is the one the host made at start: the
 // TLS clients accept it by its key's pin (the host's identity, which /cert also serves), as
 // `curl --pinnedpubkey` does, and the tests read its names. Host 1 serves DNS, 2 the
-// application, 4 is the client (3 is unused), 10 to 13 are the NTP servers; with a router
-// (ipv6_link.hpp) the application's SLAAC address is on the leaf too.
+// application, 4 is the client, 3 another mDNS responder in the conflict case, 10 to 13 the
+// NTP servers; with a router (ipv6_link.hpp) the application's SLAAC address is on the leaf
+// too.
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -16,9 +17,13 @@
 #include <vector>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/crypto/sha2.hpp>
+#include <vtr/dns/resolver.hpp>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/http2/client.hpp>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/mdns/responder.hpp>
+#include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/tls/client.hpp>
@@ -102,14 +107,16 @@ using provider = tls::default_provider;
 // Accepts the server's leaf by its key's pin (`sha256//` and the base64 of the SHA-256 of
 // its SubjectPublicKeyInfo, curl's --pinnedpubkey), whatever its names: the host's
 // self-signed certificate is trusted by its key alone.
+// With `checks_name` it also refuses a leaf that does not cover the name it asked for (the
+// server_name), as a browser does.
 struct pinned_authenticator {
   static constexpr std::size_t max_chain = 1;
   std::string pin; // the pin wanted
+  bool checks_name = false;
   unsigned accepted = 0, refused = 0;
-  tls::result<x509::public_key_view> authenticate(tls::certificate_chain chain,
-                                                  std::string_view /*host*/,
-                                                  std::int64_t /*now*/) noexcept {
-    if (chain.empty()) {
+  tls::result<x509::public_key_view>
+  authenticate(tls::certificate_chain chain, std::string_view host, std::int64_t /*now*/) noexcept {
+    if (chain.empty() || (checks_name && !web_host::leaf_covers(chain, host))) {
       ++refused;
       return std::unexpected(tls::alert::bad_certificate);
     }
@@ -261,13 +268,63 @@ task<void> get_h2(net::stack& client, buffer_pool& pool, exec::executor& ex, cli
   co_await state.quiesce();
 }
 
+// Another host's mDNS responder on the segment, answering for `name` on `st` (host 3) from
+// its own socket on port 5353, so the application's responder, probing after it has
+// announced, finds the name taken and takes `name`-2 (RFC 6762 9). `pool` must outlive the
+// stack (the stacks hold its buffers until they go).
+struct rival_responder {
+  using responder_type = vtr::mdns::responder<net::legacy::udp_socket, exec::executor>;
+  rival_responder(net::stack& st, exec::executor& ex, buffer_pool& pool, const char* name,
+                  io::cancel_token stop) {
+    auto bound = net::legacy::udp_bind(st, vtr::mdns::port);
+    REQUIRE(bound.has_value());
+    socket.emplace(std::move(*bound));
+    REQUIRE(st.join_group(vtr::mdns::group));
+    vtr::mdns::config c{.seed = random::key{0x726976616c, 3}};
+    c.hostname = name;
+    c.on_link = &net::interface_on_link;
+    responder.emplace(*socket, ex, pool, &net::interface_address, &st, c);
+    ex.spawn(responder->run(stop));
+  }
+  std::optional<net::legacy::udp_socket> socket;
+  std::optional<responder_type> responder; // after the socket it reads
+};
+
+using resolver_type = dns::resolver<net::legacy::udp_socket_source, exec::executor, 4>;
+
+// Resolves `name`'s A record (the resolver asks the application's responder, port 5353).
+task<void> lookup(resolver_type& resolver, const char* name, dns::result* out) {
+  *out = co_await resolver.resolve(name, 1);
+}
+
+// The dNSName entries of the certificate `der`.
+std::vector<std::string> dns_names_of(std::span<const std::byte> der) {
+  std::vector<std::string> out;
+  const auto leaf = x509::parse(der);
+  if (!leaf)
+    return out;
+  x509::for_each_name(leaf->san, [&](const x509::general_name& n) {
+    if (n.type == x509::name_type::dns_name)
+      out.emplace_back(reinterpret_cast<const char*>(n.value.data()), n.value.size());
+    return true;
+  });
+  return out;
+}
+
 struct twin {
   // `advertises`: a router on the segment advertises the twin's prefix for SLAAC
   // (ipv6_link.hpp), so the application takes an IPv6 address beside its IPv4 one.
-  explicit twin(std::uint64_t seed = 1, sim::link_config link = {}, bool advertises = false)
+  // `rival_name`: host 3 answers for that mDNS name, announced before the application starts.
+  explicit twin(std::uint64_t seed = 1, sim::link_config link = {}, bool advertises = false,
+                const char* rival_name = nullptr)
       : env(random::key{seed, 2}), sim(seed, link) {
     for (std::uint8_t host = 1; host <= 4; ++host)
       sim.add_host(host);
+    if (rival_name != nullptr) {
+      rival.emplace(sim.hosts[2]->net, sim.ex, rival_pool, rival_name, stop.token());
+      REQUIRE(sim.run_until(
+          [&] { return rival->responder->current() == vtr::mdns::state::serving; }, seconds(10)));
+    }
     if (advertises) {
       router.emplace(sim.seg);
       sim.ex.spawn(router->run(sim.ex, stop.token()));
@@ -324,6 +381,18 @@ struct twin {
       *alpn = chosen;
     return out;
   }
+  // `name`'s A record, asked of the application's responder by the client (host 4).
+  dns::result resolve(const char* name) {
+    if (!resolver) {
+      sockets.emplace(net::udp_socket_source{&sim.hosts[3]->net});
+      resolver.emplace(*sockets, sim.ex, resolver_pool, dns::config{.seed = random::key{7, 9}});
+      const io::ipv4_endpoint responder{addr(2), vtr::mdns::port};
+      resolver->set_servers(std::span(&responder, 1));
+    }
+    dns::result out;
+    REQUIRE(sim.run(lookup(*resolver, name, &out), seconds(60)));
+    return out;
+  }
   // The event log's lines so far that start with `prefix` (the drain given a millisecond
   // to run), each "LEVEL CATEGORY MESSAGE".
   std::vector<std::string> logged(std::string_view prefix) {
@@ -340,9 +409,14 @@ struct twin {
   fixed_buffer_pool<2048, 4> dns_pool;
   fixed_buffer_pool<4096, 32> client_pool;
   fixed_buffer_pool<16384 + 9, 4> h2_pool; // the HTTP/2 client's frame buffers
+  fixed_buffer_pool<2048, 8> rival_pool;
+  fixed_buffer_pool<2048, 8> resolver_pool;
   web::sim_host::environment env;
   hello_twin::twin_network sim; // IPv6 on every host (hello.cpp passes web::ipv6)
   std::optional<hello_twin::ipv6_router> router;
+  std::optional<rival_responder> rival;
+  std::optional<net::legacy::udp_socket_source> sockets;
+  std::optional<resolver_type> resolver; // after the sockets it opens from
   std::optional<client_tls> tls_side{std::in_place, sim.ex};
   std::optional<net::udp_socket> dns_socket;
   dns::testing::server_script script;
@@ -489,6 +563,36 @@ TEST_CASE("hello-web https twin: the self-signed leaf names the host's address, 
   CHECK_EQ(host.request("/cert").body, body);
 }
 
+TEST_CASE("hello-web https twin: after an mDNS conflict the leaf names vtr-2.local, which a "
+          "client resolves and verifies") {
+  // Host 3 answers for vtr.local first, so the application's responder takes vtr-2.
+  twin host(1, {}, false, "vtr");
+  REQUIRE(host.started == 0);
+  REQUIRE(host.env.identity != nullptr);
+  REQUIRE(host.env.mdns != nullptr);
+  REQUIRE(host.sim.run_until([&] { return host.env.mdns->announcements >= 1; }, seconds(20)));
+  CHECK(host.env.mdns->conflicts >= 1u);
+  // The client finds the application by its new name...
+  const dns::result found = host.resolve("vtr-2.local");
+  REQUIRE(found.code == dns::status::ok);
+  REQUIRE(found.count == 1);
+  CHECK(found.v4(0) == addr(2));
+  // ...and asking for that name, accepts only a leaf that covers it.
+  host.tls_side->auth.checks_name = true;
+  host.tls_side->cfg.server_name = "vtr-2.local";
+  const reply renamed = host.request_secure("/cert", io::ipv4_endpoint{found.v4(0), 443});
+  CHECK(renamed.handshake);
+  CHECK_EQ(renamed.code, 200);
+  CHECK_EQ(host.tls_side->auth.accepted, 1u);
+  CHECK_EQ(dns_names_of(host.env.identity->certificate()), std::vector<std::string>{"vtr-2.local"});
+  // /cert serves the reissued leaf's fingerprint (the key, so the pin, stays).
+  CHECK(renamed.body.starts_with("sha256 " + std::string(host.env.identity->fingerprint())));
+  // The name the rival holds is no longer the leaf's.
+  host.tls_side->cfg.server_name = "vtr.local";
+  CHECK(!host.request_secure("/cert").handshake);
+  CHECK_EQ(host.tls_side->auth.refused, 1u);
+}
+
 TEST_CASE("hello-web https twin: a self-signed leaf names IPv6 addresses after the IPv4 one, "
           "at most max_addresses, the unspecified skipped") {
   random::seeded_source entropy(7);
@@ -534,6 +638,24 @@ TEST_CASE("hello-web https twin: without an mDNS label the self-signed leaf has 
   });
   CHECK_EQ(dns_names, 0u);
   CHECK_EQ(addresses, 1u);
+}
+
+TEST_CASE("hello-web https twin: a renamed self-signed identity names the new label from its "
+          "next issue, and the same label is no rename") {
+  random::seeded_source entropy(7);
+  web_host::self_signed identity(random::entropy_ref(entropy), "vtr");
+  const io::ipv4_address v4 = addr(2);
+  CHECK(!identity.rename("vtr"));
+  // A longer label, then a shorter one: the names follow each, nothing left of the last.
+  CHECK(identity.rename("vtr-10"));
+  CHECK_EQ(dns_names_of(identity.certificate()), std::vector<std::string>{"vtr.local"});
+  identity.issue(std::span(&v4, 1));
+  CHECK_EQ(dns_names_of(identity.certificate()), std::vector<std::string>{"vtr-10.local"});
+  CHECK(identity.rename("vtr-2"));
+  identity.issue(std::span(&v4, 1));
+  CHECK_EQ(dns_names_of(identity.certificate()), std::vector<std::string>{"vtr-2.local"});
+  CHECK(!identity.rename("vtr-2"));
+  CHECK_EQ(identity.issued(), 3u);
 }
 
 TEST_CASE("hello-web https twin: a client pinning another key refuses the server") {

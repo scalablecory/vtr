@@ -82,6 +82,7 @@ namespace vtr::web {
 
 struct ipv6;       // <vtr/web/ipv6.hpp>
 struct link_local; // <vtr/web/link_local.hpp>
+struct mdns;       // <vtr/web/mdns.hpp>
 
 namespace sim_host {
 using resolver_type = dns::resolver<net::legacy::udp_socket_source, exec::executor, 4>;
@@ -308,6 +309,12 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     }
     if constexpr (context_type::template has<link_local>) // its addresses, as the lease's
       part<link_local>().watch(&address_changed, this);
+    if constexpr (context_type::template has<mdns> &&
+                  web_host::makes_identity<typename context_type::https_type>) {
+      // The name mDNS answers for to the HTTPS part, whose certificate names it.
+      using https_type = typename context_type::https_type;
+      part<mdns>().watch_names(&option_part<https_type, context_type>::named, &part<https_type>());
+    }
   }
 
   template <class Part>

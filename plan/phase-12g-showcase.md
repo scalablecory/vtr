@@ -350,8 +350,18 @@ line), each part's absence still proven by a footprint gate.
       prints its SHA-256 fingerprint and key pin; `hello_web_https` serves them at
       `/cert`. The web-app keeps its test credentials.
       - [x] IPv6 addresses in the leaf ((e); tested end to end since (f)).
-      - [ ] The name the mDNS responder takes after a conflict (the leaf keeps the
-        configured label).
+      - [x] The leaf follows the name the mDNS responder takes after a conflict (RFC 6762
+        9, `vtr-2`): each host's mDNS part, with a self-signed `web::https`, gives the
+        label at each state change to a `web_host::name_watch` that the set (UEFI, twin)
+        or `run_with` (Linux) points at the HTTPS part's `named`, which reissues through
+        `self_signed::rename` when the label is new (and prints the fingerprint on UEFI
+        and Linux). `hello_web_twin`: another host announces vtr.local first, and a client
+        resolves vtr-2.local by mDNS and verifies the leaf by that name (the old name
+        refused); `self_signed::rename` unit case.
+        - [ ] No end-to-end conflict test on UEFI (QEMU) or the Linux host: their `named`
+          hooks and wiring are compiled, but only the twin's are exercised. Each needs a
+          second responder on the lab's segment holding vtr.local before the host probes
+          (on Linux, beside avahi in the same namespace).
       - [x] An image given credentials links none of the self-signed path: the choice is
         the option's type (`web::https<Credentials>`; `web::https{}` deduces
         `https<self_signed_credentials>`, `web::https{.credentials = ...}`

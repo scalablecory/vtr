@@ -267,8 +267,9 @@ struct no_mdns_part {
   void report_to(const Reports& /*reports*/) noexcept {}
 };
 // The mDNS part when the set has web::mdns (`Mdns`), reporting to `Reports`, dual-stack with
-// web::ipv6 (`V6`): <vtr/web_host/host_mdns.hpp> gives it.
-template <bool Mdns, class Reports, bool V6>
+// web::ipv6 (`V6`), telling the server the name it answers for when the server makes its own
+// certificate (`Named`): <vtr/web_host/host_mdns.hpp> gives it.
+template <bool Mdns, class Reports, bool V6, bool Named>
 struct mdns_part_for {
   using type = no_mdns_part;
 };
@@ -336,7 +337,9 @@ int run_with(Server& server, const Options& options, State&&... state) {
   using log_type = typename log_part_for<LogOption>::type;
   using reports_type = web_host::reports_for<typename log_type::events_type>;
   using ntp_type = typename ntp_part_for<Clock, reports_type, V6>::type;
-  using mdns_type = typename mdns_part_for<Mdns, reports_type, V6>::type;
+  // A server that makes its own certificate names the label mDNS answers for (`named`).
+  constexpr bool named = Mdns && requires { requires Server::self_signed; };
+  using mdns_type = typename mdns_part_for<Mdns, reports_type, V6, named>::type;
   using services_type = typename services_part_for<Services, V6>::type;
   using served_type = web_host::served_handler<typename application_type::router_type,
                                                typename log_type::events_type>;
@@ -365,6 +368,8 @@ int run_with(Server& server, const Options& options, State&&... state) {
     https_port = server.https_port();
   if (!names.open(ring, ex, listener->local_endpoint().port(), https_port))
     return 1;
+  if constexpr (named)
+    names.watch_names(&Server::named, &server);
   parts_type parts(ring, ex, V6);
   fetcher* fetch = nullptr;
   if constexpr (application_type::fetches)
