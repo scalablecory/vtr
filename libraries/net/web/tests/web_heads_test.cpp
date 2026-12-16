@@ -67,6 +67,16 @@ template <class List, class H>
 struct listed;
 template <class... L, class H>
 struct listed<http::head_list<L...>, H> : std::bool_constant<(std::is_same_v<L, H> || ...)> {};
+// The first head a head_list holds.
+template <class List>
+struct first_of;
+template <class F, class... L>
+struct first_of<http::head_list<F, L...>> {
+  using type = F;
+};
+template <class List>
+using first_head = typename first_of<List>::type;
+
 template <std::uint16_t Code>
 constexpr bool lists = listed<router_t::prepared_heads, web::detail::text_head<Code>>::value;
 
@@ -158,6 +168,14 @@ TEST_CASE("web heads: the router lists the heads its routes and refusals use, an
   CHECK(!lists<418>); // a run-time status no route declares
   CHECK(!lists<451>); // declared by a handler that binds the response
   CHECK(std::is_same_v<http::heads_of_t<router_t>, router_t::prepared_heads>);
+}
+
+TEST_CASE("web heads: a plain table lists its handlers' 200 before the router's refusals") {
+  // use_text_head walks the list in order, so the common answer is found first.
+  using plain = web::router<web::routes<web::get<"/text", text>>>;
+  constexpr bool first_200 =
+      std::is_same_v<first_head<plain::prepared_heads>, web::detail::text_head<200>>;
+  CHECK(first_200);
 }
 
 TEST_CASE("web heads: a status without content has a head without Content-Type") {

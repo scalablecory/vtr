@@ -342,7 +342,7 @@ through what its connector throws. There is no conversion boundary in this compo
 - `web_heads_test`: which responses use a prepared head (text, declared outcomes,
   `created`, a run-time status the table names, the refusals, `OPTIONS *`) and which do
   not (an unnamed status, a body type's content type, a handler binding the response);
-  the heads `prepared_heads` lists (7 cases).
+  the heads `prepared_heads` lists, a handler's 200 first (8 cases).
 - `web_wall_clock_test`: no time with neither a seed nor an adjustment, a step and a slew
   over the raw clock (a step's offset what it left, not the step), each quality and each
   change between them (the RTC's to NTP's by a step and by a slew, NTP's past the holdover

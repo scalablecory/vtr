@@ -459,6 +459,11 @@ private:
   static void set_utc_offset_of(S& sink, time::duration utc, time::instant since) noexcept {
     if constexpr (requires { sink.set_utc_offset(utc, since); })
       sink.set_utc_offset(utc, since);
+    else
+      static_assert(
+          !requires { sink.set_utc_offset(utc); },
+          "a sink's set_utc_offset takes (utc, since): the instant the offset holds "
+          "from (log::line_clock)");
   }
   // Each sink that can mark an approximate UTC (has set_approximate_utc_offset) does for the
   // lines logged from `since`; the others keep what they show (a sink with Rtc's host takes
@@ -473,6 +478,11 @@ private:
                                             time::instant since) noexcept {
     if constexpr (requires { sink.set_approximate_utc_offset(utc, since); })
       sink.set_approximate_utc_offset(utc, since);
+    else
+      static_assert(
+          !requires { sink.set_approximate_utc_offset(utc); },
+          "a sink's set_approximate_utc_offset takes (utc, since): the instant the "
+          "offset holds from (log::line_clock)");
   }
 
   static constexpr log::message_text request_text{

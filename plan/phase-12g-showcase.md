@@ -1087,11 +1087,13 @@ line), each part's absence still proven by a footprint gate.
         - [ ] `display_out::set_utc_offset`'s forwarding of the change's instant
           (platforms/web-host/uefi/.../host_log.hpp) has no deterministic test: only a
           QEMU run where a line waits through NTP's adjustment shows it.
-        - [ ] `host_events`' `set_utc_offset_of` and `set_approximate_utc_offset_of`
-          (event_log.hpp) skip a sink whose setter does not take `(utc, since)`, so a
-          sink that still has the one-argument form silently stops showing UTC. An
-          `else static_assert` refusing a sink with only the one-argument form (no
-          concept change, no code in an image) turns that into a compile error.
+        - [x] `host_events`' `set_utc_offset_of` and `set_approximate_utc_offset_of`
+          (event_log.hpp) refuse to compile a sink whose setter takes the offset alone
+          (an `else static_assert`); a sink with no setter is still skipped.
+          `hello_web_events_refused_0` to `_2` (compile-only, in
+          `examples/hello-web/tests/events_refused.cpp`) check both and the accepted
+          forms; the two mutants dropping the asserts are killed (hello-web's
+          `tests/mutations.json`). hello_web's image unchanged (footprint diff).
     - [x] The root README shows the new hello.cpp and `vtr_app` call, bullets for
       `web::https{}` and `web::h2{}` and `/cert`, and the table remeasured with TLS,
       Cryptography, X.509 and HTTP/2 rows and `hello_minimal.efi`'s size
