@@ -437,9 +437,11 @@ are the first application that uses phase 12's storage.
           so `use_text_head` finds a 200 first. Instructions per request: Clang 845 to
           829, GCC 841 to 824 (the twin 801 / 803: 1.035 and 1.026); `GET /` 423 against
           387 (Clang). hello_web and hello_minimal unchanged by it on both images.
-      - [ ] No test guards the order: a `static_assert` in `web_heads_test` that a plain
-            table's prepared heads start with 200 would kill the reordering mutant. The
-            forced-inline folds are guarded by nothing a behaviour test sees (an
+      - [x] The order is guarded: `web_heads_test`'s "a plain table lists its handlers'
+            200 before the router's refusals" checks the first prepared head (a
+            constexpr value checked at run time, so the mutant builds), and the
+            reordering mutant is killed (`libraries/net/web/tests/mutations.json`).
+      - [ ] The forced-inline folds are guarded by nothing a behaviour test sees (an
             instruction-count ratchet, `plan/tools.md`, would).
     - [ ] WRP-5: a single-pass Accept scanner on top of `match_accepts`: -11 / -14 a
           request, +555 / +198 bytes; for Accept-heavy tables only. Not picked (the owner,

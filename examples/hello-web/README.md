@@ -229,7 +229,9 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   record. `hello_web_events6_linux`, the same program built with `HELLO_EVENTS_IPV6`
   (`hello_web_events6`, Linux alone: it passes `web::ipv6`): the fetch asks AAAA through
   resolv.conf's IPv6 server and connects over IPv6, and to the A record's address when
-  IPv6 refuses.
+  IPv6 refuses. `hello_web_events_refused_0` to `_2` (`tests/events_refused.cpp`,
+  compile-only): `host_events` takes a sink with the two-argument UTC setters or none, and
+  refuses one whose `set_utc_offset` or `set_approximate_utc_offset` takes the offset alone.
 - `hello_web_link_local_qemu` (`tests/link_local_qemu_test.py`, labels netns and qemu):
   the image with no DHCP server, its console's and event log's link-local lines, the
   address as vtr.local by the in-tree mDNS querier and GET / on it; then dnsmasq, whose

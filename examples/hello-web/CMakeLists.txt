@@ -59,6 +59,30 @@ if(TARGET hello_web_events_sim)
   if(TARGET hello_web_events_twin)
     target_link_libraries(hello_web_events_twin PRIVATE hello_web_events_sim)
   endif()
+  # A sink whose UTC setters take only the offset must not compile with host_events
+  # (tests/events_refused.cpp): case 0, sinks it accepts, must compile; each other case must
+  # fail with its static_assert's message. The include directories and definitions are the
+  # simulated host's, in a response file.
+  if(VTR_BUILD_TESTS)
+    set(events_refused_flags ${CMAKE_CURRENT_BINARY_DIR}/events_refused_flags.rsp)
+    set(events_includes "$<TARGET_PROPERTY:hello_web_events_sim,INCLUDE_DIRECTORIES>")
+    set(events_definitions "$<TARGET_PROPERTY:hello_web_events_sim,COMPILE_DEFINITIONS>")
+    file(GENERATE OUTPUT ${events_refused_flags} CONTENT
+      "-I$<JOIN:${events_includes},\n-I>\n$<$<BOOL:${events_definitions}>:-D$<JOIN:${events_definitions},\n-D>>\n")
+    set(events_refused_expect "compiles" "set_utc_offset takes" "set_approximate_utc_offset takes")
+    foreach(n 0 1 2)
+      add_test(NAME hello_web_events_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+        -fsyntax-only -DVTR_CASE=${n} @${events_refused_flags}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/events_refused.cpp)
+      set_tests_properties(hello_web_events_refused_${n} PROPERTIES TIMEOUT 60
+        LABELS build-nothing)
+      if(NOT n EQUAL 0)
+        list(GET events_refused_expect ${n} expect)
+        set_tests_properties(hello_web_events_refused_${n} PROPERTIES
+          PASS_REGULAR_EXPRESSION "${expect}")
+      endif()
+    endforeach()
+  endif()
 endif()
 if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_web_events)
   # Without web::ntp the realtime clock is the Date source, on both schemes; the event log
