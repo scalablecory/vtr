@@ -944,10 +944,15 @@ spaces). Ticked items stay as the record.
       - [x] `check.py gate A,B`: several components, lint and deps run once. Done before
             this item was filed (commit 413030ef, `GateSeveral` in
             `tools/tests/test_check_targets.py`).
-- [ ] From the readme_image .vtrn row self-review (2026-12-15): the size block's last
+- [x] From the readme_image .vtrn row self-review (2026-12-15): the size block's last
       row ("Headers and alignment") takes whatever the others leave, unchecked; bound it
       (a few KB) so a new linker section fails `measure --check` instead of hiding there,
       and a `readme_image.py layout` mode printing how the PE and ELF sections line up.
+      Done 2026-12-15: `HEADERS_BOUND` (6,000 bytes; the row is 2.6 KB) fails `measure`
+      and `measure --check` outside 0 to the bound, writing nothing; `layout` lists each PE
+      section with the ELF sections in it, `(no row)` on those uncounted
+      (`tools/tests/test_readme_image.py`, 17 new entries of
+      `tools/tests/readme_image_mutations.json`).
 - [ ] From the 12g names and async frames self-review (2026-12-15):
       - `footprint.py diff-main TARGET`: the symbol diff against the merge base with
         main, built there in a scratch worktree;
