@@ -935,6 +935,12 @@ spaces). Ticked items stay as the record.
       per round ("watch decides on the state it printed", failing on the old code with no
       timing involved). The test reads its own lock file (`lock.LOCK` is patched), not
       the machine's.
+- [ ] From the 12g Linux mDNS self-review (2026-12-16):
+      - `mutate.py` rebuilds the restored target at the end of a run (or warns): the last
+        mutant's binary stayed built and confused hand runs of netns tests;
+      - `check.py list` gains a test listing for examples and platforms (`--exact` names
+        no tests for hello-web, and web-host has no component gate; its work is gated by
+        `gate hello-web`).
 - [ ] From the 12g IPv6 coverage self-review (2026-12-16):
       - `footprint.py diff --base B` diffs against B's tip, so a branch behind main shows
         main's own changes as its cost: diff against the merge base, or warn when B is
