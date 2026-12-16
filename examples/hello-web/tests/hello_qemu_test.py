@@ -59,8 +59,7 @@ fresh ready line by NAME-2 (after the one by NAME, if the image served it from i
 address first), finds the address by resolving NAME-2.local, and checks what hello_web_twin's
 conflict case does (mdns_rival.check_renamed: the leaf reissued for NAME-2.local, verified by that
 name, the old name refused) and that the console has one ready line per name served; the rest is not
-run. Without it, an --mdns run ends by checking that the console has one ready line, by NAME: the
-probes after the lease name it again.
+run. Without it, an --mdns run ends by checking that the console has one ready line, by NAME.
 
 With --error-page (hello_web_qemu: hello.cpp passes web::error_page), /fail and
 /fail/plain are the error page; without it a bare 500.
@@ -850,8 +849,8 @@ def main():
         if late:
             raise RuntimeError('with the NTP server and DNS gone: ' + late)
         print('hello_qemu: GET /now 200 with the NTP server and DNS gone (holdover)')
-        # The lease (and with --ipv6 each address) made the responder probe and announce the
-        # same name again: no second ready line.
+        # One ready line, by the name: no rename, and any probe after the first serving state
+        # (an address that came after it) names the same name.
         ready_names = re.findall(r'^ready: (\S+)\.local serving', output(out), re.M)
         if mdns and ready_names != [mdns]:
             raise RuntimeError('ready lines by %r, wanted one, by %s' % (ready_names, mdns))

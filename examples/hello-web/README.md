@@ -253,20 +253,19 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   SLAAC address from the console, GET / with curl -6 to it, vtr.local's AAAA records
   holding it and its A record the lease, asked over IPv4 and IPv6; with chronyd and
   dnsmasq stopped, `/now` still the time (holdover), and one ready line by vtr.local on
-  the console (each probe after the lease and the addresses names it again); DNS-SD's
-  `_http._tcp` and `_https._tcp` by dig; the printed fingerprint the served certificate's,
-  reissued for the SLAAC address, verifying for the leased one; the routes through curl
-  pinning the key over HTTP/1.1 and HTTP/2, over IPv4 and IPv6, `/cert`, POST /items as
-  JSON over each version (201, read back), a bad item (400 and its problem) and a text
-  body (415), then over Python's TLS; each handshake's log line with its ALPN; it prints
-  the ready time since power-on (kvm-x86_64: 7 to 17 s on a loaded machine, most of it
-  OVMF and the link). On a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the
-  event log's lines are on the console and the QMP screendump equals, pixel for pixel, the
-  grid those coloured lines draw (`tools/test-runner/screen_text.py --console`), its
-  status line read back from the pixels and matched (naming chronyd's address as its
-  server wherever the display's columns hold it: q35's VGA, not the 100 of AArch64's
-  ramfb); `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed
-  twice.
+  the console; DNS-SD's `_http._tcp` and `_https._tcp` by dig; the printed fingerprint the
+  served certificate's, reissued for the SLAAC address, verifying for the leased one; the
+  routes through curl pinning the key over HTTP/1.1 and HTTP/2, over IPv4 and IPv6,
+  `/cert`, POST /items as JSON over each version (201, read back), a bad item (400 and its
+  problem) and a text body (415), then over Python's TLS; each handshake's log line with
+  its ALPN; it prints the ready time since power-on (kvm-x86_64: 7 to 17 s on a loaded
+  machine, most of it OVMF and the link). On a display (q35's VGA at 1280x800, AArch64's
+  ramfb at 800x600) the event log's lines are on the console and the QMP screendump
+  equals, pixel for pixel, the grid those coloured lines draw
+  (`tools/test-runner/screen_text.py --console`), its status line read back from the
+  pixels and matched (naming chronyd's address as its server wherever the display's
+  columns hold it: q35's VGA, not the 100 of AArch64's ramfb); `--save-screen PNG` or
+  `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed twice.
 - `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the same lab with a lease that names no DNS
   server, so the image finds pool.ntp.org through DHCPv6's alone: the routes, then `/now`
   NTP's time from the IPv6 source.

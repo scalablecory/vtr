@@ -405,8 +405,12 @@ line), each part's absence still proven by a footprint gate.
           starts the rival after the ready lines by vtr.local and takes the default route
           away and back, so the rename comes after the first serve and the fresh lines by
           vtr-2.local are what it waits for; `hello_web_mdns_linux` checks no ready line
-          after the first ones. Two mutations per host on the name comparison (once only,
-          every serving state) in `examples/hello-web/tests/mutations.json`.
+          after the first ones once the moved address is served again, and `m1_uefi` one
+          ready line after the link's return is served again. Two mutations per host on the
+          name comparison: once only (`examples/hello-web/tests/mutations.json`, the
+          conflict tests) and every serving state (`hello_web_mdns_linux`; on UEFI
+          `m1_uefi`, in `examples/web-app/tests/mutations.json`: in `hello_web_qemu` the
+          addresses all come before the first serving state, so nothing serves twice).
           - [ ] The web-app's fresh ready line after a rename (`rpi_app.hpp`,
             `kernel.cpp`) has no test: no test of those images holds their name with a
             rival, and the web-app twin has no `on_mdns_state`.
