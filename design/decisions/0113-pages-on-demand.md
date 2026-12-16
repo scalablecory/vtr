@@ -1,0 +1,331 @@
+# 0113: Pools take pages on demand
+
+- Status: proposed
+- Date: 2026-12-16
+- Phase: 12g ("Pools draw pages on demand"); extends 0014 and 0040
+- Governs: `libraries/core/allocators/`, `libraries/core/pools/`, `libraries/core/coro/`,
+  `libraries/net/netstack/`, `libraries/io/simulation/`, `hal/linux/allocators-hosted/`,
+  `platforms/`, `examples/web-app/`
+
+## Context
+
+The owner (2026-12-16, `plan/rules.md`, "Pools take pages on demand"): buffer pools,
+object pools and arena sources get their memory dynamically from a page-level provider,
+"akin to VirtualAlloc", not from a general-purpose heap, not from backing arrays sized at
+compile time, and not from a fixed carve at boot; an idle image holds what it uses, not
+its peak; pages go back to the provider when a pool can return them. The rule before it,
+"Pools do not limit; protocol limits do" (2026-12-15): a pool has no ceiling of its own;
+the protocol's limits (connections, streams, header and body sizes, windows) bound memory,
+and a pool that runs dry is back-pressure, not a failure.
+
+What the tree does today (measured 2026-12-16 with `nm -S` and `size -A` on main's
+`build/kvm-x86_64` images):
+
+- hello_web (kvm-x86_64): .bss 10,948,645 bytes, .text 979,137. Of the .bss, 9,263,104
+  bytes are pools: the stack's `tcp_memory` 7,077,888 (48 connections of 128 KiB receive
+  and 16 KiB send buffers, a static array in `start<>` of
+  `platforms/web-host/uefi/include/vtr/web_host/uefi.hpp`), and the host's
+  `fixed_buffer_pool`s in `platforms/web-host/uefi/src/host.cpp`: `rx_pool` 787,008,
+  `conn_buffers` 655,616, `tx_pool` 524,736, `resp_buffers` 164,096, `reasm_pool` 37,120,
+  `dhcp_pool` 16,640 (the fetcher's `resolver_pool` and `client_pool` too when it is
+  selected). The qemu-aarch64 hello_web's .bss is 11,030,688.
+- hello_minimal (kvm-x86_64, the same host with no option): .bss 7,483,428, of which
+  `tcp_memory` is 4,718,592 (32 connections) and `conn_buffers` 655,616.
+- The system page heap (`page_heap` in
+  `libraries/core/allocators/include/vtr/allocators/pages.hpp`, decision 0040 item 2)
+  serves one region and cannot grow. Each UEFI and kernel platform's `setup_memory`
+  (`platforms/x86_64-uefi/src/entry.cpp`, `platforms/aarch64-uefi/src/entry.cpp`,
+  `platforms/aarch64-kernel/src/entry.cpp`) carves `heap_bytes` from the platform's
+  `memory_provider` at boot: 16 MiB by default (a weak definition), 4 MiB in the web
+  host (`host.cpp`), 2 MiB in the kernel web app (`examples/web-app/kernel.cpp`). The
+  Cortex-M and RV32 runtimes (`platforms/mps2-an505/src/runtime.cpp`,
+  `platforms/riscv32-virt/src/runtime.cpp`) give it a 64 KiB static `page_region`.
+- The provider concept (decision 0014, `provider.hpp`) is `allocate(n, align)` returning
+  `std::expected<std::span<std::byte>, alloc_error>`, `deallocate(span, align)` and
+  `page_size()`. The platforms' `memory_provider` is a `region_provider<N>` over the
+  firmware's memory map: each region a `span_provider`, which carves front to back and
+  takes back only its most recent allocation. Linux has `mmap_provider`
+  (`hal/linux/allocators-hosted/`), the simulator `sim::faulty_provider`
+  (`libraries/io/simulation/include/vtr/sim/memory.hpp`).
+- Hosted, the `pages` and `untracked_pages` singletons are aligned `::operator new`.
+- Every no-OS image with an MMU maps RAM by identity (x86_64: 1 GiB pages up to
+  `max_mapped_ram`; AArch64: `hal/aarch64`'s tables), and DMA is identity and coherent
+  (`identity_dma`, decision 0039): a buffer's virtual address is its bus address, and a
+  buffer of several pages is physically contiguous because it is virtually contiguous.
+- Pools: `buffer_pool` (`libraries/core/pools/include/vtr/pools/buffer_pool.hpp`) carves
+  one caller span; `fixed_buffer_pool<Size, Count>` holds that span inline.
+  `object_pool<T, N>` holds its slots inline (one user, an example). `fixed_frame_pool`
+  and `frame_pool_set` (`coro/frame.hpp`) hold their blocks inline (the web app's mDNS
+  frames). `block_arenas<A>` and `arena<Source>` already take blocks from an allocator
+  of the family on each acquire (http's `default_arenas` is
+  `block_arenas<default_pool>`, 33 KB blocks that go to tracked pages). `default_pool`'s
+  per-CPU chunks come from `untracked_pages` on demand and are never returned.
+
+## Alternatives
+
+### A. The provider's interface
+
+1. **Reserve and commit** (VirtualAlloc's two steps: reserve address space, commit
+   pages in it as needed, decommit and release). It buys a contiguous virtual range that
+   grows in place. With no OS here every image maps RAM by identity and DMA uses
+   virtual addresses as bus addresses: a reserved range committed with scattered physical
+   pages breaks DMA of any buffer larger than a page (a 16 KiB connection buffer, a
+   64 KiB TSO frame) unless the drivers learn scatter lists or an IOMMU is set up.
+   Building it means a second, non-identity mapping in every MMU platform's page tables,
+   and page-table pages taken at run time (a fault path that today panics when the
+   tables' pool is exhausted). On Linux, anonymous `mmap` already commits lazily (a page
+   costs nothing until touched), so a separate commit step buys nothing there either.
+   Cortex-M and RV32 have no MMU at all.
+2. **Commit only** (decision 0014's concept as it is: `allocate` gives memory that is
+   usable at once, `deallocate` gives it back). Every host can provide it; the
+   identity map and DMA hold; growth is by taking more, not by extending a range.
+3. **A concept with an optional reserve** (`reserving_provider` refining
+   `memory_provider`): no user today; it would exist for a future non-identity heap.
+
+### B. How the system page heap grows
+
+1. **One reserved virtual range committed on demand** (follows from A1): rejected with
+   A1.
+2. **One fixed region, as today, sized larger**: is the fixed carve the owner rejects.
+3. **A page heap over chunks taken from the provider on demand**: a fixed chunk size
+   (2 MiB: the x86_64 large page, the AArch64 4 KiB-granule block), each chunk aligned to
+   its size, with its side table and header in its own first page; chunks taken when the
+   free stacks and the current chunk are empty, given back when wholly free.
+4. **A buddy allocator over the provider's whole range**, with a side table for all of
+   RAM carved at boot (Linux's `struct page` array): coalescing for free, but the table
+   is a boot carve proportional to RAM (4 bytes a page: 256 KiB at QEMU's 256 MiB, 32 MiB
+   at 32 GiB), and merging is not lock-free with the Treiber stacks of 0040 item 2.
+
+### C. Giving pages back
+
+1. **Never** (0040 today): an image holds its peak.
+2. **At once**, on every free that empties a chunk or slab: a burst that frees and
+   reallocates churns the provider.
+3. **With one spare**: a pool or heap gives back an empty slab or chunk only when it
+   already holds another empty one, so a steady load at a boundary does not churn.
+
+### D. How a buffer pool grows
+
+1. **A `buffer_pool` template over its page source** (`buffer_pool<A>`): every
+   `buffer_pool&` parameter in the tree (stack, drivers, http, dhcp, mdns, ntp, the
+   hosts) becomes a template or an erased reference.
+2. **The non-template `buffer_pool` keeps its interface and grows through a pair of
+   function pointers** set by a derived `paged_buffer_pool<A>` that names the source by
+   type: the leases already release through a function pointer (`release_thunk`), so the
+   erasure is at a boundary that exists; growth is rare (a slab at a time) and pays the
+   indirect call only then.
+
+### E. The TCP buffers
+
+1. **A growing `tcp_memory` span**: the stack indexes connection `i`'s buffers at
+   `i * (rx + tx)`, so a span cannot grow without moving live buffers.
+2. **Each connection's receive and send buffers are leases from two pools the
+   composition gives the stack** (`buffer_pool&`, like `tx_pool`), taken in `alloc_conn`
+   and returned when the slot is freed.
+
+### F. Hosted pages
+
+1. **Aligned `::operator new`, as today**: the sanitizers see every run; but it is the
+   general-purpose heap the owner excluded.
+2. **The chunked heap over `mmap`**, the chunks from `allocators-hosted` through the
+   same link-time hook as the platforms: no general-purpose heap. ASan and LSan no longer
+   see each run (they see none of the pool's carving today either).
+3. **2 in the Linux presets, 1 in the sanitizer presets**: one page source per preset,
+   so a page-return bug that shows under 2 is not covered by the sanitizers.
+
+## Decision
+
+A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
+
+- **1. The page provider**: decision 0014's `memory_provider` concept stays the page
+  provider's interface, with commit-only semantics: `allocate(n, align)` returns memory
+  usable at once, `deallocate(span, align)` gives it back whole (the span `allocate`
+  returned). There is no reserve step (alternative A1 and its reasons; revisit with a
+  non-identity heap or an IOMMU). On a no-OS host the memory is identity mapped and
+  DMA-able. Running out is `alloc_error::out_of_memory`, a value (decision 0096 item 4:
+  exhaustion the caller can wait out); every layer above passes it up as a value (a null
+  run, an empty lease), never a throw or a panic.
+- **2. Chunk providers free what they give**: a provider used for growth takes back any
+  chunk it gave, not only the most recent (`span_provider` and `region_provider` take
+  back only the last). The no-OS platforms' provider becomes a chunk provider over the
+  memory map's regions: a bump per region plus a free list of chunks threaded through
+  the freed chunks themselves (no table). A multi-chunk run comes from a bump and goes
+  back as single chunks (hazard below).
+- **3. The system page heap grows by chunks** (`page_heap`, 0040 item 2, extended): its
+  memory is chunks of `VTR_ALLOC_PAGE_CHUNK_BYTES` (2 MiB on the UEFI, kernel-board and
+  hosted builds) aligned to their size, each with its side table (4 bytes a page) and a
+  header (free-page count, next chunk) in its first page. Fresh pages come from the
+  current chunk's bump; when it and the order's free stack are empty, the heap takes a
+  chunk from the provider and installs it by compare-and-swap (0040 item 3's pattern),
+  recycling the old chunk's tail onto the free stacks. Runs above half a chunk go to
+  the provider directly and back to it on free. Page indexes are relative to the lowest
+  address the provider can give (fixed at install), so a link or a head still packs an
+  index with a version tag; a run's chunk is its address masked to the chunk size.
+- **4. Wholly free chunks go back**: a chunk whose free-page count reaches its total is
+  given back to the provider when the heap already holds another wholly free chunk
+  (C3). Giving it back takes every order's stack with one exchange (0040 item 5's
+  take-all), pushes back the runs of other chunks, and releases the chunk; a pop racing
+  with it finds its stack empty and takes fresh pages (a transient overdraw, never a
+  corruption). Provider calls (take and give back) are serialized by a spin lock held
+  only for the call, never in an interrupt handler or across a `co_await`; with
+  `VTR_ALLOC_MAX_CPUS` 1 it is `local` and compiles to nothing.
+- **5. The page source is a link-time hook**: `pages.hpp` declares the two functions the
+  system page heap takes chunks from and gives them back to; the platform defines them
+  over its provider (as it defines `vtr_cpu_index()`), `allocators-hosted` defines them
+  over `mmap` (2 MiB-aligned by over-mapping and trimming), and `cmake/` links
+  `allocators-hosted` into every hosted executable. `install_system_pages(region)` and
+  `heap_bytes` are removed.
+- **6. Hosts without an MMU keep one region, which is all free RAM**: Cortex-M and RV32
+  builds set `VTR_ALLOC_PAGE_CHUNK_BYTES` to 0, which selects today's single-region
+  layout and none of items 3 and 4's code. The region is every byte from the end of
+  `.bss` to the bottom of the main stack, from the linker script's symbols, not a static
+  array. The macro is part of the allocators' configuration symbol
+  (`VTR_ALLOC_DEFINE_CONFIG`), so translation units built with different values do not
+  link.
+- **7. Buffer pools grow by slabs** (D2): `buffer_pool` keeps its interface
+  (`try_acquire`, leases, `pool_stats`) and gains growth through two function pointers;
+  `paged_buffer_pool<A = alloc::pages>` supplies them. A slab is a run of pages from `A`:
+  for a buffer of up to an eighth of 64 KiB, a 64 KiB run holding a header (the pool,
+  the free count, one state byte per buffer) and the buffers; for a larger buffer, one
+  run of exactly the buffer's pages rounded to a power of two, its state byte kept in
+  the page heap's chunk header (a byte a page, beside the side table), so a 128 KiB
+  receive buffer costs 128 KiB. A double release and a foreign pointer still panic. An
+  empty pool takes a slab; `A` refusing is an empty lease and `acquire_failures`
+  counted, as an exhausted pool is today. A slab with no buffer leased goes back to `A`
+  when the pool holds another free slab's worth of buffers (C3). The span constructor
+  stays for memory a caller owns (a test's array, a device window); `fixed_buffer_pool`
+  stays for tests only, and no composition under `platforms/` or `examples/` names it
+  (a lint).
+- **8. TCP buffers are leases** (E2): the stack takes a receive pool and a send pool
+  (`buffer_pool&`, of the configured `tcp_rx_buffer` and `tcp_tx_buffer` sizes) instead of
+  `tcp_memory`; `alloc_conn` leases both and the slot's release returns them;
+  `tcp_memory_needed` is removed. No buffer for a new connection is exhaustion: the SYN is
+  dropped and counted in `tcp_syn_dropped` (the peer retransmits; back-pressure), or
+  answered with a SYN cookie where those are on, and an active open ends with the stack's
+  existing no-slot outcome (`no_buffer_space`), as when every slot is taken. The
+  connection limit (`stack_limits::connections`) stays the bound, as the rule before this
+  one says.
+- **9. Object pools and frame pools**: `object_pool<T, N>` becomes a pool of `T` with no
+  `N`, slabs from `A` as in item 7. Compositions stop using `fixed_frame_pool` and
+  `frame_pool_set` (the web app's mDNS frames take `bucket_pool<alloc::pages>` or the
+  default pool); the two types stay in `coro` over a caller's span only if a test or a
+  library still needs them, otherwise they go.
+- **10. Arena sources need no change of their own**: `block_arenas<A>` and `arena<Source>`
+  take a block from their allocator on each acquire and give it back on release; with
+  items 3 and 4 that reaches the provider. `default_pool` and `cpu_arena` keep their
+  per-CPU chunks for the program's life (0040: a CPU's free lists hold blocks from
+  every chunk, so a chunk cannot be known empty without a count per chunk); that is the
+  one pool here that does not give pages back, recorded as a hazard.
+- **11. The simulator injects refusals at the pool**: `sim::faulty_allocator<A>` (an
+  allocator of the family that refuses with a probability or after a count, as
+  `faulty_provider` does for providers) is the `A` of the twin's pools; the twin runs
+  with it refusing and shows back-pressure (dropped SYNs, fewer receive buffers posted,
+  retries), not a failure. `faulty_provider` stays for the provider contract.
+- **12. What stays static, and why**: the page tables (`table_pool`, built before any
+  provider exists and needed to map what the provider gives), the main stack and its
+  guard, the IST stacks, the IDT, the GDT and TSS (the CPU needs them before memory
+  exists, and each has one fixed size), the exception slots (`cxxabi` states: four per
+  core, needed when allocation itself fails), the stack's tables (`sized_stack<Limits>`:
+  they are the protocol limit, 105,664 bytes in hello_web), driver objects of one fixed
+  size (the virtio NIC's queues, sized by the device's ring), and small fixed buffers
+  that are part of an object (an mDNS name table, a TLS record header). None is a pool.
+- **13. Migration order**, each step a commit that builds and passes on its own:
+  (a) the chunk provider (item 2) and its contract tests; (b) the system page heap's
+  growth and give-back (items 3 to 5) on the UEFI, kernel-board and hosted builds,
+  `heap_bytes` and `install_system_pages` removed; (c) the no-MMU free-RAM region
+  (item 6), the `page_region` arrays removed; (d) `paged_buffer_pool` and its tests
+  (item 7); (e) the TCP pools (item 8), `tcp_memory` removed from every composition;
+  (f) the web hosts' and examples' pools (below); (g) frame and object pools (item 9);
+  (h) the twin's refusing allocator (item 11) and the lint of item 7.
+  The static arrays that go, with their files:
+  - `platforms/web-host/uefi/include/vtr/web_host/uefi.hpp`: `tcp_memory`;
+  - `platforms/web-host/uefi/src/host.cpp`: `conn_buffers`, `resp_buffers`, `dhcp_pool`,
+    `tx_pool`, `reasm_pool`, `rx_pool`, `resolver_pool`, `client_pool`, `heap_bytes`;
+  - `platforms/web-host/uefi/include/vtr/web_host/host_test_services.hpp`: `tso_pool`;
+  - `platforms/web-host/uefi/include/vtr/web_host/host_ntp.hpp`: `resolver_pool_`;
+  - `platforms/web-host/linux/include/vtr/web/app.hpp`: `resolver_pool`, `client_pool`,
+    `conn_pool`, `resp_pool`;
+  - `platforms/web-host/linux/include/vtr/web_host/host_mdns.hpp`: `pool_`,
+    `events_pool_`; `platforms/web-host/linux/include/vtr/web_host/host_ntp.hpp`:
+    `resolver_pool_`; `platforms/web-host/linux/src/main.cpp`: `signal_pool`;
+  - `platforms/web-host/common/include/vtr/web_host/ntp_service.hpp`,
+    `native_ipv6.hpp`, `native_mdns.hpp`: each `pool_`;
+  - `examples/web-app/kernel.cpp`: `conn_pool`, `resp_pool`, `mdns_pool`, `dhcp_pool`,
+    `tx_pool`, `reasm_pool`, `rx_pool`, `tcp_memory`, `heap_bytes`;
+    `examples/web-app/linux_tap.cpp` and `examples/web-app/rpi.cpp`: their pools and
+    `tcp_memory`; `examples/web-app/app.hpp`: the mDNS `frame_pool_set`;
+  - `examples/multiqueue-http/uefi.cpp`: `tcp_memory`; `examples/reverse-proxy/proxy.cpp`
+    and `examples/hosted-http-client/client.cpp`: their pools;
+  - `platforms/mps2-an505/src/runtime.cpp`, `platforms/riscv32-virt/src/runtime.cpp`:
+    `page_region`; the platforms' and demos' `heap_bytes` definitions
+    (`platforms/uefi-common/demo/smp_demo.cpp`,
+    `platforms/x86_64-uefi/demo/memory_demo.cpp`, whose check of `heap_bytes` becomes a
+    check of growth).
+  Simulations and tests (`examples/*/sim*.cpp`, `tests/`) may keep span-backed pools.
+- **14. Pay-for-use**: a program that names no `paged_buffer_pool` or growing object
+  pool links none of item 7's or 9's code (templates, instantiated on use). A no-MMU
+  build (item 6) links none of items 3 and 4: +0 bytes of .text, measured by the
+  Cortex-M and RV32 footprint gates at step (c). On the UEFI, kernel-board and hosted
+  builds the system page heap's growth is not an option but the platform's (the owner's
+  direction), so every image there pays it, hello_minimal included: hello_minimal is a
+  web app on the UEFI host and selects the host's pools, so it is not a program that
+  "does not opt in". Estimate for hello_web and hello_minimal on kvm-x86_64, each:
+  .text +1.5 to +3 KB (growth and chunk install about 500 bytes, give-back about 400,
+  slab growth and give-back about 600, the TCP leases about 200, against the measured
+  `page_heap<concurrent>::allocate_order` 462 bytes, `allocate_untracked` 466 and
+  `stack::alloc_conn` 1,062, which the new paths resemble in shape); .bss -9,263,104
+  bytes for hello_web and -6,903,808 for hello_minimal (its `tcp_memory` and six host
+  pools), and the 4 MiB boot carve gone.
+  An idle hello_web then holds the receive buffers posted to the device (256 of 2 KiB),
+  the chunks its frames and arenas have touched, and the 105,664-byte stack tables. The
+  estimate is checked with `footprint.py diff --symbols` at step (b) and step (e), on
+  kvm-x86_64 and qemu-aarch64, and the README's .bss line is remeasured.
+
+## Consequences
+
+- An image's memory follows its load: idle, it holds the chunks its live objects touch;
+  a burst takes chunks and gives them back one spare at a time. The `heap_bytes`
+  tuning knob and its boot-time panic disappear; an image runs out only when the
+  provider (all of RAM) does, and then as back-pressure.
+- A pool's growth is a page-heap call and, rarely, a provider call under a spin lock:
+  latency on the first acquire after an idle period that gave pages back. The one-spare
+  rule bounds how often.
+- Runs are still never split or merged inside a chunk (0040), but a chunk that empties
+  goes back whole, which ends the "grows the heap" hazard for workloads that come and
+  go. A multi-chunk run returns as single chunks: a later multi-chunk request takes a
+  fresh bump, so many large runs freed and requested again can exhaust a region whose
+  free chunks are scattered. Nothing in the tree asks for more than one chunk.
+- The chunk's first page costs 1/512 of memory in use (4 KiB a 2 MiB chunk).
+- `default_pool` still holds its peak; a per-chunk live count to give its chunks back
+  is a separate change, revisited if a soak shows frame memory high after a burst.
+- The provider's interface does not change (0014); its implementations gain a real
+  free.
+- Revisit reserve-and-commit (A1) if a host needs memory that is not identity mapped
+  (an IOMMU, guard pages around pools, a hosted reserve for address-stable growth).
+
+### Open questions for the owner
+
+- F3: the sanitizer presets keep `::operator new` per run (ASan and LSan see each run)
+  while the other Linux presets use the chunked heap over `mmap`; or one source
+  everywhere.
+- The stack's tables (`sized_stack<Limits>`, item 12) stay sized at compile time as the
+  connection limit itself, while the per-connection buffers move to pools.
+- `default_pool` (item 10) keeping its per-CPU chunks: accepted as the one exception,
+  or a per-chunk count added in this item.
+- The UEFI and kernel-board builds pay item 3's growth code in every image (item 14),
+  hello_minimal included: acceptable as the platform's property, or growth an opt-in
+  per image.
+
+## Evidence
+
+- `nm -S -C` and `size -A` on main's `build/kvm-x86_64/vtr/hello-web/hello_web.elf`,
+  `build/kvm-x86_64/vtr/hello-minimal/hello_minimal.elf` and
+  `build/qemu-aarch64/vtr/hello-web/hello_web.elf` (2026-12-16, at the build of
+  2026-12-16 08:40): the sizes in Context and item 14.
+- The identity map and identity DMA: `hal/x86_64/README.md` ("RAM is mapped up to
+  `max_mapped_ram`", "DMA is identity mapped"), `platforms/aarch64-kernel/README.md`
+  (`pci_dma()`, the identity domain).
+- `span_provider::deallocate` takes back only the most recent allocation
+  (`provider.hpp`), so growth needs item 2.
+- The stack's per-slot slicing of `tcp_memory`: `stack::alloc_conn` in
+  `libraries/net/netstack/src/stack_tcp.cpp`.
