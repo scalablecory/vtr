@@ -26,8 +26,9 @@ during the traffic) rendered by headless Chromium (Playwright's, in ~/.cache/ms-
 or else `firefox --headless` at --page-width pixels, cropped to its content.
 
 The GIF is written by gif.py, exact (the screen's colors are its color table), each frame
-the rectangle that changed, played PLAYBACK_SPEED times as fast as the run took, a wait
-with nothing changing played at most IDLE_CAP_CS long,
+the rectangle that changed, played faster than the run took (BOOT_SPEED until the traffic
+starts, PLAYBACK_SPEED after), a wait with nothing changing played at most IDLE_CAP_CS of
+the run's time,
 the last frame held LAST_FRAME_CS, looping; over MAX_GIF_BYTES it refuses (take frames
 less often). Every PNG is written indexed when it has at most 256 colors, then optimized
 losslessly by the first of oxipng, zopflipng and optipng found (tools/README.md says how
@@ -66,10 +67,15 @@ HOST = 'vtr.local'
 # Seconds between the traffic's steps: each line scrolls in on a frame of its own.
 STEP_PAUSE_S = 0.4
 ATTEMPTS = 4  # boots, each with a 1 in 8 chance that NTP slews instead of stepping
-# The animation plays this many times faster than the run took (the owner, 2026-12-15).
+# The animation plays this many times faster than the run took (the owner, 2026-12-15):
+# the boot (the lease, mDNS, NTP: long waits with little on screen) until the traffic
+# starts at BOOT_SPEED, the traffic at PLAYBACK_SPEED.
+BOOT_SPEED = 4
 PLAYBACK_SPEED = 2
-LAST_FRAME_CS = 250  # the pause on the last frame before the animation loops
-IDLE_CAP_CS = 50  # the longest a frame with nothing changing after it is shown
+LAST_FRAME_CS = 300  # the pause on the last frame before the animation loops, uncapped
+# The longest a wait with nothing changing plays, in the run's time: divided by the
+# frame's speed, as its delay is.
+IDLE_CAP_CS = 100
 MAX_GIF_BYTES = 1_000_000
 
 # The traffic, in order: ('h1', request) is one HTTP/1.1 request on a kept-alive
@@ -320,13 +326,30 @@ class Recorder(threading.Thread):
             raise RuntimeError('a screendump failed: %s' % self.failure)
 
 
-def frame_delays(times, end, last_cs, speed=PLAYBACK_SPEED):
+def frame_speeds(times, traffic):
+    """Each frame's playback speed, and the final picture's: BOOT_SPEED for the frames
+    taken before TRAFFIC (when the traffic started), PLAYBACK_SPEED from it on."""
+    return [BOOT_SPEED if t < traffic else PLAYBACK_SPEED for t in times] + [PLAYBACK_SPEED]
+
+
+def frame_delays(times, end, last_cs, speeds):
     """Each frame's display time in centiseconds: until the next frame (the last real one
-    until END) divided by SPEED, and LAST_CS for the final picture, the pause before the
-    loop."""
+    until END) divided by its speed in SPEEDS, and LAST_CS for the final picture, the
+    pause before the loop."""
     stamps = list(times) + [end]
     return [max(1, round((b - a) * 100 / speed))
-            for a, b in zip(stamps, stamps[1:])] + [last_cs]
+            for a, b, speed in zip(stamps, stamps[1:], speeds)] + [last_cs]
+
+
+def animation_frames(pictures, delays, speeds, last_cs):
+    """gif.frames_of's frames, each wait with nothing changing capped at IDLE_CAP_CS of
+    the run's time at its frame's speed, and the final frame held LAST_CS whether or not
+    it merged with the one before (an unchanged screen at the end would otherwise take
+    the idle cap)."""
+    caps = [max(1, IDLE_CAP_CS // speed) for speed in speeds]
+    colors, frames = gif.frames_of(pictures, delays, caps)
+    frames[-1] = (frames[-1][0], last_cs)
+    return colors, frames
 
 
 def boot(lab, args, plain, tmp):
@@ -356,6 +379,7 @@ def boot(lab, args, plain, tmp):
         if seen is None:
             raise RuntimeError('no certificate printed on the console')
         secure = Http2(addr, seen[0], lab.self_signed_check.fingerprint_of)
+        traffic = time.monotonic()
         kept = drive(TRAFFIC, Http1(addr).request, secure.requests)
         ppm = os.path.join(tmp, 'screen.ppm')
         for _ in range(10):
@@ -369,7 +393,8 @@ def boot(lab, args, plain, tmp):
                 break
         else:
             raise RuntimeError('the console never went quiet for a screendump')
-        return {'kept': kept, 'frames': recorder.frames, 'end': ended, 'last': ppm}
+        return {'kept': kept, 'frames': recorder.frames, 'end': ended, 'last': ppm,
+                'traffic': traffic}
     except (RuntimeError, OSError) as e:
         log = os.path.join(tmp, 'console.log')
         with open(log, 'w') as f:
@@ -385,8 +410,10 @@ def write_animation(run, path, log=print):
     """The GIF of a boot's frames and its last picture: its size in bytes. Refuses one
     over MAX_GIF_BYTES (a longer --interval takes fewer frames)."""
     pictures = [png.read_ppm(p) for _, p in run['frames']] + [png.read_ppm(run['last'])]
-    delays = frame_delays([t for t, _ in run['frames']], run['end'], LAST_FRAME_CS)
-    colors, frames = gif.frames_of(pictures, delays, IDLE_CAP_CS)
+    times = [t for t, _ in run['frames']]
+    speeds = frame_speeds(times, run['traffic'])
+    delays = frame_delays(times, run['end'], LAST_FRAME_CS, speeds)
+    colors, frames = animation_frames(pictures, delays, speeds, LAST_FRAME_CS)
     data = gif.encode(pictures[0][0], pictures[0][1], colors, frames)
     if len(data) > MAX_GIF_BYTES:
         raise RuntimeError('the animation is %d bytes, over %d: take frames less often' %

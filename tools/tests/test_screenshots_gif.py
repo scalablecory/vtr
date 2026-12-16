@@ -173,8 +173,13 @@ class FramesTest(unittest.TestCase):
 
     def test_an_unchanged_picture_lengthens_the_frame_before_up_to_the_cap(self):
         a, b = solid(3, 2, WHITE), drawn(solid(3, 2, WHITE), 0, 0, RED)
-        _, frames = gif.frames_of([a, a, a, b, b], [40, 40, 40, 10, 10], 100)
+        _, frames = gif.frames_of([a, a, a, b, b], [40, 40, 40, 10, 10], [100] * 5)
         self.assertEqual([delay for _, delay in frames], [100, 20])
+
+    def test_each_picture_merged_is_capped_by_its_own_cap(self):
+        a, b = solid(3, 2, WHITE), drawn(solid(3, 2, WHITE), 0, 0, RED)
+        _, frames = gif.frames_of([a, a, a, b, b], [40, 40, 40, 10, 10], [100, 60, 60, 5, 15])
+        self.assertEqual([delay for _, delay in frames], [60, 15])
 
     def test_the_changed_box(self):
         before = bytes(20)
@@ -187,7 +192,7 @@ class FramesTest(unittest.TestCase):
 
 class EncodeTest(unittest.TestCase):
     def animation(self, pictures, delays, cap=1000):
-        colors, frames = gif.frames_of(pictures, delays, cap)
+        colors, frames = gif.frames_of(pictures, delays, [cap] * len(pictures))
         return gif.encode(pictures[0][0], pictures[0][1], colors, frames)
 
     def test_each_frame_is_exact_and_only_its_change_is_stored(self):
