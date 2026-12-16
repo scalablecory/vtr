@@ -143,12 +143,11 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 ## Plan and records
 
-- Tick what landed in its phase file in the same commit as the work. Each gap left, and
-  each finding you leave open, is an unticked sub-item under it (under the brief's
-  anchor line when it gives one), never `partial:` or `untested` text under a tick. In an
-  item with several parts, tick each part and list its gaps as it lands. Run
-  `tools/plan.py write` in each commit that ticks or adds items; after ticking review ids,
-  or an item that cites one, run `tools/indexes.py write reviews` before the first gate.
+- Tick what landed, and record each gap as an unticked sub-item, as
+  `.claude/rules/plan.md` says ("When work lands"). Findings you leave open are unticked
+  sub-items too, under the brief's anchor line when it gives one. In an item with several
+  parts, tick each part and list its gaps as it lands. After ticking review ids, or an
+  item that cites one, run `tools/indexes.py write reviews` before the first gate.
 - Don't edit `PLAN.md`, `plan/history.md` or `plan/milestones.md` (the lead does), unless
   the item names one as its work; say so in your report.
 - Update the READMEs and CHANGELOGs of the components you change, and the indexes
