@@ -137,15 +137,19 @@ private:
                                  uring::udp_options{.reuse_address = true});
   }
 
-  // Reads the interface again after each rtnetlink message (its content is not read: any
-  // message may change what read_interface sees). A failed read (ENOBUFS: messages were
-  // dropped) reads the interface too, then waits a second before the next read.
+  // Reads the interface again after each rtnetlink message: any message may change what
+  // read_interface sees. A link message saying the interface is not running counts as the
+  // link going down even when it runs again by the time it is read, so a carrier lost and
+  // found between two reads still makes the responder probe again. A failed read (ENOBUFS:
+  // messages were dropped) reads the interface too, then waits a second before the next.
   vtr::task<void> watch(exec::executor& ex, io::cancel_token stop) {
     while (!stop.requested()) {
       auto read = co_await io::slot_awaiter<uring::read_ops>{*ring_, events_pool_.try_acquire(),
                                                              events_, stop};
       if (!read.status && read.status.error() == io::error::canceled)
         co_return;
+      if (read.status && detail::link_went_down(read.buffer.bytes(), now_.index))
+        now_.running = false;
       refresh(true);
       if (!read.status)
         co_await io::pause_until(ex, ex.now() + time::seconds(1), stop);
@@ -188,10 +192,10 @@ private:
       responder_->address_changed();
   }
 
-  // The responder's view of the cached interface: no address while it is not running.
+  // The responder's view of the cached interface. Its addresses stay while it is not
+  // running (the OS keeps them), so the probe on its return comes from link_changed.
   static io::ipv4_address address_of(void* self) noexcept {
-    const detail::interface_state& now = static_cast<const mdns_part*>(self)->now_;
-    return now.running ? now.address : io::ipv4_address{};
+    return static_cast<const mdns_part*>(self)->now_.address;
   }
   static bool on_link(void* self, io::ipv4_address source) noexcept {
     const detail::interface_state& now = static_cast<const mdns_part*>(self)->now_;
@@ -201,7 +205,7 @@ private:
   static std::size_t addresses6_of(void* self, std::span<io::ipv6_address> out) noexcept {
     const detail::interface_state& now = static_cast<const mdns_part*>(self)->now_;
     std::size_t count = 0;
-    for (; now.running && count < now.count6 && count < out.size(); ++count)
+    for (; count < now.count6 && count < out.size(); ++count)
       out[count] = now.addresses6[count];
     return count;
   }
@@ -234,12 +238,14 @@ private:
                                            std::byte{'/'}};
 
   const mdns* option_;
-  uring::ring* ring_ = nullptr;           // open's
-  fixed_buffer_pool<2048, 16> pool_;      // queries in, answers out
-  fixed_buffer_pool<512, 1> events_pool_; // the rtnetlink read's
-  std::optional<socket_type> socket_;     // port 5353, from open
-  int events_ = -1;                       // the rtnetlink socket, from open
-  detail::interface_state now_{};         // refresh's last read
+  uring::ring* ring_ = nullptr;      // open's
+  fixed_buffer_pool<2048, 16> pool_; // queries in, answers out
+  // The rtnetlink read's: a page holds a link message whole (one per datagram; a longer
+  // datagram is cut, and only its first messages are seen).
+  fixed_buffer_pool<4096, 1> events_pool_;
+  std::optional<socket_type> socket_; // port 5353, from open
+  int events_ = -1;                   // the rtnetlink socket, from open
+  detail::interface_state now_{};     // refresh's last read
   std::array<vtr::mdns::service, max_services> services_{};
   [[no_unique_address]] Reports reports_{}; // set by report_to; the observer points here
   std::optional<responder_type> responder_; // from open, after what it refers to

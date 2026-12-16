@@ -2,21 +2,25 @@
 """hello-web's Linux process answering for vtr.local (ctest hello_web_mdns_linux): web::mdns
 on the Linux host (decision 0108 item 30), in an unprivileged network namespace with its own
 mounts. The namespace has a dummy eth0 with ADDR/24 and ADDR6/64 and a default route by it,
-so the host finds eth0 from the route (no --interface); avahi-daemon runs there first and
-holds port 5353 too (the host shares it by SO_REUSEADDR). In order:
+so the host finds eth0 from the route (no --interface), and TENTATIVE6, an address whose
+DAD (on for eth0, DAD_TRANSMITS probes a second apart) has not finished while the test runs;
+avahi-daemon runs there first and holds port 5353 too (the host shares it by SO_REUSEADDR).
+In order:
 
 1. the process prints its ready lines by the name, http://vtr.local:8080/ and
    https://vtr.local:8443/ (hello.cpp passes web::https), once the name is served;
-2. vtr.local's A record is ADDR and its AAAA records hold ADDR6 (tools/netns's querier,
-   asking over IPv4 and over IPv6 on eth0);
-3. avahi-resolve agrees on ADDR (skipped, with a line saying so, when avahi-daemon is not
+2. vtr.local's A record is ADDR and its AAAA records hold ADDR6 and not TENTATIVE6 (tools/
+   netns's querier, asking over IPv4 and over IPv6 on eth0);
+3. dig asking the responder by unicast from ADDR6 (a source on its subnet: RFC 6762 5.5,
+   11) gets ADDR6;
+4. avahi-resolve agrees on ADDR (skipped, with a line saying so, when avahi-daemon is not
    installed);
-4. GET / at the resolved address is the greeting;
-5. eth0's IPv4 address moves to MOVED: an unsolicited response for vtr.local with the A
+5. GET / at the resolved address is the greeting;
+6. eth0's IPv4 address moves to MOVED: an unsolicited response for vtr.local with the A
    record MOVED reaches a socket joined to 224.0.0.251 within ANNOUNCED_WITHIN seconds (the
    host reads the change from rtnetlink, the responder probes and announces), and the
    querier then answers MOVED;
-6. SIGTERM: the process exits 0, and nothing on stderr says a socket could not be opened or
+7. SIGTERM: the process exits 0, and nothing on stderr says a socket could not be opened or
    a group joined.
 
 usage: hello_mdns_linux_test.py BINARY
@@ -25,12 +29,9 @@ import http.client
 import os
 import shutil
 import signal
-import socket
-import struct
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -40,6 +41,8 @@ import netns  # noqa: E402
 
 ADDR = '192.168.100.1'
 ADDR6 = 'fd00::1'
+TENTATIVE6 = 'fd00::99'
+DAD_TRANSMITS = 60
 MOVED = '192.168.100.2'
 GATEWAY = '192.168.100.254'
 # The probes (three, 250 ms apart, after up to 250 ms) and the first announcement take about
@@ -50,81 +53,19 @@ ANNOUNCED_WITHIN = 5.0
 READY = ['serving on http://vtr.local:8080/', 'serving on https://vtr.local:8443/']
 
 
-def a_records(data, name):
-    """The A records' addresses for `name` in DNS response `data`, or [] when it is not a
-    response or cannot be read."""
-    try:
-        _, flags, qd, an, ns, ar = struct.unpack('!HHHHHH', data[:12])
-        if not flags & 0x8000:
-            return []
-        pos = 12
-
-        def read_name(p):
-            labels, jumped, end = [], False, None
-            for _ in range(64):
-                n = data[p]
-                if n & 0xc0 == 0xc0:
-                    if not jumped:
-                        end = p + 2
-                    p, jumped = ((n & 0x3f) << 8) | data[p + 1], True
-                    continue
-                if n == 0:
-                    return '.'.join(labels).lower(), (end if jumped else p + 1)
-                labels.append(data[p + 1:p + 1 + n].decode('ascii', 'replace'))
-                p += 1 + n
-            raise ValueError('name loop')
-        for _ in range(qd):
-            pos = read_name(pos)[1] + 4
-        found = []
-        for _ in range(an + ns + ar):
-            owner, pos = read_name(pos)
-            typ, _cls, _ttl, rdlen = struct.unpack('!HHIH', data[pos:pos + 10])
-            pos += 10
-            if typ == 1 and rdlen == 4 and owner == name:
-                found.append(socket.inet_ntoa(data[pos:pos + 4]))
-            pos += rdlen
-        return found
-    except (ValueError, IndexError, struct.error):
-        return []
-
-
-class Listener:
-    """A socket on port 5353 joined to 224.0.0.251 on eth0 (shared by SO_REUSEADDR), noting
-    when a response first carries vtr.local's A record with a given address."""
-
-    def __init__(self):
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.sock.bind(('', 5353))
-        mreqn = struct.pack('4s4si', socket.inet_aton('224.0.0.251'), b'\0' * 4,
-                            socket.if_nametoindex('eth0'))  # struct ip_mreqn
-        self.sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreqn)
-        self.sock.settimeout(0.2)
-        self.wanted, self.seen_at, self.done = None, None, False
-        self.thread = threading.Thread(target=self.run, daemon=True)
-        self.thread.start()
-
-    def run(self):
-        while not self.done:
-            try:
-                data, _ = self.sock.recvfrom(9000)
-            except socket.timeout:
-                continue
-            except OSError:
-                return
-            if self.wanted and self.seen_at is None and self.wanted in a_records(
-                    data, 'vtr.local'):
-                self.seen_at = time.monotonic()
-
-    def stop(self):
-        self.done = True
-        self.thread.join()
-        self.sock.close()
-
-
-def own_resolv_conf(tmp):
-    """An empty /etc/resolv.conf in the namespace's mounts: no name server, so NTP stays
-    quiet and nothing leaves for the outside."""
+def setup():
+    """eth0 with its addresses and routes, and an empty /etc/resolv.conf in the namespace's
+    mounts: no name server, so NTP stays quiet and nothing leaves for the outside."""
+    netns.setup_dummy('eth0', ADDR + '/24')
+    netns.sh('ip', '-6', 'addr', 'add', ADDR6 + '/64', 'dev', 'eth0', 'nodad')
+    netns.sh('ip', 'route', 'add', 'default', 'via', GATEWAY, 'dev', 'eth0')
+    # A dummy device does no DAD while it is NOARP, nor with its accept_dad of -1: turn ARP
+    # and DAD on to keep TENTATIVE6 tentative.
+    netns.sh('ip', 'link', 'set', 'eth0', 'arp', 'on')
+    netns.sh('sysctl', '-q', '-w', 'net.ipv6.conf.eth0.accept_dad=1')
+    netns.sh('sysctl', '-q', '-w', 'net.ipv6.conf.eth0.dad_transmits=%d' % DAD_TRANSMITS)
+    netns.sh('ip', '-6', 'addr', 'add', TENTATIVE6 + '/64', 'dev', 'eth0')
+    tmp = tempfile.mkdtemp(prefix='vtr-hello-mdns-')
     conf = os.path.join(tmp, 'resolv.conf')
     with open(conf, 'w'):
         pass
@@ -155,15 +96,28 @@ def get(host):
         conn.close()
 
 
+def dig(server, qtype):
+    """vtr.local's records of `qtype` asked of `server` by unicast on port 5353."""
+    r = subprocess.run(['dig', '+short', '+time=2', '+tries=1', '-p', '5353', '@' + server,
+                        'vtr.local', qtype], capture_output=True, text=True, timeout=10)
+    return r.stdout.split()
+
+
 def check_names(avahi):
-    """Steps 2 to 4: why vtr.local does not resolve as wanted, or None."""
+    """Steps 2 to 5: why vtr.local does not resolve as wanted, or None."""
     found = netns.mdns_query('vtr', timeout=2.0)
     if found != ADDR:
         return 'vtr.local A: %r, wanted %s' % (found, ADDR)
     found6 = netns.mdns_query('vtr', timeout=2.0, qtype=28, iface='eth0', every=True) or []
-    if ADDR6 not in found6:
-        return 'vtr.local AAAA: %r, wanted %s among them' % (found6, ADDR6)
+    if ADDR6 not in found6 or TENTATIVE6 in found6:
+        return 'vtr.local AAAA: %r, wanted %s and not %s' % (found6, ADDR6, TENTATIVE6)
     print('hello_mdns_linux: vtr.local A %s, AAAA %s' % (found, ', '.join(found6)))
+    # Over IPv6 only: an IPv4 datagram to ADDR:5353 goes to avahi's IPv4 socket, which the
+    # kernel prefers to the host's dual-stack one (services_linux_test.py asks over IPv4).
+    unicast6 = dig(ADDR6, 'AAAA')
+    if ADDR6 not in unicast6:
+        return 'dig by unicast: AAAA %r, wanted %s among them' % (unicast6, ADDR6)
+    print('hello_mdns_linux: a unicast query from an on-link IPv6 source answered')
     if avahi is None:
         print('hello_mdns_linux: avahi-daemon is not installed: its check is skipped')
     else:
@@ -179,33 +133,26 @@ def check_names(avahi):
 
 
 def check_move(listener):
-    """Step 5: why the moved address is not announced promptly, or None."""
-    listener.wanted = MOVED
+    """Step 6: why the moved address is not announced promptly, or None."""
     moved_at = time.monotonic()
     netns.sh('ip', 'addr', 'del', ADDR + '/24', 'dev', 'eth0')
     netns.sh('ip', 'addr', 'add', MOVED + '/24', 'dev', 'eth0')
     netns.sh('ip', 'route', 'add', 'default', 'via', GATEWAY, 'dev', 'eth0')
     netns.sh('ip', 'route', 'add', '224.0.0.0/4', 'dev', 'eth0')
-    while listener.seen_at is None and time.monotonic() - moved_at < ANNOUNCED_WITHIN:
-        time.sleep(0.05)
-    if listener.seen_at is None:
+    seen_at = listener.wait_for(MOVED, moved_at, ANNOUNCED_WITHIN)
+    if seen_at is None:
         return 'no announcement of %s within %.1f s of the move' % (MOVED, ANNOUNCED_WITHIN)
     found = netns.mdns_query('vtr', timeout=2.0)
     if found != MOVED:
         return 'vtr.local A after the move: %r, wanted %s' % (found, MOVED)
-    print('hello_mdns_linux: %s announced %.2f s after the move' %
-          (MOVED, listener.seen_at - moved_at))
+    print('hello_mdns_linux: %s announced %.2f s after the move' % (MOVED, seen_at - moved_at))
     return None
 
 
 def main():
     binary = sys.argv[1]
     netns.reexec_in_netns(mount=True)
-    netns.setup_dummy('eth0', ADDR + '/24')
-    netns.sh('ip', '-6', 'addr', 'add', ADDR6 + '/64', 'dev', 'eth0', 'nodad')
-    netns.sh('ip', 'route', 'add', 'default', 'via', GATEWAY, 'dev', 'eth0')
-    tmp = tempfile.mkdtemp(prefix='vtr-hello-mdns-')
-    own_resolv_conf(tmp)
+    setup()
     avahi = netns.Avahi('eth0') if shutil.which('avahi-daemon') else None
     proc = subprocess.Popen([binary, '--port', '8080', '--https-port', '8443'],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -213,7 +160,7 @@ def main():
     problem = None
     try:
         read_ready(proc)
-        listener = Listener()
+        listener = netns.MdnsListener('eth0', 'vtr')
         problem = check_names(avahi) or check_move(listener)
         if not problem:
             proc.send_signal(signal.SIGTERM)

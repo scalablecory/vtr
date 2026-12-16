@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Linux host's parts for web::test_services and web::mdns (ctest
 hello_web_services_linux), on tests/services_app.cpp in an unprivileged network namespace
-with loopback alone (no default route). In order:
+with a dummy eth0 (ADDR/24) and no default route. In order:
 
 1. the process serves: its serving line, and on stderr the mDNS part's notice that there is
    no default route, so vtr.local waits for an interface (a notice, not a refusal);
@@ -10,7 +10,11 @@ with loopback alone (no default route). In order:
    character on from the one before, CRLF), CHARGEN_LINES of them checked;
 4. SIGTERM: the process exits 0;
 5. with --interface nosuch0, the notice names that interface instead, and it serves;
-6. without CAP_NET_BIND_SERVICE (setpriv drops it from the bounding set), the process
+6. with --interface eth0, vtr.local is announced with ADDR, and dig asking the responder by
+   unicast from ADDR (on its subnet: RFC 6762 5.5, 11) gets ADDR; eth0 goes down and up again
+   (its address kept), and the name is probed and announced again within ANNOUNCED_WITHIN
+   seconds of the link's return (RFC 6762 13);
+7. without CAP_NET_BIND_SERVICE (setpriv drops it from the bounding set), the process
    refuses to start: exit status 1, the refusal line for port 9 on stderr, no serving line.
 
 usage: services_linux_test.py BINARY
@@ -21,12 +25,16 @@ import signal
 import socket
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 import netns  # noqa: E402
 
+ADDR = '192.168.100.1'
+# The probes and the first announcement take about a second (RFC 6762 8.1, 8.3).
+ANNOUNCED_WITHIN = 5.0
 DISCARDED = 1 << 20
 CHARGEN_LINES = 200
 SERVING = 'serving on http://127.0.0.1:8080/'
@@ -58,16 +66,18 @@ def start(args):
     return proc
 
 
-def stop(proc, notice):
-    """SIGTERM: raises unless the process exits 0 and its stderr holds `notice`."""
+def stop(proc, notice=None):
+    """SIGTERM: raises unless the process exits 0 and its stderr holds `notice` (None: any
+    stderr)."""
     proc.send_signal(signal.SIGTERM)
     code = proc.wait(timeout=10)
     err = proc.stderr.read()
     if code != 0:
         raise RuntimeError('exit status %d after SIGTERM, wanted 0; stderr %r' % (code, err))
-    if notice not in err.splitlines():
-        raise RuntimeError('stderr %r has no line %r' % (err, notice))
-    print('services_linux: notice %r, exit 0' % notice)
+    if notice is not None:
+        if notice not in err.splitlines():
+            raise RuntimeError('stderr %r has no line %r' % (err, notice))
+        print('services_linux: notice %r, exit 0' % notice)
 
 
 def check_discard():
@@ -94,6 +104,36 @@ def check_chargen():
     print('services_linux: chargen sent RFC 864\'s first %d lines' % CHARGEN_LINES)
 
 
+def check_relink(binary):
+    """Step 6: raises unless the name is announced again after eth0 goes down and up."""
+    listener = netns.MdnsListener('eth0', 'vtr')
+    started_at = time.monotonic()
+    proc = start([binary, '--port', '8080', '--interface', 'eth0'])
+    try:
+        if listener.wait_for(ADDR, started_at, 15) is None:
+            raise RuntimeError('vtr.local was not announced with %s' % ADDR)
+        r = subprocess.run(['dig', '+short', '+time=2', '+tries=1', '-p', '5353', '@' + ADDR,
+                            'vtr.local', 'A'], capture_output=True, text=True, timeout=10)
+        if r.stdout.split() != [ADDR]:
+            raise RuntimeError('dig by unicast from %s: %r, wanted %s' % (ADDR, r.stdout, ADDR))
+        print('services_linux: a unicast query from an on-link source answered')
+        netns.sh('ip', 'link', 'set', 'eth0', 'down')
+        netns.sh('ip', 'link', 'set', 'eth0', 'up')
+        up_at = time.monotonic()
+        seen_at = listener.wait_for(ADDR, up_at, ANNOUNCED_WITHIN)
+        if seen_at is None:
+            raise RuntimeError('no announcement within %.1f s of the link\'s return' %
+                               ANNOUNCED_WITHIN)
+        print('services_linux: announced again %.2f s after the link came back' %
+              (seen_at - up_at))
+        stop(proc)
+    finally:
+        listener.stop()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
 def check_refused(binary):
     r = subprocess.run(['setpriv', '--bounding-set=-net_bind_service', binary, '--port', '8080'],
                        capture_output=True, text=True, timeout=10)
@@ -109,7 +149,7 @@ def check_refused(binary):
 def main():
     binary = sys.argv[1]
     netns.reexec_in_netns()
-    netns.sh('ip', 'link', 'set', 'lo', 'up')
+    netns.setup_dummy('eth0', ADDR + '/24')
     problem = None
     proc = None
     try:
@@ -119,6 +159,7 @@ def main():
         stop(proc, NO_ROUTE)
         proc = start([binary, '--port', '8080', '--interface', 'nosuch0'])
         stop(proc, NO_INTERFACE)
+        check_relink(binary)
         check_refused(binary)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
         problem = str(e)

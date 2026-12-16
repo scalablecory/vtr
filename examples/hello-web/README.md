@@ -124,8 +124,11 @@ address is enough). Each address, DHCPv6's DNS server and the responder's states
 the event log; the image prints each usable IPv6 address on the console. The Linux host
 serves IPv6 on dual-stack listeners (its OS owns the addresses, and `hello_web_linux`
 reaches each port over ::1), and asks NTP's pool over IPv6 through resolv.conf's servers
-of both families (decision 0108 item 33; `hello_web_linux_routed6` over a routed
-address); it has no mDNS and says so on stderr at start.
+of both families (decision 0108 item 33; `hello_web_linux_routed6` over a routed address).
+It answers for vtr.local too, on the interface of its default route (or `--interface IF`),
+beside avahi on port 5353, reading the addresses again whenever rtnetlink says they
+changed (decision 0108 item 30), and prints `serving on http://vtr.local:8080/` once the
+name is served (`hello_web_mdns_linux`).
 
 ### Link-local addresses
 

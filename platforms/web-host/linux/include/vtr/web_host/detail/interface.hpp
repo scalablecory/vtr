@@ -157,6 +157,29 @@ inline bool send_with_ttl_255(int fd, bool v6) noexcept {
                   ::setsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_HOPS, &ttl, sizeof ttl) == 0));
 }
 
+// Whether rtnetlink datagram `data` holds a link message (RTM_NEWLINK) for interface
+// `index` saying it is not running. Each message is copied out before it is read, as the
+// buffer need not be aligned.
+inline bool link_went_down(std::span<const std::byte> data, unsigned index) noexcept {
+  std::size_t at = 0;
+  while (data.size() - at >= sizeof(::nlmsghdr)) {
+    ::nlmsghdr header{};
+    std::memcpy(&header, data.data() + at, sizeof header);
+    if (header.nlmsg_len < sizeof header || header.nlmsg_len > data.size() - at)
+      return false;
+    if (header.nlmsg_type == RTM_NEWLINK && header.nlmsg_len >= NLMSG_LENGTH(sizeof(::ifinfomsg))) {
+      ::ifinfomsg link{};
+      std::memcpy(&link, data.data() + at + NLMSG_HDRLEN, sizeof link);
+      if (static_cast<unsigned>(link.ifi_index) == index && (link.ifi_flags & IFF_RUNNING) == 0)
+        return true;
+    }
+    at += NLMSG_ALIGN(header.nlmsg_len);
+    if (at > data.size())
+      return false;
+  }
+  return false;
+}
+
 // A NETLINK_ROUTE socket subscribed to link changes, IPv4 and IPv6 address changes and
 // IPv4 route changes (rtnetlink(7)), blocking, so a ring's read waits on it; -1 with errno
 // when it cannot be opened.

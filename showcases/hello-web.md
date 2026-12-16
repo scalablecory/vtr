@@ -246,12 +246,13 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
   neither), the request count and the clock's offset:
   the animation at the top of this page.
 
-Leave an argument out and its code is not in the program: each service is a separate
-type chosen at compile time, not a run-time flag, and the build's footprint gates check
-that a program without a service links none of it. JSON is the same: its code comes with
+Leave an argument out and its code is not in the program: each service is a separate type
+chosen at compile time, not a run-time flag, and the build's footprint gates check that a
+program without a service links none of it. JSON is the same: its code comes with
 `<vtr/web/json.hpp>` and a handler that takes or returns a described type, and a program
-without one links none of it. (The Linux process serves both families through
-dual-stack listeners, the OS owning the addresses, and has no mDNS.)
+without one links none of it. (The Linux process serves both families through dual-stack
+listeners, the OS owning the addresses, and answers for vtr.local on the interface of its
+default route, beside avahi.)
 
 ## Three builds of one file
 
