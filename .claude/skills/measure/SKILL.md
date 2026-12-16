@@ -23,14 +23,29 @@ which waits for a quiet machine and refuses rather than measure a busy one.
   one run, same load) at `--max-load 2.0`, say so beside the numbers, and leave absolute
   figures for a README to a quiet-machine rerun.
 - Don't build while your own measurement runs, and build everything it needs first.
-  Take a README's numbers before the build-heavy part of your work (gates, sweeps), not
-  after it: your own builds keep the lock from being granted. Queue the benchmark's run
-  as soon as its binary builds, in the background with a long `--wait`, so it takes the
-  first quiet window rather than the last (2026-12-15: two workers' runs never got the
-  lock at load 5 to 13). When `lock.py status` shows other workers' builds holding the
-  load up, don't hold your turn open for the lock: stop the queued run, leave the numbers
-  as an unticked sub-item, and make no speed claim until they are taken (2026-12-15: a
-  90-minute wait at load 11 kept a finished worker open).
+- **Quiet windows** (the owner, 2026-12-15): the lock checks that the machine is quiet;
+  it does not make it quiet, and builds never yield to it (two workers' runs never got it
+  at load 5 to 13, and one waited 90 minutes). The lead makes the machine quiet by
+  pausing the build workers, so a worker never queues on the lock with a long `--wait`:
+  1. **Request.** When the binaries a measurement needs are built, the worker records
+     the numbers as an unticked sub-item (the durable intent), commits, and sends the
+     lead `MEASURE: <command(s)>, about N minutes, <what it settles>`. It goes on with
+     the rest of its work, holding no lock; the sub-item stays open until it is measured.
+  2. **Window.** The lead batches requests and opens a window at a lull (a worker just
+     reported, or a slot is empty), within about 30 minutes of the first request. It
+     sends each other build worker `PAUSE`; each stops its own builds and ctest runs (an
+     incremental build loses little), lets a `mutate.py` run, a gate or a QEMU test
+     already past half finish, replies `paused`, and ends its turn without starting new
+     work. When all have replied and `lock.py status` shows no builds and a load under 1
+     (about three minutes for the 1-minute average to fall from 10), the lead sends the
+     requester `GO, N minutes`.
+  3. **Measure.** The requester runs its commands through `lock.py run --wait 300` (the
+     lock now only confirms and records the load), commits the numbers with the load,
+     ticks the sub-item, and sends `done`. A window has one requester at a time; the lead
+     runs its own captures (screenshots) in the same window.
+  4. **Resume.** The lead sends each paused worker `RESUME`.
+  The lead also runs queued requests itself whenever no build worker is running (between
+  waves), from the requester's worktree, and sends it the numbers.
 - Record the machine and the load with every number (the tools print both).
 
 ## 2. Micro-benchmarks

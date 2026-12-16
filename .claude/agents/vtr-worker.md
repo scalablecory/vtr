@@ -25,9 +25,12 @@ after it) is the `merge-worker` skill.
   (`tools/decisions.py items NNNN`, `tools/compliance/compliance.py show SPEC PATTERN`).
 - For a new or finished library, driver or composition, follow the `new-library` skill;
   for a board composition, `add-board`; for a network failure, `debug-network`; for a
-  benchmark or soak, `measure`. Ask for the measurement lock as soon as the benchmark
-  binary builds, not after the gates: the gates' load keeps it refused (the
-  streaming-bodies benchmark never ran, 2026-12-15).
+  benchmark or soak, `measure`. Measurements go through the lead's quiet windows
+  (`measure`, section 1): as soon as the benchmark binary builds, record the numbers as an
+  unticked sub-item, send the lead `MEASURE: ...`, and carry on; never queue on the lock
+  with a long `--wait`. On `PAUSE` from the lead, stop your own builds and ctest runs, let
+  a mutation run, gate or QEMU test past half finish, reply `paused` and end your turn;
+  start nothing until `RESUME`.
 - The rules for the kind of file you change (code, headers, tests, drivers, protocols,
   compositions, CMake, READMEs, the plan) are in `.claude/rules/`; each loads when you
   read a file it covers. `.claude/README.md` says which rules a check enforces.
