@@ -242,6 +242,10 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   failing deps run was pushed that way). Read the job's exit status before anything else:
   a chain whose push was skipped leaves main ahead, and the next small commit's push then
   carries the unchecked merge out (2026-12-15: a README size drift reached origin so).
+  Lessons drafted while a push is pending are stashed for the self-review's merge, then
+  popped: never chain a commit after `git stash pop`. A pop that conflicts leaves markers
+  in the file and the chain commits them (2026-12-16, a 12c plan file); check `git
+  status` for `UU` after the pop, and run `git diff --check` before the commit.
 
 Then act on the report's lists:
 
