@@ -46,6 +46,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   - Single-owner types are not thread-safe.
   - The default pool is not interrupt-safe.
   - Pool memory is never returned to pages.
+  - A provider's multi-chunk run goes back as single chunks.
   - Page runs are never split or merged.
   - A concurrent arena's install race can retire a chunk.
   - A single-instance pool held while its block is live.
