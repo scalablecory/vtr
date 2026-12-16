@@ -66,6 +66,12 @@ struct connector_stats {
                 attempt_timeouts = 0;
 };
 
+// A stream source a connector takes: IPv4 endpoints, or dual-stack IPv6 ones.
+template <class S>
+concept connect_streams =
+    stream_source<S> && (std::same_as<typename S::endpoint_type, io::ipv4_endpoint> ||
+                         std::same_as<typename S::endpoint_type, io::ipv6_endpoint>);
+
 // Names to connections over `Resolver` (a dns::resolver, or anything whose
 // `resolve(host, type, token)` gives a dns::result) and `Streams` (a stream_source with
 // IPv4 endpoints, which asks A records alone, or dual-stack IPv6 ones, which asks AAAA and
@@ -73,10 +79,8 @@ struct connector_stats {
 // dual-stack connect's coroutine frames come from (decision 0040; the IPv4 connector takes
 // none from it and holds nothing for it). Each referenced object must outlive the
 // connector; one connector serves any number of concurrent connects on its core.
-template <class Resolver, stream_source Streams, io::timer_service Timers,
+template <class Resolver, connect_streams Streams, io::timer_service Timers,
           class Frames = vtr::alloc::default_pool>
-  requires std::same_as<typename Streams::endpoint_type, io::ipv4_endpoint> ||
-           std::same_as<typename Streams::endpoint_type, io::ipv6_endpoint>
 class connector {
 public:
   using stream_type = typename Streams::stream_type;
@@ -167,28 +171,17 @@ private:
   // end wakes it sooner): a wait that ends with nothing done waits again.
   static constexpr time::duration idle_wait = time::seconds(1);
 
-  // Wakes a race's connect when its end source is canceled: the win, the caller's stop.
-  struct race_waker : io::cancel_registration {
-    io::cancel_source* wake = nullptr;
-    static void fire(io::cancel_registration* self) noexcept {
-      static_cast<race_waker*>(self)->wake->request_cancel();
-    }
-  };
   // One dual-stack connect's state, in its frame: the decisions, the children's group, the
-  // source that ends the race (the win, a name that does not exist, a child's exception or
-  // the caller's stop) and what the connect returns. Members are destroyed waker first,
-  // before the source it is registered with.
+  // source that ends the race (linked to the caller's stop; canceled once the race is
+  // over) and what the connect returns. The caller's stop wakes the connect through its
+  // children: every wait longer than the 10 ms floor has a lookup or an attempt in flight,
+  // which the stop ends.
   struct race : detail::race_group {
     race(const happy_eyeballs_config& cfg, std::uint16_t port, bool enabled,
          io::cancel_token stop) noexcept
-        : eyes(cfg, port, enabled), end(stop) {
-      waker.wake = &wake;
-      if (!end.token().register_callback(waker, &race_waker::fire))
-        wake.request_cancel(); // already stopped
-    }
+        : eyes(cfg, port, enabled), end(stop) {}
     happy_eyeballs eyes;
     io::linked_cancel_source end;
-    race_waker waker;
     connection<stream_type, endpoint_type> out;
   };
   // A race's lookup of `index` (happy_eyeballs::aaaa or a): its answer to the decisions.

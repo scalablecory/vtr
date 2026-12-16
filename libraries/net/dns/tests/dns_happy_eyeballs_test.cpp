@@ -158,7 +158,7 @@ TEST_CASE("happy eyeballs: the first connection wins; nothing more starts, later
   CHECK(e.won());
   e.answered(happy_eyeballs::a, a({v4(1)}), ms(300));
   CHECK(e.untried() == 1u);
-  CHECK(!e.answered_in_time(happy_eyeballs::a));
+  CHECK(e.found() == 3u);
 }
 
 TEST_CASE("happy eyeballs: with nothing left to try it waits for the attempts and lookups, "
@@ -199,7 +199,6 @@ TEST_CASE("happy eyeballs: no data for both is done with no address; a lookup st
   e.answered(happy_eyeballs::aaaa, failed(dns::status::server_failure), ms(1));
   CHECK(e.next(ms(1)).what == step::done);
   CHECK(e.found() == 0u);
-  CHECK(e.answered_in_time(happy_eyeballs::aaaa));
   CHECK(e.code(happy_eyeballs::aaaa) == dns::status::server_failure);
 }
 

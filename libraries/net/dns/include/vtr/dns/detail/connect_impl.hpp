@@ -9,14 +9,11 @@
 
 namespace vtr::dns {
 
-template <class Resolver, stream_source Streams, io::timer_service Timers, class Frames>
-  requires std::same_as<typename Streams::endpoint_type, io::ipv4_endpoint> ||
-           std::same_as<typename Streams::endpoint_type, io::ipv6_endpoint>
-           vtr::task<connection<typename Streams::stream_type, typename Streams::endpoint_type>>
-           connector<Resolver, Streams, Timers, Frames>::connect(const char* host,
-                                                                 std::uint16_t port,
-                                                                 io::cancel_token stop)
-             requires dual
+template <class Resolver, connect_streams Streams, io::timer_service Timers, class Frames>
+vtr::task<connection<typename Streams::stream_type, typename Streams::endpoint_type>>
+connector<Resolver, Streams, Timers, Frames>::connect(const char* host, std::uint16_t port,
+                                                      io::cancel_token stop)
+  requires dual
 {
   ++stats_.lookups;
   race r(race_cfg_, port, cfg_.valid() && race_cfg_.valid(), stop);
@@ -53,9 +50,7 @@ template <class Resolver, stream_source Streams, io::timer_service Timers, class
   co_return std::move(r.out);
 }
 
-template <class Resolver, stream_source Streams, io::timer_service Timers, class Frames>
-  requires std::same_as<typename Streams::endpoint_type, io::ipv4_endpoint> ||
-           std::same_as<typename Streams::endpoint_type, io::ipv6_endpoint>
+template <class Resolver, connect_streams Streams, io::timer_service Timers, class Frames>
 detail::race_child connector<Resolver, Streams, Timers, Frames>::lookup(race& r, const char* host,
                                                                         std::size_t index) {
   const result answer = co_await resolver_->resolve(
@@ -63,18 +58,15 @@ detail::race_child connector<Resolver, Streams, Timers, Frames>::lookup(race& r,
   r.eyes.answered(index, answer, timers_->now());
 }
 
-template <class Resolver, stream_source Streams, io::timer_service Timers, class Frames>
-  requires std::same_as<typename Streams::endpoint_type, io::ipv4_endpoint> ||
-           std::same_as<typename Streams::endpoint_type, io::ipv6_endpoint>
+template <class Resolver, connect_streams Streams, io::timer_service Timers, class Frames>
 detail::race_child connector<Resolver, Streams, Timers, Frames>::attempt(race& r,
                                                                          endpoint_type to) {
   io::linked_cancel_source src(r.end.token());
   typename Timers::deadline dl(*timers_, src.source(), timers_->now() + cfg_.attempt_timeout);
   auto made = co_await streams_->connect(to, src.token());
-  if (made && !r.eyes.won()) {
+  if (made && !r.eyes.won()) { // the connect cancels the others once it wakes (RFC 8305 5)
     r.out.stream.emplace(std::move(*made));
     r.out.peer = to;
-    r.end.source().request_cancel(); // RFC 8305 5: the others are canceled
   } else if (made) {
     made->close(); // a loser that connected before its cancel took effect
   } else if (!r.eyes.won()) {
@@ -85,9 +77,7 @@ detail::race_child connector<Resolver, Streams, Timers, Frames>::attempt(race& r
   r.eyes.attempt_ended(made.has_value());
 }
 
-template <class Resolver, stream_source Streams, io::timer_service Timers, class Frames>
-  requires std::same_as<typename Streams::endpoint_type, io::ipv4_endpoint> ||
-           std::same_as<typename Streams::endpoint_type, io::ipv6_endpoint>
+template <class Resolver, connect_streams Streams, io::timer_service Timers, class Frames>
 void connector<Resolver, Streams, Timers, Frames>::settle(race& r, io::cancel_token stop) noexcept {
   if (r.eyes.won()) {
     r.out.status = connect_status::connected;
@@ -98,12 +88,9 @@ void connector<Resolver, Streams, Timers, Frames>::settle(race& r, io::cancel_to
   if (stop.requested()) {
     r.out.status = connect_status::canceled;
   } else if (r.eyes.found() == 0) {
-    std::array<status, 2> codes{};
-    std::size_t count = 0;
-    for (const std::size_t index : {happy_eyeballs::aaaa, happy_eyeballs::a})
-      if (r.eyes.answered_in_time(index))
-        codes[count++] = r.eyes.code(index);
-    r.out.status = lookups_status(std::span(codes.data(), count), stop);
+    const std::array<status, 2> codes{r.eyes.code(happy_eyeballs::aaaa),
+                                      r.eyes.code(happy_eyeballs::a)};
+    r.out.status = lookups_status(codes, stop);
   } else {
     r.out.status = connect_status::connect_failed;
   }

@@ -139,8 +139,8 @@ public:
   // Addresses the answers gave (0: why is in the lookups' codes).
   [[nodiscard]] std::size_t found() const noexcept { return found_; }
   [[nodiscard]] bool pending(std::size_t index) const noexcept { return pending_[index]; }
-  // Lookup `index`'s code, when it answered before the connect was over.
-  [[nodiscard]] bool answered_in_time(std::size_t index) const noexcept { return counted_[index]; }
+  // Lookup `index`'s code; status::ok (as an answer with no address) when it did not
+  // answer before the connect was over.
   [[nodiscard]] status code(std::size_t index) const noexcept { return codes_[index]; }
   // The addresses not yet tried, in the order they will be (for tests).
   [[nodiscard]] std::size_t untried() const noexcept { return untried_count_; }
@@ -162,13 +162,12 @@ private:
   std::size_t found_ = 0;     // addresses received
   std::size_t in_flight_ = 0; // attempts started and not ended
   std::array<bool, 2> pending_{true, true};
-  std::array<bool, 2> counted_{}; // answered before the connect was over
-  std::array<status, 2> codes_{};
-  bool gone_ = false;    // the name does not exist and no address came
-  bool won_ = false;     // an attempt connected
-  bool started_ = false; // an attempt started (last_start_ and last_v4_ hold)
-  bool last_v4_ = false; // the last attempt's address was IPv4 (mapped)
-  time::instant a_at_{}; // when the A answer came, if it came first
+  std::array<status, 2> codes_{}; // by answered(), before the connect was over
+  bool gone_ = false;             // the name does not exist and no address came
+  bool won_ = false;              // an attempt connected
+  bool started_ = false;          // an attempt started (last_start_ and last_v4_ hold)
+  bool last_v4_ = false;          // the last attempt's address was IPv4 (mapped)
+  time::instant a_at_{};          // when the A answer came, if it came first
   time::instant last_start_{};
 };
 
@@ -177,7 +176,6 @@ inline void happy_eyeballs::answered(std::size_t index, const result& answer,
   pending_[index] = false;
   if (over())
     return;
-  counted_[index] = true;
   codes_[index] = answer.code;
   if (answer.code != status::ok || answer.count == 0) {
     gone_ = found_ == 0 && (answer.code == status::no_such_name || answer.code == status::bad_name);
