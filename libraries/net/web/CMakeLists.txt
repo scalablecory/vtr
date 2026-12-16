@@ -7,11 +7,12 @@ vtr_library(NAME web KIND portable DEPS core allocators uri http dns throw-trace
   src/time_page.cpp)
 vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
 vtr_test(NAME web_heads_test SOURCES tests/web_heads_test.cpp DEPS web)
+vtr_test(NAME web_created_test SOURCES tests/web_created_test.cpp DEPS web)
 vtr_test(NAME web_wall_clock_test SOURCES tests/web_wall_clock_test.cpp DEPS web)
 vtr_test(NAME web_time_page_test SOURCES tests/web_time_page_test.cpp DEPS web)
 vtr_test(NAME web_bind_test SOURCES tests/web_bind_test.cpp DEPS web)
 vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web)
-vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp DEPS web)
+vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp tests/web_coro_refused.cpp DEPS web)
 # A body route's router pulls the body into the request's arena (scripted pieces).
 vtr_test(NAME web_pull_test SOURCES tests/web_pull_test.cpp DEPS web)
 # Coroutine handlers over heap-block arenas: under linux-asan, a frame used after its arena
@@ -60,6 +61,11 @@ if(TARGET http_hello AND VTR_BUILD_TESTS)
 endif()
 vtr_benchmark(NAME web_bench SOURCES benchmarks/web_bench.cpp DEPS web)
 vtr_fuzz(NAME web_match_fuzz SOURCES fuzz/match_fuzz.cpp DEPS web CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+# Negotiation through the router against fuzz/accept_reference.hpp, which
+# web_accept_reference_test checks by hand.
+vtr_fuzz(NAME web_accept_fuzz SOURCES fuzz/accept_fuzz.cpp DEPS web
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/accept_corpus)
+vtr_test(NAME web_accept_reference_test SOURCES tests/web_accept_reference_test.cpp DEPS web)
 # A table that breaks a rule must not compile: each case is compiled and must fail with
 # the table's own diagnostic for that rule (case 0, a table every rule allows, must
 # compile). routes.hpp needs no http: the compiler and three include directories.
@@ -102,6 +108,22 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     if(NOT n EQUAL 0)
       set_tests_properties(web_version_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "a handler names no HTTP version")
+    endif()
+  endforeach()
+  # A coroutine handler without the arena that holds its frame, or taking a capture or a
+  # query by reference, does not compile (decision 0102); case 0 compiles (and is built
+  # into web_coro_test too, so -Werror and clang-tidy see it).
+  set(web_coro_refused_expect "compiles" "takes web::arena& or const http::request&"
+    "takes its captures, queries and body by value"
+    "takes its captures, queries and body by value")
+  foreach(n 0 1 2 3)
+    add_test(NAME web_coro_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
+      -DVTR_CASE=${n} ${web_version_includes} ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_coro_refused.cpp)
+    set_tests_properties(web_coro_refused_${n} PROPERTIES LABELS "build-target:web_test"
+      TIMEOUT 60)
+    if(NOT n EQUAL 0)
+      list(GET web_coro_refused_expect ${n} expect)
+      set_tests_properties(web_coro_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
     endif()
   endforeach()
 endif()

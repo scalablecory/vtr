@@ -49,7 +49,7 @@ options from the state.
 | `web::https{.credentials = ...}`, `web::https{}` | `<vtr/web/https.hpp>` | the table on HTTPS too, on given credentials or a self-signed certificate made at start (below) | all |
 | `web::h2{}` (with `https`) | `<vtr/web/h2.hpp>` | HTTP/2 beside HTTP/1.1 on HTTPS, by ALPN (below) | all |
 | `web::mdns("vtr")` | `<vtr/web/mdns.hpp>` | answers for vtr.local, DNS-SD `_http._tcp` (`_https._tcp`), probes again after a carrier change, the ready line once announced; with `https` the leaf must cover vtr.local; with `ipv6` AAAA records too, on both groups | uefi, sim (linux: a notice) |
-| `web::ipv6{}` | `<vtr/web/ipv6.hpp>` | dual stack (decision 0108 item 29, below): SLAAC, stateless DHCPv6 for DNS servers, one dual-stack listener per port, NTP and its lookups over either family | uefi, sim (linux: a notice) |
+| `web::ipv6{}` | `<vtr/web/ipv6.hpp>` | dual stack (decision 0108 item 29, below): SLAAC, stateless DHCPv6 for DNS servers, one dual-stack listener per port, NTP and its lookups over either family; on Linux the listeners alone (the OS owns the addresses) | all |
 | `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own | uefi, sim |
 | `web::ntp("pool.ntp.org")` | `<vtr/web/ntp.hpp>` | the time from NTP (decision 0108 items 8 to 12): up to `.servers` (4) sources from the name as a pool, replaced when unreachable, refused or unselected (`ntp::pool`), polled by `ntp::full_client` on one UDP socket, disciplining `web::wall_clock` (a handler's state, the router's Date); `.holdover_s` (1 day) | all |
 | `web::event_log{}` (`event_log_at<level>`) | `<vtr/web/log.hpp>` | logs each request, DNS answer, TLS handshake, lease and carrier change (below) | all |
@@ -77,8 +77,12 @@ compile time, so an option's sockets always bind. Each host defines its parts in
 `host_test_services.hpp`; the UEFI and sim ones wrap the native-stack parts in `common`
 (`native_mdns.hpp`, `native_ipv6.hpp`, `native_test_services.hpp`). The Linux host's
 test-services header refuses to compile, and `vtr_app(... HOSTS sim uefi)` builds such an
-application on the others only; it accepts `web::mdns` and `web::ipv6` and serves neither,
-saying so on stderr at start, so `hello.cpp` builds and runs there unchanged.
+application on the others only; it accepts `web::mdns` and does not serve it, saying so
+on stderr at start, so `hello.cpp` builds and runs there unchanged. Its `host_ipv6.hpp`
+is the option alone: with it the run makes each port's listener one dual-stack io_uring
+socket (`uring::tcp6_listener` on the unspecified address, IPv4 clients seen mapped),
+prints the `[::1]` serving lines beside 127.0.0.1's, and names ::1 in its self-signed
+certificate.
 
 ### IPv6
 
@@ -128,16 +132,17 @@ same entropy at start and a self-signed leaf over it (`web_host::self_signed`,
 `self_signed.hpp`, written by x509's `issue`): commonName the mDNS label (or `vtr`), a
 dNSName `<label>.local` with `web::mdns`, and the host's address as an iPAddress (the
 lease on UEFI, reissued after each lease bound or given up; the stack's in the twin;
-127.0.0.1 on Linux). Each host prints the certificate's SHA-256 fingerprint and the key's
-pin (`sha256//...`, curl's `--pinnedpubkey`) on its console (UEFI's serial, Linux's
-stdout), and points a `web::tls_identity` state the application passes at them, so a route
-can serve them: `web::tls_identity_page` is that handler (`sha256 FINGERPRINT` and `pin
-PIN` lines; hello-web routes it as `/cert`). With `web::ipv6` the leaf also names the
-usable IPv6 addresses, and is reissued on the same key when they change. A reissue writes the other of two buffers and then
-points the chain at it: a handshake reads the chain only in the synchronous step that
-answers its ClientHello (`tls::server`'s `answer`), so none in flight sees it change. The
-choice is made at run time (`https::credentials` is a `std::optional`), so an image with
-credentials links the self-signed path too.
+127.0.0.1 on Linux, and ::1 with `web::ipv6`). Each host prints the certificate's SHA-256
+fingerprint and the key's pin (`sha256//...`, curl's `--pinnedpubkey`) on its console
+(UEFI's serial, Linux's stdout), and points a `web::tls_identity` state the application
+passes at them, so a route can serve them: `web::tls_identity_page` is that handler
+(`sha256 FINGERPRINT` and `pin PIN` lines; hello-web routes it as `/cert`). With
+`web::ipv6` the leaf also names the usable IPv6 addresses, and is reissued on the same key
+when they change. A reissue writes the other of two buffers and then points the chain at
+it: a handshake reads the chain only in the synchronous step that answers its ClientHello
+(`tls::server`'s `answer`), so none in flight sees it change. The choice is made at run
+time (`https::credentials` is a `std::optional`), so an image with credentials links the
+self-signed path too.
 
 With `web::h2{}` (decision 0108 item 14; `https_h2.hpp`, `h1_h2`) the server offers ALPN
 `h2` then `http/1.1`, serves a connection that chose `h2` with `http2`'s server (the same
@@ -277,9 +282,10 @@ an image on this host for a file that calls `run_services` itself.
 - `linux/include/vtr/web_host/host_ntp.hpp`: `ntp_part`, the service on kernel sockets
   with resolv.conf's servers.
 - `linux/include/vtr/web_host/host_https.hpp`: the Linux host's HTTPS server
-  (`secure_server`, `server_for<true, H2>`) and its self-signed identity; `host_h2.hpp`
-  brings HTTP/2's side; `host_mdns.hpp` and `host_ipv6.hpp` declare the options it
-  accepts and does not serve; `host_test_services.hpp` refuses to compile.
+  (`secure_server`, `server_for<true, H2, Reports, V6>`) and its self-signed identity;
+  `host_h2.hpp` brings HTTP/2's side; `host_ipv6.hpp` is the IPv6 option (the run's
+  listeners serve it); `host_mdns.hpp` declares the option it accepts and does not serve;
+  `host_test_services.hpp` refuses to compile.
 - `linux/include/vtr/web_host/linux_tls.hpp`: credentials from files (`--tls-chain`,
   `--tls-key`, `--https-port`), checked at startup, and `https_server_for`.
 - `linux/include/vtr/web_host/linux_options.hpp`: `parse_port`.
@@ -341,8 +347,9 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 
 - `/stats` and a static address: neither is wired by a host for a route table
   (`web::run`); on UEFI an `App` serves `/stats` itself (`examples/web-app/uefi.cpp`).
-- On the Linux host: mDNS and IPv6 (accepted with a notice: its sockets are IPv4 only)
-  and the test services (its header refuses them).
+- On the Linux host: mDNS (accepted with a notice), the test services (its header
+  refuses them), and with `web::ipv6` NTP and fetches over IPv6 (its resolvers ask
+  resolv.conf's IPv4 servers over IPv4 sockets).
 - With `web::ipv6`: the fetcher's resolver (A records over IPv4 alone), HTTP/3, DHCPv6
   address leases (the client takes only DNS servers in the hosts' sets), and a stable
   secret kept across boots.
@@ -378,14 +385,14 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 - The NIC parameter's pay-for-use: `m1_footprint_uefi` forbids the Intel driver, and
   `m1_footprint_uefi_e1000e`, `_igb` (and their `_test`) forbid virtio-net and the other
   chip, and require the host's `uefi_host::` code.
-- The Linux host: `hello_web_linux` runs the process in a
-  network namespace with its own resolv.conf, dnsmasq and chronyd named pool.ntp.org:
-  `/now` 503 then within 2 s of the system's time, `/ntp`, and every response's Date
-  (within a minute of now) on both schemes; `run_with`, behind both `run`s, asserts at
-  compile time that the router has a Date source. Pay-for-use of `web::ntp`:
-  `hello_web_footprint_ntp` requires the service in `hello_web`,
-  `hello_minimal_footprint_no_ntp` (tests/hello-minimal) and `web_footprint_unused` forbid
-  the clock in a program without it.
+- The Linux host: `hello_web_linux` runs the process in a network namespace with its own
+  resolv.conf, dnsmasq and chronyd named pool.ntp.org: `/now` 503 then within 2 s of the
+  system's time, `/ntp`, and every response's Date (within a minute of now) on both
+  schemes, each over 127.0.0.1 and ::1 (`web::ipv6`'s dual-stack listeners); `run_with`,
+  behind both `run`s, asserts at compile time that the router has a Date source.
+  Pay-for-use of `web::ntp`: `hello_web_footprint_ntp` requires the service in
+  `hello_web`, `hello_minimal_footprint_no_ntp` (tests/hello-minimal) and
+  `web_footprint_unused` forbid the clock in a program without it.
 - HTTPS (`examples/hello-web`): `hello_web_twin`'s `sim/twin_https.cpp` (one table on
   HTTP, HTTPS/1.1 and HTTPS/2, the self-signed leaf's names and pin, `/cert`, the leaf
   reissued for the SLAAC address and both versions over IPv6, a wrong pin and an unknown

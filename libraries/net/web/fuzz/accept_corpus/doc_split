@@ -1,0 +1,4 @@
+GET
+/doc
+Accept:text/html;q=0.1
+accept:text/html;q=0.9, application/json;q=0.2

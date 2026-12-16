@@ -312,8 +312,9 @@ as an option, chosen.
 - **29. `web::ipv6{}`**: on the UEFI hosts, SLAAC (the native stack, `ipv6_addresses`
   sized by the option's `needs`), `dhcp6` in the mode the router advertisement asks
   (managed or other-only, for DNS servers), the resolver asking AAAA as well as A, every
-  listener per family (item 14), NTP over either family. On Linux, listeners per family
-  over 11b's IPv6 hosted sockets. The web-host README's "IPv6: none is wired" line goes.
+  listener dual-stack as item 14 says, NTP over either family. On Linux the same: one
+  dual-stack listener per port (`IPV6_V6ONLY` off) over 11b's IPv6 hosted sockets. The
+  web-host README's "IPv6: none is wired" line goes.
 - **30. mDNS**: `web::mdns("vtr")` answers A and, under `ipv6`, AAAA (the dual-stack
   responder) and advertises `_http._tcp`, and `_https._tcp` with `https`. The Linux host
   gains an mDNS part: port 5353 shared with avahi (`SO_REUSEPORT`, RFC 6762 15.1), the

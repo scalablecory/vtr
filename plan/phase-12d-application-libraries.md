@@ -176,6 +176,11 @@ are the first application that uses phase 12's storage.
     - [x] URI-9: `router.hpp`'s header... (done: plan/done/phase-12d-application-libraries.md)
   - [x] the per-request arena's gaps... (done: plan/done/phase-12d-application-libraries.md)
   - [x] the routing core (L), after 13h's caller-specified arenas. (done: plan/done/phase-12d-application-libraries.md)
+    - [ ] A request whose Content-Type some route at its path accepts, but whose Accept
+      rules out every such route, answers 415 when a later route of another Content-Type
+      refused first (`match.hpp`'s `choose` keeps the first refusal): it should be 406,
+      the more specific refusal. `web_accept_fuzz`'s reference copies today's answer
+      (`fuzz/accept_fuzz.cpp`, seed `up_refused_type`) and changes with the fix.
     - [x] An adversarial review of `web`... (done: plan/done/phase-12d-application-libraries.md)
     - [x] WEB-1 (review 2026-12-14-web)... (done: plan/done/phase-12d-application-libraries.md)
     - [x] WEB-2: a catch-all binds a... (done: plan/done/phase-12d-application-libraries.md)
@@ -186,12 +191,14 @@ are the first application that uses phase 12's storage.
     - [x] WEB-5: `web_match_fuzz`'s seeds never reach `negotiate.cpp`'s Accept parser... (done: plan/done/phase-12d-application-libraries.md)
       - [ ] The fuzz table has no coroutine route: the coroutine path is reached by
             `web_coro_test`, `web_arena_test` and `web_serve_test` only.
-    - [ ] WEB-6: `http2`'s `call_handler` is `noexcept` with no handler boundary, so a
+    - [x] WEB-6: `http2`'s `call_handler` is `noexcept` with no handler boundary, so a
       plain table's throw terminates there, though `router.hpp` promises a 500 or an
       aborted stream; a coroutine table given to `http2` drops its `awaited_response`.
       Belongs to http2: `plan/phase-13j-exceptions.md`, the item "HTTP/2's per-stream
       table" under E9. The two are one fix: WEB-6 is ticked, citing 13j's item, when
-      that item lands (2026-12-14).
+      that item lands (2026-12-14). Closed by 13j's "HTTP/2's per-stream table" (ticked):
+      `call_handler` catches around the call (500 before HEADERS, `RST_STREAM` after) and
+      awaits an `awaited_response` (`http2_awaited_test`).
     - [x] WEB-7: a target or host the... (done: plan/done/phase-12d-application-libraries.md)
     - [x] WEB-8: no test kills `find_unquoted`'s... (done: plan/done/phase-12d-application-libraries.md)
     - [ ] The generated dispatcher is not yet equivalent to the hand-written one in
@@ -206,12 +213,30 @@ are the first application that uses phase 12's storage.
       bytes, but it may add an indirect call: measure it last); or give the twin the
       same duties and compare again. Instruction counts by callgrind give ratios a busy
       machine cannot spoil.
-    - [ ] A second fuzz table covering Accept negotiation.
-    - [ ] A `created` result with a `Location` field (results cover the statuses only).
+      - [x] `Allow` strings for each trie leaf's method set as constants
+            (`detail/allow.hpp`); a table where one path can reach two leaves still builds
+            their union in the arena. Callgrind: Clang 953 to 928 instructions per request
+            (1.25 to 1.22 times the twin's), GCC 967 to 944; hello_minimal on kvm-x86_64
+            415 bytes smaller (`write_allow` no longer linked).
+      - [ ] Its wall time on a quiet machine (`web_bench`, both dispatchers, before and
+            after), for the README's provisional table.
+    - [x] A second fuzz table covering Accept negotiation: `web_accept_fuzz` (three
+      negotiated groups, one within a Content-Type) against a reference negotiator,
+      `fuzz/accept_reference.hpp`, which `web_accept_reference_test` checks.
+    - [x] A `created` result with a `Location` field (results cover the statuses only):
+      `web::created(value, location)`, the status line and Content-Type from the prepared
+      201 head and Location added at run time; a location with a byte no URI-reference
+      holds, or no room for it, is a 500 (`web_created_test`, `web_h2_test`).
+      - [ ] The location's bytes are checked, not its grammar (`uri::parse` would add
+            about 2.3 KB to hello_web, which sends no location): a structurally invalid
+            reference made only of URI bytes (`http://[x`) goes out.
   - [x] coroutine handlers (M), decision 0102. (done: plan/done/phase-12d-application-libraries.md)
-    - [ ] Compile-failure tests for the coroutine handler's rules (no arena parameter, a
-      capture or query by reference): they are `static_assert`s, untested; a test like
-      `web_refused_*` needs `http`'s include closure.
+    - [x] Compile-failure tests for the coroutine handler's rules (no arena parameter, a
+      capture or query by reference): `web_coro_refused_0` to `_3`
+      (`tests/web_coro_refused.cpp`, case 0 also built into `web_coro_test`), each rule's
+      mutation killed.
+      - [ ] A body parameter by reference has no case: it needs a body adapter
+            (`web-json`), so its test belongs in `web-json`'s refused tests.
     - [ ] A coroutine handler's awaited `vtr::task` callees take coro's default pool
       under GCC (elided into the handler's arena frame under Clang); a way to give them
       the request's arena without an allocator argument on each is open.

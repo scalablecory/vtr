@@ -17,7 +17,8 @@ namespace vtr::web {
 // router advertisements ask (Managed: an address; Other: the DNS servers only), every
 // listener (HTTP, HTTPS) taking both families, the NTP pool's name resolved AAAA then A
 // and polled over either family, and with web::mdns the AAAA records of the usable
-// addresses. The Linux host's sockets are IPv4 only: there it says so and serves IPv4.
+// addresses. On the Linux host, whose OS owns the addresses: every listener one dual-stack
+// io_uring socket (IPv4 clients seen mapped); its NTP and fetches stay on IPv4.
 struct ipv6 {
   // Interface addresses the stack keeps (the link-local one, one per autonomous prefix,
   // DHCPv6's), and DHCPv6's UDP socket on port 546.

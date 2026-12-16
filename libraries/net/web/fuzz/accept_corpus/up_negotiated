@@ -1,0 +1,4 @@
+POST
+/up
+Content-Type:application/json; charset=utf-8
+Accept:text/csv, application/json;q=0.5

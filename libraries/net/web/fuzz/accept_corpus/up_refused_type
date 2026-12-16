@@ -1,0 +1,4 @@
+POST
+/up
+Content-Type:application/json
+Accept:image/png

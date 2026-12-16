@@ -36,7 +36,8 @@ void print(const io::testing::report& r) {
                  r.line);
 }
 
-// Runs `t` to completion with nothing but the ring.
+// Runs `t` to completion with nothing but the ring (mirrored in uring_ipv6_test.cpp's
+// drive: change both).
 bool drive(uring::ring& r, task<void> t, time::duration limit = time::seconds(20)) {
   struct hook_t : detached_hook {
     bool done = false;

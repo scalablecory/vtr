@@ -4,8 +4,9 @@
 // (web_host::https_server), until a signal. The server's DRBG comes from getrandom(2), its
 // clock is the wall clock; both, and the server with its TLS memory, are static. Without
 // credentials (`web::https{}`) the host makes a key and a self-signed certificate naming
-// 127.0.0.1 (commonName "vtr"; the Linux host has no mDNS) at start and prints its
-// fingerprint and key pin on stdout. With web::h2 the server offers HTTP/2 by ALPN.
+// 127.0.0.1, and ::1 with web::ipv6 (commonName "vtr"; the Linux host has no mDNS) at start
+// and prints its fingerprint and key pin on stdout. With web::h2 the server offers HTTP/2
+// by ALPN. With web::ipv6 the HTTPS listener is dual-stack, as the HTTP one.
 #pragma once
 
 #include <cstdio>
@@ -29,14 +30,14 @@ inline web_host::self_signed& self_signed_identity() noexcept {
   return identity;
 }
 
-// HTTP and HTTPS: the second listener, then both accept loops with the signal watcher; the
-// handshakes reported to `Reports`. `Versions` are the HTTP versions over TLS
-// (web_host::tls_versions).
-template <class Reports, class Versions>
+// HTTP and HTTPS: the second listener (dual-stack with web::ipv6: `V6`), then both accept
+// loops with the signal watcher; the handshakes reported to `Reports`. `Versions` are the
+// HTTP versions over TLS (web_host::tls_versions).
+template <class Reports, class Versions, bool V6>
 class secure_server {
 public:
   using server_type =
-      web_host::https_server<uring::legacy::tcp_listener, alloc::default_pool, Reports, Versions>;
+      web_host::https_server<listener_type<V6>, alloc::default_pool, Reports, Versions>;
 
   // The https option (its credentials) must outlive the server; the others are the run's.
   template <class... Options>
@@ -47,7 +48,7 @@ public:
   // the key is not the leaf's); false when the port cannot be listened on.
   bool open(uring::ring& ring) {
     const std::uint16_t port = settings.https_port != 0 ? settings.https_port : secure_->port;
-    auto listener = uring::legacy::listen(ring, {io::ipv4_address::any(), port});
+    auto listener = listen_on<V6>(ring, port);
     if (!listener) {
       std::fprintf(stderr, "cannot listen on port %u\n", unsigned{port});
       return false;
@@ -56,7 +57,12 @@ public:
     if (!secure_->credentials) {
       identity_ = &self_signed_identity();
       const io::ipv4_address loopback = io::ipv4_address::from_octets(127, 0, 0, 1);
-      identity_->issue(std::span(&loopback, 1));
+      if constexpr (V6) {
+        const io::ipv6_address loopback6 = io::ipv6_address::loopback();
+        identity_->issue(std::span(&loopback, 1), std::span(&loopback6, 1));
+      } else {
+        identity_->issue(std::span(&loopback, 1));
+      }
     }
     static random::getrandom_source entropy; // the DRBG reseeds from it
     static unix_clock wall;
@@ -71,7 +77,7 @@ public:
       server_->report_to(reports);
   }
   void announce() const {
-    std::printf("serving on https://127.0.0.1:%u/\n", unsigned{listener_->local_endpoint().port()});
+    print_serving<V6>("https", listener_->local_endpoint().port());
     if (identity_ != nullptr) {
       const auto fingerprint = identity_->fingerprint();
       const auto pin = identity_->pin();
@@ -86,9 +92,8 @@ public:
     web_host::connect_identity(app, identity_);
   }
   template <class Router>
-  vtr::task<void> serve(uring::ring& ring, exec::executor& ex,
-                        uring::legacy::tcp_listener& listener, Router& router,
-                        io::cancel_source& stop) {
+  vtr::task<void> serve(uring::ring& ring, exec::executor& ex, listener_type<V6>& listener,
+                        Router& router, io::cancel_source& stop) {
     const http::server_config cfg = web_host::server_config_for<Router>();
     http::server_stats stats;
     ex.spawn(watch_signals(ring, stop));
@@ -110,15 +115,15 @@ public:
 
 private:
   const https* secure_;
-  std::optional<uring::legacy::tcp_listener> listener_; // the HTTPS port's, from open
-  web_host::self_signed* identity_ = nullptr;           // without credentials, from open
+  std::optional<listener_type<V6>> listener_; // the HTTPS port's, from open
+  web_host::self_signed* identity_ = nullptr; // without credentials, from open
   server_type* server_ = nullptr;
 };
 
 // web::https: the secure server, with HTTP/2 when the set has web::h2.
-template <bool H2, class Reports>
-struct server_for<true, H2, Reports> {
-  using type = secure_server<Reports, typename web_host::tls_versions<H2>::type>;
+template <bool H2, class Reports, bool V6>
+struct server_for<true, H2, Reports, V6> {
+  using type = secure_server<Reports, typename web_host::tls_versions<H2>::type, V6>;
 };
 
 } // namespace linux_host

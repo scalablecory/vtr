@@ -12,9 +12,10 @@
 // port), web::ntp (<vtr/web/ntp.hpp>: the service on kernel UDP sockets, its name resolved
 // through resolv.conf's servers; it sets no system clock) and web::event_log (<vtr/web/log.hpp>:
 // the host's events on stderr, coloured when it is a terminal and NO_COLOR is unset; each request
-// and DNS answer, and each TLS handshake with web::https). web::mdns and web::ipv6 are
-// accepted and not served (a line on stderr says so); web::test_services is not served
-// (its header does not compile on it).
+// and DNS answer, and each TLS handshake with web::https) and web::ipv6 (<vtr/web/ipv6.hpp>:
+// each port's listener one dual-stack socket, IPv4 clients seen mapped; the OS owns the
+// addresses). web::mdns is accepted and not served (a line on stderr says so);
+// web::test_services is not served (its header does not compile on it).
 #pragma once
 
 #include <cstdint>
@@ -129,6 +130,28 @@ struct no_fetch_parts {
 inline fixed_buffer_pool<16384, web_host::max_connections + 8> conn_pool;
 inline fixed_buffer_pool<4096, web_host::max_connections + 8> resp_pool;
 
+// The HTTP and HTTPS listeners' type: with web::ipv6 (`V6`) one dual-stack socket per port
+// (decision 0108 item 14: IPv4 clients seen mapped, IPV6_V6ONLY off), else an IPv4 one.
+template <bool V6>
+using listener_type =
+    std::conditional_t<V6, uring::legacy::tcp6_listener, uring::legacy::tcp_listener>;
+// A listener of that type on every address of the host, on `port`.
+template <bool V6>
+io::result<listener_type<V6>> listen_on(uring::ring& ring, std::uint16_t port) {
+  if constexpr (V6)
+    return uring::legacy::listen(ring, io::ipv6_endpoint{io::ipv6_address::any(), port});
+  else
+    return uring::legacy::listen(ring, io::ipv4_endpoint{io::ipv4_address::any(), port});
+}
+// The serving lines of `scheme` on `port`: 127.0.0.1's, and with web::ipv6 ::1's
+// (hello_linux_test.py reads them: change both).
+template <bool V6>
+void print_serving(const char* scheme, std::uint16_t port) {
+  std::printf("serving on %s://127.0.0.1:%u/\n", scheme, unsigned{port});
+  if constexpr (V6)
+    std::printf("serving on %s://[::1]:%u/\n", scheme, unsigned{port});
+}
+
 // Plain HTTP alone: the accept loop on the host's port, with the signal watcher.
 struct plain_server {
   // The options are none but the event log, which the run serves.
@@ -140,9 +163,8 @@ struct plain_server {
   // Nothing of its own to report.
   template <class Reports>
   void report_to(const Reports& /*reports*/) noexcept {}
-  template <class Router>
-  vtr::task<void> serve(uring::ring& ring, exec::executor& ex,
-                        uring::legacy::tcp_listener& listener, Router& router,
+  template <class Listener, class Router>
+  vtr::task<void> serve(uring::ring& ring, exec::executor& ex, Listener& listener, Router& router,
                         io::cancel_source& stop) {
     const http::server_config cfg = web_host::server_config_for<Router>();
     http::server_stats stats;
@@ -198,14 +220,16 @@ struct log_part_for<void> {
   using type = no_log_part;
 };
 
-// What every run shares: the ring, the executor, the HTTP listener on settings.port, the
-// fetcher's parts when the table takes one, the NTP part with web::ntp among `options`,
-// the event log when `LogOption` is one (void: none; every request then through
-// web_host::logged_handler), and the application over `state` and the host clock (`Clock`:
-// the NTP clock, else the realtime one); then `server` opens what else it serves (false:
-// run returns 1), and serves until a signal. Both servers answer through that one
-// application's router. After the stop, what the log holds is written out.
-template <class Api, class Clock, class LogOption, class Server, class Options, class... State>
+// What every run shares: the ring, the executor, the HTTP listener on settings.port
+// (dual-stack with web::ipv6: `V6`), the fetcher's parts when the table takes one, the NTP
+// part with web::ntp among `options`, the event log when `LogOption` is one (void: none;
+// every request then through web_host::logged_handler), and the application over `state`
+// and the host clock (`Clock`: the NTP clock, else the realtime one); then `server` opens
+// what else it serves (false: run returns 1), and serves until a signal. Both servers
+// answer through that one application's router. After the stop, what the log holds is
+// written out.
+template <class Api, class Clock, class LogOption, bool V6, class Server, class Options,
+          class... State>
 int run_with(Server& server, const Options& options, State&&... state) {
   using application_type = application_for<Api, Clock, std::decay_t<State>...>;
   static_assert(
@@ -226,7 +250,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
   uring::monotonic_clock clock;
   exec::executor ex{time::clock_ref(clock)};
   log_type log{time::clock_ref(clock)};
-  auto listener = uring::legacy::listen(ring, {io::ipv4_address::any(), settings.port});
+  auto listener = listen_on<V6>(ring, settings.port);
   if (!listener) {
     std::fprintf(stderr, "cannot listen on port %u\n", unsigned{settings.port});
     return 1;
@@ -255,7 +279,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
   if constexpr (requires { server.connect(app); })
     server.connect(app); // the application's web::tls_identity, if it passed one
   served_type served(app.handler(), log.events());
-  std::printf("serving on http://127.0.0.1:%u/\n", unsigned{listener->local_endpoint().port()});
+  print_serving<V6>("http", listener->local_endpoint().port());
   server.announce();
   std::fflush(stdout);
   io::cancel_source stop;
@@ -271,28 +295,24 @@ int run_with(Server& server, const Options& options, State&&... state) {
 
 // The server for the host options: plain_server unless they ask for HTTPS (`Secure`), whose
 // server <vtr/web_host/host_https.hpp> gives, with HTTP/2 when they ask for it too (`H2`),
-// reporting its handshakes to `Reports`. The event log and NTP are the run's, not a
-// server's.
-template <bool Secure, bool H2, class Reports>
+// reporting its handshakes to `Reports`, its listener dual-stack with web::ipv6 (`V6`).
+// The event log and NTP are the run's, not a server's.
+template <bool Secure, bool H2, class Reports, bool V6>
 struct server_for;
 // Plain HTTP (web::h2 without web::https is refused by run).
-template <bool H2, class Reports>
-struct server_for<false, H2, Reports> {
+template <bool H2, class Reports, bool V6>
+struct server_for<false, H2, Reports, V6> {
   using type = plain_server;
 };
 
-// web::mdns and web::ipv6, which this host accepts and does not serve: each says so on
-// stderr once at start, so the same application file builds and runs here (hello.cpp asks
-// for both). mDNS needs the host's part (an IPv4 responder on io_uring sockets), and IPv6
-// the hosted sockets' sockaddr_in6. The texts are hello_linux_test.py's (PLAIN_LINES):
-// change both.
+// web::mdns, which this host accepts and does not serve: it says so on stderr once at
+// start, so the same application file builds and runs here (hello.cpp asks for it). mDNS
+// needs the host's part (an IPv4 responder on io_uring sockets). The text is
+// hello_linux_test.py's (PLAIN_LINES): change both.
 template <class Mdns>
 void unserved_mdns(const Mdns& option) noexcept {
   std::fprintf(stderr, "mdns: %s.local is not announced: the Linux host has no mDNS part\n",
                option.name);
-}
-inline void unserved_ipv6() noexcept {
-  std::fprintf(stderr, "ipv6: not served: the Linux host's sockets are IPv4 only\n");
 }
 
 // The reports of a run with the host options `Options...` (reports.hpp: its event log's
@@ -314,19 +334,18 @@ int run(Args&&... args) {
                         std::is_same_v<Options, ntp> || std::is_same_v<Options, mdns> ||
                         std::is_same_v<Options, ipv6> || web_host::event_log_option<Options>) &&
                        ...),
-                      "web::run on Linux: of the host options, web::https, web::h2, web::ntp "
-                      "and web::event_log are served here, web::mdns and web::ipv6 accepted");
+                      "web::run on Linux: of the host options, web::https, web::h2, web::ntp, "
+                      "web::ipv6 and web::event_log are served here, web::mdns accepted");
         if constexpr (web_host::has_option<mdns, Options...>)
           linux_host::unserved_mdns(std::get<const mdns&>(options));
-        if constexpr (web_host::has_option<ipv6, Options...>)
-          linux_host::unserved_ipv6();
         constexpr bool secure = web_host::has_option<https, Options...>;
         constexpr bool h2_too = web_host::has_option<h2, Options...>;
+        constexpr bool v6 = web_host::has_option<ipv6, Options...>;
         static_assert(secure || !h2_too, "web::h2 needs web::https in the same set");
-        typename linux_host::server_for<secure, h2_too, linux_host::reports_of<Options...>>::type
-            server(options);
+        typename linux_host::server_for<secure, h2_too, linux_host::reports_of<Options...>,
+                                        v6>::type server(options);
         return linux_host::run_with<Api, web_host::clock_for<Options...>,
-                                    web_host::event_log_of<Options...>>(
+                                    web_host::event_log_of<Options...>, v6>(
             server, options, std::forward<State>(state)...);
       },
       std::forward<Args>(args)...);

@@ -38,7 +38,7 @@ phase 13h by backlog item).
 | [2026-12-11-audio-model.md](2026-12-11-audio-model.md) | The software-only audio model | 2026-12-11 | 2 (AM-) | 0 |
 | [2026-12-11-conditioning-boundaries.md](2026-12-11-conditioning-boundaries.md) | The conditioning search boundary | 2026-12-11 | 3 (CB-) | 0 |
 | [2026-12-11-eq-profile.md](2026-12-11-eq-profile.md) | The first EQ profile design | 2026-12-11 | 4 (EQ-) | 4: EQ-01 to 04 (phase 13d) |
-| [2026-12-11-gaps/](2026-12-11-gaps/README.md) | Gaps: protocols, radio, io_uring, I/O backends, buffers, streams, parsing, testing | 2026-12-11 | 37 (GAP-) | 35: GAP-3 to 5, 16, 27, 35 to 37 (phase 11); GAP-26, 28 to 30 (phase 11b); GAP-31 to 34 (phase 11c); GAP-6, 7, 18, 19 (phase 12b); GAP-11 to 15 (phase 12c); GAP-9, 10 (phase 12d); GAP-1, 2 (phase 13); GAP-17, 21 to 23, 25 (phase 13c); GAP-20 (phase 13g) |
+| [2026-12-11-gaps/](2026-12-11-gaps/README.md) | Gaps: protocols, radio, io_uring, I/O backends, buffers, streams, parsing, testing | 2026-12-11 | 37 (GAP-) | 34: GAP-3 to 5, 16, 27, 35 to 37 (phase 11); GAP-26, 28, 30 (phase 11b); GAP-31 to 34 (phase 11c); GAP-6, 7, 18, 19 (phase 12b); GAP-11 to 15 (phase 12c); GAP-9, 10 (phase 12d); GAP-1, 2 (phase 13); GAP-17, 21 to 23, 25 (phase 13c); GAP-20 (phase 13g) |
 | [2026-12-11-navigability.md](2026-12-11-navigability.md) | How well an agent finds its way in the code base (7 findings numbered 1 to 7; open: 1, the remaining splits, phase 13h D3 and D7; 4 and 5, `## Files` in phase 13h D17 and the short opening in `plan/upkeep.md`) | 2026-12-11 | unnumbered | not counted |
 | [2026-12-11-p10-crypto-x509.md](2026-12-11-p10-crypto-x509.md) | Phase 10: crypto and x509 | 2026-12-11 | 14 (P10C-) | 1: P10C-12 (phase 13k) |
 | [2026-12-11-p10-tls.md](2026-12-11-p10-tls.md) | Phase 10: TLS 1.3, `tls-stream` and HTTPS | 2026-12-11 | 6 (P10T-) | 1: P10T-5 (phase 12b) |
@@ -71,7 +71,7 @@ phase 13h by backlog item).
 | [2026-12-14-phase-closures.md](2026-12-14-phase-closures.md) | Which phases close now under the 2026-12-14 closing rule, and where each leftover item goes | 2026-12-14 | unnumbered | not counted |
 | [2026-12-14-plan-reorganization.md](2026-12-14-plan-reorganization.md) | A showcase phase first, 13h's standing work out of the phases, the 13f/13k/15 boundary, 12e's design document, 12b's misfits, and the ordering that serves the owner's priority | 2026-12-14 | unnumbered | not counted |
 | [2026-12-14-uri.md](2026-12-14-uri.md) | Phase 12d: `libraries/net/uri` and the router's decoding through it | 2026-12-14 | 9 (URI-) | 0 |
-| [2026-12-14-web.md](2026-12-14-web.md) | Phase 12d: `libraries/net/web` (router, coroutine handlers, fetch) and its seams with `http` and `uri` | 2026-12-14 | 8 (WEB-) | 1: WEB-6 (phase 12d) |
+| [2026-12-14-web.md](2026-12-14-web.md) | Phase 12d: `libraries/net/web` (router, coroutine handlers, fetch) and its seams with `http` and `uri` | 2026-12-14 | 8 (WEB-) | 0 |
 | [2026-12-15-charconv.md](2026-12-15-charconv.md) | Phase 12d: `libraries/core/charconv` and the callers moved onto it | 2026-12-15 | 6 (CCV-) | 0 |
 | [2026-12-15-json.md](2026-12-15-json.md) | Phase 12d: the `json` library (reader, writer, number conversions, pointers) (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 7 (JSR-) | 0 |
 | [2026-12-15-log.md](2026-12-15-log.md) | Phase 12g: `libraries/core/log` and `hal/linux/log-linux`, and how the web hosts drain them (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 7 (LOG-) | 1: LOG-3 (phase 12g) |
