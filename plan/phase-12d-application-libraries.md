@@ -386,48 +386,67 @@ are the first application that uses phase 12's storage.
   - [ ] HTTP caching (RFC 9111), last.
   - [ ] Health endpoints in `web` (liveness and readiness) that Aspire's health checks
         can probe.
-- [ ] `web`'s routing as fast as hand-written dispatch (the owner, 2026-12-16): the
-      generated router takes about 1.25 times a hand-written dispatcher of the same 12
-      routes (README "Benchmarks", 231 against 184 ns a request on Clang 20, measured at
-      load 9), and an `accepts` group parses the Accept field once per candidate
-      (`accept_weight_of` calls `match_accept` per route).
+- [x] `web`'s routing as fast as hand-written dispatch (the owner, 2026-12-16): the
+      generated router takes 1.035 (Clang 20) and 1.026 (GCC 14) of the instructions of a
+      hand-written dispatcher of the same 14 routes with the same duties (README
+      "Benchmarks"; it took 1.07 and 1.08, and 1.25 against the bare twin), and an
+      `accepts` group rates the Accept field once per request; hello_web's images shrank.
   - [x] The analysis: `plan/reviews/2026-12-16-web-routing-perf.md`, where the time goes
         per request (callgrind, both compilers) and the changes ranked, each prototyped
         in a scratch copy and measured; the items measured and not proposed are WRP-7.
         Given the router's duties, the twin is already 1.03 (Clang) and 1.09 (GCC) of the
         router in instructions; WRP-1 to 5 together take the router from 931 to 689
         instructions a request (Clang) and 927 to 715 (GCC).
-    - [ ] Not measured (WRP-8): hello_web's kvm-x86_64 and qemu-aarch64 images (the code
-          costs come from the bench binary and a hosted `hello.cpp.o`), the query pass,
-          the Host predicate, and wall time on a quiet machine.
-  - [ ] The changes the owner picks from it, with `web_bench` numbers on a quiet machine.
+    - [ ] Not measured (WRP-8):
+      - [x] hello_web's kvm-x86_64 and qemu-aarch64 images: with WRP-1 to 4, -655 B
+            (`.text` -752) and -396 B against main (`footprint.py diff --symbols`);
+            hello_minimal, which routes with no predicate, unchanged on both;
+      - [x] the query pass: `web_bench`'s `/search` requests (a `query_is` taking and
+            refusing), 1,180 and 929 instructions generated against 1,084 and 848 for the
+            twin with duties (Clang; GCC 1,126 / 888 against 1,061 / 869);
+      - [x] the Host predicate: `/admin` with a Host taking and refusing, 980 and 667
+            against 872 and 571 (Clang; GCC 912 / 651 against 807 / 579);
+      - [ ] wall time on a quiet machine.
+  - [x] The changes the owner picks from it, with `web_bench` instruction numbers.
         Picked (the owner, 2026-12-16): WRP-1 to WRP-4 and WRP-6, the goal being
         compile-time routing that comes close to hand-written routing. Done when, against
         WRP-6's twin with the same duties, the router is within a few percent of its
         instructions on both compilers and hello_web's images do not grow.
-    - [ ] WRP-1: an `accepts` group parses the Accept field once per candidate
-          (`accept_weight_of` calls `match_accept` per route; `error_page.cpp` twice), and
-          one call on `application/json` costs about 900 instructions in five byte loops.
-          A prototype rating every candidate in one pass: -139 (Clang) and -94 (GCC)
-          instructions a request over web_bench's 32, the Accept requests 2,686 to 1,538
-          and 5,274 to 2,699; +191 / -83 bytes; equal to `match_accept` on two million
-          random values.
-    - [ ] WRP-2: case-blind compares lower both sides a byte at a time against a constant
-          (`equal_without_case` 19 instructions a byte: 312 for one JSON Content-Type;
-          `name_is` in the field pass). A word-at-a-time compare against the lowercased
-          constant: -45 / -44 a request, 976 bytes smaller on Clang.
-    - [ ] WRP-3: the matcher's fold lambdas are outlined (the root's literal fold builds
-          a five-pointer closure per request). Forced inline: -23 / -36 a request, 744 /
-          2,031 bytes smaller; `compile_time.py` at 200 routes to be rerun.
-    - [ ] WRP-4: `use_text_head` walks the heads with the handlers' 200 last (54
-          instructions for `GET /`). Handlers' statuses first: -16 / -16, no code.
-    - [ ] WRP-5: a single-pass Accept scanner on top of WRP-1: -11 / -14 a request,
-          +555 / +198 bytes; for Accept-heavy tables only. Not picked (the owner,
+    - [x] WRP-1: an Accept value rates a negotiated group's types in one pass, once per
+          request (`match_accepts`; `match_accept` its one-type case, the error page's two
+          types one call, tchar a bit table). Instructions per request: Clang 1,064 to 922
+          (the twin with duties 994 to 853), GCC 1,032 to 934 (955 to 855); the Accept
+          requests 2,728 to 1,866 and 5,316 to 3,231 (Clang). hello_web -264 B on
+          kvm-x86_64 and -116 on qemu-aarch64; hello_minimal unchanged. Equal to main's
+          `match_accept` on two million random values (a scratch run), and to the
+          reference on 20,000 in `web_accept_reference_test`.
+    - [x] WRP-2: the router compares field names, a Content-Type's media type and a Host
+          against its constants a word at a time (`equals_lower`: the constant's words and
+          letter mask built while compiling; the predicates already refuse a capital in a
+          constant, and `lower_text` makes one a compile error). Instructions per request:
+          Clang 922 to 873 (the twin, given the same compare, 853 to 801), GCC 934 to 881
+          (855 to 803); a JSON POST 717 (Clang). With WRP-1, hello_web -400 B on
+          kvm-x86_64 and -228 on qemu-aarch64 against main; hello_minimal unchanged.
+    - [x] WRP-3: the matcher's and binder's fold lambdas are inlined where called
+          (`VTR_WEB_FOLD`, always_inline). Instructions per request: Clang 873 to 845, GCC
+          881 to 841 (the twin unchanged, 801 / 803). `compile_time.py` at 200 routes,
+          before and after (load 2 to 4): GCC 12.5 to 12.2 s, `.text` 104,884 to 98,338
+          B; Clang 14.5 to 13.7 s, 91,974 to 89,586 B. hello_web against main with WRP-1
+          and 2: -655 B on kvm-x86_64, -396 on qemu-aarch64; hello_minimal unchanged.
+    - [x] WRP-4: the prepared heads list the handlers' statuses first (`head_code_set`),
+          so `use_text_head` finds a 200 first. Instructions per request: Clang 845 to
+          829, GCC 841 to 824 (the twin 801 / 803: 1.035 and 1.026); `GET /` 423 against
+          387 (Clang). hello_web and hello_minimal unchanged by it on both images.
+    - [ ] WRP-5: a single-pass Accept scanner on top of `match_accepts`: -11 / -14 a
+          request, +555 / +198 bytes; for Accept-heavy tables only. Not picked (the owner,
           2026-12-16): left open, to be reconsidered if a table where Accept negotiation
           is the common path shows it in a measurement.
-    - [ ] WRP-6: `web_bench`'s twin skips the router's duties (the '%' scan, 501, prepared
-          heads, refusal counters), so its ratio measures them; and no request exercises
-          a query or Host predicate. A twin with the same duties, and those requests.
+    - [x] WRP-6: `web_bench` has a second hand-written twin with the router's duties (the
+          501, the '%' scan, a counter per refusal checked against the router's, a
+          prepared head for every status), and routes and requests for a `query_is`, a
+          `host` and a repeated Accept field (14 routes, 38 requests). Instructions per
+          request: Clang 1,064 against 994 (1.07; the bare twin 859, 1.24), GCC 1,032
+          against 955 (1.08; bare 824, 1.25).
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37): JSONTestSuite for
       `json`; the Canterbury and Silesia corpora for `compress`; a headless-browser
       harness, which GAP-4's discovery and the Bluetooth page need.

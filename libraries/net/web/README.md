@@ -66,12 +66,12 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   reading carries its quality (`time_quality`): the RTC's time from a seed (`seed`, a host
   with one), NTP's from the first adjustment, and NTP's past the holdover; empty with
   neither a seed nor an adjustment, and the Date source only once NTP set it (decision
-  0108 amendment A4). With the service's state as values
-  (`time_status`: ntp's system and per-source snapshots, the pool's replacements) for a
-  status page (decision 0108 items 10 to 12, amendment A2). It is a `date_source`. Its text
-  forms: the time to the millisecond (`format_time`) and a status page like chrony's
-  `tracking` and `sources` (`time_status_page`, a handler), each server as
-  `format_server` writes it; the JSON forms are `web-json`'s `vtr/web/time_json.hpp`.
+  0108 amendment A4). With the service's state as values (`time_status`: ntp's system and
+  per-source snapshots, the pool's replacements) for a status page (decision 0108 items 10
+  to 12, amendment A2). It is a `date_source`. Its text forms: the time to the millisecond
+  (`format_time`) and a status page like chrony's `tracking` and `sources`
+  (`time_status_page`, a handler), each server as `format_server` writes it; the JSON
+  forms are `web-json`'s `vtr/web/time_json.hpp`.
 - Error handlers (decision 0105): a state object that is a `web::error_handler` answers a
   handler's failure in place of the bare 500; the default, `basic_error_page`, is the
   standard 500 page (HTML or text by Accept, escaped) with the exception and the stack
@@ -88,17 +88,17 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   every way it ends a `fetch_status` value.
 
 API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`),
-`vtr/web/router.hpp` (`router`, `router_stats`, `route_name`, `binds_state`, `date_source`),
-`vtr/web/wall_clock.hpp` (`wall_clock`, `wall_time`, `time_status`, `time_source`,
-`replaced_time_source`), `vtr/web/time_page.hpp` (`format_time`, `format_server`,
-`clock_system`, `format_status`, `time_status_page`),
-`vtr/web/fetch.hpp` (`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`),
-`vtr/web/bind.hpp`
-(`arena`, `query`, `required_query`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
+`vtr/web/router.hpp` (`router`, `router_stats`, `route_name`, `binds_state`,
+`date_source`), `vtr/web/wall_clock.hpp` (`wall_clock`, `wall_time`, `time_status`,
+`time_source`, `replaced_time_source`), `vtr/web/time_page.hpp` (`format_time`,
+`format_server`, `clock_system`, `format_status`, `time_status_page`), `vtr/web/fetch.hpp`
+(`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`), `vtr/web/bind.hpp` (`arena`,
+`query`, `required_query`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
 `vtr/web/results.hpp` (`status`, `status_of`, `result`, `not_found`, ...),
-`vtr/web/negotiate.hpp` (`match_accept`, `accept_weight`, `media_type_of`),
-`vtr/web/handler_task.hpp` (`handler_task`, `awaited_response`), `vtr/web/errors.hpp`
-(`error_handler`, `basic_error_page`, `symbol_source`, `frame_origin`, `no_symbols`).
+`vtr/web/negotiate.hpp` (`match_accept`, `match_accepts`, `accept_weight`,
+`media_type_of`), `vtr/web/handler_task.hpp` (`handler_task`, `awaited_response`),
+`vtr/web/errors.hpp` (`error_handler`, `basic_error_page`, `symbol_source`,
+`frame_origin`, `no_symbols`).
 
 ```cpp
 web::result<todo_view, web::not_found_t> find(store& db, std::uint32_t id);
@@ -125,14 +125,14 @@ struct clock_api : web::routes<web::get<"/now", now>, web::get<"/ping", ping>> {
 ```
 
 `web::basic_fetcher<Connector, Timers>::get(host, port, target, arena, stop)` is the
-upstream such a handler awaits: `Connector` is `dns::connector` over a host's resolver
-and TCP, so a fetch fails with `name_not_found`, `resolver_timeout`, `resolver_failure`,
+upstream such a handler awaits: `Connector` is `dns::connector` over a host's resolver and
+TCP, so a fetch fails with `name_not_found`, `resolver_timeout`, `resolver_failure`,
 `connect_failed`, `bad_response`, `too_large`, `timed_out`, `no_resources`, `canceled` or
 `invalid_request` (a target the client refuses, or a config that is not valid), each a
 value the handler maps to its status (`examples/hello-web/hello.cpp`: 504 for the
 timeouts, 502 for the rest). A get is `timed_out` only when its own client's deadline
-passed, whatever other gets of the fetcher do meanwhile. A host names the type `web::fetcher` and binds it as state
-only when `web::binds_state<Table, web::fetcher>`.
+passed, whatever other gets of the fetcher do meanwhile. A host names the type
+`web::fetcher` and binds it as state only when `web::binds_state<Table, web::fetcher>`.
 
 Example: `examples/web_example.cpp` (a REST table with a query parameter, a result
 type, a controller and a lambda, driven with requests as the server would give them).
@@ -156,10 +156,10 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `include/vtr/web/time_page.hpp`: `format_time`, `format_server`, `clock_system` (the
   system as the clock reports it, for the text and JSON forms), `format_status`,
   `time_status_page` (the NTP clock as text).
-- `src/time_page.cpp`: the text writer (fixed point by integer arithmetic), the civil date,
-  the page's sections.
-- `src/wall_clock.cpp`: `wall_clock`'s bodies (the raw clock's epoch and its seed, adjustments,
-  holdover, Unix time).
+- `src/time_page.cpp`: the text writer (fixed point by integer arithmetic), the civil
+  date, the page's sections.
+- `src/wall_clock.cpp`: `wall_clock`'s bodies (the raw clock's epoch and its seed,
+  adjustments, holdover, Unix time).
 - `include/vtr/web/fetch.hpp`: `basic_fetcher`, a GET by name over a connector and a
   fresh `http::client`.
 - `include/vtr/web/bind.hpp`: `arena`, the `from_text` concept, `query`,
@@ -209,10 +209,10 @@ union in the same arena. Every such view lives as long as the request; a handler
 keeps one copies it. The router allocates nothing else, holds no buffer, and has no
 coroutine of its own.
 
-A coroutine handler's frame is allocated from the request's arena after its parameters
-are bound (and a `web::arena&` handle beside it, in the arena too, so that it outlives the
-router's call); the arena frees both when the request ends, after the server's await.
-Its captures and queries are copied into the frame (taking them by reference is a compile
+A coroutine handler's frame is allocated from the request's arena after its parameters are
+bound (and a `web::arena&` handle beside it, in the arena too, so that it outlives the
+router's call); the arena frees both when the request ends, after the server's await. Its
+captures and queries are copied into the frame (taking them by reference is a compile
 error); state objects, the request and the response are referenced and outlive it. The
 `awaited_response` the router returns owns the frame: the server awaits it once, and
 destroying it (a connection torn down while the handler waits) destroys the frame, the
@@ -223,8 +223,8 @@ request may take its arena (`take_arena()`): the router keeps the arena for the 
 lives (a local of the handler) leaves the arena with the request until the request ends,
 and one kept past it (moved into state) gives it back when it releases. Cancellation: the
 `io::cancel_token` parameter (`http::request::stop()`) is the server's stop joined with
-the peer's drop: while a coroutine handler's request without a body waits, `http` reads the
-connection for the peer's end of stream or reset (decision 0102 item 8), so what the
+the peer's drop: while a coroutine handler's request without a body waits, `http` reads
+the connection for the peer's end of stream or reset (decision 0102 item 8), so what the
 handler awaits ends then rather than at its own deadline.
 
 A fetcher refers to its connector, timers and buffer pool, which outlive it. Each `get`
@@ -240,26 +240,25 @@ or write ends at once and the get ends `canceled`.
 written as the response (decision 0096 item 4: a client chooses how often it sends a bad
 request), and counted in `router_stats`. What a handler throws passes through unchanged,
 the response as the handler left it; `http`'s handler boundary catches it and calls
-`router::on_failure(head, thrown)`, which counts it and records the route that was
-running (`last_failure`). A binding that fails (400 for a bad escape, an overflow, a
-required query, or decoded text "Known hazards" lists as refused; 500 when the arena
-cannot hold a decoded value) rewinds the arena to its
-mark before the route's bindings. A coroutine handler whose frame or arena handle the
-arena cannot hold is not run: 500, a value, the arena rewound likewise. What a coroutine
-handler lets escape is kept in its promise until the server's await rethrows it (with
-no suspension between), after the router records its route, so `on_failure` names it
-though other requests ran meanwhile; the server answers 500 before the head. A router
-whose state holds an error handler (`errors.hpp`, decision 0105) has `failure_response`,
-which `http` calls after `on_failure` with the response emptied: the handler writes the
-500 (`web::error_page`, the default, shows the exception and the trace of its throw; an
-application's own may log or answer JSON). It is opt-in: without one the 500 is bare and
-nothing of the exception reaches the client. A body larger than the response buffer is 500.
-`time_status_page` and the arena form of `format_time` throw `vtr::out_of_space`
-(`errc::no_space`) when the request's arena has no room for their text (the host's
-handler room too small: a 500, not an empty 200). `basic_fetcher::get` throws nothing of its
-own: every failure of the lookup, connection or response is a `fetch_status` (item 4.1,
-an outcome the handler branches on); it passes through what its connector throws. There
-is no conversion boundary in this component.
+`router::on_failure(head, thrown)`, which counts it and records the route that was running
+(`last_failure`). A binding that fails (400 for a bad escape, an overflow, a required
+query, or decoded text "Known hazards" lists as refused; 500 when the arena cannot hold a
+decoded value) rewinds the arena to its mark before the route's bindings. A coroutine
+handler whose frame or arena handle the arena cannot hold is not run: 500, a value, the
+arena rewound likewise. What a coroutine handler lets escape is kept in its promise until
+the server's await rethrows it (with no suspension between), after the router records its
+route, so `on_failure` names it though other requests ran meanwhile; the server answers
+500 before the head. A router whose state holds an error handler (`errors.hpp`,
+decision 0105) has `failure_response`, which `http` calls after `on_failure` with the
+response emptied: the handler writes the 500 (`web::error_page`, the default, shows the
+exception and the trace of its throw; an application's own may log or answer JSON). It is
+opt-in: without one the 500 is bare and nothing of the exception reaches the client. A
+body larger than the response buffer is 500. `time_status_page` and the arena form of
+`format_time` throw `vtr::out_of_space` (`errc::no_space`) when the request's arena has no
+room for their text (the host's handler room too small: a 500, not an empty 200).
+`basic_fetcher::get` throws nothing of its own: every failure of the lookup, connection or
+response is a `fetch_status` (item 4.1, an outcome the handler branches on); it passes
+through what its connector throws. There is no conversion boundary in this component.
 
 ## Limits and frames
 
@@ -288,9 +287,9 @@ is no conversion boundary in this component.
 ## Known hazards
 
 - A table named by an alias (`using api = web::routes<...>`) puts every route in every
-  generated function's name: at 200 routes GCC takes almost five times as long and the symbols run
-  to kilobytes. Name it as a struct derived from the table (`struct api :
-  web::routes<...> {};`).
+  generated function's name: at 200 routes GCC takes almost five times as long and the
+  symbols run to kilobytes. Name it as a struct derived from the table
+  (`struct api : web::routes<...> {};`).
 - A header predicate compares the field's first value only; a client that repeats the
   field is judged by its first.
 - Decoded text (decision 0100 items 10 and 14, `bind.hpp`): a text capture, a catch-all
@@ -377,8 +376,9 @@ is no conversion boundary in this component.
   (14 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
   negotiation, `Vary: Accept` on its answers and its 406 and on no other route, split
-  Accept, a quoted-pair, an IP-literal host, no field loop without field predicates (18
-  cases).
+  Accept, a quoted-pair, a token's every tchar and no other byte, the word-at-a-time
+  case-blind compare against every one-byte change of constants across word boundaries, an
+  IP-literal host, no field loop without field predicates (20 cases).
 - `web_coro_test`: coroutine handlers at the router: lazy start, the frame in the arena,
   plain routes and refusals ready at once, an arena without room for the frame or the
   handle, bindings by value, a throw naming its route, a destroyed answer, the stop, a
@@ -429,8 +429,10 @@ is no conversion boundary in this component.
 - `web_accept_fuzz`: negotiation through the router (three negotiated groups, one within a
   Content-Type beside a route of another) against `fuzz/accept_reference.hpp`, a
   negotiator written apart from `negotiate.cpp`: every Accept value rated as
-  `match_accept` rates it, and the route, 406, 415, 405 or 404 chosen as the reference
-  chooses; 14 seeds. `web_accept_reference_test` checks the reference by hand (7 cases).
+  `match_accept` rates it (and `match_accepts`, all at once), and the route, 406, 415, 405
+  or 404 chosen as the reference chooses; 15 seeds. `web_accept_reference_test` checks the
+  reference by hand, and `match_accepts` against it and `match_accept` on 20,000 random
+  values from a fixed seed (9 cases).
   300 s on linux-fuzz (ASan and UBSan), 1.0 million runs, clean, 2026-12-15.
 - `web_footprint`, `web_footprint_unused`, `web_footprint_absent`: the example links
   nothing outside web's closure, no predicate code when the table has none, none of the
@@ -443,8 +445,33 @@ is no conversion boundary in this component.
 
 ## Benchmarks
 
-Measured with `web_bench` against a hand-written dispatcher of the same 12 routes (the
-research probe's), 32 requests in turn: matches, 404s, 405s, 415, 406 and a 400.
+Measured with `web_bench` against a hand-written dispatcher of the same 14 routes (the
+research probe's 12, a `query_is` and a `host` route), 38 requests in turn: matches,
+404s, 405s, 415, 406, 501, a 400, a repeated Accept field and both new predicates, each
+taking and refusing. The hand-written dispatcher comes twice: bare, doing only what the
+table needs, and wrapped with the router's duties (the 501 for an unknown method, the
+search for '%', a counter per refusal, a prepared head for every status), which is the
+fair comparison.
+
+Instructions per request (callgrind over 1,000 passes of the 38 requests, less a run that
+sends none; the load does not change them), 2026-12-16, `-O2`. The twins call the same
+Accept, case-blind compare and head helpers as the router, so the ratio is the router's
+own overhead:
+
+| Compiler | Generated | Hand-written with duties | Ratio | Bare | Ratio |
+|---|---|---|---|---|---|
+| Clang 20 | 829 | 801 | 1.035 | 666 | 1.24 |
+| GCC 14 | 824 | 803 | 1.026 | 673 | 1.22 |
+
+Before one-pass Accept rating, word-at-a-time compares, inlined folds and the handlers'
+heads first, the same requests took 1,064 against 994 (Clang, 1.07) and 1,032 against
+955 (GCC, 1.08); the CHANGELOG has each step. Code size of the dispatchers on these 14
+routes (`benchmarks/dispatch_size.py`): Clang 8,158 B in 23 functions against the bare
+twin's 3,617 B in 4 (2.26), GCC 9,845 B in 11 against 5,082 B in 7 (1.94). Wall time
+for these numbers is not yet measured on a quiet machine.
+
+The numbers below this point predate the fair twin and the two predicates' routes: 12
+routes, 32 requests, against the bare dispatcher.
 
 Provisional: the machine was never quiet (the lock refused at load 8 to 12), so these
 are pinned single runs at load 8.7 to 9.4, 2026-12-14, Intel Core i7-4810MQ. Clang from

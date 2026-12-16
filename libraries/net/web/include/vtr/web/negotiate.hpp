@@ -13,6 +13,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace vtr::web {
@@ -31,6 +32,14 @@ struct accept_match {
 // How the Accept field value `accept` rates `type` ("type/subtype", without parameters;
 // compared without case).
 [[nodiscard]] accept_match match_accept(std::string_view accept, std::string_view type) noexcept;
+
+// How `accept` rates each of `types`, as match_accept rates one, in one pass over the value
+// (each element parsed once), into out[k] for types[k]: a range more specific than out[k]
+// replaces it, so ratings start as {} and a list split across fields (RFC 9110 5.3) is
+// rated by calling it on each in turn, the first among equals kept. `out` holds at least
+// types.size() ratings; those past it are left alone.
+void match_accepts(std::string_view accept, std::span<const std::string_view> types,
+                   std::span<accept_match> out) noexcept;
 
 // The weight `accept` gives `type`: that of the most specific matching range, 0 when none
 // matches.
