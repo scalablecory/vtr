@@ -1048,6 +1048,26 @@ line), each part's absence still proven by a footprint gate.
         `hello_web_linux` check the names as `hello_web_qemu` does.
       - [ ] The error pages retaken with the awaited frames: the retake sub-item under
         (g), taken by the lead on a quiet machine.
+      - [ ] The page tells the application's frames from the platform's. The owner,
+        2026-12-16: "for exceptions, can we color-code or use shading so that the
+        platform-provided code is shown differently from the user (i.e. the hello-web
+        example code). and also, the example in hello-web would ideally show more of the
+        'user's stack' to make it very clear how the stack trace is helping."
+        - Each frame is classed application or platform, and the HTML page shades them
+          apart (the application's frames stand out, the platform's are muted); the
+          plain-text page marks them too, so a reader without colour sees the split.
+          Where the class comes from is decided and recorded: by the image's name table
+          (which objects a function came from, known at link) or by a rule the
+          composition passes; a frame that cannot be classed shows as platform. Free for
+          a program that does not opt into the page (`web_footprint_unused`).
+        - `hello.cpp`'s `/fail` goes through a few application functions before the
+          throw, plain and awaited (a handler awaiting a coroutine that calls a plain
+          function that raises, or the like), so the trace shows an application call
+          chain under the platform's frames; kept short, as the showcase quotes it.
+        - `web_error_test` checks the classing and the markup; `hello_web_qemu`, the twin
+          and `hello_web_linux` check the application frames by name and class; the
+          showcase and `examples/hello-web/docs/` describe it; the error-page screenshots
+          are retaken by the lead in a quiet window.
       - [ ] json's `binder::object` (`detail/bind_read.hpp`) renames its local `count`:
         GCC 14.2 crashes (an internal compiler error) instantiating it in a program with
         a function named `count` at namespace scope
