@@ -935,6 +935,12 @@ spaces). Ticked items stay as the record.
       per round ("watch decides on the state it printed", failing on the old code with no
       timing involved). The test reads its own lock file (`lock.LOCK` is patched), not
       the machine's.
+- [ ] From the RTC time-quality self-review (2026-12-16):
+      - `footprint.py diff --changed`: diff only the images whose sources include a header
+        the branch changed;
+      - `hello_web_qemu` creates `VTR_SAVE_SCREEN_DIR` when it is missing;
+      - a symbol-budget gate on `hello_web_events` (the event log with no RTC), so a stamp
+        or mark that leaks into it fails a ctest rather than a hand-run diff.
 - [ ] From the hosted frame-names self-review (2026-12-16):
       - a tools/web/probe_page.py that serves a hosted binary, requests a failing route
         and prints its error page's trace (the probe was rebuilt by hand several times);

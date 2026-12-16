@@ -56,6 +56,8 @@ after it) is the `merge-worker` skill.
   not opt in at the first build of the change, before tests or specs (always_fields'
   +173 bytes surfaced only at report time and was redone; so did 12g (c)'s two-argument
   coroutine boundary, 7 to 48 bytes a coroutine, and a second printf from `format`).
+  Rerun the diff after every later refactor of such a header, not only at the end (the
+  RTC stamp's shared writer took a bool, went out of line and cost +192 unseen).
   The same holds for a host header every image of an application includes
   (`event_log.hpp`): measure the image that opts in too, at the first build, before
   mutation entries (the mDNS address line's three templates cost +7,024 bytes, found

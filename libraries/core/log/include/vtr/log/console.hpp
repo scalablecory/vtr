@@ -3,6 +3,9 @@
 //   12:04:31.207 I dhcp lease 10.0.2.15 for 86400s
 //   +2.051 W log  dropped 3 records on core 0
 //
+// The line's format is mirrored in tools/test-runner/screen_text.py's CONSOLE_LINE (the
+// QEMU tests' screen replay): change both.
+//
 // The time is UTC `HH:MM:SS.mmm` once the host has given a wall-clock offset
 // (set_utc_offset, after an NTP synchronization), `~HH:MM:SS.cc` while the offset it gave is
 // approximate (a sink with `Marks`: set_approximate_utc_offset, a real-time clock's time
