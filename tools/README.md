@@ -123,6 +123,20 @@ Components:
 - `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image.
 - `netns/`: unprivileged network namespace helpers (`netns.py`), the dnsmasq
   `nosetgroups` shim, `run_in_netns.py` and the lab.
+- `screenshots/`: the README's screenshots of hello-web (`screenshots.py`, its usage says
+  how to retake them): boots the image in the lab, drives HTTP/1.1 and HTTP/2 traffic
+  (`h2.py`, a minimal HTTP/2 client), takes the QEMU display with QMP's `screendump`,
+  renders `/fail`'s and `/fail/plain`'s pages in a headless browser, and writes them
+  under `examples/hello-web/docs/` through `png.py` (indexed when it can be, then the
+  first PNG optimizer found: oxipng, zopflipng, optipng; none refuses). Dev tools
+  (decision 0111): oxipng from `cargo install --locked oxipng` (rustup's cargo; the
+  binary lands in `~/.cargo/bin`, or with `--root ~/.local` in `~/.local/bin`, both
+  searched), and Playwright's headless Chromium (`npx playwright install chromium`
+  puts `chromium_headless_shell-*` in `~/.cache/ms-playwright`) or `firefox`. The event
+  log's animation is written by `gif.py` (no GIF tool needed). Tests
+  `tools/tests/test_screenshots.py`, `test_screenshots_png.py`, `test_screenshots_gif.py`
+  and `test_screenshots_h2.py` (fixtures, no QEMU), mutations
+  `tools/tests/screenshots_mutations.json`, 92, all killed.
 - [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
   output (`qemu_run.py`: targets, flags, exit protocol).
 - `testing/`, `bench/`: the in-tree test harness and benchmark harness.

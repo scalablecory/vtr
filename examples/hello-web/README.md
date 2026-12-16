@@ -58,6 +58,13 @@ years; `/now` still waits for NTP. With `web::https` each TLS handshake is a lin
 that does not pass `web::event_log` links none of the log, and its parts' report calls
 cost nothing (`hello_minimal_footprint_no_log` and `_no_display`).
 
+![The event log on the QEMU display, from boot through HTTP/1.1 and HTTP/2 requests](docs/event-log.gif)
+
+*The image's display at 800x480 under QEMU, from boot through a mix of HTTP/1.1 and
+HTTP/2 requests, each frame a QMP screendump ([still](docs/event-log.png)). Retake these
+with `tools/screenshots/screenshots.py`; [docs/README.md](docs/README.md) captions each
+and names the build.*
+
 `tests/events_app.cpp` (`hello_web_events`, Linux and simulated hosts) is a test program,
 not a demo: `web::https` and `web::event_log` without `web::ntp`, an awaited route that
 fetches, and one that throws after its await, for the host wiring hello.cpp does not

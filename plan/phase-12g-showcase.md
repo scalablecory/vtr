@@ -766,7 +766,7 @@ line), each part's absence still proven by a footprint gate.
       `web::https{}` and `web::h2{}` and `/cert`, and the table remeasured with TLS,
       Cryptography, X.509 and HTTP/2 rows and `hello_minimal.efi`'s size
       (`tools/readme_image.py measure` reads both images).
-  - [ ] (g) Screenshots in the README (the owner, 2026-12-14): the root `README.md` and
+  - [x] (g) Screenshots in the README (the owner, 2026-12-14): the root `README.md` and
     `examples/hello-web/README.md` show what the demo looks like, taken from QEMU, not
     drawn:
     - the event log screen working: the QEMU display after boot and a few requests
@@ -822,6 +822,20 @@ line), each part's absence still proven by a footprint gate.
       is cheap; otherwise the README says when and from what commit it was taken.
     - Depends on (d)'s display sink and on the error page's (b)/(c) for the final shots;
       a first set may land earlier and be retaken.
+    - Landed: `tools/screenshots/screenshots.py` (gif.py, png.py, h2.py; decision 0111)
+      wrote `examples/hello-web/docs/` (event-log.gif and its last frame as a PNG, the
+      two error pages), captioned with their build in `docs/README.md`; both READMEs show
+      them. The run is not fully deterministic (QEMU's timing, the lease's delay, the
+      RTC's error picks a step or a slew: a slew boots again); `docs/README.md` names the
+      commit instead of a staleness check.
+    - [ ] Retake both the event log and the error pages once (b)'s async frames and
+      (c)'s names are in the image (today the trace is addresses): rerun the script and
+      commit its output. Run it outside 16:00 to 17:00 PST (around midnight UTC), so the
+      screen's UTC clock does not read as a reset (the first set shows 00:00:45 UTC).
+      Until then the READMEs do not show the error pages (the owner, 2026-12-15: "isn't
+      really impressive yet without the demangling and async stack traces"); the images
+      stay in `examples/hello-web/docs/` and go back into both READMEs, beside the `fail`
+      and `fail_plain` walk-through, with the retake.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,

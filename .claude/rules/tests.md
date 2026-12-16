@@ -49,7 +49,9 @@ a mutated concept must build and fail, or the entry counts as invalid, not kille
 mutant that empties an `if` body uses `(void)0;`, not `;` (`-Werror` rejects an empty
 body), and never deletes a name's only use or leaves a local set but unused (GCC
 rejects that where Clang does not; write `(void)name;`); a self-assignment (`x = x;`)
-fails Clang's `-Wself-assign`. To disable a call, guard it
+fails Clang's `-Wself-assign`. A Python test compares a long sequence whole
+(`self.assertTrue(a == b)` or a digest), not with `assertEqual`, whose diff of a mutant's
+40,000-element list looks like a hang. To disable a call, guard it
 (`if (false) f();` or `&& false`) rather than delete it: deleting a static function's
 only call trips the unused-function warning. A mutant of a wait's deadline
 keeps the bound finite (`idle_timeout * 720`, not `|| false`): an unbounded pause spins,
