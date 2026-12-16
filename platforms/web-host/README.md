@@ -171,9 +171,12 @@ handler threw), the line fitted to a 100-column console with an IPv6 peer by cut
 long method and then the path (`request_line.hpp`), each DNS answer of the NTP service's
 and the fetcher's resolvers (`reported_resolver`, `lease_resolver`), each TLS handshake
 and its failure, the NTP pool's sources added and replaced, each source's state change and
-kiss, each step and slew of the clock, each mDNS state change and before it the address
-that caused it ("address changed to A", "address A lost": the responder's observer,
-`native_mdns.hpp`), and on UEFI the lease and the carrier. The sinks: on Linux the console
+kiss, each step and slew of the clock, each mDNS state change and before it the change of
+addresses that caused it, as every address the responder now advertises and what changed
+("vtr.local advertises A, B (A added)", a warning for "(C lost)" and "advertises no
+address"; the responder's observer, `native_mdns.hpp`), fitted to the console with the
+change in full and the rest of the set as "and N more" (`address_line.hpp`), and on UEFI
+the lease and the carrier. The sinks: on Linux the console
 on stderr, coloured on a terminal unless `NO_COLOR` is set, written without ever blocking
 the server (`fd_out::never_blocking`: a reader that stalls costs dropped lines, counted
 and noted in the log once it reads again; the host ignores SIGPIPE, so a reader that goes
@@ -253,6 +256,8 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/status_line.hpp`: `format_status`, `ntp_sync`.
 - `common/include/vtr/web_host/request_line.hpp`: `fitted_text`, `escaped_columns` and the
   console's widths: a request line's method and path shortened to fit.
+- `common/include/vtr/web_host/address_line.hpp`: `address_line`, `fitted_addresses`,
+  `literal_columns`: the mDNS address line's set and change fitted to the console.
 - `common/include/vtr/web_host/request_log.hpp`: `request_events`, `logged_handler`,
   `served_handler`.
 - `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,

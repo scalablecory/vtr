@@ -235,23 +235,30 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Observer, 
           std::size_t MaxServices>
 void responder<Socket, Timers, Observer, Frames, MaxServices>::report_addresses(
     const address_set& old, const address_set& now) noexcept {
+  address_change change{};
+  change.now.v4 = now.v4;
   if (now.v4 != old.v4) {
-    if (!now.v4.is_any())
-      observer_.address_changed(now.v4, true);
-    else
-      observer_.address_changed(old.v4, false);
+    change.added.v4 = now.v4; // unspecified (none) when the address went
+    change.lost.v4 = old.v4;
   }
+  [[maybe_unused]] std::array<io::ipv6_address, dual_stack ? max_ipv6_addresses : 0> added{},
+      lost{};
   if constexpr (dual_stack) {
     const auto holds = [](const address_set& s, const io::ipv6_address& a) {
       return std::find(s.v6.begin(), s.v6.begin() + s.n6, a) != s.v6.begin() + s.n6;
     };
+    std::size_t n_added = 0, n_lost = 0;
     for (std::size_t i = 0; i < now.n6; ++i)
       if (!holds(old, now.v6[i]))
-        observer_.address_changed(now.v6[i], true);
+        added[n_added++] = now.v6[i];
     for (std::size_t i = 0; i < old.n6; ++i)
       if (!holds(now, old.v6[i]))
-        observer_.address_changed(old.v6[i], false);
+        lost[n_lost++] = old.v6[i];
+    change.now.v6 = std::span<const io::ipv6_address>(now.v6.data(), now.n6);
+    change.added.v6 = std::span<const io::ipv6_address>(added.data(), n_added);
+    change.lost.v6 = std::span<const io::ipv6_address>(lost.data(), n_lost);
   }
+  observer_.addresses_changed(change, label_);
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
