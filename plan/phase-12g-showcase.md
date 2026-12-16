@@ -204,15 +204,25 @@ line), each part's absence still proven by a footprint gate.
       Vary to every negotiated answer and its 406). hello_web grows 9.8 KB on kvm-x86_64
       (/now's JSON about 1.5 KB, /ntp's about 3.5 KB, the negotiated pair 1.6 KB, member
       names 3 KB); `hello_minimal` and `web_json_example` are unchanged.
-      - [ ] The `/ntp` text page shows neither a source's poll nor its kisses, so a source
+      - [x] The `/ntp` text page shows neither a source's poll nor its kisses, so a source
         a RATE kiss slowed looks like the others there; the JSON has both
-        (`poll_log2_s`, `kisses`).
-      - [ ] On the Linux host, which has no RTC seed, `/now`'s `offset_s` after NTP's
+        (`poll_log2_s`, `kisses`). Landed: "poll" and "kisses" columns;
+        `web_time_page_test`'s columns case and a case with every row at its widest
+        within `time_page_max`; `hello_web_twin`'s RATE case reads the kissed source's
+        row (its longer poll, its one kiss) and the pool case every row's.
+      - [x] On the Linux host, which has no RTC seed, `/now`'s `offset_s` after NTP's
         first step is the whole step from the raw clock's epoch (313,132,452 s in
         `hello_web_linux`), as `wall_time::offset` defines it (the last adjustment's), and
         the system's `synchronized` is false until the discipline's first update, though
         the clock's quality is `synchronized`. A reader takes the offset for an error
-        estimate; `hello_web_linux` bounds it by the time since 1970 alone.
+        estimate; `hello_web_linux` bounds it by the time since 1970 alone. Landed as
+        decision 0108 amendment A5 (proposed, awaiting the owner): the offset is what the
+        last adjustment left (a step's residual, about zero, never the step), as the
+        status line already showed; `/ntp`'s JSON `system` says synchronized, stratum and
+        leap as the text page does (`web::clock_system`). `hello_web_twin` "as on the
+        Linux host, right after a first step from no time" (one server, no RTC, before
+        the discipline's first update); `hello_web_linux` and `hello_web_qemu` bound
+        `offset_s` by the 2 s slack and Linux checks the JSON's `synchronized`.
     - [x] A RATE kiss in the twin: a server limiting its clients (16 s minimum interval,
       no burst) kisses the twin's burst once, which ends the burst (two requests over the
       limit, none after); the source stays, polls slower than the

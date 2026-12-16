@@ -40,6 +40,13 @@ inline constexpr std::size_t time_page_max = 4096;
 [[nodiscard]] std::size_t format_server(const io::ipv6_endpoint& server,
                                         std::span<char, io::ipv6_endpoint::text_max> out) noexcept;
 
+// The system's variables as the clock reports them, the page's and the JSON form's alike
+// (decision 0108 amendment A5): `synchronized` exactly while `status.now` is (from the
+// first step, before the discipline's first update too); while ntp's system is not
+// synchronized (before that update, or with no system peer) and the clock is set, the stratum
+// and leap are the clock's from its last adjustment; the rest is ntp's.
+[[nodiscard]] vtr::ntp::system_snapshot clock_system(const time_status& status) noexcept;
+
 // The status page's text for `status` (the header comment) in `out`, cut at a line
 // boundary when it does not fit.
 [[nodiscard]] std::string_view format_status(const time_status& status,

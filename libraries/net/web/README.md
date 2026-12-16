@@ -89,7 +89,7 @@ API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`
 `vtr/web/router.hpp` (`router`, `router_stats`, `route_name`, `binds_state`, `date_source`),
 `vtr/web/wall_clock.hpp` (`wall_clock`, `wall_time`, `time_status`, `time_source`,
 `replaced_time_source`), `vtr/web/time_page.hpp` (`format_time`, `format_server`,
-`format_status`, `time_status_page`),
+`clock_system`, `format_status`, `time_status_page`),
 `vtr/web/fetch.hpp` (`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`),
 `vtr/web/bind.hpp`
 (`arena`, `query`, `required_query`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
@@ -151,7 +151,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   `date_source`; the request's path from the target, the refusals, `OPTIONS *`.
 - `include/vtr/web/wall_clock.hpp`: `wall_clock`, `wall_time`, `time_quality`,
   `time_status` and its source rows.
-- `include/vtr/web/time_page.hpp`: `format_time`, `format_server`, `format_status`,
+- `include/vtr/web/time_page.hpp`: `format_time`, `format_server`, `clock_system` (the
+  system as the clock reports it, for the text and JSON forms), `format_status`,
   `time_status_page` (the NTP clock as text).
 - `src/time_page.cpp`: the text writer (fixed point by integer arithmetic), the civil date,
   the page's sections.
@@ -342,9 +343,10 @@ is no conversion boundary in this component.
   not (an unnamed status, a body type's content type, a handler binding the response);
   the heads `prepared_heads` lists (7 cases).
 - `web_wall_clock_test`: no time with neither a seed nor an adjustment, a step and a slew
-  over the raw clock, each quality and each change between them (the RTC's to NTP's by a
-  step and by a slew, NTP's past the holdover and back), the service's hooks, the router's
-  Date over it (none from the RTC's time), a seed and its refusals (9 cases).
+  over the raw clock (a step's offset what it left, not the step), each quality and each
+  change between them (the RTC's to NTP's by a step and by a slew, NTP's past the holdover
+  and back), the service's hooks, the router's Date over it (none from the RTC's time), a
+  seed and its refusals (9 cases).
 - `web_time_page_test`: the time in RFC 3339 form (before 1970, leap days) with its
   quality, the status page's system lines, columns (a source's own poll and kisses
   among them), replacements and counters, every source and replacement at their widest

@@ -166,27 +166,25 @@ void write_reach(writer& out, std::uint8_t reach) noexcept {
 }
 
 void write_system(writer& out, const time_status& status) noexcept {
-  const vtr::ntp::system_snapshot& sys = status.system;
+  const vtr::ntp::system_snapshot sys = clock_system(status);
   out.put("pool ");
   out.put(status.name);
   out.put(": ");
   out.unsigned_number(status.source_count);
   out.put(" of ");
   out.unsigned_number(status.wanted);
-  // The clock's state, the one /now answers from (the header comment): its time, stratum
-  // and leap as of its last adjustment; the system's once it has an update.
+  // The clock's state, the one /now answers from (clock_system).
   out.put(" sources\nsynchronized ");
-  const bool set = status.now.has_value() && status.now->quality != time_quality::rtc;
-  if (!set)
-    out.put("no");
-  else if (status.now->quality == time_quality::past_holdover)
+  if (sys.synchronized)
+    out.put("yes");
+  else if (status.now.has_value() && status.now->quality == time_quality::past_holdover)
     out.put("no, past holdover");
   else
-    out.put("yes");
+    out.put("no");
   out.put("  stratum ");
-  out.unsigned_number(sys.synchronized ? sys.stratum : set ? status.now->stratum : sys.stratum);
+  out.unsigned_number(sys.stratum);
   out.put("  leap ");
-  out.unsigned_number(sys.synchronized ? sys.leap : set ? status.now->leap : sys.leap);
+  out.unsigned_number(sys.leap);
   out.put("  poll ");
   write_poll(out, sys.poll);
   out.put("\noffset ");
@@ -341,6 +339,17 @@ std::string_view format_time(const wall_time& time, std::span<char> out) noexcep
 std::string_view format_time(const wall_time& time, arena& scratch) {
   constexpr std::size_t room = 64; // an RTC reading's 49 bytes; a year past 9999 widens them
   return format_time(time, from_arena(scratch, room));
+}
+
+vtr::ntp::system_snapshot clock_system(const time_status& status) noexcept {
+  vtr::ntp::system_snapshot sys = status.system;
+  const bool set = status.now.has_value() && status.now->quality != time_quality::rtc;
+  if (set && !sys.synchronized) {
+    sys.stratum = status.now->stratum;
+    sys.leap = status.now->leap;
+  }
+  sys.synchronized = status.now.has_value() && status.now->quality == time_quality::synchronized;
+  return sys;
 }
 
 std::string_view format_status(const time_status& status, std::span<char> out) noexcept {

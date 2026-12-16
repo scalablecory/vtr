@@ -466,6 +466,32 @@ as an option, chosen.
     profile (item 18), and the HTTPS server's clock serves only tickets, which it does not
     issue. The Linux host still starts unseeded (its realtime clock as a seed is an open
     12g item).
+- **A5. The offset a reading claims** (proposed, 2026-12-16; not yet accepted by the
+  owner). Amends item 10's "the last adjustment's offset" and A4. On the Linux host, which
+  has no seed, NTP's first step moves the clock from the leap table's last change to now:
+  `/now` answered `"offset_s":313132452`, which a reader takes for an error estimate, and
+  `/ntp`'s JSON said `"synchronized":false` (ntp's system variable, until the discipline's
+  first update) while `/now` and the text page said synchronized. The twin, whose four
+  servers slew in the step's instant, showed neither.
+  - A reading's offset (`wall_time::offset`, `/now`'s `offset_s`) is the clock's offset
+    from NTP's time as of the last adjustment: a slew's combined offset, or what a step
+    left (the combined offset less the step: about zero), whether the step was from no
+    time, from an RTC's seed or after the stepout. A step is not an error of the clock it
+    set; from no time there was no clock to be off. The status line already showed this
+    offset (`ntp_adjusted`'s), so `/now` and the display now agree.
+  - A step's size is reported apart, where it is an event: the event log's "clock stepped
+    by" and "moved from the RTC's time to NTP's by" lines, and `/ntp`'s step count. No
+    member of `/now` carries it: alternatives were omitting `offset_s` after a step from
+    no time (a reading whose members depend on its history, and still no error estimate)
+    and a separate `stepped_s` (a number nobody acts on, which the log already gives).
+  - `/ntp`'s JSON `system` says `synchronized`, `stratum` and `leap` as the text page
+    does (`web::clock_system`): synchronized exactly while `/now` is, from the first step;
+    the stratum and leap the clock's while ntp's system is not synchronized. The other
+    members stay ntp's (RFC 5905 11.2's system variables).
+  - Checked on the twin with one server and no seed, the Linux host's case
+    (`hello_web_twin` "as on the Linux host, right after a first step from no time"), and
+    on the hosts: `hello_web_linux` and `hello_web_qemu` bound `offset_s` by the same 2 s
+    as the time.
 
 ## Consequences
 - Dependency order. Can start now: (d) (`log`, `text-grid`, `gop.hpp`), (b) (the service

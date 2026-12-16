@@ -176,7 +176,7 @@ void json_detail::write_time_status(http::response& rs, const time_status& statu
     vtr::json::write(out, reading(*status.now));
   }
   out.key("system");
-  system_object(out, status.system);
+  system_object(out, clock_system(status)); // the page's view: the clock's from its step
   out.key("sources");
   out.begin_array();
   for (std::size_t i = 0; i < status.source_count; ++i)

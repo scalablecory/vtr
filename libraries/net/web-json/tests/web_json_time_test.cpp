@@ -176,6 +176,29 @@ TEST_CASE("web-json time: a status writes every member, in seconds, ppm and poll
            R"("short_answers":9,"unheld":10,"blocked":11}})"sv);
 }
 
+TEST_CASE("web-json time: the system is synchronized as the clock is, the text page's view: from "
+          "the step, with the clock's stratum and leap, and not past the holdover") {
+  // A step set the clock; the discipline has had no update, so ntp's system is not yet
+  // synchronized (stratum 16, leap 3).
+  web::time_status stepped = full_status();
+  stepped.system.synchronized = false;
+  stepped.system.stratum = 16;
+  stepped.system.leap = 3;
+  stepped.system.since_update.reset();
+  stepped.system.system_peer.reset();
+  stepped.system.updates = 0;
+  const auto has = [](const web::time_status& status, std::string_view part) {
+    return write(status).body.find(part) != std::string::npos;
+  };
+  CHECK(has(stepped, R"("system":{"synchronized":true,"stratum":2,"leap":0,)"));
+  web::time_status past = full_status();
+  past.now->quality = web::time_quality::past_holdover;
+  CHECK(has(past, R"("system":{"synchronized":false,"stratum":2,"leap":0,)"));
+  web::time_status rtc = stepped;
+  rtc.now = web::wall_time{.unix_ns = at_ns};
+  CHECK(has(rtc, R"("system":{"synchronized":false,"stratum":16,"leap":3,)"));
+}
+
 TEST_CASE("web-json time: a status with no service and no time has no name, time, update or "
           "peer, and empty lists") {
   const auto w = write(web::time_status{});

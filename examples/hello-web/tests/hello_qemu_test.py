@@ -247,9 +247,9 @@ def check_time(addr, tls, source):
         if time.monotonic() > deadline:
             return 'GET /now (%s): not NTP\'s time after 30 s: %r' % (name, body)
         time.sleep(0.5)
-    # NTP's first step from the RTC's time is the seed's error, which the check above allows
-    # 3 s (a whole second read once at boot, then QEMU's drift).
-    late = ntp_peer.time_problem(body, max_offset_s=RTC_SLACK_S + 2.0)
+    # The offset is what NTP's last adjustment left, not the first step from the RTC's time
+    # (decision 0108 amendment A5): within the default slack.
+    late = ntp_peer.time_problem(body)
     if late:
         return late
     if fields['Date'] is None:
