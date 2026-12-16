@@ -265,9 +265,10 @@ void write_value(http::response& rs, const R& value) noexcept {
   } else if constexpr (is_created_with<R>::value) {
     write_value(rs, value.value);
     if (rs.status == 200) { // not a 500 for a body that did not fit
-      rs.status = 201;
-      if (!value.location.empty())
-        (void)rs.add_field("Location", value.location); // no room: the 201 stands without it
+      if (value.location.empty())
+        rs.status = 201;
+      else
+        write_location(rs, value.location);
     }
   } else {
     static_assert(sizeof(R) == 0, "web: a handler returns text, a web::status, a web::result, "

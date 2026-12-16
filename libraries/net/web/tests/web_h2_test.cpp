@@ -74,6 +74,17 @@ void bound_missing(vtr::http::response& rs) {
 struct heads_api : web::routes<web::get<"/plain", plain>, web::get<"/bound/plain", bound_plain>,
                                web::get<"/bound/missing", bound_missing>> {};
 
+// web::created with a run-time Location: a valid one, one with a CR LF (which http's
+// add_field refuses too) and one with a space (a valid field value, not a URI-reference).
+web::created_with<std::string_view> made() { return web::created("made\n"sv, "/items/7"sv); }
+web::created_with<std::string_view> split() {
+  return web::created("made\n"sv, "/items/7\r\nx-a: b"sv);
+}
+web::created_with<std::string_view> spaced() { return web::created("made\n"sv, "/a b"sv); }
+struct created_api
+    : web::routes<web::get<"/made", made>, web::get<"/split", split>, web::get<"/spaced", spaced>> {
+};
+
 // One simulated world with an executor, the server's pools, config and arenas.
 struct fixture {
   fixture()
@@ -204,6 +215,25 @@ TEST_CASE("web over h2: a prepared head decodes to the fields written without it
   CHECK_EQ(b.head(0), b.head(1));
   CHECK(b.head(2).starts_with("404\n"));
   CHECK_EQ(b.head(2), b.head(3));
+  REQUIRE(f.run(close(c)));
+}
+
+TEST_CASE("web over h2: web::created sends its Location after the prepared 201 head") {
+  fixture f;
+  web::router<created_api> r;
+  auto s = f.serve(r);
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  batch b({"/made", "/split", "/spaced"});
+  REQUIRE(f.run(exchange(c, b)));
+  CHECK(b.ok);
+  CHECK_EQ(b.rs[0].status, 201);
+  CHECK_EQ(b.body(0), "made\n"sv);
+  CHECK(b.head(0).find("\nlocation: /items/7\n") != std::string::npos);
+  CHECK_EQ(b.rs[1].status, 500);
+  CHECK(b.head(1).find("location") == std::string::npos);
+  CHECK(b.head(1).find("x-a") == std::string::npos);
+  CHECK_EQ(b.rs[2].status, 500);
+  CHECK(b.head(2).find("location") == std::string::npos);
   REQUIRE(f.run(close(c)));
 }
 

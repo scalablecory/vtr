@@ -33,8 +33,8 @@
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
-  "from": "      if (!value.location.empty())",
-  "to": "      if (true)",
+  "from": "      if (value.location.empty())",
+  "to": "      if (false)",
   "test": "web_json_test",
   "filter": "web::created without a location sends no Location field",
   "why": "web::created without a location sends no Location field"

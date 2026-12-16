@@ -1,0 +1,3 @@
+GET
+/doc
+Accept:text/html;q=0.5;a="x,y;q=1\"", text/plain;q=0.4, application/json;b="c,d";q=1

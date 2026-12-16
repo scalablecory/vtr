@@ -1,0 +1,4 @@
+POST
+/up
+Content-Type: Text/Plain ;x=1
+Accept:nothing/here

@@ -11,7 +11,8 @@
 //   - a type an adapter writes (`body_writer`, below: with `<vtr/web/json.hpp>`, a
 //     JSON-described type or a `std::span` of them, as 200 application/json);
 //   - `web::created(value, location)`: 201 with `value` written as above, and a Location
-//     field when `location` is not empty.
+//     field when `location` is not empty (500 when it holds a byte no URI-reference does, or the
+//     response has no room for the field).
 //
 // A body that does not fit the response buffer is a 500 with no body. Statuses outside 200
 // to 599 are the server's to refuse (it answers 500).
@@ -65,7 +66,14 @@ constexpr insufficient_storage_t insufficient_storage() noexcept { return {}; }
 
 // 201 Created (RFC 9110 15.3.2) with `value` as its body, written as a handler's 200
 // result would be, and a Location field (RFC 9110 10.2.2) when `location` is not empty.
-// `location` must outlive the response (a literal, or text in the request's arena).
+// `location` must outlive the response (a literal, or text in the request's arena), and be
+// a URI-reference (RFC 3986 4.1: percent-encode spaces and non-ASCII bytes). One holding a
+// byte no URI-reference holds (a control, a space, '"', non-ASCII, a '%' not followed by
+// two hex digits), or a response with no room for the field, answers 500 with its reason
+// instead (detail::write_location), since a 201 without its Location would name the
+// request's target as the resource created. Only the bytes are checked, not the
+// grammar's structure. The status line and Content-Type use the prepared 201 head; the
+// Location field follows it at run time.
 template <class T>
 struct created_with {
   T value{};

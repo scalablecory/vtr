@@ -208,12 +208,30 @@ are the first application that uses phase 12's storage.
       bytes, but it may add an indirect call: measure it last); or give the twin the
       same duties and compare again. Instruction counts by callgrind give ratios a busy
       machine cannot spoil.
-    - [ ] A second fuzz table covering Accept negotiation.
-    - [ ] A `created` result with a `Location` field (results cover the statuses only).
+      - [x] `Allow` strings for each trie leaf's method set as constants
+            (`detail/allow.hpp`); a table where one path can reach two leaves still builds
+            their union in the arena. Callgrind: Clang 953 to 928 instructions per request
+            (1.25 to 1.22 times the twin's), GCC 967 to 944; hello_minimal on kvm-x86_64
+            415 bytes smaller (`write_allow` no longer linked).
+      - [ ] Its wall time on a quiet machine (`web_bench`, both dispatchers, before and
+            after), for the README's provisional table.
+    - [x] A second fuzz table covering Accept negotiation: `web_accept_fuzz` (three
+      negotiated groups, one within a Content-Type) against a reference negotiator,
+      `fuzz/accept_reference.hpp`, which `web_accept_reference_test` checks.
+    - [x] A `created` result with a `Location` field (results cover the statuses only):
+      `web::created(value, location)`, the status line and Content-Type from the prepared
+      201 head and Location added at run time; a location with a byte no URI-reference
+      holds, or no room for it, is a 500 (`web_created_test`, `web_h2_test`).
+      - [ ] The location's bytes are checked, not its grammar (`uri::parse` would add
+            about 2.3 KB to hello_web, which sends no location): a structurally invalid
+            reference made only of URI bytes (`http://[x`) goes out.
   - [x] coroutine handlers (M), decision 0102. (done: plan/done/phase-12d-application-libraries.md)
-    - [ ] Compile-failure tests for the coroutine handler's rules (no arena parameter, a
-      capture or query by reference): they are `static_assert`s, untested; a test like
-      `web_refused_*` needs `http`'s include closure.
+    - [x] Compile-failure tests for the coroutine handler's rules (no arena parameter, a
+      capture or query by reference): `web_coro_refused_0` to `_3`
+      (`tests/web_coro_refused.cpp`, case 0 also built into `web_coro_test`), each rule's
+      mutation killed.
+      - [ ] A body parameter by reference has no case: it needs a body adapter
+            (`web-json`), so its test belongs in `web-json`'s refused tests.
     - [ ] A coroutine handler's awaited `vtr::task` callees take coro's default pool
       under GCC (elided into the handler's arena frame under Clang); a way to give them
       the request's arena without an allocator argument on each is open.

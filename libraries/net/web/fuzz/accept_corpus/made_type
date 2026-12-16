@@ -1,0 +1,4 @@
+GET
+/any
+Accept:*/*;q=0.2, vnd/*;Q=0.700, */json, ,;, text
+vnd/x

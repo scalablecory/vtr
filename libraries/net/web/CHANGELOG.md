@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::created(value, location)` checks its location: one holding a byte no URI-reference
+  holds (RFC 3986 2), or a response with no room for the field, is a 500 with its reason
+  (the body and a body type's content type dropped) rather than a 201 without Location.
+- Compile-failure tests for a coroutine handler's rules (`web_coro_refused_0` to `_3`).
+- `web_accept_fuzz`: negotiation through the router against a reference negotiator
+  (`fuzz/accept_reference.hpp`, tested by `web_accept_reference_test`).
+
+- `Allow` (a 405's and `OPTIONS *`'s) is a constant per trie leaf's method set, built at
+  compile time (`detail/allow.hpp`); only a 405 whose path reached leaves of different
+  sets builds their union in the request's arena, and only a table where one path can
+  reach two leaves has that code. `OPTIONS *` no longer answers 500 for a full arena.
+
 - Prepared heads (decisions 0028 and 0048): the statuses a table answers with a text body
   or none have their status line and `Content-Type` prepared at compile time
   (`http::prepared_head` of `detail::text_head`), used by the router's results and

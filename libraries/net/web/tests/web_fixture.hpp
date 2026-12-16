@@ -24,7 +24,9 @@ struct answer {
   std::string allow; // the Allow field's value, if any
   bool has_allow = false;
   std::string content_type;
-  std::string retry_after;    // the Retry-After field's value, if any
+  std::string retry_after; // the Retry-After field's value, if any
+  std::string location;    // the Location field's value, if any
+  bool has_location = false;
   const char* head = nullptr; // the prepared head's image the response uses, if any
 };
 
@@ -66,6 +68,9 @@ struct fixture {
           a.has_allow = true;
         } else if (x.name == "Retry-After") {
           a.retry_after = std::string(x.value);
+        } else if (x.name == "Location") {
+          a.location = std::string(x.value);
+          a.has_location = true;
         }
       used = arena.mark().position;
     }
