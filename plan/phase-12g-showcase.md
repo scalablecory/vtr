@@ -880,9 +880,9 @@ line), each part's absence still proven by a footprint gate.
       `coro_exceptions_detached_qemu` through it. Gates: `hello_web_trace_names_size`
       (64 KiB; 48,571 bytes on kvm-x86_64), `hello_web_footprint_trace_names`,
       `hello_minimal_footprint_no_trace` (no `__trace_names`, no `image_symbols`).
-    - [ ] The panic's image line and trace cost every VM image about 1.4 KB of text
-      (`hello_minimal` kvm-x86_64: `_Unwind_Backtrace` 677, `vtr_image_line`, the walk);
-      no option turns them off.
+    - [ ] The panic's image line and trace cost every VM image 1,410 bytes of text
+      (`hello_minimal` kvm-x86_64: `_Unwind_Backtrace` 677, `vtr_image_line` 576, the
+      walk and handler 147, `_Unwind_GetIP` 8); no option turns them off.
     - [ ] Only UEFI images get a table: an aarch64-kernel image that names
       `__trace_names` would get none (its `.img` is `objcopy -O binary`, with no append
       step), and the microcontroller images print no image line or panic trace.

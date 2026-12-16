@@ -106,7 +106,7 @@ struct handler_promise_base : async_frame {
     void await_resume() noexcept {}
   };
   final_awaiter final_suspend() noexcept { return {}; }
-  void unhandled_exception() noexcept { vtr_coro_keep_exception(this, &failure); }
+  void unhandled_exception() noexcept { vtr_coro_keep_exception(&failure); }
 };
 
 template <class T>

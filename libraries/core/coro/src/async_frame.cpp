@@ -4,8 +4,6 @@
 #include <exception>
 #include <vtr/coro/async_frame.hpp>
 
-extern "C" void vtr_coro_keep_exception(vtr::async_frame* frame,
-                                        std::exception_ptr* slot) noexcept {
-  (void)frame;
+extern "C" void vtr_coro_keep_exception(std::exception_ptr* slot) noexcept {
   *slot = std::current_exception();
 }

@@ -180,31 +180,38 @@ int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
 // image's start>", into `out` (cut to `size`, not terminated); the length written. The
 // panic prints it, and web_host::image_symbols the error page's "image:" line, so
 // tools/symbolize/symbolize.py checks the log against an ELF and places its addresses.
+// Written digit by digit, not through vtr::platform::format: that would link a second
+// printf instance (over a buffer) into every image, about 2.8 KB.
 std::size_t vtr_image_line(char* out, std::size_t size) noexcept {
   constexpr char digits[] = "0123456789abcdef";
+  std::size_t at = 0;
+  const auto put = [&](char c) {
+    if (at < size)
+      out[at++] = c;
+  };
+  for (const char c : {'b', 'u', 'i', 'l', 'd', ' '})
+    put(c);
   // The GNU note (both ends 4-aligned): namesz, descsz, type, the name padded to 4, the id.
   const auto* note = reinterpret_cast<const std::uint32_t*>(__build_id_start);
-  const std::size_t note_words =
-      static_cast<std::size_t>(__build_id_end - __build_id_start) / sizeof(std::uint32_t);
-  char id[2 * 32 + 1] = "-";
-  if (note_words >= 4) {
+  const std::size_t note_bytes = static_cast<std::size_t>(__build_id_end - __build_id_start);
+  std::size_t id_bytes = 0;
+  if (note_bytes >= 4 * sizeof(std::uint32_t)) {
     const std::size_t from = 12 + ((note[0] + 3) & ~std::uint32_t{3});
     const std::size_t bytes = note[1] < 32 ? note[1] : 32;
     const auto* raw = reinterpret_cast<const unsigned char*>(__build_id_start);
-    for (std::size_t i = 0; i < bytes && from + i < note_words * sizeof(std::uint32_t); ++i) {
-      id[2 * i] = digits[raw[from + i] >> 4];
-      id[2 * i + 1] = digits[raw[from + i] & 15];
-      id[2 * i + 2] = '\0';
+    for (; id_bytes < bytes && from + id_bytes < note_bytes; ++id_bytes) {
+      put(digits[raw[from + id_bytes] >> 4]);
+      put(digits[raw[from + id_bytes] & 15]);
     }
   }
-  char line[2 * 32 + 32];
-  const std::size_t length = vtr::platform::format(
-      line, sizeof line, "build %s at 0x%016lx", id,
-      static_cast<unsigned long>(reinterpret_cast<std::uintptr_t>(__image_start)));
-  const std::size_t copied = length < size ? length : size;
-  for (std::size_t i = 0; i < copied; ++i)
-    out[i] = line[i];
-  return copied;
+  if (id_bytes == 0)
+    put('-');
+  for (const char c : {' ', 'a', 't', ' ', '0', 'x'})
+    put(c);
+  const auto start = reinterpret_cast<std::uintptr_t>(__image_start);
+  for (int shift = 60; shift >= 0; shift -= 4)
+    put(digits[(start >> shift) & 15]);
+  return at;
 }
 
 namespace {

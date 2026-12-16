@@ -29,8 +29,8 @@ struct when_all_state {
 
 struct when_all_child {
   // Its header's continuation is the awaiting parent (set when the child starts), so a
-  // chain walked from inside a child goes on through the parent; its failure is not used
-  // (the first child's exception is kept in the state).
+  // chain walked from inside a child goes on through the parent; its failure holds the
+  // child's exception only inside unhandled_exception (the first one goes to the state).
   struct promise_type : async_frame, frame_allocation {
     when_all_state* state = nullptr;
     when_all_child get_return_object() noexcept {
@@ -50,10 +50,13 @@ struct when_all_child {
     };
     final_awaiter final_suspend() noexcept { return {}; }
     void return_void() noexcept {}
-    // Keeps the first child's exception; a later one is released at the handler's end.
+    // Keeps the first child's exception in the state; a later one is released here. Taken
+    // through the header's own slot, as every boundary is (async_frame.hpp).
     void unhandled_exception() noexcept {
+      vtr_coro_keep_exception(&failure);
       if (!state->failure)
-        vtr_coro_keep_exception(this, &state->failure);
+        state->failure = std::exchange(failure, nullptr);
+      failure = nullptr;
     }
   };
   std::coroutine_handle<promise_type> h;

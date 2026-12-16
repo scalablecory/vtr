@@ -20,11 +20,12 @@
 // clone suffix: `.destroy`, `.cleanup`). Elided frames keep their own header, so the
 // chain is the same with and without elision.
 //
-// The boundary: every promise's `unhandled_exception` stores the exception through
-// `vtr_coro_keep_exception(frame, slot)` (src/async_frame.cpp), out of line and shared. A
-// program linked with throw-trace's capture wraps it (`--wrap`), and the wrap attaches the
-// chain from `frame` to the exception's record; any other program makes the same call to
-// the plain function and pays nothing more.
+// The boundary: every promise's `unhandled_exception` stores the exception into its
+// header's `failure` through `vtr_coro_keep_exception(&failure)` (src/async_frame.cpp),
+// out of line and shared. A program linked with throw-trace's capture wraps it (`--wrap`),
+// and the wrap reaches the header from the member (`header_of`) and attaches the chain
+// from it to the exception's record; any other program makes the same call to the plain
+// function and pays nothing more.
 #pragma once
 
 #include <coroutine>
@@ -50,6 +51,13 @@ struct async_frame {
 template <class P>
 inline constexpr bool is_async_frame_promise =
     std::is_base_of_v<async_frame, P> && alignof(P) <= 2 * sizeof(void*);
+
+// The header whose `failure` member is `*slot` (what vtr_coro_keep_exception is given).
+inline async_frame* header_of(std::exception_ptr* slot) noexcept {
+  static_assert(std::is_standard_layout_v<async_frame>);
+  return reinterpret_cast<async_frame*>(reinterpret_cast<unsigned char*>(slot) -
+                                        offsetof(async_frame, failure));
+}
 
 // The frame address of the coroutine whose promise starts with `frame`.
 inline void* frame_address(async_frame& frame) noexcept {
@@ -91,7 +99,8 @@ std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
 
 } // namespace vtr
 
-// Stores the exception being handled into `*slot` for the coroutine whose header is
-// `frame`; every vtr promise's `unhandled_exception` calls it. Out of line, in coro's
-// library, so throw-trace's capture can wrap it (the header comment).
-extern "C" void vtr_coro_keep_exception(vtr::async_frame* frame, std::exception_ptr* slot) noexcept;
+// Stores the exception being handled into `*slot`, the `failure` member of a coroutine's
+// header; every vtr promise's `unhandled_exception` calls it with its own. Out of line,
+// in coro's library, so throw-trace's capture can wrap it and reach the header from the
+// member (header_of): a program without the capture makes the same one-argument call.
+extern "C" void vtr_coro_keep_exception(std::exception_ptr* slot) noexcept;

@@ -212,3 +212,9 @@ line-rate input (the research's section 7 compares the alternatives). It gains:
   symbolizer's). The table (rows of start, size and name index, 12 bytes per function)
   is 48,571 bytes; its reader and the page's symbols add 1.3 KB of text, the panic's
   image line and walk 1.4 KB to every VM image (`footprint.py diff --symbols`).
+- 2026-12-15, items 1 to 3 against main, kvm-x86_64 `hello_minimal` (no capture): .text
+  +1,477 bytes, of which the panic's line and walk are 1,410 (item 10); the boundary call
+  `vtr_coro_keep_exception(&failure)` is the size `keep_current_exception` was (75), every
+  coroutine's resume function unchanged but `exec::run` and `run_detached` (+16 each). An
+  earlier form passing the frame as a second argument grew each coroutine's resume by 7
+  to 48 bytes, hence item 3's one-argument call.

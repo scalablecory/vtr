@@ -82,7 +82,7 @@ struct task_promise_base : async_frame, frame_allocation {
   };
   final_awaiter final_suspend() noexcept { return {}; }
   // Called inside the body's implicit handler: keeps the exception for the awaiter.
-  void unhandled_exception() noexcept { vtr_coro_keep_exception(this, &failure); }
+  void unhandled_exception() noexcept { vtr_coro_keep_exception(&failure); }
   // Throws the stored exception, if any, giving up the promise's reference to it.
   void rethrow_failure() {
     if (failure) [[unlikely]]

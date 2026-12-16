@@ -11,8 +11,7 @@
 #include <vtr/throw_trace/trace.hpp>
 
 // NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the linker's names
-extern "C" void __real_vtr_coro_keep_exception(vtr::async_frame* frame,
-                                               std::exception_ptr* slot) noexcept;
+extern "C" void __real_vtr_coro_keep_exception(std::exception_ptr* slot) noexcept;
 // NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)
 
 namespace vtr::throw_trace {
@@ -33,17 +32,18 @@ std::uint8_t walk_from(void* frame, std::uintptr_t* out, bool& out_more) noexcep
 
 // NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the linker's names
 // Every coroutine boundary of a program linked with the capture: stores the exception as
-// the real function does, then gives the exception's record the chain from `frame`, if it
-// has none yet (the innermost boundary the exception crosses is the first to ask).
-extern "C" void __wrap_vtr_coro_keep_exception(vtr::async_frame* frame,
-                                               std::exception_ptr* slot) noexcept {
-  __real_vtr_coro_keep_exception(frame, slot);
+// the real function does, then gives the exception's record the chain from the header
+// `slot` belongs to, if it has none yet (the innermost boundary the exception crosses is
+// the first to ask).
+extern "C" void __wrap_vtr_coro_keep_exception(std::exception_ptr* slot) noexcept {
+  __real_vtr_coro_keep_exception(slot);
   // libstdc++'s exception_ptr, which libraries/core/cxxabi implements too, is the thrown
   // object's address (the primary's, for a rethrown dependent exception).
   static_assert(sizeof(std::exception_ptr) == sizeof(void*));
   const void* object = nullptr;
   std::memcpy(&object, static_cast<const void*>(slot), sizeof object);
   if (object != nullptr)
-    vtr::throw_trace::detail::attach_awaited(object, frame, vtr::throw_trace::walk_from);
+    vtr::throw_trace::detail::attach_awaited(object, vtr::header_of(slot),
+                                             vtr::throw_trace::walk_from);
 }
 // NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)
