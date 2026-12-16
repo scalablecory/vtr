@@ -924,6 +924,12 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the request bodies stream self-review (2026-12-15):
+      - `build-target:` labels on the interop tests (`http2_interop`,
+        `http2_stream_interop`, ...), and a check that flags a ctest test without one
+        (naming one in `check.py test` built the whole tree: 250 s and 659 s);
+      - `bench/collect.py --ab --base REV`: build the base revision in a scratch worktree;
+      - `check.py gate A,B`: several components, lint and deps run once.
 - [ ] From the readme_image .vtrn row self-review (2026-12-15): the size block's last
       row ("Headers and alignment") takes whatever the others leave, unchecked; bound it
       (a few KB) so a new linker section fails `measure --check` instead of hiding there,

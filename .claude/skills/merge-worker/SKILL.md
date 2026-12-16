@@ -88,7 +88,9 @@ and what the repository does not hold:
   compatibility exception applies ("on output" alone was read as leaving input open);
 - a size comparison against main at the merge base, with its measure named (`.text`
   from `footprint.py report`): a baseline taken before editing goes stale when main
-  changes the same images;
+  changes the same images; a task touching web-host or another shared composition header
+  diffs hello_minimal first, at the first build (a template's +10 bytes there cost the
+  streaming-bodies worker a second design pass);
 - for findings that several workers append to one plan list, one anchor line per worker,
   committed on main before they start, and named in each prompt (2026-12-13: parallel
   A2 workers conflicted at one shared line four times);
