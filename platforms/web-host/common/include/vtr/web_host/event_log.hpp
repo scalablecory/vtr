@@ -305,17 +305,11 @@ public:
     const address_texts_of now{change.now.v4, change.now.v6};
     const address_texts_of added{change.added.v4, change.added.v6};
     const address_texts_of lost{change.lost.v4, change.lost.v6};
-    if (address_count(lost) == 0) {
-      const address_line line(hostname, literal_columns(gained_text.view()), now, added, lost);
-      lg_.template info<log::cat::mdns, gained_text>(hostname, line.now(), line.added());
-    } else if (address_count(added) == 0) {
-      const address_line line(hostname, literal_columns(lost_text.view()), now, added, lost);
-      lg_.template warning<log::cat::mdns, lost_text>(hostname, line.now(), line.lost());
-    } else {
-      const address_line line(hostname, literal_columns(both_text.view()), now, added, lost);
-      lg_.template warning<log::cat::mdns, both_text>(hostname, line.now(), line.added(),
-                                                      line.lost());
-    }
+    const address_line line(hostname, literal_columns(address_text.view()), now, added, lost);
+    if (address_count(lost) == 0)
+      lg_.template info<log::cat::mdns, address_text>(hostname, line.now(), line.change());
+    else
+      lg_.template warning<log::cat::mdns, address_text>(hostname, line.now(), line.change());
   }
 
   // A lookup's status as the log shows it.
@@ -385,12 +379,9 @@ private:
 
   static constexpr log::message_text request_text{
       "{peer} {method} {target} {version} {status} {took}"};
-  // The mDNS address lines (mdns_addresses).
-  static constexpr log::message_text gained_text{
-      "{name}.local advertises {addresses} ({added} added)"};
-  static constexpr log::message_text lost_text{"{name}.local advertises {addresses} ({lost} lost)"};
-  static constexpr log::message_text both_text{
-      "{name}.local advertises {addresses} ({added} added, {lost} lost)"};
+  // The mDNS address line (mdns_addresses): one template at both levels, so one logger
+  // call's code; `change` is "X added", "Y lost" or "X added, Y lost" (address_line).
+  static constexpr log::message_text address_text{"{name}.local advertises {addresses} ({change})"};
   static constexpr std::size_t status_columns = 3; // "200"
   static constexpr std::size_t threw_columns = 10; // "threw: 500"
 

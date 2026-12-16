@@ -399,6 +399,16 @@ TEST_CASE("hello-web events twin: an mDNS address line names what was added and 
   c.lost = {addr(1), {}};
   CHECK_EQ(address_line_of(c),
            "W mdns vtr.local advertises 10.0.0.2, fe80::1 (10.0.0.2 added, 10.0.0.1 lost)");
+  // At the edge: with both words and the comma, the set has 27 columns.
+  std::array<io::ipv6_address, 1> beside = {
+      io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 1, 2, 3, 4)};
+  c.now = {addr(2), beside};
+  CHECK_EQ(
+      address_line_of(c),
+      "W mdns vtr.local advertises 10.0.0.2, 2001:db8::1:2:3:4 (10.0.0.2 added, 10.0.0.1 lost)");
+  beside[0] = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 1, 2, 3, 0x44);
+  CHECK_EQ(address_line_of(c),
+           "W mdns vtr.local advertises 10.0.0.2 and 1 more (10.0.0.2 added, 10.0.0.1 lost)");
   c = {};
   c.lost = {{}, link_local};
   CHECK_EQ(address_line_of(c), "W mdns vtr.local advertises no address (fe80::1 lost)");
