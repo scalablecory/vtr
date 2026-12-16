@@ -1,4 +1,5 @@
 [
+ {"file": "hal/linux/uring/include/vtr/uring/net6.hpp", "from": "  udp6_socket open() { return udp6_socket::bind(*owner, {io::ipv6_address::any(), 0}); }", "to": "  udp6_socket open() { return udp6_socket::bind(*owner, {io::ipv6_address::loopback(), 0}); }", "test": "uring_ipv6_test", "filter": "socket source contract: two sockets", "why": "the source's sockets are bound to the unspecified address, so they reach IPv4 servers at their mapped addresses too"},
  {
   "file": "hal/linux/uring/src/net.cpp",
   "from": "  (void)set_option(h_.fd(), SOL_SOCKET, SO_LINGER, reset);",

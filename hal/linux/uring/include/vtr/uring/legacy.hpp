@@ -20,6 +20,8 @@ using udp_socket_source = io::legacy_socket_source<uring::udp_socket_source>;
 using tcp6_stream = io::legacy_stream<uring::tcp6_stream>;
 using tcp6_listener = io::legacy_listener<uring::tcp6_listener>;
 using udp6_socket = io::legacy_datagram_socket<uring::udp6_socket>;
+using tcp6_stream_source = io::legacy_stream_source<uring::tcp6_stream_source>;
+using udp6_socket_source = io::legacy_socket_source<uring::udp6_socket_source>;
 
 // tcp_listener::listen returning the failure as its code.
 inline io::result<tcp_listener> listen(ring& owner, io::ipv4_endpoint ep, int backlog = 128,

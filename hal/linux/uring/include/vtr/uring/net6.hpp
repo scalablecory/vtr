@@ -150,4 +150,23 @@ private:
 };
 static_assert(io::datagram_socket<udp6_socket>);
 
+// Fresh dual-stack UDP sockets on ephemeral ports, one per DNS query (dns::socket_source):
+// a resolver over them asks IPv6 servers and IPv4 ones at their mapped addresses, as
+// net.hpp's udp_socket_source does over IPv4 alone. Throws as udp6_socket::bind.
+struct udp6_socket_source {
+  using socket_type = udp6_socket;
+  ring* owner; // the ring the sockets are made on; must outlive them
+  udp6_socket open() { return udp6_socket::bind(*owner, {io::ipv6_address::any(), 0}); }
+};
+// Dual-stack TCP connections (dns::stream_source; dns::connector over IPv6 endpoints, an
+// IPv4 server at its mapped address). Throws as connect above.
+struct tcp6_stream_source {
+  using stream_type = tcp6_stream;
+  using endpoint_type = io::ipv6_endpoint;
+  ring* owner; // as udp6_socket_source's
+  vtr::task<io::outcome<tcp6_stream>> connect(io::ipv6_endpoint to, io::cancel_token token) {
+    return uring::connect(*owner, to, token);
+  }
+};
+
 } // namespace vtr::uring

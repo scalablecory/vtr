@@ -321,6 +321,32 @@ as an option, chosen.
   interface of the default route unless `--interface IF`, the addresses polled every
   10 s (no lease event on Linux). `web::mdns` takes no runtime interface: the interface is
   the host's.
+- **33. The Linux host's name servers and address selection under `web::ipv6`**
+  (proposed, 2026-12-16; not yet accepted by the owner). The OS owns the addresses and
+  the routes, so the host selects with what it can see: resolv.conf's servers and the
+  answers.
+  - Name servers: every `nameserver` line of `/etc/resolv.conf`, in the file's order, of
+    either family (an IPv4 one at its mapped address over a dual-stack socket; a
+    link-local one skipped: the sockets name no interface), at most three
+    (`dns::parse_resolv_conf` into IPv6 addresses). Without `web::ipv6`, its IPv4 ones
+    alone, as before.
+  - NTP: the part's sockets and resolver are dual-stack; the pool takes AAAA records,
+    and A records (mapped) when the name has none (`dns::named_pool`, as on UEFI).
+  - Fetches: `web::fetcher`'s type cannot depend on the options, so the Linux fetcher is
+    always dual-stack, and the run decides at start whether it asks AAAA
+    (`fetch_resolver`): with `web::ipv6` the connector asks AAAA, then A (not after an
+    NXDOMAIN: RFC 8020), and tries the addresses with the families interleaved, IPv6
+    first (RFC 8305 section 4 with a First Address Family Count of one; RFC 6724 section
+    6's default policy table puts IPv6 above IPv4-mapped). It leaves source selection
+    and RFC 6724's other destination rules to the kernel, which fails an unreachable
+    family's connect at once, so the next address is tried. Without `web::ipv6` it asks
+    A alone and connects over IPv4. The connector's family is the stream source's, fixed
+    at compile time (`dns::connector`): a program that connects over IPv4 links none of
+    it.
+  - Not done (an open 12g item): RFC 8305's racing, sections 3 (the AAAA and A queries
+    sent together) and 5 (a next attempt started 250 ms after the last, without waiting
+    for it to fail): this connector waits for each answer and each attempt in turn, an
+    attempt bounded by `connect_config::attempt_timeout`.
 
 ### (f) One example, and the minimal one
 - **31. Gates**: tests/hello-minimal/minimal.cpp (hello.cpp's first three routes, no

@@ -6,7 +6,9 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/testing/datagram_contract.hpp>
+#include <vtr/io/testing/socket_source_contract.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
+#include <vtr/io/testing/stream_source_contract.hpp>
 #include <vtr/io/testing/thrown.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
@@ -137,6 +139,63 @@ struct datagram6_fixture {
   std::size_t buffers_free() const noexcept { return pool.available(); }
 };
 
+// The source of fresh dual-stack sockets a DNS resolver takes (`uring::udp6_socket_source`),
+// answered by a peer on ::1 or, for `mapped`, on 127.0.0.1 named by its mapped address.
+struct socket_source6_fixture {
+  using source_type = uring::udp6_socket_source;
+  uring::sized_ring<> owner;
+  fixed_buffer_pool<2048, 64> pool;
+  source_type src{&owner};
+  uring::udp6_socket peer_sock;
+  explicit socket_source6_fixture(family f) {
+    VTR_ASSERT(owner.init().has_value());
+    peer_sock = uring::udp6_socket::bind(owner, {f == family::v6 ? loopback6 : mapped_loopback, 0});
+  }
+  source_type& source() { return src; }
+  uring::udp6_socket& peer() { return peer_sock; }
+  io::ipv6_endpoint peer_endpoint() const { return peer_sock.local_endpoint(); }
+  lease buffer() { return pool.try_acquire(); }
+  bool run(task<void> t) { return drive(owner, std::move(t)); }
+};
+
+// The dual-stack TCP connections a DNS connector takes (`uring::tcp6_stream_source`): a
+// listener on the unspecified address, reached at ::1 or at ::ffff:127.0.0.1, and a port
+// whose listener was closed.
+struct stream_source6_fixture {
+  using source_type = uring::tcp6_stream_source;
+  uring::sized_ring<> owner;
+  fixed_buffer_pool<2048, 64> pool;
+  source_type src{&owner};
+  uring::tcp6_listener listening;
+  io::ipv6_address to;
+  std::uint16_t closed = 0;
+  explicit stream_source6_fixture(family f) : to(f == family::v6 ? loopback6 : mapped_loopback) {
+    VTR_ASSERT(owner.init().has_value());
+    listening = uring::tcp6_listener::listen(owner, {io::ipv6_address::any(), 0});
+    closed =
+        uring::tcp6_listener::listen(owner, {io::ipv6_address::any(), 0}).local_endpoint().port();
+  }
+  source_type& source() { return src; }
+  uring::tcp6_listener& listener() { return listening; }
+  io::ipv6_endpoint listener_endpoint() const { return {to, listening.local_endpoint().port()}; }
+  io::ipv6_endpoint closed_endpoint() const { return {to, closed}; }
+  lease buffer() { return pool.try_acquire(); }
+  bool run(task<void> t) { return drive(owner, std::move(t)); }
+};
+
+bool socket_source6_case(family f, const char* name) {
+  socket_source6_fixture fixture(f);
+  auto r = io::testing::run_socket_source_case(fixture, name);
+  print(r);
+  return r.ok();
+}
+bool stream_source6_case(family f, const char* name) {
+  stream_source6_fixture fixture(f);
+  auto r = io::testing::run_stream_source_case(fixture, name);
+  print(r);
+  return r.ok() && fixture.owner.table().in_use() == 0;
+}
+
 // The whole stream contract over `f`; it must leave no operation in flight.
 bool stream_contract(family f) {
   stream6_fixture fixture(f);
@@ -151,6 +210,28 @@ bool udp6_case(family f, const char* name) {
   return r.ok();
 }
 } // namespace
+
+// The socket and stream source contracts (`uring::udp6_socket_source` and
+// `tcp6_stream_source`, a dual-stack resolver's sockets and a dual-stack connector's
+// connections), over ::1 and over IPv4 at mapped addresses.
+TEST_CASE("uring-ipv6: socket source contract: two sockets at once, each on its own port") {
+  CHECK(socket_source6_case(family::v6, "fresh"));
+  CHECK(socket_source6_case(family::mapped, "fresh"));
+}
+TEST_CASE("uring-ipv6: socket source contract: successive ports follow no stride") {
+  CHECK(socket_source6_case(family::v6, "unpredictable"));
+}
+TEST_CASE("uring-ipv6: stream source contract: a connection carries bytes both ways") {
+  CHECK(stream_source6_case(family::v6, "connects"));
+  CHECK(stream_source6_case(family::mapped, "connects"));
+}
+TEST_CASE("uring-ipv6: stream source contract: a port nobody listens on refuses") {
+  CHECK(stream_source6_case(family::v6, "refused"));
+  CHECK(stream_source6_case(family::mapped, "refused"));
+}
+TEST_CASE("uring-ipv6: stream source contract: a canceled token gives no stream") {
+  CHECK(stream_source6_case(family::v6, "cancels"));
+}
 
 TEST_CASE("uring-ipv6: TCP over ::1 passes the stream contract") {
   CHECK(stream_contract(family::v6));

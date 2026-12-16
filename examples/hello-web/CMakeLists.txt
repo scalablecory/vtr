@@ -69,6 +69,20 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
   set_tests_properties(hello_web_events_linux PROPERTIES
     LABELS "netns;build-target:hello_web_events" TIMEOUT 60)
 endif()
+# The same program with web::ipv6 (HELLO_EVENTS_IPV6), on Linux alone: its fetcher asks
+# AAAA and A and connects over IPv6 first (decision 0108 item 33).
+vtr_app(NAME hello_web_events6 SOURCES tests/events_app.cpp DEPS tls tls-stream crypto x509
+  random telemetry HOSTS linux EVENT_LOG)
+if(TARGET hello_web_events6)
+  target_compile_definitions(hello_web_events6 PRIVATE HELLO_EVENTS_IPV6=1)
+endif()
+if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_web_events6)
+  add_test(NAME hello_web_events6_linux COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/events_linux_test.py $<TARGET_FILE:hello_web_events6>
+    ${VTR_ROOT}/examples/web-app/tests/test_ca.pem --ipv6)
+  set_tests_properties(hello_web_events6_linux PROPERTIES
+    LABELS "netns;build-target:hello_web_events6" TIMEOUT 60)
+endif()
 
 if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_web)
   # The Linux process in a network namespace: /now and /ntp from chronyd named pool.ntp.org
@@ -80,6 +94,13 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_linux_test.py $<TARGET_FILE:hello_web>
     --https --error-page --event-log --ipv6)
   set_tests_properties(hello_web_linux PROPERTIES LABELS "netns;build-target:hello_web"
+    TIMEOUT 60 SKIP_RETURN_CODE 77)
+  # The Linux process over a routed IPv6 address: a router namespace's RA gives it a SLAAC
+  # address and a default route, GET / over it, and NTP over IPv6 through the router (the
+  # resolv.conf's IPv6 server alone, pool.ntp.org's AAAA record; decision 0108 item 33).
+  add_test(NAME hello_web_linux_routed6 COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_routed6_test.py $<TARGET_FILE:hello_web>)
+  set_tests_properties(hello_web_linux_routed6 PROPERTIES LABELS "netns;build-target:hello_web"
     TIMEOUT 60 SKIP_RETURN_CODE 77)
 endif()
 
@@ -231,6 +252,14 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120)
   # tools/run.py's serve mode on this application (QEMU's user-mode network).
   if(VTR_UEFI_ARCH STREQUAL "x86_64")
+    # The lease names no DNS server: the routes, then /now's time from chronyd over IPv6,
+    # the pool found through DHCPv6's DNS server alone.
+    add_test(NAME hello_web_qemu_dns6 COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
+      $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --mdns vtr --ipv6
+      --dns6-only)
+    set_tests_properties(hello_web_qemu_dns6 PROPERTIES
+      LABELS "netns;qemu;build-target:hello_web" TIMEOUT 60 SKIP_RETURN_CODE 77)
     add_test(NAME hello_web_serve_uefi COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/tests/run_serve.py --app hello-web --expect "Hello from vtr!"
       --host uefi-x86_64 --build-dir ${CMAKE_BINARY_DIR})

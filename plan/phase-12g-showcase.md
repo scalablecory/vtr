@@ -830,17 +830,43 @@ line), each part's absence still proven by a footprint gate.
             ::1 too, and the host prints the `[::1]` serving lines; `hello_web_linux`
             (`--ipv6`) GETs the routes over ::1 on HTTP and HTTPS (the certificate
             verified for ::1), mutations in hello-web's `tests/mutations.json`.
-        - [ ] The namespace lab (`tools/netns/m1_lab.py`) disables IPv6 and runs the
-              web-app builds, not hello-web's Linux process: no lab run over a routed
-              IPv6 address.
-        - [ ] The Linux host's NTP and fetches stay on IPv4 (resolv.conf's IPv4
-              servers, IPv4 sockets).
+        - [x] A lab run over a routed IPv6 address: `hello_web_linux_routed6`
+              (`tests/hello_routed6_test.py`, 10 to 13 s), not `tools/netns/m1_lab.py`
+              (which still disables IPv6 and runs the web-app builds): hello_web in a
+              namespace of its own behind a router namespace whose RAs give it a SLAAC
+              address and a default route; GET / to that address, and NTP over IPv6
+              through the router (resolv.conf naming an IPv6 server alone, pool.ntp.org
+              an AAAA record on another prefix).
+        - [x] The Linux host's NTP and fetches over IPv6 with `web::ipv6` (decision 0108
+              item 33, proposed): every resolv.conf server in order, IPv4 ones mapped
+              (`dns::parse_resolv_conf` into IPv6 addresses), the NTP part's sockets and
+              resolver dual-stack (`uring::udp6_socket_source`); the fetcher dual-stack on
+              every Linux run, asking AAAA only with `web::ipv6` (`fetch_resolver`), its
+              `dns::connector` over `uring::tcp6_stream_source` asking AAAA then A and
+              trying the addresses interleaved, IPv6 first (RFC 8305 4), an IPv4
+              connector unchanged. `dns_connect_dual_test` (11 cases),
+              `dns_resolv_conf_test`, `uring_ipv6_test`'s source contracts,
+              `hello_web_linux_routed6`, `hello_web_events_linux` (IPv4 though the name
+              has AAAA) and `hello_web_events6_linux` (`HELLO_EVENTS_IPV6`: IPv6, then the
+              A record's address when IPv6 refuses); mutations in dns's, uring's and
+              hello-web's `tests/mutations.json`.
+        - [ ] RFC 8305's racing is not done: the connector asks AAAA and then A, waiting
+              for each answer (section 3 sends both queries at once), and makes one
+              attempt at a time, each waiting out its refusal or its
+              `connect_config::attempt_timeout` (5 s) before the next (section 5 starts
+              the next attempt 250 ms after the last); so an IPv6 address that drops SYNs
+              delays a fetch by 5 s before the IPv4 one is tried.
       - [ ] The stable secret is drawn per boot on UEFI (no storage), so the SLAAC
             address changes at each boot (RFC 7217 wants it stable per network).
-      - [ ] The fetcher's resolver (`web::fetcher`'s type does not depend on the
-            options) asks A records over IPv4 alone; hello.cpp does not fetch.
-      - [ ] Not tested on QEMU: DHCPv6's DNS server used alone on UEFI (the lab's DHCPv4
-            lease names the same server); the twin tests the simulated host's path.
+      - [ ] The fetcher's resolver on the UEFI and simulated hosts (`web::fetcher`'s type
+            does not depend on the options) asks A records over IPv4 alone; hello.cpp does
+            not fetch. The Linux host's is dual-stack (above).
+      - [x] Tested on QEMU: DHCPv6's DNS server used alone on UEFI,
+            `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the lease names no DNS server
+            (dnsmasq sends no option 6), the routes, then `/now` NTP's time from the IPv6
+            source found through DHCPv6's server; its mutation (DHCPv6's servers dropped
+            from the NTP part's list) killed there, where `hello_web_qemu` lets it
+            survive.
       - [ ] HTTP/3 listeners per family, with (d)'s HTTP/3.
       - [ ] Untested on QEMU since hello_web passes `web::ipv6`: the UEFI lease
             resolver's report to the event log (`uefi_routes.hpp`; no image passes

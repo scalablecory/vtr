@@ -39,6 +39,11 @@ and its A record is the lease; /now's source is HOST_ADDR6. With --https too, st
 for the SLAAC address and the certificate reissued for it, and that certificate verifies
 for the SLAAC address: curl over HTTP/1.1 and HTTP/2 to it, pinning the key.
 
+With --dns6-only too (hello_web_qemu_dns6), DHCPv4 names no DNS server (dnsmasq sends no
+option 6, its log shows), so DHCPv6's is the image's only one: step 1's routes over HTTP,
+then step 2's /now with its source HOST_ADDR6, which the image found through DHCPv6's
+server alone; the rest is not run.
+
 With --error-page (hello_web_qemu: hello.cpp passes web::error_page), /fail and
 /fail/plain are the error page; without it a bare 500.
 
@@ -53,7 +58,7 @@ synchronized"). --save-screen PNG (or $VTR_SAVE_SCREEN_DIR) keeps the screendump
 twice beside it.
 
 usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https] [--mdns NAME] [--ipv6]
-                          [--error-page] [--display DEVICE] [--save-screen PNG]
+                          [--dns6-only] [--error-page] [--display DEVICE] [--save-screen PNG]
 """
 import http.client
 import os
@@ -414,6 +419,32 @@ def dig_mdns(addr, name, qtype):
     return [line for line in run.stdout.splitlines() if line]
 
 
+class Finished(Exception):
+    """A run that checked what its flags ask before the end of main's steps
+    (--dns6-only): its problem, or None."""
+
+    def __init__(self, problem):
+        super().__init__(problem)
+        self.problem = problem
+
+
+def check_dns6_only(addr, dnsmasq_log):
+    """--dns6-only's checks: the lease named no DNS server (dnsmasq's DHCP log sent no
+    option 6), and /now's time is NTP's from HOST_ADDR6, its pool found through DHCPv6's DNS
+    server alone (check_time): why not, or None."""
+    if not re.search(r'DHCPACK\(tap0\)', dnsmasq_log):
+        return 'no DHCPACK in dnsmasq\'s log'
+    if re.search(r'option:\s+6 dns-server', dnsmasq_log):
+        return 'the lease named a DNS server (dnsmasq sent option 6)'
+    print('hello_qemu: the lease names no DNS server')
+    synced = time.monotonic()
+    problem = check_time(addr, None, HOST_ADDR6)
+    if problem is None:
+        print('hello_qemu: the clock set %.1f s after the routes, from %s found through '
+              'DHCPv6\'s DNS server' % (time.monotonic() - synced, HOST_ADDR6))
+    return problem
+
+
 def check_dns_sd(addr, name, secure):
     """DNS-SD: NAME as `_http._tcp` on port 80, and with `secure` as `_https._tcp` on 443,
     each a PTR to the instance and its SRV naming NAME.local and the port: why not, or
@@ -562,6 +593,7 @@ def main():
     display = sys.argv[sys.argv.index('--display') + 1] if '--display' in sys.argv else None
     save = sys.argv[sys.argv.index('--save-screen') + 1] if '--save-screen' in sys.argv else None
     ipv6 = '--ipv6' in sys.argv
+    dns6_only = ipv6 and '--dns6-only' in sys.argv
     error_page = '--error-page' in sys.argv
     ready_line = re.compile(MDNS_READY % re.escape(mdns)) if mdns else READY
     source = HOST_ADDR6 if ipv6 else HOST_ADDR
@@ -586,10 +618,12 @@ def main():
     peer = ntp_peer.Chronyd(HOST_ADDR, '192.168.100.0/24', *(
         (HOST_ADDR6, NET6) if ipv6 else ()))
     # DHCP as the other tests have it, and DNS on the same address: pool.ntp.org is the
-    # host, and nothing is forwarded.
+    # host, and nothing is forwarded. With --dns6-only the lease names no DNS server (an
+    # option without a value: dnsmasq sends none).
     dns = netns.Dnsmasq('tap0', dns_port=53, extra=[
         '--no-resolv', '--no-hosts', '--address=/pool.ntp.org/' + HOST_ADDR,
-        '--dhcp-option=option:dns-server,' + HOST_ADDR, '--log-queries'] + six)
+        '--dhcp-option=option:dns-server' + ('' if dns6_only else ',' + HOST_ADDR),
+        '--log-queries'] + six)
     tmp = tempfile.mkdtemp(prefix='vtr-hello-')
     out = qemu_run.output_file()
     guest = subprocess.Popen(boot_command(image, arch, tmp, display), stdout=out,
@@ -636,6 +670,8 @@ def main():
                     raise RuntimeError('GET %s (%s): %r, wanted %r %r' %
                                        (path, name, got, status, body))
                 print('hello_qemu: GET %s %d (%s)' % (path, status, name))
+        if dns6_only:
+            raise Finished(check_dns6_only(addr, dns.read_log()))
         fail_problem = check_fail(addr, error_page)
         if fail_problem:
             raise RuntimeError(fail_problem)
@@ -666,6 +702,8 @@ def main():
             screen_problem = check_screen(out, tmp, image, display, save, wanted)
             if screen_problem:
                 raise RuntimeError(screen_problem)
+    except Finished as e:
+        problem = e.problem
     except RuntimeError as e:
         problem = str(e)
     finally:

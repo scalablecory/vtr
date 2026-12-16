@@ -6,6 +6,8 @@ vtr_library(NAME dns KIND portable HEADER_ONLY DEPS core random allocators coro 
 vtr_test(NAME dns_test SOURCES tests/dns_test.cpp DEPS dns netstack executor simulation TIMEOUT 300)
 vtr_test(NAME dns_connect_test SOURCES tests/dns_connect_test.cpp
   DEPS dns netstack executor simulation)
+vtr_test(NAME dns_connect_dual_test SOURCES tests/dns_connect_dual_test.cpp
+  DEPS dns netstack executor simulation)
 vtr_test(NAME dns_resolv_conf_test SOURCES tests/dns_resolv_conf_test.cpp DEPS dns)
 vtr_fuzz(NAME dns_message_fuzz SOURCES fuzz/message_fuzz.cpp DEPS dns CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME dns_resolv_conf_fuzz SOURCES fuzz/resolv_conf_fuzz.cpp DEPS dns

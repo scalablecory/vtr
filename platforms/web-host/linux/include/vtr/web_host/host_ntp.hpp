@@ -1,7 +1,8 @@
 // The Linux host's part for web::ntp (decision 0108 items 8 to 12), which <vtr/web/ntp.hpp>
 // includes: the common NTP service (<vtr/web_host/ntp_service.hpp>) on kernel UDP sockets
-// over the ring, resolving the pool's name through a resolver of its own at the name
-// servers of /etc/resolv.conf, both keyed from getrandom(2). With web::event_log the
+// over the ring (dual-stack with web::ipv6), resolving the pool's name through a resolver
+// of its own at the name servers of /etc/resolv.conf (its IPv4 ones; with web::ipv6 those
+// of both families), both keyed from getrandom(2). With web::event_log the
 // service's events and each answer go to the log (reported_resolver.hpp; run_with points
 // the part at it, report_to). It disciplines its own clock, web::wall_clock, over the
 // executor's monotonic clock, and never sets the system's: the realtime clock is left
@@ -11,9 +12,11 @@
 #include <cstdio>
 #include <span>
 #include <tuple>
+#include <type_traits>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/uring/legacy.hpp>
 #include <vtr/uring/net.hpp>
+#include <vtr/uring/net6.hpp>
 #include <vtr/web/app.hpp>
 #include <vtr/web_host/ntp_option.hpp>
 #include <vtr/web_host/ntp_service.hpp>
@@ -23,28 +26,42 @@ namespace vtr::web::linux_host {
 
 // The NTP service with its resolver and sockets, reporting to `Reports`: built by run_with
 // after the ring and the executor, before the application whose router refers to its clock.
-template <class Reports>
+// With web::ipv6 (`V6`) the sockets are dual-stack: the resolver asks every name server of
+// resolv.conf (an IPv4 one at its mapped address; decision 0108 item 33), the pool takes
+// AAAA records, then A records mapped when there is no AAAA (dns::named_pool), and the
+// sources are polled over either family.
+template <class Reports, bool V6>
 class ntp_part {
 public:
-  using lookup_type = web_host::reported_t<resolver_type, Reports>;
-  using service_type =
-      web_host::ntp_service<uring::legacy::udp_socket_source, exec::executor, lookup_type, Reports>;
+  using sockets_type =
+      std::conditional_t<V6, uring::legacy::udp6_socket_source, uring::legacy::udp_socket_source>;
+  using base_type = std::conditional_t<V6, resolver6_type, resolver_type>;
+  using lookup_type = web_host::reported_t<base_type, Reports>;
+  using service_type = web_host::ntp_service<sockets_type, exec::executor, lookup_type, Reports>;
 
   // `ring`, `ex` and the option among `options` must outlive this.
   template <class... Options>
   ntp_part(uring::ring& ring, exec::executor& ex, std::tuple<const Options&...> options)
-      : sockets_(uring::udp_socket_source{&ring}),
+      : sockets_(source(ring)),
         resolver_(sockets_, ex, resolver_pool_, dns::config{.seed = new_key()}),
         reporter_(resolver_),
         service_(sockets_, ex, lookups(), std::get<const web::ntp&>(options), new_key()) {
-    io::ipv4_address found[3];
-    io::ipv4_endpoint servers[3];
-    const std::size_t count = system_name_servers(found);
-    for (std::size_t i = 0; i < count; ++i)
-      servers[i] = {found[i], dns::server_port};
-    resolver_.set_servers(std::span(servers, count));
+    std::size_t count = 0;
+    if constexpr (V6) {
+      io::ipv6_endpoint servers[3];
+      count = dual_name_servers(true, servers);
+      resolver_.set_servers(std::span(servers, count));
+    } else {
+      io::ipv4_address found[3];
+      io::ipv4_endpoint servers[3];
+      count = system_name_servers(found);
+      for (std::size_t i = 0; i < count; ++i)
+        servers[i] = {found[i], dns::server_port};
+      resolver_.set_servers(std::span(servers, count));
+    }
     if (count == 0)
-      std::fprintf(stderr, "no IPv4 name server in /etc/resolv.conf: NTP has no sources\n");
+      std::fprintf(stderr, "no %sname server in /etc/resolv.conf: NTP has no sources\n",
+                   V6 ? "" : "IPv4 ");
   }
   ntp_part(const ntp_part&) = delete;
   ntp_part& operator=(const ntp_part&) = delete;
@@ -73,17 +90,24 @@ private:
       return resolver_;
   }
 
+  static sockets_type source(uring::ring& ring) noexcept {
+    if constexpr (V6)
+      return sockets_type(uring::udp6_socket_source{&ring});
+    else
+      return sockets_type(uring::udp_socket_source{&ring});
+  }
+
   fixed_buffer_pool<2048, 4> resolver_pool_;
-  uring::legacy::udp_socket_source sockets_;
-  resolver_type resolver_;
-  [[no_unique_address]] web_host::reporter_t<resolver_type, Reports> reporter_;
+  sockets_type sockets_;
+  base_type resolver_;
+  [[no_unique_address]] web_host::reporter_t<base_type, Reports> reporter_;
   service_type service_; // after the resolver it refers to
 };
 
-// The part for web::ntp's clock.
-template <class Reports>
-struct ntp_part_for<web::wall_clock, Reports> {
-  using type = ntp_part<Reports>;
+// The part for web::ntp's clock, dual-stack with web::ipv6 (`V6`).
+template <class Reports, bool V6>
+struct ntp_part_for<web::wall_clock, Reports, V6> {
+  using type = ntp_part<Reports, V6>;
 };
 
 } // namespace vtr::web::linux_host

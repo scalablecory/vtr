@@ -55,7 +55,7 @@ options from the state.
 | `web::https{.credentials = ...}`, `web::https{}` | `<vtr/web/https.hpp>` | the table on HTTPS too, on given credentials or a self-signed certificate made at start (below) | all |
 | `web::h2{}` (with `https`) | `<vtr/web/h2.hpp>` | HTTP/2 beside HTTP/1.1 on HTTPS, by ALPN (below) | all |
 | `web::mdns("vtr")` | `<vtr/web/mdns.hpp>` | answers for vtr.local, DNS-SD `_http._tcp` (`_https._tcp`), probes again after a carrier change, the ready line once announced; with `https` the leaf must cover vtr.local; with `ipv6` AAAA records too, on both groups | uefi, sim (linux: a notice) |
-| `web::ipv6{}` | `<vtr/web/ipv6.hpp>` | dual stack (decision 0108 item 29, below): SLAAC, stateless DHCPv6 for DNS servers, one dual-stack listener per port, NTP and its lookups over either family; on Linux the listeners alone (the OS owns the addresses) | all |
+| `web::ipv6{}` | `<vtr/web/ipv6.hpp>` | dual stack (decision 0108 item 29, below): SLAAC, stateless DHCPv6 for DNS servers, one dual-stack listener per port, NTP and its lookups over either family; on Linux the listeners, NTP and fetches over either family, resolv.conf's servers of both (the OS owns the addresses; decision 0108 item 33) | all |
 | `web::link_local{}` (`.after`, 10 s) | `<vtr/web/link_local.hpp>` | an IPv4 link-local address (RFC 3927, decision 0112, below) when no lease has come for `.after`, dropped when one arrives; DHCP keeps trying with the BROADCAST flag set; on Linux nothing (the OS owns the addresses) | all (UEFI: `vtr_app(... LINK_LOCAL)`) |
 | `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own | uefi, sim |
 | `web::ntp("pool.ntp.org")` | `<vtr/web/ntp.hpp>` | the time from NTP (decision 0108 items 8 to 12): up to `.servers` (4) sources from the name as a pool, replaced when unreachable, refused or unselected (`ntp::pool`), polled by `ntp::full_client` on one UDP socket, disciplining `web::wall_clock` (a handler's state, the router's Date); `.holdover_s` (1 day) | all |
@@ -68,13 +68,14 @@ return web::run<api>(store{}, web::mdns("vtr"));
 The NTP service is one class on every host (`ntp_service.hpp`): the client, the pool over
 `dns::named_pool` and the clock, which reads the host's monotonic timer clock through one
 function pointer; it never sets a system clock. Each host gives it a resolver of its own:
-the environment's DNS server in the twin, the lease's on UEFI, /etc/resolv.conf's on
-Linux. On UEFI and in the twin the client and the pool start once a lease (or DHCPv6)
-names a DNS server: the part waits for the host's `address_changed` and `ipv6_changed`
-hooks (`hook_signal.hpp`), not on a timer, so it takes no wakeups before the lease. The
-twin's lease is `environment::address_changed`, after the test changes the stack's
-address and `dns_server`. The association events and adjustments go
-to the service's counters (`ntp_events`), not yet to the event log (`web::event_log`).
+the environment's DNS server in the twin, the lease's on UEFI, /etc/resolv.conf's on Linux
+(its IPv4 servers, or with `web::ipv6` those of both families). On UEFI and in the twin
+the client and the pool start once a lease (or DHCPv6) names a DNS server: the part waits
+for the host's `address_changed` and `ipv6_changed` hooks (`hook_signal.hpp`), not on a
+timer, so it takes no wakeups before the lease. The twin's lease is
+`environment::address_changed`, after the test changes the stack's address and
+`dns_server`. The association events and adjustments go to the service's counters
+(`ntp_events`), not yet to the event log (`web::event_log`).
 
 The label of `web::mdns` and the name of `web::ntp` are checked at compile time
 (`consteval`). On a host with the
@@ -107,6 +108,16 @@ addresses. The NTP part's resolver asks over a dual-stack socket the lease's ser
 (mapped) and DHCPv6's (`listed_resolver`), and its pool takes AAAA records before A
 (`dns::named_pool`); on an IPv6-only link its first lookup waits for DHCPv6's server. The
 status line shows the IPv4 address, or without one the first global IPv6 address.
+
+On Linux the OS owns the addresses and the routes; `web::ipv6` makes the listeners
+dual-stack (above) and moves NTP and fetches to IPv6 too (decision 0108 item 33). The
+resolvers then ask every `nameserver` of /etc/resolv.conf in order, an IPv4 one at its
+mapped address over the dual-stack sockets (link-local ones skipped), and the NTP pool
+takes AAAA records before A. The fetcher is dual-stack on every Linux run, since
+`web::fetcher`'s type cannot depend on the options: its lookups (`fetch_resolver`) ask
+AAAA only with `web::ipv6`, and its `dns::connector` tries the addresses with the families
+interleaved, IPv6 first, falling back to the next when one refuses or is unreachable.
+Without `web::ipv6` both stay on IPv4: resolv.conf's IPv4 servers, A records alone.
 
 ### IPv4 link-local addresses
 

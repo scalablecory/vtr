@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `udp6_socket_source` and `tcp6_stream_source` (`net6.hpp`, and their legacy forms): a
+  dual-stack resolver's sockets and a dual-stack `dns::connector`'s connections, as the
+  native stack's; `uring_ipv6_test` runs the socket and stream source contracts over ::1
+  and over IPv4 through them.
+
 - IPv6 (`vtr/uring/net6.hpp`): `tcp6_stream`, `tcp6_listener`, `connect` to an
   `io::ipv6_endpoint` and `udp6_socket`, dual-stack as the native stack's sockets
   (`IPV6_V6ONLY` off whatever `net.ipv6.bindv6only` says; IPv4 peers seen mapped; a

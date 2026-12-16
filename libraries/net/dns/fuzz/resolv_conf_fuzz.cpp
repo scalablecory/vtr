@@ -1,5 +1,6 @@
 // Fuzzes the resolver configuration parser on arbitrary text: it returns at most the
-// span's size, and parsing the same text into a larger span gives the same first servers.
+// span's size, and parsing the same text into a larger span gives the same first servers;
+// so does the IPv6 form, whose servers hold the IPv4 form's, mapped, in order.
 #include <array>
 #include <cstdint>
 #include <string_view>
@@ -16,5 +17,22 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   for (std::size_t i = 0; i < n; ++i)
     if (few[i] != many[i])
       __builtin_trap();
+  // Into IPv6 addresses: the same bound and prefix, and every IPv4 server is among them,
+  // mapped, in the same order (none link-local).
+  std::array<vtr::io::ipv6_address, 3> few6{};
+  std::array<vtr::io::ipv6_address, 48> many6{};
+  const std::size_t n6 = vtr::dns::parse_resolv_conf(text, few6);
+  const std::size_t m6 = vtr::dns::parse_resolv_conf(text, many6);
+  if (n6 > few6.size() || m6 < n6)
+    __builtin_trap();
+  for (std::size_t i = 0; i < n6; ++i)
+    if (few6[i] != many6[i] || few6[i].is_link_local())
+      __builtin_trap();
+  std::size_t next = 0;
+  for (std::size_t i = 0; i < m6 && next < m && m6 < many6.size() && m < many.size(); ++i)
+    if (many6[i] == vtr::io::ipv6_address::mapped(many[next]))
+      ++next;
+  if (m6 < many6.size() && m < many.size() && next != m)
+    __builtin_trap();
   return 0;
 }
