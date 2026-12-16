@@ -25,13 +25,13 @@ constexpr std::size_t chunk = 64 * 1024; // 16 pages: 15 for runs, orders 0 to 3
 // Memory for a span_provider of `chunks` chunks, aligned to a chunk.
 struct region {
   explicit region(std::size_t chunks)
-      : bytes(chunks * chunk), p(static_cast<std::byte*>(std::aligned_alloc(chunk, bytes))) {}
-  ~region() { std::free(p); }
+      : bytes(chunks * chunk), memory(static_cast<std::byte*>(std::aligned_alloc(chunk, bytes))) {}
+  ~region() { std::free(memory); }
   region(const region&) = delete;
   region& operator=(const region&) = delete;
-  std::span<std::byte> span() const { return {p, bytes}; }
+  std::span<std::byte> span() const { return {memory, bytes}; }
   std::size_t bytes;
-  std::byte* p;
+  std::byte* memory;
 };
 
 // A chunk_source over a span_provider that records each call and can refuse, or answer
@@ -40,27 +40,27 @@ struct recorder {
   explicit recorder(span_provider* p) : provider(p) {}
   span_provider* provider;
   bool refuse = false;
-  void* answer = nullptr; // when set, take returns it once instead
-  std::vector<std::pair<std::size_t, std::size_t>> takes;  // bytes, align
-  std::vector<std::pair<void*, std::size_t>> gives;         // pointer, bytes
+  void* answer = nullptr;                                 // when set, take returns it once instead
+  std::vector<std::pair<std::size_t, std::size_t>> takes; // bytes, align
+  std::vector<std::pair<void*, std::size_t>> gives;       // pointer, bytes
 };
 struct recording {
-  recorder* r = nullptr;
+  recorder* rec = nullptr;
   void* take(std::size_t bytes, std::size_t align) noexcept {
-    r->takes.emplace_back(bytes, align);
-    if (r->refuse)
+    rec->takes.emplace_back(bytes, align);
+    if (rec->refuse)
       return nullptr;
-    if (void* a = r->answer) {
-      r->answer = nullptr;
+    if (void* a = rec->answer) {
+      rec->answer = nullptr;
       return a;
     }
-    auto got = r->provider->allocate(bytes, align);
+    auto got = rec->provider->allocate(bytes, align);
     return got ? got->data() : nullptr;
   }
   void give(void* p, std::size_t bytes) noexcept {
-    r->gives.emplace_back(p, bytes);
-    if (r->provider->contains({static_cast<std::byte*>(p), bytes}))
-      r->provider->deallocate({static_cast<std::byte*>(p), bytes}, page_bytes);
+    rec->gives.emplace_back(p, bytes);
+    if (rec->provider->contains({static_cast<std::byte*>(p), bytes}))
+      rec->provider->deallocate({static_cast<std::byte*>(p), bytes}, page_bytes);
   }
 };
 static_assert(chunk_source<recording> && chunk_source<provider_chunks<span_provider>>);
@@ -155,6 +155,29 @@ TEST_CASE("chunk heap: a spare taken back into use is replaced by the next wholl
   h.deallocate(reused, page_bytes);
   REQUIRE_EQ(rec.gives.size(), 1u); // a goes back: b is held free
   CHECK(rec.gives[0].first == chunk_of(a[0]));
+}
+
+TEST_CASE("chunk heap: a current chunk wholly free when it retires goes back") {
+  region mem(8);
+  span_provider sp(mem.span(), page_bytes, chunk);
+  recorder rec(&sp);
+  heap_of<> h(recording{&rec});
+  const auto spare = fill(h, 1);
+  std::vector<void*> used; // past half of the next chunk, the current one
+  for (std::size_t i = 0; i < heap_of<>::chunk_pages / 2 + 2; ++i)
+    used.push_back(h.allocate(page_bytes));
+  for (void* p : spare)
+    h.deallocate(p, page_bytes); // the spare
+  for (void* p : used)
+    h.deallocate(p, page_bytes); // wholly free, but its tail is still the bump's
+  CHECK(rec.gives.empty());
+  // A run of half a chunk does not fit the current chunk's tail: a new chunk is installed,
+  // and the old one, its tail recycled, is wholly free.
+  void* half = h.allocate(chunk / 2);
+  REQUIRE(half);
+  CHECK(chunk_of(half) != chunk_of(used[0]));
+  REQUIRE_EQ(rec.gives.size(), 1u);
+  CHECK(rec.gives[0].first == chunk_of(used[0]));
 }
 
 TEST_CASE("chunk heap: a chunk given back is taken again and serves every page once") {

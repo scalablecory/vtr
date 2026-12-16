@@ -259,14 +259,14 @@ private:
 // back what it returned, whole, or one chunk of it, and leaves the chunk readable. Called
 // only by the system page heap, under its lock: neither needs a lock of its own.
 void* take_system_chunks(std::size_t bytes, std::size_t align) noexcept;
-void give_system_chunks(void* p, std::size_t bytes) noexcept;
+void give_system_chunks(void* chunks, std::size_t bytes) noexcept;
 
 // The system page source as a chunk_source.
 struct system_chunks {
   static void* take(std::size_t bytes, std::size_t align) noexcept {
     return take_system_chunks(bytes, align);
   }
-  static void give(void* p, std::size_t bytes) noexcept { give_system_chunks(p, bytes); }
+  static void give(void* chunks, std::size_t bytes) noexcept { give_system_chunks(chunks, bytes); }
 };
 
 #if !VTR_ALLOC_PAGES_FROM_NEW
@@ -381,19 +381,19 @@ struct untracked_pages {
 // platform provider's memory is. Errors as the concept says: bad_size, bad_alignment,
 // out_of_memory (values). deallocate takes the span and alignment allocate was given.
 struct pages_provider {
-  static std::expected<std::span<std::byte>, alloc_error> allocate(std::size_t n,
+  static std::expected<std::span<std::byte>, alloc_error> allocate(std::size_t bytes,
                                                                    std::size_t align) noexcept {
-    if (n == 0)
+    if (bytes == 0)
       return std::unexpected(alloc_error::bad_size);
     if (!is_pow2(align))
       return std::unexpected(alloc_error::bad_alignment);
-    void* p = pages::allocate(n, align);
+    void* p = pages::allocate(bytes, align);
     if (!p)
       return std::unexpected(alloc_error::out_of_memory);
-    return std::span<std::byte>(static_cast<std::byte*>(p), n);
+    return std::span<std::byte>(static_cast<std::byte*>(p), bytes);
   }
-  static void deallocate(std::span<std::byte> s, std::size_t align) noexcept {
-    pages::deallocate(s.data(), s.size(), align);
+  static void deallocate(std::span<std::byte> run, std::size_t align) noexcept {
+    pages::deallocate(run.data(), run.size(), align);
   }
   [[nodiscard]] static constexpr std::size_t page_size() noexcept { return page_bytes; }
 };

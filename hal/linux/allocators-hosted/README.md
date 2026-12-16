@@ -11,8 +11,20 @@ contract of `allocators`. It is the hosted counterpart of the span provider a ba
 platform builds from the firmware memory map. Separate from `allocators` so freestanding
 consumers never link OS code. Example: `examples/mmap_example.cpp`.
 
+It is also every hosted program's system page source (decision 0113 item 5): the two
+functions `<vtr/allocators/pages.hpp>` declares, `take_system_chunks` and
+`give_system_chunks`, over mmap, in the object library `vtr_allocators_hosted_pages`,
+which `cmake/vtr.cmake` links into every hosted executable. The system page heap takes
+its chunks there (but under a sanitizer: `VTR_ALLOC_SANITIZERS_TAKE_NEW`).
+
 Untrusted input: none
 Footprint gate: `allocators-hosted_footprint`
+
+## Files
+
+- `include/vtr/allocators_hosted/mmap_provider.hpp`, `src/mmap_provider.cpp`:
+  `mmap_provider`.
+- `src/system_chunks.cpp`: the system page source (`vtr_allocators_hosted_pages`).
 
 ## Ownership, cancellation, allocation
 
@@ -22,6 +34,13 @@ mapped bytes. Failure is `alloc_error::out_of_memory`, never an exception. A sys
 call per allocation: meant for coarse regions (pools, arenas), not per-object use. Not
 cancellable; single owner.
 
+The system page source maps each chunk (over-mapped by its alignment and trimmed) and
+answers a refusal of the kernel with a null pointer. A chunk given back is released to
+the kernel (`MADV_DONTNEED` past its first page) but stays mapped on a reuse list
+threaded through its first bytes, which a take of one chunk serves first: a pop that read
+a stale head may still read its side table (`chunk_heap.hpp`). A larger run is unmapped.
+It has no lock of its own: only the system page heap calls it, under its lock.
+
 ## Limits and frames
 None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no frames.
 
@@ -29,6 +48,9 @@ None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no 
 - **A system call per allocation.** Each `allocate` maps and each `deallocate` unmaps;
   used per object it is slow and fragments the address space. Use it for coarse regions
   (pools, arenas).
+- **The system page source keeps the address space of its peak**: chunks given back are
+  released but stay mapped, so a process's mapped size is its peak in chunks, while its
+  resident size follows what it holds.
 
 ## Not supported
 
@@ -39,6 +61,10 @@ None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no 
 
 - `tests/mmap_provider_test.cpp`: the provider contract
   (`vtr/allocators/testing/provider_contract.hpp`) and large alignments.
+- `allocators_hosted_pages_test` (3 cases): a chunk aligned to its size, still mapped and
+  released once given back and taken again first; a larger run aligned and unmapped;
+  refusals; the system page heap over it growing and giving chunks back (skipped under a
+  sanitizer that keeps `::operator new`). Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 

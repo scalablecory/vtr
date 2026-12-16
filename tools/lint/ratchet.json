@@ -94,7 +94,6 @@
   "hal/xhci/tests/sim_xhci.hpp": ["comment: phase 15"],
   "libraries/core/allocators/include/vtr/allocators/allocator.hpp": ["comment: CA-10"],
   "libraries/core/allocators/include/vtr/allocators/heap.hpp": ["comment: phase 7"],
-  "libraries/core/allocators/include/vtr/allocators/pages.hpp": ["comment: CA-4"],
   "libraries/core/allocators/include/vtr/allocators/pool.hpp": ["comment: CA-10", "comment: CA-3", "comment: CA-3", "comment: CA-4"],
   "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp": ["comment: CA-9"],
   "libraries/core/allocators/tests/family_test.cpp": ["comment: CA-1", "comment: CA-8", "comment: CA-9"],

@@ -105,10 +105,10 @@ static_assert(natural_alignment(1) == 16 && natural_alignment(17) == 32 &&
 // The page of the page heaps (pages.hpp, chunk_heap.hpp).
 inline constexpr std::size_t page_bytes = 4096;
 
-// The order of a tracked page run: the smallest o with 2^o pages holding n bytes and
+// The order of a tracked page run: the smallest o with 2^o pages holding `bytes` and
 // aligned to `align`.
-constexpr unsigned page_order(std::size_t n, std::size_t align = natural) noexcept {
-  const std::size_t count = n == 0 ? 1 : (n - 1) / page_bytes + 1;
+constexpr unsigned page_order(std::size_t bytes, std::size_t align = natural) noexcept {
+  const std::size_t count = bytes == 0 ? 1 : (bytes - 1) / page_bytes + 1;
   const auto o = static_cast<unsigned>(std::bit_width(count - 1));
   const unsigned oa =
       align <= page_bytes ? 0 : static_cast<unsigned>(std::countr_zero(align / page_bytes));

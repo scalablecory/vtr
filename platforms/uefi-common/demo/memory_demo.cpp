@@ -18,7 +18,7 @@ bool grows_and_gives_back(platform::memory_provider& m, std::size_t chunks) noex
   auto& heap = alloc::system_page_heap();
   const auto before = heap.stats();
   const std::size_t used = m.used();
-  constexpr std::size_t most = 64;
+  constexpr std::size_t most = 128;
   void* runs[most];
   const std::size_t count = chunks * m.chunk_size() / run;
   if (count > most)
@@ -54,27 +54,29 @@ int vtr::platform::app_main() noexcept {
   auto& m = platform::memory();
   const auto& b = platform::info();
   bool ok = grows_and_gives_back(m, 3) && large_run_from_memory(m);
-  // Take the rest a chunk at a time until none is left: the total must exceed what the
-  // largest region alone holds, and come within the chunks each region's ends trim (two a
-  // region) and the first MiB of the conventional memory, less what is in use.
+  // Take the rest a chunk at a time until none is left: the total must exceed what one
+  // region holds, and come within the chunks each region's ends trim (two a region) and
+  // the first MiB of the conventional memory, less what is in use.
   const std::size_t in_use = m.used(), chunk = m.chunk_size();
-  std::size_t total = 0, largest_first_region = 0;
-  const std::byte* first_region_end = nullptr;
+  // The chunks given back come first (the free list), then each region's bump: the
+  // longest run of adjacent chunks is at most the largest region.
+  std::size_t total = 0, largest_run = 0, run_bytes = 0;
+  const std::byte* run_end = nullptr;
   for (;;) {
     auto s = m.allocate(chunk, chunk);
     if (!s)
       break;
-    if (!first_region_end || s->data() == first_region_end) {
-      largest_first_region += s->size();
-      first_region_end = s->data() + s->size();
-    }
+    run_bytes = s->data() == run_end ? run_bytes + s->size() : s->size();
+    run_end = s->data() + s->size();
+    if (run_bytes > largest_run)
+      largest_run = run_bytes;
     total += s->size();
   }
-  print("memory demo: %zu regions, took %zu MiB, first region %zu MiB, in use %zu KiB, "
+  print("memory demo: %zu regions, took %zu MiB, largest run %zu MiB, in use %zu KiB, "
         "conventional %llu MiB, map buffers %u\n",
-        m.regions(), total >> 20, largest_first_region >> 20, in_use >> 10,
+        m.regions(), total >> 20, largest_run >> 20, in_use >> 10,
         static_cast<unsigned long long>(b.conventional_bytes >> 20), b.memory_map_allocations);
-  ok = ok && m.regions() > 1 && total > largest_first_region && b.memory_map_allocations >= 1;
+  ok = ok && m.regions() > 1 && total > largest_run && b.memory_map_allocations >= 1;
   ok = ok && total + in_use + (1u << 20) + m.regions() * 2 * chunk >= b.conventional_bytes;
   print(ok ? "memory demo ok\n" : "memory demo FAILED\n");
   return ok ? 0 : 1;

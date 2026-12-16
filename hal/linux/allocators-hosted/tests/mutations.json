@@ -1,0 +1,26 @@
+[
+ {
+  "file": "hal/linux/allocators-hosted/src/system_chunks.cpp",
+  "from": "if (bytes == chunk && align <= chunk && reuse) {",
+  "to": "if (false && reuse) {",
+  "test": "allocators_hosted_pages_test",
+  "filter": "a chunk is aligned to its size and taken again first once given",
+  "why": "a chunk given back is never reused: each take maps a new one"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/system_chunks.cpp",
+  "from": "  ::madvise(static_cast<std::byte*>(p) + page_bytes, chunk - page_bytes, MADV_DONTNEED);",
+  "to": "  if (false)\n    ::madvise(static_cast<std::byte*>(p) + page_bytes, chunk - page_bytes, MADV_DONTNEED);",
+  "test": "allocators_hosted_pages_test",
+  "filter": "a chunk is aligned to its size and taken again first once given",
+  "why": "a chunk given back keeps its pages resident"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/system_chunks.cpp",
+  "from": "  if (bytes != chunk) {",
+  "to": "  if (false) {",
+  "test": "allocators_hosted_pages_test",
+  "filter": "a run of several chunks is aligned, and unmapped when given back",
+  "why": "a run of several chunks goes on the reuse list instead of being unmapped"
+ }
+]

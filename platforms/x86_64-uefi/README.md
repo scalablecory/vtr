@@ -36,6 +36,8 @@ takes about 11 ms.
   before `start_cores`.
 - `../uefi-common/demo/display_demo.cpp`: a text grid drawn on the display, echoed on the
   serial console for the harness's comparison (`display_*_qemu`).
+- `../uefi-common/demo/memory_demo.cpp`: the system pages' growth and give-back, and the
+  memory provider's regions (`memory_qemu`, `a64_memory_qemu`).
 - `demo/tick_demo.cpp`: timer ticks plus a self-IPI interrupt handoff (`tick_demo_qemu`).
 - `demo/fault_demo.cpp`: exception reporting (`fault_demo_qemu`).
 - `smoke/boot_smoke.cpp`: the phase 0 do-nothing image.
@@ -56,18 +58,21 @@ The platform owns the machine after `ExitBootServices`, through `hal/x86_64` (th
 tables, the x2APIC and its timer, the serial port, `map_mmio`; its README has the details)
 and `hal/uefi` (the memory map, read into a pool buffer with 32 descriptors of room and
 never replaced after a failed ExitBootServices; a failure or a malformed map is a panic).
-Every conventional region above 1 MiB, up to `memory_regions_max` (32,
-the largest kept), goes to `platform::memory()`, a `region_provider` that compositions
-carve pools and DMA memory from, largest region first; nothing spans two regions. Its
-first allocation is the free-list heap, `heap_bytes` long: 16 MiB unless the composition
-defines `vtr::platform::heap_bytes` itself (the web app takes 2 MiB). Coroutine frames given
-no allocator come from the default pool (decision 0040) over the system pages, which the
-runtime installs from the memory map; `default_frames()` reports that pool's counters on
-the running core (`platform_frames` in the web app's `/stats`: every default-pool block,
-"fallbacks" being those too large for a bucket). Exhaustion panics. DMA is identity
-mapped and assumed cache-coherent (true for x86-64 with virtio under QEMU; recorded for
-the hardware phases). Exceptions print the vector and registers, then panic: the runtime's
-`vtr_panic_handler` prints the message and `finish(1)` exits QEMU with status 35.
+Every conventional region above 1 MiB, up to `memory_regions_max` (32, the largest kept),
+goes to `platform::memory()`, a `region_provider` whose allocations are whole 2 MiB chunks
+(`VTR_ALLOC_PAGE_CHUNK_BYTES`), largest region first; nothing spans two regions. The
+system pages (decision 0113) take chunks from it as they grow and give wholly free ones
+back with one spare (`uefi-common/src/runtime.cpp` defines their source): there is no
+boot-time carve to size. Anything smaller than a chunk that must be identity mapped and
+contiguous (a DMA ring, a display's cells) comes from `alloc::pages_provider`. `memory()`
+is not synchronized: once other cores run, only the system page heap calls it. Coroutine
+frames given no allocator come from the default pool (decision 0040) over the system
+pages; `default_frames()` reports that pool's counters on the running core
+(`platform_frames` in the web app's `/stats`: every default-pool block, "fallbacks" being
+those too large for a bucket). Exhaustion panics. DMA is identity mapped and assumed
+cache-coherent (true for x86-64 with virtio under QEMU; recorded for the hardware phases).
+Exceptions print the vector and registers, then panic: the runtime's `vtr_panic_handler`
+prints the message and `finish(1)` exits QEMU with status 35.
 
 Once the CPU tables are loaded the image leaves the firmware's stack for its own
 (`main_stack_bytes`, 256 KiB, with a guard page; `hal/x86_64`). The page permissions come
@@ -93,13 +98,15 @@ cannot reach or whose tables would not fit their pool (`unmappable`).
   entropy contract), `fault_demo_qemu` (exception reporting and exit status),
   `stack_overflow_qemu` (unbounded recursion ends in a diagnosed #DF and a failure exit,
   not a triple fault), `null_deref_qemu`, `write_text_qemu` and `exec_data_qemu` (each
-  forbidden access ends in a diagnosed #PF), `memory_qemu` (every region is used, the
-  composition's heap size is honoured, the map came through a pool buffer), `mmio_qemu`
-  (an MMIO range in a write-back GiB gets uncached pages, its neighbours stay cached),
-  `display_1024x768_qemu` and `display_1280x800_qemu` (q35 VGA at two sizes: OVMF's GOP
-  takes `xres`/`yres`; the framebuffer is write-combining and the screendump equals
-  `tools/test-runner/screen_text.py`'s rendering pixel for pixel), `display_none_qemu`
-  (no display device: no GOP, no error).
+  forbidden access ends in a diagnosed #PF), `memory_qemu` (the system pages grow by
+  chunks and give wholly free ones back with one spare, a run above half a chunk comes
+  from `memory()`, every region is used, the map came through a pool buffer; also
+  `a64_memory_qemu` on aarch64-uefi), `mmio_qemu` (an MMIO range in a write-back GiB gets
+  uncached pages, its neighbours stay cached), `display_1024x768_qemu` and
+  `display_1280x800_qemu` (q35 VGA at two sizes: OVMF's GOP takes `xres`/`yres`; the
+  framebuffer is write-combining and the screendump equals
+  `tools/test-runner/screen_text.py`'s rendering pixel for pixel), `display_none_qemu` (no
+  display device: no GOP, no error).
 - Host tests of its parts: `exit_boot_test`, `memory_map_test` and `memory_map_fuzz`
   (`hal/uefi`), `tsc_math_test` and `x86_64_entropy_test` (`hal/x86_64`).
 - The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.

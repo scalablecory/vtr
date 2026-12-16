@@ -1568,19 +1568,23 @@ line), each part's absence still proven by a footprint gate.
         suite frees out of order and returns a multi-chunk run as single chunks, and
         the span, region, hosted and simulated providers pass it. Nothing outside
         tests frees through it yet; (b) wires it.
-    - [ ] For (b): once the platforms' chunk is `VTR_ALLOC_PAGE_CHUNK_BYTES` (2 MiB),
-          each small `platform::memory()` allocation (the NICs' DMA rings in
-          `platforms/web-host/uefi/src/virtio_nic.cpp` and `intel_nic.hpp`, the
-          display's cells in `host_log.hpp` and `display_demo.cpp`) occupies a whole
-          chunk; (b) takes them from the page heap instead or records the cost.
-  - [ ] (b) The system page heap grows by chunks and gives wholly free ones back with
-        one spare (0113 items 3 to 5): `VTR_ALLOC_PAGE_CHUNK_BYTES` in the allocators'
-        configuration symbol; the link-time page source defined by each UEFI and
-        kernel-board platform and by `allocators-hosted` over `mmap`, linked into every
-        hosted executable; `install_system_pages`, `heap_bytes` and its weak
-        definitions removed (`platforms/x86_64-uefi/demo/memory_demo.cpp` checks growth
-        instead). `footprint.py diff --symbols` on hello_web and hello_minimal,
-        kvm-x86_64 and qemu-aarch64, at the first build.
+    - [x] Small `platform::memory()` allocations take pages instead of a whole 2 MiB
+          chunk: the NICs' DMA rings (`platforms/web-host/uefi/src/virtio_nic.cpp`,
+          `intel_nic.hpp`), the display's cells (`host_log.hpp`, `display_demo.cpp`),
+          the storage demo's and the multiqueue examples' rings and buffers go through
+          `alloc::pages_provider`; the cores' stacks stay on `memory()`.
+  - [x] (b) The system page heap grows by 2 MiB chunks and gives wholly free ones back
+        with one spare (0113 items 3 to 5): `chunk_page_heap` (`chunk_heap.hpp`);
+        `VTR_ALLOC_PAGE_CHUNK_BYTES` in the allocators' configuration symbol (0 on
+        Cortex-M and RV32, which keep `page_heap` and `install_system_pages` until (c));
+        the link-time page source (`take_system_chunks`, `give_system_chunks`) defined
+        over `platform::memory()` by `platforms/uefi-common/src/runtime.cpp` for the two
+        UEFI platforms and the AArch64 kernel boards, and by `allocators-hosted` over
+        `mmap`, linked into every hosted executable; the sanitizer presets keep
+        `::operator new` behind one switch (`VTR_ALLOC_SANITIZERS_TAKE_NEW`, 0113 F3);
+        `heap_bytes` and its weak definitions removed;
+        `platforms/uefi-common/demo/memory_demo.cpp` checks growth and give-back on
+        both UEFI platforms (`memory_qemu`, `a64_memory_qemu`).
   - [ ] (c) No-MMU builds keep one region, all free RAM between `.bss` and the stack, from
         the linker scripts' symbols (0113 item 6): the `page_region` arrays in
         `platforms/mps2-an505/src/runtime.cpp` and

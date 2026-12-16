@@ -59,7 +59,7 @@ composition source.
 
 **6. The arch-neutral platform names.** Every platform header defines `clock`, `entropy`,
 `interrupt_lines`, `mmio`, `config_access` with `pci_config()`, `identity_dma`,
-`idle_source`, `memory()`, `heap_bytes`, `default_frames()`, `print`/`write`,
+`idle_source`, `memory()`, `default_frames()`, `print`/`write`,
 `print_boot_timing()`, `disable_interrupts()`, `finish()` and the application's
 `app_main()`. A composition meant for every platform names only these (the web app's
 `uefi.cpp` does). Arch-specific names (`tsc_clock`, `apic_lines`, `gic_lines`) stay for

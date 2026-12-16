@@ -6,17 +6,18 @@
 namespace vtr::alloc {
 
 template <class Sync, chunk_source Source, std::size_t ChunkBytes>
-void chunk_page_heap<Sync, Source, ChunkBytes>::deallocate_order(void* p, unsigned o) noexcept {
-  if (!p)
+void chunk_page_heap<Sync, Source, ChunkBytes>::deallocate_order(void* run_start,
+                                                                 unsigned order) noexcept {
+  if (!run_start)
     return;
-  VTR_ASSERT(o < orders);
-  const std::size_t run = std::size_t{1} << o;
-  if (o >= chunk_orders) {
+  VTR_ASSERT(order < orders);
+  const std::size_t run = std::size_t{1} << order;
+  if (order >= chunk_orders) {
     guard g(lock_);
-    source_.give(p, run * page_bytes);
+    source_.give(run_start, run * page_bytes);
     return;
   }
-  const auto addr = reinterpret_cast<word>(p);
+  const auto addr = reinterpret_cast<word>(run_start);
   VTR_ASSERT(based_ && addr >= base_ && addr % (run * page_bytes) == 0);
   const word i = (addr - base_) / page_bytes;
   VTR_ASSERT(i % chunk_pages != 0); // not a header page
@@ -25,7 +26,7 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::deallocate_order(void* p, unsign
   const std::uint32_t before =
       header_of(i).held.fetch_sub(static_cast<std::uint32_t>(run), std::memory_order_acq_rel);
   VTR_ASSERT(before >= run);
-  push(o, i);
+  push(order, i);
   if (before == run) {
     guard g(lock_);
     give_back(chunk_of(i));
@@ -33,13 +34,13 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::deallocate_order(void* p, unsign
 }
 
 template <class Sync, chunk_source Source, std::size_t ChunkBytes>
-void* chunk_page_heap<Sync, Source, ChunkBytes>::allocate_untracked(std::size_t n,
+void* chunk_page_heap<Sync, Source, ChunkBytes>::allocate_untracked(std::size_t bytes,
                                                                     std::size_t align) noexcept {
-  if (n == 0)
-    n = 1;
-  if (!valid_alignment(align) || n > max_request || align > max_request)
+  if (bytes == 0)
+    bytes = 1;
+  if (!valid_alignment(align) || bytes > max_request || align > max_request)
     return nullptr;
-  const std::size_t count = (n + page_bytes - 1) / page_bytes;
+  const std::size_t count = (bytes + page_bytes - 1) / page_bytes;
   const std::size_t align_pages = align <= page_bytes ? 1 : align / page_bytes;
   if (count > chunk_pages / 2 || align_pages > chunk_pages / 2)
     return take_direct(align_up(count * page_bytes, ChunkBytes),
@@ -145,7 +146,7 @@ auto chunk_page_heap<Sync, Source, ChunkBytes>::grow(unsigned o, std::size_t cou
     base_ = addr > window_below ? addr - window_below : 0;
     based_ = true;
   }
-  if (addr < base_ || (addr - base_) / page_bytes > index_mask - 1 - chunk_pages) {
+  if (addr <= base_ || (addr - base_) / page_bytes > index_mask - 1 - chunk_pages) {
     source_.give(chunk, ChunkBytes);
     refusals_.fetch_add(1, std::memory_order_relaxed);
     return no_page;

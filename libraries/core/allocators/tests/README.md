@@ -14,6 +14,29 @@ below it, its span trimmed to chunk boundaries, and a chunk returned to its own 
 span arena mark and rewind, a randomized heap workload that
 must coalesce back to one block, over-aligned requests refused.
 
+## allocators_chunk_heap_test
+
+`tests/allocators_chunk_heap_test.cpp` (decision 0113 items 3 and 4), with 64 KiB chunks
+over a span provider wrapped in a recording source that can refuse or answer with an
+address of its choosing; also under linux-tsan.
+
+- Growth: the first chunk taken aligned to its size, the header page never handed out, a
+  second chunk once the first is full.
+- Give-back with one spare: a wholly free chunk becomes the spare, the next goes back; a
+  spare used again is replaced; a current chunk wholly free when it retires goes back; a
+  chunk given back and taken again serves each page once.
+- Runs above half a chunk taken from the source and given back to it, aligned; untracked
+  runs; a refusing source answered with a null pointer and counted, the heap serving
+  freed pages after it.
+- Indexes: a chunk below the first is served (the base is set below it); a chunk past the
+  32-bit index is given back unread and counted as a refusal.
+- Races: a pop whose compare-and-swap runs after a give-back of the chunk its head named
+  (a deterministic interleaving) hands out no page of it; four threads allocating and
+  freeing hand out no page twice, give chunks back and hold at most two at the end.
+
+Mutations: `mutations.json` (the `chunk_heap` entries; two kept as `survives`, each with
+its reason).
+
 ## allocator_family_test
 
 `tests/family_test.cpp`, also under linux-asan and linux-tsan.

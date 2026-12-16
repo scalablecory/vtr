@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The system page heap grows by chunks and gives wholly free ones back with one spare
+  (decision 0113 items 3 to 5): `chunk_page_heap<Sync, Source, ChunkBytes>`
+  (`chunk_heap.hpp`), `chunk_source`, `provider_chunks<P>`, `chunk_heap_stats`. Where
+  `VTR_ALLOC_PAGE_CHUNK_BYTES` (a new configuration macro, 2 MiB by default, part of the
+  configuration's namespace and symbol) is above 0, `system_page_heap()` is one, over the
+  system page source the build defines (`take_system_chunks`, `give_system_chunks`,
+  declared in `pages.hpp`). Hosted, `pages` and `untracked_pages` take it too, over
+  `allocators-hosted`'s mmap, but under AddressSanitizer or ThreadSanitizer while
+  `VTR_ALLOC_SANITIZERS_TAKE_NEW` is 1, where they stay `::operator new`. Breaking:
+  `install_system_pages` exists only where the chunk is 0; `page_bytes` and
+  `page_order()` move to `allocator.hpp`. `pages_provider`: the tracked pages as a
+  memory provider. `local::atomic` gains `fetch_sub`.
 - Chunk providers that free what they give (decision 0113 item 2): `span_provider` hands
   out whole chunks (a new constructor argument, the page by default; `chunk_size()`),
   trims its span to chunk boundaries, and takes back any allocation in any order through

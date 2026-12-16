@@ -15,9 +15,7 @@ namespace {
 
 constexpr std::size_t chunk = VTR_ALLOC_PAGE_CHUNK_BYTES;
 
-bool aligned(const void* p, std::size_t a) {
-  return reinterpret_cast<std::uintptr_t>(p) % a == 0;
-}
+bool aligned(const void* p, std::size_t a) { return reinterpret_cast<std::uintptr_t>(p) % a == 0; }
 
 // Whether the page at `p` is mapped (mincore fails with ENOMEM on an unmapped range).
 bool mapped(const void* p) {
@@ -50,7 +48,7 @@ TEST_CASE("hosted pages: a run of several chunks is aligned, and unmapped when g
   give_system_chunks(big, 4 * chunk);
   CHECK(!mapped(big));
   CHECK(take_system_chunks(0, chunk) == nullptr);
-  CHECK(take_system_chunks(chunk, 3 * chunk) == nullptr);        // not a power of two
+  CHECK(take_system_chunks(chunk, 3 * chunk) == nullptr);            // not a power of two
   CHECK(take_system_chunks(std::size_t{1} << 50, chunk) == nullptr); // refused unmapped
 }
 
@@ -73,7 +71,7 @@ TEST_CASE("hosted pages: the system page heap takes chunks as it grows and gives
     pages::deallocate(r, run);
   CHECK(heap.stats().given_back > before.given_back);
   CHECK(heap.stats().chunks <= before.chunks + 2); // at most a spare more than before
-  void* large = pages::allocate(2 * chunk); // above half a chunk: mapped for itself
+  void* large = pages::allocate(2 * chunk);        // above half a chunk: mapped for itself
   REQUIRE(large);
   CHECK(aligned(large, 2 * chunk));
   pages::deallocate(large, 2 * chunk);

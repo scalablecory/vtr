@@ -75,8 +75,8 @@ public:
     auto got = provider_->allocate(bytes, align);
     return got ? got->data() : nullptr;
   }
-  void give(void* p, std::size_t bytes) noexcept {
-    provider_->deallocate({static_cast<std::byte*>(p), bytes}, page_bytes);
+  void give(void* chunk, std::size_t bytes) noexcept {
+    provider_->deallocate({static_cast<std::byte*>(chunk), bytes}, page_bytes);
   }
 
 private:
@@ -90,6 +90,7 @@ struct chunk_heap_stats {
   std::size_t refusals = 0;   // takes Source refused (or answered outside the index window)
 };
 
+// The page heap over chunks taken from Source as it grows (this header's comment).
 template <class Sync, chunk_source Source, std::size_t ChunkBytes>
 class chunk_page_heap {
   static_assert(sizeof(void*) == 8, "chunk_page_heap packs a 32-bit index and tag in a word");
@@ -113,38 +114,38 @@ public:
   chunk_page_heap(const chunk_page_heap&) = delete;
   chunk_page_heap& operator=(const chunk_page_heap&) = delete;
 
-  // Tracked: a run of 2^page_order(n, align) pages aligned to its size, or nullptr.
-  void* allocate(std::size_t n, std::size_t align = natural) noexcept {
+  // Tracked: a run of 2^page_order(bytes, align) pages aligned to its size, or nullptr.
+  void* allocate(std::size_t bytes, std::size_t align = natural) noexcept {
     if (!valid_alignment(align))
       return nullptr;
-    return allocate_order(page_order(n, align));
+    return allocate_order(page_order(bytes, align));
   }
-  // `p` and the size and alignment given to allocate.
-  void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept {
-    deallocate_order(p, page_order(n, align));
+  // `run` and the size and alignment given to allocate.
+  void deallocate(void* run, std::size_t bytes, std::size_t align = natural) noexcept {
+    deallocate_order(run, page_order(bytes, align));
   }
   // The same, with the order computed by the caller.
-  void* allocate_order(unsigned o) noexcept {
-    if (o >= orders)
+  void* allocate_order(unsigned order) noexcept {
+    if (order >= orders)
       return nullptr;
-    const std::size_t run = std::size_t{1} << o;
-    if (o >= chunk_orders)
+    const std::size_t run = std::size_t{1} << order;
+    if (order >= chunk_orders)
       return take_direct(run * page_bytes, run * page_bytes);
-    word i = pop(o);
+    word i = pop(order);
     if (i == no_page)
       i = fresh(run, run);
     if (i == no_page)
-      i = grow(o, run, run);
+      i = grow(order, run, run);
     if (i == no_page)
       return nullptr;
     header_of(i).held.fetch_add(static_cast<std::uint32_t>(run), std::memory_order_relaxed);
     return page(i);
   }
-  void deallocate_order(void* p, unsigned o) noexcept;
+  void deallocate_order(void* run, unsigned order) noexcept;
 
-  // Untracked: ceil(n / page) pages aligned to `align` (a power of two; at least a page),
-  // never given back, or nullptr. Their chunk is never given back either.
-  void* allocate_untracked(std::size_t n, std::size_t align = page_bytes) noexcept;
+  // Untracked: ceil(bytes / page) pages aligned to `align` (a power of two; at least a
+  // page), never given back, or nullptr. Their chunk is never given back either.
+  void* allocate_untracked(std::size_t bytes, std::size_t align = page_bytes) noexcept;
 
   [[nodiscard]] static constexpr std::size_t page_size() noexcept { return page_bytes; }
   [[nodiscard]] chunk_heap_stats stats() const noexcept {
@@ -182,7 +183,7 @@ private:
   };
   using lock_type = std::conditional_t<Sync::is_concurrent, spin, no_lock>;
   struct guard {
-    explicit guard(lock_type& l) noexcept : lock(l) { lock.lock(); }
+    explicit guard(lock_type& held) noexcept : lock(held) { lock.lock(); }
     ~guard() { lock.unlock(); }
     guard(const guard&) = delete;
     guard& operator=(const guard&) = delete;
@@ -192,7 +193,9 @@ private:
   [[nodiscard]] std::byte* page(word i) const noexcept {
     return reinterpret_cast<std::byte*>(base_ + i * page_bytes);
   }
-  [[nodiscard]] static constexpr word chunk_of(word i) noexcept { return i & ~word{chunk_pages - 1}; }
+  [[nodiscard]] static constexpr word chunk_of(word i) noexcept {
+    return i & ~word{chunk_pages - 1};
+  }
   [[nodiscard]] header& header_of(word i) const noexcept {
     return *std::launder(reinterpret_cast<header*>(page(chunk_of(i))));
   }
@@ -224,9 +227,11 @@ private:
 
   [[no_unique_address]] Source source_{};
   [[no_unique_address]] lock_type lock_{};
-  word base_ = 0;       // the address of index 0; set at the first install, under the lock
-  bool based_ = false;  // base_ set
-  word spare_ = no_page; // a chunk (its first index) last found wholly free; under the lock
+  word base_ = 0;      // the address of index 0; set at the first install, under the lock
+  bool based_ = false; // base_ set
+  // A chunk (its first index) last found wholly free, or 0 (no chunk has index 0: the
+  // window refuses one at base_), so the heap is zero-initialized. Under the lock.
+  word spare_ = 0;
   // The bump: the current chunk's next fresh page (index; at least the chunk's first + 1,
   // at most its first + chunk_pages), or 0 before the first install.
   typename Sync::template atomic<word> bump_{0};
