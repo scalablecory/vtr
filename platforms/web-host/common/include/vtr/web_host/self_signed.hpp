@@ -70,6 +70,10 @@ public:
   // then serves it. Call on the host's core, between tasks (the header comment).
   void issue(std::span<const io::ipv4_address> addresses,
              std::span<const io::ipv6_address> addresses6 = {}) noexcept;
+  // Names `label` (the label the mDNS responder answers for now, which a conflict may have
+  // changed: RFC 6762 9) from the next issue() on; true when it differs from the one named,
+  // and the caller then issues again with its addresses. Panics as the constructor does.
+  bool rename(const char* label) noexcept;
 
   // The chain (the one certificate) and the key, for the TLS server; both views live as
   // this object, and the chain's element follows each issue().
@@ -88,6 +92,8 @@ public:
 private:
   static crypto::ecdsa_p256_sha256::signer make_key(crypto::hmac_drbg& drbg,
                                                     crypto::secret<32>& out) noexcept;
+  // Sets label_, label_size_ and dns_name_ to `name`; panics when it is empty or too long.
+  void set_label(std::string_view name) noexcept;
 
   crypto::hmac_drbg drbg_; // the key's, the serials' and the signatures' randomness
   crypto::secret<32> key_; // the private scalar, made by make_key

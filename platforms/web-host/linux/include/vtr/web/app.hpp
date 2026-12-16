@@ -53,7 +53,6 @@ int app_main() noexcept;
 
 namespace vtr::web {
 
-struct https;      // <vtr/web/https.hpp>
 struct h2;         // <vtr/web/h2.hpp>
 struct mdns;       // <vtr/web/mdns.hpp>
 struct ipv6;       // <vtr/web/ipv6.hpp>
@@ -268,8 +267,9 @@ struct no_mdns_part {
   void report_to(const Reports& /*reports*/) noexcept {}
 };
 // The mDNS part when the set has web::mdns (`Mdns`), reporting to `Reports`, dual-stack with
-// web::ipv6 (`V6`): <vtr/web_host/host_mdns.hpp> gives it.
-template <bool Mdns, class Reports, bool V6>
+// web::ipv6 (`V6`), telling the server the name it answers for when the server makes its own
+// certificate (`Named`): <vtr/web_host/host_mdns.hpp> gives it.
+template <bool Mdns, class Reports, bool V6, bool Named>
 struct mdns_part_for {
   using type = no_mdns_part;
 };
@@ -337,7 +337,9 @@ int run_with(Server& server, const Options& options, State&&... state) {
   using log_type = typename log_part_for<LogOption>::type;
   using reports_type = web_host::reports_for<typename log_type::events_type>;
   using ntp_type = typename ntp_part_for<Clock, reports_type, V6>::type;
-  using mdns_type = typename mdns_part_for<Mdns, reports_type, V6>::type;
+  // A server that makes its own certificate names the label mDNS answers for (`named`).
+  constexpr bool named = Mdns && requires { requires Server::self_signed; };
+  using mdns_type = typename mdns_part_for<Mdns, reports_type, V6, named>::type;
   using services_type = typename services_part_for<Services, V6>::type;
   using served_type = web_host::served_handler<typename application_type::router_type,
                                                typename log_type::events_type>;
@@ -366,6 +368,8 @@ int run_with(Server& server, const Options& options, State&&... state) {
     https_port = server.https_port();
   if (!names.open(ring, ex, listener->local_endpoint().port(), https_port))
     return 1;
+  if constexpr (named)
+    names.watch_names(&Server::named, &server);
   parts_type parts(ring, ex, V6);
   fetcher* fetch = nullptr;
   if constexpr (application_type::fetches)
@@ -405,15 +409,16 @@ int run_with(Server& server, const Options& options, State&&... state) {
   return 0;
 }
 
-// The server for the host options: plain_server unless they ask for HTTPS (`Secure`), whose
-// server <vtr/web_host/host_https.hpp> gives, with HTTP/2 when they ask for it too (`H2`),
-// reporting its handshakes to `Reports`, its listener dual-stack with web::ipv6 (`V6`).
-// The event log and NTP are the run's, not a server's.
-template <bool Secure, bool H2, class Reports, bool V6>
+// The server for the host options: plain_server unless they ask for HTTPS (`Https`, the
+// web::https option's type, void without one), whose server <vtr/web_host/host_https.hpp>
+// gives, with HTTP/2 when they ask for it too (`H2`), reporting its handshakes to `Reports`,
+// its listener dual-stack with web::ipv6 (`V6`). The event log and NTP are the run's, not a
+// server's.
+template <class Https, bool H2, class Reports, bool V6>
 struct server_for;
 // Plain HTTP (web::h2 without web::https is refused by run).
 template <bool H2, class Reports, bool V6>
-struct server_for<false, H2, Reports, V6> {
+struct server_for<void, H2, Reports, V6> {
   using type = plain_server;
 };
 
@@ -433,7 +438,7 @@ int run(Args&&... args) {
       []<class... Options, class... State>(std::tuple<const Options&...> options,
                                            State&&... state) {
         static_assert(
-            ((std::is_same_v<Options, https> || std::is_same_v<Options, h2> ||
+            ((web_host::https_option<Options> || std::is_same_v<Options, h2> ||
               std::is_same_v<Options, ntp> || std::is_same_v<Options, mdns> ||
               std::is_same_v<Options, ipv6> || std::is_same_v<Options, link_local> ||
               std::is_same_v<Options, test_services> || web_host::event_log_option<Options>) &&
@@ -441,11 +446,12 @@ int run(Args&&... args) {
             "web::run on Linux: of the host options, web::https, web::h2, web::ntp, "
             "web::mdns, web::ipv6, web::test_services and web::event_log are served "
             "here, web::link_local accepted");
-        constexpr bool secure = web_host::has_option<https, Options...>;
+        using https_type = web_host::https_of<Options...>;
         constexpr bool h2_too = web_host::has_option<h2, Options...>;
         constexpr bool v6 = web_host::has_option<ipv6, Options...>;
-        static_assert(secure || !h2_too, "web::h2 needs web::https in the same set");
-        typename linux_host::server_for<secure, h2_too, linux_host::reports_of<Options...>,
+        static_assert(!std::is_void_v<https_type> || !h2_too,
+                      "web::h2 needs web::https in the same set");
+        typename linux_host::server_for<https_type, h2_too, linux_host::reports_of<Options...>,
                                         v6>::type server(options);
         return linux_host::run_with<Api, web_host::clock_for<Options...>,
                                     web_host::event_log_of<Options...>, v6,

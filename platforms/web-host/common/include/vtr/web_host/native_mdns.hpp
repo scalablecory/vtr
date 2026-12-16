@@ -38,16 +38,20 @@ inline bool stack_on_link(void* stack, io::ipv4_address a) noexcept {
 // its coroutine frames come from `Frames`. `Dual` (web::ipv6 in the set): the responder is
 // the dual-stack one, on an IPv6 socket joined to ff02::fb and 224.0.0.251, answering AAAA
 // for the interface's usable IPv6 addresses (net::interface_ipv6_addresses) beside A; the
-// host calls address_changed when they change too. Built once and never moved (the
-// responder refers to the socket and the service list, its observer to the reports).
+// host calls address_changed when they change too. `Named` (the set's HTTPS makes its own
+// certificate): the name answered for goes to a name_watch at each state change
+// (watch_names). Built once and never moved (the responder refers to the socket and the
+// service list, its observer to the reports and the watch).
 template <class Frames, class Observer = vtr::mdns::no_observer, class Reports = no_reports,
-          bool Dual = false>
+          bool Dual = false, bool Named = false>
 class native_mdns {
 public:
   static constexpr std::size_t max_services = 2; // _http._tcp, _https._tcp
   using socket_type = std::conditional_t<Dual, net::legacy::udp6_socket, net::legacy::udp_socket>;
-  using observer_type = std::conditional_t<reports_anything<Reports>,
+  using reported_type = std::conditional_t<reports_anything<Reports>,
                                            detail::reported_states<Observer, Reports>, Observer>;
+  using observer_type =
+      std::conditional_t<Named, detail::watched_names<reported_type>, reported_type>;
   using responder_type =
       vtr::mdns::responder<socket_type, exec::executor, observer_type, Frames, max_services>;
 
@@ -76,6 +80,13 @@ public:
   // Where the state changes are reported from now on (the host, once its event log is
   // built, before run).
   void report_to(const Reports& reports) noexcept { reports_ = reports; }
+  // With `Named`: `named(target, label)` hears the label answered for at each state change
+  // from now on (the host, once its HTTPS part is built, before run).
+  void watch_names(name_watch::function named, void* target) noexcept
+    requires Named
+  {
+    watch_ = {.named = named, .target = target};
+  }
 
   // Probes, announces and answers until `stop`.
   vtr::task<void> run(io::cancel_token stop) { return responder_.run(stop); }
@@ -125,6 +136,12 @@ private:
                             observer_of(observer, option), frames);
   }
   observer_type observer_of(Observer observer, const web::mdns& option) const noexcept {
+    if constexpr (Named)
+      return {reported_of(observer, option), &watch_};
+    else
+      return reported_of(observer, option);
+  }
+  reported_type reported_of(Observer observer, const web::mdns& option) const noexcept {
     if constexpr (reports_anything<Reports>)
       return {observer, &reports_, option.name};
     else {
@@ -150,7 +167,10 @@ private:
   socket_type socket_;               // port 5353
   std::array<vtr::mdns::service, max_services> services_{};
   [[no_unique_address]] Reports reports_{}; // set by report_to; the observer points here
-  responder_type responder_; // after the socket, pool, services and reports it refers to
+  struct no_watch {};
+  // With `Named`, set by watch_names; the observer points here.
+  [[no_unique_address]] std::conditional_t<Named, name_watch, no_watch> watch_{};
+  responder_type responder_; // after the socket, pool, services, reports and watch
 };
 
 } // namespace vtr::web_host

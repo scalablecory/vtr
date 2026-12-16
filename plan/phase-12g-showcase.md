@@ -373,11 +373,28 @@ line), each part's absence still proven by a footprint gate.
       prints its SHA-256 fingerprint and key pin; `hello_web_https` serves them at
       `/cert`. The web-app keeps its test credentials.
       - [x] IPv6 addresses in the leaf ((e); tested end to end since (f)).
-      - [ ] The name the mDNS responder takes after a conflict (the leaf keeps the
-        configured label).
-      - [ ] An image with credentials links the self-signed path too
-        (`https::credentials` is a runtime `std::optional`): measure the web-app's
-        https image and make the choice static if it is worth the bytes.
+      - [x] The leaf follows the name the mDNS responder takes after a conflict (RFC 6762
+        9, `vtr-2`): each host's mDNS part, with a self-signed `web::https`, gives the
+        label at each state change to a `web_host::name_watch` that the set (UEFI, twin)
+        or `run_with` (Linux) points at the HTTPS part's `named`, which reissues through
+        `self_signed::rename` when the label is new (and prints the fingerprint on UEFI
+        and Linux). `hello_web_twin`: another host announces vtr.local first, and a client
+        resolves vtr-2.local by mDNS and verifies the leaf by that name (the old name
+        refused); `self_signed::rename` unit case.
+        - [ ] No end-to-end conflict test on UEFI (QEMU) or the Linux host: their `named`
+          hooks and wiring are compiled, but only the twin's are exercised. Each needs a
+          second responder on the lab's segment holding vtr.local before the host probes
+          (on Linux, beside avahi in the same namespace).
+      - [x] An image given credentials links none of the self-signed path: the choice is
+        the option's type (`web::https<Credentials>`; `web::https{}` deduces
+        `https<self_signed_credentials>`, `web::https{.credentials = ...}`
+        `https<tls_credentials>`), and each host's part given credentials holds and calls
+        nothing of `web_host::self_signed`. It was 9,420 bytes loaded and 4,096 of .bss
+        of `web_app_uefi_tls_test` on kvm-x86_64, 8,316 loaded on qemu-aarch64. Evidence:
+        `m1_footprint_uefi_tls`, `m1_footprint_uefi_tls_test` and
+        `hello_web_footprint_given_credentials` forbid it; `hello_web_footprint_https`
+        requires it; the twin case "web::https{} and web::https{.credentials} are
+        different types".
     - [x] Tests without HTTP/3: `hello_web_https_twin` over HTTP, HTTPS/1.1 and
       HTTPS/2 (the client pinning the key; a wrong pin and an `h3`-only client refused;
       link faults), `hello_web_https_qemu` and `hello_web_https_linux` with curl

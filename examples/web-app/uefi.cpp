@@ -135,7 +135,7 @@ public:
       chargen_ = &set.template part<web::test_services>().chargen_stats();
     }
 #ifdef VTR_WEB_APP_TLS
-    tls_ = &set.template part<web::https>().server();
+    tls_ = &set.template part<web::https<web::tls_credentials>>().server();
 #endif
   }
 
@@ -228,8 +228,9 @@ private:
 };
 
 #ifdef VTR_WEB_APP_TLS
-// The compiled credentials: the leaf and its intermediates, as the image lives.
-web::https secure() noexcept {
+// The compiled credentials: the leaf and its intermediates, as the image lives. Given
+// credentials, the image links nothing of the host's self-signed identity.
+web::https<web::tls_credentials> secure() noexcept {
 #ifdef VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS
   platform::print("tls: THROWAWAY credentials made for this build: no client trusts them "
                   "(VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS; CI and development only)\n");
@@ -244,9 +245,10 @@ web::https secure() noexcept {
 // The options live as the image: run_services returns only when the machine cannot start.
 int vtr::platform::app_main() noexcept {
 #if defined(VTR_WEB_APP_TLS)
-  using set = host::option_services<uefi_app, nic, web::mdns, web::https>;
+  using secure_option = web::https<web::tls_credentials>;
+  using set = host::option_services<uefi_app, nic, web::mdns, secure_option>;
   return host::run_services<set, nic>(
-      std::tuple<const web::mdns&, const web::https&>(web::mdns("vtr"), secure()));
+      std::tuple<const web::mdns&, const secure_option&>(web::mdns("vtr"), secure()));
 #elif defined(VTR_WEB_APP_TEST_SERVICES)
   using set = host::option_services<uefi_app, nic, web::mdns, web::test_services>;
   return host::run_services<set, nic>(std::tuple<const web::mdns&, const web::test_services&>(

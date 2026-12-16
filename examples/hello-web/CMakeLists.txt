@@ -69,6 +69,17 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
   set_tests_properties(hello_web_events_linux PROPERTIES
     LABELS "netns;build-target:hello_web_events" TIMEOUT 60)
 endif()
+if(VTR_BUILD_TESTS AND TARGET hello_web_events)
+  # web::https given credentials (web::https<web::tls_credentials>): the TLS server, and
+  # nothing of the self-signed identity or x509's writer, which hello_web_footprint_https
+  # requires of web::https{}.
+  add_test(NAME hello_web_footprint_given_credentials COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_events>
+    --require "web_host::https_server<" --forbid "web_host::self_signed"
+    --forbid "vtr::x509::der::writer")
+  set_tests_properties(hello_web_footprint_given_credentials PROPERTIES
+    LABELS "footprint;build-target:hello_web_events" TIMEOUT 60)
+endif()
 # The same program with web::ipv6 (HELLO_EVENTS_IPV6), on Linux alone: its fetcher asks
 # AAAA and A and connects over IPv6 first (decision 0108 item 33).
 vtr_app(NAME hello_web_events6 SOURCES tests/events_app.cpp DEPS tls tls-stream crypto x509
@@ -140,7 +151,8 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
   add_test(NAME hello_web_footprint_https COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
     --require "vtr::tls::server<" --require "web_host::https_server<" --require "hmac_drbg"
-    --require "self_signed::issue" --require "vtr::http2::server_connection<"
+    --require "self_signed::issue" --require "vtr::x509::der::writer"
+    --require "vtr::http2::server_connection<"
     --require "vtr::http2::head_pairs<"
     --require "tls_identity_page" --forbid "vtr::tls::client<")
   set_tests_properties(hello_web_footprint_https PROPERTIES

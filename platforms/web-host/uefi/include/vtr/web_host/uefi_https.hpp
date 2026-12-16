@@ -5,12 +5,14 @@
 // 80 and on HTTPS (what `web::run<Api>(web::https{...}, state...)` runs, decision 0104). An
 // image that does not ask for HTTPS includes none of this.
 //
-// Without credentials (`web::https{}`) the part makes the host's key and a self-signed
-// certificate at start (web_host::self_signed: the mDNS name with web::mdns, no address yet)
-// and reissues it after each lease bound or given up (address_changed; with web::ipv6 after
-// each change of the usable IPv6 addresses too, which it names), each time printing
-// the certificate's fingerprint and the key's pin on the console. With web::h2 in the set
-// the server offers HTTP/2 by ALPN (<vtr/web_host/https_h2.hpp>).
+// Without credentials (`web::https{}`, https<self_signed_credentials>) the part makes the host's
+// key and a self-signed certificate at start (web_host::self_signed: the mDNS name with web::mdns,
+// no address yet) and reissues it after each lease bound or given up (address_changed; with
+// web::ipv6 after each change of the usable IPv6 addresses too, which it names) and after a
+// conflict renamed the mDNS name (named, which the set connects to the mDNS part), each time
+// printing the certificate's fingerprint and the key's pin on the console. Given credentials
+// (https<tls_credentials>) none of that is compiled. With web::h2 in the set the server offers
+// HTTP/2 by ALPN (<vtr/web_host/https_h2.hpp>).
 #pragma once
 
 #include <cstdint>
@@ -72,10 +74,13 @@ inline void print_identity(const web_host::self_signed& identity) noexcept {
 // The HTTPS part of a service set (<vtr/web_host/uefi_services.hpp>): the listener on
 // `https::port` and the image's TLS server, which serves the set's handler on port 80 and on
 // that port, one router and one budget. With web::mdns in the set, a given leaf must cover
-// `<name>.local` (a panic at start otherwise); a self-signed one names it.
-template <class Context>
-class option_part<https, Context> {
+// `<name>.local` (a panic at start otherwise); a self-signed one names it. Given credentials
+// (https<tls_credentials>), the part holds and calls nothing of the self-signed identity.
+template <class Credentials, class Context>
+class option_part<https<Credentials>, Context> {
 public:
+  using option_type = https<Credentials>;
+  static constexpr bool self_signed = option_type::self_signed;
   using reports_type = reports_of<Context>;
   using listener_type = typename Context::listener_type; // both families with web::ipv6
   using versions_type = typename web_host::tls_versions<Context::template has<web::h2>>::type;
@@ -85,18 +90,17 @@ public:
   // The option's credentials must live as the image (run's argument does).
   explicit option_part(const Context& context)
       : machine_(&context.running), frames_(&context.frames),
-        listener_(Context::listen(context.running.stack, context.template option<https>().port)),
+        listener_(
+            Context::listen(context.running.stack, context.template option<option_type>().port)),
         identity_(identity_of(context)),
         server_(
             &https_server_for<typename Context::frames_type, reports_type, versions_type,
                               listener_type>(context.running, credentials_of(context, identity_))) {
-    if constexpr (Context::template has<mdns>) {
-      if (identity_ == nullptr)
-        web_host::require_leaf_covers(*context.template option<https>().credentials,
-                                      context.template option<mdns>().name);
-    }
-    if (identity_ != nullptr)
+    if constexpr (self_signed)
       print_identity(*identity_);
+    else if constexpr (Context::template has<mdns>)
+      web_host::require_leaf_covers(context.template option<option_type>().credentials,
+                                    context.template option<mdns>().name);
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
@@ -117,11 +121,11 @@ public:
   }
 
   // The host's hook after a lease is bound or given up (and with web::ipv6 after each
-  // change of the usable IPv6 addresses): a self-signed certificate is reissued naming the
+  // change of the usable IPv6 addresses): the self-signed certificate is reissued naming the
   // addresses now (or none), between tasks on the host's core.
-  void address_changed() noexcept {
-    if (identity_ == nullptr)
-      return;
+  void address_changed() noexcept
+    requires self_signed
+  {
     const io::ipv4_address address = machine_->stack.interface().address;
     if constexpr (Context::template has<ipv6>) {
       if (view_ != nullptr) {
@@ -133,55 +137,78 @@ public:
     identity_->issue(std::span(&address, 1));
     print_identity(*identity_);
   }
-  // With web::ipv6: where the usable IPv6 addresses are (the set, once every part is
-  // built), and the hook after they change.
+  // With web::ipv6 and no credentials: where the usable IPv6 addresses are (the set, once
+  // every part is built), and the hook after they change.
   void use_ipv6(const web_host::ipv6_view& view) noexcept
-    requires Context::template
-  has<ipv6> {
+    requires(self_signed && Context::template has<ipv6>)
+  {
     view_ = &view;
   }
   void ipv6_changed() noexcept
-    requires Context::template
-  has<ipv6> {
+    requires(self_signed && Context::template has<ipv6>)
+  {
     address_changed();
+  }
+  // With web::mdns and no credentials, the mDNS part's name watch (the set points it here):
+  // `label` is the name answered for, and when a conflict changed it (RFC 6762 9) the
+  // certificate is reissued naming it, as address_changed does.
+  static void named(void* part, const char* label) noexcept
+    requires(self_signed && Context::template has<mdns>)
+  {
+    auto* self = static_cast<option_part*>(part);
+    if (self->identity_->rename(label))
+      self->address_changed();
   }
 
   // Points the application's web::tls_identity, if it has one, at the identity (the set
-  // calls it once the application is built).
+  // calls it once the application is built); given credentials, at none.
   template <class App>
   void connect(App& app) const noexcept {
-    web_host::connect_identity(app, identity_);
+    web_host::connect_identity(app, identity());
   }
 
   // The TLS server, for its counters (report) and budget.
   [[nodiscard]] const server_type& server() const noexcept { return *server_; }
   // The self-signed identity, or null when the option gave credentials.
-  [[nodiscard]] const web_host::self_signed* identity() const noexcept { return identity_; }
+  [[nodiscard]] const web_host::self_signed* identity() const noexcept {
+    if constexpr (self_signed)
+      return identity_;
+    else
+      return nullptr;
+  }
 
 private:
-  static web_host::self_signed* identity_of(const Context& context) noexcept {
-    if (context.template option<https>().credentials)
-      return nullptr;
-    if constexpr (Context::template has<mdns>)
+  struct no_identity {};
+  using identity_type = std::conditional_t<self_signed, web_host::self_signed*, no_identity>;
+  static identity_type identity_of(const Context& context) noexcept {
+    if constexpr (!self_signed) {
+      (void)context;
+      return {};
+    } else if constexpr (Context::template has<mdns>)
       return &self_signed_for(context.template option<mdns>().name);
     else
       return &self_signed_for(nullptr);
   }
-  static tls_credentials credentials_of(const Context& context,
-                                        const web_host::self_signed* identity) noexcept {
-    return identity != nullptr ? identity->credentials()
-                               : *context.template option<https>().credentials;
+  static tls_credentials credentials_of(const Context& context, identity_type identity) noexcept {
+    if constexpr (self_signed) {
+      (void)context;
+      return identity->credentials();
+    } else {
+      (void)identity;
+      return context.template option<option_type>().credentials;
+    }
   }
 
   machine* machine_;
   typename Context::frames_type* frames_;
-  listener_type listener_;          // https::port
-  web_host::self_signed* identity_; // the image's self-signed one, or null
+  listener_type listener_; // https::port
+  // The image's self-signed identity; nothing with given credentials.
+  [[no_unique_address]] identity_type identity_;
   server_type* server_;
   struct no_view {};
-  // With web::ipv6: the IPv6 part's view, set by use_ipv6.
-  [[no_unique_address]] std::conditional_t<Context::template has<ipv6>, const web_host::ipv6_view*,
-                                           no_view> view_{};
+  // With web::ipv6 and no credentials: the IPv6 part's view, set by use_ipv6.
+  [[no_unique_address]] std::conditional_t<self_signed && Context::template has<ipv6>,
+                                           const web_host::ipv6_view*, no_view> view_{};
 };
 
 } // namespace vtr::web::uefi_host
