@@ -153,13 +153,18 @@ A body larger than the server takes is `413 Content Too Large`. `add` answers `2
 Created` with the item and its new id, or `507 Insufficient Storage` once the store is
 full.
 
-**`now`** reads the time from the clock that `web::ntp` disciplines. `clock.now()` is
-empty until the first NTP exchange sets the clock; until then the handler answers `503
-Service Unavailable` with a `Retry-After` header naming the next poll, so a client knows
-when to come back. Once set, it formats the time (`2026-12-15T10:20:30.123Z`, RFC 3339)
+**`now`** reads the time from the clock that `web::ntp` disciplines. Each reading says
+where its time comes from, as a value a handler can branch on: on a machine with a
+real-time clock, the RTC's time from boot, not yet synchronized; NTP's once the first
+exchange sets the clock; and NTP's still, marked as past its holdover, if the servers go
+quiet for a day. `clock.now()` is empty only with neither (no RTC and no NTP answer yet);
+then the handler answers `503 Service Unavailable` with a `Retry-After` header naming the
+next poll, so a client knows when to come back. Otherwise it formats the time with its
+source (`2026-12-15T10:20:30.123Z (NTP, stratum 2)`, or `(RTC, not synchronized)`; RFC 3339)
 into the request's arena: memory owned by this one request and released when the
 response has been sent, so a handler never allocates from a heap or worries about
-freeing.
+freeing. Responses carry a `Date` header only once NTP has set the clock: nothing vouches
+for the RTC.
 
 **`fail` and `fail_plain`** throw on purpose, to show what a failure looks like. `fail` is
 a coroutine: a handler returning `web::handler_task` may `co_await` (here `stocked`, a
@@ -219,7 +224,8 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
 - `web::event_log{}`: a color-coded, scrolling log of what the server does (leases,
   addresses, NTP steps, each request with its status and time), on the serial console
   and, in a UEFI image, on the screen under a status line with the address, the time
-  (uptime until NTP sets the clock, then UTC), the request count and the clock's offset:
+  (the RTC's, marked `~`, until NTP sets the clock, then NTP's UTC; the uptime with
+  neither), the request count and the clock's offset:
   the animation at the top of this page.
 
 Leave an argument out and its code is not in the program: each service is a separate

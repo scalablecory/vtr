@@ -51,9 +51,8 @@ void draw(grid& screen, const log::record& rec, const Stamp& stamp) noexcept {
 } // namespace
 
 void log_sink::write(const log::record& rec) noexcept {
-  draw(*screen_, rec, [&](grid_out& out) {
-    log::write_timestamp(out, rec.at, opts_.uptime_origin, utc_);
-  });
+  draw(*screen_, rec,
+       [&](grid_out& out) { log::write_timestamp(out, rec.at, opts_.uptime_origin, utc_); });
   wake();
 }
 

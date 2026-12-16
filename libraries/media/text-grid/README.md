@@ -32,7 +32,7 @@ API: `vtr/text_grid/grid.hpp` (`grid`, `layout_for`, `cells_needed`, `cell`, `er
 `vtr/text_grid/pixel.hpp` (`framebuffer_view`, `pixel_format`, `rgbx_8888`, `bgrx_8888`,
 `color`, `palette`, `attribute`), `vtr/text_grid/utf8.hpp` (`decode_utf8`),
 `vtr/text_grid/glyph.hpp` (`glyph_index`), `vtr/text_grid/font_8x16.hpp` (the font),
-`vtr/text_grid/log_sink.hpp` (`log_sink`, `paint`, `status_source`, `paint_scheduler`,
+`vtr/text_grid/log_sink.hpp` (`log_sink`, `marked_log_sink`, `paint`, `status_source`, `paint_scheduler`,
 `paint_interval`, `status_period`, `status_attribute`). The grid needs `core` alone; the log sink is the one
 part that uses `log` (its record and console formatting) and `async-io`'s timers.
 
@@ -70,8 +70,8 @@ Footprint gate: `text-grid_footprint`.
   `tools/font/gen_font.py` (data only; `--check` in `tools/ci.sh deps`).
 - `font/vtr-8x16.txt`: the font's source, 117 glyphs of 8 by 16 drawn for this project
   (the file's header gives its origin and license).
-- `include/vtr/text_grid/log_sink.hpp`: `log_sink`, the `status_source` concept and the
-  `paint` task.
+- `include/vtr/text_grid/log_sink.hpp`: `log_sink`, `marked_log_sink` (an approximate
+  UTC too, `~HH:MM:SS.cc`), the `status_source` concept and the `paint` task.
 - `src/grid.cpp`: the status line, log rows, wrapping and the ring.
 - `src/paint.cpp`: drawing dirty rows, one loop per pixel size.
 - `src/log_sink.cpp`: a record's line, part by part in its colours.
@@ -146,8 +146,9 @@ reading back the screen.
   renderer in the test draws from the expected text, in RGB and BGR 8:8:8:8, 5:6:5,
   packed 24-bit and 3:3:2, at scale 2, with stride padding untouched; painting
   independent of the framebuffer's old contents; dirty rows only.
-- `text_grid_log_test` (12 cases): a record's display line equal to the console's, its
-  colours part by part, escaping, UTC and uptime times, the status attribute, and the
+- `text_grid_log_test` (13 cases): a record's display line equal to the console's, its
+  colours part by part, escaping, UTC and uptime times, the marked sink's approximate UTC
+  equal to the marked console's, the status attribute, and the
   paint task's first paint, status period, wake on a record, coalescing of a burst into
   one paint per interval, a scroll's repaint one pass per resumption, and its end.
 - `text_grid_render_fuzz`: any bytes as text and operations, at scale 1 or 2 (a byte's

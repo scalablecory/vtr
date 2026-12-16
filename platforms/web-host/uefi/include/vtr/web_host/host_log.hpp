@@ -70,8 +70,7 @@ class option_part<event_log_at<Min>, Context> {
 
 public:
   using console_type = log::console_sink<platform::serial_console, rtc>;
-  using grid_sink_type =
-      std::conditional_t<rtc, text_grid::marked_log_sink, text_grid::log_sink>;
+  using grid_sink_type = std::conditional_t<rtc, text_grid::marked_log_sink, text_grid::log_sink>;
   using sinks_type = log::sinks<console_type, display_out<grid_sink_type>>;
   using events_type = web_host::host_events<event_log_at<Min>, sinks_type, rtc>;
 
@@ -119,13 +118,12 @@ public:
     if constexpr (Context::template has<ipv6>)
       if (view_ != nullptr)
         v6 = view_->global();
-    web_host::ntp_sync sync;
+    web_host::ntp_marks marks;
     if constexpr (rtc)
-      sync = events_.ntp_status(now, holdover_);
-    else
-      sync = events_.ntp_status(now);
+      marks = events_.ntp_marks_at(now, holdover_);
     sink.status(web_host::format_status(text, running_->stack.interface().address,
-                                        now - time::instant{}, events_.requests(), sync, v6));
+                                        now - time::instant{}, events_.requests(),
+                                        events_.ntp_status(now), v6, marks));
   }
 
   [[nodiscard]] events_type& events() noexcept { return events_; }
@@ -159,9 +157,9 @@ private:
   }
 
   nic_machine<typename Context::nic_type>* running_;
-  std::optional<text_grid::grid> grid_;     // the display's grid; open_display sets it
-  std::optional<grid_sink_type> sink_; // its log sink; likewise
-  events_type events_;                 // after the sink, which it writes to
+  std::optional<text_grid::grid> grid_; // the display's grid; open_display sets it
+  std::optional<grid_sink_type> sink_;  // its log sink; likewise
+  events_type events_;                  // after the sink, which it writes to
   struct no_view {};
   struct no_holdover {};
   // With web::ntp: its holdover, past which the status line says so; set at construction.

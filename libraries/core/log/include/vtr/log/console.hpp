@@ -60,6 +60,25 @@ void write_digits(O& out, std::uint64_t value, std::size_t count) noexcept {
   out.write(std::string_view(digits, count));
 }
 
+// UTC's time of day at `utc` (POSIX time as an instant; one before 1970 is taken as
+// midnight) as `HH:MM:SS.` and the fraction: milliseconds, or centiseconds when
+// `centiseconds`.
+template <text_out O>
+void write_time_of_day(O& out, time::instant utc, bool centiseconds) noexcept {
+  const std::uint64_t ms = utc.ns > 0 ? static_cast<std::uint64_t>(utc.ns) / 1'000'000 : 0;
+  const std::uint64_t day_ms = ms % 86'400'000;
+  write_digits(out, day_ms / 3'600'000, 2);
+  out.write(":");
+  write_digits(out, day_ms / 60'000 % 60, 2);
+  out.write(":");
+  write_digits(out, day_ms / 1000 % 60, 2);
+  out.write(".");
+  if (centiseconds)
+    write_digits(out, day_ms % 1000 / 10, 2);
+  else
+    write_digits(out, day_ms % 1000, 3);
+}
+
 // A line's time as the console prints it (the header comment): UTC `HH:MM:SS.mmm` when
 // `utc_minus_monotonic` is set (an instant before 1970 is taken as 00:00:00.000), else the
 // uptime `+S.mmm` since `uptime_origin` (`-S.mmm` before it). The display's sink
@@ -68,16 +87,7 @@ template <text_out O>
 void write_timestamp(O& out, time::instant at, time::instant uptime_origin,
                      const std::optional<time::duration>& utc_minus_monotonic) noexcept {
   if (utc_minus_monotonic) {
-    const time::instant utc = at + *utc_minus_monotonic;
-    const std::uint64_t ms = utc.ns > 0 ? static_cast<std::uint64_t>(utc.ns) / 1'000'000 : 0;
-    const std::uint64_t day_ms = ms % 86'400'000;
-    write_digits(out, day_ms / 3'600'000, 2);
-    out.write(":");
-    write_digits(out, day_ms / 60'000 % 60, 2);
-    out.write(":");
-    write_digits(out, day_ms / 1000 % 60, 2);
-    out.write(".");
-    write_digits(out, day_ms % 1000, 3);
+    write_time_of_day(out, at + *utc_minus_monotonic, false);
     return;
   }
   const time::duration up = at - uptime_origin;
@@ -97,24 +107,16 @@ void write_timestamp(O& out, time::instant at, time::instant uptime_origin,
 template <text_out O>
 void write_approximate_timestamp(O& out, time::instant at,
                                  time::duration utc_minus_monotonic) noexcept {
-  const time::instant utc = at + utc_minus_monotonic;
-  const std::uint64_t ms = utc.ns > 0 ? static_cast<std::uint64_t>(utc.ns) / 1'000'000 : 0;
-  const std::uint64_t day_ms = ms % 86'400'000;
   out.write("~");
-  write_digits(out, day_ms / 3'600'000, 2);
-  out.write(":");
-  write_digits(out, day_ms / 60'000 % 60, 2);
-  out.write(":");
-  write_digits(out, day_ms / 1000 % 60, 2);
-  out.write(".");
-  write_digits(out, day_ms % 1000 / 10, 2);
+  write_time_of_day(out, at + utc_minus_monotonic, true);
 }
 
 // A sink's time state with approximate UTC (`Marks`): whether the UTC offset it holds is
-// approximate. Without `Marks`, nothing (no field, no branch: a host that never has an
-// approximate time pays nothing for one).
+// approximate. Without `Marks`, an empty base (no field, no branch: a host that never has
+// an approximate time pays nothing for one).
 template <bool Marks>
 struct approximate_flag {};
+// With `Marks`: the flag itself.
 template <>
 struct approximate_flag<true> {
   bool approximate = false; // the offset is an RTC's (set_approximate_utc_offset)
@@ -126,7 +128,9 @@ inline constexpr std::size_t category_columns = 4;
 // A writing sink that prints each record as a line on `Out` (the header comment). With
 // `Marks`, it can also print an approximate UTC (set_approximate_utc_offset).
 template <text_out Out, bool Marks = false>
-class console_sink {
+class console_sink : approximate_flag<Marks> { // with Marks: utc_ is approximate
+  using mark = approximate_flag<Marks>;
+
   using target = std::remove_reference_t<Out>;
 
 public:
@@ -138,7 +142,7 @@ public:
   void set_utc_offset(time::duration utc_minus_monotonic) noexcept {
     utc_ = utc_minus_monotonic;
     if constexpr (Marks)
-      mark_.approximate = false;
+      mark::approximate = false;
   }
   // From now on, lines show UTC marked approximate (write_approximate_timestamp), until
   // set_utc_offset or clear_utc_offset.
@@ -146,7 +150,7 @@ public:
     requires Marks
   {
     utc_ = utc_minus_monotonic;
-    mark_.approximate = true;
+    mark::approximate = true;
   }
   // Back to uptime (the wall clock was lost).
   void clear_utc_offset() noexcept { utc_.reset(); }
@@ -193,7 +197,6 @@ private:
   Out out_;
   console_options opts_;
   std::optional<time::duration> utc_; // set while a wall clock is known
-  [[no_unique_address]] approximate_flag<Marks> mark_{}; // utc_ is approximate; set with it
 };
 
 template <text_out Out, bool Marks>
@@ -209,7 +212,7 @@ template <text_out Out, bool Marks>
 void console_sink<Out, Marks>::write(const record& rec) noexcept {
   line ln(out_);
   if constexpr (Marks) {
-    if (mark_.approximate && utc_)
+    if (mark::approximate && utc_)
       write_approximate_timestamp(ln, rec.at, *utc_);
     else
       write_timestamp(ln, rec.at, opts_.uptime_origin, utc_);

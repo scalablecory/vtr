@@ -1159,7 +1159,7 @@ line), each part's absence still proven by a footprint gate.
   sets 2; an HTTP/3 server sets 3) and `version_text()`, which the access line prints;
   `hello_web_twin`'s "the event log names each request's version" and `hello_web_qemu`'s
   `HTTPS_LOG_LINES` (curl's `/items/1` and `/items/9` over HTTP/2).
-- [ ] The wall clock gives the RTC's time until NTP's, with its quality (the owner,
+- [x] The wall clock gives the RTC's time until NTP's, with its quality (the owner,
   2026-12-16, on the log's "clock seeded from the RTC" line, which reads as if the clock
   were set while `now()` stays empty until NTP's first adjustment: "i think
   `clock.now()` should return RTC time until NTP time is available, but also return the

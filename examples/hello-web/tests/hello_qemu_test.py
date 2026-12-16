@@ -9,10 +9,11 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    /fail/plain are 500 (with --error-page the page, the trace of the throw named from the
    image's embedded table; else bare),
    and the image serves the next request on that connection and on a new one;
-2. GET /now: 503 with Retry-After until the image's NTP clock is set from chronyd, then
-   200 with the time within 2 s of the host's, and a Date field; GET /ntp shows the source
-   and at most one step (the clock started at the firmware's RTC);
-3. chronyd and dnsmasq stopped: GET /now is still the time (the clock's holdover).
+2. GET /now: the firmware RTC's time, "(RTC, not synchronized)" and no Date, until the
+   image's NTP clock is set from chronyd (503 with Retry-After instead while there is no
+   time), then NTP's, "(NTP, stratum N)", within 2 s of the host's, and a Date field; GET
+   /ntp shows the source and at most one step (the clock started at the firmware's RTC);
+3. chronyd and dnsmasq stopped: GET /now is still NTP's time (the clock's holdover).
 
 With --https (hello_web_qemu: hello.cpp passes web::https{} without credentials and web::h2{}), step
 1 first checks the certificate the image made (self_signed_check.py): the one whose fingerprint the
@@ -41,15 +42,15 @@ for the SLAAC address: curl over HTTP/1.1 and HTTP/2 to it, pinning the key.
 With --error-page (hello_web_qemu: hello.cpp passes web::error_page), /fail and
 /fail/plain are the error page; without it a bare 500.
 
-With --display DEVICE (hello_web_qemu: hello.cpp passes web::event_log), QEMU has that
-display device (q35's `VGA,xres=W,yres=H`, AArch64's `ramfb`), and at the end, with the
-console quiet: the event log's lines are on the console (the lease, each request, the
-NTP pool's lookup, the source added and the clock seeded from the RTC; a step, if any,
-under 3 s), and QEMU's screendump (through its monitor) is the text grid
-those coloured console lines draw (tools/test-runner/screen_text.py's console replay),
-pixel for pixel, its status line read back and matched to STATUS_LINE (the clock's offset
-under a second shown, not "ntp not synchronized"). --save-screen PNG
-(or $VTR_SAVE_SCREEN_DIR) keeps the screendump, and a copy zoomed twice beside it.
+With --display DEVICE (hello_web_qemu: hello.cpp passes web::event_log), QEMU has that display
+device (q35's `VGA,xres=W,yres=H`, AArch64's `ramfb`), and at the end, with the console quiet: the
+event log's lines are on the console (the lease, each request, the NTP pool's lookup, the source
+added, the time from the RTC stamped with that time marked `~HH:MM:SS.cc`, and one move from it to
+NTP's, under 3 s), and QEMU's screendump (through its monitor) is the text grid those coloured
+console lines draw (tools/test-runner/screen_text.py's console replay), pixel for pixel, its status
+line read back and matched to STATUS_LINE (the clock's offset under a second shown, not "ntp not
+synchronized"). --save-screen PNG (or $VTR_SAVE_SCREEN_DIR) keeps the screendump, and a copy zoomed
+twice beside it.
 
 usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https] [--mdns NAME] [--ipv6]
                           [--error-page] [--display DEVICE] [--save-screen PNG]
@@ -123,6 +124,10 @@ class TimedStatus:
 # (the clients reach vtr.local over either family with --ipv6).
 PEER = r'(?:192\.168\.100\.1|fd00:76:74::1|fe80::[0-9a-f:]+)'
 NOW_503_LINE = r' W http ' + PEER + r' GET /now HTTP/1\.1 503 '  # when the run saw a 503
+# When the run saw /now answer with the RTC's time: that request's line, stamped with it
+# (log::write_approximate_timestamp: `~HH:MM:SS.cc`).
+NOW_RTC_LINE = (r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I http ' + PEER +
+                r' GET /now HTTP/1\.1 200 ')
 # The event log's lines the run must have put on the console (SGR codes removed); the
 # pool's source is HOST_ADDR, or with --ipv6 HOST_ADDR6 (its AAAA record asked first).
 LOG_LINES = [
@@ -132,9 +137,12 @@ LOG_LINES = [
     r' E http ' + PEER + r' GET /fail HTTP/1\.1 threw: 500 ',
     r' I dns  pool\.ntp\.org → %(source)s$',
     r' I ntp  %(source)s added from the pool$',
-    r' I ntp  clock seeded from the RTC: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$',
+    # The RTC's time, the line stamped with it (marked), until NTP's.
+    r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I ntp  time from the RTC: '
+    r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, not synchronized$',
     NOW_503_LINE,
-    r' I http ' + PEER + r' GET /now HTTP/1\.1 200 ',
+    NOW_RTC_LINE,
+    r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} I http ' + PEER + r' GET /now HTTP/1\.1 200 ',
     r' I http ' + PEER + r' GET /ntp HTTP/1\.1 200 ',
 ]
 # With --mdns, the responder's states, and the set it advertises with the lease's address
@@ -158,10 +166,13 @@ HTTPS_LOG_LINES = [r' I tls  handshake, ALPN h2$', r' I tls  handshake, ALPN htt
                    r' I http ' + PEER + r' POST /items HTTP/2 201 ',
                    r' I http ' + PEER + r' POST /items HTTP/1\.1 201 ']
 # The clock starts at the firmware's RTC (UTC, QEMU's default), which counts whole seconds:
-# NTP's first adjustment is that truncation, a step under 3 s, or a slew when it is under
-# the step threshold (128 ms; the slew's line is debug, below the log's level).
-SMALL_STEP = re.compile(r' I ntp  clock stepped by -?(?:\d{1,3} ns|\d{1,3}\.\d{3} (?:us|ms)|'
-                        r'[0-2]\.\d{3} s)$')
+# NTP's first adjustment, a step or a slew, is that truncation, under 3 s, and its line
+# says the clock moved from the RTC's time (host_events::ntp_adjusted). A later step, if
+# any, is as small.
+SMALL = r'-?(?:\d{1,3} ns|\d{1,3}\.\d{3} (?:us|ms)|[0-2]\.\d{3} s)$'
+MOVED_LINE = r' I ntp  clock moved from the RTC\'s time to NTP\'s by '
+SMALL_STEP = re.compile(r' I ntp  clock stepped by ' + SMALL)
+SMALL_MOVE = re.compile(MOVED_LINE + SMALL)
 
 
 def get(addr, path, tls=None, fields=()):
@@ -193,30 +204,40 @@ def _get(addr, path, tls):
         c.close()
 
 
-# The schemes check_time saw /now answer 503 on: an image whose ready line comes after its
-# clock is set (hello_web's mDNS ready line waits out probing, the NTP pool does not) never
-# answers 503 to the run, and its log has no such line.
+# The schemes check_time saw /now answer 503 on (no time: an RTC that failed), and those it
+# saw answer with the RTC's time: an image whose ready line comes after its clock is set
+# (hello_web's mDNS ready line waits out probing, the NTP pool does not) shows neither to
+# the run, and its log has no such line.
 UNSYNCED_SEEN = []
+RTC_SEEN = []
 
 
 def check_time(addr, tls, source):
-    """GET /now until the image's NTP clock is set (503 with Retry-After until then), then
-    the time with Date, and /ntp, whose source is `source` (an address): why it is wrong,
-    or None."""
+    """GET /now until the image's NTP clock is set (the RTC's time without Date until then,
+    or 503 with Retry-After with none), then NTP's time with Date, and /ntp, whose source is
+    `source` (an address): why it is wrong, or None."""
     shown = ('[%s]:123' if ':' in source else '%s:123') % source
     name = 'https' if tls else 'http'
     deadline = time.monotonic() + 30
     while True:
         status, body, fields = get(addr, '/now', tls, ('Retry-After', 'Date'))
-        if status == 200:
+        quality = ntp_peer.now_quality(body) if status == 200 else None
+        if status == 200 and quality is not None and quality.startswith('NTP, stratum '):
             break
-        retry = fields['Retry-After']
-        if status != 503 or retry is None or int(retry) < 1 or fields['Date'] is not None:
-            return 'GET /now (%s): %r %r, wanted 503 with Retry-After, no Date' % (
-                name, (status, body), fields)
+        if status == 200:
+            # The RTC's: QEMU's, the host's own time to a second, and no Date.
+            late = ntp_peer.time_problem(body, slack=3.0, source='RTC, not synchronized')
+            if late or fields['Date'] is not None:
+                return 'GET /now (%s) before NTP: %s, Date %r' % (name, late, fields['Date'])
+            RTC_SEEN.append(name)
+        else:
+            retry = fields['Retry-After']
+            if status != 503 or retry is None or int(retry) < 1 or fields['Date'] is not None:
+                return 'GET /now (%s): %r %r, wanted 503 with Retry-After, no Date' % (
+                    name, (status, body), fields)
+            UNSYNCED_SEEN.append(name)
         if time.monotonic() > deadline:
-            return 'GET /now (%s): still 503 after 30 s' % name
-        UNSYNCED_SEEN.append(name)
+            return 'GET /now (%s): not NTP\'s time after 30 s: %r' % (name, body)
         time.sleep(0.5)
     late = ntp_peer.time_problem(body)
     if late:
@@ -462,6 +483,9 @@ def check_screen(out, tmp, image, display, save, wanted):
     for want in wanted:
         if not re.search(want, plain, re.MULTILINE):
             return 'no log line matching %r on the console' % want
+    moves = re.findall(MOVED_LINE + r'.*$', plain, re.MULTILINE)
+    if len(moves) != 1 or not SMALL_MOVE.search(moves[0]):
+        return 'not one move from the RTC\'s time to NTP\'s, by its error: %r' % moves
     steps = re.findall(r' I ntp  clock stepped by .*$', plain, re.MULTILINE)
     for line in steps:
         if not SMALL_STEP.search(line):
@@ -625,7 +649,9 @@ def main():
         if display:
             if not UNSYNCED_SEEN:
                 wanted.remove(NOW_503_LINE)
-                print('hello_qemu: the clock was set before the first GET /now (no 503 line)')
+            if 'http' not in RTC_SEEN and 'https' not in RTC_SEEN:
+                wanted.remove(NOW_RTC_LINE)
+                print('hello_qemu: the clock was set before the first GET /now (no RTC line)')
             screen_problem = check_screen(out, tmp, image, display, save, wanted)
             if screen_problem:
                 raise RuntimeError(screen_problem)

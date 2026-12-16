@@ -154,8 +154,7 @@ TEST_CASE("wall clock: a slew as the first adjustment after a seed makes the tim
   clock.adjust({.what = ntp::adjustment::kind::held, .step = 9.0, .frequency = 0.0}, 0.0, 2, 0);
   clock.adjust({.what = ntp::adjustment::kind::refused, .step = 9.0, .frequency = 0.0}, 0.0, 2, 0);
   CHECK(clock.now()->quality == web::time_quality::rtc);
-  clock.adjust({.what = ntp::adjustment::kind::slewed, .step = 0.0, .frequency = 0.0}, 0.002, 3,
-               0);
+  clock.adjust({.what = ntp::adjustment::kind::slewed, .step = 0.0, .frequency = 0.0}, 0.002, 3, 0);
   CHECK(clock.now()->quality == web::time_quality::synchronized);
   CHECK_EQ(clock.now()->offset, 0.002);
 }

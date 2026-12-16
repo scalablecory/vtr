@@ -227,17 +227,59 @@ TEST_CASE("log text: format_message keeps what fits and counts the rest") {
 }
 
 namespace {
-struct console_fixture {
+// A logger over one console sink into `text`; `Marks`: the sink's (an approximate UTC).
+template <bool Marks = false>
+struct basic_console_fixture {
   manual_clock clock;
   std::string text;
   int writes = 0;
-  using console = log::console_sink<string_out>;
+  using console = log::console_sink<string_out, Marks>;
   log::logger<log::config, log::sinks<console>> lg;
-  explicit console_fixture(log::console_options o)
+  explicit basic_console_fixture(log::console_options o)
       : lg(time::clock_ref(clock), log::sinks<console>(console(string_out{&text, &writes}, o))) {}
-  console& sink() { return lg.sinks().get<0>(); }
+  console& sink() { return lg.sinks().template get<0>(); }
 };
+using console_fixture = basic_console_fixture<>;
+
+template <class Sink>
+concept marks_approximate = requires(Sink& s) { s.set_approximate_utc_offset(time::duration{}); };
 } // namespace
+
+TEST_CASE("log console: with marks, an approximate UTC as ~HH:MM:SS.cc, then exact UTC, then "
+          "uptime") {
+  basic_console_fixture<true> f({.colors = false, .uptime_origin = time::instant{1'000'000'000}});
+  f.clock.at = time::instant{3'051'999'999};
+  f.lg.info<log::cat::app, "boot">();
+  f.lg.drain_some(1);
+  CHECK_EQ(f.text, std::string("+2.051 I app  boot\n"));
+  f.text.clear();
+  // 12:04:31.207 of its day, marked approximate: centiseconds, as wide as the exact stamp.
+  const time::duration utc =
+      time::milliseconds(1'797'249'871'207) - time::nanoseconds(3'051'999'999);
+  f.sink().set_approximate_utc_offset(utc);
+  f.lg.info<log::cat::ntp, "from the RTC">();
+  f.lg.drain_some(1);
+  CHECK_EQ(f.text, std::string("~12:04:31.20 I ntp  from the RTC\n"));
+  f.text.clear();
+  f.sink().set_utc_offset(utc);
+  f.lg.info<log::cat::ntp, "set">();
+  f.lg.drain_some(1);
+  CHECK_EQ(f.text, std::string("12:04:31.207 I ntp  set\n"));
+  f.text.clear();
+  f.sink().clear_utc_offset();
+  f.lg.info<log::cat::ntp, "lost">();
+  f.lg.drain_some(1);
+  CHECK_EQ(f.text, std::string("+2.051 I ntp  lost\n"));
+  // Only a sink with marks takes an approximate offset.
+  CHECK(marks_approximate<log::console_sink<string_out, true>>);
+  CHECK(!marks_approximate<log::console_sink<string_out>>);
+  // An approximate instant before 1970 prints as midnight.
+  f.text.clear();
+  f.sink().set_approximate_utc_offset(time::seconds(-7));
+  f.lg.info<log::cat::app, "early">();
+  f.lg.drain_some(1);
+  CHECK_EQ(f.text, std::string("~00:00:00.00 I app  early\n"));
+}
 
 TEST_CASE("log console: uptime before a wall clock, UTC after, and back") {
   console_fixture f({.colors = false, .uptime_origin = time::instant{1'000'000'000}});

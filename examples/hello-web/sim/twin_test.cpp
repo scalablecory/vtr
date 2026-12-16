@@ -142,11 +142,21 @@ std::int64_t status_utc_s(const std::string& line) {
   return (hour * 60 + minute) * 60 + second;
 }
 
-// /now's body ("2026-12-15T10:20:30.123Z\n") as Unix milliseconds; -1 when it is not one.
+// Where /now's body says its time comes from ("2026-12-15T10:20:30.123Z (NTP, stratum 2)\n":
+// "NTP, stratum 2"), or empty.
+std::string quality_of(const std::string& body) {
+  const auto open = body.find(" (");
+  if (open != 24 || !body.ends_with(")\n"))
+    return {};
+  return body.substr(open + 2, body.size() - open - 4);
+}
+
+// /now's body ("2026-12-15T10:20:30.123Z (NTP, stratum 2)\n") as Unix milliseconds; -1 when
+// it is not one.
 std::int64_t unix_ms_of(const std::string& body) {
   int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0, ms = 0;
-  if (body.size() != 25 || std::sscanf(body.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d.%3dZ", &year, &month,
-                                       &day, &hour, &minute, &second, &ms) != 7)
+  if (quality_of(body).empty() || std::sscanf(body.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d.%3dZ", &year,
+                                              &month, &day, &hour, &minute, &second, &ms) != 7)
     return -1;
   const std::int64_t days =
       timebase::days_from_civil(year, static_cast<unsigned>(month), static_cast<unsigned>(day));
@@ -171,7 +181,7 @@ struct twin {
     dns_socket.emplace(sim.hosts[0]->net.udp_bind(dns::server_port));
     sim.ex.spawn(dns::testing::serve(*dns_socket, dns_pool, script, stop.token()));
     if (roles.size() != 0)
-      servers.emplace(sim, script, 10, roles, stop.token());
+      servers.emplace(sim, script, 10, roles, servers_stop.token());
     env.stack = &sim.hosts[1]->net;
     env.ex = &sim.ex;
     if (leased)
@@ -224,7 +234,14 @@ struct twin {
   bool synchronize(duration limit = seconds(120)) {
     return sim.run_until([&] { return env.ntp->steps > 0; }, limit);
   }
+  // The NTP servers stop answering (their hosts stay): the clock gets no more adjustments.
+  void silence_servers() { servers_stop.source().request_cancel(); }
   [[nodiscard]] web::time_status status() const { return env.clock->status(); }
+  // The status line a display would show now.
+  std::string status_line() {
+    std::array<char, 128> out{};
+    return std::string(env.status_line(env.status_part, out));
+  }
   // What the event log recorded so far (the drain given a millisecond to run), each as
   // "LEVEL CATEGORY MESSAGE".
   std::vector<std::string> logged() {
@@ -248,6 +265,8 @@ struct twin {
   std::optional<net::udp_socket> dns_socket;
   dns::testing::server_script script;
   io::cancel_source stop;
+  // The NTP servers' stop: `stop`, or earlier silence_servers().
+  io::linked_cancel_source servers_stop{stop.token()};
   std::optional<hello_twin::basic_ntp_servers<hello_twin::twin_network>> servers;
   int started = -1;
 };
@@ -364,6 +383,7 @@ TEST_CASE("hello-web twin: /now is 503 with Retry-After and no Date until the cl
   const std::int64_t got = unix_ms_of(now.body);
   REQUIRE(got > 0);
   CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
+  CHECK_EQ(quality_of(now.body), "NTP, stratum 2");
   CHECK(now.field("Date").starts_with("Tue, 15 Dec 2026 10:"));
   CHECK(t.request("/").has_field("Date")); // every response carries it now
   // The environment shows the host's clock to the twin: the one /now read.
@@ -669,27 +689,69 @@ TEST_CASE("hello-web twin: the status line shows the NTP state, unsynchronized a
   CHECK(slewed.find("  requests 1  ntp stratum 2  offset ") != std::string::npos);
   CHECK(slewed.find(" s  synced") == std::string::npos);
   CHECK(slewed.ends_with("  synced 0 s ago"));
-  // No RTC: nothing said about one.
-  CHECK(t.logged_line("I ntp clock seeded").empty());
+  // No RTC: nothing said about one, and the first step is a step, not a move from its time.
+  CHECK(t.logged_line("I ntp time from the RTC").empty());
+  CHECK(t.logged_line("I ntp clock moved").empty());
   CHECK(t.logged_line("W ntp ").empty());
 }
 
-TEST_CASE("hello-web twin: an RTC two seconds slow seeds the clock; /now waits for NTP, whose "
-          "step is the two seconds") {
+TEST_CASE("hello-web twin: an RTC two seconds slow gives its time, not synchronized and with no "
+          "Date, until NTP's, whose step is the two seconds") {
   twin t(1, {}, four, rtc_reading(hello_twin::start_unix - 2));
-  CHECK_EQ(t.logged_line("I ntp clock seeded"),
-           "I ntp clock seeded from the RTC: 2026-12-15T10:20:28Z"sv);
-  // The seed is not a time source: no time until NTP sets the clock.
-  CHECK_EQ(t.request("/now").code, 503);
+  CHECK_EQ(t.logged_line("I ntp time from the RTC"),
+           "I ntp time from the RTC: 2026-12-15T10:20:28Z, not synchronized"sv);
+  // The RTC's time at once, two seconds behind the servers', and no Date: nothing checked it.
+  const auto early = t.request("/now");
+  CHECK_EQ(early.code, 200);
+  CHECK_EQ(quality_of(early.body), "RTC, not synchronized");
+  const std::int64_t rtc_ms = unix_ms_of(early.body);
+  CHECK(t.servers_ms() - rtc_ms > 1900 && t.servers_ms() - rtc_ms < 2100);
+  CHECK(!early.has_field("Date"));
+  CHECK(!t.request("/").has_field("Date"));
+  // The status line shows that time, marked, and NTP not synchronized.
+  const std::string before = t.status_line();
+  CHECK(before.starts_with("vtr  10.0.0.2  ~"));
+  const std::int64_t shown = status_utc_s(before);
+  const std::int64_t rtc_s = rtc_ms / 1000 % 86'400;
+  CHECK(shown - rtc_s <= 1 && rtc_s - shown <= 1);
+  CHECK(before.ends_with("  ntp not synchronized"));
   REQUIRE(t.synchronize());
-  const std::string stepped = t.logged_line("I ntp clock stepped by ");
-  CHECK(stepped.starts_with("I ntp clock stepped by 2.0") ||
-        stepped.starts_with("I ntp clock stepped by 1.9"));
-  CHECK(stepped.ends_with(" s"));
+  // NTP's first adjustment says the clock moved from the RTC's time, by the RTC's error;
+  // no "stepped" line for it.
+  const std::string moved = t.logged_line("I ntp clock moved from the RTC's time to NTP's by ");
+  CHECK(moved.ends_with(" s"));
+  CHECK(moved.find(" by 2.0") != std::string::npos || moved.find(" by 1.9") != std::string::npos);
+  CHECK(t.logged_line("I ntp clock stepped by ").empty());
   const auto now = t.request("/now");
   REQUIRE(now.code == 200);
+  CHECK_EQ(quality_of(now.body), "NTP, stratum 2");
   const std::int64_t got = unix_ms_of(now.body);
   CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
+  CHECK(now.has_field("Date"));
+  // The status line's time is NTP's now, unmarked.
+  const std::string after = t.status_line();
+  CHECK(after.find("~") == std::string::npos);
+  CHECK(after.find(" UTC  requests ") != std::string::npos);
+}
+
+TEST_CASE("hello-web twin: past the holdover with no adjustment the time is still NTP's, with "
+          "Date, and /now, /ntp and the status line say so") {
+  twin t(1, {}, four, rtc_reading(hello_twin::start_unix - 2));
+  REQUIRE(t.synchronize());
+  REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= 1; }, seconds(600)));
+  t.silence_servers();
+  // A day (web::ntp's default holdover) and a minute on, with every source unreachable.
+  (void)t.sim.run_until([] { return false; }, seconds(86'400 + 60));
+  const auto now = t.request("/now");
+  CHECK_EQ(now.code, 200);
+  CHECK_EQ(quality_of(now.body), "NTP, past holdover");
+  const std::int64_t got = unix_ms_of(now.body);
+  CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
+  CHECK(now.has_field("Date"));
+  CHECK(t.request("/ntp").body.find("\nsynchronized no, past holdover  ") != std::string::npos);
+  const std::string line = t.status_line();
+  CHECK(line.find("~") == std::string::npos);
+  CHECK(line.ends_with("  past holdover"));
 }
 
 TEST_CASE("hello-web twin: from the first step /now answers and /ntp says synchronized, with "
@@ -711,37 +773,51 @@ TEST_CASE("hello-web twin: from the first step /now answers and /ntp says synchr
   }
 }
 
-TEST_CASE("hello-web twin: an RTC on the servers' time seeds the clock, and NTP sets it with a "
+TEST_CASE("hello-web twin: an RTC on the servers' time gives its time, and NTP takes over with a "
           "slew, no step") {
   twin t(1, {}, four, rtc_reading(hello_twin::start_unix));
-  CHECK(!t.logged_line("I ntp clock seeded").empty());
-  CHECK_EQ(t.request("/now").code, 503);
+  CHECK(!t.logged_line("I ntp time from the RTC").empty());
+  const auto early = t.request("/now");
+  CHECK_EQ(early.code, 200);
+  CHECK_EQ(quality_of(early.body), "RTC, not synchronized");
   REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= 1; }, seconds(120)));
   CHECK_EQ(t.env.ntp->steps, 0u);
   CHECK(t.logged_line("I ntp clock stepped").empty());
+  // The slew's line is debug, below the level; the move from the RTC's time is info, by the
+  // slew's offset: under a second.
+  const std::string moved = t.logged_line("I ntp clock moved from the RTC's time to NTP's by ");
+  CHECK(!moved.empty());
+  CHECK(!moved.ends_with(" s") || moved.find(" by 0.") != std::string::npos);
   const auto now = t.request("/now");
   REQUIRE(now.code == 200);
+  CHECK_EQ(quality_of(now.body), "NTP, stratum 2");
   const std::int64_t got = unix_ms_of(now.body);
   CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
 }
 
-TEST_CASE("hello-web twin: an RTC that fails is logged as a warning, and the clock is set from "
-          "its epoch as without one") {
+TEST_CASE("hello-web twin: an RTC that fails is logged as a warning, there is no time until NTP's, "
+          "and the clock is set from its epoch as without one") {
   twin t(1, {}, four, rtc_reading(std::unexpected("the real-time clock failed"sv)));
   CHECK_EQ(t.logged_line("W ntp "),
-           "W ntp no time from the RTC (the real-time clock failed): the clock starts unseeded"sv);
+           "W ntp no time from the RTC (the real-time clock failed): no time until NTP's"sv);
+  CHECK_EQ(t.request("/now").code, 503);
+  CHECK(t.status_line().find("  up ") != std::string::npos);
   REQUIRE(t.synchronize());
   // The step is the years since the leap table's last change.
   CHECK(t.logged_line("I ntp clock stepped by ").starts_with("I ntp clock stepped by 31"));
+  CHECK(t.logged_line("I ntp clock moved").empty());
   CHECK_EQ(t.request("/now").code, 200);
 }
 
 TEST_CASE("hello-web twin: an RTC before the leap table's last change is implausible: logged, "
-          "and the clock starts unseeded") {
+          "and there is no time until NTP's") {
   twin t(1, {}, four, rtc_reading(946684800)); // 2000-01-01: a clock whose battery ran out
   CHECK_EQ(t.logged_line("W ntp "),
-           "W ntp the RTC's 2000-01-01T00:00:00Z is implausible: not seeded"sv);
-  CHECK(t.logged_line("I ntp clock seeded").empty());
+           "W ntp the RTC's 2000-01-01T00:00:00Z is implausible: no time until NTP's"sv);
+  CHECK(t.logged_line("I ntp time from the RTC").empty());
+  CHECK_EQ(t.request("/now").code, 503);
+  CHECK(t.status_line().find("  up ") != std::string::npos);
   REQUIRE(t.synchronize());
   CHECK(t.logged_line("I ntp clock stepped by ").starts_with("I ntp clock stepped by 31"));
+  CHECK(t.logged_line("I ntp clock moved").empty());
 }

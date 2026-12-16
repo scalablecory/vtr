@@ -68,13 +68,12 @@ private:
     if constexpr (Context::template has<ipv6>)
       if (self->view_ != nullptr)
         v6 = self->view_->global();
-    web_host::ntp_sync sync;
+    web_host::ntp_marks marks;
     if constexpr (rtc)
-      sync = self->events_.ntp_status(now, self->holdover_);
-    else
-      sync = self->events_.ntp_status(now);
+      marks = self->events_.ntp_marks_at(now, self->holdover_);
     return web_host::format_status(out, self->env_->stack->interface().address,
-                                   now - time::instant{}, self->events_.requests(), sync, v6);
+                                   now - time::instant{}, self->events_.requests(),
+                                   self->events_.ntp_status(now), v6, marks);
   }
 
   environment* env_;

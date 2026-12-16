@@ -102,7 +102,11 @@ struct event_config : log::config {
 // ntp_rtc_time shows it; without, that code and its state are absent. Neither copied nor
 // moved: the host's reports point at it.
 template <class Option, class Sinks, bool Rtc = false>
-class host_events {
+class host_events : log::approximate_flag<Rtc> {
+  // With Rtc, its `approximate`: utc_ is the RTC's (ntp_rtc_time sets it; ntp_wall_time
+  // and NTP's first adjustment clear it). Without, an empty base.
+  using rtc_mark = log::approximate_flag<Rtc>;
+
 public:
   using logger_type = log::logger<event_config<Option::min_level>, Sinks>;
 
@@ -123,17 +127,16 @@ public:
     if (utc_) {
       out.has_time = true;
       out.unix_ns = at.ns + utc_->ns;
-      if constexpr (Rtc)
-        out.approximate = rtc_.approximate;
     }
     return out;
   }
-  // As above, on a host whose NTP clock keeps time past its holdover (`holdover`, web::ntp's
-  // .holdover_s): the status says so once the last adjustment is older.
-  [[nodiscard]] ntp_sync ntp_status(time::instant at, time::duration holdover) const noexcept {
-    ntp_sync out = ntp_status(at);
-    out.past_holdover = out.synchronized && out.ago > holdover;
-    return out;
+  // What the status line marks at `at` (with Rtc): the time is the RTC's, or the last
+  // adjustment is older than `holdover` (web::ntp's .holdover_s).
+  [[nodiscard]] ntp_marks ntp_marks_at(time::instant at, time::duration holdover) const noexcept
+    requires Rtc
+  {
+    return {.approximate = utc_.has_value() && rtc_mark::approximate,
+            .past_holdover = sync_.synchronized && at - synced_at_ > holdover};
   }
   // UTC minus the logger's clock, as the NTP clock last gave it (ntp_wall_time, or
   // ntp_rtc_time's approximate one); none before.
@@ -146,7 +149,7 @@ public:
     const time::duration utc{unix_ns - now().ns};
     utc_ = utc;
     if constexpr (Rtc)
-      rtc_.approximate = false;
+      rtc_mark::approximate = false;
     set_utc_offsets(utc, std::make_index_sequence<Sinks::count>{});
   }
   // The clock's time from the RTC (`unix_ns`, POSIX nanoseconds; wall_clock's `rtc`
@@ -159,7 +162,7 @@ public:
   {
     const time::duration utc{unix_ns - now().ns};
     utc_ = utc;
-    rtc_.approximate = true;
+    rtc_mark::approximate = true;
     set_approximate_utc_offsets(utc, std::make_index_sequence<Sinks::count>{});
   }
 
@@ -249,8 +252,7 @@ public:
       sync_.stratum = stratum;
       synced_at_ = now();
       if constexpr (Rtc) {
-        if (rtc_.approximate) {
-          rtc_.approximate = false;
+        if (rtc_mark::approximate) { // ntp_wall_time, which follows, clears it
           const double moved = made.what == kind::stepped ? made.step : offset_s;
           lg_.template info<log::cat::ntp, "clock moved from the RTC's time to NTP's by {step}">(
               time::duration{static_cast<std::int64_t>(moved * 1e9)});
@@ -476,9 +478,6 @@ private:
   ntp_sync sync_{};                   // the last adjustment (`ago` unused); set by ntp_adjusted
   time::instant synced_at_{};         // when it was made; likewise
   std::optional<time::duration> utc_; // UTC minus the clock's instant; set by ntp_wall_time
-  // With Rtc: utc_ is the RTC's (ntp_rtc_time sets it; ntp_wall_time and NTP's first
-  // adjustment clear it). Without, no field.
-  [[no_unique_address]] log::approximate_flag<Rtc> rtc_{};
 };
 
 } // namespace vtr::web_host
