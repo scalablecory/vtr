@@ -1032,8 +1032,10 @@ line), each part's absence still proven by a footprint gate.
         counted in a shortened change ("A and 1 more added", when the RA's address came in
         the same look as another) as well as named. A failed run's log holds the whole
         console.
-        - [ ] The mDNS failure did not recur in 60 runs, so its cause (the ULA added in
-          the same change as another address) is read from the code, not a kept log.
+        - [ ] The mDNS and screendump failures did not recur in 40 kvm-x86_64 runs and 10
+          qemu-aarch64 runs, so their causes (the ULA added in the same change as another
+          address; a line printed but not yet painted, or the offset change above) are
+          read from the code, not a kept log. qemu-aarch64 passed 10 runs in 10.
         - [ ] `display_out::set_utc_offset`'s forwarding of the change's instant
           (platforms/web-host/uefi/.../host_log.hpp) has no deterministic test: only a
           QEMU run where a line waits through NTP's adjustment shows it.
