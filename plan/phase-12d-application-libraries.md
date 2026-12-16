@@ -391,10 +391,37 @@ are the first application that uses phase 12's storage.
       routes (README "Benchmarks", 231 against 184 ns a request on Clang 20, measured at
       load 9), and an `accepts` group parses the Accept field once per candidate
       (`accept_weight_of` calls `match_accept` per route).
-  - [ ] An analysis: where the generated router's time goes against the hand-written one
-        (generated code, per-request passes, the Accept parse), and a ranked list of
-        changes with their expected gain and cost in code size.
+  - [x] The analysis: `plan/reviews/2026-12-16-web-routing-perf.md`, where the time goes
+        per request (callgrind, both compilers) and the changes ranked, each prototyped
+        in a scratch copy and measured; the items measured and not proposed are WRP-7.
+        Given the router's duties, the twin is already 1.03 (Clang) and 1.09 (GCC) of the
+        router in instructions; WRP-1 to 5 together take the router from 931 to 689
+        instructions a request (Clang) and 927 to 715 (GCC).
+    - [ ] Not measured (WRP-8): hello_web's kvm-x86_64 and qemu-aarch64 images (the code
+          costs come from the bench binary and a hosted `hello.cpp.o`), the query pass,
+          the Host predicate, and wall time on a quiet machine.
   - [ ] The changes the owner picks from it, with `web_bench` numbers on a quiet machine.
+    - [ ] WRP-1: an `accepts` group parses the Accept field once per candidate
+          (`accept_weight_of` calls `match_accept` per route; `error_page.cpp` twice), and
+          one call on `application/json` costs about 900 instructions in five byte loops.
+          A prototype rating every candidate in one pass: -139 (Clang) and -94 (GCC)
+          instructions a request over web_bench's 32, the Accept requests 2,686 to 1,538
+          and 5,274 to 2,699; +191 / -83 bytes; equal to `match_accept` on two million
+          random values.
+    - [ ] WRP-2: case-blind compares lower both sides a byte at a time against a constant
+          (`equal_without_case` 19 instructions a byte: 312 for one JSON Content-Type;
+          `name_is` in the field pass). A word-at-a-time compare against the lowercased
+          constant: -45 / -44 a request, 976 bytes smaller on Clang.
+    - [ ] WRP-3: the matcher's fold lambdas are outlined (the root's literal fold builds
+          a five-pointer closure per request). Forced inline: -23 / -36 a request, 744 /
+          2,031 bytes smaller; `compile_time.py` at 200 routes to be rerun.
+    - [ ] WRP-4: `use_text_head` walks the heads with the handlers' 200 last (54
+          instructions for `GET /`). Handlers' statuses first: -16 / -16, no code.
+    - [ ] WRP-5: a single-pass Accept scanner on top of WRP-1: -11 / -14 a request,
+          +555 / +198 bytes; for Accept-heavy tables only.
+    - [ ] WRP-6: `web_bench`'s twin skips the router's duties (the '%' scan, 501, prepared
+          heads, refusal counters), so its ratio measures them; and no request exercises
+          a query or Host predicate. A twin with the same duties, and those requests.
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37): JSONTestSuite for
       `json`; the Canterbury and Silesia corpora for `compress`; a headless-browser
       harness, which GAP-4's discovery and the Bluetooth page need.
