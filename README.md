@@ -113,7 +113,8 @@ if a handler asks for something the application does not provide, it does not co
 
 **`item`** is a type the API sends and receives as JSON. Its `json` member names each
 field's JSON member and points at it; C++ has no reflection yet, so this one line is the
-mapping, checked when it compiles (a duplicate or non-ASCII name is an error).
+mapping, checked when it compiles (a duplicate or non-ASCII name, or a member under two
+names, is an error).
 `std::optional` makes `id` optional: a client posting an item leaves it out, and the
 server fills it in. `json::bounded<char, 32>` is a name of at most 32 bytes held inside
 the item, so reading one never allocates and a longer name is refused.

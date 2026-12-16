@@ -112,6 +112,7 @@ struct answer {
   std::string content_type;
   std::string location;
   int location_fields = 0; // Location fields the handler added, empty ones included
+  std::string accept_encoding;
 };
 
 // A request with a body, sent straight to the router as the server would call it.
@@ -157,6 +158,8 @@ struct fixture {
         if (x.name == "Location") {
           a.location = std::string(x.value);
           ++a.location_fields;
+        } else if (x.name == "Accept-Encoding") {
+          a.accept_encoding = std::string(x.value);
         }
       used = arena.mark().position;
     }
@@ -362,7 +365,14 @@ TEST_CASE("web json: the media type check reads type, subtype and charset") {
 }
 
 TEST_CASE("web json: a quoted parameter value is not split at its semicolon") {
-  CHECK(web::json_detail::is_json_media_type("application/json; foo=\"x;charset=latin1\""));
+  using web::json_detail::is_json_media_type;
+  CHECK(is_json_media_type("application/json; foo=\"x;charset=latin1\""));
+  CHECK(is_json_media_type("application/json; foo=\"a\x5c\";charset=latin1\"; charset=utf-8"));
+  CHECK(!is_json_media_type("application/json; foo=\"x;y\"; charset=latin1"));
+  CHECK(is_json_media_type("application/json; charset=\"utf\x5c-8\""));
+  CHECK(!is_json_media_type("application/json; charset=\"utf-8x\""));
+  CHECK(!is_json_media_type("application/json; charset=\"utf-\""));
+  CHECK(!is_json_media_type("application/json; charset=\"utf-8\x5c\""));
 }
 
 TEST_CASE("web json: a body with a content coding is not read as JSON") {
@@ -370,7 +380,35 @@ TEST_CASE("web json: a body with a content coding is not read as JSON") {
   const answer a = f.send("POST", "/items", R"({"name":"a"})", "application/json",
                           vtr::http::field{"Content-Encoding", "gzip"});
   CHECK_EQ(a.status, 415);
+  CHECK_EQ(a.body, "Unsupported Media Type\n");
+  CHECK_EQ(a.accept_encoding, "identity");
+  CHECK_EQ(f.app.stats().unsupported_media, 1u);
   CHECK_EQ(f.db.count, 1u);
+  CHECK_EQ(f.send("POST", "/items", R"({"name":"a"})", "application/json",
+                  vtr::http::field{"content-encoding", " identity , gzip"})
+               .status,
+           415);
+  // identity, or no coding at all, is the body as sent.
+  for (const std::string_view none : {"Identity, ,"sv, ""sv}) {
+    fixture g;
+    CHECK_EQ(g.send("POST", "/items", R"({"name":"a"})", "application/json",
+                    vtr::http::field{"Content-Encoding", none})
+                 .status,
+             201);
+  }
+}
+
+TEST_CASE("web json: every Content-Encoding field is read for a coding") {
+  using web::json_detail::has_content_coding;
+  const vtr::http::field plain[] = {{"Content-Type", "application/json"},
+                                    {"Content-Encoding", "identity"}};
+  const vtr::http::field second[] = {
+      {"Content-Encoding", "identity"}, {"Accept", "*/*"}, {"CONTENT-ENCODING", "br"}};
+  const vtr::http::field other[] = {{"Content-Encodings", "gzip"}, {"Transfer-Encoding", "gzip"}};
+  CHECK(!has_content_coding({}));
+  CHECK(!has_content_coding(plain));
+  CHECK(has_content_coding(second));
+  CHECK(!has_content_coding(other));
 }
 
 TEST_CASE("web json: a problem larger than the response buffer is a plain 400") {

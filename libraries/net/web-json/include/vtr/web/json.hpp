@@ -13,15 +13,17 @@
 // Results: a described `T`, or a `std::span<const T>` (a JSON array), answers 200 with
 // `Content-Type: application/json`, written by `json::write` straight into the response's
 // buffer with no copy of the document; inside `web::result` and `web::created` as any
-// result is. A body that does not fit the response buffer, or a NaN or infinity in it, is
-// a 500 with no body (the application's to fix).
+// result is. A body that does not fit the response buffer, or holds a NaN, an infinity or
+// a string that is not UTF-8, is a 500 with no body (the application's to fix).
 //
 // Parameters: a described `T` (by value or `const T&`; at most one, on POST, PUT or PATCH:
 // bind.hpp) is read from the request body by `json::read` (bind.hpp says what it accepts),
 // its escaped strings decoded into the request's arena. The refusals are values, as a
 // peer sends them (decision 0096 item 4), and the handler is not called:
 //   - 415 when Content-Type is absent, is not `application/json` or `<type>/<x>+json`, or
-//     has a `charset` other than `utf-8`;
+//     has a `charset` other than `utf-8`; and when Content-Encoding names a coding other
+//     than `identity` (RFC 9110 8.4, 15.5.16: no coding is decoded here), answered with
+//     `Accept-Encoding: identity`;
 //   - 413 when the arena cannot hold the decoded strings (a body over the server's
 //     `max_body` is the server's own 413, before the router);
 //   - 400 for anything else `json::read` refuses, answered as an RFC 9457 problem
@@ -54,6 +56,15 @@ namespace json_detail {
 // quoted or not).
 [[nodiscard]] bool is_json_media_type(std::string_view content_type) noexcept;
 
+// Whether `fields` (a request's) name a content coding other than `identity`: any
+// Content-Encoding field holding a list element (RFC 9110 5.6.1) that is not `identity`
+// (compared without case, RFC 9110 8.4.1). Empty elements are skipped.
+[[nodiscard]] bool has_content_coding(std::span<const http::field> fields) noexcept;
+
+// Answers 415 for a body with a content coding (RFC 9110 15.5.16): its reason phrase, and
+// `Accept-Encoding: identity`, the codings a request may use (RFC 9110 12.5.3).
+void write_coded(http::response& rs) noexcept;
+
 // Answers a body json::read refused with `failure` as the 400 problem (the header
 // comment); a plain 400 when the problem does not fit the response buffer.
 void write_problem(http::response& rs, const vtr::json::read_failure& failure) noexcept;
@@ -62,7 +73,8 @@ void write_problem(http::response& rs, const vtr::json::read_failure& failure) n
 // program without this adapter carries no such phrase).
 void write_too_large(http::response& rs) noexcept;
 
-// Answers 500 with no body: the JSON result did not fit, or held a NaN.
+// Answers 500 with no body: the JSON result did not fit, or held a NaN, an infinity or a
+// string that is not UTF-8 (the writer's refusals).
 void write_failed(http::response& rs) noexcept;
 
 // Writes `value` as the response's JSON body (the header comment's results).
@@ -88,6 +100,10 @@ struct body_reader<T> {
   static std::uint16_t read(const http::request& rq, http::response& rs, T& out) noexcept {
     if (!json_detail::is_json_media_type(rq.head.find("content-type")))
       return 415;
+    if (json_detail::has_content_coding(rq.head.all_fields())) {
+      json_detail::write_coded(rs);
+      return 415 | body_answered;
+    }
     const alloc::arena_ref strings = rq.arena();
     const std::string_view text(reinterpret_cast<const char*>(rq.body.data()), rq.body.size());
     auto got = vtr::json::read<T>(text, strings);

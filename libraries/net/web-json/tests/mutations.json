@@ -137,19 +137,11 @@
  },
  {
   "file": "libraries/net/web-json/src/json.cpp",
-  "from": "    if (!equal_without_case(value, \"utf-8\"))\n      return false;",
-  "to": "    if (false)\n      return false;",
+  "from": "    if (!value_equals(trim(param.substr(equals + 1)), \"utf-8\"))\n      return false;",
+  "to": "    if (!value_equals(trim(param.substr(equals + 1)), \"utf-8\") && false)\n      return false;",
   "test": "web_json_test",
   "filter": "the media type check reads type, subtype and charset",
   "why": "a charset other than utf-8 is refused"
- },
- {
-  "file": "libraries/net/web-json/src/json.cpp",
-  "from": "    if (value.size() >= 2 && value.front() == '\"' && value.back() == '\"')",
-  "to": "    if (false)",
-  "test": "web_json_test",
-  "filter": "JSON media types with a utf-8 charset or none are read",
-  "why": "a quoted charset value is the same value"
  },
  {
   "file": "libraries/net/web-json/src/json.cpp",
@@ -182,5 +174,148 @@
   "test": "web_json_test",
   "filter": "a result larger than the response buffer is 500 with no body",
   "why": "a 500 carries none of the partial result"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "  (void)rs.write(\"Bad Request\\n\");",
+  "to": "  (void)0;",
+  "test": "web_json_test",
+  "filter": "a problem larger than the response buffer is a plain 400",
+  "why": "a problem that does not fit the response buffer falls back to the status phrase"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "    if (equals == std::string_view::npos)\n      continue;",
+  "to": "    if (false)\n      continue;",
+  "test": "web_json_test",
+  "filter": "the media type check reads type, subtype and charset",
+  "why": "a bare parameter (no '=') is skipped, not read as a charset"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "  while (!s.empty() && (s.back() == ' ' || s.back() == '\\t'))\n    s.remove_suffix(1);",
+  "to": "  while (false)\n    s.remove_suffix(1);",
+  "test": "web_json_test",
+  "why": "trailing whitespace of a type or parameter is trimmed"
+ },
+ {
+  "file": "libraries/net/web-json/include/vtr/web/json.hpp",
+  "from": "  bool write(std::string_view bytes) noexcept { return bytes.empty() || rs->write(bytes); }",
+  "to": "  bool write(std::string_view bytes) noexcept { return rs->write(bytes); }",
+  "test": "web_json_test",
+  "expect": "survives",
+  "why": "defensive: an empty write to a full response buffer succeeds in http::response too"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "    } else if (c == '\"') {\n      quoted = true;",
+  "to": "    } else if (false) {\n      quoted = true;",
+  "test": "web_json_test",
+  "filter": "a quoted parameter value is not split at its semicolon",
+  "why": "RFC 9110 5.6.4: a ';' inside a quoted-string does not end the parameter"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "      if (c == '\\\\')\n        ++i;",
+  "to": "      if (false)\n        ++i;",
+  "test": "web_json_test",
+  "filter": "a quoted parameter value is not split at its semicolon",
+  "why": "RFC 9110 5.6.4: a quoted pair's '\"' does not end the quoted-string"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "      else if (c == '\"')\n        quoted = false;",
+  "to": "      else if (false)\n        quoted = false;",
+  "test": "web_json_test",
+  "filter": "a quoted parameter value is not split at its semicolon",
+  "why": "the closing '\"' ends the quoted-string, so a later charset is read"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "    if (c == '\\\\' && i + 1 < value.size())\n      c = value[++i];",
+  "to": "    if (false)\n      c = value[++i];",
+  "test": "web_json_test",
+  "filter": "a quoted parameter value is not split at its semicolon",
+  "why": "a quoted charset is compared with its quoted pairs unquoted (RFC 9110 5.6.4)"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "  return matched == want.size();",
+  "to": "  return true;",
+  "test": "web_json_test",
+  "filter": "a quoted parameter value is not split at its semicolon",
+  "why": "a quoted value that is a prefix of utf-8 is not utf-8"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "  if (value.size() < 2 || value.front() != '\"' || value.back() != '\"')\n    return equal_without_case(value, want);",
+  "to": "  if (true)\n    return equal_without_case(value, want);",
+  "test": "web_json_test",
+  "filter": "JSON media types with a utf-8 charset or none are read",
+  "why": "a quoted charset is read without its quotes"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "    if (!equal_without_case(f.name, \"content-encoding\"))\n      continue;",
+  "to": "    if (false)\n      continue;",
+  "test": "web_json_test",
+  "filter": "every Content-Encoding field is read for a coding",
+  "why": "only Content-Encoding fields name a content coding"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "      if (!coding.empty() && !equal_without_case(coding, \"identity\"))",
+  "to": "      if (!equal_without_case(coding, \"identity\"))",
+  "test": "web_json_test",
+  "filter": "a body with a content coding is not read as JSON",
+  "why": "RFC 9110 5.6.1: an empty list element names no coding"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "      if (!coding.empty() && !equal_without_case(coding, \"identity\"))",
+  "to": "      if (!coding.empty() && true)",
+  "test": "web_json_test",
+  "filter": "a body with a content coding is not read as JSON",
+  "why": "identity is the body as sent, any case"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "      if (comma == std::string_view::npos)\n        break;",
+  "to": "      if (true)\n        break;",
+  "test": "web_json_test",
+  "filter": "a body with a content coding is not read as JSON",
+  "why": "every element of the list is read, not only the first"
+ },
+ {
+  "file": "libraries/net/web-json/include/vtr/web/json.hpp",
+  "from": "    if (json_detail::has_content_coding(rq.head.all_fields())) {",
+  "to": "    if (false) {",
+  "test": "web_json_test",
+  "filter": "a body with a content coding is not read as JSON",
+  "why": "RFC 9110 8.4, 15.5.16: a coded body is 415, not read as JSON"
+ },
+ {
+  "file": "libraries/net/web-json/include/vtr/web/json.hpp",
+  "from": "      json_detail::write_coded(rs);\n      return 415 | body_answered;",
+  "to": "      json_detail::write_coded(rs);\n      return 400 | body_answered;",
+  "test": "web_json_test",
+  "filter": "a body with a content coding is not read as JSON",
+  "why": "the router counts a coded body as unsupported media"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "  (void)rs.add_field(\"Accept-Encoding\", \"identity\");",
+  "to": "  (void)0;",
+  "test": "web_json_test",
+  "filter": "a body with a content coding is not read as JSON",
+  "why": "RFC 9110 15.5.16: the 415 for a coding names the codings accepted"
+ },
+ {
+  "file": "libraries/net/web-json/src/json.cpp",
+  "from": "  (void)rs.write(\"Unsupported Media Type\\n\");",
+  "to": "  (void)0;",
+  "test": "web_json_test",
+  "filter": "a body with a content coding is not read as JSON",
+  "why": "the 415 carries its reason phrase, as the router's own 415 does"
  }
 ]

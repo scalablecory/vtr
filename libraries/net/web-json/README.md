@@ -17,10 +17,12 @@ schema: Accept is not consulted, and what a body may hold is its type's descript
 - A described `T` parameter (by value or `const T&`, one per handler, on POST, PUT or
   PATCH): read with `json::read`, its escaped strings decoded into the request's arena.
 - 415 for a Content-Type that is absent, not `application/json` or `*/*+json`, or with a
-  charset other than UTF-8; 413 when the arena cannot hold the decoded strings; 400 as an
-  RFC 9457 `application/problem+json` body naming the first bad member by its RFC 6901
-  JSON Pointer.
-- A result that does not fit the response buffer, or holds a NaN, is 500 with no body.
+  charset other than UTF-8, and for a Content-Encoding other than `identity` (with
+  `Accept-Encoding: identity`); 413 when the arena cannot hold the decoded strings; 400
+  as an RFC 9457 `application/problem+json` body naming the first bad member by its RFC
+  6901 JSON Pointer.
+- A result that does not fit the response buffer, or holds a NaN, an infinity or a string
+  that is not UTF-8, is 500 with no body.
 
 API: `vtr/web/json.hpp` (`body_reader` and `body_writer` for described types,
 `response_sink`); the types' side is `json`'s `vtr/json/fields.hpp` and `vtr/json/bind.hpp`.
@@ -41,7 +43,8 @@ Example: `examples/web_json_example.cpp` (an item answered, one posted and answe
 a bad body answered as a problem).
 
 Standards: RFC 8259 (JSON, through `json`); RFC 9457 (problem details, the 400 body);
-RFC 6901 (JSON Pointer, its `pointer` member); RFC 9110 8.3 (Content-Type), 15.3.2 (201)
+RFC 6901 (JSON Pointer, its `pointer` member); RFC 9110 8.3 (Content-Type), 8.4
+(Content-Encoding), 12.5.3 (Accept-Encoding), 15.3.2 (201)
 and 15.5.14/15.5.16 (413, 415).
 
 Untrusted input: request bodies from any client; fuzzed by `web_json_fuzz`.
@@ -69,7 +72,7 @@ suspends, nothing is canceled, and nothing allocates but the decoded strings and
 Nothing here throws. Every refusal is a value, as a client sends them at line rate
 (decision 0096 item 4): 415, 413 and 400 are answered before the handler is called, and
 counted in the router's stats (`unsupported_media`, `refused`, `bad_request`). A result
-that cannot be written (too large, not finite) is the application's bug, answered 500
+that cannot be written (too large, not finite, not UTF-8) is the application's bug, answered 500
 with no body, not thrown: the handler has returned by then.
 
 ## Limits and frames
@@ -78,16 +81,19 @@ with no body, not thrown: the handler has returned by then.
 - Nesting: a described type's own depth plus `json::extra_depth` levels for unknown
   members, `too_deep` (400) past that.
 - A result: the response buffer (500 past it).
+- Number conversions: only into the type's own members, a fixed count (a repeated member
+  is refused before its value is read, an array past its bound before its element, and an
+  unknown member is skipped unconverted), so `json`'s slow doubles near the ends of the
+  range cost a body at most that many conversions, whatever its length.
 - No coroutines, no frames.
 
 ## Known hazards
 
-- Doubles near the ends of the range are slow to read (`json`'s "Known hazards"): a route
-  taking doubles from a client bounds the body it accepts.
 - A `std::string_view` member of a parameter dangles after the request: copy it to keep it.
 
 ## Not supported
 
+- Content codings (gzip, br, ...) on a request body: 415, nothing is decoded.
 - A JSON body limit per route (decision 0108 item 5): the server's `max_body` is the
   only limit.
 - Content negotiation: a JSON result is JSON whatever Accept says, unless the route has an
@@ -98,10 +104,11 @@ with no body, not thrown: the handler has returned by then.
 
 ## Verification
 
-- `web_json_test` (17 cases): results, spans, 201 with Location and without, a body by
-  value and by `const&`, escapes and surrogate pairs, every 415, 400 and 413 path with its
-  problem body and pointer, the arena rewound, 507, 500 for an oversized (201 included)
-  or non-finite result.
+- `web_json_test` (21 cases): results, spans, 201 with Location and without, a body by
+  value and by `const&`, escapes and surrogate pairs, every 415 (content codings and
+  quoted parameters included), 400 and 413 path with its problem body and pointer, a
+  problem too large for the response buffer, the arena rewound, 507, 500 for an oversized
+  (201 included) or non-finite result.
 - `web_json_refused_*`: a body on a GET route and two bodies on one handler do not compile.
 - `web_json_fuzz`: any body through a router (201, a 400 problem that reads back, or 413)
   and through `json::read`, an accepted value rewritten and reread to the same text.

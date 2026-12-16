@@ -15,8 +15,8 @@ vtr_fuzz(NAME json_read_fuzz SOURCES fuzz/read_fuzz.cpp DEPS json
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/read_corpus)
 vtr_benchmark(NAME json_bench SOURCES benchmarks/json_bench.cpp DEPS json)
 vtr_example(NAME json_example SOURCES examples/json_example.cpp DEPS json RUN FOOTPRINT json)
-# A description with a name the writer cannot write as is, or a name twice, does not
-# compile (decision 0110 item 2); case 0 does.
+# A description with a name the writer cannot write as is, a name twice, or one member
+# under two names does not compile (decision 0110 item 2); cases 0 and 3 (no members) do.
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   set(json_fields_refused_expect "compiles" "printable ASCII" "two members with one name"
     "compiles" "one member under two names")
