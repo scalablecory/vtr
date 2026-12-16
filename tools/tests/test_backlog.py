@@ -1,4 +1,4 @@
-"""tools/lint/backlog.py: the count of each ratcheted backlog, read from the three ratchet
+"""tools/lint/backlog.py: the count of each ratcheted backlog, read from the four ratchet
 files of a tree of the test's own (or a git revision of it)."""
 import contextlib
 import importlib.util
@@ -20,13 +20,15 @@ SIZE = {'files': {'big.cpp': 1200}, 'functions': {'big.cpp:f': 170, 'x.hpp:g': 1
                                                   'x.hpp:h': 155}}
 README = {'_doc': ['y'], 'known': {'tcp': ['name']},
           'headings': {'held': {'tcp': ['a', 'b'], 'udp': ['c']}}}
+LABELS = {'_doc': 'z', 'linux-gcc': ['a_test', 'b_test'], 'linux-clang': ['c_test']}
 
 
 class Backlog(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        for path, data in ((bl.LINT, LINT), (bl.SIZE, SIZE), (bl.README, README)):
+        for path, data in ((bl.LINT, LINT), (bl.SIZE, SIZE), (bl.README, README),
+                           (bl.LABELS, LABELS)):
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_text(json.dumps(data))
 
@@ -44,6 +46,11 @@ class Backlog(unittest.TestCase):
             ('stranded-comment', 0, 0, 'files'),
             ('size', 4, 2, 'files (1 over the file limit, 3 functions)'),
             ('headings', 3, 2, 'components')])
+
+    def test_unlabelled_tests_count_per_preset(self):
+        code, lines = self.run_tool('unlabelled-tests')
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0].split(), ['unlabelled-tests', '3', 'in', '2', 'presets'])
 
     def test_checks_narrow_the_lines(self):
         code, lines = self.run_tool('header-bodies', 'size')

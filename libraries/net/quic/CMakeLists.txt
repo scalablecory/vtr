@@ -47,7 +47,7 @@ if(TARGET quic_hq)
     # quic_hq runs on io_uring, which qemu-user lacks: labelled uring, so linux-aarch64
     # leaves it out (tools/ci/run.py).
     set_tests_properties(quic_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77
-      LABELS uring)
+      LABELS "uring;build-target:quic_hq")
   endif()
 endif()
 # Pay-for-use (phase 11, decision 0063): HTTP/1.1 and HTTP/2 servers link no QUIC.

@@ -9,6 +9,8 @@ One line per check: its findings and the files (or components) holding them, fro
   tools/lint/ratchet.json              source_lint.py's checks (header-bodies: headers)
   tools/size/exceptions.json           size: files over the line limit, functions over it
   tools/check-release/ratchet.json     check_release.py's README scans, per component
+  tools/check-deps/unlabelled-tests.json  ctest tests naming no build target, per preset
+                                       (unlabelled-tests: tools/tests/build_target_labels.py)
 
 CHECK names (`header-bodies`, `short-name`, `size`, `names-line`) narrow the list; with
 --rev, the files as they are at that git revision. Exit 2 when a file cannot be read or a
@@ -21,8 +23,9 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-LINT, SIZE, README = ('tools/lint/ratchet.json', 'tools/size/exceptions.json',
-                      'tools/check-release/ratchet.json')
+LINT, SIZE, README, LABELS = ('tools/lint/ratchet.json', 'tools/size/exceptions.json',
+                              'tools/check-release/ratchet.json',
+                              'tools/check-deps/unlabelled-tests.json')
 
 
 def load(path, rev, root):
@@ -36,7 +39,7 @@ def load(path, rev, root):
         return json.load(f)
 
 
-def counts(lint, size, readme):
+def counts(lint, size, readme, labels=None):
     """[(check, findings, holders, what a holder is)] in a fixed order."""
     out = []
     for check, entries in lint.items():
@@ -54,6 +57,10 @@ def counts(lint, size, readme):
         held = entry.get('held') if isinstance(entry, dict) else None
         if isinstance(held, dict):
             out.append((check, sum(len(v) for v in held.values()), len(held), 'components'))
+    if labels is not None:
+        presets = {k: v for k, v in labels.items() if isinstance(v, list)}
+        out.append(('unlabelled-tests', sum(len(v) for v in presets.values()), len(presets),
+                    'presets'))
     return out
 
 
@@ -63,7 +70,7 @@ def main(argv=None, root=ROOT):
     ap.add_argument('--rev', help='count the backlogs at this git revision')
     args = ap.parse_args(argv)
     try:
-        rows = counts(*(load(p, args.rev, root) for p in (LINT, SIZE, README)))
+        rows = counts(*(load(p, args.rev, root) for p in (LINT, SIZE, README, LABELS)))
     except (OSError, ValueError) as e:
         print('backlog: %s' % e)
         return 2

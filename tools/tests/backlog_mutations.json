@@ -6,5 +6,6 @@
  {"file": "tools/lint/backlog.py", "why": "--rev reads the working tree", "from": "    if rev:\n", "to": "    if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"},
  {"file": "tools/lint/backlog.py", "why": "an unknown check is not refused", "from": "    if unknown:\n", "to": "    if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"},
  {"file": "tools/lint/backlog.py", "why": "named checks do not narrow the list", "from": "        if not args.checks or check in args.checks:", "to": "        if True:", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"},
- {"file": "tools/lint/backlog.py", "why": "an unknown revision is not an error", "from": "        if p.returncode != 0:\n            raise ValueError", "to": "        if False:\n            raise ValueError", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"}
+ {"file": "tools/lint/backlog.py", "why": "an unknown revision is not an error", "from": "        if p.returncode != 0:\n            raise ValueError", "to": "        if False:\n            raise ValueError", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"},
+ {"file": "tools/lint/backlog.py", "why": "the unlabelled tests are not counted", "from": "    if labels is not None:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_backlog.py"}
 ]
