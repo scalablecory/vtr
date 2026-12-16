@@ -138,7 +138,8 @@ vtr_kernel_boot_stack_top:
 namespace vtr::platform::detail {
 namespace {
 boot_info boot{};
-constinit memory_provider provider;
+// Its chunk is the system page heap's (decision 0113 item 3).
+constinit memory_provider provider{alloc::page_bytes, VTR_ALLOC_PAGE_CHUNK_BYTES};
 constinit std::optional<devicetree::blob> parsed_tree; // set once, before anything reads it
 
 std::uint64_t page_up(std::uint64_t a) noexcept { return (a + 4095) & ~std::uint64_t{4095}; }
@@ -152,17 +153,14 @@ board::range image_range() noexcept {
 board::range tree_range() noexcept { return {boot.dtb, boot.dtb_size}; }
 
 // The tree's memory less the image, the tree and its reservations (board::each_free),
-// added to the provider.
+// added to the provider. The system pages (decision 0040: frames and the allocator family)
+// take chunks from it as they grow (decision 0113; uefi-common's runtime.cpp).
 void setup_memory() noexcept {
   board::each_free(boot.board, image_range(), tree_range(), low_reserve, aarch64::max_mapped_ram,
                    [](std::uint64_t base, std::uint64_t size) {
                      (void)provider.add({reinterpret_cast<std::byte*>(base), size});
                    });
   boot.memory_bytes = provider.capacity();
-  auto h = provider.allocate(heap_bytes, 4096);
-  if (!h)
-    panic("not enough memory for the heap (heap_bytes)");
-  alloc::install_system_pages(*h); // decision 0040: frames and the allocator family
 }
 
 void map_memory() noexcept {
@@ -189,7 +187,6 @@ namespace vtr::platform {
 const boot_info& info() noexcept { return detail::boot; }
 const devicetree::blob& tree() noexcept { return *detail::parsed_tree; }
 memory_provider& memory() noexcept { return detail::provider; }
-[[gnu::weak]] extern const std::size_t heap_bytes = 16u << 20;
 
 void print_boot_timing() noexcept {
   const auto& b = detail::boot;
@@ -208,11 +205,9 @@ namespace {
   for (auto* f = __init_array_start; f != __init_array_end; ++f)
     (*f)();
   const auto& b = detail::boot;
-  print("vtr: counter %llu kHz, %llu MiB of memory in %zu regions, heap %llu KiB, %u cpu(s), "
-        "dtb 0x%llx\n",
+  print("vtr: counter %llu kHz, %llu MiB of memory in %zu regions, %u cpu(s), dtb 0x%llx\n",
         static_cast<unsigned long long>(counter_hz() / 1000),
-        static_cast<unsigned long long>(b.memory_bytes >> 20), memory().regions(),
-        static_cast<unsigned long long>(heap_bytes >> 10), b.board.cpus,
+        static_cast<unsigned long long>(b.memory_bytes >> 20), memory().regions(), b.board.cpus,
         static_cast<unsigned long long>(b.dtb));
   detail::boot.counter_ready = cpu::counter();
   cpu::irq_enable();

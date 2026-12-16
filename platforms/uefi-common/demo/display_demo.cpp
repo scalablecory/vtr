@@ -13,6 +13,7 @@
 #include <new>
 #include <span>
 #include <string_view>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/text_grid/grid.hpp>
 
@@ -144,7 +145,8 @@ int vtr::platform::app_main() noexcept {
         static_cast<unsigned long long>(base),
         combining ? "write-combining" : "not write-combining");
   const std::size_t cells = tg::cells_needed(*view);
-  auto memory_for_cells = memory().allocate(cells * sizeof(tg::cell), alignof(tg::cell));
+  auto memory_for_cells =
+      alloc::pages_provider::allocate(cells * sizeof(tg::cell), alignof(tg::cell));
   if (!memory_for_cells) {
     print("display demo: no memory for %zu cells\n", cells);
     return 1;

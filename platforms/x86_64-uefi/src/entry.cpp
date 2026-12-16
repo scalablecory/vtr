@@ -22,8 +22,9 @@ namespace vtr::platform::detail {
 namespace {
 boot_info boot{};
 uefi::runtime_services* runtime = nullptr;
-// constinit: filled before the static constructors run, which must not reset it.
-constinit memory_provider provider;
+// constinit: filled before the static constructors run, which must not reset it. Its
+// chunk is the system page heap's (decision 0113 item 3).
+constinit memory_provider provider{alloc::page_bytes, VTR_ALLOC_PAGE_CHUNK_BYTES};
 std::uint64_t regions_unused = 0; // conventional regions past memory_provider's capacity
 
 // Validates the map (a malformed one is fatal) and returns the end of RAM.
@@ -38,8 +39,8 @@ std::uint64_t validate(const uefi::memory_map& m) noexcept {
 
 // Every conventional region above 1 MiB (the first MiB holds the null page and legacy
 // areas) goes to the provider, largest first, so a large allocation finds the largest
-// region; the system pages (decision 0040: coroutine frames and the allocator family) are
-// the provider's first allocation, `heap_bytes` as the composition chose.
+// region. The system pages (decision 0040: coroutine frames and the allocator family)
+// take chunks from it as they grow (decision 0113; uefi-common's runtime.cpp).
 void setup_memory(const uefi::memory_map& m) noexcept {
   // Nothing above what the page tables map (x86_64::max_mapped_ram).
   const auto sel = uefi::select_conventional<memory_regions_max>(m, std::uint64_t{1} << 20,
@@ -47,10 +48,6 @@ void setup_memory(const uefi::memory_map& m) noexcept {
   regions_unused = sel.unused;
   for (std::size_t i = 0; i < sel.count; ++i)
     provider.add({reinterpret_cast<std::byte*>(sel.regions[i].start), sel.regions[i].pages << 12});
-  auto h = provider.allocate(heap_bytes, 4096);
-  if (!h)
-    panic("not enough conventional memory for the heap (heap_bytes)");
-  alloc::install_system_pages(*h);
 }
 } // namespace
 } // namespace vtr::platform::detail
@@ -91,9 +88,6 @@ config_access pci_config() noexcept {
   cached = {static_cast<std::uintptr_t>(w.base), w.first_bus, w.last_bus};
   return publish();
 }
-
-// The default; a composition replaces it with a definition of its own.
-[[gnu::weak]] extern const std::size_t heap_bytes = 16u << 20;
 
 std::expected<std::int64_t, uefi::rtc_absent> rtc_seconds() noexcept {
   if (detail::runtime == nullptr)
@@ -150,9 +144,8 @@ namespace {
         static_cast<unsigned long long>(tsc_hz() / 1000),
         static_cast<unsigned long long>(detail::boot.conventional_bytes >> 20),
         detail::boot.memory_regions, cpus, static_cast<unsigned long long>(detail::boot.rsdp));
-  print("vtr: memory: %zu regions, %llu MiB, heap %llu KiB\n", memory().regions(),
-        static_cast<unsigned long long>(memory().capacity() >> 20),
-        static_cast<unsigned long long>(heap_bytes >> 10));
+  print("vtr: memory: %zu regions, %llu MiB\n", memory().regions(),
+        static_cast<unsigned long long>(memory().capacity() >> 20));
   if (detail::regions_unused)
     print("vtr: warning: %llu conventional regions past the first %zu not used\n",
           static_cast<unsigned long long>(detail::regions_unused), memory_regions_max);

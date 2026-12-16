@@ -27,6 +27,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/log/console.hpp>
 #include <vtr/log/drain.hpp>
 #include <vtr/log/paced.hpp>
@@ -142,8 +143,8 @@ private:
       return nullptr;
     }
     const std::size_t cells = text_grid::cells_needed(*view);
-    auto memory =
-        platform::memory().allocate(cells * sizeof(text_grid::cell), alignof(text_grid::cell));
+    auto memory = alloc::pages_provider::allocate(cells * sizeof(text_grid::cell),
+                                                  alignof(text_grid::cell));
     if (cells == 0 || !memory) {
       platform::print("display: %ux%u, no grid (too small, or no memory for its cells)\n",
                       view->width, view->height);

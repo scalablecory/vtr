@@ -51,13 +51,12 @@ using aarch64::write;
 
 // --- memory --------------------------------------------------------------------------------
 // The device tree's memory, less the image, the tree, the first 64 KiB (address 0 stays
-// unmapped, and the firmware's spin tables are there) and the platform heap.
+// unmapped, and the firmware's spin tables are there), identity mapped, in chunks as on
+// x86_64-uefi (the system pages grow from it; anything smaller than a chunk comes from
+// alloc::pages).
 inline constexpr std::size_t memory_regions_max = 16;
 using memory_provider = alloc::region_provider<memory_regions_max>;
 memory_provider& memory() noexcept;
-// Bytes of the system pages (the default coroutine frame allocator's and the allocator
-// family's, decision 0040); 16 MiB unless the composition defines its own.
-extern const std::size_t heap_bytes;
 struct frame_counters {
   std::size_t allocations = 0, fallbacks = 0, in_use = 0, largest = 0;
 };
@@ -91,7 +90,7 @@ struct boot_info {
   std::uint64_t dtb = 0, dtb_size = 0; // the tree the firmware passed in x0
   unsigned entry_el = 0;               // the exception level the firmware entered at
   std::uint64_t image_start = 0, image_end = 0;
-  std::uint64_t memory_bytes = 0; // in memory() before the heap was taken
+  std::uint64_t memory_bytes = 0; // in memory() at boot
   board::description board{};
   std::uint64_t counter_entry = 0, counter_ready = 0;
 };

@@ -22,7 +22,8 @@ extern char __text_start[], __rodata_start[], __data_start[], __image_end[]; // 
 namespace vtr::platform::detail {
 namespace {
 boot_info boot{};
-constinit memory_provider provider;
+// Its chunk is the system page heap's (decision 0113 item 3).
+constinit memory_provider provider{alloc::page_bytes, VTR_ALLOC_PAGE_CHUNK_BYTES};
 std::uint64_t regions_unused = 0;
 std::atomic<bool> ecam_mapped{false};
 
@@ -150,10 +151,8 @@ void setup_memory(const uefi::memory_map& m) noexcept {
   regions_unused = sel.unused;
   for (std::size_t i = 0; i < sel.count; ++i)
     provider.add({reinterpret_cast<std::byte*>(sel.regions[i].start), sel.regions[i].pages << 12});
-  auto h = provider.allocate(heap_bytes, 4096);
-  if (!h)
-    panic("not enough conventional memory for the heap (heap_bytes)");
-  alloc::install_system_pages(*h); // decision 0040: frames and the allocator family
+  // The system pages (decision 0040: frames and the allocator family) take chunks from the
+  // provider as they grow (decision 0113; uefi-common's runtime.cpp).
 }
 
 std::uint64_t ms_x1000(std::uint64_t ticks) noexcept {
@@ -166,7 +165,6 @@ namespace vtr::platform {
 
 const boot_info& info() noexcept { return detail::boot; }
 memory_provider& memory() noexcept { return detail::provider; }
-[[gnu::weak]] extern const std::size_t heap_bytes = 16u << 20;
 
 config_access pci_config() noexcept {
   const auto& b = detail::boot;
@@ -261,9 +259,8 @@ namespace {
       static_cast<unsigned long long>(counter_hz() / 1000),
       static_cast<unsigned long long>(b.conventional_bytes >> 20), b.memory_regions, b.cpus,
       static_cast<unsigned long long>(b.dtb));
-  print("vtr: memory: %zu regions, %llu MiB, heap %llu KiB\n", memory().regions(),
-        static_cast<unsigned long long>(memory().capacity() >> 20),
-        static_cast<unsigned long long>(heap_bytes >> 10));
+  print("vtr: memory: %zu regions, %llu MiB\n", memory().regions(),
+        static_cast<unsigned long long>(memory().capacity() >> 20));
   if (detail::regions_unused)
     print("vtr: warning: %llu conventional regions past the first %zu not used\n",
           static_cast<unsigned long long>(detail::regions_unused), memory_regions_max);

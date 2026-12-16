@@ -31,7 +31,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   add_test(NAME alloc_config_mismatch_link
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target alloc_config_mismatch)
   set_tests_properties(alloc_config_mismatch_link PROPERTIES
-    PASS_REGULAR_EXPRESSION "undefined symbol: vtr_alloc_config_cpus${VTR_MAX_CORES}_chunk65536")
+    PASS_REGULAR_EXPRESSION
+    "undefined symbol: vtr_alloc_config_cpus${VTR_MAX_CORES}_chunk65536_pages2097152")
 
   vtr_uefi_image(NAME boot_smoke SOURCES smoke/boot_smoke.cpp)
   vtr_qemu_test(NAME boot_smoke_qemu IMAGE boot_smoke EXPECT "vtr boot smoke: hello" TIMEOUT 60)
@@ -83,7 +84,9 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_qemu_test(NAME stack_overflow_qemu IMAGE stack_overflow_demo TIMEOUT 60
     EXPECT "vtr: stack overflow .main stack, 256 KiB" "vtr exception 8 #DF"
     ARGS --expect-status 35)
-  vtr_uefi_image(NAME memory_demo SOURCES demo/memory_demo.cpp DEPS x86_64-uefi)
+  # The memory map's regions, and the system pages growing by chunks and giving them back.
+  vtr_uefi_image(NAME memory_demo SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/memory_demo.cpp
+    DEPS x86_64-uefi)
   vtr_qemu_test(NAME memory_qemu IMAGE memory_demo TIMEOUT 60 EXPECT "memory demo ok")
   vtr_uefi_image(NAME mmio_demo SOURCES demo/mmio_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME mmio_qemu IMAGE mmio_demo TIMEOUT 60 EXPECT "mmio demo ok")

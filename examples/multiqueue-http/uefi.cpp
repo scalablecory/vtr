@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <new>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/interrupt.hpp>
@@ -212,7 +213,7 @@ int vtr::platform::app_main() noexcept {
     platform::print("virtio-net: no modern interface\n");
     return 1;
   }
-  auto dma_mem = platform::memory().allocate(nic_type::memory_needed(256), 4096);
+  auto dma_mem = alloc::pages_provider::allocate(nic_type::memory_needed(256), 4096);
   if (!dma_mem)
     return 1;
   platform::identity_dma dma;

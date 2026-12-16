@@ -222,6 +222,14 @@ endfunction()
 
 function(_vtr_link_common target)
   target_link_libraries(${target} PRIVATE vtr_warnings vtr_profile)
+  # A hosted executable's system page source (decision 0113 item 5): allocators-hosted's
+  # definitions of the functions <vtr/allocators/pages.hpp> declares, as objects, so the
+  # link finds them wherever a library on the line refers to them.
+  get_target_property(type ${target} TYPE)
+  if(NOT VTR_FREESTANDING AND type STREQUAL "EXECUTABLE")
+    vtr_require(allocators-hosted)
+    target_link_libraries(${target} PRIVATE vtr_allocators_hosted_pages)
+  endif()
 endfunction()
 
 # Appends the label build-target:TARGET to TEST: `check.py test` builds that target alone.

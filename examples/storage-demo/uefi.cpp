@@ -16,6 +16,7 @@
 //
 // "storage demo: ok" on the serial console and exit status 0 mean every step passed.
 #include <cstring>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/block/slice.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/fat/check.hpp>
@@ -326,7 +327,7 @@ int vtr::platform::app_main() noexcept {
       platform::print("virtio-blk: no modern interface\n");
       return 1;
     }
-    auto mem = platform::memory().allocate(blk_type::memory_needed(queue_size), 4096);
+    auto mem = alloc::pages_provider::allocate(blk_type::memory_needed(queue_size), 4096);
     if (!mem)
       return 1;
     if (auto r = d.dev.init(d.transport, dma, *mem, {.queue_size = queue_size}); !r) {
@@ -341,7 +342,7 @@ int vtr::platform::app_main() noexcept {
       platform::print("nvme: BAR0 not usable\n");
       return 1;
     }
-    auto mem = platform::memory().allocate(nvme_type::memory_needed, 4096);
+    auto mem = alloc::pages_provider::allocate(nvme_type::memory_needed, 4096);
     if (!mem)
       return 1;
     if (auto r = nvme_disk0.dev.init(nvme_disk0.regs, dma, *mem); !r) {
@@ -356,10 +357,11 @@ int vtr::platform::app_main() noexcept {
                     g.volatile_cache ? "volatile" : "no");
     have_nvme = true;
   }
+  // Pages, not a whole chunk of platform::memory() each (decision 0113).
   auto pool_mem =
-      platform::memory().allocate(buffer_pool::memory_required(buf_size, buf_count), 4096);
-  auto cache_mem = platform::memory().allocate(16 * 4096, 4096);
-  auto bitmap_mem = platform::memory().allocate((std::size_t{1} << 20) / 8 + 64, 64);
+      alloc::pages_provider::allocate(buffer_pool::memory_required(buf_size, buf_count), 4096);
+  auto cache_mem = alloc::pages_provider::allocate(16 * 4096, 4096);
+  auto bitmap_mem = alloc::pages_provider::allocate((std::size_t{1} << 20) / 8 + 64, 64);
   if (!pool_mem || !cache_mem || !bitmap_mem)
     return 1;
   buffer_pool buffers(*pool_mem, buf_size, buf_count);

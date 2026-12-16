@@ -31,8 +31,9 @@ set(VTR_RISCV_MARCH rv32imac_zicsr_zifencei_zba_zbb_zbs_zbkb_zcb_zcmp CACHE STRI
 # -funwind-tables, --eh-frame-hdr: every function has an unwind entry and the image a
 # sorted search table, which the in-tree unwinder reads (decision 0096 items 1 and 2).
 set(_f "-march=${VTR_RISCV_MARCH} -mabi=ilp32 -mcmodel=medany -ffreestanding -fno-stack-protector -fno-threadsafe-statics -funwind-tables")
-# The constrained profile (decision 0040): one CPU, 16 KiB per-CPU arena chunks.
-string(APPEND _f " -DVTR_ALLOC_CPU_CHUNK_BYTES=16384")
+# The constrained profile (decision 0040): one CPU, 16 KiB per-CPU arena chunks. No MMU: the
+# system pages are one region that does not grow (decision 0113 item 6).
+string(APPEND _f " -DVTR_ALLOC_CPU_CHUNK_BYTES=16384 -DVTR_ALLOC_PAGE_CHUNK_BYTES=0")
 set(CMAKE_CXX_FLAGS_INIT "${_f}")
 set(CMAKE_C_FLAGS_INIT "${_f}")
 execute_process(
