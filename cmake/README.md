@@ -114,6 +114,7 @@ Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
 | Label | Meaning | Who uses it |
 |---|---|---|
 | `build-target:<target>` | the test needs only this target built (one label per target) | `tools/check.py test` builds those targets instead of the tree, in a fresh tree too (ctest gives no command before the executable exists). `vtr_test`, `vtr_benchmark`, `vtr_example` (its run test and footprint gate) and `vtr_fuzz` add it; a script test adds it by hand; `vtr_qemu_test` adds it for a kernel image booted without `--dtb` |
+| `build-nothing` | the test needs nothing built (a compile-only refusal test, a script reading only sources) | `tools/check.py test` runs it with no build |
 | `long` | longer than a tier allows (the simulated week) | the tiers exclude it; linux-clang runs it |
 | `quiet` | measures real time against a reference | run only on a quiet machine, never in a tier |
 | `qemu`, `netns`, `sim`, `m1`, `footprint`, `interop`, `example`, `bench-smoke`, `storage`, `tools` | what kind of test it is | `ctest -L` selection |
@@ -123,6 +124,12 @@ A selection matches whole labels, `ctest -LE '^(long|quiet)$'`: an unanchored `-
 also matches `build-target:<target>` when the target's name holds the word
 (`build-target:core_example` under `-LE example`). `tools/tests/test_ci_labels.py`
 checks the tiers' selections.
+
+`ci.sh deps` runs `tools/tests/build_target_labels.py linux-gcc --check`: a test with
+neither label, whose command is no binary of the build tree, fails it unless
+`tools/check-deps/unlabelled-tests.json` holds it (the tests of 2026-12-15; the list
+only shrinks, and `tools/lint/backlog.py unlabelled-tests` counts it).
+
 ## To add
 
 - **A library or driver:** the `new-library` skill; its row in `registry.json`

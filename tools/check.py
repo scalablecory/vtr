@@ -447,17 +447,24 @@ def find_test(preset, name):
     return info
 
 
+BUILD_NOTHING = 'build-nothing'  # cmake/README.md, "Test labels"
+
+
 def test_build_targets(command, props, build_dir):
     """Explicit build-target:<name> labels let script tests declare prerequisites.
 
     Legacy QEMU/netns scripts keep their whole-tree fallback. A Python integration
     test whose only generated input is an app can opt in without building unrelated
-    components. Native harness binaries still infer their own target as before.
+    components. Native harness binaries still infer their own target as before. A test
+    labelled `build-nothing` (a compile-only check, a script reading only sources) needs
+    no target: an empty set.
     """
     targets = set()
     labels = props.get('LABELS', [])
     if isinstance(labels, str):
         labels = labels.split(';')
+    if BUILD_NOTHING in labels:
+        return set()
     for label in labels:
         if label.startswith('build-target:'):
             name = label[len('build-target:'):]
@@ -578,7 +585,7 @@ def cmd_test(args):
     targets = set().union(*(t for t in per_test.values() if t is not None))
     if getattr(args, 'plan', False):
         return print_plan(build_dir, per_test)
-    if not build(preset, [] if whole_tree else sorted(targets)):
+    if (whole_tree or targets) and not build(preset, [] if whole_tree else sorted(targets)):
         return 1
     status = 0
     for name, (command, props) in infos:
@@ -588,7 +595,9 @@ def cmd_test(args):
 
 def planned_steps(build_dir, targets):
     """The number of steps `ninja -n` would run for `targets` (the whole tree when None),
-    or an error line. A dry run: nothing is built."""
+    or an error line. A dry run: nothing is built. An empty set (`build-nothing`) is 0."""
+    if targets is not None and not targets:
+        return 0
     cmd = ['ninja', '-C', build_dir, '-n'] + sorted(targets or [])
     p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     if p.returncode:
@@ -604,7 +613,7 @@ def print_plan(build_dir, per_test):
     status = 0
     for name, targets in per_test.items():
         n = planned_steps(build_dir, targets)
-        what = 'the whole tree' if targets is None else ', '.join(sorted(targets))
+        what = 'the whole tree' if targets is None else ', '.join(sorted(targets)) or 'nothing'
         if isinstance(n, str):
             print('[FAIL] plan %s: %s' % (name, n))
             status = 1

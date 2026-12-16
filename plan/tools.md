@@ -925,11 +925,25 @@ spaces). Ticked items stay as the record.
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
 - [ ] From the request bodies stream self-review (2026-12-15):
-      - `build-target:` labels on the interop tests (`http2_interop`,
-        `http2_stream_interop`, ...), and a check that flags a ctest test without one
-        (naming one in `check.py test` built the whole tree: 250 s and 659 s);
-      - `bench/collect.py --ab --base REV`: build the base revision in a scratch worktree;
-      - `check.py gate A,B`: several components, lint and deps run once.
+      - [x] `build-target:` labels on the interop tests (`http2_interop`,
+            `http2_stream_interop`, ...), and a check that flags a ctest test without one
+            (naming one in `check.py test` built the whole tree: 250 s and 659 s). Done
+            2026-12-15: the interop, compile-only and other script tests of http, http2,
+            tls, https, quic, uring, crypto, regs, log, aarch64-kernel and the web app's
+            credentials checks labelled (`build-nothing`, a new label, for a test needing
+            no build); `tools/tests/build_target_labels.py linux-gcc --check` in `ci.sh
+            deps` fails on any other test for which `check.py test` builds the whole tree
+            (`tools/tests/test_build_target_labels.py`,
+            `tools/tests/build_target_labels_mutations.json`, 10 killed);
+            - [ ] label the tests the ratchet holds (`tools/lint/backlog.py
+                  unlabelled-tests`: footprint gates, the web app's Linux and interop
+                  scripts, ntp's interop, tcp's differential) and empty
+                  `tools/check-deps/unlabelled-tests.json`;
+      - [ ] `bench/collect.py --ab --base REV`: build the base revision in a scratch
+            worktree;
+      - [x] `check.py gate A,B`: several components, lint and deps run once. Done before
+            this item was filed (commit 413030ef, `GateSeveral` in
+            `tools/tests/test_check_targets.py`).
 - [ ] From the readme_image .vtrn row self-review (2026-12-15): the size block's last
       row ("Headers and alignment") takes whatever the others leave, unchecked; bound it
       (a few KB) so a new linker section fails `measure --check` instead of hiding there,

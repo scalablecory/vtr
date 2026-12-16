@@ -328,5 +328,6 @@ elseif(NOT VTR_FREESTANDING)
   if(VTR_BUILD_TESTS)
     add_test(NAME dts2dtb_test COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/image-builder/dts2dtb_test.py)
+    set_tests_properties(dts2dtb_test PROPERTIES LABELS build-nothing)
   endif()
 endif()
