@@ -287,5 +287,87 @@
   "test": "allocators_test",
   "filter": "region provider gives its regions its chunk size",
   "why": "a region provider's regions ignore its chunk size"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
+  "from": "if (spare_ != chunk && spare_found == data_pages)",
+  "to": "if (spare_ != chunk)",
+  "test": "allocators_chunk_heap_test",
+  "filter": "a wholly free chunk goes back only when another is held free",
+  "why": "a wholly free chunk goes back with no spare held"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
+  "from": "      spare_ = chunk;",
+  "to": "      (void)0;",
+  "test": "allocators_chunk_heap_test",
+  "filter": "a wholly free chunk goes back only when another is held free",
+  "why": "no chunk becomes the spare: nothing ever goes back"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
+  "from": "if (found == data_pages && chunk != current) {",
+  "to": "if (found == data_pages && (chunk != current || true)) {",
+  "test": "allocators_chunk_heap_test",
+  "filter": "four threads racing pops and give-backs hand out no page twice",
+  "expect": "survives",
+  "why": "defensive: the current chunk's tail is on no stack until it retires, so it is found wholly free only when the bump has reached its end, and then giving it back is safe (grow's retire reads its header, which the source keeps readable)"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
+  "from": "(h & ~index_mask) + tag_one, std::memory_order_acquire",
+  "to": "(h & ~index_mask), std::memory_order_acquire",
+  "test": "allocators_chunk_heap_test",
+  "filter": "a pop racing a give-back never hands out the given chunk",
+  "expect": "survives",
+  "why": "equivalent: take-all leaves the stack empty, which a stale head (non-empty) never equals, and every push after it moves the tag; the bump is kept so a head's tag moves on every change"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
+  "from": "if (before == run) {",
+  "to": "if (false && before == run) {",
+  "test": "allocators_chunk_heap_test",
+  "filter": "a wholly free chunk goes back only when another is held free",
+  "why": "freeing a chunk's last page never tries the give-back"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
+  "from": "if (give && chunk_of(i) == chunk)",
+  "to": "if (false && give && chunk_of(i) == chunk)",
+  "test": "allocators_chunk_heap_test",
+  "filter": "a chunk given back is taken again and serves every page once",
+  "why": "the given chunk's runs stay on the stacks: its pages are handed out twice once it is taken again"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
+  "from": "base_ = addr > window_below ? addr - window_below : 0;",
+  "to": "base_ = addr > window_below ? addr - ChunkBytes : 0;",
+  "test": "allocators_chunk_heap_test",
+  "filter": "pages are indexed from a base below the first chunk",
+  "why": "the base is one chunk below the first: a chunk the provider gives below that is refused"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
+  "from": "if (addr <= base_ || (addr - base_) / page_bytes > index_mask - 1 - chunk_pages) {",
+  "to": "if (addr <= base_) {",
+  "test": "allocators_chunk_heap_test",
+  "filter": "a chunk outside the index window goes back unread, as a refusal",
+  "why": "a chunk past the 32-bit index is installed: its header is written in unmapped memory"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
+  "from": "if (header_of(retired).held.load(std::memory_order_acquire) == 0)",
+  "to": "if (false)",
+  "test": "allocators_chunk_heap_test",
+  "filter": "a current chunk wholly free when it retires goes back",
+  "why": "a chunk that retires wholly free is never given back"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/chunk_heap.hpp",
+  "from": "if (order >= chunk_orders)",
+  "to": "if (order > chunk_orders)",
+  "test": "allocators_chunk_heap_test",
+  "filter": "runs above half a chunk come from the source and go back to it",
+  "why": "a run of half a chunk is carved from a chunk instead of the source"
  }
 ]

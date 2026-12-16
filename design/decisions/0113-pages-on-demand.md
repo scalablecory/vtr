@@ -5,7 +5,7 @@
 - Phase: 12g ("Pools draw pages on demand"); extends 0014 and 0040
 - Governs: `libraries/core/allocators/`, `libraries/core/pools/`, `libraries/core/coro/`,
   `libraries/net/netstack/`, `libraries/io/simulation/`, `hal/linux/allocators-hosted/`,
-  `platforms/`, `examples/web-app/`
+  `platforms/`, `examples/`, `cmake/`
 
 ## Context
 
@@ -180,6 +180,18 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   the provider directly and back to it on free. Page indexes are relative to the lowest
   address the provider can give (fixed at install), so a link or a head still packs an
   index with a version tag; a run's chunk is its address masked to the chunk size.
+  Built (step (b)): `chunk_page_heap<Sync, Source, ChunkBytes>` in `chunk_heap.hpp`, a
+  type beside `page_heap` (which the no-MMU builds keep, item 6) rather than a mode of
+  it, so a build with `VTR_ALLOC_PAGE_CHUNK_BYTES` 0 instantiates none of it. The source
+  hooks name no lowest address, so the base is fixed at the first install as the lowest
+  the 32-bit index can reach from it: half the index range (8 TiB) below the first chunk,
+  or 0; a chunk outside the window is given back at once and counted as a refusal (a
+  hosted mmap may land anywhere in 128 TiB; a no-OS RAM map is far smaller). The header
+  counts the pages callers hold (the free count's complement). The bump is one word, the
+  current chunk's next fresh page, so carving stays one compare-and-swap; only the
+  lock's holder installs, so the install is an exchange of that word, which a racing
+  bump's compare-and-swap then fails. The links are plain words read and written
+  through `atomic_ref`, so installing a chunk writes none of them. Pointers are 64 bits.
 - **4. Wholly free chunks go back**: a chunk whose free-page count reaches its total is
   given back to the provider when the heap already holds another wholly free chunk
   (C3). Giving it back takes every order's stack with one exchange (0040 item 5's
@@ -188,12 +200,37 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   corruption). Provider calls (take and give back) are serialized by a spin lock held
   only for the call, never in an interrupt handler or across a `co_await`; with
   `VTR_ALLOC_MAX_CPUS` 1 it is `local` and compiles to nothing.
+  Built (step (b)): deallocate lowers the chunk's count before it pushes the run, and the
+  free that brings it to zero tries the give-back. The give-back holds the lock for its
+  take-all and walk as well as the call (two give-backs at once would each find part of
+  a chunk and miss it); pops and pushes stay lock-free beside it. It counts the chunk's
+  pages in the stacks it took: all of them there means no caller holds one and no pop
+  is about to (a pop that won its compare-and-swap holds its run; one that lost reads
+  only a link). The spare is checked the same way at each give-back, and replaced when
+  it is in use again. The current chunk is never given back nor made the spare; when it
+  retires (its tail recycled) it is tried. A pop that read a head before the take may
+  read a link in a chunk given back, then fails on the tag: the source must leave such a
+  chunk readable, which the identity-mapped platforms do, and the hosted source does by
+  releasing a chunk's pages (`MADV_DONTNEED`) and keeping it mapped for reuse.
 - **5. The page source is a link-time hook**: `pages.hpp` declares the two functions the
   system page heap takes chunks from and gives them back to; the platform defines them
   over its provider (as it defines `vtr_cpu_index()`), `allocators-hosted` defines them
   over `mmap` (2 MiB-aligned by over-mapping and trimming), and `cmake/` links
   `allocators-hosted` into every hosted executable. `install_system_pages(region)` and
   `heap_bytes` are removed.
+  Built (step (b)): `take_system_chunks(bytes, align)` and `give_system_chunks(p, bytes)`;
+  `platforms/uefi-common/src/runtime.cpp` defines them over `platform::memory()` for
+  the three UEFI and kernel platforms, whose provider's chunk is now
+  `VTR_ALLOC_PAGE_CHUNK_BYTES`; `cmake/vtr.cmake` links `allocators-hosted`'s object
+  library `vtr_allocators_hosted_pages` into every hosted executable
+  (`_vtr_link_common`). `install_system_pages` stays only where the chunk is 0, for step
+  (c). The small allocations item 2 named (the NICs' DMA rings, the display's cells, the
+  storage demo's rings and buffers) take `alloc::pages_provider` (the tracked pages as a
+  memory provider) instead of a whole chunk of `platform::memory()`; the cores' stacks
+  (one allocation under a chunk) stay on `platform::memory()`.
+  `platforms/uefi-common/demo/memory_demo.cpp` (moved from x86_64-uefi, now built on
+  both UEFI platforms) checks growth and give-back, and the SMP demo's short-of-memory
+  case takes every chunk itself instead of a small `heap_bytes`.
 - **6. Hosts without an MMU keep one region, which is all free RAM**: Cortex-M and RV32
   builds set `VTR_ALLOC_PAGE_CHUNK_BYTES` to 0, which selects today's single-region
   layout and none of items 3 and 4's code. The region is every byte from the end of
@@ -278,8 +315,8 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   - `platforms/mps2-an505/src/runtime.cpp`, `platforms/riscv32-virt/src/runtime.cpp`:
     `page_region`; the platforms' and demos' `heap_bytes` definitions
     (`platforms/uefi-common/demo/smp_demo.cpp`,
-    `platforms/x86_64-uefi/demo/memory_demo.cpp`, whose check of `heap_bytes` becomes a
-    check of growth).
+    `platforms/uefi-common/demo/memory_demo.cpp`, moved there at step (b), whose check of
+    `heap_bytes` becomes a check of growth).
   Simulations and tests (`examples/*/sim*.cpp`, `tests/`) may keep span-backed pools.
 - **14. Pay-for-use**: a program that names no `paged_buffer_pool` or growing object
   pool links none of item 7's or 9's code (templates, instantiated on use). A no-MMU
@@ -299,6 +336,15 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   the chunks its frames and arenas have touched, and the stack's tables (item 15). The
   estimate is checked with `footprint.py diff --symbols` at step (b) and step (e), on
   kvm-x86_64 and qemu-aarch64, and the README's .bss line is remeasured.
+  Measured at step (b) (items 3 to 5 alone), symbols against the merge base: hello_web
+  +2,120 bytes on kvm-x86_64 and +2,492 on qemu-aarch64, hello_minimal +2,302 and +2,652
+  (.text sections +2,304, +2,048, +2,496 and +4,096, the last rounded to a page). The
+  chunk heap's members total 3,586 bytes on x86-64 (`grow` 1,258, `allocate_order` 652,
+  `allocate_untracked` 642, `give_back` 623, `deallocate_order` 411), against `page_heap`'s
+  928 they replace, plus the two source functions (367) and `span_provider::deallocate`
+  (333), less 567 of boot code and `region_provider::allocate` (134). .bss is unchanged:
+  the boot carve came from `memory()`, not .bss, and the system heap object shrinks from
+  288 to 136 bytes; the .bss drops are items 7 and 8's.
 - **15. The stack's tables are sized at run time** (the owner, 2026-12-16, answering the
   second open question; it replaces this record's first answer, which kept them static
   as `sized_stack<Limits>`): the TCP connection table and the stack's other per-entry
@@ -484,7 +530,11 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
 
 - F3: the sanitizer presets keep `::operator new` per run (ASan and LSan see each run)
   while the other Linux presets use the chunked heap over `mmap`; or one source
-  everywhere.
+  everywhere. Built (step (b)) as the lead recommended, pending the owner: one switch,
+  `VTR_ALLOC_SANITIZERS_TAKE_NEW` in `libraries/core/allocators/include/vtr/allocators/
+  pages.hpp`, 1 today: a hosted build under AddressSanitizer (linux-asan, linux-fuzz) or
+  ThreadSanitizer (linux-tsan) takes `::operator new`; 0 would give them the chunked
+  heap too. The answer is that one line.
 - `default_pool` (item 10) keeping its per-CPU chunks: accepted as the one exception,
   or a per-chunk count added in this item.
 - Item 15's connection chunks given back with one spare (recommended: a burst's slots

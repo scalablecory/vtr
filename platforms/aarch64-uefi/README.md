@@ -18,7 +18,7 @@ up the CPU, switches to its own stack and calls `vtr::platform::app_main()`.
 - `src/entry.cpp`: `efi_main`; `describe()`, which takes the UART (`stdout-path`, else the
   first PL011), the GIC and its v2m frame, the timer interrupt, PSCI's conduit, the ECAM
   window and the CPU count from the tree and refuses a tree without a GICv2; the memory
-  provider and heap; `finish()`; `rtc_seconds()`, the device tree's PL031 (AAVMF's RTC)
+  provider; `finish()`; `rtc_seconds()`, the device tree's PL031 (AAVMF's RTC)
   mapped on first use, linked only into an image that calls it.
 - `../uefi-common/src/runtime.cpp` (shared with `x86_64-uefi`): the C functions, frame
   pools, the panic handler.
@@ -47,10 +47,11 @@ Footprint gate: `a64_footprint`
 The platform owns the machine after `ExitBootServices` through `hal/aarch64`. The device
 tree is parsed before ExitBootServices with the size its header gives (16 MiB at most;
 AAVMF grows QEMU's tree), and stays in boot-services memory the platform keeps out of the
-memory provider. The memory provider and heap are as on x86-64: a 16 MiB frame heap
-from the largest conventional region, the rest through `memory()`. Exit status reaches
-the host through semihosting (33 success, 35 failure, as the x86 isa-debug-exit
-statuses); without semihosting the trap is skipped and PSCI SYSTEM_OFF ends the run.
+memory provider. The memory provider and the system pages are as on x86-64: `memory()`
+hands out 2 MiB chunks, which the system page heap takes as it grows and gives back. Exit
+status reaches the host through semihosting (33 success, 35 failure, as the x86
+isa-debug-exit statuses); without semihosting the trap is skipped and PSCI SYSTEM_OFF ends
+the run.
 
 ## Known hazards
 
@@ -90,14 +91,13 @@ compare the two loops, not an Arm core's speed. ns per call:
 
 `a64_boot_smoke_qemu`, `a64_tick_demo_qemu`, `a64_null_deref_qemu`, `a64_write_text_qemu`,
 `a64_exec_data_qemu`, `a64_stack_overflow_qemu`, `a64_undefined_qemu` (each fault
-diagnosed and the run failed with status 35), `freestanding_link_probe_qemu`,
-`a64_footprint` (no x86 or ACPI code in an AArch64 image), `a64_display_ramfb_qemu` (the
-screendump equals `tools/test-runner/screen_text.py`'s rendering pixel for pixel),
-`a64_display_none_qemu` and `a64_display_bltonly_qemu` (no display, no error),
-`a64_display_footprint_absent` (an image without the opt-in links none of the display),
-`a64_rtc_footprint_absent` (nor, without a call, the RTC's reading; `hello_web_qemu` reads
-it),
-`a64_runtime_bench_qemu` (the
-runtime's word loops against bytewise references), and the M1 tests `m1_uefi`,
-`m1_uefi_shipped`, `m1_uefi_idle`, `interop_uefi` (DHCP from dnsmasq and udhcpd, mDNS
-with Avahi, HTTP with wrk, netem impairment), all in the `qemu-aarch64` preset.
+diagnosed and the run failed with status 35), `a64_memory_qemu` (as `memory_qemu`, from
+`../uefi-common/demo/memory_demo.cpp`), `freestanding_link_probe_qemu`, `a64_footprint`
+(no x86 or ACPI code in an AArch64 image), `a64_display_ramfb_qemu` (the screendump equals
+`tools/test-runner/screen_text.py`'s rendering pixel for pixel), `a64_display_none_qemu`
+and `a64_display_bltonly_qemu` (no display, no error), `a64_display_footprint_absent` (an
+image without the opt-in links none of the display), `a64_rtc_footprint_absent` (nor,
+without a call, the RTC's reading; `hello_web_qemu` reads it), `a64_runtime_bench_qemu`
+(the runtime's word loops against bytewise references), and the M1 tests `m1_uefi`,
+`m1_uefi_shipped`, `m1_uefi_idle`, `interop_uefi` (DHCP from dnsmasq and udhcpd, mDNS with
+Avahi, HTTP with wrk, netem impairment), all in the `qemu-aarch64` preset.

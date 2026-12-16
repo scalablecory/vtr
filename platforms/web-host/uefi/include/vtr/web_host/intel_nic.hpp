@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/e1000/e1000e.hpp>
 #include <vtr/e1000/igb.hpp>
 #include <vtr/e1000/pci.hpp>
@@ -47,8 +48,9 @@ started_nic<typename Nic::device> start_intel(const nic_wiring& wiring) noexcept
     return {};
   }
   constexpr std::uint16_t ring = 256;
-  // The device keeps its memory and DMA mapper: they live as the image.
-  static auto dma_mem = platform::memory().allocate(device::memory_needed(ring, ring), 4096);
+  // The device keeps its memory and DMA mapper: they live as the image. Pages, not a whole
+  // chunk of platform::memory() (decision 0113).
+  static auto dma_mem = alloc::pages_provider::allocate(device::memory_needed(ring, ring), 4096);
   if (!dma_mem)
     return {};
   static platform::identity_dma dma;

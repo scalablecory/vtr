@@ -74,17 +74,17 @@ inline const pci::host_bridge& pci_bridge() noexcept {
 inline void disable_interrupts() noexcept { cpu::cli(); }
 
 // --- memory --------------------------------------------------------------------------------
-// Physical memory left after the platform heap: for buffer pools and DMA rings. Every
-// conventional region above 1 MiB, the largest memory_regions_max of them, largest first;
-// an allocation comes from one region (nothing spans two).
+// Physical memory, identity mapped: every conventional region above 1 MiB, the largest
+// memory_regions_max of them, largest first; an allocation comes from one region
+// (nothing spans two) and occupies whole chunks of VTR_ALLOC_PAGE_CHUNK_BYTES, aligned to
+// it. The system pages (decision 0113: the page heap behind the default coroutine frame
+// allocator and every allocator of the family) take their chunks from it as they grow and
+// give wholly free ones back; anything smaller than a chunk (a DMA ring, a buffer) comes
+// from alloc::pages instead. Not synchronized: once other cores run, only the system page
+// heap (under its lock) calls it.
 inline constexpr std::size_t memory_regions_max = 32;
 using memory_provider = alloc::region_provider<memory_regions_max>;
 memory_provider& memory() noexcept;
-// Bytes of the system pages (decision 0040: the page heap behind the default coroutine
-// frame allocator and every allocator of the family), taken from memory() at boot. The
-// platform's default is 16 MiB; a composition sets its own by defining
-// `const std::size_t vtr::platform::heap_bytes = ...;`.
-extern const std::size_t heap_bytes;
 // The running core's default-pool counters (alloc::default_pool::stats()): frames and
 // other blocks allocated, those too large for a bucket (sent to pages: "fallbacks"), in
 // use (allocated less freed on this core: a block freed on another core counts as freed

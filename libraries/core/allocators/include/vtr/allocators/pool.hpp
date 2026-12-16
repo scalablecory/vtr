@@ -50,20 +50,23 @@
 #define VTR_ALLOC_CPU_CHUNK_BYTES 262144
 #endif
 
-// VTR_ALLOC_MAX_CPUS and VTR_ALLOC_CPU_CHUNK_BYTES must be the same in every translation
-// unit of a program (review CA-3), and are integer literals: they name the configuration.
-// The per-CPU state lives in an inline namespace named after both, so two configurations
-// never share (and silently replace) each other's definitions, and a type of one passed
-// to code of the other is a link error. Freestanding, the pool also refers to a symbol
-// named after them that only the platform runtime defines (VTR_ALLOC_DEFINE_CONFIG), so a
-// translation unit built with other values fails to link, naming the symbol it lacks.
-#define VTR_ALLOC_CONFIG_NAME_(m, c) config_cpus##m##_chunk##c
-#define VTR_ALLOC_CONFIG_NAME(m, c) VTR_ALLOC_CONFIG_NAME_(m, c)
-#define VTR_ALLOC_CONFIG VTR_ALLOC_CONFIG_NAME(VTR_ALLOC_MAX_CPUS, VTR_ALLOC_CPU_CHUNK_BYTES)
-#define VTR_ALLOC_CONFIG_SYMBOL_(m, c) vtr_alloc_config_cpus##m##_chunk##c
-#define VTR_ALLOC_CONFIG_SYMBOL_X(m, c) VTR_ALLOC_CONFIG_SYMBOL_(m, c)
+// VTR_ALLOC_MAX_CPUS, VTR_ALLOC_CPU_CHUNK_BYTES and VTR_ALLOC_PAGE_CHUNK_BYTES
+// (allocator.hpp) must be the same in every translation unit of a program (review CA-3),
+// and are integer literals: they name the configuration. The per-CPU state lives in an
+// inline namespace named after them, so two configurations never share (and silently
+// replace) each other's definitions, and a type of one passed to code of the other is a
+// link error. Freestanding, the pool also refers to a symbol named after them that only
+// the platform runtime defines (VTR_ALLOC_DEFINE_CONFIG), so a translation unit built with
+// other values fails to link, naming the symbol it lacks.
+#define VTR_ALLOC_CONFIG_NAME_(m, c, p) config_cpus##m##_chunk##c##_pages##p
+#define VTR_ALLOC_CONFIG_NAME(m, c, p) VTR_ALLOC_CONFIG_NAME_(m, c, p)
+#define VTR_ALLOC_CONFIG                                                                           \
+  VTR_ALLOC_CONFIG_NAME(VTR_ALLOC_MAX_CPUS, VTR_ALLOC_CPU_CHUNK_BYTES, VTR_ALLOC_PAGE_CHUNK_BYTES)
+#define VTR_ALLOC_CONFIG_SYMBOL_(m, c, p) vtr_alloc_config_cpus##m##_chunk##c##_pages##p
+#define VTR_ALLOC_CONFIG_SYMBOL_X(m, c, p) VTR_ALLOC_CONFIG_SYMBOL_(m, c, p)
 #define VTR_ALLOC_CONFIG_SYMBOL                                                                    \
-  VTR_ALLOC_CONFIG_SYMBOL_X(VTR_ALLOC_MAX_CPUS, VTR_ALLOC_CPU_CHUNK_BYTES)
+  VTR_ALLOC_CONFIG_SYMBOL_X(VTR_ALLOC_MAX_CPUS, VTR_ALLOC_CPU_CHUNK_BYTES,                         \
+                            VTR_ALLOC_PAGE_CHUNK_BYTES)
 // In the platform runtime, once: defines the configuration symbol.
 #define VTR_ALLOC_DEFINE_CONFIG extern "C" const char VTR_ALLOC_CONFIG_SYMBOL = 0
 

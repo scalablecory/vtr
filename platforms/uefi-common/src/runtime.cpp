@@ -11,7 +11,7 @@
 #include <vtr/platform/platform.hpp>
 
 // Coroutine frames come from the default pool (decision 0040): a state per core, over the
-// system pages entry.cpp installs from memory() at boot.
+// system pages, which take chunks from memory() as they grow (decision 0113).
 static_assert(vtr::platform::max_cores <= VTR_ALLOC_MAX_CPUS,
               "the toolchain's VTR_ALLOC_MAX_CPUS must cover every core the platform starts");
 
@@ -28,6 +28,18 @@ static_assert(
 // The allocators' configuration (review CA-3): a translation unit built with other values
 // refers to a symbol nothing defines, and the image does not link.
 VTR_ALLOC_DEFINE_CONFIG;
+
+// The system page source (decision 0113 item 5, declared in <vtr/allocators/pages.hpp>):
+// chunks of platform::memory(), whose chunk is VTR_ALLOC_PAGE_CHUNK_BYTES. A chunk given
+// back stays mapped (identity), as the heap needs.
+static_assert(VTR_ALLOC_PAGE_CHUNK_BYTES > 0, "the UEFI and kernel platforms' pages grow");
+void* vtr::alloc::take_system_chunks(std::size_t bytes, std::size_t align) noexcept {
+  auto got = vtr::platform::memory().allocate(bytes, align);
+  return got ? got->data() : nullptr;
+}
+void vtr::alloc::give_system_chunks(void* p, std::size_t bytes) noexcept {
+  vtr::platform::memory().deallocate({static_cast<std::byte*>(p), bytes}, page_bytes);
+}
 
 namespace vtr::platform {
 frame_counters default_frames() noexcept {

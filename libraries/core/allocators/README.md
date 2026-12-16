@@ -11,7 +11,8 @@ the allocator it picks.
 
 - backing-memory providers over caller-given spans, with a shared contract suite;
 - independent heaps (a first-fit free list);
-- lock-free page runs, the first level of the family;
+- lock-free page runs, the first level of the family, over chunks taken from the system
+  as they are needed and given back when wholly free (decision 0113);
 - arenas: bump allocation, freed wholesale; arena sources that lend one per request;
 - bucketed pools with per-CPU state, the default for coroutine frames;
 - a single-instance pool for a coroutine called in a loop;
@@ -54,8 +55,13 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/allocator.hpp`: the family's concept (decision 0040),
   `allocator` and `allocation_source`, natural alignment, `create`/`destroy`,
   `allocator_ref`, the `concurrent` and `local` sync policies.
-- `include/vtr/allocators/pages.hpp`: `page_heap<Sync>` and the `pages` and
-  `untracked_pages` singletons.
+- `include/vtr/allocators/pages.hpp`: `page_heap<Sync>` (one region), the system page
+  source's two functions (`take_system_chunks`, `give_system_chunks`), `system_chunks`,
+  `system_page_heap()`, the `pages` and `untracked_pages` singletons, `pages_provider`,
+  and the sanitizer switch (`VTR_ALLOC_SANITIZERS_TAKE_NEW`).
+- `include/vtr/allocators/chunk_heap.hpp`: `chunk_page_heap<Sync, Source, ChunkBytes>`
+  (decision 0113 items 3 and 4), `chunk_source`, `provider_chunks<P>`,
+  `chunk_heap_stats`; its members' bodies in `detail/chunk_heap_impl.hpp`.
 - `include/vtr/allocators/arena.hpp`: `arena_operations` (typed allocation),
   `span_arena` (one span, mark and rewind) and `arena<Source, Sync>` (chunks from a
   source).
@@ -85,7 +91,14 @@ undefined (the page heap asserts its range).
   `default_pool` are thread-safe and lock-free. The memory orderings are stated in each
   header (release on every publication, acquire before every read of what was
   published); the stacks are push by compare-and-swap with take-all by exchange (no
-  ABA), or tagged heads (the page heap).
+  ABA), or tagged heads (the page heaps). `chunk_page_heap<concurrent, ...>` is
+  lock-free on its runs, its stacks and its current chunk's bump; a spin lock serializes
+  only its source's calls (a chunk taken or given back, a run above half a chunk) and a
+  give-back's walk of the stacks. With `local` the lock is nothing.
+- The system page heap is synchronized when hosted or `VTR_ALLOC_MAX_CPUS` is above 1.
+  Its chunk, `VTR_ALLOC_PAGE_CHUNK_BYTES` (2 MiB by default, 0 on Cortex-M and RV32: one
+  region the platform installs, which never grows), is a third configuration value like
+  the two below.
 - `default_pool`: each CPU's state is touched only by that CPU except its inbox. A
   freestanding image builds with `VTR_ALLOC_MAX_CPUS` (the toolchain sets it; with 1, the
   default, the pool's states have no inbox and the system page heap is unsynchronized:
@@ -112,6 +125,11 @@ undefined (the page heap asserts its range).
 - The page heap tracks runs of up to 2^31 pages (2^19 on 32-bit targets) in a side
   table of 4 bytes a page at the start of its region; a run freed at one order serves
   only that order.
+- The chunk page heap: each chunk's first page is its header (a held-page count and the
+  side table, 4 bytes a page), 1/512 of a 2 MiB chunk; runs of up to half a chunk come
+  from chunks, larger ones from the source for themselves. Pages are indexed from a base
+  fixed at the first chunk: chunks within 8 TiB of the first are served, others refused.
+  It holds its current chunk and at most one wholly free spare; 64-bit targets only.
 - The default pool's buckets end at 32 KiB, or below half the per-CPU chunk
   (`VTR_ALLOC_CPU_CHUNK_BYTES`, 256 KiB by default, 16 KiB on Cortex-M); larger requests
   go to tracked pages. A CPU's state takes one page and its arena chunks.
@@ -140,7 +158,16 @@ undefined (the page heap asserts its range).
   chunks are scattered. Freeing at the bump lowers it over the chunks just below, which
   frees in order of address give back whole. A double free is not detected.
 - **Page runs are never split or merged**, and untracked pages are never freed: a
-  workload that frees many runs of one size and then asks for another grows the heap.
+  workload that frees many runs of one size and then asks for another grows the heap. In
+  the chunk page heap a chunk whose runs all come back goes back whole, so that growth
+  is given back; a chunk holding untracked pages never goes back.
+- **A pop racing a give-back** finds the stacks empty while the give-back holds them and
+  takes fresh pages or a chunk (a transient overdraw), and may read a link in a chunk
+  already given back before its compare-and-swap fails: the source must leave a chunk it
+  took back readable (the hosted source releases its pages but keeps it mapped; a no-OS
+  platform's memory is always mapped).
+- **`platform::memory()` and the system page heap share the platform's provider**, which
+  is not synchronized: once other cores run, only the heap (under its lock) may call it.
 - **A concurrent arena's install race can retire a chunk** with its tail unused
   (counted in `retired()`).
 - **A single-instance pool held while its block is live** hands the same block out
@@ -154,7 +181,9 @@ undefined (the page heap asserts its range).
   where the type is known.
 
 ## Not supported
-- Returning pool memory to pages, coalescing page runs.
+- Returning pool memory to pages, coalescing page runs within a chunk.
+- A system page heap that grows on a build with no MMU (decision 0113 item 6): there it is
+  one region.
 - Growth of a `span_arena` or a heap beyond its region.
 
 ## Verification
@@ -173,6 +202,11 @@ undefined (the page heap asserts its range).
   family, its buckets, exhaustion and failure, four-thread runs (no block handed out
   twice), cross-thread frees and thread exit, the adapters, and every allocator against
   sizes 1 to 40000 at every alignment up to 64 KiB.
+- `allocators_chunk_heap_test` (11 cases; also under linux-tsan): the chunk page heap's
+  growth, give-back with one spare (a spare used again is replaced, a current chunk wholly
+  free when it retires goes back), a chunk given back and taken again, runs above half a
+  chunk from the source, a refusing source, chunks below the first and outside the index
+  window, and a pop racing a give-back (deterministic, and under four threads).
 
 Per-test evidence is in `tests/README.md`.
 

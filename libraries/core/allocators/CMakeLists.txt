@@ -6,6 +6,7 @@ vtr_library(NAME allocators KIND portable HEADER_ONLY DEPS core)
 vtr_test(NAME allocators_test SOURCES tests/allocators_test.cpp DEPS allocators)
 vtr_test(NAME allocator_family_test SOURCES tests/family_test.cpp DEPS allocators TIMEOUT 300)
 vtr_test(NAME allocators_arena_test SOURCES tests/allocators_arena_test.cpp DEPS allocators)
+vtr_test(NAME allocators_chunk_heap_test SOURCES tests/allocators_chunk_heap_test.cpp DEPS allocators)
 # make<T> of a type with a destructor must not compile, failing with make's own diagnostic
 # (case 0, a trivially destructible type, must compile).
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)

@@ -1,6 +1,8 @@
 // The UEFI web host's virtio-net bring-up (include/vtr/web_host/virtio_nic.hpp).
 #include <vtr/web_host/virtio_nic.hpp>
 
+#include <vtr/allocators/pages.hpp>
+
 namespace vtr::web::uefi_host {
 namespace {
 
@@ -38,8 +40,9 @@ started_nic<virtio_nic::device> virtio_nic::start(const nic_wiring& wiring) noex
     platform::print("virtio-net: no MSI-X\n");
     return {};
   }
-  // The device keeps its memory and DMA mapper: they live as the image.
-  static auto dma_mem = platform::memory().allocate(device::memory_needed(256), 4096);
+  // The device keeps its memory and DMA mapper: they live as the image. Pages, not a whole
+  // chunk of platform::memory() (decision 0113).
+  static auto dma_mem = alloc::pages_provider::allocate(device::memory_needed(256), 4096);
   if (!dma_mem)
     return {};
   static platform::identity_dma dma;

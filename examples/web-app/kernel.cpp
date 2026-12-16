@@ -25,6 +25,7 @@
 #include "report_net.hpp"
 
 #include <string_view>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/cadence/gem.hpp>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -38,9 +39,6 @@
 #include <vtr/telemetry/counters.hpp>
 
 using namespace vtr;
-
-// Frames all fit the fixed blocks (as in uefi.cpp): the heap is margin.
-const std::size_t vtr::platform::heap_bytes = 2u << 20;
 
 namespace {
 using bus = regs::mmio_bus<>;
@@ -211,7 +209,7 @@ int vtr::platform::app_main() noexcept {
     platform::print("gem: interrupt <%u %u> cannot be bound\n", g.irq->cells[0], g.irq->cells[1]);
     return 1;
   }
-  auto dma_mem = platform::memory().allocate(nic_type::memory_needed(ring, ring), 4096);
+  auto dma_mem = alloc::pages_provider::allocate(nic_type::memory_needed(ring, ring), 4096);
   if (!dma_mem)
     return 1;
   platform::identity_dma dma;

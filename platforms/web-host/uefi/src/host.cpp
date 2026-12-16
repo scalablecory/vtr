@@ -11,10 +11,6 @@
 
 using namespace vtr;
 
-// The platform heap backs coroutine frames that fit no fixed block and the requests'
-// arenas (http::default_arenas, about 33 KB each with web_host::handler_room).
-const std::size_t vtr::platform::heap_bytes = 4u << 20;
-
 namespace vtr::web::uefi_host {
 namespace {
 

@@ -37,6 +37,10 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   vtr_qemu_test(NAME a64_tick_demo_qemu IMAGE a64_tick_demo TIMEOUT 60
     EXPECT "tick fast 5 at" "tick slow 2 at" "ticks done in" "boot: firmware"
            "interrupt handoff: 10 of 10 delivered" "entropy ok")
+  # The memory map's regions, and the system pages growing by chunks and giving them back.
+  vtr_uefi_image(NAME a64_memory_demo
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/memory_demo.cpp DEPS aarch64-uefi)
+  vtr_qemu_test(NAME a64_memory_qemu IMAGE a64_memory_demo TIMEOUT 60 EXPECT "memory demo ok")
   # Several cores (decision 0037), the same demo as x86_64-uefi's: TCG runs one thread per
   # vCPU (qemu_run.py), so the cores race for real.
   set(smp_demo ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/smp_demo.cpp)

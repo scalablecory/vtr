@@ -26,8 +26,9 @@ set(VTR_FREESTANDING ON CACHE BOOL "" FORCE)
 # unwinder reads (decision 0096 items 1 and 2).
 set(_f "-mcpu=cortex-m33 -mthumb -mfloat-abi=soft -ffreestanding -fno-stack-protector -fno-threadsafe-statics -funwind-tables")
 # The constrained profile (decision 0040): one CPU (the default), and 16 KiB per-CPU arena
-# chunks, so the default pool's buckets end at 7 KiB and larger frames take pages.
-string(APPEND _f " -DVTR_ALLOC_CPU_CHUNK_BYTES=16384")
+# chunks, so the default pool's buckets end at 7 KiB and larger frames take pages. No MMU:
+# the system pages are one region that does not grow (decision 0113 item 6).
+string(APPEND _f " -DVTR_ALLOC_CPU_CHUNK_BYTES=16384 -DVTR_ALLOC_PAGE_CHUNK_BYTES=0")
 set(CMAKE_CXX_FLAGS_INIT "${_f}")
 set(CMAKE_C_FLAGS_INIT "${_f}")
 execute_process(

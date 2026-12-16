@@ -2,6 +2,15 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- The hosted system page source (decision 0113 item 5): `take_system_chunks` and
+  `give_system_chunks` over mmap (`src/system_chunks.cpp`, the object library
+  `vtr_allocators_hosted_pages`, which `cmake/vtr.cmake` links into every hosted
+  executable). A chunk given back is released (`MADV_DONTNEED`) but stays mapped, for
+  reuse; larger runs are unmapped. `allocators_hosted_pages_test`.
+- Known hazards (README): the system page source keeps the address space of its peak.
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds. Moved to `hal/linux/` (decision 0025).

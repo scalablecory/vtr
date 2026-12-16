@@ -139,9 +139,20 @@ void doorbell_work(unsigned core) noexcept {
 // Too few system pages for every core's frames (CA-5): start_cores starts the cores it
 // could prepare and reports the first it could not, instead of a core panicking at its
 // first frame. Each started core takes and frees a frame-sized block.
-} // namespace
-const std::size_t vtr::platform::heap_bytes = 1024 * 1024;
-namespace {
+// The system pages grow from memory() (decision 0113), so the demo leaves them none:
+// it takes every chunk memory() has and fills the heap's current chunk, then gives back
+// the last chunk it took, which holds the cores' stacks (start_cores' one allocation from
+// memory(), under a chunk for up to six more cores) and nothing for their frames.
+void exhaust_memory() noexcept {
+  auto& m = platform::memory();
+  std::span<std::byte> last;
+  while (auto chunk = m.allocate(m.chunk_size(), m.chunk_size()))
+    last = *chunk;
+  while (alloc::untracked_pages::allocate(alloc::page_bytes)) {
+  }
+  if (!last.empty())
+    m.deallocate(last, m.chunk_size());
+}
 std::atomic<unsigned> short_done{0};
 void short_work(unsigned) noexcept {
   void* p = alloc::default_pool::allocate(200);
@@ -188,6 +199,7 @@ int vtr::platform::app_main() noexcept {
   const unsigned want = platform::cores();
 #ifdef VTR_SMP_SHORT
   short_work(0);
+  exhaust_memory();
   const unsigned started = platform::start_cores(want, &short_work);
   const auto until = platform::clock{}.now() + time::seconds(10);
   while (short_done.load(std::memory_order_acquire) < started && platform::clock{}.now() < until)
