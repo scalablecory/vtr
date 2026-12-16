@@ -114,6 +114,11 @@ line), each part's absence still proven by a footprint gate.
       wakeups before the first lease and starts the pool's upkeep within the lease's turn;
       the same on every host with a `host_ntp.hpp`, tested in the twin (no wakeups before
       the lease, the pool started after it, a lease given up and bound again).
+    - [ ] mDNS logs why it probes and announces again (the owner, 2026-12-15): on
+      `address_changed()` (and `ipv6_changed()`) the responder's event says the address
+      changed, naming the new address (or "address lost"), before its "probing" line, so the
+      event log shows the cause of a second announcement; in the twin's and
+      `hello_web_qemu`'s line checks, and in the retaken event-log GIF.
     - [ ] `/now`'s offset and time since the last sync: `/now` gives the time alone
       (text); the offset and the last update are on `/ntp`. With (a)'s JSON, `/now`
       returns an object with all three and `/ntp` returns `web::time_status` as JSON.
