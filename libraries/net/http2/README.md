@@ -260,7 +260,9 @@ Every limit is a template argument or a config value; the defaults:
   built with an invalid config. `http2_priority_test`,
   `http2_prepared_test` and the compile-fail `http2_prepared_refused_*`.
 - `http2_heads_test`: a listed `http::prepared_head` goes as its HPACK image, an unlisted
-  one field by field, and both decode to the fields the run-time head has, in order.
+  one field by field (an unlisted head beside a listed one keeps its own fields), and both
+  decode to the fields the run-time head has, in order; without an encoder table the image
+  is the run-time block byte for byte.
 - `http2_adapter_test` (the simulated twin): server and client over simulated streams,
   with chunked delivery, partial writes and three seeds; concurrent streams, bodies past the
   windows, 413, 431, 500, 503, refused streams retried, graceful stop, idle timeout, an

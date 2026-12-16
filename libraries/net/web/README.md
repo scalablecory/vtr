@@ -350,10 +350,12 @@ is no conversion boundary in this component.
   frames with a 4 KB and an empty handler on both compilers, a throw's 500, a server stop,
   a dropped or half-closed peer stopping its handler, a request pipelined behind one, an
   upstream fetch through the `http` client in the state; Date sent only over a wall
-  clock, a served `OPTIONS *` and 501 (10 cases).
+  clock, a served `OPTIONS *` and 501, a prepared head byte for byte the head written
+  without it (11 cases).
 - `web_h2_test`: one table served by `http2`'s server: plain and coroutine routes on one
   connection at once, a coroutine handler's throw a 500 with the connection kept, the
-  server's stop reaching an awaiting handler (3 cases).
+  server's stop reaching an awaiting handler, a prepared head decoding to the fields
+  written without it (4 cases).
 - `web_error_test`: error handlers through `http`'s boundary: the default page's kind,
   code, domain, escaped what() and named trace as HTML, plain text by Accept, a
   std::exception with the trace of its throw, one never thrown (no trace), a non-std

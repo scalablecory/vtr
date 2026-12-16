@@ -379,6 +379,9 @@ pooling or name resolution (the composition connects the stream).
   the connection buffer (length and chunked), a slow reader, an unread body drained and
   the next request served, 413 mid-body and before the call, the peer closing mid-body,
   408, and 100-continue sent only when the handler reads.
+- `tests/http_heads_test.cpp` (`http_heads_test`): a head type's image, and a head
+  prepared with its status line and Content-Type sent byte for byte as the head written
+  without it (with content and without).
 - `tests/http_always_fields_test.cpp` (`http_always_fields_test`): a handler's
   `always_fields` on its head, an error answer's and the parser's refusal's, and the sets
   a connection refuses.
