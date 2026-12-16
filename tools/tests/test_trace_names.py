@@ -219,6 +219,22 @@ class Clones(unittest.TestCase):
         self.assertEqual(trace_names.coroutine_base('_Z1fv.cold'), '_Z1fv.cold')
         self.assertEqual(trace_names.coroutine_base('memcpy'), 'memcpy')
 
+    def test_gccs_clone_names_its_coroutine_through_the_frame_type(self):
+        self.assertEqual(trace_names.coroutine_base(
+            '_Z4shipPZ4shipR5storeE20_Z4shipR5store.Frame.actor'), '_Z4shipR5store')
+        self.assertEqual(trace_names.coroutine_base(
+            '_Z4failPZ4failR5storeRN3vtr5alloc12arena_handleEE47_Z4failR5storeRN3vtr5alloc'
+            '12arena_handleE.Frame.destroy'), '_Z4failR5storeRN3vtr5alloc12arena_handleE')
+        # A length that does not reach the end is not the frame type's.
+        self.assertEqual(trace_names.coroutine_base('_Z1gE9_Z1fv.Frame.actor'),
+                         '_Z1gE9_Z1fv.Frame')
+
+    def test_a_gcc_coroutines_clones_are_classed_with_its_ramp(self):
+        functions = {0x10: (4, '_Z4shipPZ4shipR5storeE20_Z4shipR5store.Frame.actor'),
+                     0x20: (4, '_Z4shipPZ4shipR5storeE20_Z4shipR5store.Frame.destroy'),
+                     0x40: (4, '_Z4shipR5store'), 0x50: (4, '_Z4takeR5storej')}
+        self.assertEqual(trace_names.with_clones({0x40}, functions), {0x10, 0x20, 0x40})
+
 
 class Symbolizer(unittest.TestCase):
     """declaring_files on a symbolizer's output (a stand-in script prints it)."""
@@ -230,7 +246,13 @@ class Symbolizer(unittest.TestCase):
               '0x1060\ng()\n  Filename: /t/b.hpp\n  Function start filename: /t/b.hpp\n'
               '  Function start address: 0x0\n\n'
               # no debug information
-              '0x10a0\nh\n  Filename: ??\n  Function start address: 0x10a0\n\n')
+              '0x10a0\nh\n  Filename: ??\n  Function start address: 0x10a0\n\n'
+              # GCC's coroutine ramp: its declaring file shown as <invalid>
+              '0x10e0\nship(store&)\n  Filename: /t/b/../c.cpp\n'
+              '  Function start filename: <invalid>\n  Function start address: 0x10e0\n\n'
+              # the same, of a function the debug information starts elsewhere
+              '0x1120\nk()\n  Filename: /t/d.cpp\n'
+              '  Function start filename: <invalid>\n  Function start address: 0x1100\n\n')
 
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -249,7 +271,11 @@ class Symbolizer(unittest.TestCase):
 
     def test_only_a_function_starting_at_the_address_gets_its_file(self):
         self.assertEqual(trace_names.declaring_files('x.elf', [0x1000, 0x1060, 0x10a0]),
-                         {0x1000: '/t/a.cpp'})
+                         {0x1000: '/t/a.cpp', 0x10e0: '/t/c.cpp'})
+
+    def test_an_invalid_declaring_file_is_the_first_lines_file(self):
+        files = trace_names.declaring_files('x.elf', [0x10e0, 0x1120])
+        self.assertEqual((files.get(0x10e0), files.get(0x1120)), ('/t/c.cpp', None))
 
     def test_a_clone_without_its_own_file_is_classed_with_its_coroutine(self):
         functions = {0x1000: (4, '_Z1fv.resume'), 0x1060: (4, '_Z1fv.cleanup'),
@@ -358,6 +384,82 @@ class Classes(unittest.TestCase):
         self.assertEqual(len(application), 2)  # mine and _start
         with self.assertRaises(SystemExit):
             trace_names.main(['trace_names.py', self.link([]), out, '--app-sources', self.app])
+
+
+class Appended(unittest.TestCase):
+    """A hosted program's table, appended to its file (--append): a program linked here
+    with debug information, at the default address (not position-independent) and as a
+    PIE, its own source app.cpp."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.app = os.path.join(self.dir, 'app.cpp')
+        with open(self.app, 'w') as f:
+            f.write('__attribute__((noinline)) int mine(int x) { return x + 1; }\n'
+                    'extern "C" int _start() { return mine(1); }\n')
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def link(self, flags, name='x'):
+        out = os.path.join(self.dir, name)
+        # exceptions-off: a fixture program linked with no runtime, never run.
+        subprocess.run([GXX, '-O1', *flags, '-nostdlib', '-fno-exceptions', self.app, '-o', out,
+                        '-Wl,--unresolved-symbols=ignore-all'], check=True)
+        return out
+
+    def read(self, path):
+        with open(path, 'rb') as f:
+            return f.read()
+
+    def test_the_base_is_the_first_segments_address_less_its_offset(self):
+        fixed = self.read(self.link(['-g', '-static', '-no-pie'], 'fixed'))
+        self.assertEqual(trace_names.load_base(fixed), 0x400000)
+        pie = self.read(self.link(['-g', '-fPIE', '-pie'], 'pie'))
+        self.assertEqual(trace_names.load_base(pie), 0)
+        with self.assertRaises(trace_names.Unreadable):
+            trace_names.load_base(b'MZ' + bytes(100))
+
+    def test_the_table_follows_the_program_with_its_footer_and_offsets_from_the_base(self):
+        program = self.link(['-g', '-static', '-no-pie'])
+        before = self.read(program)
+        self.assertEqual(trace_names.main(['trace_names.py', '--append', program,
+                                           '--app-sources', self.app]), 0)
+        after = self.read(program)
+        self.assertTrue(after.startswith(before))
+        size, magic = struct.unpack_from('<I4s', after, len(after) - 8)
+        self.assertEqual((magic, len(before) + size + 8), (b'VTRN', len(after)))
+        application = []
+        funcs, _ = decode(after[len(before):len(before) + size], application)
+        functions, _, _, _ = trace_names.symbols(before)
+        address = next(a for a, (z, m) in functions.items() if m == '_Z4minei')
+        by_name = {n: s for s, _, n in funcs}
+        self.assertEqual(by_name[b'mine(...)'], address - 0x400000)
+        self.assertIn(address - 0x400000, application)
+        self.assertTrue(os.access(program, os.X_OK))
+
+    def test_a_rerun_replaces_the_table_it_appended(self):
+        program = self.link(['-g', '-fPIE', '-pie'])
+        trace_names.main(['trace_names.py', '--append', program])
+        once = self.read(program)
+        trace_names.main(['trace_names.py', '--append', program])
+        self.assertTrue(self.read(program) == once)
+
+    def test_a_file_without_a_footer_or_whose_size_runs_past_it_is_kept_whole(self):
+        data = self.read(self.link(['-g', '-fPIE', '-pie']))
+        self.assertTrue(trace_names.without_appended(data) == data)
+        past = data + struct.pack('<I4s', len(data) + 1, b'VTRN')
+        self.assertTrue(trace_names.without_appended(past) == past)
+        whole = data + struct.pack('<I4s', len(data) - 8, b'VTRN')
+        self.assertEqual(len(trace_names.without_appended(whole)), 8)
+
+    def test_a_failed_append_leaves_the_program_as_it_was(self):
+        program = self.link(['-fPIE', '-pie'])  # no debug information: cannot class
+        before = self.read(program)
+        with self.assertRaises(SystemExit):
+            trace_names.main(['trace_names.py', '--append', program, '--app-sources', self.app])
+        self.assertTrue(self.read(program) == before)
+        self.assertFalse(os.path.exists(program + '.names'))
 
 
 if __name__ == '__main__':

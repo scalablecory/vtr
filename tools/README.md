@@ -125,7 +125,8 @@ Components:
 - `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image; `trace_names.py`,
   the embedded name table (`TRACE_NAMES`, decision 0107 item 10) that `elf2efi.py`
   appends to an image referring to `__trace_names` (`--max-bytes N` is an image's size
-  gate); tests `tools/tests/test_trace_names.py`, mutations
+  gate), and `--append PROGRAM` to a hosted executable's file (CMake's
+  `vtr_trace_names`); tests `tools/tests/test_trace_names.py`, mutations
   `tools/tests/trace_names_mutations.json`, 18, 17 killed and one expected survivor.
 - `symbolize/`: `symbolize.py ELF [LOG...] [--expect REGEX] [-- COMMAND...]` names a
   panic's, a serial log's or an error page's frames (`#N 0x...`) with function, file and

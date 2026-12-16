@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `name_table::appended_at` (decision 0107 item 10a): where a table appended to a hosted
+  program's file starts, from its 8-byte footer (the size, `VTRN`); fuzzed with the
+  table (`throw_trace_names_fuzz`, a new seed).
+
 - The name table's version 2 (decision 0107 item 10a): a header flag says the table
   classes its functions, a row's name bit marks the application's (`name_table::classed`,
   `application_at`); the block size is one byte. Version 1 tables are refused.

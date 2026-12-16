@@ -6,7 +6,7 @@
 - Phase: 13j
 - Governs: `libraries/core/coro/`, `libraries/core/throw-trace/`, `libraries/core/cxxabi/`,
   `libraries/io/executor/`, `libraries/net/web/`, `libraries/net/http2/`, `tools/`, `hal/linux/throw-trace-linux/`,
-  `cmake/vtr-app.cmake`, `cmake/vtr-native.cmake`, `CMakeLists.txt`, `examples/hello-web/`,
+  `cmake/vtr-app.cmake`, `cmake/vtr-native.cmake`, `cmake/vtr.cmake`, `CMakeLists.txt`, `examples/hello-web/`,
   `tests/hello-minimal/`, `platforms/uefi-common/src/runtime.cpp`, `platforms/web-host/`,
   `platforms/aarch64-kernel/`, `platforms/mps2-an505/`, `platforms/riscv32-virt/`,
   `platforms/rp2350-gpsdo-hat/`
@@ -160,11 +160,19 @@ per-frame record must survive elision. The research is
   predicate over names) is the same rule moved, and costs code in every image. The
   page asks its symbols for a frame's class through an optional `origin_at`
   (`web::frame_origin`); a source without one, or with an unclassed table, marks
-  nothing and prints no legend. Hosted builds (the Linux process and the twins) class
-  nothing: `dladdr` gives a name, not a declaring file, and no table is linked into
-  them; the item that links the name table into the Linux executable and the twin
-  (phase 12g's "The Linux process and the twin name a coroutine's frames", route C)
-  brings the class bit to hosted builds with the names.
+  nothing and prints no legend. Hosted builds (the Linux process and the twins) get the
+  same table, names and classes, by route (C) of phase 12g's "The Linux process and the
+  twin name a coroutine's frames" (proposed, 2026-12-16): after the link,
+  `trace_names.py --append` (CMake's `vtr_trace_names`, which `vtr_app`'s TRACES runs on
+  the Linux process and a twin runs on its test binary) writes the table after the
+  executable's last byte, its offsets from the ELF header (`__ehdr_start`), then an
+  8-byte footer (the size, `VTRN`; `name_table::appended_at`); throw-trace-linux's
+  `appended_names` maps it from `/proc/self/exe` at the first lookup, and
+  `web_host::hosted_symbols` asks it first and `dladdr` for what it does not hold (the
+  shared libraries' frames). No address moves and no new ELF parser runs in the program.
+  Rejected: (A) a `.symtab` reader in the program, a second ELF parser to fuzz, which
+  cannot class (that needs the debug information) and names frames unlike the image.
+  `strip` and `objcopy` drop the appended bytes; the page then names by `dladdr` alone.
 - **11. Joins and cores**: `when_all` and `task_scope` keep the first exception and count
   the rest (decision 0096 item 16), and keep each dropped failure's type, code and trace
   as values in a bounded list the first one's record points to ("also failed"). A
