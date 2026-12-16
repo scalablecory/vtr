@@ -3,9 +3,9 @@
 - Status: proposed
 - Date: 2026-12-16
 - Phase: 12c
-- Governs: `libraries/net/linklocal/`, `libraries/net/netstack/include/vtr/net/host_adapters.hpp`,
-  `libraries/net/netstack/include/vtr/net/device.hpp`, `libraries/net/dhcp/`,
-  `platforms/web-host/`, `examples/hello-web/`
+- Governs: `libraries/net/linklocal/`, `libraries/net/netstack/`, `libraries/net/dhcp/`,
+  `platforms/web-host/`, `examples/hello-web/`, `tests/hello-minimal/`,
+  `cmake/vtr-app.cmake`
 
 ## Context
 M1's premise is a device that appears on a network with no configuration (phase 12c,
