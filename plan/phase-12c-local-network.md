@@ -13,7 +13,10 @@ work, and it is part of M5.
   - [ ] IGMPv3 on the host side (RFC 3376), mirroring the MLDv2 code.
 - [ ] More than one interface (GAP-13): a decision record that chooses between stacks
       composed side by side and one stack with an interface table. Either way, a
-      single-interface build must not grow.
+      single-interface build must not grow, and the web server's API stays what it is
+      today: an application serves its handler the same way and accepts connections from
+      every NIC, with no per-interface code (the owner, 2026-12-15). Selecting the NICs is
+      the host's composition (its options), not the server's or the handler's.
   - [ ] The implementation, moved here from phase 14 (2026-12-13). Cloud instances
         commonly have two NICs, and a Pi has Ethernet and Wi-Fi. It is tested on QEMU
         with two NICs and in the simulator. Phase 14 verifies it on a cloud instance.
