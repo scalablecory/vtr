@@ -118,7 +118,11 @@ void fault_matrix(fault f) {
   CHECK(pools_were_empty);
   CHECK(served_after_pools);
   CHECK_EQ(w.spins, 0u);
-  CHECK(w.app->dhcp->current() == dhcp::state::bound);
+  // The lease is held: bound, or renewing it with the address still valid. With five-minute
+  // leases T1 falls every 2.5 minutes, so the hour can end inside a renewal whose REQUEST
+  // the loss delayed.
+  const auto held = w.app->dhcp->current();
+  CHECK(held == dhcp::state::bound || held == dhcp::state::renewing);
   CHECK(w.app->st->interface().address == addr(50));
   CHECK(w.server_stats.renewals >= 20u);
   CHECK_EQ(w.sh.wrong_answers, 0u);

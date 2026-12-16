@@ -49,10 +49,20 @@ bool has(const std::string& page, const char* pattern) {
 
 // /fail's page as hello_web_qemu checks it (examples/hello-web/tests/hello_qemu_test.py,
 // PAGE_NAMED: change both), named and classed by the name table appended to the test
-// binary (vtr_trace_names): vtr::raise's frame first (the platform's), the application's
-// take() and ship() starred in their spans; after the machine frames, the coroutines the
-// exception left, ship's and fail's (the application's), then the router's through to the
-// detached task that runs the connection (the platform's), and the legend.
+// binary (vtr_trace_names). First fail()'s own order_failed, thrown with
+// std::throw_with_nested, whose trace ends with the coroutines it left: fail's (the
+// application's), then the router's through to the detached task that runs the connection
+// (the platform's). Then, under "caused by", the failure it was thrown in place of:
+// vtr::raise's frame first (the platform's), the application's take() and ship() starred
+// in their spans; after the machine frames, the coroutine it left first, ship's, then one
+// line for the awaited frames the trace above holds too, and the legend.
+constexpr const char* fail_outer =
+    R"(^<span class="app">  #\d+ \* 0x[0-9a-f]+ fail\(\.\.\.\) \(awaited\)</span>\n)"
+    R"(  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body\(\.\.\.\) \(awaited\)\n)"
+    R"((?:  #\d+ 0x[0-9a-f]+ .* \(awaited\)\n)*)"
+    R"(  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n)"
+    R"(</span>caused by: vtr::state_conflict\ncode: out of range\nwhat: out of range\n)"
+    R"(trace \(the throw first\):\n)";
 constexpr const char* fail_raise = R"(^<span class="platform">  #0 0x[0-9a-f]+ )"
                                    R"(vtr::raise&lt;\.\.\.&gt;\(\.\.\.\)\+0x[0-9a-f]+$)";
 constexpr const char* fail_take = R"(^<span class="app">  #1 \* 0x[0-9a-f]+ take\(\.\.\.\)\+0x)"
@@ -61,10 +71,7 @@ constexpr const char* fail_ship = R"(^<span class="app">  #2 \* 0x[0-9a-f]+ ship
                                   R"([0-9a-f]+</span>$)";
 constexpr const char* fail_awaited =
     R"(^<span class="app">  #\d+ \* 0x[0-9a-f]+ ship\(\.\.\.\) \(awaited\)</span>\n)"
-    R"(<span class="app">  #\d+ \* 0x[0-9a-f]+ fail\(\.\.\.\) \(awaited\)</span>\n)"
-    R"(  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body\(\.\.\.\) \(awaited\)\n)"
-    R"((?:  #\d+ 0x[0-9a-f]+ .* \(awaited\)\n)*)"
-    R"(  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n)"
+    R"(  \([1-9]\d* awaited frames as above\)\n)"
     R"(</span>  \(\* the application's frames; the others are the platform's\)\n)";
 
 // Whether take()'s frame on the page (fail_take) gives the offset from take's start that
@@ -345,9 +352,12 @@ TEST_CASE("hello-web twin: /fail is the error page with the failure, its trace a
   CHECK(text.starts_with("HTTP/1.1 500 Internal Server Error\r\n"));
   CHECK(text.find("Content-Type: text/html; charset=utf-8\r\n") != std::string::npos);
   CHECK(text.find("<title>500 Internal Server Error</title>") != std::string::npos);
-  CHECK(text.find("exception: vtr::state_conflict\n") != std::string::npos);
-  CHECK(text.find("what: out of range\n") != std::string::npos);
-  // Every frame named and classed (fail_raise to fail_awaited).
+  CHECK(text.find("exception: order_failed\nwhat: the order could not ship\n") !=
+        std::string::npos);
+  // Every frame named and classed (fail_outer to fail_awaited), the cause's after its
+  // wrapper's.
+  CHECK(has(text, fail_outer));
+  CHECK(text.find("caused by: ") > text.find("exception: order_failed"));
   CHECK(has(text, fail_raise));
   CHECK(has(text, fail_take));
   CHECK(take_offset_is_dladdrs(text));

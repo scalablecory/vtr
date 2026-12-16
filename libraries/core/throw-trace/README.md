@@ -1,6 +1,6 @@
 # throw-trace
 
-Status: experimental (0.1.0). Decisions 0105 and 0107 (items 1 to 3, 7 and 10).
+Status: experimental (0.1.0). Decisions 0105 and 0107 (items 1 to 3, 7, 8 and 10).
 
 Names: target `vtr::throw-trace` (and the opt-in `vtr::throw-trace-capture`), include
 `<vtr/throw_trace/...>`, namespace `vtr::throw_trace`.
@@ -23,6 +23,10 @@ error page, decision 0105).
 - The awaited part (decision 0107 items 1 to 3): when the exception first leaves a vtr
   coroutine's body, the coroutines awaiting it, outward, each by the function that names
   it (its destroy function), up to sixteen.
+- Causes (decision 0107 item 8): `cause_of` walks the nest `std::throw_with_nested`
+  builds, from an exception to the one it was thrown in place of, each with its own
+  record; `made_around` names a nest by the class it was made around, not the runtime's
+  `std::_Nested_exception<T>`.
 
 - An image's embedded name table (`TRACE_NAMES`, decision 0107 item 10): the reader of the
   front-coded function and type names `tools/image-builder/trace_names.py` writes into an
@@ -33,8 +37,9 @@ error page, decision 0105).
 
 API: `vtr/throw_trace/trace.hpp` (`record`, `find`, `counters`);
 `vtr/throw_trace/names.hpp` (`name_table`: `open`, `open_at`, `function_at`, `type_at`,
-`classed`, `application_at`), which needs no capture. To opt in, link
-`vtr::throw-trace-capture` (`vtr_app(... TRACES)` does for a web application). It adds
+`classed`, `application_at`) and `vtr/throw_trace/causes.hpp` (`cause_of`, `cause`,
+`made_around`), which need no capture. To opt in, link `vtr::throw-trace-capture`
+(`vtr_app(... TRACES)` does for a web application). It adds
 `-Wl,--wrap=vtr_coro_keep_exception` (coro's boundary, `src/awaited.cpp`) everywhere. In
 an image it adds `-Wl,--wrap=__cxa_throw,--wrap=__cxa_allocate_exception`; on Linux it
 links `hal/linux/throw-trace-linux`, which makes the program's own `__cxa_throw` and
@@ -70,12 +75,19 @@ Footprint gate: `throw-trace_footprint`.
   name table, and `appended_at`, the footer of one appended to a file; its layout is
   `tools/image-builder/trace_names.py`'s.
 - `src/names.cpp`: the table's checks, the binary searches and the front-coded decode.
+- `include/vtr/throw_trace/causes.hpp`: `cause_of` and `cause`, an exception's cause in a
+  `std::throw_with_nested` nest; `made_around`, the class a nest was made around.
+- `src/causes.cpp`: `cause_of` and `made_around` (which reads the Itanium ABI's type-info
+  layout), an archive member of its own (only a program that asks for a cause links it,
+  and the runtime's `std::nested_exception`).
 
 ## Ownership, cancellation, allocation
 The ring is static (four records of sixteen return addresses and sixteen awaited
 frames, about 1,100 bytes on a 64-bit target), written by the throwing core and read by
 a catch. Nothing allocates. `find`
-returns a copy.
+returns a copy. `cause_of` reaches a cause by rethrowing it: the C++ runtime takes one
+more exception (in an image, a pool slot) until it returns, and a full pool panics there.
+The cause it returns is the nest's own object, valid while the outer exception lives.
 
 ### Errors
 Nothing throws of its own: `find` and the allocation wrap are `noexcept`; the throw wrap
@@ -104,6 +116,8 @@ thrown or whose record is gone.
   coroutine that threw it has none (the full tier, 0107 item 4, is not built).
 - A record's awaited part is written at the first boundary the exception crosses; a
   record overwritten by four later throws before then gets none.
+- `made_around` knows libstdc++'s nest type by its mangled name
+  (`St17_Nested_exceptionI`); another standard library's nest is named as it is.
 - On Linux, a C++ runtime that binds its own throws inside the library (built with
   `-Bsymbolic`) throws them untraced; `throw_trace_test`'s `vector::at` case fails on one.
 
@@ -130,6 +144,16 @@ thrown or whose record is gone.
   a `when_all` child's through the runner to the awaiting task; none for a throw caught
   where it was thrown; exactly sixteen kept whole, a longer chain cut and said so.
   linux-gcc and linux-clang (each frame read as the walk reads it, elided or not).
+- `throw_trace_causes_test` (8 cases): two wraps give three exceptions, each with its own
+  trace (the cause's deeper); a cause found twice is one object; none outside a nest or in
+  a nest made outside a handler; a cause of another type is there, unnamed; each level
+  named by the class it was made around, an application's own `nested_exception` class by
+  itself; a failure kind (final) thrown with `throw_with_nested` drops its cause.
+  linux-gcc and linux-clang.
+- `throw_causes_qemu` (`tests/freestanding/throw_causes.cpp`) wraps twice in an image and
+  prints three traces, each level named by its class, the nest holding three pool slots
+  and none after: kvm-x86_64,
+  qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m.
 - `throw_trace_needs_capture`: a program that calls `find` without the capture does not
   link.
 - `throw_trace_names_test` (13 cases) on the table `trace_names.py --fixture` writes:

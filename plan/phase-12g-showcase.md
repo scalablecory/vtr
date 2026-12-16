@@ -1272,7 +1272,14 @@ line), each part's absence still proven by a footprint gate.
         entries this work added ran (18 killed, 4 expected survivors); the other 114 did
         not. Split the run by `--match` into jobs under the outer tier's budget, or run
         it in a quiet window.
-    - [ ] Causes under "caused by" (13j's T6).
+    - [x] Causes under "caused by" (13j's T6): `/fail` wraps the raise in its own
+      `order_failed`; the page shows it, then the raise under "caused by" with its trace
+      and awaited frames (`hello_web_qemu`, `hello_web_twin`, `hello_web_linux`).
+      - [ ] A page cut by the 4 KB response buffer says so: with causes a page can
+            exceed it, and the pieces that do not fit are dropped with no marker (web's
+            `error_page.cpp`; `errors.hpp` documents the drop).
+      - [ ] `examples/hello-web/docs/error-page-fail.png` and its alt text show the
+            page before causes: retake it in a quiet window.
   - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
     a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
     log's or a panic's addresses from the image's ELF (function and line); hello_web,
@@ -1411,18 +1418,51 @@ line), each part's absence still proven by a footprint gate.
   carve. Found in hello_web on kvm-x86_64 (.bss 10.9 MB): `tcp_memory` (7,077,888 bytes,
   48 connections' buffers), the host's `rx_pool` (787,008), `conn_buffers` (655,616),
   `tx_pool` (524,736), `resp_buffers` (164,096), `reasm_pool` and `dhcp_pool` are static
-  arrays sized at compile time, and the boot code carves `heap_bytes` (16 MiB) for the
-  system page heap, which cannot grow past it.
-  - [ ] A decision record (proposed, for the owner): the page provider's interface
-        (reserve and commit, release), how the system page heap grows from the platform's
-        memory provider, which pools return pages and when, and what each host provides
-        (the UEFI memory map, `mmap` on Linux, the simulator's provider with faults).
-  - [ ] The system page heap grows from the provider: no fixed `heap_bytes` carve.
-  - [ ] The network stack's and the hosts' buffer pools take pages on demand: no
-        static backing arrays in any web host; an idle hello_web's .bss holds no pool.
-  - [ ] Tests: a pool that grows past its first pages and gives them back, on every
-        host's provider; the twin under the simulator's provider refusing pages
-        (back-pressure, not a failure); hello_web's .bss before and after in the README.
+  arrays sized at compile time, and the boot code carves `heap_bytes` (16 MiB by
+  default, 4 MiB in the web host) for the system page heap, which cannot grow past it.
+  - [x] A decision record, proposed for the owner: decision 0113 (commit-only
+        providers, a system page heap that grows and gives back 2 MiB chunks, paged
+        buffer pools, TCP buffers as leases, the hosts' page sources, what stays
+        static, the migration order). Its open questions wait on the owner; the items
+        below follow its item 13 and are briefed only after it is accepted.
+  - [ ] (a) Chunk providers that free what they give (0113 item 2): the no-OS
+        platforms' memory provider takes back any chunk (a bump per region and a free
+        list threaded through freed chunks); the provider contract suite covers a free
+        out of order and a multi-chunk run returned as single chunks.
+  - [ ] (b) The system page heap grows by chunks and gives wholly free ones back with
+        one spare (0113 items 3 to 5): `VTR_ALLOC_PAGE_CHUNK_BYTES` in the allocators'
+        configuration symbol; the link-time page source defined by each UEFI and
+        kernel-board platform and by `allocators-hosted` over `mmap`, linked into every
+        hosted executable; `install_system_pages`, `heap_bytes` and its weak
+        definitions removed (`platforms/x86_64-uefi/demo/memory_demo.cpp` checks growth
+        instead). `footprint.py diff --symbols` on hello_web and hello_minimal,
+        kvm-x86_64 and qemu-aarch64, at the first build.
+  - [ ] (c) No-MMU builds keep one region, all free RAM between `.bss` and the stack, from
+        the linker scripts' symbols (0113 item 6): the `page_region` arrays in
+        `platforms/mps2-an505/src/runtime.cpp` and
+        `platforms/riscv32-virt/src/runtime.cpp` removed; their footprint gates show +0
+        .text.
+  - [ ] (d) `paged_buffer_pool<A>` (0113 item 7): slabs from `A`, a large buffer's state
+        byte in the page heap's chunk header, double release and foreign pointers still
+        panic, an empty slab given back with one spare; tests that grow past the first
+        slab and give it back over the hosted pages, a span provider and a refusing `A`;
+        mutation entries in a new libraries/core/pools/tests/mutations.json.
+  - [ ] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a
+        send pool instead of `tcp_memory`; `tcp_memory_needed` removed; a refused lease
+        drops the SYN (`tcp_syn_dropped`) or ends an active open with `no_buffer_space`;
+        `tcp_memory` gone from every composition (the UEFI web host,
+        `examples/web-app/kernel.cpp`, `linux_tap.cpp`, `rpi.cpp`,
+        `examples/multiqueue-http/uefi.cpp`) and the fuzz targets.
+  - [ ] (f) The web hosts' and examples' static pools become paged pools (0113 item 13's
+        list): an idle hello_web's .bss holds no pool; hello_web's and hello_minimal's
+        .bss before and after in `examples/hello-web/README.md` and the showcase.
+  - [ ] (g) Object and frame pools (0113 item 9): `object_pool<T>` grows by slabs; the web
+        app's mDNS `frame_pool_set` replaced; `fixed_frame_pool` and `frame_pool_set`
+        removed if nothing needs them.
+  - [ ] (h) The twin under a refusing allocator (0113 item 11, `sim::faulty_allocator`):
+        dropped SYNs and fewer posted receive buffers, then recovery, as back-pressure,
+        not a failure; a lint refusing `fixed_buffer_pool` under `platforms/` and
+        `examples/` outside simulations and tests.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.

@@ -119,11 +119,112 @@ web::handler_task<std::string_view> awaits_route(sleeper& s, web::arena& arena) 
   co_return "never\n";
 }
 
-struct api : web::routes<web::get<"/raise", raise_route>, web::get<"/std", std_route>,
-                         web::get<"/int", int_route>, web::get<"/made", made_route>,
-                         web::get<"/plain", plain>, web::get<"/coro", coro_route>,
-                         web::get<"/long", long_route>, web::get<"/deep", deep_route>,
-                         web::get<"/awaits", awaits_route>> {};
+// The application's wrappers of a cause (std::throw_with_nested; not final, so they nest).
+struct wrapped_error : std::exception {
+  const char* what() const noexcept override { return "wrapped <once>"; }
+};
+struct rewrapped_error : std::exception {
+  const char* what() const noexcept override { return "wrapped twice"; }
+};
+std::string_view (*volatile raise_route_fn)() = raise_route;
+// raise_route's failure wrapped once, from a frame of its own.
+[[gnu::noinline]] void wrap_raise() {
+  try {
+    raise_route_fn();
+  } catch (const vtr::io_failure&) {
+    std::throw_with_nested(wrapped_error{});
+  }
+}
+void (*volatile wrap_raise_fn)() = wrap_raise;
+[[gnu::noinline]] std::string_view nested_route() {
+  wrap_raise_fn();
+  return {};
+}
+[[gnu::noinline]] std::string_view twice_route() {
+  try {
+    wrap_raise_fn();
+  } catch (const wrapped_error&) {
+    std::throw_with_nested(rewrapped_error{});
+  }
+  return {};
+}
+[[gnu::noinline]] std::string_view nested_int_route() {
+  try {
+    throw 7;
+  } catch (int) {
+    std::throw_with_nested(wrapped_error{});
+  }
+  return {};
+}
+// A raise wrapped `levels` times.
+[[gnu::noinline]] void wrap_levels(int levels);
+void (*volatile wrap_levels_fn)(int) = wrap_levels;
+[[gnu::noinline]] void wrap_levels(int levels) {
+  if (levels == 0)
+    vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
+  try {
+    wrap_levels_fn(levels - 1);
+  } catch (...) {
+    std::throw_with_nested(wrapped_error{});
+  }
+}
+// A nest made in a handler but never thrown itself (make_exception_ptr): no record of its
+// own, while its cause has one.
+struct made_nest : wrapped_error, std::nested_exception {};
+[[gnu::noinline]] std::string_view made_nest_route() {
+  try {
+    raise_route_fn();
+  } catch (const vtr::io_failure&) {
+    std::rethrow_exception(std::make_exception_ptr(made_nest{}));
+  }
+  return {};
+}
+// Recurses `depth` calls from one call site, raising at the bottom; the call two above the
+// bottom wraps the raise from another site. The cause's frames hold that call site's
+// return address three times, the wrapper's once: a run of one shared frame that is not
+// where the two traces meet.
+[[gnu::noinline]] void recurse(int depth);
+void (*volatile recurse_fn)(int) = recurse;
+[[gnu::noinline]] void recurse(int depth) {
+  if (depth == 0)
+    vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
+  try {
+    recurse_fn(depth - 1);
+  } catch (const vtr::out_of_space&) {
+    if (depth != 2)
+      throw;
+    std::throw_with_nested(wrapped_error{});
+  }
+}
+std::string_view recursion_route() {
+  recurse_fn(3);
+  return {};
+}
+std::string_view many_route() {
+  wrap_levels_fn(5);
+  return {};
+}
+// A coroutine handler that wraps the failure of a coroutine it awaits: both exceptions
+// left coroutines, so both records have awaited parts, sharing the server's outer ones.
+web::handler_task<std::string_view> awaited_nest_route(sleeper& s, web::arena& arena) {
+  (void)arena;
+  try {
+    co_await one_deep(s);
+  } catch (const vtr::state_conflict&) {
+    std::throw_with_nested(wrapped_error{});
+  }
+  co_return "never\n";
+}
+
+struct api
+    : web::routes<
+          web::get<"/raise", raise_route>, web::get<"/std", std_route>, web::get<"/int", int_route>,
+          web::get<"/made", made_route>, web::get<"/plain", plain>, web::get<"/coro", coro_route>,
+          web::get<"/long", long_route>, web::get<"/deep", deep_route>,
+          web::get<"/awaits", awaits_route>, web::get<"/nested", nested_route>,
+          web::get<"/twice", twice_route>, web::get<"/nested_int", nested_int_route>,
+          web::get<"/many", many_route>, web::get<"/awaited_nest", awaited_nest_route>,
+          web::get<"/made_nest", made_nest_route>, web::get<"/recursion", recursion_route>> {};
 struct plain_api : web::routes<web::get<"/raise", raise_route>, web::get<"/plain", plain>> {};
 
 // Names the frames of raise_route and std_route: a symbol_source for the page. The two
@@ -584,6 +685,160 @@ TEST_CASE("web errors: symbols that cannot class frames give no marks, style or 
       CHECK(!has(reply, "<span"));
     }
   }
+}
+
+TEST_CASE("web errors: a wrapped failure shows its cause under caused by, with the cause's "
+          "own trace and the frames both share said once") {
+  fixture f;
+  imaged_page_t page;
+  web::router<api, sleeper, imaged_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/nested", "text/plain"), &reply)));
+  CHECK(reply.starts_with(status_500));
+  const std::size_t outer = reply.find("what: wrapped <once>\n");
+  const std::size_t cause = reply.find("caused by: vtr::io_failure\n");
+  REQUIRE(outer != std::string::npos);
+  REQUIRE(cause != std::string::npos);
+  CHECK(outer < cause);
+  CHECK_EQ(count_of(reply, "trace (the throw first):\n"), 2u);
+  CHECK_EQ(count_of(reply, "image: "), 1u);
+  const std::string_view below = std::string_view(reply).substr(cause);
+  CHECK(below.starts_with("caused by: vtr::io_failure\ncode: I/O failure\n"
+                          "domain: demo (detail 9)\nwhat: stuck <&> \"here\"\n"
+                          "trace (the throw first):\n  #0 0x"));
+  // The cause's own frames: raise_route's, which the outer trace does not hold.
+  CHECK(!has(reply.substr(0, cause), " raise_route+0x"));
+  CHECK(has(std::string(below), " raise_route+0x"));
+  // The frames from nested_route outward are the outer trace's too: one line for them.
+  const std::string_view shared = line_of(below, " frames as above)");
+  REQUIRE(!shared.empty());
+  CHECK(shared.starts_with("  ("));
+  CHECK(!has(reply, "caused by: a type"));
+  CHECK(!has(reply, "(more causes not shown)"));
+}
+
+TEST_CASE("web errors: a nest is named by the class it was made around, not the runtime's "
+          "nest type") {
+  fixture f;
+  web::basic_error_page<web::no_symbols> page; // types by their mangled names
+  web::router<api, sleeper, web::basic_error_page<web::no_symbols>> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/nested", "text/plain"), &reply)));
+  const std::string_view line = line_of(reply, "exception: ");
+  CHECK(line.ends_with(typeid(wrapped_error).name()));
+  CHECK(!has(reply, "_Nested_exception"));
+}
+
+TEST_CASE("web errors: two wraps show both causes, outermost first, each with a trace") {
+  fixture f;
+  page_t page;
+  web::router<api, sleeper, page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/twice", "text/plain"), &reply)));
+  const std::size_t first = reply.find("what: wrapped twice\n");
+  const std::size_t second = reply.find("what: wrapped <once>\n");
+  const std::size_t third = reply.find("caused by: vtr::io_failure\n");
+  REQUIRE(first != std::string::npos);
+  REQUIRE(second != std::string::npos);
+  REQUIRE(third != std::string::npos);
+  CHECK(first < second);
+  CHECK(second < third);
+  CHECK_EQ(count_of(reply, "caused by: "), 2u);
+  CHECK_EQ(count_of(reply, "trace (the throw first):\n"), 3u);
+}
+
+TEST_CASE("web errors: a wrap's cause of a type not derived from std::exception is named so") {
+  fixture f;
+  page_t page;
+  web::router<api, sleeper, page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/nested_int", "text/plain"), &reply)));
+  CHECK(has(reply, "what: wrapped <once>\n"));
+  CHECK_EQ(count_of(reply, "trace (the throw first):\n"), 1u);
+  CHECK(has(reply, "caused by: a type not derived from std::exception\n"));
+}
+
+TEST_CASE("web errors: a nest deeper than the page names says the rest were left out") {
+  fixture f;
+  page_t page;
+  web::router<api, sleeper, page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/many", "text/plain"), &reply)));
+  CHECK(reply.starts_with(status_500));
+  CHECK_EQ(count_of(reply, "caused by: "), 3u);
+  CHECK_EQ(count_of(reply, "trace (the throw first):\n"), 4u);
+  CHECK(has(reply, "(more causes not shown)\n"));
+  CHECK(!has(reply, "vtr::out_of_space"));
+}
+
+TEST_CASE("web errors: a wrapped coroutine failure shows the cause's awaited frames, those it "
+          "shares with the wrapper's said once") {
+  fixture f;
+  awaited_page_t page;
+  web::router<api, sleeper, awaited_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/awaited_nest", "text/plain"), &reply)));
+  const std::size_t cause = reply.find("caused by: vtr::state_conflict\n");
+  REQUIRE(cause != std::string::npos);
+  const std::string below = reply.substr(cause);
+  // The cause left one_deep first; the server's coroutines awaiting the handler are the
+  // wrapper's too, so they are one line.
+  CHECK(has(below, " one_deep(sleeper&) (awaited)\n"));
+  CHECK(!has(reply.substr(0, cause), " one_deep(sleeper&) (awaited)\n"));
+  CHECK(has(below, " awaited frames as above)\n"));
+  CHECK(has(reply.substr(0, cause), " (awaited)\n"));
+}
+
+TEST_CASE("web errors: a classed page with causes has one legend, its spans closed") {
+  fixture f;
+  classed_page_t page;
+  web::router<api, sleeper, classed_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/nested"), &reply)));
+  CHECK(has(reply, "caused by: vtr::io_failure\n"));
+  CHECK_EQ(count_of(reply, legend), 1u);
+  CHECK_EQ(count_of(reply, "<span class=\"platform\">"), 2u);
+  CHECK_EQ(count_of(reply, "</span>"), count_of(reply, "<span"));
+  CHECK(has(reply, "</span>" + std::string(legend) + "</pre></body></html>\n"));
+  // The cause's raise_route frame is the application's.
+  const std::string_view mine = line_of(reply, " raise_route+0x");
+  CHECK(has(std::string(mine), " * 0x"));
+}
+
+TEST_CASE("web errors: a cause's frames are elided only from where the two traces meet, "
+          "not at an earlier frame they share") {
+  fixture f;
+  page_t page;
+  web::router<api, sleeper, page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/recursion", "text/plain"), &reply)));
+  const std::size_t cause = reply.find("caused by: vtr::out_of_space\n");
+  REQUIRE(cause != std::string::npos);
+  const std::string below = reply.substr(cause);
+  // Below the cause's own frames, the wrapper's caller's, the route's and the server's are
+  // the wrapper's too: more than one.
+  const std::size_t open = below.find("\n  (");
+  REQUIRE(open != std::string::npos);
+  const std::size_t elided = std::stoul(below.substr(open + 4));
+  CHECK(below.substr(open + 4).find(" frames as above)") != std::string::npos);
+  CHECK(elided >= 2u);
+  // The raise's frame, its site in the bottom call and the two calls below the wrapper's
+  // are the cause's own; the wrapper's caller's call is where the two meet.
+  CHECK(has(below, "  #3 0x"));
+  CHECK(!has(below, "  #4 0x"));
+}
+
+TEST_CASE("web errors: a nest with no trace of its own is classed by its cause's") {
+  fixture f;
+  classed_page_t page;
+  web::router<api, sleeper, classed_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/made_nest", "text/plain"), &reply)));
+  const std::size_t cause = reply.find("caused by: vtr::io_failure\n");
+  REQUIRE(cause != std::string::npos);
+  CHECK(has(reply.substr(0, cause), "trace: none (never thrown, or its record overwritten)\n"));
+  CHECK(has(reply.substr(cause), " * 0x"));
+  CHECK(reply.ends_with(legend));
 }
 
 TEST_CASE("web errors: an application's own error handler answers every failure") {

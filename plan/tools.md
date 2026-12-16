@@ -1327,3 +1327,7 @@ spaces). Ticked items stay as the record.
             said ~6 min for a 30-entry run of 30 s oracles, and 35 min for 202);
       - [ ] a `mutate.py` run writes its verdict lines to a file as it goes (a run piped
             through `tail` and stopped at its timeout lost every result).
+      - [ ] `check.py test NAME --presets no-os`: the five no-OS presets, one line each
+            (13j T6 ran `throw_causes_qemu` preset by preset).
+      - [ ] `footprint.py diff --images a,b --presets p,q`: one table for a brief's
+            "both architectures" (13j T6 ran four diffs by hand).
