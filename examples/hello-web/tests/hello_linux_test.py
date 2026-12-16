@@ -18,7 +18,8 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
    /cert serves the fingerprint and pin; curl POSTs an item as JSON over each (201, read
    back over HTTP), a bad one (400, its problem) and a text body (415);
 5. GET /fail and /fail/plain are 500: with --error-page (hello.cpp passes web::error_page)
-   the page (the exception and the trace of its throw by function name), else a bare 500;
+   the page (the exception and the trace of its throw, each frame named and classed by the
+   executable's appended name table), else a bare 500;
    then GET / is still served;
 6. SIGTERM: the process exits 0; with --https, after a curl load over HTTP/2 (eight
    multiplexed GETs on one connection, then three POSTs with a body on another; curl
@@ -150,28 +151,34 @@ def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1'):
 
 
 # What hello_web's error page holds for each failing route: the exception, and its trace
-# naming the throw (the process exports its symbols). /fail is a coroutine that awaits
-# ship, a coroutine whose call to take() raises a vtr::failure: take() is named, and after
-# the machine frames come the coroutines the exception left (AWAITED), ship's, fail's and
-# those that awaited it, as addresses: a coroutine's resume and destroy functions have
-# internal linkage, which dladdr does not name. The process's symbols cannot class frames
-# (decision 0107 item 10), so no page marks one (UNMARKED).
-# /fail/plain throws the application's own exception from a plain function, named. A part
-# that is a tuple is met by any of its forms, one that is a pattern by a match: the raise is
-# demangled when built by GCC 14, but shown mangled when built by Clang 20, whose
-# constrained-parameter mangling (`Tk`) the toolchain's demangler (GCC 14's libstdc++)
-# refuses, and the page then shows the symbol as it is.
-RAISE_FRAME = ('vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x',
-               '_ZN3vtr5raiseITkNS_12failure_kindENS_14state_conflictEEEvNS_4errcE+0x')
-AWAITED = re.compile(r'^(?:  #\d+ 0x[0-9a-f]+(?: \S.*)? \(awaited\)\n){3,}', re.M)
+# named and classed by the name table appended to the executable (vtr_app's TRACES; decision
+# 0107 item 10), as hello_qemu_test.py's PAGE_NAMED checks the image's (change both). /fail
+# is a coroutine that awaits ship, a coroutine whose call to take() raises a vtr::failure:
+# vtr::raise's frame first (the platform's), the application's take() and ship() starred in
+# their spans; after the machine frames, the coroutines the exception left, ship's and
+# fail's (the application's), then the router's through to the detached task that runs the
+# connection (the platform's), and the legend. /fail/plain throws the application's own
+# exception from a plain function, fail_plain(), the first frame and the application's.
+APP = r'<span class="app">  #%s \* 0x[0-9a-f]+ %s</span>$'
+LEGEND = "</span>  (* the application's frames; the others are the platform's)\n"
 FAIL_PAGES = [
     ('/fail', ('<title>500 Internal Server Error</title>', 'exception: vtr::state_conflict',
-               'what: out of range', RAISE_FRAME, '\n  #1 0x',
-               ' take(store&amp;, unsigned int)+0x', AWAITED)),
+               'what: out of range',
+               re.compile(r'^<span class="platform">  #0 0x[0-9a-f]+ vtr::raise&lt;\.\.\.&gt;'
+                          r'\(\.\.\.\)\+0x[0-9a-f]+$', re.M),
+               re.compile(r'^' + APP % ('1', r'take\(\.\.\.\)\+0x[0-9a-f]+'), re.M),
+               re.compile(r'^' + APP % ('2', r'ship\(\.\.\.\)\+0x[0-9a-f]+'), re.M),
+               re.compile(r'^' + APP % (r'\d+', r'ship\(\.\.\.\) \(awaited\)') + r'\n'
+                          + APP % (r'\d+', r'fail\(\.\.\.\) \(awaited\)') + r'\n'
+                          r'  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body'
+                          r'\(\.\.\.\) \(awaited\)\n(?:  #\d+ 0x[0-9a-f]+ \S.* \(awaited\)\n)*'
+                          r'  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n'
+                          + re.escape(LEGEND), re.M))),
     ('/fail/plain', ('<title>500 Internal Server Error</title>', 'exception: oops',
-                     'trace (the throw first):\n  #0 0x', ' fail_plain()+0x')),
+                     re.compile(r'^trace \(the throw first\):\n<span class="platform">'
+                                + APP % ('0', r'fail_plain\(\)\+0x[0-9a-f]+'), re.M),
+                     LEGEND)),
 ]
-UNMARKED = (' * 0x', "the platform's", '<span', '<style')
 
 
 def check_fail(error_page):
@@ -188,12 +195,8 @@ def check_fail(error_page):
                     if not part.search(body):
                         return 'GET %s: the page lacks %r:\n%s' % (path, part.pattern, body)
                     continue
-                forms = part if isinstance(part, tuple) else (part,)
-                if not any(form in body for form in forms):
+                if part not in body:
                     return 'GET %s: the page lacks %r:\n%s' % (path, part, body)
-            for mark in UNMARKED:
-                if mark in body:
-                    return 'GET %s: the page marks frames (%r):\n%s' % (path, mark, body)
         elif body:
             return 'GET %s: a body %r without the error page' % (path, body[:200])
         print('hello_linux: GET %s 500 (%s)' % (path, 'the page' if error_page else 'bare'))

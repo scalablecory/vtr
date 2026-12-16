@@ -29,8 +29,11 @@ if(TARGET hello_web_sim)
       random http2 web-json)
   if(TARGET hello_web_twin)
     target_link_libraries(hello_web_twin PRIVATE hello_web_sim)
-    # Exported symbols: the error page's trace names hello.cpp's functions (decision 0105).
+    # The error page's trace names hello.cpp's functions and classes them (decisions 0105
+    # and 0107 item 10): the name table appended to the test binary, classed by hello.cpp,
+    # and the exported symbols for what the table does not hold.
     set_target_properties(hello_web_twin PROPERTIES ENABLE_EXPORTS ON)
+    vtr_trace_names(TARGET hello_web_twin APP_SOURCES hello.cpp)
   endif()
   # hello.cpp's memory per request (the showcase's numbers): its route table served over
   # simulated streams as the hosts serve it, the default pool's allocations and the arena's

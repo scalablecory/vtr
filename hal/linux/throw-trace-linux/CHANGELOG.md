@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `appended_names` (`vtr/throw_trace/appended.hpp`, decision 0107 item 10a): a hosted
+  program's own name table, appended to its file after the link
+  (`trace_names.py --append`, CMake's `vtr_trace_names`), mapped read-only; none for a
+  file without one or with a damaged one. Header-only.
+
 - New, experimental (decision 0107 item 7): throw-trace's capture on Linux by ELF
   interposition. A program linked with `vtr::throw-trace-capture` defines `__cxa_throw`
   and `__cxa_allocate_exception` as the capture's entry points and reaches libstdc++.so's

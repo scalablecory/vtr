@@ -25,8 +25,12 @@ UEFI and simulated hosts have none and send no Date.
 
 Each host also names `web::error_page`, the error page an application opts into by passing
 it among its state (decision 0105): on the Linux and simulated hosts over
-`web_host::hosted_symbols`, which names a trace's frames with dladdr and cannot class them
-(no frame is marked as the application's); in the image over `web_host::image_symbols`
+`web_host::hosted_symbols`, which names and classes a trace's frames from the name table
+appended to the program's file after its link (`vtr_trace_names`, run by `vtr_app`'s
+TRACES on the Linux process and by a twin on its test binary; decision 0107 item 10a, read
+by throw-trace-linux's `appended_names`), and the frames it does not hold (the shared
+libraries') with dladdr; `strip` or `objcopy` drops the appended table, and the page then
+names by dladdr alone and marks no class; in the image over `web_host::image_symbols`
 (decision 0107 item 10), which names frames and types, and classes frames as the
 application's or the platform's (item 10a), from the image's embedded name table
 (`TRACE_NAMES`: passing the page is what puts the table in the image, 48 KB in hello_web)
@@ -254,8 +258,9 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/application.hpp`: `application`, `handler_room`,
   `server_config()`, `server_config_for<Handler>()`.
 - `common/include/vtr/web_host/limits.hpp`: `max_connections`.
-- `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names by
-  dladdr and the demangler (Linux and simulated hosts).
+- `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names and
+  classes by the program's appended name table, else by dladdr and the demangler (Linux
+  and simulated hosts).
 - `common/include/vtr/web/https.hpp`, `h2.hpp`, `mdns.hpp`, `test_services.hpp`,
   `ntp.hpp`, `ipv6.hpp`, `link_local.hpp`: what an application includes to ask for an
   option (the host's `run` and its part for the option).

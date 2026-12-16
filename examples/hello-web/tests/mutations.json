@@ -245,12 +245,6 @@
   "to": "  ::clock_gettime(CLOCK_MONOTONIC, &now);",
   "test": "hello_web_events_linux",
   "why": "the Linux host's Date, on both schemes, is the realtime clock's time, not the time since boot, in a program without web::ntp"},
- {"file": "examples/hello-web/sim/twin_test.cpp",
-  "from": "  return page.find(\"vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x\") != std::string::npos ||",
-  "to": "  return page.find(\"vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x\") != std::string::npos &&",
-  "test": "hello_web_twin",
-  "filter": "/fail is the error page",
-  "why": "the twin wants both forms of the raise's name; a compiler gives one (the matcher itself: a page with either passes, one without both fails)"},
  {"file": "platforms/web-host/common/include/vtr/web_host/ntp_service.hpp",
   "from": "      self->reports_.ntp_adjusted(a, engine.system_offset(),",
   "to": "      self->reports_.ntp_adjusted(a, a.what == ntp::adjustment::kind::stepped ? a.step : engine.system_offset(),",
@@ -571,5 +565,10 @@
  {"file": "platforms/web-host/common/include/vtr/web_host/native_link_local.hpp", "from": "    return !now.is_any() && !linklocal::is_link_local(now);", "to": "    return !now.is_any();", "test": "hello_web_twin", "filter": "no lease, a 169.254/16 address, served and named", "why": "the part takes its own link-local address for a lease and stops the agent"},
  {"file": "platforms/web-host/common/include/vtr/web_host/native_link_local.hpp", "from": "      part->agent_.lost();", "to": "      (void)0;", "test": "hello_web_twin", "filter": "an address another host takes is replaced and named", "why": "a link-local address lost to another host is not replaced"},
  {"file": "platforms/web-host/common/include/vtr/web_host/native_link_local.hpp", "from": "      part->tell(); // the address is gone until the agent binds the next", "to": "      (void)0; // the address is gone until the agent binds the next", "test": "hello_web_twin", "filter": "an address another host takes is replaced and named", "expect": "survives", "why": "the parts hear of the loss only at the next bind, a few seconds later; the twin's responder re-announces then either way, and no check catches the gap in which it still names the lost address"},
- {"file": "platforms/web-host/sim/include/vtr/web/app.hpp", "from": "      part<link_local>().watch(&address_changed, this);", "to": "      (void)0;", "test": "hello_web_twin", "filter": "no lease, a 169.254/16 address, served and named", "why": "the twin's parts (mDNS) never hear of the link-local address"}
+ {"file": "platforms/web-host/sim/include/vtr/web/app.hpp", "from": "      part<link_local>().watch(&address_changed, this);", "to": "      (void)0;", "test": "hello_web_twin", "filter": "no lease, a 169.254/16 address, served and named", "why": "the twin's parts (mDNS) never hear of the link-local address"},
+ {"file": "platforms/web-host/common/include/vtr/web_host/hosted_symbols.hpp", "from": "    if (const auto* table = names(); table != nullptr && in_program(pc)) {", "to": "    if (const auto* table = names(); table != nullptr && in_program(pc) && false) {", "test": "hello_web_twin", "filter": "/fail is the error page", "why": "the appended table is never asked for a name: a coroutine's frames show as addresses and the exported ones by their full names"},
+ {"file": "platforms/web-host/common/include/vtr/web_host/hosted_symbols.hpp", "from": "        out_offset = std::uintptr_t{into} + 1;", "to": "        out_offset = std::uintptr_t{into};", "test": "hello_web_twin", "filter": "/fail is the error page", "why": "a frame's offset from its function's start is one short (the pc - 1 lookup not given back)"},
+ {"file": "platforms/web-host/common/include/vtr/web_host/hosted_symbols.hpp", "from": "    return table->application_at(offset_of(pc) - 1) ? web::frame_origin::application", "to": "    return table->application_at(offset_of(pc) - 1) && false ? web::frame_origin::application", "test": "hello_web_twin", "filter": "/fail is the error page", "why": "no frame is the application's"},
+ {"file": "platforms/web-host/common/include/vtr/web_host/hosted_symbols.hpp", "from": "    if (table == nullptr || !table->classed())", "to": "    if (table == nullptr || true)", "test": "hello_web_twin", "filter": "/fail is the error page", "why": "a classed table's frames are left unclassed: no frame marked, no legend"},
+ {"file": "platforms/web-host/common/include/vtr/web_host/hosted_symbols.hpp", "from": "    return pc > base && pc - base <= 0xffffffffU;", "to": "    return pc > base;", "test": "hello_web_twin", "filter": "/fail is the error page", "expect": "survives", "why": "a shared library's frame (libc's, libstdc++'s) more than 4 GiB from the executable is looked up at its truncated offset; survives: the truncated offsets of the page's library frames fall past every function of the table, which then names none of them, so dladdr names them as before"}
 ]

@@ -1,4 +1,5 @@
-// Fuzzes the name table's reader: any bytes are opened, and every lookup of an opened table
+// Fuzzes the name table's reader: any bytes are opened, as a table and as a file with one
+// appended (`appended_at` places it inside the file), and every lookup of an opened table
 // stays inside it (an exact-size heap copy, so a read past its end is ASan's) and writes no
 // more than its buffer.
 #include <cstddef>
@@ -12,7 +13,22 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const auto bytes = std::make_unique<std::byte[]>(size);
   if (size != 0)
     std::memcpy(bytes.get(), data, size);
-  const auto table = vtr::throw_trace::name_table::open({bytes.get(), size});
+  // The input as a file with a table appended: its footer, if any, places the table
+  // inside the file, after a program part, and that table is opened as the reader does.
+  using vtr::throw_trace::name_table;
+  if (size >= name_table::footer_bytes) {
+    const std::span<const std::byte, name_table::footer_bytes> footer(
+        bytes.get() + size - name_table::footer_bytes, name_table::footer_bytes);
+    if (const auto at = name_table::appended_at(footer, size)) {
+      if (*at > size - name_table::footer_bytes - 24)
+        __builtin_trap();
+      const auto appended =
+          name_table::open({bytes.get() + *at, size - name_table::footer_bytes - *at});
+      if (appended && appended->size_bytes() > size - name_table::footer_bytes - *at)
+        __builtin_trap();
+    }
+  }
+  const auto table = name_table::open({bytes.get(), size});
   if (!table)
     return 0;
   if (table->size_bytes() > size)

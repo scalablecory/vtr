@@ -13,6 +13,11 @@
 // the offline symbolizer's
 // (tools/symbolize/symbolize.py, from the image's ELF).
 //
+// A hosted program (a Linux executable, a twin's test binary) carries the table appended
+// to its file instead, after the last byte the ELF names, followed by a footer
+// (`appended_at`; trace_names.py --append writes both): the program reads it back from
+// its own file (throw-trace-linux's vtr/throw_trace/appended.hpp).
+//
 // The reader checks every offset and length against the table's own size, so a table
 // that is not one (no magic, a wrong version, a count past its end) is refused by `open`
 // and a damaged name is cut, never read past.
@@ -37,6 +42,15 @@ public:
   // The table at `at`, whose size its own header gives: for an image's table, which is
   // where the image says (`__trace_names`) and whose first 24 bytes are readable.
   [[nodiscard]] static std::optional<name_table> open_at(const std::byte* at) noexcept;
+
+  // The size of the footer after a table appended to a file: the table's size (u32,
+  // little-endian), then the magic `VTRN`.
+  static constexpr std::size_t footer_bytes = 8;
+  // Where in a file of `file_size` bytes, whose last bytes are `footer`, the appended
+  // table starts; std::nullopt when they are no footer (no magic) or its size is shorter
+  // than a table's header or does not fit before it. `open` checks the table itself.
+  [[nodiscard]] static std::optional<std::uint64_t>
+  appended_at(std::span<const std::byte, footer_bytes> footer, std::uint64_t file_size) noexcept;
 
   // The name of the function holding `offset` (from the image's start), written into `out`
   // (cut to its size), and `offset - start` in `out_into`; empty when no function holds
