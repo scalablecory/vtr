@@ -108,12 +108,19 @@ line), each part's absence still proven by a footprint gate.
       `hello_web_linux` against chronyd named pool.ntp.org; DENY, RSTR, unreachable,
       falseticker and step-then-slew cases in the twin with three lossy seeds;
       `hello_web_footprint_ntp`, `web_footprint_unused` forbids the clock.
-    - [ ] The NTP part learns of a lease through `address_changed()` (and with web::ipv6,
+    - [x] The NTP part learns of a lease through `address_changed()` (and with web::ipv6,
       `ipv6_changed()`), not by polling every 250 ms for a DNS server (the owner,
       2026-12-15): `run` waits on a signal the hooks set, so an idle part takes no timer
       wakeups before the first lease and starts the pool's upkeep within the lease's turn;
       the same on every host with a `host_ntp.hpp`, tested in the twin (no wakeups before
       the lease, the pool started after it, a lease given up and bound again).
+      `web_host::hook_signal`; the UEFI and sim parts start the client with the pool (its
+      one-second wait for a server went too); the Linux part has no lease and starts at
+      once. The twin's lease is `environment::address_changed`; `hello_web_twin`'s "before
+      its lease NTP takes no timer wakeups".
+      - [ ] The sim part without web::ipv6 (its environment's DNS server followed on the
+        hook) and the fetcher's resolver following the twin's lease are compiled, not run:
+        no twin passes web::ntp without web::ipv6, or a fetcher with a lease change.
     - [ ] mDNS logs why it probes and announces again (the owner, 2026-12-15): on
       `address_changed()` (and `ipv6_changed()`) the responder's event says the address
       changed, naming the new address (or "address lost"), before its "probing" line, so the

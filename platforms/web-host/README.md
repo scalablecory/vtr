@@ -61,8 +61,12 @@ return web::run<api>(store{}, web::mdns("vtr"));
 The NTP service is one class on every host (`ntp_service.hpp`): the client, the pool over
 `dns::named_pool` and the clock, which reads the host's monotonic timer clock through one
 function pointer; it never sets a system clock. Each host gives it a resolver of its own:
-the environment's DNS server in the twin, the lease's on UEFI (the pool starts once a
-lease names one), /etc/resolv.conf's on Linux. The association events and adjustments go
+the environment's DNS server in the twin, the lease's on UEFI, /etc/resolv.conf's on
+Linux. On UEFI and in the twin the client and the pool start once a lease (or DHCPv6)
+names a DNS server: the part waits for the host's `address_changed` and `ipv6_changed`
+hooks (`hook_signal.hpp`), not on a timer, so it takes no wakeups before the lease. The
+twin's lease is `environment::address_changed`, after the test changes the stack's
+address and `dns_server`. The association events and adjustments go
 to the service's counters (`ntp_events`), not yet to the event log (`web::event_log`).
 
 The label of `web::mdns` and the name of `web::ntp` are checked at compile time
@@ -251,6 +255,8 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/ntp_option.hpp`: `web::ntp`, `web::ntp_settings`.
 - `common/include/vtr/web_host/ntp_service.hpp`: `ntp_service`, the NTP client, pool and
   clock over a host's sockets, timers and resolver; `ntp_events`.
+- `common/include/vtr/web_host/hook_signal.hpp`: `hook_signal`, a part's wait that a host
+  hook ends, with no timer firing.
 - `common/include/vtr/web_host/https.hpp`: `web::https`, `web::tls_credentials`,
   `web::tls_identity`, `connect_identity`, `h1_only`, `tls_versions`, `https_server`,
   `connection_budget`, `key_matches_leaf`, `leaf_covers`, `require_leaf_covers`,

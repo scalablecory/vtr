@@ -3,6 +3,8 @@
 // and executor, resolving the pool's name through a resolver of its own that follows the
 // lease's DNS server (lease_resolver), both keyed from the root generator. The pool starts
 // once a lease names a DNS server: until then it would only fail its lookups and back off.
+// The part learns of the lease through the host's address_changed hook (and with
+// web::ipv6, ipv6_changed), so it takes no timer wakeups before it.
 // The clock starts at the firmware's RTC (platform::rtc_seconds, rtc_seed.hpp), still
 // unset until NTP sets it; an RTC that fails or reads an implausible time leaves it
 // unseeded, which the event log says.
@@ -20,6 +22,7 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/time/time.hpp>
+#include <vtr/web_host/hook_signal.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/listed_resolver.hpp>
 #include <vtr/web_host/ntp_option.hpp>
@@ -48,9 +51,6 @@ public:
                                          lease_resolver<base_type, reports_type>>;
   using service_type =
       web_host::ntp_service<sockets_type, exec::executor, lookup_type, reports_type>;
-  // How often the part looks for the first DNS server before it starts the pool.
-  static constexpr time::duration lease_check = time::milliseconds(250);
-
   explicit option_part(const Context& context)
       : running_(&context.running), sockets_(source(context.running.stack)),
         base_(sockets_, context.running.ex, resolver_pool_,
@@ -86,14 +86,26 @@ public:
     view_ = &view;
   }
 
-  // The client's polls from the start (it has no server until the pool adds one), and the
-  // pool's upkeep once a lease (or with web::ipv6, DHCPv6) names a DNS server, until `stop`.
+  // The client's polls and the pool's upkeep once a lease (or with web::ipv6, DHCPv6)
+  // names a DNS server, until `stop`. Until then it waits for the host's hooks
+  // (hook_signal.hpp), not on a timer: the client, which has no server before the pool adds
+  // one, would wake each second for nothing.
   vtr::task<void> run(io::cancel_token stop) {
-    running_->ex.spawn(service_.poll(stop));
     while (!stop.requested() && !has_server())
-      co_await io::pause_until(running_->ex, running_->ex.now() + lease_check, stop);
-    if (!stop.requested())
-      co_await service_.keep(stop);
+      co_await served_.wait(running_->ex, stop);
+    if (stop.requested())
+      co_return;
+    running_->ex.spawn(service_.poll(stop));
+    co_await service_.keep(stop);
+  }
+  // The host's hooks: after each lease bound or given up, and with web::ipv6 after each
+  // change of DHCPv6's servers or the addresses; a run still waiting for a server looks
+  // again. Once the pool runs its resolver reads the servers at each lookup.
+  void address_changed() noexcept { served_.notify(); }
+  void ipv6_changed() noexcept
+    requires dual
+  {
+    served_.notify();
   }
 
   [[nodiscard]] web::wall_clock& clock() noexcept { return service_.clock(); }
@@ -143,7 +155,8 @@ private:
   sockets_type sockets_;
   base_type base_;
   lookup_type following_;
-  service_type service_; // after the resolver it refers to
+  service_type service_;         // after the resolver it refers to
+  web_host::hook_signal served_; // the hooks' signal: a DNS server may have come
   // How the clock was seeded, for report_to (only with the event log).
   [[no_unique_address]] std::conditional_t<web_host::reports_anything<reports_type>,
                                            web_host::rtc_seed, web_host::no_rtc_seed> seed_{};

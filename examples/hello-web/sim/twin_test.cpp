@@ -149,9 +149,11 @@ using rtc_reading = std::expected<std::int64_t, std::string_view>;
 
 struct twin {
   // `rtc`: the application host's real-time clock; none by default (an unseeded clock).
+  // `leased` false: the host starts without a DNS server, as an image before its lease;
+  // lease() and give_up() then stand for DHCP.
   explicit twin(std::uint64_t seed = 1, sim::link_config link = {},
                 std::initializer_list<ntp_role> roles = {},
-                std::optional<rtc_reading> rtc = std::nullopt)
+                std::optional<rtc_reading> rtc = std::nullopt, bool leased = true)
       : env(random::key{seed, 2}), sim(seed, link) {
     env.rtc = rtc;
     sim.add_host(1);
@@ -163,7 +165,8 @@ struct twin {
       servers.emplace(sim, script, 10, roles, stop.token());
     env.stack = &sim.hosts[1]->net;
     env.ex = &sim.ex;
-    env.dns_server = addr(1);
+    if (leased)
+      env.dns_server = addr(1);
     env.stop = stop.token();
     web::sim_host::current = &env;
     started = vtr::platform::app_main();
@@ -184,6 +187,29 @@ struct twin {
   // The servers' time now, in Unix milliseconds.
   [[nodiscard]] std::int64_t servers_ms() const {
     return hello_twin::start_unix * 1000 + sim.ex.now().ns / 1'000'000;
+  }
+  // The simulated DHCP: a lease bound with host 1 as its DNS server and the application's
+  // address `address`, or given up (neither), then the host's hook.
+  void lease(io::ipv4_address address = addr(2)) {
+    sim.hosts[1]->net.configure(with_address(address));
+    env.dns_server = addr(1);
+    env.address_changed();
+  }
+  void give_up() {
+    sim.hosts[1]->net.configure(with_address(io::ipv4_address{}));
+    env.dns_server = {};
+    env.address_changed();
+  }
+  [[nodiscard]] ip::interface_config with_address(io::ipv4_address address) const {
+    ip::interface_config c = sim.hosts[1]->net.interface();
+    c.address = address;
+    return c;
+  }
+  // Timers the network's executor fired while running `span` with nothing asked.
+  std::uint64_t timers_fired_in(duration span) {
+    const std::uint64_t before = sim.ex.stats().timers_fired;
+    (void)sim.run_until([] { return false; }, span);
+    return sim.ex.stats().timers_fired - before;
   }
   // Runs until the clock is set (the service's first step), at most `limit`.
   bool synchronize(duration limit = seconds(120)) {
@@ -445,6 +471,28 @@ TEST_CASE("hello-web twin: a stop ends the NTP service with the server") {
   REQUIRE(t.synchronize());
   t.stop.request_cancel();
   CHECK(t.sim.run_until([&] { return t.sim.ex.stats().live_tasks == 0; }, seconds(10)));
+}
+
+TEST_CASE("hello-web twin: before its lease NTP takes no timer wakeups, starts the pool in the "
+          "lease's turn, and keeps the clock through a lease given up and bound again") {
+  twin t(1, {}, four, std::nullopt, /*leased=*/false);
+  REQUIRE(t.started == 0);
+  // The other parts' timers (the stack's IPv6, DHCPv6's retries with no server, mDNS's
+  // probes) fire 41 in these 30 s; a 250 ms poll for the lease would add 120, the NTP
+  // client's one-second wait for a server 30.
+  CHECK(t.timers_fired_in(seconds(30)) < 50u);
+  CHECK_EQ(t.status().pool.lookups, 0u);
+  t.lease();
+  // The hook ends the part's wait: the pool's first lookup in the same millisecond.
+  (void)t.sim.run_until([] { return false; }, milliseconds(1));
+  CHECK(t.status().pool.lookups >= 1u);
+  REQUIRE(t.synchronize());
+  const std::uint64_t steps = t.env.ntp->steps;
+  t.give_up();
+  (void)t.sim.run_until([] { return false; }, seconds(30));
+  t.lease();
+  CHECK_EQ(t.request("/now").code, 200);
+  CHECK_EQ(t.env.ntp->steps, steps); // the clock kept, not set again
 }
 
 TEST_CASE("hello-web twin: the event log records each request, its level by its status") {
