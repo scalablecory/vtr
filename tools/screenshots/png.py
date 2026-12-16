@@ -1,7 +1,6 @@
-"""Lossless PNG work for the README screenshots (tools/screenshots/screenshots.py): read a
-QEMU screendump (PPM) or a browser's PNG, crop a page to its content, write the picture as
-an indexed PNG when it has at most 256 colours (else RGB), and run the best PNG optimizer
-on this machine.
+"""Lossless PNG work for hello-web's screenshots (tools/screenshots/screenshots.py): read a QEMU
+screendump (PPM) or a browser's PNG, crop a page to its content, write the picture as an indexed PNG
+when it has at most 256 colours (else RGB), and run the best PNG optimizer on this machine.
 
 Pictures are (width, height, rgb): rgb holds width * height * 3 bytes, row after row.
 Only what the screenshots need is read: 8-bit PNGs of colour type 0 (grey), 2 (RGB),

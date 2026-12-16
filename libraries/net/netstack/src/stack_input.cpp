@@ -87,10 +87,10 @@ bool stack::accepts(io::ipv4_address dst, bool l2_multicast) const noexcept {
   if (dst.is_broadcast())
     return true;
   if (dst.is_multicast()) {
-    if (dst == io::ipv4_address::from_octets(224, 0, 0, 1))
+    if (dst == ip::igmp::all_systems)
       return true;
     for (auto& g : groups_)
-      if (g.group == dst)
+      if (g.address == dst && !g.leaving)
         return true;
     return false;
   }
@@ -148,9 +148,10 @@ void stack::deliver(vtr::lease& frame, const ip::parsed& pk) noexcept {
     on_udp(frame, pk);
   else if (p == ip::proto::tcp && hooks_->tcp_input)
     hooks_->tcp_input(*this, pk);
-  else if (p == ip::proto::igmp && hooks_->igmp_input)
-    hooks_->igmp_input(*this, pk);
-  else {
+  else if (p == ip::proto::igmp && igmp_) {
+    if (igmp_->input) // before the first join there is no state to report
+      igmp_->input(*this, pk);
+  } else {
     ++stats_.unknown_protocol;
     send_icmp_error(ip::icmp::dest_unreachable, ip::icmp::protocol_unreachable, pk);
   }

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Takes the README's screenshots of hello-web from the booted image, not drawn: the
-event log on the QEMU display (an animated GIF from boot through the traffic, and its last
-frame as a PNG), and the error page for GET /fail and /fail/plain as a headless browser
-shows it. Writes them under examples/hello-web/docs/ with docs/README.md captioning each
-with what it shows and the build it came from.
+"""Takes hello-web's screenshots (showcases/hello-web.md, the root README's teaser) from the booted
+image, not drawn: the event log on the QEMU display (an animated GIF from boot through the traffic,
+and its last frame as a PNG), and the error page for GET /fail and /fail/plain as a headless browser
+shows it. Writes them under examples/hello-web/docs/ with docs/README.md captioning each with what
+it shows and the build it came from.
 
 usage: tools/screenshots/screenshots.py [--image IMG] [--no-build] [--out DIR]
                                         [--display WxH] [--interval S] [--page-width PX]

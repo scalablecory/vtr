@@ -1,6 +1,5 @@
 // The stack's protocol input above IPv4: ICMP (errors, rate limit, echo), path MTU
-// discovery, IGMP queries and reports, UDP delivery, and TCP segments and resets (split
-// from stack.cpp).
+// discovery, UDP delivery, and TCP segments and resets (split from stack.cpp).
 #include <cstring>
 #include <vtr/net/detail/stack_internal.hpp>
 #include <vtr/udp/udp.hpp>
@@ -260,42 +259,6 @@ void stack::on_icmp(const ip::parsed& pk) noexcept {
   store_be16(out.data() + 2, ip::checksum(out));
   finish_ipv4(f, ip::proto::icmp, cfg_.ip.address, pk.h.source, cfg_.ttl);
   send_ipv4(std::move(f), pk.h.source);
-}
-
-void stack::on_igmp(const ip::parsed& pk) noexcept {
-  const auto& d = pk.payload;
-  // The checksum covers the whole IGMP message (RFC 2236 2.3).
-  if (d.size() < ip::igmp::size || ip::checksum(d) != 0)
-    return;
-  const auto type = std::to_integer<std::uint8_t>(d[0]);
-  const io::ipv4_address group{load_be32(d.data() + 4)};
-  const time::instant now = clock_.now();
-  if (type == ip::igmp::v1_report || type == ip::igmp::v2_report) {
-    // Another member reported: cancel our pending report (RFC 2236 3, suppression).
-    for (auto& g : groups_)
-      if (!g.group.is_any() && g.group == group && pk.h.source != cfg_.ip.address) {
-        g.report_at = time::instant::max();
-        g.last_reporter = false;
-      }
-    return;
-  }
-  if (type != ip::igmp::membership_query)
-    return;
-  // Max Response Time in tenths of a second; 0 means an IGMPv1 query (RFC 2236 4).
-  std::int64_t max_resp_us = std::int64_t{std::to_integer<std::uint8_t>(d[1])} * 100'000;
-  if (max_resp_us == 0) {
-    igmpv1_querier_until_ = now + igmpv1_router_timeout;
-    max_resp_us = 10'000'000;
-  }
-  for (auto& g : groups_) {
-    if (g.group.is_any() || g.group == all_systems || (!group.is_any() && group != g.group))
-      continue;
-    // Report after a random delay in (0, Max Response Time], keeping an earlier pending one.
-    const time::instant at = now + time::microseconds(rng_.between(1, max_resp_us));
-    if (at < g.report_at)
-      g.report_at = at;
-  }
-  recompute_deadline();
 }
 
 void stack::on_udp(vtr::lease& frame, const ip::parsed& pk) noexcept {

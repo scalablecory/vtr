@@ -166,6 +166,11 @@ Search this list before writing a fake, a run loop or an RNG:
 
 ## Size and time
 
+A test that asserts an arena peak or a pool's allocation count first lists every
+allocation on the path (the router's `arena_handle` in the arena, a coroutine frame, the
+block itself), so the check fails when the one it is about moves (`hello_web_memory`'s
+`/fail` check passed without its frame until it compared against `/fail/plain`).
+
 A test that takes more than a minute is a defect (`CLAUDE.md`). The minute is the time
 ctest reports for it on linux-gcc in `tools/ci.sh build-test linux-gcc` (eight tests at
 once) with the machine at the load two build-heavy agents make: a 1-minute load average
