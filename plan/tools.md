@@ -1374,3 +1374,10 @@ spaces). Ticked items stay as the record.
             checkout's `mutate.py` lock is held (the same work's first aarch64 diff was
             built beside a mutation run and reported `.rodata` +2,128 where a clean build
             gives +32).
+      - [ ] `check.py test NAME --repeat N` on `keep_failed`: a failure rate, and every
+            failed run kept (the hello_web_qemu flake hunt wrote its own loop); and
+            `check.py test` accepting the test names after `-p`, or naming the mistake.
+      - [ ] `mutate.py --check-spec` warns when an entry's `to` drops a parameter's or
+            local's only use: the `(void)name;` rule in tests.md is broken in nearly every
+            batch (six rebuilds in the flake fix, two INVALID in the https and NTP
+            status work), so a check pays where a rule has not.
