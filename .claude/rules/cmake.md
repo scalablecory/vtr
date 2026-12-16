@@ -38,12 +38,15 @@ the file.
 
 ## Test labels
 
-A script test with known build prerequisites (including one whose command reads a
-library or object file, which the gate cannot build from its path) declares `build-target:<target>` labels
-(one per target), so `check.py test` builds only those (`tools/README.md`); the
-`vtr_test`, `vtr_benchmark`, `vtr_example` and `vtr_fuzz` helpers add their own. Every
-test so carries a label holding a target's name: select by whole label,
-`ctest -LE '^(long|quiet)$'`, never `-LE long` (`tools/tests/test_ci_labels.py`).
+A script test with known build prerequisites (including one whose command reads a library
+or object file, which the gate cannot build from its path) declares
+`build-target:<target>` labels (one per target), so `check.py test` builds only those
+(`tools/README.md`); the `vtr_test`, `vtr_benchmark`, `vtr_example` and `vtr_fuzz` helpers
+add their own; a test that needs nothing built (a compile-only refusal test) declares
+`build-nothing`. Checked: `ci.sh deps` (`build_target_labels.py --check`, ratcheted in
+`tools/check-deps/unlabelled-tests.json`). Tests so carry labels holding a target's name:
+select by whole label, `ctest -LE '^(long|quiet)$'`, never `-LE long`
+(`tools/tests/test_ci_labels.py`).
 
 ## Presets
 

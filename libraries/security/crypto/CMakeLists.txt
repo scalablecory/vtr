@@ -76,7 +76,7 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "san
     if(VTR_VALGRIND)
       set(vg ${VTR_VALGRIND} -q --error-exitcode=99 --track-origins=yes)
       add_test(NAME ${t} COMMAND ${vg} $<TARGET_FILE:${t}>)
-      set_tests_properties(${t} PROPERTIES TIMEOUT 600)
+      set_tests_properties(${t} PROPERTIES TIMEOUT 600 LABELS "build-target:${t}")
     else()
       add_test(NAME ${t} COMMAND sh -c "echo 'valgrind not found'; exit 77")
       set_tests_properties(${t} PROPERTIES SKIP_RETURN_CODE 77)
@@ -85,7 +85,8 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "san
   if(VTR_VALGRIND)
     # The control: a planted secret-dependent branch must make the check fail.
     add_test(NAME crypto_ct_planted COMMAND ${vg} $<TARGET_FILE:crypto_ct_test> --planted)
-    set_tests_properties(crypto_ct_planted PROPERTIES WILL_FAIL TRUE TIMEOUT 300)
+    set_tests_properties(crypto_ct_planted PROPERTIES WILL_FAIL TRUE TIMEOUT 300
+      LABELS "build-target:crypto_ct_test")
   endif()
 endif()
 # Review P10C-8: a target that guarantees AES-NI and PCLMULQDQ compiles no portable AES

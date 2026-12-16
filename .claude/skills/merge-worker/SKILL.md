@@ -71,7 +71,9 @@ Start each worker with the `vtr-worker` agent and worktree isolation; at most tw
 build-heavy workers at once (documents-only workers don't count). The prompt is the task
 and what the repository does not hold:
 
-- the plan item (phase file and id), the goal, and what was ruled out;
+- the plan item (phase file and id), the goal, and what was ruled out; for a tool item,
+  grep the git log and the tool's usage for the command it asks for first (two tool items
+  were found already done mid-task, 2026-12-15);
 - the owner's words that bear on it, and the findings it acts on, by file and section
   (for a review backlog item, the area note's finding and table, and the exact sections
   the worker owns);
@@ -88,7 +90,9 @@ and what the repository does not hold:
   compatibility exception applies ("on output" alone was read as leaving input open);
 - a size comparison against main at the merge base, with its measure named (`.text`
   from `footprint.py report`): a baseline taken before editing goes stale when main
-  changes the same images;
+  changes the same images; a task touching web-host or another shared composition header
+  diffs hello_minimal first, at the first build (a template's +10 bytes there cost the
+  streaming-bodies worker a second design pass);
 - for findings that several workers append to one plan list, one anchor line per worker,
   committed on main before they start, and named in each prompt (2026-12-13: parallel
   A2 workers conflicted at one shared line four times);

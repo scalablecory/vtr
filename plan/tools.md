@@ -924,10 +924,41 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
-- [ ] From the readme_image .vtrn row self-review (2026-12-15): the size block's last
+- [ ] From the build-target labels self-review (2026-12-15):
+      - a `vtr_footprint_check` CMake helper that labels its test, emptying most of
+        `tools/check-deps/unlabelled-tests.json`;
+      - `allocators_make_refused_*` labelled `build-nothing`;
+      - the label check moved into `tools/check-deps/`;
+      - `rewrap.py` refills a tool docstring's indented usage paragraphs.
+- [ ] From the request bodies stream self-review (2026-12-15):
+      - [x] `build-target:` labels on the interop tests (`http2_interop`,
+            `http2_stream_interop`, ...), and a check that flags a ctest test without one
+            (naming one in `check.py test` built the whole tree: 250 s and 659 s). Done
+            2026-12-15: the interop, compile-only and other script tests of http, http2,
+            tls, https, quic, uring, crypto, regs, log, aarch64-kernel and the web app's
+            credentials checks labelled (`build-nothing`, a new label, for a test needing
+            no build); `tools/tests/build_target_labels.py linux-gcc --check` in `ci.sh
+            deps` fails on any other test for which `check.py test` builds the whole tree
+            (`tools/tests/test_build_target_labels.py`,
+            `tools/tests/build_target_labels_mutations.json`, 10 killed);
+            - [ ] label the tests the ratchet holds (`tools/lint/backlog.py
+                  unlabelled-tests`: footprint gates, the web app's Linux and interop
+                  scripts, ntp's interop, tcp's differential) and empty
+                  `tools/check-deps/unlabelled-tests.json`;
+      - [ ] `bench/collect.py --ab --base REV`: build the base revision in a scratch
+            worktree;
+      - [x] `check.py gate A,B`: several components, lint and deps run once. Done before
+            this item was filed (commit 413030ef, `GateSeveral` in
+            `tools/tests/test_check_targets.py`).
+- [x] From the readme_image .vtrn row self-review (2026-12-15): the size block's last
       row ("Headers and alignment") takes whatever the others leave, unchecked; bound it
       (a few KB) so a new linker section fails `measure --check` instead of hiding there,
       and a `readme_image.py layout` mode printing how the PE and ELF sections line up.
+      Done 2026-12-15: `HEADERS_BOUND` (6,000 bytes; the row is 2.6 KB) fails `measure`
+      and `measure --check` outside 0 to the bound, writing nothing; `layout` lists each PE
+      section with the ELF sections in it, `(no row)` on those uncounted
+      (`tools/tests/test_readme_image.py`, 17 new entries of
+      `tools/tests/readme_image_mutations.json`).
 - [ ] From the 12g names and async frames self-review (2026-12-15):
       - `footprint.py diff-main TARGET`: the symbol diff against the merge base with
         main, built there in a scratch worktree;

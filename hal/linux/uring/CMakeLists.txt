@@ -14,12 +14,15 @@ if(TARGET uring_tap_test AND VTR_URING_RUNS)
   set_tests_properties(uring_tap_test PROPERTIES DISABLED TRUE)
   add_test(NAME uring_tap_netns COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/netns/run_in_netns.py --tap vtrtap0 -- $<TARGET_FILE:uring_tap_test>)
-  set_tests_properties(uring_tap_netns PROPERTIES LABELS netns TIMEOUT 60)
+  set_tests_properties(uring_tap_netns PROPERTIES LABELS "netns;build-target:uring_tap_test"
+    TIMEOUT 60)
 endif()
 vtr_example(NAME tcp_echo SOURCES examples/tcp_echo.cpp DEPS uring pools FOOTPRINT uring)
 vtr_example(NAME udp_echo SOURCES examples/udp_echo.cpp DEPS uring pools)
 if(TARGET tcp_echo AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   add_test(NAME uring_echo_examples COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/echo_examples_test.py $<TARGET_FILE_DIR:tcp_echo>)
+  set_tests_properties(uring_echo_examples PROPERTIES
+    LABELS "build-target:tcp_echo;build-target:udp_echo")
 endif()
 vtr_benchmark(NAME uring_bench SOURCES benchmarks/uring_bench.cpp DEPS uring pools)

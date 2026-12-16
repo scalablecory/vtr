@@ -18,7 +18,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   foreach(n 0 1 2 3 4 5 6 7)
     add_test(NAME log_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
       -DVTR_CASE=${n} ${log_refused_includes} ${CMAKE_CURRENT_SOURCE_DIR}/tests/log_refused.cpp)
-    set_tests_properties(log_refused_${n} PROPERTIES TIMEOUT 60)
+    set_tests_properties(log_refused_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
     if(n EQUAL 7)
       set_tests_properties(log_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "one argument per \\{placeholder\\}")

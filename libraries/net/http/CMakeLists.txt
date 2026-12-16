@@ -53,6 +53,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
       set_tests_properties(http_prepared_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "a prepared set holds an invalid field")
     endif()
+    set_tests_properties(http_prepared_refused_${n} PROPERTIES LABELS build-nothing)
   endforeach()
 endif()
 vtr_fuzz(NAME http_parser_fuzz SOURCES fuzz/parser_fuzz.cpp DEPS http CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
@@ -67,12 +68,13 @@ vtr_example(NAME http_hello SOURCES examples/hello.cpp DEPS http uring executor 
 if(TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   add_test(NAME http_interop COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http_hello>)
-  set_tests_properties(http_interop PROPERTIES TIMEOUT 60)
+  set_tests_properties(http_interop PROPERTIES TIMEOUT 60 LABELS "build-target:http_hello")
 endif()
 vtr_example(NAME http_pipeline_client SOURCES examples/pipeline_client.cpp DEPS http uring executor sync pools)
 if(TARGET http_pipeline_client AND TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   add_test(NAME http_pipeline_interop COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/pipeline_interop_test.py
     $<TARGET_FILE:http_pipeline_client> $<TARGET_FILE:http_hello>)
-  set_tests_properties(http_pipeline_interop PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77)
+  set_tests_properties(http_pipeline_interop PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77
+    LABELS "build-target:http_pipeline_client;build-target:http_hello")
 endif()

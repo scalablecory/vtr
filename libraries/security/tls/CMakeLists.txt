@@ -49,7 +49,8 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   add_test(NAME tls_interop COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py ${CMAKE_CROSSCOMPILING_EMULATOR}
     $<TARGET_FILE:tls_interop_peer>)
-  set_tests_properties(tls_interop PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+  set_tests_properties(tls_interop PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77
+    LABELS "build-target:tls_interop_peer")
 endif()
 vtr_fuzz(NAME tls_record_fuzz SOURCES fuzz/record_fuzz.cpp DEPS tls CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/record_corpus)
 vtr_fuzz(NAME tls_handshake_fuzz SOURCES fuzz/handshake_fuzz.cpp DEPS tls CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/handshake_corpus)
@@ -75,6 +76,11 @@ if(VTR_BUILD_TESTS AND TARGET tls_handshake_example)
   add_test(NAME tls_footprint_client_only COMMAND ${fp} $<TARGET_FILE:tls_client_only_example>
     --forbid "tls::server<" --forbid "ticket_keys" --forbid "signer" --forbid "rsa"
     --require "tls::client<" --require "verify_chain")
-  set_tests_properties(tls_footprint_no_rsa tls_footprint_server_only tls_footprint_client_only
-    PROPERTIES LABELS footprint TIMEOUT 60)
+  foreach(t no_rsa:handshake server_only:server_only client_only:client_only)
+    string(REPLACE ":" ";" pair "${t}")
+    list(GET pair 0 test)
+    list(GET pair 1 example)
+    set_tests_properties(tls_footprint_${test} PROPERTIES
+      LABELS "footprint;build-target:tls_${example}_example" TIMEOUT 60)
+  endforeach()
 endif()

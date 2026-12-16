@@ -34,7 +34,8 @@ if(VTR_BUILD_TESTS AND TARGET https)
   if(VTR_URING_RUNS)
     add_test(NAME https_interop COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/interop_test.py $<TARGET_FILE:https>)
-    set_tests_properties(https_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+    set_tests_properties(https_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77
+      LABELS "build-target:https")
     # tlsfuzzer (decision 0089) against `https serve` and, for other keys and its echo
     # scripts, tls_interop_peer (exit 77, a skip, without tlsfuzzer or openssl).
     if(TARGET tls_interop_peer)
@@ -45,7 +46,7 @@ if(VTR_BUILD_TESTS AND TARGET https)
         add_test(NAME https_tlsfuzzer_${part} COMMAND ${Python3_EXECUTABLE}
           ${CMAKE_CURRENT_SOURCE_DIR}/tlsfuzzer_test.py $<TARGET_FILE:https> ${part}/3)
         set_tests_properties(https_tlsfuzzer_${part} PROPERTIES TIMEOUT 300
-          SKIP_RETURN_CODE 77
+          SKIP_RETURN_CODE 77 LABELS "build-target:https;build-target:tls_interop_peer"
           ENVIRONMENT "VTR_TLS_INTEROP_PEER=$<TARGET_FILE:tls_interop_peer>")
       endforeach()
     endif()
@@ -54,7 +55,8 @@ if(VTR_BUILD_TESTS AND TARGET https)
     foreach(part 1 2)
       add_test(NAME https_testssl_${part} COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/testssl_test.py $<TARGET_FILE:https> ${part})
-      set_tests_properties(https_testssl_${part} PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+      set_tests_properties(https_testssl_${part} PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77
+        LABELS "build-target:https")
     endforeach()
   endif()
   if(TARGET https_h2)
@@ -62,13 +64,15 @@ if(VTR_BUILD_TESTS AND TARGET https)
       # curl (nghttp2) over TLS with ALPN, and h2spec 2.6.0 over TLS (-t), against https_h2.
       add_test(NAME https_h2_interop COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/h2_interop_test.py $<TARGET_FILE:https_h2>)
-      set_tests_properties(https_h2_interop PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+      set_tests_properties(https_h2_interop PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77
+        LABELS "build-target:https_h2")
     endif()
     # The HTTP/1.1 build carries no HTTP/2.
     add_test(NAME https_footprint_no_h2 COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:https>
       --forbid "vtr::http2::" --forbid "hpack" --require "vtr::tls::server<")
-    set_tests_properties(https_footprint_no_h2 PROPERTIES LABELS footprint TIMEOUT 60)
+    set_tests_properties(https_footprint_no_h2 PROPERTIES
+      LABELS "footprint;build-target:https" TIMEOUT 60)
   endif()
   # Pay-for-use: the plaintext HTTP client and server (hosted-http-client, the same HTTP
   # library on the same transport) link no TLS: no state machine, record layer, stream
@@ -81,7 +85,9 @@ if(VTR_BUILD_TESTS AND TARGET https)
     add_test(NAME https_footprint_tls COMMAND ${fp} $<TARGET_FILE:https>
       --require "vtr::tls::stream_state<" --require "vtr::tls::server<"
       --require "vtr::tls::client<")
-    set_tests_properties(https_footprint_plaintext https_footprint_tls PROPERTIES
-      LABELS footprint TIMEOUT 60)
+    set_tests_properties(https_footprint_plaintext PROPERTIES
+      LABELS "footprint;build-target:hosted_http_client" TIMEOUT 60)
+    set_tests_properties(https_footprint_tls PROPERTIES
+      LABELS "footprint;build-target:https" TIMEOUT 60)
   endif()
 endif()

@@ -36,14 +36,16 @@ if(TARGET http2_hello AND VTR_BUILD_TESTS)
   if(VTR_URING_RUNS)
     add_test(NAME http2_interop COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http2_hello>)
-    set_tests_properties(http2_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+    set_tests_properties(http2_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77
+      LABELS "build-target:http2_hello")
   endif()
   # Single-protocol builds (phase 11): the HTTP/2 server carries no HTTP/1.1 parser.
   add_test(NAME http2_only_footprint COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:http2_hello>
     --forbid "head_parser::" --forbid "chunked_decoder::" --forbid "response_parser::"
     --forbid "parse_trailers" --require "vtr::http2::connection::receive")
-  set_tests_properties(http2_only_footprint PROPERTIES LABELS footprint TIMEOUT 60)
+  set_tests_properties(http2_only_footprint PROPERTIES
+    LABELS "footprint;build-target:http2_hello" TIMEOUT 60)
 endif()
 # The same interop against a streaming handler (each body read as its DATA arrives):
 # h2spec's flow-control cases against stream windows reopened only as the handler reads.
@@ -60,7 +62,8 @@ if(TARGET http_hello AND VTR_BUILD_TESTS)
   add_test(NAME http1_only_footprint COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:http_hello>
     --forbid "vtr::http2::" --forbid "hpack" --require "head_parser::feed")
-  set_tests_properties(http1_only_footprint PROPERTIES LABELS footprint TIMEOUT 60)
+  set_tests_properties(http1_only_footprint PROPERTIES
+    LABELS "footprint;build-target:http_hello" TIMEOUT 60)
 endif()
 vtr_test(NAME http2_prepared_test SOURCES tests/http2_prepared_test.cpp DEPS http2)
 # A prepared set with a refused field must not compile, failing with prepare's own
@@ -76,5 +79,6 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
       set_tests_properties(http2_prepared_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "a prepared set holds an invalid field")
     endif()
+    set_tests_properties(http2_prepared_refused_${n} PROPERTIES LABELS build-nothing)
   endforeach()
 endif()

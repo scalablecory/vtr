@@ -108,6 +108,23 @@ line), each part's absence still proven by a footprint gate.
       `hello_web_linux` against chronyd named pool.ntp.org; DENY, RSTR, unreachable,
       falseticker and step-then-slew cases in the twin with three lossy seeds;
       `hello_web_footprint_ntp`, `web_footprint_unused` forbids the clock.
+    - [ ] The NTP part learns of a lease through `address_changed()` (and with web::ipv6,
+      `ipv6_changed()`), not by polling every 250 ms for a DNS server (the owner,
+      2026-12-15): `run` waits on a signal the hooks set, so an idle part takes no timer
+      wakeups before the first lease and starts the pool's upkeep within the lease's turn;
+      the same on every host with a `host_ntp.hpp`, tested in the twin (no wakeups before
+      the lease, the pool started after it, a lease given up and bound again).
+    - [ ] mDNS logs why it probes and announces again (the owner, 2026-12-15): on
+      `address_changed()` (and `ipv6_changed()`) the responder's event says the address
+      changed, naming the new address (or "address lost"), before its "probing" line, so the
+      event log shows the cause of a second announcement; in the twin's and
+      `hello_web_qemu`'s line checks, and in the retaken event-log GIF.
+    - [ ] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
+      `web_host::logged_handler`'s request line carries the connection's remote address
+      (IPv4 dotted, IPv6 compressed, a mapped IPv4 shown as IPv4), on HTTP/1.1 and HTTP/2
+      alike, on every host; a line still fits the console's 100 columns with an IPv6
+      address (the path shortened first). In the twin's, `hello_web_linux`'s and
+      `hello_web_qemu`'s line checks, and in the retaken GIF.
     - [ ] `/now`'s offset and time since the last sync: `/now` gives the time alone
       (text); the offset and the last update are on `/ntp`. With (a)'s JSON, `/now`
       returns an object with all three and `/ntp` returns `web::time_status` as JSON.
@@ -893,10 +910,12 @@ line), each part's absence still proven by a footprint gate.
       boundary gives the chain.
     - [ ] hello-web shows it: its `/fail` is a plain handler, whose exception the server
       catches inside its own coroutine, so its record has no awaited part (only the full
-      tier, 13j's T3, would give one). Shown once `/fail` is a coroutine handler, which
-      adds a line to the 80-line `hello.cpp` the owner accepted (the owner's call); then
-      `hello_web_twin`, `hello_web_linux` (GCC and Clang) and `hello_web_qemu` check
-      `fail`'s coroutine and its awaiters, and the error pages go back into the READMEs.
+      tier, 13j's T3, would give one). The owner, 2026-12-15: "make `/fail` a coroutine
+      and have it perform a co_await before throwing, so we can see the async stack trace"
+      (the lines `hello.cpp` grows by are accepted with it). Then `hello_web_twin`,
+      `hello_web_linux` (GCC and Clang) and `hello_web_qemu` check `fail`'s coroutine and
+      its awaiters, the screenshots are retaken, and the error pages go back into both
+      READMEs.
     - [ ] Causes under "caused by" (13j's T6).
   - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
     a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
