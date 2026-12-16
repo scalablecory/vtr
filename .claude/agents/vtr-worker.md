@@ -75,7 +75,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   targets. Compile and test the first unit before writing the second. Never run
   `tools/ci.sh outer` or `last-line`: the lead runs them on main.
 - Build a changed header template on linux-gcc and linux-clang both at its first build:
-  their warnings differ. Before the first gate, run every test `tools/check.py list
+  their warnings differ. A header every build includes is also built on a 32-bit preset
+  (`cortex-m`, `rv32`) at its first build. Before the first gate, run every test `tools/check.py list
   --exact <component>` names on both (a hyphenated component's tests use underscores and
   are not found: read its `CMakeLists.txt`).
 - Run `tools/lint/source_lint.py` on every new or moved header, source and test file at
