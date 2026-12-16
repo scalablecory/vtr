@@ -21,7 +21,8 @@ and proved here; `.claude/rules/tests.md` covers mutation in general.
 - **Tests run on fixture trees,** never on the checkout: a mutant can widen what the tool
   writes, and a test that calls `main` with default paths writes the real files (a
   screenshots test's mutant rewrote `examples/hello-web/docs/README.md`, 2026-12-15).
-  Pass every output path in a test.
+  Pass every output path in a test. In a git fixture, a deleted and an added file get
+  different content, or git reports a rename and hides the deletion.
 - **Sweep the tree in memory first:** a tool that reads or rewrites the tree's files runs
   over every tracked file in memory (writing nothing) before its fixtures are written;
   the sweep finds the cases fixtures miss (rewrap, 2026-12-15).

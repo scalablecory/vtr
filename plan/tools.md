@@ -924,6 +924,10 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the --only branch self-review (2026-12-15):
+      - one shared merge-base helper (tools/gitbase.py) for `mutate.py`, `rewrap.py` and
+        `ci.sh`, which each compute it today;
+      - `mutate.py --show-output`: print a surviving mutant's test output.
 - [x] From the rewrap selftest self-review (2026-12-15):
       - [x] `mutate.py --only branch`: the entries added since the branch left main (and
             a hint in the "0 of N entries selected" line when `--only new` selects
