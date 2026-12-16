@@ -419,6 +419,18 @@ the linux-clang `web_bench`; GCC from the same sources compiled as one file with
 | Clang 20 `-O2` | 230 to 232 | 182 to 186 | 1.25 |
 | GCC 14 `-O2` | 244 to 246 | 195 to 198 | 1.25 |
 
+On a quiet machine (2026-12-15, the same machine, the lock held, 1-minute load 0.96 to
+0.97, `tools/bench/collect.py --ab` alternating five runs of each, the fastest kept),
+Clang 20 `-O2`, before and after the `Allow` values became constants per trie leaf:
+
+| Build | Generated (ns/request) | Hand-written (ns/request) | Ratio |
+|---|---|---|---|
+| before | 121.8 | 92.6 | 1.32 |
+| after | 117.8 | 91.1 | 1.29 |
+
+The generated router is 3.3% faster, the hand-written twin (unchanged code) 1.6%: under
+the 5% a single comparison can tell from noise, and in line with callgrind's 2.6% below.
+
 Instructions per request, which the load does not change (callgrind over 1,000 passes of
 the 32 requests, less a run that sends none): Clang 917 generated against 789
 hand-written (1.16), GCC 885 against 760 (1.16).

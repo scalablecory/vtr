@@ -480,6 +480,13 @@ A prepared set saves 10% of a small response's round trip; a head written into t
 body's headroom saves a send and 23%. Borrowing a static head costs a second segment but
 no copy, which wins only in memory (the in-memory stream's sends are free).
 
+Compile-time heads for whole responses (`prepared_head`, `head_list`), 2026-12-15, same
+machine, under the lock at a load average of 0.97 to 1.34 (`collect.py --ab`, alternating
+five runs of the code before and after the change, fastest kept, Clang 20): a minimal
+keep-alive GET's round trip takes 471.9 ns before the change, 474.9 ns after it with a
+head built at run time, and 445.5 ns when the handler's head is prepared: 6.2% less per
+request. Every other case is within 2% of its value before the change.
+
 The NEON scans (2026-12-09) have no numbers yet: qemu-user emulates them, which says
 nothing about an Arm core; the phase-14 Arm hosts measure them (`http_bench` on AArch64).
 | request round trip in memory, minimal GET, keep-alive | | 334 ns |

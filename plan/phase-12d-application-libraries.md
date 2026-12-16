@@ -218,8 +218,10 @@ are the first application that uses phase 12's storage.
             their union in the arena. Callgrind: Clang 953 to 928 instructions per request
             (1.25 to 1.22 times the twin's), GCC 967 to 944; hello_minimal on kvm-x86_64
             415 bytes smaller (`write_allow` no longer linked).
-      - [ ] Its wall time on a quiet machine (`web_bench`, both dispatchers, before and
-            after), for the README's provisional table.
+      - [x] Its wall time on a quiet machine (`web_bench`, both dispatchers, before and
+            after), for the README's provisional table. Measured by the lead in a quiet
+            window (load 0.96): generated 121.8 to 117.8 ns per request, hand-written 92.6
+            to 91.1 (ratio 1.32 to 1.29); the README's Benchmarks.
     - [x] A second fuzz table covering Accept negotiation: `web_accept_fuzz` (three
       negotiated groups, one within a Content-Type) against a reference negotiator,
       `fuzz/accept_reference.hpp`, which `web_accept_reference_test` checks.
@@ -363,10 +365,14 @@ are the first application that uses phase 12's storage.
             prepared); hello_minimal +677 (the gap above). The twin (60 cases) and
             `hello_web_linux` pass unchanged; the HTTP/1.1 wire order of `Server` and
             `Content-Type` changed (`Content-Type` first), which neither checks.
-      - [ ] prepared heads: http_bench before/after on a quiet machine, under the lock
+      - [x] prepared heads: http_bench before/after on a quiet machine, under the lock
             (`http_bench` "minimal GET, keep-alive, prepared head" against "minimal GET,
             keep-alive"; the lock did not grant at load about 11 while two workers
-            built, and the run was stopped). No speed claim is made until it is measured.
+            built, and the run was stopped). Measured by the lead in a quiet window (load
+            0.97 to 1.34, `collect.py --ab`, Clang 20): minimal GET keep-alive 471.9 ns
+            before the change and 474.9 after with a run-time head, 445.5 with the
+            prepared head (6.2% less per request); the other rows within 2%. In the http
+            README's Benchmarks.
     - [x] after HTTPS and HTTP/2 are in hello.cpp (12g (f)), since it changes the same
           server paths.
   - [ ] filters on routes and groups, as a compile-time chain (S to M);
