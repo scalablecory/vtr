@@ -123,8 +123,8 @@ I/O, resampling and automatic loudness normalization.
 stereo, onset relief, reset and the sticky faults; `dynamics_control_test` checks the
 control path against an independent long-double oracle. The Contour WAV simulation adds a
 long-double full-frame reference and allocation-watched cross-component runs. Example
-`dynamics_example`; benchmark `dynamics_bench` (active stereo), with no numbers recorded
-yet: its first baseline needs a quiet machine. Full-band modulation antialiasing is not
+`dynamics_example`; benchmark `dynamics_bench` (active stereo), 281.6 ns a linked
+stereo frame (2026-12-16, i7-4810MQ, linux-clang, under the lock at load 0.99 to 1.14). Full-band modulation antialiasing is not
 provided (strong folding at extreme near-Nyquist settings is measured, an open gap).
 Per-test evidence, the reports with the measurements, and the composition specs that
 hold this library's mutations are in `tests/README.md`.

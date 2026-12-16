@@ -276,30 +276,28 @@ them.
 
 ## Benchmarks
 
-2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
-optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
-machine is shared). Reproduce with `tools/bench/collect.py netstack_bench`.
+2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), under the measurement lock on a quiet machine (1-minute load
+0.99 at the start, 1.65 at the end, no other work of this session's),
+`tools/bench/collect.py --runs 5 netstack_bench`, fastest median of five:
 
 | Benchmark | ns/op |
 |---|---|
-| TCP pure ACK input, 1 connection | 199 |
-| TCP pure ACK input, 32 connections | 230 |
-| poll, 1 idle connection | 5.6 |
-| poll, 32 idle connections | 5.6 |
-| ARP request for us, reply sent | 122 |
-| TCP segment to no connection, RST sent | 208 |
-| UDP 64-byte datagram out (IPv4, UDP checksum, transmit) | 123 |
-| steer a TCP frame (4 cores) | not yet measured |
-| software segmentation of a 64000-byte TCP frame (44 segments) | not yet measured |
-| SYN to a full stack, SYN cookie sent | not yet measured |
-| ACK with a forged SYN cookie, checked and reset | not yet measured |
+| TCP pure ACK input, 1 connection | 223.6 |
+| TCP pure ACK input, 32 connections | 256.8 |
+| poll, 1 idle connection | 4.5 |
+| poll, 32 idle connections | 4.5 |
+| ARP request for us, reply sent | 111.0 |
+| TCP segment to no connection, RST sent | 225.0 |
+| UDP 64-byte datagram out (IPv4, UDP checksum, transmit) | 139.5 |
+| steer a TCP frame (4 cores) | 50.6 |
+| software segmentation of a 64000-byte TCP frame (44 segments) | 6,206 |
+| SYN to a full stack, SYN cookie sent | 419.1 |
+| ACK with a forged SYN cookie, checked and reset | 234.8 |
 
-The ACK input path covers the keyed index lookup, checksum and state machine; poll is
-the same for 1 or 32 idle connections (timer heap, decision 0022 per-poll work). These
-figures predate TCP timestamps, SACK and RACK (2026-12-10), which `tcp_bench` puts at
-about 205 ns more per segment and its ACK, so the TCP rows are no longer the stack's;
-they, and the four benchmarks added on 2026-12-11 (review P9R-14), are to be measured
-again on a quiet machine.
+The ACK input path covers the keyed index lookup, checksum and state machine, with TCP
+timestamps, SACK and RACK; poll is the same for 1 or 32 idle connections (timer heap,
+decision 0022 per-poll work).
 
 ## Ownership and lifetime
 The stack owns connection, listener and socket slots (fixed counts) and the TCP ring

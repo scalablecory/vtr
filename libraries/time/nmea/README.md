@@ -143,5 +143,14 @@ standard types (VTG, GLL, GST, TXT and so on; readable through `fields`), `$PSTM
 
 ## Benchmarks
 
-No numbers are recorded yet; they go here, with the machine and its load, when the
-benchmark is first run on a quiet machine.
+`nmea_bench`, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not
+pinned), linux-clang (clang 20, optimized), under the measurement lock on a quiet machine
+(1-minute load 0.99 to 1.14, no other work), `tools/bench/collect.py --runs 5
+nmea_bench`, fastest median of five:
+
+| Benchmark | ns/op |
+|---|---|
+| frame one epoch (6 sentences, 374 bytes), per epoch | 1,252 |
+| frame, parse and decode RMC | 589.2 |
+| frame, parse and decode `$PSTMPPSDATA` | 1,072 |
+| write a proprietary sentence with five fields | 194.7 |

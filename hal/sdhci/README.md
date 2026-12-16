@@ -99,5 +99,8 @@ Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are 
 ## Benchmarks
 
 `sdhci_bench`: a 4 KiB read (eight blocks through the data port) and a CMD13 over the
-register model (driver plus model, a ceiling, not a board's number). Numbers to be
-recorded on a quiet machine.
+register model (driver plus model, a ceiling, not a board's number): 13.7 µs for the read,
+280 ns for CMD13. 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not
+pinned), linux-clang (clang 20, optimized), under the measurement lock on a quiet machine
+(1-minute load 0.99 to 1.14, no other work), `tools/bench/collect.py --runs 5
+sdhci_bench`, fastest median of five.

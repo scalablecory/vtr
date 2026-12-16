@@ -116,6 +116,9 @@ DS000640 v4-00 disagrees with itself in places; these are open until the bench (
 - The mutation specs, each killed by `sciosense_test`, are in `tests/mutations.json`.
 
 ## Benchmarks
-See `sciosense_bench` (a four-result drain and a single-channel read over a bus that
-answers at once). No numbers are recorded yet: the first ones go here, taken on a quiet
-machine (the `measure` skill).
+`sciosense_bench` (over a bus that answers at once): a four-result drain 68.1 ns, a
+single-channel read 0.4 ns (below what the harness resolves: the compiler folds it).
+2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), linux-clang
+(clang 20, optimized), under the measurement lock on a quiet machine (1-minute load 0.99
+to 1.14, no other work), `tools/bench/collect.py --runs 5 sciosense_bench`, fastest
+median of five.

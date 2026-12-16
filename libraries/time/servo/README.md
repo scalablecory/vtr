@@ -129,17 +129,14 @@ dither; a non-finite request not held; a too-wide ratio accepted; a refused meas
 not counted.
 
 ## Benchmarks
-`benchmarks/servo_bench.cpp` (`servo_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
-2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
-pinned, under the machine lock at a load average of 1.0 to 1.2:
+`benchmarks/servo_bench.cpp` (`servo_bench`). 2026-12-16, Intel Core i7-4810MQ (Haswell,
+2.8 GHz, 8 hardware threads), Clang 20 optimized (linux-clang), not pinned, under the
+measurement lock on a quiet machine (1-minute load 0.99 to 1.14, no other work),
+`tools/bench/collect.py --runs 5 servo_bench`, fastest median of five:
 
 | Operation | ns/op |
 |---|---|
 | PI update | 36.6 |
-| second-order sigma-delta code | 3.3 |
-| EFC model learn + inverse | 127.2 |
-
-Two-DAC update + observe (through recentring windows and fits): 2174 ns/op, 2026-12-12,
-same machine and compiler, **not quiet** (load average 45 to 51, no machine lock); in the
-same run the rows above took 132.4, 29.3 and 3272.8 ns, so this is a placeholder until it
-is measured on a quiet machine.
+| second-order sigma-delta code | 3.2 |
+| EFC model learn + inverse | 281.6 |
+| two-DAC update + observe (through recentring windows and fits) | 123.8 |

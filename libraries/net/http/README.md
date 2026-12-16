@@ -490,6 +490,34 @@ keep-alive GET's round trip takes 471.9 ns before the change, 474.9 ns after it 
 head built at run time, and 445.5 ns when the handler's head is prepared: 6.2% less per
 request. Every other case is within 2% of its value before the change.
 
+The pipelined client (`http_pipeline_bench`), 2026-12-16, same machine, linux-clang
+(clang 20, optimized), under the measurement lock on a quiet machine (1-minute load 0.77
+to 1.08, no other work), `tools/bench/collect.py --runs 5 http_pipeline_bench`, fastest
+median of five, per request: sequential, one request at a time (a send each), 498.7 ns;
+pipelined from one coroutine (a send each), 794.8 ns; eight coroutines pipelining on one
+connection (batched sends), 691.4 ns.
+
+The header collection from an arena, before and after, 2026-12-16, same machine,
+linux-clang, under the measurement lock on a quiet machine (1-minute load 0.92 to 1.14),
+`tools/bench/collect.py --runs 5 --ab` of `http_bench` built at each commit and its
+parent, fastest median of five:
+
+| Commit | browser head (ns) | 4 KiB head (ns) | minimal GET round trip (ns) |
+|---|---|---|---|
+| before 6b11b45b (field entries from an arena in the read buffer) | 641.9 | 2,342 | 381.2 |
+| 6b11b45b | 644.8 | 2,614 | 383.6 |
+| before d5389ca0 (caller-specified arenas) | 645.3 | 2,615 | 384.0 |
+| d5389ca0 | 895.1 | 5,285 | 425.0 |
+| today (d6462da4), in a run against the build before 6b11b45b | 871.2 | 5,163 | 474.4 |
+
+The read-buffer arena cost the 4 KiB head 11.6% and the browser head nothing; the
+caller-specified arenas cost the browser head 39% and the 4 KiB head 102% (the round trip
+of a 480-byte browser GET 27%). 6b11b45b's parse cases make a span arena per parse, as a
+connection does per request; d5389ca0 left `http_bench`'s source unchanged, so its rise
+is the library's. Today's build is still 36% (browser head) and 120% (4 KiB head) over
+the build before both, and every round trip 13 to 32% over it (the parse and scan rows
+of the first table above predate all three runs).
+
 The NEON scans (2026-12-09) have no numbers yet: qemu-user emulates them, which says
 nothing about an Arm core; the phase-14 Arm hosts measure them (`http_bench` on AArch64).
 | request round trip in memory, minimal GET, keep-alive | | 334 ns |

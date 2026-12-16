@@ -65,54 +65,76 @@ the phases that wrote the benchmarks (the owner, 2026-12-14;
 the `measure` skill, not their phase's code.
 
 - From phase 10, the review of crypto and x509:
-  - [ ] P10C-12: benchmark numbers, on a quiet machine (2026-12-11: load 30 to 65 all
-        session, not measured; `x509_crypto_bench` added);
+  - [x] P10C-12: benchmark numbers, on a quiet machine: `crypto_bench`, `x509_bench`,
+        `x509_crypto_bench` and `tls_bench` under the lock at load 0.77 to 1.08
+        (2026-12-16), in the crypto, x509 and tls READMEs;
 - From phase 10, "Carried from phase 9's review":
-  - [ ] Benchmark numbers for the phase 9 paths (steering, segmentation, SYN cookies, TCP
-        bursts and SACK/RACK repair, `try_push_with`), on a quiet machine (P9R-14,
-        P9D-13).
+  - [x] Benchmark numbers for the phase 9 paths (steering, segmentation, SYN cookies, TCP
+        bursts and SACK/RACK repair), on a quiet machine (P9R-14, P9D-13): `tcp_bench`
+        and `netstack_bench` under the lock at load 0.99 to 1.65 (2026-12-16), in their
+        READMEs.
+    - [ ] `try_push_with` (`vtr/sync/rings.hpp`) has no benchmark case: `sync_bench`
+          times push and drain, not it.
+    - [ ] `tcp_bench`'s segment rows are 12 to 23% slower than the quiet run of
+          2026-12-10 (747 against 605 ns end to end) while its congestion-control rows
+          are unchanged: find what grew on the segment path.
 - From phase 12, `exfat`:
-  - [ ] The benchmark's first numbers (not measured: the machine was loaded).
+  - [x] The benchmark's first numbers: under the lock at load 0.77 to 1.08 (2026-12-16),
+        in the README.
 - From phase 12, the storage review's FAT append fix:
-  - [ ] The benchmark's numbers (not recorded: the machine was loaded).
+  - [x] The benchmark's numbers: a 512-byte append 0.78 µs, under the lock at load 0.77
+        to 1.08 (2026-12-16), in the README.
 
 Moved on 2026-12-14 from the open phases (the owner;
 `plan/reviews/2026-12-14-plan-reorganization.md`, change 6), each under a line naming
 its old parent:
 
 - From phase 11, `http2`'s "Server and client adapters, cleartext prior knowledge":
-  - [ ] The benchmark's first numbers (not yet measured).
+  - [x] The benchmark's first numbers: under the lock at load 0.98 to 1.06 (2026-12-16),
+        beside the build before `connection::consume`'s split, in the README.
 - From phase 11, "**Benchmark.** `http_pipeline_bench`":
-  - [ ] numbers: not yet measured (the machine was shared with other builds);
+  - [x] numbers: under the lock at load 0.77 to 1.08 (2026-12-16), in the http README;
 - From phase 13h, "The header collection comes from an arena" (`http`):
-  - [ ] The parse cost before and after is not measured: the
-        machine's load stayed at 9 to 10 (another session's builds)
-        and `tools/perf/lock.py` did not get a quiet machine in 15
-        minutes. Compare `http_bench --filter "parse a"` on
-        linux-clang at the commit before the arena and after it,
-        and record both in the http README's Benchmarks.
+  - [x] The parse cost before and after: `http_bench` at 6b11b45b and its parent,
+        `collect.py --ab` under the lock at load 0.95 to 1.14 (2026-12-16): the browser
+        head 641.9 to 644.8 ns, the 4 KiB head 2,342 to 2,614 (+11.6%), in the http
+        README's Benchmarks.
 - From phase 13h, "Caller-specified arenas, the owner's direction" (`http`):
-  - [ ] Parse cost before and after not measured: the load
-        was 13 to 21 throughout (`tools/perf/lock.py status`).
+  - [x] Parse cost before and after: `http_bench` at d5389ca0 and its parent, same way
+        (load 0.92 to 1.07): the browser head 645.3 to 895.1 ns (+39%), the 4 KiB head
+        2,615 to 5,285 (+102%), round trips +3 to +27%, in the http README.
+    - [ ] The regression stands today: main (d6462da4) against the build before both
+          arenas parses the browser head in 871 ns against 642 (+36%) and the 4 KiB
+          head in 5,163 against 2,343 (+120%), and every round trip is 13 to 32%
+          slower. Find where d5389ca0's parse cost goes (`tools/perf/insn.py
+          --by-function`; the old builds lack `--iterations`, so count today's build
+          and a rebuilt parent with the current harness) and recover it.
 - From phase 12d, `uri` ("URI parsing and normalization as a public API"):
-  - [ ] The benchmark's numbers on a quiet machine (the README has none).
+  - [x] The benchmark's numbers on a quiet machine: under the lock at load 0.77 to 1.08
+        (2026-12-16), in the README.
 - From phase 12d, `web`'s routing core:
-  - [ ] The benchmark on a quiet machine: the lock refused every attempt (load 8 to
-    12), so the README's times are provisional.
+  - [x] The benchmark on a quiet machine: Clang's wall time for today's 14 routes under
+    the lock at load 0.97 to 1.00 (2026-12-16), in the README; its provisional
+    12-route tables stay, labelled as predating the fair twin.
 - From phase 13f, `sd`, `sdhci` and `lan95xx`:
-  - [ ] Benchmark numbers for `sd`, `sdhci` and `lan95xx` on a quiet machine (not
-    recorded: the load was 28 to 37 when they landed; the READMEs say "to be recorded
-    on a quiet machine").
+  - [x] Benchmark numbers for `sd`, `sdhci` and `lan95xx` on a quiet machine: under the
+    lock at load 0.99 to 1.14 (2026-12-16), in their READMEs.
 - From phase 13f, "RP1 endpoint layer, against a simulated RP1 on the simulated PCIe bus":
-  - [ ] Benchmark numbers on a quiet machine.
+  - [x] Benchmark numbers on a quiet machine: `rp1_bench`'s acknowledge and claim cases,
+    under the lock at load 0.99 to 1.14 (2026-12-16), in the README.
 - From phase 13f, "RP1 GPIO, pin mux and pads.":
-  - [ ] Benchmark numbers on a quiet machine.
+  - [x] Benchmark numbers on a quiet machine: `rp1_bench`'s GPIO cases, same run, in the
+    rp1 README.
 - From phase 13f, "RP1 DesignWare SSI (SPI) and DesignWare I²C.":
-  - [ ] Benchmark numbers on a quiet machine.
+  - [x] Benchmark numbers on a quiet machine: `designware_bench`, same run, in the
+    README.
 - From phase 13f, "RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.":
-  - [ ] Benchmark numbers on a quiet machine (rp1, adc, designware).
+  - [x] Benchmark numbers on a quiet machine (rp1, adc, designware): `rp1_bench`,
+    `adc_bench` and `designware_bench`, same run, in their READMEs.
+    - [ ] PWM, I²S and the clock outputs have no benchmark case of their own.
 - From phase 13f, "RP1 DMA controller.":
-  - [ ] Benchmark numbers (a copy and an SPI transfer over DMA) on a quiet machine.
+  - [ ] Benchmark numbers (a copy and an SPI transfer over DMA) on a quiet machine: not
+    taken, `rp1_bench` has no DMA case (2026-12-16); write the two cases first.
 
 ## Every board
 

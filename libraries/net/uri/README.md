@@ -126,4 +126,17 @@ No fixed limit: the sizes are the input's. No coroutines.
 
 ## Benchmarks
 
-Not yet measured on a quiet machine.
+`uri_bench`, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned),
+linux-clang (clang 20, optimized), under the measurement lock on a quiet machine
+(1-minute load 0.77 to 1.08, no other work), `tools/bench/collect.py --runs 5
+uri_bench`, fastest median of five:
+
+| Benchmark | ns/op |
+|---|---|
+| parse a 53-byte origin-form target | 41.0 |
+| iterate and decode a target's 5 segments, no escapes | 50.6 |
+| iterate and decode 3 segments, 2 escaped | 96.4 |
+| find the third of three query parameters | 77.3 |
+| parse a 69-byte absolute URI with every component | 111.8 |
+| normalize a 69-byte absolute URI | 343.4 |
+| resolve `../../g` against RFC 3986's base | 159.4 |

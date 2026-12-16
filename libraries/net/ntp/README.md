@@ -243,12 +243,15 @@ chronyd as a real peer through hello-web's host (examples/hello-web, `hello_web_
 `hello_web_linux`, `hello_web_qemu`).
 
 ## Benchmarks
-`benchmarks/ntp_bench.cpp` (`ntp_bench`). 2026-12-09, Intel Core i7-4810MQ (2.8 GHz, not
-pinned), clang 20 optimized (linux-clang), median of 5 per run, fastest of 3 runs, under
-the machine lock at a load average of 1.0 to 1.2:
+`benchmarks/ntp_bench.cpp` (`ntp_bench`). 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8
+hardware threads, not pinned), clang 20 optimized (linux-clang), under the measurement
+lock on a quiet machine (1-minute load 0.77 to 1.08, no other work),
+`tools/bench/collect.py --runs 5 ntp_bench`, fastest median of five:
 
 | Benchmark | ns/op |
 |---|---|
-| server answers a request (1024 clients, under their limits) | 516.5 |
-| client judges a reply (offset and delay) | 119.0 |
-| full client takes a reply (4 sources: filter, selection, discipline) | not yet measured |
+| server answers a request (1024 clients, under their limits) | 616.7 |
+| client judges a reply (offset and delay) | 119.3 |
+| full client takes a reply (4 sources: filter, selection, discipline) | 5,001 |
+
+The timestamp path's latency (from the packet's arrival to its stamp) has no benchmark.

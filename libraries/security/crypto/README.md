@@ -221,7 +221,23 @@ written as `tests/mutations.json` specs) and the equivalent mutants.
 `crypto_bench`: SHA-256 and SHA-512 of 16 KiB, HMAC-SHA-256 of 64 bytes with the key
 set up once, one HKDF-SHA-256 expansion; X25519 agreement, P-256 ECDSA signing and
 verification, Ed25519 signing and verification, RSA-2048 PKCS#1 v1.5 verification.
-None is measured yet: the machine's load was 23 to 42 on 2026-12-11 (other sessions'
-builds), and the numbers wait for a quiet machine. The AEADs have no case here; they are
-timed through `tls_bench` (a 16 KiB record sealed and opened with each suite), which has
-no numbers yet either.
+2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), linux-clang
+(clang 20, optimized), under the measurement lock on a quiet machine (1-minute load 0.77
+to 1.08, no other work), `tools/bench/collect.py --runs 5 crypto_bench`, fastest median
+of five:
+
+| Benchmark | µs/op |
+|---|---|
+| SHA-256 of 16 KiB | 124.7 |
+| SHA-512 of 16 KiB | 95.3 |
+| HMAC-SHA-256 of 64 bytes, key set up once | 1.74 |
+| HKDF-SHA-256 expand of 32 bytes (one TLS traffic key) | 2.40 |
+| X25519 agreement (one side) | 213.8 |
+| ECDSA P-256 SHA-256 sign of 64 bytes | 422.2 |
+| ECDSA P-256 SHA-256 verify of 64 bytes | 750.9 |
+| Ed25519 sign of 64 bytes | 232.1 |
+| Ed25519 verify of 64 bytes | 493.6 |
+| RSA-2048 PKCS#1 v1.5 SHA-256 verify (a forged signature, full work) | 282.1 |
+
+The AEADs have no case here; they are timed through `tls_bench` (a 16 KiB record sealed
+and opened with each suite), whose numbers are in the `tls` README.

@@ -96,20 +96,17 @@ Values only; no allocation. Header-only; nothing is linked unless a test uses it
   `tests/README.md`; mutation specs: `tests/mutations.json`.
 
 ## Performance
-`benchmarks/clocksim_bench.cpp` (`clocksim_bench`). 2026-12-09, Intel Core i7-4810MQ
-(Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs,
-not pinned, under the machine lock at a load average of 1.0 to 1.2:
+`benchmarks/clocksim_bench.cpp` (`clocksim_bench`). 2026-12-16, Intel Core i7-4810MQ
+(Haswell, 2.8 GHz, 8 hardware threads), Clang 20 optimized (linux-clang), not pinned,
+under the measurement lock on a quiet machine (1-minute load 0.99 to 1.14, no other
+work), `tools/bench/collect.py --runs 5 clocksim_bench`, fastest median of five:
 
 | Step | ns |
 |---|---|
-| oscillator step (WFM, RWFM, RRFM and flicker noise) | 13128.5 |
-| receiver PPS | 577.0 |
+| oscillator step (WFM, RWFM, RRFM and flicker noise) | 13,084 |
+| receiver PPS | 560.0 |
+| the HAT's second (`gpsdo_hat::step`, 100 TCXO and 10 CLK_OUT picks, both converters) | 78,580 |
 
 About 76,000 simulated seconds per wall second for one oscillator with every noise
 process: a simulated day takes about 1.1 s, so the twins' week-long runs stay in ctest.
-
-The HAT's second (`gpsdo_hat::step`, 100 TCXO and 10 CLK_OUT picks, both converters):
-102,256 ns on 2026-12-12, same machine and build, **at a load average of 21 to 27**
-without the machine lock (the oscillator step measured 39,959 ns in the same run, three
-times its quiet figure), so about 35 us is expected on a quiet machine. The quiet
-figure is not recorded yet; it goes here, from `clocksim_bench`.
+The HAT's second runs about 12,700 times faster than real time.

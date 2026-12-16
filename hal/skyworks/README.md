@@ -107,6 +107,8 @@ Bursts of at most 32 bytes. Waits: DEVICE_READY at most `ready_max_us` (20 ms) /
 - The mutation specs, each killed by `skyworks_test`, are in `tests/mutations.json`.
 
 ## Benchmarks
-See `skyworks_bench` (bring-up steps with a 400-write list, one DCO step, over a bus that
-answers at once). No numbers are recorded yet: the first ones go here, taken on a quiet
-machine (the `measure` skill).
+`skyworks_bench` (over a bus that answers at once): bring-up steps with a 400-write list
+21.2 ns, one DCO step (`write_numerator`) 1.7 ns. 2026-12-16, Intel Core i7-4810MQ (2.8
+GHz, 8 hardware threads, not pinned), linux-clang (clang 20, optimized), under the
+measurement lock on a quiet machine (1-minute load 0.99 to 1.14, no other work),
+`tools/bench/collect.py --runs 5 skyworks_bench`, fastest median of five.

@@ -63,6 +63,13 @@ The order is the close-out's ("Limitations and recommended order of further work
       and stage extremes. Then optimize the measured bottlenecks. Until then no
       throughput claim is made. This closes the code-goal verification (evidence:
       `research/projects/smartvektor/code-refactor.md`; everything else there passed).
+  - [x] The existing benchmarks' first numbers, under the lock at load 0.99 to 1.14
+        (2026-12-16), in the six READMEs: `audio_meter_bench` 46.2 ns a stereo frame,
+        `audio_process_bench` 61.5, `audio_transition_bench` 102.7 (idle),
+        `gain_curve_bench` 2.2, `envelope_bench` 8.6, `dynamics_bench` 281.6.
+  - [ ] The cases the item asks for are not written: tracking and frozen bypass, one-
+        and two-bank transitions, metering at the rate, channel and stage extremes (each
+        bench has one representative case); then the optimization.
 - [ ] The WAV library and `contour_wav` (the owner's extension) to implemented. Gates,
       fuzzing, review and 22 mutations passed (`research/projects/smartvektor/wav-example.md`).
       Partial: the quiet baselines; no production-ZO calibration is claimed.

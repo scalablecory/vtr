@@ -172,5 +172,15 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
 
 `fat_bench`: `stat` of the 64th long name in a directory, a 64 KiB overwrite and read
 through a 16-sector cache, a 512-byte append to a 4 to 8 MiB file, create and remove.
-No numbers are recorded yet; they go here, with the machine and its load, when
-`fat_bench` is first run on a quiet machine.
+2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), linux-clang
+(clang 20, optimized), under the measurement lock on a quiet machine (1-minute load 0.77
+to 1.08, no other work), `tools/bench/collect.py --runs 5 fat_bench`, fastest median of
+five:
+
+| Benchmark | µs/op |
+|---|---|
+| `stat` of the 64th long name in a directory | 38.2 |
+| 64 KiB overwrite of a file (16-sector cache) | 63.4 |
+| 64 KiB read of a file (16-sector cache) | 36.2 |
+| 512-byte append to a 4 to 8 MiB file (16-sector cache) | 0.78 |
+| create and remove a file (two syncs each) | 2.96 |

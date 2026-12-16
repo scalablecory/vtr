@@ -86,8 +86,12 @@ HAL (phase 7) and are verified on real boards in phase 15.
 - [ ] Benchmarks: packet processing and timestamp path latency; footprint gates so a
       composition with SNTP only carries none of the disciplining or statistics code.
       - [x] `ntp_sntp_footprint`... (done: plan/done/phase-13-precision-time.md)
-      - [ ] Their first numbers on a quiet machine (recorded as not yet measured: the
-            machine was shared when they landed); the timestamp path latency benchmark.
+      - [x] Their first numbers on a quiet machine: `ntp_bench`'s three cases (the full
+            client 5.0 µs a reply) under the lock at load 0.77 to 1.08 (2026-12-16), in
+            the README.
+      - [ ] The timestamp path latency benchmark: not written.
+      - [ ] The server's answer reads 616.7 ns where the run of 2026-12-09 (load 1.0 to
+            1.2) gave 516.5: find what changed.
 - [x] Carried from phase 8 (Claude, under the 2026-12-09 delegation): `stability` EDF for... (done: plan/done/phase-13-precision-time.md)
       - [ ] TheoBR has no EDF.
       - [ ] Theo1 for PM noise past m = 512.

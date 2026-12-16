@@ -79,5 +79,9 @@ linear search. One injected fault at a time. No coroutines.
 
 ## Benchmarks
 See `serial_bus_bench`: a binding's forwarding cost against a direct controller call.
-No numbers yet: they go here, with the machine and its load, once `serial_bus_bench`
-runs on a quiet machine (the `measure` skill).
+2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), linux-clang
+(clang 20, optimized), under the measurement lock on a quiet machine (1-minute load 0.99
+to 1.14, no other work), `tools/bench/collect.py --runs 5 serial_bus_bench`: every case
+(an `spi_device` transfer, the controller called directly, an `i2c_device` write_read)
+reads 0.1 ns, below what the harness resolves: over a bus that answers at once the
+compiler folds the call, so the forwarding costs nothing measurable here.

@@ -239,5 +239,9 @@ and `issue`'s mutations are kept in `tests/mutations.json` (rerun with `tools/mu
 ## Benchmarks
 
 `x509_bench`: parsing a leaf, and validating a leaf and an intermediate to a root (with
-the host name; the verifier accepts, so the numbers are x509's own). No numbers are
-recorded yet; they go in this section, with the machine and its load.
+the host name; the verifier accepts, so the numbers are x509's own): 885 ns and 1,820
+ns. `x509_crypto_bench`, the same validation with ECDSA P-256 verification through
+`crypto`: 1.50 ms, of which one certificate signature is 0.75 ms. 2026-12-16, Intel Core
+i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), linux-clang (clang 20, optimized),
+under the measurement lock on a quiet machine (1-minute load 0.77 to 1.08, no other
+work), `tools/bench/collect.py --runs 5`, fastest median of five.

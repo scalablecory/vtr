@@ -299,5 +299,8 @@ Per-test detail is in `tests/README.md`.
 - Mutations: `tests/mutations.json` (`tools/mutate.py --spec`).
 
 ## Benchmarks
-See `designware_bench` (a 32-byte I²C write and a 64-word SPI exchange, polled, over the
-models). First numbers: not taken on a quiet machine (another build-heavy agent running).
+`designware_bench`, polled, over the models: a 32-byte I²C write 4,263 ns, a 64-word SPI
+exchange on a GPIO select 5,409 ns. 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware
+threads, not pinned), linux-clang (clang 20, optimized), under the measurement lock on a
+quiet machine (1-minute load 0.99 to 1.14, no other work), `tools/bench/collect.py
+--runs 5 designware_bench`, fastest median of five.

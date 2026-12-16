@@ -43,6 +43,7 @@ automatic gain, integer sample decoding, asynchronous cancellation.
 
 `audio_meter_test` checks against long-double references across float32 extremes,
 cancellation, stereo counts, bad-channel rejection, corrupted state, aliasing, counter
-exhaustion, reset and a failed rebind. Benchmark `audio_meter_bench`, with no numbers
-recorded yet: its first baseline needs a quiet machine. Per-test evidence, the gates, and
+exhaustion, reset and a failed rebind. Benchmark `audio_meter_bench`, 46.2 ns a
+stereo float32 frame (2026-12-16, i7-4810MQ, linux-clang, under the lock at load 0.99 to
+1.14). Per-test evidence, the gates, and
 the composition spec that holds this library's mutations are in `tests/README.md`.
