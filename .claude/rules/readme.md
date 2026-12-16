@@ -46,7 +46,7 @@ them. What some of them hold:
 - Limits and frames: every fixed limit, what allocates, coroutine frames per operation,
   measured where a test can check the count.
 - Known hazards (`plan/rules.md`, "What implemented means" item 5): "None known" with the
-  reason when there are none.
+  reason when there are none. A new hazard is also named, by its title, in the CHANGELOG.
 - Verification: a summary of at most fifteen lines. Measured results and per-test
   evidence go in `tests/README.md`, mutation specs in `tests/mutations.json`.
 - Benchmarks: the first numbers, with the machine and its load.

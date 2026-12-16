@@ -1422,3 +1422,10 @@ spaces). Ticked items stay as the record.
             local's only use: the `(void)name;` rule in tests.md is broken in nearly every
             batch (six rebuilds in the flake fix, two INVALID in the https and NTP
             status work), so a check pays where a rule has not.
+- [ ] From the 12g page-heap chunks self-review (2026-12-16):
+      - [ ] `footprint.py diff --fold-renames`: pair symbols that differ only in a
+            config-namespace suffix, so a config macro change does not fill the diff.
+      - [ ] `qemu_run.py --silent-timeout S`: fail when the image prints nothing within
+            S seconds of the firmware handing over.
+      - [ ] `check.py affected-tests HEADER -p PRESET`: the tests a header change
+            reaches.

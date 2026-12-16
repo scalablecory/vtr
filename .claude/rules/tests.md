@@ -16,7 +16,8 @@ to 4). This file is how tests are written here.
 
 - Tests use the in-tree harness in `tools/testing` (`TEST_CASE`, `CHECK`, `CHECK_EQ`,
   `REQUIRE`, `SKIP`). A binary that runs no case fails, and a skip is never a pass.
-- A test that cannot run on this machine calls `SKIP("why")`; it never returns early.
+- A test that cannot run on this machine calls `SKIP("why")`; it never returns early. A
+  case that depends on the build configuration is an `#if` alternative, not a `SKIP`.
 - A README's Verification gives each test's case count (checked by the release step): a
   new `TEST_CASE` updates the count, and says what it covers, in the same commit.
 - A component's test file is `tests/<component>_<topic>.cpp` (`uring_ipv6_test.cpp`).

@@ -145,6 +145,14 @@ under a line naming its old parent; `tools/lint/backlog.py` counts them.
 - From phase 13h, D7's "The header rule says how a split is checked":
   - [ ] Building the images at main as well is by hand (a `git switch` or a
         second worktree); a script that builds both and compares is open.
+- From the 12g page-heap chunks self-review:
+  - [ ] `chunk_page_heap::take_all`'s comment gives the wrong reason for its tag bump
+        (the bump is not what makes a stale pop fail; mutant #39 survives as
+        equivalent): restate it.
+  - [ ] A `chunk_page_heap` row in the allocators benchmark.
+  - [ ] `pop`, `push_chain` and `recycle` are near-copies of `page_heap`'s: extract them
+        when 0113 step (c) retires `page_heap` on the constrained targets, or share
+        them then.
 
 ## Slow and load-sensitive tests
 
