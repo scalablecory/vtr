@@ -37,12 +37,15 @@ if(VTR_FREESTANDING AND VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$")
     target_compile_definitions(web_app_uefi_tls PRIVATE VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS)
   endif()
   if(VTR_BUILD_TESTS)
-    # The TLS images: TLS's server side and the DRBG, nothing of io_uring or storage.
+    # The TLS images: TLS's server side and the DRBG, nothing of io_uring or storage, and
+    # nothing of the host's self-signed identity or x509's writer (credentials are given:
+    # web::https<web::tls_credentials>).
     foreach(v "" "_test") # m1_footprint_uefi_tls (shipped) and m1_footprint_uefi_tls_test
       add_test(NAME m1_footprint_uefi_tls${v} COMMAND ${Python3_EXECUTABLE}
         ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_uefi_tls${v}>
         ${m1_require_tls} --forbid "vtr::uring::" --forbid "vtr::block::" --forbid "vtr::e1000::"
         --forbid "serve_bulk" --require "vtr::virtio::" --require "stack::on_tcp"
+        --forbid "web_host::self_signed" --forbid "vtr::x509::der::writer"
         ${m1_forbid_ipv6})
       set_tests_properties(m1_footprint_uefi_tls${v} PROPERTIES LABELS "m1;footprint")
     endforeach()

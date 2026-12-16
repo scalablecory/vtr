@@ -13,7 +13,7 @@ namespace vtr::web::uefi_host {
 template <class Context>
 class option_part<h2, Context> {
 public:
-  static_assert(Context::template has<https>, "web::h2 needs web::https in the same set");
+  static_assert(Context::secure, "web::h2 needs web::https in the same set");
   explicit option_part(const Context&) noexcept {}
 };
 

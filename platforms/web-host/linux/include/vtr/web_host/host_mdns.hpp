@@ -51,18 +51,21 @@ struct mdns_ready_line {
 };
 
 // The responder over the ring with its interface watch, reporting to `Reports`,
-// dual-stack with web::ipv6 (`V6`). Built by run_with, opened before the application
-// serves, and never moved (the responder refers to the socket, the services and the cached
-// state).
-template <class Reports, bool V6>
+// dual-stack with web::ipv6 (`V6`); `Named` (a self-signed web::https): the name answered
+// for goes to a name_watch at each state change (watch_names). Built by run_with, opened
+// before the application serves, and never moved (the responder refers to the socket, the
+// services, the cached state and the watch).
+template <class Reports, bool V6, bool Named>
 class mdns_part {
 public:
   static constexpr std::size_t max_services = 2; // _http._tcp, _https._tcp
   using socket_type = std::conditional_t<V6, uring::legacy::udp6_socket, uring::legacy::udp_socket>;
-  using observer_type =
+  using reported_type =
       std::conditional_t<web_host::reports_anything<Reports>,
                          web_host::detail::reported_states<mdns_ready_line, Reports>,
                          mdns_ready_line>;
+  using observer_type =
+      std::conditional_t<Named, web_host::detail::watched_names<reported_type>, reported_type>;
   using responder_type = vtr::mdns::responder<socket_type, exec::executor, observer_type,
                                               alloc::default_pool, max_services>;
 
@@ -116,6 +119,13 @@ public:
 
   // Where the state changes are reported from now on (run_with, with web::event_log).
   void report_to(const Reports& reports) noexcept { reports_ = reports; }
+  // With `Named`: `named(target, label)` hears the label answered for at each state change
+  // from now on (run_with, before start).
+  void watch_names(web_host::name_watch::function named, void* target) noexcept
+    requires Named
+  {
+    watch_ = {.named = named, .target = target};
+  }
 
   // Spawns the responder and the interface watch on `ex` until `stop`.
   void start(exec::executor& ex, io::cancel_token stop) {
@@ -218,6 +228,12 @@ private:
   }
 
   observer_type observer_of(mdns_ready_line ready) const noexcept {
+    if constexpr (Named)
+      return {reported_of(ready), &watch_};
+    else
+      return reported_of(ready);
+  }
+  reported_type reported_of(mdns_ready_line ready) const noexcept {
     if constexpr (web_host::reports_anything<Reports>)
       return {ready, &reports_, option_->name};
     else
@@ -248,13 +264,17 @@ private:
   detail::interface_state now_{};     // refresh's last read
   std::array<vtr::mdns::service, max_services> services_{};
   [[no_unique_address]] Reports reports_{}; // set by report_to; the observer points here
+  struct no_watch {};
+  // With `Named`, set by watch_names; the observer points here.
+  [[no_unique_address]] std::conditional_t<Named, web_host::name_watch, no_watch> watch_{};
   std::optional<responder_type> responder_; // from open, after what it refers to
 };
 
-// The part for web::mdns, dual-stack with web::ipv6 (`V6`).
-template <class Reports, bool V6>
-struct mdns_part_for<true, Reports, V6> {
-  using type = mdns_part<Reports, V6>;
+// The part for web::mdns, dual-stack with web::ipv6 (`V6`), its names watched with a
+// self-signed web::https (`Named`).
+template <class Reports, bool V6, bool Named>
+struct mdns_part_for<true, Reports, V6, Named> {
+  using type = mdns_part<Reports, V6, Named>;
 };
 
 } // namespace vtr::web::linux_host

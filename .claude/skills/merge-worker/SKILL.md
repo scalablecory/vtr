@@ -113,7 +113,11 @@ and what the repository does not hold:
   first build (a template's +10 bytes there cost the streaming-bodies worker a second
   design pass); when the feature is on by default (every router gets it), the brief says
   how much hello_minimal may grow, or that the worker measures it before the rest and asks
-  (prepared heads grew it 677 bytes against a "+0" brief, 2026-12-15);
+  (prepared heads grew it 677 bytes against a "+0" brief, 2026-12-15); name an image as a
+  +0 target only after `nm` shows it does not select what changes (a brief asked +0 of
+  hello_minimal for paged pools, which it links through the UEFI host, 2026-12-16);
+  an allocator or pool brief points at the HAL README's memory and DMA paragraphs
+  (`hal/x86_64/README.md`: RAM is mapped 1:1 for DMA, found late by the 0113 worker);
 - for findings that several workers append to one plan list, one anchor line per worker,
   committed on main before they start, and named in each prompt (2026-12-13: parallel
   A2 workers conflicted at one shared line four times);

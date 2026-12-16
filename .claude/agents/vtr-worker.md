@@ -266,9 +266,13 @@ after it) is the `merge-worker` skill.
   and again before you cite an item (2026-12-14: 0108's item moved from 12d to 12g
   mid-task).
 - Before you report, merge main into your branch. Main gains checks and conventions while
-  you work (2026-12-13: three branches failed on ones added after their base). Then:
+  you work (2026-12-13: three branches failed on ones added after their base). A merge
+  that stops on a conflict is committed with `-F FILE` carrying the attribution lines,
+  not `--no-edit` (a merge after `plan.py resolve` went out without them, 2026-12-16).
+  Then:
   - rebuild and retest what the merge touches, and run the preset-wide checks the brief
-    names (`ci.sh build-test` and the like) after this merge, not before it; a change to
+    names (`ci.sh build-test` and the like), its QEMU test and `readme_image.py measure
+    --build --check` after the last merge, not before it; a change to
     `hal/` interrupt, ISR or atomic code, or to what an image links, adds
     `kvm-x86_64-1core` to the no-OS presets (2026-12-14: the interrupt hook broke its
     single-core atomics gate, and the five-preset build-tests never ran it);

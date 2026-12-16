@@ -69,6 +69,13 @@ benchmark runs; its timings are not numbers.
 
 ## 3. Before and after a change
 
+For a ratio or a before/after of a micro-benchmark, count instructions first: they do
+not depend on the machine's load. `tools/perf/insn.py BENCH [--filter T] [--by-function K]
+[--base OTHER]` gives callgrind instructions per operation (start-up subtracted), per
+function, and against another build. Wall time then confirms it under the lock. For a
+gap against a hand-written baseline, first give the baseline the same duties: the
+router's 1.25 was mostly duties its twin skipped (12d's analysis, 2026-12-16).
+
 End to end, over the web-app compositions:
 
 ```sh

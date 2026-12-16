@@ -24,10 +24,13 @@ struct ready_line {
 };
 
 // The responder of the mDNS part over `Context`.
-// With web::ipv6 in the set, the dual-stack responder (AAAA beside A).
+// With web::ipv6 in the set, the dual-stack responder (AAAA beside A). With a self-signed
+// web::https, the name answered for goes to the HTTPS part (the set's watch_names).
 template <class Context>
-using mdns_part_base = web_host::native_mdns<typename Context::frames_type, ready_line,
-                                             reports_of<Context>, Context::template has<ipv6>>;
+using mdns_part_base =
+    web_host::native_mdns<typename Context::frames_type, ready_line, reports_of<Context>,
+                          Context::template has<ipv6>,
+                          web_host::makes_identity<typename Context::https_type>>;
 
 // The mDNS part of a service set over `Context` (<vtr/web_host/uefi_services.hpp>).
 template <class Context>
@@ -45,7 +48,7 @@ private:
   static web_host::served_ports ports(const Context& context) noexcept {
     web_host::served_ports served{};
     if constexpr (Context::secure)
-      served.https = context.template option<https>().port;
+      served.https = context.template option<typename Context::https_type>().port;
     else
       (void)context;
     return served;

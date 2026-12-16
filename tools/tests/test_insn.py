@@ -1,0 +1,117 @@
+"""tools/perf/insn.py: callgrind instructions per operation of a benchmark binary.
+
+The smoke case compiles a two-benchmark fixture against tools/bench's harness into a
+temporary directory and measures it under callgrind (about 3 s); it is skipped without
+valgrind or clang++-20. The rest parses canned callgrind_annotate output."""
+import importlib.util
+import io
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+TOOLS = Path(__file__).resolve().parents[1]
+s = importlib.util.spec_from_file_location('vtr_insn', TOOLS / 'perf' / 'insn.py')
+insn = importlib.util.module_from_spec(s)
+s.loader.exec_module(insn)
+
+FIXTURE = r'''
+#include <cstdint>
+#include <vtr/bench/bench.hpp>
+[[gnu::noinline]] std::uint64_t spin(std::uint64_t n) {
+  std::uint64_t x = 0;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    x = x * 3 + i;
+    vtr::bench::do_not_optimize(x);
+  }
+  return x;
+}
+BENCHMARK("fixture: one hundred steps", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(spin(100));
+}
+BENCHMARK("fixture: one thousand steps", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(spin(1000));
+}
+VTR_BENCH_MAIN
+'''
+
+ANNOTATE = '''--------------------------------------------------------------------------------
+Ir
+--------------------------------------------------------------------------------
+1,000  PROGRAM TOTALS
+
+--------------------------------------------------------------------------------
+Ir           file:function
+--------------------------------------------------------------------------------
+600  /src/a.cpp:spin(unsigned long) [/tmp/x/bench]
+300  ./string/../sysdeps/x86_64/memchr.S:__memchr_avx2 [/usr/lib/libc.so.6]
+ 50  /usr/include/c++/14/string_view:spin(unsigned long) [/tmp/x/bench]
+ 50  ???:0x0000000000001234 [/tmp/x/bench]
+'''
+
+
+class Parsing(unittest.TestCase):
+    def test_a_function_is_counted_once_under_its_name_across_files(self):
+        done = subprocess.CompletedProcess([], 0, ANNOTATE, '')
+        with mock.patch.object(insn.subprocess, 'run', return_value=done):
+            costs = insn.by_function('cg')
+        self.assertEqual(costs['spin(unsigned long)'], 650)
+        self.assertEqual(costs['__memchr_avx2'], 300)
+        self.assertNotIn('PROGRAM TOTALS', ' '.join(costs))
+        self.assertEqual(sum(costs.values()), 1000)
+
+    def test_iterations_below_one_are_refused(self):
+        with self.assertRaises(SystemExit), mock.patch('sys.stderr', io.StringIO()):
+            insn.main(['bin', '--iterations', '0'])
+
+
+@unittest.skipUnless(shutil.which('valgrind') and shutil.which('callgrind_annotate')
+                     and shutil.which('clang++-20'), 'needs valgrind and clang++-20')
+class Smoke(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        src = Path(cls.tmp.name) / 'fixture.cpp'
+        src.write_text(FIXTURE)
+        cls.bin = str(Path(cls.tmp.name) / 'fixture')
+        subprocess.run(['clang++-20', '-O2', '-g', '-std=c++23', f'-I{TOOLS}/bench/include',
+                        str(src), '-o', cls.bin], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def run_tool(self, *args):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(insn.main([self.bin, '--iterations', '200', *args]), 0)
+        return out.getvalue().splitlines()
+
+    def test_the_count_is_per_operation_and_ten_times_for_ten_times_the_work(self):
+        lines = self.run_tool()
+        self.assertEqual(len(lines), 2)
+        small = float(lines[0].split(': ')[-1].split()[0])
+        large = float(lines[1].split(': ')[-1].split()[0])
+        self.assertTrue(lines[0].startswith('fixture: one hundred steps: '))
+        self.assertGreater(small, 300)  # at least three instructions a step
+        self.assertLess(small, 2000)
+        self.assertGreater(large / small, 8)
+        self.assertLess(large / small, 11)
+
+    def test_by_function_names_the_hot_function_and_base_compares_two_binaries(self):
+        lines = self.run_tool('--filter', 'one hundred', '--by-function', '1', '--base', self.bin)
+        self.assertEqual(len(lines), 3)
+        self.assertIn('(base ', lines[0])
+        change = float(lines[0].rsplit(', ', 1)[1].rstrip('%)'))  # the same binary: no change
+        self.assertLess(abs(change), 0.5)
+        self.assertIn('spin(unsigned long)', lines[1])
+        self.assertTrue(lines[2].endswith('(the rest)'))
+
+
+if __name__ == '__main__':
+    unittest.main()

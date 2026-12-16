@@ -57,16 +57,26 @@ inline self_signed::self_signed(random::entropy_ref entropy, const char* label) 
   const auto point_hash = crypto::sha256::hash(signer_.public_key());
   std::memcpy(key_id_.data(), point_hash.data(), key_id_.size());
   write_pin(crypto::sha256::hash(spki_), pin_);
-  if (label != nullptr) {
-    const std::string_view name(label);
-    if (name.empty() || name.size() > max_label)
-      vtr::panic("https: the mDNS label is empty or longer than 63 octets");
-    std::memcpy(label_.data(), name.data(), name.size());
-    std::memcpy(dns_name_.data(), name.data(), name.size());
-    std::memcpy(dns_name_.data() + name.size(), suffix.data(), suffix.size());
-    label_size_ = name.size();
-  }
+  if (label != nullptr)
+    set_label(label);
   issue({});
+}
+
+inline void self_signed::set_label(std::string_view name) noexcept {
+  if (name.empty() || name.size() > max_label)
+    vtr::panic("https: the mDNS label is empty or longer than 63 octets");
+  std::memcpy(label_.data(), name.data(), name.size());
+  std::memcpy(dns_name_.data(), name.data(), name.size());
+  std::memcpy(dns_name_.data() + name.size(), suffix.data(), suffix.size());
+  label_size_ = name.size();
+}
+
+inline bool self_signed::rename(const char* label) noexcept {
+  const std::string_view name(label);
+  if (name == std::string_view(label_.data(), label_size_))
+    return false;
+  set_label(name);
+  return true;
 }
 
 inline void self_signed::issue(std::span<const io::ipv4_address> addresses,

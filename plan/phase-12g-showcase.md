@@ -373,11 +373,28 @@ line), each part's absence still proven by a footprint gate.
       prints its SHA-256 fingerprint and key pin; `hello_web_https` serves them at
       `/cert`. The web-app keeps its test credentials.
       - [x] IPv6 addresses in the leaf ((e); tested end to end since (f)).
-      - [ ] The name the mDNS responder takes after a conflict (the leaf keeps the
-        configured label).
-      - [ ] An image with credentials links the self-signed path too
-        (`https::credentials` is a runtime `std::optional`): measure the web-app's
-        https image and make the choice static if it is worth the bytes.
+      - [x] The leaf follows the name the mDNS responder takes after a conflict (RFC 6762
+        9, `vtr-2`): each host's mDNS part, with a self-signed `web::https`, gives the
+        label at each state change to a `web_host::name_watch` that the set (UEFI, twin)
+        or `run_with` (Linux) points at the HTTPS part's `named`, which reissues through
+        `self_signed::rename` when the label is new (and prints the fingerprint on UEFI
+        and Linux). `hello_web_twin`: another host announces vtr.local first, and a client
+        resolves vtr-2.local by mDNS and verifies the leaf by that name (the old name
+        refused); `self_signed::rename` unit case.
+        - [ ] No end-to-end conflict test on UEFI (QEMU) or the Linux host: their `named`
+          hooks and wiring are compiled, but only the twin's are exercised. Each needs a
+          second responder on the lab's segment holding vtr.local before the host probes
+          (on Linux, beside avahi in the same namespace).
+      - [x] An image given credentials links none of the self-signed path: the choice is
+        the option's type (`web::https<Credentials>`; `web::https{}` deduces
+        `https<self_signed_credentials>`, `web::https{.credentials = ...}`
+        `https<tls_credentials>`), and each host's part given credentials holds and calls
+        nothing of `web_host::self_signed`. It was 9,420 bytes loaded and 4,096 of .bss
+        of `web_app_uefi_tls_test` on kvm-x86_64, 8,316 loaded on qemu-aarch64. Evidence:
+        `m1_footprint_uefi_tls`, `m1_footprint_uefi_tls_test` and
+        `hello_web_footprint_given_credentials` forbid it; `hello_web_footprint_https`
+        requires it; the twin case "web::https{} and web::https{.credentials} are
+        different types".
     - [x] Tests without HTTP/3: `hello_web_https_twin` over HTTP, HTTPS/1.1 and
       HTTPS/2 (the client pinning the key; a wrong pin and an `h3`-only client refused;
       link faults), `hello_web_https_qemu` and `hello_web_https_linux` with curl
@@ -1033,7 +1050,15 @@ line), each part's absence still proven by a footprint gate.
       - [ ] Rerun the older entries of examples/hello-web/tests/mutations.json (the NTP,
         event-log and IPv6 ones, about 45) that `mutate.py --spec ... --since main`
         selected only because the twin's sources changed; the fold reran the 34 whose
-        test or file it changed.
+        test or file it changed. The https credentials and mDNS-rename work adds 60 more
+        whose files it changed (56 in hello-web's spec, 52 linux-gcc and 4 kvm-x86_64; 4
+        in web-app's, kvm-x86_64), not rerun: `--since main` selected 235 (about 5.3 h).
+      - [ ] `hello_web_qemu` on kvm-x86_64 fails about 2 runs in 8 (2026-12-16): once on
+        the "mdns vtr.local advertises ... added" line (the console showed only "vtr.local
+        serving"; a guess: the router advertisement races the responder's start), once on
+        "the screendump is not the event log the console shows". Neither log survives (the
+        next run overwrote it). Reproduce with a repeat loop that keeps each failed run's
+        log and screendump, then fix the cause.
     - [x] The root README shows the new hello.cpp and `vtr_app` call, bullets for
       `web::https{}` and `web::h2{}` and `/cert`, and the table remeasured with TLS,
       Cryptography, X.509 and HTTP/2 rows and `hello_minimal.efi`'s size
@@ -1480,7 +1505,9 @@ line), each part's absence still proven by a footprint gate.
         byte in the page heap's chunk header, double release and foreign pointers still
         panic, an empty slab given back with one spare; tests that grow past the first
         slab and give it back over the hosted pages, a span provider and a refusing `A`;
-        mutation entries in a new libraries/core/pools/tests/mutations.json.
+        mutation entries in a new libraries/core/pools/tests/mutations.json. Its author
+        suggests a small per-run tag API in the page heap instead of tying the pool to
+        the chunk header's layout: decide when (b) and (d) are briefed.
   - [ ] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a
         send pool instead of `tcp_memory`; `tcp_memory_needed` removed; a refused lease
         drops the SYN (`tcp_syn_dropped`) or ends an active open with `no_buffer_space`;

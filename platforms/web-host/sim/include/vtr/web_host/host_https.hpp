@@ -5,8 +5,9 @@
 // handshake reported to the event log with web::event_log. With web::mdns in the set, a
 // given leaf must cover `<name>.local` (a panic otherwise). Without credentials the part
 // makes a self-signed identity from another source seeded likewise, naming the mDNS name and
-// the stack's address when `run` is called (the environment's `identity`), and with web::ipv6
-// reissued naming the usable IPv6 addresses too after each change. With web::h2 in
+// the stack's address when `run` is called (the environment's `identity`), with web::ipv6
+// reissued naming the usable IPv6 addresses too after each change, and with web::mdns
+// reissued naming the label a conflict made the responder take (named). With web::h2 in
 // the set the server offers HTTP/2 by ALPN.
 #pragma once
 
@@ -24,10 +25,13 @@ struct mdns; // <vtr/web/mdns.hpp>
 
 namespace sim_host {
 
-// The HTTPS part of the set over `Context` (<vtr/web/app.hpp>).
-template <class Context>
-class option_part<https, Context> {
+// The HTTPS part of the set over `Context` (<vtr/web/app.hpp>). Given credentials
+// (https<tls_credentials>) it holds and calls nothing of the self-signed identity.
+template <class Credentials, class Context>
+class option_part<https<Credentials>, Context> {
 public:
+  using option_type = https<Credentials>;
+  static constexpr bool self_signed = option_type::self_signed;
   using reports_type = reports_of<Context>;
   using listener_type = typename Context::listener_type; // both families with web::ipv6
   using versions_type = typename web_host::tls_versions<Context::template has<web::h2>>::type;
@@ -38,22 +42,20 @@ public:
   explicit option_part(const Context& context)
       : env_(&context.env),
         entropy_(context.env.seed.k0 ^ context.env.seed.k1 ^ 0x68747470735f6472ull),
-        identity_entropy_(context.env.seed.k0 ^ context.env.seed.k1 ^ 0x73656c667369676eull),
-        clock_{context.env.ex}, server_(credentials_of(context, identity_entropy_, identity_),
-                                        random::entropy_ref(entropy_), tls::clock_ref(clock_)) {
-    if constexpr (Context::template has<mdns>) {
-      if (!identity_)
-        web_host::require_leaf_covers(*context.template option<https>().credentials,
-                                      context.template option<mdns>().name);
-    }
-    auto listener = Context::listen(*context.env.stack, context.template option<https>().port);
+        identity_(context), clock_{context.env.ex},
+        server_(credentials_of(context), random::entropy_ref(entropy_), tls::clock_ref(clock_)) {
+    if constexpr (!self_signed && Context::template has<mdns>)
+      web_host::require_leaf_covers(context.template option<option_type>().credentials,
+                                    context.template option<mdns>().name);
+    auto listener =
+        Context::listen(*context.env.stack, context.template option<option_type>().port);
     if (listener)
       listener_.emplace(std::move(*listener));
     context.env.https = &server_.stats();
     context.env.https_budget = &server_.budget();
     if constexpr (Context::template has<web::h2>)
       context.env.h2 = &server_.versions().stats;
-    context.env.identity = identity_ ? &*identity_ : nullptr;
+    context.env.identity = identity();
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
@@ -68,10 +70,11 @@ public:
   // Whether the HTTPS port could be listened on (start returns 1 otherwise).
   [[nodiscard]] bool listening() const noexcept { return listener_.has_value(); }
 
-  // Points the application's web::tls_identity, if it has one, at the identity.
+  // Points the application's web::tls_identity, if it has one, at the identity (none with
+  // given credentials).
   template <class App>
   void connect(App& app) const noexcept {
-    web_host::connect_identity(app, identity_ ? &*identity_ : nullptr);
+    web_host::connect_identity(app, identity());
   }
 
   // Both accept loops (`plain` on the environment's port), owning the plain listener: both
@@ -87,50 +90,100 @@ public:
   // The TLS server, for its counters.
   [[nodiscard]] const server_type& server() const noexcept { return server_; }
 
-  // With web::ipv6: where the usable IPv6 addresses are (the set, once every part is
-  // built), and the hook after they change, which reissues a self-signed certificate naming
-  // the stack's IPv4 address and them.
+  // With web::ipv6 and no credentials: where the usable IPv6 addresses are (the set, once
+  // every part is built), and the hook after they change, which reissues the self-signed
+  // certificate naming the stack's IPv4 address and them.
   void use_ipv6(const web_host::ipv6_view& view) noexcept
-    requires Context::template
-  has<ipv6> {
+    requires(self_signed && Context::template has<ipv6>)
+  {
     view_ = &view;
   }
   void ipv6_changed() noexcept
-    requires Context::template
-  has<ipv6> {
-    if (!identity_ || view_ == nullptr)
-      return;
-    const io::ipv4_address address = env_->stack->interface().address;
-    identity_->issue(std::span(&address, 1), view_->usable());
+    requires(self_signed && Context::template has<ipv6>)
+  {
+    if (view_ != nullptr)
+      reissue();
+  }
+  // With web::mdns and no credentials, the mDNS part's name watch (the set points it here):
+  // `label` is the name answered for, and when a conflict changed it (RFC 6762 9) the
+  // certificate is reissued naming it and the addresses it named.
+  static void named(void* part, const char* label) noexcept
+    requires(self_signed && Context::template has<mdns>)
+  {
+    auto* self = static_cast<option_part*>(part);
+    if (self->identity_.identity.rename(label))
+      self->reissue();
+  }
+
+  // The self-signed identity, or null when the option gave credentials.
+  [[nodiscard]] const web_host::self_signed* identity() const noexcept {
+    if constexpr (self_signed)
+      return &identity_.identity;
+    else
+      return nullptr;
   }
 
 private:
   struct no_view {};
-  // The option's credentials, or, without them, a self-signed identity's made into
-  // `identity` from `entropy`.
-  static tls_credentials credentials_of(const Context& context, random::seeded_source& entropy,
-                                        std::optional<web_host::self_signed>& identity) {
-    if (context.template option<https>().credentials)
-      return *context.template option<https>().credentials;
-    const char* label = nullptr;
-    if constexpr (Context::template has<mdns>)
-      label = context.template option<mdns>().name;
-    identity.emplace(random::entropy_ref(entropy), label);
-    const io::ipv4_address address = context.env.stack->interface().address;
-    identity->issue(std::span(&address, 1));
-    return identity->credentials();
+  struct no_identity {
+    explicit no_identity(const Context&) noexcept {}
+  };
+  // The self-signed identity, from a source of its own seeded from the environment's seed
+  // (which it reseeds from, so it lives as long), naming web::mdns's label, issued at once
+  // naming the stack's address.
+  struct made_identity {
+    explicit made_identity(const Context& context) noexcept
+        : entropy(context.env.seed.k0 ^ context.env.seed.k1 ^ 0x73656c667369676eull),
+          identity(random::entropy_ref(entropy), label_of(context)) {
+      const io::ipv4_address address = context.env.stack->interface().address;
+      identity.issue(std::span(&address, 1));
+    }
+    static const char* label_of(const Context& context) noexcept {
+      if constexpr (Context::template has<mdns>)
+        return context.template option<mdns>().name;
+      else {
+        (void)context;
+        return nullptr;
+      }
+    }
+    random::seeded_source entropy;
+    web_host::self_signed identity;
+  };
+  using identity_type = std::conditional_t<self_signed, made_identity, no_identity>;
+  // Issues the self-signed certificate again naming the stack's IPv4 address, and with
+  // web::ipv6 the usable IPv6 addresses once the view is set.
+  void reissue() noexcept
+    requires self_signed
+  {
+    const io::ipv4_address address = env_->stack->interface().address;
+    if constexpr (Context::template has<ipv6>) {
+      if (view_ != nullptr) {
+        identity_.identity.issue(std::span(&address, 1), view_->usable());
+        return;
+      }
+    }
+    identity_.identity.issue(std::span(&address, 1));
+  }
+  // The option's credentials, or the self-signed identity's.
+  tls_credentials credentials_of(const Context& context) const noexcept {
+    if constexpr (self_signed) {
+      (void)context;
+      return identity_.identity.credentials();
+    } else {
+      return context.template option<option_type>().credentials;
+    }
   }
 
   environment* env_;
-  random::seeded_source entropy_;                   // the DRBG's, reseeds included
-  random::seeded_source identity_entropy_;          // the self-signed key's DRBG's
-  std::optional<web_host::self_signed> identity_{}; // without credentials; before server_
+  random::seeded_source entropy_; // the DRBG's, reseeds included
+  // Without credentials, the self-signed identity (before server_, which serves it).
+  [[no_unique_address]] identity_type identity_;
   web_host::uptime_clock<exec::executor> clock_;
   server_type server_;
   std::optional<listener_type> listener_; // https::port, from the constructor
-  // With web::ipv6: the IPv6 part's view, set by use_ipv6.
-  [[no_unique_address]] std::conditional_t<Context::template has<ipv6>, const web_host::ipv6_view*,
-                                           no_view> view_{};
+  // With web::ipv6 and no credentials: the IPv6 part's view, set by use_ipv6.
+  [[no_unique_address]] std::conditional_t<self_signed && Context::template has<ipv6>,
+                                           const web_host::ipv6_view*, no_view> view_{};
 };
 
 } // namespace sim_host
