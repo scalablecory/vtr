@@ -1345,6 +1345,9 @@ spaces). Ticked items stay as the record.
             names that copy.
             - [ ] It says when a named test is registered only on another preset instead
               of failing.
+      - [ ] `mutate.py FILE ... TEST -p PRESET --append-to SPEC` writes the entry
+            without its `"preset"`, so `--check-spec` then refuses it (a kvm-x86_64
+            `hello_web_qemu` entry, 2026-12-16; the preset was added by hand).
       - [ ] `readme_image.py resolve`: settle a conflict in its generated blocks only (a
             whole-file `--theirs` on the showcase dropped a hand-written line).
       - [ ] A code-size proxy without an image build: compile one image source (as
