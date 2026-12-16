@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `write_some`, `paced_line_unfinished`, `serial_fifo_drain` and `serial_console`'s paced
+  members: COM1 written without waiting, a FIFO's worth when it is empty, for the event
+  log's paced console; `write` and `print` end a line it left open with a newline first.
+
 - `map_write_combining` and `page_write_combining`: a range mapped write-combining
   through PAT entry 4, for the display's framebuffer (decision 0108 item 28).
 

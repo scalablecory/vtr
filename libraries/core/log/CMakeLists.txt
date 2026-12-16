@@ -6,6 +6,7 @@ vtr_library(NAME log KIND portable HEADER_ONLY DEPS core time coro async-io char
 vtr_test(NAME log_test SOURCES tests/log_test.cpp DEPS log)
 vtr_test(NAME log_text_test SOURCES tests/log_text_test.cpp DEPS log)
 vtr_test(NAME log_drain_test SOURCES tests/log_drain_test.cpp DEPS log executor)
+vtr_test(NAME log_paced_test SOURCES tests/log_paced_test.cpp DEPS log executor)
 vtr_test(NAME log_cores_test SOURCES tests/log_cores_test.cpp DEPS log)
 # A malformed message template, or a call with the wrong number of arguments, must not
 # compile: each case is compiled and must fail with the library's own diagnostic (case 0,

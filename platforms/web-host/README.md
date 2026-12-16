@@ -244,12 +244,14 @@ conflict"), and on UEFI the lease and the carrier. The sinks: on Linux the conso
 stderr, coloured on a terminal unless `NO_COLOR` is set, written without ever blocking the
 server (`fd_out::never_blocking`: a reader that stalls costs dropped lines, counted and
 noted in the log once it reads again; the host ignores SIGPIPE, so a reader that goes
-costs the same); on UEFI the serial console coloured, and the GOP display when the
-firmware gives one (`text_grid::log_sink`, with a status line of the address, the time,
-requests and the clock's offset after the last NTP adjustment (`status_line.hpp`), painted
-at most once per 50 ms, a bounded pass at a time); in the twin a `log::recording_sink` the
-test reads through `environment::log`. Each line's time is UTC once web::ntp's clock is
-set (`HH:MM:SS.mmm`), on every sink that shows one, and the status line's time likewise
+costs the same); on UEFI the serial console coloured and paced (`log::paced_console`: the
+drain writes what the UART's FIFO takes and suspends while it is full, so a line never
+holds the only core for its transmit time), and the GOP display when the firmware gives
+one (`text_grid::log_sink`, with a status line of the address, the time, requests and the
+clock's offset after the last NTP adjustment (`status_line.hpp`), painted at most once per
+50 ms, a bounded pass at a time); in the twin a `log::recording_sink` the test reads
+through `environment::log`. Each line's time is UTC once web::ntp's clock is set
+(`HH:MM:SS.mmm`), on every sink that shows one, and the status line's time likewise
 (`HH:MM:SS UTC`): the NTP service reports the clock's UTC after each adjustment
 (`ntp_wall_time`). Before that, on a host whose NTP part seeds the clock from an RTC (the
 UEFI and simulated hosts), the RTC's time, marked approximate (`~HH:MM:SS.cc`,
@@ -445,6 +447,17 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 - With `web::link_local`, the stack's one ARP probe series is shared: a DHCP client's
   probe of an acknowledged address that starts while the agent probes restarts the
   agent's series (decision 0112 item 7).
+- The UEFI images' serial console (COM1's 16550, the PL011 on AArch64) is a UART: at
+  115,200 baud a byte takes about 87 µs, so a 100-byte line takes about 9 ms to send. The
+  event log's console is paced (`log::paced_console`): it never holds the core for that,
+  but `platform::print` (start-up lines, the NIC's and DHCP's console lines, a panic)
+  still waits for the transmitter byte by byte, bounded per byte. A print while a log line
+  is half out ends that line with a newline and the line's rest is cut (counted, and
+  noted before the next log line). The pacing assumes 115,200 baud, the rate COM1 is set
+  to; on AArch64 the firmware chose the PL011's.
+- On AArch64 under QEMU, a serial reader that stops freezes the guest whatever it does:
+  QEMU's PL011 blocks the CPU's thread in its write (hw/char/pl011.c), so the paced
+  console's wait is shown on x86-64 alone (`hello_web_serial_stall_qemu`).
 
 ## Not supported
 
@@ -481,7 +494,8 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   stateless DHCPv6) and chronyd named pool.ntp.org on both families, the routes, `/now`
   and `/ntp` (the source over IPv6), the holdover, the boot time, vtr.local's A and AAAA
   records over both groups, curl -6 to the SLAAC address; `hello_web_serve_uefi`: the same image through
-  `tools/run.py`'s serve mode.
+  `tools/run.py`'s serve mode; `hello_web_serial_stall_qemu`: with the serial port's
+  reader stopped, requests are answered as fast as with it running (the paced console).
 - The service sets: `examples/web-app`'s UEFI images run on this host, so `m1_uefi`
   (`_shipped`, `_idle`), `m1_uefi_https` (`_shipped`), `interop_uefi` and
   `run_serve_uefi` test `run_services`, its address and link hooks and the ready line a

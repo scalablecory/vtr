@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `write_some`, `paced_line_unfinished`, `serial_fifo_drain` and `serial_console`'s paced
+  members: the PL011 written without waiting, what its transmit FIFO has room for, for the
+  event log's paced console; `write` and `print` end a line it left open with a newline
+  first.
+
 - `map_write_combining` and `page_non_cacheable`: a range mapped Normal Non-cacheable,
   for the display's framebuffer (decision 0108 item 28).
 

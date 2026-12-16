@@ -735,6 +735,8 @@ def main():
         peer.stop()
         dns.stop()
         got = get(addr, '/now')
+        # offset_s is what the last adjustment left, never the step off the RTC's seed
+        # (decision 0108 amendment A5), as in the synchronized check above.
         late = ntp_peer.time_problem(got[1]) if got[0] == 200 else 'GET /now: %r' % (got,)
         if late:
             raise RuntimeError('with the NTP server and DNS gone: ' + late)

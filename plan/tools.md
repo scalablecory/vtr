@@ -935,6 +935,9 @@ spaces). Ticked items stay as the record.
       per round ("watch decides on the state it printed", failing on the old code with no
       timing involved). The test reads its own lock file (`lock.LOCK` is patched), not
       the machine's.
+- [ ] From the 12g LOG-3 self-review (2026-12-16): `footprint.py diff --all-presets`
+      (or a list of presets) diffs one target on every image preset at once, so an
+      AArch64 cost is not skipped.
 - [ ] From the 12g /now JSON self-review (2026-12-16):
       - `mutate.py --since` warns when most of its selection comes from changed oracles
         rather than changed entries (186 selected, 4 the branch's);

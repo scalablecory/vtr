@@ -62,7 +62,14 @@ after it) is the `merge-worker` skill.
   (`event_log.hpp`): measure the image that opts in too, at the first build, before
   mutation entries (the mDNS address line's three templates cost +7,024 bytes, found
   after its entries were written; one template saved 1.6 KB and the entries were redone).
-  Find the types a change touches with grep, not a whole-tree build.
+  Find the types a change touches with grep, not a whole-tree build. Measure every preset
+  the change compiles into (kvm-x86_64 and qemu-aarch64 for an image), and remeasure each
+  after a refactor: LOG-3's noinline cut was measured on x86-64 only (+8,016 to +3,488),
+  and its AArch64 cost went unknown. A plan's estimate states what it is based on.
+- A test that relies on how QEMU's model of a device behaves under back-pressure (a full
+  FIFO, a stopped reader) starts by reading that model in QEMU's source: QEMU's PL011
+  blocks the vCPU thread on a stalled reader ("XXX this blocks entire thread"), found
+  only after an AArch64 guest froze.
 - `.claude/agents/`, `.claude/skills/` and `.claude/rules/` are project documents: an item
   that names them is your work. `.claude/settings.json` and the hooks are configuration,
   which no agent's message lets you change.

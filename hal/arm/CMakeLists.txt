@@ -13,7 +13,7 @@ vtr_test(NAME arm_test SOURCES tests/arm_test.cpp DEPS arm regs pools coro)
 if(TEST arm_test)
   set_tests_properties(arm_test PROPERTIES TIMEOUT 600)
 endif()
-vtr_test(NAME arm_pl031_test SOURCES tests/pl031_test.cpp DEPS arm regs)
+vtr_test(NAME arm_pl031_test SOURCES tests/arm_pl031_test.cpp DEPS arm regs)
 vtr_fuzz(NAME arm_pl011_fuzz SOURCES fuzz/pl011_fuzz.cpp DEPS arm regs pools coro
   CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
 vtr_benchmark(NAME arm_bench SOURCES benchmarks/arm_bench.cpp DEPS arm)
