@@ -338,6 +338,9 @@ line), each part's absence still proven by a footprint gate.
             (`add_trailer` returns false); HTTP/1.1 sends them.
           - [ ] Buffered and awaited handlers still get the body whole in one connection
             buffer, bounded by its size as well as `limits.max_body`.
+          - [ ] `http2_bench` before and after (`connection::consume` now calls its two
+            halves): the measurement lock refused twice (load 9.6, then 93); take it
+            with `tools/bench/collect.py --ab` on a quiet machine.
         - [x] HTTP/2 requests share one connection in the host tests (the owner,
           2026-12-15). Today only the twin's helper sends several streams on one
           connection; on QEMU and Linux the route checks run one curl per request (a TLS
