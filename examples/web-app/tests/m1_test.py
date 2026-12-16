@@ -5,12 +5,12 @@ usage: m1_test.py linux-sockets|linux-tap|uefi|kernel <binary or image> [--shipp
                   [--arch x86_64|aarch64] [--nic virtio|e1000e|igb] [--https] [--ca PEM]
                   [--machine xlnx-zcu102 --dtb TREE | --board zero2w|3b --dtb TREE]   (kernel)
 
-Starts the composition in an unprivileged network namespace, resolves its name with mDNS
-(a legacy unicast query to 224.0.0.251:5353, cross-checked with dig), makes two HTTP requests with curl to the
-resolved address, and checks that the uptime advances. For linux-tap and uefi the app gets
-its address from dnsmasq over DHCP. For uefi and kernel the NIC's link is then taken down
-and up through the QEMU monitor: the image must report both, keep its address (DHCP
-INIT-REBOOT) and serve again. kernel is the arm64 Image on a QEMU board (xlnx-zcu102: the
+Starts the composition in an unprivileged network namespace, resolves its name with mDNS (a legacy
+unicast query to 224.0.0.251:5353, cross-checked with dig), makes two HTTP requests with curl to the
+resolved address, and checks that the uptime advances. For linux-tap and uefi the app gets its
+address from dnsmasq over DHCP. For uefi and kernel the NIC's link is then taken down and up through
+the QEMU monitor: the image must report both, keep its address (DHCP INIT-REBOOT) and serve again
+(uefi: with no second ready line). kernel is the arm64 Image on a QEMU board (xlnx-zcu102: the
 Cadence GEM, its PHY polled over MDIO).
 
 --https (M4): the composition is the TLS build, serving HTTP on port 80 and HTTPS on 443
@@ -374,8 +374,9 @@ def main():
         if kind == 'linux-sockets':
             netns.setup_dummy('eth0', HOST_ADDR + '/24')
             out = qemu_run.output_file()  # read while the app writes: appended to
-            app = subprocess.Popen([target, '--interface', 'eth0', '--port', '80', '--hostname', NAME]
-                                   + tls_args, stdout=out, stderr=subprocess.STDOUT)
+            app = subprocess.Popen([target, '--interface', 'eth0', '--port', '80',
+                                    '--hostname', NAME] + tls_args,
+                                   stdout=out, stderr=subprocess.STDOUT)
             procs.append(('app', app, out))
         else:
             netns.setup_tap('tap0', HOST_ADDR + '/24')
@@ -419,9 +420,11 @@ def main():
                     mac='02:76:74:72:00:02', arch='aarch64') + [
                     '-monitor', 'unix:%s,server,nowait' % mon]
             if kind == 'uefi' and arch == 'x86_64':
-                cmd = [qemu_run.qemu_binary('qemu-system-x86_64'), '-machine', 'q35,accel=kvm', '-cpu', 'host', '-m', '256',
+                cmd = [qemu_run.qemu_binary('qemu-system-x86_64'), '-machine', 'q35,accel=kvm',
+                       '-cpu', 'host', '-m', '256',
                        '-display', 'none', '-serial', 'stdio', '-no-reboot',
-                       '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd',
+                       '-drive', 'if=pflash,format=raw,readonly=on,'
+                       'file=/usr/share/OVMF/OVMF_CODE_4M.fd',
                        '-drive', 'if=pflash,format=raw,file=' + vars_,
                        '-drive', 'format=raw,snapshot=on,file=' + target,
                        '-netdev', 'tap,id=n0,ifname=tap0,script=no,downscript=no',
@@ -474,7 +477,8 @@ def main():
             raise RuntimeError('clockless image sent Date: %s' % date)
         if not native:
             import email.utils
-            if date is None or abs(email.utils.parsedate_to_datetime(date).timestamp() - time.time()) > 5:
+            if date is None or abs(email.utils.parsedate_to_datetime(date).timestamp() -
+                                   time.time()) > 5:
                 raise RuntimeError('missing or wrong Date: %r' % date)
         c.request('GET', '/nope')
         r = c.getresponse()
@@ -486,7 +490,8 @@ def main():
         r = c.getresponse()
         r.read()
         if r.status != 405 or r.getheader('Allow') != 'GET, HEAD':
-            raise RuntimeError('http.client POST /: %d, Allow %r' % (r.status, r.getheader('Allow')))
+            raise RuntimeError('http.client POST /: %d, Allow %r' %
+                               (r.status, r.getheader('Allow')))
         c.request('BREW', '/')
         r = c.getresponse()
         r.read()
@@ -528,6 +533,7 @@ def main():
                 raise RuntimeError('no "link down" from the image')
             time.sleep(1.0)
             monitor(mon, 'set_link n0 on')
+            linked = time.time()
             if not wait_output(out, 'link up', time.time() + notice, ups):
                 raise RuntimeError('no "link up" from the image')
             # The responder probes its name again on link return (RFC 6762 13) and answers
@@ -544,6 +550,14 @@ def main():
             acks = dns.read_log().count('DHCPACK(tap0) ' + addr)
             if acks < 2:
                 raise RuntimeError('lease not confirmed after link return (%d DHCPACKs)' % acks)
+            if kind == 'uefi':
+                # The probes after the return name the name served already, so no second
+                # ready line once the responder serves again (probes, two announcements a
+                # second apart and a second more: about 4 s after the return).
+                time.sleep(max(0.0, linked + 6.0 - time.time()))
+                if count_output(out, 'ready: ') != 1:
+                    raise RuntimeError('%d ready lines after the link returned, wanted 1' %
+                                       count_output(out, 'ready: '))
         # A clean stop: the hosted builds stop their tasks and drain the executor before
         # tearing down (a task resumed by the ring's destructor after the executor was
         # gone was a use after free that this exit status did not show).

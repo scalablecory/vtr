@@ -9,7 +9,8 @@
 // Port 5353 is shared with another responder on the host (avahi) by SO_REUSEADDR (RFC 6762
 // 15.1); every datagram leaves with TTL and hop limit 255. Keyed from getrandom(2); it
 // advertises the HTTP port as `_http._tcp` (and the HTTPS port as `_https._tcp` with
-// web::https) and prints the ready line on stdout once the name is first served; with
+// web::https) and prints the ready lines on stdout when the name is first served, and again
+// when a conflict renames it; with
 // web::event_log each state and address change is logged too (mdns_reports.hpp).
 #pragma once
 
@@ -19,6 +20,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <unistd.h>
@@ -33,16 +35,20 @@
 
 namespace vtr::web::linux_host {
 
-// Prints the ready line (hello_mdns_linux_test.py reads it: change both) when the responder
-// first serves its name: the HTTP URL by the name, and the HTTPS one when `https` is a port.
+// Prints the ready lines (hello_mdns_linux_test.py reads them: change both) when the
+// responder first serves its name, and again when it serves another (a conflict's rename,
+// RFC 6762 9): the HTTP URL by the name, and the HTTPS one when `https` is a port.
 struct mdns_ready_line {
   std::uint16_t http = 0;
   std::uint16_t https = 0; // 0: no HTTPS
-  bool printed = false;    // set at the first serving state
+  // The name the last ready lines gave (empty before the first), the size of the
+  // responder's label; set at each serving state that names another.
+  char printed[64] = {};
   void state_changed(vtr::mdns::state now, const char* hostname) noexcept {
-    if (now != vtr::mdns::state::serving || printed)
+    const std::string_view name(hostname);
+    if (now != vtr::mdns::state::serving || name == std::string_view(printed))
       return;
-    printed = true;
+    printed[name.copy(printed, sizeof printed - 1)] = 0;
     std::printf("serving on http://%s.local:%u/\n", hostname, unsigned{http});
     if (https != 0)
       std::printf("serving on https://%s.local:%u/\n", hostname, unsigned{https});

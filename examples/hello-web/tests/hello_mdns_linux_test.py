@@ -22,21 +22,24 @@ In order:
    with the A record MOVED reaches a socket joined to 224.0.0.251 within ANNOUNCED_WITHIN seconds
    (the host reads the change from rtnetlink, the responder probes and announces), and the querier
    then answers MOVED; every response that socket saw came with IP TTL 255;
-7. SIGTERM: the process exits 0, and nothing on stderr says a socket could not be opened or
-   a group joined.
+7. SIGTERM: the process exits 0, nothing on stderr says a socket could not be opened or
+   a group joined, and stdout has no ready line after those of step 1 (the move's probes
+   named the same name).
 
-With --conflict (ctest hello_web_mdns_linux_conflict), another responder holds vtr.local on
-eth0 before the process starts (mdns_rival.py, from RIVAL, a second IPv4 address on eth0:
-the host reads the first, and its responder drops what comes from its own address), so the
-process takes vtr-2: its ready lines name vtr-2.local, and then it is checked as
-hello_web_twin's conflict case is (mdns_rival.check_renamed: the leaf reissued for
-vtr-2.local, verified by that name, the old name refused; the host's responder asked by
-unicast from ADDR6); then step 7. Steps 2 to 6 are not run.
+With --conflict (ctest hello_web_mdns_linux_conflict), after step 1 another responder holds
+vtr.local on eth0 (mdns_rival.py, from RIVAL, a second IPv4 address on eth0: the host reads the
+first, and its responder drops what comes from its own address), and the default route goes (the
+host's notice that the name waits for an interface) and comes back, so the host probes again, meets
+the defence and takes vtr-2: it prints fresh ready lines by vtr-2.local, and then it is checked as
+hello_web_twin's conflict case is (mdns_rival.check_renamed: the leaf reissued for vtr-2.local,
+verified by that name, the old name refused; the host's responder asked by unicast from ADDR6); then
+step 7. Steps 2 to 6 are not run.
 
 usage: hello_mdns_linux_test.py BINARY [--conflict]
 """
 import http.client
 import os
+import select
 import shutil
 import signal
 import ssl
@@ -62,6 +65,10 @@ RIVAL = '192.168.100.3'  # --conflict's rival responder sends from it
 # The probes (three, 250 ms apart, after up to 250 ms) and the first announcement take about
 # a second (RFC 6762 8.1, 8.3); the bound leaves room for a loaded machine.
 ANNOUNCED_WITHIN = 5.0
+# The responder serves again (mdns::state::serving) a second after its second announcement,
+# about three seconds after a change; step 7's check of no further ready line waits this long
+# after the move, so a host printing one at each serving state shows.
+SERVING_AGAIN_AFTER = 4.0
 # The ready lines by the name answered for (platforms/web-host/linux/include/vtr/web_host/
 # host_mdns.hpp's mdns_ready_line: change both).
 READY = ['serving on http://%s.local:8080/', 'serving on https://%s.local:8443/']
@@ -100,6 +107,37 @@ def read_ready(proc, name):
         raise RuntimeError('stdout %r, wanted the lines %r' % (seen, ready))
     print('hello_mdns_linux: ready lines %r' % ready)
     return seen
+
+
+def read_stderr_until(proc, text, within):
+    """The process's stderr up to and including TEXT, read from its descriptor (before
+    anything reads it through proc.stderr), or raises after WITHIN seconds."""
+    got = b''
+    deadline = time.monotonic() + within
+    while text.encode() not in got:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise RuntimeError('stderr %r, wanted %r' % (got.decode(errors='replace'), text))
+        if select.select([proc.stderr.fileno()], [], [], left)[0]:
+            chunk = os.read(proc.stderr.fileno(), 4096)
+            if not chunk:
+                raise RuntimeError('stderr closed before %r: %r' % (text, got))
+            got += chunk
+    return got.decode(errors='replace')
+
+
+def rename_after_serving(proc):
+    """--conflict: a rival holding vtr.local once the process serves it, and the default
+    route taken away (the host's notice that the name waits for an interface) and back, so
+    the host probes again on the interface's return (link_changed), meets the defence and
+    renames. Returns the rival and the stderr read."""
+    netns.sh('ip', 'addr', 'add', RIVAL + '/24', 'dev', 'eth0')
+    rival = mdns_rival.Rival('eth0', 'vtr', RIVAL)
+    netns.sh('ip', 'route', 'del', 'default')
+    notices = read_stderr_until(proc, 'waits for an interface', 10)
+    netns.sh('ip', 'route', 'add', 'default', 'via', GATEWAY, 'dev', 'eth0')
+    print('hello_mdns_linux: rival up, default route away and back')
+    return rival, notices
 
 
 def get(host):
@@ -183,6 +221,7 @@ def check_move(listener):
     if listener.ttls != {255}:
         return 'the responses came with IP TTL %r, wanted 255 alone' % sorted(listener.ttls)
     print('hello_mdns_linux: every response came with IP TTL 255')
+    time.sleep(max(0.0, moved_at + SERVING_AGAIN_AFTER - time.monotonic()))
     return None
 
 
@@ -193,17 +232,16 @@ def main():
     setup()
     avahi = netns.Avahi('eth0') if shutil.which('avahi-daemon') else None
     rival = None
-    if conflict:
-        # Holding vtr.local before the process starts, so its first probe meets the defence.
-        netns.sh('ip', 'addr', 'add', RIVAL + '/24', 'dev', 'eth0')
-        rival = mdns_rival.Rival('eth0', 'vtr', RIVAL)
     proc = subprocess.Popen([binary, '--port', '8080', '--https-port', '8443'],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     listener = None
     problem = None
+    notices = ''
     try:
-        seen = read_ready(proc, 'vtr-2' if conflict else 'vtr')
+        seen = read_ready(proc, 'vtr')
         if conflict:
+            rival, notices = rename_after_serving(proc)
+            seen += read_ready(proc, 'vtr-2')
             tmp = tempfile.mkdtemp(prefix='vtr-hello-mdns-conflict-')
             problem = mdns_rival.check_renamed(
                 'vtr', ADDR, 8443, lambda: '\n'.join(seen), tmp, rival, ADDR6,
@@ -216,11 +254,18 @@ def main():
             code = proc.wait(timeout=10)
             # The move takes the default route away for a moment, so a notice that the name
             # waits for an interface may follow it: not an error.
-            errors = [line for line in proc.stderr.read().splitlines() if 'cannot' in line]
+            errors = [line for line in (notices + proc.stderr.read()).splitlines()
+                      if 'cannot' in line]
+            # Each probe and announcement after the first named the name served already
+            # (the address move; with --conflict, the route's return then vtr-2): no
+            # further ready line.
+            again = [line for line in proc.stdout.read().splitlines() if 'serving on' in line]
             if code != 0:
                 problem = 'exit status %d after SIGTERM, wanted 0' % code
             elif errors:
                 problem = 'stderr: %r' % errors
+            elif again:
+                problem = 'ready lines after the first by that name: %r' % again
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
         problem = str(e)
     finally:

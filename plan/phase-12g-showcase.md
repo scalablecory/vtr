@@ -391,15 +391,29 @@ line), each part's absence still proven by a footprint gate.
           printed is served and names vtr-2.local alone, TLS with SNI vtr-2.local verifies
           it by name, vtr.local refused and left to the rival. Mutations on each host's
           `named` wiring in `examples/hello-web/tests/mutations.json`.
-        - [ ] The hosts' mDNS ready line is printed once, at the first serving state, by
-          the name served then: on UEFI, when the lease comes after the image first serves
-          on its IPv6 link-local address, a later rename to vtr-2 leaves the console saying
-          `ready: vtr.local`, which the host no longer answers for (only the event log's
-          warning names vtr-2.local; seen in `hello_web_qemu_mdns_conflict`'s runs). The
-          fix (the lead's decision): `print_ready` (`platforms/web-host/uefi/src/host.cpp`)
-          and Linux's `mdns_ready_line` (`host_mdns.hpp`) keep the last name printed and
-          print a fresh ready line when it changes; `examples/web-app/rpi_app.hpp`'s ready
-          line checked; the conflict test waits for `ready: vtr-2.local`.
+        - [x] The hosts' mDNS ready line follows a rename: the first comes at the first
+          serving state, and a fresh one whenever a serving state names another name
+          (`ready: vtr-2.local ...` on UEFI, `serving on http://vtr-2.local:8080/` and the
+          HTTPS line on Linux), never twice for one name. `print_ready`
+          (`platforms/web-host/uefi/src/host.cpp`) and Linux's `mdns_ready_line`
+          (`host_mdns.hpp`) keep the last name printed in place of their once-only flags;
+          the web-app's ready lines (`examples/web-app/rpi_app.hpp`, `kernel.cpp`) had the
+          same defect and take the same rule. `hello_web_qemu_mdns_conflict` waits for
+          `ready: vtr-2.local` (the event log's renamed line no longer read) and checks one
+          ready line per name served; `hello_web_qemu` checks one ready line by vtr.local
+          after the lease's and the addresses' probes; `hello_web_mdns_linux_conflict`
+          starts the rival after the ready lines by vtr.local and takes the default route
+          away and back, so the rename comes after the first serve and the fresh lines by
+          vtr-2.local are what it waits for; `hello_web_mdns_linux` checks no ready line
+          after the first ones once the moved address is served again, and `m1_uefi` one
+          ready line after the link's return is served again. Two mutations per host on the
+          name comparison: once only (`examples/hello-web/tests/mutations.json`, the
+          conflict tests) and every serving state (`hello_web_mdns_linux`; on UEFI
+          `m1_uefi`, in `examples/web-app/tests/mutations.json`: in `hello_web_qemu` the
+          addresses all come before the first serving state, so nothing serves twice).
+          - [ ] The web-app's fresh ready line after a rename (`rpi_app.hpp`,
+            `kernel.cpp`) has no test: no test of those images holds their name with a
+            rival, and the web-app twin has no `on_mdns_state`.
           - [x] The UEFI ready line comes before any IPv4 address. Decided (the lead,
                 2026-12-16): it stays at the first serving state, since a client on the
                 link reaches the name at its IPv6 link-local address then; the fix above

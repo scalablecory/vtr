@@ -52,13 +52,14 @@ has no IPv6, so no RA and no DHCPv6), the lease's DNS server is the image's only
 through the host's address hook alone: step 1's routes over HTTP, then step 2's /now with its
 source HOST_ADDR; the rest is not run.
 
-With --mdns-conflict too (hello_web_qemu_mdns_conflict, with --mdns NAME and --https, an
-IPv4-only lab), another responder on tap0 holds NAME.local's A record before the image boots
-(mdns_rival.py, from HOST_ADDR), so the image's responder takes NAME-2 once it has the lease:
-step 1 waits for the ready line (by either name) and the event log's line that NAME-2.local is
-served, finds the address by resolving NAME-2.local, and checks what hello_web_twin's conflict
-case does (mdns_rival.check_renamed: the leaf reissued for NAME-2.local, verified by that name,
-the old name refused); the rest is not run.
+With --mdns-conflict too (hello_web_qemu_mdns_conflict, with --mdns NAME and --https, an IPv4-only
+lab), another responder on tap0 holds NAME.local's A record before the image boots (mdns_rival.py,
+from HOST_ADDR), so the image's responder takes NAME-2 once it has the lease: step 1 waits for the
+fresh ready line by NAME-2 (after the one by NAME, if the image served it from its IPv6 link-local
+address first), finds the address by resolving NAME-2.local, and checks what hello_web_twin's
+conflict case does (mdns_rival.check_renamed: the leaf reissued for NAME-2.local, verified by that
+name, the old name refused) and that the console has one ready line per name served; the rest is not
+run. Without it, an --mdns run ends by checking that the console has one ready line, by NAME.
 
 With --error-page (hello_web_qemu: hello.cpp passes web::error_page), /fail and
 /fail/plain are the error page; without it a bare 500.
@@ -104,9 +105,6 @@ HOST_ADDR6 = 'fd00:76:74::1'  # a unique local prefix (RFC 4193) for the lab's /
 NET6 = 'fd00:76:74::/64'
 READY = re.compile(r'ready: serving HTTP on http://([0-9.]+)/ at (\d+) ms since power-on')
 MDNS_READY = r'ready: %s\.local serving HTTP(?: and HTTPS)? at (\d+) ms since power-on'
-# The event log's line once a renamed name is served (event_log.hpp's mdns_state: change
-# both), its SGR codes between the words.
-RENAMED_SERVING = r'mdns\S* \S*%s\.local serving: the name asked for was taken'
 # The UEFI host's line for each IPv6 address that became usable (host_ipv6.hpp's
 # ipv6_console_line: change both); the SLAAC one is on the lab's prefix.
 SLAAC_LINE = re.compile(r'IPv6 address (fd00:76:74:0:[0-9a-f:]+) at (\d+) ms since power-on')
@@ -569,6 +567,16 @@ def output(out):
     return out.read()
 
 
+def check_ready_lines(console, name):
+    """--mdns-conflict's last check: why CONSOLE's mDNS ready lines are not one per name
+    served, NAME's (if the image served it before the lease) before NAME-2's, or None."""
+    names = re.findall(r'^ready: (\S+)\.local serving', console, re.M)
+    if names not in ([name + '-2'], [name, name + '-2']):
+        return 'ready lines by %r, wanted one per name served, ending with %s-2' % (names, name)
+    print('hello_qemu: ready lines by %s' % ', '.join(names))
+    return None
+
+
 def boot_command(image, arch, tmp, display=None):
     vars_ = os.path.join(tmp, 'vars.fd')
     shutil.copy(qemu_run.vars_template(arch), vars_)
@@ -718,11 +726,11 @@ def main():
     error_page = '--error-page' in sys.argv
     conflict = mdns is not None and secure and '--mdns-conflict' in sys.argv
     # The name the image ends up answering for: NAME-2 when the rival holds NAME (RFC 6762 9).
-    # The ready line is printed once, by the name served first: NAME while the image has
-    # only its IPv6 link-local address, NAME-2 when the lease comes before that serves.
+    # A ready line comes at the first serving state, by NAME while the image has only its
+    # IPv6 link-local address, and a fresh one when the rename to NAME-2 is served: step 1
+    # waits for that one.
     served = mdns + '-2' if conflict else mdns
-    ready_name = re.escape(mdns) + ('(?:-2)?' if conflict else '') if mdns else None
-    ready_line = re.compile(MDNS_READY % ready_name) if mdns else READY
+    ready_line = re.compile(MDNS_READY % re.escape(served)) if mdns else READY
     source = HOST_ADDR6 if ipv6 else HOST_ADDR
     wanted = [line % {'source': re.escape(source)} for line in LOG_LINES]
     wanted += (MDNS_LOG_LINES if mdns else []) + (IPV6_LOG_LINES if ipv6 else [])
@@ -770,10 +778,6 @@ def main():
             time.sleep(0.2)
         if not ready:
             raise RuntimeError('no ready line on the console')
-        while conflict and not re.search(RENAMED_SERVING % re.escape(served), output(out)):
-            if time.monotonic() > deadline:
-                raise RuntimeError('no event log line saying %s.local is served' % served)
-            time.sleep(0.2)
         if mdns:
             # Found by name: a multicast query, confirmed by dig sent to the responder.
             boot_ms = int(ready.group(1))
@@ -788,7 +792,7 @@ def main():
         if conflict:
             raise Finished(mdns_rival.check_renamed(
                 mdns, addr, 443, lambda: output(out), tmp, rival, addr,
-                lambda s: print('hello_qemu: ' + s)))
+                lambda s: print('hello_qemu: ' + s)) or check_ready_lines(output(out), mdns))
         checks = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, '{"id":1,"name":"serve"}'),
                   ('/items/9', 404, None)]
         if mdns:
@@ -845,6 +849,11 @@ def main():
         if late:
             raise RuntimeError('with the NTP server and DNS gone: ' + late)
         print('hello_qemu: GET /now 200 with the NTP server and DNS gone (holdover)')
+        # One ready line, by the name: no rename, and any probe after the first serving state
+        # (an address that came after it) names the same name.
+        ready_names = re.findall(r'^ready: (\S+)\.local serving', output(out), re.M)
+        if mdns and ready_names != [mdns]:
+            raise RuntimeError('ready lines by %r, wanted one, by %s' % (ready_names, mdns))
         if display:
             if not UNSYNCED_SEEN:
                 wanted.remove(NOW_503_LINE)

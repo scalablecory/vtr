@@ -4,15 +4,15 @@ mDNS conflict the leaf names vtr-2.local, which a client resolves and verifies"
 (examples/hello-web/sim/twin_https.cpp: change both), for hello_qemu_test.py's
 --mdns-conflict and hello_mdns_linux_test.py's --conflict.
 
-Rival answers every multicast query naming NAME.local, the host's probes included, with a
-multicast response holding NAME.local's A record of its own address (cache-flush set, so
-unique: 10.2), and a legacy unicast query (source port not 5353: 6.7) by unicast. It sends
-from ADDRESS port 5353: the host's responder drops a response from its own address and
-port, so on the Linux host, which shares the namespace's interface, ADDRESS is a second
-address on it. Python rather than avahi-daemon claiming the name: it is up before the host
-starts, holds the name with no probe or tie-break of its own (nothing about its timing
-can lose the name to the host), and avahi would answer with the addresses of the
-interface it shares with the Linux host, which the host drops as its own.
+Rival answers every multicast query naming NAME.local, the host's probes included, with a multicast
+response holding NAME.local's A record of its own address (cache-flush set, so unique: 10.2), and a
+legacy unicast query (source port not 5353: 6.7) by unicast. It sends from ADDRESS port 5353: the
+host's responder drops a response from its own address and port, so on the Linux host, which shares
+the namespace's interface, ADDRESS is a second address on it. Python rather than avahi-daemon
+claiming the name: it holds the name with no probe or tie-break of its own (nothing about its timing
+can lose the name to the host, whether it starts before the host or after the host serves the name),
+and avahi would answer with the addresses of the interface it shares with the Linux host, which the
+host drops as its own.
 
 It holds the A record alone, over IPv4. A responder owns no A record while it has no IPv4
 address, so another's is no conflict to it: the UEFI image, which probes from its IPv6

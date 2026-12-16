@@ -357,7 +357,8 @@ devices, firmware or KVM.
   requests and checks the uptime advanced, then uses Python's `http.client` on a kept-alive
   connection and pings the address.
   For uefi it then takes the virtio link down and up through the QEMU monitor and requires
-  the image to report both, confirm its lease (a second DHCPACK) and serve again. `Date` is
+  the image to report both, confirm its lease (a second DHCPACK) and serve again, with no
+  second ready line (the name is the same; a rename prints a fresh one). `Date` is
   checked: present and current on Linux, absent from the clockless image.
   `--nic e1000e|igb` runs the image built for that NIC with QEMU's `-device e1000e` or
   `-device igb` (`m1_uefi_e1000e`, `m1_uefi_igb` and their `_shipped` forms), link flap

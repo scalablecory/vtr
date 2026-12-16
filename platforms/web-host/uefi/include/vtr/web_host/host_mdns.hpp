@@ -3,7 +3,8 @@
 // root generator, told of each lease and carrier change by the host's hooks (and with
 // web::ipv6 of each change of the usable IPv6 addresses, answering AAAA too), advertising
 // the set's HTTP port (and HTTPS port with web::https). It prints the image's ready line
-// when the name is first announced, so the host prints none at the lease; with
+// when the name is first announced, and a fresh one when a conflict renames it, so the
+// host prints none at the lease; with
 // web::event_log each state change is logged too (native_mdns's reports).
 #pragma once
 
@@ -14,7 +15,7 @@
 
 namespace vtr::web::uefi_host {
 
-// Prints the ready line (print_ready) when the responder starts serving its name.
+// Gives each serving state to print_ready, which prints the ready line when the name is new.
 struct ready_line {
   bool https = false; // the set serves HTTPS too
   void state_changed(vtr::mdns::state now, const char* hostname) const noexcept {
@@ -36,7 +37,7 @@ using mdns_part_base =
 template <class Context>
 class option_part<mdns, Context> : public mdns_part_base<Context> {
 public:
-  static constexpr bool reports_ready = true; // ready_line, once the name is announced
+  static constexpr bool reports_ready = true; // ready_line, when a name is announced
 
   explicit option_part(const Context& context)
       : mdns_part_base<Context>(context.running.stack, context.running.ex,

@@ -24,6 +24,7 @@
 #include "native.hpp"
 #include "report_net.hpp"
 
+#include <string_view>
 #include <vtr/cadence/gem.hpp>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -136,10 +137,14 @@ void address_changed(void* ctx) noexcept {
   platform::print("address %s at %lld ms since power-on\n", text, ms(a.env->ex.now()));
   a.address_changed();
 }
-bool reported_ready = false;
+// The name the last ready line gave (empty before the first), the responder's label size:
+// a ready line at the first serving state, and a fresh one after a conflict's rename.
+char ready_name[64] = {};
 void env::on_mdns_state(mdns::state s, const char* hostname) noexcept {
-  if (s != mdns::state::serving || std::exchange(reported_ready, true))
+  const std::string_view name(hostname);
+  if (s != mdns::state::serving || name == std::string_view(ready_name))
     return;
+  ready_name[name.copy(ready_name, sizeof ready_name - 1)] = 0;
   platform::print("ready: %s.local serving HTTP at %lld ms since power-on\n", hostname,
                   ms(ex.now()));
 }
