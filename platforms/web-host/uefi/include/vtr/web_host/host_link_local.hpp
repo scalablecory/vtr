@@ -3,7 +3,8 @@
 // from the root generator, told of each lease by the host's address hook, passing the
 // stack's other address losses on to the DHCP client. It attaches the NIC again through the
 // ARP rewrite (RFC 3927 2.5: ARP from a link-local address goes as broadcast), prints each
-// link-local address on the console, and the set (uefi_services.hpp) points its changes at
+// change of its link-local address on the console (and with web::event_log, logs it), and
+// the set (uefi_services.hpp) points its changes at
 // every part's address_changed. The DHCP client sets the BROADCAST flag while it holds no
 // lease: the set's DHCP host is broadcasting_dhcp_host (`part_context::dhcp_host`), which
 // the part requires at compile time.
@@ -40,33 +41,36 @@ public:
                                                              context.running.nic);
   }
 
-  // The set's fan-out of this part's changes (watch), after the console line.
+  // The set's fan-out of this part's changes (watch), after the console line and the event.
   void watch(void (*fn)(void*) noexcept, void* ctx) noexcept {
     fn_ = fn;
     ctx_ = ctx;
     native_link_local::watch(&print_then_tell, this);
   }
+  // With web::event_log: where each change goes as the log's link-local line.
+  void report_to(const reports_of<Context>& reports) noexcept { reports_ = reports; }
 
 private:
   static void forward_loss(void* dhcp) noexcept { static_cast<dhcp_type*>(dhcp)->address_lost(); }
-  // "link-local address A at T ms since power-on" or "link-local address given up", then
-  // the set.
-  static void print_then_tell(void* self) noexcept {
+  // "link-local address A at T ms since power-on" (as the lease's line), or "link-local
+  // address A lost to a conflict" (given up for a lease, given up); the event; then the set,
+  // but for a lease, whose own hook has told it.
+  static void print_then_tell(void* self, web_host::link_local_change change) noexcept {
     auto* part = static_cast<option_part*>(self);
-    const io::ipv4_address address = part->address();
-    if (address.is_any()) {
-      platform::print("link-local address given up\n");
-    } else {
-      char text[16];
-      text[io::format(address, text)] = 0;
+    char text[16];
+    text[io::format(change.address, text)] = 0;
+    if (change.event == web_host::link_local_event::bound)
       platform::print("link-local address %s at %lld ms since power-on\n", text,
                       static_cast<long long>(part->now().ns / 1'000'000));
-    }
-    if (part->fn_ != nullptr)
+    else
+      platform::print("link-local address %s %s\n", text, web_host::describe(change.event));
+    part->reports_.link_local(change);
+    if (change.event != web_host::link_local_event::leased && part->fn_ != nullptr)
       part->fn_(part->ctx_);
   }
   void (*fn_)(void*) noexcept = nullptr; // the set's fan-out (watch)
   void* ctx_ = nullptr;
+  [[no_unique_address]] reports_of<Context> reports_{}; // report_to's; none without the log
 };
 
 } // namespace vtr::web::uefi_host
