@@ -18,7 +18,8 @@
 //         ntp_seeded(seed)                       the clock seeded from the RTC, or why not
 //         ntp_wall_time(unix_ns)                 (no line) lines and status show UTC from now
 //   mdns  mdns_state(state, hostname, wanted)    the responder's (web::mdns) state changes
-//         mdns_address(addr, usable)             an address it holds changed (the cause)
+//         mdns_addresses(change, hostname)       the addresses it advertises changed (the
+//                                                cause)
 //
 // The resolvers, the NTP service, the HTTPS server and the mDNS part call them through
 // their `Reports` (reports.hpp), which the host points at these events.
@@ -33,8 +34,8 @@
 // unreachable, refused or a falseticker a warning, other states debug; a kiss a
 // warning; a source added info, replaced notice; the clock seeded from the RTC info, an
 // RTC unread or refused a warning; an mDNS state info, probing a name other
-// than the one asked for (a conflict renamed it) a warning; an address the responder
-// gained info, one it lost a warning.
+// than the one asked for (a conflict renamed it) a warning; the responder's addresses info
+// after a change that only gained some, a warning after one that lost one.
 //
 // The status line (`format_status`) shows the NTP state as of the last adjustment
 // (`ntp_status`): the clock's offset after it (near zero after a step), the stratum and its
@@ -63,6 +64,7 @@
 #include <vtr/ntp/snapshot.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/timebase/instant.hpp>
+#include <vtr/web_host/address_line.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/request_line.hpp>
 #include <vtr/web_host/rtc_seed.hpp>
@@ -293,15 +295,21 @@ public:
     else
       lg_.template info<log::cat::mdns, "{name}.local {state}">(hostname, state);
   }
-  // An address the responder holds changed (`Address`: io::ipv4_address or ipv6_address):
-  // `usable`, a new one it probes and announces; else one it lost. Logged before the
-  // responder's next state, as its cause.
-  template <class Address>
-  void mdns_address(const Address& addr, bool usable) noexcept {
-    if (usable)
-      lg_.template info<log::cat::mdns, "address changed to {addr}">(addr);
+  // The addresses the responder advertises changed (`Change`: an mdns::address_change, its
+  // lists `now`, `added` and `lost` with `v4` and `v6`): every one it advertises now and
+  // what changed, fitted to the console (address_line.hpp); info when it only gained
+  // addresses, a warning when it lost one. Logged before the responder's next state, as
+  // its cause.
+  template <class Change>
+  void mdns_addresses(const Change& change, std::string_view hostname) noexcept {
+    const address_texts_of now{change.now.v4, change.now.v6};
+    const address_texts_of added{change.added.v4, change.added.v6};
+    const address_texts_of lost{change.lost.v4, change.lost.v6};
+    const address_line line(hostname, literal_columns(address_text.view()), now, added, lost);
+    if (address_count(lost) == 0)
+      lg_.template info<log::cat::mdns, address_text>(hostname, line.now(), line.change());
     else
-      lg_.template warning<log::cat::mdns, "address {addr} lost">(addr);
+      lg_.template warning<log::cat::mdns, address_text>(hostname, line.now(), line.change());
   }
 
   // A lookup's status as the log shows it.
@@ -371,6 +379,9 @@ private:
 
   static constexpr log::message_text request_text{
       "{peer} {method} {target} {version} {status} {took}"};
+  // The mDNS address line (mdns_addresses): one template at both levels, so one logger
+  // call's code; `change` is "X added", "Y lost" or "X added, Y lost" (address_line).
+  static constexpr log::message_text address_text{"{name}.local advertises {addresses} ({change})"};
   static constexpr std::size_t status_columns = 3; // "200"
   static constexpr std::size_t threw_columns = 10; // "threw: 500"
 
