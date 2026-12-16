@@ -87,7 +87,8 @@ with no body, not thrown: the handler has returned by then.
 
 ## Limits and frames
 
-- A body: the server's `max_body` (its own 413) and the request's arena, which holds the
+- A body: the server's `max_body` (its own 413), the route's `web::json_limit<N>` when it
+  has one (the router's 413, `web`'s README), and the request's arena, which holds the
   body and its decoded strings (the router's 413 when the body does not fit).
 - Nesting: a described type's own depth plus `json::extra_depth` levels for unknown
   members, `too_deep` (400) past that.
@@ -105,8 +106,6 @@ with no body, not thrown: the handler has returned by then.
 ## Not supported
 
 - Content codings (gzip, br, ...) on a request body: 415, nothing is decoded.
-- A JSON body limit per route (decision 0108 item 5): the server's `max_body` is the
-  only limit.
 - Content negotiation: a JSON result is JSON whatever Accept says, unless the route has an
   `accepts` predicate.
 - A body parameter on a coroutine handler by reference (a compile error: by value only),

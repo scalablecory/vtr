@@ -100,22 +100,25 @@ net::ipv6_config ipv6_config() noexcept {
   return net::ipv6_config{.stable_secret = new_key(), .reassembly = reasm_pool};
 }
 
-machine* finish_start(net::stack& st, io::mac_address mac) noexcept {
+template <class Host>
+started_machine<Host> finish_start(net::stack& st, io::mac_address mac) noexcept {
   st.enable_reassembly(reasm_pool);
   // Kept where it was bound: the image's life.
   static auto dhcp_sock = net::legacy::udp_bind(st, dhcp::client_port);
   if (!dhcp_sock)
-    return nullptr;
-  static console_dhcp_host host(st);
+    return {};
+  static Host host(st);
   dhcp::config dc{.seed = new_key()};
   dc.hostname = "vtr";
-  static dhcp_client dhcp(*dhcp_sock, *executor_in_use, host, mac, dhcp_pool, dc);
+  static dhcp_client_for<Host> dhcp(*dhcp_sock, *executor_in_use, host, mac, dhcp_pool, dc);
   net::report_address_loss(st, dhcp);
-  static machine m{*executor_in_use, st,      dhcp,       host,     root_rng,
-                   tx_pool,          rx_pool, reasm_pool, dhcp_pool};
+  static machine m{*executor_in_use, st, host, root_rng, tx_pool, rx_pool, reasm_pool, dhcp_pool};
   running = &m;
-  return &m;
+  return {&m, &dhcp};
 }
+// The image's call names one; the linker drops the other.
+template started_machine<console_dhcp_host> finish_start(net::stack&, io::mac_address) noexcept;
+template started_machine<link_local_dhcp_host> finish_start(net::stack&, io::mac_address) noexcept;
 
 buffer_pool& rx_buffers() noexcept { return rx_pool; }
 

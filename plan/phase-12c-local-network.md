@@ -16,26 +16,44 @@ work, and it is part of M5.
     - [x] The UEFI and twin hosts' `web::link_local` parts, and the hello-web twin's
           fallback test (no DHCP: 169.254.x.y and mDNS answers; a lease: the link-local
           address dropped).
-    - [ ] A QEMU run of the UEFI image with no DHCP server, then one that starts: the
+    - [x] A QEMU run of the UEFI image with no DHCP server, then one that starts: the
           console's link-local line, vtr.local over it, and the lease's offer reaching the
           image by the BROADCAST flag (`console_dhcp_host::broadcast_replies` has no test
-          that fails without it today).
+          that fails without it today). Now `hello_web_link_local_qemu`
+          (`examples/hello-web/tests/link_local_qemu_test.py`), 37 s on kvm-x86_64 and
+          44 s on qemu-aarch64; its mutation of `link_local_dhcp_host::broadcast_replies`
+          is killed.
     - [ ] RFC 3927 2.6.2 with a lease: a 169.254/16 destination is ARPed for directly,
           never sent to the router (`rfc3927.md` row 21; today it goes by the routing
           table), at no cost to an image without the option.
     - [ ] The adversarial review of `linklocal` and the host parts.
     - [x] `linklocal_bench`'s first numbers on a quiet machine, in the README: a whole
       claim 99.26 ns, the ARP rewrite 1.08 ns, under the lock at load 0.93 (2026-12-16).
-    - [ ] `VTR_WEB_LINK_LOCAL` changes a member of the shared `uefi.hpp`
+    - [x] `VTR_WEB_LINK_LOCAL` changes a member of the shared `uefi.hpp`
       (`console_dhcp_host`'s `leased_` and `broadcast_replies()`), which
       `.claude/rules/compositions.md` ("Variant macros") forbids: make it a template
       parameter or a config the image passes, so a mismatch fails to compile, and drop
-      the macro (the lead, at the merge, 2026-12-16).
-    - [ ] The event log has a link-local line (bound, replaced, given up for a lease), as
-      the UEFI console prints today; the twin and `hello_web_qemu` check it.
-    - [ ] One probe series per stack: a DHCP probe during the agent's probing restarts
+      the macro (the lead, at the merge, 2026-12-16). Now `link_local_dhcp_host`, the
+      set's `dhcp_host` with `web::link_local`, `nic_machine<Nic, Host>`, and a
+      `static_assert` in the part; `hello_minimal` and `hello_web` .text -16 bytes.
+    - [x] The event log has a link-local line (bound, replaced, given up for a lease), as
+      the UEFI console prints today; the twin and `hello_web_qemu` check it. Now
+      `host_events::link_local` (bound, lost to a conflict, given up for a lease, given
+      up), checked by the twin's link-local cases and by `hello_web_link_local_qemu`
+      (the image `hello_web_qemu` boots has a lease from the start, so no line).
+    - [x] One probe series per stack: a DHCP probe during the agent's probing restarts
       the other's series. Serialize them or give each its own, with a test of both at
-      once.
+      once. Now `net::probe_series` gives each prober its share (neither reads nor ends
+      the other's), the DHCP probe goes first, and the agent waits and starts its series
+      again (`engine::interrupted`); `linklocal_stack_test`'s "a DHCP client's probe
+      while the agent probes". The UEFI `link_local_dhcp_host` probes through one; a
+      composition pairing the agent with a plain `net::dhcp_host_adapter` does not.
+      - [ ] `link_local_dhcp_host`'s use of `probe_series` (probe, conflict, done) has
+        no unit test: only review and `hello_web_link_local_qemu`, whose run never has
+        the two probes overlap, cover it.
+      - [ ] The plain `net::dhcp_host_adapter` probes through a `probe_series` too, so no
+        composition shares one series (the linklocal README's hazard); measure what it
+        costs an image without link-local first (it must stay +0).
     - [ ] `tools/lint/rewrap.py` joined the netstack README's `Untrusted input:`,
       `Footprint gate:` and matrix lines into one paragraph (release then failed): it
       keeps such labelled lines apart, with a fixture.

@@ -185,6 +185,49 @@ TEST_CASE("linklocal-stack: an address lost to a host that claims it is replaced
   CHECK_EQ(ca.agent.state().stats().conflicts, 1u);
 }
 
+TEST_CASE("linklocal-stack: a DHCP client's probe while the agent probes: each series its own "
+          "(RFC 5227 2.1.1, RFC 3927 2.2)") {
+  sim_network n(16);
+  auto& host = n.add_host(1, false);
+  sim::packet_port other(n.seg, {{0x02, 0, 0, 0, 0, 0x32}});
+  claimant ca(n, host, 1);
+  const io::ipv4_address candidate = linklocal::first_candidate(host.net.mac());
+  const io::ipv4_address leased = net::testing::addr(1);
+  REQUIRE(n.run_until([&] { return ca.agent.state().stats().probes == 1u; }, time::seconds(5)));
+  // A DHCP client probes its acknowledged address through its own share of the series.
+  net::probe_series dhcp(host.net);
+  dhcp.probe(leased);
+  CHECK(!dhcp.conflict()); // the agent's series' verdict is not the client's
+  const std::uint64_t probes = ca.agent.state().stats().probes;
+  // Another host answers for the lease's address: the client's series sees it.
+  fixed_buffer_pool<2048, 2> pool;
+  vtr::lease frame = pool.try_acquire();
+  const std::span<std::byte> bytes = frame.append(60);
+  std::fill(bytes.begin(), bytes.end(), std::byte{0});
+  ethernet::write(bytes, {io::mac_address::broadcast(), other.mac(), ethernet::type_arp});
+  ethernet::write_arp(bytes.subspan(ethernet::header_size),
+                      {ethernet::arp_op::reply, other.mac(), leased, {}, leased});
+  REQUIRE(other.try_transmit(std::move(frame)));
+  // The client's three probes, 1 to 2 s apart: the agent sends none of its own meanwhile.
+  for (int i = 0; i < 2; ++i) {
+    REQUIRE(n.run_until([] { return false; }, time::milliseconds(1500)) == false);
+    dhcp.probe(leased);
+  }
+  REQUIRE(n.run_until([] { return false; }, time::seconds(2)) == false);
+  CHECK(dhcp.conflict());
+  CHECK(host.net.probing() == leased);
+  CHECK_EQ(ca.agent.state().stats().probes, probes);
+  CHECK(ca.agent.state().stats().interrupted >= 1u);
+  CHECK(!bound(ca));
+  dhcp.done();
+  // Then the agent probes the same candidate again from the start and claims it: the
+  // client's conflict was not its own.
+  REQUIRE(n.run_until([&] { return bound(ca); }, time::seconds(15)));
+  CHECK(host.net.interface().address == candidate);
+  CHECK_EQ(ca.agent.state().stats().conflicts, 0u);
+  CHECK(ca.agent.state().stats().probes >= probes + 3u);
+}
+
 TEST_CASE("linklocal-stack: stopping the agent drops its address, but not a lease that "
           "replaced it") {
   sim_network n(14);

@@ -27,6 +27,14 @@ struct is_handler_task : std::false_type {};
 template <class T>
 struct is_handler_task<handler_task<T>> : std::true_type {};
 
+// Whether a handler's parameters (a std::tuple) may hold a body parameter: the router then
+// pulls the body and looks for body_answered in the binding's status.
+template <class Args>
+struct reads_body : std::false_type {};
+template <class... A>
+struct reads_body<std::tuple<A...>>
+    : std::bool_constant<(body_parameter<std::remove_cvref_t<A>>::enabled || ...)> {};
+
 // R(A...) as a function pointer, a member-function pointer (`object` its class) or a
 // closure's call operator (`object` void: the closure is called directly).
 template <class F>

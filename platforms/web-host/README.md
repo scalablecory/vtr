@@ -112,21 +112,22 @@ status line shows the IPv4 address, or without one the first global IPv6 address
 
 With `web::link_local` the part (`native_link_local`) waits `.after` with no lease, from
 the start or the loss of a lease, then runs `linklocal::agent` on the stack: a 169.254/16
-address probed, announced and bound with prefix length 0 (every destination on the
-link), replaced when another host takes it. A lease, which the part tells from its own
-address by the interface's address leaving 169.254/16, stops the agent and replaces the
-address; losing the lease starts the wait again. Each address the part binds or drops
-reaches every part's `address_changed`, as the host's lease hook does (mDNS announces it,
-HTTPS reissues its leaf). On UEFI the console prints `link-local address A at T ms since
-power-on` (or `link-local address given up`), the NIC is attached through
-`linklocal::broadcast_link_local_arp` (ARP from a link-local address goes as broadcast,
-RFC 3927 2.5), the stack's address-lost hook goes to the agent while it holds the address
-and to the DHCP client otherwise, and the image's DHCP host
-(`console_dhcp_host::broadcast_replies`, compiled with `VTR_WEB_LINK_LOCAL=1`, which
-`vtr_app`'s `LINK_LOCAL` sets) has the client set the BROADCAST flag while it holds no
-lease, so a server's offer reaches a host whose address is link-local. The twin has no
-DHCP client: `environment::address_changed` after the test changes the address is its
-lease, and `environment::link_local` its part.
+address probed, announced and bound with prefix length 0 (every destination on the link),
+replaced when another host takes it. A lease, which the part tells from its own address by
+the interface's address leaving 169.254/16, stops the agent and replaces the address;
+losing the lease starts the wait again. Each address the part binds or drops reaches every
+part's `address_changed`, as the host's lease hook does (mDNS announces it, HTTPS reissues
+its leaf). On UEFI the console prints `link-local address A at T ms since power-on` (or
+`link-local address A lost to a conflict`, `... given up for a lease`, `... given up`),
+the NIC is attached through `linklocal::broadcast_link_local_arp` (ARP from a link-local
+address goes as broadcast, RFC 3927 2.5), the stack's address-lost hook goes to the agent
+while it holds the address and to the DHCP client otherwise, and the image's DHCP host
+(`link_local_dhcp_host`, the type `option_services` names as its `dhcp_host` when the
+set has `web::link_local`, so the machine is built on it; the part refuses to compile on
+any other) has the client set the BROADCAST flag while it holds no lease, so a server's
+offer reaches a host whose address is link-local. The twin has no DHCP client:
+`environment::address_changed` after the test changes the address is its lease, and
+`environment::link_local` its part.
 
 ### HTTPS
 
@@ -202,11 +203,13 @@ kiss, each step and slew of the clock, each mDNS state change and before it the 
 addresses that caused it, as every address the responder now advertises and what changed
 ("vtr.local advertises A, B (A added)", a warning for "(C lost)" and "advertises no
 address"; the responder's observer, `native_mdns.hpp`), fitted to the console with the
-change in full and the rest of the set as "and N more" (`address_line.hpp`), and on UEFI
-the lease and the carrier. The sinks: on Linux the console
-on stderr, coloured on a terminal unless `NO_COLOR` is set, written without ever blocking
-the server (`fd_out::never_blocking`: a reader that stalls costs dropped lines, counted
-and noted in the log once it reads again; the host ignores SIGPIPE, so a reader that goes
+change in full and the rest of the set as "and N more" (`address_line.hpp`), with
+`web::link_local` (UEFI and the twin) each change of the link-local address ("link-local
+address A bound", "given up for a lease", "given up", and a warning for "lost to a
+conflict"), and on UEFI the lease and the carrier. The sinks: on Linux the console on
+stderr, coloured on a terminal unless `NO_COLOR` is set, written without ever blocking the
+server (`fd_out::never_blocking`: a reader that stalls costs dropped lines, counted and
+noted in the log once it reads again; the host ignores SIGPIPE, so a reader that goes
 costs the same); on UEFI the serial console coloured, and the GOP display when the
 firmware gives one (`text_grid::log_sink`, with a status line of the address, the time,
 requests and the clock's offset after the last NTP adjustment (`status_line.hpp`), painted
@@ -217,14 +220,15 @@ set (`HH:MM:SS.mmm`), on every sink that shows one, and the status line's time l
 (`ntp_wall_time`). Before that, on a host whose NTP part seeds the clock from an RTC (the
 UEFI and simulated hosts), the RTC's time, marked approximate (`~HH:MM:SS.cc`,
 `~HH:MM:SS UTC`; `ntp_rtc_time`, decision 0108 amendment A4); the uptime `+S.mmm` with
-neither. The mark is chosen at compile time (`host_events<..., true>`, `console_sink<Out,
-true>`, `text_grid::marked_log_sink`), so a host without web::ntp builds the plain sinks. `dns`, `http`, `ntp`, `mdns` and `tls` do not depend on
-`log`: each part that reports takes a `Reports` parameter (`reports.hpp`): `no_reports`,
-whose calls are empty, or `events_reports`, a pointer to the host's `host_events`, which
-the host sets once every part is built (`report_to`). An application without the option
-has no log code and no report calls. The exception is the fetcher, whose type handlers
-name: its resolver holds a `dns_hook` (a function and its context), null in a program
-without the log, so a program that fetches without the log pays one null check per lookup.
+neither. The mark is chosen at compile time (`host_events<..., true>`,
+`console_sink<Out, true>`, `text_grid::marked_log_sink`), so a host without web::ntp
+builds the plain sinks. `dns`, `http`, `ntp`, `mdns` and `tls` do not depend on `log`:
+each part that reports takes a `Reports` parameter (`reports.hpp`): `no_reports`, whose
+calls are empty, or `events_reports`, a pointer to the host's `host_events`, which the
+host sets once every part is built (`report_to`). An application without the option has no
+log code and no report calls. The exception is the fetcher, whose type handlers name: its
+resolver holds a `dns_hook` (a function and its context), null in a program without the
+log, so a program that fetches without the log pays one null check per lookup.
 `vtr_app(... EVENT_LOG [DISPLAY])` links `log` (and `log-linux`, `text-grid`) and the
 display's entry.
 

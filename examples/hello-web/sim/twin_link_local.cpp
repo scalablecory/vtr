@@ -8,6 +8,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/linklocal/engine.hpp>
@@ -18,6 +20,7 @@
 #include <vtr/web/link_local.hpp>
 
 #include "ipv6_link.hpp"
+#include "logged.hpp"
 
 using namespace vtr;
 using namespace vtr::time;
@@ -58,6 +61,13 @@ task<void> get_root(net::stack& client, buffer_pool& pool, io::ipv4_address addr
   }
   if (text.starts_with("HTTP/1.1 "))
     *code = std::stoi(text.substr(9, 3));
+}
+
+// The event log's link-local line for `address`: "LEVEL net link-local address A WHAT".
+std::string log_line(char level, io::ipv4_address address, std::string_view what) {
+  char text[16];
+  text[io::format(address, text)] = 0;
+  return std::string(1, level) + " net link-local address " + text + " " + std::string(what);
 }
 
 // The application on host 2, started with no IPv4 address, and its two clients.
@@ -113,6 +123,15 @@ struct twin {
         [&] { return linklocal::is_link_local(held()) && env.link_local->address() == held(); },
         within);
   }
+  // The event log's lines (the drain given a millisecond to run) that start with `prefix`.
+  std::vector<std::string> logged(std::string_view prefix) {
+    (void)sim.run_until([] { return false; }, milliseconds(1));
+    std::vector<std::string> out;
+    for (std::string& line : hello_twin::logged_lines(env.log))
+      if (line.starts_with(prefix))
+        out.push_back(std::move(line));
+    return out;
+  }
 
   fixed_buffer_pool<2048, 8> resolver_pool;
   fixed_buffer_pool<4096, 8> client_pool;
@@ -140,6 +159,10 @@ TEST_CASE("hello-web link-local twin: no lease, a 169.254/16 address, served and
   CHECK_EQ(t.env.link_local->stats().fallbacks, 1u);
   const io::ipv4_address address = t.held();
   CHECK_EQ(t.sim.hosts[1]->net.interface().prefix_length, 0);
+  // The event log says so, once.
+  const auto bound = t.logged("I net link-local address ");
+  REQUIRE(bound.size() == 1u);
+  CHECK_EQ(bound[0], log_line('I', address, "bound"));
   // The responder heard of the address and announces it; vtr.local answers with it, and
   // the greeting is served there, to a client on the link-local subnet.
   REQUIRE(t.sim.run_until([&] { return t.env.mdns->announcements > announced; }, seconds(10)));
@@ -182,6 +205,28 @@ TEST_CASE("hello-web link-local twin: a lease replaces the address, and its loss
   CHECK_EQ(t.env.link_local->stats().fallbacks, 2u);
 }
 
+TEST_CASE("hello-web link-local twin: the event log has the address bound, given up, bound") {
+  twin t;
+  REQUIRE(t.claimed(seconds(30)));
+  const io::ipv4_address first = t.held();
+  t.lease();
+  REQUIRE(
+      t.sim.run_until([&] { return t.env.link_local->current() == phase::leased; }, seconds(5)));
+  // The address bound, then given up for the lease (once: the lease's hook and the agent's
+  // stop are one change), and no warning.
+  const auto changes = t.logged("I net link-local address ");
+  REQUIRE(changes.size() == 2u);
+  CHECK_EQ(changes[0], log_line('I', first, "bound"));
+  CHECK_EQ(changes[1], log_line('I', first, "given up for a lease"));
+  CHECK(t.logged("W net link-local").empty());
+  // The lease given up: a link-local address bound again, its own line.
+  t.give_up();
+  REQUIRE(t.claimed(seconds(30)));
+  const auto again = t.logged("I net link-local address ");
+  REQUIRE(again.size() == 3u);
+  CHECK_EQ(again[2], log_line('I', t.held(), "bound"));
+}
+
 TEST_CASE("hello-web link-local twin: an address another host takes is replaced and named") {
   twin t;
   REQUIRE(t.claimed(seconds(30)));
@@ -194,6 +239,13 @@ TEST_CASE("hello-web link-local twin: an address another host takes is replaced 
                           seconds(30)));
   CHECK(t.env.link_local->current() == phase::claiming);
   CHECK(t.env.link_local->address() == t.held());
+  // The log: the first address lost (a warning), the second bound.
+  const auto lost = t.logged("W net link-local address ");
+  REQUIRE(lost.size() == 1u);
+  CHECK_EQ(lost[0], log_line('W', first, "lost to a conflict"));
+  const auto bound = t.logged("I net link-local address ");
+  REQUIRE(bound.size() == 2u);
+  CHECK_EQ(bound[1], log_line('I', t.held(), "bound"));
   // The responder heard of each change and announces the new address.
   REQUIRE(t.sim.run_until([&] { return t.env.mdns->announcements > announced; }, seconds(10)));
 }
@@ -207,4 +259,5 @@ TEST_CASE("hello-web link-local twin: a lease before the wait ends means no clai
   CHECK_EQ(t.env.link_local->stats().fallbacks, 0u);
   CHECK_EQ(t.env.link_local->engine().stats().probes, 0u);
   CHECK(t.env.link_local->current() == phase::leased);
+  CHECK(t.logged("I net link-local").empty()); // no address held, none given up
 }

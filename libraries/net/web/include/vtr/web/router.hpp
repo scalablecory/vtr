@@ -172,6 +172,10 @@ class router {
   }(std::make_index_sequence<table::count>{});
   // What a dispatch builds a coroutine route's task into (nothing without such a route).
   using pending = std::conditional_t<table::coroutines, awaited_response, detail::no_pending>;
+  // What dispatch reports of a body route it did not call (pull_body): that one was chosen,
+  // or, in a table with a json_limit, that route's limit (detail::no_body_limit for a route
+  // without one; 0 when none was chosen).
+  using wanted_body = std::conditional_t<table::body_limits, std::size_t, bool>;
 
   // The statuses the router answers with a prepared head (detail/heads.hpp): its own
   // refusals (413 and 415 with a body route), its predicates' failure statuses, and those
@@ -291,14 +295,18 @@ private:
   // is pulled into the request's arena (read_whole) and the request matched again with it
   // (the same route: matching reads only the head), else answered by that first dispatch.
   // A body that fails is the server's to answer (408, 413, 400; nothing for a peer gone),
-  // one the arena cannot hold the router's 413.
+  // one the arena cannot hold, or one over the route's json_limit, the router's 413.
   vtr::task<void> pull_body(const http::request& rq, http::response& rs) {
     pending out;
-    bool wanted = false;
+    wanted_body wanted{};
     dispatch(rq, rs, out, &wanted);
     http::request whole = rq; // the same head, arena and stop, with the body pulled
     if (wanted) {
-      const pulled got = co_await read_whole(rq, whole.body);
+      pulled got; // one await per instantiation: a table without a limit passes none
+      if constexpr (table::body_limits)
+        got = co_await read_whole(rq, whole.body, wanted);
+      else
+        got = co_await read_whole(rq, whole.body);
       if (got == pulled::whole)
         dispatch(whole, rs, out, nullptr);
       else if (got == pulled::too_large)
@@ -314,16 +322,23 @@ private:
 
   // Pulls the request's whole body into its arena as one span (`out`). A declared length is
   // allocated at once; else the span grows, in place while the arena's next bytes follow
-  // it, by a copy otherwise.
-  static vtr::task<pulled> read_whole(const http::request& rq, std::span<const std::byte>& out) {
+  // it, by a copy otherwise. With `limit` (a json_limit's bytes; the pack is empty in a
+  // table without one, so its frame has no such parameter): too_large for a declared
+  // length over it before a byte is read, or as soon as the bytes read pass it.
+  template <std::same_as<std::size_t>... Limit>
+  static vtr::task<pulled> read_whole(const http::request& rq, std::span<const std::byte>& out,
+                                      Limit... limit) {
+    static_assert(sizeof...(Limit) <= 1);
     http::body_stream* const stream = rq.streamed_body();
-    if (stream == nullptr) { // no body, or a caller that gave it whole
+    if (stream == nullptr) { // no body, or a caller that gave it whole (sink::take checks it)
       out = rq.body;
       co_return pulled::whole;
     }
     const alloc::arena_ref memory = rq.arena();
     std::byte* data = nullptr;
     std::size_t size = 0, room = 0;
+    if (((rq.head.body == http::framing::length && rq.head.content_length > limit) || ...))
+      co_return pulled::too_large;
     if (rq.head.body == http::framing::length && rq.head.content_length != 0) {
       room = static_cast<std::size_t>(rq.head.content_length);
       data = static_cast<std::byte*>(memory.allocate(room, 1));
@@ -336,6 +351,8 @@ private:
         co_return pulled::failed;
       if (piece->empty())
         break;
+      if (((piece->size() > limit - size) || ...)) // size <= limit: each piece was checked
+        co_return pulled::too_large;
       if (piece->size() > room - size && !grow(memory, data, size, room, piece->size()))
         co_return pulled::too_large;
       std::memcpy(data + size, piece->data(), piece->size());
@@ -372,7 +389,8 @@ private:
   // the chosen route's handler, or answers the refusal. With `wanted`, a route that binds
   // a body is not called: *wanted is set instead (pull_body).
   template <class Out>
-  void dispatch(const http::request& rq, http::response& rs, Out& out, bool* wanted = nullptr) {
+  void dispatch(const http::request& rq, http::response& rs, Out& out,
+                wanted_body* wanted = nullptr) {
     typename matcher::state s{};
     s.head = &rq.head;
     s.method = matcher::method_id(rq.method());
@@ -415,18 +433,25 @@ private:
     http::response& rs;
     std::string_view query;
     Out& out;
-    bool* wanted; // non-null: a body route's body is to be pulled first (dispatch)
+    wanted_body* wanted; // non-null: a body route's body is to be pulled first (dispatch)
     template <std::size_t I>
     void take(const typename matcher::state& s) {
       self.current_ = static_cast<std::uint16_t>(I);
       if constexpr (detail::reads_body<typename table::template at<I>::traits::args>::value) {
         if (wanted != nullptr) {
-          *wanted = true;
+          if constexpr (table::body_limits)
+            *wanted = table::template at<I>::body_limit;
+          else
+            *wanted = true;
           return;
         }
       }
       if constexpr (table::infos[I].accept >= 0)
         (void)rs.add_field("Vary", "Accept"); // the first field added: there is room
+      if constexpr (table::template at<I>::body_limit != detail::no_body_limit) {
+        if (rq.body.size() > table::template at<I>::body_limit) // a body given whole
+          return self.refuse(rq, rs, 413);
+      }
       const detail::bind_status st = std::apply(
           [&](State&... states) {
             return detail::invoke<typename table::template at<I>, head_codes>(out, s, rq, rs, query,

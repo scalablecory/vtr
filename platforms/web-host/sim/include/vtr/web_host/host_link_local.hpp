@@ -5,7 +5,8 @@
 // addresses (the bundle, <vtr/web/app.hpp>, points them there). The twin has no DHCP client:
 // a lease lost to a conflict goes nowhere but the event, and the environment owns the
 // device, so its ARP replies stay unicast (linklocal_stack_test checks the rewrite). Its
-// counters are the environment's `link_local`.
+// counters are the environment's `link_local`; with web::event_log each change is the log's
+// link-local line, as on the UEFI host.
 #pragma once
 
 #include <vtr/web/app.hpp>
@@ -24,7 +25,26 @@ public:
     context.env.link_local = this;
   }
 
+  // The set's fan-out of this part's changes (watch), after the event: every change but a
+  // lease's, whose own hook (environment::address_changed) has told the set.
+  void watch(void (*fn)(void*) noexcept, void* ctx) noexcept {
+    fn_ = fn;
+    ctx_ = ctx;
+    native_link_local::watch(&report_then_tell, this);
+  }
+  // With web::event_log: where each change goes as the log's link-local line.
+  void report_to(const reports_of<Context>& reports) noexcept { reports_ = reports; }
+
 private:
+  static void report_then_tell(void* self, web_host::link_local_change change) noexcept {
+    auto* part = static_cast<option_part*>(self);
+    part->reports_.link_local(change);
+    if (change.event != web_host::link_local_event::leased && part->fn_ != nullptr)
+      part->fn_(part->ctx_);
+  }
+  void (*fn_)(void*) noexcept = nullptr; // the set's fan-out (watch)
+  void* ctx_ = nullptr;
+  [[no_unique_address]] reports_of<Context> reports_{}; // report_to's; none without the log
   // A key of its own from the environment's seed.
   static random::key key(const environment& env) noexcept {
     return random::key{env.seed.k0 ^ 0x6c696e6b6c6f6361ull, env.seed.k1};

@@ -104,12 +104,23 @@ Forces:
   (`platforms/web-host/common/include/vtr/web_host/native_link_local.hpp`) tells a lease
   from its own address by the interface's address: one outside 169.254/16 is a lease. The
   stack has one probe series, which the DHCP client's probe of an acknowledged address
-  and an agent's probe share: one that starts while the other runs restarts it, a hazard
-  both components' READMEs record rather than a lock between them.
+  and an agent's probe share, each through its own `net::probe_series`: the DHCP probe
+  always starts its series (a lease is worth more than a link-local address), the agent
+  waits while another's series runs or replaced its own and then probes the same
+  candidate again from the start (`engine::interrupted`, not a conflict), and neither
+  reads nor ends the other's verdict. A second series slot in the stack would have been
+  simpler, but it is a field and code every image pays for; `probe_series` is paid only
+  by an image with both probers (the UEFI host's `link_local_dhcp_host`).
 - **8. Recovery by the BROADCAST flag.** A DHCP host type that declares
   `bool broadcast_replies()` (`dhcp::broadcast_host`) makes the client set the flag in
   what it sends while that returns true; the link-local host returns true while it holds
-  no lease, and other hosts are unchanged.
+  no lease, and other hosts are unchanged. On UEFI that host is a type of its own
+  (`uefi_host::link_local_dhcp_host`), not a member a macro adds to the shared one: the
+  option set names it as its `dhcp_host` when it has `web::link_local`, `run_services`
+  builds the machine and its DHCP client on it, and the link-local part `static_assert`s
+  that its set's host is a `dhcp::broadcast_host`, so a mismatch fails to compile. The
+  host's `finish_start` is instantiated for both host types in `src/host.cpp`; the image
+  links the one its call names.
 
 ## Consequences
 - Images without the option: no change (`footprint.py diff --symbols` on

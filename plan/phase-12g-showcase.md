@@ -73,15 +73,26 @@ line), each part's absence still proven by a footprint gate.
     - [x] WJR-6: the wrong comments and README lines in the review's table (500 for a
       result that is not UTF-8, the doubles hazard, `router_stats`' `bad_request` and
       `refused`, decision 0110 item 2).
-    - [ ] `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the
-      server's `max_body` is the only limit.
+    - [x] `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the
+      server's `max_body` is the only limit. A route option in `web` (`predicates.hpp`):
+      a declared length over it 413 before a byte is read, a body without one as soon as
+      the bytes read pass it; HTTP/1.1 discards the rest (at most `max_body`) and keeps
+      the connection, HTTP/2 resets the stream with NO_ERROR after the 413. Two on a
+      route, or one on a route that binds no body, do not compile; a table without one
+      has none of its code (`web_pull_test`, `web_serve_test`, `web_h2_test`,
+      `web_refused_16` and `_17`).
     - [ ] `web_json_bench`'s first numbers, on a quiet machine (the `measure` skill).
-    - [ ] `json_bench_smoke` takes 112 s, and timed out at its 120 s limit, in the -O0
+    - [x] `json_bench_smoke` takes 112 s, and timed out at its 120 s limit, in the -O0
       standalone build (`gate web-json`'s standalone step): a test over a minute is a
-      defect; shrink or split it.
-    - [ ] A body cut off right after a member's value (`{"name":"a"`) is refused with that
+      defect; shrink or split it. Its `--quick` run makes 10 passes over the same
+      documents instead of 1000: 1.1 s in the -O0 standalone build.
+    - [x] A body cut off right after a member's value (`{"name":"a"`) is refused with that
       member's pointer (`/name`) rather than the empty pointer: `json::read`'s failure
-      takes the reader's path as it stands at the error.
+      takes the reader's path as it stands at the error. The reader's path after an error
+      where a `,` or close is due (the end, or a wrong byte) names the container;
+      `json_reader_test`, `json_fields_test` (views into longer buffers and exact-size
+      copies) and `web_json_test`'s 400 table check it. The fuzz oracles check only that
+      the path formats, so they needed no change.
   - [ ] (b) Time from NTP, not from an upstream HTTP server. The host runs an NTP sync
     loop as a service (`web::ntp("pool.ntp.org")`, the server's name resolved through
     the host's resolver, polled on RFC 5905's schedule with the discipline in
@@ -1159,11 +1170,13 @@ line), each part's absence still proven by a footprint gate.
           `fail` starred and shaded. The screenshots tool waited for "clock stepped by",
           which a close RTC no longer gives since NTP's first adjustment logs the move
           from the RTC's time: it now waits for that line.
-      - [ ] json's `binder::object` (`detail/bind_read.hpp`) renames its local `count`:
+      - [x] json's `binder::object` (`detail/bind_read.hpp`) renames its local `count`:
         GCC 14.2 crashes (an internal compiler error) instantiating it in a program with
         a function named `count` at namespace scope
         (`research/gcc14-ice-shadowed-constant.md`, a reduced repro; GCC 13 and Clang 20
-        compile it).
+        compile it). Not a rename (the `desc` local crashed it too): the bound is the
+        qualified `detail::member_count<M>`; `json_fields_test` declares `count`, `desc`
+        and `seen` at namespace scope and crashes GCC 14.2 with the old header.
       - [ ] Rerun `examples/hello-web/tests/mutations.json` over the entries whose file or
         oracle these changes touched: `--since main` selected all 136 (about 2.8 h, 37 of
         them on QEMU), since hello.cpp and the web-host headers feed every oracle. The 22

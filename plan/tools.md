@@ -935,6 +935,14 @@ spaces). Ticked items stay as the record.
       per round ("watch decides on the state it printed", failing on the old code with no
       timing involved). The test reads its own lock file (`lock.LOCK` is patched), not
       the machine's.
+- [ ] From the link-local loose-ends self-review (2026-12-16):
+      - `check.py pycheck FILE`: import a lab test script and compile its regexes without
+        booting QEMU (a first QEMU run died in 0.3 s on a Python error);
+      - the hello-web QEMU tests' shared console helpers move into the lab module now
+        that a third test (`link_local_qemu_test.py`) uses them.
+- [ ] From the JSON loose-ends self-review (2026-12-16): `footprint.py diff` removes
+      its temporary base worktree when stopped (a PAUSE left `/tmp/footprint-base-*`
+      registered as a worktree).
 - [ ] From the RTC time-quality self-review (2026-12-16):
       - `footprint.py diff --changed`: diff only the images whose sources include a header
         the branch changed;

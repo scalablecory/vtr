@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `probe_series` (`host_adapters.hpp`) and `stack::probing()`: two probers (a DHCP client
+  and the link-local agent) share the stack's one RFC 5227 probe series, neither reading
+  nor ending the other's; `link_local_host_adapter` probes through one and has
+  `probe_taken()`.
 - `link_local_host_adapter` (`host_adapters.hpp`): the IPv4 link-local agent's host
   (`linklocal::host`) on the stack, the claimed address configured with prefix length 0
   and no router (RFC 3927 2.6.2, 2.8). `attach_device<Edit>` (`device.hpp`) applies a

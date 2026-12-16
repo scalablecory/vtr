@@ -15,7 +15,7 @@
 #include <vtr/web/predicates.hpp>
 
 namespace vtr::web {
-template <fixed_string, fixed_string, auto, predicate...>
+template <fixed_string, fixed_string, auto, route_option...>
 struct route;
 template <fixed_string, class...>
 struct group;
@@ -71,7 +71,7 @@ struct flatten {
                                      "web::routes, or types derived from them");
   using type = typename flatten<Prefix, decltype(as_table(std::declval<const Item&>()))>::type;
 };
-template <fixed_string Prefix, fixed_string M, fixed_string P, auto H, predicate... Preds>
+template <fixed_string Prefix, fixed_string M, fixed_string P, auto H, route_option... Preds>
 struct flatten<Prefix, route<M, P, H, Preds...>> {
   using type = type_list<placed<route<M, P, H, Preds...>, join<Prefix, P>()>>;
 };
@@ -94,7 +94,17 @@ struct route_info {
   std::int8_t accept = -1; // the index of its accepts predicate, or -1
 };
 
-template <fixed_string M, fixed_string P, auto H, predicate... Preds, fixed_string Full>
+// A route's body limit (predicates.hpp's json_limit), or no_body_limit without one.
+inline constexpr std::size_t no_body_limit = ~std::size_t{0};
+template <class Option>
+consteval std::size_t body_limit_of() noexcept {
+  if constexpr (body_limit_option<Option>)
+    return Option::body_limit;
+  else
+    return no_body_limit;
+}
+
+template <fixed_string M, fixed_string P, auto H, route_option... Preds, fixed_string Full>
 struct placed<route<M, P, H, Preds...>, Full> {
   using route_type = route<M, P, H, Preds...>;
   static constexpr auto handler = H;
@@ -132,7 +142,12 @@ struct placed<route<M, P, H, Preds...>, Full> {
         s.kind = captures::entries.at[k].kind;
       ++k;
     }
-    ((out.preds[out.npreds++] = Preds::info), ...);
+    (
+        [&] {
+          if constexpr (predicate<Preds>)
+            out.preds[out.npreds++] = Preds::info;
+        }(),
+        ...);
     for (std::uint8_t i = 0; i < out.npreds; ++i)
       if (out.preds[i].kind == predicate_kind::accepts)
         out.accept = static_cast<std::int8_t>(i);
@@ -141,6 +156,17 @@ struct placed<route<M, P, H, Preds...>, Full> {
 
   static_assert(!parsed.rest || captures::entries.at[captures::count - 1].text_view,
                 "web: a catch-all binds a std::string_view");
+  // The most bytes the route's body parameter reads (no_body_limit without a json_limit; at
+  // most one per route, routes.hpp), only on a route whose handler binds a body.
+  static constexpr std::size_t body_limit = [] {
+    std::size_t out = no_body_limit;
+    ((out = body_limit_of<Preds>() < out ? body_limit_of<Preds>() : out), ...);
+    return out;
+  }();
+  static_assert((std::size_t{0} + ... + std::size_t{body_limit_option<Preds>}) <= 1,
+                "web::route: at most one json_limit");
+  static_assert(body_limit == no_body_limit || reads_body<typename traits::args>::value,
+                "web::json_limit: the route's handler binds no body");
   static constexpr bool distinct_predicates = [] {
     for (std::uint8_t i = 0; i < info.npreds; ++i)
       for (std::uint8_t j = i + 1; j < info.npreds; ++j)
@@ -419,6 +445,8 @@ struct table_of<type_list<P...>> {
   // Whether a route's handler is a coroutine (returns a handler_task): only then does the
   // router return an awaited_response.
   static constexpr bool coroutines = (is_handler_task<typename P::traits::result>::value || ...);
+  // Whether a route has a json_limit: only then does the router carry a body limit.
+  static constexpr bool body_limits = ((P::body_limit != no_body_limit) || ...);
   static constexpr std::size_t segments = (std::size_t{0} + ... + P::info.pat.count);
 
   // The methods the routes name, then HEAD when a GET exists and no HEAD route does:
