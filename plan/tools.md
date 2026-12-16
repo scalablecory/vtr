@@ -1360,3 +1360,11 @@ spaces). Ticked items stay as the record.
       - [ ] `footprint.py` one line per image summary mode; and the build tools refuse
             to start while the checkout's `mutate.py` lock is held (an image build ran
             beside a mutation run that was rewriting sources).
+      - [ ] `footprint.py diff --symbols` names the padding a section grew by: the bytes
+            between symbols before and after, and the aligned symbol whose gap changed
+            most (12g (d)'s qemu-aarch64 `.text` +2,108 against symbols +864 was +1,312
+            of padding before the 2 KB-aligned `vtr_a64_vectors`, found by hand with
+            `llvm-nm -S`); and the head build it measures refuses to start while the
+            checkout's `mutate.py` lock is held (the same work's first aarch64 diff was
+            built beside a mutation run and reported `.rodata` +2,128 where a clean build
+            gives +32).
