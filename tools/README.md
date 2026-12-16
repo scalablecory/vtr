@@ -131,10 +131,11 @@ Components:
   (decision 0111): oxipng from `cargo install --locked oxipng` (rustup's cargo; the
   binary lands in `~/.cargo/bin`, or with `--root ~/.local` in `~/.local/bin`, both
   searched), and Playwright's headless Chromium (`npx playwright install chromium`
-  puts `chromium_headless_shell-*` in `~/.cache/ms-playwright`) or `firefox`. Tests
-  `tools/tests/test_screenshots.py`, `test_screenshots_png.py` and
-  `test_screenshots_h2.py` (fixtures, no QEMU), mutations
-  `tools/tests/screenshots_mutations.json`.
+  puts `chromium_headless_shell-*` in `~/.cache/ms-playwright`) or `firefox`. The event
+  log's animation is written by `gif.py` (no GIF tool needed). Tests
+  `tools/tests/test_screenshots.py`, `test_screenshots_png.py`, `test_screenshots_gif.py`
+  and `test_screenshots_h2.py` (fixtures, no QEMU), mutations
+  `tools/tests/screenshots_mutations.json`, 90, all killed.
 - [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
   output (`qemu_run.py`: targets, flags, exit protocol).
 - `testing/`, `bench/`: the in-tree test harness and benchmark harness.
