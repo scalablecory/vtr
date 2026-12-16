@@ -1016,7 +1016,15 @@ line), each part's absence still proven by a footprint gate.
       - [ ] Rerun the older entries of examples/hello-web/tests/mutations.json (the NTP,
         event-log and IPv6 ones, about 45) that `mutate.py --spec ... --since main`
         selected only because the twin's sources changed; the fold reran the 34 whose
-        test or file it changed.
+        test or file it changed. The https credentials and mDNS-rename work adds 60 more
+        whose files it changed (56 in hello-web's spec, 52 linux-gcc and 4 kvm-x86_64; 4
+        in web-app's, kvm-x86_64), not rerun: `--since main` selected 235 (about 5.3 h).
+      - [ ] `hello_web_qemu` on kvm-x86_64 fails about 2 runs in 8 (2026-12-16): once on
+        the "mdns vtr.local advertises ... added" line (the console showed only "vtr.local
+        serving"; a guess: the router advertisement races the responder's start), once on
+        "the screendump is not the event log the console shows". Neither log survives (the
+        next run overwrote it). Reproduce with a repeat loop that keeps each failed run's
+        log and screendump, then fix the cause.
     - [x] The root README shows the new hello.cpp and `vtr_app` call, bullets for
       `web::https{}` and `web::h2{}` and `/cert`, and the table remeasured with TLS,
       Cryptography, X.509 and HTTP/2 rows and `hello_minimal.efi`'s size

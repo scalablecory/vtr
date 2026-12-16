@@ -1335,3 +1335,12 @@ spaces). Ticked items stay as the record.
             (the 0113 record took every figure from `nm` by hand).
       - [ ] `rewrap.py --check FILE --lines A-B`: check only an edited range of a long
             plan file.
+      - [ ] `mutate.py` selecting only entries whose mutated file changed (not their
+            oracle's sources): the https/mDNS work's `--since main` selected 235 entries
+            (about 5.3 h), about an hour by file; and per-entry progress lines under
+            `--quiet`.
+      - [ ] `check.py test` keeps a failed run's log under its own name (a passing rerun
+            overwrote both of `hello_web_qemu`'s failure logs), and says when a named
+            test is registered only on another preset instead of failing.
+      - [ ] `readme_image.py resolve`: settle a conflict in its generated blocks only (a
+            whole-file `--theirs` on the showcase dropped a hand-written line).
