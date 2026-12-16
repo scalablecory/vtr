@@ -63,14 +63,15 @@ def main(src, dst, subsystem=10):
 
     relocs = []
     for i in range(e_shnum):
-        (sh_name, sh_type, _, sh_addr, sh_offset, sh_size, _, _, _, sh_entsize) = struct.unpack_from(
-            '<IIQQQQIIQQ', elf, e_shoff + i * e_shentsize)
+        (sh_name, sh_type, _, sh_addr, sh_offset, sh_size, _, _, _,
+         sh_entsize) = struct.unpack_from('<IIQQQQIIQQ', elf, e_shoff + i * e_shentsize)
         if sh_type != SHT_RELA:
             continue
         for off in range(sh_offset, sh_offset + sh_size, 24):
             r_offset, r_info, r_addend = struct.unpack_from('<QQq', elf, off)
             if (r_info & 0xffffffff) != relative:
-                sys.exit('elf2efi: unsupported relocation type %d at %#x' % (r_info & 0xffffffff, r_offset))
+                sys.exit('elf2efi: unsupported relocation type %d at %#x'
+                         % (r_info & 0xffffffff, r_offset))
             struct.pack_into('<Q', image, r_offset, IMAGE_BASE + r_addend)
             relocs.append(r_offset)
 

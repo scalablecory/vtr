@@ -14,14 +14,14 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    and at most one step (the clock started at the firmware's RTC);
 3. chronyd and dnsmasq stopped: GET /now is still the time (the clock's holdover).
 
-With --https (hello_web_qemu: hello.cpp passes web::https{} without credentials and
-web::h2{}), step 1 first checks the certificate the image made (self_signed_check.py): the
-one whose fingerprint the console printed last, naming the leased address; GETs /,
-/items/1 and /items/9 through curl pinning the printed key, over HTTP/1.1 and over HTTP/2;
-/cert; and POSTs an item as JSON over each (201, read back over HTTP), a bad one (400,
-its problem) and a text body (415). Then it GETs the same over HTTPS on 443 (TLS 1.3, verified against that
-certificate alone), the same answers from the same table, and step 2 /now over HTTPS too;
-with --display the event log has a handshake line for each ALPN.
+With --https (hello_web_qemu: hello.cpp passes web::https{} without credentials and web::h2{}), step
+1 first checks the certificate the image made (self_signed_check.py): the one whose fingerprint the
+console printed last, naming the leased address; GETs /, /items/1 and /items/9 through curl pinning
+the printed key, over HTTP/1.1 and over HTTP/2; /cert; and POSTs an item as JSON over each (201,
+read back over HTTP), a bad one (400, its problem) and a text body (415). Then it GETs the same over
+HTTPS on 443 (TLS 1.3, verified against that certificate alone), the same answers from the same
+table, and step 2 /now over HTTPS too; with --display the event log has a handshake line for each
+ALPN.
 
 With --mdns NAME (hello.cpp passes web::mdns), step 1 waits for the mDNS ready line
 instead ("ready: NAME.local serving HTTP at ..."), and finds the address by resolving
