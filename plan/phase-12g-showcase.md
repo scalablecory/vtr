@@ -323,7 +323,7 @@ line), each part's absence still proven by a footprint gate.
             (`add_trailer` returns false); HTTP/1.1 sends them.
           - [ ] Buffered and awaited handlers still get the body whole in one connection
             buffer, bounded by its size as well as `limits.max_body`.
-        - [ ] HTTP/2 requests share one connection in the host tests (the owner,
+        - [x] HTTP/2 requests share one connection in the host tests (the owner,
           2026-12-15). Today only the twin's helper sends several streams on one
           connection; on QEMU and Linux the route checks run one curl per request (a TLS
           handshake each), and the `--parallel` and POST runs in
@@ -334,6 +334,20 @@ line), each part's absence still proven by a footprint gate.
           invocation over every URL, on one connection. Plus a test with streams
           interleaved: a slow request (a large body, a slow read) stays open while fast
           ones complete on the same connection, the twin pinning the completion order.
+          Landed: `self_signed_check.py` runs the HTTP/2 route checks as one curl over
+          every path and asserts curl's `%{num_connects}` sums to 1 for it and for each
+          `h2_load` run; hello_web_linux checks the event log's two "handshake, ALPN h2"
+          lines and eleven HTTP/2 request lines for the load, and the host's exit line
+          "h2 connections: N" against the count of curl's HTTP/2 runs. The twin POSTs a
+          60,000-octet body beside two GETs on one connection (one handshake);
+          `http2_streaming_test` pins a held stream staying open while two others
+          complete in order on its connection. The `curl --http2` POST logged as
+          HTTP/1.1 went to plain `http://` (curl's h2c upgrade, which the server does not
+          do): over HTTPS both versions are logged as such, now asserted on QEMU
+          (`HTTPS_LOG_LINES`: `POST /items HTTP/2 201` and `HTTP/1.1 201`).
+          - [ ] hello_web_twin's HTTP/2 client reports no completion order, so the
+            order of interleaved slow and fast streams is pinned at the library level
+            (`http2_streaming_test`), not through hello.cpp's table.
         - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
           block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
           connection's coroutine frame from the default pool, not an `object_pool` sized
