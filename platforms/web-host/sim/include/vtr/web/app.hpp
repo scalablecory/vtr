@@ -80,7 +80,6 @@ class recording_sink; // <vtr/log/recording.hpp>
 
 namespace vtr::web {
 
-struct https;      // <vtr/web/https.hpp>
 struct ipv6;       // <vtr/web/ipv6.hpp>
 struct link_local; // <vtr/web/link_local.hpp>
 
@@ -218,7 +217,9 @@ struct part_context {
   // Whether the set has option `O`.
   template <class O>
   static constexpr bool has = web_host::has_option<O, Options...>;
-  static constexpr bool secure = has<https>;
+  // The set's web::https (its type says whether credentials were given), or void.
+  using https_type = web_host::https_of<Options...>;
+  static constexpr bool secure = !std::is_void_v<https_type>;
   // web::ipv6: every listener is the stack's dual-stack one (both families on its port).
   static constexpr bool dual = has<ipv6>;
   using listener_type =
@@ -409,7 +410,7 @@ int start(Bundle& built, environment& env) {
     return 1;
   std::apply([&](auto&... part) { (start_part(part, env), ...); }, built.options_parts);
   if constexpr (Bundle::secure) {
-    auto& secure = built.template part<https>();
+    auto& secure = built.template part<typename Bundle::context_type::https_type>();
     if (!secure.listening())
       return 1;
     secure.connect(built.app);

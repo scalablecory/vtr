@@ -6,7 +6,8 @@
 // The options (each type is declared by the header that also brings its part, but
 // test_services, which is here):
 //
-//   web::https{.credentials = ...}  <vtr/web/https.hpp>          the table on HTTPS too
+//   web::https{}                    <vtr/web/https.hpp>          the table on HTTPS too
+//   web::https{.credentials = ...}                               the same, given credentials
 //   web::mdns("vtr")                <vtr/web/mdns.hpp>           mDNS for vtr.local, DNS-SD
 //   web::test_services{}            <vtr/web/test_services.hpp>  TCP discard and chargen
 //   web::event_log{}                <vtr/web/log.hpp>            the host's events logged
@@ -109,6 +110,29 @@ struct first_event_log<O, Rest...> {
 // The event-log option among `Options`, or void when there is none.
 template <class... Options>
 using event_log_of = typename detail::first_event_log<Options...>::type;
+
+// Whether `O` is an HTTPS option (web::https<Credentials>, <vtr/web_host/https.hpp>), found
+// by its `serves_https` flag so a host names neither the template nor its credentials type
+// before an application asks for HTTPS.
+template <class O>
+concept https_option = requires { requires std::remove_cvref_t<O>::serves_https; };
+
+namespace detail {
+template <class... Options>
+struct first_https {
+  using type = void;
+};
+template <class O, class... Rest>
+struct first_https<O, Rest...> {
+  using type = std::conditional_t<https_option<O>, std::remove_cvref_t<O>,
+                                  typename first_https<Rest...>::type>;
+};
+} // namespace detail
+
+// The HTTPS option among `Options` (its type says whether credentials were given), or void
+// when there is none.
+template <class... Options>
+using https_of = typename detail::first_https<Options...>::type;
 
 // The options' needs, summed.
 template <class... Options>

@@ -45,7 +45,7 @@ private:
   static web_host::served_ports ports(const Context& context) noexcept {
     web_host::served_ports served{};
     if constexpr (Context::secure)
-      served.https = context.template option<https>().port;
+      served.https = context.template option<typename Context::https_type>().port;
     else
       (void)context;
     return served;

@@ -193,9 +193,13 @@ passes at them, so a route can serve them: `web::tls_identity_page` is that hand
 `web::ipv6` the leaf also names the usable IPv6 addresses, and is reissued on the same key
 when they change. A reissue writes the other of two buffers and then points the chain at
 it: a handshake reads the chain only in the synchronous step that answers its ClientHello
-(`tls::server`'s `answer`), so none in flight sees it change. The choice is made at run
-time (`https::credentials` is a `std::optional`), so an image with credentials links the
-self-signed path too.
+(`tls::server`'s `answer`), so none in flight sees it change. The choice is the option's
+type: `web::https` is a template over its credentials, so `web::https{}` deduces
+`https<self_signed_credentials>` and `web::https{.credentials = ...}` deduces
+`https<tls_credentials>`; hosts find either by its `serves_https` flag
+(`web_host::https_of`), and a part given credentials holds and calls nothing of the
+self-signed identity (about 9.4 KB of the web-app's TLS image on kvm-x86_64, 8.3 KB on
+qemu-aarch64, before the change; `m1_footprint_uefi_tls` forbids it there).
 
 With `web::h2{}` (decision 0108 item 14; `https_h2.hpp`, `h1_h2`) the server offers ALPN
 `h2` then `http/1.1`, serves a connection that chose `h2` with `http2`'s server (the same

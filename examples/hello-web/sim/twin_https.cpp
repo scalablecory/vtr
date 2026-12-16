@@ -630,3 +630,30 @@ TEST_CASE("hello-web https twin: the test leaf covers vtr.local and no other mDN
       chain, std::as_bytes(std::span<const std::uint8_t, 32>(web_app::credentials::key)));
   web_host::require_leaf_covers(credentials, "vtr");
 }
+
+// The choice between given credentials and a self-signed certificate is the option's type,
+// so a host given credentials compiles nothing of the self-signed identity (the footprint
+// gates hello_web_footprint_given_credentials and m1_footprint_uefi_tls check what links).
+TEST_CASE("hello-web https twin: web::https{} and web::https{.credentials} are different types") {
+  const std::span<const std::byte> chain[] = {
+      std::as_bytes(std::span(web_app::credentials::leaf))};
+  const web::tls_credentials credentials(
+      chain, std::as_bytes(std::span<const std::uint8_t, 32>(web_app::credentials::key)));
+  const auto made = web::https{};
+  const auto given = web::https{.credentials = credentials};
+  const auto made_on = web::https{.port = 8443};
+  static_assert(std::is_same_v<decltype(made), const web::https<web::self_signed_credentials>>);
+  static_assert(std::is_same_v<decltype(given), const web::https<web::tls_credentials>>);
+  static_assert(std::is_same_v<decltype(made_on), decltype(made)>);
+  static_assert(decltype(made)::self_signed && !decltype(given)::self_signed);
+  // Both are HTTPS options to every host, and only the self-signed one holds no credentials.
+  static_assert(web_host::https_option<decltype(made)> && web_host::https_option<decltype(given)>);
+  static_assert(std::is_empty_v<web::self_signed_credentials>);
+  static_assert(sizeof(made) < sizeof(given));
+  static_assert(std::is_same_v<web_host::https_of<web::h2, decltype(given)>,
+                               web::https<web::tls_credentials>>);
+  static_assert(std::is_void_v<web_host::https_of<web::h2>>);
+  CHECK_EQ(made.port, 443u);
+  CHECK_EQ(made_on.port, 8443u);
+  CHECK_EQ(given.credentials.chain.size(), 1u);
+}

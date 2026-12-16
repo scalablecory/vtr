@@ -66,18 +66,30 @@ struct tls_credentials {
   std::span<const std::byte, 32> key;
 };
 
+// The credentials of `web::https{}`: none given, so the host makes its own at start (https).
+struct self_signed_credentials {};
+
 // An application's request for HTTPS, a host option (options.hpp):
 // `web::run<Api>(web::https{...}, state...)` serves the table on the host's HTTP port and on
-// `port` (decision 0103). Without credentials (`web::https{}`) the host makes a key from its
-// entropy and a self-signed certificate naming itself at start (decision 0108 items 18 and
-// 19; <vtr/web_host/self_signed.hpp>), and prints its fingerprint and key pin.
+// `port` (decision 0103). Without credentials (`web::https{}`, so
+// https<self_signed_credentials>) the host makes a key from its entropy and a self-signed
+// certificate naming itself at start (decision 0108 items 18 and 19;
+// <vtr/web_host/self_signed.hpp>), and prints its fingerprint and key pin. Given credentials
+// (`web::https{.credentials = tls_credentials(...)}`, so https<tls_credentials>) it serves
+// them, and links none of the self-signed code: the choice is the type's.
+template <class Credentials = self_signed_credentials>
 struct https {
-  std::optional<tls_credentials> credentials{}; // none: self-signed at start
-  std::uint16_t port = 443;                     // the Linux host's --https-port replaces it
+  // A host finds the option by this flag (web_host::https_option).
+  static constexpr bool serves_https = true;
+  // Whether the host makes its own certificate (no credentials given).
+  static constexpr bool self_signed = std::is_same_v<Credentials, self_signed_credentials>;
+  [[no_unique_address]] Credentials credentials; // with tls_credentials: must outlive the host
+  std::uint16_t port = 443; // the Linux host's --https-port replaces it
   // Its listener, and connection slots for the two accept backlogs (listener_reserve each)
   // and for connections a flood opens past the budget while they are refused and closing.
   static constexpr web_host::option_needs needs{.connections = 16, .listeners = 1};
 };
+static_assert(!https<tls_credentials>::self_signed && https<>::self_signed);
 
 struct h2; // <vtr/web/h2.hpp>: HTTP/2 over TLS beside HTTP/1.1
 
@@ -92,7 +104,8 @@ namespace vtr::web {
 // A state object an application passes to `run` beside `web::https{}` so its handlers can
 // show the host's self-signed identity (a `/cert` route): the certificate's SHA-256
 // fingerprint and the key's pin. The host connects it at start (web_host::connect_identity);
-// both are empty with given credentials, and the fingerprint follows each reissue.
+// both are empty with given credentials, and the fingerprint follows each reissue (a new
+// address, or a new mDNS name after a conflict).
 struct tls_identity {
   [[nodiscard]] std::string_view fingerprint() const noexcept;
   [[nodiscard]] std::string_view pin() const noexcept;

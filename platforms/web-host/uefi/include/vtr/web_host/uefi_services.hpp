@@ -44,7 +44,6 @@
 #include <vtr/web_host/uefi.hpp>
 
 namespace vtr::web {
-struct https;      // <vtr/web/https.hpp>
 struct mdns;       // <vtr/web/mdns.hpp>
 struct ipv6;       // <vtr/web/ipv6.hpp>
 struct link_local; // <vtr/web/link_local.hpp>
@@ -65,7 +64,9 @@ struct part_context {
   // Whether the set has option `O`.
   template <class O>
   static constexpr bool has = web_host::has_option<O, Options...>;
-  static constexpr bool secure = has<https>;
+  // The set's web::https (its type says whether credentials were given), or void.
+  using https_type = web_host::https_of<Options...>;
+  static constexpr bool secure = !std::is_void_v<https_type>;
   // web::ipv6: every listener is the stack's dual-stack one (both families on its port).
   static constexpr bool dual = has<ipv6>;
   using listener_type =
@@ -175,7 +176,7 @@ public:
         served_(app_.handler(), events()) {
     (void)options; // unused when there is no option
     if constexpr (secure)
-      std::get<part_type<https>>(parts_).connect(app_);
+      std::get<part_type<typename context_type::https_type>>(parts_).connect(app_);
     if constexpr (!std::is_void_v<log_option>) {
       const web_host::reports_for<events_type> reports{events()};
       std::apply([&](auto&... part) { (detail::report_to(part, reports), ...); }, parts_);
@@ -291,7 +292,8 @@ private:
   }
   vtr::task<void> serve(io::cancel_token stop) {
     if constexpr (secure)
-      return std::get<part_type<https>>(parts_).serve(listener_, served_.get(), cfg_, stats_, stop);
+      return std::get<part_type<typename context_type::https_type>>(parts_).serve(
+          listener_, served_.get(), cfg_, stats_, stop);
     else
       return http::serve(listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
                          served_.get(), cfg_, stats_, web_host::max_connections, stop, frames());
