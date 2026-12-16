@@ -642,6 +642,9 @@ line), each part's absence still proven by a footprint gate.
               THRE interrupt would come at the paced timer's rate. `log_paced_test`;
               `hello_web_serial_stall_qemu` (a stopped serial reader: requests answered
               as fast as with it running; the polled console answered nothing for 20 s).
+              Cost to hello_web: kvm-x86_64 .text +3,488, .rodata +640; qemu-aarch64
+              .text +4,676, .rodata +592 (the lead, against the merge's first parent);
+              hello_minimal +16 and +12 bytes.
               - [ ] On AArch64 the paced console's wait on a stalled UART is shown by the
                     PL011 model only (`arm_test`'s `put_some` case): QEMU's PL011 blocks
                     the CPU's thread in its write (hw/char/pl011.c), so no QEMU run can
