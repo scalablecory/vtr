@@ -48,15 +48,12 @@ work, and it is part of M5.
       again (`engine::interrupted`); `linklocal_stack_test`'s "a DHCP client's probe
       while the agent probes". The UEFI `link_local_dhcp_host` probes through one; a
       composition pairing the agent with a plain `net::dhcp_host_adapter` does not.
-<<<<<<< Updated upstream
       - [ ] `link_local_dhcp_host`'s use of `probe_series` (probe, conflict, done) has
         no unit test: only review and `hello_web_link_local_qemu`, whose run never has
         the two probes overlap, cover it.
-=======
       - [ ] The plain `net::dhcp_host_adapter` probes through a `probe_series` too, so no
         composition shares one series (the linklocal README's hazard); measure what it
         costs an image without link-local first (it must stay +0).
->>>>>>> Stashed changes
     - [ ] `tools/lint/rewrap.py` joined the netstack README's `Untrusted input:`,
       `Footprint gate:` and matrix lines into one paragraph (release then failed): it
       keeps such labelled lines apart, with a fixture.
