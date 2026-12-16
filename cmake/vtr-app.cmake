@@ -13,11 +13,13 @@
 # SOURCES that pass web::error_page (decision 0105): every build (the Linux process, `n_sim`
 # and so its twin, the image) links throw-trace's capture (vtr::throw-trace-capture: the
 # runtime's throw wrapped in an image, interposed on Linux, decision 0107 item 7; without
-# it the page's link fails), and the Linux process is
-# linked with its symbols exported (-rdynamic), so the page's trace names the program's own
-# functions (web_host::hosted_symbols); a twin test that shows them sets ENABLE_EXPORTS on
-# its executable. Without it the program has none of the capture and exports nothing of
-# its own. EVENT_LOG, for SOURCES that include <vtr/web/log.hpp> (decision 0108 item 25):
+# it the page's link fails), the Linux process gets its function-name table appended
+# after the link (vtr_trace_names, classed by the SOURCES), and it is linked with its
+# symbols exported (-rdynamic), so the page's trace names the program's own functions
+# (web_host::hosted_symbols: the table first, the exported symbols for the rest); a twin
+# test that shows them sets ENABLE_EXPORTS on its executable and calls vtr_trace_names.
+# Without it the program has none of the capture, no table and exports nothing of its own.
+# EVENT_LOG, for SOURCES that include <vtr/web/log.hpp> (decision 0108 item 25):
 # each build gets the event log's components (log; log-linux on Linux; text-grid on UEFI),
 # which only an application passing web::event_log links code of. DISPLAY, for one that
 # passes it: the UEFI image links the display's entry (vtr::platform-display, which finds
@@ -49,19 +51,24 @@ function(vtr_app)
       if(A_EVENT_LOG)
         set(linux_log_deps log log-linux)
       endif()
+      # throw-trace-linux for hosted_symbols' header (its appended-table reader, header-only:
+      # nothing of it links unless the error page names it).
       vtr_example(NAME ${A_NAME} SOURCES ${A_SOURCES} ${host}/linux/src/main.cpp
-        DEPS web http dns uring executor pools random random-linux ${linux_log_deps} ${A_DEPS})
+        DEPS web http dns uring executor pools random random-linux throw-trace-linux
+        ${linux_log_deps} ${A_DEPS})
       target_include_directories(${A_NAME} PRIVATE ${host}/linux/include ${host}/common/include)
-      if(A_TRACES)
+      if(A_TRACES AND TARGET ${A_NAME})
         set_target_properties(${A_NAME} PROPERTIES ENABLE_EXPORTS ON)
         target_link_libraries(${A_NAME} PRIVATE vtr::throw-trace-capture)
+        vtr_trace_names(TARGET ${A_NAME} APP_SOURCES ${A_SOURCES})
       endif()
     endif()
     if(NOT "sim" IN_LIST A_HOSTS)
       return()
     endif()
     set(deps "")
-    foreach(d IN ITEMS web http dns netstack executor pools simulation ${option_deps} ${A_DEPS})
+    foreach(d IN ITEMS web http dns netstack executor pools simulation throw-trace-linux
+        ${option_deps} ${A_DEPS})
       vtr_require(${d})
       vtr_target_name(${d} dt)
       list(APPEND deps ${dt})
@@ -72,6 +79,8 @@ function(vtr_app)
     _vtr_link_common(${A_NAME}_sim)
     if(A_TRACES)
       target_link_libraries(${A_NAME}_sim INTERFACE vtr::throw-trace-capture)
+      # The SOURCES' debug information, which a twin's vtr_trace_names classes by.
+      target_compile_options(${A_NAME}_sim PRIVATE -g)
     endif()
   elseif(VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$" AND "uefi" IN_LIST A_HOSTS)
     set(uefi_deps ${option_deps})

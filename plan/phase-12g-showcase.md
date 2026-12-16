@@ -1048,7 +1048,7 @@ line), each part's absence still proven by a footprint gate.
         `hello_web_linux` (GCC and Clang) check the raise named, frame #1 and at least
         three awaited frames. Both READMEs show the error pages again, beside the
         walk-through, at the existing paths.
-      - [ ] The Linux process and the twin name a coroutine's frames: today `fail`'s
+      - [x] The Linux process and the twin name a coroutine's frames: today `fail`'s
         frame and every awaited one show as addresses, since a coroutine's resume and
         destroy functions (GCC's `.actor`/`.destroy`, Clang's `.resume`/`.destroy`) have
         internal linkage and `web_host::hosted_symbols` names through dladdr's dynamic
@@ -1063,6 +1063,38 @@ line), each part's absence still proven by a footprint gate.
         (dladdr and `.symtab` give no declaring file). Then the twin and
         `hello_web_linux` check the classes too, which today assert that no frame is
         marked.
+        - Landed, route (C) (decision 0107 item 10a, where hosted classing was left
+          open): `trace_names.py --append` writes the table after the executable's last
+          byte, offsets from its ELF header (`__ehdr_start`), then an 8-byte footer
+          (`name_table::appended_at`, fuzzed with the table); CMake's `vtr_trace_names`
+          runs it after each link (`vtr_app`'s TRACES on the Linux process, and
+          `hello_web_twin`; 0.5 to 2.5 s a link). throw-trace-linux's header-only
+          `appended_names` maps it from `/proc/self/exe`; `hosted_symbols` names and
+          classes from it first and by dladdr for the rest (the shared libraries'
+          frames), and falls back to dladdr alone for a file without it (`strip`,
+          `objcopy`). `trace_names.py` now classes GCC's coroutine clones with their
+          ramp (GCC names them by the frame type) and takes a ramp's first-line file
+          when llvm-symbolizer shows its declaring file as `<invalid>` (the kvm-x86_64
+          image's table is unchanged byte for byte). The twin and `hello_web_linux` (GCC
+          and Clang) check what `hello_web_qemu` checks: the raise unstarred, `take` and
+          `ship` starred, `ship` and `fail` starred among the awaited frames through to
+          `run_detached`, the legend, `fail_plain` starred; the twin also checks take's
+          offset against dladdr's. `throw_trace_linux_appended_test` covers a cut or
+          wrong footer and a size past the file. hello_minimal and `web_example` (Linux,
+          GCC): +0 bytes, no symbol changed.
+        - [ ] Measure what dropping `-rdynamic` (ENABLE_EXPORTS) from the TRACES Linux
+          process and the twin saves (the dynamic symbol table's size), and whether the
+          dladdr fallback is still needed for anything but the shared libraries' frames
+          (libstdc++'s, libc's) and a stripped executable.
+        - [ ] The Linux and sim `app.hpp` include `hosted_symbols.hpp` (and so
+          throw-trace-linux's header) in every build: include it only in TRACES builds,
+          so a program without the error page does not compile it (from the hosted
+          frame-names self-review, 2026-12-16).
+        - [ ] GCC 14 builds name `vtr::web::run<...>` on the Linux page as
+          `int vtr::web::run<...>(store&&, vtr::web::tls_identity&&, ...` cut at 255
+          bytes: `trace_names.py`'s short name keeps the return type and the parameters
+          for that symbol (seen in hello_web's trace on linux-gcc; Clang's builds and
+          the images are not affected).
       - [ ] The error pages retaken with the awaited frames: the retake sub-item under
         (g), taken by the lead on a quiet machine.
       - [x] The page tells the application's frames from the platform's. The owner,

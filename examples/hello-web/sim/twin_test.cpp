@@ -6,10 +6,13 @@
 // the client, 10 and up are the NTP servers. hello.cpp passes web::event_log: the host's
 // events are in the environment's recording.
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <dlfcn.h>
 #include <expected>
 #include <optional>
+#include <regex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,22 +37,45 @@ using std::string_view_literals::operator""sv;
 
 namespace {
 
-// Whether the page names /fail's raise: demangled when built by GCC 14, mangled when built
-// by Clang 20, whose constrained-parameter mangling (`Tk`) the toolchain's demangler (GCC
-// 14's libstdc++) refuses, so the page shows the symbol as it is.
-bool names_raise(const std::string& page) {
-  return page.find("vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x") != std::string::npos ||
-         page.find("_ZN3vtr5raiseITkNS_12failure_kindENS_14state_conflictEEEvNS_4errcE+0x") !=
-             std::string::npos;
+// Whether `page` has lines matching `pattern` (ECMAScript, `^` and `$` at each line).
+bool has(const std::string& page, const char* pattern) {
+  return std::regex_search(page,
+                           std::regex(pattern, std::regex::ECMAScript | std::regex::multiline));
 }
 
-// How many of the page's frames are coroutines the exception left (the awaited part).
-std::size_t awaited_frames(const std::string& page) {
-  std::size_t count = 0;
-  for (std::size_t at = page.find(" (awaited)\n"); at != std::string::npos;
-       at = page.find(" (awaited)\n", at + 1))
-    ++count;
-  return count;
+// /fail's page as hello_web_qemu checks it (examples/hello-web/tests/hello_qemu_test.py,
+// PAGE_NAMED: change both), named and classed by the name table appended to the test
+// binary (vtr_trace_names): vtr::raise's frame first (the platform's), the application's
+// take() and ship() starred in their spans; after the machine frames, the coroutines the
+// exception left, ship's and fail's (the application's), then the router's through to the
+// detached task that runs the connection (the platform's), and the legend.
+constexpr const char* fail_raise = R"(^<span class="platform">  #0 0x[0-9a-f]+ )"
+                                   R"(vtr::raise&lt;\.\.\.&gt;\(\.\.\.\)\+0x[0-9a-f]+$)";
+constexpr const char* fail_take = R"(^<span class="app">  #1 \* 0x[0-9a-f]+ take\(\.\.\.\)\+0x)"
+                                  R"([0-9a-f]+</span>$)";
+constexpr const char* fail_ship = R"(^<span class="app">  #2 \* 0x[0-9a-f]+ ship\(\.\.\.\)\+0x)"
+                                  R"([0-9a-f]+</span>$)";
+constexpr const char* fail_awaited =
+    R"(^<span class="app">  #\d+ \* 0x[0-9a-f]+ ship\(\.\.\.\) \(awaited\)</span>\n)"
+    R"(<span class="app">  #\d+ \* 0x[0-9a-f]+ fail\(\.\.\.\) \(awaited\)</span>\n)"
+    R"(  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body\(\.\.\.\) \(awaited\)\n)"
+    R"((?:  #\d+ 0x[0-9a-f]+ .* \(awaited\)\n)*)"
+    R"(  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n)"
+    R"(</span>  \(\* the application's frames; the others are the platform's\)\n)";
+
+// Whether take()'s frame on the page (fail_take) gives the offset from take's start that
+// the dynamic symbol table gives for its address (take is exported): the table's start and
+// the page's `+0x` agree.
+bool take_offset_is_dladdrs(const std::string& page) {
+  std::smatch found;
+  if (!std::regex_search(page, found,
+                         std::regex(R"(#1 \* 0x([0-9a-f]+) take\(\.\.\.\)\+0x([0-9a-f]+))")))
+    return false;
+  const auto pc = static_cast<std::uintptr_t>(std::stoull(found[1].str(), nullptr, 16));
+  const auto offset = static_cast<std::uintptr_t>(std::stoull(found[2].str(), nullptr, 16));
+  Dl_info info{};
+  return dladdr(reinterpret_cast<void*>(pc - 1), &info) != 0 && info.dli_saddr != nullptr &&
+         pc - reinterpret_cast<std::uintptr_t>(info.dli_saddr) == offset;
 }
 
 // What the client saw: the status code (0: no response), the head and the body.
@@ -332,18 +358,12 @@ TEST_CASE("hello-web twin: /fail is the error page with the failure, its trace a
   CHECK(text.find("<title>500 Internal Server Error</title>") != std::string::npos);
   CHECK(text.find("exception: vtr::state_conflict\n") != std::string::npos);
   CHECK(text.find("what: out of range\n") != std::string::npos);
-  // The raise by name (the twin exports its symbols), then the application's take() by
-  // name, and the coroutines the exception left: ship's, fail's, the router's and the
-  // connection's, as addresses (a coroutine's resume and destroy functions have internal
-  // linkage, which dladdr does not name).
-  CHECK(names_raise(text));
-  CHECK(text.find("\n  #1 0x") != std::string::npos);
-  CHECK(text.find(" take(store&amp;, unsigned int)+0x") != std::string::npos);
-  CHECK(awaited_frames(text) >= 3);
-  // Its symbols cannot class frames (decision 0107 item 10): no frame is marked.
-  CHECK(text.find(" * 0x") == std::string::npos);
-  CHECK(text.find("the platform's") == std::string::npos);
-  CHECK(text.find("<span") == std::string::npos);
+  // Every frame named and classed (fail_raise to fail_awaited).
+  CHECK(has(text, fail_raise));
+  CHECK(has(text, fail_take));
+  CHECK(take_offset_is_dladdrs(text));
+  CHECK(has(text, fail_ship));
+  CHECK(has(text, fail_awaited));
   CHECK(text.ends_with(R"({"id":0,"name":"boot"})")); // the next request, on the same connection
   CHECK_EQ(t.request("/items/2").body, R"({"id":2,"name":"ship"})"sv); // and on a new one
   CHECK_EQ(t.env.router->failures, 1u);
@@ -362,9 +382,10 @@ TEST_CASE("hello-web twin: /fail/plain shows the application's exception, escape
   CHECK(text.find("Content-Type: text/plain; charset=utf-8\r\n") != std::string::npos);
   CHECK(text.find("exception: oops\n") != std::string::npos);
   CHECK(text.find("what: <oops> & \"why\"\n") != std::string::npos);
-  // The application's own throw, by name: the handler that threw it is the first frame.
-  CHECK(text.find("trace (the throw first):\n  #0 0x") != std::string::npos);
-  CHECK(text.find(" fail_plain()+0x") != std::string::npos);
+  // The application's own throw, by name: the handler that threw it is the first frame,
+  // starred as the application's, and the plain text has the legend.
+  CHECK(has(text, R"(^trace \(the throw first\):\n  #0 \* 0x[0-9a-f]+ fail_plain\(\)\+0x)"));
+  CHECK(has(text, R"(^  \(\* the application's frames; the others are the platform's\)$)"));
   std::string html;
   REQUIRE(t.sim.run(converse(t.sim.hosts[2]->net, t.client_pool,
                              "GET /fail/plain HTTP/1.1\r\nHost: hello\r\nConnection: close\r\n\r\n",

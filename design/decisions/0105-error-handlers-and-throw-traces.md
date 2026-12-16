@@ -119,7 +119,8 @@ an image) are open in the plan and add their items here.
   `__cxa_demangle` (copied into the page's buffer, the demangler's allocation freed). A
   Linux host program that passes the page is linked with exported symbols
   (`vtr_app(... TRACES)`, ENABLE_EXPORTS; a twin that shows names sets it on its
-  executable); the others export nothing of their own.
+  executable); the others export nothing of their own. (Decision 0107 item 10a puts the
+  name table in such a program's file; `hosted_symbols` asks it first, dladdr after.)
 
 ## Consequences
 - hello-web's `/fail` and `/fail/plain` show the page with a trace on Linux, in the twin

@@ -33,21 +33,18 @@ router's and the connection's, down to the detached task that runs the connectio
 (decision 0107 items 2 and 3). In the image each frame is also classed (item 10a): the
 application's (`take`, `ship`, `fail`, `app_main`: functions hello.cpp declares, by the
 build's debug information) starred and shaded, the platform's muted, under a legend; the
-Linux host and the twin cannot class frames and mark none. `hello_web` is built with
+Linux host and the twin class them the same way. `hello_web` is built with
 `vtr_app(... TRACES)`, which links throw-trace's capture (the runtime's throw wrapped in
 the image, interposed on Linux with libstdc++ kept a shared library, decision 0107 item 7)
-into every build of it. In the image the trace and the awaited frames are named from the
-image's embedded table (`take(...)`, `ship(...)`,
-`vtr::web::router<...>::pull_body(...)`). On the Linux host and in the twin, which export
-their symbols, the trace names the exported functions
-(`vtr::raise<vtr::state_conflict>(vtr::errc)`, `take(store&, unsigned int)`,
-`fail_plain()`; built by Clang 20 the raise shows mangled, since GCC 14's demangler
-refuses Clang's constrained-parameter mangling; `take` and `fail_plain()` are noinline so
-that every compiler keeps their frames), but a coroutine's frames, `ship`'s, `fail`'s and
-the awaited ones, show as addresses: its resume and destroy functions have internal
-linkage, which dladdr does not name. It is opt-in: an application that does not pass it
-answers a bare 500 and links none of the capture (`hello_minimal_footprint_no_trace`,
-tests/hello-minimal).
+into every build of it. The trace and the awaited frames are named from the same name
+table everywhere (`take(...)`, `ship(...)`, `vtr::web::router<...>::pull_body(...)`): in
+the image it is embedded; the Linux process and the twin's test binary get it appended to
+their file after the link (`vtr_trace_names`), and name what it does not hold (the shared
+libraries' frames) by their exported symbols. `strip` drops the appended table; a stripped
+Linux process names only its exported functions, shows a coroutine's frames as addresses
+and marks no class. `take` and `fail_plain()` are noinline so that every compiler keeps
+their frames. It is opt-in: an application that does not pass it answers a bare 500 and
+links none of the capture (`hello_minimal_footprint_no_trace`, tests/hello-minimal).
 
 The pages as the image serves them are in the
 [showcase](../../showcases/hello-web.md#reading-it-top-to-bottom)

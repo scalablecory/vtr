@@ -27,7 +27,9 @@ error page, decision 0105).
 - An image's embedded name table (`TRACE_NAMES`, decision 0107 item 10): the reader of the
   front-coded function and type names `tools/image-builder/trace_names.py` writes into an
   image that refers to it, so the image names its own frames with no tool, and tells the
-  application's functions from the platform's (item 10a).
+  application's functions from the platform's (item 10a); a hosted program's table is
+  appended to its file, after a footer `name_table::appended_at` places
+  (throw-trace-linux's `appended_names` reads it).
 
 API: `vtr/throw_trace/trace.hpp` (`record`, `find`, `counters`);
 `vtr/throw_trace/names.hpp` (`name_table`: `open`, `open_at`, `function_at`, `type_at`,
@@ -53,7 +55,7 @@ try {
 
 Example: `examples/throw_trace_example.cpp` (a raise two calls deep and its addresses).
 
-Untrusted input: an image's name table (`name_table` checks every offset against its size): `throw_trace_names_fuzz`.
+Untrusted input: an image's name table and an appended table's footer (`name_table` checks every offset against its size): `throw_trace_names_fuzz`.
 Footprint gate: `throw-trace_footprint`.
 
 ## Files
@@ -65,7 +67,8 @@ Footprint gate: `throw-trace_footprint`.
 - `src/awaited.cpp`: `__wrap_vtr_coro_keep_exception`, the coroutine boundary's capture:
   an archive member of its own, so only a program with coroutines and the capture has it.
 - `include/vtr/throw_trace/names.hpp`: `name_table`, the reader of an image's embedded
-  name table; its layout is `tools/image-builder/trace_names.py`'s.
+  name table, and `appended_at`, the footer of one appended to a file; its layout is
+  `tools/image-builder/trace_names.py`'s.
 - `src/names.cpp`: the table's checks, the binary searches and the front-coded decode.
 
 ## Ownership, cancellation, allocation
@@ -129,12 +132,15 @@ thrown or whose record is gone.
   linux-gcc and linux-clang (each frame read as the walk reads it, elided or not).
 - `throw_trace_needs_capture`: a program that calls `find` without the capture does not
   link.
-- `throw_trace_names_test` (11 cases) on the table `trace_names.py --fixture` writes:
+- `throw_trace_names_test` (13 cases) on the table `trace_names.py --fixture` writes:
   every function by any offset inside it, gaps and ends, a 255-byte name and a short
   buffer, types by exact offset, refused headers, a cut name, a restart past the end,
-  `open_at`, the application's functions in a classed table and none in an unclassed one;
-  `throw_trace_names_fuzz` with its seed. The writer's own tests are
-  `tools/tests/test_trace_names.py`; in an image, `hello_web_qemu` (names on the page).
+  `open_at`, the application's functions in a classed table and none in an unclassed one,
+  an appended table's footer placed and refused (`appended_at`);
+  `throw_trace_names_fuzz` with its seeds (a table, and one appended to a file). The
+  writer's own tests are `tools/tests/test_trace_names.py`; in an image,
+  `hello_web_qemu` (names on the page); appended to a Linux program, throw-trace-linux's
+  `throw_trace_linux_appended_test`, `hello_web_twin` and `hello_web_linux`.
 - The example runs, and the footprint gate holds it to throw-trace's closure.
 - Without the capture: `web_footprint_unused`, `hello_minimal_footprint_no_trace` (no wrap,
   none of the capture) and core's `core_raise_footprint` (`vtr::raise` is its throw alone).

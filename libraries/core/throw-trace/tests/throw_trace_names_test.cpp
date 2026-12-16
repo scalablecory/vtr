@@ -2,9 +2,11 @@
 // trace_names.py writes (`--fixture`, built by CMake beside this test: the writer and the
 // reader are checked against each other). The fixture's rows are trace_names.py's
 // `fixture()`: change both.
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -198,6 +200,41 @@ TEST_CASE("throw-trace names: bytes past the table are not part of it") {
   const auto table = trace::name_table::open(longer);
   REQUIRE(table.has_value());
   CHECK(table->size_bytes() == size);
+}
+
+namespace {
+
+// A footer for an appended table of `size` bytes, with `magic`.
+std::array<std::byte, trace::name_table::footer_bytes> footer(std::uint32_t size,
+                                                              const char* magic = "VTRN") {
+  std::array<std::byte, trace::name_table::footer_bytes> out{};
+  for (int i = 0; i < 4; ++i) {
+    out[i] = static_cast<std::byte>(size >> (8 * i));
+    out[4 + i] = static_cast<std::byte>(magic[i]);
+  }
+  return out;
+}
+
+} // namespace
+
+TEST_CASE("throw-trace names: an appended table starts its size before the footer") {
+  // A 100-byte table at the end of a 1,000-byte file: 892 bytes of program before it.
+  CHECK(trace::name_table::appended_at(footer(100), 1000) == std::optional<std::uint64_t>{892});
+  // A table that is the whole file but its footer.
+  CHECK(trace::name_table::appended_at(footer(100), 108) == std::optional<std::uint64_t>{0});
+  // The smallest table, a header alone.
+  CHECK(trace::name_table::appended_at(footer(24), 1000) == std::optional<std::uint64_t>{968});
+}
+
+TEST_CASE("throw-trace names: a footer without the magic, too short for a header or past the "
+          "file's start is refused") {
+  CHECK(!trace::name_table::appended_at(footer(100, "VTRX"), 1000));
+  CHECK(!trace::name_table::appended_at(footer(100, "XTRN"), 1000));
+  CHECK(!trace::name_table::appended_at(footer(23), 1000));
+  CHECK(!trace::name_table::appended_at(footer(101), 108));
+  CHECK(!trace::name_table::appended_at(footer(0xffffffff), 1000));
+  // A file shorter than a footer (its last bytes are not one).
+  CHECK(!trace::name_table::appended_at(footer(24), 4));
 }
 
 TEST_CASE("throw-trace names: a damaged name is cut at the table's end, never read past") {
