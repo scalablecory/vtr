@@ -106,7 +106,7 @@ struct options {
 };
 inline options settings;
 
-// SIGINT and SIGTERM blocked and read from a signalfd on the ring (src/host.cpp). Exits
+// SIGINT and SIGTERM blocked and read from a signalfd on the ring (src/main.cpp). Exits
 // the process when the signals cannot be blocked.
 void install_signals();
 // Cancels `stop` when SIGINT or SIGTERM arrives; when the read fails the signals are
