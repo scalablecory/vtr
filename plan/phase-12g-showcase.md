@@ -76,9 +76,10 @@ line), each part's absence still proven by a footprint gate.
     - [ ] `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the
       server's `max_body` is the only limit.
     - [ ] `web_json_bench`'s first numbers, on a quiet machine (the `measure` skill).
-    - [ ] `json_bench_smoke` takes 112 s, and timed out at its 120 s limit, in the -O0
+    - [x] `json_bench_smoke` takes 112 s, and timed out at its 120 s limit, in the -O0
       standalone build (`gate web-json`'s standalone step): a test over a minute is a
-      defect; shrink or split it.
+      defect; shrink or split it. Its `--quick` run makes 10 passes over the same
+      documents instead of 1000: 1.1 s in the -O0 standalone build.
     - [ ] A body cut off right after a member's value (`{"name":"a"`) is refused with that
       member's pointer (`/name`) rather than the empty pointer: `json::read`'s failure
       takes the reader's path as it stands at the error.
