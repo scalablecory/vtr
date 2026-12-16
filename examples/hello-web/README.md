@@ -122,6 +122,16 @@ the event log; the image prints each usable IPv6 address on the console. The Lin
 serves IPv6 on dual-stack listeners (its OS owns the addresses, and `hello_web_linux`
 reaches each port over ::1); it has no mDNS and says so on stderr at start.
 
+### Link-local addresses
+
+hello.cpp passes `web::link_local{}` (decision 0112; `platforms/web-host/README.md`, "IPv4
+link-local addresses"), and its build `LINK_LOCAL`: on the image and in the twin, when no
+DHCP lease has come ten seconds after the start (or after a lease is lost), the host
+claims a 169.254/16 address with ARP probes, serves on it and answers vtr.local with it,
+so two machines on one cable with no DHCP server still find each other; DHCP keeps trying,
+and a lease replaces the address. The image prints `link-local address A` on the console.
+On Linux the option does nothing: the OS owns the addresses.
+
 tests/hello-minimal (`hello_minimal`, decision 0108 item 31) is hello.cpp's `/` and
 `/items/{id}` with no option: its `hello_minimal_footprint_no_<part>` gates prove that an
 application asking for none of these parts links none of their code.
@@ -163,10 +173,14 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   client offering only `h3` refused before any request, three seeds of link faults.
   `sim/twin_mdns.cpp` (5 cases): vtr.local by a legacy unicast query once announced, then
   GET /; DNS-SD naming `_http._tcp` on 80 and `_https._tcp` on 443; another name
-  unanswered; three seeds of loss and duplication. `sim/twin_json.cpp` (6 cases): an item
-  as JSON, one posted (escapes and a surrogate pair) answered 201 and read back; 415 for
-  no, another and a non-UTF-8 media type; 400 problems for a missing member, a wrong type,
-  a number out of range, a name too long and a cut-off body; 413 past the body limit; 507
+  unanswered; three seeds of loss and duplication. `sim/twin_link_local.cpp` (4 cases): no
+  DHCP, so after the wait a 169.254/16 address with prefix 0, vtr.local and GET / on it
+  from a link-local client; a lease replacing it (vtr.local re-announced with the lease)
+  and its loss bringing one back after the wait; an address another host takes replaced; a
+  lease before the wait ends, no claim. `sim/twin_json.cpp` (6 cases): an item as JSON,
+  one posted (escapes and a surrogate pair) answered 201 and read back; 415 for no,
+  another and a non-UTF-8 media type; 400 problems for a missing member, a wrong type, a
+  number out of range, a name too long and a cut-off body; 413 past the body limit; 507
   once the eight slots are full; nothing kept after a refusal; three seeds of link faults.
 - `hello_web_memory` (`sim/memory_test.cpp`): hello.cpp's table served as the hosts
   serve it, over simulated streams; per request from the default pool one arena block,

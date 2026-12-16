@@ -14,7 +14,9 @@
 // the host's events on stderr, coloured when it is a terminal and NO_COLOR is unset; each request
 // and DNS answer, and each TLS handshake with web::https) and web::ipv6 (<vtr/web/ipv6.hpp>:
 // each port's listener one dual-stack socket, IPv4 clients seen mapped; the OS owns the
-// addresses). web::mdns is accepted and not served (a line on stderr says so);
+// addresses). web::link_local is accepted and needs nothing here (the OS owns the
+// addresses, link-local ones included); web::mdns is accepted and not served (a line on
+// stderr says so);
 // web::test_services is not served (its header does not compile on it).
 #pragma once
 
@@ -47,10 +49,11 @@ int app_main() noexcept;
 
 namespace vtr::web {
 
-struct https; // <vtr/web/https.hpp>
-struct h2;    // <vtr/web/h2.hpp>
-struct mdns;  // <vtr/web/mdns.hpp>
-struct ipv6;  // <vtr/web/ipv6.hpp>
+struct https;      // <vtr/web/https.hpp>
+struct h2;         // <vtr/web/h2.hpp>
+struct mdns;       // <vtr/web/mdns.hpp>
+struct ipv6;       // <vtr/web/ipv6.hpp>
+struct link_local; // <vtr/web/link_local.hpp>
 
 namespace linux_host {
 using resolver_type = dns::resolver<uring::legacy::udp_socket_source, exec::executor, 4>;
@@ -332,10 +335,12 @@ int run(Args&&... args) {
                                            State&&... state) {
         static_assert(((std::is_same_v<Options, https> || std::is_same_v<Options, h2> ||
                         std::is_same_v<Options, ntp> || std::is_same_v<Options, mdns> ||
-                        std::is_same_v<Options, ipv6> || web_host::event_log_option<Options>) &&
+                        std::is_same_v<Options, ipv6> || std::is_same_v<Options, link_local> ||
+                        web_host::event_log_option<Options>) &&
                        ...),
                       "web::run on Linux: of the host options, web::https, web::h2, web::ntp, "
-                      "web::ipv6 and web::event_log are served here, web::mdns accepted");
+                      "web::ipv6 and web::event_log are served here, web::mdns and "
+                      "web::link_local accepted");
         if constexpr (web_host::has_option<mdns, Options...>)
           linux_host::unserved_mdns(std::get<const mdns&>(options));
         constexpr bool secure = web_host::has_option<https, Options...>;

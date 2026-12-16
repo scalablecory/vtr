@@ -24,6 +24,8 @@ if(VTR_BUILD_TESTS AND TARGET hello_minimal)
   foreach(s IN LISTS minimal_ipv6_symbols)
     list(APPEND minimal_no_ipv6 --forbid ${s})
   endforeach()
+  # web::link_local (decision 0112): no agent or engine, no part, no ARP rewrite.
+  set(minimal_no_link_local --forbid "vtr::linklocal::" --forbid "native_link_local")
   # web::ntp (decision 0108 items 8 to 12): no NTP client or pool, no wall clock, no status
   # page, and on UEFI no RTC read that seeds the clock.
   set(minimal_no_ntp --forbid "vtr::ntp::" --forbid "ntp_service" --forbid "wall_clock"
@@ -52,7 +54,7 @@ if(VTR_BUILD_TESTS AND TARGET hello_minimal)
   # and no pulled body (http's body_reader and body_stream).
   set(minimal_no_json --forbid "vtr::json::" --forbid "json_detail" --forbid "body_parameter"
     --forbid "body_writer" --forbid "body_reader" --forbid "body_stream")
-  foreach(part tls x509_writer h2 mdns ipv6 ntp log display trace test_services fetch json)
+  foreach(part tls x509_writer h2 mdns ipv6 link_local ntp log display trace test_services fetch json)
     add_test(NAME hello_minimal_footprint_no_${part} COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_minimal>
       ${minimal_no_${part}})

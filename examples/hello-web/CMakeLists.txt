@@ -11,17 +11,19 @@ include(${VTR_ROOT}/cmake/vtr-app.cmake)
 # served on UEFI and in the twin; the Linux host serves IPv6 on dual-stack listeners (the
 # OS owns the addresses) and says it does not serve mDNS.
 # web-json: hello.cpp's item is JSON in and out (decision 0108 items 1 to 7).
-vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json TRACES EVENT_LOG DISPLAY)
+# LINK_LOCAL: hello.cpp passes web::link_local (decision 0112): an IPv4 link-local address
+# when DHCP gives none, on UEFI and in the twin.
+vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json TRACES EVENT_LOG DISPLAY LINK_LOCAL)
 
 if(TARGET hello_web_sim)
   # The twin: hello.cpp on the simulated host, with DNS, an upstream and link faults;
   # (twin_ipv6.cpp) on a dual-stack and an IPv6-only segment with a router and DHCPv6;
   # (twin_https.cpp) over HTTPS/1.1 and HTTPS/2 with the self-signed leaf checked;
   # (twin_mdns.cpp) found as vtr.local; (twin_json.cpp) items posted and read as JSON, and
-  # each refusal.
+  # each refusal; (twin_link_local.cpp) with no DHCP, on a 169.254/16 address until a lease.
   vtr_test(NAME hello_web_twin
     SOURCES sim/twin_test.cpp sim/twin_ipv6.cpp sim/twin_https.cpp sim/twin_mdns.cpp
-      sim/twin_json.cpp
+      sim/twin_json.cpp sim/twin_link_local.cpp
     LABELS "sim"
     DEPS web dns netstack simulation executor pools dhcp6 mdns tls tls-stream crypto x509
       random http2 web-json)
@@ -169,6 +171,19 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
     ${hello_mdns_ipv6})
   set_tests_properties(hello_web_footprint_mdns_ipv6 PROPERTIES
+    LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+  # web::link_local (decision 0112): the UEFI image links the agent, its part and the ARP
+  # rewrite; the Linux host, whose OS owns the addresses, links none of them
+  # (hello_minimal_footprint_no_link_local holds a program without the option to none).
+  if(VTR_FREESTANDING)
+    set(hello_link_local --require "vtr::linklocal::agent<" --require "native_link_local::run"
+      --require "broadcast_link_local_arp")
+  else()
+    set(hello_link_local --forbid "vtr::linklocal::" --forbid "native_link_local")
+  endif()
+  add_test(NAME hello_web_footprint_link_local COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web> ${hello_link_local})
+  set_tests_properties(hello_web_footprint_link_local PROPERTIES
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   # web-json (decision 0110): the media type check and the problem details of a body the
   # binding refuses (hello_minimal_footprint_no_json holds a program without it to none).

@@ -144,6 +144,9 @@ after it) is the `merge-worker` skill.
 - Update the READMEs and CHANGELOGs of the components you change, and the indexes
   (`hal/README.md`, `libraries/README.md`, `platforms/README.md`, the registry) when you
   add one.
+- Host or composition work reads `.claude/rules/compositions.md` before its design or
+  decision record (link-local chose a variant macro that changes a shared header's
+  member, which that file forbids, and read it only afterwards).
 - A decision record you write is `proposed`. Use the number the prompt reserves for it;
   if it reserves none, take the next from `ls design/decisions` when you commit, and say
   the number in your report: another branch may hold it, and the lead renumbers at merge.

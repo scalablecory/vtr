@@ -3,11 +3,32 @@
 #pragma once
 
 #include <algorithm>
+#include <span>
+#include <type_traits>
 #include <vtr/coro/task.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/net/steering.hpp>
 
 namespace vtr::net {
+
+namespace detail {
+// The stack's transmit hook for a `D` (stack::transmit_fn), with `Edit` applied to each
+// frame's bytes first unless it is nullptr (attach_device's second form).
+template <io::packet_device D, auto Edit>
+io::result<void> transmit_to(void* ctx, vtr::lease f,
+                             [[maybe_unused]] std::uint32_t segment_size) noexcept {
+  try {
+    if constexpr (io::segmenting_packet_device<D>)
+      if (segment_size != 0)
+        return static_cast<D*>(ctx)->try_transmit_segmented(std::move(f), segment_size);
+    if constexpr (!std::is_null_pointer_v<decltype(Edit)>)
+      Edit(f.bytes());
+    return static_cast<D*>(ctx)->try_transmit(std::move(f));
+  } catch (const vtr::failure& failed) {
+    return std::unexpected(failed.code());
+  }
+}
+} // namespace detail
 
 // The stack's transmit hook is noexcept and takes a code (stack::transmit_fn): a device's
 // thrown failure (decision 0096: a refused frame, a failed device) becomes its code here,
@@ -15,19 +36,18 @@ namespace vtr::net {
 // for packet devices (README, Errors).
 template <io::packet_device D>
 void attach_device(stack& s, D& d) noexcept {
-  s.attach(
-      [](void* ctx, vtr::lease f,
-         [[maybe_unused]] std::uint32_t segment_size) noexcept -> io::result<void> {
-        try {
-          if constexpr (io::segmenting_packet_device<D>)
-            if (segment_size != 0)
-              return static_cast<D*>(ctx)->try_transmit_segmented(std::move(f), segment_size);
-          return static_cast<D*>(ctx)->try_transmit(std::move(f));
-        } catch (const vtr::failure& failed) {
-          return std::unexpected(failed.code());
-        }
-      },
-      &d, d.capabilities());
+  s.attach(&detail::transmit_to<D, nullptr>, &d, d.capabilities());
+}
+
+// As attach_device above, with `Edit` (a `void(std::span<std::byte>) noexcept` function)
+// applied to each frame's bytes before the device takes it: a host option's rewrite of
+// what the stack sends, which a composition without the option does not link (decision
+// 0112: the link-local option's `linklocal::broadcast_link_local_arp`, RFC 3927 2.5). Not
+// applied to a frame the device segments (TCP only).
+template <auto Edit, io::packet_device D>
+  requires std::is_nothrow_invocable_v<decltype(Edit), std::span<std::byte>>
+void attach_device(stack& net, D& device) noexcept {
+  net.attach(&detail::transmit_to<D, Edit>, &device, device.capabilities());
 }
 
 // Receives frames until canceled or the device is closed (shut down by its owner: it gives
