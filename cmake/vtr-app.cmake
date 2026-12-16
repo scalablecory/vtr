@@ -79,6 +79,8 @@ function(vtr_app)
     _vtr_link_common(${A_NAME}_sim)
     if(A_TRACES)
       target_link_libraries(${A_NAME}_sim INTERFACE vtr::throw-trace-capture)
+      # The SOURCES' debug information, which a twin's vtr_trace_names classes by.
+      target_compile_options(${A_NAME}_sim PRIVATE -g)
     endif()
   elseif(VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$" AND "uefi" IN_LIST A_HOSTS)
     set(uefi_deps ${option_deps})
