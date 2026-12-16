@@ -967,7 +967,10 @@ line), each part's absence still proven by a footprint gate.
               timed lookups and simulated connections, each step at its simulated time),
               46 mutation entries in dns's `tests/mutations.json`, all killed;
               `research/protocols/compliance/rfc8305.md`. hello_web links no
-              `dns::connector` (nm: Linux, kvm-x86_64 and qemu-aarch64), so +0 there.
+              `dns::connector` (nm: Linux, kvm-x86_64 and qemu-aarch64), so +0 there;
+              against main on linux-clang, `dns_connect_test` (the IPv4 connector) is +0
+              and `hello_web_events6` (the dual one, in its fetcher) +4,880 bytes of
+              .text, within the 4 to 6 KB estimate.
           - [ ] RFC 6724 6's rules 1 to 5, 7 and 9 (RFC 8305 4's MUST sorts by all ten)
                 compare the source address each destination would use; no stream source
                 gives it, so they are not applied (matrix row 8, partial). Each source
