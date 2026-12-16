@@ -124,10 +124,9 @@ template <symbol_source Symbols = no_symbols>
 struct basic_error_page {
   void answer_failure(const http::request_head& head, const std::exception* thrown,
                       http::response& rs) noexcept {
-    detail::write_error_page(
-        head, thrown, rs,
-        {&Symbols::function_at, &Symbols::type_name, detail::image_of<Symbols>(),
-         detail::origin_of<Symbols>()});
+    detail::write_error_page(head, thrown, rs,
+                             {&Symbols::function_at, &Symbols::type_name,
+                              detail::image_of<Symbols>(), detail::origin_of<Symbols>()});
   }
 };
 

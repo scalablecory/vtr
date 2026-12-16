@@ -319,8 +319,7 @@ std::string_view line_of(std::string_view page, std::string_view part) {
 // How many times `part` occurs in `page`.
 std::size_t count_of(std::string_view page, std::string_view part) {
   std::size_t n = 0;
-  for (std::size_t at = page.find(part); at != std::string_view::npos;
-       at = page.find(part, at + 1))
+  for (std::size_t at = page.find(part); at != std::string_view::npos; at = page.find(part, at + 1))
     ++n;
   return n;
 }

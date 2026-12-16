@@ -129,9 +129,10 @@ thrown or whose record is gone.
   linux-gcc and linux-clang (each frame read as the walk reads it, elided or not).
 - `throw_trace_needs_capture`: a program that calls `find` without the capture does not
   link.
-- `throw_trace_names_test` (9 cases) on the table `trace_names.py --fixture` writes: every
-  function by any offset inside it, gaps and ends, a 255-byte name and a short buffer,
-  types by exact offset, refused headers, a cut name, a restart past the end, `open_at`;
+- `throw_trace_names_test` (11 cases) on the table `trace_names.py --fixture` writes:
+  every function by any offset inside it, gaps and ends, a 255-byte name and a short
+  buffer, types by exact offset, refused headers, a cut name, a restart past the end,
+  `open_at`, the application's functions in a classed table and none in an unclassed one;
   `throw_trace_names_fuzz` with its seed. The writer's own tests are
   `tools/tests/test_trace_names.py`; in an image, `hello_web_qemu` (names on the page).
 - The example runs, and the footprint gate holds it to throw-trace's closure.
