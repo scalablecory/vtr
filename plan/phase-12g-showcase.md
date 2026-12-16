@@ -913,6 +913,10 @@ line), each part's absence still proven by a footprint gate.
       event log is current, and the pages in `docs/` name their frames and show the image
       line, but have no awaited frames until (b)'s hello-web sub-item, so they stay out of
       the READMEs and are retaken with it.
+      - [x] `screenshots.py` takes the measurement lock after its build (`--max-load`
+        1.0, `--wait` 60 s, then exit 75) and runs itself again inside it;
+        `docs/README.md` records the 1-minute load at the start and the end, and
+        `--unlocked` takes a draft captioned as one (`tools/tests/test_screenshots.py`).
   - [ ] (h) The showcase is its own document (the owner, 2026-12-15), the first of
     several ("this is just the first showcase"): a root directory showcases/ with one
     document per showcase (showcases/hello-web.md the full hello-web walk-through) and a
