@@ -923,7 +923,7 @@ line), each part's absence still proven by a footprint gate.
       them. The run is not fully deterministic (QEMU's timing, the lease's delay, the
       RTC's error picks a step or a slew: a slew boots again); `docs/README.md` names the
       commit instead of a staleness check.
-    - [ ] Retake both the event log and the error pages once (b)'s async frames and
+    - [x] Retake both the event log and the error pages once (b)'s async frames and
       (c)'s names are in the image (today the trace is addresses): rerun the script and
       commit its output. Run it outside 16:00 to 17:00 PST (around midnight UTC), so the
       screen's UTC clock does not read as a reset (the first set shows 00:00:45 UTC).
@@ -942,6 +942,16 @@ line), each part's absence still proven by a footprint gate.
         1.0, `--wait` 60 s, then exit 75) and runs itself again inside it;
         `docs/README.md` records the 1-minute load at the start and the end, and
         `--unlocked` takes a draft captioned as one (`tools/tests/test_screenshots.py`).
+      - [x] Retaken by the lead under the lock at load 0.95 (build 86b8c32f): the mDNS
+        reason line, the peers on every request line, and `/fail`'s frames #10 to #17
+        marked "(awaited)".
+      - [ ] The request times did not fall on the quiet machine: 1.4 to 38 us (most 2 to
+        10 us; the failing routes 175 to 187 us), where the loaded set read 0.9 to 10 us.
+        So the host's load was not what made them long. Find where a request's time goes
+        inside the guest before the next retake: the display sink's paint passes and the
+        console on the single core, QMP screendumps every 0.25 s pausing the vCPU, timer
+        reads under KVM, TLS for the HTTP/2 requests; measure with the event log's own
+        timestamps and a run without the display and without screendumps.
   - [ ] (h) The showcase is its own document (the owner, 2026-12-15), the first of
     several ("this is just the first showcase"): a root directory showcases/ with one
     document per showcase (showcases/hello-web.md the full hello-web walk-through) and a
