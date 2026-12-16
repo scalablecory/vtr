@@ -1344,3 +1344,8 @@ spaces). Ticked items stay as the record.
             test is registered only on another preset instead of failing.
       - [ ] `readme_image.py resolve`: settle a conflict in its generated blocks only (a
             whole-file `--theirs` on the showcase dropped a hand-written line).
+      - [ ] A code-size proxy without an image build: compile one image source (as
+            `hello.cpp`) against an overriding include directory and report its
+            symbols, so a prototype's cost reads in seconds (12d's analysis).
+      - [ ] `bench.hpp` per-item mode, so `insn.py` counts a single request of a
+            benchmark's set.
