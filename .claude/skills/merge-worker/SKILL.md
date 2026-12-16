@@ -119,7 +119,9 @@ and what the repository does not hold:
   an allocator or pool brief points at the HAL README's memory and DMA paragraphs
   (`hal/x86_64/README.md`: RAM is mapped 1:1 for DMA, found late by the 0113 worker); a
   brief for a line with a width budget (a status or log line) asks for its worst case in
-  columns before the design (the NTP status line's server fits only on q35's VGA);
+  columns before the design (the NTP status line's server fits only on q35's VGA); a
+  brief that cites plan line numbers tells the worker to merge main first, since main
+  moves between the brief and the worktree's base;
 - for findings that several workers append to one plan list, one anchor line per worker,
   committed on main before they start, and named in each prompt (2026-12-13: parallel
   A2 workers conflicted at one shared line four times);
