@@ -1408,6 +1408,10 @@ spaces). Ticked items stay as the record.
             a false 2x regression); and
             `insn.py` naming a harness without `--iterations` instead of printing
             valgrind's log.
+      - [ ] `tools/probe.py --sizeof TYPE...`: `sizeof` of private nested types through a
+            generated probe (gdb has no type information for `vtr::net` in the image);
+            and `qemu_run.py --print-defaults`: each architecture's default memory and
+            CPU count (the tables design took three greps to find `-m 256`).
       - [ ] `probe.py --sizes -p PRESET scratch.cpp`: compile with a target's flags and
             print each function's size, to compare forms of one change.
       - [ ] `tools/lint/rename_short.py FILE OLD NEW`: rename a one-letter name within

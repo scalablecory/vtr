@@ -10,6 +10,9 @@ after it) is the `merge-worker` skill.
 
 ## Before you start
 
+- The scratch plan a brief asks for first is `plan/adhoc/scratch-<slug>.md` (your plan in
+  a few lines, committed before costly work so a successor can resume); remove it in a
+  commit before you report.
 - A text-only item (a decision record, research, plan or `.claude/` edits) skips the
   build steps below (source_lint and size_check on headers, the linux-clang configure);
   "Commits and checks" says what its evidence is instead. A Python-only tool item skips

@@ -120,6 +120,8 @@ and what the repository does not hold:
   (`hal/x86_64/README.md`: RAM is mapped 1:1 for DMA, found late by the 0113 worker); a
   brief for a line with a width budget (a status or log line) asks for its worst case in
   columns before the design (the NTP status line's server fits only on q35's VGA); a
+  design brief that adds migration steps says the worker also updates the record's
+  migration-order item (0113 item 13 was left stale); a
   brief that cites plan line numbers tells the worker to merge main first, since main
   moves between the brief and the worktree's base; a brief for a branch kept off main
   (the `io-prototype` branch) says merging main into it is expected, and only the
