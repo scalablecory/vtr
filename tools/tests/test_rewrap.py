@@ -238,5 +238,76 @@ class SelftestTree(unittest.TestCase):
                         failures)
 
 
+class SelftestChanged(unittest.TestCase):
+    """--selftest-tree --changed sweeps only what the branch changed since main."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name)
+        for name, text in TREE.items():
+            (self.root / name).write_text(text)
+        (self.root / 'e.md').write_text('e\n')  # unlike f.md's: its deletion is no rename
+        self.git('init', '-q', '-b', 'main')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'base')
+        self.git('checkout', '-q', '-b', 'work')
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def git(self, *args):
+        subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
+                       cwd=self.root, check=True, capture_output=True)
+
+    def sweep(self):
+        """(status, the failures, the file count) of a sweep with a fill that drops a word,
+        so every swept paragraph fails."""
+        real = rewrap.fill
+
+        def drop_last(p, width):
+            out = real(p, width)
+            out[-1] = out[-1].rsplit(' ', 1)[0] + p.suffix
+            return out
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.object(rewrap, 'fill', drop_last):
+            status = rewrap.main(['--selftest-tree', str(self.root), '--changed'])
+        lines = out.getvalue().splitlines()
+        if not lines:
+            return status, err.getvalue(), None
+        return status, sorted({f.split(':')[0] for f in lines[:-1]}), lines[-1].split(',')[0]
+
+    def test_only_the_files_changed_since_main_are_swept(self):
+        self.git('checkout', '-q', 'main')
+        (self.root / 'b.cpp').write_text(TREE['b.cpp'] + '\n')  # main's change after the
+        self.git('commit', '-q', '-am', 'main moves on')        # branch left it
+        self.git('checkout', '-q', 'work')
+        (self.root / 'a.py').write_text(TREE['a.py'] + '\n')  # modified, not staged
+        (self.root / 'c.md').write_text(TREE['c.md'] + '\n')
+        self.git('add', 'c.md')  # staged
+        (self.root / 'f.md').write_text(LONG + '\n')
+        self.git('add', 'f.md')
+        self.git('commit', '-q', '-m', 'f')  # committed on the branch
+        (self.root / 'g.md').write_text(LONG + '\n')  # untracked: not swept
+        self.git('rm', '-q', 'e.md')  # deleted: nothing to sweep
+        status, failures, count = self.sweep()
+        self.assertEqual((status, failures, count),
+                         (1, ['a.py', 'c.md', 'f.md'], 'rewrap --selftest-tree: 3 file(s)'))
+
+    def test_a_branch_with_no_change_sweeps_nothing(self):
+        self.assertEqual(self.sweep(), (0, [], 'rewrap --selftest-tree: 0 file(s)'))
+
+    def test_no_main_is_refused(self):
+        self.git('branch', '-q', '-D', 'main')
+        status, err, _ = self.sweep()
+        self.assertEqual(status, 2)
+        self.assertIn('no merge base of main and HEAD', err)
+
+    def test_changed_goes_with_selftest_tree(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+            rewrap.main(['--changed', 'a.py', '1'])
+        self.assertEqual(e.exception.code, 2)
+
+
 if __name__ == '__main__':
     unittest.main()

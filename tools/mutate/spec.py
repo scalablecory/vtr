@@ -338,22 +338,24 @@ def new_entries(entries, old_text):
     return [m for m in entries if m not in old]
 
 
-def parse_only(text, count, new=None):
+def parse_only(text, count, new=None, branch=None):
     """The entry indices `--only` names among `count` entries: comma-separated N, A-B (both
-    ends included) and `new` (the indices in `new`, a set, given when the word is used).
-    ValueError naming the word it cannot read, or an index out of range."""
+    ends included), `new` (the indices in `new`, a set, given when the word is used) and
+    `branch` (likewise, those in `branch`). ValueError naming the word it cannot read, or an
+    index out of range."""
     out = set()
     for word in (w.strip() for w in text.split(',')):
         if not word:
             continue
-        if word == 'new':
-            if new is None:
-                raise ValueError('new: no entries to compare with')
-            out |= set(new)
+        if word in ('new', 'branch'):
+            given = new if word == 'new' else branch
+            if given is None:
+                raise ValueError('%s: no entries to compare with' % word)
+            out |= set(given)
             continue
         m = re.fullmatch(r'(\d+)(?:-(\d+))?', word)
         if not m:
-            raise ValueError('%r is not N, A-B or new' % word)
+            raise ValueError('%r is not N, A-B, new or branch' % word)
         lo, hi = int(m.group(1)), int(m.group(2) or m.group(1))
         if lo > hi:
             raise ValueError('%r: a range runs low to high' % word)

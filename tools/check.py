@@ -805,6 +805,26 @@ def refill_hints(files):
     return out
 
 
+def refill_comments(files):
+    """Refills, in place, each `//` comment paragraph of the C++ `files` (relative to ROOT)
+    with a line over the limit that a rewrap shortens, as `tools/lint/rewrap.py --fix`
+    does: clang-format would break such a line unevenly. The files it rewrote."""
+    out = []
+    for f in files:
+        path = os.path.join(ROOT, f)
+        with open(path, encoding='utf-8') as fh:
+            text = fh.read()
+        width = rewrap.limit_of(f)
+        targets = [p.start for p in rewrap.overlong(f, text, width)]
+        if not targets:
+            continue
+        new, _ = rewrap.rewrap(f, text, targets, width)
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write(new)
+        out.append(f)
+    return out
+
+
 def cmd_lint(args):
     # --changed [REV]: what this branch changed since its merge base with REV (main), as
     # --base does, without naming the files.
@@ -825,6 +845,10 @@ def cmd_lint(args):
     log = log_path('lint-format')
     if args.fix:
         before = {f: open(os.path.join(ROOT, f), 'rb').read() for f in files}
+        refilled = refill_comments(files)
+        if refilled:
+            print('    refilled long comments (tools/lint/rewrap.py): ' +
+                  ', '.join(refilled[:12]) + (' ...' if len(refilled) > 12 else ''))
         st, out, secs = run(['clang-format-20', '-i'] + files, log)
         changed = [f for f in files if open(os.path.join(ROOT, f), 'rb').read() != before[f]]
         report(st == 0, 'format --fix (%d files, %d reformatted)' % (len(files), len(changed)),
@@ -841,8 +865,8 @@ def cmd_lint(args):
             excerpt += hints[:10] + (['(%d more)' % (len(hints) - 10)] if len(hints) > 10
                                      else [])
             excerpt.append('fix with: tools/check.py lint --fix' + (
-                ', after the rewrap commands (clang-format breaks a comment unevenly)'
-                if hints else ''))
+                ' (it refills those comments with rewrap before clang-format)' if hints
+                else ''))
         report(st == 0, 'format (%d files)' % len(files), secs, log, excerpt)
     ok &= st == 0
     ok &= lint_source(checked)
@@ -1398,7 +1422,8 @@ def main():
     t.add_argument('filter', nargs='?', help='a substring of TEST_CASE names, not a glob or '
                    'regex (one TEST only)')
     lint = sub.add_parser('lint')
-    lint.add_argument('--fix', action='store_true', help='rewrite files with clang-format')
+    lint.add_argument('--fix', action='store_true',
+                      help='rewrite files: refill long // comments (rewrap), then clang-format')
     lint.add_argument('--all', action='store_true', help='every source, not just changed ones')
     lint.add_argument('--base', help='lint files changed since this commit (CI)')
     lint.add_argument('--changed', nargs='?', const='main', metavar='REV',
