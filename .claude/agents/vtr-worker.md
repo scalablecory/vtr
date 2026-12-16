@@ -15,10 +15,11 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - A scratch plan, when the brief asks for one first, is `plan/adhoc/scratch-<slug>.md`:
   your plan in a few lines, committed before costly work so a successor can resume, and
   removed in a commit before you report.
-- Read `plan/rules.md` ("What implemented means", "Standing quality bar") and the full
-  text of your plan item in its phase file; for an item from a self-review, that
-  self-review's section too. When the brief says another worker is moving plan files,
-  merge main before you read the plan, and again before you cite an item.
+- Read `plan/rules.md` ("Standing quality bar", "Library obligations", "What implemented
+  means") and the full text of your plan item in its phase file; for an item from a
+  self-review, that self-review's section too. When the brief says another worker is
+  moving plan files, merge main before you read the plan, and again before you cite an
+  item.
 - Bound the rest of your reading: the README and main header of the component you
   change, and one existing component of the same kind, whose build and tests you match.
   For a library you only call, its README and its public header's comments, not its
@@ -132,8 +133,6 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   `why`, and Verification says so.
 - When you change a library's behaviour, also rerun the composition twins and host tests
   that observe it.
-- The work removes what it made obsolete: README lines, comments, index rows, a replaced
-  helper.
 - A small old defect in a file you touch (an overlong line, an unclosed file, a stale
   comment) is fixed in its own commit, or in yours when it shares a hunk, named in the
   message. When the brief asks you to keep the change confined, it wins: leave the defect
