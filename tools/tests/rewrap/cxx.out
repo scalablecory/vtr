@@ -1,0 +1,18 @@
+// A file comment whose single line runs far past the sixty
+// characters allowed.
+#include <cstdio>
+
+/// A doc comment that keeps its three slashes when the long
+/// line is wrapped.
+int f() {
+    // An indented comment block whose first line is long
+    // enough to wrap, and whose second line joins it.
+    // NOLINTNEXTLINE(readability-magic-numbers): a directive stays whatever its length
+    const char* s = R"(
+// a line in a raw string that looks like a comment but is a string's content, kept
+)";
+    /* a block comment
+    // whose line looks like a line comment, but is inside the block, and is kept
+    */
+    return s[0] + 42;  // a trailing comment that is long and is never touched by a rewrap
+}

@@ -1,5 +1,6 @@
 """The command line of tools/mutate.py (its docstring is the help)."""
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -178,6 +179,14 @@ def load_selection(ap, a, root, since_state=None):
 def main(doc, argv=None, root=ROOT):
     """Runs the command line `argv` (sys.argv's by default) against the checkout at
     `root`; `doc` is tools/mutate.py's docstring, the help."""
+    # The files a run holds open (the lock) close when it returns, also in a test that
+    # calls main in its own process.
+    with contextlib.ExitStack() as held:
+        return run_main(doc, argv, root, held)
+
+
+def run_main(doc, argv, root, held):
+    """main's body; `held` closes what it enters when main returns."""
     ap, a = parse_args(doc, argv)
     # --spec A,B,C (or --spec A --spec B): several specs in one run, each oracle's baseline
     # once, a summary line per spec as it finishes and one for the run.
@@ -272,6 +281,8 @@ def main(doc, argv=None, root=ROOT):
               'or run in another worktree' % (holder, os.path.relpath(apply.lock_path(tree),
                                                                       tree.root)))
         return 1
+    if lock is not True:
+        held.enter_context(lock)
     if a.restore:
         print('%d file(s) restored' % apply.restore_all(tree))
         return 0

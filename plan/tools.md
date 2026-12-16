@@ -925,11 +925,16 @@ spaces). Ticked items stay as the record.
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
 - [ ] From the mutate tool items self-review (2026-12-15):
-      - a rewrap tool (tools/lint/rewrap.py): rewrap a docstring or comment paragraph to the line limit
-        (touching a file with overlong lines cost about ten edit-and-lint rounds);
-      - close the unclosed `open()` calls in `tools/mutate/compile.py` and `oracle.py`;
-      - measure the scaled mutant limit's constants (5 times the baseline, 20 s floor)
-        under two build-heavy agents' load.
+      - [x] a rewrap tool (`tools/lint/rewrap.py`): rewrap a docstring or comment
+            paragraph to the line limit (touching a file with overlong lines cost about
+            ten edit-and-lint rounds). Done 2026-12-15: `rewrap.py FILE LINE`, `--check`,
+            `--fix`, for Python docstrings and `#` blocks, `//` blocks and Markdown
+            (`tools/tests/test_rewrap.py`, `tools/tests/rewrap_mutations.json`);
+      - [x] close the unclosed `open()` calls in `tools/mutate/compile.py` and
+            `oracle.py`. Done 2026-12-15, with the lock file `cli.main` left open when
+            called in process (`tools/tests/test_mutate_cli.py`);
+      - [ ] measure the scaled mutant limit's constants (5 times the baseline, 20 s floor)
+            under two build-heavy agents' load.
 - [x] From the web-json review self-review (2026-12-15): `mutate.py` runs a
       `needs_patch` entry on the working tree when the review's patch file does not exist
       yet (it is being written), instead of reporting it `[STALE]`. Done 2026-12-15: the

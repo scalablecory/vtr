@@ -679,5 +679,14 @@
   "cmd": "python3 -m unittest -q tools/tests/test_mutate_spec.py"},
  {"file": "tools/mutate/spec.py", "why": "an unwritten patch's stale filter does not say the case must be in the tree",
   "from": "        if unwritten:\n            hint", "to": "        if False:\n            hint",
-  "cmd": "python3 -m unittest -q tools/tests/test_mutate_spec.py"}
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_spec.py"},
+ {"file": "tools/mutate/cli.py", "why": "main called in-process leaves the lock file open",
+  "from": "    if lock is not True:\n        held.enter_context(lock)", "to": "    if False:\n        held.enter_context(lock)",
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_cli.py -k leaves_no_file_open"},
+ {"file": "tools/mutate/oracle.py", "why": "the oracle's compile of a .py mutant leaves the file open",
+  "from": "            with open(path, encoding='utf-8') as f:\n                source = f.read()", "to": "            f = open(path, encoding='utf-8')\n            if True:\n                source = f.read()",
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_cli.py -k leaves_no_file_open"},
+ {"file": "tools/mutate/compile.py", "why": "the compile pass over a .py mutant leaves the file open",
+  "from": "        with open(path, encoding='utf-8') as f:\n            source = f.read()", "to": "        f = open(path, encoding='utf-8')\n        if True:\n            source = f.read()",
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_cli.py -k leaves_no_file_open"}
 ]
