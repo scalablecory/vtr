@@ -250,4 +250,4 @@ line-rate input (the research's section 7 compares the alternatives). It gains:
   `application_at` 99, `image_symbols::origin_at` 85, and `/fail`'s new chain
   (`take`, `ship`) replaces `stocked` (-647). The table grows by nothing: the class is
   bit 31 of a row's name index and a flag in the byte the header's block size no longer
-  uses. `hello_web.efi` is 1,241,088 bytes (+1,024).
+  uses. `hello_web.efi` is 1,250,304 bytes (+1,024, after main's link-local).
