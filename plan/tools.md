@@ -935,6 +935,12 @@ spaces). Ticked items stay as the record.
       per round ("watch decides on the state it printed", failing on the old code with no
       timing involved). The test reads its own lock file (`lock.LOCK` is patched), not
       the machine's.
+- [ ] From the showcase self-review (2026-12-16):
+      - `mutate.py --presets A,B`: run selected entries on two presets in one run;
+      - rename `tools/readme_image.py` to a name for what it now checks (the showcase and
+        the README's teaser), in an upkeep pass;
+      - the web serve loop that `web_serve_test` and `hello_web_memory` both carry, in a
+        testing header of `web` (they are mirrored today).
 - [ ] From the hello-web directions self-review (2026-12-15):
       - `mutate.py --since`: print the estimated time and the entry count first, and
         refuse past a limit without `--yes` (the hello-web spec's `--since main` selected

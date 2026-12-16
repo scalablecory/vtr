@@ -77,6 +77,9 @@ and what the repository does not hold:
 - the owner's words that bear on it, and the findings it acts on, by file and section
   (for a review backlog item, the area note's finding and table, and the exact sections
   the worker owns);
+- for a section or claim that needs builds or a quiet window to back it, a line asking
+  the worker to report its plan for it first, so the owner can drop it before the cost
+  (the showcase's inlining section took 40 minutes of builds and a window, then was cut);
 - the busy list: every other running worker's item and the components and files it
   changes. A worker cannot find churn in other worktrees; never ask it to look;
 - the order between a fix to what a check sees (a scanner, a lint parser) and work that
