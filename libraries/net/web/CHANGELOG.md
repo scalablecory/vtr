@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The status page's source table has each source's poll and the kisses it sent, so a
+  source a RATE kiss slowed shows its longer poll.
 - `web::json_limit<N>` (decision 0108 item 5): a body limit per route, given after the
   handler as a predicate is; past it 413, a declared length refused before a byte is read.
   Two on one route, or one on a route that binds no body, do not compile. A table without

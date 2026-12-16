@@ -447,9 +447,22 @@ TEST_CASE("hello-web twin: /ntp shows the system and four distinct sources from 
   CHECK(page.body.find(" s  jitter ") != std::string::npos);
   CHECK(page.body.find(" ppm\nroot delay ") != std::string::npos);
   CHECK(page.body.find(" selected ") != std::string::npos);
+  CHECK(page.body.find("  reach  poll    stratum ") != std::string::npos);
+  CHECK(page.body.find(" kisses added\n") != std::string::npos);
   // Four rows, four addresses: no address polled twice.
   const auto st = t.status();
   REQUIRE(st.source_count == 4);
+  // Each row shows its own poll (column 43) and kisses (column 94), none yet.
+  for (std::size_t i = 0; i < st.source_count; ++i) {
+    const std::string row_start =
+        "\n10.0.0." + std::to_string(st.sources[i].server.v4().address().value & 0xff) + ":123 ";
+    const std::size_t at = page.body.find(row_start);
+    REQUIRE(at != std::string::npos);
+    const std::string row = page.body.substr(at + 1, page.body.find('\n', at + 1) - at - 1);
+    const std::string poll = std::to_string(1u << st.sources[i].state.poll) + " s ";
+    CHECK_EQ(row.substr(43, poll.size()), poll);
+    CHECK_EQ(row.substr(94, 2), std::string("0 "));
+  }
   for (std::size_t i = 0; i < st.source_count; ++i)
     for (std::size_t j = i + 1; j < st.source_count; ++j)
       CHECK(!(st.sources[i].server == st.sources[j].server));

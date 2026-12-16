@@ -225,8 +225,8 @@ void write_system(writer& out, const time_status& status) noexcept {
 }
 
 // The source table's columns.
-constexpr std::size_t state_at = 24, reach_at = 36, stratum_at = 43, offset_at = 51, delay_at = 64,
-                      jitter_at = 75, added_at = 86;
+constexpr std::size_t state_at = 24, reach_at = 36, poll_at = 43, stratum_at = 51, offset_at = 59,
+                      delay_at = 72, jitter_at = 83, kisses_at = 94, added_at = 101;
 
 void write_sources(writer& out, const time_status& status) noexcept {
   std::size_t start = out.used();
@@ -235,6 +235,8 @@ void write_sources(writer& out, const time_status& status) noexcept {
   out.put("state");
   out.column(start, reach_at);
   out.put("reach");
+  out.column(start, poll_at);
+  out.put("poll");
   out.column(start, stratum_at);
   out.put("stratum");
   out.column(start, offset_at);
@@ -243,6 +245,8 @@ void write_sources(writer& out, const time_status& status) noexcept {
   out.put("delay (s)");
   out.column(start, jitter_at);
   out.put("jitter (s)");
+  out.column(start, kisses_at);
+  out.put("kisses");
   out.column(start, added_at);
   out.put("added\n");
   for (std::size_t i = 0; i < status.source_count; ++i) {
@@ -253,6 +257,8 @@ void write_sources(writer& out, const time_status& status) noexcept {
     out.put(vtr::ntp::name(row.state.state));
     out.column(start, reach_at);
     write_reach(out, row.state.reach);
+    out.column(start, poll_at);
+    write_poll(out, row.state.poll); // a RATE kiss lengthens it
     out.column(start, stratum_at);
     out.unsigned_number(row.state.stratum);
     out.column(start, offset_at);
@@ -269,6 +275,8 @@ void write_sources(writer& out, const time_status& status) noexcept {
       out.column(start, jitter_at);
       out.put('-');
     }
+    out.column(start, kisses_at);
+    out.unsigned_number(row.state.kisses);
     out.column(start, added_at);
     out.fixed(row.since_added, 0);
     out.put(" s ago\n");

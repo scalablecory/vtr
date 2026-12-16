@@ -13,14 +13,14 @@ server's body limit, 507 when the slots are full), `/now`, the time of day with 
 comes from (`web::ntp("pool.ntp.org")`, decision 0108 amendment A4: "(NTP, stratum 2)";
 before NTP's first adjustment the RTC's time, "(RTC, not synchronized)", on a host with
 one; 503 with Retry-After, the seconds to the next poll, while there is no time at all),
-`/ntp`, the NTP service's state (offset, jitter,
-frequency, stratum, root delay and dispersion, and per source its reach, offset, delay,
-jitter and selection state, as chrony's `tracking` and `sources` show them), `/cert`, the
-fingerprint and key pin of the certificate the host made, and two routes that fail:
-`/fail`, a coroutine, awaits a task (`ship`) whose call to `take` raises a `vtr::failure`,
-`/fail/plain` throws an exception of its own whose what() holds markup. Responses carry
-Date once NTP set the clock (not from the RTC's time: nothing checked it). `/ntp` is text
-until the json library lands; then the page is the `web::time_status` value as JSON.
+`/ntp`, the NTP service's state (offset, jitter, frequency, stratum, root delay and
+dispersion, and per source its reach, poll, offset, delay, jitter, kisses and selection
+state, as chrony's `tracking` and `sources` show them), `/cert`, the fingerprint and key
+pin of the certificate the host made, and two routes that fail: `/fail`, a coroutine,
+awaits a task (`ship`) whose call to `take` raises a `vtr::failure`, `/fail/plain` throws
+an exception of its own whose what() holds markup. Responses carry Date once NTP set the
+clock (not from the RTC's time: nothing checked it). `/ntp` is text until the json library
+lands; then the page is the `web::time_status` value as JSON.
 
 ### The error page
 
