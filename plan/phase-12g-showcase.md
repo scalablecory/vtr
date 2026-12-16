@@ -329,6 +329,19 @@ line), each part's absence still proven by a footprint gate.
       - [ ] `web::h3{}`: waits for phase 11's HTTP/3.
       - [ ] `examples/https` still keeps its own copy of the TLS slots for HTTP/2; retire
         it onto `https_server` with `h1_h2` (the item below).
+        - [ ] It cannot retire today (the owner to decide): it is the libraries composed
+          by hand (`http`, `http2`, `tls`, `tls-stream`, `uring`; no `web` or `web-host`)
+          and the server tlsfuzzer, testssl.sh and h2spec run against, and it needs what
+          `https_server` lacks: session tickets (`--tickets`, tlsfuzzer's resumption
+          scripts), a slot count of its own (`--connections N`, the HTTP/2 build's 16
+          slots for h2spec), TLS without the plain listener, and the TLS client
+          (`https get`, the self test, the twin's client). It could retire once
+          `https_server` takes ticket keys and a slot count and can serve TLS alone, and
+          the client moves to an example of its own; or once the suites run against
+          `hello_web_https` and the example is reduced to the client. Its HTTP/2 now
+          shares its connection pool (the `h2_request_buffers` item under "No fixed cache
+          of frame buffers"); the README's "Why this is not `web_host::https_server`" says
+          the same.
     - [x] Self-signed certificate (0108 items 18 and 19): `web::https{}` without
       credentials makes a P-256 key from the host's entropy and a v3 leaf
       (`web_host::self_signed`): commonName the mDNS label or `vtr`, dNSName
@@ -485,9 +498,14 @@ line), each part's absence still proven by a footprint gate.
           bounds memory is the protocol layer's limits, not the pools: concurrent
           connections, `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_MAX_HEADER_LIST_SIZE`,
           the flow-control windows, the body limit (the owner, 2026-12-15).
-        - [ ] examples/https keeps its own `h2_request_buffers` and a pool sized by it
+        - [x] examples/https keeps its own `h2_request_buffers` and a pool sized by it
           (`examples/https/https_h2.hpp`): move it onto the shared connection pool as
-          web-host did, or say in its README why it stays.
+          web-host did, or say in its README why it stays. Moved: `h2_request_buffers`,
+          `h2_conn_buffers`, `h2_config` and the HTTP/2-only pools are gone; `h2_server`
+          serves from the context's pools with http2's default config, and the HTTP/2
+          build's pool is one buffer per slot plus 8 spare ones (a dry pool is
+          back-pressure). `https_h2_sim`'s uploader holds `max_request_buffers` bodies and
+          the next connection is served with no buffer wait.
         - [ ] A test for the flush before a body wait (`take_body_buffer`'s
           `out_.size() > 0` flush, an expected survivor in http2's spec): a response
           written but unsent when a body starts waiting reaches the peer during the wait.

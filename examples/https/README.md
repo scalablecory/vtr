@@ -61,12 +61,26 @@ SIGTERM at the end, exits 0 with no failed handshake and no TLS alert sent or re
 layer behind TLS 1.3, not for TLS conformance (the relay's Python TLS is the server's
 only peer there).
 
-Buffers (review P11T-8): `https.cpp` sizes its pools from its slot count, so every slot
-that takes a connection has its buffers: for HTTP/1.1 one connection buffer and two
-response buffers per slot; for HTTP/2 `https_app::h2_conn_buffers(slots)`, two frame
-buffers and `h2_request_buffers` (2) request bodies per connection, so uploads on some
-connections cannot leave a new one without its buffers (`https_h2_sim` "a connection
-holding request bodies leaves a new connection its buffers").
+Buffers: HTTP/1.1 and HTTP/2 take their buffers from one connection pool and one response
+pool, as the web hosts' servers do (`platforms/web-host`). `https.cpp` sizes the
+connection pool from its slot count, so every slot that takes a connection has its
+buffer, plus spare buffers in the HTTP/2 build: an HTTP/2 connection takes one for input,
+one for output while it writes, and one per request body it holds (at most http2's
+`max_request_buffers`); when none is free, its connection or stream waits for one
+(back-pressure). Its response pool has two buffers per slot for HTTP/1.1, and as many as
+one HTTP/2 connection's streams in the HTTP/2 build. An uploading connection that holds
+all the bodies it may still leaves a new one its buffers (`https_h2_sim` "a connection
+holding request bodies leaves a new connection its buffers"). The mutations that prove
+these tests are in `tests/mutations.json`; one, the HTTP/2 build's spare buffers set to
+none, survives by design: a dry pool is a wait, not a failure, and only the twin holds
+the sizing claim.
+
+Why this is not `web_host::https_server`: this example is the libraries composed by hand
+(`http`, `http2`, `tls`, `tls-stream` and `uring`, no `web` or `web-host`), and the
+server the third-party suites above run against. They need what `https_server` does not
+have: session tickets (`--tickets`, for tlsfuzzer's resumption scripts), a slot count of
+its own (`--connections` and the HTTP/2 build's 16 slots for h2spec), no plain listener
+beside the TLS one, and the TLS client (`https get`, the self test and the twin's client).
 
 Pay-for-use: `https_footprint_plaintext` checks that the plaintext HTTP example
 (`hosted_http_client`, the same HTTP library on the same transport) links nothing of

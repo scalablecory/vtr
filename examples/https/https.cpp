@@ -57,24 +57,26 @@ https_app::slots<slot_count> server_slots;
 https_app::slot client_slot;
 
 fixed_buffer_pool<16384, 8> client_pool;
-// HTTP/1.1, per slot (review P11T-8): one connection buffer, as a request's head and body
-// fit in one (http's rule: 64 KiB bodies), and two response buffers. Every slot that
-// takes a connection has its buffers.
-fixed_buffer_pool<65536 + 4096, slot_count> conn_pool;
-fixed_buffer_pool<4096, 2 * slot_count> resp_pool;
+// The connections' pools, which HTTP/1.1 and HTTP/2 share. A buffer holds a request's
+// head and body (http's rule: 64 KiB bodies). HTTP/1.1 takes one per connection, so every
+// slot has its own; an HTTP/2 connection takes one for input, one for output while it
+// writes, and one per request body it buffers (https_h2.hpp), from the spare ones; when
+// none is free its connection or stream waits for one (back-pressure, as on the web hosts).
+// A response holds one 4096-octet buffer while it is written: two per slot for HTTP/1.1;
+// with HTTP/2, as many as http2_hello has, so up to 100 streams of one connection
+// (SETTINGS_MAX_CONCURRENT_STREAMS) are open at once instead of answered 503.
+#ifdef HTTPS_H2
+constexpr std::size_t spare_buffers = 8, response_buffers = 128;
+#else
+constexpr std::size_t spare_buffers = 0, response_buffers = 2 * slot_count;
+#endif
+fixed_buffer_pool<65536 + 4096, slot_count + spare_buffers> conn_pool;
+fixed_buffer_pool<4096, response_buffers> resp_pool;
 
 #ifdef HTTPS_H2
-// HTTP/2 (the https_h2 build): ALPN offers "h2" first. Each connection takes two buffers
-// of a frame and its header, and one per request body it buffers (h2_request_buffers):
-// h2_conn_buffers counts them for every slot, so uploads on some connections cannot leave
-// a new one without its buffers (review P11T-8). A response holds one 4096-octet buffer
-// while it is written; as many response buffers as http2_hello has, so up to 100 streams
-// of one connection (SETTINGS_MAX_CONCURRENT_STREAMS) are open at once instead of
-// answered 503.
-fixed_buffer_pool<32768, https_app::h2_conn_buffers(slot_count)> h2_conn_pool;
-fixed_buffer_pool<4096, 128> h2_resp_pool;
+// HTTP/2 (the https_h2 build): ALPN offers "h2" first.
 fixed_buffer_pool<32768, 2> h2_client_pool;
-https_app::h2_server h2{.conn_pool = &h2_conn_pool, .resp_pool = &h2_resp_pool};
+https_app::h2_server h2;
 https_app::h2_server* h2_ptr = &h2;
 void offer_h2(https_app::server_context& ctx) { ctx.tls.alpn = https_app::server_alpn_h2; }
 #else
