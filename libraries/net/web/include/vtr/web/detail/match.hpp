@@ -17,6 +17,7 @@
 // from one site after the router returns.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -276,6 +277,14 @@ private:
     }
     return out;
   }();
+  // Its types alone, the only part of it a request reads.
+  template <std::size_t First, std::size_t Count>
+  static constexpr auto group_types = [] {
+    std::array<std::string_view, group<First, Count>.size> out{};
+    for (std::size_t k = 0; k < out.size(); ++k)
+      out[k] = group<First, Count>.types[k];
+    return out;
+  }();
 
   // The weights the request's Accept gives `types` (into `out`, one each), each Accept
   // value parsed once for all of them: full without an Accept field; over every Accept
@@ -294,13 +303,8 @@ private:
       match_accepts(s.field[slot], types, best);
     } else {
       for (const http::field& f : s.head->all_fields())
-        if (name_is(f.name, "accept")) {
-          accept_match one[N]{};
-          match_accepts(f.value, types, one);
-          for (std::size_t k = 0; k < N; ++k)
-            if (one[k].specificity > best[k].specificity)
-              best[k] = one[k];
-        }
+        if (name_is(f.name, "accept"))
+          match_accepts(f.value, types, best); // a more specific range replaces a rating
     }
     for (std::size_t k = 0; k < N; ++k)
       out[k] = best[k].value;
@@ -342,11 +346,10 @@ private:
             if (!method_ok<i, head_beside>(s) || !predicates_ok<i>(s))
               return false;
             if (!offered)
-              accept_weights_of(
-                  s, std::span<const std::string_view, types>(group<First, Count>.types, types),
-                  weights);
+              accept_weights_of(s, std::span(group_types<First, Count>), weights);
             offered = true;
-            const weight w = weights[group<First, Count>.slot[K]];
+            constexpr std::size_t at = group<First, Count>.slot[K];
+            const weight w = weights[at];
             if (w > best_weight) {
               best_weight = w;
               best = K;

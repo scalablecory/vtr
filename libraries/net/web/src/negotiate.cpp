@@ -18,14 +18,15 @@ std::string_view trim(std::string_view s) noexcept {
 
 char lower(char c) noexcept { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
 
-// Which bytes are tchar (RFC 9110 5.6.2), as a table: one load a byte.
-constexpr struct tchar_table {
-  bool at[256]{};
-  constexpr tchar_table() noexcept {
+// Which bytes are tchar (RFC 9110 5.6.2), a bit each: one load and a shift a byte.
+constexpr struct tchar_bits {
+  std::uint64_t bits[4]{};
+  constexpr tchar_bits() noexcept {
     for (int c = 0; c < 256; ++c) {
       const char ch = static_cast<char>(c);
-      at[c] = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
-              std::string_view("!#$%&'*+-.^_`|~").find(ch) != std::string_view::npos;
+      if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+          std::string_view("!#$%&'*+-.^_`|~").find(ch) != std::string_view::npos)
+        bits[c / 64] |= std::uint64_t{1} << (c % 64);
     }
   }
 } tchars;
@@ -33,9 +34,11 @@ constexpr struct tchar_table {
 bool is_token(std::string_view s) noexcept {
   if (s.empty())
     return false;
-  for (const char c : s)
-    if (!tchars.at[static_cast<unsigned char>(c)])
+  for (const char c : s) {
+    const auto byte = static_cast<unsigned char>(c);
+    if (((tchars.bits[byte / 64] >> (byte % 64)) & 1) == 0)
       return false;
+  }
   return true;
 }
 
@@ -150,8 +153,6 @@ bool equal_without_case(std::string_view first, std::string_view second) noexcep
 void match_accepts(std::string_view accept, std::span<const std::string_view> types,
                    std::span<accept_match> out) noexcept {
   const std::size_t count = std::min(types.size(), out.size());
-  for (std::size_t k = 0; k < count; ++k)
-    out[k] = {};
   while (!accept.empty()) {
     const std::size_t comma = find_unquoted(accept, ',');
     const media_range range = parse_range(accept.substr(0, comma));

@@ -4,6 +4,7 @@
 // same inputs.
 #include <iterator>
 #include <random>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -135,16 +136,22 @@ TEST_CASE("accept reference: it agrees with web::match_accepts on random values"
   CHECK_EQ(differ, 0);
 }
 
-TEST_CASE("accept reference: match_accepts leaves the ratings past its types alone") {
-  static constexpr std::string_view types[] = {"text/html"};
-  vtr::web::accept_match out[2] = {{2, 7}, {2, 7}};
-  vtr::web::match_accepts("text/html;q=0.5", types, out);
-  CHECK_EQ(int{out[0].specificity}, 3);
+TEST_CASE("accept reference: match_accepts replaces only a less specific rating, and "
+          "leaves those past its types alone") {
+  static constexpr std::string_view types[] = {"text/html", "text/plain", "image/png"};
+  // Ratings from an earlier field: text/html by "text/*", text/plain by itself; the third
+  // is the caller's, past the two types given first.
+  vtr::web::accept_match out[3] = {{2, 100}, {3, 200}, {0, 0}};
+  const std::span<const std::string_view> two(types, 2);
+  vtr::web::match_accepts("text/html;q=0.5, text/plain;q=0.9, */*;q=0.4", two, out);
+  CHECK_EQ(int{out[0].specificity}, 3); // more specific: replaced
   CHECK_EQ(int{out[0].value}, 500);
-  CHECK_EQ(int{out[1].specificity}, 2);
-  CHECK_EQ(int{out[1].value}, 7);
-  vtr::web::accept_match fresh[1] = {{2, 7}}; // nothing matches: set to none, not kept
-  vtr::web::match_accepts("image/png", types, fresh);
-  CHECK_EQ(int{fresh[0].specificity}, 0);
-  CHECK_EQ(int{fresh[0].value}, 0);
+  CHECK_EQ(int{out[1].specificity}, 3); // as specific: the first kept
+  CHECK_EQ(int{out[1].value}, 200);
+  CHECK_EQ(int{out[2].specificity}, 0); // past the types given: alone, though "*/*" rates it
+  CHECK_EQ(int{out[2].value}, 0);
+  const std::span<vtr::web::accept_match> first(out, 1); // fewer ratings than types
+  vtr::web::match_accepts("text/plain, image/png", types, first);
+  CHECK_EQ(int{out[1].value}, 200);
+  CHECK_EQ(int{out[2].value}, 0);
 }

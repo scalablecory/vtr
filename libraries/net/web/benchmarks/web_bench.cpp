@@ -95,13 +95,8 @@ void weights_of(const http::request& rq, int seen, sv first, web::weight (&out)[
     web::match_accepts(first, types, best);
   } else {
     for (const http::field& f : rq.head.all_fields())
-      if (name_is(f.name, "accept")) {
-        web::accept_match one[2]{};
-        web::match_accepts(f.value, types, one);
-        for (int k = 0; k < 2; ++k)
-          if (one[k].specificity > best[k].specificity)
-            best[k] = one[k];
-      }
+      if (name_is(f.name, "accept"))
+        web::match_accepts(f.value, types, best); // a more specific range replaces a rating
   }
   out[0] = best[0].value;
   out[1] = best[1].value;

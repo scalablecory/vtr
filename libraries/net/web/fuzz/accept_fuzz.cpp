@@ -154,8 +154,8 @@ void check_ratings(const request& rq, sv made_type) {
     if (!r.accepts.empty())
       types.push_back(r.accepts);
   types.push_back(made_type);
-  std::vector<web::accept_match> all(types.size());
   for (const sv accept : rq.accepts) {
+    std::vector<web::accept_match> all(types.size());
     web::match_accepts(accept, types, all); // every type in one pass, as the router rates
     for (std::size_t k = 0; k < types.size(); ++k) {
       const web::accept_match got = web::match_accept(accept, types[k]);

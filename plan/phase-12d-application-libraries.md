@@ -407,13 +407,14 @@ are the first application that uses phase 12's storage.
             against 872 and 571 (Clang; GCC 912 / 651 against 807 / 579);
       - [ ] wall time on a quiet machine.
   - [ ] The changes the owner picks from it, with `web_bench` numbers on a quiet machine.
-    - [ ] WRP-1: an `accepts` group parses the Accept field once per candidate
-          (`accept_weight_of` calls `match_accept` per route; `error_page.cpp` twice), and
-          one call on `application/json` costs about 900 instructions in five byte loops.
-          A prototype rating every candidate in one pass: -139 (Clang) and -94 (GCC)
-          instructions a request over web_bench's 32, the Accept requests 2,686 to 1,538
-          and 5,274 to 2,699; +191 / -83 bytes; equal to `match_accept` on two million
-          random values.
+    - [x] WRP-1: an Accept value rates a negotiated group's types in one pass, once per
+          request (`match_accepts`; `match_accept` its one-type case, the error page's two
+          types one call, tchar a bit table). Instructions per request: Clang 1,064 to 922
+          (the twin with duties 994 to 853), GCC 1,032 to 934 (955 to 855); the Accept
+          requests 2,728 to 1,866 and 5,316 to 3,231 (Clang). hello_web -264 B on
+          kvm-x86_64 and -116 on qemu-aarch64; hello_minimal unchanged. Equal to main's
+          `match_accept` on two million random values (a scratch run), and to the
+          reference on 20,000 in `web_accept_reference_test`.
     - [ ] WRP-2: case-blind compares lower both sides a byte at a time against a constant
           (`equal_without_case` 19 instructions a byte: 312 for one JSON Content-Type;
           `name_is` in the field pass). A word-at-a-time compare against the lowercased
