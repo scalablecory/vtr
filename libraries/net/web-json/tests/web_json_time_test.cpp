@@ -77,39 +77,37 @@ web::time_status full_status() {
                .sources = 2,
                .steps = 1,
                .updates = 7};
-  st.sources[0] = {
-      .server = io::ipv6_endpoint(
-          io::ipv4_endpoint(io::ipv4_address::from_octets(192, 0, 2, 1), ntp::port)),
-      .state = {.state = ntp::source_state::selected,
-                .reach = 255,
-                .stratum = 1,
-                .leap = 0,
-                .poll = 6,
-                .has_sample = true,
-                .offset = 0.001,
-                .delay = 0.002,
-                .dispersion = 0.003,
-                .jitter = 0.004,
-                .root_delay = 0.5,
-                .root_dispersion = 0.75,
-                .sent = 9,
-                .accepted = 8,
-                .kisses = 1},
-      .since_added = 100.0};
-  st.sources[1] = {
-      .server = io::ipv6_endpoint(io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1),
-                                  1123),
-      .state = {.state = ntp::source_state::pending,
-                .reach = 0,
-                .stratum = 0,
-                .leap = 3,
-                .poll = -1,
-                .has_sample = false,
-                .sent = 2},
-      .since_added = 5.0};
+  st.sources[0] = {.server = io::ipv6_endpoint(
+                       io::ipv4_endpoint(io::ipv4_address::from_octets(192, 0, 2, 1), ntp::port)),
+                   .state = {.state = ntp::source_state::selected,
+                             .reach = 255,
+                             .stratum = 1,
+                             .leap = 0,
+                             .poll = 6,
+                             .has_sample = true,
+                             .offset = 0.001,
+                             .delay = 0.002,
+                             .dispersion = 0.003,
+                             .jitter = 0.004,
+                             .root_delay = 0.5,
+                             .root_dispersion = 0.75,
+                             .sent = 9,
+                             .accepted = 8,
+                             .kisses = 1},
+                   .since_added = 100.0};
+  st.sources[1] = {.server = io::ipv6_endpoint(
+                       io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1), 1123),
+                   .state = {.state = ntp::source_state::pending,
+                             .reach = 0,
+                             .stratum = 0,
+                             .leap = 3,
+                             .poll = -1,
+                             .has_sample = false,
+                             .sent = 2},
+                   .since_added = 5.0};
   st.source_count = 2;
-  st.replaced[0] = {.server = io::ipv6_endpoint(io::ipv4_endpoint(
-                        io::ipv4_address::from_octets(192, 0, 2, 9), ntp::port)),
+  st.replaced[0] = {.server = io::ipv6_endpoint(
+                        io::ipv4_endpoint(io::ipv4_address::from_octets(192, 0, 2, 9), ntp::port)),
                     .ago = 60.0,
                     .why = ntp::replace_reason::refused};
   st.replaced_count = 1;
@@ -157,40 +155,38 @@ TEST_CASE("web-json time: a status writes every member, in seconds, ppm and poll
   const auto w = write(full_status());
   CHECK_EQ(w.status, 200);
   CHECK_EQ(w.content_type, "application/json");
-  CHECK_EQ(
-      w.body,
-      R"({"name":"pool.ntp.org","wanted":4,)"
-      R"("time":{"time":"2026-12-15T10:20:30.123Z","quality":"synchronized","stratum":2,)"
-      R"("offset_s":0.25,"since_sync_s":12.5},)"
-      R"("system":{"synchronized":true,"stratum":2,"leap":0,"poll_log2_s":6,"offset_s":-0.5,)"
-      R"("jitter_s":0.125,"frequency_ppm":15,"root_delay_s":0.0625,)"
-      R"("root_dispersion_s":0.03125,"since_update_s":32,"system_peer":0,"sources":2,)"
-      R"("steps":1,"updates":7},)"
-      R"("sources":[{"server":"192.0.2.1:123","state":"selected","reach":255,"stratum":1,)"
-      R"("leap":0,"poll_log2_s":6,"offset_s":0.001,"delay_s":0.002,"dispersion_s":0.003,)"
-      R"("jitter_s":0.004,"root_delay_s":0.5,"root_dispersion_s":0.75,"sent":9,"accepted":8,)"
-      R"("kisses":1,"since_added_s":100},)"
-      R"({"server":"[2001:db8::1]:1123","state":"pending","reach":0,"stratum":0,"leap":3,)"
-      R"("poll_log2_s":-1,"root_delay_s":0,"root_dispersion_s":0,"sent":2,"accepted":0,)"
-      R"("kisses":0,"since_added_s":5}],)"
-      R"("replaced":[{"server":"192.0.2.9:123","ago_s":60,"why":"refused"}],)"
-      R"("pool":{"lookups":1,"lookup_failures":2,"added":3,"replaced_unreachable":4,)"
-      R"("replaced_refused":5,"replaced_unselected":6,"duplicates":7,"held_out":8,)"
-      R"("short_answers":9,"unheld":10,"blocked":11}})"sv);
+  CHECK_EQ(w.body,
+           R"({"name":"pool.ntp.org","wanted":4,)"
+           R"("time":{"time":"2026-12-15T10:20:30.123Z","quality":"synchronized","stratum":2,)"
+           R"("offset_s":0.25,"since_sync_s":12.5},)"
+           R"("system":{"synchronized":true,"stratum":2,"leap":0,"poll_log2_s":6,"offset_s":-0.5,)"
+           R"("jitter_s":0.125,"frequency_ppm":15,"root_delay_s":0.0625,)"
+           R"("root_dispersion_s":0.03125,"since_update_s":32,"system_peer":0,"sources":2,)"
+           R"("steps":1,"updates":7},)"
+           R"("sources":[{"server":"192.0.2.1:123","state":"selected","reach":255,"stratum":1,)"
+           R"("leap":0,"poll_log2_s":6,"offset_s":0.001,"delay_s":0.002,"dispersion_s":0.003,)"
+           R"("jitter_s":0.004,"root_delay_s":0.5,"root_dispersion_s":0.75,"sent":9,"accepted":8,)"
+           R"("kisses":1,"since_added_s":100},)"
+           R"({"server":"[2001:db8::1]:1123","state":"pending","reach":0,"stratum":0,"leap":3,)"
+           R"("poll_log2_s":-1,"root_delay_s":0,"root_dispersion_s":0,"sent":2,"accepted":0,)"
+           R"("kisses":0,"since_added_s":5}],)"
+           R"("replaced":[{"server":"192.0.2.9:123","ago_s":60,"why":"refused"}],)"
+           R"("pool":{"lookups":1,"lookup_failures":2,"added":3,"replaced_unreachable":4,)"
+           R"("replaced_refused":5,"replaced_unselected":6,"duplicates":7,"held_out":8,)"
+           R"("short_answers":9,"unheld":10,"blocked":11}})"sv);
 }
 
 TEST_CASE("web-json time: a status with no service and no time has no name, time, update or "
           "peer, and empty lists") {
   const auto w = write(web::time_status{});
   CHECK_EQ(w.status, 200);
-  CHECK_EQ(
-      w.body,
-      R"({"wanted":0,"system":{"synchronized":false,"stratum":16,"leap":3,"poll_log2_s":0,)"
-      R"("offset_s":0,"jitter_s":0,"frequency_ppm":0,"root_delay_s":0,"root_dispersion_s":0,)"
-      R"("sources":0,"steps":0,"updates":0},"sources":[],"replaced":[],)"
-      R"("pool":{"lookups":0,"lookup_failures":0,"added":0,"replaced_unreachable":0,)"
-      R"("replaced_refused":0,"replaced_unselected":0,"duplicates":0,"held_out":0,)"
-      R"("short_answers":0,"unheld":0,"blocked":0}})"sv);
+  CHECK_EQ(w.body,
+           R"({"wanted":0,"system":{"synchronized":false,"stratum":16,"leap":3,"poll_log2_s":0,)"
+           R"("offset_s":0,"jitter_s":0,"frequency_ppm":0,"root_delay_s":0,"root_dispersion_s":0,)"
+           R"("sources":0,"steps":0,"updates":0},"sources":[],"replaced":[],)"
+           R"("pool":{"lookups":0,"lookup_failures":0,"added":0,"replaced_unreachable":0,)"
+           R"("replaced_refused":0,"replaced_unselected":0,"duplicates":0,"held_out":0,)"
+           R"("short_answers":0,"unheld":0,"blocked":0}})"sv);
 }
 
 TEST_CASE("web-json time: a status that does not fit the response, or holds a NaN, is 500 "
