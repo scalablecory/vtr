@@ -73,8 +73,14 @@ line), each part's absence still proven by a footprint gate.
     - [x] WJR-6: the wrong comments and README lines in the review's table (500 for a
       result that is not UTF-8, the doubles hazard, `router_stats`' `bad_request` and
       `refused`, decision 0110 item 2).
-    - [ ] `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the
-      server's `max_body` is the only limit.
+    - [x] `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the
+      server's `max_body` is the only limit. A route option in `web` (`predicates.hpp`):
+      a declared length over it 413 before a byte is read, a body without one as soon as
+      the bytes read pass it; HTTP/1.1 discards the rest (at most `max_body`) and keeps
+      the connection, HTTP/2 resets the stream with NO_ERROR after the 413. Two on a
+      route, or one on a route that binds no body, do not compile; a table without one
+      has none of its code (`web_pull_test`, `web_serve_test`, `web_h2_test`,
+      `web_refused_16` and `_17`).
     - [ ] `web_json_bench`'s first numbers, on a quiet machine (the `measure` skill).
     - [x] `json_bench_smoke` takes 112 s, and timed out at its 120 s limit, in the -O0
       standalone build (`gate web-json`'s standalone step): a test over a minute is a

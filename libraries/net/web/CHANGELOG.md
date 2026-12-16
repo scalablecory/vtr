@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::json_limit<N>` (decision 0108 item 5): a body limit per route, given after the
+  handler as a predicate is; past it 413, a declared length refused before a byte is read.
+  Two on one route, or one on a route that binds no body, do not compile. A table without
+  one has none of its code.
+
 - The error page tells the application's frames from the platform's (decision 0107 item
   10a): a `symbol_source` may have `origin_at(pc)` (`web::frame_origin`); when it classes
   the trace, the page stars the application's frames (shaded in HTML), mutes the

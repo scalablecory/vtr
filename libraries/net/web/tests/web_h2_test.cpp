@@ -1,7 +1,8 @@
-// One route table served over HTTP/2 (decision 0108 items 13 and 16): web's router as
-// http2's handler, plain and coroutine routes on one connection at once, a coroutine
-// handler's throw answered 500 with the connection kept, and the server's stop reaching
-// what a handler awaits. The same table's HTTP/1.1 serving is web_serve_test's.
+// One route table served over HTTP/2 (decision 0108 items 13 and 16): web's router as http2's
+// handler, plain and coroutine routes on one connection at once, a coroutine handler's throw
+// answered 500 with the connection kept, the server's stop reaching what a handler awaits, and a
+// body over a route's json_limit answered 413 and reset. The same table's HTTP/1.1 serving is
+// web_serve_test's.
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -16,6 +17,8 @@
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/router.hpp>
+
+#include "text_body.hpp"
 
 namespace web = vtr::web;
 namespace http2 = vtr::http2;
@@ -84,6 +87,15 @@ web::created_with<std::string_view> spaced() { return web::created("made\n"sv, "
 struct created_api
     : web::routes<web::get<"/made", made>, web::get<"/split", split>, web::get<"/spaced", spaced>> {
 };
+
+// A body route with a json_limit (predicates.hpp), its body read as text.
+using web_testing::text_body;
+constexpr std::size_t posted_limit = 1000;
+std::string_view counted(app& a, text_body body) {
+  ++a.runs;
+  return body.text.size() == posted_limit ? "whole\n" : "short\n";
+}
+struct limited_api : web::routes<web::post<"/posted", counted, web::json_limit<posted_limit>>> {};
 
 // One simulated world with an executor, the server's pools, config and arenas.
 struct fixture {
@@ -272,4 +284,34 @@ TEST_CASE("web over h2: a server stop reaches what a coroutine handler awaits") 
   CHECK(f.world.now() - stopped_at < seconds(1)); // not the minute it would have slept
   REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(10)));
   CHECK_EQ(f.arenas->lent, f.arenas->returned);
+}
+
+// RFC 9113 8.1: a server may answer before the request ends, then reset the stream with
+// NO_ERROR; the client keeps the response. The body is larger than the stream's window, so
+// the client cannot send it all unless the server reads past the limit.
+TEST_CASE("web over h2: a body over the json_limit is 413, then the stream reset with NO_ERROR") {
+  fixture f;
+  f.cfg.limits.max_body = 1024 * 1024; // the route's limit, not the server's, refuses it
+  web::router<limited_api, app> r(f.state);
+  auto s = f.serve(r);
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  const std::vector<std::byte> over(300 * 1024, std::byte{'a'});
+  const std::vector<std::byte> exact(posted_limit, std::byte{'a'});
+  batch b({"/posted", "/posted"});
+  b.rq[0].method = "POST";
+  b.rq[0].body = over;
+  b.rq[1].method = "POST";
+  b.rq[1].body = exact;
+  REQUIRE(f.run(exchange(c, b)));
+  CHECK_EQ(b.rs[0].status, 413);
+  CHECK(b.rs[0].code == http2::error_code::no_error); // a reset, not a stream error
+  CHECK(b.rs[0].sent < over.size());                  // the window was not opened past it
+  CHECK_EQ(b.rs[1].status, 200);
+  CHECK_EQ(b.body(1), "whole\n"sv);
+  CHECK_EQ(f.state.runs, 1u); // the first handler was not called
+  CHECK_EQ(r.stats().refused, 1u);
+  batch again({"/plain-missing"});
+  REQUIRE(f.run(exchange(c, again))); // the connection goes on
+  CHECK_EQ(again.rs[0].status, 404);
+  REQUIRE(f.run(close(c)));
 }
