@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- IGMPv3 codecs (RFC 3376) in `igmp.hpp` (bodies in `detail/igmp_impl.hpp`), replacing
+  ipv4.hpp's IGMPv2 namespace: `igmp::parse_query` tells the three query versions apart
+  (7.1) and returns a `query` with its Max Resp Time, QRV, QQI and sources;
+  `decode_time_code`, `write`, `write_report_header`, `write_record`, `finish_report`.
+  `has_router_alert` in ipv4.hpp. Fuzz target `igmp_query_fuzz`; tests `ip_igmp_test`.
 - `icmp6.hpp` keeps the declarations and their contracts; the parsers' and builders'
   bodies moved, unchanged, into `detail/icmp6_impl.hpp`, which it includes. No change in
   behaviour or API.

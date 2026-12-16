@@ -27,10 +27,13 @@
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/gather.hpp>
 #include <vtr/ip/icmp6.hpp>
+#include <vtr/ip/igmp.hpp>
 #include <vtr/ip/ipv4.hpp>
 #include <vtr/ip/ipv6.hpp>
 #include <vtr/ip/reassembly.hpp>
+#include <vtr/net/detail/igmp_tables.hpp>
 #include <vtr/net/detail/ipv6_tables.hpp>
+#include <vtr/net/stack_config.hpp>
 #include <vtr/net/stack_stats.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
@@ -40,62 +43,6 @@
 namespace vtr::net {
 
 class stack;
-
-inline constexpr std::uint32_t default_tcp_buffer = 16 * 1024;
-
-struct stack_config {
-  // The stack's secret, from the platform entropy source. It keys TCP initial sequence
-  // numbers (RFC 6528), ephemeral port selection (RFC 6056 algorithm 3), table hashing, SYN
-  // cookies, IPv6 flow labels (RFC 6437) and the generator of randomized protocol delays,
-  // each under its own derived subkey. random::key has no default: leaving this out of a
-  // designated initializer does not compile.
-  random::key secret;
-  io::mac_address mac{};
-  ip::interface_config ip{}; // may start unconfigured (DHCP)
-  tcp::config tcp{};
-  std::uint32_t tcp_rx_buffer = default_tcp_buffer;
-  std::uint32_t tcp_tx_buffer = default_tcp_buffer;
-  bool verify_checksums = true;
-  // IP header fields of what the stack sends (RFC 1122 3.2.1.7: the TTL is configurable;
-  // RFC 9293 MUST-48: the application chooses the Diffserv field, passed unchanged).
-  // Multicast and IGMP go out with TTL 1 (RFC 1112 6.1, RFC 2236 2) unless the socket
-  // sets its own (mDNS sets 255, RFC 6762 11).
-  std::uint8_t ttl = 64;
-  std::uint8_t tos = 0; // DSCP and ECN bits of TCP and UDP datagrams
-  // ICMP errors we generate (port and protocol unreachable, reassembly time exceeded) are
-  // limited by a token bucket (decision 0022).
-  unsigned icmp_errors_per_second = 10;
-  unsigned icmp_error_burst = 10;
-  // The next four bytes sit in what was padding before `neighbors` (8-byte aligned): the
-  // configuration is no larger for them (P9R-6; netstack_test "the configuration's small
-  // fields sit in padding" checks it on 64-bit targets).
-  // SYN cookies (RFC 4987 3.6): a SYN that finds no free connection slot is answered
-  // without state instead of evicting the oldest half-open connection; the ACK that
-  // returns a valid cookie (within two minutes) takes a slot then. Off: eviction alone
-  // (decision 0022).
-  bool syn_cookies = true;
-  // Neighbor solicitations duplicate address detection sends for each IPv6 address
-  // (DupAddrDetectTransmits, RFC 4862 5.1); 0 turns detection off: an address is usable as
-  // soon as it is added.
-  std::uint8_t ipv6_dad_transmits = 1;
-  // Per-core stacks sharing one address (net/steering.hpp): this stack is share
-  // `flow_share` of `flow_shares` and takes only ephemeral ports p with
-  // p % flow_shares == flow_share, so the replies to what it opens are steered back to it.
-  // One share (the default): every ephemeral port.
-  std::uint8_t flow_share = 0, flow_shares = 1;
-  // Neighbor (ARP) cache: how long an entry is reachable, the request interval and how
-  // many requests before giving up (RFC 1122 2.3.2.1: the timeout is configurable).
-  ethernet::neighbor_cache<16>::config neighbors{};
-  // Challenge ACKs (RFC 5961) across all connections: at most this many per window.
-  unsigned challenge_acks_per_window = 10;
-  time::duration challenge_ack_window = time::seconds(1);
-  // Fragments of one datagram must all arrive within this time (decision 0022).
-  time::duration reassembly_timeout = time::seconds(30);
-  // How long a connection the application has closed may take to deliver its data and FIN
-  // (decision 0065): past it, the application's ABORT (RFC 9293 3.10.5), carried out when
-  // a full table needs the slot. max(): none (decision 0064's silent peers only).
-  time::duration tcp_orphan_drain_limit = time::duration::max();
-};
 
 // The last ICMP error a UDP socket received (RFC 1122 4.1.3.3).
 struct udp_error {
@@ -142,58 +89,6 @@ struct wait_node : wake_hook, io::cancel_registration {
   stack* owner = nullptr;
   bool canceled = false;
 };
-
-// Table sizes of a stack, chosen by the composition (`sized_stack<limits>`): the tables
-// are arrays in the sized_stack, so a composition pays for the slots it asks for. A zero
-// leaves that table out (no listeners in a client, no reassembly). Zero connections,
-// reassembly slots or groups also leave out that protocol's code: the stack reaches TCP,
-// reassembly and IGMP only through hooks the sized_stack picks at compile time, so a
-// composition without them links none of their code (with section GC, as every vtr
-// build links: footprint-gated by `netstack_udp_only`).
-struct stack_limits {
-  std::size_t connections = 32; // TCP connection slots (at most 16384); 0: no TCP
-  std::size_t listeners = 8;    // TCP listening ports
-  std::size_t udp_sockets = 16;
-  std::size_t arp_pending = 16; // frames waiting for address resolution
-  std::size_t reassembly = 4;   // IPv4 datagrams being reassembled at once; 0: none
-  std::size_t path_mtus = 8;    // destinations with a path MTU estimate (RFC 1191)
-  std::size_t groups = 4;       // multicast groups joined at once; 0: no IGMP
-  std::size_t routes = 4;       // static routes besides the gateway (DHCP option 121)
-  // IPv6 (decision 0043): interface addresses, the link-local one among them; 0: no IPv6
-  // (none of its tables or code). Neighbor cache entries, and IPv6 groups the application
-  // may join at once (join_group6 refuses more); the addresses' solicited-node groups have
-  // entries of their own.
-  std::size_t ipv6_addresses = 0;
-  std::size_t ipv6_neighbors = 8;
-  std::size_t ipv6_groups = 4;
-  // IPv6 packets being reassembled at once (leases from ipv6_config::reassembly, which
-  // serves IPv4 too); at least 1 with IPv6 (RFC 8200 5: a node MUST reassemble).
-  std::size_t ipv6_reassembly = 2;
-  // The default router list, the on-link prefix list (RFC 4861 5.1; more are counted in
-  // `prefixes_ignored`) and the destination cache entries kept: path MTU estimates and
-  // redirects (the oldest is evicted, counted in `destinations_evicted`).
-  std::size_t ipv6_routers = 2;
-  std::size_t ipv6_prefixes = 4;
-  std::size_t ipv6_destinations = 8;
-};
-
-// IPv6's own configuration (decision 0043), given to the constructor of a sized_stack whose
-// limits ask for IPv6, and only to that one.
-struct ipv6_config {
-  // RFC 7217 5's secret_key: keys the stable interface identifiers, so the link-local and
-  // SLAAC addresses are the same after a restart only if this is. Generate it once from the
-  // platform entropy source and keep it (RFC 7217 5: set at installation, not per boot); it
-  // is not the per-boot stack_config::secret. random::key has no default: leaving it out of
-  // a designated initializer does not compile.
-  random::key stable_secret;
-  // Reassembly (RFC 8200 5: a node MUST accept a 1500-octet packet after reassembly): its
-  // leases hold the packets being put together, each at least 1548 bytes (1500 and room
-  // for the headers; checked at construction), and serve IPv4's reassembly too
-  // (stack::enable_reassembly). A reference: an IPv6 stack without one does not compile.
-  buffer_pool& reassembly;
-};
-// The smallest reassembly lease an IPv6 stack takes: 1500 octets reassembled (RFC 8200 5).
-inline constexpr std::uint32_t ipv6_min_reassembly_lease = 1548;
 
 namespace detail {
 inline constexpr std::size_t udp_queue = 8;
@@ -673,15 +568,22 @@ public:
   // This stack's share of the ephemeral ports (stack_config::flow_share, flow_shares).
   [[nodiscard]] std::uint8_t flow_share() const noexcept { return cfg_.flow_share; }
   [[nodiscard]] std::uint8_t flow_shares() const noexcept { return cfg_.flow_shares; }
-  // Accept and report membership of a multicast group (IGMPv2, RFC 2236): an unsolicited
-  // report now and one repeat, delayed random responses to queries, suppression when
-  // another member reports first.
+  // Accept and report membership of a multicast group (IGMPv3, RFC 3376, with IGMPv1 and
+  // IGMPv2 querier compatibility; README, "IGMP"): a State-Change Report now and its
+  // Robustness Variable less one repeats, and delayed answers to queries. Joins are not
+  // counted: joining a joined group does nothing. False for a unicast address, a full table
+  // or a stack without groups. The first join installs the IGMP code (stack_igmp.cpp).
   bool join_group(io::ipv4_address g) noexcept;
   // The path MTU to `dst` (RFC 1191): the current estimate, or the interface MTU.
   [[nodiscard]] std::uint16_t path_mtu(io::ipv4_address dst) const noexcept;
-  // Leaves a group: stops accepting it and sends a Leave to 224.0.0.2 if we were the last
-  // host to report it (no Leave while an IGMPv1 querier is present).
+  // Leaves a group: stops accepting it at once and reports the leave (IGMPv3's
+  // State-Change Reports; IGMPv2's Leave Group to 224.0.0.2 if ours was the last report;
+  // nothing to an IGMPv1 querier).
   void leave_group(io::ipv4_address g) noexcept;
+  // IGMP's own counters; zeros before the first join.
+  [[nodiscard]] igmp::stats igmp_stats() const noexcept {
+    return igmp_ ? igmp_->st : igmp::stats{};
+  }
   // RFC 5227 address probe: sends an ARP probe for `a`. probe_conflict() reports whether
   // another host claimed `a` (or probed for it) since the first probe of the series;
   // a series ends with end_probe() or a probe for another address.
@@ -939,11 +841,6 @@ private:
     time::instant deadline = time::instant::max();
     ip::fragment_tracker tracker{};
   };
-  struct group_slot {
-    io::ipv4_address group{};
-    time::instant report_at = time::instant::max(); // pending (delayed or repeat) report
-    bool last_reporter = false;
-  };
   struct pending_frame {
     vtr::lease frame; // complete Ethernet frame missing only the destination MAC
     io::ipv4_address next_hop{};
@@ -964,12 +861,14 @@ private:
     std::span<pending_frame> pending;
     std::span<reasm_slot> reasm;
     std::span<path_mtu_entry> path_mtus;
-    std::span<group_slot> groups;
+    std::span<igmp::group> groups;
     std::span<ip::route> routes;
+    igmp::state* igmp; // null without groups
   };
   // The optional protocols. The core calls them only through this table; a null entry
   // means the protocol is left out (TCP segments then draw ICMP protocol unreachable,
-  // fragments are dropped and counted, IGMP is ignored as an unknown protocol).
+  // fragments are dropped and counted). IGMP has its own entry points (igmp::state), which
+  // the first join installs: until then IGMP is ignored as an unknown protocol.
   struct protocol_hooks {
     void (*tcp_input)(stack&, const ip::parsed&) noexcept = nullptr;
     void (*tcp_timers)(stack&, time::instant) noexcept = nullptr;
@@ -982,8 +881,6 @@ private:
     void (*tcp_stats)(const stack&, stack_stats&) noexcept = nullptr; // live connections
     void (*reasm_input)(stack&, const ip::parsed&) noexcept = nullptr;
     void (*reasm_expire)(stack&, time::instant) noexcept = nullptr;
-    void (*igmp_input)(stack&, const ip::parsed&) noexcept = nullptr;
-    void (*igmp_service)(stack&, time::instant) noexcept = nullptr;
     // IPv6: its tables (in the sized_stack), a frame of ethertype 0x86dd, its timers and
     // their next deadline, and the start once a device is attached.
     v6::view (*v6_tables)(stack&) noexcept = nullptr;
@@ -1167,8 +1064,21 @@ private:
   // or a reassembly lease), rate limited; checks the RFC 1122 3.2.2 rules itself.
   void send_icmp_error(std::uint8_t type, std::uint8_t code, const ip::parsed& pk) noexcept;
   bool icmp_token(time::instant now) noexcept;
-  void send_igmp(std::uint8_t type, io::ipv4_address group, io::ipv4_address dst) noexcept;
-  void service_groups(time::instant now) noexcept;
+  // IGMP (stack_igmp.cpp): a message to `dst` with TTL 1, Router Alert and TOS 0xc0; an
+  // IGMPv3 report of one record per group (igmp::records_per_report at most); one IS_IN
+  // record of the recorded queried sources; a query; the timers; the compatibility mode
+  // (re)computed from them, a change cancelling what is pending (RFC 3376 7.2.1); the
+  // earliest timer, into igmp::state::due.
+  void igmp_send(std::span<const std::byte> msg, io::ipv4_address dst) noexcept;
+  void igmp_report(std::span<const io::ipv4_address> groups, std::uint8_t record_type) noexcept;
+  void igmp_report_sources(io::ipv4_address group) noexcept;
+  void on_igmp_query(const ip::igmp::query& q) noexcept;
+  // RFC 3376 5.2 rules 3 to 5: a specific query's answer for `target`, due by `at`.
+  void igmp_schedule_group(igmp::group& target, const ip::igmp::query& q,
+                           time::instant at) noexcept;
+  void igmp_service(time::instant now) noexcept;
+  void igmp_update_mode(time::instant now) noexcept;
+  void igmp_note_due() noexcept;
 
   // TCP
   // A connection slot set up for `peer`: the second overload with tcp_config_for(peer)
@@ -1330,6 +1240,7 @@ private:
   static void hook_reasm_expire(stack& s, time::instant now) noexcept;
   static void hook_igmp_input(stack& s, const ip::parsed& pk) noexcept;
   static void hook_igmp_service(stack& s, time::instant now) noexcept;
+  static void hook_igmp_readdress(stack& s) noexcept;
   template <stack_limits L>
   static v6::view hook_v6_tables(stack& s) noexcept;
   static void hook_v6_input(stack& s, vtr::lease& frame, std::span<const std::byte> p,
@@ -1456,8 +1367,8 @@ private:
   std::uint16_t heap_size_ = 0;
   std::span<listener_slot> listeners_;
   std::span<udp_slot> udps_;
-  std::span<group_slot> groups_;
-  time::instant igmpv1_querier_until_{};
+  std::span<igmp::group> groups_;
+  igmp::state* igmp_; // null without groups
   random::generator rng_;
   tcp::challenge_limiter challenge_{};
   buffer_pool* reasm_pool_ = nullptr;
@@ -1510,8 +1421,9 @@ struct stack::storage {
   std::array<pending_frame, L.arp_pending> pending{};
   std::array<reasm_slot, L.reassembly> reasm{};
   std::array<path_mtu_entry, L.path_mtus> path_mtus{};
-  std::array<group_slot, L.groups> groups{};
+  std::array<igmp::group, L.groups> groups{};
   std::array<ip::route, L.routes> routes{};
+  [[no_unique_address]] std::conditional_t<(L.groups > 0), igmp::state, igmp::no_state> igmp{};
   [[no_unique_address]] std::conditional_t<
       (L.ipv6_addresses > 0),
       v6::storage<v6::sizes{L.ipv6_addresses, L.ipv6_neighbors, L.ipv6_groups, L.connections,
@@ -1519,8 +1431,11 @@ struct stack::storage {
                             L.ipv6_destinations}>,
       v6::no_storage> v6{};
   tables view() noexcept {
+    igmp::state* s = nullptr;
+    if constexpr (L.groups > 0)
+      s = &igmp;
     return {conns,   conn_index, timer_heap, due,    listeners, udps,
-            pending, reasm,      path_mtus,  groups, routes};
+            pending, reasm,      path_mtus,  groups, routes,    s};
   }
 };
 
@@ -1540,10 +1455,6 @@ const stack::protocol_hooks& stack::hooks_for() noexcept {
     if constexpr (L.reassembly > 0) {
       p.reasm_input = &hook_reasm_input;
       p.reasm_expire = &hook_reasm_expire;
-    }
-    if constexpr (L.groups > 0) {
-      p.igmp_input = &hook_igmp_input;
-      p.igmp_service = &hook_igmp_service;
     }
     if constexpr (L.ipv6_addresses > 0) {
       static_assert(L.ipv6_neighbors > 0 && L.ipv6_addresses <= 16 && L.ipv6_groups <= 64);

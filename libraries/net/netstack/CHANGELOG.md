@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- IGMPv3 host (RFC 3376) in `src/stack_igmp.cpp`, replacing IGMPv2: State-Change Reports
+  on join and leave with Robustness Variable retransmissions, delayed answers to general,
+  group and group-and-source queries, and the IGMPv2 and IGMPv1 compatibility modes. Its
+  code is linked by a call of `join_group` (hello_minimal's `.text` fell by 1232 bytes,
+  as it joins nothing); until the first join IGMP is ignored. `stack::igmp_stats()`;
+  `stack_stats::igmp_leaves` also counts IGMPv3 leave reports. `stack_config`,
+  `stack_limits` and `ipv6_config` moved, unchanged, into `stack_config.hpp`, which
+  `stack.hpp` includes.
 - The simulated network the tests and twins share moved from `tests/` into the
   `simulation` component as `vtr/net/testing/sim_network.hpp` (it needs the executor and
   the simulator, which netstack does not depend on); its hosts are owned without

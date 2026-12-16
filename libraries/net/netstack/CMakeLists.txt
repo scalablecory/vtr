@@ -3,7 +3,7 @@ project(vtr-netstack VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 set(netstack_sources src/stack.cpp src/stack_frames.cpp src/stack_input.cpp
-  src/stack_protocols.cpp src/stack_tcp.cpp src/stack_streams.cpp src/stack_udp.cpp
+  src/stack_protocols.cpp src/stack_igmp.cpp src/stack_tcp.cpp src/stack_streams.cpp src/stack_udp.cpp
   src/stack_ipv6.cpp src/stack_nd6.cpp src/stack_mld6.cpp src/stack_output6.cpp
   src/stack_udp6.cpp src/stack_tcp6.cpp src/stack_reasm6.cpp src/stack_echo.cpp)
 vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools async-io ethernet ip udp tcp
@@ -11,7 +11,7 @@ vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools 
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 set(netstack_ipv4_test_sources tests/ipv4_test_udp.cpp tests/ipv4_test_icmp.cpp
   tests/ipv4_test_pmtu.cpp tests/ipv4_test_tcp.cpp tests/ipv4_test_config.cpp
-  tests/ipv4_test_arp_igmp.cpp)
+  tests/netstack_arp_test.cpp tests/netstack_igmp_test.cpp)
 set(netstack_ipv6_test_sources tests/ipv6_test_nd.cpp tests/ipv6_test_slaac.cpp
   tests/ipv6_test_mld.cpp tests/ipv6_test_udp.cpp tests/ipv6_test_tcp.cpp
   tests/ipv6_test_icmp.cpp tests/ipv6_test_groups.cpp)
@@ -48,18 +48,22 @@ vtr_fuzz(NAME netstack_steering_fuzz SOURCES fuzz/steering_fuzz.cpp DEPS netstac
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus-steering)
 vtr_example(NAME netstack_example SOURCES examples/netstack_example.cpp DEPS netstack RUN FOOTPRINT netstack)
 
-# Pay-for-use per protocol: the example's stack has no connection, reassembly or group
-# slots, so none of TCP, reassembly or IGMP is linked; netstack_test's stack has them all
-# (the patterns are shown to match).
+# Pay-for-use per protocol: the example's stack has no connection or reassembly slots, so
+# none of TCP or reassembly is linked; netstack_test's stack has them all (the patterns are
+# shown to match).
 # TCP's types are in an inline namespace naming its build (ts1_sack1_ecn1_rack1_cubic0_pace0
 # and so on: decision 0042).
 set(netstack_protocol_symbols "stack::on_tcp"
   "vtr::tcp::(ts[01]_sack[01]_ecn[01]_rack[01]_cubic[01]_pace[01]::)?connection::"
   "vtr::tcp::(ts[01]_sack[01]_ecn[01]_rack[01]_cubic[01]_pace[01]::)?send_buffer"
-  "stack::on_fragment" "fragment_tracker::" "stack::on_igmp" "stack::send_igmp")
-# Echo requests (stack::ping): linked only by a composition that pings; the example does
-# not, netstack_ipv4_test does (netstack_echo_linked shows the patterns match).
-set(netstack_echo_symbols "stack::send_echo" "stack::deliver_echo" "stack::ping_awaiter::")
+  "stack::on_fragment" "fragment_tracker::")
+# Echo requests (stack::ping) and IGMP (stack::join_group): linked only by a composition
+# that pings or joins an IPv4 group; the example does neither, netstack_ipv4_test does both
+# (netstack_echo_linked shows the patterns match). Compositions gate on the IGMP names too.
+set(netstack_igmp_symbols "stack::on_igmp" "stack::igmp_send" "stack::igmp_service")
+set_property(GLOBAL PROPERTY VTR_NETSTACK_IGMP_SYMBOLS ${netstack_igmp_symbols})
+set(netstack_echo_symbols "stack::send_echo" "stack::deliver_echo" "stack::ping_awaiter::"
+  ${netstack_igmp_symbols})
 # IPv6 (decision 0043): the example's stack has no IPv6 addresses, so none of it is linked;
 # netstack_ipv6_test's has (netstack_ipv6_linked shows the patterns match).
 set(netstack_ipv6_symbols "stack::on_ipv6" "stack::on_icmp6" "stack::v6_service"

@@ -6,7 +6,8 @@ IPv4 and IPv6 codecs for the native stack, header-only, portable, no allocation.
 parse with each RFC's validity checks and build; the caches, timers and routing that use
 them are the netstack's (decision 0043).
 
-- IPv4 headers, options, ICMP and IGMPv2;
+- IPv4 headers, options and ICMP;
+- IGMPv3 queries of all three versions and reports, with IGMPv1 and IGMPv2 messages;
 - the Internet checksum, incremental and eight bytes at a time;
 - IPv4 fragment reassembly for one datagram over a caller-owned buffer;
 - IPv6 headers and the extension chain a host walks;
@@ -14,10 +15,10 @@ them are the netstack's (decision 0043).
 
 Example: `examples/ip_example.cpp`.
 
-Untrusted input: packets from the network, fuzzed by `netstack_input_fuzz` (headers, options, ICMP and IGMP, fragments through reassembly) and `ipv6_packet_fuzz` (IPv6 headers, the extension chain, ICMPv6, ND and MLD)
+Untrusted input: packets from the network, fuzzed by `netstack_input_fuzz` (headers, options, ICMP and IGMP, fragments through reassembly), `igmp_query_fuzz` (IGMP queries and the Router Alert walk) and `ipv6_packet_fuzz` (IPv6 headers, the extension chain, ICMPv6, ND and MLD)
 Footprint gate: `ip_footprint`
 Compliance matrices (`research/protocols/compliance/`): `rfc791.md`, `rfc792.md`, `rfc1122.md`,
-`rfc3810.md`, `rfc4443.md`, `rfc4861.md`, `rfc8200.md`.
+`rfc2236.md`, `rfc3376.md`, `rfc3810.md`, `rfc4443.md`, `rfc4861.md`, `rfc8200.md`.
 
 ## Files
 
@@ -26,7 +27,11 @@ Compliance matrices (`research/protocols/compliance/`): `rfc791.md`, `rfc792.md`
   time, `detail/checksum.hpp`; pseudo-header sums for TCP and UDP); option validation (`check_options`: syntax checked,
   unknown options ignored, source routes flagged for the stack to drop, decision 0022);
   ICMP constants, error classification and `icmp::parse_error` (the quoted header and 8
-  bytes); IGMPv2 codec; one-interface addressing and routing.
+  bytes); `has_router_alert`; one-interface addressing and routing.
+- `include/vtr/ip/igmp.hpp`: IGMP for a host (RFC 3376): `parse_query`, which tells the
+  three versions apart (7.1), the IGMPv1 and IGMPv2 messages, and the IGMPv3 report's
+  header and group records; declared with their contracts.
+- `include/vtr/ip/detail/igmp_impl.hpp`: the bodies of `igmp.hpp`'s parser and builders.
 - `include/vtr/ip/detail/checksum.hpp`: the checksum's sum three ways (two bytes at a
   time as the reference, eight at a time, SSE2 or NEON); `checksum_add` uses the wide
   one.
@@ -69,7 +74,8 @@ no frames, no allocation.
 
 Forwarding (and so option processing beyond validation), writing IPv4 options or IPv6
 extension headers other than the fragment and Router Alert headers, multiple interfaces
-or a routing table (one interface with a gateway), IGMPv3, IPv6 jumbograms.
+or a routing table (one interface with a gateway), IGMP's router messages beyond the
+query parser's, IPv6 jumbograms.
 
 ## Verification
 
@@ -79,6 +85,9 @@ or a routing table (one interface with a gateway), IGMPv3, IPv6 jumbograms.
   path, ICMP error parsing.
 - `fuzz/checksum_fuzz.cpp` (`ip_checksum_fuzz`): the same differential comparison on
   fuzzed data, offsets and chained piece lengths.
+- `tests/ip_igmp_test.cpp`: the IGMP codecs, the Router Alert walk, and
+  `igmp_query_fuzz`'s oracle (`fuzz/igmp_fuzz_check.hpp`). Mutations:
+  `tests/mutations.json`.
 - The stack-level behavior is in `netstack_ipv4_test`; hostile packets through
   `netstack_input_fuzz`.
 

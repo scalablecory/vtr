@@ -18,10 +18,6 @@ inline constexpr std::uint64_t purpose_isn = 0x69736e, purpose_port = 0x706f7274
                                purpose_cookie = 0x636f6f6b6965;       // "cookie"
 inline constexpr time::duration defend_interval = time::seconds(10);  // RFC 5227 DEFEND_INTERVAL
 inline constexpr time::duration announce_interval = time::seconds(2); // RFC 5227 ANNOUNCE_INTERVAL
-inline constexpr time::duration igmp_unsolicited = time::seconds(10); // RFC 2236 8.10
-inline constexpr time::duration igmpv1_router_timeout = time::seconds(400); // RFC 2236 8.12
-inline constexpr io::ipv4_address all_routers = io::ipv4_address::from_octets(224, 0, 0, 2);
-inline constexpr io::ipv4_address all_systems = io::ipv4_address::from_octets(224, 0, 0, 1);
 inline constexpr std::uint16_t ephemeral_min = 49152, ephemeral_count = 16384; // RFC 6335
 // Flow steering gives an ephemeral port to port % cores from the same bound, through the
 // top of the range (review P9D-7).
