@@ -51,7 +51,9 @@ body), and never deletes a name's only use or leaves a local set but unused (GCC
 rejects that where Clang does not; write `(void)name;`); a self-assignment (`x = x;`)
 fails Clang's `-Wself-assign`. A Python test compares a long sequence whole
 (`self.assertTrue(a == b)` or a digest), not with `assertEqual`, whose diff of a mutant's
-40,000-element list looks like a hang. To disable a call, guard it
+40,000-element list looks like a hang (a script's mutant runs at most five times its
+oracle's baseline time, at least 20 s, so such a hang shows as `[INVALID]` in seconds;
+`--timeout S` or an entry's `timeout` sets the limit instead). To disable a call, guard it
 (`if (false) f();` or `&& false`) rather than delete it: deleting a static function's
 only call trips the unused-function warning. A mutant of a wait's deadline
 keeps the bound finite (`idle_timeout * 720`, not `|| false`): an unbounded pause spins,
@@ -94,7 +96,8 @@ Every run first compiles each mutant's file alone and reports one that does not 
 unmodified tree and refuses to go on if one fails: a failing oracle would count every
 mutant as killed. `--spec F --check --compile` does only the compile pass, no test run;
 `--only N` or `--match REGEX` reruns the entries you fixed; `--only new` runs the entries
-not yet committed (`--only 3-7` a range), and `--indices` prints a selection's indices
+not yet committed (`--only 3-7` a range); `--test NAME` runs the entries whose oracle is
+that test (with no `--spec`, from every tracked spec); and `--indices` prints a selection's indices
 without running it. `--quiet` prints
 only the lines that are not `[killed]`, and the summary: use it for a run whose output
 an agent reads. One run at a time per tree: a second refuses and names the running one's

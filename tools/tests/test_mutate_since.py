@@ -164,6 +164,28 @@ class Touched(Repo):
         self.assertEqual(used, {1, 2, 3, 4, 5, 6, 8, 9, 10, 11})
 
 
+class RunsTest(unittest.TestCase):
+    """`--test NAME`: whether an entry's oracle is that test."""
+
+    def test_a_test_entry_is_selected_by_any_of_its_tests(self):
+        m = {'file': 'f', 'from': 'a', 'to': 'b', 'test': 'x_test,y_test'}
+        self.assertTrue(since.runs_test(m, {'y_test'}))
+        self.assertTrue(since.runs_test(m, {'z', 'x_test'}))
+        self.assertFalse(since.runs_test(m, {'x'}))  # a name, not a part of one
+
+    def test_a_cmd_entry_by_the_tests_check_py_runs_or_its_words(self):
+        m = {'file': 'f', 'from': 'a', 'to': 'b',
+             'cmd': 'tools/check.py test -p kvm x_qemu,y case && python3 -m unittest '
+                    'tools/tests/test_t_*.py'}
+        self.assertTrue(since.runs_test(m, {'x_qemu'}))
+        self.assertTrue(since.runs_test(m, {'y'}))
+        self.assertTrue(since.runs_test(m, {'tools/tests/test_t_a.py'}))  # the glob's file
+        # check.py's own words (its options, a filter) are not tests.
+        for name in ('kvm', 'case', '-p', 'tools/check.py', 'test', 'x'):
+            self.assertFalse(since.runs_test(m, {name}), name)
+        self.assertFalse(since.runs_test(dict(m, test='x'), {'x'}))  # a cmd's "test" is not
+
+
 class Comments(Repo):
     """An oracle input changed only in its comments changes no verdict."""
 

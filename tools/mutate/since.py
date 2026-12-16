@@ -5,6 +5,7 @@ test changes (an old entry turned survivor was caught only by a hand-written `--
 plan find/move self-review). Changes are read against the merge base of REV and HEAD, in
 the working tree (uncommitted and untracked files count), so the commits REV gained after
 this branch left it are not taken for this branch's changes."""
+import fnmatch
 import glob
 import io
 import os
@@ -145,6 +146,30 @@ def check_py_tests(words):
     return calls, used
 
 
+def cmd_words(cmd):
+    """A command's words, `&&`, `;` and `|` kept as words."""
+    try:
+        lexer = shlex.shlex(cmd, posix=True, punctuation_chars=';&|')
+        lexer.whitespace_split = True
+        return list(lexer)
+    except ValueError:
+        return cmd.split()
+
+
+def runs_test(m, names):
+    """Whether the entry's oracle is one of `names`: a test of its "test" list, one that a
+    `tools/check.py test NAME[,NAME]` in its "cmd" runs, or a word of its "cmd" (a unittest
+    file; a glob there, `tools/tests/test_x_*.py`, matches the files it names)."""
+    if not m.get('cmd'):
+        return any(n in names for n in (m.get('test') or '').split(','))
+    words = cmd_words(m['cmd'])
+    calls, used = check_py_tests(words)
+    if any(n in names for tests, _ in calls for n in tests):
+        return True
+    return any(fnmatch.fnmatchcase(n, w) for k, w in enumerate(words) if k not in used
+               for n in names)
+
+
 def oracle_inputs(m, root, tests, dirs_of=None):
     """(files, directories, whole directories) whose change changes the entry's oracle. A
     "cmd" oracle: the files its words name (globs expanded), except that a `tools/check.py
@@ -173,12 +198,7 @@ def oracle_inputs(m, root, tests, dirs_of=None):
             if fallback:
                 dirs.add(fallback)
     if m.get('cmd'):
-        try:
-            lexer = shlex.shlex(m['cmd'], posix=True, punctuation_chars=';&|')
-            lexer.whitespace_split = True
-            words = list(lexer)
-        except ValueError:
-            words = m['cmd'].split()
+        words = cmd_words(m['cmd'])
         calls, used = check_py_tests(words)
         for names, preset in calls:
             add_tests(names, preset or m.get('preset') or 'linux-gcc')

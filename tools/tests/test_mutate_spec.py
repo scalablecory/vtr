@@ -334,8 +334,21 @@ class ReviewPatch(unittest.TestCase):
     def test_needs_patch_names_a_patch_by_path(self):
         self.assertEqual(self.check('s.json', test='t', filter='review adds',
                                     needs_patch='reviews/x.patch'), [])
-        p = self.check('s.json', test='t', filter='review adds', needs_patch='nope.patch')
+        p = self.check('s.json', test='t', filter='review adds', needs_patch='reviews')
+        self.assertTrue(any('its review patch reviews cannot be read' in x for x in p), p)
+        p = self.check('s.json', 'nope.patch', test='t', filter='elided')
         self.assertTrue(any('its review patch nope.patch cannot be read' in x for x in p), p)
+
+    def test_a_patch_not_written_yet_checks_the_entry_against_the_working_tree(self):
+        Path(self.root, 'reviews', 'x.patch').unlink()
+        # The review's new case is in the tree while it writes the repro.
+        self.assertEqual(self.check(test='t', filter='elided', needs_patch=True), [])
+        self.assertEqual(self.check('s.json', test='t', filter='elided',
+                                    needs_patch='nope.patch'), [])
+        p = self.check(test='t', filter='review adds', needs_patch=True)
+        self.assertEqual(len(p), 1, p)
+        self.assertIn('its review patch reviews/x.patch does not exist yet, so the case must '
+                      'be in the working tree', p[0])
 
     def test_needs_patch_true_outside_a_review_spec_is_a_problem(self):
         p = self.check('s.json', test='t', filter='elided', needs_patch=True)

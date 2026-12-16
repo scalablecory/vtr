@@ -14,6 +14,7 @@
                                                nothing (--dry-run is --estimate)
     tools/mutate.py ... --indices              each spec's selected indices on one line
     tools/mutate.py --spec F --list --at REV   the spec as committed at REV (no worktree)
+    tools/mutate.py [--spec F] --test NAME     the entries whose oracle is that test
     tools/mutate.py ... [--no-compile] [--no-baseline] [--at REV] [--quiet]
     tools/mutate.py --check-spec [SPEC...] [--stats] [--with-patch PATCH]
                                                (or --spec F --check [--compile])
@@ -42,13 +43,13 @@ mutant would then count as killed; the other specs run, and the exit status is 1
 `--no-baseline` skips it (a test run green a moment ago). Several specs run one after
 another, each its compile pass, the baselines of the oracles no earlier spec ran, its
 entries, and a `mutate: SPEC: N of M killed` line, so a run cut short keeps the verdicts
-of the specs it finished; the last line, `mutate: N of M killed`, is the whole run's. Before that, every
-run compiles each mutant's file (a `.py` file compiled; a C or C++ file's translation
-unit, or for a header one that includes it, compiled from build/PRESET's compile
-database) and reports a mutant that does not build `[INVALID]` in seconds, before any
-oracle builds or runs; a mutant it cannot place is `unchecked` and runs as usual, and so
-is one whose unit does not build unmutated either (a generated header not yet made).
-`--no-compile` skips the pass. `--check --compile` does only that pass.
+of the specs it finished; the last line, `mutate: N of M killed`, is the whole run's.
+Before that, every run compiles each mutant's file (a `.py` file compiled; a C or C++
+file's translation unit, or for a header one that includes it, compiled from
+build/PRESET's compile database) and reports a mutant that does not build `[INVALID]` in
+seconds, before any oracle builds or runs; a mutant it cannot place is `unchecked` and
+runs as usual, and so is one whose unit does not build unmutated either (a generated
+header not yet made). `--no-compile` skips the pass. `--check --compile` does only that pass.
 
 `--check-spec` validates specs without building: every entry has "file", "from", "to"
 and "test" or "cmd"; its file exists; its `from` occurs exactly once there and differs
@@ -73,7 +74,10 @@ problem, or on a test whose sources hold no TEST_CASE name). A review's spec may
 entries whose filter names a case only the review's patch adds: such an entry carries
 `"needs_patch": true` (the patch beside the spec, `X.patch` for `X-mutations.json`) or a
 patch's path, and its filter may name a TEST_CASE that the patch's added lines hold;
-`--with-patch PATCH` does that for every entry checked.
+`--with-patch PATCH` does that for every entry checked. While an entry's patch does not
+exist yet (the review is still writing it), the entry is checked, and runs, against the
+working tree, whose sources must hold the case; `--with-patch` naming a missing file is a
+problem.
 
 Selection, for --spec: `--since REV` runs the entries whose verdict may differ from the
 one they had at REV: those not in the spec's copy at REV (all of them when the spec did
@@ -94,12 +98,17 @@ entries at those indices (0-based, as `[STALE] SPEC#N` and each line's `#N` coun
 first entry is #0, and a run, `--list` and a `[STALE]` report say so in a line); a word
 may be a range `A-B` (both ends in), or `new`: the entries not in HEAD's copy of the spec
 (the only word that several specs take);
-`--match REGEX` those whose file, why, test, filter, cmd or from REGEX finds. They
-combine. A selection first checks the whole spec as `--check-spec` does: its problems are
-printed, the selected entries still run, and the exit status is 1. `--append-to SPEC` writes a single mutation's entry (with `--why`) at the end of
-SPEC once it is killed, creating SPEC if needed. `--union SPEC [OTHER...]` merges specs
-into SPEC: a SPEC holding git conflict markers is split into its sides, and the entries
-of the later sides and of each OTHER that the first side lacks are appended to it.
+`--match REGEX` those whose file, why, test, filter, cmd or from REGEX finds;
+`--test NAME[,NAME...]` those whose oracle is one of these tests: a name of the entry's
+"test" list, a test a `tools/check.py test` in its "cmd" runs, or a word of its "cmd" (a
+unittest file; a glob word matches the files it names). They combine. `--test` with no
+--spec selects from every tracked spec, naming only the specs it selects from. A
+selection first checks the whole spec as `--check-spec` does: its problems are printed,
+the selected entries still run, and the exit status is 1. `--append-to SPEC` writes a
+single mutation's entry (with `--why`) at the end of SPEC once it is killed, creating
+SPEC if needed. `--union SPEC [OTHER...]` merges specs into SPEC: a SPEC holding git
+conflict markers is split into its sides, and the entries of the later sides and of each
+OTHER that the first side lacks are appended to it.
 `--rename-prefix OLD NEW`, after a directory moved (an area rename), rewrites every
 entry's "file" under OLD and every path word under OLD in its "cmd" to NEW, in every
 tracked spec (or the --spec ones): a dry run printing `SPEC#N FIELD: OLD -> NEW` per
@@ -126,10 +135,14 @@ root: a Python tool's unit tests, for example
 `--cmd 'python3 -m unittest -q tools/tests/test_docs_check.py'`. Its exit status is the
 verdict. A mutant of a `.py` file that does not compile, a unittest run of no test
 ("NO TESTS RAN", "Ran 0 tests"), a run whose every test was skipped, and a run past
-`--timeout` (default 300 s) are [INVALID]. Oracles run with PYTHONDONTWRITEBYTECODE set,
-and the cached bytecode of a mutated `.py` file is deleted after the mutant is written
-and after the restore, so neither side runs the other's `.pyc` (a same-size mutant
-written in the same second matches it).
+its limit are [INVALID]. The limit is the entry's "timeout", else `--timeout S`, else 300
+s; but a mutant of a `.py` or `.sh` file, whose command builds nothing (no check.py,
+ci.sh, cmake, ctest, ninja, make or qemu_run.py word), runs at most 5 times its oracle's
+baseline time, at least 20 s: a mutant that makes a test slow (unittest diffing a long
+list) is then a hang in seconds, and its line says the limit came from the baseline.
+Oracles run with PYTHONDONTWRITEBYTECODE set, and the cached bytecode of a mutated `.py`
+file is deleted after the mutant is written and after the restore, so neither side runs
+the other's `.pyc` (a same-size mutant written in the same second matches it).
 
 One line per mutation:
   [killed]   the test failed against the broken code: it tests the behaviour
@@ -147,15 +160,16 @@ The original of a file being mutated is kept in build/mutate/ until it is restor
 `--restore` puts back any left by a killed process. A run that writes files (a mutant, a
 restore) holds build/mutate/lock (a flock; the file holds its PID): a second run in the
 same tree is refused, naming that PID, so it never restores a live run's mutant as a
-leftover. The kernel drops a dead run's lock, and the next run takes it over. This replaces editing the source by
-hand, running the test and editing it back (review 2026-12-09: about 60 such rounds in one
-session, and one leftover diff).
+leftover. The kernel drops a dead run's lock, and the next run takes it over.
+This replaces editing the source by hand, running the test and editing it back (review
+2026-12-09: about 60 such rounds in one session, and one leftover diff).
 
 The code is the package in tools/mutate/: `apply` (writing a mutant and restoring the
-file, the lock), `since` (`--since`'s selection), `oracle` (running the oracle, the baseline and the verdicts), `compile` (the
-compile pre-pass), `spec` (checking, selecting, appending and merging specs), `estimate`
-(`--list` and `--estimate`), `rename` (`--rename-prefix`) and `cli`
-(this command line). This file is the entry point every document and spec names.
+file, the lock), `since` (`--since`'s selection), `oracle` (running the oracle, the
+baseline and the verdicts), `compile` (the compile pre-pass), `spec` (checking,
+selecting, appending and merging specs), `estimate` (`--list` and `--estimate`), `rename`
+(`--rename-prefix`) and `cli` (this command line). This file is the entry point every
+document and spec names.
 """
 import os
 import sys
