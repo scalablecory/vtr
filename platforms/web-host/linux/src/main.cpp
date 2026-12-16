@@ -72,11 +72,14 @@ std::int64_t realtime_clock::unix_time() const noexcept {
   return now.tv_sec;
 }
 
-std::size_t system_name_servers(std::span<io::ipv4_address> out) noexcept {
+namespace {
+// /etc/resolv.conf's text (empty when it cannot be read), in a buffer of its own that the
+// next call overwrites.
+std::string_view resolv_conf_text() noexcept {
   static char text[8192]; // resolv.conf(5) files are a few lines; the rest is not read
   const int fd = ::open("/etc/resolv.conf", O_RDONLY | O_CLOEXEC);
   if (fd < 0)
-    return 0;
+    return {};
   std::size_t size = 0;
   for (;;) {
     const ::ssize_t got = ::read(fd, text + size, sizeof text - size);
@@ -85,7 +88,16 @@ std::size_t system_name_servers(std::span<io::ipv4_address> out) noexcept {
     size += static_cast<std::size_t>(got);
   }
   ::close(fd);
-  return dns::parse_resolv_conf({text, size}, out);
+  return {text, size};
+}
+} // namespace
+
+std::size_t system_name_servers(std::span<io::ipv4_address> out) noexcept {
+  return dns::parse_resolv_conf(resolv_conf_text(), out);
+}
+
+std::size_t system_name_servers(std::span<io::ipv6_address> out) noexcept {
+  return dns::parse_resolv_conf(resolv_conf_text(), out);
 }
 
 } // namespace vtr::web::linux_host

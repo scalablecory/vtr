@@ -1,23 +1,24 @@
-// The Linux web host: `web::run<Api>(state...)` as a Linux process on io_uring kernel
-// sockets (vtr::uring). The host's main (src/main.cpp) parses `--port N` (default 8080)
-// and calls vtr::platform::app_main(), whose run serves `Api` on that port until SIGINT
-// or SIGTERM, then returns 0 (1 when io_uring or the port is unavailable). The OS owns the
-// address and the routes; a fetch resolves through the name servers of /etc/resolv.conf
-// (its IPv4 ones, at most three, read once at start: dns::parse_resolv_conf). Every
-// secret and seed comes from getrandom(2); responses, plain and secure, carry Date from the
-// realtime clock, or with web::ntp from the NTP clock once it is set. Hosted: the pools are
-// static, the rest lives in run's frame for the process's life. Of the host options
-// (decision 0104, <vtr/web_host/options.hpp>), passed among the state, this host serves
-// web::https (<vtr/web/https.hpp>, decision 0103; `--https-port N` then replaces its
-// port), web::ntp (<vtr/web/ntp.hpp>: the service on kernel UDP sockets, its name resolved
-// through resolv.conf's servers; it sets no system clock) and web::event_log (<vtr/web/log.hpp>:
-// the host's events on stderr, coloured when it is a terminal and NO_COLOR is unset; each request
-// and DNS answer, and each TLS handshake with web::https) and web::ipv6 (<vtr/web/ipv6.hpp>:
-// each port's listener one dual-stack socket, IPv4 clients seen mapped; the OS owns the
-// addresses). web::link_local is accepted and needs nothing here (the OS owns the
-// addresses, link-local ones included); web::mdns is accepted and not served (a line on
-// stderr says so);
-// web::test_services is not served (its header does not compile on it).
+// The Linux web host: `web::run<Api>(state...)` as a Linux process on io_uring kernel sockets
+// (vtr::uring). The host's main (src/main.cpp) parses `--port N` (default 8080) and calls
+// vtr::platform::app_main(), whose run serves `Api` on that port until SIGINT or SIGTERM, then
+// returns 0 (1 when io_uring or the port is unavailable). The OS owns the address and the routes; a
+// fetch resolves through the name servers of /etc/resolv.conf (at most three, read once at start:
+// dns::parse_resolv_conf; its IPv4 ones, or with web::ipv6 those of both families) over dual-stack
+// sockets, and connects over IPv4, or with web::ipv6 to the AAAA and A records' addresses
+// interleaved, IPv6 first (decision 0108 item 33). Every secret and seed comes from getrandom(2);
+// responses, plain and secure, carry Date from the realtime clock, or with web::ntp from the NTP
+// clock once it is set. Hosted: the pools are static, the rest lives in run's frame for the
+// process's life. Of the host options (decision 0104, <vtr/web_host/options.hpp>), passed among the
+// state, this host serves web::https (<vtr/web/https.hpp>, decision 0103; `--https-port N` then
+// replaces its port), web::ntp (<vtr/web/ntp.hpp>: the service on kernel UDP sockets, its name
+// resolved through resolv.conf's servers; it sets no system clock) and web::event_log
+// (<vtr/web/log.hpp>: the host's events on stderr, coloured when it is a terminal and NO_COLOR is
+// unset; each request and DNS answer, and each TLS handshake with web::https) and web::ipv6
+// (<vtr/web/ipv6.hpp>: each port's listener one dual-stack socket, IPv4 clients seen mapped; NTP
+// and fetches over IPv6 too; the OS owns the addresses). web::link_local is accepted and needs
+// nothing here (the OS owns the addresses, link-local ones included); web::mdns is accepted and not
+// served (a line on stderr says so); web::test_services is not served (its header does not compile
+// on it).
 #pragma once
 
 #include <cstdint>
@@ -34,6 +35,7 @@
 #include <vtr/random/generator.hpp>
 #include <vtr/uring/legacy.hpp>
 #include <vtr/uring/net.hpp>
+#include <vtr/uring/net6.hpp>
 #include <vtr/uring/ring.hpp>
 #include <vtr/web/errors.hpp>
 #include <vtr/web_host/application.hpp>
@@ -56,12 +58,46 @@ struct ipv6;       // <vtr/web/ipv6.hpp>
 struct link_local; // <vtr/web/link_local.hpp>
 
 namespace linux_host {
+// A resolver over IPv4 sockets (the NTP part's without web::ipv6), and one over dual-stack
+// sockets (the NTP part's with it, and the fetcher's), asking IPv6 servers and IPv4 ones
+// at their mapped addresses.
 using resolver_type = dns::resolver<uring::legacy::udp_socket_source, exec::executor, 4>;
-// The fetcher's resolver: its answers reported through a hook (reports.hpp), since
-// web::fetcher's type cannot depend on the options.
-using fetch_resolver_type = web_host::reported_resolver<resolver_type, web_host::dns_hook>;
+using resolver6_type = dns::resolver<uring::legacy::udp6_socket_source, exec::executor, 4>;
+
+// The fetcher's lookups (decision 0108 item 33): the dual-stack resolver's, each answer
+// reported through a hook (reports.hpp), AAAA asked only when the run serves web::ipv6.
+// web::fetcher's type cannot depend on the options, so the run chooses at start: without
+// web::ipv6 an AAAA question is no_data, neither asked nor reported, and the dual-stack
+// connector reaches the A records alone (over IPv4, mapped).
+class fetch_resolver {
+public:
+  using endpoint = io::ipv6_endpoint;
+  // `resolver` must outlive this.
+  explicit fetch_resolver(resolver6_type& resolver) noexcept : reported_(resolver) {}
+  // Whether AAAA questions are asked (the run: with web::ipv6).
+  void ask_aaaa(bool ask) noexcept { aaaa_ = ask; }
+  // Where the answers go from now on (the run, once its event log is built).
+  void report_to(const web_host::dns_hook& hook) noexcept { reported_.report_to(hook); }
+  // As dns::resolver::resolve, through the reporting resolver.
+  vtr::task<dns::result> resolve(const char* name, std::uint16_t type, io::cancel_token stop) {
+    if (type == dns::type_aaaa && !aaaa_)
+      return unasked();
+    return reported_.resolve(name, type, stop);
+  }
+
+private:
+  static vtr::task<dns::result> unasked() {
+    dns::result none;
+    none.code = dns::status::no_data;
+    none.type = dns::type_aaaa;
+    co_return none;
+  }
+
+  web_host::reported_resolver<resolver6_type, web_host::dns_hook> reported_;
+  bool aaaa_ = false; // set by ask_aaaa
+};
 using connector_type =
-    dns::connector<fetch_resolver_type, uring::legacy::tcp_stream_source, exec::executor>;
+    dns::connector<fetch_resolver, uring::legacy::tcp6_stream_source, exec::executor>;
 
 // The host's options, from the command line (main sets them before app_main).
 struct options {
@@ -81,6 +117,28 @@ random::key new_key();
 // The IPv4 name servers of /etc/resolv.conf, in order, into `out`: how many (0 when the
 // file cannot be read).
 std::size_t system_name_servers(std::span<io::ipv4_address> out) noexcept;
+// Its name servers of both families, IPv4 ones mapped, link-local ones skipped
+// (dns::parse_resolv_conf), likewise.
+std::size_t system_name_servers(std::span<io::ipv6_address> out) noexcept;
+
+// What a dual-stack resolver asks: with web::ipv6 (`v6`) every name server of
+// /etc/resolv.conf, in the file's order (decision 0108 item 33), else its IPv4 ones,
+// mapped; each at the DNS port, into `out`: how many.
+inline std::size_t dual_name_servers(bool v6, std::span<io::ipv6_endpoint, 3> out) noexcept {
+  std::size_t count = 0;
+  if (v6) {
+    io::ipv6_address found[3];
+    count = system_name_servers(std::span<io::ipv6_address>(found));
+    for (std::size_t i = 0; i < count; ++i)
+      out[i] = {found[i], dns::server_port};
+  } else {
+    io::ipv4_address found[3];
+    count = system_name_servers(std::span<io::ipv4_address>(found));
+    for (std::size_t i = 0; i < count; ++i)
+      out[i] = {io::ipv6_address::mapped(found[i]), dns::server_port};
+  }
+  return count;
+}
 
 // The system's realtime clock (clock_gettime(2)), a web::date_source: `run` binds it after
 // the application's state objects, so the router has a wall clock and every response
@@ -99,34 +157,34 @@ using error_page = basic_error_page<web_host::hosted_symbols>;
 
 namespace linux_host {
 
-// The fetcher and what it stands on: the resolver over kernel UDP sockets, the connector
-// over kernel TCP, the client's own pool.
+// The fetcher and what it stands on: the resolver over dual-stack kernel UDP sockets, the
+// connector over dual-stack kernel TCP (AAAA and A with web::ipv6, `v6`; A alone without:
+// fetch_resolver), the client's own pool.
 struct fetch_parts {
-  fetch_parts(uring::ring& ring, exec::executor& ex)
-      : sockets(uring::udp_socket_source{&ring}), streams(uring::tcp_stream_source{&ring}),
-        resolver(sockets, ex, resolver_pool, dns::config{.seed = new_key()}), reported(resolver),
-        connector(reported, streams, ex), fetch(connector, ex, client_pool) {
-    io::ipv4_address found[3];
-    io::ipv4_endpoint servers[3];
-    const std::size_t count = system_name_servers(found);
-    for (std::size_t i = 0; i < count; ++i)
-      servers[i] = {found[i], dns::server_port};
+  fetch_parts(uring::ring& ring, exec::executor& ex, bool v6)
+      : sockets(uring::udp6_socket_source{&ring}), streams(uring::tcp6_stream_source{&ring}),
+        resolver(sockets, ex, resolver_pool, dns::config{.seed = new_key()}), lookups(resolver),
+        connector(lookups, streams, ex), fetch(connector, ex, client_pool) {
+    lookups.ask_aaaa(v6);
+    io::ipv6_endpoint servers[3];
+    const std::size_t count = dual_name_servers(v6, servers);
     resolver.set_servers(std::span(servers, count));
     if (count == 0)
-      std::fprintf(stderr, "no IPv4 name server in /etc/resolv.conf: fetches fail\n");
+      std::fprintf(stderr, "no %sname server in /etc/resolv.conf: fetches fail\n",
+                   v6 ? "" : "IPv4 ");
   }
   fixed_buffer_pool<2048, 16> resolver_pool;
   fixed_buffer_pool<8192, 32> client_pool; // two per get: request and response
-  uring::legacy::udp_socket_source sockets;
-  uring::legacy::tcp_stream_source streams;
-  resolver_type resolver;
-  fetch_resolver_type reported; // the event log's DNS hook, set by run_with
+  uring::legacy::udp6_socket_source sockets;
+  uring::legacy::tcp6_stream_source streams;
+  resolver6_type resolver;
+  fetch_resolver lookups; // the event log's DNS hook set by run_with
   connector_type connector;
   fetcher fetch;
 };
 // No fetcher: the table takes none.
 struct no_fetch_parts {
-  no_fetch_parts(uring::ring&, exec::executor&) noexcept {}
+  no_fetch_parts(uring::ring&, exec::executor&, bool /*v6*/) noexcept {}
 };
 
 // Every connection's input and response buffers.
@@ -186,9 +244,10 @@ struct no_ntp_part {
   template <class Reports>
   void report_to(const Reports& /*reports*/) noexcept {}
 };
-// The NTP part for host clock `Clock` (web_host::clock_for) reporting to `Reports`:
-// <vtr/web_host/host_ntp.hpp> gives web::wall_clock's.
-template <class Clock, class Reports>
+// The NTP part for host clock `Clock` (web_host::clock_for) reporting to `Reports`, over
+// dual-stack sockets with web::ipv6 (`V6`): <vtr/web_host/host_ntp.hpp> gives
+// web::wall_clock's.
+template <class Clock, class Reports, bool V6>
 struct ntp_part_for {
   using type = no_ntp_part;
 };
@@ -241,7 +300,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
   using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
   using log_type = typename log_part_for<LogOption>::type;
   using reports_type = web_host::reports_for<typename log_type::events_type>;
-  using ntp_type = typename ntp_part_for<Clock, reports_type>::type;
+  using ntp_type = typename ntp_part_for<Clock, reports_type, V6>::type;
   using served_type = web_host::served_handler<typename application_type::router_type,
                                                typename log_type::events_type>;
   install_signals();
@@ -260,7 +319,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
   }
   if (!server.open(ring))
     return 1;
-  parts_type parts(ring, ex);
+  parts_type parts(ring, ex, V6);
   fetcher* fetch = nullptr;
   if constexpr (application_type::fetches)
     fetch = &parts.fetch;
@@ -270,7 +329,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
     server.report_to(reports);
     time.report_to(reports);
     if constexpr (application_type::fetches)
-      parts.reported.report_to(web_host::dns_hook::to(*log.events()));
+      parts.lookups.report_to(web_host::dns_hook::to(*log.events()));
   }
   // Built in place (a prvalue): the application is neither copied nor moved.
   auto app = [&] {
