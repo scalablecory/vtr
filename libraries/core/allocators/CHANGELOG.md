@@ -60,6 +60,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   - Pool memory is never returned to pages.
   - A provider's multi-chunk run goes back as single chunks.
   - Page runs are never split or merged.
+  - A pop racing a give-back.
+  - `platform::memory()` and the system page heap share the platform's provider.
   - A concurrent arena's install race can retire a chunk.
   - A single-instance pool held while its block is live.
   - `cpu_arena` never frees.
