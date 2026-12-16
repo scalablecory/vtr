@@ -69,7 +69,7 @@ task<void> client(net::stack& st, network& n, https_app::slot& sl, buffer_pool& 
 #ifdef HTTPS_H2
 // An HTTP/2 client that opens `streams` POST requests whose bodies never come (HEADERS
 // without END_STREAM), then holds the connection until `*release`: each such stream holds
-// one of the server's conn_pool buffers (review P11T-8).
+// one of the server's conn_pool buffers, up to max_request_buffers.
 task<void> uploader(net::stack& st, network& n, https_app::slot& sl,
                     const tls::client_config<https_app::provider, https_app::auth_t>& cfg,
                     std::uint32_t streams, bool* holding, const bool* release) {
@@ -128,7 +128,7 @@ struct outcome {
   std::uint64_t retransmissions = 0, out_of_order = 0;
   bool slots_free = false;
   std::string alpn; // what the client's handshake selected (HTTPS_H2)
-  std::uint64_t uploads_refused = 0, no_buffer = 0;
+  std::uint64_t uploads_refused = 0, no_buffer = 0, buffer_waits = 0;
 };
 
 // `upload_streams` (HTTPS_H2): first another connection opens that many POST streams whose
@@ -139,13 +139,15 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size,
   // they go.
   constexpr std::size_t slot_count = 2;
 #ifdef HTTPS_H2
-  // HTTP/2's buffers hold a frame of 16384 octets and its header; the server's are
-  // counted for every slot (https_h2.hpp).
+  // The client's HTTP/2 buffers hold a frame of 16384 octets and its header.
   fixed_buffer_pool<32768, 8> client_pool;
-  fixed_buffer_pool<32768, https_app::h2_conn_buffers(slot_count)> conn_pool;
 #else
-  fixed_buffer_pool<16384, 8> client_pool, conn_pool;
+  fixed_buffer_pool<16384, 8> client_pool;
 #endif
+  // The server's, shared by HTTP/1.1 and HTTP/2 (https.cpp's): one per slot and the spare
+  // ones an HTTP/2 connection takes for its output and its request bodies.
+  constexpr std::size_t spare_buffers = 8;
+  fixed_buffer_pool<16384, slot_count + spare_buffers> conn_pool;
   fixed_buffer_pool<4096, 8> resp_pool;
   static https_app::slots<slot_count> server_slots;
   static https_app::slot client_slot;
@@ -164,7 +166,7 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size,
                                                                   .authenticator = k.auth,
                                                                   .server_name = "server.test"};
 #ifdef HTTPS_H2
-  https_app::h2_server h2{.conn_pool = &conn_pool, .resp_pool = &resp_pool};
+  https_app::h2_server h2;
   https_app::h2_server* h2_ptr = &h2;
   ctx.tls.alpn = https_app::server_alpn_h2;
   ccfg.alpn = https_app::client_alpn_h2;
@@ -214,6 +216,7 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size,
 #ifdef HTTPS_H2
   out.connections = h2.stats.connections;
   out.no_buffer = h2.stats.no_buffer;
+  out.buffer_waits = h2.stats.buffer_waits;
 #else
   out.connections = ctx.stats.connections;
 #endif
@@ -269,11 +272,12 @@ TEST_CASE("https-sim: the exchange completes under loss, duplication and reorder
 
 #ifdef HTTPS_H2
 TEST_CASE("https-sim: a connection holding request bodies leaves a new connection its buffers") {
-  // Review P11T-8: the pool held two buffers per slot, but each HTTP/2 connection also
-  // takes one per request body it buffers, so an uploading connection could leave the next
-  // one without its buffers (closed at once) or without a body buffer (its POST refused).
-  // The uploader asks for more bodies than a connection may hold.
-  const auto o = run(7, {}, 12, https_app::h2_request_buffers + 2);
+  // HTTP/1.1 and HTTP/2 share the server's pool, and an HTTP/2 connection takes a buffer
+  // per request body it holds, up to max_request_buffers. The uploader asks for more bodies
+  // than that and holds them; the pool's spare buffers still leave the next connection its
+  // input, output and body buffers, without waiting for one.
+  const std::uint32_t most = http2::server_config{}.max_request_buffers;
+  const auto o = run(7, {}, 12, most + 2);
   CHECK(o.finished);
   CHECK(o.r.handshake);
   CHECK(o.r.ok);
@@ -282,7 +286,8 @@ TEST_CASE("https-sim: a connection holding request bodies leaves a new connectio
   CHECK_EQ(o.handshakes, 2u);
   CHECK_EQ(o.connections, 2u);
   CHECK_EQ(o.no_buffer, 0u);
-  CHECK_EQ(o.uploads_refused, 2u); // past h2_request_buffers: REFUSED_STREAM, retryable
+  CHECK_EQ(o.buffer_waits, 0u);
+  CHECK_EQ(o.uploads_refused, 2u); // past max_request_buffers: REFUSED_STREAM, retryable
   CHECK(o.slots_free);
 }
 #endif

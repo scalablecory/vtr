@@ -132,9 +132,9 @@ struct server_context {
 // Without HTTP/2: every connection is HTTP/1.1, and nothing of http2 is linked.
 struct no_h2 {};
 
-// With an HTTP/2 server H2 (a callable `task<void>(Stream, Timers&, greeter&,
+// With an HTTP/2 server H2 (a callable `task<void>(Stream, Timers&, server_context&,
 // cancel_token)`, https_h2.hpp), a connection whose ALPN protocol is "h2" (RFC 9113 3.2,
-// RFC 7301) is served by it; ctx.tls.alpn lists "h2" then.
+// RFC 7301) is served by it, from ctx's pools as HTTP/1.1 is; ctx.tls.alpn lists "h2" then.
 template <vtr::io::byte_stream Transport, vtr::io::timer_service Timers, class H2 = no_h2>
 vtr::task<void> serve_one(Transport t, slot& sl, Timers& timers, server_context& ctx,
                           vtr::io::cancel_token stop, H2* h2 = nullptr) {
@@ -154,7 +154,7 @@ vtr::task<void> serve_one(Transport t, slot& sl, Timers& timers, server_context&
       if constexpr (!std::is_same_v<H2, no_h2>) {
         if (conn.alpn() == "h2") {
           ++ctx.h2_connections;
-          co_await (*h2)(legacy_handle(st), timers, ctx.g, stop);
+          co_await (*h2)(legacy_handle(st), timers, ctx, stop);
           served = true;
         }
       }
