@@ -20,9 +20,9 @@ work, and it is part of M5.
           console's link-local line, vtr.local over it, and the lease's offer reaching the
           image by the BROADCAST flag (`console_dhcp_host::broadcast_replies` has no test
           that fails without it today). Now `hello_web_link_local_qemu`
-          (`examples/hello-web/tests/link_local_qemu_test.py`), 37 s on kvm-x86_64; its
-          mutation of `link_local_dhcp_host::broadcast_replies` is killed. Not yet run
-          on qemu-aarch64.
+          (`examples/hello-web/tests/link_local_qemu_test.py`), 37 s on kvm-x86_64 and
+          44 s on qemu-aarch64; its mutation of `link_local_dhcp_host::broadcast_replies`
+          is killed.
     - [ ] RFC 3927 2.6.2 with a lease: a 169.254/16 destination is ARPed for directly,
           never sent to the router (`rfc3927.md` row 21; today it goes by the routing
           table), at no cost to an image without the option.
