@@ -144,6 +144,10 @@ after it) is the `merge-worker` skill.
 - Update the READMEs and CHANGELOGs of the components you change, and the indexes
   (`hal/README.md`, `libraries/README.md`, `platforms/README.md`, the registry) when you
   add one.
+- A change that reads or rewrites an image (its name table, a build step in
+  `tools/image-builder/`) runs that step on an image already built on day one, before
+  the design is built out: debug ranges at address 0 and ccache objects naming another
+  worktree's files showed only in the image, late, for the frame classes.
 - Host or composition work reads `.claude/rules/compositions.md` before its design or
   decision record (link-local chose a variant macro that changes a shared header's
   member, which that file forbids, and read it only afterwards).
@@ -266,7 +270,9 @@ The lead reads only your final message. Make it complete and checkable:
 - what landed for each item: ticked, or the unticked sub-items naming each gap;
 - the tests added, and the QEMU runs with their timings;
 - the mutations, the spec file, and whether each was killed;
-- the gates run and their results;
+- the gates run and their results: a change to a library's public header runs that
+  library's `check.py gate` before its item is ticked (the frame classes ticked first,
+  and both gates then failed on the READMEs' stale case counts);
 - what you copied or adapted from another component, with both paths (the lead places
   "mirrored in" notes or queues the extraction);
 - the shared index files you edited (READMEs' tables, the registry, `rules.json`), so the
