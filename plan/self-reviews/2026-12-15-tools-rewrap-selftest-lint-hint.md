@@ -67,9 +67,9 @@ the clang-format dry run.
   worker file's "Commit after each coherent unit" conflict: committing the unit before
   running its new entries makes `--only new` empty. Neither document says to run the
   entries before committing.
-- `.claude/rules/tools.md` said "run `py_lint.py FILE`", which flags every long line in the
-  file, older ones included (`check.py:216`). The lint check itself holds only added lines.
-  This is fine but worth knowing.
+- `.claude/rules/tools.md` said "run `py_lint.py FILE`", which flags every long line in
+  the file, older ones included (`check.py:216`). The lint check itself holds only added
+  lines. This is fine but worth knowing.
 
 ## Recommendations
 
