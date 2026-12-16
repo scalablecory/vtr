@@ -186,11 +186,20 @@ line), each part's absence still proven by a footprint gate.
         survivor in `libraries/net/http2/tests/mutations.json`).
       - [x] In the retaken GIF: retaken 2026-12-16 at load 0.56, each request line names
         192.168.100.1.
-    - [ ] `/now`'s offset and time since the last sync: `/now` gives the time alone
-      (text); the offset and the last update are on `/ntp`. With (a)'s JSON, `/now`
-      returns an object with all three and `/ntp` returns `web::time_status` as JSON.
-    - [ ] A RATE kiss in the twin: `ntp_full_test` covers it in the engine; the twin's
-      servers answer DENY and RSTR only.
+    - [x] `/now`'s offset and time since the last sync: `/now` is a JSON object (the
+      time, its quality, and from NTP the stratum, `offset_s` and `since_sync_s`), and
+      `/ntp` answers `web::time_status` as JSON to a client that prefers it, the text
+      page otherwise, with `Vary: Accept` (web-json's `time_json.hpp`; web's router adds
+      Vary to every negotiated answer and its 406). hello_web grows 9.8 KB on kvm-x86_64
+      (/now's JSON about 1.5 KB, /ntp's about 3.5 KB, the negotiated pair 1.6 KB, member
+      names 3 KB); `hello_minimal` and `web_json_example` are unchanged.
+      - [ ] The `/ntp` text page shows neither a source's poll nor its kisses, so a source
+        a RATE kiss slowed looks like the others there; the JSON has both
+        (`poll_log2_s`, `kisses`).
+    - [x] A RATE kiss in the twin: a server limiting its clients (16 s minimum interval,
+      burst 2) kisses the twin's burst once; the source stays, polls slower than the
+      others, is logged once as `W ntp ... sent the kiss RATE` and counted in `/ntp`'s
+      JSON (`twin_test.cpp`, "a RATE kiss slows its source's polls").
     - [x] `hello_web_qemu` on qemu-aarch64: passes (27 s), the NTP status line read
       back from ramfb's screendump.
     - [x] The coroutine-handler paths hello.cpp's old `/now` exercised, back under test

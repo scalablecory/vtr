@@ -23,9 +23,16 @@ schema: Accept is not consulted, and what a body may hold is its type's descript
   6901 JSON Pointer.
 - A result that does not fit the response buffer, or holds a NaN, an infinity or a string
   that is not UTF-8, is 500 with no body.
+- `web`'s NTP clock as JSON (decision 0108 amendment A2): a reading (`web::reading`, a
+  described `time_reading`: the RFC 3339 time, its quality, and from NTP the stratum,
+  offset and age) and the service's `web::time_status` as a result, written straight from
+  that value (`time_status_json`, a handler to route beside `web`'s text page by Accept).
+  Units are in the member names (`offset_s`, `frequency_ppm`, `poll_log2_s`).
 
 API: `vtr/web/json.hpp` (`body_parameter` and `body_writer` for described types,
 `response_sink`); the types' side is `json`'s `vtr/json/fields.hpp` and `vtr/json/bind.hpp`.
+`vtr/web/time_json.hpp` (`time_reading`, `reading`, `time_status_json`, and the
+`time_status` result), its shapes in its header comment.
 
 ```cpp
 #include <vtr/web/json.hpp>
@@ -54,8 +61,11 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9457.md`, `rfc8259.m
 ## Files
 
 - `include/vtr/web/json.hpp`: `body_parameter` and `body_writer` for described types (the
-  binding's templates), `response_sink`.
+  binding's templates), `response_sink`, and `json_detail::response_writer`, the one
+  writer type every result and the problem use.
+- `include/vtr/web/time_json.hpp`: the NTP clock's reading and status as JSON.
 - `src/json.cpp`: the media type check, the 400 problem and the 500.
+- `src/time_json.cpp`: the reading, and the status written member by member.
 
 ## Ownership, cancellation, allocation
 
@@ -110,10 +120,14 @@ with no body, not thrown: the handler has returned by then.
   quoted parameters included), 400 and 413 path with its problem body and pointer, a
   problem too large for the response buffer, the arena rewound, 507, 500 for an oversized
   (201 included) or non-finite result.
+- `web_json_time_test` (5 cases): a reading of each quality and a status with every member
+  and with none, compared as whole texts (names, units, order, absent members); a status
+  too large for the response or holding a NaN is 500.
 - `web_json_refused_*`: a body on a GET route and two bodies on one handler do not compile.
 - `web_json_fuzz`: any body through a router (201, a 400 problem that reads back, or 413)
   and through `json::read`, an accepted value rewritten and reread to the same text.
 - `hello_web_twin` (`sim/twin_json.cpp`): `/items` over HTTP with each refusal and 507;
+  (`sim/twin_test.cpp`) `/now` and `/ntp` as JSON against the clock's status;
   `hello_web_linux` and `hello_web_qemu`: POST with curl over HTTP/1.1 and HTTP/2.
 - Pay-for-use: `hello_minimal_footprint_no_json` holds a program without the adapter to
   none of its names, and `hello_web_footprint_json` hello_web to them; the hooks `web`

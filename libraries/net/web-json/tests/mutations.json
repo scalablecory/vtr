@@ -81,11 +81,11 @@
  },
  {
   "file": "libraries/net/web-json/include/vtr/web/json.hpp",
-  "from": "vtr::json::depth<V> == 0 ? 1 : vtr::json::depth<V>;",
-  "to": "vtr::json::depth<V> == 0 ? 1 : vtr::json::depth<V> - 1 + (vtr::json::depth<V> == 1);",
+  "from": "                                                 ? vtr::json::writer_options{}.max_depth\n",
+  "to": "                                                 ? Depth - (Depth > 1)\n",
   "test": "web_json_test",
   "filter": "a span of described types is a JSON array",
-  "why": "the writer's depth is the value's whole depth, the array around objects included"
+  "why": "the writer's depth is the value's whole depth, the array around objects included (below 64 levels every result shares the 64-level writer)"
  },
  {
   "file": "libraries/net/web-json/src/json.cpp",
@@ -317,5 +317,17 @@
   "test": "web_json_test",
   "filter": "a body with a content coding is not read as JSON",
   "why": "the 415 carries its reason phrase, as the router's own 415 does"
- }
+ },
+ {"file": "libraries/net/web-json/src/time_json.cpp", "from": "  if (time.quality != time_quality::rtc) {", "to": "  if (true) {", "test": "web_json_time_test", "filter": "an RTC reading is its time and quality alone", "why": "an RTC reading claims a stratum, offset and age nothing synchronized"},
+ {"file": "libraries/net/web-json/src/time_json.cpp", "from": "  if (time.quality != time_quality::rtc) {", "to": "  if (false) {", "test": "web_json_time_test", "filter": "an NTP reading has its stratum, offset and age", "why": "an NTP reading loses its stratum, offset and age"},
+ {"file": "libraries/net/web-json/src/time_json.cpp", "from": "  (void)out.time.assign(written.substr(0, written.find(' ')));", "to": "  (void)out.time.assign(written);", "test": "web_json_time_test", "filter": "an RTC reading is its time and quality alone", "why": "the time is format_time's whole line, which does not fit: no time"},
+ {"file": "libraries/net/web-json/src/time_json.cpp", "from": "  out.value(system.frequency * ppm);", "to": "  out.value(system.frequency * (ppm / ppm));", "test": "web_json_time_test", "filter": "a status writes every member", "why": "frequency_ppm holds s/s, a millionth of its name's unit"},
+ {"file": "libraries/net/web-json/src/time_json.cpp", "from": "  if (system.since_update.has_value()) {", "to": "  if (false) {", "test": "web_json_time_test", "filter": "a status writes every member", "why": "the time since the discipline's last update is never written"},
+ {"file": "libraries/net/web-json/src/time_json.cpp", "from": "  if (system.system_peer.has_value()) {", "to": "  if (false) {", "test": "web_json_time_test", "filter": "a status writes every member", "why": "the system peer is never written"},
+ {"file": "libraries/net/web-json/src/time_json.cpp", "from": "  if (state.has_sample) {", "to": "  if (true) {", "test": "web_json_time_test", "filter": "a status writes every member", "why": "a source with no sample claims its filter's zero offset, delay and jitter"},
+ {"file": "libraries/net/web-json/src/time_json.cpp", "from": "  if (status.name != nullptr) {", "to": "  if (false) {", "test": "web_json_time_test", "filter": "a status writes every member", "why": "the pool's name is never written"},
+ {"file": "libraries/net/web-json/src/time_json.cpp", "from": "  if (status.now.has_value()) {", "to": "  if (false) {", "test": "web_json_time_test", "filter": "a status writes every member", "why": "the status's reading is never written"},
+ {"file": "libraries/net/web-json/src/time_json.cpp", "from": "  for (std::size_t i = 0; i < status.replaced_count; ++i)", "to": "  for (std::size_t i = 0; i < status.replaced_count && false; ++i)", "test": "web_json_time_test", "filter": "a status writes every member", "why": "the replacements are never listed"},
+ {"file": "libraries/net/web-json/src/time_json.cpp", "from": "  json_detail::finish_body(rs, out);", "to": "  rs.content_type = \"application/json\";", "test": "web_json_time_test", "filter": "does not fit the response, or holds a NaN, is 500", "why": "a status cut off by a full buffer, or holding a NaN, is answered 200 as JSON"},
+ {"file": "libraries/net/web-json/src/time_json.cpp", "from": "{ return clock.status(); }", "to": "{ return (void)clock, time_status{}; }", "test": "hello_web_twin", "filter": "/ntp is the text page unless JSON is preferred", "why": "the JSON route answers an empty status, not the clock's"}
 ]

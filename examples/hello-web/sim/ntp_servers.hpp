@@ -176,11 +176,12 @@ private:
   timebase::leap_table leaps_ = timebase::leap_table::builtin();
   fixed_buffer_pool<128, 32> pool_;
   ntp::server_config cfg_{.seed = random::key{0x6e7470, 0x736572}, .burst = 16};
-  // A rate_limited server's: two requests at once, then one per 16 s. A client's initial
-  // burst (web::ntp's four requests two seconds apart) gets a RATE kiss on its third; its
-  // polls after that (64 s and up) are within the limit.
+  // A rate_limited server's: one request per 16 s, no burst. A client's initial burst
+  // (web::ntp's four requests two seconds apart) gets a RATE kiss on its second, and the
+  // third, due before the kiss came, is over the limit too; a fourth the client still sent
+  // would be. Its polls after that (64 s and up) are within the limit.
   ntp::server_config strict_cfg_{
-      .seed = random::key{0x6e7470, 0x726174}, .min_interval = time::seconds(16), .burst = 2};
+      .seed = random::key{0x6e7470, 0x726174}, .min_interval = time::seconds(16), .burst = 1};
   std::vector<std::unique_ptr<server_clock>> clocks_;
   std::vector<std::unique_ptr<ntp::server_stats>> stats_;
   std::uint64_t kisses_ = 0;

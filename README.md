@@ -36,7 +36,8 @@ using api = web::routes<
   web::get<"/items/{id}", find>,
   web::post<"/items", add>,
   web::get<"/now", now>,
-  web::get<"/ntp", web::time_status_page>,
+  web::get<"/ntp", web::time_status_page, web::accepts<"text/plain">>,
+  web::get<"/ntp", web::time_status_json, web::accepts<"application/json">>,
   web::get<"/cert", web::tls_identity_page>,
   web::get<"/fail", fail>,
   web::get<"/fail/plain", fail_plain>

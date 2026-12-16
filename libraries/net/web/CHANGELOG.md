@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A response an `accepts` route gives, and the 406 when no route's type is acceptable,
+  carry `Vary: Accept` (RFC 9110 12.5.5); a table without an `accepts` predicate has none
+  of it. `format_server`: a source's server as the status page writes it, for the JSON
+  form too.
 - `wall_clock::now()` gives the RTC's time from a seed, and every reading carries its
   quality (`time_quality`: `rtc`, `synchronized`, `past_holdover`); past the holdover the
   time is still given (decision 0108 amendment A4). `unix_time()` (Date) only from NTP's
