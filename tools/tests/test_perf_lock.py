@@ -95,6 +95,18 @@ class Lock(unittest.TestCase):
         self.hold(30, note_pid=dead_pid())
         self.assertTrue(lock.state().startswith('free (stale note: '), lock.state())
 
+    def test_watch_decides_on_the_state_it_printed(self):
+        # The holder lets go between two readings: the old code printed "held", then read
+        # "free" and exited, its last line still "held".
+        readings = iter(['bench (pid 1, now)', 'free', 'free', 'free'])
+        with mock.patch.object(lock, 'state', lambda: next(readings)):
+            code, out = self.run_main('status', '--watch', '0.01', '--timeout', '5')
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 2, out)
+        self.assertRegex(lines[0], r' lock: bench \(pid 1, now\);')
+        self.assertRegex(lines[-1], r' lock: free;')
+
     def test_watch_prints_lines_until_the_lock_is_free(self):
         self.hold(0.6)
         start = time.monotonic()
