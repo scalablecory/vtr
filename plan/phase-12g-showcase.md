@@ -1086,6 +1086,10 @@ line), each part's absence still proven by a footprint gate.
           process and the twin saves (the dynamic symbol table's size), and whether the
           dladdr fallback is still needed for anything but the shared libraries' frames
           (libstdc++'s, libc's) and a stripped executable.
+        - [ ] The Linux and sim `app.hpp` include `hosted_symbols.hpp` (and so
+          throw-trace-linux's header) in every build: include it only in TRACES builds,
+          so a program without the error page does not compile it (from the hosted
+          frame-names self-review, 2026-12-16).
         - [ ] GCC 14 builds name `vtr::web::run<...>` on the Linux page as
           `int vtr::web::run<...>(store&&, vtr::web::tls_identity&&, ...` cut at 255
           bytes: `trace_names.py`'s short name keeps the return type and the parameters

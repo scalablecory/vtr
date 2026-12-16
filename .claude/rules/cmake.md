@@ -20,6 +20,9 @@ in `CLAUDE.md` ("The map") and the `new-library` skill (step 1).
   missed one failed `log_refused`, 2026-12-15).
 - A component's `CMakeLists.txt` is a project of its own (`tools/ci.sh standalone`
   builds it alone; `check_release.py` checks it).
+- A post-link step that reads debug information (`vtr_trace_names`, the images' name
+  tables) adds `-g` to its target itself: the standalone build has no build type, so
+  nothing else gives it one (hosted frame names failed the standalone gate step).
 
 ## Python
 

@@ -147,7 +147,10 @@ after it) is the `merge-worker` skill.
 - A change that reads or rewrites an image (its name table, a build step in
   `tools/image-builder/`) runs that step on an image already built on day one, before
   the design is built out: debug ranges at address 0 and ccache objects naming another
-  worktree's files showed only in the image, late, for the frame classes.
+  worktree's files showed only in the image, late, for the frame classes. A change under
+  `tools/image-builder/` runs `hello_web_qemu` on kvm-x86_64 and qemu-aarch64 before the
+  report: it rebuilds every image's table, and one table compared by hand covers one
+  architecture.
 - Host or composition work reads `.claude/rules/compositions.md` before its design or
   decision record (link-local chose a variant macro that changes a shared header's
   member, which that file forbids, and read it only afterwards).

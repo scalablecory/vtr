@@ -935,6 +935,11 @@ spaces). Ticked items stay as the record.
       per round ("watch decides on the state it printed", failing on the old code with no
       timing involved). The test reads its own lock file (`lock.LOCK` is patched), not
       the machine's.
+- [ ] From the hosted frame-names self-review (2026-12-16):
+      - a tools/web/probe_page.py that serves a hosted binary, requests a failing route
+        and prints its error page's trace (the probe was rebuilt by hand several times);
+      - `trace_names.py --dump`: decode a table (an image's section or an appended one)
+        into its rows, with each row's class.
 - [ ] From the frame-classes self-review (2026-12-16): a resolver for a merge conflict
       in `readme_image.py`'s generated blocks (take either side, then `measure --build`),
       as `plan.py resolve` does for `PLAN.md`.
