@@ -220,8 +220,8 @@ public:
   // consume()'s halves, for a caller that holds a stream's bytes after the connection is
   // done with them (a server streaming a body to its handler): the connection window
   // reopens when the bytes are stored, the stream's only when its reader has taken them.
-  void consume_connection(std::size_t n) noexcept;
-  void consume_stream(std::uint32_t stream, std::size_t n) noexcept;
+  void consume_connection(std::size_t octets) noexcept;
+  void consume_stream(std::uint32_t stream, std::size_t octets) noexcept;
 
   // --- output -------------------------------------------------------------------------
   [[nodiscard]] bool wants_control() const noexcept;
