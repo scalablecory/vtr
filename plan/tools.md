@@ -930,6 +930,13 @@ spaces). Ticked items stay as the record.
       without printing the free line (a race between the holder's exit and the last read),
       or whether the test's 0.6 s hold is too short for that load; fix the tool or the test,
       and prove it with a loaded run.
+- [ ] From the web router gaps self-review (2026-12-15):
+      - an instruction-count tool (callgrind per request, load-independent), e.g. a
+        tools/perf/insn.py or a fixed-count mode in `bench.hpp`: the claim had a
+        hand-made driver;
+      - `footprint.py diff --base main` over several targets in one run;
+      - `test_perf_lock.py` must never read the machine's real lock (the deps flake above
+        may be this).
 - [ ] From the uring IPv6 self-review (2026-12-15):
       - a parameter-renaming helper for `short-name` fixes (29 one-letter parameters
         copied from `net.hpp` were renamed by hand);
