@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `connector` over a dual-stack stream source (IPv6 endpoints): AAAA, then A (not after
+  NXDOMAIN), the addresses tried with the families interleaved, IPv6 first (RFC 8305 4);
+  `connection` takes the endpoint type (IPv4 by default). An IPv4 connector is unchanged.
+  `parse_resolv_conf` into IPv6 addresses: both families, IPv4 mapped, link-local skipped
+  (decision 0108 item 33).
+
 - The testing server answers AAAA queries: a `host_record` with `address6` set has an AAAA
   record (and no A record when its `address` is unset); a name with no record of the type
   asked is no data, not NXDOMAIN.

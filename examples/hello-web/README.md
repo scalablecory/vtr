@@ -86,7 +86,9 @@ Retake the pictures with `tools/screenshots/screenshots.py`;
 `tests/events_app.cpp` (`hello_web_events`, Linux and simulated hosts) is a test program,
 not a demo: `web::https` and `web::event_log` without `web::ntp`, an awaited route that
 fetches, and one that throws after its await, for the host wiring hello.cpp does not
-reach.
+reach. Its variant macro `HELLO_EVENTS_IPV6`, set by `examples/hello-web/CMakeLists.txt`
+on `hello_web_events6` (Linux alone), adds `web::ipv6`, so the Linux fetcher's IPv6 path
+runs too.
 
 ### HTTPS
 
@@ -121,7 +123,9 @@ ready line once the name is announced (which no longer waits for the lease: a li
 address is enough). Each address, DHCPv6's DNS server and the responder's states are in
 the event log; the image prints each usable IPv6 address on the console. The Linux host
 serves IPv6 on dual-stack listeners (its OS owns the addresses, and `hello_web_linux`
-reaches each port over ::1); it has no mDNS and says so on stderr at start.
+reaches each port over ::1), and asks NTP's pool over IPv6 through resolv.conf's servers
+of both families (decision 0108 item 33; `hello_web_linux_routed6` over a routed
+address); it has no mDNS and says so on stderr at start.
 
 ### Link-local addresses
 
@@ -192,7 +196,11 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
   (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged
   once, the fetcher's lookup, a TLS handshake and a refused one in the log; on Linux the
-  realtime clock's Date on both schemes.
+  realtime clock's Date on both schemes, and `/fetch` by name over IPv4 though the name
+  has an AAAA record. `hello_web_events6_linux`, the same program built with
+  `HELLO_EVENTS_IPV6` (`hello_web_events6`, Linux alone: it passes `web::ipv6`): the
+  fetch asks AAAA through resolv.conf's IPv6 server and connects over IPv6, and to the A
+  record's address when IPv6 refuses.
 - `hello_web_qemu` (`tests/hello_qemu_test.py`, labels netns and qemu): the image in a
   network namespace, dnsmasq leasing the address, sending RAs, answering stateless DHCPv6
   and `pool.ntp.org` (A and AAAA) with the host, where chronyd serves its clock on both
@@ -218,6 +226,9 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   coloured lines draw (`tools/test-runner/screen_text.py --console`), its status line read
   back from the pixels and matched; `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps
   it, with a copy zoomed twice.
+- `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the same lab with a lease that names no DNS
+  server, so the image finds pool.ntp.org through DHCPv6's alone: the routes, then `/now`
+  NTP's time from the IPv6 source.
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
 - `hello_web_linux` (`tests/hello_linux_test.py`, label netns): the Linux process in an
   unprivileged network namespace with its own mounts (resolv.conf naming dnsmasq on
@@ -229,6 +240,11 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   SIGTERM's exit 0; `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup,
   the source added and the step among the lines, and the notices for mDNS and IPv6),
   coloured on a pty, plain on a pty with `NO_COLOR`.
+- `hello_web_linux_routed6` (`tests/hello_routed6_test.py`, label netns, 10 to 13 s): the
+  Linux process in a namespace of its own behind a router namespace whose RAs give it a
+  SLAAC address and a default route; GET / to that address, and NTP over IPv6 through the
+  router (resolv.conf naming an IPv6 server alone, pool.ntp.org an AAAA record on another
+  prefix): the lookup, the source and the step in the event log, `/now` 200.
 - Footprint gates, what `hello_web` selects: `hello_web_footprint_https` (the TLS server,
   the DRBG, the host's server, HTTP/2's server and `/cert`, and no TLS client),
   `_mdns_ipv6` (on UEFI the responder, the DHCPv6 client, the address watch and the

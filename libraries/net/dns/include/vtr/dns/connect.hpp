@@ -135,9 +135,10 @@ public:
   {
     connection<stream_type, endpoint_type> out;
     ++stats_.lookups;
-    // Each family's addresses, mapped for IPv4: [0] AAAA's, [1] A's.
-    std::array<std::array<io::ipv6_address, max_addresses>, 2> found{};
-    std::array<std::size_t, 2> counts{};
+    // The addresses, AAAA's at the even places and A's (mapped) at the odd ones, then
+    // packed in that order: the families interleaved, IPv6 first.
+    std::array<endpoint_type, 2 * max_addresses> order{};
+    std::array<std::size_t, 2> counts{}; // [0] AAAA's, [1] A's
     std::array<status, 2> codes{};
     std::size_t asked = 0;
     while (asked < 2) {
@@ -145,19 +146,17 @@ public:
       const result answer = co_await resolver_->resolve(host, v6 ? type_aaaa : type_a, stop);
       codes[asked] = answer.code;
       for (std::size_t i = 0; answer.code == status::ok && i < answer.count; ++i)
-        found[asked][i] = v6 ? answer.v6(i) : io::ipv6_address::mapped(answer.v4(i));
+        order[2 * i + asked] = {v6 ? answer.v6(i) : io::ipv6_address::mapped(answer.v4(i)), port};
       counts[asked] = answer.code == status::ok ? answer.count : 0;
       ++asked;
       if (answer.code == status::no_such_name || answer.code == status::bad_name ||
           stop.requested())
         break;
     }
-    std::array<endpoint_type, 2 * max_addresses> order{};
-    std::size_t count = 0;
-    for (std::size_t i = 0; i < max_addresses; ++i)
-      for (std::size_t family = 0; family < 2; ++family)
-        if (i < counts[family])
-          order[count++] = endpoint_type{found[family][i], port};
+    std::size_t count = 0; // packed in place: a place is never after the one it reads
+    for (std::size_t i = 0; i < 2 * max_addresses; ++i)
+      if (i / 2 < counts[i % 2])
+        order[count++] = order[i];
     if (count == 0) {
       ++stats_.lookup_failures;
       out.status = lookups_status(std::span(codes.data(), asked), stop);

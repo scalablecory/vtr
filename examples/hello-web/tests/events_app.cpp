@@ -9,14 +9,20 @@
 //
 // So its twin (sim/events_twin_test.cpp) sees an awaited answer logged once with its status
 // or its throw, the fetcher's DNS answers logged, and the TLS handshakes logged; and on
-// Linux, without web::ntp, every response's Date is the realtime clock's
-// (hello_web_events_linux).
+// Linux, without web::ntp, every response's Date is the realtime clock's, and a fetch goes
+// over IPv4 though the name has an AAAA record (hello_web_events_linux). Built with
+// HELLO_EVENTS_IPV6 (hello_web_events6, Linux only) it passes web::ipv6 too: its fetch asks
+// AAAA and A and connects over IPv6, or over IPv4 when IPv6 refuses
+// (hello_web_events6_linux).
 #include <cstdint>
 #include <span>
 #include <string_view>
 #include <vtr/core/failure.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/log.hpp>
+#ifdef HELLO_EVENTS_IPV6
+#include <vtr/web/ipv6.hpp>
+#endif
 
 #include "../../web-app/test_credentials.hpp"
 
@@ -51,6 +57,11 @@ int vtr::platform::app_main() noexcept {
       std::as_bytes(std::span(credentials::intermediate))};
   const std::span<const std::byte, 32> key =
       std::as_bytes(std::span<const std::uint8_t, 32>(credentials::key));
+#ifdef HELLO_EVENTS_IPV6
+  return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
+                       web::event_log{}, web::ipv6{});
+#else
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
                        web::event_log{});
+#endif
 }
