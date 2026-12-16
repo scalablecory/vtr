@@ -154,7 +154,9 @@ after it) is the `merge-worker` skill.
   skill and rule files included.
 - A small old defect in a file you touch (an overlong line, an unclosed file, a stale
   comment) is fixed in its own commit, not only reported; when it shares a hunk with your
-  change, fix it in that commit and name it in the message.
+  change, fix it in that commit and name it in the message. When the brief asks you to
+  keep your change confined (so it merges cleanly with another branch), the brief wins:
+  leave the defect and report it as open.
 - If an item proves much bigger than expected, finish the rest fully, and leave the
   remainder as open gaps rather than half-doing everything.
 - Wherever a claim is less than complete, say so. A gate passing is not evidence of

@@ -183,6 +183,11 @@ Search this list before writing a fake, a run loop or an RNG:
   failure's kind as a value to check after the handler), `vtr/allocators/testing/`,
   `vtr/random/testing/`, and `vtr/<bus>/testing/contract.hpp` for gpio, i2c, i2s, pwm and
   spi.
+- A contract violation's panic, checked in a forked child: `vtr/testing/panics.hpp`
+  (four tests still carry a local `dies()` copy; `plan/upkeep.md`).
+- A test reads `.error()` only after `REQUIRE(!x)`: on a result holding a value it reads
+  garbage that can equal the expected error (a span pointer's low byte read as
+  `out_of_memory`, 2026-12-16).
 - Simulated devices: `vtr/pci/testing/sim_config.hpp`, `vtr/rp1/testing/rp1_model.hpp`
   (an RP1 block's model attaches to it), `vtr/sd/testing/sim_card.hpp`,
   `vtr/usb/testing/sim_host.hpp`, `hal/virtio/tests/sim_device.hpp`.

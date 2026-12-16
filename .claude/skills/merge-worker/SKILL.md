@@ -115,7 +115,9 @@ and what the repository does not hold:
   how much hello_minimal may grow, or that the worker measures it before the rest and asks
   (prepared heads grew it 677 bytes against a "+0" brief, 2026-12-15); name an image as a
   +0 target only after `nm` shows it does not select what changes (a brief asked +0 of
-  hello_minimal for paged pools, which it links through the UEFI host, 2026-12-16);
+  hello_minimal for paged pools, which it links through the UEFI host, 2026-12-16); for
+  a change on the boot path (providers, the page heap) ask for the cost "measured and
+  explained", not "+0 or near it" (0113 (a) inlined into `run_on_main_stack`);
   an allocator or pool brief points at the HAL README's memory and DMA paragraphs
   (`hal/x86_64/README.md`: RAM is mapped 1:1 for DMA, found late by the 0113 worker); a
   brief for a line with a width budget (a status or log line) asks for its worst case in

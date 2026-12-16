@@ -153,6 +153,12 @@ time, forever. A test that fails only under load is a defect, not a timeout to r
 Moved from phase 13h on 2026-12-14 with the owner's approval (the reorganization,
 change 2), each under a line naming its old parent.
 
+- [ ] Local `dies()` panic checkers in `pools_test.cpp`, `time_test.cpp`,
+      `timer_owner_test.cpp`, `executor_test.cpp`, `steering_test.cpp` and
+      `http2_streaming_test.cpp` (grep `dies(`) move onto `vtr/testing/panics.hpp`.
+- [ ] `libraries/core/allocators/README.md`: two paragraphs over 90 columns (around lines
+      20 and 89), left by 0113 (a) to keep its merge clean; rewrap once io-prototype's
+      allocators change is settled.
 - [ ] `http_bench`'s cases and comment name a 480-byte head; it is 458 bytes (a brief
       quoted the wrong size from it). Rename the cases with their README rows.
 - [ ] The mDNS ready line's rule lives in four copies (UEFI `host.cpp`, Linux
