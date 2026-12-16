@@ -132,11 +132,14 @@ line), each part's absence still proven by a footprint gate.
       - [ ] The sim part without web::ipv6 (its environment's DNS server followed on the
         hook) and the fetcher's resolver following the twin's lease are compiled, not run:
         no twin passes web::ntp without web::ipv6, or a fetcher with a lease change.
-      - [ ] On UEFI each hook alone is untested: `hello_web_qemu`'s lab gives both the
+      - [x] On UEFI each hook alone is untested: `hello_web_qemu`'s lab gives both the
         lease's and DHCPv6's DNS server, so removing either hook's notify survives (two
         `"expect": "survives"` entries in `examples/hello-web/tests/mutations.json`); a
         run of the image with web::ntp and without web::ipv6 (or a lab without DHCPv6)
-        would prove the IPv4 one.
+        would prove the IPv4 one. Landed: `hello_web_qemu_dns6` does not kill the IPv6
+        one (DHCPv6 answers before the lease binds, so the address hook starts NTP);
+        `hello_web_qemu_dns4` (an IPv4-only lab) and `hello_web_qemu_dns6_late` (RA and
+        DHCPv6 only after the routes) each kill one; both entries are now killed.
     - [x] mDNS logs why it probes and announces again (the owner, 2026-12-15): on
       `address_changed()` (and `ipv6_changed()`) the responder's event says the address
       changed, naming the new address (or "address lost"), before its "probing" line, so the
@@ -286,10 +289,15 @@ line), each part's absence still proven by a footprint gate.
               (`-Werror=parentheses`): parenthesize its `to` and rerun it. Landed: its
               `to` was parenthesized in the async-frames commit (now #136, 0-based);
               rerun on linux-gcc with #137, both killed.
-        - [ ] `platforms/web-host` has no gate (`check.py gate web-host`: no component
+        - [x] `platforms/web-host` has no gate (`check.py gate web-host`: no component
               under the paths it searches), so its headers' README, release and lint
               checks run only through hello-web's tests: give the host a gate or a
-              `ci.sh inner` entry.
+              `ci.sh inner` entry. Landed: a header set in `cmake/registry.json`
+              (`header_sets`, its directory and `tested_by: hello-web`, read through
+              `tools/registry.py`); `check.py gate web-host` runs lint, deps,
+              hello-web's tests on linux-gcc and linux-clang, and `check_release.py`'s
+              header-set check (README sections, `Names:`, `Untrusted input:` and
+              `Footprint gate:` lines, the scans); the README gained those lines.
       - [x] NTPR-9: cases for six surviving mutants (`2026-12-15-ntp-mutations.json`):
             the pool's "in a row", `added_at`, two replacements in the ring, a
             snapshot's RATE-floored poll and `kisses`, `unreachable` only after

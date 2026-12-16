@@ -4,7 +4,6 @@ forces it). The steps themselves are replaced by fakes: nothing builds."""
 import argparse
 import contextlib
 import io
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -162,6 +161,42 @@ class Gate(unittest.TestCase):
         self.assertIn('unknown gate step tset', out)
         lint.assert_not_called()
         comp.assert_not_called()
+
+
+class HeaderSet(unittest.TestCase):
+    """A header set (cmake/registry.json's header_sets) gates through its covering
+    component's tests, on the hosted presets, with its own release check."""
+
+    def test_the_gate_finds_it_in_the_registry(self):
+        args = argparse.Namespace(component='hs', presets=None, base=None, no_fix=True,
+                                  only='tests', standalone=False)
+        out = io.StringIO()
+        sets = {'hs': ('platforms/hs', 'app')}
+        with patch.object(check, 'component_dir', return_value=None), \
+                patch.object(check.registry, 'header_set', side_effect=sets.get), \
+                patch.object(check, 'gate_component', return_value=True) as comp, \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(check.cmd_gate(args), 0, out.getvalue())
+            self.assertEqual(comp.call_args.args[:2], ('hs', 'platforms/hs'))
+            args.component = 'nothing'
+            self.assertEqual(check.cmd_gate(args), 1)
+        self.assertIn("no component 'nothing'", out.getvalue())
+
+    def test_its_tests_are_the_covering_components_on_the_hosted_presets(self):
+        out = io.StringIO()
+        with patch.object(check.registry, 'header_set', return_value=('platforms/hs', 'app')), \
+                patch.object(check, 'gate_tests_on', return_value=True) as tests, \
+                patch.object(check, 'gate_script', return_value=True) as script, \
+                patch.object(check, 'ensure_configured', return_value=True), \
+                contextlib.redirect_stdout(out):
+            self.assertTrue(check.gate_component('hs', 'platforms/hs', None,
+                                                 {'tests', 'release', 'standalone'}))
+        self.assertEqual([c.args for c in tests.call_args_list],
+                         [('linux-gcc', 'app'), ('linux-clang', 'app')])
+        # Its own release check; no standalone build (it has no CMakeLists.txt).
+        self.assertEqual([c.args[0] for c in script.call_args_list], ['release hs'])
+        self.assertIn('--only', script.call_args.args[1])
+        self.assertEqual(script.call_args.args[1][-1], 'hs')
 
 
 class Standalone(unittest.TestCase):

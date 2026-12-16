@@ -289,6 +289,18 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
       --dns6-only)
     set_tests_properties(hello_web_qemu_dns6 PROPERTIES
       LABELS "netns;qemu;build-target:hello_web" TIMEOUT 60 SKIP_RETURN_CODE 77)
+    # Each UEFI DNS hook alone: DHCPv6's server only after the lease is bound (the IPv6
+    # hook), and an IPv4-only lab (the address hook).
+    add_test(NAME hello_web_qemu_dns6_late COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
+      $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --mdns vtr --ipv6
+      --dns6-late)
+    add_test(NAME hello_web_qemu_dns4 COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
+      $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --mdns vtr
+      --dns4-only)
+    set_tests_properties(hello_web_qemu_dns6_late hello_web_qemu_dns4 PROPERTIES
+      LABELS "netns;qemu;build-target:hello_web" TIMEOUT 60 SKIP_RETURN_CODE 77)
     add_test(NAME hello_web_serve_uefi COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/tests/run_serve.py --app hello-web --expect "Hello from vtr!"
       --host uefi-x86_64 --build-dir ${CMAKE_BINARY_DIR})

@@ -6,8 +6,15 @@
     "derived from each component's headers; only the exceptions are listed here.",
     "components: portable and driver ones are linked into the freestanding link probe; hosted",
     "ones build only on a hosted profile; native ones contribute host tests on a hosted profile",
-    "and are composed by the platform their freestanding profile names."
+    "and are composed by the platform their freestanding profile names.",
+    "header_sets: headers on the include path of targets other components make, with no",
+    "CMakeLists.txt or target of their own (platforms/web-host): the tools only. Each names its",
+    "directory and the component whose tests cover it; check.py gate runs those tests, and",
+    "check_release.py its README's scans."
   ],
+  "header_sets": {
+    "web-host": {"dir": "platforms/web-host", "tested_by": "hello-web"}
+  },
   "areas": ["core", "io", "net", "platform", "time", "media", "security", "storage", "formats"],
   "hal_backends": ["linux"],
   "components": {
