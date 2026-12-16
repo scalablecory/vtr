@@ -176,6 +176,11 @@ are the first application that uses phase 12's storage.
     - [x] URI-9: `router.hpp`'s header... (done: plan/done/phase-12d-application-libraries.md)
   - [x] the per-request arena's gaps... (done: plan/done/phase-12d-application-libraries.md)
   - [x] the routing core (L), after 13h's caller-specified arenas. (done: plan/done/phase-12d-application-libraries.md)
+    - [ ] A request whose Content-Type some route at its path accepts, but whose Accept
+      rules out every such route, answers 415 when a later route of another Content-Type
+      refused first (`match.hpp`'s `choose` keeps the first refusal): it should be 406,
+      the more specific refusal. `web_accept_fuzz`'s reference copies today's answer
+      (`fuzz/accept_fuzz.cpp`, seed `up_refused_type`) and changes with the fix.
     - [x] An adversarial review of `web`... (done: plan/done/phase-12d-application-libraries.md)
     - [x] WEB-1 (review 2026-12-14-web)... (done: plan/done/phase-12d-application-libraries.md)
     - [x] WEB-2: a catch-all binds a... (done: plan/done/phase-12d-application-libraries.md)
