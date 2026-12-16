@@ -91,5 +91,13 @@ hello-web twin (`examples/hello-web/sim/twin_link_local.cpp`).
 
 ## Benchmarks
 `linklocal_bench`: a whole claim through the engine, and the ARP rewrite on a frame that
-is not ARP (every frame a host with the option sends). Not yet measured on a quiet
-machine; the engine runs a few times a minute at most, the rewrite once per frame.
+is not ARP (every frame a host with the option sends). The engine runs a few times a
+minute at most, the rewrite once per frame.
+
+| Benchmark | ns/op |
+|---|---|
+| a whole claim (start, probes, bind, stop) | 99.26 |
+| the ARP rewrite on a frame that is not ARP | 1.08 |
+
+Median of 5 runs, 2026-12-16, Intel Core i7-4810MQ (8 hardware threads, not pinned),
+Clang 20.1.2 optimized (linux-clang), under the machine lock at load 0.93 (1 min).

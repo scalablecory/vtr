@@ -20,14 +20,14 @@ such a set is for looking at, not for committing. Then in an unprivileged networ
 of examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and DNS, chronyd as pool.ntp.org)
 boots it under QEMU with `VGA,xres=W,yres=H` (--display, 800x480 by default: the text grid's scale
 1, 100 columns for the status line and 29 rows of log, so the log fills the picture). From the
-grid's first picture it takes a QMP screendump every --interval seconds (0.25). It waits for NTP to
-step the clock (a boot whose clock NTP slews, the firmware's RTC having been close, is booted again:
-the step is part of the show), then drives TRAFFIC: HTTP/1.1 on port 80 and HTTP/2 on port 443
-alternating, the HTTP/2 requests on one connection (one handshake line, then its requests), JSON
-GETs and POSTs, a 404, a 400 and the two failing routes. Then, the console quiet, the last
-screendump; and each failing route's page (fetched as text/html during the traffic) rendered by
-headless Chromium (Playwright's, in ~/.cache/ms-playwright) or else `firefox --headless` at
---page-width pixels, cropped to its content.
+grid's first picture it takes a QMP screendump every --interval seconds (0.25). It waits for NTP's
+first adjustment, logged as the clock moving from the RTC's time to NTP's (by a step or a slew:
+QEMU's RTC follows the host's clock, so it is usually a slew), then drives TRAFFIC: HTTP/1.1 on port
+80 and HTTP/2 on port 443 alternating, the HTTP/2 requests on one connection (one handshake line,
+then its requests), JSON GETs and POSTs, a 404, a 400 and the two failing routes. Then, the console
+quiet, the last screendump; and each failing route's page (fetched as text/html during the traffic)
+rendered by headless Chromium (Playwright's, in ~/.cache/ms-playwright) or else `firefox --headless`
+at --page-width pixels, cropped to its content.
 
 The GIF is written by gif.py, exact (the screen's colors are its color table), each frame
 the rectangle that changed, played faster than the run took (BOOT_SPEED until the traffic
@@ -80,7 +80,7 @@ OUT = os.path.join(ROOT, 'examples', 'hello-web', 'docs')
 HOST = 'vtr.local'
 # Seconds between the traffic's steps: each line scrolls in on a frame of its own.
 STEP_PAUSE_S = 0.4
-ATTEMPTS = 4  # boots, each with a 1 in 8 chance that NTP slews instead of stepping
+ATTEMPTS = 2  # boots, again when the first adjustment's line is missing from the console
 # The animation plays this many times faster than the run took (the owner, 2026-12-15):
 # the boot (the lease, mDNS, NTP: long waits with little on screen) until the traffic
 # starts at BOOT_SPEED, the traffic at PLAYBACK_SPEED.
@@ -119,8 +119,9 @@ TRAFFIC = [
 SHOTS = [
     ('event-log.gif', 'animation',
      'The event log on the QEMU display from boot: the status line (address, uptime then '
-     'UTC, requests, NTP stratum and offset), the lease, mDNS, DNS and NTP, the clock '
-     'stepped and the times turning to UTC, then HTTP/1.1 requests scrolling in interleaved '
+     'UTC, requests, NTP stratum and offset), the lease, mDNS, DNS and NTP, the times '
+     'stamped ~ from the RTC until the clock moves to NTP\'s, then HTTP/1.1 requests '
+     'scrolling in interleaved '
      'with HTTP/2 ones on one TLS connection (one handshake, then its requests), JSON GETs '
      'and POSTs, a 404, a 400, and the two failing routes in red.'),
     ('event-log.png', 'display',
@@ -381,8 +382,9 @@ def animation_frames(pictures, delays, speeds, last_cs):
 
 def boot(lab, args, plain, tmp):
     """One boot of the image: its frames from the display's first picture through
-    TRAFFIC, the quiet screen's last picture and the bodies kept, or None when NTP slewed
-    the clock rather than stepping it (the step is in the pictures: boot again)."""
+    TRAFFIC, the quiet screen's last picture and the bodies kept, or None when the console
+    has no line for NTP's first adjustment (the move to NTP's time is in the pictures: boot
+    again)."""
     out = lab.qemu_run.output_file()
     display = 'VGA,xres=%d,yres=%d' % args.display
     guest = subprocess.Popen(lab.boot_command(args.image, 'x86_64', tmp, display), stdout=out,
@@ -398,10 +400,13 @@ def boot(lab, args, plain, tmp):
         addr = wait_for(out, r' dhcp address (192\.168\.100\.\d+),', 60, plain).group(1)
         # NTP set the clock: the log's lines show UTC from then on.
         wait_for(out, r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} ', 60, plain)
-        if not re.search(r' I ntp  clock stepped by ', plain(console_text(out))):
+        # NTP's first adjustment after the RTC's time (host_events::ntp_adjusted; mirrored in
+        # hello_qemu_test.py's MOVED_LINE).
+        if not re.search(r" I ntp  clock moved from the RTC's time to NTP's by ",
+                         plain(console_text(out))):
             recorder.stop()
             return None
-        print('screenshots: %s ready, its clock stepped; driving the traffic' % addr)
+        print('screenshots: %s ready, its clock on NTP\'s time; driving the traffic' % addr)
         seen = lab.self_signed_check.identity(console_text(out))
         if seen is None:
             raise RuntimeError('no certificate printed on the console')
@@ -454,8 +459,8 @@ def write_animation(run, path, log=print):
 
 
 def take(args, optimizer):
-    """Boots the image in the lab (again while NTP slews rather than steps, up to
-    ATTEMPTS times), drives TRAFFIC and writes the pictures: {file: bytes}."""
+    """Boots the image in the lab (again while the console lacks NTP's first adjustment, up
+    to ATTEMPTS times), drives TRAFFIC and writes the pictures: {file: bytes}."""
     sys.path.insert(0, os.path.join(ROOT, 'examples', 'hello-web', 'tests'))
     import hello_qemu_test as lab  # the lab's helpers, its netns, ntp_peer and qemu_run
     st = lab.qemu_run.screen_text_module()
@@ -478,9 +483,10 @@ def take(args, optimizer):
             run = boot(lab, args, plain, tmp)
             if run:
                 break
-            print('screenshots: NTP slewed the clock (the RTC was close): booting again')
+            print('screenshots: no line for NTP\'s first adjustment: booting again')
         else:
-            raise RuntimeError('NTP slewed the clock in each of %d boots' % ATTEMPTS)
+            raise RuntimeError('no line for NTP\'s first adjustment in each of %d boots'
+                               % ATTEMPTS)
     finally:
         dns.stop()
         peer.stop()

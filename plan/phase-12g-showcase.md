@@ -164,7 +164,9 @@ line), each part's absence still proven by a footprint gate.
           on the console it reads "advertises 192.168.100.79 and 1 more (192.168.100.79
           added)"; in the twin, two IPv6 addresses gained at once read "(2 addresses
           added)".
-        - [ ] In the next event-log GIF retake (the lead's quiet window).
+        - [x] In the next event-log GIF retake (the lead's quiet window): retaken
+          2026-12-16 at load 0.56, "vtr.local advertises 192.168.100.79 and 1 more
+          (192.168.100.79 added)" on the display.
     - [x] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
       `web_host::logged_handler`'s request line carries the connection's remote address
       (IPv4 dotted, IPv6 compressed, a mapped IPv4 shown as IPv4), on HTTP/1.1 and HTTP/2
@@ -182,7 +184,8 @@ line), each part's absence still proven by a footprint gate.
         `hello_web_linux` (127.0.0.1), `hello_web_qemu` (the lab's addresses).
       - [ ] A pulling HTTP/2 handler that asks for the peer is untested (an expected
         survivor in `libraries/net/http2/tests/mutations.json`).
-      - [ ] In the retaken GIF: the retake waits for a quiet machine.
+      - [x] In the retaken GIF: retaken 2026-12-16 at load 0.56, each request line names
+        192.168.100.1.
     - [ ] `/now`'s offset and time since the last sync: `/now` gives the time alone
       (text); the offset and the last update are on `/ntp`. With (a)'s JSON, `/now`
       returns an object with all three and `/ntp` returns `web::time_status` as JSON.
@@ -1095,7 +1098,7 @@ line), each part's absence still proven by a footprint gate.
           bytes: `trace_names.py`'s short name keeps the return type and the parameters
           for that symbol (seen in hello_web's trace on linux-gcc; Clang's builds and
           the images are not affected).
-      - [ ] The error pages retaken with the awaited frames: the retake sub-item under
+      - [x] The error pages retaken with the awaited frames: the retake sub-item under
         (g), taken by the lead on a quiet machine.
       - [x] The page tells the application's frames from the platform's. The owner,
         2026-12-16: "for exceptions, can we color-code or use shading so that the
@@ -1134,8 +1137,12 @@ line), each part's absence still proven by a footprint gate.
           addresses at -1: at 0 they covered the image's first functions, which the
           table (and `tools/symbolize/symbolize.py`) then named from a dropped
           function's file.
-        - [ ] The error-page screenshots retaken with the classes shown (the lead, in a
-          quiet window; `examples/hello-web/docs/README.md` is regenerated with them).
+        - [x] The error-page screenshots retaken with the classes shown (the lead, in a
+          quiet window; `examples/hello-web/docs/README.md` is regenerated with them):
+          2026-12-16 at load 0.56; `take`, `ship`, `app_main` and the awaited `ship` and
+          `fail` starred and shaded. The screenshots tool waited for "clock stepped by",
+          which a close RTC no longer gives since NTP's first adjustment logs the move
+          from the RTC's time: it now waits for that line.
       - [ ] json's `binder::object` (`detail/bind_read.hpp`) renames its local `count`:
         GCC 14.2 crashes (an internal compiler error) instantiating it in a program with
         a function named `count` at namespace scope
