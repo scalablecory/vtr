@@ -18,16 +18,17 @@ vtr_example(NAME json_example SOURCES examples/json_example.cpp DEPS json RUN FO
 # A description with a name the writer cannot write as is, or a name twice, does not
 # compile (decision 0110 item 2); case 0 does.
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
-  set(json_fields_refused_expect "compiles" "printable ASCII" "two members with one name")
-  foreach(n 0 1 2)
+  set(json_fields_refused_expect "compiles" "printable ASCII" "two members with one name"
+    "compiles" "one member under two names")
+  foreach(n 0 1 2 3 4)
     add_test(NAME json_fields_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${VTR_ROOT}/libraries/formats/json/include
       -I${VTR_ROOT}/libraries/core/core/include -I${VTR_ROOT}/libraries/core/charconv/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/json_fields_refused.cpp)
     set_tests_properties(json_fields_refused_${n} PROPERTIES
       LABELS "build-target:json_fields_test" TIMEOUT 60)
-    if(NOT n EQUAL 0)
-      list(GET json_fields_refused_expect ${n} expect)
+    list(GET json_fields_refused_expect ${n} expect)
+    if(NOT expect STREQUAL "compiles")
       set_tests_properties(json_fields_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
     endif()
   endforeach()

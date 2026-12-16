@@ -21,7 +21,8 @@
 // `readable`; another member type is a compile error where the type is read or written).
 // A name that is empty, repeated, or holds a byte JSON would escape or one past ASCII is a
 // compile error here, so the writer writes names as they are and the reader matches them
-// with `raw_equals`.
+// with `raw_equals`; so is one member under two names, which would let a body set it
+// twice. `fields()` (or `fields(refuse_unknown)`) describes a type with no members.
 #pragma once
 
 #include <array>
@@ -128,6 +129,31 @@ consteval field<C, M> make_field(std::string_view name, M C::* member) {
   return {name, member};
 }
 
+// Whether two described members are one member of one type: two fields of one field type
+// whose member pointers are equal (members of different types are different members).
+template <class F, class G>
+constexpr bool same_member(const F& a, const G& b) {
+  if constexpr (std::same_as<F, G>)
+    return a.member == b.member;
+  else
+    return false;
+}
+
+// Whether a list of fields names one member twice (under two names).
+template <class... F>
+constexpr bool repeats_member(const F&... f) {
+  bool repeated = false;
+  std::size_t i = 0;
+  (
+      [&](const auto& later) {
+        std::size_t j = 0;
+        ((repeated = repeated || (j++ < i && same_member(f, later))), ...);
+        ++i;
+      }(f),
+      ...);
+  return repeated;
+}
+
 template <class Tuple, std::size_t... I>
 consteval auto pair_up(const Tuple& args, std::index_sequence<I...>) {
   return std::tuple{
@@ -151,14 +177,15 @@ consteval auto description_of() {
 }
 
 // The list for a type: name, member pointer, name, member pointer, ..., and optionally
-// `refuse_unknown` last. Names and member types are checked (the header comment).
+// `refuse_unknown` last. Names and member pointers are checked (the header comment).
+// `fields()` describes a type with no members: an empty object.
 template <class... A>
 consteval auto fields(const A&... args) {
+  // The last argument's type; `int` (never refuse_unknown_t) when there is none.
+  constexpr std::size_t last = sizeof...(A) > 0 ? sizeof...(A) - 1 : 0;
   constexpr bool refuse =
-      sizeof...(A) > 0 &&
-      std::same_as<
-          std::remove_cvref_t<std::tuple_element_t<sizeof...(A) - 1, std::tuple<A..., int>>>,
-          refuse_unknown_t>;
+      std::same_as<std::remove_cvref_t<std::tuple_element_t<last, std::tuple<A..., int>>>,
+                   refuse_unknown_t>;
   constexpr std::size_t count = sizeof...(A) - (refuse ? 1 : 0);
   static_assert(count % 2 == 0, "json::fields: a name and a member pointer for each member");
   const auto args_tuple = std::tuple<const A&...>(args...);
@@ -174,6 +201,8 @@ consteval auto fields(const A&... args) {
             if (names[i] == names[j])
               detail::fields_refused("json::fields: two members with one name");
         }
+        if (detail::repeats_member(f...))
+          detail::fields_refused("json::fields: one member under two names");
       },
       items);
   return std::apply(

@@ -48,6 +48,11 @@ struct strict {
   static constexpr auto json = json::fields("id", &strict::id, json::refuse_unknown);
 };
 
+// A type with no members: an empty object.
+struct nothing {
+  static constexpr auto json = json::fields();
+};
+
 // A type described from outside (its namespace's json_fields).
 struct legacy {
   std::int16_t code = 0;
@@ -154,6 +159,33 @@ TEST_CASE("json fields: a name is plain printable ASCII, nothing to escape") {
   CHECK(!plain_name("tab\t"));
   CHECK(!plain_name("\x7f"));
   CHECK(!plain_name("caf\xc3\xa9"));
+}
+
+TEST_CASE("json fields: one member under two names is refused, different members are not") {
+  using json::detail::repeats_member;
+  using across_field = json::field<point, std::int32_t>;
+  const across_field a{"a", &point::across};
+  const across_field b{"b", &point::across};
+  const across_field d{"d", &point::down};
+  const json::field<strict, std::uint32_t> id{"id", &strict::id};
+  CHECK(!repeats_member());
+  CHECK(!repeats_member(a));
+  CHECK(!repeats_member(a, d));
+  CHECK(!repeats_member(a, id, d));
+  CHECK(repeats_member(a, b));
+  CHECK(repeats_member(d, a, id, b));
+  CHECK(repeats_member(a, d, id, d));
+}
+
+TEST_CASE("json fields: a type with no members reads and writes an empty object") {
+  CHECK(json::described<nothing>);
+  CHECK_EQ(decltype(nothing::json)::size, 0u);
+  CHECK(!decltype(nothing::json)::refuses_unknown);
+  CHECK_EQ(written(nothing{}), "{}");
+  store s(64);
+  CHECK(read_copy<nothing>("{}", s).result.has_value());
+  CHECK(read_copy<nothing>(R"({"later":[1,2]})", s).result.has_value());
+  CHECK_EQ(refused<nothing>("[]").code, error::wrong_type);
 }
 
 TEST_CASE("json fields: a whole described type reads, nested types and arrays included") {
@@ -339,6 +371,16 @@ TEST_CASE("json fields: text that is not JSON is refused with the reader's code"
   CHECK(read_copy<point>(fits, s).result.has_value());
 }
 
+TEST_CASE("json fields: a text cut off keeps the reader's code at a full array and a strict "
+          "object") {
+  // The array is full when the text ends: the reader's end, not too_long.
+  CHECK_EQ(refused<shape>(R"({"corners":[{"x":0,"y":0},{"x":0,"y":0},{"x":0,"y":0},)").code,
+           error::unexpected_end);
+  // A refusing object cut off where a member name is due: the reader's end, not
+  // unknown_member.
+  CHECK_EQ(refused<strict>(R"({"id":1,)").code, error::unexpected_end);
+}
+
 TEST_CASE("json fields: a pointer escapes ~ and / in member names") {
   const refusal r = refused<odd_names>(R"({"a/b":"no"})");
   CHECK_EQ(r.pointer, "/a~1b");
@@ -381,4 +423,15 @@ TEST_CASE("json fields: bounded holds text and elements up to its capacity") {
   CHECK_EQ(b.span().size(), 2u);
   b.clear();
   CHECK(b.empty());
+}
+
+TEST_CASE("json fields: bounded's resize resets the elements it adds, unless kept") {
+  json::bounded<int, 2> b;
+  CHECK(b.push_back(7));
+  b.clear();
+  b.resize(1);
+  CHECK_EQ(b[0], 0);
+  b.storage()[1] = 9;
+  b.resize(2, true);
+  CHECK_EQ(b[1], 9);
 }
