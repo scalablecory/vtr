@@ -1,6 +1,7 @@
 // Error handlers (errors.hpp, decision 0105) served by http's connection over simulated
 // streams: the default page as HTML and as plain text, its escaping, the trace of a throw
-// named by the page's symbols, a failure that is not a vtr::failure or not a
+// named by the page's symbols and marked by their classes, a failure that is not a
+// vtr::failure or not a
 // std::exception, one never thrown (no trace), a coroutine handler's failure, an application's own
 // handler, and a router without one. The run loop and the exchange are mirrored from
 // tests/web_serve_test.cpp: change both.
@@ -282,6 +283,51 @@ struct awaited_symbols : test_symbols {
 };
 using awaited_page_t = web::basic_error_page<awaited_symbols>;
 
+// Symbols that class frames, as an image's do: raise_route and awaits_route's coroutine
+// are the application's, every other frame the platform's.
+struct classed_symbols : awaited_symbols {
+  static web::frame_origin origin_at(std::uintptr_t pc) noexcept {
+    std::uintptr_t offset = 0;
+    char out[64];
+    const std::string_view name = function_at(pc, out, offset);
+    return name == "raise_route" || name == "awaits_route(sleeper&)"
+               ? web::frame_origin::application
+               : web::frame_origin::platform;
+  }
+};
+static_assert(web::symbol_source<classed_symbols>);
+using classed_page_t = web::basic_error_page<classed_symbols>;
+
+// Symbols that could class frames but cannot here (an image whose table is unclassed).
+struct unclassed_symbols : awaited_symbols {
+  static web::frame_origin origin_at(std::uintptr_t pc) noexcept {
+    (void)pc;
+    return web::frame_origin::unclassed;
+  }
+};
+using unclassed_page_t = web::basic_error_page<unclassed_symbols>;
+
+// The page line holding `part`, without its newline.
+std::string_view line_of(std::string_view page, std::string_view part) {
+  const std::size_t at = page.find(part);
+  if (at == std::string_view::npos)
+    return {};
+  const std::size_t start = page.rfind('\n', at) + 1;
+  return page.substr(start, page.find('\n', at) - start);
+}
+
+// How many times `part` occurs in `page`.
+std::size_t count_of(std::string_view page, std::string_view part) {
+  std::size_t n = 0;
+  for (std::size_t at = page.find(part); at != std::string_view::npos;
+       at = page.find(part, at + 1))
+    ++n;
+  return n;
+}
+
+constexpr std::string_view legend =
+    "  (* the application's frames; the others are the platform's)\n";
+
 // Whether http's boundary finds a failure_response on `Router`.
 template <class Router>
 concept answers_failures = requires(Router& r, const http::request_head& head, http::response& rs) {
@@ -459,6 +505,86 @@ TEST_CASE("web errors: a handler two awaits above the throw shows its coroutines
   CHECK(has(reply.substr(handler), "0x"));
   const std::size_t after = reply.find("(awaited)", handler + 1);
   CHECK(after != std::string::npos);
+}
+
+TEST_CASE("web errors: symbols that class frames star the application's in plain text, under "
+          "a legend") {
+  fixture f;
+  classed_page_t page;
+  web::router<api, sleeper, classed_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/raise", "text/plain"), &reply)));
+  const std::string_view mine = line_of(reply, " raise_route+0x");
+  REQUIRE(!mine.empty());
+  CHECK(mine.starts_with("  #"));
+  CHECK(has(std::string(mine), " * 0x"));
+  // Only its frames are starred (one, or two where the raise's own lies beside it and so is
+  // named by it); every other is the platform's, unmarked.
+  const std::size_t named = count_of(reply, " raise_route+0x");
+  CHECK_EQ(count_of(reply, " * 0x"), named);
+  CHECK(count_of(reply, "  #") > named);
+  CHECK_EQ(count_of(reply, legend), 1u);
+  CHECK(reply.ends_with(legend));
+  CHECK(!has(reply, "<span"));
+}
+
+TEST_CASE("web errors: symbols that class frames shade the application's in HTML and mute the "
+          "platform's") {
+  fixture f;
+  classed_page_t page;
+  web::router<api, sleeper, classed_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/raise"), &reply)));
+  CHECK(has(reply, "</title><style>.platform{"));
+  CHECK(has(reply, "</style></head>\n"));
+  CHECK(has(reply, "trace (the throw first):\n<span class=\"platform\">"));
+  const std::string_view mine = line_of(reply, " raise_route+0x");
+  // After the platform span's opening when it is the first frame (Clang's).
+  CHECK(has(std::string(mine), "<span class=\"app\">  #"));
+  CHECK(has(std::string(mine), " * 0x"));
+  CHECK(mine.ends_with("</span>"));
+  const std::size_t named = count_of(reply, " raise_route+0x");
+  CHECK_EQ(count_of(reply, "<span class=\"app\">"), named);
+  CHECK_EQ(count_of(reply, "<span class=\"platform\">"), 1u);
+  CHECK_EQ(count_of(reply, "</span>"), named + 1);
+  CHECK(has(reply, "</span>" + std::string(legend) + "</pre></body></html>\n"));
+}
+
+TEST_CASE("web errors: an awaited frame is classed by its coroutine") {
+  fixture f;
+  classed_page_t page;
+  web::router<api, sleeper, classed_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/awaits", "text/plain"), &reply)));
+  const std::string_view handler = line_of(reply, " awaits_route(sleeper&) (awaited)");
+  REQUIRE(!handler.empty());
+  CHECK(has(std::string(handler), " * 0x"));
+  const std::string_view inner = line_of(reply, " one_deep(sleeper&) (awaited)");
+  REQUIRE(!inner.empty());
+  CHECK(!has(std::string(inner), " * "));
+  CHECK_EQ(count_of(reply, " * 0x"), 1u);
+  CHECK(has(reply, legend));
+}
+
+TEST_CASE("web errors: symbols that cannot class frames give no marks, style or legend") {
+  fixture f;
+  unclassed_page_t unclassed;
+  web::router<api, sleeper, unclassed_page_t> r(f.sleep, unclassed);
+  page_t page; // symbols with no origin_at
+  web::router<api, sleeper, page_t> q(f.sleep, page);
+  for (const std::string_view accept : {"text/html", "text/plain"}) {
+    std::string a;
+    std::string b;
+    REQUIRE(f.run(exchange(f, r, get("/raise", accept), &a)));
+    REQUIRE(f.run(exchange(f, q, get("/raise", accept), &b)));
+    for (const std::string& reply : {a, b}) {
+      CHECK(has(reply, " raise_route+0x"));
+      CHECK(!has(reply, " * 0x"));
+      CHECK(!has(reply, "the platform's"));
+      CHECK(!has(reply, "<style"));
+      CHECK(!has(reply, "<span"));
+    }
+  }
 }
 
 TEST_CASE("web errors: an application's own error handler answers every failure") {

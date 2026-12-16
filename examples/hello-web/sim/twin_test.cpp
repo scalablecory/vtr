@@ -312,14 +312,19 @@ TEST_CASE("hello-web twin: /fail is the error page with the failure, its trace a
   CHECK(text.find("Content-Type: text/html; charset=utf-8\r\n") != std::string::npos);
   CHECK(text.find("<title>500 Internal Server Error</title>") != std::string::npos);
   CHECK(text.find("exception: vtr::state_conflict\n") != std::string::npos);
-  CHECK(text.find("what: closed\n") != std::string::npos);
-  // The raise by name (the twin exports its symbols), then the coroutine fail's frame, and
-  // the coroutines the exception left: fail's, the router's and the connection's, as
-  // addresses (a coroutine's resume and destroy functions have internal linkage, which
-  // dladdr does not name).
+  CHECK(text.find("what: out of range\n") != std::string::npos);
+  // The raise by name (the twin exports its symbols), then the application's take() by
+  // name, and the coroutines the exception left: ship's, fail's, the router's and the
+  // connection's, as addresses (a coroutine's resume and destroy functions have internal
+  // linkage, which dladdr does not name).
   CHECK(names_raise(text));
   CHECK(text.find("\n  #1 0x") != std::string::npos);
+  CHECK(text.find(" take(store&amp;, unsigned int)+0x") != std::string::npos);
   CHECK(awaited_frames(text) >= 3);
+  // Its symbols cannot class frames (decision 0107 item 10): no frame is marked.
+  CHECK(text.find(" * 0x") == std::string::npos);
+  CHECK(text.find("the platform's") == std::string::npos);
+  CHECK(text.find("<span") == std::string::npos);
   CHECK(text.ends_with(R"({"id":0,"name":"boot"})")); // the next request, on the same connection
   CHECK_EQ(t.request("/items/2").body, R"({"id":2,"name":"ship"})"sv); // and on a new one
   CHECK_EQ(t.env.router->failures, 1u);

@@ -16,31 +16,52 @@ otherwise, no return type, and a coroutine's clone suffix (GCC's `.actor`, Clang
 `.resume`) dropped, any other kept (` (.cold)`); cut at 255 bytes. The offline symbolizer
 (tools/symbolize/symbolize.py) gives the full name and line from the ELF.
 
+Given the application's sources (vtr_app's SOURCES), each function is also classed as the
+application's or the platform's (decision 0107 item 10): the application's when the file
+that declares it in the image's debug information (llvm-symbolizer-20's "Function start
+filename") is one of those sources. Which object a function came from would not do: a
+library template the application instantiates (the router over its route table, raise<K>)
+is compiled into the application's object. A table built without sources is unclassed. A
+build that asks for the classes and cannot give them fails (`Unclassable`): no symbolizer,
+an image without debug information, or no function from any of the sources. The image is
+linked with dropped functions' debug addresses at -1 (vtr_uefi_image's
+`dead-reloc-in-nonalloc`): at 0 they would cover the image's first functions. A function
+whose debug information starts at another address is left unclassed (the platform's).
+A coroutine's clones are classed together (`with_clones`).
+
 The layout, read by libraries/core/throw-trace/include/vtr/throw_trace/names.hpp (change
 both), little-endian:
-  header, 24 bytes: magic b'VTRN', u16 version (1), u16 block (names per restart point),
-    u32 total bytes, u32 functions, u32 types, u32 names
-  functions × (u32 start, u32 size, u32 name), by start
+  header, 24 bytes: magic b'VTRN', u16 version (2), u8 block (names per restart point),
+    u8 flags (bit 0: the functions are classed), u32 total bytes, u32 functions, u32
+    types, u32 names
+  functions × (u32 start, u32 size, u32 name), by start; the name's bit 31 (APPLICATION)
+    set for an application's function
   types × (u32 at, u32 name), by at
   restarts: one u32 per block of names, the block's offset in the name bytes
   name bytes: the names sorted, front-coded: a block's first is (u8 length, bytes), each
     other (u8 shared with the one before, u8 suffix length, suffix bytes)
 
-usage: trace_names.py IMAGE.elf OUT.bin [--max-bytes N]
+usage: trace_names.py IMAGE.elf OUT.bin [--max-bytes N] [--app-sources SOURCE...]
+                      [--source-root DIR]
          (writes the table; prints its counts and size; exit 1 when it is over N bytes, the
          size gate an image's footprint test holds it to)
        trace_names.py --fixture OUT.bin  (the table throw_trace_names_test reads)
 """
+import argparse
+import os
 import re
 import struct
 import subprocess
 import sys
 
 MAGIC = b'VTRN'
-VERSION = 1
+VERSION = 2
 BLOCK = 16
+CLASSED = 1
+APPLICATION = 0x80000000
 MAX_NAME = 255
 CXXFILT = '/usr/bin/llvm-cxxfilt-20'
+SYMBOLIZER = '/usr/bin/llvm-symbolizer-20'
 
 STT_OBJECT, STT_FUNC = 1, 2
 SHT_SYMTAB = 2
@@ -66,6 +87,10 @@ OPERATOR = re.compile(r'operator(<<=|>>=|<=>|<<|>>|<=|>=|<|>|->)')
 
 class Unreadable(Exception):
     """The file is not a little-endian ELF64 with a symbol table."""
+
+
+class Unclassable(Exception):
+    """The functions of an image cannot be classed (the module comment)."""
 
 
 def symbols(elf):
@@ -196,23 +221,96 @@ def front_coded(names):
     return restarts, bytes(blob)
 
 
-def encode(functions, types):
+def encode(functions, types, application=None):
     """The table from functions [(offset, size, name bytes)] and types [(offset, name
-    bytes)]."""
+    bytes)]; `application`, the offsets of the functions that are the application's, or
+    None for an unclassed table."""
     names = sorted({n for _, _, n in functions} | {n for _, n in types})
     index = {n: i for i, n in enumerate(names)}
     restarts, blob = front_coded(names)
-    body = b''.join(struct.pack('<III', o, s, index[n]) for o, s, n in sorted(functions))
+    mine = application or set()
+    body = b''.join(struct.pack('<III', o, s, index[n] | (APPLICATION if o in mine else 0))
+                    for o, s, n in sorted(functions))
     body += b''.join(struct.pack('<II', o, index[n]) for o, n in sorted(types))
     body += b''.join(struct.pack('<I', r) for r in restarts)
     total = 24 + len(body) + len(blob)
-    header = MAGIC + struct.pack('<HHIIII', VERSION, BLOCK, total, len(functions), len(types),
-                                 len(names))
+    flags = 0 if application is None else CLASSED
+    header = MAGIC + struct.pack('<HBBIIII', VERSION, BLOCK, flags, total, len(functions),
+                                 len(types), len(names))
     return header + body + blob
 
 
-def table(elf):
-    """The table of the ELF image `elf` (bytes), its offsets from `__image_start`."""
+def declaring_files(path, addresses):
+    """{address: the file declaring the function that starts there} of the ELF at `path`,
+    from its debug information (llvm-symbolizer's "Function start filename"), each path
+    made real; an address it has no file for, or whose function the debug information
+    starts elsewhere, is left out."""
+    if not os.path.exists(SYMBOLIZER):
+        raise Unclassable('%s is missing' % SYMBOLIZER)
+    text = subprocess.run([SYMBOLIZER, '--obj=' + path, '--verbose', '--no-inlines',
+                           '--addresses'], input=''.join('%#x\n' % a for a in addresses),
+                          text=True, capture_output=True, check=True).stdout
+    out = {}
+    for block in text.split('\n\n'):
+        lines = block.strip().split('\n')
+        if not lines or not lines[0].startswith('0x'):
+            continue
+        at = int(lines[0], 16)
+        fields = dict(line.strip().partition(': ')[::2] for line in lines[1:])
+        start = fields.get('Function start address')
+        if 'Function start filename' in fields and start and int(start, 16) == at:
+            out[at] = os.path.realpath(fields['Function start filename'])
+    return out
+
+
+def is_source(file, sources, root):
+    """Whether `file` (a real path from the debug information) is one of `sources` (real
+    paths): the same path, or, when the sources lie under `root`, the same path from a
+    tree's root (an object a compiler cache made in another checkout of the tree names
+    that checkout's file, with the same contents)."""
+    if file in sources:
+        return True
+    return any(file.endswith(os.sep + os.path.relpath(s, root)) for s in sources
+               if root and s.startswith(root + os.sep))
+
+
+def classes(path, starts, sources, root=None):
+    """The addresses among `starts` (function starts in the ELF at `path`) of the
+    application's functions: those declared in one of `sources` (the module comment),
+    which may also be matched from the tree `root` (is_source)."""
+    files = declaring_files(path, starts)
+    if not files:
+        raise Unclassable('no debug information (build it with -g)')
+    mine = {os.path.realpath(s) for s in sources}
+    root = os.path.realpath(root) if root else None
+    out = {a for a, f in files.items() if is_source(f, mine, root)}
+    if not out:
+        raise Unclassable('no function is declared in the application\'s sources (%s)' %
+                          ', '.join(sorted(mine)))
+    return out
+
+
+def coroutine_base(mangled):
+    """The mangled name of the coroutine whose clone `mangled` is (its resume, destroy or
+    cleanup function), or `mangled` itself."""
+    base, dot, suffix = mangled.rpartition('.')
+    return base if dot and '.' + suffix in CORO_SUFFIXES else mangled
+
+
+def with_clones(application, functions):
+    """`application` (function addresses) with every clone of a coroutine one of them is a
+    clone of: the clones are one function of the source, but a clone's debug information
+    may name another file (Clang's cleanup function, which starts with an inlined
+    destructor, has no subprogram of its own)."""
+    mine = {coroutine_base(functions[a][1]) for a in application}
+    return set(application) | {a for a, (_, m) in functions.items()
+                               if m != coroutine_base(m) and coroutine_base(m) in mine}
+
+
+def table(elf, path=None, sources=(), root=None):
+    """The table of the ELF image `elf` (bytes), its offsets from `__image_start`; classed
+    when `sources` (the application's, under the tree `root`) are given, from the debug
+    information of the same ELF at `path`."""
     functions, types, image_start, _ = symbols(elf)
     if image_start is None:
         raise Unreadable('no __image_start symbol')
@@ -221,7 +319,11 @@ def table(elf):
     rows = [(a - image_start, functions[a][0], n) for a, n in zip(starts, names)]
     type_at = sorted(a for a in types if a >= image_start)
     tnames = type_names([types[a] for a in type_at])
-    return encode(rows, [(a - image_start, n) for a, n in zip(type_at, tnames)])
+    application = None
+    if sources:
+        mine = with_clones(classes(path, starts, sources, root), functions)
+        application = {a - image_start for a in mine if a >= image_start}
+    return encode(rows, [(a - image_start, n) for a, n in zip(type_at, tnames)], application)
 
 
 def fixture():
@@ -229,11 +331,11 @@ def fixture():
     throw_trace_names_test.cpp checks these rows: change both): 40 functions at 0x100 * (i + 1),
     each 0x80 bytes, named `ns::f00()` to `ns::f39()` (three restart blocks, every name sharing a
     prefix with the one before); a gap at 0x2a00; a function whose name is 255 bytes (`n` repeated)
-    at 0x3000; two types."""
+    at 0x3000; two types. Classed: `ns::f01()` and `ns::f38()` are the application's."""
     functions = [(0x100 * (i + 1), 0x80, b'ns::f%02d()' % i) for i in range(40)]
     functions.append((0x3000, 0x10, b'n' * MAX_NAME))
     types = [(0x5000, b'vtr::state_conflict'), (0x5010, b'oops')]
-    return encode(functions, types)
+    return encode(functions, types, {0x200, 0x2700})
 
 
 def main(argv):
@@ -241,25 +343,27 @@ def main(argv):
         with open(argv[2], 'wb') as f:
             f.write(fixture())
         return 0
-    limit = None
-    if len(argv) == 5 and argv[3] == '--max-bytes':
-        limit = int(argv[4])
-        argv = argv[:3]
-    if len(argv) != 3:
-        sys.exit('usage: trace_names.py IMAGE.elf OUT.bin [--max-bytes N] | --fixture OUT.bin')
-    with open(argv[1], 'rb') as f:
+    parser = argparse.ArgumentParser(prog='trace_names.py')
+    parser.add_argument('image')
+    parser.add_argument('out')
+    parser.add_argument('--max-bytes', type=int)
+    parser.add_argument('--app-sources', nargs='+', default=[])
+    parser.add_argument('--source-root')
+    args = parser.parse_args(argv[1:])
+    with open(args.image, 'rb') as f:
         elf = f.read()
     try:
-        out = table(elf)
-    except Unreadable as e:
-        sys.exit('trace_names: %s: %s' % (argv[1], e))
-    with open(argv[2], 'wb') as f:
+        out = table(elf, args.image, args.app_sources, args.source_root)
+    except (Unreadable, Unclassable) as e:
+        sys.exit('trace_names: %s: %s' % (args.image, e))
+    with open(args.out, 'wb') as f:
         f.write(out)
-    _, _, _, _, functions, types, names = struct.unpack_from('<4sHHIIII', out)
+    _, _, _, _, _, functions, types, names = struct.unpack_from('<4sHBBIIII', out)
     print('trace_names: %d functions, %d types, %d names, %d bytes' %
           (functions, types, names, len(out)))
-    if limit is not None and len(out) > limit:
-        print('trace_names: the table is %d bytes, over its budget of %d' % (len(out), limit))
+    if args.max_bytes is not None and len(out) > args.max_bytes:
+        print('trace_names: the table is %d bytes, over its budget of %d' %
+              (len(out), args.max_bytes))
         return 1
     return 0
 

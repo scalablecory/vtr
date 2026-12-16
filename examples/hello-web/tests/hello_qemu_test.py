@@ -6,8 +6,8 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
 
 1. boot: the serial console's ready line, its time since power-on recorded (the boot
    time); GET / is the greeting, GET /items/1 an item, GET /items/9 404; GET /fail and
-   /fail/plain are 500 (with --error-page the page, the trace of the throw named from the
-   image's embedded table; else bare),
+   /fail/plain are 500 (with --error-page the page, the trace of the throw named and
+   classed from the image's embedded table; else bare),
    and the image serves the next request on that connection and on a new one;
 2. GET /now: 503 with Retry-After until the image's NTP clock is set from chronyd, then
    200 with the time within 2 s of the host's, and a Date field; GET /ntp shows the source
@@ -236,26 +236,37 @@ def check_time(addr, tls, source):
 # its frames and the type named from the image's embedded table (decision 0107 item 10),
 # and the image line tools/symbolize/symbolize.py reads.
 PAGE_PARTS = {
-    '/fail': ('<title>500 Internal Server Error</title>', 'exception: vtr::state_conflict\n',
-              'what: closed\n', 'trace (the throw first):\n  #0 0x'),
-    '/fail/plain': ('<title>500 Internal Server Error</title>', 'exception: oops\n',
+    '/fail': ('<title>500 Internal Server Error</title><style>', 'exception: vtr::state_conflict\n',
+              'what: out of range\n', 'trace (the throw first):\n<span class="platform">'),
+    '/fail/plain': ('<title>500 Internal Server Error</title><style>', 'exception: oops\n',
                     'what: &lt;oops&gt; &amp; &quot;why&quot;\n',
-                    'trace (the throw first):\n  #0 0x'),
+                    'trace (the throw first):\n<span class="platform">'),
 }
-# Each page's image line, and the frames that name the route's function: a raise is
-# vtr::raise's own frame first, then the coroutine fail's (the table names it by its
-# arguments elided), and after the machine frames the coroutines the exception left,
-# fail's first, then the router's, through to the detached task that runs the connection;
-# the plain throw's first frame is fail_plain()'s.
+# Each page's image line, and the frames that name the route's functions, each classed by
+# the image's table (decision 0107 item 10a): the application's starred in a shaded span,
+# the platform's muted (inside the trace's platform span), under the legend. A raise is
+# vtr::raise's own frame first (the platform's), then the application's take() and the
+# coroutine ship's that called it (the table names them by their arguments elided); after
+# the machine frames, the coroutines the exception left: ship's and fail's (the
+# application's), then the router's through to the detached task that runs the connection
+# (the platform's). The plain throw's first frame is fail_plain()'s, the application's.
 PAGE_IMAGE = re.compile(r'^image: build [0-9a-f]{40} at 0x[0-9a-f]{16}$', re.M)
+APP = r'<span class="app">  #%s \* 0x[0-9a-f]+ %s</span>$'
+LEGEND = "</span>  (* the application's frames; the others are the platform's)\n"
 PAGE_NAMED = {
-    '/fail': (re.compile(r'^  #1 0x[0-9a-f]+ fail\(\.\.\.\)\+0x[0-9a-f]+$', re.M),
-              re.compile(r'^  #\d+ 0x[0-9a-f]+ fail\(\.\.\.\) \(awaited\)\n'
+    '/fail': (re.compile(r'^<span class="platform">  #0 0x[0-9a-f]+ vtr::raise&lt;\.\.\.&gt;'
+                         r'\(\.\.\.\)\+0x[0-9a-f]+$', re.M),
+              re.compile(r'^' + APP % ('1', r'take\(\.\.\.\)\+0x[0-9a-f]+'), re.M),
+              re.compile(r'^' + APP % ('2', r'ship\(\.\.\.\)\+0x[0-9a-f]+'), re.M),
+              re.compile(r'^' + APP % (r'\d+', r'ship\(\.\.\.\) \(awaited\)') + r'\n'
+                         + APP % (r'\d+', r'fail\(\.\.\.\) \(awaited\)') + r'\n'
                          r'  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body\(\.\.\.\)'
                          r' \(awaited\)\n(?:  #\d+ 0x[0-9a-f]+ \S.* \(awaited\)\n)*'
-                         r'  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)$',
-                         re.M)),
-    '/fail/plain': (re.compile(r'^  #0 0x[0-9a-f]+ fail_plain\(\)\+0x[0-9a-f]+$', re.M),),
+                         r'  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n'
+                         + re.escape(LEGEND), re.M)),
+    '/fail/plain': (re.compile(r'^<span class="platform">'
+                               + APP % ('0', r'fail_plain\(\)\+0x[0-9a-f]+'), re.M),
+                    re.compile(re.escape(LEGEND))),
 }
 
 

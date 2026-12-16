@@ -17,13 +17,20 @@ SPEC.loader.exec_module(trace_names)
 GXX = '/usr/bin/g++-14'
 
 
-def decode(table):
+def decode(table, application=None):
     """(functions [(start, size, name)], types [(at, name)]) of a table, read as
-    names.hpp's reader does."""
-    magic, version, block, total, nfun, ntype, nname = struct.unpack_from('<4sHHIIII', table)
-    assert magic == b'VTRN' and version == 1 and total == len(table)
+    names.hpp's reader does; `application`, a list given, gets the starts of the functions
+    classed as the application's, and None appended when the table is unclassed."""
+    magic, version, block, flags, total, nfun, ntype, nname = struct.unpack_from(
+        '<4sHBBIIII', table)
+    assert magic == b'VTRN' and version == 2 and total == len(table)
     at = 24
-    funcs = [struct.unpack_from('<III', table, at + 12 * i) for i in range(nfun)]
+    rows = [struct.unpack_from('<III', table, at + 12 * i) for i in range(nfun)]
+    funcs = [(s, z, n & ~trace_names.APPLICATION) for s, z, n in rows]
+    if application is not None:
+        application.extend(s for s, _, n in rows if n & trace_names.APPLICATION)
+        if not flags & trace_names.CLASSED:
+            application.append(None)
     at += 12 * nfun
     types = [struct.unpack_from('<II', table, at + 8 * i) for i in range(ntype)]
     at += 8 * ntype
@@ -90,8 +97,25 @@ class Layout(unittest.TestCase):
         funcs, got_types = decode(table)
         self.assertTrue(funcs == sorted(functions))
         self.assertEqual(got_types, sorted(types))
-        _, _, _, _, _, _, names = struct.unpack_from('<4sHHIIII', table)
+        _, _, _, _, _, _, _, names = struct.unpack_from('<4sHBBIIII', table)
         self.assertEqual(names, 42)  # 40 function names, ns::f07() once, two types
+
+    def test_an_unclassed_table_has_no_classes(self):
+        application = []
+        decode(trace_names.encode([(0x100, 0x10, b'f()')], []), application)
+        self.assertEqual(application, [None])
+
+    def test_the_application_bit_marks_its_functions_only(self):
+        functions = [(0x100 * (i + 1), 0x40, b'ns::f%02d()' % i) for i in range(20)]
+        application = []
+        funcs, _ = decode(trace_names.encode(functions, [], {0x300, 0x1400}), application)
+        self.assertEqual(application, [0x300, 0x1400])
+        self.assertTrue(funcs == sorted(functions))  # the bit is not part of the name index
+
+    def test_an_empty_class_set_is_still_classed(self):
+        application = []
+        decode(trace_names.encode([(0x100, 0x10, b'f()')], [], set()), application)
+        self.assertEqual(application, [])
 
     def test_front_coding_shares_prefixes(self):
         restarts, blob = trace_names.front_coded([b'abc', b'abd', b'b'])
@@ -101,7 +125,9 @@ class Layout(unittest.TestCase):
         self.assertEqual(len(restarts), 3)
 
     def test_fixture_is_the_documented_one(self):
-        funcs, types = decode(trace_names.fixture())
+        application = []
+        funcs, types = decode(trace_names.fixture(), application)
+        self.assertEqual(application, [0x200, 0x2700])  # ns::f01() and ns::f38()
         self.assertEqual(len(funcs), 41)
         self.assertEqual(funcs[0], (0x100, 0x80, b'ns::f00()'))
         self.assertEqual(funcs[-1], (0x3000, 0x10, b'n' * 255))
@@ -153,6 +179,163 @@ class Elf(unittest.TestCase):
     def test_not_an_elf_is_refused(self):
         with self.assertRaises(trace_names.Unreadable):
             trace_names.symbols(b'MZ' + bytes(100))
+
+
+class Sources(unittest.TestCase):
+    """Which declaring files are the application's sources (is_source)."""
+
+    def test_the_same_path_is_a_source(self):
+        self.assertTrue(trace_names.is_source('/t/app/a.cpp', {'/t/app/a.cpp'}, None))
+
+    def test_another_checkouts_file_is_matched_from_the_trees_root(self):
+        sources = {'/w/one/examples/app/a.cpp'}
+        self.assertTrue(trace_names.is_source('/w/two/examples/app/a.cpp', sources, '/w/one'))
+        self.assertFalse(trace_names.is_source('/w/two/examples/app/a.cpp', sources, None))
+
+    def test_another_file_of_the_same_name_is_not(self):
+        sources = {'/w/one/examples/app/a.cpp'}
+        self.assertFalse(trace_names.is_source('/w/two/examples/lib/a.cpp', sources, '/w/one'))
+        self.assertFalse(trace_names.is_source('/w/two/xexamples/app/a.cpp', sources, '/w/one'))
+
+    def test_a_source_outside_the_root_is_matched_only_whole(self):
+        sources = {'/elsewhere/a.cpp'}
+        self.assertFalse(trace_names.is_source('/w/two/elsewhere/a.cpp', sources, '/w/one'))
+        self.assertTrue(trace_names.is_source('/elsewhere/a.cpp', sources, '/w/one'))
+
+
+class Clones(unittest.TestCase):
+    def test_a_coroutines_clones_are_classed_with_it(self):
+        functions = {0x10: (4, '_Z4shipR5store.resume'), 0x20: (4, '_Z4shipR5store.cleanup'),
+                     0x30: (4, '_Z4shipR5store.destroy'), 0x40: (4, '_Z4shipR5store'),
+                     0x50: (4, '_Z5otherv.cleanup'), 0x60: (4, '_Z4shipR5storeX.cleanup'),
+                     0x70: (4, '_Z4ship.cold')}
+        self.assertEqual(trace_names.with_clones({0x10}, functions), {0x10, 0x20, 0x30})
+        # The ramp's spreads to its clones, never to a cold part or a namesake's clone.
+        self.assertEqual(trace_names.with_clones({0x40}, functions), {0x10, 0x20, 0x30, 0x40})
+        self.assertEqual(trace_names.with_clones(set(), functions), set())
+
+    def test_the_base_name_drops_only_a_coroutines_suffix(self):
+        self.assertEqual(trace_names.coroutine_base('_Z1fv.actor'), '_Z1fv')
+        self.assertEqual(trace_names.coroutine_base('_Z1fv.cold'), '_Z1fv.cold')
+        self.assertEqual(trace_names.coroutine_base('memcpy'), 'memcpy')
+
+
+class Symbolizer(unittest.TestCase):
+    """declaring_files on a symbolizer's output (a stand-in script prints it)."""
+
+    OUTPUT = ('0x1000\nf()\n  Filename: /t/a.cpp\n  Function start filename: /t/a.cpp\n'
+              '  Function start line: 3\n  Function start address: 0x1000\n  Line: 4\n\n'
+              # the debug information of a dropped function: it starts elsewhere
+              '0x1060\ng()\n  Filename: /t/b.hpp\n  Function start filename: /t/b.hpp\n'
+              '  Function start address: 0x0\n\n'
+              # no debug information
+              '0x10a0\nh\n  Filename: ??\n  Function start address: 0x10a0\n\n')
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.script = os.path.join(self.dir, 'symbolizer')
+        with open(os.path.join(self.dir, 'out.txt'), 'w') as f:
+            f.write(self.OUTPUT)
+        with open(self.script, 'w') as f:
+            f.write('#!/bin/sh\ncat > /dev/null\ncat %s\n' % os.path.join(self.dir, 'out.txt'))
+        os.chmod(self.script, 0o755)
+        self.saved = trace_names.SYMBOLIZER
+        trace_names.SYMBOLIZER = self.script
+
+    def tearDown(self):
+        trace_names.SYMBOLIZER = self.saved
+        shutil.rmtree(self.dir)
+
+    def test_only_a_function_starting_at_the_address_gets_its_file(self):
+        self.assertEqual(trace_names.declaring_files('x.elf', [0x1000, 0x1060, 0x10a0]),
+                         {0x1000: '/t/a.cpp'})
+
+
+@unittest.skipUnless(os.path.exists(GXX) and os.path.exists(trace_names.SYMBOLIZER),
+                     'needs g++-14 and llvm-symbolizer-20')
+class Classes(unittest.TestCase):
+    """A program linked here with debug information: the application's source app.cpp,
+    which instantiates a template its library header lib.hpp declares, and the library's
+    lib.cpp."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        files = {
+            'lib.hpp': 'template <class T> __attribute__((noinline)) T twice(T v) '
+                       '{ return v + v; }\nint helper(int);\n',
+            'lib.cpp': '#include "lib.hpp"\n__attribute__((noinline)) int helper(int x) '
+                       '{ return x * 3; }\n',
+            'app.cpp': '#include "lib.hpp"\n'
+                       'extern "C" const char __trace_names[];\n'
+                       '__attribute__((noinline)) int mine(int x) { return twice(x) + 1; }\n'
+                       'extern "C" int _start() { return helper(mine(1)) + __trace_names[0]; }\n',
+        }
+        for name, text in files.items():
+            with open(os.path.join(self.dir, name), 'w') as f:
+                f.write(text)
+        self.app = os.path.join(self.dir, 'app.cpp')
+        self.elf = self.link(['-g'])
+
+    def link(self, flags):
+        out = os.path.join(self.dir, 'x%d.elf' % len(flags))
+        subprocess.run([GXX, '-O1', *flags, '-nostdlib', '-static', '-fno-exceptions',
+                        self.app, os.path.join(self.dir, 'lib.cpp'), '-o', out,
+                        '-Wl,--defsym=__image_start=0x400000',
+                        '-Wl,--defsym=__trace_names=0x500000',
+                        '-Wl,--unresolved-symbols=ignore-all'], check=True)
+        return out
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def classed(self, elf, sources):
+        """{name: whether it is the application's} of the table of `elf`."""
+        with open(elf, 'rb') as f:
+            application = []
+            funcs, _ = decode(trace_names.table(f.read(), elf, sources), application)
+        return {n: s in application for s, _, n in funcs}
+
+    def test_the_applications_own_functions_are_its_and_a_library_template_is_not(self):
+        got = self.classed(self.elf, [self.app])
+        self.assertEqual((got[b'mine(...)'], got[b'_start'], got[b'twice<...>(...)'],
+                          got[b'helper(...)']), (True, True, False, False))
+
+    def test_a_relative_or_indirect_source_path_names_the_same_file(self):
+        indirect = os.path.join(self.dir, '..', os.path.basename(self.dir), 'app.cpp')
+        self.assertTrue(self.classed(self.elf, [indirect])[b'mine(...)'])
+
+    def test_without_sources_the_table_is_unclassed(self):
+        with open(self.elf, 'rb') as f:
+            application = []
+            decode(trace_names.table(f.read()), application)
+        self.assertEqual(application, [None])
+
+    def test_an_image_without_debug_information_cannot_be_classed(self):
+        with self.assertRaisesRegex(trace_names.Unclassable, 'no debug information'):
+            self.classed(self.link([]), [self.app])
+
+    def test_sources_that_hold_no_function_cannot_class(self):
+        with self.assertRaisesRegex(trace_names.Unclassable, 'no function is declared'):
+            self.classed(self.elf, [os.path.join(self.dir, 'other.cpp')])
+
+    def test_a_missing_symbolizer_cannot_class(self):
+        saved = trace_names.SYMBOLIZER
+        trace_names.SYMBOLIZER = os.path.join(self.dir, 'no-such-symbolizer')
+        try:
+            with self.assertRaisesRegex(trace_names.Unclassable, 'is missing'):
+                self.classed(self.elf, [self.app])
+        finally:
+            trace_names.SYMBOLIZER = saved
+
+    def test_the_command_line_writes_a_classed_table_or_fails(self):
+        out = os.path.join(self.dir, 'table.bin')
+        trace_names.main(['trace_names.py', self.elf, out, '--app-sources', self.app])
+        with open(out, 'rb') as f:
+            application = []
+            decode(f.read(), application)
+        self.assertEqual(len(application), 2)  # mine and _start
+        with self.assertRaises(SystemExit):
+            trace_names.main(['trace_names.py', self.link([]), out, '--app-sources', self.app])
 
 
 if __name__ == '__main__':

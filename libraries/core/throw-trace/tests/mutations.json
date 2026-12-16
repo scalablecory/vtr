@@ -173,23 +173,23 @@
  },
  {
   "file": "libraries/core/throw-trace/src/names.cpp",
-  "from": "  if (offset - start >= word(row + 4))\n    return {};",
-  "to": "  if (false)\n    return {};",
+  "from": "  if (offset - word(row) >= word(row + 4))\n    return 0;",
+  "to": "  if (false)\n    return 0;",
   "test": "throw_trace_names_test",
   "filter": "outside every function has no name",
   "why": "an offset past a function's end is named by it"
  },
  {
   "file": "libraries/core/throw-trace/src/names.cpp",
-  "from": "  if (low == 0)\n    return {};",
-  "to": "  if (false)\n    return {};",
+  "from": "  if (low == 0)\n    return 0;",
+  "to": "  if (false)\n    return 0;",
   "test": "throw_trace_names_test",
   "filter": "outside every function has no name",
   "why": "an offset before the first function reads the row before the table's first"
  },
  {
   "file": "libraries/core/throw-trace/src/names.cpp",
-  "from": "  out_into = offset - start;",
+  "from": "  out_into = offset - word(row);",
   "to": "  out_into = offset;",
   "test": "throw_trace_names_test",
   "filter": "found by any offset inside it",

@@ -105,6 +105,7 @@ function(vtr_app_uefi)
     message(FATAL_ERROR "vtr_app_uefi(${A_NAME}): no NIC ${A_NIC} on ${VTR_PLATFORM}")
   endif()
   vtr_uefi_image(NAME ${A_NAME} SOURCES ${A_SOURCES} ${host}/uefi/src/host.cpp ${nic_sources}
+    APP_SOURCES ${A_SOURCES}
     DEPS ${VTR_PLATFORM} web http dns dhcp netstack ${nic_deps} pci executor pools random
     ${A_DEPS})
   target_include_directories(${A_NAME} PRIVATE ${host}/uefi/include ${host}/common/include)

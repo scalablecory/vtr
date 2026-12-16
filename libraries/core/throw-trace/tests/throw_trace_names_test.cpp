@@ -67,6 +67,39 @@ TEST_CASE("throw-trace names: every function is found by any offset inside it") 
   }
 }
 
+TEST_CASE("throw-trace names: a classed table tells the application's functions, by any "
+          "offset inside them") {
+  const auto bytes = fixture();
+  const auto table = trace::name_table::open(bytes);
+  REQUIRE(table.has_value());
+  CHECK(table->classed());
+  for (std::uint32_t i = 0; i < 40; ++i) {
+    const bool mine = i == 1 || i == 38;
+    const std::uint32_t start = 0x100 * (i + 1);
+    CHECK_EQ(table->application_at(start), mine);
+    CHECK_EQ(table->application_at(start + 0x7f), mine);
+    // The class bit is not part of the name's index.
+    if (mine) {
+      char want[16];
+      std::snprintf(want, sizeof want, "ns::f%02u()", static_cast<unsigned>(i));
+      CHECK_EQ(function_at(*table, start).name, std::string(want));
+    }
+  }
+  CHECK(!table->application_at(0x280)); // past the application's ns::f01()'s end
+  CHECK(!table->application_at(0x3000));
+  CHECK(!table->application_at(0));
+}
+
+TEST_CASE("throw-trace names: an unclassed table has no application's functions") {
+  auto bytes = fixture();
+  bytes[7] = std::byte{0}; // the header's flags: not classed
+  const auto table = trace::name_table::open(bytes);
+  REQUIRE(table.has_value());
+  CHECK(!table->classed());
+  CHECK(!table->application_at(0x200)); // ns::f01(), whose row still has the bit
+  CHECK_EQ(function_at(*table, 0x200).name, std::string("ns::f01()"));
+}
+
 TEST_CASE("throw-trace names: an offset outside every function has no name") {
   const auto bytes = fixture();
   const auto table = trace::name_table::open(bytes);
@@ -115,11 +148,10 @@ TEST_CASE("throw-trace names: bytes that are not a table are refused") {
   magic[3] = std::byte{'X'};
   CHECK(refused(magic));
   auto version = good;
-  version[4] = std::byte{2};
+  version[4] = std::byte{1};
   CHECK(refused(version));
   auto block = good;
   block[6] = std::byte{0};
-  block[7] = std::byte{0};
   CHECK(refused(block));
   // The table says it is longer than the bytes given.
   CHECK(refused(std::span(good).first(good.size() - 1)));

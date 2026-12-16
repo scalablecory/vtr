@@ -64,13 +64,20 @@ web::result<std::string_view, web::unavailable_t> now(web::wall_clock& clock, we
   return web::unavailable(clock.next_poll_s());
 }
 
-vtr::task<std::uint32_t> stocked(store& db) {
-  co_return db.count;
+[[gnu::noinline]] void take(store& db, std::uint32_t n) {
+  if (n > db.count)
+    vtr::raise<vtr::state_conflict>(vtr::errc::out_of_range);
+  db.count -= n;
+}
+
+vtr::task<void> ship(store& db) {
+  take(db, 9);
+  co_return;
 }
 
 web::handler_task<std::string_view> fail(store& db, web::arena&) {
-  (void)co_await stocked(db);
-  vtr::raise<vtr::state_conflict>(vtr::errc::closed);
+  co_await ship(db);
+  co_return "shipped\n";
 }
 
 struct oops : std::exception {
@@ -162,15 +169,20 @@ response has been sent, so a handler never allocates from a heap or worries abou
 freeing.
 
 **`fail` and `fail_plain`** throw on purpose, to show what a failure looks like. `fail` is
-a coroutine: a handler returning `web::handler_task` may `co_await` (here `stocked`, a
-`vtr::task`), and it asks for the request's `web::arena&`, which holds its frame. After
-the await it raises one of vtr's own failure kinds with a code, and the page shows, after
-the stack the throw ran on, the coroutines the exception left, marked `(awaited)`: `fail`,
-the router and the connection that awaited it. `fail_plain` throws an ordinary C++
-exception from a plain function, whose message contains `<`, `&` and `"` to show they are
-escaped on the page. C++ exceptions work in every build, the bootable image included: the
-project carries its own unwinder and C++ runtime for it. `[[gnu::noinline]]` keeps
-`fail_plain` as its own frame, so the stack trace names it.
+a coroutine: a handler returning `web::handler_task` may `co_await` (here `ship`, a
+`vtr::task`), and it asks for the request's `web::arena&`, which holds its frame. `ship`
+calls `take` for nine items from a store holding three, and `take` raises one of vtr's own
+failure kinds with a code. The page shows the stack the throw ran on (`take`, then
+`ship`), then the coroutines the exception left, marked `(awaited)`: `ship`, `fail`, the
+router and the connection that awaited it. Each frame is classed: the application's own
+(hello.cpp's functions) are starred and shaded, the platform's (the libraries, the host,
+the runtime) muted, so the application's call chain stands out among the frames that serve
+it. The image's name table knows which functions hello.cpp declares, from the build's
+debug information. `fail_plain` throws an ordinary C++ exception from a plain function,
+whose message contains `<`, `&` and `"` to show they are escaped on the page. C++
+exceptions work in every build, the bootable image included: the project carries its own
+unwinder and C++ runtime for it. `[[gnu::noinline]]` keeps `take` and `fail_plain` as
+frames of their own, so the stack trace names them.
 
 <img src="../examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: 500 Internal Server Error, the exception vtr::state_conflict, its code and what(), the stack trace and the coroutines awaiting" width="374"> <img src="../examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception oops, its what() with markup escaped, and the stack trace" width="374">
 

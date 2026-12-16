@@ -1,6 +1,7 @@
 // Symbols for a UEFI image: a web::symbol_source that names a return address and an
 // exception's type from the image's embedded name table (`TRACE_NAMES`, decision 0107 item
-// 10; vtr/throw_trace/names.hpp), and describes the image by its build id and load address
+// 10; vtr/throw_trace/names.hpp), classes each frame as the application's or the
+// platform's by the same table, and describes the image by its build id and load address
 // so tools/symbolize/symbolize.py can give the full names and lines from its ELF.
 //
 // Referring to the table is what puts it in the image: these functions name the linker
@@ -15,6 +16,7 @@
 #include <span>
 #include <string_view>
 #include <vtr/throw_trace/names.hpp>
+#include <vtr/web/errors.hpp>
 
 // The linker script's (tools/image-builder/uefi.ld): the image's first byte, and the name
 // table past its end. The platform runtime's (platforms/uefi-common/src/runtime.cpp): the
@@ -44,6 +46,20 @@ struct image_symbols {
     if (!name.empty())
       out_offset = std::uintptr_t{into} + 1;
     return name;
+  }
+  // Whose code the function holding the return address `pc` is, by the table's classes
+  // (trace_names.py, from the application's sources): unclassed when the image has no
+  // table or an unclassed one, the platform's for a pc no function holds.
+  static web::frame_origin origin_at(std::uintptr_t pc) noexcept {
+    const auto table = throw_trace::name_table::open_at(__trace_names);
+    if (!table || !table->classed())
+      return web::frame_origin::unclassed;
+    const auto base = reinterpret_cast<std::uintptr_t>(__image_start);
+    if (pc <= base || pc - base > 0xffffffffU)
+      return web::frame_origin::platform;
+    return table->application_at(static_cast<std::uint32_t>(pc - base - 1))
+               ? web::frame_origin::application
+               : web::frame_origin::platform;
   }
   // The readable name of the type whose name string is `mangled` (std::type_info::name,
   // which points into the image), or `mangled` as is when the table has none.
