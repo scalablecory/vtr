@@ -255,12 +255,12 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   router (resolv.conf naming an IPv6 server alone, pool.ntp.org an AAAA record on another
   prefix): the lookup, the source and the step in the event log, `/now` 200.
 - `hello_web_mdns_linux` (`tests/hello_mdns_linux_test.py`, label netns, about 5 s): the
-  Linux process on a dummy eth0 with a default route, avahi-daemon on port 5353 first;
-  the ready lines by the name, vtr.local's A and AAAA records (a tentative address and
-  lo's left out), a unicast query over IPv6, avahi-resolve and avahi-browse (`_http._tcp`
-  and `_https._tcp` with their ports), the self-signed leaf naming vtr.local, GET / at
-  the address, and the address moved and announced within 5 s, every response with TTL
-  255.
+  Linux process on a dummy eth0 with a default route, avahi-daemon on port 5353 first; the
+  ready lines by the name, vtr.local's A and AAAA records (a tentative address and lo's
+  left out), a unicast query over IPv6, avahi-resolve and avahi-browse (`_http._tcp` and
+  `_https._tcp` with their ports), the self-signed leaf naming vtr.local, GET / at the
+  address, and the address moved (the default route kept) and announced within 5 s, every
+  response with TTL 255.
 - `hello_web_services_linux` (`tests/services_linux_test.py` on `tests/services_app.cpp`,
   `hello_web_services`, Linux alone: `web::test_services` and `web::mdns` without
   `web::ipv6`; about 5 s): discard and chargen (RFC 864's lines checked), the mDNS

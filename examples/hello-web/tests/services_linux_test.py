@@ -122,9 +122,12 @@ def check_relink(binary):
         if r.stdout.split() != [ADDR]:
             raise RuntimeError('dig by unicast from %s: %r, wanted %s' % (ADDR, r.stdout, ADDR))
         print('services_linux: a unicast query from an on-link source answered')
+        # Both announcements first: one that fails while the link is down is sent again
+        # when it returns, and would pass for the probe and announcements that the
+        # link's return starts.
+        if not listener.wait_for_count(ADDR, 2, 5):
+            raise RuntimeError('vtr.local was announced once, wanted twice')
         netns.sh('ip', 'link', 'set', 'eth0', 'down')
-        # Longer than a probe and both announcements: what is announced after the link
-        # returns was caused by its return, not by its going down.
         time.sleep(DOWN_FOR)
         netns.sh('ip', 'link', 'set', 'eth0', 'up')
         up_at = time.monotonic()

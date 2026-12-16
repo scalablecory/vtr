@@ -195,6 +195,16 @@ class MdnsListener:
                 return None
             time.sleep(0.05)
 
+    def wait_for_count(self, address, count, within):
+        """True once `count` responses whose A records hold `address` have arrived, waiting
+        up to `within` seconds."""
+        deadline = time.monotonic() + within
+        while sum(1 for _, found in list(self.seen) if address in found) < count:
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.05)
+        return True
+
     def stop(self):
         self.done = True
         self.thread.join()

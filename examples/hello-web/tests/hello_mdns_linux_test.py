@@ -18,10 +18,10 @@ In order:
    not installed);
 5. the self-signed leaf on 8443 names vtr.local; GET / at the resolved address is the
    greeting;
-6. eth0's IPv4 address moves to MOVED: an unsolicited response for vtr.local with the A
-   record MOVED reaches a socket joined to 224.0.0.251 within ANNOUNCED_WITHIN seconds (the
-   host reads the change from rtnetlink, the responder probes and announces), and the
-   querier then answers MOVED; every response that socket saw came with IP TTL 255;
+6. eth0's IPv4 address moves to MOVED, the default route kept: an unsolicited response for vtr.local
+   with the A record MOVED reaches a socket joined to 224.0.0.251 within ANNOUNCED_WITHIN seconds
+   (the host reads the change from rtnetlink, the responder probes and announces), and the querier
+   then answers MOVED; every response that socket saw came with IP TTL 255;
 7. SIGTERM: the process exits 0, and nothing on stderr says a socket could not be opened or
    a group joined.
 
@@ -150,11 +150,16 @@ def check_names(avahi):
 
 def check_move(listener):
     """Step 6: why the moved address is not announced promptly, or None."""
+    # MOVED first, then ADDR away with MOVED promoted in its place: the default route stays,
+    # so the host sees an address change on the same running interface (not an interface
+    # lost and found, which would probe again by itself).
+    netns.sh('sysctl', '-qw', 'net.ipv4.conf.eth0.promote_secondaries=1')
     moved_at = time.monotonic()
-    netns.sh('ip', 'addr', 'del', ADDR + '/24', 'dev', 'eth0')
     netns.sh('ip', 'addr', 'add', MOVED + '/24', 'dev', 'eth0')
-    netns.sh('ip', 'route', 'add', 'default', 'via', GATEWAY, 'dev', 'eth0')
-    netns.sh('ip', 'route', 'add', '224.0.0.0/4', 'dev', 'eth0')
+    netns.sh('ip', 'addr', 'del', ADDR + '/24', 'dev', 'eth0')
+    routes = subprocess.run(['ip', 'route', 'show', 'default'], capture_output=True, text=True)
+    if 'default' not in routes.stdout:
+        return 'the default route went with %s' % ADDR
     seen_at = listener.wait_for(MOVED, moved_at, ANNOUNCED_WITHIN)
     if seen_at is None:
         return 'no announcement of %s within %.1f s of the move' % (MOVED, ANNOUNCED_WITHIN)
