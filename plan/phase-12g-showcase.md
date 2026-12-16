@@ -1561,10 +1561,18 @@ line), each part's absence still proven by a footprint gate.
         buffer pools, TCP buffers as leases, the hosts' page sources, what stays
         static, the migration order). Its open questions wait on the owner; the items
         below follow its item 13 and are briefed only after it is accepted.
-  - [ ] (a) Chunk providers that free what they give (0113 item 2): the no-OS
-        platforms' memory provider takes back any chunk (a bump per region and a free
-        list threaded through freed chunks); the provider contract suite covers a free
-        out of order and a multi-chunk run returned as single chunks.
+  - [x] (a) Chunk providers free what they give (0113 item 2): `span_provider`, and so
+        the no-OS platforms' `region_provider`, hands out whole chunks and takes back
+        any of them in any order (a bump per region and a free list threaded through
+        freed chunks, no table; a run goes back chunk by chunk); the provider contract
+        suite frees out of order and returns a multi-chunk run as single chunks, and
+        the span, region, hosted and simulated providers pass it. Nothing outside
+        tests frees through it yet; (b) wires it.
+    - [ ] For (b): once the platforms' chunk is `VTR_ALLOC_PAGE_CHUNK_BYTES` (2 MiB),
+          each small `platform::memory()` allocation (the NICs' DMA rings in
+          `platforms/web-host/uefi/src/virtio_nic.cpp` and `intel_nic.hpp`, the
+          display's cells in `host_log.hpp` and `display_demo.cpp`) occupies a whole
+          chunk; (b) takes them from the page heap instead or records the cost.
   - [ ] (b) The system page heap grows by chunks and gives wholly free ones back with
         one spare (0113 items 3 to 5): `VTR_ALLOC_PAGE_CHUNK_BYTES` in the allocators'
         configuration symbol; the link-time page source defined by each UEFI and
