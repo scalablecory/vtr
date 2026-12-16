@@ -924,6 +924,12 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the charconv CCV fixes self-review (2026-12-15):
+      - `mutate.py --test NAME`: the entries whose oracle is that test;
+      - a host test of `tests/freestanding/charconv_cases.py`'s layout against
+        `std::to_chars` (the generator lost "-0"'s sign; only QEMU caught it);
+      - the no-OS console's formatting has no `%.*s`: name what it supports in
+        tests/freestanding/README.md (new) or support it.
 - [ ] From the charconv callers self-review (2026-12-15):
       - `mutate.py --since`: a header every oracle includes (charconv's `integer.hpp`)
         reselected about 4.5 hours of entries; narrow the selection to entries whose
@@ -945,8 +951,10 @@ spaces). Ticked items stay as the record.
             charconv review's two CCV-1 entries carry the marker;
       - tools/size/stack_usage.py: per-function stack frames at a preset's flags, to
         back READMEs' stack claims;
-      - one shared exact-double reference module for tests and reviews (the second
-        review to write one).
+      - [x] one shared exact-double reference module for tests and reviews (the second
+            review to write one). Done 2026-12-15: `tools/reference/exact_double.py`
+            (`tools/tests/test_exact_double.py`, 12 mutations killed), used by charconv's
+            `exact_oracle.py` and `tests/freestanding/charconv_cases.py`.
 - [ ] From the 12g h2 pool self-review (2026-12-15):
       - [x] `check.py test --plan`: how many build steps each named test adds (one name
             added 1,556 steps). Done 2026-12-15: per test and in all, from `ninja -n` on

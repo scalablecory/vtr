@@ -24,7 +24,10 @@ which waits for a quiet machine and refuses rather than measure a busy one.
   figures for a README to a quiet-machine rerun.
 - Don't build while your own measurement runs, and build everything it needs first.
   Take a README's numbers before the build-heavy part of your work (gates, sweeps), not
-  after it: your own builds keep the lock from being granted.
+  after it: your own builds keep the lock from being granted. Queue the benchmark's run
+  as soon as its binary builds, in the background with a long `--wait`, so it takes the
+  first quiet window rather than the last (2026-12-15: two workers' runs never got the
+  lock at load 5 to 13).
 - Record the machine and the load with every number (the tools print both).
 
 ## 2. Micro-benchmarks

@@ -1,0 +1,43 @@
+// The conversions behind a line protocol, for `exact_oracle.py` (exact rationals as the
+// reference):
+//   R <text>          -> to_double: "B <hex bits>" or "E <error number>"
+//   F <hex bits>      -> format_double's text
+//   X <hex bits> <n>  -> format_fixed's text with n fraction digits
+#include <bit>
+#include <cinttypes>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <vector>
+#include <vtr/charconv/floating.hpp>
+
+int main() {
+  std::ios::sync_with_stdio(false);
+  std::string line;
+  while (std::getline(std::cin, line)) {
+    if (line.size() < 2)
+      continue;
+    const std::string arg = line.substr(2);
+    if (line[0] == 'R') {
+      const auto r = vtr::charconv::to_double(arg);
+      if (r.has_value())
+        std::printf("B %016" PRIx64 "\n", std::bit_cast<std::uint64_t>(*r));
+      else
+        std::printf("E %d\n", static_cast<int>(r.error()));
+    } else if (line[0] == 'F') {
+      const auto bits = std::strtoull(arg.c_str(), nullptr, 16);
+      char out[vtr::charconv::max_double_chars];
+      const auto n = vtr::charconv::format_double(std::bit_cast<double>(bits), out);
+      std::printf("%.*s\n", static_cast<int>(n), out);
+    } else if (line[0] == 'X') {
+      char* end = nullptr;
+      const auto bits = std::strtoull(arg.c_str(), &end, 16);
+      const int digits = std::atoi(end);
+      std::vector<char> out(vtr::charconv::max_fixed_chars(digits));
+      const auto n = vtr::charconv::format_fixed(std::bit_cast<double>(bits), digits, out);
+      std::printf("%.*s\n", static_cast<int>(n), out.data());
+    }
+  }
+}

@@ -60,29 +60,49 @@ are the first application that uses phase 12's storage.
   - [x] An adversarial review of `charconv` in a fresh session
         (`plan/reviews/2026-12-15-charconv.md`: no wrong value against an exact-rational
         reference; the findings below, with the repro patch and mutation spec beside it).
-    - [ ] CCV-1: `format_double`'s interval ends are untested (an even significand's
+    - [x] CCV-1: `format_double`'s interval ends had no case (an even significand's
           inclusive lower end, an odd one's exclusive upper end: two mutants survive
           `charconv_test`); land the report's case with eighteen doubles whose interval
           ends on a short decimal ("7e+22"), and the review spec's entries in
-          `tests/mutations.json`.
-    - [ ] CCV-2: the double tests' verdicts are glibc's `strtod`/`snprintf` and
+          `tests/mutations.json`. Done 2026-12-15: the case, and all twelve review
+          entries (seven killed, five expected survivors) in the spec.
+      - [ ] Rerun `charconv_test`'s 29 older mutation entries (their oracle gained a
+            case; about 70 minutes, in the background to a file).
+    - [x] CCV-2: the double tests' verdicts are glibc's `strtod`/`snprintf` and
           libstdc++'s `std::to_chars`, not a higher-precision reference: land the
           report's exact-rational oracle (`exact_oracle.py` with its probe, 11.5 s) as a
-          ctest test.
-    - [ ] CCV-3: the README's stack figures (0.9 and 2.5 KiB) are under the measured
+          ctest test. Done 2026-12-15: `charconv_exact_oracle` (about 10 s on
+          linux-gcc), on the shared `tools/reference/exact_double.py`; the glibc and
+          libstdc++ checks stay as cross-checks.
+    - [x] CCV-3: the README's stack figures (0.9 and 2.5 KiB) are under the measured
           frames (`format_double` 2,720 bytes alone at `-O2`, callees extra): state
-          measured figures, callees and debug builds included.
-    - [ ] CCV-4: the README's "about 8 µs" for a text read twice is 28 to 34 µs at the
-          ends of the range (805 bytes): correct the hazard's figure.
-    - [ ] CCV-5: no test runs the double conversions on a no-OS target (libgcc's 64-bit
+          measured figures, callees and debug builds included. Done 2026-12-15: every
+          frame summed per entry point at four presets' flags (`format_double` up to
+          3,016 bytes, linux-gcc `-Og`).
+      - [ ] libgcc's soft-float and division frames on RV32 and Cortex-M are not in the
+            figures (no per-function stack tool: plan/tools.md's `stack_usage.py`).
+    - [x] CCV-4: the README's "about 8 µs" for a text read twice is 28 to 34 µs at the
+          ends of the range (805 bytes): correct the hazard's figure. Done 2026-12-15:
+          the review's figures, labelled as a probe off the lock at load 4.06;
+          `charconv_bench` gained the three 805-byte "read twice" cases.
+      - [ ] Those cases' numbers under the measurement lock on a quiet machine (a
+            `collect.py` run waited 20 minutes at loads of 5 to 13 and was stopped).
+    - [x] CCV-5: no test runs the double conversions on a no-OS target (libgcc's 64-bit
           division and soft-float doubles on `qemu-riscv32` and `qemu-cortex-m`): a QEMU
-          run of fixed cases.
-    - [ ] CCV-6: the fuzz target's oracle (`double_grammar`, `integer_grammar`, the
+          run of fixed cases. Done 2026-12-15: `charconv_values_qemu`
+          (`tests/freestanding/charconv_values.cpp`, cases from exact rationals at build
+          time), passing on the five no-OS presets; three mutation entries run on
+          qemu-riscv32 and qemu-cortex-m.
+    - [x] CCV-6: the fuzz target's oracle (`double_grammar`, `integer_grammar`, the
           expectations) is in `fuzz/charconv_fuzz.cpp`, not in a `fuzz/` header a test
-          unit-tests.
-  - [ ] One shared test helper for the forked panic check, `panics()`, now copied
+          unit-tests. Done 2026-12-15: `fuzz/charconv_fuzz_grammar.hpp`,
+          `charconv_fuzz_check_test`, eight mutation entries.
+  - [x] One shared test helper for the forked panic check, `panics()`, now copied
         between `json`'s `tests/json_writer_test.cpp` and `charconv`'s
-        `tests/charconv_format_test.cpp` (each marked "mirrored in").
+        `tests/charconv_format_test.cpp` (each marked "mirrored in"). Done 2026-12-15:
+        `vtr/testing/panics.hpp` in `tools/testing`.
+    - [ ] Other tests fork and check SIGABRT by hand (`core_cache_test`,
+          `steering_test`, and others found with `git grep "SIGABRT"`): not converted.
   - [x] Tests the json fixes left (self-review 2026-12-15): one that fails when
         `to_double`'s `half_window` margin is too small (texts whose dropped digits sit
         just inside it), and a unit test of `json_read_fuzz`'s skip checker.
