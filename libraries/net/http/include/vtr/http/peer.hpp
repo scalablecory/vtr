@@ -33,9 +33,12 @@ template <peer_stream Stream>
 }
 
 // Calls `h` with the peer when it asks for it and `stream` knows it, else as h(rq, rs);
-// returns what the call returns (an awaitable for an awaited handler).
+// returns what the call returns (an awaitable for an awaited handler). Always inlined: left
+// to the inliner, Clang's frame for `respond_awaited` grew by 80 bytes, past its budget in
+// `tests/frames.json`.
 template <class H, class Response, class Stream>
-decltype(auto) call_handler(H& h, const request& rq, Response& rs, const Stream& stream) {
+[[gnu::always_inline]] inline decltype(auto) call_handler(H& h, const request& rq, Response& rs,
+                                                          const Stream& stream) {
   if constexpr (peer_handler<H, Response> && peer_stream<Stream>)
     return h(rq, rs, peer_address(stream));
   else
