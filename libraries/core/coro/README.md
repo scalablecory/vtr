@@ -43,9 +43,11 @@ header's comments are the reference.
 
 - Async frames (decision 0107 items 1 to 3): every vtr promise derives first from
   `async_frame`, and a `task` or `when_all` is awaited only from a coroutine whose
-  promise does (a compile error otherwise), so the chain of coroutines awaiting any vtr
-  frame can be walked from it. throw-trace walks it when an exception first leaves a
-  coroutine's body; nothing walks it in a program without throw-trace's capture.
+  promise does (a compile error otherwise; an awaiter that wraps one and passes the
+  handle on type-erased, as async-io's `legacy_op` does, is not checked), so the chain of
+  coroutines awaiting any vtr frame can be walked from it. throw-trace walks it when an
+  exception first leaves a coroutine's body; nothing walks it in a program without
+  throw-trace's capture.
 
 - A coroutine passes its allocator on to its children by type, or a single-instance pool
   over it (`alloc::single_instance_over<A>`) to a child called in a loop.

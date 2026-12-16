@@ -283,13 +283,10 @@ public:
   }
 
   [[nodiscard]] bool await_ready() const noexcept { return !frame_; }
-  // The caller's promise starts with an async frame, so the chain from the handler goes on
-  // through the server's coroutines.
-  template <class P>
-  std::coroutine_handle<> await_suspend(std::coroutine_handle<P> caller) noexcept {
-    static_assert(is_async_frame_promise<P>,
-                  "web::awaited_response is awaited from a coroutine whose promise derives "
-                  "first from vtr::async_frame (vtr/coro/async_frame.hpp)");
+  // The caller is the server's connection coroutine, a vtr::task (an async frame, so the
+  // chain from the handler goes on through it). Not checked at compile time: an awaiter
+  // that wraps this one (web_host's request log) passes the handle on type-erased.
+  std::coroutine_handle<> await_suspend(std::coroutine_handle<> caller) noexcept {
     promise_->continuation = caller;
     return frame_;
   }

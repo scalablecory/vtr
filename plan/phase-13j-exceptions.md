@@ -288,9 +288,10 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             `tests/mutations.json`).
             - [x] The header (`vtr/coro/async_frame.hpp`) as the first base of `task`'s,
                   `when_all`'s children's, the detached starter's, `web::handler_task`'s
-                  and http2's stream run's promises; `task`, `when_all` and
-                  `web::awaited_response` refuse at compile time an awaiter whose
-                  promise is not one (`sync_test`'s and `executor_test`'s promises await
+                  and http2's stream run's promises; `task` and `when_all` refuse at
+                  compile time an awaiter whose promise is not one
+                  (`web::awaited_response` cannot: web_host's request log wraps it and
+                  passes the handle type-erased) (`sync_test`'s and `executor_test`'s promises await
                   no task, so stay as they are); `vtr_coro_keep_exception` in coro's
                   first source file; throw-trace's `src/awaited.cpp` wraps it and writes
                   the record's awaited part (`awaited`, `awaiters`,

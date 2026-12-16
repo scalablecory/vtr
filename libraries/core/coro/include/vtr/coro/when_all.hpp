@@ -93,6 +93,11 @@ struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {
     static_assert(is_async_frame_promise<P>,
                   "vtr::when_all is awaited from a coroutine whose promise derives first "
                   "from vtr::async_frame (vtr/coro/async_frame.hpp)");
+    return await_suspend(std::coroutine_handle<>{parent});
+  }
+  // From an awaiter that wraps this one and passes the parent on type-erased: not
+  // checked, as task's awaiter.
+  bool await_suspend(std::coroutine_handle<> parent) noexcept {
     started = true;
     state.parent = parent;
     for (auto& c : children) {

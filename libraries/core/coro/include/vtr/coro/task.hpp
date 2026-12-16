@@ -162,6 +162,11 @@ public:
       static_assert(is_async_frame_promise<P>,
                     "a vtr::task is awaited from a coroutine whose promise derives first "
                     "from vtr::async_frame (vtr/coro/async_frame.hpp)");
+      return await_suspend(std::coroutine_handle<>{caller});
+    }
+    // From an awaiter that wraps this one and passes the caller on type-erased
+    // (async-io's legacy_op): not checked, the wrapper's caller is trusted to be one.
+    std::coroutine_handle<> await_suspend(std::coroutine_handle<> caller) noexcept {
       h.promise().continuation = caller;
       return h;
     }
