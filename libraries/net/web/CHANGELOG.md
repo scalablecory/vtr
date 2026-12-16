@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A response an `accepts` route gives, and the 406 when no route's type is acceptable,
+  carry `Vary: Accept` (RFC 9110 12.5.5); a table without an `accepts` predicate has none
+  of it. `format_server`: a source's server as the status page writes it, for the JSON
+  form too.
 - `web::json_limit<N>` (decision 0108 item 5): a body limit per route, given after the
   handler as a predicate is; past it 413, a declared length refused before a byte is read.
   Two on one route, or one on a route that binds no body, do not compile. A table without

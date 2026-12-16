@@ -13,7 +13,7 @@ namespace vtr::web {
 // (and `_https._tcp` on the HTTPS port with web::https), probes and announces again after a
 // carrier change (RFC 6762 13), and reports ready once the name is announced. With
 // web::https the leaf certificate must cover `<name>.local`: the host refuses to start
-// otherwise. The UEFI host and the twin serve it.
+// otherwise. Every host serves it; the Linux host on one interface (decision 0108 item 30).
 struct mdns {
   // `label`: the host label without ".local", 1 to mdns::max_hostname bytes; a literal (it
   // must outlive the host). Anything else does not compile.

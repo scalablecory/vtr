@@ -290,7 +290,16 @@ The lead reads only your final message. Make it complete and checkable:
   completes;
 - open gaps, and anything the lead may hit after merging (a slow test, a size warning, a
   changed shared API);
-- the branch name and its final commit.
+- the branch name and its final commit;
+- every step the brief names (a measure, a QEMU run, a footprint diff), each marked run
+  or not run: a brief's `readme_image.py measure --build --check` went unrun and
+  unmentioned (2026-12-16).
+
+After merging main, rerun a composition's spec with `--only branch`, not `--since main`:
+your edits to a shared test change the oracle of most of its entries, and `--since`
+then selects them all (186 entries, 4 of them yours, 2026-12-16). A check of a value a
+real host computes (an offset, a timestamp) runs on that host as soon as it is written;
+a bound taken from the twin failed on both the Linux and QEMU hosts.
 
 For a text-only item, the tests, QEMU runs and mutations lines say "none: text only"
 once, and the report gives in their place: the paths, commands and names you checked

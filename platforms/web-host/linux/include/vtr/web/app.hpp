@@ -1,24 +1,26 @@
 // The Linux web host: `web::run<Api>(state...)` as a Linux process on io_uring kernel sockets
 // (vtr::uring). The host's main (src/main.cpp) parses `--port N` (default 8080) and calls
 // vtr::platform::app_main(), whose run serves `Api` on that port until SIGINT or SIGTERM, then
-// returns 0 (1 when io_uring or the port is unavailable). The OS owns the address and the routes; a
-// fetch resolves through the name servers of /etc/resolv.conf (at most three, read once at start:
-// dns::parse_resolv_conf; its IPv4 ones, or with web::ipv6 those of both families) over dual-stack
-// sockets, and connects over IPv4, or with web::ipv6 to the AAAA and A records' addresses
-// interleaved, IPv6 first (decision 0108 item 33). Every secret and seed comes from getrandom(2);
-// responses, plain and secure, carry Date from the realtime clock, or with web::ntp from the NTP
-// clock once it is set. Hosted: the pools are static, the rest lives in run's frame for the
-// process's life. Of the host options (decision 0104, <vtr/web_host/options.hpp>), passed among the
-// state, this host serves web::https (<vtr/web/https.hpp>, decision 0103; `--https-port N` then
-// replaces its port), web::ntp (<vtr/web/ntp.hpp>: the service on kernel UDP sockets, its name
-// resolved through resolv.conf's servers; it sets no system clock) and web::event_log
-// (<vtr/web/log.hpp>: the host's events on stderr, coloured when it is a terminal and NO_COLOR is
-// unset; each request and DNS answer, and each TLS handshake with web::https) and web::ipv6
-// (<vtr/web/ipv6.hpp>: each port's listener one dual-stack socket, IPv4 clients seen mapped; NTP
-// and fetches over IPv6 too; the OS owns the addresses). web::link_local is accepted and needs
-// nothing here (the OS owns the addresses, link-local ones included); web::mdns is accepted and not
-// served (a line on stderr says so); web::test_services is not served (its header does not compile
-// on it).
+// returns 0 (1 when io_uring, the port or an option's socket is unavailable). The OS owns the
+// address and the routes; a fetch resolves through the name servers of /etc/resolv.conf (at most
+// three, read once at start: dns::parse_resolv_conf; its IPv4 ones, or with web::ipv6 those of both
+// families) over dual-stack sockets, and connects over IPv4, or with web::ipv6 to the AAAA and A
+// records' addresses interleaved, IPv6 first (decision 0108 item 33). Every secret and seed comes
+// from getrandom(2); responses, plain and secure, carry Date from the realtime clock, or with
+// web::ntp from the NTP clock once it is set. Hosted: the pools are static, the rest lives in run's
+// frame for the process's life. Of the host options (decision 0104, <vtr/web_host/options.hpp>),
+// passed among the state, this host serves web::https (<vtr/web/https.hpp>, decision 0103;
+// `--https-port N` then replaces its port), web::ntp (<vtr/web/ntp.hpp>: the service on kernel UDP
+// sockets, its name resolved through resolv.conf's servers; it sets no system clock) and
+// web::event_log (<vtr/web/log.hpp>: the host's events on stderr, coloured when it is a terminal
+// and NO_COLOR is unset; each request and DNS answer, and each TLS handshake with web::https) and
+// web::ipv6 (<vtr/web/ipv6.hpp>: each port's listener one dual-stack socket, IPv4 clients seen
+// mapped; NTP and fetches over IPv6 too; the OS owns the addresses), web::mdns (<vtr/web/mdns.hpp>:
+// the responder on the interface of `--interface IF` or the default route, port 5353 shared with
+// avahi, the ready line once the name is served; decision 0108 item 30) and web::test_services
+// (<vtr/web/test_services.hpp>: discard and chargen; without the right to listen on ports 9 and 19
+// run returns 1). web::link_local is accepted and needs nothing here (the OS owns the addresses,
+// link-local ones included).
 #pragma once
 
 #include <cstdint>
@@ -102,11 +104,12 @@ using connector_type =
 // The host's options, from the command line (main sets them before app_main).
 struct options {
   std::uint16_t port = 8080;
-  std::uint16_t https_port = 0; // 0: the application's web::https::port
+  std::uint16_t https_port = 0;    // 0: the application's web::https::port
+  const char* interface = nullptr; // web::mdns's interface; nullptr: the default route's
 };
 inline options settings;
 
-// SIGINT and SIGTERM blocked and read from a signalfd on the ring (src/host.cpp). Exits
+// SIGINT and SIGTERM blocked and read from a signalfd on the ring (src/main.cpp). Exits
 // the process when the signals cannot be blocked.
 void install_signals();
 // Cancels `stop` when SIGINT or SIGTERM arrives; when the read fails the signals are
@@ -252,6 +255,39 @@ struct ntp_part_for {
   using type = no_ntp_part;
 };
 
+// No mDNS part: the application did not pass web::mdns.
+struct no_mdns_part {
+  template <class Options>
+  explicit no_mdns_part(const Options& /*options*/) noexcept {}
+  bool open(uring::ring& /*ring*/, exec::executor& /*ex*/, std::uint16_t /*http_port*/,
+            std::uint16_t /*https_port*/) noexcept {
+    return true;
+  }
+  void start(exec::executor& /*ex*/, io::cancel_token /*stop*/) noexcept {}
+  template <class Reports>
+  void report_to(const Reports& /*reports*/) noexcept {}
+};
+// The mDNS part when the set has web::mdns (`Mdns`), reporting to `Reports`, dual-stack with
+// web::ipv6 (`V6`): <vtr/web_host/host_mdns.hpp> gives it.
+template <bool Mdns, class Reports, bool V6>
+struct mdns_part_for {
+  using type = no_mdns_part;
+};
+
+// No test services: the application did not pass web::test_services.
+struct no_services_part {
+  template <class Options>
+  explicit no_services_part(const Options& /*options*/) noexcept {}
+  bool open(uring::ring& /*ring*/) noexcept { return true; }
+  void start(exec::executor& /*ex*/, io::cancel_token /*stop*/) noexcept {}
+};
+// The test services' part when the set has web::test_services (`Services`), listening
+// dual-stack with web::ipv6 (`V6`): <vtr/web_host/host_test_services.hpp> gives it.
+template <bool Services, bool V6>
+struct services_part_for {
+  using type = no_services_part;
+};
+
 // The application over `State...` with host clock `Clock`: with web::ntp the NTP clock is
 // the Date source; without it, the realtime clock, bound after the state.
 template <class Api, class Clock, class... State>
@@ -282,16 +318,16 @@ struct log_part_for<void> {
   using type = no_log_part;
 };
 
-// What every run shares: the ring, the executor, the HTTP listener on settings.port
-// (dual-stack with web::ipv6: `V6`), the fetcher's parts when the table takes one, the NTP
-// part with web::ntp among `options`, the event log when `LogOption` is one (void: none;
-// every request then through web_host::logged_handler), and the application over `state`
-// and the host clock (`Clock`: the NTP clock, else the realtime one); then `server` opens
-// what else it serves (false: run returns 1), and serves until a signal. Both servers
-// answer through that one application's router. After the stop, what the log holds is
-// written out.
-template <class Api, class Clock, class LogOption, bool V6, class Server, class Options,
-          class... State>
+// What every run shares: the ring, the executor, the HTTP listener on settings.port (dual-stack
+// with web::ipv6: `V6`), the fetcher's parts when the table takes one, the NTP part with web::ntp
+// among `options`, the event log when `LogOption` is one (void: none; every request then through
+// web_host::logged_handler), and the application over `state` and the host clock (`Clock`: the NTP
+// clock, else the realtime one); `server` opens what else it serves, then the test services' part
+// with web::test_services (`Services`) and the mDNS part with web::mdns (`Mdns`) open theirs (any
+// false: run returns 1); then the server serves until a signal. Both servers answer through that
+// one application's router. After the stop, what the log holds is written out.
+template <class Api, class Clock, class LogOption, bool V6, bool Mdns, bool Services, class Server,
+          class Options, class... State>
 int run_with(Server& server, const Options& options, State&&... state) {
   using application_type = application_for<Api, Clock, std::decay_t<State>...>;
   static_assert(
@@ -301,6 +337,8 @@ int run_with(Server& server, const Options& options, State&&... state) {
   using log_type = typename log_part_for<LogOption>::type;
   using reports_type = web_host::reports_for<typename log_type::events_type>;
   using ntp_type = typename ntp_part_for<Clock, reports_type, V6>::type;
+  using mdns_type = typename mdns_part_for<Mdns, reports_type, V6>::type;
+  using services_type = typename services_part_for<Services, V6>::type;
   using served_type = web_host::served_handler<typename application_type::router_type,
                                                typename log_type::events_type>;
   install_signals();
@@ -319,6 +357,15 @@ int run_with(Server& server, const Options& options, State&&... state) {
   }
   if (!server.open(ring))
     return 1;
+  services_type services(options);
+  if (!services.open(ring))
+    return 1;
+  mdns_type names(options);
+  std::uint16_t https_port = 0;
+  if constexpr (requires { server.https_port(); })
+    https_port = server.https_port();
+  if (!names.open(ring, ex, listener->local_endpoint().port(), https_port))
+    return 1;
   parts_type parts(ring, ex, V6);
   fetcher* fetch = nullptr;
   if constexpr (application_type::fetches)
@@ -328,6 +375,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
     const reports_type reports{log.events()};
     server.report_to(reports);
     time.report_to(reports);
+    names.report_to(reports);
     if constexpr (application_type::fetches)
       parts.lookups.report_to(web_host::dns_hook::to(*log.events()));
   }
@@ -347,6 +395,8 @@ int run_with(Server& server, const Options& options, State&&... state) {
   io::cancel_source stop;
   log.start(ex, stop.token());
   time.start(ex, stop.token());
+  services.start(ex, stop.token());
+  names.start(ex, stop.token());
   exec::run(ex, server.serve(ring, ex, *listener, served.get(), stop), ring);
   // The connections end on the stop; the ring must not resume them after the executor.
   stop.request_cancel();
@@ -367,16 +417,6 @@ struct server_for<false, H2, Reports, V6> {
   using type = plain_server;
 };
 
-// web::mdns, which this host accepts and does not serve: it says so on stderr once at
-// start, so the same application file builds and runs here (hello.cpp asks for it). mDNS
-// needs the host's part (an IPv4 responder on io_uring sockets). The text is
-// hello_linux_test.py's (PLAIN_LINES): change both.
-template <class Mdns>
-void unserved_mdns(const Mdns& option) noexcept {
-  std::fprintf(stderr, "mdns: %s.local is not announced: the Linux host has no mDNS part\n",
-               option.name);
-}
-
 // The reports of a run with the host options `Options...` (reports.hpp: its event log's
 // events, or none).
 template <class... Options>
@@ -392,16 +432,15 @@ int run(Args&&... args) {
   return web_host::split_options(
       []<class... Options, class... State>(std::tuple<const Options&...> options,
                                            State&&... state) {
-        static_assert(((std::is_same_v<Options, https> || std::is_same_v<Options, h2> ||
-                        std::is_same_v<Options, ntp> || std::is_same_v<Options, mdns> ||
-                        std::is_same_v<Options, ipv6> || std::is_same_v<Options, link_local> ||
-                        web_host::event_log_option<Options>) &&
-                       ...),
-                      "web::run on Linux: of the host options, web::https, web::h2, web::ntp, "
-                      "web::ipv6 and web::event_log are served here, web::mdns and "
-                      "web::link_local accepted");
-        if constexpr (web_host::has_option<mdns, Options...>)
-          linux_host::unserved_mdns(std::get<const mdns&>(options));
+        static_assert(
+            ((std::is_same_v<Options, https> || std::is_same_v<Options, h2> ||
+              std::is_same_v<Options, ntp> || std::is_same_v<Options, mdns> ||
+              std::is_same_v<Options, ipv6> || std::is_same_v<Options, link_local> ||
+              std::is_same_v<Options, test_services> || web_host::event_log_option<Options>) &&
+             ...),
+            "web::run on Linux: of the host options, web::https, web::h2, web::ntp, "
+            "web::mdns, web::ipv6, web::test_services and web::event_log are served "
+            "here, web::link_local accepted");
         constexpr bool secure = web_host::has_option<https, Options...>;
         constexpr bool h2_too = web_host::has_option<h2, Options...>;
         constexpr bool v6 = web_host::has_option<ipv6, Options...>;
@@ -409,7 +448,9 @@ int run(Args&&... args) {
         typename linux_host::server_for<secure, h2_too, linux_host::reports_of<Options...>,
                                         v6>::type server(options);
         return linux_host::run_with<Api, web_host::clock_for<Options...>,
-                                    web_host::event_log_of<Options...>, v6>(
+                                    web_host::event_log_of<Options...>, v6,
+                                    web_host::has_option<mdns, Options...>,
+                                    web_host::has_option<test_services, Options...>>(
             server, options, std::forward<State>(state)...);
       },
       std::forward<Args>(args)...);

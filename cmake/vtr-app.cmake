@@ -9,7 +9,7 @@
 # - Any other platform: nothing (it has no web host).
 # DEPS are the components the SOURCES use beyond web and the host's. HOSTS (default: linux
 # sim uefi) limits the builds to those hosts, for SOURCES that ask for a host option a host
-# does not serve (web::mdns and web::test_services have no Linux part yet). TRACES, for
+# does not serve, or that test one host alone. TRACES, for
 # SOURCES that pass web::error_page (decision 0105): every build (the Linux process, `n_sim`
 # and so its twin, the image) links throw-trace's capture (vtr::throw-trace-capture: the
 # runtime's throw wrapped in an image, interposed on Linux, decision 0107 item 7; without

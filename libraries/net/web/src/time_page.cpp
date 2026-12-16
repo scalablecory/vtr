@@ -1,6 +1,7 @@
 // The NTP clock as text: time_page.hpp.
 #include <vtr/web/time_page.hpp>
 
+#include <array>
 #include <cstdint>
 #include <vtr/charconv/integer.hpp>
 #include <vtr/core/failure.hpp>
@@ -61,13 +62,8 @@ public:
     unsigned_number(scaled % scale, decimals);
   }
   void endpoint(const io::ipv6_endpoint& server) noexcept {
-    char text[io::ipv6_endpoint::text_max];
-    std::size_t n = 0;
-    if (server.is_v4())
-      n = io::format(server.v4(), text);
-    else
-      n = io::format(server, text);
-    put(std::string_view(text, n));
+    std::array<char, io::ipv6_endpoint::text_max> text;
+    put(std::string_view(text.data(), format_server(server, text)));
   }
   // Pads with spaces to column `at` of the current line (at least one space).
   void column(std::size_t line_start, std::size_t at) noexcept {
@@ -320,6 +316,11 @@ std::span<char> from_arena(arena& scratch, std::size_t bytes) {
 }
 
 } // namespace
+
+std::size_t format_server(const io::ipv6_endpoint& server,
+                          std::span<char, io::ipv6_endpoint::text_max> out) noexcept {
+  return server.is_v4() ? io::format(server.v4(), out.data()) : io::format(server, out.data());
+}
 
 std::string_view format_time(const wall_time& time, std::span<char> out) noexcept {
   writer text(out);

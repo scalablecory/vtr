@@ -5,8 +5,8 @@ and keeps its files in /run/chrony, which the caller mounts as the namespace's o
 (netns.reexec_in_netns(mount=True); AppArmor lets chronyd write only there).
 """
 import datetime
+import json
 import os
-import re
 import subprocess
 import time
 
@@ -44,26 +44,59 @@ class Chronyd:
             self.proc.wait(timeout=10)
 
 
+# /now's members by quality (vtr/web/time_json.hpp): an RTC reading claims no stratum,
+# offset or age; NTP's has all three.
+NOW_MEMBERS = {
+    'rtc': ['time', 'quality'],
+    'synchronized': ['time', 'quality', 'stratum', 'offset_s', 'since_sync_s'],
+    'past_holdover': ['time', 'quality', 'stratum', 'offset_s', 'since_sync_s'],
+}
+
+
+def now_reading(body):
+    """/now's body ('{"time":"2026-12-15T10:20:30.123Z","quality":"synchronized",...}') as a
+    dict, or None when it is not a reading with the members its quality has, in order."""
+    try:
+        reading = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(reading, dict) or list(reading) != NOW_MEMBERS.get(reading.get('quality')):
+        return None
+    return reading
+
+
 def now_quality(body):
-    """Where /now's body says its time comes from ("2026-12-15T10:20:30.123Z (NTP, stratum
-    2)\\n": "NTP, stratum 2"; web::format_time's qualities), or None when it says none."""
-    found = re.match(r'\S+ \(([^()]*)\)$', body.strip())
-    return found.group(1) if found else None
+    """Where /now's body says its time comes from: "rtc", or "synchronized stratum N" or
+    "past_holdover stratum N"; None when it is not a reading."""
+    reading = now_reading(body)
+    if reading is None:
+        return None
+    if 'stratum' in reading:
+        return '%s stratum %d' % (reading['quality'], reading['stratum'])
+    return reading['quality']
 
 
-def time_problem(body, slack=2.0, source='NTP, stratum '):
-    """Why /now's body ("2026-12-15T10:20:30.123Z (NTP, stratum 2)\\n") is not the time now
-    within `slack` seconds, its quality starting with `source`, or None."""
-    text = body.strip()
+def time_problem(body, slack=2.0, source='synchronized stratum ', max_offset_s=None):
+    """Why /now's body is not the time now within `slack` seconds, its quality (now_quality)
+    starting with `source`, or None. NTP's reading's offset (the last adjustment's) is also
+    within `max_offset_s` (default `slack`), and its age under a day (web::ntp's holdover).
+    The latest adjustment may be NTP's first step, whose offset is how far the clock was
+    off before it: a host's RTC seed's error, or on a host with no seed the whole distance
+    from the raw clock's epoch; the caller bounds it accordingly."""
     quality = now_quality(body)
     if quality is None or not quality.startswith(source):
         return '/now %r is not a time from %r' % (body, source)
+    reading = now_reading(body)
     try:
-        got = datetime.datetime.strptime(text.split(' ', 1)[0], '%Y-%m-%dT%H:%M:%S.%fZ').replace(
+        got = datetime.datetime.strptime(reading['time'], '%Y-%m-%dT%H:%M:%S.%fZ').replace(
             tzinfo=datetime.timezone.utc)
-    except ValueError:
+    except (TypeError, ValueError):
         return '/now %r is not a UTC time' % body
     off = abs((got - datetime.datetime.now(datetime.timezone.utc)).total_seconds())
     if off > slack:
-        return '/now %r is %.3f s from now' % (text, off)
+        return '/now %r is %.3f s from now' % (reading['time'], off)
+    max_offset = slack if max_offset_s is None else max_offset_s
+    if 'offset_s' in reading and not (abs(reading['offset_s']) <= max_offset and
+                                      0 <= reading['since_sync_s'] < 86400):
+        return '/now %r: an offset or age out of range' % body
     return None

@@ -7,8 +7,8 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
 
 1. the process prints its serving line(s) on --port 8080 (and --https-port 8443);
 2. GET /now is 503 with Retry-After (or already the time) until web::ntp's clock is set,
-   then 200 with the time within 2 s of the system's; GET /ntp shows the step and the
-   source;
+   then 200 with the time (JSON, "synchronized") within 2 s of the system's; GET /ntp
+   shows the step and the source, as text and, asked for JSON, as JSON with Vary: Accept;
 3. GET / is the greeting, GET /items/1 an item, GET /items/9 404, over HTTP, each with a
    Date field (an IMF-fixdate within a minute of now: the NTP clock);
 4. with --https: the certificate the host made (web::https{}, self-signed) is the one whose
@@ -52,6 +52,7 @@ import datetime
 import email.utils
 import fcntl
 import http.client
+import json
 import os
 import re
 import signal
@@ -129,10 +130,14 @@ def date_problem(value):
     return None
 
 
-def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1'):
+def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1', accept=None):
     """(status, body, `field`) of GET path on `host`, over HTTPS when `tls` is an ssl
     context (the certificate verified for `name`: the self-signed one names 127.0.0.1, and
-    ::1 with web::ipv6; the test credentials vtr.local), or (None, error, None)."""
+    ::1 with web::ipv6; the test credentials vtr.local), with Accept: `accept` if given, or
+    (None, error, None)."""
+    headers = {'Host': 'vtr.local'}
+    if accept is not None:
+        headers['Accept'] = accept
     if tls is None:
         c = http.client.HTTPConnection(host, port, timeout=10)
     else:
@@ -141,7 +146,7 @@ def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1'):
         if tls is not None:
             raw = socket.create_connection((host, port), timeout=10)
             c.sock = tls.wrap_socket(raw, server_hostname=name)
-        c.request('GET', path, headers={'Host': 'vtr.local'})
+        c.request('GET', path, headers=headers)
         r = c.getresponse()
         return r.status, r.read().decode('utf-8', 'replace'), r.getheader(field)
     except (OSError, http.client.HTTPException) as e:
@@ -219,7 +224,9 @@ def check_time():
         if time.monotonic() > deadline:
             return 'GET /now: still 503 after 30 s'
         time.sleep(0.5)
-    late = ntp_peer.time_problem(body)
+    # The Linux host has no RTC seed: NTP's first step is the whole distance from the raw
+    # clock's epoch, bounded only by the time since 1970.
+    late = ntp_peer.time_problem(body, max_offset_s=time.time())
     if late:
         return late
     # /now answered, so the clock is set: the page says synchronized as /now does (the
@@ -229,7 +236,23 @@ def check_time():
     if (status != 200 or 'steps 1' not in page or '\n127.0.0.1:123 ' not in page or
             not re.search(r'^synchronized yes  stratum ([2-9]|1[0-5])  ', page, re.M)):
         return 'GET /ntp: %r' % ((status, page),)
-    print('hello_linux: GET /now 200 %s; /ntp shows the step from 127.0.0.1' % body.strip())
+    # Asked for JSON, the same status as a document (vtr/web/time_json.hpp), varying by Accept:
+    # the clock's reading synchronized (the system's own flag waits for the discipline's
+    # first update, which may not have come yet), and the step.
+    status, doc, vary = get(8080, '/ntp', field='Vary', accept='application/json')
+    try:
+        report = json.loads(doc)
+    except ValueError:
+        report = None
+    if (status != 200 or vary != 'Accept' or not isinstance(report, dict) or
+            report.get('name') != 'pool.ntp.org' or
+            report.get('time', {}).get('quality') != 'synchronized' or
+            'synchronized' not in report.get('system', {}) or
+            report['system'].get('steps') != 1 or
+            [s.get('server') for s in report.get('sources', [])] != ['127.0.0.1:123']):
+        return 'GET /ntp as JSON: %r' % ((status, vary, doc),)
+    print('hello_linux: GET /now 200 %s; /ntp shows the step from 127.0.0.1, as text and JSON' %
+          body.strip())
     return None
 
 
@@ -262,9 +285,11 @@ PLAIN_LINES = [
     r'^' + WHEN + r' I dns  pool\.ntp\.org → 127\.0\.0\.1$',
     r'^' + WHEN + r' I ntp  127\.0\.0\.1 added from the pool$',
     r'^' + WHEN + r' I ntp  clock stepped by -?\d+\.\d{3} (?:us|ms|s)$',
-    # hello.cpp passes web::mdns, which this host accepts and does not serve
-    # (platforms/web-host/linux/include/vtr/web/app.hpp's notice: change both).
-    r'^mdns: vtr\.local is not announced: the Linux host has no mDNS part$',
+    # hello.cpp passes web::mdns; the namespace has no default route, so the name waits for
+    # an interface (platforms/web-host/linux/include/vtr/web_host/host_mdns.hpp's notice:
+    # change both).
+    r'^mdns: no default route \(--interface IF names one\): vtr\.local waits for an '
+    r'interface$',
 ]
 # GET /'s line on a terminal: the letter in the info colour (SGR 37), the category in
 # http's (37), each followed by SGR 0; the message plain.

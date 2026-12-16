@@ -9,7 +9,7 @@ include(${VTR_ROOT}/cmake/vtr-app.cmake)
 # TLS 1.3 on a self-signed certificate the host issues, HTTP/2 by ALPN.
 # mdns and dhcp6: hello.cpp passes web::mdns and web::ipv6 (decision 0108 items 29 and 30),
 # served on UEFI and in the twin; the Linux host serves IPv6 on dual-stack listeners (the
-# OS owns the addresses) and says it does not serve mDNS.
+# OS owns the addresses) and mDNS on the interface of its default route.
 # web-json: hello.cpp's item is JSON in and out (decision 0108 items 1 to 7).
 # LINK_LOCAL: hello.cpp passes web::link_local (decision 0112): an IPv4 link-local address
 # when DHCP gives none, on UEFI and in the twin.
@@ -83,6 +83,24 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
   set_tests_properties(hello_web_events6_linux PROPERTIES
     LABELS "netns;build-target:hello_web_events6" TIMEOUT 60)
 endif()
+# A test program (tests/services_app.cpp) on the Linux host alone: web::test_services and
+# web::mdns without web::ipv6. Discard and chargen served, refused without
+# CAP_NET_BIND_SERVICE; the mDNS part's notices with no interface to answer on.
+vtr_app(NAME hello_web_services SOURCES tests/services_app.cpp DEPS mdns HOSTS linux)
+# The Linux host's reading of rtnetlink link messages (tests/interface_test.cpp).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT VTR_FREESTANDING)
+  vtr_test(NAME hello_web_interface SOURCES tests/interface_test.cpp DEPS mdns async-io)
+  if(TARGET hello_web_interface)
+    target_include_directories(hello_web_interface PRIVATE
+      ${VTR_ROOT}/platforms/web-host/linux/include)
+  endif()
+endif()
+if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_web_services)
+  add_test(NAME hello_web_services_linux COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/services_linux_test.py $<TARGET_FILE:hello_web_services>)
+  set_tests_properties(hello_web_services_linux PROPERTIES
+    LABELS "netns;build-target:hello_web_services" TIMEOUT 60)
+endif()
 
 if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_web)
   # The Linux process in a network namespace: /now and /ntp from chronyd named pool.ntp.org
@@ -102,6 +120,14 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_routed6_test.py $<TARGET_FILE:hello_web>)
   set_tests_properties(hello_web_linux_routed6 PROPERTIES LABELS "netns;build-target:hello_web"
     TIMEOUT 60 SKIP_RETURN_CODE 77)
+  # web::mdns on the Linux host (decision 0108 item 30): a dummy eth0 with a default route
+  # and avahi-daemon on port 5353 first; the ready lines by the name, vtr.local's A and
+  # AAAA records, avahi-resolve agreeing (skipped without avahi-daemon), GET / at the
+  # address, and the moved address announced within seconds.
+  add_test(NAME hello_web_mdns_linux COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_mdns_linux_test.py $<TARGET_FILE:hello_web>)
+  set_tests_properties(hello_web_mdns_linux PROPERTIES LABELS "netns;build-target:hello_web"
+    TIMEOUT 60)
 endif()
 
 if(VTR_BUILD_TESTS AND TARGET hello_web)
@@ -123,7 +149,8 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
   # display's sink.
   set(hello_log --require "vtr::log::console_sink<" --require "host_events<")
   if(VTR_FREESTANDING)
-    list(APPEND hello_log --require "vtr::text_grid::log_sink::write")
+    # The images draw lines with the clock's quality mark (decision 0108 A4).
+    list(APPEND hello_log --require "vtr::text_grid::marked_log_sink::write")
   endif()
   add_test(NAME hello_web_footprint_event_log COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web> ${hello_log})
@@ -135,8 +162,10 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
   # stays a shared library, so the program defines none of its runtime.
   set(hello_shared_runtime "")
   if(NOT VTR_FREESTANDING)
-    set(hello_shared_runtime --require "__real___cxa_throw" --forbid "__cxa_begin_catch"
-      --forbid "__cxa_rethrow")
+    # Whole names: ASan's interceptors (___interceptor___cxa_rethrow_primary_exception)
+    # contain them, and are not the runtime.
+    set(hello_shared_runtime --require "__real___cxa_throw" --forbid "^__cxa_begin_catch$"
+      --forbid "^__cxa_rethrow$")
   endif()
   add_test(NAME hello_web_footprint_error_page COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
@@ -176,16 +205,16 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   # web::mdns and web::ipv6: the UEFI image links the responder, the IPv6 half of the
   # stack (netstack's list, netstack_ipv6_linked shows its names match), the DHCPv6
-  # client and the part that watches the addresses; the Linux host, which has no mDNS and
-  # whose OS owns the IPv6 addresses, links none of them.
+  # client and the part that watches the addresses; the Linux host links the responder and
+  # its own part (host_mdns.hpp) and, as its OS owns the IPv6 addresses, none of the rest.
   get_property(hello_ipv6_symbols GLOBAL PROPERTY VTR_NETSTACK_IPV6_SYMBOLS)
   if(VTR_FREESTANDING)
     set(hello_mdns_ipv6 --require "vtr::mdns::responder<" --require "native_mdns<"
       --require "vtr::dhcp6::client<" --require "native_ipv6<")
     set(hello_ipv6_check --require)
   else()
-    set(hello_mdns_ipv6 --forbid "vtr::mdns::" --forbid "native_mdns" --forbid "vtr::dhcp6::"
-      --forbid "native_ipv6")
+    set(hello_mdns_ipv6 --require "vtr::mdns::responder<" --require "linux_host::mdns_part<"
+      --forbid "native_mdns" --forbid "vtr::dhcp6::" --forbid "native_ipv6")
     set(hello_ipv6_check --forbid)
   endif()
   foreach(s IN LISTS hello_ipv6_symbols)

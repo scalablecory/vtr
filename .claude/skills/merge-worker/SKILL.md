@@ -79,6 +79,8 @@ and what the repository does not hold:
 - a test the brief names to check new output, after confirming its scenario produces
   that output (`hello_web_qemu`'s image holds a lease from the start and never prints a
   link-local line);
+- every path the brief names, checked against the tree with `ls` before it is sent (a
+  brief named tools/test-runner/ntp_peer.py for `examples/hello-web/tests/ntp_peer.py`);
 - a time limit by tests.md's "Size and time" (ctest's time in `ci.sh build-test`
   linux-gcc), never an ad hoc "under a minute at load N": a worker cannot hold a load
   average (2026-12-16: busy loops raised it only from 4.5 to 5.5 over a 14 s test);

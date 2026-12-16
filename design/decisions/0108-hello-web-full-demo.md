@@ -317,10 +317,17 @@ as an option, chosen.
   web-host README's "IPv6: none is wired" line goes.
 - **30. mDNS**: `web::mdns("vtr")` answers A and, under `ipv6`, AAAA (the dual-stack
   responder) and advertises `_http._tcp`, and `_https._tcp` with `https`. The Linux host
-  gains an mDNS part: port 5353 shared with avahi (`SO_REUSEPORT`, RFC 6762 15.1), the
-  interface of the default route unless `--interface IF`, the addresses polled every
-  10 s (no lease event on Linux). `web::mdns` takes no runtime interface: the interface is
-  the host's.
+  gains an mDNS part: port 5353 shared with avahi (`SO_REUSEADDR`, RFC 6762 15.1), the
+  interface of the default route unless `--interface IF`, the addresses read again on each
+  rtnetlink message about links, addresses and IPv4 routes (no lease event on Linux).
+  `web::mdns` takes no runtime interface: the interface is the host's.
+  - Amended (2026-12-16, at implementation): `SO_REUSEPORT` alone gets EADDRINUSE beside
+    avahi, which runs as another user; `SO_REUSEADDR` binds, measured on both families.
+    A unicast datagram then reaches one of the sockets only, so the first probe (QU) may
+    lose its unicast answer to avahi's socket; multicast reaches both. The 10 s poll was
+    replaced by rtnetlink (`RTMGRP_LINK`, `RTMGRP_IPV4_IFADDR`, `RTMGRP_IPV6_IFADDR`,
+    `RTMGRP_IPV4_ROUTE`): no stale addresses and no periodic wakeup, for about the poll's
+    code.
 - **33. The Linux host's name servers and address selection under `web::ipv6`**
   (proposed, 2026-12-16; not yet accepted by the owner). The OS owns the addresses and
   the routes, so the host selects with what it can see: resolv.conf's servers and the

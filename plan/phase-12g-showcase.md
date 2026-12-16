@@ -197,11 +197,27 @@ line), each part's absence still proven by a footprint gate.
         survivor in `libraries/net/http2/tests/mutations.json`).
       - [x] In the retaken GIF: retaken 2026-12-16 at load 0.56, each request line names
         192.168.100.1.
-    - [ ] `/now`'s offset and time since the last sync: `/now` gives the time alone
-      (text); the offset and the last update are on `/ntp`. With (a)'s JSON, `/now`
-      returns an object with all three and `/ntp` returns `web::time_status` as JSON.
-    - [ ] A RATE kiss in the twin: `ntp_full_test` covers it in the engine; the twin's
-      servers answer DENY and RSTR only.
+    - [x] `/now`'s offset and time since the last sync: `/now` is a JSON object (the
+      time, its quality, and from NTP the stratum, `offset_s` and `since_sync_s`), and
+      `/ntp` answers `web::time_status` as JSON to a client that prefers it, the text
+      page otherwise, with `Vary: Accept` (web-json's `time_json.hpp`; web's router adds
+      Vary to every negotiated answer and its 406). hello_web grows 9.8 KB on kvm-x86_64
+      (/now's JSON about 1.5 KB, /ntp's about 3.5 KB, the negotiated pair 1.6 KB, member
+      names 3 KB); `hello_minimal` and `web_json_example` are unchanged.
+      - [ ] The `/ntp` text page shows neither a source's poll nor its kisses, so a source
+        a RATE kiss slowed looks like the others there; the JSON has both
+        (`poll_log2_s`, `kisses`).
+      - [ ] On the Linux host, which has no RTC seed, `/now`'s `offset_s` after NTP's
+        first step is the whole step from the raw clock's epoch (313,132,452 s in
+        `hello_web_linux`), as `wall_time::offset` defines it (the last adjustment's), and
+        the system's `synchronized` is false until the discipline's first update, though
+        the clock's quality is `synchronized`. A reader takes the offset for an error
+        estimate; `hello_web_linux` bounds it by the time since 1970 alone.
+    - [x] A RATE kiss in the twin: a server limiting its clients (16 s minimum interval,
+      no burst) kisses the twin's burst once, which ends the burst (two requests over the
+      limit, none after); the source stays, polls slower than the
+      others, is logged once as `W ntp ... sent the kiss RATE` and counted in `/ntp`'s
+      JSON (`twin_test.cpp`, "a RATE kiss slows its source's polls").
     - [x] `hello_web_qemu` on qemu-aarch64: passes (27 s), the NTP status line read
       back from ramfb's screendump.
     - [x] The coroutine-handler paths hello.cpp's old `/now` exercised, back under test
@@ -809,8 +825,11 @@ line), each part's absence still proven by a footprint gate.
         - [x] Tested end to end since (f): hello.cpp passes both; the twin's reissue for
               the SLAAC address on the same key, `hello_web_qemu`'s reissue line and curl
               pinned over IPv6, `_https._tcp` advertised in the twin and on QEMU.
-      - [ ] The Linux host's mDNS part (decision 0108 item 30; the "From phase 12d"
-            item).
+      - [x] The Linux host's mDNS part (decision 0108 item 30; the "From phase 12d" item):
+            `linux/.../host_mdns.hpp`, dual-stack with `web::ipv6` (AAAA from
+            /proc/net/if_inet6, tentative and DAD-failed addresses left out, joined to
+            ff02::fb too). `hello_web_mdns_linux` (A and AAAA, avahi-resolve and
+            avahi-browse, the leaf naming vtr.local, a moved address announced).
       - [x] (f)'s part: `hello_web_mdns` (mdns/hello_mdns.cpp) is now a subset of
             `hello_web`; delete it with (f), its twin cases and `hello_web_mdns_qemu`
             moved into `hello_web_twin` and `hello_web_qemu`.
@@ -1260,7 +1279,7 @@ line), each part's absence still proven by a footprint gate.
       for it; `web_host::https_server` offers no ALPN.
 - From phase 12d, "mDNS and the discard, chargen and bulk services" (the web-app
   rewrite):
-  - [ ] The Linux host has no mDNS or test-services part (its headers refuse them);
+  - [x] The Linux host has no mDNS or test-services part (its headers refuse them);
     `hello_web_mdns` builds for UEFI and the twin only. Size S (about 120 to 160
     lines, from `examples/web-app/linux_sockets.cpp`); uring needs nothing new
     (`udp_options`' multicast fields, `interface_address`); the host needs
@@ -1269,6 +1288,42 @@ line), each part's absence still proven by a footprint gate.
     9 and 19, and a ready line; decide whether `web::mdns` takes a runtime interface.
     Decision 0108, item 30, settles it: `web::mdns` takes no runtime
     interface (the interface is the host's).
+    - Landed: `host_mdns.hpp` (the responder on a uring UDP socket, `--interface IF` or
+      the first default IPv4 route's interface; no `--hostname`: the label is the
+      application's `web::mdns`), `detail/interface.hpp` (the interface's state read again
+      on each rtnetlink message about links, addresses and IPv4 routes, not a poll; group
+      joins by index; TTL and hop limit 255), port 5353 by `SO_REUSEADDR` (0108 item 30
+      amended: `SO_REUSEPORT` alone gets EADDRINUSE beside avahi),
+      `host_test_services.hpp` (discard and chargen with `serve_bulk`; "test services:
+      cannot listen on port 9 (discard): ..." and exit 1), the ready line
+      `serving on http://vtr.local:8080/` at the first `serving`, the no-interface notice,
+      the self-signed leaf naming `<label>.local`. `hello_web_mdns_linux`,
+      `hello_web_services_linux` (`tests/services_app.cpp`: discard, chargen, the refusal
+      under setpriv, the notices, a unicast query, a link flap probing again, multicast
+      leaving by the chosen interface), `hello_web_interface` (rtnetlink link messages),
+      mutation entries in `examples/hello-web/tests/mutations.json`.
+    - [ ] Untested on Linux: given credentials whose leaf does not cover
+      `<label>.local` panic at start (the other hosts' check, `require_leaf_covers`);
+      IPv6 multicast leaving by the chosen interface (`IPV6_MULTICAST_IF`) and unicast
+      responses' TTL 255 (both `"expect": "survives"` entries: one interface besides lo,
+      no TTL read from dig).
+    - [ ] An IPv6-only Linux host finds no interface without `--interface` (only
+      /proc/net/route, IPv4, is read for the default route).
+    - [ ] With `web::ipv6` the socket is dual-stack, and while avahi runs the kernel gives
+      an IPv4 unicast datagram to avahi's IPv4 socket: a unicast query to the host's IPv4
+      address (RFC 6762 5.5) goes unanswered (web-host README, Known hazards).
+    - [ ] The test-services refusal takes its reason from `errno` after uring's throw
+      (the failure carries no errno): a uring listen that reports its errno would make
+      it exact.
+    - [ ] `path_txt` is copied between the common `native_mdns.hpp` and the Linux
+      `host_mdns.hpp` (each marked "mirrored in ...: change both"): one copy in
+      `mdns_reports.hpp` serves both.
+    - [x] Found by the hello-web gate on linux-asan: `hello_web_footprint_error_page`
+      failed there, since ASan's interceptors
+      (`___interceptor___cxa_rethrow_primary_exception`) matched its `--forbid
+      "__cxa_rethrow"`. Both forbids are whole names now (`^__cxa_rethrow$`); the test
+      passes on linux-asan and linux-gcc, and the anchored pattern still finds the
+      kvm-x86_64 image's own `__cxa_begin_catch`.
 - [x] The event log names the wrong HTTP version for HTTP/2 (the lead, from (f)'s QEMU
   screendump, 2026-12-15): after "tls handshake, ALPN h2" the request line reads
   `GET / HTTP/1.1 200`. The access line takes the version from the request (h2, and h3

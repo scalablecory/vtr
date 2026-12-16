@@ -73,7 +73,7 @@ mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Wr
 each entry right after the test it proves (`--match` or `--only new` for the new entries
 alone, never `--since main` mid-work: a tool spec whose oracles share one glob selects
 hundreds), and rerun
-an entry as soon as its test, filter or oracle changes, not in a batch at the end: weak tests surface while their code is fresh. Keep the
+an entry as soon as its test, filter or oracle changes, not in a batch at the end: weak tests surface while their code is fresh (2026-12-16: 28 Linux mDNS entries run as one batch took 56 minutes and showed two weak tests and three unbuildable mutants an hour late). After a run, rebuild before running a test by hand: `mutate.py` restores the sources but leaves the last mutant's binary built. Keep the
 mutations in `tests/mutations.json` (a list of `file`, `from`, `to`, `test`, `filter`,
 `why`, and `preset` for one only another compiler kills, such as Clang's frame elision
 in `libraries/core/coro/tests/mutations.json`, or whose test only a cross preset

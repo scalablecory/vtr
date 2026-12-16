@@ -15,8 +15,9 @@ if(VTR_BUILD_TESTS AND TARGET hello_minimal)
   set(minimal_no_x509_writer --forbid "vtr::x509::" --forbid "self_signed")
   # web::h2 (decision 0108 item 14): no HTTP/2 (its HPACK included).
   set(minimal_no_h2 --forbid "vtr::http2::" --forbid "h1_h2")
-  # web::mdns (decision 0104): no responder.
-  set(minimal_no_mdns --forbid "vtr::mdns::" --forbid "native_mdns")
+  # web::mdns (decision 0104): no responder, and on Linux no part or interface watch.
+  set(minimal_no_mdns --forbid "vtr::mdns::" --forbid "native_mdns" --forbid "mdns_part"
+    --forbid "link_went_down" --forbid "open_route_events")
   # web::ipv6 (decision 0108 item 29): no DHCPv6 client, no address watch and none of the
   # stack's IPv6 (netstack's list of its out-of-line names).
   get_property(minimal_ipv6_symbols GLOBAL PROPERTY VTR_NETSTACK_IPV6_SYMBOLS)
@@ -45,9 +46,9 @@ if(VTR_BUILD_TESTS AND TARGET hello_minimal)
   set(minimal_no_trace --forbid "__wrap___cxa_" --forbid "__real___cxa_" --forbid "throw_trace"
     --forbid "write_error_page" --forbid "__trace_names" --forbid "image_symbols"
     --forbid "hosted_symbols" --forbid "appended_names")
-  # web::test_services: no discard, chargen or segmentation pool.
+  # web::test_services: no discard, chargen or segmentation pool, and on Linux no part.
   set(minimal_no_test_services --forbid "serve_bulk" --forbid "bulk_session"
-    --forbid "native_test_services" --forbid "tso_pool")
+    --forbid "native_test_services" --forbid "tso_pool" --forbid "test_services_part")
   # A table that takes no web::fetcher (and no web::ntp): no resolver, connector or HTTP
   # client.
   set(minimal_no_fetch --forbid "basic_fetcher" --forbid "fetcher_for" --forbid "vtr::dns::"
