@@ -289,6 +289,14 @@
   "why": "the SSE2 line count drops the upper half of each block's sum"
  },
  {
+  "file": "libraries/net/http/include/vtr/http/detail/scan.hpp",
+  "from": "    const std::size_t blocks = (s.size() - i) / 16 < 255 ? (s.size() - i) / 16 : 255;\n    uint8x16_t counts = vdupq_n_u8(0);",
+  "to": "    const std::size_t blocks = (s.size() - i) / 16;\n    uint8x16_t counts = vdupq_n_u8(0);",
+  "test": "http_scan_test",
+  "preset": "linux-aarch64",
+  "why": "the NEON line count's per-byte counters are not summed before they pass 255, and wrap"
+ },
+ {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
   "from": "  if (!arena_) {\n    ++stats_->no_arena;",
   "to": "  if (false) {\n    ++stats_->no_arena;",
