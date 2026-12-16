@@ -338,9 +338,10 @@ are the first application that uses phase 12's storage.
             prepared); hello_minimal +677 (the gap above). The twin (60 cases) and
             `hello_web_linux` pass unchanged; the HTTP/1.1 wire order of `Server` and
             `Content-Type` changed (`Content-Type` first), which neither checks.
-      - [ ] `http_bench` "minimal GET, keep-alive, prepared head" against the run-time
-            head, requests per second on a quiet machine (the measurement lock waited on
-            the load other workers' builds make).
+      - [ ] prepared heads: http_bench before/after on a quiet machine, under the lock
+            (`http_bench` "minimal GET, keep-alive, prepared head" against "minimal GET,
+            keep-alive"; the lock did not grant at load about 11 while two workers
+            built, and the run was stopped). No speed claim is made until it is measured.
     - [x] after HTTPS and HTTP/2 are in hello.cpp (12g (f)), since it changes the same
           server paths.
   - [ ] filters on routes and groups, as a compile-time chain (S to M);
