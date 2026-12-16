@@ -26,7 +26,8 @@
 //     than `identity` (RFC 9110 8.4, 15.5.16: no coding is decoded here), answered with
 //     `Accept-Encoding: identity`;
 //   - 413 when the arena cannot hold the decoded strings (a body over the server's
-//     `max_body` is the server's own 413, and one the arena cannot hold the router's);
+//     `max_body` is the server's own 413; one over the route's `web::json_limit<N>`, or
+//     one the arena cannot hold, the router's);
 //   - 400 for anything else `json::read` refuses, answered as an RFC 9457 problem
 //     (`application/problem+json`: `title`, `status`, `detail` from `json::describe`, and
 //     the extension member `pointer`, the RFC 6901 JSON Pointer of the first bad member).
