@@ -262,9 +262,11 @@ PLAIN_LINES = [
     r'^' + WHEN + r' I dns  pool\.ntp\.org → 127\.0\.0\.1$',
     r'^' + WHEN + r' I ntp  127\.0\.0\.1 added from the pool$',
     r'^' + WHEN + r' I ntp  clock stepped by -?\d+\.\d{3} (?:us|ms|s)$',
-    # hello.cpp passes web::mdns, which this host accepts and does not serve
-    # (platforms/web-host/linux/include/vtr/web/app.hpp's notice: change both).
-    r'^mdns: vtr\.local is not announced: the Linux host has no mDNS part$',
+    # hello.cpp passes web::mdns; the namespace has no default route, so the name waits for
+    # an interface (platforms/web-host/linux/include/vtr/web_host/host_mdns.hpp's notice:
+    # change both).
+    r'^mdns: no default route \(--interface IF names one\): vtr\.local waits for an '
+    r'interface$',
 ]
 # GET /'s line on a terminal: the letter in the info colour (SGR 37), the category in
 # http's (37), each followed by SGR 0; the message plain.

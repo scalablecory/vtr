@@ -4,9 +4,11 @@
 // (web_host::https_server), until a signal. The server's DRBG comes from getrandom(2), its
 // clock is the wall clock; both, and the server with its TLS memory, are static. Without
 // credentials (`web::https{}`) the host makes a key and a self-signed certificate naming
-// 127.0.0.1, and ::1 with web::ipv6 (commonName "vtr"; the Linux host has no mDNS) at start
-// and prints its fingerprint and key pin on stdout. With web::h2 the server offers HTTP/2
-// by ALPN. With web::ipv6 the HTTPS listener is dual-stack, as the HTTP one.
+// 127.0.0.1, and ::1 with web::ipv6 (commonName "vtr"; with web::mdns its label as
+// commonName and `<label>.local` as dNSName) at start and prints its fingerprint and key pin
+// on stdout; given credentials must cover `<label>.local` with web::mdns, or the host
+// panics at start. With web::h2 the server offers HTTP/2 by ALPN. With web::ipv6 the HTTPS
+// listener is dual-stack, as the HTTP one.
 #pragma once
 
 #include <cstdio>
@@ -23,10 +25,11 @@ namespace vtr::web {
 
 namespace linux_host {
 
-// The process's self-signed identity, made at the first call.
-inline web_host::self_signed& self_signed_identity() noexcept {
+// The process's self-signed identity, made at the first call, naming `label` (web::mdns's,
+// or nullptr without it) as self_signed's constructor says.
+inline web_host::self_signed& self_signed_identity(const char* label) noexcept {
   static random::getrandom_source entropy; // the DRBG reseeds from it
-  static web_host::self_signed identity(random::entropy_ref(entropy), nullptr);
+  static web_host::self_signed identity(random::entropy_ref(entropy), label);
   return identity;
 }
 
@@ -39,14 +42,18 @@ public:
   using server_type =
       web_host::https_server<listener_type<V6>, alloc::default_pool, Reports, Versions>;
 
-  // The https option (its credentials) must outlive the server; the others are the run's.
+  // The https option (its credentials) and the mdns one, if any, must outlive the server;
+  // the others are the run's.
   template <class... Options>
   explicit secure_server(std::tuple<const Options&...> options) noexcept
-      : secure_(&std::get<const https&>(options)) {}
+      : secure_(&std::get<const https&>(options)), label_(mdns_label(options)) {}
 
-  // Listens on the HTTPS port and builds the TLS server (a panic when getrandom fails or
-  // the key is not the leaf's); false when the port cannot be listened on.
+  // Listens on the HTTPS port and builds the TLS server (a panic when getrandom fails, the
+  // key is not the leaf's, or with web::mdns given credentials whose leaf does not cover
+  // `<label>.local`); false when the port cannot be listened on.
   bool open(uring::ring& ring) {
+    if (secure_->credentials && label_ != nullptr)
+      web_host::require_leaf_covers(*secure_->credentials, label_);
     const std::uint16_t port = settings.https_port != 0 ? settings.https_port : secure_->port;
     auto listener = listen_on<V6>(ring, port);
     if (!listener) {
@@ -55,7 +62,7 @@ public:
     }
     listener_.emplace(std::move(*listener));
     if (!secure_->credentials) {
-      identity_ = &self_signed_identity();
+      identity_ = &self_signed_identity(label_);
       const io::ipv4_address loopback = io::ipv4_address::from_octets(127, 0, 0, 1);
       if constexpr (V6) {
         const io::ipv6_address loopback6 = io::ipv6_address::loopback();
@@ -91,6 +98,10 @@ public:
   void connect(App& app) const noexcept {
     web_host::connect_identity(app, identity_);
   }
+  // The HTTPS port listened on (after open), which web::mdns advertises.
+  [[nodiscard]] std::uint16_t https_port() const noexcept {
+    return listener_->local_endpoint().port();
+  }
   template <class Router>
   vtr::task<void> serve(uring::ring& ring, exec::executor& ex, listener_type<V6>& listener,
                         Router& router, io::cancel_source& stop) {
@@ -114,7 +125,19 @@ public:
   }
 
 private:
+  // web::mdns's label among `options`, or nullptr when the set has none.
+  template <class... Options>
+  static const char* mdns_label(std::tuple<const Options&...> options) noexcept {
+    if constexpr ((std::is_same_v<Options, mdns> || ...))
+      return std::get<const mdns&>(options).name;
+    else {
+      (void)options;
+      return nullptr;
+    }
+  }
+
   const https* secure_;
+  const char* label_; // web::mdns's label, which the certificate covers; nullptr: none
   std::optional<listener_type<V6>> listener_; // the HTTPS port's, from open
   web_host::self_signed* identity_ = nullptr; // without credentials, from open
   server_type* server_ = nullptr;
