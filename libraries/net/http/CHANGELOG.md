@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A response head writes Content-Type right after the status line, then Server (it was
+  Server, Date and the always fields first), so a head prepared with its status and
+  Content-Type is the same bytes. Heads as types: `head_type`, `prepared_head<H>`,
+  `head_list` and `heads_of_t` (a handler's `prepared_heads`), `default_content_type()`.
+
 - A pulling handler (`pulling_handler`: an awaited handler with `static constexpr bool
   pulls_body = true`) is called after the request head and reads the body through
   `request::streamed_body()` (`body_stream`, a type-erased reader); what it leaves unread

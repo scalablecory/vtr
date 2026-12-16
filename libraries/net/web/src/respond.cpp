@@ -1,6 +1,7 @@
 // The router's responses that are not a handler's: statuses with their reason phrase, text
 // bodies, and the Allow field of a 405 (detail/respond.hpp).
 #include <cstring>
+#include <vtr/web/detail/heads.hpp>
 #include <vtr/web/detail/respond.hpp>
 
 namespace vtr::web::detail {
@@ -85,6 +86,14 @@ bool write_allow(http::response& rs, std::uint32_t bits, std::span<const std::st
     at += methods[i].size();
   }
   return rs.add_field("Allow", {out, size});
+}
+
+void use_text_head(http::response& rs, std::span<const http::prepared_view> heads) noexcept {
+  for (const http::prepared_view& head : heads)
+    if (head.status == rs.status) {
+      (void)rs.use(head);
+      return;
+    }
 }
 
 bool standard_method(std::string_view method) noexcept {

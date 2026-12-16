@@ -461,7 +461,9 @@ void connection<Stream, Timers, Handler, Frames, Arenas>::format_head(
   };
   const prepared_view& p = rs.prepared_;
   // A prepared response's image starts with its status line: used as it is while the
-  // status is still the one it was prepared with.
+  // status is still the one it was prepared with. Content-Type comes right after the status
+  // line, then Server, so a head prepared with its status and Content-Type (prepared_head)
+  // is byte for byte what this writes without it.
   const std::size_t line = p.status != 0 ? detail::status_line_size(p.status) : 0;
   if (p.status != 0 && p.status == rs.status) {
     put(p.image);
@@ -472,6 +474,13 @@ void connection<Stream, Timers, Handler, Frames, Arenas>::format_head(
     put(reason_phrase(rs.status));
     put("\r\n");
     put_prepared_fields(put, p.image.substr(line), rs.without_content());
+  }
+  // 1xx, 204 and 304 have no content to describe (RFC 9110 15.4.5: a 304 carries only the
+  // listed metadata), so no Content-Type either.
+  if (!rs.without_content() && !p.has(has_content_type)) {
+    put("Content-Type: ");
+    put(rs.content_type);
+    put("\r\n");
   }
   if (!p.has(has_server)) {
     put("Server: ");
@@ -485,13 +494,6 @@ void connection<Stream, Timers, Handler, Frames, Arenas>::format_head(
   }
   if constexpr (fielded_handler<Handler>) // run() refused a set with Server or Content-Type
     put(h_->always_fields().image);
-  // 1xx, 204 and 304 have no content to describe (RFC 9110 15.4.5: a 304 carries only the
-  // listed metadata), so no Content-Type either.
-  if (!rs.without_content() && !p.has(has_content_type)) {
-    put("Content-Type: ");
-    put(rs.content_type);
-    put("\r\n");
-  }
   if (rs.without_content()) {
     // no framing fields
   } else if (rs.status == 205) {

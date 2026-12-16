@@ -330,7 +330,7 @@ TEST_CASE("http: a prepared set's Server and Content-Type replace the connection
                                     "X-Set: 1\r\n\r\n"));
   std::string rq;
   REQUIRE(f.run(exchange(f, "GET /request-set HTTP/1.1\r\nHost: a\r\n\r\n", &rq)));
-  CHECK(rq.starts_with("HTTP/1.1 200 OK\r\nServer: vtr\r\n"));
+  CHECK(rq.find("\r\nServer: vtr\r\n") != std::string::npos); // the connection's
 }
 
 TEST_CASE("http: server answers pipelined keep-alive requests and closes on EOF") {

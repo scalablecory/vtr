@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Prepared heads (decisions 0028 and 0048): the statuses a table answers with a text body
+  or none have their status line and `Content-Type` prepared at compile time
+  (`http::prepared_head` of `detail::text_head`), used by the router's results and
+  refusals; `router::prepared_heads` lists them for `http2`'s server, which sends their
+  HPACK images.
+
 - A router with a body route is a pulling handler (`http::pulling_handler`): the server
   calls it after the head, and it pulls the chosen body route's body through
   `request::streamed_body()` into the request's arena before binding (413 when the arena

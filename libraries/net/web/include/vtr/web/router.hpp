@@ -67,6 +67,7 @@
 #include <vtr/http/server.hpp>
 #include <vtr/uri/uri.hpp>
 #include <vtr/web/bind.hpp>
+#include <vtr/web/detail/heads.hpp>
 #include <vtr/web/detail/invoke.hpp>
 #include <vtr/web/detail/match.hpp>
 #include <vtr/web/detail/respond.hpp>
@@ -166,7 +167,42 @@ class router {
   // What a dispatch builds a coroutine route's task into (nothing without such a route).
   using pending = std::conditional_t<table::coroutines, awaited_response, detail::no_pending>;
 
+  // The statuses the router answers with a prepared head (detail/heads.hpp): its own
+  // refusals (413 and 415 with a body route), its predicates' failure statuses, and those
+  // its routes' result types name, but for a route whose handler binds the response.
+  template <std::size_t I>
+  using route_codes =
+      typename detail::codes_of<typename table::template at<I>::traits::result>::type;
+  static constexpr auto head_code_set = []<std::size_t... I>(std::index_sequence<I...>) {
+    constexpr std::size_t named =
+        (std::size_t{0} + ... + detail::code_array(route_codes<I>{}).size());
+    detail::code_set<named + 7 + table::count * detail::max_predicates> s{};
+    constexpr std::uint16_t own[] = {400, 404, 405, 500, 501};
+    for (const std::uint16_t c : own)
+      s.add(c);
+    if (body_routes) {
+      s.add(413);
+      s.add(415);
+    }
+    for (const detail::route_info& r : table::infos)
+      for (std::uint8_t p = 0; p < r.npreds; ++p)
+        s.add(r.preds[p].fail);
+    (
+        [&] {
+          if (!detail::binds_response_v<typename table::template at<I>::traits::args>)
+            for (const std::uint16_t c : detail::code_array(route_codes<I>{}))
+              s.add(c);
+        }(),
+        ...);
+    return s;
+  }(std::make_index_sequence<table::count>{});
+  using head_codes = typename detail::codes_from<head_code_set>::type;
+
 public:
+  // The heads the router's responses use (http::head_list): http2's server sends each as
+  // its HPACK image (http::heads_of_t).
+  using prepared_heads = typename detail::heads_for<head_codes>::type;
+
   explicit router(State&... states) noexcept : states_(states...) {}
 
   // With a body route the router is a pulling handler (http::pulling_handler): the server
@@ -385,7 +421,8 @@ private:
       }
       const detail::bind_status st = std::apply(
           [&](State&... states) {
-            return detail::invoke<typename table::template at<I>>(out, s, rq, rs, query, states...);
+            return detail::invoke<typename table::template at<I>, head_codes>(out, s, rq, rs, query,
+                                                                              states...);
           },
           self.states_);
       if constexpr (detail::reads_body<typename table::template at<I>::traits::args>::value) {
@@ -420,7 +457,13 @@ private:
   void refuse(const http::request& rq, http::response& rs, std::uint16_t code) noexcept {
     (void)rq;
     count(code);
+    write_status(rs, code);
+  }
+
+  // The status, its reason as the body, and its prepared head.
+  static void write_status(http::response& rs, std::uint16_t code) noexcept {
     detail::write_status(rs, code);
+    detail::use_text_head(rs, detail::head_table<head_codes>::views);
   }
 
   // The table's methods by id, for an Allow field.
@@ -436,11 +479,11 @@ private:
   void refuse_method(const http::request& rq, http::response& rs, std::uint32_t allow) noexcept {
     if (!detail::write_allow(rs, allow, allow_names.at, rq.arena())) {
       ++stats_.no_room;
-      detail::write_status(rs, 500);
+      write_status(rs, 500);
       return;
     }
     ++stats_.method_not_allowed;
-    detail::write_status(rs, 405);
+    write_status(rs, 405);
   }
 
   // OPTIONS * (RFC 9110 9.3.7): 200, Allow with every method the table routes, no content.
@@ -450,11 +493,11 @@ private:
                                         : (std::uint32_t{1} << table::methods.size) - 1;
     if (!detail::write_allow(rs, every, allow_names.at, rq.arena())) {
       ++stats_.no_room;
-      detail::write_status(rs, 500);
+      write_status(rs, 500);
       return;
     }
     ++stats_.server_options;
-    rs.status = 200;
+    write_status(rs, 200);
   }
   void count(std::uint16_t code) noexcept {
     switch (code) {

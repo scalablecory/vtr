@@ -366,7 +366,7 @@ public:
   // implement. Any other is never sent: the connection answers 500 instead (if nothing
   // went out yet) and closes.
   [[nodiscard]] bool valid_status() const noexcept { return status >= 200 && status <= 599; }
-  std::string_view content_type = "text/plain; charset=utf-8";
+  std::string_view content_type = default_content_type();
   bool close = false; // ask to close the connection after this response
 
   // Adds a field; name and value must stay valid until the response head is written and

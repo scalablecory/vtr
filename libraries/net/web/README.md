@@ -36,6 +36,14 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   the router a pulling handler (`http::pulling_handler`): the server calls it after the
   head, and the chosen body route's body is pulled into the request's arena (413 when it
   does not fit) before its parameters bind; no other route reads the body.
+- Prepared heads (decisions 0028 and 0048): each status the table answers with a text
+  body or none (its result types' statuses, its predicates' failures, its own refusals)
+  has its status line and `Content-Type` prepared at compile time
+  (`http::prepared_head`), which the response uses instead of the server's run-time
+  head; `router::prepared_heads` lists them, so `http2`'s server sends each as its HPACK
+  image. The server fills in what varies (`Server`, `Date`, `Content-Length`, added
+  fields). A handler that binds the response, and a body type's own content type, get the
+  run-time head.
 - HEAD served by GET routes; `Allow` built from the routes the path matched; 501 for a
   method no route names and no standard defines; `OPTIONS *` answered with the table's
   methods.
@@ -156,6 +164,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   its handler and writing its result, or building a coroutine handler's task.
 - `include/vtr/web/detail/respond.hpp`: status bodies, text, `Allow`, the standard
   methods.
+- `include/vtr/web/detail/heads.hpp`: the prepared heads: `text_head`, the statuses a
+  result type names, a router's table of heads.
 - `src/negotiate.cpp`: Accept parsing and media-type comparison.
 - `src/respond.cpp`: status reasons, the response writers, `Allow`, the standard methods.
 - `include/vtr/web/errors.hpp`: `error_handler`, `symbol_source`, `no_symbols`,
@@ -304,6 +314,10 @@ is no conversion boundary in this component.
   and `Allow`, HEAD, method case, 501 and a routed custom method, `OPTIONS *` and "*"
   otherwise, target forms, the Date source (an optional one too), `unavailable`'s 503 and
   Retry-After rounded up to a power of two (36 cases).
+- `web_heads_test`: which responses use a prepared head (text, declared outcomes,
+  `created`, a run-time status the table names, the refusals, `OPTIONS *`) and which do
+  not (an unnamed status, a body type's content type, a handler binding the response);
+  the heads `prepared_heads` lists (7 cases).
 - `web_wall_clock_test`: no time before the first adjustment, a step and a slew over the
   raw clock, the holdover, the service's hooks, the router's Date over it, a seed from an
   RTC and its refusals (7 cases).

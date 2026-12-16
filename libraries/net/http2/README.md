@@ -44,7 +44,10 @@ parser (the footprint gates below).
   decision 0028): `prepare`, `prepare_response<Status>` and `prepare_request_fields` build
   an HPACK image at compile time from the same captureless lambda as `http::prepare`,
   each field a static index or a literal without indexing, so the image is valid at any
-  table state; `prepare_into` does it at run time. Refused, at compile time or with an
+  table state; `prepare_into` does it at run time. `prepared_head<H>` is the HPACK image
+  of an `http::head_type`: a response using `http::prepared_head<H>` whose handler lists
+  `H` (`prepared_heads`) goes out as it, `:status` included (`head_pairs`, `block_for`);
+  an unlisted one is encoded field by field. Refused, at compile time or with an
   error: what HTTP/1.1 sets refuse plus the connection-specific fields of 8.2.2 and
   values with leading or trailing whitespace.
 - `vtr/http2/server.hpp`: `serve` (accept loop, at most `max_connections`) and
@@ -256,6 +259,8 @@ Every limit is a template argument or a config value; the defaults:
   requests and 8 response cases; RFC 9218 ordering; `config::valid` and a connection
   built with an invalid config. `http2_priority_test`,
   `http2_prepared_test` and the compile-fail `http2_prepared_refused_*`.
+- `http2_heads_test`: a listed `http::prepared_head` goes as its HPACK image, an unlisted
+  one field by field, and both decode to the fields the run-time head has, in order.
 - `http2_adapter_test` (the simulated twin): server and client over simulated streams,
   with chunked delivery, partial writes and three seeds; concurrent streams, bodies past the
   windows, 413, 431, 500, 503, refused streams retried, graceful stop, idle timeout, an
