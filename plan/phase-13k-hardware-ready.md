@@ -103,22 +103,31 @@ its old parent:
   - [x] Parse cost before and after: `http_bench` at d5389ca0 and its parent, same way
         (load 0.92 to 1.07): the browser head 645.3 to 895.1 ns (+39%), the 4 KiB head
         2,615 to 5,285 (+102%), round trips +3 to +27%, in the http README.
-    - [ ] The regression stands today: main (d6462da4) against the build before both
-          arenas parses the browser head in 871 ns against 642 (+36%) and the 4 KiB head
-          in 5,163 against 2,343 (+120%), and every round trip is 13 to 32% slower. Find
-          where d5389ca0's parse cost goes (`tools/perf/insn.py --by-function`; the old
-          builds lack `--iterations`, so count today's build and a rebuilt parent with the
-          current harness) and recover it. Found (2026-12-16, `insn.py --by-function`,
-          linux-clang, today's harness on each build): instructions per parse, browser
-          head and 4 KiB head, are 5,573 and 23,328 before 6b11b45b, 6,232 and 27,243
-          before d5389ca0, and 7,628 and 44,087 on main. All of the growth is in
-          `head_parser::parse_head`: d5389ca0's `field_lines`, the byte loop counting a
-          head's LFs to size its one entry run, costs 19,234 of the 4 KiB head's (a
-          byte-at-a-time loop Clang left scalar, 4.8 instructions a byte); and since
-          6b11b45b Clang inlines the value scan (`invalid_value_char_sse2`'s two-argument
-          form) into the field loop, where its bounds checks take 40% more instructions
-          than out of line (+2,350 on the 4 KiB head). The arena itself costs 27
-          instructions a parse (one `arena_ref` call for the run).
+    - [x] The parse regression recovered: main (d6462da4) against the build before both
+          arenas parsed the browser head in 871 ns against 642 (+36%) and the 4 KiB head
+          in 5,163 against 2,343 (+120%), and every round trip was 13 to 32% slower. Found
+          (2026-12-16, `insn.py --by-function`, linux-clang, today's harness on each
+          build): instructions per parse, browser head and 4 KiB head, are 5,573 and
+          23,328 before 6b11b45b, 6,232 and 27,243 before d5389ca0, and 7,628 and 44,087
+          on main. All of the growth is in `head_parser::parse_head`: d5389ca0's
+          `field_lines`, the byte loop counting a head's LFs to size its one entry run,
+          costs 19,234 of the 4 KiB head's (a byte-at-a-time loop Clang left scalar, 4.8
+          instructions a byte); and since 6b11b45b Clang inlines the value scan
+          (`invalid_value_char_sse2`'s two-argument form) into the field loop, where its
+          bounds checks take 40% more instructions than out of line (+2,350 on the 4 KiB
+          head). The arena itself costs 27 instructions a parse (one `arena_ref` call for
+          the run). Recovered: the count is a SIMD scan (`detail::count_lf`) and the value
+          scan stays out of line; the parses take 5,689 and 23,973 instructions (+2.1% and
+          +2.8% over the build before both), 622.6 and 2,407 ns under the lock at load
+          1.12 to 1.98, in the http README with the method. hello_web +380 bytes on
+          kvm-x86_64, +124 on qemu-aarch64.
+      - [ ] The round trips are still 5 to 29% slower than before both arenas (a
+            minimal GET 3,352 instructions against 2,748, 477 ns against 383): the
+            request's arena acquired, the head copied into it and the arena given back,
+            238 instructions at d5389ca0, and 295 more from the commits after it (the
+            handler boundary, awaited and pulling handlers, prepared heads). Find which
+            of the later commits cost what, and recover what a request that uses none of
+            them pays.
 - From phase 12d, `uri` ("URI parsing and normalization as a public API"):
   - [x] The benchmark's numbers on a quiet machine: under the lock at load 0.77 to 1.08
         (2026-12-16), in the README.
