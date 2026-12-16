@@ -122,9 +122,10 @@ power-on` (or `link-local address given up`), the NIC is attached through
 `linklocal::broadcast_link_local_arp` (ARP from a link-local address goes as broadcast,
 RFC 3927 2.5), the stack's address-lost hook goes to the agent while it holds the address
 and to the DHCP client otherwise, and the image's DHCP host
-(`console_dhcp_host::broadcast_replies`, compiled with `VTR_WEB_LINK_LOCAL=1`, which
-`vtr_app`'s `LINK_LOCAL` sets) has the client set the BROADCAST flag while it holds no
-lease, so a server's offer reaches a host whose address is link-local. The twin has no
+(`broadcasting_dhcp_host`, the type `option_services` names as its `dhcp_host` when the
+set has `web::link_local`, so the machine is built on it; the part refuses to compile on
+any other) has the client set the BROADCAST flag while it holds no lease, so a server's
+offer reaches a host whose address is link-local. The twin has no
 DHCP client: `environment::address_changed` after the test changes the address is its
 lease, and `environment::link_local` its part.
 

@@ -9,7 +9,7 @@
 // option's needs (options.hpp), summed at compile time. With web::ipv6 the stack has IPv6
 // and every listener is a dual-stack one.
 //
-// The application `App` is built after the parts, from (nic_machine<Nic>&, const set&,
+// The application `App` is built after the parts, from (machine_type&, const set&,
 // state...), and gives `handler()`, the HTTP handler served. Optional members:
 //   using frames_type = ...;         every coroutine frame of the set (the server's
 //                                    connections, the parts') comes from one of these, which
@@ -71,6 +71,9 @@ struct part_context {
   using listener_type =
       std::conditional_t<dual, net::legacy::tcp6_listener, net::legacy::tcp_listener>;
   using log_option = web_host::event_log_of<Options...>; // void: no event log
+  // web::link_local: the DHCP client asks for broadcast replies while it holds no lease.
+  using dhcp_host = std::conditional_t<has<link_local>, broadcasting_dhcp_host, console_dhcp_host>;
+  using machine_type = nic_machine<Nic, dhcp_host>;
 
   // Listens on `port` in the set's families; panics when it cannot (listen_or_panic).
   static listener_type listen(net::stack& st, std::uint16_t port) noexcept {
@@ -80,7 +83,7 @@ struct part_context {
       return listen_or_panic(st, port);
   }
 
-  nic_machine<Nic>& running;
+  machine_type& running;
   Frames& frames;
   std::tuple<const Options&...> options; // run's arguments: they outlive the set
 
@@ -159,11 +162,12 @@ public:
   using log_option = web_host::event_log_of<Options...>;
   using events_type = typename detail::events_of<log_option, context_type>::type;
   using handler_type = std::remove_reference_t<decltype(std::declval<App&>().handler())>;
+  using dhcp_host = typename context_type::dhcp_host; // run_services builds the machine on it
+  using machine_type = typename context_type::machine_type;
 
   // `running` lives as the image, and so do `options` (run never returns once serving).
   template <class... State>
-  option_services(nic_machine<Nic>& running, std::tuple<const Options&...> options,
-                  State&&... state)
+  option_services(machine_type& running, std::tuple<const Options&...> options, State&&... state)
       : machine_(&running), listener_(context_type::listen(running.stack, 80)),
         parts_(context_of<Options>(running, options)...),
         app_(running, *this, std::forward<State>(state)...), cfg_(config_of(app_)),
@@ -235,8 +239,7 @@ private:
   struct no_frames {};
 
   template <class O>
-  context_type context_of(nic_machine<Nic>& running,
-                          std::tuple<const Options&...> options) noexcept {
+  context_type context_of(machine_type& running, std::tuple<const Options&...> options) noexcept {
     return context_type{running, frames(), options};
   }
   static http::server_config config_of(const App& app) noexcept {
@@ -293,7 +296,7 @@ private:
                          served_.get(), cfg_, stats_, web_host::max_connections, stop, frames());
   }
 
-  nic_machine<Nic>* machine_;
+  machine_type* machine_;
   [[no_unique_address]] std::conditional_t<owns_frames, frames_type, no_frames> frames_{};
   listener_type listener_; // port 80, both families with web::ipv6
   http::server_stats stats_{};

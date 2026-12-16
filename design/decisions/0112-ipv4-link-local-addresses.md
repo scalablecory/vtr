@@ -109,7 +109,13 @@ Forces:
 - **8. Recovery by the BROADCAST flag.** A DHCP host type that declares
   `bool broadcast_replies()` (`dhcp::broadcast_host`) makes the client set the flag in
   what it sends while that returns true; the link-local host returns true while it holds
-  no lease, and other hosts are unchanged.
+  no lease, and other hosts are unchanged. On UEFI that host is a type of its own
+  (`uefi_host::broadcasting_dhcp_host`), not a member a macro adds to the shared one: the
+  option set names it as its `dhcp_host` when it has `web::link_local`, `run_services`
+  builds the machine and its DHCP client on it, and the link-local part `static_assert`s
+  that its set's host is a `dhcp::broadcast_host`, so a mismatch fails to compile. The
+  host's `finish_start` is instantiated for both host types in `src/host.cpp`; the image
+  links the one its call names.
 
 ## Consequences
 - Images without the option: no change (`footprint.py diff --symbols` on

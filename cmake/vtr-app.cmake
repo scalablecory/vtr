@@ -25,9 +25,9 @@
 # passes it: the UEFI image links the display's entry (vtr::platform-display, which finds
 # the firmware's framebuffer before boot services end); an image without it shows the log
 # on the serial console alone. LINK_LOCAL, for SOURCES that include <vtr/web/link_local.hpp>
-# (decision 0112): `n_sim` and the image get the link-local agent (linklocal), and the image
-# is compiled with VTR_WEB_LINK_LOCAL=1, which gives its DHCP host the BROADCAST flag while
-# it holds no lease (console_dhcp_host::broadcast_replies); the Linux process gets nothing.
+# (decision 0112): `n_sim` and the image get the link-local agent (linklocal); the Linux
+# process gets nothing. (The image's DHCP host asks for broadcast replies because its option
+# set has web::link_local: uefi_services.hpp's dhcp_host, no compile definition.)
 function(vtr_app)
   cmake_parse_arguments(A "TRACES;EVENT_LOG;DISPLAY;LINK_LOCAL" "NAME" "SOURCES;DEPS;HOSTS"
     ${ARGN})
@@ -88,9 +88,6 @@ function(vtr_app)
       list(APPEND uefi_deps text-grid)
     endif()
     vtr_app_uefi(NAME ${A_NAME} SOURCES ${A_SOURCES} DEPS ${uefi_deps} ${A_DEPS})
-    if(A_LINK_LOCAL AND TARGET ${A_NAME})
-      target_compile_definitions(${A_NAME} PRIVATE VTR_WEB_LINK_LOCAL=1)
-    endif()
     if(A_TRACES AND TARGET ${A_NAME})
       target_link_libraries(${A_NAME} PRIVATE vtr::throw-trace-capture)
     endif()

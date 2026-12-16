@@ -26,11 +26,13 @@ work, and it is part of M5.
     - [ ] The adversarial review of `linklocal` and the host parts.
     - [x] `linklocal_bench`'s first numbers on a quiet machine, in the README: a whole
       claim 99.26 ns, the ARP rewrite 1.08 ns, under the lock at load 0.93 (2026-12-16).
-    - [ ] `VTR_WEB_LINK_LOCAL` changes a member of the shared `uefi.hpp`
+    - [x] `VTR_WEB_LINK_LOCAL` changes a member of the shared `uefi.hpp`
       (`console_dhcp_host`'s `leased_` and `broadcast_replies()`), which
       `.claude/rules/compositions.md` ("Variant macros") forbids: make it a template
       parameter or a config the image passes, so a mismatch fails to compile, and drop
-      the macro (the lead, at the merge, 2026-12-16).
+      the macro (the lead, at the merge, 2026-12-16). Now `broadcasting_dhcp_host`, the
+      set's `dhcp_host` with `web::link_local`, `nic_machine<Nic, Host>`, and a
+      `static_assert` in the part; `hello_minimal` and `hello_web` .text -16 bytes.
     - [ ] The event log has a link-local line (bound, replaced, given up for a lease), as
       the UEFI console prints today; the twin and `hello_web_qemu` check it.
     - [ ] One probe series per stack: a DHCP probe during the agent's probing restarts
