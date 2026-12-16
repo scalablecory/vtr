@@ -121,6 +121,11 @@ line), each part's absence still proven by a footprint gate.
       - [ ] The sim part without web::ipv6 (its environment's DNS server followed on the
         hook) and the fetcher's resolver following the twin's lease are compiled, not run:
         no twin passes web::ntp without web::ipv6, or a fetcher with a lease change.
+      - [ ] On UEFI each hook alone is untested: `hello_web_qemu`'s lab gives both the
+        lease's and DHCPv6's DNS server, so removing either hook's notify survives (two
+        `"expect": "survives"` entries in `examples/hello-web/tests/mutations.json`); a
+        run of the image with web::ntp and without web::ipv6 (or a lab without DHCPv6)
+        would prove the IPv4 one.
     - [x] mDNS logs why it probes and announces again (the owner, 2026-12-15): on
       `address_changed()` (and `ipv6_changed()`) the responder's event says the address
       changed, naming the new address (or "address lost"), before its "probing" line, so the
