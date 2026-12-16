@@ -2,8 +2,9 @@
 // clock, so timeouts are exact and runs are deterministic (the fixture: http_fixture.hpp).
 //
 // Sections, in order (each opens with a "// --- " banner): the parser; the server over
-// simulated streams; trailers, Date and retention; streaming; sends per response; the head
-// scans; responses without content; admission; resource failures.
+// simulated streams; trailers, Date and retention; streaming; sends per response;
+// responses without content; admission; resource failures. The head scans are in
+// http_scan_test.cpp.
 // `tools/check.py list "http: <words>"` finds a case by name.
 #include "http_fixture.hpp"
 #include <cstdio>
@@ -1253,51 +1254,6 @@ TEST_CASE("http: a borrowed chunk needs one response buffer") {
   CHECK_EQ(body.size(), 10002u);
   CHECK(body.front() == '<' && body.back() == '>');
   CHECK_EQ(f.resp_pool.available(), 8u);
-}
-
-// --- the head scans: SIMD against portable -----------------------------------------------
-
-#include <vtr/http/detail/scan.hpp>
-
-TEST_CASE("http: SIMD and portable scans agree, at every alignment and boundary") {
-  // A deterministic generator over an alphabet rich in the bytes the scans care about.
-  std::uint64_t x = 0x9e3779b97f4a7c15;
-  auto next = [&] {
-    x ^= x << 13;
-    x ^= x >> 7;
-    x ^= x << 17;
-    return x;
-  };
-  const char alphabet[] = {'\r',   '\n',   'a',    ' ',    '\t',   '\x7f', '\x00', '\x1f',
-                           '\x20', '\x21', '\x7e', '\x80', '\xff', ':',    '/'};
-  std::uint64_t compared = 0;
-  for (int round = 0; round < 3000; ++round) {
-    std::string s(next() % 80, 'x');
-    for (char& c : s)
-      if (next() % 4 == 0)
-        c = alphabet[next() % sizeof alphabet];
-    for (std::size_t from = 0; from <= s.size(); ++from) {
-      CHECK_EQ(http::detail::find_head_end(s, from), http::detail::find_head_end_portable(s, from));
-      CHECK_EQ(http::detail::find_crlf(s, from), http::detail::find_crlf_portable(s, from));
-      const std::string_view t = std::string_view(s).substr(from);
-      CHECK_EQ(http::detail::invalid_value_char(t), http::detail::invalid_value_char_portable(t));
-      CHECK_EQ(http::detail::invalid_target_char(t), http::detail::invalid_target_char_portable(t));
-      // A value followed by readable bytes (bad ones too, which must not count).
-      const std::string_view v = t.substr(0, next() % (t.size() + 1));
-      CHECK_EQ(http::detail::invalid_value_char(v, s.data() + s.size()),
-               http::detail::invalid_value_char_portable(v));
-      ++compared;
-    }
-  }
-  CHECK(compared > 100000u);
-  // The terminator straddling a 16-byte block, and at the very end.
-  for (std::size_t at = 0; at < 40; ++at) {
-    std::string s(at, 'a');
-    s += "\r\n\r\n";
-    CHECK_EQ(http::detail::find_head_end(s, 0), at);
-    s.pop_back();
-    CHECK_EQ(http::detail::find_head_end(s, 0), http::detail::not_found);
-  }
 }
 
 // --- responses without content -----------------------------------------------------------

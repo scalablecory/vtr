@@ -361,15 +361,16 @@ pooling or name resolution (the composition connects the stream).
 
 ## Verification
 - `tests/http_test.cpp`: parser under every segmentation, a rejection table for framing
-  ambiguities and malformed heads, chunked decoding, trailers, the date format, the scans
-  against their portable versions at every alignment, and the server over simulated
-  streams: pipelining, chunked uploads in 3-byte segments, smuggling, slowloris 408, idle
-  close, 100-continue, 413 and 431, trailers, Date only with a wall clock, detach and
-  forward against a budget, streamed uploads of 100 KB through a 16 KiB buffer (length and
-  chunked with trailers), streamed responses (chunked with trailers, declared length,
-  HTTP/1.0, HEAD), unread bodies drained, lazy 100-continue, one buffer held under a slow
-  handler, zero-copy lease writes, and pipelined responses held and sent together (not
-  when the next request is incomplete).
+  ambiguities and malformed heads, chunked decoding, trailers, the date format, and the
+  server over simulated streams: pipelining, chunked uploads in 3-byte segments,
+  smuggling, slowloris 408, idle close, 100-continue, 413 and 431, trailers, Date only
+  with a wall clock, detach and forward against a budget, streamed uploads of 100 KB
+  through a 16 KiB buffer (length and chunked with trailers), streamed responses (chunked
+  with trailers, declared length, HTTP/1.0, HEAD), unread bodies drained, lazy
+  100-continue, one buffer held under a slow handler, zero-copy lease writes, and
+  pipelined responses held and sent together (not when the next request is incomplete).
+- `tests/http_scan_test.cpp` (`http_scan_test`): the scans against their portable versions
+  at every alignment, and the line count past the 255 blocks its SIMD counters hold.
 - `http_frames`: each server coroutine's frame against its budget in `tests/frames.json`
   (`tools/frames/frames.py check` on `http_test`'s DWARF; linux-gcc and linux-clang);
   `http_frames_awaited` the same for the awaited kind (`tests/frames_awaited.json`).
@@ -444,9 +445,9 @@ stream: parse, handler, response, flush):
 | parse a 480-byte browser head | | 763 ns (1424 ns before this phase) |
 | parse a 4 KiB head (57 fields) | | 4065 ns (5607 ns before) |
 | chunked decode, 64 KiB in 4 KiB chunks | 6868 ns | |
-
 | request round trip in memory, minimal GET, keep-alive | | 334 ns |
 | request round trip in memory, 480-byte browser GET, keep-alive | | 944 ns |
+
 Profiled 2026-12-09 against picohttpparser and llhttp (callgrind on
 `benchmarks/compare/http-parser`): a tenth of the parse was `valid_host` searching the
 punctuation for each character (now a table) and most of the field-value scan was its

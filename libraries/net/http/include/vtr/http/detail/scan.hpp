@@ -60,6 +60,14 @@ constexpr std::size_t invalid_target_char_portable(std::string_view s) noexcept 
   return s.size();
 }
 
+// The LF bytes in `s`: the parser sizes a head's field entries by its line count.
+constexpr std::size_t count_lf_portable(std::string_view s) noexcept {
+  std::size_t n = 0;
+  for (const char c : s)
+    n += c == '\n';
+  return n;
+}
+
 // --- SSE2 -------------------------------------------------------------------------------
 #if VTR_HTTP_HAVE_SSE2
 inline __m128i load16(const char* p) noexcept {
@@ -120,8 +128,10 @@ inline std::size_t invalid_value_char_sse2(std::string_view s) noexcept {
 // the last part block is one load with the bytes past `s` masked off, instead of a
 // byte-by-byte tail. Inside a head, a value is followed by the rest of the buffer, and most
 // values are shorter than 16 bytes, so the tail was most of the scan (callgrind,
-// 2026-12-09).
-inline std::size_t invalid_value_char_sse2(std::string_view s, const char* readable_end) noexcept {
+// 2026-12-09). Kept out of line: inlined into the parser's field loop, Clang spilled its
+// bounds and the scan took 40% more instructions.
+[[gnu::noinline]] inline std::size_t invalid_value_char_sse2(std::string_view s,
+                                                             const char* readable_end) noexcept {
   const __m128i lim = _mm_set1_epi8(0x1f), tab = _mm_set1_epi8('\t'), del = _mm_set1_epi8(0x7f);
   for (std::size_t i = 0; i < s.size(); i += 16) {
     if (s.size() - i < 16 && readable_end - (s.data() + i) < 16)
@@ -150,6 +160,23 @@ inline std::size_t invalid_target_char_sse2(std::string_view s) noexcept {
       return i + static_cast<std::size_t>(__builtin_ctz(m));
   }
   return i + invalid_target_char_portable(s.substr(i));
+}
+
+// Each block's compare (0xff per LF) is subtracted from per-byte counters, which are summed
+// (psadbw) before any of them could pass 255.
+inline std::size_t count_lf_sse2(std::string_view s) noexcept {
+  const __m128i lf = _mm_set1_epi8('\n'), zero = _mm_setzero_si128();
+  std::size_t i = 0, n = 0;
+  while (s.size() - i >= 16) {
+    const std::size_t blocks = (s.size() - i) / 16 < 255 ? (s.size() - i) / 16 : 255;
+    __m128i counts = zero;
+    for (std::size_t b = 0; b < blocks; ++b, i += 16)
+      counts = _mm_sub_epi8(counts, _mm_cmpeq_epi8(load16(s.data() + i), lf));
+    const __m128i sums = _mm_sad_epu8(counts, zero); // two 64-bit lanes
+    n += static_cast<std::size_t>(_mm_cvtsi128_si64(sums)) +
+         static_cast<std::size_t>(_mm_cvtsi128_si64(_mm_unpackhi_epi64(sums, sums)));
+  }
+  return n + count_lf_portable(s.substr(i));
 }
 #endif
 
@@ -239,6 +266,21 @@ inline std::size_t invalid_target_char_neon(std::string_view s) noexcept {
   }
   return i + invalid_target_char_portable(s.substr(i));
 }
+
+// As count_lf_sse2: per-byte counters (a compare is 0xff, so subtracting adds one), summed
+// before any could pass 255.
+inline std::size_t count_lf_neon(std::string_view s) noexcept {
+  const uint8x16_t lf = vdupq_n_u8('\n');
+  std::size_t i = 0, n = 0;
+  while (s.size() - i >= 16) {
+    const std::size_t blocks = (s.size() - i) / 16 < 255 ? (s.size() - i) / 16 : 255;
+    uint8x16_t counts = vdupq_n_u8(0);
+    for (std::size_t b = 0; b < blocks; ++b, i += 16)
+      counts = vsubq_u8(counts, vceqq_u8(load16n(s.data() + i), lf));
+    n += vaddvq_u16(vpaddlq_u8(counts));
+  }
+  return n + count_lf_portable(s.substr(i));
+}
 #endif
 
 // --- what the parser uses -----------------------------------------------------------------
@@ -259,6 +301,7 @@ inline std::size_t invalid_value_char(std::string_view s, const char* readable_e
 inline std::size_t invalid_target_char(std::string_view s) noexcept {
   return invalid_target_char_neon(s);
 }
+inline std::size_t count_lf(std::string_view s) noexcept { return count_lf_neon(s); }
 #elif VTR_HTTP_HAVE_SSE2 && !defined(VTR_HTTP_NO_SIMD)
 inline constexpr bool simd = true;
 inline std::size_t find_head_end(std::string_view d, std::size_t from) noexcept {
@@ -276,6 +319,7 @@ inline std::size_t invalid_value_char(std::string_view s, const char* readable_e
 inline std::size_t invalid_target_char(std::string_view s) noexcept {
   return invalid_target_char_sse2(s);
 }
+inline std::size_t count_lf(std::string_view s) noexcept { return count_lf_sse2(s); }
 #else
 inline constexpr bool simd = false;
 inline std::size_t find_head_end(std::string_view d, std::size_t from) noexcept {
@@ -293,6 +337,7 @@ inline std::size_t invalid_value_char(std::string_view s, const char*) noexcept 
 inline std::size_t invalid_target_char(std::string_view s) noexcept {
   return invalid_target_char_portable(s);
 }
+inline std::size_t count_lf(std::string_view s) noexcept { return count_lf_portable(s); }
 #endif
 
 } // namespace vtr::http::detail

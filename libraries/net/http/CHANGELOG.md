@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The head parser counts a section's lines for its entry run with a SIMD scan
+  (`detail::count_lf`, SSE2 and NEON, portable otherwise) instead of a byte loop, and
+  keeps the SSE2 field-value scan out of line: a 4 KiB head parses in 24,201 instructions
+  where it took 44,087, a browser head in 5,739 where it took 7,628.
 - `peer.hpp`: a handler callable as `h(rq, rs, peer)` (`peer_handler`) is called so, with
   the connection's remote address (an IPv4 peer as its IPv4-mapped address), when the
   connection's stream has `peer_endpoint()` (`peer_stream`); every other handler, and

@@ -273,6 +273,22 @@
   "why": "the blank line ending a head is counted as a field: a head at its budget is refused"
  },
  {
+  "file": "libraries/net/http/include/vtr/http/detail/scan.hpp",
+  "from": "    const std::size_t blocks = (s.size() - i) / 16 < 255 ? (s.size() - i) / 16 : 255;\n    __m128i counts = zero;",
+  "to": "    const std::size_t blocks = (s.size() - i) / 16;\n    __m128i counts = zero;",
+  "test": "http_scan_test",
+  "filter": "line count is exact past 255 blocks",
+  "why": "the SSE2 line count's per-byte counters are not summed before they pass 255, and wrap"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/scan.hpp",
+  "from": "         static_cast<std::size_t>(_mm_cvtsi128_si64(_mm_unpackhi_epi64(sums, sums)));",
+  "to": "         0;",
+  "test": "http_scan_test",
+  "filter": "SIMD and portable scans agree",
+  "why": "the SSE2 line count drops the upper half of each block's sum"
+ },
+ {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
   "from": "  if (!arena_) {\n    ++stats_->no_arena;",
   "to": "  if (false) {\n    ++stats_->no_arena;",
