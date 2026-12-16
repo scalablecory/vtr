@@ -176,11 +176,11 @@ TEST_CASE("log sink: lines show UTC once an offset is set, uptime again once cle
   both b;
   // 1970-01-02 03:04:05.678 UTC at instant 0.
   b.fx.sink.set_utc_offset(
-      time::duration{((27 * 60 + 4) * 60 + 5) * 1'000'000'000LL + 678'000'000LL});
+      time::duration{((27 * 60 + 4) * 60 + 5) * 1'000'000'000LL + 678'000'000LL}, b.clock.at);
   b.display.info<log::cat::app, "a">();
   b.drain();
   CHECK_EQ(row_text(b.fx.screen, 1), std::string("03:04:05.678 I app  a"));
-  b.fx.sink.clear_utc_offset();
+  b.fx.sink.clear_utc_offset(b.clock.at);
   b.display.info<log::cat::app, "b">();
   b.drain();
   CHECK_EQ(row_text(b.fx.screen, 2), std::string("+0.000 I app  b"));
@@ -203,19 +203,19 @@ TEST_CASE("log sink: a marked sink draws an approximate UTC as the console does,
           marked_console(string_out{&console_text}, {.colors = false, .uptime_origin = {}}))};
   // 1970-01-02 03:04:05.678 UTC at instant 0, approximate: both draw ~03:04:05.67.
   const time::duration utc{((27 * 60 + 4) * 60 + 5) * 1'000'000'000LL + 678'000'000LL};
-  sink.set_approximate_utc_offset(utc);
-  console.sinks().get<0>().set_approximate_utc_offset(utc);
+  sink.set_approximate_utc_offset(utc, clock.at);
+  console.sinks().get<0>().set_approximate_utc_offset(utc, clock.at);
   lg.info<log::cat::app, "a">();
   console.info<log::cat::app, "a">();
   lg.drain_some(8);
   console.drain_some(8);
   CHECK_EQ(row_text(screen, 1), std::string("~03:04:05.67 I app  a"));
   CHECK_EQ(console_text, row_text(screen, 1) + "\n");
-  sink.set_utc_offset(utc);
+  sink.set_utc_offset(utc, clock.at);
   lg.info<log::cat::app, "b">();
   lg.drain_some(8);
   CHECK_EQ(row_text(screen, 2), std::string("03:04:05.678 I app  b"));
-  sink.clear_utc_offset();
+  sink.clear_utc_offset(clock.at);
   lg.info<log::cat::app, "c">();
   lg.drain_some(8);
   CHECK_EQ(row_text(screen, 3), std::string("+0.000 I app  c"));
@@ -226,6 +226,73 @@ TEST_CASE("log sink: a marked sink draws an approximate UTC as the console does,
   lg.drain_some(8);
   CHECK(waker.requested());
   sink.set_waker(nullptr);
+}
+
+TEST_CASE("log sink: a record logged before a change of the wall clock is drawn as the console "
+          "printed it") {
+  // The paced console prints a record before the display draws it; a change of the offset
+  // in between (NTP's time replacing the RTC's) leaves both lines as the record was logged.
+  manual_clock clock;
+  std::vector<std::byte> pixels(std::size_t{640} * 480 * 4);
+  const framebuffer_view at{pixels.data(), 640, 480, 640, bgrx_8888};
+  std::vector<cell> cells(cells_needed(at));
+  grid screen(at, cells);
+  marked_log_sink sink(screen, {.uptime_origin = {}});
+  log::logger<log::config, log::sinks<marked_log_sink&>> lg{time::clock_ref(clock),
+                                                            log::sinks<marked_log_sink&>(sink)};
+  std::string console_text;
+  using marked_console = log::console_sink<string_out, true>;
+  log::logger<log::config, log::sinks<marked_console>> console{
+      time::clock_ref(clock),
+      log::sinks<marked_console>(
+          marked_console(string_out{&console_text}, {.colors = false, .uptime_origin = {}}))};
+  const time::duration utc{((27 * 60 + 4) * 60 + 5) * 1'000'000'000LL + 678'000'000LL};
+  sink.set_approximate_utc_offset(utc, clock.at);
+  console.sinks().get<0>().set_approximate_utc_offset(utc, clock.at);
+  clock.at = time::instant{} + time::milliseconds(100);
+  lg.info<log::cat::http, "a">();
+  console.info<log::cat::http, "a">();
+  console.drain_some(8);
+  clock.at = time::instant{} + time::milliseconds(200);
+  sink.set_utc_offset(utc + time::seconds(2), clock.at);
+  console.sinks().get<0>().set_utc_offset(utc + time::seconds(2), clock.at);
+  lg.drain_some(8);
+  CHECK_EQ(row_text(screen, 1), std::string("~03:04:05.77 I http a"));
+  CHECK_EQ(console_text, row_text(screen, 1) + "\n");
+  // From the change on, NTP's time, unmarked; and back to the uptime from a clear.
+  lg.info<log::cat::ntp, "b">();
+  lg.drain_some(8);
+  CHECK_EQ(row_text(screen, 2), std::string("03:04:07.878 I ntp  b"));
+  clock.at = time::instant{} + time::milliseconds(250);
+  lg.info<log::cat::ntp, "c">();
+  clock.at = time::instant{} + time::milliseconds(300);
+  sink.clear_utc_offset(clock.at);
+  lg.info<log::cat::ntp, "d">();
+  lg.drain_some(8);
+  CHECK_EQ(row_text(screen, 3), std::string("03:04:07.928 I ntp  c"));
+  CHECK_EQ(row_text(screen, 4), std::string("+0.300 I ntp  d"));
+  // A record logged with the RTC's time and drawn after the clock was lost keeps its mark.
+  clock.at = time::instant{} + time::milliseconds(400);
+  sink.set_approximate_utc_offset(utc, clock.at);
+  clock.at = time::instant{} + time::milliseconds(450);
+  lg.info<log::cat::ntp, "e">();
+  clock.at = time::instant{} + time::milliseconds(500);
+  sink.clear_utc_offset(clock.at);
+  lg.drain_some(8);
+  CHECK_EQ(row_text(screen, 5), std::string("~03:04:06.12 I ntp  e"));
+}
+
+TEST_CASE("log sink: a plain sink draws a record logged before the wall clock in uptime") {
+  both b;
+  b.clock.at = time::instant{} + time::milliseconds(1500);
+  b.display.info<log::cat::app, "a">();
+  b.clock.at = time::instant{} + time::milliseconds(1600);
+  b.fx.sink.set_utc_offset(
+      time::duration{((27 * 60 + 4) * 60 + 5) * 1'000'000'000LL + 678'000'000LL}, b.clock.at);
+  b.display.info<log::cat::app, "b">();
+  b.drain();
+  CHECK_EQ(row_text(b.fx.screen, 1), std::string("+1.500 I app  a"));
+  CHECK_EQ(row_text(b.fx.screen, 2), std::string("03:04:07.278 I app  b"));
 }
 
 TEST_CASE("log sink: the uptime counts from the sink's origin") {

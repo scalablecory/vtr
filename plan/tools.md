@@ -1339,9 +1339,12 @@ spaces). Ticked items stay as the record.
             oracle's sources): the https/mDNS work's `--since main` selected 235 entries
             (about 5.3 h), about an hour by file; and per-entry progress lines under
             `--quiet`.
-      - [ ] `check.py test` keeps a failed run's log under its own name (a passing rerun
-            overwrote both of `hello_web_qemu`'s failure logs), and says when a named
-            test is registered only on another preset instead of failing.
+      - [x] `check.py test` keeps a failed run's log under its own name,
+            `NAME.failed-YYYYMMDD-HHMMSS.log` beside it, the newest five per test
+            (`keep_failed`, `tools/tests/test_check_keep_failed.py`), and its failure line
+            names that copy.
+            - [ ] It says when a named test is registered only on another preset instead
+              of failing.
       - [ ] `readme_image.py resolve`: settle a conflict in its generated blocks only (a
             whole-file `--theirs` on the showcase dropped a hand-written line).
       - [ ] A code-size proxy without an image build: compile one image source (as

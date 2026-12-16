@@ -158,13 +158,15 @@ public:
 
   // The NTP clock's UTC (`unix_ns`, POSIX nanoseconds) just after an adjustment: from now
   // on the status line shows it, and every sink with set_utc_offset (the console, the
-  // display) prints its lines' times as UTC (log's console format).
+  // display) prints the times of the lines logged from now on as UTC (log's console format;
+  // a line logged before keeps the time it had, log::line_clock).
   void ntp_wall_time(std::int64_t unix_ns) noexcept {
-    const time::duration utc{unix_ns - now().ns};
+    const time::instant at = now();
+    const time::duration utc{unix_ns - at.ns};
     utc_ = utc;
     if constexpr (Rtc)
       rtc_mark::approximate = false;
-    set_utc_offsets(utc, std::make_index_sequence<Sinks::count>{});
+    set_utc_offsets(utc, at, std::make_index_sequence<Sinks::count>{});
   }
   // The clock's time from the RTC (`unix_ns`, POSIX nanoseconds; wall_clock's `rtc`
   // quality), before NTP's: from now until ntp_wall_time the status line shows it marked
@@ -174,10 +176,11 @@ public:
   void ntp_rtc_time(std::int64_t unix_ns) noexcept
     requires Rtc
   {
-    const time::duration utc{unix_ns - now().ns};
+    const time::instant at = now();
+    const time::duration utc{unix_ns - at.ns};
     utc_ = utc;
     rtc_mark::approximate = true;
-    set_approximate_utc_offsets(utc, std::make_index_sequence<Sinks::count>{});
+    set_approximate_utc_offsets(utc, at, std::make_index_sequence<Sinks::count>{});
   }
 
   void address(io::ipv4_address addr, io::ipv4_address dns_server) noexcept {
@@ -446,27 +449,30 @@ private:
     return {out.data(), 20};
   }
 
-  // Each sink that can show UTC (has set_utc_offset) does from now on.
+  // Each sink that can show UTC (has set_utc_offset) does for the lines logged from `since`.
   template <std::size_t... I>
-  void set_utc_offsets(time::duration utc, std::index_sequence<I...> /*sinks*/) noexcept {
-    (set_utc_offset_of(lg_.sinks().template get<I>(), utc), ...);
+  void set_utc_offsets(time::duration utc, time::instant since,
+                       std::index_sequence<I...> /*sinks*/) noexcept {
+    (set_utc_offset_of(lg_.sinks().template get<I>(), utc, since), ...);
   }
   template <class S>
-  static void set_utc_offset_of(S& sink, time::duration utc) noexcept {
-    if constexpr (requires { sink.set_utc_offset(utc); })
-      sink.set_utc_offset(utc);
+  static void set_utc_offset_of(S& sink, time::duration utc, time::instant since) noexcept {
+    if constexpr (requires { sink.set_utc_offset(utc, since); })
+      sink.set_utc_offset(utc, since);
   }
-  // Each sink that can mark an approximate UTC (has set_approximate_utc_offset) does from
-  // now on; the others keep what they show (a sink with Rtc's host takes a marking one).
+  // Each sink that can mark an approximate UTC (has set_approximate_utc_offset) does for the
+  // lines logged from `since`; the others keep what they show (a sink with Rtc's host takes
+  // a marking one).
   template <std::size_t... I>
-  void set_approximate_utc_offsets(time::duration utc,
+  void set_approximate_utc_offsets(time::duration utc, time::instant since,
                                    std::index_sequence<I...> /*sinks*/) noexcept {
-    (set_approximate_utc_offset_of(lg_.sinks().template get<I>(), utc), ...);
+    (set_approximate_utc_offset_of(lg_.sinks().template get<I>(), utc, since), ...);
   }
   template <class S>
-  static void set_approximate_utc_offset_of(S& sink, time::duration utc) noexcept {
-    if constexpr (requires { sink.set_approximate_utc_offset(utc); })
-      sink.set_approximate_utc_offset(utc);
+  static void set_approximate_utc_offset_of(S& sink, time::duration utc,
+                                            time::instant since) noexcept {
+    if constexpr (requires { sink.set_approximate_utc_offset(utc, since); })
+      sink.set_approximate_utc_offset(utc, since);
   }
 
   static constexpr log::message_text request_text{

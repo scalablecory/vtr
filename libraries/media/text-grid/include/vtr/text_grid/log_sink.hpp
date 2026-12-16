@@ -1,17 +1,16 @@
 // The display's log sink (decision 0108, item 26): `log` records drawn as lines of a text
 // grid, and the task that paints the grid at most once per `paint_interval`.
 //
-// Each record is one log line, the same text and colours as the console's (vtr/log/
-// console.hpp): the time (UTC `HH:MM:SS.mmm` once set_utc_offset is given, on a
-// marked_log_sink `~HH:MM:SS.cc` while set_approximate_utc_offset's is, uptime `+S.mmm`
-// before), the level's letter in its level colour (log::level_color), the category padded
-// to log::category_columns in the category's palette colour, and the message, in its
-// level's colour for a warning or an error and in attribute{} otherwise; everything else is
-// attribute{} (white on black). The palette indices are the console's SGR colours, so a
-// coloured console line and its display line show the same colours
-// (tools/test-runner/screen_text.py's console replay checks a screendump against the
-// serial log that way). Field texts are escaped as the console escapes them; what the font
-// lacks draws as U+FFFD (grid.hpp).
+// Each record is one log line, the same text and colours as the console's (vtr/log/ console.hpp):
+// the time (UTC `HH:MM:SS.mmm` once set_utc_offset is given, on a marked_log_sink `~HH:MM:SS.cc`
+// while set_approximate_utc_offset's is, uptime `+S.mmm` before, each as it was when the record was
+// logged: log::line_clock), the level's letter in its level colour (log::level_color), the category
+// padded to log::category_columns in the category's palette colour, and the message, in its level's
+// colour for a warning or an error and in attribute{} otherwise; everything else is attribute{}
+// (white on black). The palette indices are the console's SGR colours, so a coloured console line
+// and its display line show the same colours (tools/test-runner/screen_text.py's console replay
+// checks a screendump against the serial log that way). Field texts are escaped as the console
+// escapes them; what the font lacks draws as U+FFFD (grid.hpp).
 //
 // The status line (row 0) is the host's: status(text) sets it in `status_attribute`.
 //
@@ -67,10 +66,13 @@ public:
   // Sets the status line to `text` in status_attribute.
   void status(std::string_view text) noexcept;
 
-  // From now on, lines show UTC (as console_sink::set_utc_offset).
-  void set_utc_offset(time::duration utc_minus_monotonic) noexcept { utc_ = utc_minus_monotonic; }
-  // Back to uptime.
-  void clear_utc_offset() noexcept { utc_.reset(); }
+  // From `since` on, lines show UTC (as console_sink::set_utc_offset: a record logged
+  // before `since` keeps the time before, log::line_clock).
+  void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
+    clock_.set(utc_minus_monotonic, false, since);
+  }
+  // From `since` on, back to uptime.
+  void clear_utc_offset(time::instant since) noexcept { clock_.set(std::nullopt, false, since); }
 
   [[nodiscard]] grid& screen() noexcept { return *screen_; }
   // Whether a paint would draw anything.
@@ -88,7 +90,7 @@ protected:
 
   grid* screen_;
   log_sink_options opts_;
-  std::optional<time::duration> utc_; // set while a wall clock is known
+  log::line_clock<false> clock_; // the lines' times; changed by the setters
 
 private:
   io::cancel_source* waker_ = nullptr; // set by the paint task while it sleeps
@@ -105,20 +107,34 @@ public:
   // Writes `rec` as a line, its time marked approximate while the offset is.
   void write(const log::record& rec) noexcept;
 
-  // From now on, lines show UTC (as log_sink::set_utc_offset), not marked.
-  void set_utc_offset(time::duration utc_minus_monotonic) noexcept {
-    utc_ = utc_minus_monotonic;
-    approximate_ = false;
+  // From `since` on, lines show UTC (as log_sink::set_utc_offset), not marked.
+  void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
+    mark(false);
+    log_sink::set_utc_offset(utc_minus_monotonic, since);
   }
-  // From now on, lines show UTC marked approximate, until set_utc_offset or
+  // From `since` on, lines show UTC marked approximate, until set_utc_offset or
   // clear_utc_offset.
-  void set_approximate_utc_offset(time::duration utc_minus_monotonic) noexcept {
-    utc_ = utc_minus_monotonic;
-    approximate_ = true;
+  void set_approximate_utc_offset(time::duration utc_minus_monotonic,
+                                  time::instant since) noexcept {
+    mark(true);
+    log_sink::set_utc_offset(utc_minus_monotonic, since);
+  }
+  // From `since` on, back to uptime.
+  void clear_utc_offset(time::instant since) noexcept {
+    mark(false);
+    log_sink::clear_utc_offset(since);
   }
 
 private:
-  bool approximate_ = false; // utc_ is approximate; set with it
+  void mark(bool approximate) noexcept {
+    approximate_before_ = approximate_;
+    approximate_ = approximate;
+  }
+
+  // Whether the offset clock_ holds from its last change is approximate, and the one
+  // before it; set with it (mark).
+  bool approximate_ = false;
+  bool approximate_before_ = false;
 };
 
 // What the paint task asks for the status line: `refresh(sink, now)` calls sink.status

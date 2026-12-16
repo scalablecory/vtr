@@ -242,7 +242,8 @@ struct basic_console_fixture {
 using console_fixture = basic_console_fixture<>;
 
 template <class Sink>
-concept marks_approximate = requires(Sink& s) { s.set_approximate_utc_offset(time::duration{}); };
+concept marks_approximate =
+    requires(Sink& s) { s.set_approximate_utc_offset(time::duration{}, time::instant{}); };
 } // namespace
 
 TEST_CASE("log console: with marks, an approximate UTC as ~HH:MM:SS.cc, then exact UTC, then "
@@ -256,17 +257,17 @@ TEST_CASE("log console: with marks, an approximate UTC as ~HH:MM:SS.cc, then exa
   // 12:04:31.207 of its day, marked approximate: centiseconds, as wide as the exact stamp.
   const time::duration utc =
       time::milliseconds(1'797'249'871'207) - time::nanoseconds(3'051'999'999);
-  f.sink().set_approximate_utc_offset(utc);
+  f.sink().set_approximate_utc_offset(utc, f.clock.at);
   f.lg.info<log::cat::ntp, "from the RTC">();
   f.lg.drain_some(1);
   CHECK_EQ(f.text, std::string("~12:04:31.20 I ntp  from the RTC\n"));
   f.text.clear();
-  f.sink().set_utc_offset(utc);
+  f.sink().set_utc_offset(utc, f.clock.at);
   f.lg.info<log::cat::ntp, "set">();
   f.lg.drain_some(1);
   CHECK_EQ(f.text, std::string("12:04:31.207 I ntp  set\n"));
   f.text.clear();
-  f.sink().clear_utc_offset();
+  f.sink().clear_utc_offset(f.clock.at);
   f.lg.info<log::cat::ntp, "lost">();
   f.lg.drain_some(1);
   CHECK_EQ(f.text, std::string("+2.051 I ntp  lost\n"));
@@ -275,10 +276,56 @@ TEST_CASE("log console: with marks, an approximate UTC as ~HH:MM:SS.cc, then exa
   CHECK(!marks_approximate<log::console_sink<string_out>>);
   // An approximate instant before 1970 prints as midnight.
   f.text.clear();
-  f.sink().set_approximate_utc_offset(time::seconds(-7));
+  f.sink().set_approximate_utc_offset(time::seconds(-7), f.clock.at);
   f.lg.info<log::cat::app, "early">();
   f.lg.drain_some(1);
   CHECK_EQ(f.text, std::string("~00:00:00.00 I app  early\n"));
+}
+
+TEST_CASE("log console: a record logged before a change of the wall clock keeps the time it "
+          "had") {
+  // Records wait in the rings (and in a paced console's send) while the host changes the
+  // offset: each prints as it was logged, so a line answered with the RTC's time keeps its
+  // mark, and every sink prints one record alike whenever it writes it.
+  basic_console_fixture<true> f({.colors = false, .uptime_origin = time::instant{1'000'000'000}});
+  const time::duration utc =
+      time::milliseconds(1'797'249'871'207) - time::nanoseconds(3'051'999'999);
+  f.clock.at = time::instant{3'051'999'999};
+  f.lg.info<log::cat::app, "boot">();
+  f.clock.at = time::instant{3'100'000'000};
+  f.sink().set_approximate_utc_offset(utc, f.clock.at);
+  f.lg.info<log::cat::http, "rtc">();
+  f.clock.at = time::instant{3'200'000'000};
+  f.sink().set_utc_offset(utc + time::milliseconds(2137), f.clock.at);
+  f.lg.info<log::cat::ntp, "set">();
+  f.lg.drain_some(3);
+  // The boot line was logged before the RTC's time and waited through two changes: it
+  // shows the one before the last (line_clock keeps one change back).
+  CHECK_EQ(f.text, std::string("~12:04:31.20 I app  boot\n"
+                               "~12:04:31.25 I http rtc\n"
+                               "12:04:33.492 I ntp  set\n"));
+  f.text.clear();
+  // A change back to the uptime keeps the UTC of the records logged before it.
+  f.lg.info<log::cat::ntp, "before">();
+  f.clock.at = time::instant{3'300'000'000};
+  f.sink().clear_utc_offset(f.clock.at);
+  f.lg.info<log::cat::ntp, "lost">();
+  f.lg.drain_some(2);
+  CHECK_EQ(f.text, std::string("12:04:33.492 I ntp  before\n"
+                               "+2.300 I ntp  lost\n"));
+}
+
+TEST_CASE("log console: without marks, a record logged before the wall clock keeps the uptime") {
+  console_fixture f({.colors = false, .uptime_origin = time::instant{1'000'000'000}});
+  f.clock.at = time::instant{3'051'999'999};
+  f.lg.info<log::cat::dhcp, "lease">();
+  f.clock.at = time::instant{3'100'000'000};
+  f.sink().set_utc_offset(time::milliseconds(1'797'249'871'207) - time::nanoseconds(3'051'999'999),
+                          f.clock.at);
+  f.lg.info<log::cat::ntp, "set">();
+  f.lg.drain_some(2);
+  CHECK_EQ(f.text, std::string("+2.051 I dhcp lease\n"
+                               "12:04:31.255 I ntp  set\n"));
 }
 
 TEST_CASE("log console: uptime before a wall clock, UTC after, and back") {
@@ -289,12 +336,13 @@ TEST_CASE("log console: uptime before a wall clock, UTC after, and back") {
   CHECK_EQ(f.text, std::string("+2.051 I dhcp lease 10.0.2.15\n"));
   f.text.clear();
   // 1797249871.207 s after 1970 is 12:04:31.207 of its day.
-  f.sink().set_utc_offset(time::milliseconds(1'797'249'871'207) - time::nanoseconds(3'051'999'999));
+  f.sink().set_utc_offset(time::milliseconds(1'797'249'871'207) - time::nanoseconds(3'051'999'999),
+                          f.clock.at);
   f.lg.warning<log::cat::ntp, "step">();
   f.lg.drain_some(1);
   CHECK_EQ(f.text, std::string("12:04:31.207 W ntp  step\n"));
   f.text.clear();
-  f.sink().clear_utc_offset();
+  f.sink().clear_utc_offset(f.clock.at);
   f.lg.info<log::cat::ntp, "lost">();
   f.lg.drain_some(1);
   CHECK_EQ(f.text, std::string("+2.051 I ntp  lost\n"));
@@ -311,7 +359,7 @@ TEST_CASE("log console: an instant before the uptime origin prints with a minus"
 TEST_CASE("log console: an instant before 1970 prints as midnight") {
   console_fixture f({.colors = false, .uptime_origin = {}});
   f.clock.at = time::instant{5'000'000'000};
-  f.sink().set_utc_offset(time::seconds(-7)); // two seconds before 1970
+  f.sink().set_utc_offset(time::seconds(-7), f.clock.at); // two seconds before 1970
   f.lg.info<log::cat::app, "early">();
   f.lg.drain_some(1);
   CHECK_EQ(f.text, std::string("00:00:00.000 I app  early\n"));

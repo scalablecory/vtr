@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `log_sink` and `marked_log_sink` draw a line's time as it was when its record was
+  logged: their offset setters take the change's instant (`log::line_clock`), so the
+  display draws a record as the console printed it though the offset changed in between.
+
 - `marked_log_sink`: a `log_sink` that also draws an approximate UTC, `~HH:MM:SS.cc`, as
   the console's marked sink does (decision 0108 amendment A4).
 

@@ -51,17 +51,19 @@ void draw(grid& screen, const log::record& rec, const Stamp& stamp) noexcept {
 } // namespace
 
 void log_sink::write(const log::record& rec) noexcept {
-  draw(*screen_, rec,
-       [&](grid_out& out) { log::write_timestamp(out, rec.at, opts_.uptime_origin, utc_); });
+  draw(*screen_, rec, [&](grid_out& out) { clock_.write(out, rec.at, opts_.uptime_origin); });
   wake();
 }
 
 void marked_log_sink::write(const log::record& rec) noexcept {
   draw(*screen_, rec, [&](grid_out& out) {
-    if (approximate_ && utc_)
-      log::write_approximate_timestamp(out, rec.at, *utc_);
+    // The offset and its mark as they were when the record was logged (log::line_clock).
+    const std::optional<time::duration>& utc = clock_.utc_at(rec.at);
+    const bool approximate = clock_.after_change(rec.at) ? approximate_ : approximate_before_;
+    if (approximate && utc)
+      log::write_approximate_timestamp(out, rec.at, *utc);
     else
-      log::write_timestamp(out, rec.at, opts_.uptime_origin, utc_);
+      log::write_timestamp(out, rec.at, opts_.uptime_origin, utc);
   });
   wake();
 }

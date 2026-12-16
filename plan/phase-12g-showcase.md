@@ -1067,12 +1067,26 @@ line), each part's absence still proven by a footprint gate.
         test or file it changed. The https credentials and mDNS-rename work adds 60 more
         whose files it changed (56 in hello-web's spec, 52 linux-gcc and 4 kvm-x86_64; 4
         in web-app's, kvm-x86_64), not rerun: `--since main` selected 235 (about 5.3 h).
-      - [ ] `hello_web_qemu` on kvm-x86_64 fails about 2 runs in 8 (2026-12-16): once on
-        the "mdns vtr.local advertises ... added" line (the console showed only "vtr.local
-        serving"; a guess: the router advertisement races the responder's start), once on
-        "the screendump is not the event log the console shows". Neither log survives (the
-        next run overwrote it). Reproduce with a repeat loop that keeps each failed run's
-        log and screendump, then fix the cause.
+      - [x] `hello_web_qemu` on kvm-x86_64 passes 20 runs in 20 (it failed 2 in 20, both
+        on the `~`-stamped GET /now line): the log's sinks printed a record with the UTC
+        offset in force when they printed it, not when it was logged, so a GET /now
+        answered with the RTC's time and printed by the UART-paced console after NTP's
+        first adjustment showed NTP's time unmarked, and a change between the console's
+        print and the display's draw made their lines differ. `log::line_clock` keeps the
+        offset, the instant it took over and the one before; every sink's setter takes the
+        change's instant (an image bug, fixed in log, text-grid and the web host). Two test
+        checks were wrong: the screendump now waits for a console quiet through the whole
+        wait (a line just printed was not yet painted), and the ULA's mDNS add is accepted
+        counted in a shortened change ("A and 1 more added", when the RA's address came in
+        the same look as another) as well as named. A failed run's log holds the whole
+        console.
+        - [ ] The mDNS and screendump failures did not recur in 40 kvm-x86_64 runs and 10
+          qemu-aarch64 runs, so their causes (the ULA added in the same change as another
+          address; a line printed but not yet painted, or the offset change above) are
+          read from the code, not a kept log. qemu-aarch64 passed 10 runs in 10.
+        - [ ] `display_out::set_utc_offset`'s forwarding of the change's instant
+          (platforms/web-host/uefi/.../host_log.hpp) has no deterministic test: only a
+          QEMU run where a line waits through NTP's adjustment shows it.
     - [x] The root README shows the new hello.cpp and `vtr_app` call, bullets for
       `web::https{}` and `web::h2{}` and `/cert`, and the table remeasured with TLS,
       Cryptography, X.509 and HTTP/2 rows and `hello_minimal.efi`'s size

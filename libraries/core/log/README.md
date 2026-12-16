@@ -72,7 +72,8 @@ Footprint gate: `log_footprint`.
   `detail/text_impl.hpp`: the bodies (UTF-8 checks, reals, durations).
 - `include/vtr/log/console.hpp`: `console_options`, `console_sink`, and the line's parts
   another sink draws the same way (text-grid's `log_sink`): `write_timestamp`,
-  `write_approximate_timestamp`, `approximate_flag`, `category_columns`.
+  `write_approximate_timestamp`, `approximate_flag`, `line_clock` (the offset in force
+  when a record was logged), `category_columns`.
 - `include/vtr/log/paced.hpp`: `paced_port`, `paced_console` (a UART's console as a
   sending sink), `stall_drains`.
 - `include/vtr/log/recording.hpp`: `recording_sink<N>`.
@@ -154,13 +155,14 @@ sink, ring bounds and drop reports, drops at the end of a burst, a reused slot's
 wraps, fan-out, a sink that logs), `tests/log_text_test.cpp`
 (reals against `std::to_chars` and over every exponent, durations, escaping of controls and of
 a backslash (reversible), a cut sequence, malformed UTF-8, C1 and bidi controls, the
-grammar, console lines, a marked console's approximate UTC, a pre-1970 instant, colours,
-chunks),
+grammar, console lines, a marked console's approximate UTC, a record logged before a
+change of the wall clock printed as logged, a pre-1970 instant, colours, chunks),
 `tests/log_drain_test.cpp` (wake on a record without a timer, the waker guard, the batch yield, stop,
 sending sinks awaited, failure pause, drops while a send waits),
-`tests/log_paced_test.cpp` (9 cases over a UART model: a FIFO's worth per drain time with
+`tests/log_paced_test.cpp` (10 cases over a UART model: a FIFO's worth per drain time with
 the core free, CR LF, a long line in windows, a slow UART not cut, a line cut by a stuck
-FIFO, by a synchronous write or by stop, the notice and its count, a moved sink),
+FIFO, by a synchronous write or by stop, the notice and its count, a moved sink, lines
+printed as logged though the wall clock was set during their send),
 `tests/log_cores_test.cpp` (the merge and its ties, per-core drop reports, two producer
 threads against the drain), `log_refused_0` to `_7` (malformed templates and argument
 counts do not compile), and `log_call_site_footprint` (a compiled-out call is no larger

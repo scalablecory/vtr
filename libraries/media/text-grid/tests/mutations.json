@@ -33,7 +33,7 @@
  },
  {
   "file": "libraries/media/text-grid/src/log_sink.cpp",
-  "from": "out) { log::write_timestamp(out, rec.at, opts_.uptime_origin, utc_); });",
+  "from": "out) { clock_.write(out, rec.at, opts_.uptime_origin); });",
   "to": "out) { log::write_timestamp(out, rec.at, opts_.uptime_origin, std::nullopt); });",
   "test": "text_grid_log_test",
   "filter": "show UTC",
@@ -41,8 +41,8 @@
  },
  {
   "file": "libraries/media/text-grid/src/log_sink.cpp",
-  "from": "out) { log::write_timestamp(out, rec.at, opts_.uptime_origin, utc_); });",
-  "to": "out) { log::write_timestamp(out, rec.at, {}, utc_); });",
+  "from": "out) { clock_.write(out, rec.at, opts_.uptime_origin); });",
+  "to": "out) { clock_.write(out, rec.at, {}); });",
   "test": "text_grid_log_test",
   "filter": "counts from the sink's origin",
   "why": "the uptime ignores the origin"
@@ -65,8 +65,8 @@
  },
  {
   "file": "libraries/media/text-grid/src/log_sink.cpp",
-  "from": "utc_); });\n  wake();\n}",
-  "to": "utc_); });\n}",
+  "from": "opts_.uptime_origin); });\n  wake();\n}",
+  "to": "opts_.uptime_origin); });\n}",
   "test": "text_grid_log_test",
   "filter": "a record wakes it",
   "why": "an idle paint task never sees a record before the status is due"
@@ -537,7 +537,13 @@
   "filter": "a scroll's repaint is drawn a pass per resumption",
   "why": "a paint that finished yields and passes again for nothing"
  },
- {"file": "libraries/media/text-grid/src/log_sink.cpp", "from": "    if (approximate_ && utc_)", "to": "    if (false && utc_)", "test": "text_grid_log_test", "filter": "a marked sink draws an approximate UTC", "why": "the marked sink draws the RTC's time as NTP's"},
- {"file": "libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp", "from": "    utc_ = utc_minus_monotonic;\n    approximate_ = false;", "to": "    utc_ = utc_minus_monotonic;\n    (void)0;", "test": "text_grid_log_test", "filter": "a marked sink draws an approximate UTC", "why": "NTP's time after the RTC's is still drawn approximate"},
+ {"file": "libraries/media/text-grid/src/log_sink.cpp", "from": "    if (approximate && utc)", "to": "    if (false && approximate && utc)", "test": "text_grid_log_test", "filter": "a marked sink draws an approximate UTC", "why": "the marked sink draws the RTC's time as NTP's"},
+ {"file": "libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp", "from": "    mark(false);\n    log_sink::set_utc_offset", "to": "    (void)0;\n    log_sink::set_utc_offset", "test": "text_grid_log_test", "filter": "a marked sink draws an approximate UTC", "why": "NTP's time after the RTC's is still drawn approximate"},
+ {"file": "libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp", "from": "    mark(true);", "to": "    mark(false);", "test": "text_grid_log_test", "filter": "a marked sink draws an approximate UTC", "why": "the RTC's time is drawn as if NTP's"},
+ {"file": "libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp", "from": "    approximate_before_ = approximate_;", "to": "    (void)0;", "test": "text_grid_log_test", "filter": "a record logged before a change of the wall clock is drawn", "why": "a record logged with the RTC's time and drawn after NTP's came loses its mark, unlike the console's line"},
+ {"file": "libraries/media/text-grid/src/log_sink.cpp", "from": "    const bool approximate = clock_.after_change(rec.at) ? approximate_ : approximate_before_;", "to": "    const bool approximate = approximate_;", "test": "text_grid_log_test", "filter": "a record logged before a change of the wall clock is drawn", "why": "the mark is the one in force when the record is drawn, not when it was logged"},
+ {"file": "libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp", "from": "    mark(false);\n    log_sink::clear_utc_offset(since);", "to": "    (void)0;\n    log_sink::clear_utc_offset(since);", "test": "text_grid_log_test", "filter": "a record logged before a change of the wall clock is drawn", "why": "a record logged with the RTC's time and drawn after the clock was lost loses its mark"},
+ {"file": "libraries/core/log/include/vtr/log/console.hpp", "from": "    return after_change(at) ? now_.utc : before_.utc;", "to": "    return ((void)at, now_.utc);", "test": "text_grid_log_test", "filter": "a record logged before a change of the wall clock is drawn", "why": "the display draws a record that waited through a change with the offset set after it was logged, so its line differs from the console's"},
+ {"file": "libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp", "from": "    clock_.set(utc_minus_monotonic, false, since);", "to": "    (void)since;\n    clock_.set(utc_minus_monotonic, false, {});", "test": "text_grid_log_test", "filter": "a plain sink draws a record logged before the wall clock in uptime", "why": "a plain sink draws a record logged before the wall clock in UTC"},
  {"file": "libraries/media/text-grid/src/log_sink.cpp", "from": "  });\n  wake();\n}\n\nvoid log_sink::status", "to": "  });\n}\n\nvoid log_sink::status", "test": "text_grid_log_test", "filter": "a marked sink draws an approximate UTC", "why": "a marked sink's record does not wake the paint task"}
 ]

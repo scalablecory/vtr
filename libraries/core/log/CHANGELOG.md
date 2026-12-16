@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A line shows the time as it was when its record was logged: `set_utc_offset`,
+  `set_approximate_utc_offset` and `clear_utc_offset` take the logger clock's instant of
+  the change (`console_sink`, `paced_console`), and a record logged before it prints with
+  the offset before (`line_clock`, one change back). Before, a record that waited in the
+  rings or a paced send took the offset in force when it was printed, so an RTC-stamped
+  line could print as NTP's and two sinks could print one record differently.
+
 - `paced_console<Port, Sched, Marks>` (`vtr/log/paced.hpp`): the console sink's lines on a
   UART as a sending sink that writes what the transmit FIFO takes and suspends a FIFO
   drain time while it is full; a line the port does not take for `stall_drains` drain
