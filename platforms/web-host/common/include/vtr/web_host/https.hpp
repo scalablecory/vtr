@@ -69,6 +69,11 @@ struct tls_credentials {
 // The credentials of `web::https{}`: none given, so the host makes its own at start (https).
 struct self_signed_credentials {};
 
+// Both forms' `needs`: the listener, and connection slots for the two accept backlogs
+// (listener_reserve each) and for connections a flood opens past the budget while they are
+// refused and closing.
+inline constexpr web_host::option_needs https_needs{.connections = 16, .listeners = 1};
+
 // An application's request for HTTPS, a host option (options.hpp):
 // `web::run<Api>(web::https{...}, state...)` serves the table on the host's HTTP port and on
 // `port` (decision 0103). Without credentials (`web::https{}`, so
@@ -77,11 +82,6 @@ struct self_signed_credentials {};
 // <vtr/web_host/self_signed.hpp>), and prints its fingerprint and key pin. Given credentials
 // (`web::https{.credentials = tls_credentials(...)}`, so https<tls_credentials>) it serves
 // them, and links none of the self-signed code: the choice is the type's.
-// Its listener, and connection slots for the two accept backlogs (listener_reserve each)
-// and for connections a flood opens past the budget while they are refused and closing:
-// both forms' `needs`.
-inline constexpr web_host::option_needs https_needs{.connections = 16, .listeners = 1};
-
 template <class Credentials = self_signed_credentials>
 struct https {
   // A host finds the option by this flag (web_host::https_option).
