@@ -211,7 +211,7 @@ an image on this host for a file that calls `run_services` itself.
 ## Files
 
 - `common/include/vtr/web_host/application.hpp`: `application`, `handler_room`,
-  `server_config<Handler>()`.
+  `server_config()`, `server_config_for<Handler>()`.
 - `common/include/vtr/web_host/limits.hpp`: `max_connections`.
 - `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names by
   dladdr and the demangler (Linux and simulated hosts).
@@ -309,7 +309,7 @@ trailer budgets plus `handler_room`, 16 KB for a coroutine handler's frame (the
 connector's and client's coroutines elided into it under Clang, `web_serve_test`'s
 measurement) and what a fetch keeps (`fetch_config::max_body` and the fields), about
 33 KB, from the default pool and, past its classes, the platform heap (4 MiB on UEFI).
-`server_config<Handler>()` adds `limits.max_body` (64 KiB) when the handler pulls bodies
+`server_config_for<Handler>()` adds `limits.max_body` (64 KiB) when the handler pulls bodies
 (a router with a body route, as hello.cpp's `POST /items`): the router gathers a body
 into the arena, so a body up to the limit fits; a larger one the server answers 413.
 `router_stats::no_room` stays 0 in the twin. A fetch's two buffers come from the

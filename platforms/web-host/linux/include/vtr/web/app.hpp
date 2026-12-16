@@ -144,7 +144,7 @@ struct plain_server {
   vtr::task<void> serve(uring::ring& ring, exec::executor& ex,
                         uring::legacy::tcp_listener& listener, Router& router,
                         io::cancel_source& stop) {
-    const http::server_config cfg = web_host::server_config<Router>();
+    const http::server_config cfg = web_host::server_config_for<Router>();
     http::server_stats stats;
     ex.spawn(watch_signals(ring, stop));
     co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats,
