@@ -199,17 +199,18 @@ after it) is the `merge-worker` skill.
   `tools/check-deps/docs_check.py` (paths, links, rows, ticks in Markdown). A file that
   does not exist yet (a proposal) is written as plain text, not in backticks.
 - Waiting: run a long build or test with `run_in_background` and act on its completion
-  notice. Foreground `sleep` is refused, and a foreground loop is moved to the background
-  after about 3 minutes, so don't build waiters and monitors around jobs. One background
-  job per command, and no polling of its output. Never wait on `pgrep -f PATTERN`: other
-  workers run the same commands, so such a loop waits on their jobs and may never end
-  (2026-12-13: two loops on `mutate.py --spec` and `ci.sh deps` held finished workers
-  open for over an hour). Nor loop on a marker in an output file (`until grep -q ...`):
-  if the job ends without printing it, the loop never ends and outlives the worker
-  (2026-12-15: one such loop ran for hours after its worker was merged and its worktree
-  removed). When a turn ends while a job runs, say which job and that the
-  report is still to come; never end on the job's output alone (2026-12-13: a worker
-  ended on "waiting" and the lead had to ask for its report).
+  notice; every job you start that way notifies when it exits, so run one job per command
+  and never write a watch loop for it. Foreground `sleep` is refused, and a foreground
+  loop is moved to the background after about 3 minutes, so don't build waiters and
+  monitors around jobs. One background job per command, and no polling of its output.
+  Never wait on `pgrep -f PATTERN`: other workers run the same commands, so such a loop
+  waits on their jobs and may never end (2026-12-13: two loops on `mutate.py --spec` and
+  `ci.sh deps` held finished workers open for over an hour). Nor loop on a marker in an
+  output file (`until grep -q ...`): if the job ends without printing it, the loop never
+  ends and outlives the worker (2026-12-15: one such loop ran for hours after its worker
+  was merged and its worktree removed). When a turn ends while a job runs, say which job
+  and that the report is still to come; never end on the job's output alone (2026-12-13: a
+  worker ended on "waiting" and the lead had to ask for its report).
 - After a code edit, rerun a spec with `--spec F --since main`: it selects the entries
   added since then and the old ones whose file or oracle (the test's sources, a `cmd`'s
   files) changed, so a refactor that turns an old entry survivor shows. `--since main`
