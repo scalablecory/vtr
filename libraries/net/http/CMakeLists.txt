@@ -40,6 +40,7 @@ vtr_test(NAME http_entries_test SOURCES tests/http_entries_test.cpp DEPS http ex
 vtr_test(NAME http_failure_test SOURCES tests/http_failure_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_prepared_test SOURCES tests/http_prepared_test.cpp DEPS http)
 vtr_test(NAME http_date_test SOURCES tests/http_date_test.cpp DEPS http)
+vtr_test(NAME http_scan_test SOURCES tests/http_scan_test.cpp DEPS http)
 vtr_test(NAME http_client_test SOURCES tests/http_client_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_pipeline_test SOURCES tests/http_pipeline_test.cpp DEPS http executor simulation sync)
 # A prepared set with an invalid or owned field must not compile: each case is compiled

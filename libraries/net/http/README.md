@@ -361,15 +361,16 @@ pooling or name resolution (the composition connects the stream).
 
 ## Verification
 - `tests/http_test.cpp`: parser under every segmentation, a rejection table for framing
-  ambiguities and malformed heads, chunked decoding, trailers, the date format, the scans
-  against their portable versions at every alignment, and the server over simulated
-  streams: pipelining, chunked uploads in 3-byte segments, smuggling, slowloris 408, idle
-  close, 100-continue, 413 and 431, trailers, Date only with a wall clock, detach and
-  forward against a budget, streamed uploads of 100 KB through a 16 KiB buffer (length and
-  chunked with trailers), streamed responses (chunked with trailers, declared length,
-  HTTP/1.0, HEAD), unread bodies drained, lazy 100-continue, one buffer held under a slow
-  handler, zero-copy lease writes, and pipelined responses held and sent together (not
-  when the next request is incomplete).
+  ambiguities and malformed heads, chunked decoding, trailers, the date format, and the
+  server over simulated streams: pipelining, chunked uploads in 3-byte segments,
+  smuggling, slowloris 408, idle close, 100-continue, 413 and 431, trailers, Date only
+  with a wall clock, detach and forward against a budget, streamed uploads of 100 KB
+  through a 16 KiB buffer (length and chunked with trailers), streamed responses (chunked
+  with trailers, declared length, HTTP/1.0, HEAD), unread bodies drained, lazy
+  100-continue, one buffer held under a slow handler, zero-copy lease writes, and
+  pipelined responses held and sent together (not when the next request is incomplete).
+- `tests/http_scan_test.cpp` (`http_scan_test`): the scans against their portable versions
+  at every alignment, and the line count past the 255 blocks its SIMD counters hold.
 - `http_frames`: each server coroutine's frame against its budget in `tests/frames.json`
   (`tools/frames/frames.py check` on `http_test`'s DWARF; linux-gcc and linux-clang);
   `http_frames_awaited` the same for the awaited kind (`tests/frames_awaited.json`).
@@ -444,6 +445,8 @@ stream: parse, handler, response, flush):
 | parse a 480-byte browser head | | 763 ns (1424 ns before this phase) |
 | parse a 4 KiB head (57 fields) | | 4065 ns (5607 ns before) |
 | chunked decode, 64 KiB in 4 KiB chunks | 6868 ns | |
+| request round trip in memory, minimal GET, keep-alive | | 334 ns |
+| request round trip in memory, 480-byte browser GET, keep-alive | | 944 ns |
 
 Profiled 2026-12-09 against picohttpparser and llhttp (callgrind on
 `benchmarks/compare/http-parser`): a tenth of the parse was `valid_host` searching the
@@ -518,10 +521,42 @@ is the library's. Today's build is still 36% (browser head) and 120% (4 KiB head
 the build before both, and every round trip 13 to 32% over it (the parse and scan rows
 of the first table above predate all three runs).
 
+Where that cost went, by instruction count, 2026-12-16: `tools/perf/insn.py --by-function`
+(callgrind; 2,000 iterations less a run of none, so a count the load does not change) on
+`http_bench` built with linux-clang at each commit, the older ones with today's harness
+(`bench.hpp`'s `--iterations`) copied in. Instructions per operation:
+
+| Build | browser head | 4 KiB head | minimal GET round trip | browser GET round trip |
+|---|---|---|---|---|
+| before 6b11b45b | 5,573 | 23,328 | 2,748 | 7,404 |
+| before d5389ca0 | 6,232 | 27,243 | 2,837 | 8,113 |
+| d5389ca0 | 7,600 | 43,970 | 3,075 | 9,650 |
+| main (87d7f19a) | 7,628 | 44,087 | 3,370 | 9,966 |
+| after this change | 5,689 | 23,973 | 3,352 | 8,029 |
+
+All of the parse's growth was in `head_parser::parse_head`. d5389ca0 sizes a head's field
+entries as one run, counting its lines first (`field_lines`), and that count was a byte
+loop Clang left scalar: 19,234 of the 4 KiB head's 44,087 instructions. Since 6b11b45b
+Clang had also inlined the SSE2 field-value scan into the field loop, where its bounds
+checks took 40% more instructions than out of line. The count is now a SIMD scan
+(`detail::count_lf`, per-byte counters summed every 255 blocks) and the value scan stays
+out of line: the parses are 2.1% (browser) and 2.8% (4 KiB) over the build before both
+arenas. The arena itself costs one `arena_ref` call (27 instructions) a parse. In wall
+time (`collect.py --runs 5 --ab` under the lock, 1-minute load 1.12 to 1.98, another
+worker's builds beside it), the browser head parses in 622.6 ns against 641.6 before both
+arenas and 876.9 on main, the 4 KiB head in 2,407 against 2,343 and 5,185; the browser
+GET's round trip takes 1,008 ns against 970 and 1,265.
+
+The round trips keep the rest: the server lends each request an arena (acquired from and
+given back to `default_arenas`, about 80 instructions) and copies the head into it, about
+240 instructions a minimal request at d5389ca0; the commits after it (the handler
+boundary, awaited and pulling handlers, prepared heads) add 295 more on main. Those are
+not recovered yet (phase 13k). hello_web grows by 380 bytes on kvm-x86_64 and 124 on
+qemu-aarch64 (`footprint.py diff --symbols` against main: `field_lines` with the SIMD
+count, the value scan's own copy).
+
 The NEON scans (2026-12-09) have no numbers yet: qemu-user emulates them, which says
 nothing about an Arm core; the phase-14 Arm hosts measure them (`http_bench` on AArch64).
-| request round trip in memory, minimal GET, keep-alive | | 334 ns |
-| request round trip in memory, 480-byte browser GET, keep-alive | | 944 ns |
 
 2026-12-08, same machine at a load average of about 3, the committed code against this
 change, interleaved runs (phase 6c section 5):

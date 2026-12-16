@@ -47,11 +47,11 @@ bool parse_decimal(std::string_view v, std::uint64_t& out) noexcept {
 
 // The field lines in `lines` (from the first field line to the end of the section): its
 // line feeds, less the final empty line's when the section ends with it. Exact for a
-// well-formed section; a stray LF only overcounts, which the parse then refuses.
-std::size_t field_lines(std::string_view lines) noexcept {
-  std::size_t n = 0;
-  for (const char c : lines)
-    n += c == '\n';
+// well-formed section; a stray LF only overcounts, which the parse then refuses. The count
+// is a SIMD scan where the target has one: a byte loop here was most of a large head's
+// parse. Out of line, so its four callers share one copy of the scan.
+[[gnu::noinline]] std::size_t field_lines(std::string_view lines) noexcept {
+  const std::size_t n = detail::count_lf(lines);
   const bool empty_last = lines == "\r\n" || lines.ends_with("\r\n\r\n");
   return empty_last ? n - 1 : n;
 }
