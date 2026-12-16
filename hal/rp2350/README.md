@@ -186,5 +186,8 @@ The models and cases are in `tests/README.md`; the mutation specs in `tests/muta
 
 ## Benchmarks
 `benchmarks/rp2350_bench.cpp` times the 64-bit timer read, a GPIO write and an edge
-capture's conversion over a bus that answers at once. No numbers are recorded yet; they
-go here from a run on a quiet machine (the `measure` skill).
+capture's conversion over a bus that answers at once: 0.2, 0.0 and 1.8 ns, the first
+two below what the harness resolves (the compiler folds them). 2026-12-16, Intel Core
+i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), linux-clang (clang 20, optimized),
+under the measurement lock on a quiet machine (1-minute load 0.99 to 1.14, no other
+work), `tools/bench/collect.py --runs 5 rp2350_bench`, fastest median of five.

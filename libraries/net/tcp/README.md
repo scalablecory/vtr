@@ -264,24 +264,26 @@ evidence is in `tests/README.md`.
 
 ## Benchmarks
 
-2026-12-10, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
-optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 0.9 to 1.1.
-Reproduce with `tools/bench/collect.py tcp_bench`. The default build carries timestamps,
-SACK and RACK; the variants turn them off at runtime.
+2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), under the measurement lock on a quiet machine (1-minute load
+0.99 to 1.14, no other work), `tools/bench/collect.py --runs 5 tcp_bench`, fastest median
+of five. The default build carries timestamps, SACK and RACK; the variants turn them off
+at runtime. The 2026-12-10 column is the first quiet run (load 0.9 to 1.1, fastest of 5):
 
-| Benchmark | ns/op |
-|---|---|
-| one 1460-byte segment end to end, ACKed | 605 |
-| the same, RACK off | 520 |
-| the same, timestamps, SACK and RACK off | 402 |
-| 64 KiB transfer, delayed ACKs (per 64 KiB) | 16068 |
-| Reno, one congestion-avoidance ACK | 10.4 |
-| CUBIC, one congestion-avoidance ACK | 17.5 |
-| 64 KiB transfer in 16 KiB bursts (segmentation offload; per 64 KiB) | not yet measured |
-| a 10-segment flight, one lost, repaired with SACK and RACK (per flight) | not yet measured |
-| a 10-segment flight, one lost, repaired with SACK alone (per flight) | not yet measured |
+| Benchmark | ns/op | 2026-12-10 |
+|---|---|---|
+| one 1460-byte segment end to end, ACKed | 747.2 | 605 |
+| the same, RACK off | 618.1 | 520 |
+| the same, timestamps, SACK and RACK off | 456.4 | 402 |
+| 64 KiB transfer, delayed ACKs (per 64 KiB) | 17,231 | 16,068 |
+| Reno, one congestion-avoidance ACK | 10.4 | 10.4 |
+| CUBIC, one congestion-avoidance ACK | 17.2 | 17.5 |
+| 64 KiB transfer in 16 KiB bursts (segmentation offload; per 64 KiB) | 14,451 | |
+| a 10-segment flight, one lost, repaired with SACK and RACK (per flight) | 4,814 | |
+| a 10-segment flight, one lost, repaired with SACK alone (per flight) | 14,326 | |
 
-The last three were added on 2026-12-11 (review P9R-14) and wait for a quiet machine.
+The segment rows are 12 to 23% slower than on 2026-12-10 while the congestion-control
+rows are unchanged: something on the segment path grew since; not yet found.
 
 On 2026-12-07, before timestamps, SACK and RACK, the segment took 346 ns and the 64 KiB
 transfer 12843 ns, at a load of 4.2 to 6.6. Timestamps and SACK cost about 120 ns a

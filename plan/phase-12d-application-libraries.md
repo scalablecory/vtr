@@ -55,8 +55,11 @@ are the first application that uses phase 12's storage.
         integer-only program links no floating-point code (a footprint gate checks it).
   - [x] Its README, benchmark against `std::to_chars`/`std::from_chars` (hosted), the
         `new-library` gates.
-    - [ ] The benchmark's absolute numbers on a quiet machine: the README's were taken
-          at a 1-minute load of 1.98 to 6.50 (`--max-load 2.0`) and are labelled so.
+    - [x] The benchmark's absolute numbers on a quiet machine: retaken under the lock at
+          load 0.97 to 1.00 (2026-12-16), in the README.
+      - [ ] `format_integer<int64_t>` reads 21.3 ns (200 instructions, `insn.py`)
+            where the loaded run of 2026-12-15 gave 7.5 ns, now twice `to_chars`'s
+            9.8 ns: find which change slowed it, or whether the first figure was wrong.
   - [x] An adversarial review of `charconv` in a fresh session
         (`plan/reviews/2026-12-15-charconv.md`: no wrong value against an exact-rational
         reference; the findings below, with the repro patch and mutation spec beside it).
@@ -85,8 +88,9 @@ are the first application that uses phase 12's storage.
           ends of the range (805 bytes): correct the hazard's figure. Done 2026-12-15:
           the review's figures, labelled as a probe off the lock at load 4.06;
           `charconv_bench` gained the three 805-byte "read twice" cases.
-      - [ ] Those cases' numbers under the measurement lock on a quiet machine (a
-            `collect.py` run waited 20 minutes at loads of 5 to 13 and was stopped).
+      - [x] Those cases' numbers under the measurement lock on a quiet machine: 28.0
+            and 28.4 µs for the 805-byte ties, 13.0 µs for the 804-byte one (load 0.97
+            to 1.00, 2026-12-16), in the README's table and hazard.
     - [x] CCV-5: no test runs the double conversions on a no-OS target (libgcc's 64-bit
           division and soft-float doubles on `qemu-riscv32` and `qemu-cortex-m`): a QEMU
           run of fixed cases. Done 2026-12-15: `charconv_values_qemu`
@@ -406,7 +410,12 @@ are the first application that uses phase 12's storage.
             twin with duties (Clang; GCC 1,126 / 888 against 1,061 / 869);
       - [x] the Host predicate: `/admin` with a Host taking and refusing, 980 and 667
             against 872 and 571 (Clang; GCC 912 / 651 against 807 / 579);
-      - [ ] wall time on a quiet machine.
+      - [x] wall time on a quiet machine: Clang, under the lock at load 0.97 to 1.00
+            (2026-12-16), generated 107.8 ns a request against 98.9 for the twin with
+            duties (1.09) and 84.6 bare (1.27), in the README.
+        - [ ] GCC's wall time: linux-gcc is a debug preset, and the README's GCC
+              instruction counts come from a one-file `-O2` build that has no target;
+              an optimized GCC `web_bench` is needed first.
   - [x] The changes the owner picks from it, with `web_bench` instruction numbers.
         Picked (the owner, 2026-12-16): WRP-1 to WRP-4 and WRP-6, the goal being
         compile-time routing that comes close to hand-written routing. Done when, against

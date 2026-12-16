@@ -93,20 +93,19 @@ next `next()` or `reset()`, or as long as the input.
 
 ## Benchmarks
 
-2026-12-12, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
-optimized (linux-clang), median of 5 runs, one binary run. The machine was not quiet:
-load average 12.1 (1 min), 22.0 (5 min) with other sessions' builds running, so
-`tools/bench/collect.py` refused the machine lock and the binary was run directly; take
-the numbers as upper bounds. Reproduce with `tools/bench/collect.py hatproto_bench`.
+2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), under the measurement lock on a quiet machine (1-minute load
+0.99 to 1.14, no other work), `tools/bench/collect.py --runs 5 hatproto_bench`, fastest
+median of five:
 
 | Benchmark | ns/op |
 |---|---|
-| crc32c slice-by-8, 1024 bytes | 1020 |
-| crc32c byte at a time, 1024 bytes | 3719 |
-| decode 16 frames of 347 bytes with idle between | 6107 (382 a frame) |
-| decode 16 frames of 1024 bytes with idle between | 17005 (1063 a frame) |
-| encode an epoch frame (4 members) | 280 |
-| decode an epoch payload (4 members) | 67 |
+| crc32c slice-by-8, 1024 bytes | 731.0 |
+| crc32c byte at a time, 1024 bytes | 2,960 |
+| decode 16 frames of 347 bytes with idle between | 4,701 (294 a frame) |
+| decode 16 frames of 1024 bytes with idle between | 12,876 (805 a frame) |
+| encode an epoch frame (4 members) | 182.8 |
+| decode an epoch payload (4 members) | 28.8 |
 
 The frame decoder costs about the CRC plus one copy: about 1 ns a byte here, far
 below the 10 MHz SPI link's 800 ns a byte.

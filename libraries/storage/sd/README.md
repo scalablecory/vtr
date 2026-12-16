@@ -115,5 +115,8 @@ answers. Per-test evidence: `tests/README.md`; mutation specs, each killed by `s
 ## Benchmarks
 
 `sd_bench`: a 4 KiB read through the card driver over `sim_host` (the driver's own cost
-per request). No numbers are recorded yet; they go here, with the machine and its load,
-when `sd_bench` is first run on a quiet machine.
+per request): 669 ns for the read (CMD18, 8 blocks, CMD12), 66.3 ns for `parse_csd` and
+`parse_cid`. 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned),
+linux-clang (clang 20, optimized), under the measurement lock on a quiet machine
+(1-minute load 0.99 to 1.14, no other work), `tools/bench/collect.py --runs 5 sd_bench`,
+fastest median of five.

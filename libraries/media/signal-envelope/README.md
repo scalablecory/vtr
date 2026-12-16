@@ -49,6 +49,6 @@ storage, I/O and loudness measurement.
 
 `envelope_test` checks against independent long-double step and recurrence references,
 extreme convex updates and the invalid, tiny and rounded-freeze domains. Example
-`envelope_example`; benchmark `envelope_bench` (evolving power updates), with no numbers
-recorded yet: its first baseline needs a quiet machine. Per-test evidence and the
+`envelope_example`; benchmark `envelope_bench` (evolving power updates), 8.6 ns a
+sample (2026-12-16, i7-4810MQ, linux-clang, under the lock at load 0.99 to 1.14). Per-test evidence and the
 composition spec that holds this library's mutations are in `tests/README.md`.

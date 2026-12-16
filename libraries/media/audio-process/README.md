@@ -91,6 +91,6 @@ Resampling, device/file I/O, automatic loudness, noise shaping and universal mov
 independent gain reference, partition invariance, frame-atomic failure, bypass, alias
 rejection, caller canaries and the pay-for-use layout assertions;
 `contour_dynamics_test` covers the serial-stage composition and its typed faults.
-Example `audio_process_example`; benchmark `audio_process_bench`, with no numbers
-recorded yet: its first baseline needs a quiet machine. Per-test evidence, the reports
+Example `audio_process_example`; benchmark `audio_process_bench`, 61.5 ns an
+operation (2026-12-16, i7-4810MQ, linux-clang, under the lock at load 0.99 to 1.14). Per-test evidence, the reports
 and the composition specs that hold this library's mutations are in `tests/README.md`.

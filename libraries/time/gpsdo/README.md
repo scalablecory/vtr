@@ -281,19 +281,20 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   `tests/mutations.json`.
 
 ## Performance
-`benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
-2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
-pinned, under the machine lock at a load average of 1.0 to 1.2:
+`benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`). 2026-12-16, Intel Core i7-4810MQ (Haswell,
+2.8 GHz, 8 hardware threads), Clang 20 optimized (linux-clang), not pinned, under the
+measurement lock on a quiet machine (1-minute load 0.99 to 1.14, no other work),
+`tools/bench/collect.py --runs 5 gpsdo_bench`, fastest median of five:
 
 | Operation | ns/op |
 |---|---|
-| discipline update (one PPS second) | 1361.4 |
-| ensemble update (two measurements) | 2516.2 |
-
-The `clock_ensemble` (seven members, one group) and `characterizer` (seven members, 8
-taus) benchmarks have no recorded numbers yet: on 2026-12-12 the machine ran at a load
-average of 40 to 58, and numbers taken then would not mean anything. As a bound from the
-tests' -O2 runs under that load: 20 to 30 us per update at 12 states.
+| capture one edge (decode, calibrate, extend, window check) | 44.9 |
+| clock-rate input sample (frequency unwrap) | 35.3 |
+| code-density add (one uncorrelated edge) | 6.1 |
+| discipline update (one PPS second) | 1,352 |
+| ensemble update (two measurements) | 2,510 |
+| `clock_ensemble` update (7 members, 1 group, 25 states) | 42,040 |
+| `characterizer` add (7 members, 28 pairs, 8 taus) | 3,537 |
 
 At one update per second, a few microseconds a second: negligible on any core vtr
 targets, including a Cortex-M at a few hundred MHz.

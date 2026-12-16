@@ -110,5 +110,9 @@ wait at once (no retry). No coroutines.
   `ti_test`; the earlier ones are listed in the commit message that added them.
 
 ## Benchmarks
-See `ti_bench` (a DAC write, a TMP117 read, over a bus that answers at once). First
-numbers: not yet taken on a quiet machine (load 20 to 30 on 2026-12-12).
+`ti_bench` (a DAC write, a TMP117 read, over a bus that answers at once): 0.2 and 0.1
+ns, below what the harness resolves (the compiler folds a call to a bus that answers at
+once). 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned),
+linux-clang (clang 20, optimized), under the measurement lock on a quiet machine
+(1-minute load 0.99 to 1.14, no other work), `tools/bench/collect.py --runs 5 ti_bench`,
+fastest median of five.

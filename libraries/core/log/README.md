@@ -169,5 +169,12 @@ counts do not compile), and `log_call_site_footprint` (a compiled-out call is no
 than an empty function, every preset). Mutations: `tests/mutations.json`.
 
 ## Benchmarks
-Not yet measured on a quiet machine (`log_bench`: an enabled call drained to a null sink,
-the same call compiled out, a call and its console line).
+`log_bench`, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned),
+linux-clang (clang 20, optimized), under the measurement lock at a 1-minute load of 0.92
+to 1.06, `tools/bench/collect.py --runs 5 log_bench`, fastest median of five:
+
+| Benchmark | ns/op |
+|---|---|
+| an enabled call (clock, two fields into the ring), drained to a null sink | 8.3 |
+| the same call with its level compiled out | 0.4 |
+| a call and its console line (fields formatted, a request path escaped) | 376.5 |

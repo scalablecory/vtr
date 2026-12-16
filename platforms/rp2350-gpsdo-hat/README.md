@@ -110,5 +110,7 @@ OCXO frequency step and a DAC write cut short on the bus. The measured figures a
 `tests/README.md`; the mutation specs are in `tests/mutations.json`, and one surviving
 mutant (the ratio learned in every mode) is in `tests/README.md`.
 
-`gpsdo_hat_bench` (linux-clang; load 11 to 18, not a quiet machine): the measurement core
-22 us a second, the whole composition on its twin 195 us a second.
+`gpsdo_hat_bench` (linux-clang, optimized; 2026-12-16, Intel Core i7-4810MQ, under the
+measurement lock on a quiet machine, 1-minute load 0.99 to 1.14, `tools/bench/collect.py
+--runs 5 gpsdo_hat_bench`, fastest median of five): the measurement core 9.1 us a
+second, the whole composition on its twin 127.8 us a second.

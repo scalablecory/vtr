@@ -465,5 +465,16 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   `rp1_gpio_test` or the block tests.
 
 ## Benchmarks
-See `rp1_bench` (an acknowledge plus a pending check, and a claim and release, over the
-model). First numbers: not taken on a quiet machine (another build-heavy agent running).
+`rp1_bench`, over the model, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware
+threads, not pinned), linux-clang (clang 20, optimized), under the measurement lock on a
+quiet machine (1-minute load 0.99 to 1.14, no other work), `tools/bench/collect.py
+--runs 5 rp1_bench`, fastest median of five:
+
+| Benchmark | ns/op |
+|---|---|
+| acknowledge and pending of a routed source | 204.4 |
+| claim and release of a block | 8.3 |
+| GPIO: toggle of a static pin | 9,821 |
+| GPIO: a poll delivering one edge | 1,305 |
+
+The DMA controller (a copy, an SPI transfer over DMA) has no benchmark case.

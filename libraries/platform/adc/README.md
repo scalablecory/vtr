@@ -68,6 +68,8 @@ coroutine frames of its own; each operation costs its awaiter in the caller's fr
 - The mutation specs, each killed by `adc_test`, are in `tests/mutations.json`.
 
 ## Benchmarks
-See `adc_bench`: the code conversion, a read and a 64-sample capture through the
-simulated converter. First numbers: not yet taken on a quiet machine (another build-heavy
-session running when the library landed, 2026-12-13).
+`adc_bench`: the code for a voltage (12 bits at 3.3 V) 1.2 ns, a read through the
+simulated converter 113.8 ns, a 64-sample capture through it 2,823 ns. 2026-12-16, Intel
+Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), linux-clang (clang 20,
+optimized), under the measurement lock on a quiet machine (1-minute load 0.99 to 1.14, no
+other work), `tools/bench/collect.py --runs 5 adc_bench`, fastest median of five.

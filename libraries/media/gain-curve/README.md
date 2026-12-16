@@ -43,6 +43,6 @@ Positive expansion/makeup gain, detectors, parameter automation, I/O and limitin
 `gain_curve_test` checks the hard and soft knee and the capped transfer, through both
 `prepared_compression` and the one-shot `reduction`, against independent long-double
 formulas, with attenuation conversion and the invalid domains. Example
-`gain_curve_example`; benchmark `gain_curve_bench`, with no numbers recorded yet: its
-first baseline needs a quiet machine. Per-test evidence and the composition spec that
+`gain_curve_example`; benchmark `gain_curve_bench`, 2.2 ns an operation (2026-12-16,
+i7-4810MQ, linux-clang, under the lock at load 0.99 to 1.14). Per-test evidence and the composition spec that
 holds this library's mutations are in `tests/README.md`.

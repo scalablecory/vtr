@@ -103,8 +103,10 @@ No limits; no coroutines.
   case can see).
 
 ## Benchmarks
-`throw_trace_linux_bench` (linux-clang, i7-4810MQ, 2026-12-14, load average 9.5 from other
-builds, lock not held: indicative only): `vector::at`'s throw from inside libstdc++.so
-and its catch, interposed and traced, 12.3 us; one `next_definition` lookup of
-`__cxa_throw`, 222 ns (paid once per program and function). A throw without the capture
-is not measured beside it.
+`throw_trace_linux_bench`, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, not pinned),
+linux-clang (clang 20, optimized), under the measurement lock at a 1-minute load of 0.92
+to 1.06, `tools/bench/collect.py --runs 5`, fastest median of five: `vector::at`'s throw
+from inside libstdc++.so and its catch, interposed and traced, 5.11 us; one
+`next_definition` lookup of `__cxa_throw`, 104 ns (paid once per program and function).
+A throw without the interposer is not measured beside it here; `throw-trace`'s README
+gives the capture's cost against the runtime's throw alone.

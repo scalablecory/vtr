@@ -190,6 +190,16 @@ equivalent mutants; `tests/mutations.json` holds the specs of the extension reco
 
 ## Benchmarks
 
-`tls_bench`: seal and seal+open of a 16 KiB record with each suite. No numbers are
-recorded yet; they go in this section, with the machine and its load. The handshake has
+`tls_bench`: seal and seal+open of a 16 KiB record with each suite. 2026-12-16, Intel
+Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), linux-clang (clang 20,
+optimized), under the measurement lock on a quiet machine (1-minute load 0.77 to 1.08,
+no other work), `tools/bench/collect.py --runs 5 tls_bench`, fastest median of five:
+
+| Suite | seal (µs) | seal and open (µs) |
+|---|---|---|
+| AES-128-GCM (portable) | 1,151 | 2,301 |
+| AES-256-GCM (portable) | 1,492 | 2,982 |
+| ChaCha20-Poly1305 | 69.1 | 138.0 |
+
+The portable AES is about 17 times slower than ChaCha20-Poly1305 here. The handshake has
 no benchmark.

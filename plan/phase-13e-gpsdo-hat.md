@@ -35,7 +35,16 @@ here serves both.
       - no benchmark.
 - [ ] No HAT component has had its fresh-session adversarial review. Run it for each
       (L1 to L8, F2 to F4) before any is ticked, and fix or carry its findings.
-- [ ] Benchmarks on a quiet machine. Every number so far was taken at load 12 to 60.
+- [x] Benchmarks on a quiet machine: `nmea_bench`, `hatproto_bench`, `serial_bus_bench`,
+      `gpsdo_bench`, `servo_bench`, `clocksim_bench`, `ti_bench`, `sciosense_bench`,
+      `skyworks_bench`, `rp2350_bench` and `gpsdo_hat_bench` under the lock at load 0.99
+      to 1.14 (2026-12-16), in their READMEs.
+  - [ ] `serial_bus_bench`, `ti_bench`, `rp2350_bench` and `sciosense_bench`'s
+        single-channel read read 0.0 to 0.4 ns: over a bus that answers at once the
+        compiler folds the call, so they measure nothing; give them a bus the compiler
+        cannot see through (a `do_not_optimize` on its state) or drop them.
+  - [ ] `servo_bench`'s EFC model learn + inverse reads 281.6 ns where the quiet run of
+        2026-12-09 gave 127.2: find what changed.
 - [ ] gpsdo's default `cusum_h = 8` false-alarms about 9 times a day at 1 Hz; the
       firmware uses 15. Change the library default.
 - [ ] A `linux-fuzz` campaign for `hatproto`; only its seeds have run.

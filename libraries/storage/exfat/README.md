@@ -216,5 +216,14 @@ TRIM, repair.
 ## Benchmarks
 
 `exfat_bench`: `stat` of the 64th long name in a directory, a 64 KiB overwrite and read
-through a 16-sector cache, create and remove. No numbers are recorded yet; they go here,
-with the machine and its load, when `exfat_bench` is first run on a quiet machine.
+through a 16-sector cache, create and remove. 2026-12-16, Intel Core i7-4810MQ (2.8 GHz,
+8 hardware threads, not pinned), linux-clang (clang 20, optimized), under the measurement
+lock on a quiet machine (1-minute load 0.77 to 1.08, no other work),
+`tools/bench/collect.py --runs 5 exfat_bench`, fastest median of five:
+
+| Benchmark | µs/op |
+|---|---|
+| `stat` of the 64th long name in a directory | 52.0 |
+| 64 KiB overwrite of a file (16-sector cache) | 36.0 |
+| 64 KiB read of a file (16-sector cache) | 28.3 |
+| create and remove a file (a sync each) | 3.30 |

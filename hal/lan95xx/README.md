@@ -157,4 +157,7 @@ why).
 ## Benchmarks
 
 `lan95xx_bench`: a 1514-byte frame out and one in over the simulated host and model at
-512-byte packets (driver plus model, a ceiling). Numbers to be recorded on a quiet machine.
+512-byte packets (driver plus model, a ceiling): 1,262 ns for the pair. 2026-12-16, Intel
+Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), linux-clang (clang 20,
+optimized), under the measurement lock on a quiet machine (1-minute load 0.99 to 1.14, no
+other work), `tools/bench/collect.py --runs 5 lan95xx_bench`, fastest median of five.
