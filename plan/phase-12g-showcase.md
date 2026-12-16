@@ -891,18 +891,22 @@ line), each part's absence still proven by a footprint gate.
       event log is current, and the pages in `docs/` name their frames and show the image
       line, but have no awaited frames until (b)'s hello-web sub-item, so they stay out of
       the READMEs and are retaken with it.
-  - [ ] (h) The showcase is its own document (the owner, 2026-12-15): `SHOWCASE.md` at
-    the root holds the full hello-web walk-through; the root README keeps a teaser.
+  - [ ] (h) The showcase is its own document (the owner, 2026-12-15), the first of
+    several ("this is just the first showcase"): a root directory showcases/ with one
+    document per showcase (showcases/hello-web.md the full hello-web walk-through) and a
+    README indexing them (title, one line, the teaser image); the root README keeps a
+    teaser of hello-web and links to the index. The directory goes into `CLAUDE.md`'s
+    map and `ARCHITECTURE.md` if it lists the top level.
     - [ ] The root README's teaser: the event-log GIF, a short excerpt of hello.cpp (the
       options and a route or two; every line of it a line of hello.cpp, in order, checked
       by `tools/readme_image.py sources`), a very brief and plain statement that it runs
-      with no OS and that everything in it is the project's own code (network stack,
-      TLS, HTTP/1.1 and HTTP/2, DHCP, mDNS, NTP, drivers, runtime), the image's size in
-      one line, and a link to the showcase. What the README has today about hello-web
-      beyond that moves to the showcase.
+      with no OS and that everything in it is the project's own code (network stack, TLS,
+      HTTP/1.1 and HTTP/2, DHCP, mDNS, NTP, drivers, runtime), the image's size in one
+      line, and a link to the showcase. What the README has today about hello-web beyond
+      that moves to the showcase.
     - [ ] The showcase: the whole hello.cpp (the checked block moves here), the
       walk-through, the screenshots and error pages, the generated size block
-      (`readme_image.py` measures into `SHOWCASE.md`; the README's one-line size is
+      (`readme_image.py` measures into showcases/hello-web.md; the README's one-line size is
       generated too), and new sections, each claim with its number, build and machine:
       - prepared responses: what is built at compile time (the status line and fields,
         the HPACK images), what it costs in the image, and what it saves per response,
