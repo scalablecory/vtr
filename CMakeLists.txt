@@ -222,6 +222,15 @@ if(VTR_FREESTANDING)
         "build-target:coro_exceptions_${name}")
     endforeach()
 
+    # A cause's trace (decision 0107 item 8): two wraps by std::throw_with_nested, each
+    # level's trace found through throw-trace's capture and printed.
+    vtr_image(NAME throw_causes SOURCES tests/freestanding/throw_causes.cpp
+      DEPS ${VTR_PLATFORM} unwind cxxabi core throw-trace)
+    target_link_libraries(throw_causes PRIVATE vtr::throw-trace-capture)
+    vtr_qemu_test(NAME throw_causes_qemu IMAGE throw_causes TIMEOUT 60
+      EXPECT "causes: three traces" "causes: pool empty after the handler" "throw causes ok")
+    set_property(TEST throw_causes_qemu APPEND PROPERTY LABELS "build-target:throw_causes")
+
     # http's handler boundary on the in-tree runtime (decision 0096 items 19 and 21):
     # throws across the handler's co_await answered 500 or aborted, on several
     # connections at once within the exception pool. Not on the constrained profiles,
