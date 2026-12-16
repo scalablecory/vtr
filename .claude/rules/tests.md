@@ -98,7 +98,8 @@ Every run first compiles each mutant's file alone and reports one that does not 
 unmodified tree and refuses to go on if one fails: a failing oracle would count every
 mutant as killed. `--spec F --check --compile` does only the compile pass, no test run;
 `--only N` or `--match REGEX` reruns the entries you fixed; `--only new` runs the entries
-not yet committed (`--only 3-7` a range); `--test NAME` runs the entries whose oracle is
+not yet committed (so run new entries before committing their unit: after the commit it
+selects nothing) (`--only 3-7` a range); `--test NAME` runs the entries whose oracle is
 that test (with no `--spec`, from every tracked spec); and `--indices` prints a selection's indices
 without running it. `--quiet` prints
 only the lines that are not `[killed]`, and the summary: use it for a run whose output
