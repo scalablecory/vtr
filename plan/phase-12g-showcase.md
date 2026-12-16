@@ -139,8 +139,20 @@ line), each part's absence still proven by a footprint gate.
         lost, then the new one before it probes and announces again", and the SLAAC
         address before probing in twin_ipv6) and `hello_web_qemu --mdns` (the lease's
         address before the first probing, and with `--ipv6` the global address).
-      - [ ] In the retaken event-log GIF: the retake waits for a quiet machine (the
-        retake sub-item under (g)).
+      - [x] In the retaken event-log GIF: the retake waits for a quiet machine (the
+        retake sub-item under (g)). Retaken (c01d6a36).
+      - [ ] The line reads as if the new address replaced the old (the owner, 2026-12-15:
+        "the 'address changed' announcement makes it seem like the AAAA record is
+        replaced. make it more clearly report the new 'total list of advertised
+        addresses'"): after each change the observer gets the whole set the responder
+        now advertises, and the host logs it with what changed, e.g. "I mdns vtr.local
+        advertises 192.168.100.79, fe80::5054:ff:fe12:3456 (192.168.100.79 added)", and
+        at warning when an address is lost ("... (192.168.100.79 lost)"; "advertises no
+        address" when none is left). One line within the console's 100 columns: the
+        addresses in the responder's order (A first, then AAAA), then "and N more" when
+        they do not fit, the change always shown. The twin's, twin_ipv6's and
+        `hello_web_qemu`'s line checks, mdns6_test for the observer, and the next GIF
+        retake (in a quiet window).
     - [x] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
       `web_host::logged_handler`'s request line carries the connection's remote address
       (IPv4 dotted, IPv6 compressed, a mapped IPv4 shown as IPv4), on HTTP/1.1 and HTTP/2
@@ -978,13 +990,8 @@ line), each part's absence still proven by a footprint gate.
         hot path, no fragmentation), with counts from a run (allocations per request,
         peak arena use);
       - the size breakdown, explained part by part;
-      - one program, one image: the application, libraries, drivers and runtime are
-        compiled together, so the compiler inlines across what would be library and
-        system-call boundaries elsewhere, and drops what no route uses. Measured, not
-        asserted: e.g. functions inlined across component boundaries, what an unused
-        option removes (the footprint gates' numbers), and a comparison build (with
-        inlining limited, or the protocols behind a non-inlined seam) with its size and
-        `http_bench` delta.
+      - no section on inlining or "one program, one image" (the owner, 2026-12-15:
+        "lets skip inlining discussion on the showcase").
     - [ ] The tools, skills and memory that name the README's hello-web block
       (`readme_image.py`, merge-worker's section 3, the screenshots tool's captions,
       `docs/README.md`) point at the new places; `examples/hello-web/README.md` links to
