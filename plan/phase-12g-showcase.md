@@ -196,8 +196,15 @@ line), each part's absence still proven by a footprint gate.
       - [ ] The `/ntp` text page shows neither a source's poll nor its kisses, so a source
         a RATE kiss slowed looks like the others there; the JSON has both
         (`poll_log2_s`, `kisses`).
+      - [ ] On the Linux host, which has no RTC seed, `/now`'s `offset_s` after NTP's
+        first step is the whole step from the raw clock's epoch (313,132,452 s in
+        `hello_web_linux`), as `wall_time::offset` defines it (the last adjustment's), and
+        the system's `synchronized` is false until the discipline's first update, though
+        the clock's quality is `synchronized`. A reader takes the offset for an error
+        estimate; `hello_web_linux` bounds it by the time since 1970 alone.
     - [x] A RATE kiss in the twin: a server limiting its clients (16 s minimum interval,
-      burst 2) kisses the twin's burst once; the source stays, polls slower than the
+      no burst) kisses the twin's burst once, which ends the burst (two requests over the
+      limit, none after); the source stays, polls slower than the
       others, is logged once as `W ntp ... sent the kiss RATE` and counted in `/ntp`'s
       JSON (`twin_test.cpp`, "a RATE kiss slows its source's polls").
     - [x] `hello_web_qemu` on qemu-aarch64: passes (27 s), the NTP status line read

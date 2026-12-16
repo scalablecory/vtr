@@ -224,7 +224,8 @@ def check_time():
         if time.monotonic() > deadline:
             return 'GET /now: still 503 after 30 s'
         time.sleep(0.5)
-    late = ntp_peer.time_problem(body)
+    # The Linux host has no RTC: NTP's first step sets the clock from nothing.
+    late = ntp_peer.time_problem(body, unseeded=True)
     if late:
         return late
     # /now answered, so the clock is set: the page says synchronized as /now does (the
@@ -234,7 +235,9 @@ def check_time():
     if (status != 200 or 'steps 1' not in page or '\n127.0.0.1:123 ' not in page or
             not re.search(r'^synchronized yes  stratum ([2-9]|1[0-5])  ', page, re.M)):
         return 'GET /ntp: %r' % ((status, page),)
-    # Asked for JSON, the same status as a document (vtr/web/time_json.hpp), varying by Accept.
+    # Asked for JSON, the same status as a document (vtr/web/time_json.hpp), varying by Accept:
+    # the clock's reading synchronized (the system's own flag waits for the discipline's
+    # first update, which may not have come yet), and the step.
     status, doc, vary = get(8080, '/ntp', field='Vary', accept='application/json')
     try:
         report = json.loads(doc)
@@ -242,7 +245,8 @@ def check_time():
         report = None
     if (status != 200 or vary != 'Accept' or not isinstance(report, dict) or
             report.get('name') != 'pool.ntp.org' or
-            not report.get('system', {}).get('synchronized') or
+            report.get('time', {}).get('quality') != 'synchronized' or
+            'synchronized' not in report.get('system', {}) or
             report['system'].get('steps') != 1 or
             [s.get('server') for s in report.get('sources', [])] != ['127.0.0.1:123']):
         return 'GET /ntp as JSON: %r' % ((status, vary, doc),)
