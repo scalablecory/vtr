@@ -978,13 +978,8 @@ line), each part's absence still proven by a footprint gate.
         hot path, no fragmentation), with counts from a run (allocations per request,
         peak arena use);
       - the size breakdown, explained part by part;
-      - one program, one image: the application, libraries, drivers and runtime are
-        compiled together, so the compiler inlines across what would be library and
-        system-call boundaries elsewhere, and drops what no route uses. Measured, not
-        asserted: e.g. functions inlined across component boundaries, what an unused
-        option removes (the footprint gates' numbers), and a comparison build (with
-        inlining limited, or the protocols behind a non-inlined seam) with its size and
-        `http_bench` delta.
+      - no section on inlining or "one program, one image" (the owner, 2026-12-15:
+        "lets skip inlining discussion on the showcase").
     - [ ] The tools, skills and memory that name the README's hello-web block
       (`readme_image.py`, merge-worker's section 3, the screenshots tool's captions,
       `docs/README.md`) point at the new places; `examples/hello-web/README.md` links to
