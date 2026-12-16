@@ -4,9 +4,11 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 # web's JSON binding (decision 0108 items 1 to 7): <vtr/web/json.hpp> makes a JSON-described
 # type a handler result and parameter. An adapter of its own, so that a router without it
-# links no JSON code (web never depends on json).
-vtr_library(NAME web-json KIND portable DEPS web json SOURCES src/json.cpp)
+# links no JSON code (web never depends on json). <vtr/web/time_json.hpp>: web's NTP clock
+# and its status as described types (decision 0108 amendment A2).
+vtr_library(NAME web-json KIND portable DEPS web json SOURCES src/json.cpp src/time_json.cpp)
 vtr_test(NAME web_json_test SOURCES tests/web_json_test.cpp DEPS web-json)
+vtr_test(NAME web_json_time_test SOURCES tests/web_json_time_test.cpp DEPS web-json)
 vtr_fuzz(NAME web_json_fuzz SOURCES fuzz/web_json_fuzz.cpp DEPS web-json
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME web_json_bench SOURCES benchmarks/web_json_bench.cpp DEPS web-json)

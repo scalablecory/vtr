@@ -27,6 +27,8 @@ struct answer {
   std::string retry_after; // the Retry-After field's value, if any
   std::string location;    // the Location field's value, if any
   bool has_location = false;
+  std::string vary; // the Vary field's value, if any
+  bool has_vary = false;
   const char* head = nullptr; // the prepared head's image the response uses, if any
 };
 
@@ -71,6 +73,9 @@ struct fixture {
         } else if (x.name == "Location") {
           a.location = std::string(x.value);
           a.has_location = true;
+        } else if (x.name == "Vary") {
+          a.vary = a.has_vary ? a.vary + ", " + std::string(x.value) : std::string(x.value);
+          a.has_vary = true;
         }
       used = arena.mark().position;
     }

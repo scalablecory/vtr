@@ -6,6 +6,7 @@
 #include <vtr/web/log.hpp>
 #include <vtr/web/mdns.hpp>
 #include <vtr/web/ntp.hpp>
+#include <vtr/web/time_json.hpp>
 
 namespace web = vtr::web;
 
@@ -37,9 +38,9 @@ web::result<web::created_with<item>, web::insufficient_storage_t> add(store& db,
   return web::created(db.items[db.count++] = posted);
 }
 
-web::result<std::string_view, web::unavailable_t> now(web::wall_clock& clock, web::arena& arena) {
+web::result<web::time_reading, web::unavailable_t> now(web::wall_clock& clock) {
   if (const auto time = clock.now())
-    return web::format_time(*time, arena);
+    return web::reading(*time);
   return web::unavailable(clock.next_poll_s());
 }
 
@@ -72,7 +73,8 @@ using api = web::routes<
   web::get<"/items/{id}", find>,
   web::post<"/items", add>,
   web::get<"/now", now>,
-  web::get<"/ntp", web::time_status_page>,
+  web::get<"/ntp", web::time_status_page, web::accepts<"text/plain">>,
+  web::get<"/ntp", web::time_status_json, web::accepts<"application/json">>,
   web::get<"/cert", web::tls_identity_page>,
   web::get<"/fail", fail>,
   web::get<"/fail/plain", fail_plain>

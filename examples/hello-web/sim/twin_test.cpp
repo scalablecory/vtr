@@ -27,11 +27,15 @@
 
 #include "ipv6_link.hpp"
 #include "logged.hpp"
+#include "now_json.hpp"
 #include "ntp_servers.hpp"
 
 using namespace vtr;
 using namespace vtr::time;
 using hello_twin::ntp_role;
+using hello_twin::quality_of;
+using hello_twin::reading_of;
+using hello_twin::unix_ms_of;
 using net::testing::addr;
 using std::string_view_literals::operator""sv;
 
@@ -96,14 +100,16 @@ struct reply {
   }
 };
 
-// GET `path` from the application, Connection: close, the response read to its end.
-task<void> get(net::stack& client, buffer_pool& pool, std::string path, reply* out) {
+// GET `path` from the application, Connection: close, with `fields` ("Name: value\r\n"
+// lines) if any, the response read to its end.
+task<void> get(net::stack& client, buffer_pool& pool, std::string path, reply* out,
+               std::string fields = {}) {
   net::legacy::tcp_stream_source streams(net::tcp_stream_source{&client});
   auto s = co_await streams.connect({addr(2), 80}, {});
   if (!s)
     co_return;
   const std::string request =
-      "GET " + path + " HTTP/1.1\r\nHost: hello\r\nConnection: close\r\n\r\n";
+      "GET " + path + " HTTP/1.1\r\nHost: hello\r\n" + fields + "Connection: close\r\n\r\n";
   vtr::lease req = pool.try_acquire();
   std::memcpy(req.append(static_cast<std::uint32_t>(request.size())).data(), request.data(),
               request.size());
@@ -168,27 +174,6 @@ std::int64_t status_utc_s(const std::string& line) {
   return (hour * 60 + minute) * 60 + second;
 }
 
-// Where /now's body says its time comes from ("2026-12-15T10:20:30.123Z (NTP, stratum 2)\n":
-// "NTP, stratum 2"), or empty.
-std::string quality_of(const std::string& body) {
-  const auto open = body.find(" (");
-  if (open != 24 || !body.ends_with(")\n"))
-    return {};
-  return body.substr(open + 2, body.size() - open - 4);
-}
-
-// /now's body ("2026-12-15T10:20:30.123Z (NTP, stratum 2)\n") as Unix milliseconds; -1 when
-// it is not one.
-std::int64_t unix_ms_of(const std::string& body) {
-  int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0, ms = 0;
-  if (quality_of(body).empty() || std::sscanf(body.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d.%3dZ", &year,
-                                              &month, &day, &hour, &minute, &second, &ms) != 7)
-    return -1;
-  const std::int64_t days =
-      timebase::days_from_civil(year, static_cast<unsigned>(month), static_cast<unsigned>(day));
-  return ((days * 24 + hour) * 60 + minute) * 60'000 + second * 1000 + ms;
-}
-
 // The application host's RTC (environment::rtc): its reading, or why there is none.
 using rtc_reading = std::expected<std::int64_t, std::string_view>;
 
@@ -223,9 +208,13 @@ struct twin {
     // ends before the pools their leases come from.
     (void)sim.run_until([&] { return sim.ex.stats().live_tasks == 0; }, seconds(60));
   }
-  reply request(std::string path) {
+  reply request(std::string path) { return request_accepting(std::move(path), {}); }
+  // GET `path` with `Accept: accept` (none when empty).
+  reply request_accepting(std::string path, const std::string& accept) {
     reply out;
-    REQUIRE(sim.run(get(sim.hosts[2]->net, client_pool, std::move(path), &out), seconds(120)));
+    std::string fields = accept.empty() ? std::string{} : "Accept: " + accept + "\r\n";
+    REQUIRE(sim.run(get(sim.hosts[2]->net, client_pool, std::move(path), &out, std::move(fields)),
+                    seconds(120)));
     CHECK_EQ(env.router->no_room, 0u); // every handler's frame fit its arena
     return out;
   }
@@ -409,9 +398,24 @@ TEST_CASE("hello-web twin: /now is 503 with Retry-After and no Date until the cl
   const std::int64_t got = unix_ms_of(now.body);
   REQUIRE(got > 0);
   CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
-  CHECK_EQ(quality_of(now.body), "NTP, stratum 2");
+  CHECK_EQ(quality_of(now.body), "synchronized stratum 2");
   CHECK(now.field("Date").starts_with("Tue, 15 Dec 2026 10:"));
   CHECK(t.request("/").has_field("Date")); // every response carries it now
+  // As JSON: the time, its quality, and the last adjustment's stratum, offset and age (the
+  // offset left after the step, as the status line shows it: under a millisecond).
+  CHECK_EQ(now.field("Content-Type"), "application/json");
+  CHECK(has(now.body, R"(^\{"time":"2026-12-15T10:\d\d:\d\d\.\d{3}Z","quality":"synchronized",)"
+                      R"("stratum":2,"offset_s":[-0-9.e]+,"since_sync_s":[0-9.e+-]+\}$)"));
+  const auto reading = reading_of(now.body);
+  REQUIRE(reading.has_value());
+  REQUIRE(reading->offset_s.has_value());
+  CHECK(*reading->offset_s < 0.001);
+  CHECK(*reading->offset_s > -0.001);
+  REQUIRE(t.env.clock->now().has_value());
+  CHECK_EQ(*reading->offset_s, t.env.clock->now()->offset); // the clock's, no adjustment since
+  REQUIRE(reading->since_sync_s.has_value());
+  CHECK(*reading->since_sync_s >= 0.0);
+  CHECK(*reading->since_sync_s < 120.0);
   // The environment shows the host's clock to the twin: the one /now read.
   REQUIRE(t.env.clock != nullptr);
   CHECK(t.env.clock->now().has_value());
@@ -456,6 +460,67 @@ TEST_CASE("hello-web twin: /ntp shows the system and four distinct sources from 
   CHECK(st.now.has_value());
 }
 
+TEST_CASE("hello-web twin: /ntp is the text page unless JSON is preferred, then the status as "
+          "JSON, each with Vary: Accept, and 406 when neither is acceptable") {
+  twin t(1, {},
+         {ntp_role::answer, ntp_role::answer, ntp_role::answer, ntp_role::answer, ntp_role::answer,
+          ntp_role::answer});
+  REQUIRE(t.synchronize());
+  REQUIRE(t.sim.run_until([&] { return t.status().system.updates >= 2; }, seconds(600)));
+  // No Accept, curl's and a browser's: the text, first among equals.
+  for (const char* accept :
+       {"", "*/*", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}) {
+    const auto page = t.request_accepting("/ntp", accept);
+    CHECK_EQ(page.code, 200);
+    CHECK(page.field("Content-Type").starts_with("text/plain"));
+    CHECK_EQ(page.field("Vary"), "Accept");
+    CHECK(page.body.starts_with("pool pool.ntp.org: 4 of 4 sources\n"));
+  }
+  const std::uint64_t updates = t.status().system.updates;
+  const auto doc = t.request_accepting("/ntp", "text/plain;q=0.5, application/json");
+  CHECK_EQ(doc.code, 200);
+  CHECK_EQ(doc.field("Content-Type"), "application/json");
+  CHECK_EQ(doc.field("Vary"), "Accept");
+  const auto st = t.status();
+  REQUIRE(st.system.updates == updates); // no update while answering: the values compare
+  CHECK(has(doc.body, R"(^\{"name":"pool\.ntp\.org","wanted":4,"time":\{"time":"2026-12-15T10:)"
+                      R"(\d\d:\d\d\.\d{3}Z","quality":"synchronized","stratum":2,"offset_s":)"));
+  CHECK(has(doc.body, R"(\},"system":\{"synchronized":true,"stratum":2,"leap":0,"poll_log2_s":)"
+                      R"(\d+,"offset_s":[-0-9.e]+,"jitter_s":[0-9.e-]+,"frequency_ppm":)"));
+  CHECK(has(doc.body, R"("root_dispersion_s":[0-9.e-]+,"since_update_s":[0-9.e-]+,)"
+                      R"("system_peer":\d,"sources":4,"steps":)"));
+  // The frequency in ppm, the poll as its exponent, the counts as the status has them.
+  std::smatch found;
+  REQUIRE(std::regex_search(doc.body, found, std::regex(R"("frequency_ppm":([-0-9.e]+),)")));
+  CHECK(st.system.frequency != 0.0);
+  CHECK_EQ(std::stod(found[1].str()), st.system.frequency * 1e6); // the shortest text reads back
+  CHECK(doc.body.find("\"poll_log2_s\":" + std::to_string(st.system.poll) + ",") !=
+        std::string::npos);
+  CHECK(doc.body.find(",\"updates\":" + std::to_string(updates) + "},\"sources\":[{") !=
+        std::string::npos);
+  // Four sources, each its server, state and sample: one the system peer, none replaced.
+  const std::regex source(R"x(\{"server":"10\.0\.0\.1\d:123","state":"(selected|combined)",)x"
+                          R"("reach":\d+,"stratum":1,"leap":0,"poll_log2_s":\d+,"offset_s":)"
+                          R"([-0-9.e]+,"delay_s":[0-9.e-]+,"dispersion_s":[0-9.e-]+,)"
+                          R"("jitter_s":[0-9.e-]+,"root_delay_s":0,"root_dispersion_s":)"
+                          R"([0-9.e-]+,"sent":\d+,"accepted":\d+,"kisses":0,)"
+                          R"("since_added_s":[0-9.e-]+\})");
+  CHECK_EQ(std::distance(std::sregex_iterator(doc.body.begin(), doc.body.end(), source),
+                         std::sregex_iterator()),
+           4);
+  CHECK(doc.body.find("\"state\":\"selected\"") != std::string::npos);
+  CHECK(has(doc.body, R"(\],"replaced":\[\],"pool":\{"lookups":\d+,"lookup_failures":0,)"
+                      R"("added":4,"replaced_unreachable":0,"replaced_refused":0,)"
+                      R"("replaced_unselected":0,"duplicates":\d+,"held_out":0,)"
+                      R"("short_answers":0,"unheld":0,"blocked":0\}\}$)"));
+  // Neither type acceptable: 406, which varies with Accept too.
+  const auto refused = t.request_accepting("/ntp", "image/png");
+  CHECK_EQ(refused.code, 406);
+  CHECK_EQ(refused.field("Vary"), "Accept");
+  // A route no Accept chooses has no Vary.
+  CHECK(!t.request("/items/1").has_field("Vary"));
+}
+
 TEST_CASE("hello-web twin: a source that answers DENY or RSTR is replaced from the pool") {
   twin t(1, {},
          {ntp_role::deny, ntp_role::answer, ntp_role::restrict, ntp_role::answer, ntp_role::answer,
@@ -473,6 +538,55 @@ TEST_CASE("hello-web twin: a source that answers DENY or RSTR is replaced from t
     CHECK(!(st.sources[i].server.v4().address() == addr(10)));
     CHECK(!(st.sources[i].server.v4().address() == addr(12)));
   }
+}
+
+TEST_CASE("hello-web twin: a RATE kiss slows its source's polls, which the server then answers; "
+          "the source is kept, the kiss logged as a warning and counted on /ntp") {
+  twin t(1, {},
+         {ntp_role::rate_limited, ntp_role::answer, ntp_role::answer, ntp_role::answer,
+          ntp_role::answer});
+  REQUIRE(t.synchronize());
+  const ntp::server_stats& limited = t.servers->stats(0);
+  REQUIRE(t.sim.run_until([&] { return limited.kisses >= 1; }, seconds(60)));
+  // RFC 5905 7.4: the client reduces its rate. The kiss ends the burst: over the limit are
+  // the kissed request and the one already due two seconds after it, none after. An hour
+  // on, the server answers every poll.
+  const std::uint64_t replies = limited.replies;
+  (void)t.sim.run_until([] { return false; }, seconds(3600));
+  CHECK_EQ(limited.limited, 2u);
+  CHECK_EQ(limited.kisses, 1u);
+  CHECK(limited.replies >= replies + 3);
+  // Kept, not refused: the kiss slowed it, and it is still polled.
+  const auto st = t.status();
+  CHECK_EQ(st.pool.replaced_refused, 0u);
+  CHECK_EQ(st.replaced_count, 0u);
+  const web::time_source* source = nullptr;
+  std::int8_t others_poll = 0;
+  for (std::size_t i = 0; i < st.source_count; ++i) {
+    if (st.sources[i].server.v4().address() == addr(10))
+      source = &st.sources[i];
+    else
+      others_poll = std::max(others_poll, st.sources[i].state.poll);
+  }
+  REQUIRE(source != nullptr);
+  CHECK_EQ(source->state.kisses, 1u);
+  CHECK(source->state.state != ntp::source_state::refused);
+  CHECK(source->state.reach != 0);
+  CHECK(source->state.poll > others_poll); // its floor is a step above the system's poll
+  // The log names the kiss once, as a warning, and no replacement.
+  CHECK_EQ(t.logged_line("W ntp 10.0.0.10 "), "W ntp 10.0.0.10 sent the kiss RATE"sv);
+  std::size_t kiss_lines = 0;
+  for (const std::string& line : t.logged())
+    kiss_lines += line.find(" sent the kiss ") != std::string::npos ? 1 : 0;
+  CHECK_EQ(kiss_lines, 1u);
+  CHECK(t.logged_line("N ntp ").empty());
+  // /ntp shows the source with its kiss, as text and as JSON.
+  const auto page = t.request("/ntp");
+  CHECK(has(page.body, R"(^10\.0\.0\.10:123 )"));
+  const auto doc = t.request_accepting("/ntp", "application/json");
+  CHECK(has(doc.body, R"(\{"server":"10\.0\.0\.10:123","state":"[a-z]+","reach":[1-9]\d*,)"
+                      R"([^}]*"kisses":1,)"));
+  CHECK(t.status().system.synchronized);
 }
 
 TEST_CASE("hello-web twin: an unreachable source is replaced from the pool") {
@@ -729,7 +843,9 @@ TEST_CASE("hello-web twin: an RTC two seconds slow gives its time, not synchroni
   // The RTC's time at once, two seconds behind the servers', and no Date: nothing checked it.
   const auto early = t.request("/now");
   CHECK_EQ(early.code, 200);
-  CHECK_EQ(quality_of(early.body), "RTC, not synchronized");
+  CHECK_EQ(quality_of(early.body), "rtc");
+  // No stratum, offset or age: nothing synchronized it.
+  CHECK(has(early.body, R"(^\{"time":"2026-12-15T10:20:\d\d\.\d{3}Z","quality":"rtc"\}$)"));
   const std::int64_t rtc_ms = unix_ms_of(early.body);
   CHECK(t.servers_ms() - rtc_ms > 1900 && t.servers_ms() - rtc_ms < 2100);
   CHECK(!early.has_field("Date"));
@@ -750,10 +866,19 @@ TEST_CASE("hello-web twin: an RTC two seconds slow gives its time, not synchroni
   CHECK(t.logged_line("I ntp clock stepped by ").empty());
   const auto now = t.request("/now");
   REQUIRE(now.code == 200);
-  CHECK_EQ(quality_of(now.body), "NTP, stratum 2");
+  CHECK_EQ(quality_of(now.body), "synchronized stratum 2");
   const std::int64_t got = unix_ms_of(now.body);
   CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
   CHECK(now.has_field("Date"));
+  // The offset is the last adjustment's, the clock's: what is left after the move from the
+  // RTC's time, not its two seconds.
+  const auto reading = reading_of(now.body);
+  REQUIRE(reading.has_value());
+  REQUIRE(reading->offset_s.has_value());
+  CHECK(*reading->offset_s < 0.001);
+  CHECK(*reading->offset_s > -0.001);
+  REQUIRE(t.env.clock->now().has_value());
+  CHECK_EQ(*reading->offset_s, t.env.clock->now()->offset);
   // The status line's time is NTP's now, unmarked.
   const std::string after = t.status_line();
   CHECK(after.find("~") == std::string::npos);
@@ -770,10 +895,15 @@ TEST_CASE("hello-web twin: past the holdover with no adjustment the time is stil
   (void)t.sim.run_until([] { return false; }, seconds(86'400 + 60));
   const auto now = t.request("/now");
   CHECK_EQ(now.code, 200);
-  CHECK_EQ(quality_of(now.body), "NTP, past holdover");
+  CHECK_EQ(quality_of(now.body), "past_holdover stratum 2");
   const std::int64_t got = unix_ms_of(now.body);
   CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
   CHECK(now.has_field("Date"));
+  // Its age is past the holdover: the last adjustment was over a day ago.
+  const auto reading = reading_of(now.body);
+  REQUIRE(reading.has_value());
+  REQUIRE(reading->since_sync_s.has_value());
+  CHECK(*reading->since_sync_s > 86'400.0);
   CHECK(t.request("/ntp").body.find("\nsynchronized no, past holdover  ") != std::string::npos);
   const std::string line = t.status_line();
   CHECK(line.find("~") == std::string::npos);
@@ -805,7 +935,7 @@ TEST_CASE("hello-web twin: an RTC on the servers' time gives its time, and NTP t
   CHECK(!t.logged_line("I ntp time from the RTC").empty());
   const auto early = t.request("/now");
   CHECK_EQ(early.code, 200);
-  CHECK_EQ(quality_of(early.body), "RTC, not synchronized");
+  CHECK_EQ(quality_of(early.body), "rtc");
   REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= 1; }, seconds(120)));
   CHECK_EQ(t.env.ntp->steps, 0u);
   CHECK(t.logged_line("I ntp clock stepped").empty());
@@ -816,7 +946,7 @@ TEST_CASE("hello-web twin: an RTC on the servers' time gives its time, and NTP t
   CHECK(!moved.ends_with(" s") || moved.find(" by 0.") != std::string::npos);
   const auto now = t.request("/now");
   REQUIRE(now.code == 200);
-  CHECK_EQ(quality_of(now.body), "NTP, stratum 2");
+  CHECK_EQ(quality_of(now.body), "synchronized stratum 2");
   const std::int64_t got = unix_ms_of(now.body);
   CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
 }

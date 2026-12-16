@@ -28,6 +28,7 @@ build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 #include <vtr/web/log.hpp>
 #include <vtr/web/mdns.hpp>
 #include <vtr/web/ntp.hpp>
+#include <vtr/web/time_json.hpp>
 
 namespace web = vtr::web;
 
@@ -59,9 +60,9 @@ web::result<web::created_with<item>, web::insufficient_storage_t> add(store& db,
   return web::created(db.items[db.count++] = posted);
 }
 
-web::result<std::string_view, web::unavailable_t> now(web::wall_clock& clock, web::arena& arena) {
+web::result<web::time_reading, web::unavailable_t> now(web::wall_clock& clock) {
   if (const auto time = clock.now())
-    return web::format_time(*time, arena);
+    return web::reading(*time);
   return web::unavailable(clock.next_poll_s());
 }
 
@@ -94,7 +95,8 @@ using api = web::routes<
   web::get<"/items/{id}", find>,
   web::post<"/items", add>,
   web::get<"/now", now>,
-  web::get<"/ntp", web::time_status_page>,
+  web::get<"/ntp", web::time_status_page, web::accepts<"text/plain">>,
+  web::get<"/ntp", web::time_status_json, web::accepts<"application/json">>,
   web::get<"/cert", web::tls_identity_page>,
   web::get<"/fail", fail>,
   web::get<"/fail/plain", fail_plain>
@@ -168,12 +170,13 @@ real-time clock, the RTC's time from boot, not yet synchronized; NTP's once the 
 exchange sets the clock; and NTP's still, marked as past its holdover, if the servers go
 quiet for a day. `clock.now()` is empty only with neither (no RTC and no NTP answer yet);
 then the handler answers `503 Service Unavailable` with a `Retry-After` header naming the
-next poll, so a client knows when to come back. Otherwise it formats the time with its
-source (`2026-12-15T10:20:30.123Z (NTP, stratum 2)`, or `(RTC, not synchronized)`; RFC 3339)
-into the request's arena: memory owned by this one request and released when the
-response has been sent, so a handler never allocates from a heap or worries about
-freeing. Responses carry a `Date` header only once NTP has set the clock: nothing vouches
-for the RTC.
+next poll, so a client knows when to come back. Otherwise it answers the reading as JSON,
+`web::reading` making a described type of it, as `item` is:
+`{"time":"2026-12-15T10:20:30.123Z","quality":"synchronized","stratum":2,"offset_s":0.000123,"since_sync_s":12.5}`,
+the time in RFC 3339 with its quality, and from NTP the stratum, the last adjustment's
+offset and the seconds since it; an RTC's reading is the time and `"quality":"rtc"`
+alone, as it has nothing synchronized to claim. Responses carry a `Date` header only once
+NTP has set the clock: nothing vouches for the RTC.
 
 **`fail` and `fail_plain`** throw on purpose, to show what a failure looks like. `fail` is
 a coroutine: a handler returning `web::handler_task` may `co_await` (here `ship`, a
@@ -205,7 +208,12 @@ compile time, the equivalent of a hand-written `switch` over the path's characte
 routes that overlap are a compile error. HEAD requests, `405 Method Not Allowed` with an
 `Allow` header, and `OPTIONS` are answered from the same table.
 `web::time_status_page` is a handler the library provides: it shows the NTP service's
-state the way chrony's `tracking` and `sources` do. `web::tls_identity_page` is another:
+state the way chrony's `tracking` and `sources` do. `web::time_status_json` is the same
+state as JSON (seconds, ppm and poll exponents, each unit in its member's name). The two
+`/ntp` routes differ only by `web::accepts`, so the router negotiates between them: a
+client that asks for `application/json` gets the JSON, and a browser or `curl`, which
+prefer neither, get the text, declared first. Both carry `Vary: Accept`, so a cache keeps
+them apart. `web::tls_identity_page` is another:
 it shows the server certificate's SHA-256 fingerprint and its key's pin.
 
 **`app_main`** is the program's entry point on every host, and `web::run` starts the
