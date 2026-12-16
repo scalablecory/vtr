@@ -1585,6 +1585,13 @@ line), each part's absence still proven by a footprint gate.
         `heap_bytes` and its weak definitions removed;
         `platforms/uefi-common/demo/memory_demo.cpp` checks growth and give-back on
         both UEFI platforms (`memory_qemu`, `a64_memory_qemu`).
+    - [ ] 0113 F3 waits on the owner: the sanitizer presets take `::operator new` today
+          (`VTR_ALLOC_SANITIZERS_TAKE_NEW` 1 in
+          `libraries/core/allocators/include/vtr/allocators/pages.hpp`); the answer is
+          that one line.
+    - [ ] `storage_demo_uefi` on qemu-aarch64 hung once in the firmware (no line from
+          the image in 340 s, exit status None) and passed in 13 s on the rerun; the
+          cause is not known (AAVMF's boot order over the test's disks is a guess).
   - [ ] (c) No-MMU builds keep one region, all free RAM between `.bss` and the stack, from
         the linker scripts' symbols (0113 item 6): the `page_region` arrays in
         `platforms/mps2-an505/src/runtime.cpp` and
