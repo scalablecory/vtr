@@ -6,8 +6,7 @@ description: A standing clean-up pass over the vtr tree by a session that did no
 # The upkeep pass
 
 The session that wrote code does not see its own duplication or drift, so this pass
-runs in a fresh session (the reasons are in chapter 10 of
-`plan/reviews/2026-12-13-agent-workability/`). It changes no behaviour. Its budget is the
+runs in a fresh session. It changes no behaviour. Its budget is the
 outer tier's twenty minutes of checking: what does not fit carries over to the next
 pass, recorded as such.
 

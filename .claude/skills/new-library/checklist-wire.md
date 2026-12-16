@@ -1,8 +1,8 @@
 # Checklist: wire protocols and text framing
 
-For HTTP, DNS, DHCP, NTP and anything with lengths. Walk it before the review does:
-fresh reviews found each of these in work that had passed its own tests (review
-2026-12-09). Each line is a test case, not a reading exercise.
+For HTTP, DNS, DHCP, NTP and anything with lengths. Walk it before the review does: each
+of these has slipped past work that passed its own tests. Each line is a test case, not
+a reading exercise.
 
 - Every length and count field at 0, 1, its maximum and maximum + 1.
 - Duplicated and conflicting framing fields: Content-Length with Transfer-Encoding, two
