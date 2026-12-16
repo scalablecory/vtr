@@ -121,11 +121,21 @@ line), each part's absence still proven by a footprint gate.
       - [ ] The sim part without web::ipv6 (its environment's DNS server followed on the
         hook) and the fetcher's resolver following the twin's lease are compiled, not run:
         no twin passes web::ntp without web::ipv6, or a fetcher with a lease change.
-    - [ ] mDNS logs why it probes and announces again (the owner, 2026-12-15): on
+    - [x] mDNS logs why it probes and announces again (the owner, 2026-12-15): on
       `address_changed()` (and `ipv6_changed()`) the responder's event says the address
       changed, naming the new address (or "address lost"), before its "probing" line, so the
       event log shows the cause of a second announcement; in the twin's and
       `hello_web_qemu`'s line checks, and in the retaken event-log GIF.
+      - Landed: the responder tells an observer with `address_changed(address, usable)` of
+        each IPv4 or IPv6 address its records gain or lose, before the state change it
+        causes (mdns6_test "an observer is told each IPv4 and IPv6 address gained or lost
+        before the state it causes"); the host's observer logs "I mdns address changed to
+        A" or "W mdns address A lost". Checked by the twin ("mDNS logs the address it
+        lost, then the new one before it probes and announces again", and the SLAAC
+        address before probing in twin_ipv6) and `hello_web_qemu --mdns` (the lease's
+        address before the first probing, and with `--ipv6` the global address).
+      - [ ] In the retaken event-log GIF: the retake waits for a quiet machine (the
+        retake sub-item under (g)).
     - [ ] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
       `web_host::logged_handler`'s request line carries the connection's remote address
       (IPv4 dotted, IPv6 compressed, a mapped IPv4 shown as IPv4), on HTTP/1.1 and HTTP/2

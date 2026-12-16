@@ -18,6 +18,7 @@
 //         ntp_seeded(seed)                       the clock seeded from the RTC, or why not
 //         ntp_wall_time(unix_ns)                 (no line) lines and status show UTC from now
 //   mdns  mdns_state(state, hostname, wanted)    the responder's (web::mdns) state changes
+//         mdns_address(addr, usable)             an address it holds changed (the cause)
 //
 // The resolvers, the NTP service, the HTTPS server and the mDNS part call them through
 // their `Reports` (reports.hpp), which the host points at these events.
@@ -32,7 +33,8 @@
 // unreachable, refused or a falseticker a warning, other states debug; a kiss a
 // warning; a source added info, replaced notice; the clock seeded from the RTC info, an
 // RTC unread or refused a warning; an mDNS state info, probing a name other
-// than the one asked for (a conflict renamed it) a warning.
+// than the one asked for (a conflict renamed it) a warning; an address the responder
+// gained info, one it lost a warning.
 //
 // The status line (`format_status`) shows the NTP state as of the last adjustment
 // (`ntp_status`): the clock's offset after it (near zero after a step), the stratum and its
@@ -287,6 +289,16 @@ public:
           hostname, state);
     else
       lg_.template info<log::cat::mdns, "{name}.local {state}">(hostname, state);
+  }
+  // An address the responder holds changed (`Address`: io::ipv4_address or ipv6_address):
+  // `usable`, a new one it probes and announces; else one it lost. Logged before the
+  // responder's next state, as its cause.
+  template <class Address>
+  void mdns_address(const Address& addr, bool usable) noexcept {
+    if (usable)
+      lg_.template info<log::cat::mdns, "address changed to {addr}">(addr);
+    else
+      lg_.template warning<log::cat::mdns, "address {addr} lost">(addr);
   }
 
   // A lookup's status as the log shows it.

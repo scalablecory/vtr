@@ -134,12 +134,16 @@ LOG_LINES = [
     r' I http GET /now HTTP/1\.1 200 ',
     r' I http GET /ntp HTTP/1\.1 200 ',
 ]
-# With --mdns, the responder's states; with --ipv6, the addresses and DHCPv6's DNS server.
-MDNS_LOG_LINES = [r' I mdns vtr\.local probing$', r' I mdns vtr\.local announcing$',
-                  r' I mdns vtr\.local serving$']
+# With --mdns, the responder's states, the lease's address named as the cause of its first
+# probing (with any other address read at once); with --ipv6, the addresses and DHCPv6's
+# DNS server.
+MDNS_LOG_LINES = [r' I mdns address changed to 192\.168\.100\.\d+\n'
+                  r'(?:[^\n]* I mdns address changed to [^\n]*\n)*[^\n]* I mdns vtr\.local probing$',
+                  r' I mdns vtr\.local announcing$', r' I mdns vtr\.local serving$']
 IPV6_LOG_LINES = [r' I net  IPv6 address fe80::[0-9a-f:]+$',
                   r' I net  IPv6 address fd00:76:74:0:[0-9a-f:]+$',
-                  r' I dhcp DHCPv6 DNS server fd00:76:74::1$']
+                  r' I dhcp DHCPv6 DNS server fd00:76:74::1$',
+                  r' I mdns address changed to fd00:76:74:0:[0-9a-f:]+$']
 # With --https, a handshake for each version curl and Python asked for, and curl's HTTP/2
 # requests named as such.
 HTTPS_LOG_LINES = [r' I tls  handshake, ALPN h2$', r' I tls  handshake, ALPN http/1\.1$',

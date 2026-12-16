@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstring>
 #include <optional>
+#include <string>
 #include <vector>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/host_adapters.hpp>
@@ -577,6 +578,84 @@ TEST_CASE("mdns6: a changed IPv6 address set is probed and announced again, with
   auto rs = t.responses(mark);
   REQUIRE(!rs.empty());
   CHECK(has_record(rs.back(), dns::type_aaaa, bytes_of(v6(0x2001, 2)), 1));
+}
+
+namespace {
+// What an observer with address_changed saw, in order: each state by name, each address as
+// "+text" (gained) or "-text" (lost).
+struct cause_log {
+  std::vector<std::string> seen;
+  void state(mdns::state s) {
+    constexpr const char* names[] = {"waiting", "probing", "announcing", "serving"};
+    seen.emplace_back(names[static_cast<int>(s)]);
+  }
+  template <class Address>
+  void address(const Address& a, bool usable) {
+    char text[46];
+    seen.push_back((usable ? "+" : "-") + std::string(text, io::format(a, text)));
+  }
+};
+struct cause_observer {
+  cause_log* log;
+  void state_changed(mdns::state s, const char*) noexcept { log->state(s); }
+  void address_changed(io::ipv4_address a, bool usable) noexcept { log->address(a, usable); }
+  void address_changed(const io::ipv6_address& a, bool usable) noexcept { log->address(a, usable); }
+};
+using caused6 = mdns::responder<net::legacy::udp6_socket, exec::executor, cause_observer>;
+task<void> run_caused(caused6& r, io::cancel_token t) { co_await r.run(t); }
+// The responder's addresses, as a test sets them.
+struct set_addresses {
+  io::ipv4_address v4{};
+  std::vector<io::ipv6_address> v6;
+};
+} // namespace
+
+TEST_CASE("mdns6: an observer is told each IPv4 and IPv6 address gained or lost before the "
+          "state it causes") {
+  network segment;
+  host_type& h = segment.add_host(1);
+  REQUIRE(h.net.join_group(mdns::group));
+  REQUIRE(h.net.join_group6(mdns::group6));
+  auto sock = net::legacy::udp6_bind(h.net, mdns::port);
+  REQUIRE(sock.has_value());
+  fixed_buffer_pool<2048, 16> pool;
+  set_addresses now;
+  cause_log log;
+  mdns::config c{.seed = random::key{0x6d64, 7}};
+  c.hostname = "box";
+  c.address_poll = duration::zero(); // told by address_changed()
+  mdns::ipv6_options o;
+  o.addresses = [](void* ctx, std::span<io::ipv6_address> out) noexcept -> std::size_t {
+    const auto& v6 = static_cast<set_addresses*>(ctx)->v6;
+    const std::size_t k = std::min(out.size(), v6.size());
+    std::copy_n(v6.begin(), k, out.begin());
+    return k;
+  };
+  caused6 r(
+      *sock, segment.ex, pool,
+      [](void* ctx) noexcept { return static_cast<set_addresses*>(ctx)->v4; }, o, &now, c,
+      cause_observer{&log});
+  io::cancel_source stop;
+  segment.ex.spawn(run_caused(r, stop.token()));
+  // Each change told, then time to probe, announce and serve (or wait).
+  const auto change = [&](io::ipv4_address v4, std::vector<io::ipv6_address> v6) {
+    now.v4 = v4;
+    now.v6 = std::move(v6);
+    r.address_changed();
+    (void)segment.run_until([] { return false; }, seconds(10));
+  };
+  change(addr(1), {});
+  change(addr(1), {v6(0x2001, 1)});
+  change(addr(1), {v6(0x2001, 2)}); // one gained, one lost at the same read
+  change({}, {v6(0x2001, 2)});
+  change({}, {});
+  stop.request_cancel();
+  (void)segment.run_until([&] { return segment.ex.stats().live_tasks == 0; }, seconds(30));
+  CHECK_EQ(log.seen, (std::vector<std::string>{
+                         "+10.0.0.1", "probing", "announcing", "serving", "+2001:db8:0:1::1",
+                         "probing", "announcing", "serving", "+2001:db8:0:1::2", "-2001:db8:0:1::1",
+                         "probing", "announcing", "serving", "-10.0.0.1", "probing", "announcing",
+                         "serving", "-2001:db8:0:1::2", "waiting"}));
 }
 
 // --- unicast sources ------------------------------------------------------------------------

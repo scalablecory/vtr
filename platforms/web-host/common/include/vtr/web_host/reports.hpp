@@ -12,6 +12,7 @@
 //   ntp_pool(event, server)                     a pool source added or replaced
 //   ntp_seeded(seed)                            the clock seeded from the RTC (rtc_seed.hpp)
 //   mdns_state(state, hostname)                 the mDNS responder's state change
+//   mdns_address(address, usable)               an address the responder holds changed
 //   ipv6_address(address, usable)               an IPv6 address became usable or went
 //   ipv6_dns(server)                            DHCPv6 named a DNS server (web::ipv6)
 //
@@ -56,6 +57,8 @@ struct no_reports {
   void ntp_seeded(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
   void mdns_state(const Args&... /*unused*/) const noexcept {}
+  template <class... Args>
+  void mdns_address(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
   void ipv6_address(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
@@ -102,6 +105,10 @@ struct events_reports {
   template <class... Args>
   void mdns_state(const Args&... args) const noexcept {
     events->mdns_state(args...);
+  }
+  template <class... Args>
+  void mdns_address(const Args&... args) const noexcept {
+    events->mdns_address(args...);
   }
   template <class... Args>
   void ipv6_address(const Args&... args) const noexcept {
