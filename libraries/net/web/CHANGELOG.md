@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `match_accepts`: an Accept value rates several media types in one pass, each element
+  parsed once. The router rates a negotiated group's types with it once per request
+  (it parsed the value again for each candidate route), and the error page its two
+  types; `match_accept` is its one-type case. tchar is a table lookup.
 - The default error page names an exception's causes (decision 0107 item 8): each level
   of a `std::throw_with_nested` nest, up to three, under "caused by" with its own trace;
   the outer frames a cause shares with the trace above are one line. The legend is

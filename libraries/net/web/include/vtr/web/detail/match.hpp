@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vtr/http/parser.hpp>
@@ -70,6 +71,17 @@ struct match_state {
   std::uint16_t miss = 0;     // the first refusing predicate's status, 0 if none refused
   std::uint8_t method = 0xff; // the request's method id, 0xff when no route names it
   bool escaped = false;       // the path holds a '%'
+};
+
+// The media types of a negotiated group's accepts predicates, in declaration order, and
+// each route's place among them (by its index in the group). A named type, not a lambda's
+// local class: GCC 14 fails (an internal error) on a fold lambda that captures a
+// reference to a constexpr object of a local class.
+template <std::size_t Count>
+struct accept_group {
+  std::string_view types[Count]{};
+  std::size_t slot[Count]{};
+  std::size_t size = 0;
 };
 
 template <class T>
@@ -251,20 +263,47 @@ private:
     }(std::make_index_sequence<T::infos[I].npreds>{});
   }
 
-  // The weight the request's Accept gives `type`: full without an Accept field; over
-  // every Accept field when it repeats (a list may be split across lines, RFC 9110 5.3).
-  static weight accept_weight_of(const state& s, std::string_view type) noexcept {
+  // The accepts types of the routes T.tree.ids[First, First + Count).
+  template <std::size_t First, std::size_t Count>
+  static constexpr accept_group<Count> group = [] {
+    accept_group<Count> out{};
+    for (std::size_t k = 0; k < Count; ++k) {
+      const route_info& info = T::infos[tree.ids[First + k]];
+      if (info.accept >= 0) {
+        out.slot[k] = out.size;
+        out.types[out.size++] = info.preds[info.accept].value;
+      }
+    }
+    return out;
+  }();
+
+  // The weights the request's Accept gives `types` (into `out`, one each), each Accept
+  // value parsed once for all of them: full without an Accept field; over every Accept
+  // field when it repeats (a list may be split across lines, RFC 9110 5.3).
+  template <std::size_t N>
+  static void accept_weights_of(const state& s, std::span<const std::string_view, N> types,
+                                weight (&out)[N]) noexcept {
     static constexpr std::size_t slot = T::fields.find("accept");
-    if (s.field_seen[slot] == 0)
-      return full_weight;
-    if (s.field_seen[slot] == 1)
-      return accept_weight(s.field[slot], type);
-    accept_match best{};
-    for (const http::field& f : s.head->all_fields())
-      if (name_is(f.name, "accept"))
-        if (const accept_match m = match_accept(f.value, type); m.specificity > best.specificity)
-          best = m;
-    return best.value;
+    if (s.field_seen[slot] == 0) {
+      for (weight& w : out)
+        w = full_weight;
+      return;
+    }
+    accept_match best[N]{};
+    if (s.field_seen[slot] == 1) {
+      match_accepts(s.field[slot], types, best);
+    } else {
+      for (const http::field& f : s.head->all_fields())
+        if (name_is(f.name, "accept")) {
+          accept_match one[N]{};
+          match_accepts(f.value, types, one);
+          for (std::size_t k = 0; k < N; ++k)
+            if (one[k].specificity > best[k].specificity)
+              best[k] = one[k];
+        }
+    }
+    for (std::size_t k = 0; k < N; ++k)
+      out[k] = best[k].value;
   }
 
   template <std::size_t I, bool HeadBeside, class Sink>
@@ -289,9 +328,11 @@ private:
       }(std::make_index_sequence<Count>{});
     } else {
       constexpr bool head_beside = has_head<First, Count>;
+      constexpr std::size_t types = group<First, Count>.size;
       std::size_t best = Count;
       weight best_weight = 0;
       bool offered = false;
+      weight weights[types]{}; // rated once, when the first candidate is offered
       const bool taken = [&]<std::size_t... K>(std::index_sequence<K...>) {
         return ([&] {
           constexpr std::size_t i = tree.ids[First + K];
@@ -300,8 +341,12 @@ private:
           } else {
             if (!method_ok<i, head_beside>(s) || !predicates_ok<i>(s))
               return false;
+            if (!offered)
+              accept_weights_of(
+                  s, std::span<const std::string_view, types>(group<First, Count>.types, types),
+                  weights);
             offered = true;
-            const weight w = accept_weight_of(s, T::infos[i].preds[T::infos[i].accept].value);
+            const weight w = weights[group<First, Count>.slot[K]];
             if (w > best_weight) {
               best_weight = w;
               best = K;

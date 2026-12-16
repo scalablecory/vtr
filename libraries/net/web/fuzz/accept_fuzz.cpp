@@ -7,7 +7,7 @@
 // Properties, beyond not crashing:
 //   - every Accept value the input holds rates each type the table names, and a type made
 //     from the input, as the reference in accept_reference.hpp does (web::match_accept,
-//     one field at a time);
+//     one field at a time), and web::match_accepts rates them all alike in one call;
 //   - the router's answer is the reference's: of the routes whose path and method take
 //     the request, a route without accepts whose Content-Type passes is taken; else the
 //     negotiated route of the highest weight over every Accept field (full weight without
@@ -154,13 +154,17 @@ void check_ratings(const request& rq, sv made_type) {
     if (!r.accepts.empty())
       types.push_back(r.accepts);
   types.push_back(made_type);
-  for (const sv accept : rq.accepts)
-    for (const sv type : types) {
-      const web::accept_match got = web::match_accept(accept, type);
-      const web_fuzz::rating want = web_fuzz::rate({accept}, type);
+  std::vector<web::accept_match> all(types.size());
+  for (const sv accept : rq.accepts) {
+    web::match_accepts(accept, types, all); // every type in one pass, as the router rates
+    for (std::size_t k = 0; k < types.size(); ++k) {
+      const web::accept_match got = web::match_accept(accept, types[k]);
+      const web_fuzz::rating want = web_fuzz::rate({accept}, types[k]);
       check(got.specificity == want.specificity);
       check(got.value == want.weight);
+      check(all[k].specificity == got.specificity && all[k].value == got.value);
     }
+  }
 }
 
 } // namespace

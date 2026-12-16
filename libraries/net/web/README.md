@@ -96,7 +96,7 @@ API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`
 `vtr/web/bind.hpp`
 (`arena`, `query`, `required_query`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
 `vtr/web/results.hpp` (`status`, `status_of`, `result`, `not_found`, ...),
-`vtr/web/negotiate.hpp` (`match_accept`, `accept_weight`, `media_type_of`),
+`vtr/web/negotiate.hpp` (`match_accept`, `match_accepts`, `accept_weight`, `media_type_of`),
 `vtr/web/handler_task.hpp` (`handler_task`, `awaited_response`), `vtr/web/errors.hpp`
 (`error_handler`, `basic_error_page`, `symbol_source`, `frame_origin`, `no_symbols`).
 
@@ -377,8 +377,8 @@ is no conversion boundary in this component.
   (14 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
   negotiation, `Vary: Accept` on its answers and its 406 and on no other route, split
-  Accept, a quoted-pair, an IP-literal host, no field loop without field predicates (18
-  cases).
+  Accept, a quoted-pair, a token's every tchar and no other byte, an IP-literal host, no
+  field loop without field predicates (19 cases).
 - `web_coro_test`: coroutine handlers at the router: lazy start, the frame in the arena,
   plain routes and refusals ready at once, an arena without room for the frame or the
   handle, bindings by value, a throw naming its route, a destroyed answer, the stop, a
@@ -429,8 +429,10 @@ is no conversion boundary in this component.
 - `web_accept_fuzz`: negotiation through the router (three negotiated groups, one within a
   Content-Type beside a route of another) against `fuzz/accept_reference.hpp`, a
   negotiator written apart from `negotiate.cpp`: every Accept value rated as
-  `match_accept` rates it, and the route, 406, 415, 405 or 404 chosen as the reference
-  chooses; 14 seeds. `web_accept_reference_test` checks the reference by hand (7 cases).
+  `match_accept` rates it (and `match_accepts`, all at once), and the route, 406, 415, 405
+  or 404 chosen as the reference chooses; 15 seeds. `web_accept_reference_test` checks the
+  reference by hand, and `match_accepts` against it and `match_accept` on 20,000 random
+  values from a fixed seed (9 cases).
   300 s on linux-fuzz (ASan and UBSan), 1.0 million runs, clean, 2026-12-15.
 - `web_footprint`, `web_footprint_unused`, `web_footprint_absent`: the example links
   nothing outside web's closure, no predicate code when the table has none, none of the

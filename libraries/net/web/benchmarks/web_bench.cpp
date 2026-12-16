@@ -81,20 +81,30 @@ void allow(http::response& rs, sv methods) {
   web::detail::write_status(rs, 405);
 }
 
-// The weight the request's Accept gives `type`: full without the field, rated across
-// every Accept field when it repeats (`seen` of them, up to 2; `first` the first value).
-web::weight weight_of(const http::request& rq, int seen, sv first, sv type) noexcept {
-  if (seen == 0)
-    return web::full_weight;
-  if (seen == 1)
-    return web::accept_weight(first, type);
-  web::accept_match best{};
-  for (const http::field& f : rq.head.all_fields())
-    if (name_is(f.name, "accept"))
-      if (const web::accept_match m = web::match_accept(f.value, type);
-          m.specificity > best.specificity)
-        best = m;
-  return best.value;
+// The weights the request's Accept gives JSON and HTML: full without the field, rated
+// across every Accept field when it repeats (`seen` of them, up to 2; `first` the first
+// value), each value parsed once for both.
+void weights_of(const http::request& rq, int seen, sv first, web::weight (&out)[2]) noexcept {
+  static constexpr sv types[] = {"application/json", "text/html"};
+  if (seen == 0) {
+    out[0] = out[1] = web::full_weight;
+    return;
+  }
+  web::accept_match best[2]{};
+  if (seen == 1) {
+    web::match_accepts(first, types, best);
+  } else {
+    for (const http::field& f : rq.head.all_fields())
+      if (name_is(f.name, "accept")) {
+        web::accept_match one[2]{};
+        web::match_accepts(f.value, types, one);
+        for (int k = 0; k < 2; ++k)
+          if (one[k].specificity > best[k].specificity)
+            best[k] = one[k];
+      }
+  }
+  out[0] = best[0].value;
+  out[1] = best[1].value;
 }
 
 // Whether the first query parameter named `name` has the value `value`, both compared as
@@ -211,8 +221,9 @@ bool query_is(sv query, sv name, sv value) noexcept {
     if (!get)
       return allow(rs, "GET, HEAD");
     (void)rs.add_field("Vary", "Accept"); // the answer depends on Accept: RFC 9110 12.5.5
-    const web::weight json = weight_of(rq, accepts, accept, "application/json");
-    const web::weight html = weight_of(rq, accepts, accept, "text/html");
+    web::weight weights[2];
+    weights_of(rq, accepts, accept, weights);
+    const web::weight json = weights[0], html = weights[1];
     if (json == 0 && html == 0)
       return web::detail::write_status(rs, 406);
     return web::detail::write_text(rs, html > json ? h_html() : h_json());

@@ -119,8 +119,10 @@ bool wants_html(const http::request_head& head) noexcept {
   const std::string_view accept = head.find("accept");
   if (accept.empty())
     return true;
-  const accept_match as_html = match_accept(accept, "text/html");
-  const accept_match as_text = match_accept(accept, "text/plain");
+  static constexpr std::string_view types[] = {"text/html", "text/plain"};
+  accept_match rated[2]{}; // one pass over the value for both
+  match_accepts(accept, types, rated);
+  const accept_match as_html = rated[0], as_text = rated[1];
   if (as_html.specificity != 0 && as_html.value == 0)
     return false;
   return as_html.value >= as_text.value;

@@ -1,0 +1,4 @@
+GET
+/doc
+Accept:text/*;q=0.5, application/json;q=0.5, bad, TEXT/PLAIN;q=0.5;level=1
+Accept:text/plain;q=0.5, */*;q=0.1, Text/Html;q=0.5, image/*

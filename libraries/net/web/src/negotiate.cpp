@@ -1,4 +1,5 @@
 // Accept parsing and media-type comparison (negotiate.hpp).
+#include <algorithm>
 #include <cstddef>
 #include <vtr/web/negotiate.hpp>
 
@@ -17,17 +18,23 @@ std::string_view trim(std::string_view s) noexcept {
 
 char lower(char c) noexcept { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
 
-constexpr bool is_tchar(char c) noexcept {
-  if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
-    return true;
-  return std::string_view("!#$%&'*+-.^_`|~").find(c) != std::string_view::npos;
-}
+// Which bytes are tchar (RFC 9110 5.6.2), as a table: one load a byte.
+constexpr struct tchar_table {
+  bool at[256]{};
+  constexpr tchar_table() noexcept {
+    for (int c = 0; c < 256; ++c) {
+      const char ch = static_cast<char>(c);
+      at[c] = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+              std::string_view("!#$%&'*+-.^_`|~").find(ch) != std::string_view::npos;
+    }
+  }
+} tchars;
 
 bool is_token(std::string_view s) noexcept {
   if (s.empty())
     return false;
   for (const char c : s)
-    if (!is_tchar(c))
+    if (!tchars.at[static_cast<unsigned char>(c)])
       return false;
   return true;
 }
@@ -71,9 +78,15 @@ int parse_qvalue(std::string_view v) noexcept {
   return one ? 1000 : value;
 }
 
-// How one element of an Accept list rates `type`: {0, 0} when it does not parse, carries
-// parameters, or does not match.
-accept_match rate(std::string_view element, std::string_view type) noexcept {
+// One element of an Accept list: its media range and weight, or `parsed` false when it
+// does not parse or carries a parameter before its weight (then it matches no type).
+struct media_range {
+  bool parsed = false;
+  std::string_view type, subtype;
+  weight value = 0;
+};
+
+media_range parse_range(std::string_view element) noexcept {
   const std::size_t semi = find_unquoted(element, ';');
   const std::string_view range = trim(element.substr(0, semi));
   const std::size_t slash = range.find('/');
@@ -100,22 +113,27 @@ accept_match rate(std::string_view element, std::string_view type) noexcept {
     }
     return {}; // a media-type parameter: the range matches no parameterless type
   }
+  return {true, rtype, rsub, static_cast<weight>(qvalue)};
+}
+
+// How a parsed range rates `type`: {0, 0} when it does not match.
+accept_match rate(const media_range& range, std::string_view type) noexcept {
   const std::size_t tslash = type.find('/');
   const std::string_view ttype = type.substr(0, tslash);
   const std::string_view tsub =
       tslash == std::string_view::npos ? std::string_view{} : type.substr(tslash + 1);
   std::uint8_t specificity = 0;
-  if (rtype == "*")
+  if (range.type == "*")
     specificity = 1;
-  else if (!equal_without_case(rtype, ttype))
+  else if (!equal_without_case(range.type, ttype))
     return {};
-  else if (rsub == "*")
+  else if (range.subtype == "*")
     specificity = 2;
-  else if (equal_without_case(rsub, tsub))
+  else if (equal_without_case(range.subtype, tsub))
     specificity = 3;
   else
     return {};
-  return {specificity, static_cast<weight>(qvalue)};
+  return {specificity, range.value};
 }
 
 } // namespace
@@ -129,15 +147,25 @@ bool equal_without_case(std::string_view first, std::string_view second) noexcep
   return true;
 }
 
-accept_match match_accept(std::string_view accept, std::string_view type) noexcept {
-  accept_match best{};
+void match_accepts(std::string_view accept, std::span<const std::string_view> types,
+                   std::span<accept_match> out) noexcept {
+  const std::size_t count = std::min(types.size(), out.size());
+  for (std::size_t k = 0; k < count; ++k)
+    out[k] = {};
   while (!accept.empty()) {
     const std::size_t comma = find_unquoted(accept, ',');
-    const accept_match m = rate(accept.substr(0, comma), type);
-    if (m.specificity > best.specificity)
-      best = m;
+    const media_range range = parse_range(accept.substr(0, comma));
+    if (range.parsed)
+      for (std::size_t k = 0; k < count; ++k)
+        if (const accept_match m = rate(range, types[k]); m.specificity > out[k].specificity)
+          out[k] = m; // the first among equals stays
     accept = comma < accept.size() ? accept.substr(comma + 1) : std::string_view{};
   }
+}
+
+accept_match match_accept(std::string_view accept, std::string_view type) noexcept {
+  accept_match best{};
+  match_accepts(accept, {&type, 1}, {&best, 1});
   return best;
 }
 

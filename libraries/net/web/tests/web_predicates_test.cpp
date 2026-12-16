@@ -2,6 +2,7 @@
 // Accept groups (406), custom fields, Host and query predicates, and the rule that each
 // field is read once and not at all without a field predicate.
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/negotiate.hpp>
@@ -230,6 +231,21 @@ TEST_CASE("web: match_accept ignores elements that do not parse") {
   CHECK_EQ(web::match_accept("texthtml, text/html;q=0.5", "text/html").value, 500);
   CHECK_EQ(web::match_accept(",,, text/html ,", "text/html").value, 1000);
   CHECK_EQ(web::match_accept("text/html;x=\"a,b;q=0\", text/html;q=0.2", "text/html").value, 200);
+  CHECK_EQ(web::match_accept("nonsense", "").specificity, 0); // rates no type, an empty one too
+}
+
+// RFC 9110 5.6.2: a token is one or more tchars, the letters, the digits and fifteen marks.
+TEST_CASE("web: match_accept takes a range of every tchar and no other byte") {
+  const std::string_view all = "!#$%&'*+-.^_`|~09azAZ/!#$%&'*+-.^_`|~09azAZ";
+  CHECK_EQ(web::match_accept(all, all).specificity, 3);
+  for (const char mark : std::string_view("!#$%&'*+-.^_`|~")) {
+    const std::string range = std::string("a") + mark + "/b" + mark;
+    CHECK_EQ(web::match_accept(range, range).specificity, 3);
+  }
+  for (const char other : std::string_view("@()<>[]{}:?=\\\x7f\x80")) {
+    const std::string range = std::string("a") + other + "/b";
+    CHECK_EQ(web::match_accept(range, range).specificity, 0);
+  }
 }
 
 // RFC 9110 5.6.4: a quoted-pair ("\"") inside a quoted string does not end it, so the ','
