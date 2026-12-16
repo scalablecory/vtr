@@ -1646,8 +1646,11 @@ line), each part's absence still proven by a footprint gate.
           instructions a segment).
     - [ ] (i3) The scans that run per SYN or per open at thousands of slots
           (`alloc_conn`'s reclaim passes, `ephemeral_port`, `refill_backlog`,
-          `retry_blocked_output`) become lists or indexes; a benchmark of SYNs at a full
-          16,384-slot table, before and after.
+          `retry_blocked_output`) become lists or indexes; a benchmark of SYNs and opens
+          at a full table of 1,000,000 slots costs what it does at an empty one, before
+          and after. No fixed ceiling on connections (the owner, 2026-12-16: "We must
+          support any number of connections with a runtime configured limit"): slot
+          numbers and handles are 32-bit, the limit a run-time value only.
     - [ ] (i4) The default limit from memory, after (b) and (e): `platform::memory_bytes()`
           on the UEFI, kernel-board and no-MMU platforms, the Linux TAP host and the
           simulator; `net::connections_for` with its tests; `web::connection_limit` among

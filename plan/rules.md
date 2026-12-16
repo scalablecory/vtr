@@ -263,7 +263,9 @@ milestones, open findings go into the next phase, hardware is last.
   among them, are run-time values, not compile-time `Limits`; a build may still fix
   one. A general page heap is a base feature beside the specific pools. Weigh later
   decisions by this: strict pay-for-use stays, but "sized at compile time" is not by
-  itself a goal.
+  itself a goal. Counts a server scales by (connections first) have no fixed ceiling in
+  their types: "16,384 connections is very small for a modern server. We must support
+  any number of connections with a runtime configured limit" (the owner, 2026-12-16).
 - **Bodies stream; buffering is the handler's choice** (the owner, 2026-12-15): a
   request or response body is never bounded by a buffer's size. The server hands a body
   to the handler as it arrives, with the protocol's own back-pressure (TCP's window,

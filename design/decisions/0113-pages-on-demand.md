@@ -349,7 +349,12 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     bounds no connection count), a UDP socket's receive queue, a connection's lent
     ranges (`tcp::send_buffer::max_ranges`), the ARP cache's 16 entries (an evicting cache
     of the link's neighbors: its size bounds lookup work, not what the machine holds),
-    MLD's query sources, and 16-bit slot numbers (at most 16,384 connections).
+    MLD's query sources. Slot numbers are 32-bit and there is no fixed ceiling on
+    connections (the owner, 2026-12-16: "16,384 connections is very small for a modern
+    server. We must support any number of connections with a runtime configured
+    limit"): the limit is a run-time value, and nothing in the stack's types bounds it
+    below what memory allows (+6 bytes a connection of the limit in the sized-once
+    arrays, against 16-bit numbers).
   - *Sized once, or grown.* The two are combined by what each table is. Sized once at
     construction, from the run-time limits, in one run of pages from the stack's page
     source: every table but the connection slots, and the connection limit's parallel
@@ -383,14 +388,15 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
       those that run per packet or per open (`alloc_conn`'s reclaim passes on every SYN
       at a full table, `ephemeral_port`'s check of each candidate port,
       `refill_backlog`, `retry_blocked_output`) become lists or indexes, or a SYN flood
-      at a full 16,384-slot table costs a pass over all of it per SYN. Walks of the
+      at a full table of hundreds of thousands of slots costs a pass over all of it per
+      SYN; nothing per packet or per open may be linear in the limit. Walks of the
       grown chunks only remain for the rare paths (stats, abort all).
     - Pay-for-use: which protocols link stays compile-time, so a UDP-only stack links no
       chunk code. A stack with TCP pays the growth path on every host, the owner's
       direction; a fixed limit (a test, a no-MMU board) uses the same path, one code to
       test. No no-MMU image links the stack today.
   - *The default limit.* `net::connections_for(memory, per_connection, share)`:
-    `min(16384, floor(share * memory / per_connection))`, at least the options' needs.
+    `floor(share * memory / per_connection)`, at least the options' needs, with no cap.
     `memory` is what the page source can give at boot; `share` is 1/2 (the rest for
     frames, arenas, device buffers and the application: a limit is a ceiling, and the
     memory is taken only as connections come, item 8); `per_connection` is the table
@@ -441,7 +447,8 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     that builds and passes): (i1) run-time `stack_limits`, `stack_protocols` and every
     table sized once from the page source, every caller converted; (i2) connection slots
     in chunks, given back with one spare; (i3) the per-SYN and per-open scans as lists or
-    indexes, with a benchmark at a 16,384 limit; (i4) `platform::memory_bytes()`,
+    indexes, with a benchmark at a limit of 1,000,000 (a SYN and an open at a full
+    table cost the same as at an empty one); (i4) `platform::memory_bytes()`,
     `connections_for` and `web::connection_limit`, after steps (b) and (e) (the page
     heap reaching all of RAM, and TCP buffers as leases: until then a run-time limit
     would size a static `tcp_memory`).
@@ -481,15 +488,13 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   or a per-chunk count added in this item.
 - Item 15's share of memory for TCP connections: half of what the page source can give
   at boot (recommended), or another fraction, or a share the image's build chooses.
-- Item 15's ceiling of 16,384 connections (16-bit slot numbers): kept (recommended; an
-  8 GiB board would reach it, at about 25,000 by the formula, and 16,384 connections
-  already ask 2.4 GB of buffers), or 32-bit slot numbers now, +6 bytes a connection of
-  the limit in the sized-once arrays.
 - Item 15's connection chunks given back with one spare (recommended: a burst's slots,
   5.7 MB on the Pi 3B at its limit, are not held while idle), or kept at their peak,
   which needs no free-slot bitmap or chunk counts.
 - Answered (the owner, 2026-12-16): the stack's tables are sized at run time (item 15),
-  and the heap's growth is a base feature of every image (item 16).
+  and the heap's growth is a base feature of every image (item 16); no fixed ceiling on
+  connections, 32-bit slot numbers and a run-time limit (item 15, replacing the
+  recommended 16,384).
 
 ## Evidence
 
