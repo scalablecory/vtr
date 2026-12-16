@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::created(value, location)` checks its location: one that is not a URI-reference
+  (RFC 3986 4.1), or a response with no room for the field, is a 500 with its reason
+  (the body and a body type's content type dropped) rather than a 201 without Location.
+- Compile-failure tests for a coroutine handler's rules (`web_coro_refused_0` to `_3`).
+
 - `Allow` (a 405's and `OPTIONS *`'s) is a constant per trie leaf's method set, built at
   compile time (`detail/allow.hpp`); only a 405 whose path reached leaves of different
   sets builds their union in the request's arena, and only a table where one path can

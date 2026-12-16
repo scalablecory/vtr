@@ -216,7 +216,10 @@ are the first application that uses phase 12's storage.
       - [ ] Its wall time on a quiet machine (`web_bench`, both dispatchers, before and
             after), for the README's provisional table.
     - [ ] A second fuzz table covering Accept negotiation.
-    - [ ] A `created` result with a `Location` field (results cover the statuses only).
+    - [x] A `created` result with a `Location` field (results cover the statuses only):
+      `web::created(value, location)`, the status line and Content-Type from the prepared
+      201 head and Location added at run time; a location that is not a URI-reference, or
+      no room for it, is a 500 (`web_created_test`, `web_h2_test`).
   - [x] coroutine handlers (M), decision 0102. (done: plan/done/phase-12d-application-libraries.md)
     - [x] Compile-failure tests for the coroutine handler's rules (no arena parameter, a
       capture or query by reference): `web_coro_refused_0` to `_3`

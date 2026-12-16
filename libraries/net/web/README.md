@@ -27,8 +27,9 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   answers; its frame lives in the request's arena (500 when it does not fit), and the
   response is buffered until it finishes. The router is then `http`'s awaited handler
   kind.
-- Results: text, `web::status`, the named statuses, `web::unavailable(seconds)` (503
-  with Retry-After), `web::created(value, location)` (201 with a body and Location), and
+- Results: text, `web::status`, the named statuses, `web::unavailable(seconds)` (503 with
+  Retry-After), `web::created(value, location)` (201 with a body and a run-time Location
+  after the prepared head; 500 for a location that is not a URI-reference), and
   `web::result<T, Errors...>` whose declared outcomes are the only ones it can hold.
 - Adapter points for body types (`body_parameter`, `body_writer`): `web-json`'s
   `<vtr/web/json.hpp>` makes JSON-described types parameters read from the body and
@@ -332,6 +333,10 @@ is no conversion boundary in this component.
   page's system lines, columns, replacements and counters, a page cut at a line, the
   handler in the arena, a full arena thrown as `out_of_space`, "synchronized" from the
   clock once a step set it (8 cases).
+- `web_created_test`: `web::created`'s 201 with Location (absolute, relative, escaped),
+  none for an empty location, a 500 for each byte a URI-reference refuses (CR LF, space,
+  control, raw non-ASCII, a cut escape, '"') and for no room, a body type's 500 (5 cases);
+  over HTTP/2 in `web_h2_test`.
 - `web_bind_test`: each binding, query defaults and refusals (control bytes included),
   `takes_any_bytes`, the arena's rewind, results, response overflow, lambdas,
   controllers, nested groups, derived tables, a handler's throw and `on_failure`,
@@ -362,7 +367,8 @@ is no conversion boundary in this component.
 - `web_h2_test`: one table served by `http2`'s server: plain and coroutine routes on one
   connection at once, a coroutine handler's throw a 500 with the connection kept, the
   server's stop reaching an awaiting handler, a prepared head decoding to the fields
-  written without it (4 cases).
+  written without it, `web::created`'s Location after the 201 head and its refusals (5
+  cases).
 - `web_error_test`: error handlers through `http`'s boundary: the default page's kind,
   code, domain, escaped what() and named trace as HTML, plain text by Accept, a
   std::exception with the trace of its throw, one never thrown (no trace), a non-std

@@ -1,6 +1,7 @@
 // The router's responses that are not a handler's: statuses with their reason phrase, text
-// bodies, and the Allow field of a 405 (detail/respond.hpp).
+// bodies, a 201's Location, and the Allow field of a 405 (detail/respond.hpp).
 #include <cstring>
+#include <vtr/uri/uri.hpp>
 #include <vtr/web/detail/heads.hpp>
 #include <vtr/web/detail/respond.hpp>
 
@@ -60,6 +61,16 @@ void write_unavailable(http::response& rs, std::uint32_t retry_after_s) noexcept
 void write_text(http::response& rs, std::string_view text) noexcept {
   if (!rs.write(text))
     rs.status = 500; // nothing was appended: the body is empty
+}
+
+void write_location(http::response& rs, std::string_view location) noexcept {
+  if (uri::parse(location).has_value() && rs.add_field("Location", location)) {
+    rs.status = 201;
+    return;
+  }
+  rs.clear_body();
+  rs.content_type = http::default_content_type(); // a body type may have set its own
+  write_status(rs, 500);
 }
 
 bool write_allow(http::response& rs, std::uint32_t bits, std::span<const std::string_view> methods,
