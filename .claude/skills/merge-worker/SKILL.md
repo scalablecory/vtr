@@ -88,6 +88,10 @@ and what the repository does not hold:
 - for a section or claim that needs builds or a quiet window to back it, a line asking
   the worker to report its plan for it first, so the owner can drop it before the cost
   (the showcase's inlining section took 40 minutes of builds and a window, then was cut);
+  a worker that waits for the OK first commits something (its plan as a scratch note,
+  or the first reading-only fix): a worktree with no commits is removed when the worker
+  ends its turn, and the resumed worker lands in the lead's checkout, where it cannot
+  make a new one (2026-12-16, the Linux mDNS worker was relaunched);
 - the busy list: every other running worker's item and the components and files it
   changes. A worker cannot find churn in other worktrees; never ask it to look;
 - the order between a fix to what a check sees (a scanner, a lint parser) and work that
