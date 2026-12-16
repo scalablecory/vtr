@@ -32,10 +32,11 @@ else()
 endif()
 
 vtr_test(NAME throw_trace_test SOURCES tests/throw_trace_test.cpp DEPS throw-trace core)
-vtr_test(NAME throw_trace_awaited_test SOURCES tests/awaited_test.cpp DEPS throw-trace coro)
+vtr_test(NAME throw_trace_awaited_test SOURCES tests/throw_trace_awaited_test.cpp
+  DEPS throw-trace coro)
 # The name table's reader on the table tools/image-builder/trace_names.py writes: no
 # capture (a program that names frames need not trace throws).
-vtr_test(NAME throw_trace_names_test SOURCES tests/names_test.cpp DEPS throw-trace)
+vtr_test(NAME throw_trace_names_test SOURCES tests/throw_trace_names_test.cpp DEPS throw-trace)
 if(TARGET throw_trace_names_test)
   set(names_fixture ${CMAKE_CURRENT_BINARY_DIR}/trace_names_fixture.bin)
   add_custom_command(OUTPUT ${names_fixture}

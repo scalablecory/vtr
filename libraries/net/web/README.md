@@ -337,7 +337,9 @@ is no conversion boundary in this component.
   code, domain, escaped what() and named trace as HTML, plain text by Accept, a
   std::exception with the trace of its throw, one never thrown (no trace), a non-std
   throw, a line cut at its room, a trace cut at the record's size, a coroutine handler's
-  failure, an application's own handler, a router without one (10 cases).
+  failure (with the awaited frames its own boundary gives), a handler two awaits above
+  the throw (its coroutines after the machine frames, innermost first, marked awaited),
+  the image line, an application's own handler, a router without one (12 cases).
 - `web_refused_0` to `web_refused_15`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic.
 - `web_version_refused_0` to `web_version_refused_2`: one table serves every HTTP version

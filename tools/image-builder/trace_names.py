@@ -226,10 +226,10 @@ def table(elf):
 
 def fixture():
     """The table throw_trace_names_test reads (libraries/core/throw-trace/tests/
-    names_test.cpp checks these rows: change both): 40 functions at 0x100 * (i + 1), each
-    0x80 bytes, named `ns::f00()` to `ns::f39()` (three restart blocks, every name sharing
-    a prefix with the one before); a gap at 0x2a00; a function whose name is 255 bytes
-    (`n` repeated) at 0x3000; two types."""
+    throw_trace_names_test.cpp checks these rows: change both): 40 functions at 0x100 * (i + 1),
+    each 0x80 bytes, named `ns::f00()` to `ns::f39()` (three restart blocks, every name sharing a
+    prefix with the one before); a gap at 0x2a00; a function whose name is 255 bytes (`n` repeated)
+    at 0x3000; two types."""
     functions = [(0x100 * (i + 1), 0x80, b'ns::f%02d()' % i) for i in range(40)]
     functions.append((0x3000, 0x10, b'n' * MAX_NAME))
     types = [(0x5000, b'vtr::state_conflict'), (0x5010, b'oops')]
