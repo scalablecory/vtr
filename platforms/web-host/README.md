@@ -63,7 +63,7 @@ options from the state.
 |---|---|---|---|
 | `web::https{.credentials = ...}`, `web::https{}` | `<vtr/web/https.hpp>` | the table on HTTPS too, on given credentials or a self-signed certificate made at start (below) | all |
 | `web::h2{}` (with `https`) | `<vtr/web/h2.hpp>` | HTTP/2 beside HTTP/1.1 on HTTPS, by ALPN (below) | all |
-| `web::mdns("vtr")` | `<vtr/web/mdns.hpp>` | answers for vtr.local, DNS-SD `_http._tcp` (`_https._tcp`), probes again after a carrier change, the ready line once announced; with `https` the leaf must cover vtr.local; with `ipv6` AAAA records too, on both groups | all |
+| `web::mdns("vtr")` | `<vtr/web/mdns.hpp>` | answers for vtr.local, DNS-SD `_http._tcp` (`_https._tcp`), probes again after a carrier change, the ready line once announced, and again after a conflict's rename; with `https` the leaf must cover vtr.local; with `ipv6` AAAA records too, on both groups | all |
 | `web::ipv6{}` | `<vtr/web/ipv6.hpp>` | dual stack (decision 0108 item 29, below): SLAAC, stateless DHCPv6 for DNS servers, one dual-stack listener per port, NTP and its lookups over either family; on Linux the listeners, NTP and fetches over either family, resolv.conf's servers of both (the OS owns the addresses; decision 0108 item 33) | all |
 | `web::link_local{}` (`.after`, 10 s) | `<vtr/web/link_local.hpp>` | an IPv4 link-local address (RFC 3927, decision 0112, below) when no lease has come for `.after`, dropped when one arrives; DHCP keeps trying with the BROADCAST flag set; on Linux nothing (the OS owns the addresses) | all (UEFI: `vtr_app(... LINK_LOCAL)`) |
 | `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own; on Linux the run refuses to start (exit 1, the reason on stderr) without the right to listen on them | all |
@@ -105,12 +105,13 @@ on a timer: a new interface gets the group memberships, any change wakes the res
 and a link that runs again makes it probe again. No interface is a notice on stderr
 ("mdns: no default route (--interface IF names one): vtr.local waits for an interface"),
 not a refusal; the ready line, `serving on http://vtr.local:8080/` (and the HTTPS one),
-comes when the name is first served. With `web::https` the self-signed leaf names
-`<label>.local`, and given credentials must cover it. `host_test_services.hpp` serves
-discard and chargen with `serve_bulk` on io_uring listeners, buffers from the connection
-pool; when a port cannot be listened on, run writes "test services: cannot listen on port
-9 (discard): ..." (naming CAP_NET_BIND_SERVICE for EACCES) and returns 1. Its
-`host_ipv6.hpp` is the option alone: with it the run makes each port's listener one
+comes when the name is first served, and fresh lines by the new name when a conflict
+renames it (`serving on http://vtr-2.local:8080/`). With `web::https` the self-signed leaf
+names `<label>.local`, and given credentials must cover it. `host_test_services.hpp`
+serves discard and chargen with `serve_bulk` on io_uring listeners, buffers from the
+connection pool; when a port cannot be listened on, run writes "test services: cannot
+listen on port 9 (discard): ..." (naming CAP_NET_BIND_SERVICE for EACCES) and returns 1.
+Its `host_ipv6.hpp` is the option alone: with it the run makes each port's listener one
 dual-stack io_uring socket (`uring::tcp6_listener` on the unspecified address, IPv4
 clients seen mapped), prints the `[::1]` serving lines beside 127.0.0.1's, and names ::1
 in its self-signed certificate.

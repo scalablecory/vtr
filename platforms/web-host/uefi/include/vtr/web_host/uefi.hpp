@@ -366,8 +366,10 @@ net::legacy::tcp_listener listen_or_panic(net::stack& st, std::uint16_t port) no
 net::legacy::tcp6_listener listen6_or_panic(net::stack& st, std::uint16_t port) noexcept;
 
 // The ready line of a service set that reports its own (reports_ready): "ready:
-// <hostname>.local serving HTTP[ and HTTPS] at <ms> ms since power-on", printed once
-// whatever the calls (the mDNS part calls it each time its name is announced).
+// <hostname>.local serving HTTP[ and HTTPS] at <ms> ms since power-on", printed at the
+// first call and again whenever a call names another hostname (a conflict's rename, RFC
+// 6762 9), never twice in a row for one name (the mDNS part calls it each time its name is
+// announced).
 void print_ready(const char* hostname, bool https) noexcept;
 
 } // namespace vtr::web::uefi_host

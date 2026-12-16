@@ -21,6 +21,7 @@
 
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/net/device.hpp>
@@ -65,8 +66,11 @@ public:
 #endif
     static constexpr bool address_events = true;
     void on_mdns_state(mdns::state s, const char* hostname) noexcept {
-      if (s != mdns::state::serving || std::exchange(c->reported_ready, true))
+      // A ready line at the first serving state, and a fresh one after a conflict's rename.
+      const std::string_view name(hostname);
+      if (s != mdns::state::serving || name == std::string_view(c->ready_name))
         return;
+      c->ready_name[name.copy(c->ready_name, sizeof c->ready_name - 1)] = 0;
       c->print("ready: %s.local serving HTTP at %lld ms since power-on\n", hostname,
                ms(c->ex.now()));
     }
@@ -238,7 +242,7 @@ public:
   path_type path;      // the hub's port or the root port (rpi_usb.hpp)
   supervisor_type sup; // the bring-up (CDC-ECM), and recovery after a loss
   bool usb_up = false;
-  bool reported_ready = false;
+  char ready_name[64] = {}; // the last ready line's name, the responder's label size
   std::optional<native_stack> st;
   std::optional<net::legacy::tcp_listener> listener;
   std::optional<net::legacy::udp_socket> mdns_sock, dhcp_sock;

@@ -128,7 +128,8 @@ serves HTTP and HTTPS on IPv4 and IPv6 from one dual-stack listener per port, as
 pool.ntp.org's AAAA records first, answers for vtr.local with its A and AAAA records on
 both mDNS groups, advertises `_http._tcp` on 80 and `_https._tcp` on 443, and prints the
 ready line once the name is announced (which no longer waits for the lease: a link-local
-address is enough). Each address, DHCPv6's DNS server and the responder's states are in
+address is enough), and a fresh one when a conflict renames it (`ready: vtr-2.local ...`).
+Each address, DHCPv6's DNS server and the responder's states are in
 the event log; the image prints each usable IPv6 address on the console. The Linux host
 serves IPv6 on dual-stack listeners (its OS owns the addresses, and `hello_web_linux`
 reaches each port over ::1), and asks NTP's pool over IPv6 through resolv.conf's servers
@@ -136,7 +137,7 @@ of both families (decision 0108 item 33; `hello_web_linux_routed6` over a routed
 It answers for vtr.local too, on the interface of its default route (or `--interface IF`),
 beside avahi on port 5353, reading the addresses again whenever rtnetlink says they
 changed (decision 0108 item 30), and prints `serving on http://vtr.local:8080/` once the
-name is served (`hello_web_mdns_linux`).
+name is served (`hello_web_mdns_linux`), and the lines by vtr-2.local after a rename.
 
 ### Link-local addresses
 
@@ -247,24 +248,25 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   classed: the application's starred and shaded, the platform's muted, under the legend;
   and the image line), each then a request on that connection and on a new one; `/now`
   NTP's time within 2 s as JSON, its offset within 2 s and its age under a day, with Date
-  (the RTC's, `"quality":"rtc"` alone, before, without Date, when the run asks
-  before NTP set the clock; the log's lines stamped `~` until then), `/ntp` with the IPv6
-  source; the SLAAC address from the console, GET / with curl -6 to it, vtr.local's AAAA
-  records holding it and its A record the lease, asked over IPv4 and IPv6; with chronyd
-  and dnsmasq stopped, `/now` still the time (holdover); DNS-SD's `_http._tcp` and
-  `_https._tcp` by dig; the printed fingerprint the served certificate's, reissued for the
-  SLAAC address, verifying for the leased one; the routes through curl pinning the key
-  over HTTP/1.1 and HTTP/2, over IPv4 and IPv6, `/cert`, POST /items as JSON over each
-  version (201, read back), a bad item (400 and its problem) and a text body (415), then
-  over Python's TLS; each handshake's log line with its ALPN; it prints the ready time
-  since power-on (kvm-x86_64: 7 to 17 s on a loaded machine, most of it OVMF and the
-  link). On a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the event log's
-  lines are on the console and the QMP screendump equals, pixel for pixel, the grid those
-  coloured lines draw (`tools/test-runner/screen_text.py --console`), its status line read
-  back from the pixels and matched (naming chronyd's address as its server wherever the
-  display's columns hold it: q35's VGA, not the 100 of AArch64's ramfb);
-  `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps
-  it, with a copy zoomed twice.
+  (the RTC's, `"quality":"rtc"` alone, before, without Date, when the run asks before NTP
+  set the clock; the log's lines stamped `~` until then), `/ntp` with the IPv6 source; the
+  SLAAC address from the console, GET / with curl -6 to it, vtr.local's AAAA records
+  holding it and its A record the lease, asked over IPv4 and IPv6; with chronyd and
+  dnsmasq stopped, `/now` still the time (holdover), and one ready line by vtr.local on
+  the console (each probe after the lease and the addresses names it again); DNS-SD's
+  `_http._tcp` and `_https._tcp` by dig; the printed fingerprint the served certificate's,
+  reissued for the SLAAC address, verifying for the leased one; the routes through curl
+  pinning the key over HTTP/1.1 and HTTP/2, over IPv4 and IPv6, `/cert`, POST /items as
+  JSON over each version (201, read back), a bad item (400 and its problem) and a text
+  body (415), then over Python's TLS; each handshake's log line with its ALPN; it prints
+  the ready time since power-on (kvm-x86_64: 7 to 17 s on a loaded machine, most of it
+  OVMF and the link). On a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the
+  event log's lines are on the console and the QMP screendump equals, pixel for pixel, the
+  grid those coloured lines draw (`tools/test-runner/screen_text.py --console`), its
+  status line read back from the pixels and matched (naming chronyd's address as its
+  server wherever the display's columns hold it: q35's VGA, not the 100 of AArch64's
+  ramfb); `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed
+  twice.
 - `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the same lab with a lease that names no DNS
   server, so the image finds pool.ntp.org through DHCPv6's alone: the routes, then `/now`
   NTP's time from the IPv6 source.
@@ -275,12 +277,13 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   the host's address hook tells the NTP part of the lease's DNS server: the routes, then
   `/now` NTP's time from the IPv4 source.
 - `hello_web_qemu_mdns_conflict` (kvm-x86_64 19 s, qemu-aarch64 23 s): an IPv4-only lab
-  where another responder (`tests/mdns_rival.py`) holds vtr.local's A record first, so once
-  leased the image takes vtr-2.local (RFC 6762 9): vtr-2.local resolves to the lease by
-  mDNS and by unicast; the leaf the console printed last is the one served and names
-  vtr-2.local alone; TLS asking for vtr-2.local (SNI) verifies it by that name and GET
-  /cert serves its fingerprint; TLS asking for vtr.local is refused, and vtr.local is the
-  rival's (hello_web_twin's conflict case, end to end).
+  where another responder (`tests/mdns_rival.py`) holds vtr.local's A record first, so
+  once leased the image takes vtr-2.local (RFC 6762 9): a fresh ready line by vtr-2.local,
+  after the one by vtr.local when the image served that first, one per name; vtr-2.local
+  resolves to the lease by mDNS and by unicast; the leaf the console printed last is the
+  one served and names vtr-2.local alone; TLS asking for vtr-2.local (SNI) verifies it by
+  that name and GET /cert serves its fingerprint; TLS asking for vtr.local is refused, and
+  vtr.local is the rival's (hello_web_twin's conflict case, end to end).
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
 - `hello_web_serial_stall_qemu` (`tests/serial_stall_qemu_test.py`, kvm-x86_64, 16 s):
   the serial port on a one-page pipe whose reader stops; once QEMU's 16550 has filled it,
@@ -310,10 +313,12 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   left out), a unicast query over IPv6, avahi-resolve and avahi-browse (`_http._tcp` and
   `_https._tcp` with their ports), the self-signed leaf naming vtr.local, GET / at the
   address, and the address moved (the default route kept) and announced within 5 s, every
-  response with TTL 255. `hello_web_mdns_linux_conflict` (about 7 s): the rival holds
-  vtr.local first, from a second address on eth0 (the responder drops what comes from its
-  own), beside avahi-daemon: the ready lines by vtr-2.local, then the checks
-  `hello_web_qemu_mdns_conflict` makes, the unicast queries sent over IPv6.
+  response with TTL 255, and no ready line after the first ones.
+  `hello_web_mdns_linux_conflict`: once the ready lines by vtr.local are out, the rival
+  holds vtr.local, from a second address on eth0 (the responder drops what comes from its
+  own), beside avahi-daemon, and the default route goes and comes back, so the host probes
+  again: fresh ready lines by vtr-2.local, then the checks `hello_web_qemu_mdns_conflict`
+  makes, the unicast queries sent over IPv6.
 - `hello_web_services_linux` (`tests/services_linux_test.py` on `tests/services_app.cpp`,
   `hello_web_services`, Linux alone: `web::test_services` and `web::mdns` without
   `web::ipv6`; about 5 s): discard and chargen (RFC 864's lines checked), the mDNS

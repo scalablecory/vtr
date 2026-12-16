@@ -4,6 +4,7 @@
 // (include/vtr/web_host/uefi_routes.hpp). The NIC's bring-up is its own type's
 // (virtio_nic.cpp, intel_nic.hpp), and the run loop a template in the header, so this file
 // names no NIC driver.
+#include <string_view>
 #include <vtr/core/panic.hpp>
 #include <vtr/web_host/uefi.hpp>
 #include <vtr/web_host/uefi_routes.hpp>
@@ -37,7 +38,10 @@ exec::executor* executor_in_use = nullptr;
 exec::interrupt_source* irq_in_use = nullptr;
 machine* running = nullptr;
 service_hooks hooks_in_use{}; // the running service set's, from run_loop
-bool reported_ready = false;
+bool reported_ready = false;  // the lease's ready line printed (no mDNS ready line)
+// The name the last mDNS ready line gave (print_ready; empty before the first), the size
+// of the responder's label.
+char ready_name[64] = {};
 
 } // namespace
 
@@ -152,8 +156,10 @@ net::legacy::tcp6_listener listen6_or_panic(net::stack& st, std::uint16_t port) 
 }
 
 void print_ready(const char* hostname, bool https) noexcept {
-  if (std::exchange(reported_ready, true))
+  const std::string_view name(hostname);
+  if (name == std::string_view(ready_name))
     return;
+  ready_name[name.copy(ready_name, sizeof ready_name - 1)] = 0;
   const long long now = running != nullptr ? ms(running->ex.now()) : 0;
   platform::print("ready: %s.local serving %s at %lld ms since power-on\n", hostname,
                   https ? "HTTP and HTTPS" : "HTTP", now);
