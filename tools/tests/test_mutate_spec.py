@@ -368,11 +368,14 @@ class OnlyWords(unittest.TestCase):
         self.assertEqual(spec.parse_only('1-3, 4', 5), {1, 2, 3, 4})
         self.assertEqual(spec.parse_only('0,new', 5, {3, 4}), {0, 3, 4})
         self.assertEqual(spec.parse_only('new', 5, set()), set())
+        self.assertEqual(spec.parse_only('branch,new', 5, {4}, {1, 4}), {1, 4})
+        self.assertEqual(spec.parse_only('0,branch', 5, None, {2}), {0, 2})
 
     def test_words_it_refuses(self):
         for text, why in (('5', 'entries 0 to 4'), ('2-5', 'entries 0 to 4'),
-                          ('3-1', 'low to high'), ('x', "'x' is not N, A-B or new"),
-                          ('1-', "'1-' is not"), ('new', 'no entries to compare with')):
+                          ('3-1', 'low to high'), ('x', "'x' is not N, A-B, new or branch"),
+                          ('1-', "'1-' is not"), ('new', 'new: no entries to compare with'),
+                          ('branch', 'branch: no entries to compare with')):
             with self.assertRaises(ValueError) as e:
                 spec.parse_only(text, 5)
             self.assertIn(why, str(e.exception))

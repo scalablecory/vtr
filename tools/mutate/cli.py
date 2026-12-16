@@ -72,9 +72,10 @@ def parse_args(doc, argv=None):
                     help='with --check-spec or --check: a filter may name a TEST_CASE '
                     'that PATCH adds (a review\'s; per entry: "needs_patch": true)')
     ap.set_defaults(all_specs=False)
-    ap.add_argument('--only', metavar='N[,A-B,new...]',
+    ap.add_argument('--only', metavar='N[,A-B,new,branch...]',
                     help='with --spec: only these entries; A-B a range, new those not in '
-                    'HEAD\'s copy of the spec')
+                    'HEAD\'s copy of the spec, branch those not in its copy where the '
+                    'branch left main (their merge base)')
     ap.add_argument('--match', metavar='REGEX', help='with --spec: only entries it finds')
     ap.add_argument('--test', dest='by_test', metavar='NAME[,NAME...]',
                     help='only the entries whose oracle is one of these tests (a "test", a '
@@ -114,6 +115,26 @@ def parse_args(doc, argv=None):
     return ap, ap.parse_intermixed_args(argv)
 
 
+def indices_since(spec, muts, rev, root):
+    """The indices of the entries of `spec` (read as `muts`) not in its copy at `rev`; none
+    when `rev` is None."""
+    if rev is None:
+        return set()
+    fresh = specs.entries_since(spec, muts, rev, root)
+    return {i for i, m in enumerate(muts) if m in fresh}
+
+
+def branch_base(ap, root, required=True):
+    """The merge base of main and HEAD, where the branch left main (`--only branch`). With
+    no such base, an error when `required`, else None."""
+    base = since.git_lines(['merge-base', 'main', 'HEAD'], root)
+    if base:
+        return base[0]
+    if required:
+        ap.error('--only branch: no merge base of main and HEAD')
+    return None
+
+
 def load_selection(ap, a, root, since_state=None):
     """(index, entry) pairs to run, from --spec and its selectors or a single mutation.
     `since_state` is (the ctest tables, the files changed since --since's REV), read once
@@ -143,13 +164,15 @@ def load_selection(ap, a, root, since_state=None):
                       'changed)' % (os.path.basename(a.spec), len(keep),
                                     'y' if len(keep) == 1 else 'ies', a.since, len(added),
                                     len(old)))
+        words = [w.strip() for w in a.only.split(',')] if a.only else []
+        new = branch = None
         if a.only:
-            new = None
-            if 'new' in [w.strip() for w in a.only.split(',')]:
-                fresh = specs.entries_since(a.spec, muts, 'HEAD', root)
-                new = {i for i, m in enumerate(muts) if m in fresh}
+            if 'new' in words:
+                new = indices_since(a.spec, muts, 'HEAD', root)
+            if 'branch' in words:
+                branch = indices_since(a.spec, muts, branch_base(ap, root), root)
             try:
-                only = specs.parse_only(a.only, len(muts), new)
+                only = specs.parse_only(a.only, len(muts), new, branch)
             except ValueError as e:
                 ap.error('--only %s: %s: %s' % (a.only, os.path.basename(a.spec), e))
         if a.match:
@@ -162,8 +185,15 @@ def load_selection(ap, a, root, since_state=None):
             names = {n for n in a.by_test.split(',') if n}
             sel = [(i, m) for i, m in sel if since.runs_test(m, names)]
         if (a.only or a.match or a.by_test) and (sel or not a.all_specs):
-            print('mutate: %s: %d of %d entries selected' % (os.path.basename(a.spec),
-                                                            len(sel), len(muts)))
+            hint = ''
+            if not sel and new == set():
+                # The usual cause: the entries were committed before they ran.
+                committed = indices_since(a.spec, muts, branch_base(ap, root, False), root)
+                if committed:
+                    hint = (' (the branch has committed %d new entr%s: --only branch)'
+                            % (len(committed), 'y' if len(committed) == 1 else 'ies'))
+            print('mutate: %s: %d of %d entries selected%s' % (os.path.basename(a.spec),
+                                                              len(sel), len(muts), hint))
         return sel
     if a.file and a.cmd and a.old is not None and a.new is not None and not a.test:
         return [(None, {'file': a.file, 'from': a.old, 'to': a.new, 'cmd': a.cmd})]
@@ -192,10 +222,10 @@ def run_main(doc, argv, root, held):
     # once, a summary line per spec as it finishes and one for the run.
     spec_list = [s for arg in a.spec or [] for s in arg.split(',') if s]
     a.spec = None  # load_selection's: the spec being read
-    if len(spec_list) > 1 and a.only and any(w.strip() != 'new' for w in a.only.split(',')
-                                             if w.strip()):
+    if len(spec_list) > 1 and a.only and any(w.strip() not in ('new', 'branch')
+                                             for w in a.only.split(',') if w.strip()):
         ap.error('--only takes one spec (its indices are that spec\'s); use --match, or '
-                 '--only new')
+                 '--only new or branch')
     if a.changed is not None and a.check_spec is None:
         ap.error('--changed goes with --check-spec')
     if a.ignore_added and not a.since:
