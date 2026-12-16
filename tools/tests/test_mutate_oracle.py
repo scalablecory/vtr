@@ -121,5 +121,40 @@ class Classify(unittest.TestCase):
         self.assertEqual(oracle.classify(out, rc)[0], 'invalid')
 
 
+class Limit(unittest.TestCase):
+    """A mutant's "cmd" limit: explicit ones as given, else scaled from the baseline."""
+
+    def test_a_script_s_mutant_gets_a_multiple_of_its_baseline_with_a_floor(self):
+        m = entry(file='tools/x.py', cmd='python3 -m unittest tools/tests/test_x.py')
+        self.assertEqual(oracle.limit(m, None, 10.0), oracle.SCALE * 10 + 1)
+        self.assertEqual(oracle.limit(m, None, 0.5), oracle.FLOOR)
+        self.assertEqual(oracle.limit(m, None, 1000.0), oracle.DEFAULT_TIMEOUT)
+        self.assertEqual(oracle.limit(entry(file='run.sh'), None, 10.0),
+                         oracle.SCALE * 10 + 1)
+
+    def test_an_explicit_limit_wins(self):
+        m = entry(file='tools/x.py')
+        self.assertEqual(oracle.limit(m, 7, 10.0), 7)
+        self.assertEqual(oracle.limit(dict(m, timeout=3), 7, 10.0), 3)
+        self.assertEqual(oracle.limit(dict(m, timeout=900), None, 10.0), 900)
+
+    def test_no_baseline_or_not_a_script_keeps_the_default(self):
+        self.assertEqual(oracle.limit(entry(file='tools/x.py'), None, None),
+                         oracle.DEFAULT_TIMEOUT)
+        self.assertEqual(oracle.limit(entry(file='a.cpp'), None, 10.0), oracle.DEFAULT_TIMEOUT)
+
+    def test_a_command_that_builds_keeps_the_default(self):
+        for cmd in ('tools/check.py test x_test', 'python3 tools/ci.sh inner x',
+                    'cmake --build build', 'cd b && ctest -R x', 'make -C b',
+                    'python3 tools/qemu_run.py boot'):
+            self.assertEqual(oracle.limit(entry(file='tools/x.py', cmd=cmd), None, 1.0),
+                             oracle.DEFAULT_TIMEOUT, cmd)
+        # A word that only contains one is not a build (a tool's own test file).
+        for cmd in ('python3 -m unittest tools/tests/test_check_lint.py',
+                    'python3 tools/make_font.py --check'):
+            self.assertEqual(oracle.limit(entry(file='tools/x.py', cmd=cmd), None, 1.0),
+                             oracle.FLOOR, cmd)
+
+
 if __name__ == '__main__':
     unittest.main()

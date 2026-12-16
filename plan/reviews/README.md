@@ -78,6 +78,7 @@ phase 13h by backlog item).
 | [2026-12-15-ntp.md](2026-12-15-ntp.md) | Phase 12g: `ntp::pool`, `ntp/snapshot.hpp` and the association events, `web::wall_clock`, `web::time_status_page` and the hosts' `ntp_service` (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 9 (NTPR-) | 0 |
 | [2026-12-15-text-grid.md](2026-12-15-text-grid.md) | Phase 12g: `libraries/media/text-grid`, the GOP framebuffer and the display sink | 2026-12-15 | 7 (TG-) | 1: TG-3 (phase 12g) |
 | [2026-12-15-throw-trace-linux.md](2026-12-15-throw-trace-linux.md) | Phase 13j: `hal/linux/throw-trace-linux`, throw-trace's capture on Linux by interposition | 2026-12-15 | 2 (TTL-) | 0 |
+| [2026-12-15-web-json.md](2026-12-15-web-json.md) | Phase 12g: `libraries/net/web-json` and `json`'s typed binding (fields, bounded, read, write) (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 6 (WJR-) | 6: WJR-1 to 6 (phase 12g) |
 <!-- end generated -->
 
 ## How the open findings are counted

@@ -56,8 +56,23 @@ line), each part's absence still proven by a footprint gate.
       `json::fields`, `json::read` and `json::write`, `json::bounded`, and the adapter
       `vtr::web-json`; hello.cpp grew from 64 to 80 lines for it, which the owner
       accepted (2026-12-15).
-    - [ ] The adversarial review of `web-json` and `json`'s binding (`fields.hpp`,
-      `bind.hpp`), not yet run.
+    - [x] The adversarial review of `web-json` and `json`'s binding (`fields.hpp`,
+      `bind.hpp`): `plan/reviews/2026-12-15-web-json.md` (repros in its `.patch` and
+      `-mutations.json`).
+    - [ ] WJR-1: `json::fields` accepts one member under two names, so a body naming
+      both sets it twice without `duplicate_member`: refuse a repeated member pointer at
+      compile time (`json_fields_refused_4` in the review's patch).
+    - [ ] WJR-2: `json::fields()` with no members does not compile (only with
+      `refuse_unknown`): make an empty description compile (`json_fields_refused_3`).
+    - [ ] WJR-3: a request `Content-Encoding` is ignored and the coded body read as JSON:
+      refuse a coding other than `identity` with 415 (RFC 9110 8.4, 15.5.16).
+    - [ ] WJR-4: the media type check splits parameters at a `;` inside a quoted string
+      (a false 415): skip quoted strings (RFC 9110 5.6.4).
+    - [ ] WJR-5: the branches the review's mutation spec shows no test kills: add the
+      killing cases and move the entries into `json`'s and `web-json`'s specs.
+    - [ ] WJR-6: the wrong comments and README lines in the review's table (500 for a
+      result that is not UTF-8, the doubles hazard, `router_stats`' `bad_request` and
+      `refused`, decision 0110 item 2).
     - [ ] `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the
       server's `max_body` is the only limit.
     - [ ] `web_json_bench`'s first numbers, on a quiet machine (the `measure` skill).
@@ -783,7 +798,7 @@ line), each part's absence still proven by a footprint gate.
       `web::https{}` and `web::h2{}` and `/cert`, and the table remeasured with TLS,
       Cryptography, X.509 and HTTP/2 rows and `hello_minimal.efi`'s size
       (`tools/readme_image.py measure` reads both images).
-  - [ ] (g) Screenshots in the README (the owner, 2026-12-14): the root `README.md` and
+  - [x] (g) Screenshots in the README (the owner, 2026-12-14): the root `README.md` and
     `examples/hello-web/README.md` show what the demo looks like, taken from QEMU, not
     drawn:
     - the event log screen working: the QEMU display after boot and a few requests
@@ -839,6 +854,23 @@ line), each part's absence still proven by a footprint gate.
       is cheap; otherwise the README says when and from what commit it was taken.
     - Depends on (d)'s display sink and on the error page's (b)/(c) for the final shots;
       a first set may land earlier and be retaken.
+    - Landed: `tools/screenshots/screenshots.py` (gif.py, png.py, h2.py; decision 0111)
+      wrote `examples/hello-web/docs/` (event-log.gif and its last frame as a PNG, the
+      two error pages), captioned with their build in `docs/README.md`; both READMEs show
+      them. The run is not fully deterministic (QEMU's timing, the lease's delay, the
+      RTC's error picks a step or a slew: a slew boots again); `docs/README.md` names the
+      commit instead of a staleness check.
+    - [ ] Retake both the event log and the error pages once (b)'s async frames and
+      (c)'s names are in the image (today the trace is addresses): rerun the script and
+      commit its output. Run it outside 16:00 to 17:00 PST (around midnight UTC), so the
+      screen's UTC clock does not read as a reset (the first set shows 00:00:45 UTC).
+      Until then the READMEs do not show the error pages (the owner, 2026-12-15: "isn't
+      really impressive yet without the demangling and async stack traces"); the images
+      stay in `examples/hello-web/docs/` and go back into both READMEs, beside the `fail`
+      and `fail_plain` walk-through, with the retake. Retaken once (c) landed: the
+      event log is current, and the pages in `docs/` name their frames and show the image
+      line, but have no awaited frames until (b)'s hello-web sub-item, so they stay out of
+      the READMEs and are retaken with it.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
@@ -850,7 +882,20 @@ line), each part's absence still proven by a footprint gate.
     marking from a handler two awaits deep, elided under Clang; a table without the
     page still links none of it (`web_footprint_unused`). With the full tier on
     (13j's T3) the page also shows each `co_await`'s line on Linux.
-  - [ ] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
+    - [x] The page's awaited frames: after the machine frames, numbered on from them,
+      each named by `Symbols` without its clone suffix and marked `(awaited)`, from the
+      record's awaited part (13j's T1, below); `web_error_test`'s "a handler two awaits
+      above the throw" checks the order, the marking, the numbering and the suffix on
+      linux-gcc and linux-clang, and its coroutine-handler case that a handler's own
+      boundary gives the chain.
+    - [ ] hello-web shows it: its `/fail` is a plain handler, whose exception the server
+      catches inside its own coroutine, so its record has no awaited part (only the full
+      tier, 13j's T3, would give one). Shown once `/fail` is a coroutine handler, which
+      adds a line to the 80-line `hello.cpp` the owner accepted (the owner's call); then
+      `hello_web_twin`, `hello_web_linux` (GCC and Clang) and `hello_web_qemu` check
+      `fail`'s coroutine and its awaiters, and the error pages go back into the READMEs.
+    - [ ] Causes under "caused by" (13j's T6).
+  - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
     a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
     log's or a panic's addresses from the image's ELF (function and line); hello_web,
     which shows names itself, links the embedded front-coded function table
@@ -858,6 +903,29 @@ line), each part's absence still proven by a footprint gate.
     page names `fail()` on kvm-x86_64 and qemu-aarch64, the symbolizer names a
     `coro_exceptions_qemu` panic's frames in its test, and an image without
     `TRACE_NAMES` carries no table (a footprint gate).
+    - Landed: `--build-id=sha1` on every image kind, the note kept by each linker script
+      (`__build_id_start`); `tools/image-builder/trace_names.py` writes the table
+      (demangled short names: `<...>` for template arguments, `()` or `(...)`; type
+      names too) and `elf2efi.py` appends it at `__image_end` only to an image that
+      names `__trace_names` (uefi.ld's `PROVIDE`); throw-trace's `name_table` reads it;
+      `web_host::image_symbols` is the UEFI host's `web::error_page` symbols, with the
+      page's `image: build ID at 0xSTART` line; the VM platforms' panic prints the same
+      line and its frames (`_Unwind_Backtrace`); `tools/symbolize/symbolize.py` names
+      them from the ELF, and `vtr_qemu_test(... SYMBOLIZED ...)` runs
+      `coro_exceptions_detached_qemu` through it. Gates: `hello_web_trace_names_size`
+      (64 KiB; 48,571 bytes on kvm-x86_64), `hello_web_footprint_trace_names`,
+      `hello_minimal_footprint_no_trace` (no `__trace_names`, no `image_symbols`).
+    - [ ] The panic's image line and trace cost every VM image 1,410 bytes of text
+      (`hello_minimal` kvm-x86_64: `_Unwind_Backtrace` 677, `vtr_image_line` 576, the
+      walk and handler 147, `_Unwind_GetIP` 8); no option turns them off.
+    - [ ] Only UEFI images get a table: an aarch64-kernel image that names
+      `__trace_names` would get none (its `.img` is `objcopy -O binary`, with no append
+      step), and the microcontroller images print no image line or panic trace.
+    - [x] The root README's size block (`tools/readme_image.py`) counts the table in
+      the file's size but does not name it: the sentence lists code, read-only data and
+      data only, so about 50 KB of the 1,175,552 bytes goes unexplained. Done
+      2026-12-15: a "Function names (stack traces)" row from the .efi's `.vtrn`, and
+      rows for the rest of the file, which add up to its size.
   - [ ] the streaming kind keeps the bare 500 (no `failure_response`); HTTP/2's
     per-stream boundary calls it (`http2_awaited_test`).
   - From its "strict pay-for-use" sub-item:

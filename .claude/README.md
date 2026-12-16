@@ -21,6 +21,7 @@ not loaded; it is the inventory (phase 13h's C1).
 | `rules/readme.md` | `README.md`, `CHANGELOG.md` | README sections and content |
 | `rules/plan.md` | `PLAN.md`, `plan/` | where plan records live, what to update when work lands, ad-hoc branches |
 | `rules/toolchain.md` | toolchains, image builder, QEMU runners, `platforms/`, CPU backends | cross compilers, UEFI build, QEMU boot |
+| `rules/tools.md` | `tools/**/*.py`, `tools/**/*.sh` | lint and rewrap, tests on fixture trees, in-memory tree sweeps, tool mutation specs |
 | `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `add-board`, `adversarial-review`, `debug-network`, `measure`, `merge-worker`, `session-review`, `upkeep` |
 | `skills/new-library/*.md` | read from its `SKILL.md` when the work is of that kind | `conventions.md`, `readme-template.md`, `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md` |
 | `agents/vtr-worker.md` | a worker's prompt | machine share, plan records, report, self-review |

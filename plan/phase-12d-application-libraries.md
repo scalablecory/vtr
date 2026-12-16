@@ -66,6 +66,8 @@ are the first application that uses phase 12's storage.
           ends on a short decimal ("7e+22"), and the review spec's entries in
           `tests/mutations.json`. Done 2026-12-15: the case, and all twelve review
           entries (seven killed, five expected survivors) in the spec.
+      - [ ] Rerun `charconv_test`'s 29 older mutation entries (their oracle gained a
+            case; about 70 minutes, in the background to a file).
     - [x] CCV-2: the double tests' verdicts are glibc's `strtod`/`snprintf` and
           libstdc++'s `std::to_chars`, not a higher-precision reference: land the
           report's exact-rational oracle (`exact_oracle.py` with its probe, 11.5 s) as a

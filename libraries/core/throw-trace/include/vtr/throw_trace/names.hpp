@@ -1,0 +1,68 @@
+// An image's embedded function-name table (decision 0107 item 10, `TRACE_NAMES`): how a
+// program with no symbol table of its own names the return addresses of a trace and the
+// types of its exceptions.
+//
+// The table is written at link time by tools/image-builder/trace_names.py, whose comment
+// gives the layout (change both), into an image that refers to it (web_host's
+// image_symbols does, through the linker script's `__trace_names`); an image that does
+// not carries none. It holds each function's start and size and each type-name string's
+// address, all as offsets from the image's start, and a short readable name for each:
+// demangled at build time, template arguments shown as `<...>`, parameters as `()` or
+// `(...)`. The full name and the line are the offline symbolizer's
+// (tools/symbolize/symbolize.py, from the image's ELF).
+//
+// The reader checks every offset and length against the table's own size, so a table
+// that is not one (no magic, a wrong version, a count past its end) is refused by `open`
+// and a damaged name is cut, never read past.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace vtr::throw_trace {
+
+// A view of a table in memory (the image's, or a test's bytes). It holds no copy: the
+// bytes outlive it.
+class name_table {
+public:
+  // The table at the start of `bytes`, which may run on past it; std::nullopt when the
+  // bytes do not start with a table of this version, or its counts do not fit its size or
+  // `bytes`.
+  [[nodiscard]] static std::optional<name_table> open(std::span<const std::byte> bytes) noexcept;
+  // The table at `at`, whose size its own header gives: for an image's table, which is
+  // where the image says (`__trace_names`) and whose first 24 bytes are readable.
+  [[nodiscard]] static std::optional<name_table> open_at(const std::byte* at) noexcept;
+
+  // The name of the function holding `offset` (from the image's start), written into `out`
+  // (cut to its size), and `offset - start` in `out_into`; empty when no function holds
+  // it. For a return address, look up `pc - 1` (a call may be a function's last
+  // instruction) and add the 1 back to the offset.
+  [[nodiscard]] std::string_view function_at(std::uint32_t offset, std::span<char> out,
+                                             std::uint32_t& out_into) const noexcept;
+  // The name of the type whose name string (std::type_info::name) is at `offset`, into
+  // `out`; empty when the table has no type there.
+  [[nodiscard]] std::string_view type_at(std::uint32_t offset, std::span<char> out) const noexcept;
+
+  // The table's size in bytes, and its counts.
+  [[nodiscard]] std::size_t size_bytes() const noexcept { return bytes_.size(); }
+  [[nodiscard]] std::uint32_t functions() const noexcept { return functions_; }
+  [[nodiscard]] std::uint32_t types() const noexcept { return types_; }
+
+private:
+  name_table() = default;
+  [[nodiscard]] std::uint32_t word(std::size_t at) const noexcept;
+  [[nodiscard]] std::string_view name(std::uint32_t index, std::span<char> out) const noexcept;
+
+  std::span<const std::byte> bytes_; // the whole table
+  std::uint32_t functions_ = 0;      // rows of (start, size, name)
+  std::uint32_t types_ = 0;          // rows of (at, name)
+  std::uint32_t names_ = 0;          // distinct names
+  std::uint16_t block_ = 0;          // names per restart point
+  std::size_t restarts_at_ = 0;      // where the restart offsets start
+  std::size_t names_at_ = 0;         // where the name bytes start
+};
+
+} // namespace vtr::throw_trace

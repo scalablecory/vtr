@@ -45,7 +45,10 @@ concept error_handler = requires(H& handler, const http::request_head& head,
 // name of the function holding the return address `pc` and sets `out_offset` to pc's
 // offset in it, or returns empty when it cannot; `type_name` writes the readable name of
 // the type whose mangled name (std::type_info::name) is `mangled`, or returns it as is.
-// Neither throws; both return views of `out` or of static text.
+// Neither throws; both return views of `out` or of static text. A source may also have
+// `image(out)`, a line naming the program's build and where it is loaded
+// (web_host::image_symbols: "build <id> at 0x<start>"), which the page prints as its
+// "image:" line, so tools/symbolize/symbolize.py can name the trace from the program's ELF.
 template <class S>
 concept symbol_source = requires(std::uintptr_t pc, std::span<char> out, std::uintptr_t& out_offset,
                                  const char* mangled) {
@@ -74,7 +77,19 @@ namespace detail {
 struct page_symbols {
   std::string_view (*function_at)(std::uintptr_t, std::span<char>, std::uintptr_t&) noexcept;
   std::string_view (*type_name)(const char*, std::span<char>) noexcept;
+  // The source's `image`, or null when it has none.
+  std::string_view (*image)(std::span<char>) noexcept = nullptr;
 };
+// `S::image`, or null.
+template <class S>
+constexpr auto image_of() noexcept -> std::string_view (*)(std::span<char>) noexcept {
+  if constexpr (requires(std::span<char> out) {
+                  { S::image(out) } noexcept -> std::same_as<std::string_view>;
+                })
+    return &S::image;
+  else
+    return nullptr;
+}
 // The default page (src/error_page.cpp): writes it into `rs`.
 void write_error_page(const http::request_head& head, const std::exception* thrown,
                       http::response& rs, page_symbols symbols) noexcept;
@@ -87,7 +102,9 @@ template <symbol_source Symbols = no_symbols>
 struct basic_error_page {
   void answer_failure(const http::request_head& head, const std::exception* thrown,
                       http::response& rs) noexcept {
-    detail::write_error_page(head, thrown, rs, {&Symbols::function_at, &Symbols::type_name});
+    detail::write_error_page(
+        head, thrown, rs,
+        {&Symbols::function_at, &Symbols::type_name, detail::image_of<Symbols>()});
   }
 };
 

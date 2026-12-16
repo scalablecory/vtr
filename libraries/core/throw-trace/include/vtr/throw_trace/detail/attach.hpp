@@ -1,0 +1,17 @@
+// Between the ring (capture.cpp) and the coroutine boundary's wrap (awaited.cpp): the one
+// way the wrap writes a record, so capture.cpp needs nothing of coro.
+#pragma once
+
+#include <cstdint>
+
+namespace vtr::throw_trace::detail {
+
+// Writes into `out` the awaited frames from `frame` outward (at most max_frames), sets
+// `out_more` when the chain went on, and returns how many it wrote.
+using awaited_walk = std::uint8_t (*)(void* frame, std::uintptr_t* out, bool& out_more) noexcept;
+
+// Gives the newest record of `object` on this core (hosted: this thread) the awaited
+// frames `walk` finds from `frame`, unless it has some already. No record: nothing.
+void attach_awaited(const void* object, void* frame, awaited_walk walk) noexcept;
+
+} // namespace vtr::throw_trace::detail

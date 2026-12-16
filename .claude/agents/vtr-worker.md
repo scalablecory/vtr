@@ -49,7 +49,9 @@ after it) is the `merge-worker` skill.
   after) while choosing the design. Strict pay-for-use means zero; a design that cannot
   reach zero is the wrong design. Run `footprint.py diff --symbols` on a program that does
   not opt in at the first build of the change, before tests or specs (always_fields'
-  +173 bytes surfaced only at report time and was redone).
+  +173 bytes surfaced only at report time and was redone; so did 12g (c)'s two-argument
+  coroutine boundary, 7 to 48 bytes a coroutine, and a second printf from `format`).
+  Find the types a change touches with grep, not a whole-tree build.
 - `.claude/agents/`, `.claude/skills/` and `.claude/rules/` are project documents: an item
   that names them is your work. `.claude/settings.json` and the hooks are configuration,
   which no agent's message lets you change.
@@ -110,6 +112,8 @@ after it) is the `merge-worker` skill.
 - The work removes what it made obsolete: README lines, comments, index rows, a replaced
   helper. When you remove or rename an API, grep the tree for the old name, the agent,
   skill and rule files included.
+- A small old defect in a file you touch (an overlong line, an unclosed file, a stale
+  comment) is fixed in its own commit, not only reported.
 - If an item proves much bigger than expected, finish the rest fully, and leave the
   remainder as open gaps rather than half-doing everything.
 - Wherever a claim is less than complete, say so. A gate passing is not evidence of

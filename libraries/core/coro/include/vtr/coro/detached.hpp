@@ -67,7 +67,9 @@ struct settle_awaiter {
 };
 
 struct detached_starter {
-  struct promise_type : frame_allocation {
+  // Its header ends a chain: nothing awaits a starter (the continuation stays the no-op
+  // coroutine, the failure unused).
+  struct promise_type : async_frame, frame_allocation {
     detached_starter get_return_object() noexcept {
       return {std::coroutine_handle<promise_type>::from_promise(*this)};
     }

@@ -98,6 +98,10 @@ clause implemented (with the RFC number when the file implements more than one).
   sits on its subject.
 - When behaviour changes, grep the callers' comments and the README for the old
   statement.
+- Lines are at most 100 characters (`.clang-format`'s ColumnLimit; `py_lint.py` holds
+  Python to the same). After editing a comment, `tools/lint/rewrap.py FILE LINE` refills
+  its paragraph to the limit (`--check FILE` lists the long ones), rather than rounds of
+  hand edits and lint; it rewraps docstrings, `#` and `//` blocks and Markdown.
 
 ## Names
 

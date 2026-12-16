@@ -33,7 +33,9 @@ between workers instead of only at reviews.
   changes, not only its directories (`https_server`'s parameters changed under a worker
   told only "reports.hpp"). A brief fixing review findings takes one or two reports per
   worker (four outgrew one context) and names the existing tests that assert the
-  behaviour a finding changes. A fork brief for a library change ends with
+  behaviour a finding changes. A review brief names the earlier reviews of code the
+  subject shares (web-json's named JSR, json's reader and pointer), so the reviewer does
+  not read that code again. A fork brief for a library change ends with
   `check_release.py COMPONENT` and `check.py lint` on its files. A design-record brief lists the facts to establish
   (a name clash, whether a handler kind exists), not a reading list of whole documents.
   A fallback requirement says the outcome it rules out ("a defined outcome, never
@@ -90,6 +92,9 @@ and what the repository does not hold:
 - for findings that several workers append to one plan list, one anchor line per worker,
   committed on main before they start, and named in each prompt (2026-12-13: parallel
   A2 workers conflicted at one shared line four times);
+- the decision items that constrain an ABI or a signature the task touches, quoted, not
+  only cited (12g (c) built a two-argument boundary that decision 0107 item 3 had
+  already ruled out, and redid it);
 - a reserved decision number for each record the task will write: the next free number
   on main after the ones other running workers hold (2026-12-13: two branches both
   committed 0092). A drafted record's plan item is ticked citing the number, without its

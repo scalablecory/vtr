@@ -164,6 +164,28 @@ class Touched(Repo):
         self.assertEqual(used, {1, 2, 3, 4, 5, 6, 8, 9, 10, 11})
 
 
+class RunsTest(unittest.TestCase):
+    """`--test NAME`: whether an entry's oracle is that test."""
+
+    def test_a_test_entry_is_selected_by_any_of_its_tests(self):
+        m = {'file': 'f', 'from': 'a', 'to': 'b', 'test': 'x_test,y_test'}
+        self.assertTrue(since.runs_test(m, {'y_test'}))
+        self.assertTrue(since.runs_test(m, {'z', 'x_test'}))
+        self.assertFalse(since.runs_test(m, {'x'}))  # a name, not a part of one
+
+    def test_a_cmd_entry_by_the_tests_check_py_runs_or_its_words(self):
+        m = {'file': 'f', 'from': 'a', 'to': 'b',
+             'cmd': 'tools/check.py test -p kvm x_qemu,y case && python3 -m unittest '
+                    'tools/tests/test_t_*.py'}
+        self.assertTrue(since.runs_test(m, {'x_qemu'}))
+        self.assertTrue(since.runs_test(m, {'y'}))
+        self.assertTrue(since.runs_test(m, {'tools/tests/test_t_a.py'}))  # the glob's file
+        # check.py's own words (its options, a filter) are not tests.
+        for name in ('kvm', 'case', '-p', 'tools/check.py', 'test', 'x'):
+            self.assertFalse(since.runs_test(m, {name}), name)
+        self.assertFalse(since.runs_test(dict(m, test='x'), {'x'}))  # a cmd's "test" is not
+
+
 class Comments(Repo):
     """An oracle input changed only in its comments changes no verdict."""
 
@@ -388,6 +410,60 @@ class EveryTrackedSpec(Repo):
         self.assertIn('mutate: two_mutations.json: 1 of 1 killed\n', p.stdout)
         p = self.run_tool('--spec', 'one_mutations.json,two_mutations.json', '--only', '0')
         self.assertEqual(p.returncode, 2)
+
+    def test_only_branch_runs_the_entries_added_since_the_branch_left_main(self):
+        self.git('checkout', '-q', '-b', 'work')
+        self.specs_committed()  # on the branch: one entry in each spec
+        spec = json.loads(Path(self.root, 'one_mutations.json').read_text())
+        self.write('one_mutations.json', json.dumps(spec + [dict(spec[0], why='new one')]))
+        p = self.run_tool('--spec', 'one_mutations.json', '--only', 'new', '--indices')
+        self.assertIn('one_mutations.json: 1\n', p.stdout)
+        p = self.run_tool('--spec', 'one_mutations.json', '--only', 'branch', '--indices')
+        self.assertIn('one_mutations.json: 0-1\n', p.stdout)
+        self.git('commit', '-q', '-am', 'one more')
+        # main moving on leaves the branch's base where it was.
+        self.git('checkout', '-q', 'main')
+        self.write('tools/u.py', 'U = 1\n')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'main moves on')
+        self.git('checkout', '-q', 'work')
+        p = self.run_tool('--spec', 'one_mutations.json,two_mutations.json', '--only',
+                          'branch', '--match', 'new one', '--indices')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('one_mutations.json: 1\n', p.stdout)
+        self.assertIn('two_mutations.json: none\n', p.stdout)
+        p = self.run_tool('--spec', 'two_mutations.json', '--only', 'branch', '-q')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertTrue(p.stdout.endswith('\nmutate: 1 of 1 killed\n'), p.stdout)
+
+    def test_only_new_selecting_nothing_names_only_branch_when_the_branch_added_some(self):
+        self.git('checkout', '-q', '-b', 'work')
+        self.specs_committed()
+        p = self.run_tool('--spec', 'one_mutations.json', '--only', 'new', '--indices')
+        self.assertIn('mutate: one_mutations.json: 0 of 1 entries selected (the branch has '
+                      'committed 1 new entry: --only branch)\n', p.stdout)
+        # An uncommitted entry that --match leaves out: new found one, so no hint.
+        spec = json.loads(Path(self.root, 'one_mutations.json').read_text())
+        self.write('one_mutations.json', json.dumps(spec + [dict(spec[0], why='new one')]))
+        p = self.run_tool('--spec', 'one_mutations.json', '--only', 'new', '--match', 'none',
+                          '--indices')
+        self.assertIn('mutate: one_mutations.json: 0 of 2 entries selected\n', p.stdout)
+        self.git('checkout', '-q', 'one_mutations.json')
+        self.git('checkout', '-q', 'main')
+        self.git('merge', '-q', 'work')
+        p = self.run_tool('--spec', 'one_mutations.json', '--only', 'new', '--indices')
+        self.assertIn('mutate: one_mutations.json: 0 of 1 entries selected\n', p.stdout)
+        p = self.run_tool('--spec', 'one_mutations.json', '--only', 'branch', '--indices')
+        self.assertIn('one_mutations.json: none\n', p.stdout)
+
+    def test_only_branch_with_no_main_is_refused(self):
+        self.specs_committed()
+        self.git('branch', '-m', 'main', 'trunk')
+        p = self.run_tool('--spec', 'one_mutations.json', '--only', 'branch', '--indices')
+        self.assertEqual(p.returncode, 2)
+        self.assertIn('--only branch: no merge base of main and HEAD', p.stderr)
+        p = self.run_tool('--spec', 'one_mutations.json', '--only', 'new', '--indices')
+        self.assertIn('mutate: one_mutations.json: 0 of 1 entries selected\n', p.stdout)
 
     def test_list_at_shows_the_spec_and_selection_as_rev_has_them(self):
         self.write('.gitignore', 'build/\n')

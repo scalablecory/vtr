@@ -53,7 +53,8 @@ special values and branch boundaries against a higher-precision reference) or
 C library or libstdc++ is not a reference for doubles. Write mutants of the decision
 branches before building a broad oracle: the mutants find the untested branches, the
 oracle mostly confirms (charconv, 2026-12-15). Search harnesses worth keeping go in the
-patch beside the report.
+patch beside the report, named `tests/<component>_*` so the release check accepts them
+when the fixes land.
 
 **Tests that pass anyway.** For the tests the claims rest on, break the behaviour with
 `tools/mutate.py` and see that they fail. A `[SURVIVED]` mutation is a finding; so is a
@@ -107,6 +108,13 @@ moves them into the component's spec. A hosted library or program is also run as
 shipped with its outputs blocked or closed (stderr unread, a reader that exits): that is
 how the log's SIGPIPE death and stall were found. A review brief gives each fork its own
 preset, so their builds don't collide.
+
+Start the component's mutation spec (`mutate.py --spec ... --quiet`, output to a file)
+in the background right after the first read, and wait on it with the completion notice:
+it is often the longest step, and run last it sets the review's length. Run
+`tools/check.py lint` on a probe before it goes into the patch. In the web-json review
+(2026-12-15) the four confirmed findings came from asking what the code does not check
+(section 2), not from probes or mutants: ask first, then prove.
 
 ## 4. Report, don't fix
 - The report is a file: `plan/reviews/<date>-<subject>.md`, committed before any fix

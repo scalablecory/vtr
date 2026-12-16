@@ -105,6 +105,22 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
     ${hello_shared_runtime})
   set_tests_properties(hello_web_footprint_error_page PROPERTIES
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+  if(VTR_FREESTANDING)
+    # The image names its own frames (decision 0107 item 10): the embedded table's reader
+    # and the table's symbol, and the table held to its budget (hello_minimal's gate holds
+    # an image without the page to none of it).
+    add_test(NAME hello_web_footprint_trace_names COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
+      --require "__trace_names" --require "name_table::function_at"
+      --require "vtr_image_line")
+    set_tests_properties(hello_web_footprint_trace_names PROPERTIES
+      LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+    add_test(NAME hello_web_trace_names_size COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/image-builder/trace_names.py $<TARGET_FILE:hello_web>
+      ${CMAKE_CURRENT_BINARY_DIR}/hello_web_trace_names.bin --max-bytes 65536)
+    set_tests_properties(hello_web_trace_names_size PROPERTIES
+      LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+  endif()
   # web::ntp: the service, its pool and the clock (web_footprint_unused holds a program
   # without the option to none of them); on UEFI the RTC that seeds the clock too
   # (rtc_footprint_absent holds an image that does not call it to none of it).

@@ -1,0 +1,139 @@
+"""Tests of tools/symbolize/symbolize.py on a program the test links with a build id and
+debug lines: frames named with function, file and line, moved from the image line's load
+address, a build id that is not the ELF's refused, --expect and a command's status."""
+import importlib.util
+import io
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SPEC = importlib.util.spec_from_file_location(
+    'symbolize', os.path.join(ROOT, 'tools', 'symbolize', 'symbolize.py'))
+symbolize = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(symbolize)
+GXX = '/usr/bin/g++-14'
+# fail never returns, so route's call of it is route's last instruction: its return
+# address is the first byte of what follows, and only a lookup one byte back names route.
+SOURCE = ('extern "C" __attribute__((noinline, noreturn)) void fail() {\n'  # line 1
+          '  for (;;) asm volatile("");\n'
+          '}\n'
+          '__attribute__((noinline)) void route(int x) {\n'  # line 4
+          '  if (x) fail();\n'  # line 5: the call
+          '  asm volatile("");\n'
+          '}\n'
+          'extern "C" int _start() { route(1); return 0; }\n')
+
+
+@unittest.skipUnless(os.path.exists(GXX) and os.path.exists(symbolize.SYMBOLIZER),
+                     'needs g++-14 and llvm-symbolizer-20')
+class Symbolize(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        source = os.path.join(self.dir, 'x.cpp')
+        with open(source, 'w') as f:
+            f.write(SOURCE)
+        self.elf = os.path.join(self.dir, 'x.elf')
+        # exceptions-off: a -nostdlib fixture ELF that links no runtime to throw with
+        subprocess.run([GXX, '-O1', '-g', '-nostdlib', '-static', '-fno-exceptions', source,
+                        '-o', self.elf, '-Wl,--build-id=sha1',
+                        '-Wl,--defsym=__image_start=0x400100'], check=True)
+        with open(self.elf, 'rb') as f:
+            self.build_id, self.start = symbolize.elf_facts(f.read())
+        nm = subprocess.run(['/usr/bin/llvm-nm-20', self.elf], capture_output=True, text=True,
+                            check=True).stdout
+        self.route = next(int(line.split()[0], 16) for line in nm.splitlines()
+                          if line.endswith(' _Z5routei'))
+        # The return address of route's call of fail: the instruction after the call.
+        dis = subprocess.run(['/usr/bin/llvm-objdump-20', '-d', '--no-show-raw-insn', self.elf],
+                             capture_output=True, text=True, check=True).stdout.splitlines()
+        call = next(i for i, line in enumerate(dis) if 'call' in line and '<fail>' in line)
+        after = next(re.match(r'\s*([0-9a-f]+):', line) for line in dis[call + 1:]
+                     if re.match(r'\s*[0-9a-f]+:', line))
+        self.returns = int(after.group(1), 16)
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def run_tool(self, args, stdin=''):
+        out, err = io.StringIO(), io.StringIO()
+        old = sys.stdin
+        sys.stdin = io.StringIO(stdin)
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                status = symbolize.main(['symbolize.py'] + args)
+        finally:
+            sys.stdin = old
+        return status, out.getvalue(), err.getvalue()
+
+    def test_the_elf_facts(self):
+        self.assertRegex(self.build_id, r'^[0-9a-f]{40}$')
+        self.assertEqual(self.start, 0x400100)  # __image_start, not the first loaded byte
+
+    def test_a_frame_is_named_with_its_line_moved_from_the_load_address(self):
+        base = 0x7f0000000
+        log = ('vtr panic: x\nimage: build %s at 0x%x\ntrace:\n'
+               '[ 1.00]   #0 0x%x\n' % (self.build_id, base, self.returns - 0x400100 + base))
+        status, out, _ = self.run_tool([self.elf], log)
+        self.assertEqual(status, 0)
+        self.assertRegex(out, r'#0 0x[0-9a-f]+    route\(int\) at .*x\.cpp:5\n')
+        self.assertTrue(out.startswith('vtr panic: x\n'))
+
+    def test_without_an_image_line_the_addresses_are_the_elfs(self):
+        status, out, _ = self.run_tool([self.elf], '  #3 0x%x fail()+0x4\n' % self.returns)
+        self.assertEqual(status, 0)
+        self.assertRegex(out, r'#3 0x[0-9a-f]+ fail\(\)\+0x4    route\(int\) at .*x\.cpp:5')
+
+    def test_an_address_outside_every_function_is_unknown(self):
+        status, out, _ = self.run_tool([self.elf], '  #0 0x10\n')
+        self.assertEqual(status, 0)
+        self.assertIn('#0 0x10    ??', out)
+
+    def test_another_builds_id_is_refused(self):
+        other = ('0' if self.build_id[0] != '0' else '1') + self.build_id[1:]
+        log = 'image: build %s at 0x1000\n  #0 0x%x\n' % (other, self.returns)
+        status, _, err = self.run_tool([self.elf], log)
+        self.assertEqual(status, 2)
+        self.assertIn('build id', err)
+
+    def test_expect_fails_when_no_line_matches(self):
+        log = '  #0 0x%x\n' % self.returns
+        self.assertEqual(self.run_tool([self.elf, '--expect', r'route\(int\) at'], log)[0], 0)
+        status, _, err = self.run_tool([self.elf, '--expect', r'fail\(\) at'], log)
+        self.assertEqual(status, 1)
+        self.assertIn("no line matches", err)
+
+    def test_a_log_file_is_read(self):
+        path = os.path.join(self.dir, 'serial.log')
+        with open(path, 'w') as f:
+            f.write('  #0 0x%x\n' % self.returns)
+        status, out, _ = self.run_tool([self.elf, path])
+        self.assertEqual(status, 0)
+        self.assertIn('route(int) at', out)
+
+    def test_a_command_is_run_and_its_failure_kept(self):
+        line = '  #0 0x%x' % self.returns
+        status, out, _ = self.run_tool([self.elf, '--', sys.executable, '-c',
+                                        'print(%r)' % line])
+        self.assertEqual(status, 0)
+        self.assertIn('route(int) at', out)
+        status, out, err = self.run_tool([self.elf, '--', sys.executable, '-c',
+                                          'print(%r); raise SystemExit(3)' % line])
+        self.assertEqual(status, 1)
+        self.assertIn('route(int) at', out)
+        self.assertIn('exited 3', err)
+
+    def test_not_an_elf(self):
+        path = os.path.join(self.dir, 'not.elf')
+        with open(path, 'wb') as f:
+            f.write(b'MZ' + bytes(64))
+        self.assertEqual(self.run_tool([path], '  #0 0x10\n')[0], 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

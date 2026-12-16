@@ -27,7 +27,11 @@
 // What a record holds is return addresses, the frame that called `__cxa_throw` first (for
 // a raise, `vtr::raise`'s own): the frames of the throw site and its callers, as the
 // machine stack held them (a coroutine resumed by an executor shows the resume path, not
-// who awaited it). Turning an address into a name is the host's (web's error page asks its
+// who awaited it). Then its awaited part (decision 0107 items 1 to 3): when the exception
+// first leaves a vtr coroutine's body, the capture's wrap of that boundary
+// (`vtr_coro_keep_exception`, src/awaited.cpp) walks from that coroutine through each one
+// awaiting it (vtr/coro/async_frame.hpp) and keeps each one's destroy function, which
+// names it. Turning an address into a name is the host's (web's error page asks its
 // host's symbols).
 #pragma once
 
@@ -46,12 +50,18 @@ inline constexpr std::size_t max_frames = 16;
 // own (src/capture.cpp), so the newest `slots` throws are the calling thread's.
 inline constexpr std::size_t slots = 4;
 
-// One throw: the object thrown, and the return addresses of the stack that threw it.
+// One throw: the object thrown, the return addresses of the stack that threw it, and the
+// coroutines awaiting the one it left (none when it left no vtr coroutine, or not yet).
 struct record {
   const void* object = nullptr;        // the thrown object, as `__cxa_throw` was given it
   std::uint8_t count = 0;              // frames held, at most max_frames
   bool truncated = false;              // the stack was deeper than max_frames
+  std::uint8_t awaited = 0;            // awaited frames held, at most max_frames
+  bool awaited_truncated = false;      // the chain went on past max_frames
   std::uintptr_t frames[max_frames]{}; // return addresses, the throwing frame first
+  // Each coroutine's destroy function (a function's start, not a return address): the
+  // one the exception left first, then the one awaiting it, and so on outward.
+  std::uintptr_t awaiters[max_frames]{};
 };
 
 // The record of `thrown`'s throw: the newest whose object is thrown's most derived object.

@@ -49,7 +49,11 @@ a mutated concept must build and fail, or the entry counts as invalid, not kille
 mutant that empties an `if` body uses `(void)0;`, not `;` (`-Werror` rejects an empty
 body), and never deletes a name's only use or leaves a local set but unused (GCC
 rejects that where Clang does not; write `(void)name;`); a self-assignment (`x = x;`)
-fails Clang's `-Wself-assign`. To disable a call, guard it
+fails Clang's `-Wself-assign`. A Python test compares a long sequence whole
+(`self.assertTrue(a == b)` or a digest), not with `assertEqual`, whose diff of a mutant's
+40,000-element list looks like a hang (a script's mutant runs at most five times its
+oracle's baseline time, at least 20 s, so such a hang shows as `[INVALID]` in seconds;
+`--timeout S` or an entry's `timeout` sets the limit instead). To disable a call, guard it
 (`if (false) f();` or `&& false`) rather than delete it: deleting a static function's
 only call trips the unused-function warning. A mutant of a wait's deadline
 keeps the bound finite (`idle_timeout * 720`, not `|| false`): an unbounded pause spins,
@@ -58,7 +62,9 @@ or their `from` text goes stale. Before writing an entry, trace the path its tes
 input takes to the mutated line: a test that an earlier check rejects passes for the
 wrong reason. Each
 mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Write and run
-each entry right after the test it proves (`--match` for the new entries alone), and rerun
+each entry right after the test it proves (`--match` or `--only new` for the new entries
+alone, never `--since main` mid-work: a tool spec whose oracles share one glob selects
+hundreds), and rerun
 an entry as soon as its test, filter or oracle changes, not in a batch at the end: weak tests surface while their code is fresh. Keep the
 mutations in `tests/mutations.json` (a list of `file`, `from`, `to`, `test`, `filter`,
 `why`, and `preset` for one only another compiler kills, such as Clang's frame elision
@@ -92,7 +98,10 @@ Every run first compiles each mutant's file alone and reports one that does not 
 unmodified tree and refuses to go on if one fails: a failing oracle would count every
 mutant as killed. `--spec F --check --compile` does only the compile pass, no test run;
 `--only N` or `--match REGEX` reruns the entries you fixed; `--only new` runs the entries
-not yet committed (`--only 3-7` a range), and `--indices` prints a selection's indices
+not yet committed (so run new entries before committing their unit: after the commit it
+selects nothing, and its line names `--only branch`, the entries added since the branch
+left main) (`--only 3-7` a range); `--test NAME` runs the entries whose oracle is
+that test (with no `--spec`, from every tracked spec); and `--indices` prints a selection's indices
 without running it. `--quiet` prints
 only the lines that are not `[killed]`, and the summary: use it for a run whose output
 an agent reads. One run at a time per tree: a second refuses and names the running one's

@@ -58,6 +58,13 @@ years; `/now` still waits for NTP. With `web::https` each TLS handshake is a lin
 that does not pass `web::event_log` links none of the log, and its parts' report calls
 cost nothing (`hello_minimal_footprint_no_log` and `_no_display`).
 
+![The event log on the QEMU display, from boot through HTTP/1.1 and HTTP/2 requests](docs/event-log.gif)
+
+*The image's display at 800x480 under QEMU, from boot through a mix of HTTP/1.1 and
+HTTP/2 requests, each frame a QMP screendump ([still](docs/event-log.png)). Retake these
+with `tools/screenshots/screenshots.py`; [docs/README.md](docs/README.md) captions each
+and names the build.*
+
 `tests/events_app.cpp` (`hello_web_events`, Linux and simulated hosts) is a test program,
 not a demo: `web::https` and `web::event_log` without `web::ntp`, an awaited route that
 fetches, and one that throws after its await, for the host wiring hello.cpp does not
@@ -151,7 +158,8 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   network namespace, dnsmasq leasing the address, sending RAs, answering stateless DHCPv6
   and `pool.ntp.org` (A and AAAA) with the host, where chronyd serves its clock on both
   families (`tests/ntp_peer.py`); the address found as vtr.local; the routes, `/fail`'s and
-  `/fail/plain`'s pages (their traces as addresses), each then a request on that
+  `/fail/plain`'s pages (their frames and types named from the image's embedded table,
+  `fail()` and `fail_plain()` among them, and the image line), each then a request on that
   connection and on a new one; `/now` the time within 2 s with Date (503 before, when the
   run asks before the clock is set), `/ntp` with the IPv6 source; the SLAAC address from
   the console, GET / with curl -6 to it, vtr.local's AAAA records holding it and its A

@@ -121,6 +121,19 @@ bool wants_html(const http::request_head& head) noexcept {
   return as_html.value >= as_text.value;
 }
 
+// A coroutine's name without the clone suffix its destroy function's symbol carries
+// (GCC's demangler: " [clone .destroy]"; LLVM's: " (.destroy)"), so it reads as the
+// coroutine's own.
+std::string_view coroutine_name(std::string_view name) noexcept {
+  for (const std::string_view suffix :
+       {std::string_view{" [clone .destroy]"}, std::string_view{" [clone .cleanup]"},
+        std::string_view{" (.destroy)"}, std::string_view{" (.cleanup)"}}) {
+    if (name.ends_with(suffix))
+      return name.substr(0, name.size() - suffix.size());
+  }
+  return name;
+}
+
 void write_trace(page& p, const std::exception& thrown, page_symbols symbols) noexcept {
   const auto trace = throw_trace::find(thrown);
   if (!trace) {
@@ -148,6 +161,25 @@ void write_trace(page& p, const std::exception& thrown, page_symbols symbols) no
   }
   if (trace->truncated)
     p.raw("  (deeper frames not kept)\n");
+  // The awaited part: each coroutine the exception left, outward, by its destroy function
+  // (a function's start: looked up at itself, not at the byte before as a return address).
+  for (std::uint8_t i = 0; i < trace->awaited; ++i) {
+    const std::uintptr_t fn_start = trace->awaiters[i];
+    p.raw("  #");
+    p.raw(number(std::size_t{trace->count} + i, 10, digits));
+    p.raw(" ");
+    p.raw(number(fn_start, 16, digits));
+    std::uintptr_t offset = 0;
+    const std::string_view fn =
+        coroutine_name(symbols.function_at(fn_start + 1, std::span<char>(name), offset));
+    if (!fn.empty()) {
+      p.raw(" ");
+      p.text(fn);
+    }
+    p.raw(" (awaited)\n");
+  }
+  if (trace->awaited_truncated)
+    p.raw("  (outer awaiting coroutines not kept)\n");
 }
 
 } // namespace
@@ -193,6 +225,10 @@ void write_error_page(const http::request_head& head, const std::exception* thro
       }
     }
     out.line("what: ", thrown->what());
+    if (symbols.image != nullptr) {
+      char image[line_room];
+      out.line("image: ", symbols.image(std::span<char>(image)));
+    }
     write_trace(out, *thrown, symbols);
   }
   if (out.html)

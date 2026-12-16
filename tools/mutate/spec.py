@@ -92,19 +92,26 @@ def spec_problems(spec, entries, root, tests=None, stats=None, with_patch=None):
         patch, problem = review_patch(spec, m, root, with_patch)
         if problem:
             bad(problem)
-        extra = None
+        extra = unwritten = None
         if patch:
             if patch not in patches:
                 try:
                     patches[patch] = patch_cases(read_text(os.path.join(root, patch)))
+                except FileNotFoundError:
+                    # An entry's own patch: a review still writing its repro, whose cases
+                    # are in the working tree; the entry is checked (and runs) against that.
+                    # --with-patch names a file that must be there.
+                    patches[patch] = None if with_patch else 'unwritten'
                 except (OSError, UnicodeDecodeError):
                     patches[patch] = None
             extra = patches[patch]
-            if extra is None:
+            if extra == 'unwritten':
+                extra, unwritten = None, patch
+            elif extra is None:
                 bad('its review patch %s cannot be read' % patch)
                 extra = []
         if m.get('test') and not m.get('cmd') and tests:
-            for why in test_problems(m, tests, root, stats, extra):
+            for why in test_problems(m, tests, root, stats, extra, unwritten):
                 bad(why)
         elif m.get('test') and not m.get('cmd'):
             stats['test unchecked'] += 1
@@ -166,10 +173,11 @@ def moved_to(rel, text, root, limit=4):
     return found
 
 
-def test_problems(m, tests, root, stats=None, patch_cases_=None):
+def test_problems(m, tests, root, stats=None, patch_cases_=None, unwritten=None):
     """The problems of an entry's "test" and "filter" against the preset's ctest names;
     `stats` counts as spec_problems says. `patch_cases_` are case names a review's patch
-    adds, which the filter may name too."""
+    adds, which the filter may name too. `unwritten` names the entry's review patch when
+    it does not exist yet: the filter must then name a case of the working tree."""
     stats = stats if stats is not None else collections.Counter()
     preset = m.get('preset') or 'linux-gcc'
     known = tests(preset)
@@ -201,9 +209,14 @@ def test_problems(m, tests, root, stats=None, patch_cases_=None):
     # No TEST_CASE found in the sources (a name built by a macro): nothing to check against.
     stats['filter checked' if cases else 'filter skipped'] += 1
     if cases and not any(flt in c for c in cases + list(patch_cases_ or ())):
-        out.append('"filter" %r is in no TEST_CASE name of %s%s' % (
-            flt[:60], names[0], ' (nor of its review patch)' if patch_cases_ is not None else
-            ' (a case only a review\'s patch adds: "needs_patch": true, or --with-patch)'))
+        if unwritten:
+            hint = ' (its review patch %s does not exist yet, so the case must be in the ' \
+                   'working tree)' % unwritten
+        elif patch_cases_ is not None:
+            hint = ' (nor of its review patch)'
+        else:
+            hint = ' (a case only a review\'s patch adds: "needs_patch": true, or --with-patch)'
+        out.append('"filter" %r is in no TEST_CASE name of %s%s' % (flt[:60], names[0], hint))
     return out
 
 
@@ -325,22 +338,24 @@ def new_entries(entries, old_text):
     return [m for m in entries if m not in old]
 
 
-def parse_only(text, count, new=None):
+def parse_only(text, count, new=None, branch=None):
     """The entry indices `--only` names among `count` entries: comma-separated N, A-B (both
-    ends included) and `new` (the indices in `new`, a set, given when the word is used).
-    ValueError naming the word it cannot read, or an index out of range."""
+    ends included), `new` (the indices in `new`, a set, given when the word is used) and
+    `branch` (likewise, those in `branch`). ValueError naming the word it cannot read, or an
+    index out of range."""
     out = set()
     for word in (w.strip() for w in text.split(',')):
         if not word:
             continue
-        if word == 'new':
-            if new is None:
-                raise ValueError('new: no entries to compare with')
-            out |= set(new)
+        if word in ('new', 'branch'):
+            given = new if word == 'new' else branch
+            if given is None:
+                raise ValueError('%s: no entries to compare with' % word)
+            out |= set(given)
             continue
         m = re.fullmatch(r'(\d+)(?:-(\d+))?', word)
         if not m:
-            raise ValueError('%r is not N, A-B or new' % word)
+            raise ValueError('%r is not N, A-B, new or branch' % word)
         lo, hi = int(m.group(1)), int(m.group(2) or m.group(1))
         if lo > hi:
             raise ValueError('%r: a range runs low to high' % word)

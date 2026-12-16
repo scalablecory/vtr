@@ -13,6 +13,8 @@ SECTIONS
 {
   .text : { KEEP(*(.text.vtr_start)) *(.text .text.*) } > CODE
   .rodata : ALIGN(4) { *(.rodata .rodata.* .srodata .srodata.*) } > CODE
+  /* The build id (decision 0107 item 10), as in tools/image-builder/uefi.ld. */
+  .note.gnu.build-id : ALIGN(4) { __build_id_start = .; KEEP(*(.note.gnu.build-id)) __build_id_end = .; } > CODE
   /* The unwind tables (decision 0096): the search table --eh-frame-hdr builds, the CFI
      and the LSDAs, read through these symbols by the in-tree unwinder
      (libraries/core/unwind, image_tables.cpp) and personality routine

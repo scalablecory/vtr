@@ -924,6 +924,86 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the 12g names and async frames self-review (2026-12-15):
+      - `footprint.py diff-main TARGET`: the symbol diff against the merge base with
+        main, built there in a scratch worktree;
+      - `check_release.py --only CHECK`, runnable before a gate, so the release step's
+        name and count checks fail early;
+      - [x] `readme_image.py` reports the appended `.vtrn` name table as its own row (about
+            48 KB of the size block is unexplained today). Done 2026-12-15: rows read from
+            the .efi's section table (`.vtrn`, `.reloc`) and the ELF's (unwind tables,
+            `.rela.dyn`), a last row of headers and alignment, and a total, so the rows add
+            up to the file (`tools/tests/test_readme_image.py`, 17 entries of
+            `tools/tests/readme_image_mutations.json`);
+      - the image carries the ELF's `.rela.dyn` (18.5 KB of hello_web.efi's `.rdata`)
+        beside the PE `.reloc` that `elf2efi.py` builds from it: drop it from the loaded
+        segment if nothing reads it at run time;
+      - the clone-suffix stripping moves into `tools/image-builder/trace_names.py`.
+- [ ] From the --only branch self-review (2026-12-15):
+      - one shared merge-base helper (tools/gitbase.py) for `mutate.py`, `rewrap.py` and
+        `ci.sh`, which each compute it today;
+      - `mutate.py --show-output`: print a surviving mutant's test output.
+- [x] From the rewrap selftest self-review (2026-12-15):
+      - [x] `mutate.py --only branch`: the entries added since the branch left main (and
+            a hint in the "0 of N entries selected" line when `--only new` selects
+            nothing after a commit). Done 2026-12-15 (`test_mutate_since.py`,
+            `test_mutate_spec.py`; 14 entries of `tools/tests/mutate_mutations.json`);
+      - [x] `rewrap.py --selftest-tree --changed`: only the files changed since main, fast
+            enough for `ci.sh deps`. Done 2026-12-15: the last 25 merged branches' files
+            took 0.01 to 4.7 s at a load of 12 to 14, so `ci.sh deps` runs it when the
+            checkout has a main (`test_rewrap.py`, `SelftestChanged`);
+      - [x] `check.py lint --fix` refills overlong comments with rewrap before
+            clang-format, which breaks them unevenly. Done 2026-12-15 for `//` comments
+            of the C++ files it formats (`test_check_lint.py`); `lint --fix` rewrites no
+            `.py` file, so Python comments are left to `rewrap.py --fix`.
+- [x] From the rewrap self-review (2026-12-15):
+      - [x] `tools/lint/rewrap.py --selftest-tree`: the in-memory sweep of every tracked
+            file (idempotent, every word kept, Python still parses), rerun after any
+            change to it. Done 2026-12-15: 2,846 files in 21 s to 55 s by load (the C++
+            comment scanner now jumps between the characters that can open a comment or
+            literal); a manual step, too slow for `ci.sh deps`
+            (`tools/tests/test_rewrap.py`, `SelftestTree`);
+      - [x] `tools/check.py lint` prints the rewrap command beside an overlong comment
+            line it reports. Done 2026-12-15: `py_lint.py` on a long docstring or `#`
+            comment line, and the format step's failure on a long `//` comment line
+            (`test_py_lint.py`, `test_check_lint.py`). No check reports long Markdown
+            lines, so none names it there.
+- [ ] From the mutate tool items self-review (2026-12-15):
+      - [x] a rewrap tool (`tools/lint/rewrap.py`): rewrap a docstring or comment
+            paragraph to the line limit (touching a file with overlong lines cost about
+            ten edit-and-lint rounds). Done 2026-12-15: `rewrap.py FILE LINE`, `--check`,
+            `--fix`, for Python docstrings and `#` blocks, `//` blocks and Markdown
+            (`tools/tests/test_rewrap.py`, `tools/tests/rewrap_mutations.json`);
+      - [x] close the unclosed `open()` calls in `tools/mutate/compile.py` and
+            `oracle.py`. Done 2026-12-15, with the lock file `cli.main` left open when
+            called in process (`tools/tests/test_mutate_cli.py`);
+      - [ ] measure the scaled mutant limit's constants (5 times the baseline, 20 s floor)
+            under two build-heavy agents' load.
+- [x] From the web-json review self-review (2026-12-15): `mutate.py` runs a
+      `needs_patch` entry on the working tree when the review's patch file does not exist
+      yet (it is being written), instead of reporting it `[STALE]`. Done 2026-12-15: the
+      entry is checked against the working tree's cases, and a stale filter's line says
+      the patch is not written yet; `--with-patch` naming a missing file is still a
+      problem (`tools/tests/test_mutate_spec.py`).
+- [ ] From the 12g screenshots self-review (2026-12-15):
+      - [x] `mutate.py`: a per-entry timeout scaled from the oracle's baseline time. Done
+            2026-12-15: a `.py` or `.sh` mutant whose `cmd` builds nothing runs at most 5
+            times its oracle's baseline time, at least 20 s and at most the 300 s default;
+            an entry's `timeout` or `--timeout` is used as given
+            (`tools/tests/test_mutate_oracle.py`, `tools/tests/test_mutate_cli.py`);
+      - [ ] the hello-web QEMU lab (netns, dnsmasq, chronyd) as a module both
+            `examples/hello-web/tests/hello_qemu_test.py` and `tools/screenshots/` import;
+      - [ ] `tools/screenshots/screenshots.py --keep DIR`: keep a run's logs and
+            screendumps.
+- [ ] From the charconv CCV fixes self-review (2026-12-15):
+      - [x] `mutate.py --test NAME`: the entries whose oracle is that test. Done
+            2026-12-15: a `test` list's name, a test a `cmd`'s `tools/check.py test`
+            runs, or a `cmd` word (globs match); with no `--spec`, every tracked spec
+            (`tools/tests/test_mutate_since.py`, `tools/tests/test_mutate_cli.py`);
+      - [ ] a host test of `tests/freestanding/charconv_cases.py`'s layout against
+            `std::to_chars` (the generator lost "-0"'s sign; only QEMU caught it);
+      - [ ] the no-OS console's formatting has no `%.*s`: name what it supports in
+            tests/freestanding/README.md (new) or support it.
 - [ ] From the charconv callers self-review (2026-12-15):
       - `mutate.py --since`: a header every oracle includes (charconv's `integer.hpp`)
         reselected about 4.5 hours of entries; narrow the selection to entries whose

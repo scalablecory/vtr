@@ -1,6 +1,6 @@
 # throw-trace
 
-Status: experimental (0.1.0). Decisions 0105 and 0107 (item 7).
+Status: experimental (0.1.0). Decisions 0105 and 0107 (items 1 to 3, 7 and 10).
 
 Names: target `vtr::throw-trace` (and the opt-in `vtr::throw-trace-capture`), include
 `<vtr/throw_trace/...>`, namespace `vtr::throw_trace`.
@@ -20,9 +20,19 @@ error page, decision 0105).
 - Rethrows (`throw;`, `std::rethrow_exception`, a copied `std::exception_ptr`) show the
   original throw; an exception never thrown (`std::make_exception_ptr`) shows none.
 - A fixed ring of records: no heap, no lock; a record being overwritten is skipped.
+- The awaited part (decision 0107 items 1 to 3): when the exception first leaves a vtr
+  coroutine's body, the coroutines awaiting it, outward, each by the function that names
+  it (its destroy function), up to sixteen.
 
-API: `vtr/throw_trace/trace.hpp` (`record`, `find`, `counters`). To opt in, link
-`vtr::throw-trace-capture` (`vtr_app(... TRACES)` does for a web application). In an
+- An image's embedded name table (`TRACE_NAMES`, decision 0107 item 10): the reader of the
+  front-coded function and type names `tools/image-builder/trace_names.py` writes into an
+  image that refers to it, so the image names its own frames with no tool.
+
+API: `vtr/throw_trace/trace.hpp` (`record`, `find`, `counters`);
+`vtr/throw_trace/names.hpp` (`name_table`: `open`, `open_at`, `function_at`, `type_at`),
+which needs no capture. To opt in, link
+`vtr::throw-trace-capture` (`vtr_app(... TRACES)` does for a web application). It adds
+`-Wl,--wrap=vtr_coro_keep_exception` (coro's boundary, `src/awaited.cpp`) everywhere. In an
 image it adds `-Wl,--wrap=__cxa_throw,--wrap=__cxa_allocate_exception`; on Linux it links
 `hal/linux/throw-trace-linux`, which makes the program's own `__cxa_throw` and
 `__cxa_allocate_exception` the capture's and calls libstdc++.so's through
@@ -42,17 +52,25 @@ try {
 
 Example: `examples/throw_trace_example.cpp` (a raise two calls deep and its addresses).
 
-Untrusted input: none (it reads its own stack through the unwinder).
+Untrusted input: an image's name table (`name_table` checks every offset against its size): `throw_trace_names_fuzz`.
 Footprint gate: `throw-trace_footprint`.
 
 ## Files
 - `include/vtr/throw_trace/trace.hpp`: the record, its limits, `find` and the counters.
 - `src/capture.cpp`: `__wrap___cxa_throw`, `__wrap___cxa_allocate_exception`, the ring
-  and `find`.
+  and `find`; `detail::attach_awaited`, the awaited part's writer.
+- `include/vtr/throw_trace/detail/attach.hpp`: `attach_awaited`'s declaration, between
+  capture.cpp and awaited.cpp.
+- `src/awaited.cpp`: `__wrap_vtr_coro_keep_exception`, the coroutine boundary's capture:
+  an archive member of its own, so only a program with coroutines and the capture has it.
+- `include/vtr/throw_trace/names.hpp`: `name_table`, the reader of an image's embedded
+  name table; its layout is `tools/image-builder/trace_names.py`'s.
+- `src/names.cpp`: the table's checks, the binary searches and the front-coded decode.
 
 ## Ownership, cancellation, allocation
-The ring is static (four records of sixteen addresses, about 600 bytes on a 64-bit
-target), written by the throwing core and read by a catch. Nothing allocates. `find`
+The ring is static (four records of sixteen return addresses and sixteen awaited
+frames, about 1,100 bytes on a 64-bit target), written by the throwing core and read by
+a catch. Nothing allocates. `find`
 returns a copy.
 
 ### Errors
@@ -62,7 +80,8 @@ there (fewer frames, not an error). `find` answers `std::nullopt` for an excepti
 thrown or whose record is gone.
 
 ## Limits and frames
-- `max_frames` (16) per record; a deeper stack keeps the innermost and sets `truncated`.
+- `max_frames` (16) per record; a deeper stack keeps the innermost and sets `truncated`;
+  a longer chain of awaiting coroutines likewise, `awaited_truncated`.
 - `slots` (4) records: the exception pool's four per core (decision 0096 item 9). A fifth
   throw before a catch overwrites the oldest, caught ones included.
 - The counters are 32-bit and wrap; at the wrap `find` looks at fewer records once.
@@ -76,13 +95,20 @@ thrown or whose record is gone.
   `std::exception_ptr`) answers from its own ring: none, or the record of an object that
   thread threw at the same address among its last `slots` throws (the allocation wrap
   forgets records only in the allocating thread's ring).
-- A coroutine's trace is the machine stack: resumed by an executor, it shows the resume
-  path, not who awaited it.
+- A coroutine's machine frames are the resume path, not who awaited it; the awaited part
+  says who did, but only once the exception leaves a coroutine's body: one caught in the
+  coroutine that threw it has none (the full tier, 0107 item 4, is not built).
+- A record's awaited part is written at the first boundary the exception crosses; a
+  record overwritten by four later throws before then gets none.
 - On Linux, a C++ runtime that binds its own throws inside the library (built with
   `-Bsymbolic`) throws them untraced; `throw_trace_test`'s `vector::at` case fails on one.
 
 ## Not supported
-- Names: the record holds addresses only.
+- Names in a record: it holds addresses; a host names them (Linux's dynamic symbols, an
+  image's embedded table through `name_table`, or `tools/symbolize/symbolize.py` offline
+  from the ELF, with the line). The table's names are short (template arguments as
+  `<...>`, parameters as `()` or `(...)`), its size gated per image
+  (`hello_web_trace_names_size`).
 - Throws in a shared library the program loads (hosted) other than the C++ runtime: traced
   only if it calls `__cxa_throw` through its PLT, as libstdc++.so does.
 - A hosted program that opts in and links libstdc++ statically (`throw-trace-linux`'s
@@ -96,8 +122,17 @@ thrown or whose record is gone.
   newer throw caught inside a catch, `make_exception_ptr` (none, at a reused address), a
   record overwritten, the counter. linux-gcc, linux-clang (optimized), linux-asan; on
   Linux the standard library's throw is libstdc++.so's own, reached by interposition.
+- `throw_trace_awaited_test` (5 cases): the chain from three awaits deep, innermost first;
+  a `when_all` child's through the runner to the awaiting task; none for a throw caught
+  where it was thrown; exactly sixteen kept whole, a longer chain cut and said so.
+  linux-gcc and linux-clang (each frame read as the walk reads it, elided or not).
 - `throw_trace_needs_capture`: a program that calls `find` without the capture does not
   link.
+- `throw_trace_names_test` (9 cases) on the table `trace_names.py --fixture` writes: every
+  function by any offset inside it, gaps and ends, a 255-byte name and a short buffer,
+  types by exact offset, refused headers, a cut name, a restart past the end, `open_at`;
+  `throw_trace_names_fuzz` with its seed. The writer's own tests are
+  `tools/tests/test_trace_names.py`; in an image, `hello_web_qemu` (names on the page).
 - The example runs, and the footprint gate holds it to throw-trace's closure.
 - Without the capture: `web_footprint_unused`, `hello_minimal_footprint_no_trace` (no wrap,
   none of the capture) and core's `core_raise_footprint` (`vtr::raise` is its throw alone).

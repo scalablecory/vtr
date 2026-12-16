@@ -1,5 +1,7 @@
 """check.py lint runs `mutate.py --check-spec` on the specs a change touches: a spec that
-changed, and one quoting a file that changed (its `from` may have moved)."""
+changed, and one quoting a file that changed (its `from` may have moved); and a format
+failure names `tools/lint/rewrap.py FILE LINE` for a long comment line, which `lint --fix`
+refills before clang-format."""
 import argparse
 import contextlib
 import io
@@ -94,6 +96,81 @@ class TouchedSpecs(unittest.TestCase):
         self.assertIn('[ok] format', out)
         code, calls, out = self.lint(['libraries/a/src/a.cpp'], 0)
         self.assertEqual(code, 0, out)
+
+    def format_failure(self, text):
+        """The lines after `needs formatting` of a lint whose format step fails on
+        libraries/a/src/a.cpp, holding `text`."""
+        Path(self.tmp.name, 'libraries/a/src').mkdir(parents=True)
+        Path(self.tmp.name, 'libraries/a/src/a.cpp').write_text(text)
+
+        def run(cmd, log, timeout=None, env=None):
+            return 1, '%s/libraries/a/src/a.cpp:2:1: error: code should be clang-formatted\n' % (
+                self.tmp.name), 0.1
+        args = argparse.Namespace(files=['libraries/a/src/a.cpp'], all=False, base=None,
+                                  fix=False, format_only=True)
+        with patch.object(check, 'run', side_effect=run), \
+                patch.object(check, 'lint_source', return_value=True), \
+                patch.object(check, 'check_touched_specs', return_value=True), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = check.cmd_lint(args)
+        self.assertEqual(code, 1)
+        lines = [l.strip() for l in out.getvalue().splitlines()]
+        return lines[lines.index('needs formatting: libraries/a/src/a.cpp') + 1:]
+
+    def test_a_format_failure_names_the_refill_of_a_long_comment(self):
+        comment = '// ' + 'word ' * 21 + 'end'  # 111 characters
+        # Line 3, short, is in the paragraph; line 4, code, is as long: neither is named.
+        lines = self.format_failure('int a;\n%s\n// more.\nint b = %s;\n' % (
+            comment, '1 + ' * 30 + '1'))
+        self.assertEqual(lines[:2], [
+            'overlong comment: tools/lint/rewrap.py libraries/a/src/a.cpp 2',
+            'fix with: tools/check.py lint --fix (it refills those comments with rewrap '
+            'before clang-format)'])
+
+    def test_a_format_failure_with_no_long_comment_names_no_refill(self):
+        self.assertEqual(self.format_failure('int  a;\n')[:1],
+                         ['fix with: tools/check.py lint --fix'])
+
+    def fix(self, text):
+        """(the file after `lint --fix` on libraries/a/src/a.cpp holding `text`, what its
+        clang-format saw, the output); clang-format itself is not run."""
+        Path(self.tmp.name, 'libraries/a/src').mkdir(parents=True)
+        path = Path(self.tmp.name, 'libraries/a/src/a.cpp')
+        path.write_text(text)
+        seen = []
+
+        def run(cmd, log, timeout=None, env=None):
+            seen.append(path.read_text())
+            return 0, '$ clang-format\n', 0.1
+        args = argparse.Namespace(files=['libraries/a/src/a.cpp'], all=False, base=None,
+                                  fix=True, format_only=True)
+        with patch.object(check, 'run', side_effect=run), \
+                patch.object(check, 'lint_source', return_value=True), \
+                patch.object(check, 'check_touched_specs', return_value=True), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(check.cmd_lint(args), 0)
+        return path.read_text(), seen, out.getvalue()
+
+    def test_fix_refills_a_long_comment_before_clang_format(self):
+        words = ' '.join('word%d' % i for i in range(30))  # 199 characters
+        # The second comment, short but unevenly broken, is left as it is.
+        text, seen, out = self.fix('int a;\n// %s\n// end.\nint b;\n// short\n// lines.\n'
+                                   % words)
+        lines = text.split('\n')
+        self.assertEqual(seen, [text])
+        self.assertEqual(lines[0], 'int a;')
+        self.assertEqual((len(lines), lines[-4:]),  # three lines of the first comment
+                         (8, ['int b;', '// short', '// lines.', '']))
+        self.assertTrue(all(len(l) <= 100 for l in lines), lines)
+        self.assertEqual(' '.join(l[3:] for l in lines[1:-4]), words + ' end.')
+        self.assertIn('    refilled long comments (tools/lint/rewrap.py): '
+                      'libraries/a/src/a.cpp\n', out)
+
+    def test_fix_leaves_short_comments_and_long_code_alone(self):
+        code = 'int a;\n// short.\nint b = %s;\n' % ('1 + ' * 30 + '1')
+        text, seen, out = self.fix(code)
+        self.assertEqual((text, seen), (code, [code]))
+        self.assertNotIn('refilled', out)
 
     def test_no_touched_spec_runs_nothing(self):
         code, calls, out = self.lint(['README.md'], 1)

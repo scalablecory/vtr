@@ -18,6 +18,8 @@ SECTIONS {
   . = ALIGN(4096);
   __rodata_start = .;
   .rodata : ALIGN(4096) { *(.rodata .rodata.*) } :rodata
+  /* The build id (decision 0107 item 10), as in tools/image-builder/uefi.ld. */
+  .note.gnu.build-id : { __build_id_start = .; KEEP(*(.note.gnu.build-id)) __build_id_end = .; } :rodata
   /* The unwind tables (decision 0096): the search table --eh-frame-hdr builds, the CFI
      and the LSDAs, read through these symbols by the in-tree unwinder
      (libraries/core/unwind, image_tables.cpp) and personality routine
