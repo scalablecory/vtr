@@ -1,4 +1,6 @@
 [
+ {"file": "tools/check.py", "why": "a format failure names no rewrap command for a long comment", "from": "            hints = refill_hints(files)", "to": "            hints = []", "cmd": "python3 -m unittest -q -f tools/tests/test_check_lint.py"},
+ {"file": "tools/check.py", "why": "the --fix advice says to rewrap first when nothing needs it", "from": "                if hints else ''))", "to": "                if True else ''))", "cmd": "python3 -m unittest -q -f tools/tests/test_check_lint.py"},
  {"file": "tools/check.py", "why": "lint builds the whole linux-clang tree before clang-tidy", "from": "        if not build(preset, ['build.ninja']):", "to": "        if not build(preset, []):", "cmd": "python3 -m unittest -q -f tools/tests/test_check_targets.py"},
  {"file": "tools/check.py", "why": "a test with no command in ctest's JSON is not looked up in CTestTestfile.cmake", "from": "                ctest_file_command(os.path.join(ROOT, 'build', preset), name)", "to": "                []", "cmd": "python3 -m unittest -q -f tools/tests/test_check_targets.py"},
  {"file": "tools/check.py", "why": "a quoted test name in CTestTestfile.cmake is not read", "from": "(?:\\[=\\[(.*?)\\]=\\]|\"([^\"]*)\")", "to": "(?:\\[=\\[(.*?)\\]=\\]|\"()\")", "cmd": "python3 -m unittest -q -f tools/tests/test_check_targets.py"},

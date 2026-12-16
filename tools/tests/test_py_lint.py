@@ -46,6 +46,16 @@ class Problems(unittest.TestCase):
         self.assertEqual(len(py_lint.problems('a.py', text, added={2})), 1)
         self.assertEqual(py_lint.problems('a.py', 'x = "' + 'a' * 94 + '"\n'), [])  # 100
 
+    def test_a_long_comment_line_names_the_refill(self):
+        comment = '# ' + 'word ' * 21 + 'end\n'  # 110 characters
+        text = 'x = 1\n' + comment + LONG + 's = """' + 'doc ' * 25 + '"""\n'
+        self.assertEqual(py_lint.problems('t/a.py', text), [
+            (2, 'line of 110 characters (at most 100); refill it: '
+                'tools/lint/rewrap.py t/a.py 2'),
+            (3, 'line of 106 characters (at most 100)'),  # code: no refill
+            (4, 'line of 110 characters (at most 100)'),  # a string, not a docstring
+        ])
+
 
 class Changed(unittest.TestCase):
     def setUp(self):
