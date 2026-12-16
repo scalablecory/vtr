@@ -151,48 +151,49 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   servers (`sim/ntp_servers.hpp`, ntp's own server): the routes; `/now` 503 with
   Retry-After and no Date until the first step, then the servers' time within a second as
   JSON (its quality, stratum, offset and age) and Date on every response; 503 while the
-  name is NXDOMAIN (the lookups backing off); `/ntp` with four distinct sources from a pool
-  of six, as text for no Accept, curl's and a browser's, as JSON when preferred (its
-  members and units checked against the status), 406 for neither, each with `Vary:
-  Accept`; DENY and RSTR sources, an unreachable one and a falseticker each replaced from
-  the pool; a server that sends RATE to the client's initial burst kept, polled a step
-  slower and refusing nothing more for an hour, the kiss logged once and counted on
-  `/ntp`; slews after the step; three seeds of
-  loss, duplication and reordering; a stop ending the service; `/fail`'s page with its
-  trace naming the raise and `take`, no frame marked, and at least three awaited
-  coroutines after it, then the next request served on that connection and on a new one;
-  `/fail/plain` escaped in HTML and as is in text, its trace naming `fail_plain()`; the
-  event log's lines: each request at its level, a throw as an error, the pool's DNS answer
-  and its NXDOMAIN, the pool's sources, kiss, replacement, step and selection, the status
-  line before and after the clock is set (its offset after a step under a millisecond);
-  an RTC two seconds slow (its time on `/now` and the status line, no Date, then NTP's and
-  the move from it), one right (a slew, no step), one failing and one implausible (no time
-  until NTP's), and past the holdover (31 cases, `router_stats::no_room == 0` in each).
-  `sim/twin_ipv6.cpp` (12 cases): a dual-stack and an IPv6-only segment, a router
-  advertising the prefix and a DHCPv6 server (`sim/ipv6_link.hpp`): the SLAAC address and
-  DHCPv6's DNS server, GET over IPv6 and over IPv4 to the one listener, the pool's AAAA
-  records and NTP over IPv6, the log's address, DNS server and mDNS state lines, the
-  status line's IPv6 address without IPv4, vtr.local's AAAA (and A only with IPv4), an
-  address after the name is served probed at once, no DHCPv6 server (no lookup, no spin),
-  three seeds of link faults, and the stack limits web::ipv6 adds. `sim/twin_https.cpp`
-  (12 cases): the same routes over HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key
-  the host made), the router's and the server's counters shared by all, `/now` over HTTPS
-  on both versions, the leaf naming the address and vtr.local and `/cert` serving its
-  fingerprint and pin, no dNSName without a label, IPv6 SANs, the leaf reissued on the
-  same key for the SLAAC address and both versions answering over IPv6, a wrong pin and a
-  client offering only `h3` refused before any request, three seeds of link faults.
-  `sim/twin_mdns.cpp` (5 cases): vtr.local by a legacy unicast query once announced, then
-  GET /; DNS-SD naming `_http._tcp` on 80 and `_https._tcp` on 443; another name
-  unanswered; three seeds of loss and duplication. `sim/twin_link_local.cpp` (5 cases): no
-  DHCP, so after the wait a 169.254/16 address with prefix 0, vtr.local and GET / on it
-  from a link-local client; a lease replacing it (vtr.local re-announced with the lease)
-  and its loss bringing one back after the wait; the event log's line for each change
-  (bound, given up for a lease, bound again; a warning for one lost to a conflict); an
-  address another host takes replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (6 cases): an item as JSON,
-  one posted (escapes and a surrogate pair) answered 201 and read back; 415 for no,
-  another and a non-UTF-8 media type; 400 problems for a missing member, a wrong type, a
-  number out of range, a name too long and a cut-off body; 413 past the body limit; 507
-  once the eight slots are full; nothing kept after a refusal; three seeds of link faults.
+  name is NXDOMAIN (the lookups backing off); `/ntp` with four distinct sources from a
+  pool of six, as text for no Accept, curl's and a browser's, as JSON when preferred (its
+  members and units checked against the status), 406 for neither, each with
+  `Vary: Accept`; DENY and RSTR sources, an unreachable one and a falseticker each
+  replaced from the pool; a server that sends RATE to the client's initial burst kept,
+  polled a step slower and refusing nothing more for an hour, the kiss logged once and
+  counted on `/ntp`; slews after the step; three seeds of loss, duplication and
+  reordering; a stop ending the service; `/fail`'s page with its trace naming the raise
+  and `take`, no frame marked, and at least three awaited coroutines after it, then the
+  next request served on that connection and on a new one; `/fail/plain` escaped in HTML
+  and as is in text, its trace naming `fail_plain()`; the event log's lines: each request
+  at its level, a throw as an error, the pool's DNS answer and its NXDOMAIN, the pool's
+  sources, kiss, replacement, step and selection, the status line before and after the
+  clock is set (its offset after a step under a millisecond); an RTC two seconds slow (its
+  time on `/now` and the status line, no Date, then NTP's and the move from it), one right
+  (a slew, no step), one failing and one implausible (no time until NTP's), and past the
+  holdover (31 cases, `router_stats::no_room == 0` in each). `sim/twin_ipv6.cpp` (12
+  cases): a dual-stack and an IPv6-only segment, a router advertising the prefix and a
+  DHCPv6 server (`sim/ipv6_link.hpp`): the SLAAC address and DHCPv6's DNS server, GET over
+  IPv6 and over IPv4 to the one listener, the pool's AAAA records and NTP over IPv6, the
+  log's address, DNS server and mDNS state lines, the status line's IPv6 address without
+  IPv4, vtr.local's AAAA (and A only with IPv4), an address after the name is served
+  probed at once, no DHCPv6 server (no lookup, no spin), three seeds of link faults, and
+  the stack limits web::ipv6 adds. `sim/twin_https.cpp` (12 cases): the same routes over
+  HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key the host made), the router's and
+  the server's counters shared by all, `/now` over HTTPS on both versions, the leaf naming
+  the address and vtr.local and `/cert` serving its fingerprint and pin, no dNSName
+  without a label, IPv6 SANs, the leaf reissued on the same key for the SLAAC address and
+  both versions answering over IPv6, a wrong pin and a client offering only `h3` refused
+  before any request, three seeds of link faults. `sim/twin_mdns.cpp` (5 cases): vtr.local
+  by a legacy unicast query once announced, then GET /; DNS-SD naming `_http._tcp` on 80
+  and `_https._tcp` on 443; another name unanswered; three seeds of loss and duplication.
+  `sim/twin_link_local.cpp` (5 cases): no DHCP, so after the wait a 169.254/16 address
+  with prefix 0, vtr.local and GET / on it from a link-local client; a lease replacing it
+  (vtr.local re-announced with the lease) and its loss bringing one back after the wait;
+  the event log's line for each change (bound, given up for a lease, bound again; a
+  warning for one lost to a conflict); an address another host takes replaced; a lease
+  before the wait ends, no claim. `sim/twin_json.cpp` (7 cases): an item as JSON, one
+  posted (escapes and a surrogate pair) answered 201 and read back; 415 for no, another
+  and a non-UTF-8 media type; 400 problems for a missing member, a wrong type, a number
+  out of range, a name too long and a cut-off body; 413 past the body limit; a body
+  several times the connection buffer read whole; 507 once the eight slots are full;
+  nothing kept after a refusal; three seeds of link faults.
 - `hello_web_memory` (`sim/memory_test.cpp`): hello.cpp's table served as the hosts
   serve it, over simulated streams; per request from the default pool one arena block,
   the router's `pull_body` frame and the connection's frames (exact under optimized
