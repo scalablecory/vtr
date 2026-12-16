@@ -2,6 +2,7 @@
 #include <vtr/web/https.hpp>
 #include <vtr/web/ipv6.hpp>
 #include <vtr/web/json.hpp>
+#include <vtr/web/link_local.hpp>
 #include <vtr/web/log.hpp>
 #include <vtr/web/mdns.hpp>
 #include <vtr/web/ntp.hpp>
@@ -79,6 +80,7 @@ int vtr::platform::app_main() noexcept {
     web::ntp("pool.ntp.org"),
     web::mdns("vtr"),
     web::ipv6{},
+    web::link_local{},
     web::error_page{},
     web::event_log{}
   );

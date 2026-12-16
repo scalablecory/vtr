@@ -63,6 +63,7 @@ compliance`; `tools/ci.sh deps` fails when it is stale. A new matrix needs only 
 | RFC 3396: encoding long options in DHCPv4 (client, as a receiver) | [rfc3396.md](rfc3396.md) |
 | RFC 3442: classless static route option for DHCPv4 (client) | [rfc3442.md](rfc3442.md) |
 | RFC 3810: Multicast Listener Discovery Version 2 (host) | [rfc3810.md](rfc3810.md) |
+| RFC 3927: Dynamic Configuration of IPv4 Link-Local Addresses | [rfc3927.md](rfc3927.md) |
 | RFC 4330: Simple Network Time Protocol (SNTP) Version 4 | [rfc4330.md](rfc4330.md) |
 | RFC 4443: Internet Control Message Protocol for IPv6 | [rfc4443.md](rfc4443.md) |
 | RFC 4861: Neighbor Discovery for IPv6 (host) | [rfc4861.md](rfc4861.md) |

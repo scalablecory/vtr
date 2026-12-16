@@ -10,6 +10,21 @@ work, and it is part of M5.
         it (RFC 6762 3).
   - [ ] IPv4 link-local addresses (RFC 3927): taken when DHCP fails, given up when a
         lease arrives.
+    - [x] `libraries/net/linklocal` (decision 0112): the sans-I/O engine, the agent, the
+          ARP broadcast rewrite; netstack's `link_local_host_adapter` and
+          `attach_device<Edit>`; DHCP's BROADCAST flag for a `broadcast_host`.
+    - [x] The UEFI and twin hosts' `web::link_local` parts, and the hello-web twin's
+          fallback test (no DHCP: 169.254.x.y and mDNS answers; a lease: the link-local
+          address dropped).
+    - [ ] A QEMU run of the UEFI image with no DHCP server, then one that starts: the
+          console's link-local line, vtr.local over it, and the lease's offer reaching the
+          image by the BROADCAST flag (`console_dhcp_host::broadcast_replies` has no test
+          that fails without it today).
+    - [ ] RFC 3927 2.6.2 with a lease: a 169.254/16 destination is ARPed for directly,
+          never sent to the router (`rfc3927.md` row 21; today it goes by the routing
+          table), at no cost to an image without the option.
+    - [ ] The adversarial review of `linklocal` and the host parts.
+    - [ ] `linklocal_bench`'s first numbers on a quiet machine, in the README.
   - [x] IGMPv3 on the host side (RFC 3376), mirroring the MLDv2 code.
     - [ ] A check against Linux's IGMP querier (a bridge with `multicast_querier` set)
           in the namespace lab: the reports and answers seen by a real querier.

@@ -62,6 +62,7 @@ struct connection_budget; // likewise
 class self_signed;        // <vtr/web_host/self_signed.hpp>
 struct ntp_events;        // <vtr/web_host/ntp_service.hpp>
 struct ipv6_view;         // <vtr/web_host/ipv6_option.hpp>
+class native_link_local;  // <vtr/web_host/native_link_local.hpp>
 } // namespace vtr::web_host
 
 namespace vtr::dhcp6 {
@@ -79,8 +80,9 @@ class recording_sink; // <vtr/log/recording.hpp>
 
 namespace vtr::web {
 
-struct https; // <vtr/web/https.hpp>
-struct ipv6;  // <vtr/web/ipv6.hpp>
+struct https;      // <vtr/web/https.hpp>
+struct ipv6;       // <vtr/web/ipv6.hpp>
+struct link_local; // <vtr/web/link_local.hpp>
 
 namespace sim_host {
 using resolver_type = dns::resolver<net::legacy::udp_socket_source, exec::executor, 4>;
@@ -131,6 +133,10 @@ struct environment {
   // addresses and DHCPv6 DNS servers the host's watch last read, and DHCPv6's counters.
   const web_host::ipv6_view* ipv6 = nullptr;
   const dhcp6::client_stats* dhcp6 = nullptr;
+  // Set by run when the application asks for web::link_local: its part (the phase, the
+  // address it holds, its engine's counters). Its address changes reach the other parts as
+  // address_changed does.
+  const web_host::native_link_local* link_local = nullptr;
   // Set by run when the application asks for NTP: the disciplined clock (its status page's
   // values) and the service's counters.
   const wall_clock* clock = nullptr;
@@ -299,6 +305,8 @@ struct bundle<Api, std::tuple<Options...>, State...> {
       std::apply([&](auto&... each) { (use_ipv6(each, watch.view()), ...); }, options_parts);
       watch.watch(&ipv6_changed, this);
     }
+    if constexpr (context_type::template has<link_local>) // its addresses, as the lease's
+      part<link_local>().watch(&address_changed, this);
   }
 
   template <class Part>

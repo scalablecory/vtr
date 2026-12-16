@@ -16,6 +16,7 @@ cites the decision records behind it.
 | [`phy`](phy/README.md) | Generic Ethernet PHY drivers over MDIO, for a MAC driver or a composition |
 | [`dhcp`](dhcp/README.md) | The DHCPv4 client and its codec |
 | [`dhcp6`](dhcp6/README.md) | The DHCPv6 client and its codec |
+| [`linklocal`](linklocal/README.md) | IPv4 link-local addresses (RFC 3927) when DHCP gives none |
 | [`dns`](dns/README.md) | The DNS codec and a caching stub resolver |
 | [`mdns`](mdns/README.md) | Multicast DNS responder and DNS-SD, over IPv4 and IPv6 |
 | [`ntp`](ntp/README.md) | SNTP client and server over the NTPv4 wire format, and the full NTP client |
