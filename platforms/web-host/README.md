@@ -403,6 +403,12 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 - With `web::link_local`, the stack's one ARP probe series is shared: a DHCP client's
   probe of an acknowledged address that starts while the agent probes restarts the
   agent's series (decision 0112 item 7).
+- The UEFI images' serial console (COM1's 16550, the PL011 on AArch64) is a UART: at
+  115,200 baud a byte takes about 87 µs, so a 100-byte log line takes about 9 ms to send.
+  The event log's console polls the transmitter byte by byte, so the drain holds the only
+  core for each line (about 70 ms for a batch of eight), with no network or timer work
+  meanwhile; `platform::print` does the same. QEMU sends at once, so only hardware or a
+  serial reader that stops shows the wait.
 
 ## Not supported
 

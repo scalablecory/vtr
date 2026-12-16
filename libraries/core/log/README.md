@@ -117,6 +117,12 @@ the wait, and unregistered however the wait ends.
 - A real near the ends of the double range takes `charconv`'s exact decimal path to
   print: up to about 30 µs on the drain (`charconv`'s README, "Known hazards"), against
   well under a microsecond for an ordinary value.
+- A writing sink runs on the drain's core for each record it writes, so a slow sink holds
+  that core. A sink whose device takes time (a UART at a real baud rate: a 100-byte line
+  is about 9 ms at 115,200) holds it that long per line, and `drain_batch` lines before
+  the drain yields (the UEFI web host's serial console: `platforms/web-host`'s README,
+  "Known hazards"). Such a sink belongs in a sending sink that suspends while the device
+  is busy.
 
 ## Not supported
 - Logging from an interrupt handler: the ring has one producer per core, task context.
