@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""A module docstring whose first paragraph runs on far past the limit of sixty characters.
+
+  usage.py FILE ...     an indented usage line that is long and stays as it is
+"""
+import os
+
+
+def f():
+    """A function's docstring, also long, with `a code span that holds spaces` inside it."""
+    # A comment block whose lines are uneven:
+    # short,
+    # then a much longer line that goes on well past the sixty characters it may hold.
+    #
+    # - a list item in a comment, long enough that it must wrap onto a second line
+    #   and keep its hanging indent.
+    x = os.sep  # a comment after code is never touched, however long it is, as here
+    # noqa: a directive line that is long, and stays as it stands whatever its length
+    return x

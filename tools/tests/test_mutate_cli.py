@@ -1,8 +1,11 @@
 """tools/mutate/cli.py: the tool run as a command. The runs use `--cmd` oracles (grep, true)
 on files of the test's own and a private save directory (VTR_MUTATE_SAVE), so they never
 touch a real run's originals; `--at` runs in a repository of the test's own."""
+import contextlib
+import gc
 import importlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -13,6 +16,8 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
+import warnings
 
 TOOLS = Path(__file__).resolve().parents[1]
 TOOL = TOOLS / 'mutate.py'
@@ -34,6 +39,9 @@ def load(name):
 
 spec = load('spec')
 apply = load('apply')
+cli = load('cli')
+oracle = load('oracle')
+DOC = 'mutate.py\n\nthe help'
 
 
 def entry(**kw):
@@ -108,6 +116,79 @@ class CommandLine(unittest.TestCase):
         self.assertTrue('baseline' not in p.stdout, 'the baseline ran')
         self.assertIn('[INVALID]', p.stdout)
         self.assertIn('timed out', p.stdout)
+
+    def run_in_process(self, *args):
+        """(output, exit status) of the tool's main run in this process, so a test can
+        lower the scaled limit's floor."""
+        out = io.StringIO()
+        # Its SIGTERM handler is the command's, not this test process's.
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch.object(cli.signal, 'signal'), contextlib.redirect_stdout(out):
+            status = cli.main(DOC, list(args), str(ROOT))
+        return out.getvalue(), status
+
+    def test_a_script_mutant_s_limit_is_scaled_from_its_oracle_s_baseline(self):
+        script = Path(self.dir.name, 'target.py')
+        script.write_text('X = "alpha"\n')
+        # Quick unmutated; the mutant makes it slow, as a unittest diff of a long list does.
+        self.spec_of({'file': str(script), 'from': 'alpha', 'to': 'omega',
+                      'cmd': 'grep -q alpha %s || exec sleep 30' % script})
+        with mock.patch.object(oracle, 'FLOOR', 1):
+            start = time.monotonic()
+            out, status = self.run_in_process('--spec', self.spec)
+            took = time.monotonic() - start
+            self.assertEqual(status, 1, out)
+            self.assertIn('[INVALID]', out)
+            self.assertIn('its baseline', out)
+            self.assertLess(took, 15, out)
+            # An explicit --timeout is the limit, unscaled.
+            out, status = self.run_in_process('--spec', self.spec, '--timeout', '2')
+            self.assertIn('[INVALID]', out)
+            self.assertNotIn('its baseline', out)
+        self.assertEqual(script.read_text(), 'X = "alpha"\n')
+
+    def test_a_run_in_process_leaves_no_file_open(self):
+        script = Path(self.dir.name, 'target.py')
+        script.write_text('X = "alpha"\n')
+        self.spec_of({'file': str(script), 'from': 'alpha', 'to': 'omega',
+                      'cmd': 'grep -q alpha %s' % script})
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter('always', ResourceWarning)
+            # A .py mutant is compiled twice: before any oracle, and by its oracle's run.
+            out, status = self.run_in_process('--spec', self.spec)
+            gc.collect()
+        self.assertEqual(status, 0, out)
+        self.assertIn('[killed]', out)
+        unclosed = [str(w.message) for w in seen if w.category is ResourceWarning]
+        self.assertEqual(unclosed, [])
+
+    def test_test_runs_the_entries_whose_oracle_is_that_test(self):
+        log = Path(self.dir.name, 'log')
+        # Never run: a "test" of no ctest name would make the whole spec stale.
+        one = entry(file=self.file, cmd='tools/check.py test x_test', why='one')
+        self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='zero'), one,
+                     entry(file=self.file, cmd='echo run >> %s; grep -q alpha %s'
+                           % (log, self.file), why='two'))
+        p = self.run_tool('--spec', self.spec, '--test', str(log) + ',other', '--quiet')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('spec.json: 1 of 3 entries selected', p.stdout)
+        self.assertIn('1 of 1 killed', p.stdout)
+        self.assertEqual(log.read_text(), 'run\nrun\n')  # the baseline and the mutant
+        p = self.run_tool('--spec', self.spec, '--test', 'x_test', '--indices')
+        self.assertEqual(p.stdout.splitlines()[-1], 'spec.json: 1')
+        p = self.run_tool('--spec', self.spec, '--test', 'nothing', '--list')
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn("no selected entry's oracle is nothing", p.stdout)
+        p = self.run_tool(self.file, '--from', 'alpha', '--to', 'omega', '--cmd', 'true',
+                          '--test', 'x')
+        self.assertEqual(p.returncode, 2)
+
+    def test_test_without_a_spec_selects_from_every_tracked_spec(self):
+        # Read only: --indices runs and writes nothing in the checkout.
+        p = self.run_tool('--test', 'tools/tests/test_mutate_cli.py', '--indices')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertTrue(re.search(r'^mutate_mutations\.json: \d', p.stdout, re.M), p.stdout)
+        self.assertNotIn('wait_mutations.json', p.stdout)  # its oracle is another test
 
     def test_check_flags_a_stale_spec_without_running_it(self):
         Path(self.spec).write_text(json.dumps([
