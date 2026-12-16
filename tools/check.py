@@ -213,7 +213,8 @@ def gcc_cross_tidy_args(preset):
     dirs = p.stderr.split('#include <...> search starts here:', 1)[-1].split(
         'End of search list.', 1)[0].split()
     # Clang takes its target from an arm-none-eabi driver's name, not riscv-none-elf's.
-    target = [] if 'arm-none-eabi' in gxx[0] else ['--extra-arg-before=--target=riscv32-unknown-elf']
+    target = ([] if 'arm-none-eabi' in gxx[0]
+              else ['--extra-arg-before=--target=riscv32-unknown-elf'])
     return target + ['--extra-arg=-nostdinc++'] + ['--extra-arg=-isystem' + d for d in dirs]
 
 
@@ -805,6 +806,12 @@ def refill_hints(files):
     return out
 
 
+def read_bytes(path):
+    """The bytes of `path` (relative to ROOT), the file closed."""
+    with open(os.path.join(ROOT, path), 'rb') as f:
+        return f.read()
+
+
 def refill_comments(files):
     """Refills, in place, each `//` comment paragraph of the C++ `files` (relative to ROOT)
     with a line over the limit that a rewrap shortens, as `tools/lint/rewrap.py --fix`
@@ -844,13 +851,13 @@ def cmd_lint(args):
     ok = specs_ok
     log = log_path('lint-format')
     if args.fix:
-        before = {f: open(os.path.join(ROOT, f), 'rb').read() for f in files}
+        before = {f: read_bytes(f) for f in files}
         refilled = refill_comments(files)
         if refilled:
             print('    refilled long comments (tools/lint/rewrap.py): ' +
                   ', '.join(refilled[:12]) + (' ...' if len(refilled) > 12 else ''))
         st, out, secs = run(['clang-format-20', '-i'] + files, log)
-        changed = [f for f in files if open(os.path.join(ROOT, f), 'rb').read() != before[f]]
+        changed = [f for f in files if read_bytes(f) != before[f]]
         report(st == 0, 'format --fix (%d files, %d reformatted)' % (len(files), len(changed)),
                secs, log, out.splitlines()[-10:])
         if changed:
