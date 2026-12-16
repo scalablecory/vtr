@@ -154,7 +154,9 @@ after it) is the `merge-worker` skill.
   skill and rule files included.
 - A small old defect in a file you touch (an overlong line, an unclosed file, a stale
   comment) is fixed in its own commit, not only reported; when it shares a hunk with your
-  change, fix it in that commit and name it in the message.
+  change, fix it in that commit and name it in the message. When the brief asks you to
+  keep your change confined (so it merges cleanly with another branch), the brief wins:
+  leave the defect and report it as open.
 - If an item proves much bigger than expected, finish the rest fully, and leave the
   remainder as open gaps rather than half-doing everything.
 - Wherever a claim is less than complete, say so. A gate passing is not evidence of
@@ -248,8 +250,9 @@ after it) is the `merge-worker` skill.
   aliases name it (`std::uint8_t` is `unsigned char`). After a gate fails, fix and rerun
   only the failed steps (`check.py gate NAME --only tests,release`), then the whole gate
   once before you report. Before the first whole gate of a new or changed component, run
-  `--only release` (seconds): README fields and `valid()` are the release step's, and two
-  full gates failed on it alone (2026-12-16). The gate skips the standalone build when no
+  `--only release,lint` (seconds to a minute): README fields, `valid()` and the
+  CHANGELOG's hazard names are the release step's, clang-tidy is lint's, and full gates
+  failed on them alone four times (2026-12-16). The gate skips the standalone build when no
   CMake file it reads changed since main; a CMake change runs it (`--standalone` forces
   it).
 - Run `tools/lint/source_lint.py` on every new or moved header, source and test file at its first
@@ -311,7 +314,9 @@ after it) is the `merge-worker` skill.
 
 ## Your report
 
-The lead reads only your final message. Make it complete and checkable:
+The lead reads only your final message. Make it complete and checkable. Copy every
+number from the file that records it, with that file's labels, not from memory (a
+report swapped two benchmarks' labels and called the faster one slower, 2026-12-16):
 
 - what landed for each item: ticked, or the unticked sub-items naming each gap;
 - the tests added, and the QEMU runs with their timings;

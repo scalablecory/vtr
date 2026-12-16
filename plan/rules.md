@@ -258,12 +258,22 @@ milestones, open findings go into the next phase, hardware is last.
   the provider rather than a fixed carve at boot. Pages go back to the provider when a
   pool can return them. The work is 12g's "Pools draw pages on demand".
 - **Between embedded and general purpose; machine-dependent sizes at run time** (the
-  owner, 2026-12-16): an image discovers the RAM it has and fills it (a Raspberry Pi
-  image is the example), so sizes that depend on the machine, the TCP connection table
-  among them, are run-time values, not compile-time `Limits`; a build may still fix
-  one. A general page heap is a base feature beside the specific pools. Weigh later
-  decisions by this: strict pay-for-use stays, but "sized at compile time" is not by
-  itself a goal.
+  owner, 2026-12-16): an image discovers the RAM it has and fills it (a Raspberry Pi image
+  is the example) as its load asks, so sizes that depend on the machine or the deployment,
+  the TCP connection table among them, are run-time values, not compile-time `Limits`; a
+  build may still fix one. A general page heap is a base feature beside the specific
+  pools. Weigh later decisions by this: strict pay-for-use stays, but "sized at compile
+  time" is not by itself a goal. Counts a server scales by (connections first) have no
+  fixed ceiling in their types: "16,384 connections is very small for a modern server. We
+  must support any number of connections with a runtime configured limit" (the owner,
+  2026-12-16). Limits are configured, never a share of memory: "total connection count,
+  and total request size, are the two limiting factors. there will be no 'connections take
+  half of system memory' type limit: that is entirely unscalable with regard to balancing
+  the entire system" (the owner, 2026-12-16), and the second factor is the request head:
+  "the limit is 'total request headers (including request line) size'. the 'total request
+  size' (content-wise) doesn't make sense to restrict because we should generally not be
+  buffering content unbounded, but processing it streaming-wise". Pools grow on demand to
+  what those limits ask.
 - **Bodies stream; buffering is the handler's choice** (the owner, 2026-12-15): a
   request or response body is never bounded by a buffer's size. The server hands a body
   to the handler as it arrives, with the protocol's own back-pressure (TCP's window,

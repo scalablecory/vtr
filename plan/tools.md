@@ -1403,7 +1403,8 @@ spaces). Ticked items stay as the record.
       - [ ] `tools/bench/at_commit.py REV TARGET`: build a benchmark at a past commit
             with the current harness (the batch set up five worktrees by hand, the http
             regression four more); `insn.py --diff OTHER`, a per-function change
-            between two binaries (`--base` prints only the new list), and
+            between two binaries (`--base` prints only the new list), `--pair A B`
+            printing two cases of one bench side by side under their names, and
             `--filter` matching a case's exact name (a substring summed two cases into
             a false 2x regression); and
             `insn.py` naming a harness without `--iterations` instead of printing
