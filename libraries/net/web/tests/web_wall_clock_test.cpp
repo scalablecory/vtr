@@ -1,6 +1,7 @@
-// web::wall_clock (wall_clock.hpp): no time before the first adjustment and after the
-// holdover, a step and a slew applied to the raw clock, Unix time through the leap table,
-// the router's Date source, and the service's hooks.
+// web::wall_clock (wall_clock.hpp): no time with neither a seed nor an adjustment, the
+// RTC's time from a seed, NTP's from the first adjustment and past the holdover, each
+// reading's quality, a step and a slew applied to the raw clock, Unix time through the leap
+// table, the router's Date source, and the service's hooks.
 #include <cstdint>
 #include <optional>
 #include <vtr/ntp/discipline.hpp>
@@ -81,40 +82,89 @@ TEST_CASE("wall clock: a slew changes the rate from then on and records the offs
   CHECK_EQ(t->since_sync, 1000.0);
 }
 
-TEST_CASE("wall clock: no time after the holdover without an adjustment") {
+TEST_CASE("wall clock: a step's time is synchronized; past the holdover it runs on as such") {
   raw_clock raw{};
   web::wall_clock clock(&raw_clock::read, &raw, leaps, 60);
   clock.adjust(step(10.0), 0.0, 2, 0);
   raw.ns = 60 * s;
-  CHECK(clock.now().has_value());
+  REQUIRE(clock.now().has_value());
+  CHECK(clock.now()->quality == web::time_quality::synchronized);
+  // One nanosecond past the holdover: the same clock, its time still given and still the
+  // Date source, with the last adjustment's record.
   raw.ns = 60 * s + 1;
-  CHECK(!clock.now().has_value());
-  CHECK(!clock.unix_time().has_value());
-  // An adjustment brings it back.
+  const auto late = clock.now();
+  REQUIRE(late.has_value());
+  CHECK(late->quality == web::time_quality::past_holdover);
+  CHECK_EQ(late->since_sync, 60.000000001);
+  CHECK_EQ(late->unix_ns / s, epoch_unix + 70);
+  CHECK_EQ(late->offset, 10.0);
+  CHECK_EQ(late->stratum, 2);
+  CHECK(clock.unix_time() == std::optional<std::int64_t>(epoch_unix + 70));
+  // An adjustment makes it synchronized again.
   clock.adjust(step(0.0), 0.0, 2, 0);
-  CHECK(clock.now().has_value());
+  REQUIRE(clock.now().has_value());
+  CHECK(clock.now()->quality == web::time_quality::synchronized);
 }
 
-TEST_CASE("wall clock: a seed starts the clock at the RTC's time, still unset until a step") {
+TEST_CASE("wall clock: a seed gives the RTC's time, not synchronized, until a step") {
   raw_clock raw{.ns = 3 * s};
   web::wall_clock clock(&raw_clock::read, &raw, leaps, 86400);
   // The RTC's reading (a December morning, as Unix seconds), 3 s after the raw clock's zero.
   constexpr std::int64_t rtc = 1797330030;
   CHECK(clock.seed(rtc));
   CHECK_EQ(clock.tai_now().seconds(), rtc + 37);
-  CHECK(!clock.now().has_value()); // a seed is not a time source
+  const auto from_rtc = clock.now();
+  REQUIRE(from_rtc.has_value());
+  CHECK(from_rtc->quality == web::time_quality::rtc);
+  CHECK_EQ(from_rtc->unix_ns, rtc * s);
+  // Nothing claimed: no offset, age or stratum, the leap indicator unsynchronized.
+  CHECK_EQ(from_rtc->offset, 0.0);
+  CHECK_EQ(from_rtc->since_sync, 0.0);
+  CHECK_EQ(from_rtc->stratum, 16);
+  CHECK_EQ(from_rtc->leap, 3);
+  // Not the Date source: nothing checked the RTC.
   CHECK(!clock.unix_time().has_value());
-  // The raw clock runs on from the seed.
+  // The raw clock runs on from the seed, and the RTC's time with it.
   raw.ns += 2 * s;
   CHECK_EQ(clock.tai_now().seconds(), rtc + 37 + 2);
-  // The first step corrects what is left: 0.25 s.
+  CHECK_EQ(clock.now()->unix_ns, (rtc + 2) * s);
+  // However long: the RTC's time has no holdover.
+  raw.ns += 100'000 * s;
+  CHECK(clock.now()->quality == web::time_quality::rtc);
+  raw.ns -= 100'000 * s;
+  // The first step corrects what is left: 0.25 s, and the time is NTP's.
   clock.adjust(step(0.25), 0.0, 2, 0);
   const auto t = clock.now();
   REQUIRE(t.has_value());
+  CHECK(t->quality == web::time_quality::synchronized);
   CHECK_EQ(t->unix_ns, (rtc + 2) * s + s / 4);
+  CHECK_EQ(t->offset, 0.25);
+  CHECK_EQ(t->stratum, 2);
+  CHECK(clock.unix_time() == std::optional<std::int64_t>(rtc + 2));
   // After an adjustment a seed changes nothing.
   CHECK(!clock.seed(rtc + 1000));
   CHECK_EQ(clock.now()->unix_ns, (rtc + 2) * s + s / 4);
+}
+
+TEST_CASE("wall clock: a slew as the first adjustment after a seed makes the time NTP's") {
+  raw_clock raw{};
+  web::wall_clock clock(&raw_clock::read, &raw, leaps, 86400);
+  CHECK(clock.seed(1797330030));
+  // Held and refused adjustments leave the RTC's time as it is.
+  clock.adjust({.what = ntp::adjustment::kind::held, .step = 9.0, .frequency = 0.0}, 0.0, 2, 0);
+  clock.adjust({.what = ntp::adjustment::kind::refused, .step = 9.0, .frequency = 0.0}, 0.0, 2, 0);
+  CHECK(clock.now()->quality == web::time_quality::rtc);
+  clock.adjust({.what = ntp::adjustment::kind::slewed, .step = 0.0, .frequency = 0.0}, 0.002, 3,
+               0);
+  CHECK(clock.now()->quality == web::time_quality::synchronized);
+  CHECK_EQ(clock.now()->offset, 0.002);
+}
+
+TEST_CASE("wall clock: a refused seed leaves no time") {
+  raw_clock raw{};
+  web::wall_clock clock(&raw_clock::read, &raw, leaps, 86400);
+  CHECK(!clock.seed(epoch_unix - 1));
+  CHECK(!clock.now().has_value());
 }
 
 TEST_CASE("wall clock: a seed before the leap table's last change, or an era past it, is refused") {
@@ -175,6 +225,8 @@ TEST_CASE("wall clock: a router over it has its time as the Date source, empty u
   web::wall_clock clock(&raw_clock::read, &raw, leaps, 86400);
   const web::router<api, web::wall_clock> r(clock);
   CHECK(!r.unix_time().has_value());
+  CHECK(clock.seed(epoch_unix + 5));
+  CHECK(!r.unix_time().has_value()); // the RTC's time: no Date
   clock.adjust(step(0.0), 0.0, 2, 0);
-  CHECK(r.unix_time() == std::optional<std::int64_t>(epoch_unix));
+  CHECK(r.unix_time() == std::optional<std::int64_t>(epoch_unix + 5));
 }

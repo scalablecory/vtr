@@ -19,18 +19,22 @@ struct ntp_sync {
   std::uint8_t stratum = 0;  // the clock's at the last adjustment (0: not known, no system peer)
   time::duration offset{};   // the clock's offset after it (server minus local), not its size
   time::duration ago{};      // since then
-  bool has_time = false;     // the clock gave a wall time (ntp_wall_time): unix_ns is set
+  bool has_time = false;     // the clock gave a wall time (ntp_wall_time, ntp_rtc_time)
   std::int64_t unix_ns = 0;  // UTC at the status's instant, POSIX nanoseconds since 1970
+  bool approximate = false;  // that time is the RTC's, not NTP's (ntp_rtc_time)
+  bool past_holdover = false; // synchronized, but the last adjustment is past the holdover
 };
 
 // The status line's text the hosts with a display show (`format_status`): the IPv4
 // address, or without one the global IPv6 address `v6` (web::ipv6; unspecified: none), or
 // "no address"; the time, UTC as "HH:MM:SS UTC" once the NTP clock gave one
-// (`ntp.has_time`), else the uptime as "up H:MM:SS"; the requests served, and the NTP state:
-// "ntp not synchronized", or the stratum (when known), the clock's offset and the seconds
-// since the last adjustment ("ntp stratum 2  offset -1.234 ms  synced 12 s ago"). One
-// address, so the line fits a 100-column display. Mirrored in
-// examples/hello-web/tests/hello_qemu_test.py (STATUS_LINE): change both.
+// (`ntp.has_time`), "~HH:MM:SS UTC" while it is the RTC's (`ntp.approximate`), else the
+// uptime as "up H:MM:SS"; the requests served, and the NTP state: "ntp not synchronized",
+// or the stratum (when known), the clock's offset and the seconds since the last
+// adjustment ("ntp stratum 2  offset -1.234 ms  synced 12 s ago"), or "past holdover" in
+// place of that age once it is past the holdover. One address, so the line fits a
+// 100-column display. Mirrored in examples/hello-web/tests/hello_qemu_test.py
+// (STATUS_LINE): change both.
 inline std::string_view format_status(std::span<char> out, io::ipv4_address address,
                                       time::duration up, std::uint64_t requests,
                                       const ntp_sync& ntp, io::ipv6_address v6 = {}) noexcept {
@@ -50,7 +54,7 @@ inline std::string_view format_status(std::span<char> out, io::ipv4_address addr
       shown > 0 ? static_cast<std::uint64_t>(shown) / 1'000'000'000 : 0; // before 1970: 0
   if (ntp.has_time) {
     const std::uint64_t of_day = seconds % 86'400;
-    text.write("  ");
+    text.write(ntp.approximate ? "  ~" : "  ");
     log::write_digits(text, of_day / 3600, 2);
     text.write(":");
     log::write_digits(text, of_day / 60 % 60, 2);
@@ -78,6 +82,10 @@ inline std::string_view format_status(std::span<char> out, io::ipv4_address addr
   }
   text.write("  offset ");
   log::write_duration(text, ntp.offset.ns);
+  if (ntp.past_holdover) {
+    text.write("  past holdover");
+    return text.text();
+  }
   text.write("  synced ");
   log::write_unsigned(text,
                       ntp.ago.ns > 0 ? static_cast<std::uint64_t>(ntp.ago.ns) / 1'000'000'000 : 0);

@@ -24,11 +24,11 @@ constexpr attribute foreground(std::uint8_t index) noexcept {
   return {static_cast<color>(index & 15u), color::black};
 }
 
-} // namespace
-
-void log_sink::write(const log::record& rec) noexcept {
-  grid_out out(*screen_, attribute{});
-  log::write_timestamp(out, rec.at, opts_.uptime_origin, utc_);
+// `rec` as a line on `screen`, its time written by `stamp(out)`.
+template <class Stamp>
+void draw(grid& screen, const log::record& rec, const Stamp& stamp) noexcept {
+  grid_out out(screen, attribute{});
+  stamp(out);
   out.write(" ");
   const char letter = log::level_letter(rec.lvl());
   out.use(foreground(log::level_color(rec.lvl())));
@@ -45,7 +45,25 @@ void log_sink::write(const log::record& rec) noexcept {
   if (rec.lvl() >= log::level::warning)
     out.use(foreground(log::level_color(rec.lvl())));
   log::write_message(out, rec);
-  screen_->end_line();
+  screen.end_line();
+}
+
+} // namespace
+
+void log_sink::write(const log::record& rec) noexcept {
+  draw(*screen_, rec, [&](grid_out& out) {
+    log::write_timestamp(out, rec.at, opts_.uptime_origin, utc_);
+  });
+  wake();
+}
+
+void marked_log_sink::write(const log::record& rec) noexcept {
+  draw(*screen_, rec, [&](grid_out& out) {
+    if (approximate_ && utc_)
+      log::write_approximate_timestamp(out, rec.at, *utc_);
+    else
+      log::write_timestamp(out, rec.at, opts_.uptime_origin, utc_);
+  });
   wake();
 }
 

@@ -134,6 +134,24 @@ void write_time(writer& out, std::int64_t unix_ns) noexcept {
   out.put('Z');
 }
 
+// " (RTC, not synchronized)", " (NTP, stratum 2)" or " (NTP, past holdover)": where the
+// reading's time comes from (wall_clock.hpp's time_quality).
+void write_quality(writer& out, const wall_time& time) noexcept {
+  switch (time.quality) {
+  case time_quality::rtc:
+    out.put(" (RTC, not synchronized)");
+    return;
+  case time_quality::synchronized:
+    out.put(" (NTP, stratum ");
+    out.unsigned_number(time.stratum);
+    out.put(')');
+    return;
+  case time_quality::past_holdover:
+    out.put(" (NTP, past holdover)");
+    return;
+  }
+}
+
 // A poll exponent as seconds ("64 s").
 void write_poll(writer& out, std::int8_t poll) noexcept {
   if (poll < 0 || poll > 36) {
@@ -162,8 +180,13 @@ void write_system(writer& out, const time_status& status) noexcept {
   // The clock's state, the one /now answers from (the header comment): its time, stratum
   // and leap as of its last adjustment; the system's once it has an update.
   out.put(" sources\nsynchronized ");
-  const bool set = status.now.has_value();
-  out.put(set ? "yes" : "no");
+  const bool set = status.now.has_value() && status.now->quality != time_quality::rtc;
+  if (!set)
+    out.put("no");
+  else if (status.now->quality == time_quality::past_holdover)
+    out.put("no, past holdover");
+  else
+    out.put("yes");
   out.put("  stratum ");
   out.unsigned_number(sys.synchronized ? sys.stratum : set ? status.now->stratum : sys.stratum);
   out.put("  leap ");
@@ -194,6 +217,7 @@ void write_system(writer& out, const time_status& status) noexcept {
   out.put("\ntime ");
   if (status.now) {
     write_time(out, status.now->unix_ns);
+    write_quality(out, *status.now);
   } else {
     out.put("not set");
   }
@@ -300,12 +324,13 @@ std::span<char> from_arena(arena& scratch, std::size_t bytes) {
 std::string_view format_time(const wall_time& time, std::span<char> out) noexcept {
   writer text(out);
   write_time(text, time.unix_ns);
+  write_quality(text, time);
   text.put('\n');
   return text.full() ? std::string_view{} : text.text();
 }
 
 std::string_view format_time(const wall_time& time, arena& scratch) {
-  constexpr std::size_t room = 32; // a year past 9999 widens the 24 bytes
+  constexpr std::size_t room = 64; // an RTC reading's 49 bytes; a year past 9999 widens them
   return format_time(time, from_arena(scratch, room));
 }
 

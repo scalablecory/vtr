@@ -4,8 +4,10 @@
 //   +2.051 W log  dropped 3 records on core 0
 //
 // The time is UTC `HH:MM:SS.mmm` once the host has given a wall-clock offset
-// (set_utc_offset, after an NTP synchronization), and the uptime `+S.mmm` since
-// `console_options::uptime_origin` before; then the level's letter, the category padded
+// (set_utc_offset, after an NTP synchronization), `~HH:MM:SS.cc` while the offset it gave is
+// approximate (a sink with `Marks`: set_approximate_utc_offset, a real-time clock's time
+// before NTP's), and the uptime `+S.mmm` since `console_options::uptime_origin` with
+// neither; then the level's letter, the category padded
 // to four columns, and the message (vtr/log/text.hpp: fields substituted, their texts
 // escaped). With `colors`, ANSI SGR sequences colour the level letter by level, the
 // category by its palette colour, and a warning's or error's message by its level; each
@@ -88,11 +90,42 @@ void write_timestamp(O& out, time::instant at, time::instant uptime_origin,
   write_digits(out, ms % 1000, 3);
 }
 
+// A line's time as an approximate UTC (decision 0108 amendment A4: a real-time clock's,
+// which nothing synchronized): `~HH:MM:SS.cc`, the mark and centiseconds, as wide as
+// write_timestamp's `HH:MM:SS.mmm`, so the columns after it stay where they are (an instant
+// before 1970 is taken as 00:00:00.00). The display's sink prints the same.
+template <text_out O>
+void write_approximate_timestamp(O& out, time::instant at,
+                                 time::duration utc_minus_monotonic) noexcept {
+  const time::instant utc = at + utc_minus_monotonic;
+  const std::uint64_t ms = utc.ns > 0 ? static_cast<std::uint64_t>(utc.ns) / 1'000'000 : 0;
+  const std::uint64_t day_ms = ms % 86'400'000;
+  out.write("~");
+  write_digits(out, day_ms / 3'600'000, 2);
+  out.write(":");
+  write_digits(out, day_ms / 60'000 % 60, 2);
+  out.write(":");
+  write_digits(out, day_ms / 1000 % 60, 2);
+  out.write(".");
+  write_digits(out, day_ms % 1000 / 10, 2);
+}
+
+// A sink's time state with approximate UTC (`Marks`): whether the UTC offset it holds is
+// approximate. Without `Marks`, nothing (no field, no branch: a host that never has an
+// approximate time pays nothing for one).
+template <bool Marks>
+struct approximate_flag {};
+template <>
+struct approximate_flag<true> {
+  bool approximate = false; // the offset is an RTC's (set_approximate_utc_offset)
+};
+
 // Columns the console and the display pad a category's name to.
 inline constexpr std::size_t category_columns = 4;
 
-// A writing sink that prints each record as a line on `Out` (the header comment).
-template <text_out Out>
+// A writing sink that prints each record as a line on `Out` (the header comment). With
+// `Marks`, it can also print an approximate UTC (set_approximate_utc_offset).
+template <text_out Out, bool Marks = false>
 class console_sink {
   using target = std::remove_reference_t<Out>;
 
@@ -102,7 +135,19 @@ public:
 
   // From now on, lines show UTC: `utc_minus_monotonic` is UTC's nanoseconds since 1970
   // minus the logger clock's instant at the same moment.
-  void set_utc_offset(time::duration utc_minus_monotonic) noexcept { utc_ = utc_minus_monotonic; }
+  void set_utc_offset(time::duration utc_minus_monotonic) noexcept {
+    utc_ = utc_minus_monotonic;
+    if constexpr (Marks)
+      mark_.approximate = false;
+  }
+  // From now on, lines show UTC marked approximate (write_approximate_timestamp), until
+  // set_utc_offset or clear_utc_offset.
+  void set_approximate_utc_offset(time::duration utc_minus_monotonic) noexcept
+    requires Marks
+  {
+    utc_ = utc_minus_monotonic;
+    mark_.approximate = true;
+  }
   // Back to uptime (the wall clock was lost).
   void clear_utc_offset() noexcept { utc_.reset(); }
 
@@ -148,10 +193,11 @@ private:
   Out out_;
   console_options opts_;
   std::optional<time::duration> utc_; // set while a wall clock is known
+  [[no_unique_address]] approximate_flag<Marks> mark_{}; // utc_ is approximate; set with it
 };
 
-template <text_out Out>
-void console_sink<Out>::sgr(line& ln, unsigned code) const noexcept {
+template <text_out Out, bool Marks>
+void console_sink<Out, Marks>::sgr(line& ln, unsigned code) const noexcept {
   if (!opts_.colors)
     return;
   ln.write("\x1b[");
@@ -159,10 +205,17 @@ void console_sink<Out>::sgr(line& ln, unsigned code) const noexcept {
   ln.write("m");
 }
 
-template <text_out Out>
-void console_sink<Out>::write(const record& rec) noexcept {
+template <text_out Out, bool Marks>
+void console_sink<Out, Marks>::write(const record& rec) noexcept {
   line ln(out_);
-  write_timestamp(ln, rec.at, opts_.uptime_origin, utc_);
+  if constexpr (Marks) {
+    if (mark_.approximate && utc_)
+      write_approximate_timestamp(ln, rec.at, *utc_);
+    else
+      write_timestamp(ln, rec.at, opts_.uptime_origin, utc_);
+  } else {
+    write_timestamp(ln, rec.at, opts_.uptime_origin, utc_);
+  }
   ln.write(" ");
   sgr(ln, sgr_foreground(level_color(rec.lvl())));
   const char letter = level_letter(rec.lvl());

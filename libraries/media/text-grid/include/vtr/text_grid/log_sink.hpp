@@ -2,7 +2,8 @@
 // grid, and the task that paints the grid at most once per `paint_interval`.
 //
 // Each record is one log line, the same text and colours as the console's (vtr/log/
-// console.hpp): the time (UTC `HH:MM:SS.mmm` once set_utc_offset is given, uptime `+S.mmm`
+// console.hpp): the time (UTC `HH:MM:SS.mmm` once set_utc_offset is given, on a
+// marked_log_sink `~HH:MM:SS.cc` while set_approximate_utc_offset's is, uptime `+S.mmm`
 // before), the level's letter in its level colour (log::level_color), the category padded
 // to log::category_columns in the category's palette colour, and the message, in its
 // level's colour for a warning or an error and in attribute{} otherwise; everything else is
@@ -82,13 +83,42 @@ public:
   // cancellation of `src` (null: none). For the paint task only.
   void set_waker(io::cancel_source* src) noexcept { waker_ = src; }
 
-private:
+protected:
   void wake() noexcept;
 
   grid* screen_;
   log_sink_options opts_;
-  std::optional<time::duration> utc_;  // set while a wall clock is known
+  std::optional<time::duration> utc_; // set while a wall clock is known
+
+private:
   io::cancel_source* waker_ = nullptr; // set by the paint task while it sleeps
+};
+
+// A log sink that can also draw an approximate UTC, `~HH:MM:SS.cc` (log::console_sink's
+// `Marks`, log::write_approximate_timestamp): a host whose time may come from a real-time
+// clock before NTP's takes this one, and a host that never has such a time takes
+// log_sink and pays nothing for it. The paint task and a status source take it as its base.
+class marked_log_sink : public log_sink {
+public:
+  using log_sink::log_sink;
+
+  // Writes `rec` as a line, its time marked approximate while the offset is.
+  void write(const log::record& rec) noexcept;
+
+  // From now on, lines show UTC (as log_sink::set_utc_offset), not marked.
+  void set_utc_offset(time::duration utc_minus_monotonic) noexcept {
+    utc_ = utc_minus_monotonic;
+    approximate_ = false;
+  }
+  // From now on, lines show UTC marked approximate, until set_utc_offset or
+  // clear_utc_offset.
+  void set_approximate_utc_offset(time::duration utc_minus_monotonic) noexcept {
+    utc_ = utc_minus_monotonic;
+    approximate_ = true;
+  }
+
+private:
+  bool approximate_ = false; // utc_ is approximate; set with it
 };
 
 // What the paint task asks for the status line: `refresh(sink, now)` calls sink.status

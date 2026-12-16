@@ -3,10 +3,12 @@
 // `tracking` and `sources` do: the system's offset, jitter, frequency, stratum, root
 // delay and dispersion, and per source its reach, offset, delay, jitter and selection
 // state, with the pool's replacements and counters. Its "synchronized" line is the clock's,
-// the one a handler reads: "yes" exactly while `wall_clock::now()` gives a time (so `/now`
-// answers it), from the first adjustment, a step included, until the holdover ends; its
-// stratum and leap are the system's once the discipline has an update, before that the
-// clock's from its last adjustment (`wall_time`). "last update" and "updates" show the
+// the one a handler reads: "yes" exactly while `wall_clock::now()` is `synchronized`, from
+// the first adjustment, a step included, until the holdover ends; "no, past holdover"
+// after that; "no" before (the RTC's time, or none). Its stratum and leap are the system's
+// once the discipline has an update, before that the clock's from its last adjustment
+// (`wall_time`); its "time" line is the reading with its quality, as /now shows it
+// (format_time). "last update" and "updates" show the
 // discipline's own count. Plain text, written into the
 // request's arena; when the json library lands, a handler returns `time_status` itself as
 // a described type and this page stays the text form. Numbers are fixed point, formatted
@@ -25,8 +27,9 @@ namespace vtr::web {
 // The most text time_status_page writes (eight sources and eight replacements fit).
 inline constexpr std::size_t time_page_max = 4096;
 
-// "2026-12-15T10:20:30.123Z\n": the reading's UTC time to the millisecond (RFC 3339), in
-// `out`; empty when it does not fit (24 bytes).
+// "2026-12-15T10:20:30.123Z (NTP, stratum 2)\n": the reading's UTC time to the millisecond
+// (RFC 3339) and its quality: "(RTC, not synchronized)", "(NTP, stratum N)" or "(NTP, past
+// holdover)"; in `out`, empty when it does not fit (at most 49 bytes for years 0 to 9999).
 [[nodiscard]] std::string_view format_time(const wall_time& time, std::span<char> out) noexcept;
 // As above, in `scratch` (the request's arena).
 // Throws: `vtr::out_of_space` (`errc::no_space`) when the arena has no room for it (the
