@@ -525,8 +525,8 @@ TEST_CASE("hello-web twin: the event log records each request, its level by its 
   twin t;
   CHECK_EQ(t.request("/").code, 200);
   CHECK_EQ(t.request("/items/9").code, 404);
-  const std::string ok = t.logged_line("I http GET / HTTP/1.1 200 ");
-  const std::string missing = t.logged_line("N http GET /items/9 HTTP/1.1 404 ");
+  const std::string ok = t.logged_line("I http 10.0.0.4 GET / HTTP/1.1 200 ");
+  const std::string missing = t.logged_line("N http 10.0.0.4 GET /items/9 HTTP/1.1 404 ");
   CHECK(!ok.empty());
   CHECK(!missing.empty());
   CHECK(ok.ends_with(" us") || ok.ends_with(" ms") || ok.ends_with(" ns")); // the duration
@@ -537,8 +537,23 @@ TEST_CASE("hello-web twin: a handler's throw is logged as an error, and later re
   twin t;
   CHECK_EQ(t.request("/fail").code, 500);
   CHECK_EQ(t.request("/items/0").code, 200);
-  CHECK(!t.logged_line("E http GET /fail HTTP/1.1 threw: 500 ").empty());
-  CHECK(!t.logged_line("I http GET /items/0 HTTP/1.1 200 ").empty());
+  CHECK(!t.logged_line("E http 10.0.0.4 GET /fail HTTP/1.1 threw: 500 ").empty());
+  CHECK(!t.logged_line("I http 10.0.0.4 GET /items/0 HTTP/1.1 200 ").empty());
+}
+
+TEST_CASE("hello-web twin: a request line's long method is cut to its width, the path kept") {
+  twin t;
+  std::string text;
+  // A token of 26 letters is a method (RFC 9110 9.1); the router does not implement it.
+  REQUIRE(t.sim.run(converse(t.sim.hosts[2]->net, t.client_pool,
+                             "ABCDEFGHIJKLMNOPQRSTUVWXYZ /items/0 HTTP/1.1\r\nHost: hello\r\n"
+                             "Connection: close\r\n\r\n",
+                             &text),
+                    seconds(120)));
+  CHECK_EQ(text.substr(0, 13), "HTTP/1.1 501 ");
+  const std::string line = t.logged_line("W http 10.0.0.4 ");
+  CHECK_EQ(line.substr(0, line.find(" 501 ")),
+           "W http 10.0.0.4 ABCDEFGHIJKLM... /items/0 HTTP/1.1"); // 13 letters, "...": 16 columns
 }
 
 TEST_CASE("hello-web twin: the NTP pool's lookup is logged with the address it found") {
@@ -548,7 +563,7 @@ TEST_CASE("hello-web twin: the NTP pool's lookup is logged with the address it f
   CHECK_EQ(t.logged_line("I dns pool.ntp.org: "), "I dns pool.ntp.org: no records of the type"sv);
   CHECK_EQ(t.logged_line("I dns pool.ntp.org → "), "I dns pool.ntp.org → 10.0.0.10"sv);
   CHECK_EQ(t.request("/now").code, 200);
-  CHECK(!t.logged_line("I http GET /now HTTP/1.1 200 ").empty());
+  CHECK(!t.logged_line("I http 10.0.0.4 GET /now HTTP/1.1 200 ").empty());
   CHECK(t.logged_line("E http ").empty());
 }
 
@@ -557,7 +572,7 @@ TEST_CASE("hello-web twin: a failed lookup is logged as a warning with its answe
   CHECK_EQ(t.request("/now").code, 503);
   REQUIRE(t.sim.run_until([&] { return t.status().pool.lookup_failures >= 1; }, seconds(60)));
   CHECK_EQ(t.logged_line("W dns "), "W dns pool.ntp.org: no such name"sv);
-  CHECK(!t.logged_line("W http GET /now HTTP/1.1 503 ").empty());
+  CHECK(!t.logged_line("W http 10.0.0.4 GET /now HTTP/1.1 503 ").empty());
 }
 
 TEST_CASE("hello-web twin: the NTP pool's sources, the step and the selection are logged") {

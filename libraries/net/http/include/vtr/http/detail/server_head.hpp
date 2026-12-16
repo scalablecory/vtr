@@ -298,7 +298,7 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond(vtr::lease& in
   bool threw = false;
   try {
     const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, &arena_, stop};
-    (*h_)(rq, rs);
+    detail::call_handler(*h_, rq, rs, *s_);
   } catch (const std::exception& e) {
     threw = handler_failed(head, &e, rs, out);
   } catch (...) {
@@ -340,7 +340,7 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(vtr::l
   try {
     const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, &arena_,
                      handler_stop.token()};
-    auto&& answer = (*h_)(rq, rs);
+    auto&& answer = detail::call_handler(*h_, rq, rs, *s_);
     bool at_once = false; // an awaiter that is ready needs no watch (a router's plain route)
     if constexpr (requires { answer.await_ready(); })
       at_once = answer.await_ready();

@@ -200,6 +200,57 @@ TEST_CASE("hello-web IPv6 twin: on a dual-stack link the host forms its SLAAC ad
   const auto over4 = t.request({io::ipv6_address::mapped(addr(2)), 80}, "/items/1");
   CHECK_EQ(over4.first, 200);
   CHECK_EQ(over4.second, R"({"id":1,"name":"serve"})"sv);
+  // The request lines name the peer: the client's IPv6 address, compressed; the mapped
+  // IPv4 client as IPv4.
+  const auto lines6 = t.logged_lines("I http ");
+  REQUIRE(lines6.size() == 2u);
+  const std::string_view first = lines6[0];
+  const std::size_t gap = first.find(' ', 7);
+  REQUIRE(gap != std::string_view::npos);
+  const auto peer6 = io::parse_ipv6(first.substr(7, gap - 7));
+  REQUIRE(peer6.has_value());
+  CHECK(!peer6->is_v4_mapped());
+  char compressed[46];
+  CHECK_EQ(first.substr(7, gap - 7), std::string_view(compressed, io::format(*peer6, compressed)));
+  CHECK(first.substr(gap).starts_with(" GET / HTTP/1.1 200 "));
+  CHECK(lines6[1].starts_with("I http 10.0.0.4 GET /items/1 HTTP/1.1 200 "));
+}
+
+namespace {
+// The columns a console gives `text`: one per byte that does not continue a UTF-8 sequence.
+std::size_t columns_of(std::string_view text) {
+  std::size_t n = 0;
+  for (const char c : text)
+    n += (static_cast<unsigned char>(c) & 0xc0) != 0x80 ? 1 : 0;
+  return n;
+}
+} // namespace
+
+TEST_CASE("hello-web IPv6 twin: a request line too long for the console has its path cut, and "
+          "still names the peer, status and time") {
+  twin6 t(true);
+  REQUIRE(t.started == 0);
+  REQUIRE(t.configured());
+  // 30 backslashes (each logged as `\x5c`, four columns) and 30 letters.
+  const std::string path = "/items/" + std::string(30, '\\') + std::string(30, 'a');
+  CHECK_EQ(t.request({t.slaac(), 80}, path).first, 404);
+  CHECK_EQ(t.request({t.slaac(), 80}, "/items/" + std::string(8, 'b')).first, 404);
+  const auto lines = t.logged_lines("N http ");
+  REQUIRE(lines.size() == 2u);
+  // "N http " is the record's prefix here; on the console it is the 20-column time, level and
+  // category, so the message has 80 columns.
+  const std::string_view cut = std::string_view(lines[0]).substr(7);
+  CHECK(columns_of(cut) <= 80u);
+  CHECK(cut.find(" GET /items/\\x5c") != std::string_view::npos);
+  CHECK(cut.find("\\x5c... HTTP/1.1 404 ") != std::string_view::npos); // cut between escapes
+  const std::size_t gap = cut.find(' ');
+  REQUIRE(gap != std::string_view::npos);
+  CHECK(io::parse_ipv6(cut.substr(0, gap)).has_value()); // the peer kept whole
+  CHECK(cut.ends_with(" us") || cut.ends_with(" ms") || cut.ends_with(" ns"));
+  // One that fits is not cut.
+  const std::string fits = lines[1].substr(lines[1].find(" GET "));
+  CHECK_EQ(fits.substr(0, fits.find(" 404 ") + 5),
+           " GET /items/" + std::string(8, 'b') + " HTTP/1.1 404 ");
 }
 
 TEST_CASE("hello-web IPv6 twin: on an IPv6-only link the pool's name resolves AAAA through "

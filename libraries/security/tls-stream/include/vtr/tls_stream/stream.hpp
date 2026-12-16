@@ -305,6 +305,13 @@ public:
       s_->abort();
   }
   [[nodiscard]] state_type* state() const noexcept { return s_; }
+  // The transport's remote end, for a transport that knows it (a TCP stream). The handle
+  // must refer to a state.
+  [[nodiscard]] auto peer_endpoint() const noexcept
+    requires requires(const Inner& inner) { inner.peer_endpoint(); }
+  {
+    return std::as_const(s_->transport()).peer_endpoint();
+  }
 
 private:
   state_type* s_ = nullptr;

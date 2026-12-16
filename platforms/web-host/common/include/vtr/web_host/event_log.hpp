@@ -8,8 +8,8 @@
 //   net   link(up)                               the UEFI host's carrier changes
 //         ipv6_address(addr, usable)             an IPv6 address usable or gone (web::ipv6)
 //   dns   answered(name, type, answer)           each lookup, from the resolvers
-//   http  request(head, status, took),           each request, through logged_handler
-//         request_failed(head, took)             (request_log.hpp); a throw is an error
+//   http  request(head, peer, status, took),     each request, through logged_handler
+//         request_failed(head, peer, took)       (request_log.hpp); a throw is an error
 //   tls   handshake(name, alpn),                 each HTTPS handshake, from https_server
 //         handshake_failed(has_alert, alert, from_peer)
 //   ntp   ntp_adjusted(adjustment, offset, stratum)   the NTP service's (web::ntp) clock
@@ -64,6 +64,7 @@
 #include <vtr/time/time.hpp>
 #include <vtr/timebase/instant.hpp>
 #include <vtr/web_host/options.hpp>
+#include <vtr/web_host/request_line.hpp>
 #include <vtr/web_host/rtc_seed.hpp>
 #include <vtr/web_host/status_line.hpp>
 
@@ -164,23 +165,25 @@ public:
       lg_.template warning<log::cat::dns, "{name}: {answer}">(asked, describe(answer.code));
   }
 
-  void request(const http::request_head& head, std::uint16_t status, time::duration took) noexcept {
+  // A request line: the peer (a mapped IPv4 address as IPv4), the method, the target, the
+  // version, the status and the time, fitted to the console (request_line.hpp).
+  void request(const http::request_head& head, const io::ipv6_address& peer, std::uint16_t status,
+               time::duration took) noexcept {
     ++requests_;
-    const std::string_view version = head.version_text();
     if (status >= 500)
-      lg_.template warning<log::cat::http, request_text>(head.method, head.target, version, status,
-                                                         took);
-    else if (status >= 400)
-      lg_.template notice<log::cat::http, request_text>(head.method, head.target, version, status,
-                                                        took);
-    else
-      lg_.template info<log::cat::http, request_text>(head.method, head.target, version, status,
+      request_line<log::level::warning, request_text>(head, peer, status_columns, took, status,
                                                       took);
+    else if (status >= 400)
+      request_line<log::level::notice, request_text>(head, peer, status_columns, took, status,
+                                                     took);
+    else
+      request_line<log::level::info, request_text>(head, peer, status_columns, took, status, took);
   }
-  void request_failed(const http::request_head& head, time::duration took) noexcept {
+  void request_failed(const http::request_head& head, const io::ipv6_address& peer,
+                      time::duration took) noexcept {
     ++requests_;
-    lg_.template error<log::cat::http, "{method} {target} {version} threw: 500 {took}">(
-        head.method, head.target, head.version_text(), took);
+    request_line<log::level::error, "{peer} {method} {target} {version} threw: 500 {took}">(
+        head, peer, threw_columns, took, took);
   }
 
   // `server_name` is tls::server's: the configured name the client asked for, always empty
@@ -366,7 +369,32 @@ private:
       sink.set_utc_offset(utc);
   }
 
-  static constexpr log::message_text request_text{"{method} {target} {version} {status} {took}"};
+  static constexpr log::message_text request_text{
+      "{peer} {method} {target} {version} {status} {took}"};
+  static constexpr std::size_t status_columns = 3; // "200"
+  static constexpr std::size_t threw_columns = 10; // "threw: 500"
+
+  // A request line at L: S's fields after the version are `rest` (the status and `took`, or
+  // `took` alone for a throw, whose outcome is S's text; `outcome_columns` wide either
+  // way); the method and then the target are shortened when the line would not fit
+  // message_columns.
+  template <log::level L, log::message_text S, class... Rest>
+  void request_line(const http::request_head& head, const io::ipv6_address& peer,
+                    std::size_t outcome_columns, time::duration took,
+                    const Rest&... rest) noexcept {
+    const std::string_view version = head.version_text();
+    const std::size_t fixed = peer_columns(peer) + version.size() + outcome_columns +
+                              duration_columns(took) + 5; // five spaces between six fields
+    const fitted_text method(head.method, method_columns, log::text_capacity - version.size());
+    const std::size_t used = fixed + method.columns();
+    const fitted_text target(head.target, used < message_columns ? message_columns - used : 0,
+                             log::text_capacity - version.size() - method.view().size());
+    if (peer.is_v4_mapped())
+      lg_.template at<L, log::cat::http, S>(peer.v4(), method.view(), target.view(), version,
+                                            rest...);
+    else
+      lg_.template at<L, log::cat::http, S>(peer, method.view(), target.view(), version, rest...);
+  }
 
   // A record in category ntp at L whose first field is `server`'s address (IPv4 when
   // mapped).

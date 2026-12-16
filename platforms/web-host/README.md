@@ -159,32 +159,35 @@ for HTTP/3.
 
 `web::event_log` (decision 0108 items 23 to 26 and 28) builds a `log::logger` with the
 host's sinks and reports to it through `web_host::host_events` (`event_log.hpp`): each
-request with its status and time (`logged_handler` around the application's handler: info
-below 400, notice for 4xx, warning for 5xx, error when the handler threw), each DNS answer
-of the NTP service's and the fetcher's resolvers (`reported_resolver`, `lease_resolver`),
-each TLS handshake and its failure, the NTP pool's sources added and replaced, each
-source's state change and kiss, each step and slew of the clock, each mDNS state change
-and before it the address that caused it ("address changed to A", "address A lost": the
-responder's observer, `native_mdns.hpp`), and on UEFI the lease and the carrier. The
-sinks: on Linux the console on stderr, coloured on a terminal unless `NO_COLOR` is set,
-written without ever blocking the server (`fd_out::never_blocking`: a reader that stalls
-costs dropped lines, counted and noted in the log once it reads again; the host ignores
-SIGPIPE, so a reader that goes costs the same); on UEFI the serial console coloured, and
-the GOP display when the firmware gives one (`text_grid::log_sink`, with a status line of
-the address, the time, requests and the clock's offset after the last NTP adjustment
-(`status_line.hpp`), painted at most once per 50 ms, a bounded pass at a time); in the
-twin a `log::recording_sink` the test reads through `environment::log`. Each line's time
-is the uptime until web::ntp's clock is set, then UTC (`HH:MM:SS.mmm`), on every sink that
-shows one, and the status line's time likewise (`HH:MM:SS UTC`): the NTP service reports
-the clock's UTC after each adjustment (`ntp_wall_time`). `dns`, `http`, `ntp`, `mdns` and
-`tls` do not depend on `log`: each part that reports takes a `Reports` parameter
-(`reports.hpp`): `no_reports`, whose calls are empty, or `events_reports`, a pointer to
-the host's `host_events`, which the host sets once every part is built (`report_to`). An
-application without the option has no log code and no report calls. The exception is the
-fetcher, whose type handlers name: its resolver holds a `dns_hook` (a function and its
-context), null in a program without the log, so a program that fetches without the log
-pays one null check per lookup. `vtr_app(... EVENT_LOG [DISPLAY])` links `log` (and
-`log-linux`, `text-grid`) and the display's entry.
+request with its peer's address (a mapped IPv4 one as IPv4), its status and time
+(`logged_handler` around the application's handler, which asks the servers for the peer:
+`http::peer_handler`; info below 400, notice for 4xx, warning for 5xx, error when the
+handler threw), the line fitted to a 100-column console with an IPv6 peer by cutting a
+long method and then the path (`request_line.hpp`), each DNS answer of the NTP service's
+and the fetcher's resolvers (`reported_resolver`, `lease_resolver`), each TLS handshake
+and its failure, the NTP pool's sources added and replaced, each source's state change and
+kiss, each step and slew of the clock, each mDNS state change and before it the address
+that caused it ("address changed to A", "address A lost": the responder's observer,
+`native_mdns.hpp`), and on UEFI the lease and the carrier. The sinks: on Linux the console
+on stderr, coloured on a terminal unless `NO_COLOR` is set, written without ever blocking
+the server (`fd_out::never_blocking`: a reader that stalls costs dropped lines, counted
+and noted in the log once it reads again; the host ignores SIGPIPE, so a reader that goes
+costs the same); on UEFI the serial console coloured, and the GOP display when the
+firmware gives one (`text_grid::log_sink`, with a status line of the address, the time,
+requests and the clock's offset after the last NTP adjustment (`status_line.hpp`), painted
+at most once per 50 ms, a bounded pass at a time); in the twin a `log::recording_sink` the
+test reads through `environment::log`. Each line's time is the uptime until web::ntp's
+clock is set, then UTC (`HH:MM:SS.mmm`), on every sink that shows one, and the status
+line's time likewise (`HH:MM:SS UTC`): the NTP service reports the clock's UTC after each
+adjustment (`ntp_wall_time`). `dns`, `http`, `ntp`, `mdns` and `tls` do not depend on
+`log`: each part that reports takes a `Reports` parameter (`reports.hpp`): `no_reports`,
+whose calls are empty, or `events_reports`, a pointer to the host's `host_events`, which
+the host sets once every part is built (`report_to`). An application without the option
+has no log code and no report calls. The exception is the fetcher, whose type handlers
+name: its resolver holds a `dns_hook` (a function and its context), null in a program
+without the log, so a program that fetches without the log pays one null check per lookup.
+`vtr_app(... EVENT_LOG [DISPLAY])` links `log` (and `log-linux`, `text-grid`) and the
+display's entry.
 
 ### The UEFI host's service sets
 
@@ -243,6 +246,8 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/event_log.hpp`: `web::event_log_at`, `host_events` (the
   messages, levels and categories).
 - `common/include/vtr/web_host/status_line.hpp`: `format_status`, `ntp_sync`.
+- `common/include/vtr/web_host/request_line.hpp`: `fitted_text`, `escaped_columns` and the
+  console's widths: a request line's method and path shortened to fit.
 - `common/include/vtr/web_host/request_log.hpp`: `request_events`, `logged_handler`,
   `served_handler`.
 - `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,

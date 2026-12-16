@@ -230,12 +230,13 @@ def own_resolver(tmp):
 # (HH:MM:SS.mmm; log's console format).
 WHEN = r'(?:\+\d+\.\d{3}|\d{2}:\d{2}:\d{2}\.\d{3})'
 # The event log's request lines (log's console format: the time, level letter, category
-# padded to four columns, the message with the duration last), as stderr shows them plain.
+# padded to four columns, the message: the peer, here the test on 127.0.0.1, and the
+# duration last), as stderr shows them plain.
 PLAIN_LINES = [
-    r'^' + WHEN + r' I http GET / HTTP/1\.1 200 (?:\d+ ns|\d+\.\d{3} (?:us|ms|s))$',
-    r'^' + WHEN + r' I http GET /items/1 HTTP/1\.1 200 ',
-    r'^' + WHEN + r' N http GET /items/9 HTTP/1\.1 404 ',
-    r'^' + WHEN + r' E http GET /fail HTTP/1\.1 threw: 500 ',
+    r'^' + WHEN + r' I http 127\.0\.0\.1 GET / HTTP/1\.1 200 (?:\d+ ns|\d+\.\d{3} (?:us|ms|s))$',
+    r'^' + WHEN + r' I http 127\.0\.0\.1 GET /items/1 HTTP/1\.1 200 ',
+    r'^' + WHEN + r' N http 127\.0\.0\.1 GET /items/9 HTTP/1\.1 404 ',
+    r'^' + WHEN + r' E http 127\.0\.0\.1 GET /fail HTTP/1\.1 threw: 500 ',
     r'^' + WHEN + r' I dns  pool\.ntp\.org → 127\.0\.0\.1$',
     r'^' + WHEN + r' I ntp  127\.0\.0\.1 added from the pool$',
     r'^' + WHEN + r' I ntp  clock stepped by -?\d+\.\d{3} (?:us|ms|s)$',
@@ -247,7 +248,7 @@ PLAIN_LINES = [
 # GET /'s line on a terminal: the letter in the info colour (SGR 37), the category in
 # http's (37), each followed by SGR 0; the message plain.
 COLOURED_LINE = re.compile(
-    WHEN + r' \x1b\[37mI\x1b\[0m \x1b\[37mhttp\x1b\[0m GET / HTTP/1\.1 200 ')
+    WHEN + r' \x1b\[37mI\x1b\[0m \x1b\[37mhttp\x1b\[0m 127\.0\.0\.1 GET / HTTP/1\.1 200 ')
 
 
 def utc_problem(text, done_at):
@@ -255,7 +256,8 @@ def utc_problem(text, done_at):
     show UTC within 5 s before `done_at` (the system's time once they were made; the NTP
     peer serves the system's clock), or None."""
     shown = [line[:12] for line in text.splitlines()
-             if re.match(r'^\d{2}:\d{2}:\d{2}\.\d{3} I http GET / HTTP/1\.1 200 ', line)]
+             if re.match(r'^\d{2}:\d{2}:\d{2}\.\d{3} I http 127\.0\.0\.1 GET / HTTP/1\.1 200 ',
+                         line)]
     if not shown:
         return 'no GET / line in UTC after the clock was set:\n%s' % text[-2000:]
     now = done_at.hour * 3600 + done_at.minute * 60 + done_at.second + done_at.microsecond / 1e6
@@ -425,7 +427,7 @@ def check_terminal_log(args):
         return 'no coloured GET / line on a terminal: %r' % (coloured or '')[-600:]
     print('hello_linux: the event log on a terminal is coloured')
     plain = terminal_run(args, no_color=True)
-    if plain is None or '\x1b' in plain or ' I http GET / HTTP/1.1 200 ' not in plain:
+    if plain is None or '\x1b' in plain or ' I http 127.0.0.1 GET / HTTP/1.1 200 ' not in plain:
         return 'with NO_COLOR, not a plain GET / line: %r' % (plain or '')[-600:]
     print('hello_linux: with NO_COLOR, the event log on a terminal is plain')
     return None
@@ -528,7 +530,7 @@ def main():
             if not log_problem and secure:
                 # The load follows check_fail, whose last request is GET / over HTTP/1.1.
                 log_problem = self_signed_check.check_h2_load_log(
-                    logged.splitlines(), r' http GET / HTTP/1\.1 200 ')
+                    logged.splitlines(), r' http 127\.0\.0\.1 GET / HTTP/1\.1 200 ')
                 if not log_problem:
                     print('hello_linux: the HTTP/2 load logged %d handshakes for its %d '
                           'requests' % (self_signed_check.H2_LOAD_RUNS,

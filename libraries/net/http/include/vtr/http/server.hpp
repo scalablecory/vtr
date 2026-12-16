@@ -77,6 +77,7 @@
 #include <vtr/charconv/integer.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/parser.hpp>
+#include <vtr/http/peer.hpp>
 #include <vtr/http/prepared.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/stream_util.hpp>

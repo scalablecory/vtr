@@ -253,21 +253,21 @@ TEST_CASE("hello-web events twin: an awaited route's answer is logged once, with
   const auto got = t.request("/fetch");
   CHECK_EQ(got.code, 200);
   CHECK_EQ(got.body, upstream_date);
-  const auto answered = t.lines("I http GET /fetch ");
+  const auto answered = t.lines("I http 10.0.0.4 GET /fetch ");
   REQUIRE(answered.size() == 1u);
-  CHECK(answered[0].starts_with("I http GET /fetch HTTP/1.1 200 "));
+  CHECK(answered[0].starts_with("I http 10.0.0.4 GET /fetch HTTP/1.1 200 "));
   CHECK(t.lines("E http ").empty()); // not also as a throw
 }
 
 TEST_CASE("hello-web events twin: an awaited route that throws is logged once, as an error") {
   twin t;
   CHECK_EQ(t.request("/fetch/fail").code, 500);
-  const auto failed = t.lines("E http GET /fetch/fail ");
+  const auto failed = t.lines("E http 10.0.0.4 GET /fetch/fail ");
   REQUIRE(failed.size() == 1u);
-  CHECK(failed[0].starts_with("E http GET /fetch/fail HTTP/1.1 threw: 500 "));
-  CHECK(t.lines("I http GET /fetch/fail ").empty());
+  CHECK(failed[0].starts_with("E http 10.0.0.4 GET /fetch/fail HTTP/1.1 threw: 500 "));
+  CHECK(t.lines("I http 10.0.0.4 GET /fetch/fail ").empty());
   CHECK_EQ(t.request("/").code, 200); // and the next request as before
-  CHECK_EQ(t.lines("I http GET / ").size(), 1u);
+  CHECK_EQ(t.lines("I http 10.0.0.4 GET / ").size(), 1u);
 }
 
 TEST_CASE("hello-web events twin: the fetcher's lookup is logged with the address it found") {
@@ -286,7 +286,7 @@ TEST_CASE("hello-web events twin: an HTTPS handshake is logged with its ALPN") {
   const auto shaken = t.lines("I tls ");
   REQUIRE(shaken.size() == 1u);
   CHECK_EQ(shaken[0], "I tls handshake, ALPN (none)"sv);
-  CHECK_EQ(t.lines("I http GET / HTTP/1.1 200 ").size(), 1u);
+  CHECK_EQ(t.lines("I http 10.0.0.4 GET / HTTP/1.1 200 ").size(), 1u);
 }
 
 TEST_CASE("hello-web events twin: a handshake the client refuses is logged as a warning with "

@@ -141,12 +141,24 @@ line), each part's absence still proven by a footprint gate.
         address before the first probing, and with `--ipv6` the global address).
       - [ ] In the retaken event-log GIF: the retake waits for a quiet machine (the
         retake sub-item under (g)).
-    - [ ] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
+    - [x] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
       `web_host::logged_handler`'s request line carries the connection's remote address
       (IPv4 dotted, IPv6 compressed, a mapped IPv4 shown as IPv4), on HTTP/1.1 and HTTP/2
       alike, on every host; a line still fits the console's 100 columns with an IPv6
       address (the path shortened first). In the twin's, `hello_web_linux`'s and
       `hello_web_qemu`'s line checks, and in the retaken GIF.
+      - Landed: `vtr/http/peer.hpp` (`peer_handler`, `peer_stream`): both servers call a
+        handler that asks as `h(rq, rs, peer)` when the stream has `peer_endpoint()`
+        (`tls::stream` forwards its transport's); `logged_handler` asks, and
+        `host_events` writes "{peer} {method} {target} {version} {status} {took}", a
+        method over 16 columns and then the path cut with "..." to fit 80 columns of
+        message (`request_line.hpp`, counting the log's escapes). Tests: http_peer_test,
+        http2_peer_test, the twins (10.0.0.4 in every line; an IPv6 peer compressed and a
+        mapped one as IPv4; a long path of backslashes cut; a long method cut),
+        `hello_web_linux` (127.0.0.1), `hello_web_qemu` (the lab's addresses).
+      - [ ] A pulling HTTP/2 handler that asks for the peer is untested (an expected
+        survivor in `libraries/net/http2/tests/mutations.json`).
+      - [ ] In the retaken GIF: the retake waits for a quiet machine.
     - [ ] `/now`'s offset and time since the last sync: `/now` gives the time alone
       (text); the offset and the last update are on `/ntp`. With (a)'s JSON, `/now`
       returns an object with all three and `/ntp` returns `web::time_status` as JSON.

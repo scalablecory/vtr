@@ -119,26 +119,30 @@ class TimedStatus:
                 found.group('utc'), behind)
             return None
         return found
-NOW_503_LINE = r' W http GET /now HTTP/1\.1 503 '  # wanted when the run saw a 503
+# A request line's peer: this host, on HOST_ADDR, on HOST_ADDR6 or its link-local address
+# (the clients reach vtr.local over either family with --ipv6).
+PEER = r'(?:192\.168\.100\.1|fd00:76:74::1|fe80::[0-9a-f:]+)'
+NOW_503_LINE = r' W http ' + PEER + r' GET /now HTTP/1\.1 503 '  # when the run saw a 503
 # The event log's lines the run must have put on the console (SGR codes removed); the
 # pool's source is HOST_ADDR, or with --ipv6 HOST_ADDR6 (its AAAA record asked first).
 LOG_LINES = [
     r' I dhcp address 192\.168\.100\.\d+, DNS server 192\.168\.100\.1$',
-    r' I http GET / HTTP/1\.1 200 ',
-    r' N http GET /items/9 HTTP/1\.1 404 ',
-    r' E http GET /fail HTTP/1\.1 threw: 500 ',
+    r' I http ' + PEER + r' GET / HTTP/1\.1 200 ',
+    r' N http ' + PEER + r' GET /items/9 HTTP/1\.1 404 ',
+    r' E http ' + PEER + r' GET /fail HTTP/1\.1 threw: 500 ',
     r' I dns  pool\.ntp\.org → %(source)s$',
     r' I ntp  %(source)s added from the pool$',
     r' I ntp  clock seeded from the RTC: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$',
     NOW_503_LINE,
-    r' I http GET /now HTTP/1\.1 200 ',
-    r' I http GET /ntp HTTP/1\.1 200 ',
+    r' I http ' + PEER + r' GET /now HTTP/1\.1 200 ',
+    r' I http ' + PEER + r' GET /ntp HTTP/1\.1 200 ',
 ]
 # With --mdns, the responder's states, the lease's address named as the cause of its first
 # probing (with any other address read at once); with --ipv6, the addresses and DHCPv6's
 # DNS server.
 MDNS_LOG_LINES = [r' I mdns address changed to 192\.168\.100\.\d+\n'
-                  r'(?:[^\n]* I mdns address changed to [^\n]*\n)*[^\n]* I mdns vtr\.local probing$',
+                  r'(?:[^\n]* I mdns address changed to [^\n]*\n)*'
+                  r'[^\n]* I mdns vtr\.local probing$',
                   r' I mdns vtr\.local announcing$', r' I mdns vtr\.local serving$']
 IPV6_LOG_LINES = [r' I net  IPv6 address fe80::[0-9a-f:]+$',
                   r' I net  IPv6 address fd00:76:74:0:[0-9a-f:]+$',
@@ -147,8 +151,10 @@ IPV6_LOG_LINES = [r' I net  IPv6 address fe80::[0-9a-f:]+$',
 # With --https, a handshake for each version curl and Python asked for, and curl's HTTP/2
 # requests named as such.
 HTTPS_LOG_LINES = [r' I tls  handshake, ALPN h2$', r' I tls  handshake, ALPN http/1\.1$',
-                   r' I http GET /items/1 HTTP/2 200 ', r' N http GET /items/9 HTTP/2 404 ',
-                   r' I http POST /items HTTP/2 201 ', r' I http POST /items HTTP/1\.1 201 ']
+                   r' I http ' + PEER + r' GET /items/1 HTTP/2 200 ',
+                   r' N http ' + PEER + r' GET /items/9 HTTP/2 404 ',
+                   r' I http ' + PEER + r' POST /items HTTP/2 201 ',
+                   r' I http ' + PEER + r' POST /items HTTP/1\.1 201 ']
 # The clock starts at the firmware's RTC (UTC, QEMU's default), which counts whole seconds:
 # NTP's first adjustment is that truncation, a step under 3 s, or a slew when it is under
 # the step threshold (128 ms; the slew's line is debug, below the log's level).
@@ -464,8 +470,8 @@ def check_screen(out, tmp, image, display, save, wanted):
                     status=status):
         return status.problem or 'the screendump is not the event log the console shows'
     # After the clock was set, the console's lines show UTC, as the display's do.
-    if not re.search(r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} I http GET /ntp HTTP/1\.1 200 ', plain,
-                     re.MULTILINE):
+    if not re.search(r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} I http ' + PEER +
+                     r' GET /ntp HTTP/1\.1 200 ', plain, re.MULTILINE):
         return 'no GET /ntp line in UTC on the console after the clock was set'
     return None
 

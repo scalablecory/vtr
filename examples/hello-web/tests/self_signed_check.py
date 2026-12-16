@@ -21,7 +21,8 @@ import ssl
 import subprocess
 import tempfile
 
-FINGERPRINT = re.compile(r'certificate: self-signed, sha256 fingerprint ((?:[0-9A-F]{2}:){31}[0-9A-F]{2})')
+FINGERPRINT = re.compile(
+    r'certificate: self-signed, sha256 fingerprint ((?:[0-9A-F]{2}:){31}[0-9A-F]{2})')
 PIN = re.compile(r'certificate: key pin (sha256//[A-Za-z0-9+/]{43}=)')
 
 
@@ -247,7 +248,8 @@ def check_h2_load_log(lines, after):
         return 'no log line matching %r before the HTTP/2 load' % after
     tail = lines[marks[-1] + 1:]
     shaken = [line for line in tail if re.search(r' I tls  handshake, ALPN h2$', line)]
-    asked = [line for line in tail if re.search(r' http (?:GET|POST) / HTTP/2 ', line)]
+    # Each request line names its peer (the client's address) before the method.
+    asked = [line for line in tail if re.search(r' http \S+ (?:GET|POST) / HTTP/2 ', line)]
     if len(shaken) != H2_LOAD_RUNS or len(asked) != H2_LOAD_REQUESTS:
         return ('the HTTP/2 load logged %d handshakes and %d requests, wanted %d and %d:\n%s' %
                 (len(shaken), len(asked), H2_LOAD_RUNS, H2_LOAD_REQUESTS, '\n'.join(tail)))
