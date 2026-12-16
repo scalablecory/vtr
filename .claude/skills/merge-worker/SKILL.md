@@ -213,7 +213,10 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   after each worker merge, each self-review merge and the lead's own commits that
   follow. Only `main`: never a `worktree-agent-*` branch, never a force push. A push
   refused because `origin` moved means the owner pushed: fetch, merge, check, push. A
-  failing check means fix first, then push.
+  failing check means fix first, then push. Gate the push on the check's own exit status,
+  never on a pipe's: `tools/ci.sh deps > LOG 2>&1 && git push ...`, then read LOG's last
+  line; `ci.sh deps | tail -1 && git push` pushes whatever `tail` returns (2026-12-15: a
+  failing deps run was pushed that way).
 
 Then act on the report's lists:
 

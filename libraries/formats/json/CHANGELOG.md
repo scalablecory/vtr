@@ -30,3 +30,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `read<T>` (refusals as `read_failure` with a JSON Pointer) and `write`; the `error`
   codes `wrong_type`, `missing_member`, `duplicate_member`, `unknown_member` and
   `too_long`.
+- `fields` refuses one member pointer under two names at compile time (a body naming both
+  set the member twice without `duplicate_member`), and `fields()` with no members
+  compiles, describing an empty object (it failed inside `<tuple>`).

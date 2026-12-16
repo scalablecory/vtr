@@ -566,5 +566,111 @@
   "why": "the skip oracle: a text that ends after the key has no value in the read",
   "filter": "cut off by an error or the end",
   "preset": "linux-asan"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "    if (first == token::error)\n      return fail_reader();",
+  "to": "    if (false)\n      return fail_reader();",
+  "test": "json_fields_test",
+  "why": "a value whose first token is the reader's error keeps the reader's code"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      fail_reader(); // only an error follows a whole value, never another token",
+  "to": "      (void)0;",
+  "test": "json_fields_test",
+  "why": "trailing content after the value is trailing_content, not the default code"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      if (t == token::end_array)\n        return true;\n      if (t == token::error)\n        return fail_reader();",
+  "to": "      if (t == token::end_array)\n        return true;\n      if (false)\n        return fail_reader();",
+  "test": "json_fields_test",
+  "filter": "a text cut off keeps the reader's code",
+  "why": "an array cut off at a full bounded keeps the reader's code (else too_long)"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      if (t == token::end_object)\n        break;\n      if (t == token::error)\n        return fail_reader();",
+  "to": "      if (t == token::end_object)\n        break;\n      if (false)\n        return fail_reader();",
+  "test": "json_fields_test",
+  "filter": "a text cut off keeps the reader's code",
+  "why": "a refuse_unknown object cut off where a name is due keeps the reader's code (else unknown_member)"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "        if (r_.skip() == token::error)\n          return fail_reader();",
+  "to": "        if (false)\n          return fail_reader();",
+  "test": "json_fields_test",
+  "why": "a failed skip keeps the reader's code"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "    if (bound == 0)\n      return f;",
+  "to": "    if (false)\n      return f;",
+  "test": "json_fields_test",
+  "expect": "survives",
+  "why": "defensive: the whole text's pointer asks the store for 0 bytes, which every store grants, so the pointer is the same empty one"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "    out.clear();\n    for (;;) {",
+  "to": "    for (;;) {",
+  "test": "json_fields_test",
+  "expect": "survives",
+  "why": "defensive: read starts from T{} and a repeated member is refused, so a bounded is always empty here"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/bind.hpp",
+  "from": "    return 1 + depth_of<std::remove_cv_t<typename M::value_type>>();",
+  "to": "    return 0 + depth_of<std::remove_cv_t<typename M::value_type>>();",
+  "test": "json_fields_test",
+  "why": "an array is a level of nesting (the reader's and writer's max_depth)"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/bounded.hpp",
+  "from": "    if (!keep)\n      for (std::size_t i = count_; i < n; ++i)",
+  "to": "    if (false && !keep)\n      for (std::size_t i = count_; i < n; ++i)",
+  "test": "json_fields_test",
+  "filter": "bounded's resize resets the elements it adds",
+  "why": "bounded::resize without keep resets the new elements to T{} (the binding only resizes fresh elements)"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_write.hpp",
+  "from": "    else\n      out.null();",
+  "to": "    else\n      (void)0;",
+  "test": "json_fields_test",
+  "why": "an empty optional outside an object writes null"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/fields.hpp",
+  "from": "    return a.member == b.member;",
+  "to": "    return ((void)a, (void)b, false);",
+  "test": "json_fields_test",
+  "filter": "one member under two names is refused",
+  "why": "one member pointer under two names is one member"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/fields.hpp",
+  "from": "  return (same_member(first, rest) || ...) || repeats_member(rest...);",
+  "to": "  return (same_member(first, rest) || ...);",
+  "test": "json_fields_test",
+  "filter": "one member under two names is refused",
+  "why": "every pair is compared, not only the first member against the rest"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/fields.hpp",
+  "from": "  return (same_member(first, rest) || ...) || repeats_member(rest...);",
+  "to": "  return ((void)first, repeats_member(rest...));",
+  "test": "json_fields_test",
+  "filter": "one member under two names is refused",
+  "why": "the first member is compared with each later one"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/fields.hpp",
+  "from": "        if (detail::repeats_member(f...))",
+  "to": "        if (false)",
+  "test": "json_fields_refused_4",
+  "why": "a description naming one member under two names does not compile"
  }
 ]
