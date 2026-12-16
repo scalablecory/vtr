@@ -5,7 +5,9 @@
 //   refusal;
 // - `json::read` of a type with every member kind, when it accepts the text, writes a text
 //   that reads back to a value that writes the same text (integers, doubles, strings with
-//   escapes and surrogate pairs, optionals, nesting and arrays round-trip).
+//   escapes and surrogate pairs, optionals, nesting and arrays round-trip);
+// - the media type and content coding checks read the bytes as a field value without
+//   reading past them (quoted strings and their quoted pairs included).
 // Nothing here throws: the binding's refusals are values.
 #include <cstddef>
 #include <cstdint>
@@ -135,6 +137,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::vector<char> copy(data, data + size);
   const std::string_view text(copy.data(), copy.size());
   through_router(text);
+  // The same bytes as the Content-Type and Content-Encoding values the binding checks.
+  (void)web::json_detail::is_json_media_type(text);
+  const vtr::http::field coding{"Content-Encoding", text};
+  (void)web::json_detail::has_content_coding(std::span<const vtr::http::field>(&coding, 1));
   store s(size + 1);
   const auto first = json::read<rich>(text, s);
   if (!first.has_value())
