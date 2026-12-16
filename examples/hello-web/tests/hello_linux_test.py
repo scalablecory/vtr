@@ -158,26 +158,32 @@ def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1', 
 # What hello_web's error page holds for each failing route: the exception, and its trace
 # named and classed by the name table appended to the executable (vtr_app's TRACES; decision
 # 0107 item 10), as hello_qemu_test.py's PAGE_NAMED checks the image's (change both). /fail
-# is a coroutine that awaits ship, a coroutine whose call to take() raises a vtr::failure:
-# vtr::raise's frame first (the platform's), the application's take() and ship() starred in
-# their spans; after the machine frames, the coroutines the exception left, ship's and
-# fail's (the application's), then the router's through to the detached task that runs the
-# connection (the platform's), and the legend. /fail/plain throws the application's own
-# exception from a plain function, fail_plain(), the first frame and the application's.
+# is a coroutine that awaits ship, a coroutine whose call to take() raises a vtr::failure,
+# which fail wraps in its own order_failed (std::throw_with_nested, decision 0107 item 8).
+# The page shows order_failed first, its awaited frames fail's (the application's), then
+# the router's through to the detached task that runs the connection (the platform's);
+# then the raise under "caused by": vtr::raise's frame first (the platform's), the
+# application's take() and ship() starred in their spans; after the machine frames, the
+# coroutine it left first, ship's, then one line for the awaited frames the trace above
+# holds too, and the legend. /fail/plain throws the application's own exception from a
+# plain function, fail_plain(), the first frame and the application's.
 APP = r'<span class="app">  #%s \* 0x[0-9a-f]+ %s</span>$'
 LEGEND = "</span>  (* the application's frames; the others are the platform's)\n"
 FAIL_PAGES = [
-    ('/fail', ('<title>500 Internal Server Error</title>', 'exception: vtr::state_conflict',
-               'what: out of range',
+    ('/fail', ('<title>500 Internal Server Error</title>',
+               'exception: order_failed\nwhat: the order could not ship\n',
+               'caused by: vtr::state_conflict\ncode: out of range\nwhat: out of range\n',
                re.compile(r'^<span class="platform">  #0 0x[0-9a-f]+ vtr::raise&lt;\.\.\.&gt;'
                           r'\(\.\.\.\)\+0x[0-9a-f]+$', re.M),
                re.compile(r'^' + APP % ('1', r'take\(\.\.\.\)\+0x[0-9a-f]+'), re.M),
                re.compile(r'^' + APP % ('2', r'ship\(\.\.\.\)\+0x[0-9a-f]+'), re.M),
-               re.compile(r'^' + APP % (r'\d+', r'ship\(\.\.\.\) \(awaited\)') + r'\n'
-                          + APP % (r'\d+', r'fail\(\.\.\.\) \(awaited\)') + r'\n'
+               re.compile(r'^' + APP % (r'\d+', r'fail\(\.\.\.\) \(awaited\)') + r'\n'
                           r'  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body'
                           r'\(\.\.\.\) \(awaited\)\n(?:  #\d+ 0x[0-9a-f]+ \S.* \(awaited\)\n)*'
                           r'  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n'
+                          r'</span>caused by: vtr::state_conflict\n', re.M),
+               re.compile(r'^' + APP % (r'\d+', r'ship\(\.\.\.\) \(awaited\)') + r'\n'
+                          r'  \([1-9]\d* awaited frames as above\)\n'
                           + re.escape(LEGEND), re.M))),
     ('/fail/plain', ('<title>500 Internal Server Error</title>', 'exception: oops',
                      re.compile(r'^trace \(the throw first\):\n<span class="platform">'

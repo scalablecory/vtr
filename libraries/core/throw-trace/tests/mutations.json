@@ -1,5 +1,77 @@
 [
  {
+  "file": "libraries/core/throw-trace/src/causes.cpp",
+  "from": "  if (!std::string_view(type.name()).starts_with(nest))",
+  "to": "  if ((void)nest, false)",
+  "test": "throw_trace_causes_test",
+  "filter": "derives from nested_exception is named as itself",
+  "why": "an application's own class with one other base besides nested_exception is named by its first base"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/causes.cpp",
+  "from": "  return first != nullptr ? *first : type;",
+  "to": "  return type;",
+  "test": "throw_trace_causes_test",
+  "filter": "a nest is made around the class",
+  "why": "a nest is named by the runtime's nest type"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/causes.cpp",
+  "from": "  std::memcpy(&base_count, bytes + 2 * sizeof(void*) + sizeof(unsigned), sizeof base_count);",
+  "to": "  std::memcpy(&base_count, bytes + 2 * sizeof(void*), sizeof base_count);",
+  "test": "throw_trace_causes_test",
+  "filter": "a nest is made around the class",
+  "why": "the flags word is read as the base count, and no nest is named by its class"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/causes.cpp",
+  "from": "  std::memcpy(&base_count, bytes + 2 * sizeof(void*) + sizeof(unsigned), sizeof base_count);",
+  "to": "  std::memcpy(&base_count, bytes + 2 * sizeof(void*), sizeof base_count);",
+  "test": "throw_causes_qemu",
+  "preset": "qemu-cortex-m",
+  "why": "on a 32-bit target the flags word is read as the base count, and the image's nests are not named by their classes"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/causes.cpp",
+  "from": "    return {.nested = true, .exception = &held};",
+  "to": "    return {.nested = true, .exception = nullptr};",
+  "test": "throw_trace_causes_test",
+  "filter": "two wraps give three exceptions",
+  "why": "a cause derived from std::exception is not handed back: the walk stops at the first wrap"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/causes.cpp",
+  "from": "  if (!inner)\n    return {};",
+  "to": "  if (!inner && false)\n    return {};",
+  "test": "throw_trace_causes_test",
+  "filter": "a nest made outside any handler",
+  "why": "an empty nest is rethrown: a null exception_ptr's rethrow, not 'no cause'"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/causes.cpp",
+  "from": "  if (nest == nullptr)\n    return {};",
+  "to": "  if (nest == nullptr && false)\n    return {};",
+  "test": "throw_trace_causes_test",
+  "filter": "outside a nest has no cause",
+  "why": "an exception with no nested_exception base is read through a null nest"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/causes.cpp",
+  "from": "    return {.nested = true, .exception = nullptr};",
+  "to": "    return {.nested = false, .exception = nullptr};",
+  "test": "throw_trace_causes_test",
+  "filter": "not derived from std::exception is there",
+  "why": "a cause of another type reads as no cause at all"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/causes.cpp",
+  "from": "    return {.nested = true, .exception = &held};",
+  "to": "    return {.nested = true, .exception = nullptr};",
+  "test": "throw_causes_qemu",
+  "preset": "kvm-x86_64",
+  "why": "in an image, a wrap's cause is not handed back: one trace printed, not three"
+ },
+ {
   "file": "libraries/core/throw-trace/src/capture.cpp",
   "from": "  if (!w.skipped) {\n    w.skipped = true;\n    return urc_no_reason;\n  }",
   "to": "  if (!w.skipped && false) {\n    w.skipped = true;\n    return urc_no_reason;\n  }",

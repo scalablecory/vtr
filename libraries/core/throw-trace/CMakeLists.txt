@@ -10,7 +10,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # src/awaited.cpp is the wrap of coro's boundary (decision 0107 item 3): an archive member
 # of its own, taken only by a program with the capture whose coroutines reach it.
 vtr_library(NAME throw-trace KIND portable DEPS coro
-  SOURCES src/capture.cpp src/names.cpp src/awaited.cpp)
+  SOURCES src/capture.cpp src/names.cpp src/awaited.cpp src/causes.cpp)
 
 # The opt-in: a program linked with it sends every __cxa_throw through the capture. An
 # image's runtime (libraries/core/cxxabi) is static: the linker's wrap is its one change.
@@ -34,6 +34,8 @@ endif()
 vtr_test(NAME throw_trace_test SOURCES tests/throw_trace_test.cpp DEPS throw-trace core)
 vtr_test(NAME throw_trace_awaited_test SOURCES tests/throw_trace_awaited_test.cpp
   DEPS throw-trace coro)
+vtr_test(NAME throw_trace_causes_test SOURCES tests/throw_trace_causes_test.cpp
+  DEPS throw-trace core)
 # The name table's reader on the table tools/image-builder/trace_names.py writes: no
 # capture (a program that names frames need not trace throws).
 vtr_test(NAME throw_trace_names_test SOURCES tests/throw_trace_names_test.cpp DEPS throw-trace)
@@ -56,7 +58,8 @@ vtr_benchmark(NAME throw_trace_bench SOURCES benchmarks/throw_trace_bench.cpp
 # links none of it is web's gate (web_footprint_unused) and hello-web's.
 vtr_example(NAME throw_trace_example SOURCES examples/throw_trace_example.cpp
   DEPS throw-trace core RUN FOOTPRINT throw-trace)
-foreach(t throw_trace_test throw_trace_awaited_test throw_trace_bench throw_trace_example)
+foreach(t throw_trace_test throw_trace_awaited_test throw_trace_causes_test throw_trace_bench
+    throw_trace_example)
   if(TARGET ${t})
     target_link_libraries(${t} PRIVATE vtr_throw_trace_capture)
   endif()

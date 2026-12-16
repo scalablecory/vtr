@@ -1272,7 +1272,9 @@ line), each part's absence still proven by a footprint gate.
         entries this work added ran (18 killed, 4 expected survivors); the other 114 did
         not. Split the run by `--match` into jobs under the outer tier's budget, or run
         it in a quiet window.
-    - [ ] Causes under "caused by" (13j's T6).
+    - [x] Causes under "caused by" (13j's T6): `/fail` wraps the raise in its own
+      `order_failed`; the page shows it, then the raise under "caused by" with its trace
+      and awaited frames (`hello_web_qemu`, `hello_web_twin`, `hello_web_linux`).
   - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
     a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
     log's or a panic's addresses from the image's ELF (function and line); hello_web,

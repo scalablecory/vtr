@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `cause_of` (`vtr/throw_trace/causes.hpp`, decision 0107 item 8): an exception's cause in
+  a `std::throw_with_nested` nest, each found with its own record; `made_around`, the
+  class a nest was made around.
+
 - `name_table::appended_at` (decision 0107 item 10a): where a table appended to a hosted
   program's file starts, from its 8-byte footer (the size, `VTRN`); fuzzed with the
   table (`throw_trace_names_fuzz`, a new seed).

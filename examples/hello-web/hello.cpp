@@ -55,8 +55,16 @@ vtr::task<void> ship(store& db) {
   co_return;
 }
 
+struct order_failed : std::exception {
+  const char* what() const noexcept override { return "the order could not ship"; }
+};
+
 web::handler_task<std::string_view> fail(store& db, web::arena&) {
-  co_await ship(db);
+  try {
+    co_await ship(db);
+  } catch (const vtr::state_conflict&) {
+    std::throw_with_nested(order_failed{});
+  }
   co_return "shipped\n";
 }
 

@@ -23,6 +23,8 @@ names these are: there the portable parts alone are built and tested.
   `__cxa_rethrow`, `__cxa_current_exception_type`, `__cxa_call_terminate` and the rest.
 - `std::exception_ptr`, `std::current_exception`, `std::rethrow_exception` (dependent
   exceptions), `std::uncaught_exceptions`, the standard exception classes' members.
+- `std::nested_exception` (decision 0107 item 8), so `std::throw_with_nested` and
+  `std::rethrow_if_nested` work: a nest holds one pool slot per level.
 - RTTI: every type-info class of the ABI and the fundamental type-info objects, catch
   matching through unambiguous public bases (multiple, virtual, private and ambiguous
   bases handled) and by pointer with its conversions (derived to base, qualifiers,
@@ -105,6 +107,8 @@ Footprint gate: `cxxabi_footprint`.
   `__dynamic_cast`.
 - `src/pointer_type_info.cpp`: catch by pointer and pointer to member.
 - `src/bad_cast.cpp`: `__cxa_bad_cast` and `__cxa_bad_typeid`.
+- `src/nested.cpp`: `std::nested_exception`'s destructor, its vtable and type-info (an
+  archive member only a wrap or a cause's walk links).
 
 ## Ownership, cancellation, allocation
 An exception object and its record live in a slot of the throwing core's pool from
@@ -163,7 +167,7 @@ once per level, on the caller's stack. A state is about 800 bytes per core on th
 ## Not supported
 - A pointer to an incomplete class caught as a pointer to its base: the type-info of an
   incomplete class has no bases, so only the same type catches.
-- Nested exceptions, and replacing the terminate or unexpected handler:
+- Replacing the terminate or unexpected handler:
   `std::terminate` is the platform's panic.
 - Throwing an object larger than `object_capacity`: it panics; there is no heap fallback.
 
@@ -186,6 +190,7 @@ type-info whose name is an unmerged copy), checks three LSDA offsets that wrap a
 images end in their panics: `std::terminate`, pool exhaustion, each bound of the
 type-info walk, a cast of an object with no vtable, a throw through a frame with no
 table. `freestanding_link_probe` throws and catches through it in every no-OS preset.
+`throw_causes_qemu` (throw-trace's) nests two `std::throw_with_nested` wraps on all five.
 `cxxabi_lsda_fuzz` replays its seeds. Mutations in `tests/mutations.json` (no-OS
 sources, QEMU oracles): all killed but three, defensive checks no well-formed image
 reaches, each with its reason.

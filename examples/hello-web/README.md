@@ -21,33 +21,36 @@ state, as chrony's `tracking` and `sources` show them): text, or the same
 `web::time_status` as JSON when the client prefers `application/json` (two routes
 negotiated by Accept, each answer with `Vary: Accept`), `/cert`, the fingerprint and key
 pin of the certificate the host made, and two routes that fail: `/fail`, a coroutine,
-awaits a task (`ship`) whose call to `take` raises a `vtr::failure`, `/fail/plain` throws
-an exception of its own whose what() holds markup. Responses carry Date once NTP set the
-clock (not from the RTC's time: nothing checked it).
+awaits a task (`ship`) whose call to `take` raises a `vtr::failure`, which `fail` wraps in
+its own `order_failed` (`std::throw_with_nested`), `/fail/plain` throws an exception of
+its own whose what() holds markup. Responses carry Date once NTP set the clock (not from
+the RTC's time: nothing checked it).
 
 ### The error page
 
 hello.cpp passes `web::error_page{}` to `run` (decision 0105), so a failure is answered
 with the standard 500 page: HTML, or plain text when Accept asks for it, with the
 exception's type, code and what() (escaped), and the stack trace of its throw: `/fail`'s
-raise and `/fail/plain`'s own `throw` alike. After the frames the throw ran on, `/fail`'s
-page lists the coroutines the exception left, marked `(awaited)`: `ship`, `fail`, the
-router's and the connection's, down to the detached task that runs the connection
-(decision 0107 items 2 and 3). In the image each frame is also classed (item 10a): the
-application's (`take`, `ship`, `fail`, `app_main`: functions hello.cpp declares, by the
-build's debug information) starred and shaded, the platform's muted, under a legend; the
-Linux host and the twin class them the same way. `hello_web` is built with
-`vtr_app(... TRACES)`, which links throw-trace's capture (the runtime's throw wrapped in
-the image, interposed on Linux with libstdc++ kept a shared library, decision 0107 item 7)
-into every build of it. The trace and the awaited frames are named from the same name
-table everywhere (`take(...)`, `ship(...)`, `vtr::web::router<...>::pull_body(...)`): in
-the image it is embedded; the Linux process and the twin's test binary get it appended to
-their file after the link (`vtr_trace_names`), and name what it does not hold (the shared
-libraries' frames) by their exported symbols. `strip` drops the appended table; a stripped
-Linux process names only its exported functions, shows a coroutine's frames as addresses
-and marks no class. `take` and `fail_plain()` are noinline so that every compiler keeps
-their frames. It is opt-in: an application that does not pass it answers a bare 500 and
-links none of the capture (`hello_minimal_footprint_no_trace`, tests/hello-minimal).
+raise and `/fail/plain`'s own `throw` alike. `/fail`'s page shows `order_failed` and its
+trace, then its cause under "caused by" (decision 0107 item 8): the raise, its trace, and
+after the frames it ran on the coroutines it left, marked `(awaited)`: `ship`, `fail`, the
+router's and the connection's, down to the detached task that runs the connection (items 2
+and 3); the frames the cause shares with the trace above are one line. In the image each
+frame is also classed (item 10a): the application's (`take`, `ship`, `fail`, `app_main`:
+functions hello.cpp declares, by the build's debug information) starred and shaded, the
+platform's muted, under a legend; the Linux host and the twin class them the same way.
+`hello_web` is built with `vtr_app(... TRACES)`, which links throw-trace's capture (the
+runtime's throw wrapped in the image, interposed on Linux with libstdc++ kept a shared
+library, decision 0107 item 7) into every build of it. The trace and the awaited frames
+are named from the same name table everywhere (`take(...)`, `ship(...)`,
+`vtr::web::router<...>::pull_body(...)`): in the image it is embedded; the Linux process
+and the twin's test binary get it appended to their file after the link
+(`vtr_trace_names`), and name what it does not hold (the shared libraries' frames) by
+their exported symbols. `strip` drops the appended table; a stripped Linux process names
+only its exported functions, shows a coroutine's frames as addresses and marks no class.
+`take` and `fail_plain()` are noinline so that every compiler keeps their frames. It is
+opt-in: an application that does not pass it answers a bare 500 and links none of the
+capture (`hello_minimal_footprint_no_trace`, tests/hello-minimal).
 
 The pages as the image serves them are in the
 [showcase](../../showcases/hello-web.md#reading-it-top-to-bottom)
