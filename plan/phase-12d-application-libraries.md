@@ -186,12 +186,14 @@ are the first application that uses phase 12's storage.
     - [x] WEB-5: `web_match_fuzz`'s seeds never reach `negotiate.cpp`'s Accept parser... (done: plan/done/phase-12d-application-libraries.md)
       - [ ] The fuzz table has no coroutine route: the coroutine path is reached by
             `web_coro_test`, `web_arena_test` and `web_serve_test` only.
-    - [ ] WEB-6: `http2`'s `call_handler` is `noexcept` with no handler boundary, so a
+    - [x] WEB-6: `http2`'s `call_handler` is `noexcept` with no handler boundary, so a
       plain table's throw terminates there, though `router.hpp` promises a 500 or an
       aborted stream; a coroutine table given to `http2` drops its `awaited_response`.
       Belongs to http2: `plan/phase-13j-exceptions.md`, the item "HTTP/2's per-stream
       table" under E9. The two are one fix: WEB-6 is ticked, citing 13j's item, when
-      that item lands (2026-12-14).
+      that item lands (2026-12-14). Closed by 13j's "HTTP/2's per-stream table" (ticked):
+      `call_handler` catches around the call (500 before HEADERS, `RST_STREAM` after) and
+      awaits an `awaited_response` (`http2_awaited_test`).
     - [x] WEB-7: a target or host the... (done: plan/done/phase-12d-application-libraries.md)
     - [x] WEB-8: no test kills `find_unquoted`'s... (done: plan/done/phase-12d-application-libraries.md)
     - [ ] The generated dispatcher is not yet equivalent to the hand-written one in
