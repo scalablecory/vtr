@@ -935,6 +935,18 @@ line), each part's absence still proven by a footprint gate.
               `connect_config::attempt_timeout` (5 s) before the next (section 5 starts
               the next attempt 250 ms after the last); so an IPv6 address that drops SYNs
               delays a fetch by 5 s before the IPv4 one is tried.
+          - [ ] (1) Both lookups in flight together (AAAA asked first), section 3's
+                Resolution Delay of 50 ms when A answers first, late answers merged into
+                the addresses not yet tried (sections 3 and 6).
+          - [ ] (2) Section 4 checked against the RFC: the order RFC 6724 section 6 gives
+                (the rules computable without the source address), then the families
+                interleaved.
+          - [ ] (3) Section 5: attempts staggered by a Connection Attempt Delay (250 ms,
+                configurable from 100 ms to 2 s), concurrent, the first established wins,
+                every other canceled and reclaimed, a loser that connected closed.
+          - [ ] (4) The IPv4 connector unchanged (pay-for-use); the child frames from the
+                connector's `Frames`, counted in a test.
+          - [ ] (5) Tests, mutations, the RFC 8305 matrix, README, gate.
       - [ ] The stable secret is drawn per boot on UEFI (no storage), so the SLAAC
             address changes at each boot (RFC 7217 wants it stable per network).
       - [ ] The fetcher's resolver on the UEFI and simulated hosts (`web::fetcher`'s type
