@@ -138,8 +138,10 @@ resolvers then ask every `nameserver` of /etc/resolv.conf in order, an IPv4 one 
 mapped address over the dual-stack sockets (link-local ones skipped), and the NTP pool
 takes AAAA records before A. The fetcher is dual-stack on every Linux run, since
 `web::fetcher`'s type cannot depend on the options: its lookups (`fetch_resolver`) ask
-AAAA only with `web::ipv6`, and its `dns::connector` tries the addresses with the families
-interleaved, IPv6 first, falling back to the next when one refuses or is unreachable.
+AAAA only with `web::ipv6`, and its `dns::connector` races them as RFC 8305 says: both
+lookups at once, the addresses sorted with the families interleaved, IPv6 first, a new
+attempt every 250 ms while earlier ones are still out, the first connection winning (dns's
+README).
 Without `web::ipv6` both stay on IPv4: resolv.conf's IPv4 servers, A records alone.
 
 ### IPv4 link-local addresses

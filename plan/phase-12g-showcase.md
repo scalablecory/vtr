@@ -986,9 +986,8 @@ line), each part's absence still proven by a footprint gate.
                 and 7).
           - [ ] Section 7 (NAT64 and DNS64: detection, synthesis for IPv4 literals and
                 broken AAAA records) is not done (matrix rows 19 to 21).
-          - [ ] `platforms/web-host/README.md` (the Linux host's fetcher paragraph) still
-                says the connector tries the addresses in turn, falling back when one
-                refuses; it races them now. Left for the worker on web-host.
+          - [x] `platforms/web-host/README.md`'s Linux fetcher paragraph says the connector
+                races the addresses (RFC 8305).
       - [ ] The stable secret is drawn per boot on UEFI (no storage), so the SLAAC
             address changes at each boot (RFC 7217 wants it stable per network).
       - [ ] The fetcher's resolver on the UEFI and simulated hosts (`web::fetcher`'s type
