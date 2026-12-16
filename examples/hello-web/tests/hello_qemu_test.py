@@ -694,7 +694,10 @@ def main():
         peer.stop()
         dns.stop()
         got = get(addr, '/now')
-        late = ntp_peer.time_problem(got[1]) if got[0] == 200 else 'GET /now: %r' % (got,)
+        # offset_s is NTP's first step off the RTC's whole-second seed (under RTC_SLACK_S),
+        # as in the synchronized check above.
+        late = (ntp_peer.time_problem(got[1], max_offset_s=RTC_SLACK_S + 2.0)
+                if got[0] == 200 else 'GET /now: %r' % (got,))
         if late:
             raise RuntimeError('with the NTP server and DNS gone: ' + late)
         print('hello_qemu: GET /now 200 with the NTP server and DNS gone (holdover)')
