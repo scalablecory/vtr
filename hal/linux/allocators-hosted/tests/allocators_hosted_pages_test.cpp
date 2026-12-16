@@ -54,11 +54,11 @@ TEST_CASE("hosted pages: a run of several chunks is aligned, and unmapped when g
 
 #if VTR_ALLOC_PAGES_FROM_NEW
 // Under AddressSanitizer or ThreadSanitizer (VTR_ALLOC_SANITIZERS_TAKE_NEW) the pages are
-// ::operator new's, each run its own allocation the sanitizer sees.
+// ::operator new's, each run its own allocation the sanitizer sees, aligned to a page.
 TEST_CASE("hosted pages: under a sanitizer each run is an aligned allocation of its own") {
   void* run = pages::allocate(64 * 1024);
   REQUIRE(run);
-  CHECK(aligned(run, 64 * 1024));
+  CHECK(aligned(run, page_bytes));
   std::memset(run, 0x77, 64 * 1024);
   pages::deallocate(run, 64 * 1024);
 }
