@@ -1,5 +1,9 @@
 # hello-web
 
+The walk-through of hello.cpp, its pictures, its image's size and how a request is served
+are the [hello-web showcase](../../showcases/hello-web.md); this file is the builds and
+the tests.
+
 The one-screen REST hello world: `hello.cpp` (85 lines, 65 of them code: blank lines and
 includes aside) serves, over HTTP and over HTTPS with HTTP/1.1 and HTTP/2, a greeting,
 items by id as JSON (404 for an unknown one), `POST /items` reading an item as JSON into
@@ -38,10 +42,9 @@ have internal linkage, which dladdr does not name. It is opt-in: an application 
 not pass it answers a bare 500 and links none of the capture
 (`hello_minimal_footprint_no_trace`, tests/hello-minimal).
 
-<img src="docs/error-page-fail.png" alt="The error page for GET /fail" width="374"> <img src="docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain" width="374">
-
-*`/fail` and `/fail/plain` as the image under QEMU serves them, in a headless browser
-([docs/README.md](docs/README.md) has the build).*
+The pages as the image serves them are in the
+[showcase](../../showcases/hello-web.md#reading-it-top-to-bottom)
+([docs/README.md](docs/README.md) has their build).
 
 The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web host
 (`platforms/web-host/README.md`):
@@ -70,12 +73,9 @@ years; `/now` still waits for NTP. With `web::https` each TLS handshake is a lin
 that does not pass `web::event_log` links none of the log, and its parts' report calls
 cost nothing (`hello_minimal_footprint_no_log` and `_no_display`).
 
-![The event log on the QEMU display, from boot through HTTP/1.1 and HTTP/2 requests](docs/event-log.gif)
-
-*The image's display at 800x480 under QEMU, from boot through a mix of HTTP/1.1 and
-HTTP/2 requests, each frame a QMP screendump ([still](docs/event-log.png)). Retake these
-with `tools/screenshots/screenshots.py`; [docs/README.md](docs/README.md) captions each
-and names the build.*
+The display's animation is at the top of the [showcase](../../showcases/hello-web.md).
+Retake the pictures with `tools/screenshots/screenshots.py`;
+[docs/README.md](docs/README.md) captions each and names the build.
 
 `tests/events_app.cpp` (`hello_web_events`, Linux and simulated hosts) is a test program,
 not a demo: `web::https` and `web::event_log` without `web::ntp`, an awaited route that
@@ -163,6 +163,11 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   problems for a missing member, a wrong type, a number out of range, a name too long and
   a cut-off body; 413 past the body limit; 507 once the eight slots are full; nothing kept
   after a refusal; three seeds of link faults.
+- `hello_web_memory` (`sim/memory_test.cpp`): hello.cpp's table served as the hosts
+  serve it, over simulated streams; per request from the default pool one arena block,
+  the router's `pull_body` frame and the connection's frames (exact under optimized
+  Clang), each route's arena peak in bytes and the block's size; `/fail`'s frame in its
+  arena. Its output is the showcase's memory table.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
   (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged
   once, the fetcher's lookup, a TLS handshake and a refused one in the log; on Linux the
