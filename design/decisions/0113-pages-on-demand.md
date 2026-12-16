@@ -235,7 +235,8 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   (item 6), the `page_region` arrays removed; (d) `paged_buffer_pool` and its tests
   (item 7); (e) the TCP pools (item 8), `tcp_memory` removed from every composition;
   (f) the web hosts' and examples' pools (below); (g) frame and object pools (item 9);
-  (h) the twin's refusing allocator (item 11) and the lint of item 7.
+  (h) the twin's refusing allocator (item 11) and the lint of item 7; (i1) to (i4) the
+  stack's run-time tables (item 15), (i4) after (b) and (e).
   The static arrays that go, with their files:
   - `platforms/web-host/uefi/include/vtr/web_host/uefi.hpp`: `tcp_memory`;
   - `platforms/web-host/uefi/src/host.cpp`: `conn_buffers`, `resp_buffers`, `dhcp_pool`,
