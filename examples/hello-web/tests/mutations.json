@@ -380,7 +380,7 @@
   "why": "the template's own words take columns from the line: without them it overflows the console"},
  {"file": "platforms/web-host/common/include/vtr/web_host/address_line.hpp",
   "from": "    : all_{budget{message_columns}.less(escaped_columns(hostname) + fixed)},",
-  "to": "    : all_{budget{message_columns}.less(fixed)},",
+  "to": "    : all_{budget{message_columns}.less(escaped_columns(hostname) * 0 + fixed)},",
   "test": "hello_web_events_twin", "filter": "lists the addresses that fit",
   "why": "the hostname takes columns from the line: a set at the edge would overflow the console"},
  {"file": "platforms/web-host/common/include/vtr/web_host/address_line.hpp",
