@@ -1,0 +1,30 @@
+[
+  {
+    "file": "tools/perf/insn.py",
+    "from": "per_op = (full - base) / iterations",
+    "to": "per_op = full / iterations",
+    "cmd": "python3 -m unittest -q tools/tests/test_insn.py",
+    "why": "the zero-iteration run is subtracted: start-up is not counted per operation (the ten-times check)"
+  },
+  {
+    "file": "tools/perf/insn.py",
+    "from": "costs[name] = costs.get(name, 0) + int(m.group(1).replace(',', ''))",
+    "to": "costs[name] = int(m.group(1).replace(',', ''))",
+    "cmd": "python3 -m unittest -q tools/tests/test_insn.py",
+    "why": "a function's lines from several files add up under its one name"
+  },
+  {
+    "file": "tools/perf/insn.py",
+    "from": "if '/' in prefix or prefix.startswith('.') or prefix == '???':",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q tools/tests/test_insn.py",
+    "why": "the file prefix is dropped from each function name"
+  },
+  {
+    "file": "tools/perf/insn.py",
+    "from": "                print(f'  {rest:9.1f}  (the rest)')",
+    "to": "                pass",
+    "cmd": "python3 -m unittest -q tools/tests/test_insn.py",
+    "why": "--by-function ends with a line for the functions it did not name"
+  }
+]

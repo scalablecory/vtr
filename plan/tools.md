@@ -1017,10 +1017,10 @@ spaces). Ticked items stay as the record.
         136 entries, about 2.8 h, because hello.cpp is in every oracle);
       - `check.py gate --changed`: run only the steps a branch's changed files reach.
 - [ ] From the web router gaps self-review (2026-12-15):
-      - an instruction-count tool (callgrind per request, load-independent), e.g. a
-        tools/perf/insn.py or a fixed-count mode in `bench.hpp`: the claim had a
-        hand-made driver;
-      - `footprint.py diff --base main` over several targets in one run.
+  - [x] An instruction-count tool: `tools/perf/insn.py` (callgrind instructions per
+        operation of a bench binary less a zero-iteration run, `--by-function`, `--base`)
+        over the harness's new `--iterations N` (`bench.hpp`).
+  - [ ] `footprint.py diff --base main` over several targets in one run.
 - [ ] From the uring IPv6 self-review (2026-12-15):
       - a parameter-renaming helper for `short-name` fixes (29 one-letter parameters
         copied from `net.hpp` were renamed by hand);
