@@ -139,6 +139,32 @@ per-frame record must survive elision. The research is
   function table (`TRACE_NAMES`, measured and gated), so with item 4's full tier a VM
   image gets the same exception experience as a Linux build (the owner, 2026-12-14).
   Microcontroller images use the build id and the symbolizer unless one opts in.
+- **10a. Amendment: a frame's class** (proposed, 2026-12-16; the owner asked for the
+  application's frames to be shown apart from the platform's). The name table classes
+  each function as the application's or the platform's, and the error page marks the
+  application's (a `*` after the frame number, shaded in HTML) and mutes the platform's,
+  under a legend. The class comes from the image's debug information at link time: a
+  function is the application's when the file that declares it (DWARF's declaration
+  file, read by `llvm-symbolizer-20 --verbose`) is one of the application's sources,
+  which `vtr_app` passes down (`APP_SOURCES`, `elf2efi.py --app-sources`); it is a bit
+  in the function's row (bit 31 of its name index), and a header flag says the table is
+  classed. A frame no function holds is the platform's. An image built with sources
+  that cannot be classed (no symbolizer, no debug information, no function declared in
+  any source) fails its build, rather than show every frame as the platform's.
+  Alternatives: the object a function came from (the link map, or the symbol table's
+  file entries) is wrong for C++, since every library template the application
+  instantiates (the router over its route table, `raise<K>`) is compiled into the
+  application's object; a naming rule (a namespace for the application, or `vtr::`
+  meaning the platform) asks the application to follow a convention and misses its
+  instantiations of library templates the other way; a rule the composition passes (a
+  predicate over names) is the same rule moved, and costs code in every image. The
+  page asks its symbols for a frame's class through an optional `origin_at`
+  (`web::frame_origin`); a source without one, or with an unclassed table, marks
+  nothing and prints no legend. Hosted builds (the Linux process and the twins) class
+  nothing: `dladdr` gives a name, not a declaring file, and no table is linked into
+  them; the item that links the name table into the Linux executable and the twin
+  (phase 12g's "The Linux process and the twin name a coroutine's frames", route C)
+  brings the class bit to hosted builds with the names.
 - **11. Joins and cores**: `when_all` and `task_scope` keep the first exception and count
   the rest (decision 0096 item 16), and keep each dropped failure's type, code and trace
   as values in a bounded list the first one's record points to ("also failed"). A
@@ -218,3 +244,10 @@ line-rate input (the research's section 7 compares the alternatives). It gains:
   coroutine's resume function unchanged but `exec::run` and `run_detached` (+16 each). An
   earlier form passing the frame as a second argument grew each coroutine's resume by 7
   to 48 bytes, hence item 3's one-argument call.
+- 2026-12-16, item 10a against main, kvm-x86_64 (`footprint.py diff --symbols`):
+  `hello_minimal` +0 (no name differs); `hello_web` .text +528 bytes, of which the page's
+  marks are 696 (`frame_start` +482, `write_error_page` +214), the table's class reader
+  `application_at` 99, `image_symbols::origin_at` 85, and `/fail`'s new chain
+  (`take`, `ship`) replaces `stocked` (-647). The table grows by nothing: the class is
+  bit 31 of a row's name index and a flag in the byte the header's block size no longer
+  uses. `hello_web.efi` is 1,250,304 bytes (+1,024, after main's link-local).

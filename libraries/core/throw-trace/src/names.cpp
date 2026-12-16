@@ -12,7 +12,11 @@ namespace vtr::throw_trace {
 namespace {
 
 constexpr std::size_t header_bytes = 24;
-constexpr std::uint16_t version = 1;
+constexpr std::uint16_t version = 2;
+// The header's flag for a classed table, and a function row's name bit for an application's
+// function.
+constexpr unsigned classed_flag = 1;
+constexpr std::uint32_t application_bit = 0x80000000U;
 constexpr std::size_t function_row = 12;
 constexpr std::size_t type_row = 8;
 // A name's longest length (one length byte).
@@ -35,7 +39,8 @@ std::optional<name_table> name_table::open(std::span<const std::byte> bytes) noe
                                       static_cast<unsigned>(bytes[at + 1]) << 8);
   };
   name_table t;
-  t.block_ = load16(6);
+  t.block_ = static_cast<std::uint8_t>(bytes[6]);
+  t.classed_ = (static_cast<unsigned>(bytes[7]) & classed_flag) != 0;
   const std::uint32_t total = load32(bytes, 8);
   t.functions_ = load32(bytes, 12);
   t.types_ = load32(bytes, 16);
@@ -96,8 +101,7 @@ std::string_view name_table::name(std::uint32_t index, std::span<char> out) cons
   return {out.data(), size};
 }
 
-std::string_view name_table::function_at(std::uint32_t offset, std::span<char> out,
-                                         std::uint32_t& out_into) const noexcept {
+std::size_t name_table::row_at(std::uint32_t offset) const noexcept {
   // The last function starting at or before `offset`.
   std::uint32_t low = 0;
   std::uint32_t high = functions_;
@@ -109,13 +113,25 @@ std::string_view name_table::function_at(std::uint32_t offset, std::span<char> o
       high = mid;
   }
   if (low == 0)
-    return {};
+    return 0;
   const std::size_t row = header_bytes + std::size_t{low - 1} * function_row;
-  const std::uint32_t start = word(row);
-  if (offset - start >= word(row + 4))
+  if (offset - word(row) >= word(row + 4))
+    return 0;
+  return row;
+}
+
+std::string_view name_table::function_at(std::uint32_t offset, std::span<char> out,
+                                         std::uint32_t& out_into) const noexcept {
+  const std::size_t row = row_at(offset);
+  if (row == 0)
     return {};
-  out_into = offset - start;
-  return name(word(row + 8), out);
+  out_into = offset - word(row);
+  return name(word(row + 8) & ~application_bit, out);
+}
+
+bool name_table::application_at(std::uint32_t offset) const noexcept {
+  const std::size_t row = row_at(offset);
+  return classed_ && row != 0 && (word(row + 8) & application_bit) != 0;
 }
 
 std::string_view name_table::type_at(std::uint32_t offset, std::span<char> out) const noexcept {

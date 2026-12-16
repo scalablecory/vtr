@@ -18,7 +18,8 @@
 // `basic_error_page<Symbols>` is the default: the standard 500 page, HTML or plain text by
 // the request's Accept, with the exception's dynamic type, its code and domain (a
 // vtr::failure), its what(), and the stack trace of its throw (throw-trace), each frame
-// named by `Symbols`. Every text from the exception or the request is HTML-escaped. Each
+// named by `Symbols` and, where `Symbols` can tell, marked as the application's or the
+// platform's. Every text from the exception or the request is HTML-escaped. Each
 // web host names its own as `web::error_page`; an application opts in by passing one
 // among its state (`web::run<Api>(state, web::error_page{})`), and never by default: a
 // page with a server's internals must not reach every client. A program that passes it is
@@ -48,13 +49,22 @@ concept error_handler = requires(H& handler, const http::request_head& head,
 // Neither throws; both return views of `out` or of static text. A source may also have
 // `image(out)`, a line naming the program's build and where it is loaded
 // (web_host::image_symbols: "build <id> at 0x<start>"), which the page prints as its
-// "image:" line, so tools/symbolize/symbolize.py can name the trace from the program's ELF.
+// "image:" line, so tools/symbolize/symbolize.py can name the trace from the program's ELF;
+// and `origin_at(pc)`, whose code the frame at return address `pc` is (`frame_origin`),
+// which the page marks: application frames with a `*` (shaded in HTML), the platform's
+// muted.
 template <class S>
 concept symbol_source = requires(std::uintptr_t pc, std::span<char> out, std::uintptr_t& out_offset,
                                  const char* mangled) {
   { S::function_at(pc, out, out_offset) } noexcept -> std::same_as<std::string_view>;
   { S::type_name(mangled, out) } noexcept -> std::same_as<std::string_view>;
 };
+
+// Whose code a frame is (decision 0107 item 10): the application's own (its sources), or
+// the platform's (the libraries, the host, the runtime: everything else, and a frame no
+// function holds); `unclassed` when the source cannot tell, for which the page marks
+// nothing.
+enum class frame_origin : std::uint8_t { unclassed, platform, application };
 
 // Symbols for a host that has none: frames are shown as addresses, types by their mangled
 // names.
@@ -79,6 +89,8 @@ struct page_symbols {
   std::string_view (*type_name)(const char*, std::span<char>) noexcept;
   // The source's `image`, or null when it has none.
   std::string_view (*image)(std::span<char>) noexcept = nullptr;
+  // The source's `origin_at`, or null when it has none.
+  frame_origin (*origin_at)(std::uintptr_t) noexcept = nullptr;
 };
 // `S::image`, or null.
 template <class S>
@@ -87,6 +99,16 @@ constexpr auto image_of() noexcept -> std::string_view (*)(std::span<char>) noex
                   { S::image(out) } noexcept -> std::same_as<std::string_view>;
                 })
     return &S::image;
+  else
+    return nullptr;
+}
+// `S::origin_at`, or null.
+template <class S>
+constexpr auto origin_of() noexcept -> frame_origin (*)(std::uintptr_t) noexcept {
+  if constexpr (requires(std::uintptr_t pc) {
+                  { S::origin_at(pc) } noexcept -> std::same_as<frame_origin>;
+                })
+    return &S::origin_at;
   else
     return nullptr;
 }
@@ -102,9 +124,9 @@ template <symbol_source Symbols = no_symbols>
 struct basic_error_page {
   void answer_failure(const http::request_head& head, const std::exception* thrown,
                       http::response& rs) noexcept {
-    detail::write_error_page(
-        head, thrown, rs,
-        {&Symbols::function_at, &Symbols::type_name, detail::image_of<Symbols>()});
+    detail::write_error_page(head, thrown, rs,
+                             {&Symbols::function_at, &Symbols::type_name,
+                              detail::image_of<Symbols>(), detail::origin_of<Symbols>()});
   }
 };
 

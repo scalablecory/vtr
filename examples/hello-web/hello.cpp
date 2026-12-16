@@ -43,13 +43,20 @@ web::result<std::string_view, web::unavailable_t> now(web::wall_clock& clock, we
   return web::unavailable(clock.next_poll_s());
 }
 
-vtr::task<std::uint32_t> stocked(store& db) {
-  co_return db.count;
+[[gnu::noinline]] void take(store& db, std::uint32_t n) {
+  if (n > db.count)
+    vtr::raise<vtr::state_conflict>(vtr::errc::out_of_range);
+  db.count -= n;
+}
+
+vtr::task<void> ship(store& db) {
+  take(db, 9);
+  co_return;
 }
 
 web::handler_task<std::string_view> fail(store& db, web::arena&) {
-  (void)co_await stocked(db);
-  vtr::raise<vtr::state_conflict>(vtr::errc::closed);
+  co_await ship(db);
+  co_return "shipped\n";
 }
 
 struct oops : std::exception {

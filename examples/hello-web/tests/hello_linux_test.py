@@ -151,9 +151,11 @@ def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1'):
 
 # What hello_web's error page holds for each failing route: the exception, and its trace
 # naming the throw (the process exports its symbols). /fail is a coroutine that awaits
-# before it raises a vtr::failure: after the machine frames come the coroutines the
-# exception left (AWAITED), fail's and those that awaited it, as addresses: a coroutine's
-# resume and destroy functions have internal linkage, which dladdr does not name.
+# ship, a coroutine whose call to take() raises a vtr::failure: take() is named, and after
+# the machine frames come the coroutines the exception left (AWAITED), ship's, fail's and
+# those that awaited it, as addresses: a coroutine's resume and destroy functions have
+# internal linkage, which dladdr does not name. The process's symbols cannot class frames
+# (decision 0107 item 10), so no page marks one (UNMARKED).
 # /fail/plain throws the application's own exception from a plain function, named. A part
 # that is a tuple is met by any of its forms, one that is a pattern by a match: the raise is
 # demangled when built by GCC 14, but shown mangled when built by Clang 20, whose
@@ -164,10 +166,12 @@ RAISE_FRAME = ('vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x',
 AWAITED = re.compile(r'^(?:  #\d+ 0x[0-9a-f]+(?: \S.*)? \(awaited\)\n){3,}', re.M)
 FAIL_PAGES = [
     ('/fail', ('<title>500 Internal Server Error</title>', 'exception: vtr::state_conflict',
-               'what: closed', RAISE_FRAME, '\n  #1 0x', AWAITED)),
+               'what: out of range', RAISE_FRAME, '\n  #1 0x',
+               ' take(store&amp;, unsigned int)+0x', AWAITED)),
     ('/fail/plain', ('<title>500 Internal Server Error</title>', 'exception: oops',
                      'trace (the throw first):\n  #0 0x', ' fail_plain()+0x')),
 ]
+UNMARKED = (' * 0x', "the platform's", '<span', '<style')
 
 
 def check_fail(error_page):
@@ -187,6 +191,9 @@ def check_fail(error_page):
                 forms = part if isinstance(part, tuple) else (part,)
                 if not any(form in body for form in forms):
                     return 'GET %s: the page lacks %r:\n%s' % (path, part, body)
+            for mark in UNMARKED:
+                if mark in body:
+                    return 'GET %s: the page marks frames (%r):\n%s' % (path, mark, body)
         elif body:
             return 'GET %s: a body %r without the error page' % (path, body[:200])
         print('hello_linux: GET %s 500 (%s)' % (path, 'the page' if error_page else 'bare'))

@@ -65,8 +65,11 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   handler's failure in place of the bare 500; the default, `basic_error_page`, is the
   standard 500 page (HTML or text by Accept, escaped) with the exception and the stack
   trace of its throw (throw-trace), then the coroutines that awaited the one it left,
-  innermost first, each marked `(awaited)` (decision 0107 items 1 to 3). Opt-in: without one nothing of it is linked; a program
-  that passes one links throw-trace's capture (`vtr_app(... TRACES)`), or fails to link.
+  innermost first, each marked `(awaited)` (decision 0107 items 1 to 3); with symbols that
+  class frames (an image's), the application's frames starred and shaded and the
+  platform's muted, under a legend (item 10a). Opt-in: without one nothing of it is
+  linked; a program that passes one links throw-trace's capture (`vtr_app(... TRACES)`),
+  or fails to link.
 - Fetching from another web server by name, for a coroutine handler: resolve, connect,
   one request on a fresh `http` client, the status, Date field and body in the arena, and
   every way it ends a `fetch_status` value.
@@ -82,7 +85,7 @@ API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`
 `vtr/web/results.hpp` (`status`, `status_of`, `result`, `not_found`, ...),
 `vtr/web/negotiate.hpp` (`match_accept`, `accept_weight`, `media_type_of`),
 `vtr/web/handler_task.hpp` (`handler_task`, `awaited_response`), `vtr/web/errors.hpp`
-(`error_handler`, `basic_error_page`, `symbol_source`, `no_symbols`).
+(`error_handler`, `basic_error_page`, `symbol_source`, `frame_origin`, `no_symbols`).
 
 ```cpp
 web::result<todo_view, web::not_found_t> find(store& db, std::uint32_t id);
@@ -172,10 +175,11 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   result type names, a router's table of heads.
 - `src/negotiate.cpp`: Accept parsing and media-type comparison.
 - `src/respond.cpp`: status reasons, the response writers, `Allow`, the standard methods.
-- `include/vtr/web/errors.hpp`: `error_handler`, `symbol_source`, `no_symbols`,
-  `basic_error_page`.
+- `include/vtr/web/errors.hpp`: `error_handler`, `symbol_source`, `frame_origin`,
+  `no_symbols`, `basic_error_page`.
 - `src/error_page.cpp`: the default error page (HTML or text, escaping, the `image:` line
-  when the symbols describe their image, the trace and its awaited frames).
+  when the symbols describe their image, the trace and its awaited frames, each frame's
+  class when the symbols give one).
 
 ## Ownership, cancellation, allocation
 
@@ -374,9 +378,11 @@ is no conversion boundary in this component.
   code, domain, escaped what() and named trace as HTML, plain text by Accept, a
   std::exception with the trace of its throw, one never thrown (no trace), a non-std
   throw, a line cut at its room, a trace cut at the record's size, a coroutine handler's
-  failure (with the awaited frames its own boundary gives), a handler two awaits above
-  the throw (its coroutines after the machine frames, innermost first, marked awaited),
-  the image line, an application's own handler, a router without one (12 cases).
+  failure (with the awaited frames its own boundary gives), a handler two awaits above the
+  throw (its coroutines after the machine frames, innermost first, marked awaited), the
+  image line, an application's own handler, a router without one, and frame classes: the
+  application's starred under a legend in text and shaded in HTML, an awaited frame
+  classed by its coroutine, no marks from symbols that cannot class (16 cases).
 - `web_refused_0` to `web_refused_15`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic.
 - `web_version_refused_0` to `web_version_refused_2`: one table serves every HTTP version

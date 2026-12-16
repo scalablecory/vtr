@@ -58,12 +58,22 @@ function(_vtr_image_deps out)
   set(${out} ${deps} PARENT_SCOPE)
 endfunction()
 
-# vtr_uefi_image(NAME n SOURCES ... DEPS ... [NOT_BUILT])
+# vtr_uefi_image(NAME n SOURCES ... DEPS ... [APP_SOURCES ...] [NOT_BUILT])
 # Produces <n>.elf, <n>.efi and <n>.img (FAT ESP with EFI/BOOT/BOOTX64.EFI, or
 # BOOTAA64.EFI on AArch64). NOT_BUILT: left out of the build (EXCLUDE_FROM_ALL) and of
-# the unwind check, for an image whose test is its link error.
+# the unwind check, for an image whose test is its link error. APP_SOURCES, the
+# application's own among the SOURCES: an image with a name table (decision 0107 item 10)
+# classes its functions by them, and its build fails when it cannot (trace_names.py).
 function(vtr_uefi_image)
-  cmake_parse_arguments(A "NOT_BUILT" "NAME" "SOURCES;DEPS" ${ARGN})
+  cmake_parse_arguments(A "NOT_BUILT" "NAME" "SOURCES;DEPS;APP_SOURCES" ${ARGN})
+  set(app_sources "")
+  if(A_APP_SOURCES)
+    set(app_sources --source-root ${VTR_ROOT} --app-sources)
+    foreach(s IN LISTS A_APP_SOURCES)
+      get_filename_component(s ${s} ABSOLUTE)
+      list(APPEND app_sources ${s})
+    endforeach()
+  endif()
   _vtr_image_deps(deps ${A_DEPS})
   add_executable(${A_NAME} ${A_SOURCES})
   # elf2efi.py and trace_names.py run after the link: a change to either relinks too.
@@ -73,11 +83,15 @@ function(vtr_uefi_image)
   target_link_options(${A_NAME} PRIVATE
     -Wl,-T,${VTR_ROOT}/tools/image-builder/uefi.ld -Wl,--no-dynamic-linker
     -Wl,-z,notext -Wl,--gc-sections -Wl,-Map,$<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.map
-    -Wl,--pack-dyn-relocs=none -Wl,--build-id=sha1)
+    -Wl,--pack-dyn-relocs=none -Wl,--build-id=sha1
+    # The debug information of a function --gc-sections dropped gets the address -1, not 0:
+    # at 0 its range would cover the image's first functions (the text starts at 0x1000),
+    # and a symbolizer would name them from the dropped function's file.
+    "-Wl,-z,dead-reloc-in-nonalloc=.debug_*=0xffffffffffffffff")
   target_compile_options(${A_NAME} PRIVATE -ffunction-sections -fdata-sections)
   add_custom_command(TARGET ${A_NAME} POST_BUILD
     COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/image-builder/elf2efi.py
-            $<TARGET_FILE:${A_NAME}> $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.efi
+            $<TARGET_FILE:${A_NAME}> $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.efi ${app_sources}
     COMMAND ${VTR_ROOT}/tools/image-builder/mkesp.sh
             $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.efi $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.img
             ${VTR_UEFI_ARCH}
