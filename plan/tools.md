@@ -1377,6 +1377,8 @@ spaces). Ticked items stay as the record.
       - [ ] `check.py test NAME --repeat N` on `keep_failed`: a failure rate, and every
             failed run kept (the hello_web_qemu flake hunt wrote its own loop); and
             `check.py test` accepting the test names after `-p`, or naming the mistake.
+      - [ ] `hello_qemu_test.py --keep-console FILE`: keep a passing run's console to
+            read (the mDNS conflict work had none to check the ready line against).
       - [ ] `tools/lint/rename_short.py FILE OLD NEW`: rename a one-letter name within
             its scope (the I/O prototype's step 1 renamed by hand across 11 files for
             `short-name`).

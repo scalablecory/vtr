@@ -28,6 +28,10 @@ to 4). This file is how tests are written here.
 
 ## Cases
 
+- Before choosing how a peer behaves in an end-to-end test (what a rival defends, when a
+  server answers), list the mutants the test must kill and check that the order of
+  events leaves each one visible: a rival defending AAAA renamed the image before its
+  lease, and the lease's reissue then hid a rename-without-reissue mutant (2026-12-16).
 - One behaviour per `TEST_CASE`, named for it as a sentence, so a matrix row can cite it
   and a failure says what broke. A count in output is asserted as a whole line or word,
   never a substring ("1 item(s)" also matches "11 item(s)"). A check of a displayed

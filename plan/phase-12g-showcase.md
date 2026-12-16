@@ -395,7 +395,15 @@ line), each part's absence still proven by a footprint gate.
           the name served then: on UEFI, when the lease comes after the image first serves
           on its IPv6 link-local address, a later rename to vtr-2 leaves the console saying
           `ready: vtr.local`, which the host no longer answers for (only the event log's
-          warning names vtr-2.local; seen in `hello_web_qemu_mdns_conflict`'s runs).
+          warning names vtr-2.local; seen in `hello_web_qemu_mdns_conflict`'s runs). The
+          fix (the lead's decision): `print_ready` (`platforms/web-host/uefi/src/host.cpp`)
+          and Linux's `mdns_ready_line` (`host_mdns.hpp`) keep the last name printed and
+          print a fresh ready line when it changes; `examples/web-app/rpi_app.hpp`'s ready
+          line checked; the conflict test waits for `ready: vtr-2.local`.
+          - [x] The UEFI ready line comes before any IPv4 address. Decided (the lead,
+                2026-12-16): it stays at the first serving state, since a client on the
+                link reaches the name at its IPv6 link-local address then; the fix above
+                prints a fresh line on each rename, and the README's ready line says so.
       - [x] An image given credentials links none of the self-signed path: the choice is
         the option's type (`web::https<Credentials>`; `web::https{}` deduces
         `https<self_signed_credentials>`, `web::https{.credentials = ...}`
