@@ -779,7 +779,8 @@ line), each part's absence still proven by a footprint gate.
                 `status_kiss_shown` after it came; the server and the kiss only where the
                 grid's columns hold them, never cut. Kept only by a host with `web::ntp`
                 (`host_events`' Rtc). `hello_web_twin` (three new cases and the status
-                case), `hello_web_qemu`'s screendump (the server required on q35's VGA),
+                case), `hello_web_events_twin` (the kiss's timing on a set clock),
+                `hello_web_qemu`'s screendump (the server required on q35's VGA),
                 `examples/hello-web/tests/mutations.json`.
         - [x] The display sink adapter over `log`'s sink concept, painting at most
               once per 50 ms (item 26): `text_grid::log_sink` and its `paint` task,
