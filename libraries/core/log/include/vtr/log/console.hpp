@@ -62,9 +62,10 @@ void write_digits(O& out, std::uint64_t value, std::size_t count) noexcept {
 
 // UTC's time of day at `utc` (POSIX time as an instant; one before 1970 is taken as
 // midnight) as `HH:MM:SS.` and the fraction: milliseconds, or centiseconds when
-// `centiseconds`.
-template <text_out O>
-void write_time_of_day(O& out, time::instant utc, bool centiseconds) noexcept {
+// `Centiseconds`. Inlined into each caller, as one body each: out of line it costs a program
+// that never prints the approximate stamp a call and a branch per line.
+template <bool Centiseconds, text_out O>
+[[gnu::always_inline]] inline void write_time_of_day(O& out, time::instant utc) noexcept {
   const std::uint64_t ms = utc.ns > 0 ? static_cast<std::uint64_t>(utc.ns) / 1'000'000 : 0;
   const std::uint64_t day_ms = ms % 86'400'000;
   write_digits(out, day_ms / 3'600'000, 2);
@@ -73,7 +74,7 @@ void write_time_of_day(O& out, time::instant utc, bool centiseconds) noexcept {
   out.write(":");
   write_digits(out, day_ms / 1000 % 60, 2);
   out.write(".");
-  if (centiseconds)
+  if constexpr (Centiseconds)
     write_digits(out, day_ms % 1000 / 10, 2);
   else
     write_digits(out, day_ms % 1000, 3);
@@ -87,7 +88,7 @@ template <text_out O>
 void write_timestamp(O& out, time::instant at, time::instant uptime_origin,
                      const std::optional<time::duration>& utc_minus_monotonic) noexcept {
   if (utc_minus_monotonic) {
-    write_time_of_day(out, at + *utc_minus_monotonic, false);
+    write_time_of_day<false>(out, at + *utc_minus_monotonic);
     return;
   }
   const time::duration up = at - uptime_origin;
@@ -108,7 +109,7 @@ template <text_out O>
 void write_approximate_timestamp(O& out, time::instant at,
                                  time::duration utc_minus_monotonic) noexcept {
   out.write("~");
-  write_time_of_day(out, at + utc_minus_monotonic, true);
+  write_time_of_day<true>(out, at + utc_minus_monotonic);
 }
 
 // A sink's time state with approximate UTC (`Marks`): whether the UTC offset it holds is
