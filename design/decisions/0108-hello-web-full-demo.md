@@ -389,6 +389,50 @@ as an option, chosen.
 - Amended at implementation (the owner, 2026-12-15): item 14's listeners are one
   dual-stack socket per port, not IPv6-only sockets beside IPv4 ones; the native stack's
   `tcp6_listen` takes a port from both families.
+- **A4. The RTC's time, with its quality** (the owner, 2026-12-16: "`clock.now()` should
+  return RTC time until NTP time is available, but also return the 'quality' of the time
+  it is returning"; and "the log lines themselves will also show that time too rather
+  than just '+...'"). Amends items 10, 23 and 24, where a host's real-time clock only
+  seeded the NTP clock and `now()` stayed empty until NTP's first adjustment.
+  - `wall_time` carries `time_quality`: `rtc` from the seed until the first step or
+    slew (no offset, stratum or sync age claimed: stratum 16, leap 3), `synchronized`
+    within `.holdover_s` of the last adjustment (its stratum, offset and age),
+    `past_holdover` after that. `now()` is empty only with neither a seed nor an
+    adjustment.
+  - Past the holdover the time is still given (item 10 said empty). The clock runs on the
+    frequency the discipline last set (RFC 5905 11.3's frequency correction), so its error
+    grows only with the residual frequency error and the oscillator's wander since then:
+    1 ppm is 86 ms over the default day's holdover, and even 10 ppm (a crystal through a
+    large temperature swing) is 0.86 s a day. That stays "a reasonable approximation of
+    the current instant in UTC" (RFC 9110 5.6.7) at Date's one-second resolution for a
+    day or more, so the router keeps sending Date. `/now`, `/ntp` and the status line say
+    "past holdover" plainly.
+  - Date (`unix_time`, the router's date_source) only from NTP's time. RFC 9110 5.6.7: "A
+    'clock' is an implementation capable of providing a reasonable approximation of the
+    current instant in UTC. A clock implementation ought to use NTP ([RFC5905]), or some
+    similar protocol, to synchronize with UTC." 6.6.1: "An origin server without a clock
+    MUST NOT generate a Date header field." Nothing checks an RTC: the plausibility test
+    only bounds it to the leap table's last change and 2^31 s after it. So an `rtc`
+    reading sends no Date, and `synchronized` and `past_holdover` readings do.
+  - `/now` answers whenever there is a time, the quality beside it:
+    `2026-12-16T10:20:30.123Z (RTC, not synchronized)`, `... (NTP, stratum 2)`,
+    `... (NTP, past holdover)`; 503 with Retry-After only while empty. `/ntp`'s
+    "synchronized" line is "yes" only while `synchronized`.
+  - The log's lines (item 23) are stamped with the RTC's time from its reading on, marked
+    `~HH:MM:SS.cc` (approximate; centiseconds, so the stamp keeps `HH:MM:SS.mmm`'s 12
+    columns and the 100-column fitting of the request and address lines holds), then
+    NTP's `HH:MM:SS.mmm`; the uptime `+S.mmm` only with neither. The status line shows
+    `~HH:MM:SS UTC` likewise. The seed's line says "time from the RTC: ..., not
+    synchronized" (or why there is none), and NTP's first adjustment after it says "clock
+    moved from the RTC's time to NTP's by ...".
+  - Pay-for-use: the mark is selected at compile time by the host part that seeds (the
+    UEFI and simulated hosts' with `web::ntp`): `log::console_sink<Out, true>`,
+    `text_grid::marked_log_sink`, `host_events<..., true>`. A host that never has an RTC's
+    time (Linux; any host without `web::ntp`) builds the plain ones, unchanged.
+  - The TLS certificate does not read the clock: its validity is `x509::issue`'s fixed
+    profile (item 18), and the HTTPS server's clock serves only tickets, which it does not
+    issue. The Linux host still starts unseeded (its realtime clock as a seed is an open
+    12g item).
 
 ## Consequences
 - Dependency order. Can start now: (d) (`log`, `text-grid`, `gop.hpp`), (b) (the service

@@ -16,16 +16,21 @@
 #include <vtr/web/app.hpp>
 #include <vtr/web_host/event_log.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
+#include <vtr/web_host/ntp_option.hpp>
 
 namespace vtr::web::sim_host {
 
 // The event-log part of the set over `Context` (<vtr/web/app.hpp>).
+// With web::ntp the clock may give the environment RTC's time first (host_ntp.hpp), which
+// the events and the status line mark (`rtc`), as on the UEFI hosts.
 template <log::level Min, class Context>
 class option_part<event_log_at<Min>, Context> {
+  static constexpr bool rtc = Context::template has<ntp>;
+
 public:
   using recording_type = log::recording_sink<log_records>;
   using sinks_type = log::sinks<recording_type>;
-  using events_type = web_host::host_events<event_log_at<Min>, sinks_type>;
+  using events_type = web_host::host_events<event_log_at<Min>, sinks_type, rtc>;
 
   explicit option_part(const Context& context) noexcept
       : env_(&context.env),
@@ -33,6 +38,8 @@ public:
     context.env.log = &events_.logger().sinks().template get<0>();
     context.env.status_line = &status_of;
     context.env.status_part = this;
+    if constexpr (rtc)
+      holdover_ = time::seconds(context.template option<ntp>().holdover_s);
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
@@ -61,13 +68,19 @@ private:
     if constexpr (Context::template has<ipv6>)
       if (self->view_ != nullptr)
         v6 = self->view_->global();
+    web_host::ntp_marks marks;
+    if constexpr (rtc)
+      marks = self->events_.ntp_marks_at(now, self->holdover_);
     return web_host::format_status(out, self->env_->stack->interface().address,
                                    now - time::instant{}, self->events_.requests(),
-                                   self->events_.ntp_status(now), v6);
+                                   self->events_.ntp_status(now), v6, marks);
   }
 
   environment* env_;
   events_type events_;
+  struct no_holdover {};
+  // With web::ntp: its holdover, past which the status line says so; set at construction.
+  [[no_unique_address]] std::conditional_t<rtc, time::duration, no_holdover> holdover_{};
   // With web::ipv6: the IPv6 part's view, set by use_ipv6.
   [[no_unique_address]] std::conditional_t<Context::template has<ipv6>, const web_host::ipv6_view*,
                                            no_view> view_{};

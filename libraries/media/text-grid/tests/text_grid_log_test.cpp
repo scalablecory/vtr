@@ -186,6 +186,48 @@ TEST_CASE("log sink: lines show UTC once an offset is set, uptime again once cle
   CHECK_EQ(row_text(b.fx.screen, 2), std::string("+0.000 I app  b"));
 }
 
+TEST_CASE("log sink: a marked sink draws an approximate UTC as the console does, then UTC") {
+  manual_clock clock;
+  std::vector<std::byte> pixels(std::size_t{640} * 480 * 4);
+  const framebuffer_view at{pixels.data(), 640, 480, 640, bgrx_8888};
+  std::vector<cell> cells(cells_needed(at));
+  grid screen(at, cells);
+  marked_log_sink sink(screen, {.uptime_origin = {}});
+  log::logger<log::config, log::sinks<marked_log_sink&>> lg{time::clock_ref(clock),
+                                                            log::sinks<marked_log_sink&>(sink)};
+  std::string console_text;
+  using marked_console = log::console_sink<string_out, true>;
+  log::logger<log::config, log::sinks<marked_console>> console{
+      time::clock_ref(clock),
+      log::sinks<marked_console>(
+          marked_console(string_out{&console_text}, {.colors = false, .uptime_origin = {}}))};
+  // 1970-01-02 03:04:05.678 UTC at instant 0, approximate: both draw ~03:04:05.67.
+  const time::duration utc{((27 * 60 + 4) * 60 + 5) * 1'000'000'000LL + 678'000'000LL};
+  sink.set_approximate_utc_offset(utc);
+  console.sinks().get<0>().set_approximate_utc_offset(utc);
+  lg.info<log::cat::app, "a">();
+  console.info<log::cat::app, "a">();
+  lg.drain_some(8);
+  console.drain_some(8);
+  CHECK_EQ(row_text(screen, 1), std::string("~03:04:05.67 I app  a"));
+  CHECK_EQ(console_text, row_text(screen, 1) + "\n");
+  sink.set_utc_offset(utc);
+  lg.info<log::cat::app, "b">();
+  lg.drain_some(8);
+  CHECK_EQ(row_text(screen, 2), std::string("03:04:05.678 I app  b"));
+  sink.clear_utc_offset();
+  lg.info<log::cat::app, "c">();
+  lg.drain_some(8);
+  CHECK_EQ(row_text(screen, 3), std::string("+0.000 I app  c"));
+  // Its records wake a sleeping paint task as log_sink's do.
+  io::cancel_source waker;
+  sink.set_waker(&waker);
+  lg.info<log::cat::app, "d">();
+  lg.drain_some(8);
+  CHECK(waker.requested());
+  sink.set_waker(nullptr);
+}
+
 TEST_CASE("log sink: the uptime counts from the sink's origin") {
   manual_clock clock;
   screen_fixture fx{640, 480, time::instant{} + time::seconds(5)};

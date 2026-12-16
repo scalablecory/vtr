@@ -9,16 +9,18 @@ includes aside) serves, over HTTP and over HTTPS with HTTP/1.1 and HTTP/2, a gre
 items by id as JSON (404 for an unknown one), `POST /items` reading an item as JSON into
 one of eight fixed slots (`web-json`, decision 0110: 201 with the item and its id, 415 for
 another media type, 400 with an RFC 9457 problem naming the bad member, 413 past the
-server's body limit, 507 when the slots are full), `/now`, the time of day from NTP
-(`web::ntp("pool.ntp.org")`, decision 0108: 503 with Retry-After, the seconds to the next
-poll, until the host's clock is set), `/ntp`, the NTP service's state (offset, jitter,
+server's body limit, 507 when the slots are full), `/now`, the time of day with where it
+comes from (`web::ntp("pool.ntp.org")`, decision 0108 amendment A4: "(NTP, stratum 2)";
+before NTP's first adjustment the RTC's time, "(RTC, not synchronized)", on a host with
+one; 503 with Retry-After, the seconds to the next poll, while there is no time at all),
+`/ntp`, the NTP service's state (offset, jitter,
 frequency, stratum, root delay and dispersion, and per source its reach, offset, delay,
 jitter and selection state, as chrony's `tracking` and `sources` show them), `/cert`, the
 fingerprint and key pin of the certificate the host made, and two routes that fail:
 `/fail`, a coroutine, awaits a task (`ship`) whose call to `take` raises a `vtr::failure`,
 `/fail/plain` throws an exception of its own whose what() holds markup. Responses carry
-Date once the clock is set. `/ntp` is text until the json library lands; then the page is
-the `web::time_status` value as JSON.
+Date once NTP set the clock (not from the RTC's time: nothing checked it). `/ntp` is text
+until the json library lands; then the page is the `web::time_status` value as JSON.
 
 ### The error page
 
@@ -60,20 +62,22 @@ The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web hos
 ### The event log
 
 hello.cpp also passes `web::event_log{}` (decision 0108 items 23 to 28;
-`platforms/web-host/README.md`, "The event log"): every request with its status and
-time, each DNS answer of the NTP pool's lookups, the pool's sources added and replaced,
-their kisses and selection, the clock's step, and on the image the clock seeded from the
-RTC, the lease and the
-carrier, at info and above. On Linux they go to stderr, coloured on a terminal and plain
-otherwise (or with `NO_COLOR`); on the image to the serial console in colour, and when the
-firmware has a display, to the screen too: the same lines in the same colours under a
-status line (the address, uptime, requests served, and "ntp not synchronized" or the
-clock's offset after the last adjustment, with the stratum and its age). On the image the
-clock starts at the firmware's RTC, so NTP's first adjustment is the RTC's error, not
-years; `/now` still waits for NTP. With `web::https` each TLS handshake is a line too
-(its ALPN). `hello_web` is built with `vtr_app(... EVENT_LOG DISPLAY)`; an application
-that does not pass `web::event_log` links none of the log, and its parts' report calls
-cost nothing (`hello_minimal_footprint_no_log` and `_no_display`).
+`platforms/web-host/README.md`, "The event log"): every request with its status and time,
+each DNS answer of the NTP pool's lookups, the pool's sources added and replaced, their
+kisses and selection, the clock's step, and on the image the time from the RTC and the
+move from it to NTP's (by how much), the lease and the carrier, at info and above. On
+Linux they go to stderr, coloured on a terminal and plain otherwise (or with `NO_COLOR`);
+on the image to the serial console in colour, and when the firmware has a display, to the
+screen too: the same lines in the same colours under a status line (the address, the time,
+requests served, and "ntp not synchronized" or the clock's offset after the last
+adjustment, with the stratum and its age, or "past holdover"). On the image the clock
+starts at the firmware's RTC and gives its time at once: `/now` answers it marked "(RTC,
+not synchronized)", and every line is stamped with it marked `~HH:MM:SS.cc`, then with
+NTP's `HH:MM:SS.mmm` from NTP's first adjustment, which is the RTC's error, not years (the
+uptime `+S.mmm` only on a host with neither). With `web::https` each TLS handshake is a
+line too (its ALPN). `hello_web` is built with `vtr_app(... EVENT_LOG DISPLAY)`; an
+application that does not pass `web::event_log` links none of the log, and its parts'
+report calls cost nothing (`hello_minimal_footprint_no_log` and `_no_display`).
 
 The display's animation is at the top of the [showcase](../../showcases/hello-web.md).
 Retake the pictures with `tools/screenshots/screenshots.py`;
@@ -153,8 +157,9 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   event log's lines: each request at its level, a throw as an error, the pool's DNS answer
   and its NXDOMAIN, the pool's sources, kiss, replacement, step and selection, the status
   line before and after the clock is set (its offset after a step under a millisecond);
-  the clock seeded from an RTC two seconds slow, one right (a slew, no step), one failing
-  and one implausible (23 cases, `router_stats::no_room == 0` in each).
+  an RTC two seconds slow (its time on `/now` and the status line, no Date, then NTP's and
+  the move from it), one right (a slew, no step), one failing and one implausible (no time
+  until NTP's), and past the holdover (24 cases, `router_stats::no_room == 0` in each).
   `sim/twin_ipv6.cpp` (11 cases): a dual-stack and an IPv6-only segment, a router
   advertising the prefix and a DHCPv6 server (`sim/ipv6_link.hpp`): the SLAAC address and
   DHCPv6's DNS server, GET over IPv6 and over IPv4 to the one listener, the pool's AAAA
@@ -196,33 +201,33 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   `take(...)`, `ship(...)` and `fail_plain()` among them, then `ship(...)`, `fail(...)`,
   the router's `pull_body` and the rest down to `run_detached` marked awaited, each frame
   classed: the application's starred and shaded, the platform's muted, under the legend;
-  and the image line), each then a request on that connection and on a new one; `/now` the
-  time within 2 s with Date (503 before, when the run asks before the clock is set),
-  `/ntp` with the IPv6 source; the SLAAC address from the console, GET / with curl -6 to
-  it, vtr.local's AAAA records holding it and its A record the lease, asked over IPv4 and
-  IPv6; with chronyd and dnsmasq stopped, `/now` still the time (holdover); DNS-SD's
-  `_http._tcp` and `_https._tcp` by dig; the printed fingerprint the served certificate's,
-  reissued for the SLAAC address, verifying for the leased one; the routes through curl
-  pinning the key over HTTP/1.1 and HTTP/2, over IPv4 and IPv6, `/cert`, POST /items as
-  JSON over each version (201, read back), a bad item (400 and its problem) and a text
-  body (415), then over Python's TLS; each handshake's log line with its ALPN; it prints
-  the ready time since power-on (kvm-x86_64: 7 to 17 s on a loaded machine, most of it
-  OVMF and the link). On a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the
-  event log's lines are on the console and the QMP screendump equals, pixel for pixel, the
-  grid those coloured lines draw (`tools/test-runner/screen_text.py --console`), its
-  status line read back from the pixels and matched; `--save-screen PNG` or
-  `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed twice.
+  and the image line), each then a request on that connection and on a new one; `/now`
+  NTP's time within 2 s with Date (the RTC's before, without Date, when the run asks
+  before NTP set the clock; the log's lines stamped `~` until then), `/ntp` with the IPv6
+  source; the SLAAC address from the console, GET / with curl -6 to it, vtr.local's AAAA
+  records holding it and its A record the lease, asked over IPv4 and IPv6; with chronyd
+  and dnsmasq stopped, `/now` still the time (holdover); DNS-SD's `_http._tcp` and
+  `_https._tcp` by dig; the printed fingerprint the served certificate's, reissued for the
+  SLAAC address, verifying for the leased one; the routes through curl pinning the key
+  over HTTP/1.1 and HTTP/2, over IPv4 and IPv6, `/cert`, POST /items as JSON over each
+  version (201, read back), a bad item (400 and its problem) and a text body (415), then
+  over Python's TLS; each handshake's log line with its ALPN; it prints the ready time
+  since power-on (kvm-x86_64: 7 to 17 s on a loaded machine, most of it OVMF and the
+  link). On a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the event log's
+  lines are on the console and the QMP screendump equals, pixel for pixel, the grid those
+  coloured lines draw (`tools/test-runner/screen_text.py --console`), its status line read
+  back from the pixels and matched; `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps
+  it, with a copy zoomed twice.
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
-- `hello_web_linux` (`tests/hello_linux_test.py`, label
-  netns): the Linux process in an unprivileged network namespace with its own mounts
-  (resolv.conf naming dnsmasq on 127.0.0.1, chronyd named pool.ntp.org); `/now` 503 then
-  the time within 2 s, `/ntp`; the routes, each with a Date field, over HTTP and over
-  HTTPS from the same table, the certificate the printed one, naming
-  127.0.0.1, curl pinning its key over HTTP/1.1 and HTTP/2 (`tests/self_signed_check.py`),
-  `/cert`, and the same POSTs as on QEMU; `/fail`'s and `/fail/plain`'s pages with their
-  traces by function name, each then `/` again; SIGTERM's exit 0;
-  `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup, the source added
-  and the step among the lines, and the notices for mDNS and IPv6),
+- `hello_web_linux` (`tests/hello_linux_test.py`, label netns): the Linux process in an
+  unprivileged network namespace with its own mounts (resolv.conf naming dnsmasq on
+  127.0.0.1, chronyd named pool.ntp.org); `/now` 503 then the time within 2 s, `/ntp`; the
+  routes, each with a Date field, over HTTP and over HTTPS from the same table, the
+  certificate the printed one, naming 127.0.0.1, curl pinning its key over HTTP/1.1 and
+  HTTP/2 (`tests/self_signed_check.py`), `/cert`, and the same POSTs as on QEMU; `/fail`'s
+  and `/fail/plain`'s pages with their traces by function name, each then `/` again;
+  SIGTERM's exit 0; `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup,
+  the source added and the step among the lines, and the notices for mDNS and IPv6),
   coloured on a pty, plain on a pty with `NO_COLOR`.
 - Footprint gates, what `hello_web` selects: `hello_web_footprint_https` (the TLS server,
   the DRBG, the host's server, HTTP/2's server and `/cert`, and no TLS client),

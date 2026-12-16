@@ -15,7 +15,8 @@
 //   ntp   ntp_adjusted(adjustment, offset, stratum)   the NTP service's (web::ntp) clock
 //         ntp_association(event, server)         a source's state change or kiss
 //         ntp_pool(replaced, server, why)        a source added from the pool or replaced
-//         ntp_seeded(seed)                       the clock seeded from the RTC, or why not
+//         ntp_seeded(seed)                       the time from the RTC, or why none
+//         ntp_rtc_time(unix_ns)                  (no line) lines and status show it, "~"
 //         ntp_wall_time(unix_ns)                 (no line) lines and status show UTC from now
 //   mdns  mdns_state(state, hostname, wanted)    the responder's (web::mdns) state changes
 //         mdns_addresses(change, hostname)       the addresses it advertises changed (the
@@ -32,15 +33,18 @@
 // or DHCPv6 DNS server info, an address gone a warning; a step info, a
 // slew debug, a refused adjustment a warning; a source selected or combined info, one
 // unreachable, refused or a falseticker a warning, other states debug; a kiss a
-// warning; a source added info, replaced notice; the clock seeded from the RTC info, an
-// RTC unread or refused a warning; an mDNS state info, probing a name other
+// warning; a source added info, replaced notice; the time from the RTC info, an RTC unread
+// or refused a warning, the move from its time to NTP's info; an mDNS state info, probing a
+// name other
 // than the one asked for (a conflict renamed it) a warning; the responder's addresses info
 // after a change that only gained some, a warning after one that lost one.
 //
 // The status line (`format_status`) shows the NTP state as of the last adjustment
 // (`ntp_status`): the clock's offset after it (near zero after a step), the stratum and its
-// age. The step's size is in the "clock stepped by" line only. Once the NTP clock has given
-// a wall time, the status line's time and every line's time are UTC, not the uptime.
+// age ("past holdover" past it). The step's size is in the "clock stepped by" line only.
+// Once the clock has given a wall time, the status line's time and every line's time are
+// UTC, not the uptime: from the RTC's time on, marked `~` until NTP's (decision 0108
+// amendment A4).
 //
 // Which sinks, and where the drain runs, are the host's (its <vtr/web_host/host_log.hpp>):
 // the serial console and the display on the images, stderr on Linux, a recording in the
@@ -93,9 +97,16 @@ struct event_config : log::config {
 };
 
 // The logger of `Option` (an event_log_at) over `Sinks` (a log::sinks<...>) and the host's
-// events (the header comment). Neither copied nor moved: the host's reports point at it.
-template <class Option, class Sinks>
-class host_events {
+// events (the header comment). With `Rtc`, the host's clock may give a real-time clock's
+// time before NTP's (its NTP part seeds the clock: the UEFI and simulated hosts), and
+// ntp_rtc_time shows it; without, that code and its state are absent. Neither copied nor
+// moved: the host's reports point at it.
+template <class Option, class Sinks, bool Rtc = false>
+class host_events : log::approximate_flag<Rtc> {
+  // With Rtc, its `approximate`: utc_ is the RTC's (ntp_rtc_time sets it; ntp_wall_time
+  // and NTP's first adjustment clear it). Without, an empty base.
+  using rtc_mark = log::approximate_flag<Rtc>;
+
 public:
   using logger_type = log::logger<event_config<Option::min_level>, Sinks>;
 
@@ -119,8 +130,16 @@ public:
     }
     return out;
   }
-  // UTC minus the logger's clock, as the NTP clock last gave it (ntp_wall_time); none
-  // before.
+  // What the status line marks at `at` (with Rtc): the time is the RTC's, or the last
+  // adjustment is older than `holdover` (web::ntp's .holdover_s).
+  [[nodiscard]] ntp_marks ntp_marks_at(time::instant at, time::duration holdover) const noexcept
+    requires Rtc
+  {
+    return {.approximate = utc_.has_value() && rtc_mark::approximate,
+            .past_holdover = sync_.synchronized && at - synced_at_ > holdover};
+  }
+  // UTC minus the logger's clock, as the NTP clock last gave it (ntp_wall_time, or
+  // ntp_rtc_time's approximate one); none before.
   [[nodiscard]] const std::optional<time::duration>& utc_offset() const noexcept { return utc_; }
 
   // The NTP clock's UTC (`unix_ns`, POSIX nanoseconds) just after an adjustment: from now
@@ -129,7 +148,22 @@ public:
   void ntp_wall_time(std::int64_t unix_ns) noexcept {
     const time::duration utc{unix_ns - now().ns};
     utc_ = utc;
+    if constexpr (Rtc)
+      rtc_mark::approximate = false;
     set_utc_offsets(utc, std::make_index_sequence<Sinks::count>{});
+  }
+  // The clock's time from the RTC (`unix_ns`, POSIX nanoseconds; wall_clock's `rtc`
+  // quality), before NTP's: from now until ntp_wall_time the status line shows it marked
+  // approximate ("~HH:MM:SS UTC"), and every sink with set_approximate_utc_offset prints
+  // its lines' times so ("~HH:MM:SS.cc"); NTP's first adjustment then says how far the
+  // RTC was off (ntp_adjusted).
+  void ntp_rtc_time(std::int64_t unix_ns) noexcept
+    requires Rtc
+  {
+    const time::duration utc{unix_ns - now().ns};
+    utc_ = utc;
+    rtc_mark::approximate = true;
+    set_approximate_utc_offsets(utc, std::make_index_sequence<Sinks::count>{});
   }
 
   void address(io::ipv4_address addr, io::ipv4_address dns_server) noexcept {
@@ -207,7 +241,8 @@ public:
   // `offset_s`: the clock's offset after the adjustment (s: the combined offset, less the
   // step when it stepped), which the status line shows; the step's size is `made.step`,
   // which only the log line shows. `stratum`: the system's, 0 when not known (just after a
-  // step).
+  // step). The first step or slew after ntp_rtc_time says the clock moved from the RTC's
+  // time to NTP's, by the step (or for a slew, its offset): how far the RTC was off.
   void ntp_adjusted(const ntp::adjustment& made, double offset_s, std::uint8_t stratum) noexcept {
     const time::duration offset{static_cast<std::int64_t>(offset_s * 1e9)};
     using kind = ntp::adjustment::kind;
@@ -216,6 +251,14 @@ public:
       sync_.offset = offset;
       sync_.stratum = stratum;
       synced_at_ = now();
+      if constexpr (Rtc) {
+        if (rtc_mark::approximate) { // ntp_wall_time, which follows, clears it
+          const double moved = made.what == kind::stepped ? made.step : offset_s;
+          lg_.template info<log::cat::ntp, "clock moved from the RTC's time to NTP's by {step}">(
+              time::duration{static_cast<std::int64_t>(moved * 1e9)});
+          return;
+        }
+      }
     }
     switch (made.what) {
     case kind::stepped:
@@ -260,20 +303,21 @@ public:
       break;
     }
   }
-  // The clock seeded from the RTC at boot, or why not (rtc_seed.hpp).
+  // The time the clock took from the RTC at boot, or why it took none (rtc_seed.hpp).
   void ntp_seeded(const rtc_seed& seed) noexcept {
     char text[24];
     const std::string_view when = utc_text(seed.unix_s, text);
     switch (seed.what) {
     case rtc_seed::outcome::seeded:
-      lg_.template info<log::cat::ntp, "clock seeded from the RTC: {time}">(when);
+      lg_.template info<log::cat::ntp, "time from the RTC: {time}, not synchronized">(when);
       break;
     case rtc_seed::outcome::unreadable:
-      lg_.template warning<log::cat::ntp,
-                           "no time from the RTC ({why}): the clock starts unseeded">(seed.why);
+      lg_.template warning<log::cat::ntp, "no time from the RTC ({why}): no time until NTP's">(
+          seed.why);
       break;
     case rtc_seed::outcome::implausible:
-      lg_.template warning<log::cat::ntp, "the RTC's {time} is implausible: not seeded">(when);
+      lg_.template warning<log::cat::ntp, "the RTC's {time} is implausible: no time until NTP's">(
+          when);
       break;
     }
   }
@@ -375,6 +419,18 @@ private:
   static void set_utc_offset_of(S& sink, time::duration utc) noexcept {
     if constexpr (requires { sink.set_utc_offset(utc); })
       sink.set_utc_offset(utc);
+  }
+  // Each sink that can mark an approximate UTC (has set_approximate_utc_offset) does from
+  // now on; the others keep what they show (a sink with Rtc's host takes a marking one).
+  template <std::size_t... I>
+  void set_approximate_utc_offsets(time::duration utc,
+                                   std::index_sequence<I...> /*sinks*/) noexcept {
+    (set_approximate_utc_offset_of(lg_.sinks().template get<I>(), utc), ...);
+  }
+  template <class S>
+  static void set_approximate_utc_offset_of(S& sink, time::duration utc) noexcept {
+    if constexpr (requires { sink.set_approximate_utc_offset(utc); })
+      sink.set_approximate_utc_offset(utc);
   }
 
   static constexpr log::message_text request_text{

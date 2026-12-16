@@ -67,7 +67,7 @@ public:
     reporter_.report_to(reports);
     service_.report_to(reports);
     if (seed_)
-      reports.ntp_seeded(*seed_);
+      web_host::report_seed(reports, *seed_, service_.clock());
   }
 
   // The client's polls and the pool's upkeep until `stop`, then the socket closed: the

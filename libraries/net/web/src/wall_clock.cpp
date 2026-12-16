@@ -38,6 +38,7 @@ bool wall_clock::seed(std::int64_t unix_s) noexcept {
   // The raw clock's zero, so that its reading now is `unix_s` (the steering is still the
   // identity: no adjustment yet).
   epoch_ = *tai - ntp::duration::nanoseconds(raw_(raw_ctx_));
+  seeded_ = true;
   return true;
 }
 
@@ -55,12 +56,9 @@ void wall_clock::adjust(const ntp::adjustment& change, double offset, std::uint8
 }
 
 std::optional<wall_time> wall_clock::now() const noexcept {
-  if (!synced_)
+  if (!synced_ && !seeded_)
     return std::nullopt;
   const std::int64_t raw = raw_(raw_ctx_);
-  const std::int64_t since = raw - adjusted_ns_;
-  if (since > holdover_ns_)
-    return std::nullopt;
   const auto utc = leaps_->to_utc(steer_.at(epoch_ + ntp::duration::nanoseconds(raw)));
   if (!utc)
     return std::nullopt;
@@ -68,6 +66,10 @@ std::optional<wall_time> wall_clock::now() const noexcept {
   // The fraction (2^-64 s) in nanoseconds: its top 32 bits times 10^9, over 2^32.
   const std::uint64_t frac_ns = ((utc->fraction >> 32) * 1'000'000'000u) >> 32;
   t.unix_ns = utc->posix * ns_per_s + static_cast<std::int64_t>(frac_ns);
+  if (!synced_)
+    return t; // the RTC's: wall_time's defaults claim nothing else
+  const std::int64_t since = raw - adjusted_ns_;
+  t.quality = since > holdover_ns_ ? time_quality::past_holdover : time_quality::synchronized;
   t.offset = offset_;
   t.since_sync = static_cast<double>(since) / 1e9; // exact for whole seconds
   t.stratum = stratum_;
@@ -77,7 +79,7 @@ std::optional<wall_time> wall_clock::now() const noexcept {
 
 std::optional<std::int64_t> wall_clock::unix_time() const noexcept {
   const auto t = now();
-  if (!t)
+  if (!t || t->quality == time_quality::rtc)
     return std::nullopt;
   // Floor division: a time before 1970 rounds down.
   return t->unix_ns >= 0 ? t->unix_ns / ns_per_s : -((-t->unix_ns + ns_per_s - 1) / ns_per_s);
