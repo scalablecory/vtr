@@ -302,6 +302,28 @@ TEST_CASE("json reader: after an error the path names the value being read") {
   CHECK_EQ(pointer_of(array), "/2");
 }
 
+TEST_CASE("json reader: an error where a container's comma or close is due names the "
+          "container") {
+  const auto pointer_after_error = [](std::string_view text) {
+    path_reader r(text);
+    token t = r.next();
+    while (t != token::error && t != token::end)
+      t = r.next();
+    CHECK(t == token::error);
+    return pointer_of(r);
+  };
+  // Views into longer buffers whose next byte would close what the view leaves open.
+  constexpr std::string_view object = R"({"a":{"b":1}})";
+  CHECK_EQ(pointer_after_error(object.substr(0, 11)), "/a"); // {"a":{"b":1
+  CHECK_EQ(pointer_after_error(object.substr(0, 12)), "");   // {"a":{"b":1}
+  constexpr std::string_view array = "[[7,8]]";
+  CHECK_EQ(pointer_after_error(array.substr(0, 5)), "/0"); // [[7,8
+  CHECK_EQ(pointer_after_error(array.substr(0, 6)), "");   // [[7,8]
+  // A wrong byte there, not the end: the same.
+  CHECK_EQ(pointer_after_error(R"({"a":1 "b":2})"), "");
+  CHECK_EQ(pointer_after_error("[1}"), "");
+}
+
 TEST_CASE("json reader: a pointer decodes escaped member names and refuses a small buffer") {
   path_reader r(R"({"A\/b":{"":[7]}})");
   token t = r.next();

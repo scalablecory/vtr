@@ -2,6 +2,8 @@
 // token, with and without decoding its strings and converting its numbers; writing the
 // same document; and a body of numbers on the slow (decimal) path. One number each way
 // is `charconv_bench`'s.
+#include <algorithm>
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <vtr/bench/bench.hpp>
@@ -14,6 +16,13 @@ using namespace vtr::json;
 namespace {
 
 constexpr int item_count = 1000;
+
+// The smoke run (ctest, -O0 in the standalone build, possibly under a sanitizer) only
+// proves the cases run: 10 passes over the document instead of 1000. Measured runs and the
+// document's size are unchanged.
+std::uint64_t iterations(std::uint64_t n) {
+  return vtr::bench::smoke() ? std::min<std::uint64_t>(n, 10) : n;
+}
 
 // The document: an array of item_count objects like hello-web's item.
 void write_items(writer& w) {
@@ -53,7 +62,7 @@ const std::string& document() {
 
 BENCHMARK("json: read 1000 items, tokens only (89 KB)", n) {
   const std::string& text = document();
-  for (std::uint64_t i = 0; i < n; ++i) {
+  for (std::uint64_t i = 0, rounds = iterations(n); i < rounds; ++i) {
     reader r(text);
     std::size_t tokens = 0;
     while (r.next() != token::end)
@@ -65,7 +74,7 @@ BENCHMARK("json: read 1000 items, tokens only (89 KB)", n) {
 BENCHMARK("json: read 1000 items, decoding strings and converting numbers", n) {
   const std::string& text = document();
   char scratch[64];
-  for (std::uint64_t i = 0; i < n; ++i) {
+  for (std::uint64_t i = 0, rounds = iterations(n); i < rounds; ++i) {
     reader r(text);
     double sum = 0;
     for (token t = r.next(); t != token::end; t = r.next()) {
@@ -80,7 +89,7 @@ BENCHMARK("json: read 1000 items, decoding strings and converting numbers", n) {
 
 BENCHMARK("json: write 1000 items (89 KB)", n) {
   std::vector<char> buf(item_count * 128);
-  for (std::uint64_t i = 0; i < n; ++i) {
+  for (std::uint64_t i = 0, rounds = iterations(n); i < rounds; ++i) {
     writer w{buffer_sink{buf}};
     write_items(w);
     vtr::bench::do_not_optimize(buf);
@@ -94,7 +103,7 @@ BENCHMARK("json: read a 64 KiB body of 8e307, converting every number", n) {
       text += ",8e307";
     return text + "]";
   }();
-  for (std::uint64_t i = 0; i < n; ++i) {
+  for (std::uint64_t i = 0, rounds = iterations(n); i < rounds; ++i) {
     reader r(body);
     double sum = 0;
     for (token t = r.next(); t != token::end; t = r.next())

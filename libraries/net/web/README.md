@@ -37,6 +37,14 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   the router a pulling handler (`http::pulling_handler`): the server calls it after the
   head, and the chosen body route's body is pulled into the request's arena (413 when it
   does not fit) before its parameters bind; no other route reads the body.
+- A body limit per route (`web::json_limit<N>`, decision 0108 item 5): past it 413 (RFC
+  9110 15.5.14), a declared length refused before a byte is read, a body without one as
+  soon as the bytes read pass N. The server's `max_body` still applies first, with its own
+  413, so the route's limit is in effect the smaller one; a limit above `max_body` changes
+  nothing and is not refused, since `max_body` is a run-time setting the table cannot
+  see. What the router leaves unread is the server's: HTTP/1.1 reads and discards it (at
+  most `max_body`) and keeps the connection, HTTP/2 resets the stream with NO_ERROR after
+  the 413 (RFC 9113 8.1). A table without a `json_limit` has none of its code.
 - Prepared heads (decisions 0028 and 0048): each status the table answers with a text
   body or none (its result types' statuses, its predicates' failures, its own refusals)
   has its status line and `Content-Type` prepared at compile time
@@ -153,7 +161,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `include/vtr/web/bind.hpp`: `arena`, the `from_text` concept, `query`,
   `required_query`.
 - `include/vtr/web/predicates.hpp`: `header`, `content_type`, `accepts`, `host`,
-  `query_is`.
+  `query_is`; the route option `json_limit`.
 - `include/vtr/web/results.hpp`: `status`, `status_of`, the named statuses,
   `unavailable`, `result`.
 - `include/vtr/web/negotiate.hpp`: Accept ranges and weights, media types.
@@ -353,7 +361,9 @@ is no conversion boundary in this component.
 - `web_pull_test`: a body route makes the router a pulling handler; a body in pieces
   read whole into the arena (one block for a declared length, grown in place or copied
   when chunked), 413 when the arena cannot hold it, a failed body left to the server, a
-  route without a body answered unread (7 cases).
+  route without a body answered unread, and a `json_limit`: a declared length over it
+  refused before a byte is read, a chunked body as soon as it passes it, a body given
+  whole, exactly the limit taken (10 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
   field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and
   its timeout decided per get, a stop, no arena room, a refused target, an empty pool
@@ -372,12 +382,14 @@ is no conversion boundary in this component.
   a dropped or half-closed peer stopping its handler, a request pipelined behind one, an
   upstream fetch through the `http` client in the state; Date sent only over a wall
   clock, a served `OPTIONS *` and 501, a prepared head byte for byte the head written
-  without it (11 cases).
+  without it, a body over a `json_limit` answered 413 with the connection kept, and a
+  declared length over `max_body` the server's 413 and close (13 cases).
 - `web_h2_test`: one table served by `http2`'s server: plain and coroutine routes on one
   connection at once, a coroutine handler's throw a 500 with the connection kept, the
   server's stop reaching an awaiting handler, a prepared head decoding to the fields
-  written without it, `web::created`'s Location after the 201 head and its refusals (5
-  cases).
+  written without it, `web::created`'s Location after the 201 head and its refusals, a
+  body over a `json_limit` answered 413 and its stream reset with NO_ERROR before the
+  client sent it all (6 cases).
 - `web_error_test`: error handlers through `http`'s boundary: the default page's kind,
   code, domain, escaped what() and named trace as HTML, plain text by Accept, a
   std::exception with the trace of its throw, one never thrown (no trace), a non-std
@@ -387,8 +399,9 @@ is no conversion boundary in this component.
   image line, an application's own handler, a router without one, and frame classes: the
   application's starred under a legend in text and shaded in HTML, an awaited frame
   classed by its coroutine, no marks from symbols that cannot class (16 cases).
-- `web_refused_0` to `web_refused_15`: a valid table compiles, and one table per
-  conflict kind and pattern error fails with its diagnostic.
+- `web_refused_0` to `web_refused_17`: a valid table compiles, and one table per
+  conflict kind and pattern error fails with its diagnostic, as do two `json_limit`s on
+  one route and one on a route that binds no body.
 - `web_version_refused_0` to `web_version_refused_2`: one table serves every HTTP version
   (decision 0108 item 13), so a handler naming a version's own request or response type
   (`http2::response&`) fails with its diagnostic.

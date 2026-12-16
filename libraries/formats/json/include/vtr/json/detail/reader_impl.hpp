@@ -21,6 +21,14 @@ token basic_reader<Options>::fail(error e, const char* where) noexcept {
 
 template <reader_options Options>
   requires(Options.valid())
+token basic_reader<Options>::fail_between(error e) noexcept {
+  if constexpr (Options.track_path)
+    path_[depth_ - 1] = {.key = {}, .index = no_index}; // path() then names the container
+  return fail(e, pos_);
+}
+
+template <reader_options Options>
+  requires(Options.valid())
 void basic_reader<Options>::skip_whitespace() noexcept {
   while (pos_ < end_ && (*pos_ == ' ' || *pos_ == '\n' || *pos_ == '\r' || *pos_ == '\t'))
     ++pos_;
@@ -59,7 +67,7 @@ token basic_reader<Options>::next() noexcept {
     return read_value();
   case state::after_value: {
     if (pos_ == end_)
-      return fail(error::unexpected_end, pos_);
+      return fail_between(error::unexpected_end);
     const char c = *pos_;
     const bool object = top_is_object();
     if (c == ',') {
@@ -70,7 +78,7 @@ token basic_reader<Options>::next() noexcept {
     }
     if (c == (object ? '}' : ']'))
       return close(object ? token::end_object : token::end_array);
-    return fail(error::unexpected_character, pos_);
+    return fail_between(error::unexpected_character);
   }
   case state::top_done:
     if (pos_ != end_)

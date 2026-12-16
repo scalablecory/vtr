@@ -672,5 +672,37 @@
   "to": "        if (false)",
   "test": "json_fields_refused_4",
   "why": "a description naming one member under two names does not compile"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
+  "from": "path_[depth_ - 1] = {.key = {}, .index = no_index};",
+  "to": "(void)0;",
+  "test": "json_reader_test",
+  "filter": "comma or close is due names the container",
+  "why": "an error where a comma or close is due drops the last member or index from the path"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
+  "from": "path_[depth_ - 1] = {.key = {}, .index = no_index};",
+  "to": "(void)0;",
+  "test": "json_fields_test",
+  "filter": "cut off after a member's value names the object",
+  "why": "read's pointer for a body cut off after a member's value is the object's"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
+  "from": "      return fail_between(error::unexpected_end);",
+  "to": "      return fail(error::unexpected_end, pos_);",
+  "test": "json_reader_test",
+  "filter": "comma or close is due names the container",
+  "why": "the end of the text where a comma or close is due names the container"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
+  "from": "    return fail_between(error::unexpected_character);",
+  "to": "    return fail(error::unexpected_character, pos_);",
+  "test": "json_reader_test",
+  "filter": "comma or close is due names the container",
+  "why": "a wrong byte where a comma or close is due names the container"
  }
 ]

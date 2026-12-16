@@ -49,6 +49,11 @@ the point of instantiation. Without the namespace-scope function it compiles.
 
 Work around it; GCC is used as it is (no patch, no report from here: bugzilla refuses
 automated clients). hello.cpp names its coroutine `stocked`, not `count`. An
-application may name a function `count`, so the robust workaround is in json: a local
-name an application is unlikely to use for a function at namespace scope (for example
-`members`) in `binder::object`. That rename is an open finding in phase 12g's plan.
+application may name a function `count`, so json works around it in `binder::object`: a
+rename alone would not do, since any local name can collide (a `static constexpr`
+description named `desc`, read as `desc.size` in the bound, crashes the same way beside a
+function `desc`). The bound and the index packs use a qualified variable template,
+`detail::member_count<M>`, which no application function shadows; the repro above with
+that change compiles. `json_fields_test` declares functions `count`, `desc` and `seen` at
+namespace scope, and with the old header GCC 14.2 crashes compiling it, so the linux-gcc
+build is the regression check.

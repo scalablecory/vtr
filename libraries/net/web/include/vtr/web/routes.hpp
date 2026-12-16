@@ -33,11 +33,12 @@
 namespace vtr::web {
 
 // A route: `Method` (a token, compared with case as RFC 9110 9.1 says), `Path` (a pattern),
-// `Handler` and its predicates.
-template <fixed_string Method, fixed_string Path, auto Handler, predicate... Preds>
+// `Handler` and its predicates and options (a json_limit: predicates.hpp).
+template <fixed_string Method, fixed_string Path, auto Handler, route_option... Preds>
 struct route {
   static_assert(detail::is_token(Method.view()), "web::route: a method is a token");
-  static_assert(sizeof...(Preds) <= detail::max_predicates, "web::route: too many predicates");
+  static_assert((std::size_t{0} + ... + std::size_t{predicate<Preds>}) <= detail::max_predicates,
+                "web::route: too many predicates");
   static constexpr std::string_view method = Method.view();
   static constexpr std::string_view path = Path.view();
   static constexpr auto path_text = Path;
@@ -45,20 +46,20 @@ struct route {
   using predicates = detail::type_list<Preds...>;
 };
 
-template <fixed_string Path, auto Handler, predicate... Preds>
+template <fixed_string Path, auto Handler, route_option... Preds>
 using get = route<"GET", Path, Handler, Preds...>;
-template <fixed_string Path, auto Handler, predicate... Preds>
+template <fixed_string Path, auto Handler, route_option... Preds>
 using post = route<"POST", Path, Handler, Preds...>;
-template <fixed_string Path, auto Handler, predicate... Preds>
+template <fixed_string Path, auto Handler, route_option... Preds>
 using put = route<"PUT", Path, Handler, Preds...>;
-template <fixed_string Path, auto Handler, predicate... Preds>
+template <fixed_string Path, auto Handler, route_option... Preds>
 using patch = route<"PATCH", Path, Handler, Preds...>;
-template <fixed_string Path, auto Handler, predicate... Preds>
+template <fixed_string Path, auto Handler, route_option... Preds>
 using delete_ = route<"DELETE", Path, Handler, Preds...>;
 // HEAD needs no route of its own: a GET route answers it (the server sends no content).
-template <fixed_string Path, auto Handler, predicate... Preds>
+template <fixed_string Path, auto Handler, route_option... Preds>
 using head = route<"HEAD", Path, Handler, Preds...>;
-template <fixed_string Path, auto Handler, predicate... Preds>
+template <fixed_string Path, auto Handler, route_option... Preds>
 using options = route<"OPTIONS", Path, Handler, Preds...>;
 
 // Routes and groups under a prefix ("/todos": no trailing '/').

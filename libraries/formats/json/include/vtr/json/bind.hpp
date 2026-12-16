@@ -123,7 +123,9 @@ inline constexpr std::size_t extra_depth = 16;
 
 // Why `read` refused a text: the first refusal's code, the offset of the token where it
 // was found, and the JSON Pointer (RFC 6901) to the member concerned: "" for the whole
-// text, the missing member's own pointer for `missing_member`. The pointer is in the
+// text, the missing member's own pointer for `missing_member`, and the object's or array's
+// own pointer when the text breaks where its `,` or close is due (`{"name":"a"` cut off
+// there is "", not "/name": that member's value is whole). The pointer is in the
 // store; when the store cannot hold it, it is empty and `pointer_lost` is set.
 struct read_failure {
   error code = error::unexpected_end;
