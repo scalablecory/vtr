@@ -1,9 +1,10 @@
 # throw-trace-linux
 
-Status: experimental (0.1.0). Decision 0107 (item 7).
+Status: experimental (0.1.0). Decision 0107 (items 7 and 10a).
 
-Names: target `vtr::throw-trace-linux`, include `<vtr/throw_trace/linux.hpp>`, namespace
-`vtr::throw_trace::linux_runtime`: throw-trace's capture on Linux.
+Names: target `vtr::throw-trace-linux`, include `<vtr/throw_trace/linux.hpp>` and
+`<vtr/throw_trace/appended.hpp>`, namespace `vtr::throw_trace::linux_runtime`: throw-trace's
+capture on Linux, and a program's own name table.
 
 throw-trace (`libraries/core/throw-trace`) records the stack of every throw in a program
 that opts in (`vtr::throw-trace-capture`). In an image the linker's `--wrap` sends
@@ -21,9 +22,15 @@ linking this alone.
 - A sanitizer's interceptor of the throw (compiler-rt's ASan and TSan) stays in the path.
 - Any thread may throw: the capture keeps a ring per thread when hosted (throw-trace's
   `src/capture.cpp`), so each thread finds the records of its own throws.
+- A program's own name table (`appended_names`, header-only): the table
+  `tools/image-builder/trace_names.py --append` writes after the executable's last byte
+  (CMake's `vtr_trace_names`), mapped read-only from the file, so a trace's frames are
+  named and classed as in an image (web-host's `hosted_symbols` reads it). A file with no
+  table, or a damaged one, gives none; `strip` and `objcopy` drop it.
 
 API: `vtr/throw_trace/linux.hpp` (`linux_runtime::next_definition`,
-`definition_or_abort`). Linking it is
+`definition_or_abort`); `vtr/throw_trace/appended.hpp` (`linux_runtime::appended_names`:
+constructed from a path, `table()` a throw-trace `name_table` or none). Linking it is
 `vtr::throw-trace-capture` on a hosted preset (`vtr_throw_trace_linux_capture` in
 CMakeLists.txt): `--defsym=__cxa_throw=__wrap___cxa_throw` and the same for
 `__cxa_allocate_exception`, both exported, and this library linked whole.
@@ -35,7 +42,7 @@ target_link_libraries(my_server PRIVATE vtr::throw-trace-capture)  # every throw
 Example: `examples/interpose_example.cpp` (a `vector::at` throw caught with its trace, and
 where the runtime's `__cxa_throw` was found).
 
-Untrusted input: none (it looks up names in the dynamic linker).
+Untrusted input: a program file's appended name table (throw-trace's `name_table::appended_at` and `open` check it): `throw_trace_names_fuzz`.
 Footprint gate: `throw-trace-linux_footprint`.
 
 ## Files
@@ -43,10 +50,15 @@ Footprint gate: `throw-trace-linux_footprint`.
   and `definition_or_abort`.
 - `src/interpose.cpp`: `next_definition`, `definition_or_abort`, `__real___cxa_throw` and
   `__real___cxa_allocate_exception`.
+- `include/vtr/throw_trace/appended.hpp`: `appended_names`, a file's appended name table,
+  mapped (header-only).
 
 ## Ownership, cancellation, allocation
 Two atomic pointers, written once each at the first call (racing threads store the same
-value). Nothing allocates of its own; the dynamic linker's lookup may.
+value). Nothing allocates of its own; the dynamic linker's lookup may. An
+`appended_names` owns its read-only mapping of the file's last pages (the table and the
+page it starts in) and unmaps it when destroyed; its `name_table` views it. It opens the
+file, reads the footer with `pread` and closes the file in its constructor.
 
 ### Errors
 `next_definition` is `noexcept` and answers `nullptr` when no other definition is loaded.
@@ -79,8 +91,16 @@ No limits; no coroutines.
   child process), `vector::at`'s and `bad_alloc`'s throws from inside libstdc++.so caught
   with their traces, eight threads each finding all 2,000 of their own throws.
   linux-gcc, linux-clang, linux-asan.
+- `throw_trace_linux_appended_test` (5 cases): a table after a program part read from the
+  file (mapped from inside a page); none for a file without a footer, with the footer cut
+  off, shorter than a footer, or missing; none for a footer whose size runs past the file
+  or disagrees with the table's own, or a table whose header is wrong; and the test's own
+  executable, whose table `vtr_trace_names` appended, naming and classing one of its
+  functions at its offset from `__ehdr_start`.
 - throw-trace's `throw_trace_test` runs with this capture on every hosted preset.
-- Mutations: `tests/mutations.json`; the one that survives by design says why there.
+- Mutations: `tests/mutations.json`; the four that survive by design say why there (the
+  kept lookup, ASan's interceptor, a size check pread(2) repeats, and the unmapping no
+  case can see).
 
 ## Benchmarks
 `throw_trace_linux_bench` (linux-clang, i7-4810MQ, 2026-12-14, load average 9.5 from other

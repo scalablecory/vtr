@@ -41,10 +41,20 @@ both), little-endian:
   name bytes: the names sorted, front-coded: a block's first is (u8 length, bytes), each
     other (u8 shared with the one before, u8 suffix length, suffix bytes)
 
+A hosted program (a Linux executable, a twin's test binary) has no linker script to put
+the table in memory: `--append` writes it after the last byte of the program's file, its
+offsets from the ELF's first loaded byte (`__ehdr_start`, load_base), then a footer: u32
+the table's size, b'VTRN'. The program reads it back from its own file
+(hal/linux/throw-trace-linux's vtr/throw_trace/appended.hpp, through names.hpp's
+`appended_at`). No address moves, and a rerun replaces the table it appended before.
+`strip` and `objcopy` drop it.
+
 usage: trace_names.py IMAGE.elf OUT.bin [--max-bytes N] [--app-sources SOURCE...]
                       [--source-root DIR]
          (writes the table; prints its counts and size; exit 1 when it is over N bytes, the
          size gate an image's footprint test holds it to)
+       trace_names.py --append PROGRAM [--app-sources SOURCE...] [--source-root DIR]
+         (appends the table to PROGRAM, replacing one appended before)
        trace_names.py --fixture OUT.bin  (the table throw_trace_names_test reads)
 """
 import argparse
@@ -60,6 +70,9 @@ BLOCK = 16
 CLASSED = 1
 APPLICATION = 0x80000000
 MAX_NAME = 255
+# After a table appended to a hosted program's file: the table's size, then MAGIC.
+FOOTER = struct.Struct('<I4s')
+PT_LOAD = 1
 CXXFILT = '/usr/bin/llvm-cxxfilt-20'
 SYMBOLIZER = '/usr/bin/llvm-symbolizer-20'
 
@@ -244,7 +257,9 @@ def declaring_files(path, addresses):
     """{address: the file declaring the function that starts there} of the ELF at `path`,
     from its debug information (llvm-symbolizer's "Function start filename"), each path
     made real; an address it has no file for, or whose function the debug information
-    starts elsewhere, is left out."""
+    starts elsewhere, is left out. A function whose declaring file the symbolizer shows as
+    `<invalid>` (GCC 14's coroutine ramp, though llvm-dwarfdump-20 reads its decl_file)
+    has the file of its first line instead."""
     if not os.path.exists(SYMBOLIZER):
         raise Unclassable('%s is missing' % SYMBOLIZER)
     text = subprocess.run([SYMBOLIZER, '--obj=' + path, '--verbose', '--no-inlines',
@@ -258,8 +273,11 @@ def declaring_files(path, addresses):
         at = int(lines[0], 16)
         fields = dict(line.strip().partition(': ')[::2] for line in lines[1:])
         start = fields.get('Function start address')
-        if 'Function start filename' in fields and start and int(start, 16) == at:
-            out[at] = os.path.realpath(fields['Function start filename'])
+        declared = fields.get('Function start filename')
+        if declared == '<invalid>':
+            declared = fields.get('Filename')
+        if declared and start and int(start, 16) == at:
+            out[at] = os.path.realpath(declared)
     return out
 
 
@@ -293,9 +311,21 @@ def classes(path, functions, sources, root=None):
 
 def coroutine_base(mangled):
     """The mangled name of the coroutine whose clone `mangled` is (its resume, destroy or
-    cleanup function), or `mangled` itself."""
+    cleanup function), or `mangled` itself. Clang's clone is the coroutine's name and the
+    suffix; GCC's names the coroutine's frame type, whose name ends in the coroutine's
+    own and `.Frame` (`_Z4shipPZ4shipR5storeE20_Z4shipR5store.Frame.actor`: 20 bytes of
+    `_Z4shipR5store.Frame` after their length)."""
     base, dot, suffix = mangled.rpartition('.')
-    return base if dot and '.' + suffix in CORO_SUFFIXES else mangled
+    if not dot or '.' + suffix not in CORO_SUFFIXES:
+        return mangled
+    if base.endswith('.Frame'):
+        at = base.find('_Z', 1)
+        while at > 0:
+            length = str(len(base) - at)
+            if base[:at].endswith(length):
+                return base[at:-len('.Frame')]
+            at = base.find('_Z', at + 1)
+    return base
 
 
 def with_clones(application, functions):
@@ -308,11 +338,46 @@ def with_clones(application, functions):
                                if m != coroutine_base(m) and coroutine_base(m) in mine}
 
 
-def table(elf, path=None, sources=(), root=None):
-    """The table of the ELF image `elf` (bytes), its offsets from `__image_start`; classed
-    when `sources` (the application's, under the tree `root`) are given, from the debug
-    information of the same ELF at `path`."""
+def load_base(elf):
+    """The address of the ELF's first loaded byte, its header (what `__ehdr_start` names in
+    the running program): the first PT_LOAD segment's address less its file offset."""
+    if elf[:4] != b'\x7fELF' or elf[4] != 2 or elf[5] != 1:
+        raise Unreadable('not a little-endian ELF64 file')
+    phoff, = struct.unpack_from('<Q', elf, 0x20)
+    phentsize, phnum = struct.unpack_from('<HH', elf, 0x36)
+    for i in range(phnum):
+        kind, _, offset, address = struct.unpack_from('<IIQQ', elf, phoff + i * phentsize)
+        if kind == PT_LOAD:
+            return address - offset
+    raise Unreadable('no loaded segment')
+
+
+def without_appended(data):
+    """`data` (a file's bytes) without a table `appended` added to it: the ELF alone."""
+    if len(data) >= FOOTER.size:
+        size, magic = FOOTER.unpack_from(data, len(data) - FOOTER.size)
+        if magic == MAGIC and size + FOOTER.size <= len(data):
+            return data[:len(data) - FOOTER.size - size]
+    return data
+
+
+def appended(data, path=None, sources=(), root=None):
+    """The hosted program's file `data` (bytes, an ELF executable, perhaps with a table
+    appended already, which is replaced) with its table appended, offsets from its first
+    loaded byte (load_base), and the footer throw_trace::name_table::appended_at reads:
+    the table's size (u32) and MAGIC."""
+    elf = without_appended(data)
+    names = table(elf, path, sources, root, base=load_base(elf))
+    return elf + names + FOOTER.pack(len(names), MAGIC)
+
+
+def table(elf, path=None, sources=(), root=None, base=None):
+    """The table of the ELF image `elf` (bytes), its offsets from `base`, or from
+    `__image_start` when that is None; classed when `sources` (the application's, under the
+    tree `root`) are given, from the debug information of the same ELF at `path`."""
     functions, types, image_start, _ = symbols(elf)
+    if base is not None:
+        image_start = base
     if image_start is None:
         raise Unreadable('no __image_start symbol')
     starts = sorted(a for a in functions if a >= image_start)
@@ -339,11 +404,38 @@ def fixture():
     return encode(functions, types, {0x200, 0x2700})
 
 
+def append_to(argv):
+    """`--append PROGRAM [--app-sources ...] [--source-root DIR]`: the table appended to
+    PROGRAM in place (through a temporary file beside it, so an interrupted run leaves the
+    program as it was), its mode kept."""
+    parser = argparse.ArgumentParser(prog='trace_names.py --append')
+    parser.add_argument('program')
+    parser.add_argument('--app-sources', nargs='+', default=[])
+    parser.add_argument('--source-root')
+    args = parser.parse_args(argv)
+    with open(args.program, 'rb') as f:
+        data = f.read()
+    try:
+        out = appended(data, args.program, args.app_sources, args.source_root)
+    except (Unreadable, Unclassable) as e:
+        sys.exit('trace_names: %s: %s' % (args.program, e))
+    temporary = args.program + '.names'
+    with open(temporary, 'wb') as f:
+        f.write(out)
+    os.chmod(temporary, os.stat(args.program).st_mode)
+    os.replace(temporary, args.program)
+    size = len(out) - len(without_appended(out)) - FOOTER.size
+    print('trace_names: %s: %d bytes appended' % (args.program, size))
+    return 0
+
+
 def main(argv):
     if len(argv) == 3 and argv[1] == '--fixture':
         with open(argv[2], 'wb') as f:
             f.write(fixture())
         return 0
+    if len(argv) >= 3 and argv[1] == '--append':
+        return append_to(argv[2:])
     parser = argparse.ArgumentParser(prog='trace_names.py')
     parser.add_argument('image')
     parser.add_argument('out')

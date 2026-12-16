@@ -19,9 +19,12 @@ namespace ntp = vtr::ntp;
 namespace {
 constexpr std::int64_t s = 1'000'000'000;
 
+// The time of a synchronized reading at `unix_ns`, as /now writes it.
 std::string time_text(std::int64_t unix_ns) {
-  char out[32];
-  return std::string(web::format_time(web::wall_time{.unix_ns = unix_ns}, out));
+  char out[64];
+  return std::string(web::format_time(
+      web::wall_time{.unix_ns = unix_ns, .stratum = 2, .quality = web::time_quality::synchronized},
+      out));
 }
 
 bool has_line(std::string_view text, std::string_view line) {
@@ -88,19 +91,41 @@ web::time_status sample_status() {
              .duplicates = 2,
              .held_out = 1,
              .short_answers = 1};
-  st.now = web::wall_time{.unix_ns = 1797330030 * s + 123 * (s / 1000)};
+  st.now = web::wall_time{.unix_ns = 1797330030 * s + 123 * (s / 1000),
+                          .stratum = 2,
+                          .leap = 0,
+                          .quality = web::time_quality::synchronized};
   return st;
 }
 } // namespace
 
 TEST_CASE("time page: format_time writes UTC to the millisecond, before 1970 too") {
-  CHECK_EQ(time_text(0), "1970-01-01T00:00:00.000Z\n");
-  CHECK_EQ(time_text(1483228799 * s + 999'999'999), "2016-12-31T23:59:59.999Z\n");
-  CHECK_EQ(time_text(951782400 * s), "2000-02-29T00:00:00.000Z\n"); // a 400-year leap day
-  CHECK_EQ(time_text(-1), "1969-12-31T23:59:59.999Z\n");
-  CHECK_EQ(time_text(4107542400 * s), "2100-03-01T00:00:00.000Z\n"); // 2100 has no Feb 29
-  char small[24];
-  CHECK(web::format_time(web::wall_time{}, small).empty()); // 25 bytes do not fit 24
+  CHECK_EQ(time_text(0), "1970-01-01T00:00:00.000Z (NTP, stratum 2)\n");
+  CHECK_EQ(time_text(1483228799 * s + 999'999'999), "2016-12-31T23:59:59.999Z (NTP, stratum 2)\n");
+  CHECK_EQ(time_text(951782400 * s),
+           "2000-02-29T00:00:00.000Z (NTP, stratum 2)\n"); // a 400-year leap day
+  CHECK_EQ(time_text(-1), "1969-12-31T23:59:59.999Z (NTP, stratum 2)\n");
+  CHECK_EQ(time_text(4107542400 * s),
+           "2100-03-01T00:00:00.000Z (NTP, stratum 2)\n"); // 2100 has no Feb 29
+  char small[41];
+  CHECK(web::format_time(web::wall_time{.stratum = 2, .quality = web::time_quality::synchronized},
+                         small)
+            .empty()); // 42 bytes do not fit 41
+}
+
+TEST_CASE("time page: format_time names the reading's quality") {
+  char out[64];
+  const web::wall_time rtc{.unix_ns = 1797330030 * s};
+  CHECK_EQ(web::format_time(rtc, out), "2026-12-15T10:20:30.000Z (RTC, not synchronized)\n");
+  const web::wall_time ntp{
+      .unix_ns = 1797330030 * s, .stratum = 3, .quality = web::time_quality::synchronized};
+  CHECK_EQ(web::format_time(ntp, out), "2026-12-15T10:20:30.000Z (NTP, stratum 3)\n");
+  const web::wall_time free_running{
+      .unix_ns = 1797330030 * s, .stratum = 3, .quality = web::time_quality::past_holdover};
+  CHECK_EQ(web::format_time(free_running, out), "2026-12-15T10:20:30.000Z (NTP, past holdover)\n");
+  // The longest, an RTC reading, fits 49 bytes.
+  char exact[49];
+  CHECK_EQ(web::format_time(rtc, exact).size(), 49u);
 }
 
 TEST_CASE("time page: the system lines give offset, jitter, frequency, stratum and roots") {
@@ -111,7 +136,7 @@ TEST_CASE("time page: the system lines give offset, jitter, frequency, stratum a
   CHECK(has_line(page, "offset -0.000123 s  jitter 0.000046 s  frequency +1.500 ppm"));
   CHECK(has_line(page, "root delay 0.012500 s  root dispersion 0.034000 s"));
   CHECK(has_line(page, "last update 12 s ago  steps 1  updates 30"));
-  CHECK(has_line(page, "time 2026-12-15T10:20:30.123Z"));
+  CHECK(has_line(page, "time 2026-12-15T10:20:30.123Z (NTP, stratum 2)"));
 }
 
 TEST_CASE("time page: each source's reach, offset, delay, jitter and state in columns") {
@@ -169,7 +194,8 @@ TEST_CASE("time page: the handler writes the clock's status into the arena") {
   CHECK(has_line(page, "pool pool.ntp.org: 2 of 4 sources"));
   CHECK(page.data() >= reinterpret_cast<const char*>(bytes) &&
         page.data() < reinterpret_cast<const char*>(bytes + sizeof bytes));
-  CHECK_EQ(web::format_time(web::wall_time{}, handle), "1970-01-01T00:00:00.000Z\n");
+  CHECK_EQ(web::format_time(web::wall_time{}, handle),
+           "1970-01-01T00:00:00.000Z (RTC, not synchronized)\n");
 }
 
 TEST_CASE("time page: a full arena is a thrown out_of_space, not an empty page") {
@@ -219,6 +245,28 @@ TEST_CASE("time page: once a step set the clock, the page says synchronized with
   st.system.synchronized = true;
   st.system.stratum = 2;
   st.system.leap = 0;
-  st.now = web::wall_time{.stratum = 9, .leap = 1};
+  st.now = web::wall_time{.stratum = 9, .leap = 1, .quality = web::time_quality::synchronized};
   CHECK(has_line(web::format_status(st, out), "synchronized yes  stratum 2  leap 0  poll 64 s"));
+}
+
+TEST_CASE("time page: the RTC's time is not synchronized, and past the holdover says so") {
+  web::time_status st = sample_status();
+  st.system.synchronized = false;
+  st.system.stratum = 0;
+  st.system.leap = 3;
+  st.now = web::wall_time{.unix_ns = 1797330030 * s}; // the RTC's: stratum 16, leap 3
+  char out[web::time_page_max];
+  std::string_view page = web::format_status(st, out);
+  CHECK(has_line(page, "synchronized no  stratum 0  leap 3  poll 64 s"));
+  CHECK(has_line(page, "time 2026-12-15T10:20:30.000Z (RTC, not synchronized)"));
+  st.system.synchronized = true;
+  st.system.stratum = 2;
+  st.system.leap = 0;
+  st.now = web::wall_time{.unix_ns = 1797330030 * s,
+                          .stratum = 2,
+                          .leap = 0,
+                          .quality = web::time_quality::past_holdover};
+  page = web::format_status(st, out);
+  CHECK(has_line(page, "synchronized no, past holdover  stratum 2  leap 0  poll 64 s"));
+  CHECK(has_line(page, "time 2026-12-15T10:20:30.000Z (NTP, past holdover)"));
 }

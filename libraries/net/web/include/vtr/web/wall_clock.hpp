@@ -1,17 +1,25 @@
-// The time of day a handler reads (decision 0108 items 10 and 11, amendment A2):
+// The time of day a handler reads (decision 0108 items 10 and 11, amendments A2 and A4):
 // `web::wall_clock`, a clock disciplined by the host's NTP service (`web::ntp`,
 // platforms/web-host), which a handler takes by reference as state. It is one type on
 // every host: it reads the host's raw monotonic clock through one function pointer the
 // host sets, maps it through an `ntp::steered_clock` the service adjusts, and converts the
-// result (TAI) to Unix time through the leap table. Before the service's first adjustment,
-// and again after `holdover` with none, it has no time (`now()` is empty): a handler then
-// answers `web::unavailable`, and the router (this is a date_source) sends no Date. It
-// never sets a system clock.
+// result (TAI) to Unix time through the leap table. It never sets a system clock.
+//
+// Each reading carries its quality (`time_quality`, a value a handler branches on): the
+// host's real-time clock's time from its seed (`seed`) until the service's first
+// adjustment (`rtc`: nothing synchronized it); NTP's from that adjustment until `holdover`
+// passes with none (`synchronized`); and after that the same clock running free on the
+// frequency the discipline last set (`past_holdover`), until the next adjustment makes it
+// `synchronized` again. With neither a seed nor an adjustment there is no time (`now()` is
+// empty): a handler then answers `web::unavailable`. The router's Date (this is a
+// date_source, `unix_time`) is the time only when NTP set it (amendment A4): an RTC's time
+// is not "a reasonable approximation of the current instant in UTC" (RFC 9110 5.6.7) that
+// anything checked, so before the first adjustment no Date is sent (6.6.1).
 //
 // The raw clock starts at the leap table's last change (its newest UTC midnight, as TAI),
-// or where the host's real-time clock says (`seed`), so the first step brings it to the
-// servers' time (the discipline's initial steps have no panic bound) and the clock always
-// has UTC: NTP's era is resolved about it.
+// or where the RTC says (`seed`), so the first step brings it to the servers' time (the
+// discipline's initial steps have no panic bound) and the clock always has UTC: NTP's era
+// is resolved about it.
 //
 // `status()` is the service's state as values (amendment A2): ntp's system and per-source
 // snapshots, the pool's replacements and counters; no formatting here. One core: the
@@ -35,12 +43,22 @@
 
 namespace vtr::web {
 
-// A reading of the disciplined clock.
+// Where a reading's time comes from (the header comment).
+enum class time_quality : std::uint8_t {
+  rtc,           // the RTC's, from the seed: not synchronized, so no offset, stratum or age
+  synchronized,  // NTP's, within the holdover of the last adjustment
+  past_holdover, // NTP's, running free past the holdover with no adjustment
+};
+
+// A reading of the disciplined clock. `offset`, `since_sync`, `stratum` and `leap` are the
+// last adjustment's (synchronized, past_holdover); an `rtc` reading has none to claim and
+// leaves them at their defaults (stratum 16 and leap 3: unsynchronized, RFC 5905 7.3).
 struct wall_time {
   std::int64_t unix_ns = 0; // UTC as POSIX counts it (86,400 s a day), in nanoseconds
   double offset = 0.0;      // the last adjustment's offset (s): a step, or the combined offset
   double since_sync = 0.0;  // since that adjustment (s)
   std::uint8_t stratum = 16, leap = 3; // the service's (RFC 5905 11.2), at that adjustment
+  time_quality quality = time_quality::rtc;
 };
 
 // The most sources and remembered replacements a status reports.
@@ -87,16 +105,18 @@ public:
     std::uint32_t (*next_poll_s)(const void* ctx) noexcept = nullptr;
   };
 
-  // `raw` read with `raw_ctx`; `leaps` must outlive the clock. `holdover_s`: how long the
-  // time is given after the last adjustment.
+  // `raw` read with `raw_ctx`; `leaps` must outlive the clock. `holdover_s`: how long after
+  // the last adjustment the time is `synchronized`.
   wall_clock(raw_fn raw, const void* raw_ctx, const timebase::leap_table& leaps,
              std::uint32_t holdover_s) noexcept;
   wall_clock(const wall_clock&) = delete;
   wall_clock& operator=(const wall_clock&) = delete;
 
-  // The time now, or nullopt before the first adjustment and after the holdover.
+  // The time now with its quality (the header comment), or nullopt with neither a seed nor
+  // an adjustment.
   [[nodiscard]] std::optional<wall_time> now() const noexcept;
-  // The date_source the router reads (whole seconds of now()).
+  // The date_source the router reads: whole seconds of now() once NTP set the clock
+  // (synchronized or past_holdover); nullopt before, the RTC's time included.
   [[nodiscard]] std::optional<std::int64_t> unix_time() const noexcept;
   // The service's state (an empty one, `name` nullptr, before the host sets its hooks).
   [[nodiscard]] time_status status() const noexcept;
@@ -111,11 +131,11 @@ public:
   void adjust(const vtr::ntp::adjustment& change, double offset, std::uint8_t stratum,
               std::uint8_t leap) noexcept;
   // Starts the clock at `unix_s` (UTC seconds since 1970, from the host's real-time clock)
-  // instead of at the leap table's last change, so the service's first adjustment is
-  // small. The time stays unset (now() empty) until that adjustment: a seed is not a time
-  // source. Taken only before the first adjustment and for a plausible time, from the leap
-  // table's last change to 2^31 s after it (NTP's era is resolved about the clock); false,
-  // with nothing changed, otherwise.
+  // instead of at the leap table's last change, so the service's first adjustment is small;
+  // from then until that adjustment now() gives this time as `rtc`. Taken only before the
+  // first adjustment and for a plausible time, from the leap table's last change to 2^31 s
+  // after it (NTP's era is resolved about the clock); false, with nothing changed,
+  // otherwise.
   bool seed(std::int64_t unix_s) noexcept;
   // The service's hooks, read with `ctx`; both must outlive the clock.
   void set_service(const service_hooks* hooks, const void* ctx) noexcept {
@@ -135,8 +155,10 @@ private:
   const service_hooks* hooks_ = nullptr;
   const void* hooks_ctx_ = nullptr;
   // The last step or slew: when (raw ns), its offset, the stratum and leap then. `synced`:
-  // one has been applied.
+  // one has been applied (adjust sets it); `seeded`: seed took an RTC's time (any
+  // combination: synced_ decides the quality once set).
   bool synced_ = false;
+  bool seeded_ = false;
   std::int64_t adjusted_ns_ = 0;
   double offset_ = 0.0;
   std::uint8_t stratum_ = 16, leap_ = 3;

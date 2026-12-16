@@ -84,6 +84,10 @@ audio libraries: `examples/contour-wav/*mutations.json`), the library's
 `tests/README.md` names that spec instead. Don't
 break code by editing, running and editing back.
 
+Removing or renaming a test helper, a matcher or a CMake function: grep the component's
+`mutations.json` for its name in the same change (a removed raise-forms matcher left a
+stale entry).
+
 A spec must still apply after the code moves: a change that moves or rewrites a line an
 entry's `from` names updates the entry in the same commit, and reruns it (`--spec F
 --since main` runs the entries added since main and those whose file or oracle changed;

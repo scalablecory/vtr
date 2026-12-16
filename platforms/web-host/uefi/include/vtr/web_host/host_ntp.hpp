@@ -5,9 +5,9 @@
 // once a lease names a DNS server: until then it would only fail its lookups and back off.
 // The part learns of the lease through the host's address_changed hook (and with
 // web::ipv6, ipv6_changed), so it takes no timer wakeups before it.
-// The clock starts at the firmware's RTC (platform::rtc_seconds, rtc_seed.hpp), still
-// unset until NTP sets it; an RTC that fails or reads an implausible time leaves it
-// unseeded, which the event log says.
+// The clock starts at the firmware's RTC (platform::rtc_seconds, rtc_seed.hpp) and gives
+// its time, not synchronized, until NTP sets it; an RTC that fails or reads an implausible
+// time leaves it without a time until then, which the event log says.
 // With web::event_log the service's events and each answer go to the log (the set points
 // the part at it, report_to).
 #pragma once
@@ -76,7 +76,7 @@ public:
   {
     following_.report_to(reports);
     service_.report_to(reports);
-    reports.ntp_seeded(seed_);
+    web_host::report_seed(reports, seed_, service_.clock());
   }
 
   // With web::ipv6: where DHCPv6's DNS servers are (the set, once every part is built).

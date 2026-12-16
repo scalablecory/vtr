@@ -24,7 +24,8 @@ work, and it is part of M5.
           never sent to the router (`rfc3927.md` row 21; today it goes by the routing
           table), at no cost to an image without the option.
     - [ ] The adversarial review of `linklocal` and the host parts.
-    - [ ] `linklocal_bench`'s first numbers on a quiet machine, in the README.
+    - [x] `linklocal_bench`'s first numbers on a quiet machine, in the README: a whole
+      claim 99.26 ns, the ARP rewrite 1.08 ns, under the lock at load 0.93 (2026-12-16).
     - [ ] `VTR_WEB_LINK_LOCAL` changes a member of the shared `uefi.hpp`
       (`console_dhcp_host`'s `leased_` and `broadcast_replies()`), which
       `.claude/rules/compositions.md` ("Variant macros") forbids: make it a template

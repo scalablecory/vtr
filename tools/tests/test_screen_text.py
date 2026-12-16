@@ -116,16 +116,18 @@ class ConsoleReplayTest(unittest.TestCase):
         self.assertEqual(st.sgr_attribute(38), st.DEFAULT)
 
     def test_draws_log_lines_in_their_colours(self):
-        g = st.Grid(40, 4, FONT)
+        g = st.Grid(40, 5, FONT)
         n = st.replay_console(
             'boot noise\r\n'
             '+1.500 \x1b[37mI\x1b[0m \x1b[32mdhcp\x1b[0m bound\r\n'
             'ready: x\n'
             '12:00:01.250 \x1b[91mE\x1b[0m http \x1b[91mboom\x1b[0m\n'
-            '+2.000 W net plain\n', g)
-        self.assertEqual(n, 3)
-        self.assertEqual([r.rstrip() for r in text(g)[1:4]],
-                         ['+1.500 I dhcp bound', '12:00:01.250 E http boom', '+2.000 W net plain'])
+            '+2.000 W net plain\n'
+            '~12:00:01.25 I ntp rtc\n', g)
+        self.assertEqual(n, 4)
+        self.assertEqual([r.rstrip() for r in text(g)[1:5]],
+                         ['+1.500 I dhcp bound', '12:00:01.250 E http boom', '+2.000 W net plain',
+                          '~12:00:01.25 I ntp rtc'])
         row = g.cells()[1]
         self.assertEqual(row[0], (ord('+'), 7, 0))
         self.assertEqual(row[7], (ord('I'), 7, 0))
@@ -136,7 +138,8 @@ class ConsoleReplayTest(unittest.TestCase):
 
     def test_other_lines_are_not_log_lines(self):
         g = st.Grid(40, 4, FONT)
-        self.assertEqual(st.replay_console('+1.5 I x\n1.500 I x\n+1.500 X x\n', g), 0)
+        self.assertEqual(st.replay_console('+1.5 I x\n1.500 I x\n+1.500 X x\n'
+                                           '~12:00:01.250 I x\n~1:00:01.25 I x\n', g), 0)
 
 
 class StatusReadTest(unittest.TestCase):

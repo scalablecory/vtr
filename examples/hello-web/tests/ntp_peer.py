@@ -6,6 +6,7 @@ and keeps its files in /run/chrony, which the caller mounts as the namespace's o
 """
 import datetime
 import os
+import re
 import subprocess
 import time
 
@@ -43,12 +44,22 @@ class Chronyd:
             self.proc.wait(timeout=10)
 
 
-def time_problem(body, slack=2.0):
-    """Why /now's body ("2026-12-15T10:20:30.123Z\\n") is not the time now within `slack`
-    seconds, or None."""
+def now_quality(body):
+    """Where /now's body says its time comes from ("2026-12-15T10:20:30.123Z (NTP, stratum
+    2)\\n": "NTP, stratum 2"; web::format_time's qualities), or None when it says none."""
+    found = re.match(r'\S+ \(([^()]*)\)$', body.strip())
+    return found.group(1) if found else None
+
+
+def time_problem(body, slack=2.0, source='NTP, stratum '):
+    """Why /now's body ("2026-12-15T10:20:30.123Z (NTP, stratum 2)\\n") is not the time now
+    within `slack` seconds, its quality starting with `source`, or None."""
     text = body.strip()
+    quality = now_quality(body)
+    if quality is None or not quality.startswith(source):
+        return '/now %r is not a time from %r' % (body, source)
     try:
-        got = datetime.datetime.strptime(text, '%Y-%m-%dT%H:%M:%S.%fZ').replace(
+        got = datetime.datetime.strptime(text.split(' ', 1)[0], '%Y-%m-%dT%H:%M:%S.%fZ').replace(
             tzinfo=datetime.timezone.utc)
     except ValueError:
         return '/now %r is not a UTC time' % body

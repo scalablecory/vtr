@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `marked_log_sink`: a `log_sink` that also draws an approximate UTC, `~HH:MM:SS.cc`, as
+  the console's marked sink does (decision 0108 amendment A4).
+
 - A paint is passes of at most `paint_pass_pixels` (`grid::paint_pass`, `pass_rows`,
   `passes_per_screen`, `painted`; `grid_stats::passes`, and `paints` now counts whole
   paints), the first paint's background included; the `paint` task yields after each

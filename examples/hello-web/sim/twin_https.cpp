@@ -441,6 +441,7 @@ TEST_CASE("hello-web https twin: /now over HTTPS is 503 until the NTP clock is s
   const auto now = t.request_secure("/now");
   CHECK_EQ(now.code, 200);
   CHECK(now.body.starts_with("2026-12-15T10:"));
+  CHECK(now.body.ends_with("Z (NTP, stratum 2)\n"));
   CHECK(now.head.find("\r\nDate: Tue, 15 Dec 2026 10:") != std::string::npos);
   const auto h2 = t.request_h2({"/now", "/"});
   REQUIRE(h2.size() == 2);

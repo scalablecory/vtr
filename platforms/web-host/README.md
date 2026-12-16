@@ -25,8 +25,12 @@ UEFI and simulated hosts have none and send no Date.
 
 Each host also names `web::error_page`, the error page an application opts into by passing
 it among its state (decision 0105): on the Linux and simulated hosts over
-`web_host::hosted_symbols`, which names a trace's frames with dladdr and cannot class them
-(no frame is marked as the application's); in the image over `web_host::image_symbols`
+`web_host::hosted_symbols`, which names and classes a trace's frames from the name table
+appended to the program's file after its link (`vtr_trace_names`, run by `vtr_app`'s
+TRACES on the Linux process and by a twin on its test binary; decision 0107 item 10a, read
+by throw-trace-linux's `appended_names`), and the frames it does not hold (the shared
+libraries') with dladdr; `strip` or `objcopy` drops the appended table, and the page then
+names by dladdr alone and marks no class; in the image over `web_host::image_symbols`
 (decision 0107 item 10), which names frames and types, and classes frames as the
 application's or the platform's (item 10a), from the image's embedded name table
 (`TRACE_NAMES`: passing the page is what puts the table in the image, 48 KB in hello_web)
@@ -207,10 +211,14 @@ costs the same); on UEFI the serial console coloured, and the GOP display when t
 firmware gives one (`text_grid::log_sink`, with a status line of the address, the time,
 requests and the clock's offset after the last NTP adjustment (`status_line.hpp`), painted
 at most once per 50 ms, a bounded pass at a time); in the twin a `log::recording_sink` the
-test reads through `environment::log`. Each line's time is the uptime until web::ntp's
-clock is set, then UTC (`HH:MM:SS.mmm`), on every sink that shows one, and the status
-line's time likewise (`HH:MM:SS UTC`): the NTP service reports the clock's UTC after each
-adjustment (`ntp_wall_time`). `dns`, `http`, `ntp`, `mdns` and `tls` do not depend on
+test reads through `environment::log`. Each line's time is UTC once web::ntp's clock is
+set (`HH:MM:SS.mmm`), on every sink that shows one, and the status line's time likewise
+(`HH:MM:SS UTC`): the NTP service reports the clock's UTC after each adjustment
+(`ntp_wall_time`). Before that, on a host whose NTP part seeds the clock from an RTC (the
+UEFI and simulated hosts), the RTC's time, marked approximate (`~HH:MM:SS.cc`,
+`~HH:MM:SS UTC`; `ntp_rtc_time`, decision 0108 amendment A4); the uptime `+S.mmm` with
+neither. The mark is chosen at compile time (`host_events<..., true>`, `console_sink<Out,
+true>`, `text_grid::marked_log_sink`), so a host without web::ntp builds the plain sinks. `dns`, `http`, `ntp`, `mdns` and `tls` do not depend on
 `log`: each part that reports takes a `Reports` parameter (`reports.hpp`): `no_reports`,
 whose calls are empty, or `events_reports`, a pointer to the host's `host_events`, which
 the host sets once every part is built (`report_to`). An application without the option
@@ -254,8 +262,9 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/application.hpp`: `application`, `handler_room`,
   `server_config()`, `server_config_for<Handler>()`.
 - `common/include/vtr/web_host/limits.hpp`: `max_connections`.
-- `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names by
-  dladdr and the demangler (Linux and simulated hosts).
+- `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names and
+  classes by the program's appended name table, else by dladdr and the demangler (Linux
+  and simulated hosts).
 - `common/include/vtr/web/https.hpp`, `h2.hpp`, `mdns.hpp`, `test_services.hpp`,
   `ntp.hpp`, `ipv6.hpp`, `link_local.hpp`: what an application includes to ask for an
   option (the host's `run` and its part for the option).
@@ -288,8 +297,9 @@ an image on this host for a file that calls `run_services` itself.
   `served_handler`.
 - `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,
   `reports_for`, `reports_anything`, `dns_hook`.
-- `common/include/vtr/web_host/rtc_seed.hpp`: `rtc_seed`, `seed_clock`, `no_rtc_seed`:
-  the NTP clock started at the host's RTC (the UEFI hosts', the twin's configured one).
+- `common/include/vtr/web_host/rtc_seed.hpp`: `rtc_seed`, `seed_clock`, `report_seed`,
+  `no_rtc_seed`: the NTP clock started at the host's RTC (the UEFI hosts', the twin's
+  configured one), giving its time until NTP's.
 - `common/include/vtr/web_host/reported_resolver.hpp`: `reported_resolver`, `reported_t`,
   `reporter_t`, `unreported`.
 - `common/include/vtr/web_host/mdns_option.hpp`: `web::mdns`.
@@ -407,7 +417,8 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 
 - `hello_web_twin` (`examples/hello-web`): the sim host on a simulated segment with DNS,
   simulated NTP servers as a rotating pool (DENY, RSTR, unreachable and falseticker
-  sources replaced, 503 before the clock is set, step then slews) and link faults.
+  sources replaced, 503 before the clock is set, step then slews; an RTC's time before
+  NTP's, with no Date, and past the holdover) and link faults.
 - `hello_web_qemu`: the UEFI host in a network namespace with dnsmasq (DHCP, DNS, RAs and
   stateless DHCPv6) and chronyd named pool.ntp.org on both families, the routes, `/now`
   and `/ntp` (the source over IPv6), the holdover, the boot time, vtr.local's A and AAAA

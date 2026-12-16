@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `console_sink<Out, Marks>`: with `Marks`, `set_approximate_utc_offset` stamps lines
+  `~HH:MM:SS.cc` (`write_approximate_timestamp`), a real-time clock's time before NTP's
+  (decision 0108 amendment A4); without it the sink is unchanged.
+
 - A real field prints as the shortest text that reads back to the same double
   (`charconv::format_double`, as `std::to_chars` writes it), replacing six significant
   digits scaled by repeated division in double. `log` depends on `charconv`.

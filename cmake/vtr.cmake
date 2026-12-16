@@ -343,6 +343,34 @@ function(vtr_example)
   endif()
 endfunction()
 
+# vtr_trace_names(TARGET t APP_SOURCES ...)
+# A hosted executable's function-name table (decision 0107 item 10): after each link of
+# `t`, tools/image-builder/trace_names.py --append writes the table at the end of its file,
+# its functions classed as the application's when declared in one of APP_SOURCES (the
+# debug information's declaring file), and throw-trace-linux's appended_names reads it back
+# (web_host::hosted_symbols does). vtr_app's TRACES gives it to the Linux process; a test
+# that reads its own names (a twin showing the error page) calls this on its executable.
+# The classes come from the debug information, so the target's own sources compile with
+# -g whatever the build type; a library that compiles APP_SOURCES needs it too (vtr_app's
+# `n_sim` under TRACES has it), or the link fails (trace_names.py's Unclassable). `strip`
+# or `objcopy` on the result drops the table.
+function(vtr_trace_names)
+  cmake_parse_arguments(A "" "TARGET" "APP_SOURCES" ${ARGN})
+  set(sources "")
+  foreach(s IN LISTS A_APP_SOURCES)
+    cmake_path(ABSOLUTE_PATH s BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE s)
+    list(APPEND sources ${s})
+  endforeach()
+  set(tool ${VTR_ROOT}/tools/image-builder/trace_names.py)
+  target_compile_options(${A_TARGET} PRIVATE -g)
+  add_custom_command(TARGET ${A_TARGET} POST_BUILD
+    COMMAND ${Python3_EXECUTABLE} ${tool}
+      --append $<TARGET_FILE:${A_TARGET}> --app-sources ${sources} --source-root ${VTR_ROOT}
+    VERBATIM)
+  # A change to the writer relinks, so the table is written again.
+  set_property(TARGET ${A_TARGET} APPEND PROPERTY LINK_DEPENDS ${tool})
+endfunction()
+
 # libFuzzer target; in non-fuzz builds it becomes a test that replays the corpus directory.
 function(vtr_fuzz)
   cmake_parse_arguments(A "" "NAME;CORPUS" "SOURCES;DEPS" ${ARGN})

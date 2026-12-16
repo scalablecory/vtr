@@ -66,6 +66,18 @@ std::optional<name_table> name_table::open_at(const std::byte* at) noexcept {
   return open({at, std::max<std::size_t>(load32(header, 8), header_bytes)});
 }
 
+std::optional<std::uint64_t>
+name_table::appended_at(std::span<const std::byte, footer_bytes> footer,
+                        std::uint64_t file_size) noexcept {
+  if (footer[4] != std::byte{'V'} || footer[5] != std::byte{'T'} || footer[6] != std::byte{'R'} ||
+      footer[7] != std::byte{'N'})
+    return std::nullopt;
+  const std::uint64_t size = load32(footer, 0);
+  if (size < header_bytes || file_size < footer_bytes || size > file_size - footer_bytes)
+    return std::nullopt;
+  return file_size - footer_bytes - size;
+}
+
 std::uint32_t name_table::word(std::size_t at) const noexcept { return load32(bytes_, at); }
 
 std::string_view name_table::name(std::uint32_t index, std::span<char> out) const noexcept {

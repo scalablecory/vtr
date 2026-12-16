@@ -21,6 +21,14 @@ target_link_options(vtr_throw_trace_linux_capture INTERFACE
   LINKER:--export-dynamic-symbol=__cxa_allocate_exception)
 
 vtr_test(NAME throw_trace_linux_test SOURCES tests/throw_trace_linux_test.cpp DEPS throw-trace-linux)
+# The appended name table's reader, on files the test writes and on its own executable,
+# whose table is appended after the link (vtr_trace_names, classed by the test's source).
+vtr_test(NAME throw_trace_linux_appended_test SOURCES tests/throw_trace_linux_appended_test.cpp
+  DEPS throw-trace-linux)
+if(TARGET throw_trace_linux_appended_test)
+  vtr_trace_names(TARGET throw_trace_linux_appended_test
+    APP_SOURCES tests/throw_trace_linux_appended_test.cpp)
+endif()
 vtr_benchmark(NAME throw_trace_linux_bench SOURCES benchmarks/interpose_bench.cpp
   DEPS throw-trace-linux)
 vtr_example(NAME throw_trace_linux_example SOURCES examples/interpose_example.cpp

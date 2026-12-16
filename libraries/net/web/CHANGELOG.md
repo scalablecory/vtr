@@ -8,7 +8,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   handler as a predicate is; past it 413, a declared length refused before a byte is read.
   Two on one route, or one on a route that binds no body, do not compile. A table without
   one has none of its code.
-
+- `wall_clock::now()` gives the RTC's time from a seed, and every reading carries its
+  quality (`time_quality`: `rtc`, `synchronized`, `past_holdover`); past the holdover the
+  time is still given (decision 0108 amendment A4). `unix_time()` (Date) only from NTP's
+  time. `format_time` writes the quality after the time, and `/ntp`'s "synchronized" line
+  says "no, past holdover" past it.
 - The error page tells the application's frames from the platform's (decision 0107 item
   10a): a `symbol_source` may have `origin_at(pc)` (`web::frame_origin`); when it classes
   the trace, the page stars the application's frames (shaded in HTML), mutes the

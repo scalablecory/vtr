@@ -61,9 +61,11 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   or a `std::optional` empty while the clock is not set) gives the server its `Date`
   field; a table without one has no clock code.
 - `web::wall_clock`, the time of day a handler takes by reference: a clock the host's NTP
-  service (`web::ntp`, platforms/web-host) disciplines over the host's raw clock, empty
-  before the first adjustment and after the holdover (a host with an RTC seeds where it
-  starts, `seed`, which still leaves it empty), with the service's state as values
+  service (`web::ntp`, platforms/web-host) disciplines over the host's raw clock. Each
+  reading carries its quality (`time_quality`): the RTC's time from a seed (`seed`, a host
+  with one), NTP's from the first adjustment, and NTP's past the holdover; empty with
+  neither a seed nor an adjustment, and the Date source only once NTP set it (decision
+  0108 amendment A4). With the service's state as values
   (`time_status`: ntp's system and per-source snapshots, the pool's replacements) for a
   status page (decision 0108 items 10 to 12, amendment A2). It is a `date_source`. Its text
   forms: the time to the millisecond (`format_time`) and a status page like chrony's
@@ -146,8 +148,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   `route_count`.
 - `include/vtr/web/router.hpp`: `router`, `router_stats`, `route_name`, `binds_state`,
   `date_source`; the request's path from the target, the refusals, `OPTIONS *`.
-- `include/vtr/web/wall_clock.hpp`: `wall_clock`, `wall_time`, `time_status` and its
-  source rows.
+- `include/vtr/web/wall_clock.hpp`: `wall_clock`, `wall_time`, `time_quality`,
+  `time_status` and its source rows.
 - `include/vtr/web/time_page.hpp`: `format_time`, `format_status`, `time_status_page` (the
   NTP clock as text).
 - `src/time_page.cpp`: the text writer (fixed point by integer arithmetic), the civil date,
@@ -338,13 +340,15 @@ is no conversion boundary in this component.
   `created`, a run-time status the table names, the refusals, `OPTIONS *`) and which do
   not (an unnamed status, a body type's content type, a handler binding the response);
   the heads `prepared_heads` lists (7 cases).
-- `web_wall_clock_test`: no time before the first adjustment, a step and a slew over the
-  raw clock, the holdover, the service's hooks, the router's Date over it, a seed from an
-  RTC and its refusals (7 cases).
-- `web_time_page_test`: the time in RFC 3339 form (before 1970, leap days), the status
-  page's system lines, columns, replacements and counters, a page cut at a line, the
-  handler in the arena, a full arena thrown as `out_of_space`, "synchronized" from the
-  clock once a step set it (8 cases).
+- `web_wall_clock_test`: no time with neither a seed nor an adjustment, a step and a slew
+  over the raw clock, each quality and each change between them (the RTC's to NTP's by a
+  step and by a slew, NTP's past the holdover and back), the service's hooks, the router's
+  Date over it (none from the RTC's time), a seed and its refusals (9 cases).
+- `web_time_page_test`: the time in RFC 3339 form (before 1970, leap days) with its
+  quality, the status page's system lines, columns, replacements and counters, a page cut
+  at a line, the handler in the arena, a full arena thrown as `out_of_space`,
+  "synchronized" from the clock once a step set it, the RTC's time and past the holdover
+  (10 cases).
 - `web_created_test`: `web::created`'s 201 with Location (absolute, relative, escaped,
   every delimiter), none for an empty location, a 500 for each kind of byte no
   URI-reference holds (CR LF, space, control, raw non-ASCII, a cut or non-hex escape, '"',

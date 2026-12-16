@@ -10,7 +10,8 @@
 //   ntp_wall_time(unix_ns)                      the clock's UTC just after it (when set)
 //   ntp_association(event, server)              an association's state change or kiss
 //   ntp_pool(event, server)                     a pool source added or replaced
-//   ntp_seeded(seed)                            the clock seeded from the RTC (rtc_seed.hpp)
+//   ntp_seeded(seed)                            the time from the RTC, or why none (rtc_seed.hpp)
+//   ntp_rtc_time(unix_ns)                       the clock's UTC from the RTC (when seeded)
 //   mdns_state(state, hostname)                 the mDNS responder's state change
 //   mdns_addresses(change, hostname)            the addresses the responder advertises changed
 //   ipv6_address(address, usable)               an IPv6 address became usable or went
@@ -55,6 +56,8 @@ struct no_reports {
   void ntp_pool(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
   void ntp_seeded(const Args&... /*unused*/) const noexcept {}
+  template <class... Args>
+  void ntp_rtc_time(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
   void mdns_state(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
@@ -101,6 +104,10 @@ struct events_reports {
   template <class... Args>
   void ntp_seeded(const Args&... args) const noexcept {
     events->ntp_seeded(args...);
+  }
+  template <class... Args>
+  void ntp_rtc_time(const Args&... args) const noexcept {
+    events->ntp_rtc_time(args...);
   }
   template <class... Args>
   void mdns_state(const Args&... args) const noexcept {

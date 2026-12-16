@@ -25,7 +25,8 @@ name, type and value.
 - Sinks: writing sinks (`write(const record&) noexcept`) and sending sinks (`send`
   returning `task<void>`, for the remote exporters to come); the console sink, the
   recording sink; the display's lives in `text-grid`.
-- The console sink: one line per record, uptime or UTC time, ANSI colours on request,
+- The console sink: one line per record, uptime or UTC time (with `Marks`, an approximate
+  UTC too, `~HH:MM:SS.cc`, a real-time clock's before NTP's), ANSI colours on request,
   field texts escaped (a backslash too, so the escaping is reversible) so a peer cannot
   drive the terminal or forge an escape.
 - Multicore: one SPSC ring per core, merged by the drain by instant, ties by core.
@@ -67,7 +68,7 @@ Footprint gate: `log_footprint`.
   `detail/text_impl.hpp`: the bodies (UTF-8 checks, reals, durations).
 - `include/vtr/log/console.hpp`: `console_options`, `console_sink`, and the line's parts
   another sink draws the same way (text-grid's `log_sink`): `write_timestamp`,
-  `category_columns`.
+  `write_approximate_timestamp`, `approximate_flag`, `category_columns`.
 - `include/vtr/log/recording.hpp`: `recording_sink<N>`.
 
 ## Ownership, cancellation, allocation
@@ -131,7 +132,8 @@ sink, ring bounds and drop reports, drops at the end of a burst, a reused slot's
 wraps, fan-out, a sink that logs), `tests/log_text_test.cpp`
 (reals against `std::to_chars` and over every exponent, durations, escaping of controls and of
 a backslash (reversible), a cut sequence, malformed UTF-8, C1 and bidi controls, the
-grammar, console lines, a pre-1970 instant, colours, chunks),
+grammar, console lines, a marked console's approximate UTC, a pre-1970 instant, colours,
+chunks),
 `tests/log_drain_test.cpp` (wake on a record without a timer, the waker guard, the batch yield, stop,
 sending sinks awaited, failure pause, drops while a send waits),
 `tests/log_cores_test.cpp` (the merge and its ties, per-core drop reports, two producer

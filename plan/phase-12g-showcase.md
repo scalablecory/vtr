@@ -175,7 +175,9 @@ line), each part's absence still proven by a footprint gate.
           on the console it reads "advertises 192.168.100.79 and 1 more (192.168.100.79
           added)"; in the twin, two IPv6 addresses gained at once read "(2 addresses
           added)".
-        - [ ] In the next event-log GIF retake (the lead's quiet window).
+        - [x] In the next event-log GIF retake (the lead's quiet window): retaken
+          2026-12-16 at load 0.56, "vtr.local advertises 192.168.100.79 and 1 more
+          (192.168.100.79 added)" on the display.
     - [x] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
       `web_host::logged_handler`'s request line carries the connection's remote address
       (IPv4 dotted, IPv6 compressed, a mapped IPv4 shown as IPv4), on HTTP/1.1 and HTTP/2
@@ -193,7 +195,8 @@ line), each part's absence still proven by a footprint gate.
         `hello_web_linux` (127.0.0.1), `hello_web_qemu` (the lab's addresses).
       - [ ] A pulling HTTP/2 handler that asks for the peer is untested (an expected
         survivor in `libraries/net/http2/tests/mutations.json`).
-      - [ ] In the retaken GIF: the retake waits for a quiet machine.
+      - [x] In the retaken GIF: retaken 2026-12-16 at load 0.56, each request line names
+        192.168.100.1.
     - [ ] `/now`'s offset and time since the last sync: `/now` gives the time alone
       (text); the offset and the last update are on `/ntp`. With (a)'s JSON, `/now`
       returns an object with all three and `/ntp` returns `web::time_status` as JSON.
@@ -1059,7 +1062,7 @@ line), each part's absence still proven by a footprint gate.
         `hello_web_linux` (GCC and Clang) check the raise named, frame #1 and at least
         three awaited frames. Both READMEs show the error pages again, beside the
         walk-through, at the existing paths.
-      - [ ] The Linux process and the twin name a coroutine's frames: today `fail`'s
+      - [x] The Linux process and the twin name a coroutine's frames: today `fail`'s
         frame and every awaited one show as addresses, since a coroutine's resume and
         destroy functions (GCC's `.actor`/`.destroy`, Clang's `.resume`/`.destroy`) have
         internal linkage and `web_host::hosted_symbols` names through dladdr's dynamic
@@ -1074,7 +1077,39 @@ line), each part's absence still proven by a footprint gate.
         (dladdr and `.symtab` give no declaring file). Then the twin and
         `hello_web_linux` check the classes too, which today assert that no frame is
         marked.
-      - [ ] The error pages retaken with the awaited frames: the retake sub-item under
+        - Landed, route (C) (decision 0107 item 10a, where hosted classing was left
+          open): `trace_names.py --append` writes the table after the executable's last
+          byte, offsets from its ELF header (`__ehdr_start`), then an 8-byte footer
+          (`name_table::appended_at`, fuzzed with the table); CMake's `vtr_trace_names`
+          runs it after each link (`vtr_app`'s TRACES on the Linux process, and
+          `hello_web_twin`; 0.5 to 2.5 s a link). throw-trace-linux's header-only
+          `appended_names` maps it from `/proc/self/exe`; `hosted_symbols` names and
+          classes from it first and by dladdr for the rest (the shared libraries'
+          frames), and falls back to dladdr alone for a file without it (`strip`,
+          `objcopy`). `trace_names.py` now classes GCC's coroutine clones with their
+          ramp (GCC names them by the frame type) and takes a ramp's first-line file
+          when llvm-symbolizer shows its declaring file as `<invalid>` (the kvm-x86_64
+          image's table is unchanged byte for byte). The twin and `hello_web_linux` (GCC
+          and Clang) check what `hello_web_qemu` checks: the raise unstarred, `take` and
+          `ship` starred, `ship` and `fail` starred among the awaited frames through to
+          `run_detached`, the legend, `fail_plain` starred; the twin also checks take's
+          offset against dladdr's. `throw_trace_linux_appended_test` covers a cut or
+          wrong footer and a size past the file. hello_minimal and `web_example` (Linux,
+          GCC): +0 bytes, no symbol changed.
+        - [ ] Measure what dropping `-rdynamic` (ENABLE_EXPORTS) from the TRACES Linux
+          process and the twin saves (the dynamic symbol table's size), and whether the
+          dladdr fallback is still needed for anything but the shared libraries' frames
+          (libstdc++'s, libc's) and a stripped executable.
+        - [ ] The Linux and sim `app.hpp` include `hosted_symbols.hpp` (and so
+          throw-trace-linux's header) in every build: include it only in TRACES builds,
+          so a program without the error page does not compile it (from the hosted
+          frame-names self-review, 2026-12-16).
+        - [ ] GCC 14 builds name `vtr::web::run<...>` on the Linux page as
+          `int vtr::web::run<...>(store&&, vtr::web::tls_identity&&, ...` cut at 255
+          bytes: `trace_names.py`'s short name keeps the return type and the parameters
+          for that symbol (seen in hello_web's trace on linux-gcc; Clang's builds and
+          the images are not affected).
+      - [x] The error pages retaken with the awaited frames: the retake sub-item under
         (g), taken by the lead on a quiet machine.
       - [x] The page tells the application's frames from the platform's. The owner,
         2026-12-16: "for exceptions, can we color-code or use shading so that the
@@ -1113,8 +1148,12 @@ line), each part's absence still proven by a footprint gate.
           addresses at -1: at 0 they covered the image's first functions, which the
           table (and `tools/symbolize/symbolize.py`) then named from a dropped
           function's file.
-        - [ ] The error-page screenshots retaken with the classes shown (the lead, in a
-          quiet window; `examples/hello-web/docs/README.md` is regenerated with them).
+        - [x] The error-page screenshots retaken with the classes shown (the lead, in a
+          quiet window; `examples/hello-web/docs/README.md` is regenerated with them):
+          2026-12-16 at load 0.56; `take`, `ship`, `app_main` and the awaited `ship` and
+          `fail` starred and shaded. The screenshots tool waited for "clock stepped by",
+          which a close RTC no longer gives since NTP's first adjustment logs the move
+          from the RTC's time: it now waits for that line.
       - [x] json's `binder::object` (`detail/bind_read.hpp`) renames its local `count`:
         GCC 14.2 crashes (an internal compiler error) instantiating it in a program with
         a function named `count` at namespace scope
@@ -1196,7 +1235,7 @@ line), each part's absence still proven by a footprint gate.
   sets 2; an HTTP/3 server sets 3) and `version_text()`, which the access line prints;
   `hello_web_twin`'s "the event log names each request's version" and `hello_web_qemu`'s
   `HTTPS_LOG_LINES` (curl's `/items/1` and `/items/9` over HTTP/2).
-- [ ] The wall clock gives the RTC's time until NTP's, with its quality (the owner,
+- [x] The wall clock gives the RTC's time until NTP's, with its quality (the owner,
   2026-12-16, on the log's "clock seeded from the RTC" line, which reads as if the clock
   were set while `now()` stays empty until NTP's first adjustment: "i think
   `clock.now()` should return RTC time until NTP time is available, but also return the

@@ -127,9 +127,11 @@ SCREEN = re.compile(r'screen: (?:(status|write) (\d+) (\d+) (.*)|end)$')
 # (libraries/media/text-grid/include/vtr/text_grid/log_sink.hpp): change both.
 STATUS = (15, 4)
 # A line of log's console sink (libraries/core/log/include/vtr/log/console.hpp): its time,
-# uptime or UTC, then the level's letter, coloured or not.
+# uptime, UTC or an approximate UTC (`~HH:MM:SS.cc`, write_approximate_timestamp), then the
+# level's letter, coloured or not.
 CONSOLE_LINE = re.compile(
-    r'(?:\+\d+\.\d{3}|\d\d:\d\d:\d\d\.\d{3}) (?:\x1b\[\d+m)?[DINWE](?:\x1b\[0m)? ')
+    r'(?:\+\d+\.\d{3}|\d\d:\d\d:\d\d\.\d{3}|~\d\d:\d\d:\d\d\.\d\d) '
+    r'(?:\x1b\[\d+m)?[DINWE](?:\x1b\[0m)? ')
 SGR = re.compile(r'\x1b\[(\d+)m')
 
 
@@ -247,7 +249,8 @@ def read_ppm(path):
 def write_png(path, width, height, rgb, zoom=1):
     """An RGB PNG of the picture, each pixel ZOOM x ZOOM."""
     def chunk(kind, body):
-        return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body))
+        crc = struct.pack('>I', zlib.crc32(kind + body))
+        return struct.pack('>I', len(body)) + kind + body + crc
     rows = []
     for y in range(height):
         line = rgb[y * width * 3:(y + 1) * width * 3]
@@ -310,8 +313,8 @@ def check(serial, ppm, font=None, out=print, console=False, status=None):
             if differs:
                 if bad < 5:
                     cp, fg, bg = cells[r][c]
-                    out('screen_text: cell row %d column %d differs (expected U+%04X, colours %d on %d)'
-                        % (r, c, cp, fg, bg))
+                    out('screen_text: cell row %d column %d differs '
+                        '(expected U+%04X, colours %d on %d)' % (r, c, cp, fg, bg))
                 bad += 1
     if bad == 0:
         out('screen_text: the margins differ (expected the background colour)')
