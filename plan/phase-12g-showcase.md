@@ -964,20 +964,20 @@ line), each part's absence still proven by a footprint gate.
         console on the single core, QMP screendumps every 0.25 s pausing the vCPU, timer
         reads under KVM, TLS for the HTTP/2 requests; measure with the event log's own
         timestamps and a run without the display and without screendumps.
-  - [ ] (h) The showcase is its own document (the owner, 2026-12-15), the first of
+  - [x] (h) The showcase is its own document (the owner, 2026-12-15), the first of
     several ("this is just the first showcase"): a root directory showcases/ with one
     document per showcase (showcases/hello-web.md the full hello-web walk-through) and a
     README indexing them (title, one line, the teaser image); the root README keeps a
     teaser of hello-web and links to the index. The directory goes into `CLAUDE.md`'s
     map and `ARCHITECTURE.md` if it lists the top level.
-    - [ ] The root README's teaser: the event-log GIF, a short excerpt of hello.cpp (the
+    - [x] The root README's teaser: the event-log GIF, a short excerpt of hello.cpp (the
       options and a route or two; every line of it a line of hello.cpp, in order, checked
       by `tools/readme_image.py sources`), a very brief and plain statement that it runs
       with no OS and that everything in it is the project's own code (network stack, TLS,
       HTTP/1.1 and HTTP/2, DHCP, mDNS, NTP, drivers, runtime), the image's size in one
       line, and a link to the showcase. What the README has today about hello-web beyond
       that moves to the showcase.
-    - [ ] The showcase: the whole hello.cpp (the checked block moves here), the
+    - [x] The showcase: the whole hello.cpp (the checked block moves here), the
       walk-through, the screenshots and error pages, the generated size block
       (`readme_image.py` measures into showcases/hello-web.md; the README's one-line size is
       generated too), and new sections, each claim with its number, build and machine:
@@ -992,10 +992,18 @@ line), each part's absence still proven by a footprint gate.
       - the size breakdown, explained part by part;
       - no section on inlining or "one program, one image" (the owner, 2026-12-15:
         "lets skip inlining discussion on the showcase").
-    - [ ] The tools, skills and memory that name the README's hello-web block
+    - [x] The tools, skills and memory that name the README's hello-web block
       (`readme_image.py`, merge-worker's section 3, the screenshots tool's captions,
       `docs/README.md`) point at the new places; `examples/hello-web/README.md` links to
       the showcase rather than repeating it.
+    - [ ] The router's `pull_body` frame (216 to 224 bytes) comes from the default pool
+      on every request of a table with a body route and coroutine handlers
+      (`hello_web_memory`); it could live in the request's arena, as a coroutine
+      handler's frame does.
+    - [ ] A request's arena is one block sized for the worst case any route could need
+      (98,880 bytes for hello.cpp: the 64 KiB body, a handler frame and a fetch's body),
+      while hello.cpp's routes use 64 to 4,160 bytes (`hello_web_memory`); size it per
+      route, or grow it on demand, so a GET does not reserve a POST's body.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
