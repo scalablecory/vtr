@@ -29,12 +29,16 @@ name, type and value.
   UTC too, `~HH:MM:SS.cc`, a real-time clock's before NTP's), ANSI colours on request,
   field texts escaped (a backslash too, so the escaping is reversible) so a peer cannot
   drive the terminal or forge an escape.
+- The paced console: the console sink's lines on a UART, sent as a sending sink that
+  writes what the transmit FIFO takes and suspends while it is full, so a line at a real
+  baud rate never holds the drain's core; a stuck UART cuts the line, counted and noted.
 - Multicore: one SPSC ring per core, merged by the drain by instant, ties by core.
 
 API: `vtr/log/logger.hpp` (`logger`, `config`, `valid`, `logger_stats`),
 `vtr/log/record.hpp` (`record`, `level`, `category`, `cat::`), `vtr/log/sink.hpp`
 (`sink`, `writing_sink`, `sending_sink`, `sinks`), `vtr/log/drain.hpp` (`drain`),
-`vtr/log/console.hpp` (`console_sink`), `vtr/log/recording.hpp` (`recording_sink`),
+`vtr/log/console.hpp` (`console_sink`), `vtr/log/paced.hpp` (`paced_console`,
+`paced_port`), `vtr/log/recording.hpp` (`recording_sink`),
 `vtr/log/text.hpp` (`write_message`, `format_message`).
 
 ```cpp
@@ -69,6 +73,8 @@ Footprint gate: `log_footprint`.
 - `include/vtr/log/console.hpp`: `console_options`, `console_sink`, and the line's parts
   another sink draws the same way (text-grid's `log_sink`): `write_timestamp`,
   `write_approximate_timestamp`, `approximate_flag`, `category_columns`.
+- `include/vtr/log/paced.hpp`: `paced_port`, `paced_console` (a UART's console as a
+  sending sink), `stall_drains`.
 - `include/vtr/log/recording.hpp`: `recording_sink<N>`.
 
 ## Ownership, cancellation, allocation
@@ -104,8 +110,15 @@ the wait, and unregistered however the wait ends.
 - `console_chunk` (128) bytes per console write; a longer line is several writes.
 - A record stamps its ring's drop total modulo 2^32: a gap of 2^31 drops or more between
   two reports is reported short (the total, `dropped`, is 64-bit and exact).
+- `stall_drains` (4): the paced console cuts a line when its port takes no byte for that
+  many FIFO drain times in a row (`fifo_drain`, the time a full FIFO takes to empty at the
+  port's baud rate: 1.39 ms for 16 bytes at 115,200). A UART that sends at its rate takes
+  a byte every drain time, so four is one that is stuck (absent, gated, or held by flow
+  control), not a slow one; the line costs the drain at most that long, not the core.
+- The paced console renders a line `console_chunk` bytes at a time into a window of its
+  own, once per chunk: no line is too long for it.
 - Frames: `drain` is one frame for the logger's life; a sending sink adds `deliver_all`'s
-  frame and its own per record.
+  frame and its own per record (the paced console's holds no buffer).
 
 ## Known hazards
 - Multicore: the drain merges what is already published. A record another core publishes
@@ -120,9 +133,12 @@ the wait, and unregistered however the wait ends.
 - A writing sink runs on the drain's core for each record it writes, so a slow sink holds
   that core. A sink whose device takes time (a UART at a real baud rate: a 100-byte line
   is about 9 ms at 115,200) holds it that long per line, and `drain_batch` lines before
-  the drain yields (the UEFI web host's serial console: `platforms/web-host`'s README,
-  "Known hazards"). Such a sink belongs in a sending sink that suspends while the device
-  is busy.
+  the drain yields: such a device belongs behind a sending sink that suspends while it is
+  busy, as `paced_console` does for a UART.
+- The paced console's lines and a synchronous write on the same UART (a start-up print, a
+  panic) share it: the port ends the paced line with a newline before the write, and the
+  rest of the line is cut. The paced console takes `fifo_drain` from the port, not from
+  the UART's real rate: at a faster rate it asks again late, at a slower one early.
 
 ## Not supported
 - Logging from an interrupt handler: the ring has one producer per core, task context.
@@ -142,6 +158,9 @@ grammar, console lines, a marked console's approximate UTC, a pre-1970 instant, 
 chunks),
 `tests/log_drain_test.cpp` (wake on a record without a timer, the waker guard, the batch yield, stop,
 sending sinks awaited, failure pause, drops while a send waits),
+`tests/log_paced_test.cpp` (9 cases over a UART model: a FIFO's worth per drain time with
+the core free, CR LF, a long line in windows, a slow UART not cut, a line cut by a stuck
+FIFO, by a synchronous write or by stop, the notice and its count, a moved sink),
 `tests/log_cores_test.cpp` (the merge and its ties, per-core drop reports, two producer
 threads against the drain), `log_refused_0` to `_7` (malformed templates and argument
 counts do not compile), and `log_call_site_footprint` (a compiled-out call is no larger

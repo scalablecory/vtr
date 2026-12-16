@@ -252,6 +252,15 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120)
   # tools/run.py's serve mode on this application (QEMU's user-mode network).
   if(VTR_UEFI_ARCH STREQUAL "x86_64")
+    # The event log's paced console (tests/serial_stall_qemu_test.py): with the serial
+    # port's reader stopped, requests are answered as fast as with it running. x86-64 only:
+    # QEMU's 16550 holds THRE clear while its output cannot be written, but its PL011
+    # blocks the guest's whole CPU thread in the write (hw/char/pl011.c).
+    add_test(NAME hello_web_serial_stall_qemu COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/serial_stall_qemu_test.py
+      $<TARGET_FILE_DIR:hello_web>/hello_web.img)
+    set_tests_properties(hello_web_serial_stall_qemu PROPERTIES
+      LABELS "netns;qemu;build-target:hello_web" TIMEOUT 60)
     # The lease names no DNS server: the routes, then /now's time from chronyd over IPv6,
     # the pool found through DHCPv6's DNS server alone.
     add_test(NAME hello_web_qemu_dns6 COMMAND ${Python3_EXECUTABLE}

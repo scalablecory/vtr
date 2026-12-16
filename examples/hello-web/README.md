@@ -236,6 +236,12 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   server, so the image finds pool.ntp.org through DHCPv6's alone: the routes, then `/now`
   NTP's time from the IPv6 source.
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
+- `hello_web_serial_stall_qemu` (`tests/serial_stall_qemu_test.py`, kvm-x86_64, 16 s):
+  the serial port on a one-page pipe whose reader stops; once QEMU's 16550 has filled it,
+  GETs are answered as fast as with the reader running (the event log's paced console;
+  the console that polled the UART per byte answered nothing for 20 s), and after the
+  reader resumes, GET / is logged and the lost lines are reported. Not on AArch64: QEMU's
+  PL011 blocks the CPU's thread in its write.
 - `hello_web_linux` (`tests/hello_linux_test.py`, label netns): the Linux process in an
   unprivileged network namespace with its own mounts (resolv.conf naming dnsmasq on
   127.0.0.1, chronyd named pool.ntp.org); `/now` 503 then the time within 2 s, `/ntp`; the

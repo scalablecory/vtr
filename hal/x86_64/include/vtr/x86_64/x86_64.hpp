@@ -34,9 +34,29 @@ void vprint(const char* fmt, va_list ap) noexcept;
 std::size_t format(char* out, std::size_t n, const char* fmt, ...) noexcept
     __attribute__((format(printf, 3, 4)));
 std::size_t vformat(char* out, std::size_t n, const char* fmt, va_list ap) noexcept;
+// For a writer that must not wait for the UART (the UEFI web host's paced log console): writes the
+// first of the `size` bytes at `text` that the transmit FIFO takes now, as they are (no newline
+// translation: the caller sends "\r\n"), and returns how many; 0 while the FIFO is not empty. It
+// fills the FIFO only when it is empty (LSR.THRE), 16 bytes on a 16550A, so a caller that finds 0
+// waits `serial_fifo_drain` before it asks again. Until the line ends ("\n"), it is open: write and
+// print end it first with a newline, so their text starts on a line of its own and the writer finds
+// its line cut (paced_line_unfinished false).
+std::size_t write_some(const char* text, std::size_t size) noexcept;
+// True while a line write_some began has not ended (the comment above).
+bool paced_line_unfinished() noexcept;
+// The time a full transmit FIFO takes to empty: 16 bytes at the console's 115,200 baud, ten
+// bits each (8N1).
+inline constexpr time::duration serial_fifo_drain =
+    time::microseconds(16 * 10 * 1'000'000 / 115'200);
 // The serial console as a machine::console.
 struct serial_console {
   void write(std::string_view s) noexcept { x86_64::write(s.data(), s.size()); }
+  // write_some and paced_line_unfinished, for a paced writer (the comments above).
+  static std::size_t write_some(std::string_view text) noexcept {
+    return x86_64::write_some(text.data(), text.size());
+  }
+  static bool line_unfinished() noexcept { return paced_line_unfinished(); }
+  static constexpr time::duration fifo_drain = serial_fifo_drain;
 };
 static_assert(machine::console<serial_console>);
 

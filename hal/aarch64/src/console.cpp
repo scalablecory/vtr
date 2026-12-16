@@ -73,7 +73,34 @@ struct serial_sink {
     uart->put(c);
   }
 };
+
+// A line write_some began and has not finished: set and cleared by write_some; write and
+// vprint end it with a newline before their own text.
+bool paced_line_open = false;
+
+// Ends the line write_some left open (its print finds it closed: one call deep). Through
+// print, which every image links, so an image that never paces links nothing more for it.
+[[gnu::noinline]] void end_paced_line() noexcept {
+  paced_line_open = false;
+  print("\n");
+}
 } // namespace
+
+std::size_t write_some(const char* str, std::size_t n) noexcept {
+  [[maybe_unused]] const console_hold hold;
+  if (board || !uart) { // a board's UART has no form that does not wait; no UART: nowhere
+    serial_sink s;
+    for (std::size_t i = 0; i < n; ++i)
+      if (str[i] != '\r')
+        s(str[i]);
+    return n;
+  }
+  const std::size_t took = uart->put_some(str, n);
+  if (took != 0)
+    paced_line_open = str[took - 1] != '\n';
+  return took;
+}
+bool paced_line_unfinished() noexcept { return paced_line_open; }
 
 void console_init(std::uint64_t pl011) noexcept {
   if (!pl011)
@@ -86,6 +113,8 @@ void console_init(console_put put) noexcept { board = put; }
 
 void write(const char* str, std::size_t n) noexcept {
   [[maybe_unused]] const console_hold hold;
+  if (paced_line_open)
+    end_paced_line();
   serial_sink s;
   for (std::size_t i = 0; i < n; ++i)
     s(str[i]);
@@ -98,6 +127,8 @@ void write(const char* str) noexcept {
 }
 void vprint(const char* fmt, va_list ap) noexcept {
   [[maybe_unused]] const console_hold hold;
+  if (paced_line_open)
+    end_paced_line();
   serial_sink s;
   vprintf_to(s, fmt, ap);
 }

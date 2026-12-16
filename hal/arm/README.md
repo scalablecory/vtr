@@ -14,7 +14,8 @@ raspi4b, virt, xlnx-zcu102).
   interfaces, SGIs (also to this core alone on a uniprocessor GIC), the device tree's
   three-cell specifier decoded, and one interrupt entry's IARs sorted and ended.
 - The v2m MSI frame's SPI range, frames outside the SPIs refused.
-- The PL011 (DDI 0183) as a polled console, and interrupt-driven with a rounded baud
+- The PL011 (DDI 0183) as a polled console (with `put_some`, the bytes the transmit FIFO
+  takes now, for a writer that must not wait), and interrupt-driven with a rounded baud
   divisor, bounded service, and receive interrupts masked while the caller has no room.
 - The PL011 as an `io::byte_stream`: receive and transmit rings run from the UART's
   interrupt, a BREAK as the end of the stream both ways, no wait on the clock.
@@ -75,7 +76,8 @@ None. A `port` is its rings (512 bytes each by default) plus a few words.
 ## Verification
 - `arm_test` drives the GIC and PL011 against register models (`tests/pl011_model.hpp`,
   written from DDI 0183, counts misuse); two ports back to back pass the shared byte
-  stream contract, BREAK as end of stream, with level and edge receive interrupts.
+  stream contract, BREAK as end of stream, with level and edge receive interrupts; the
+  console's `put_some` fills the transmit FIFO and takes nothing while it is full.
 - `arm_pl031_test`: the PL031's count read with no write, a stopped counter and another
   part refused; booted on `qemu-aarch64` by `hello_web_qemu` (the clock seeded from it).
 - Booted on `qemu-aarch64-kernel`: loopback, typed input and bulk transfers through the

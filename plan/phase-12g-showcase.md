@@ -615,10 +615,26 @@ line), each part's absence still proven by a footprint gate.
               `MSG_DONTWAIT` on a socket), dropped lines counted and noted before the next
               line written; the Linux host's log uses it; `hello_web_linux` step 10 (a
               one-page pipe nobody reads: 300 requests answered, then the notice).
-        - [ ] LOG-3: the images' serial console polls the UART per byte, about 9 ms a
+        - [x] LOG-3: the images' serial console polls the UART per byte, about 9 ms a
               line and 70 ms a drain batch at 115,200 baud on hardware: state it in the
               hazards now; an interrupt-driven transmit or a byte budget per resumption
-              before phase 15.
+              before phase 15. Landed: `log::paced_console`, a sending sink that writes
+              what the UART's FIFO takes (`write_some` on COM1's 16550 and the PL011) and
+              suspends a FIFO drain time while it is full; a line the UART does not take
+              for `stall_drains` drain times, or that a print ends, is cut, counted and
+              noted. No interrupt-driven transmit: x86-64 has no I/O APIC driver, and a
+              THRE interrupt would come at the paced timer's rate. `log_paced_test`;
+              `hello_web_serial_stall_qemu` (a stopped serial reader: requests answered
+              as fast as with it running; the polled console answered nothing for 20 s).
+              - [ ] On AArch64 the paced console's wait on a stalled UART is shown by the
+                    PL011 model only (`arm_test`'s `put_some` case): QEMU's PL011 blocks
+                    the CPU's thread in its write (hw/char/pl011.c), so no QEMU run can
+                    show it; phase 15's hardware can.
+              - [ ] No image test prints while a paced line is half out: the HAL's
+                    newline before a print (`write` and `vprint` ending the open line) is
+                    shown by the log's UART model alone.
+              - [ ] The pacing assumes 115,200 baud: COM1 is set to it, but on AArch64
+                    the firmware chose the PL011's rate, which nothing reads back.
         - [x] LOG-4: `fd_out` drops the rest of a piece, not of the line, so a line can
               lose its middle and its SGR reset. Landed: the rest of the line is
               dropped, and a line cut after some of it went out still ends (a colour

@@ -69,8 +69,30 @@ void vprint(const char* fmt, va_list ap) noexcept;
 std::size_t format(char* out, std::size_t n, const char* fmt, ...) noexcept
     __attribute__((format(printf, 3, 4)));
 std::size_t vformat(char* out, std::size_t n, const char* fmt, va_list ap) noexcept;
+// For a writer that must not wait for the UART (the UEFI web host's paced log console): writes the
+// first of the `size` bytes at `text` that the PL011's transmit FIFO has room for now, as they are
+// (no newline translation: the caller sends "\r\n"), and returns how many; 0 while it is full. A
+// caller that finds it full waits `serial_fifo_drain` before it asks again. A board's UART
+// (console_init(put)) has no such form: write_some writes them all, waiting as write does, and
+// drops each "\r" (the board's put adds its own). Until the line ends ("\n"), it is open: write and
+// print end it first with a newline, so their text starts on a line of its own and the writer finds
+// its line cut (paced_line_unfinished false).
+std::size_t write_some(const char* text, std::size_t size) noexcept;
+// True while a line write_some began has not ended (the comment above).
+bool paced_line_unfinished() noexcept;
+// The time a transmit FIFO of 16 bytes (the PL011 before r1p5; r1p5's has 32) takes to
+// empty at 115,200 baud, ten bits a byte (8N1). The firmware chose the rate: at a faster
+// one a paced writer asks again late, at a slower one early, and finds it still full.
+inline constexpr time::duration serial_fifo_drain =
+    time::microseconds(16 * 10 * 1'000'000 / 115'200);
 struct serial_console {
   void write(std::string_view s) noexcept { aarch64::write(s.data(), s.size()); }
+  // write_some and paced_line_unfinished, for a paced writer (the comments above).
+  static std::size_t write_some(std::string_view text) noexcept {
+    return aarch64::write_some(text.data(), text.size());
+  }
+  static bool line_unfinished() noexcept { return paced_line_unfinished(); }
+  static constexpr time::duration fifo_drain = serial_fifo_drain;
 };
 static_assert(machine::console<serial_console>);
 

@@ -18,6 +18,9 @@ Two ports joined back to back pass the shared byte stream contract
 errors, also polled only when an interrupt fires, with the model's level receive
 interrupt and with QEMU's edge one (`edge_rx`).
 
+The console's `put_some` fills the model's 32-entry transmit FIFO, takes nothing while it
+is full, one byte once a character has left, with no write to a full FIFO.
+
 ## Boots (platforms/aarch64-kernel, QEMU 11.1.4, TCG)
 
 - `kernel_uart_{raspi3b,raspi4b,virt}_qemu`: 64 rounds of 16 bytes in loopback through

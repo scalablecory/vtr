@@ -86,14 +86,46 @@ struct serial_sink {
     put(c);
   }
 };
+
+// A line write_some began and has not finished: set and cleared by write_some; write and
+// vprint end it with a newline before their own text.
+bool paced_line_open = false;
+// The transmit FIFO's depth as write_some found it (16 on a 16550A, 1 without a FIFO); 0
+// until its first call.
+std::uint8_t fifo_depth = 0;
+
+// Ends the line write_some left open (its print finds it closed: one call deep). Through
+// print, which every image links, so an image that never paces links nothing more for it.
+[[gnu::noinline]] void end_paced_line() noexcept {
+  paced_line_open = false;
+  print("\n");
+}
 } // namespace
 
 void console_init() noexcept { serial_init(); }
+
+std::size_t write_some(const char* str, std::size_t n) noexcept {
+  if (!serial_ready)
+    serial_init();
+  if (fifo_depth == 0)
+    fifo_depth = (cpu::inb(com1 + 2) & 0xc0) == 0xc0 ? 16 : 1; // IIR: FIFOs enabled
+  [[maybe_unused]] const console_hold hold;
+  if (n == 0 || !(cpu::inb(com1 + 5) & 0x20)) // LSR.THRE: the FIFO is empty
+    return 0;
+  const std::size_t take = n < fifo_depth ? n : fifo_depth;
+  for (std::size_t i = 0; i < take; ++i)
+    cpu::outb(com1, static_cast<std::uint8_t>(str[i]));
+  paced_line_open = str[take - 1] != '\n';
+  return take;
+}
+bool paced_line_unfinished() noexcept { return paced_line_open; }
 
 void write(const char* str, std::size_t n) noexcept {
   if (!serial_ready)
     serial_init();
   [[maybe_unused]] const console_hold hold;
+  if (paced_line_open)
+    end_paced_line();
   serial_sink s;
   for (std::size_t i = 0; i < n; ++i)
     s(str[i]);
@@ -108,6 +140,8 @@ void vprint(const char* fmt, va_list ap) noexcept {
   if (!serial_ready)
     serial_init();
   [[maybe_unused]] const console_hold hold;
+  if (paced_line_open)
+    end_paced_line();
   serial_sink s;
   vprintf_to(s, fmt, ap);
 }
