@@ -72,8 +72,10 @@ Each says what checks it; "not checked" means only review does.
   frame; cancellation is not reclamation (reuse only after terminal completion); guard
   stale completions with generation IDs; no mutex, interrupt guard or borrowed view held
   across `co_await`; named coroutine functions, not capturing lambdas. Not checked.
-- **Freestanding profiles:** no general-purpose heap, OS threads or hosted static init;
-  coroutine frames support caller-provided or bounded storage.
+- **Freestanding profiles:** no hosted allocator, OS threads or hosted static init;
+  memory comes from the in-tree page heap and pools over the page source (decision 0113;
+  the heap is a base feature); coroutine frames support caller-provided or bounded
+  storage.
 - **Errors** (decision 0096): exceptions and RTTI are on in every build, through the
   toolchain's runtime when hosted and the in-tree one in an image. A failure throws a
   `vtr/core/failure.hpp` kind; outcomes, input a peer sends at line rate, exhaustion the

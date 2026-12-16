@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Release-criteria check (plan/rules.md, M1b item 1): fails every library or driver in the
-build manifest that lacks one of the things a release needs.
+"""Release-criteria check (plan/rules.md, "Library obligations"): fails every library or driver in
+the build manifest that lacks one of the things a release needs.
 
     tools/check-release/check_release.py build/linux-gcc [--only NAME ...]
 

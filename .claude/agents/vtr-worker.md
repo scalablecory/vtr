@@ -44,11 +44,12 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 ## Designing the change
 
 - Before changing what an interface returns or throws, list every caller outside the
-  component (demos, examples, sims and tests included) and convert or file each in the
-  same branch. A Python test helper other tests import is an interface: grep its
-  importers. To remove an overload, delete it and let `tools/check.py build -k` list its
-  callers. When you remove or rename an API, grep the tree for the old name (agent, skill
-  and rule files included), and again after each merge of main.
+  component (demos, examples, sims and tests included) and convert each in the same commit
+  (`plan/rules.md`, "Library obligations"). A Python test helper other tests import is an
+  interface: grep its importers. To remove an overload, delete it and let
+  `tools/check.py build -k` list its callers. When you remove or rename an API, grep the
+  tree for the old name (agent, skill and rule files included), and again after each merge
+  of main.
 - Before changing what a library outputs (an error's pointer, a line, a body), grep the
   compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output.
 - Before rewriting a demo feature whose output a host renders (a page, a trace, a log
@@ -77,9 +78,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   `tools/ci.sh outer` or `last-line`: the lead runs them on main.
 - Build a changed header template on linux-gcc and linux-clang both at its first build:
   their warnings differ. A header every build includes is also built on a 32-bit preset
-  (`cortex-m`, `rv32`) at its first build. Before the first gate, run every test `tools/check.py list
-  --exact <component>` names on both (a hyphenated component's tests use underscores and
-  are not found: read its `CMakeLists.txt`).
+  (`cortex-m`, `rv32`) at its first build. Before the first gate, run every test
+  `tools/check.py list --exact <component>` names on both (a hyphenated component's tests
+  use underscores and are not found: read its `CMakeLists.txt`).
 - Run `tools/lint/source_lint.py` on every new or moved header, source and test file at
   its first build, before you write mutation entries.
 - A change to comments or README text only: `tools/check.py lint --fix --format-only` on

@@ -40,11 +40,11 @@ phase delivers:
   and alignment of hot types, allocation counts, and inactive-feature cost;
 - passes hosted builds under ASan and UBSan, and TSan where threads are involved; its
   parsers and untrusted-input paths are fuzzed;
-- if freestanding-capable, builds without a general-purpose heap or OS threads, with
-  exceptions and RTTI through the in-tree runtime every no-OS image links (decision
-  0096); each public operation documents what it throws and what it returns instead (its
-  `Throws:` line and the README's `### Errors`), and a parser of input a peer sends at
-  line rate never throws;
+- if freestanding-capable, builds without a hosted allocator or OS threads (memory from
+  the in-tree page heap and pools, decision 0113), with exceptions and RTTI through the
+  in-tree runtime every no-OS image links (decision 0096); each public operation documents
+  what it throws and what it returns instead (its `Throws:` line and the README's
+  `### Errors`), and a parser of input a peer sends at line rate never throws;
 - settles an I/O abstraction (stream, datagram, packet device, clock, memory provider)
   only with three implementations, Linux, no-OS and simulated, passing one contract
   suite;
