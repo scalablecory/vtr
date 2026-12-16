@@ -22,7 +22,8 @@ and jitter come from a generator keyed by `config::seed` (no default). T1 and T2
 replaced by the defaults. `address_lost()` (wired to the stack's address-lost hook with
 `net::report_address_loss`) drops a lease another host took and starts over.
 Requirement-level status: `research/protocols/compliance/rfc2131.md`, `rfc2132.md`,
-`rfc3396.md`, `rfc3442.md` and `rfc5227.md`.
+`rfc3396.md`, `rfc3442.md`, `rfc3927.md` (the BROADCAST flag a link-local host asks for)
+and `rfc5227.md`.
 
 - **Options:** every option is read as the concatenation of its instances, across the
   options field, `file` and `sname` in that order (RFC 3396). The lease carries the
