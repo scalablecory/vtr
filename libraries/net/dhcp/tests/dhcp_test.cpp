@@ -233,9 +233,8 @@ struct setup {
   std::uint16_t seen_routes_dropped = 0;     // the lease's option 121 routes dropped
   instant started_at{}, done_at{};
 
-  template <class Store = dhcp::no_lease_store>
-  using client_t = dhcp::client<net::legacy::udp_socket, exec::executor, net::dhcp_host_adapter,
-                                Store, test_frames>;
+  template <class Store = dhcp::no_lease_store, class Host = net::dhcp_host_adapter>
+  using client_t = dhcp::client<net::legacy::udp_socket, exec::executor, Host, Store, test_frames>;
   using client_type = client_t<>;
 
   template <class C>
@@ -254,20 +253,22 @@ struct memory_store {
 } // namespace
 
 namespace {
-template <class Store = dhcp::no_lease_store>
+template <class Store = dhcp::no_lease_store, class Host = net::dhcp_host_adapter>
 task<void>
-scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client_t<Store>&)>> until,
+scenario(setup& s,
+         std::type_identity_t<std::function<bool(setup&, setup::client_t<Store, Host>&)>> until,
          duration limit, bool* ok, Store store = {}) {
   auto& client_stack = s.n.hosts[1]->net;
   auto sock = net::legacy::udp_bind(client_stack, dhcp::client_port);
   VTR_ASSERT(sock.has_value());
-  net::dhcp_host_adapter host(client_stack);
+  Host host(client_stack);
   dhcp::config cfg{.seed = s.client_seed};
   cfg.hostname = "vtr";
   cfg.release_on_stop = s.release_on_stop;
   cfg.max_conflicts = s.max_conflicts;
   cfg.initial_delay_max = s.initial_delay_max;
-  setup::client_t<Store> c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg, store, s.frames);
+  setup::client_t<Store, Host> c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg, store,
+                                 s.frames);
   net::report_address_loss(client_stack, c);
   s.n.ex.spawn(server(s.n.hosts[0]->net, s.script, s.stop.token()));
   s.n.ex.spawn(s.run_client(c));
@@ -611,6 +612,45 @@ TEST_CASE("dhcp: T1 and T2 out of order fall back to the defaults (RFC 2131 4.4.
       seconds(100), &ok)));
   CHECK(ok); // renewed at the default T1 (60 s), not after the lease ran out
   CHECK_EQ(s.script.broadcast_flags, 0u); // the stack takes unicast before it has an address
+}
+
+namespace {
+// The stack's adapter, asking for BROADCAST until it binds (a link-local host's way).
+struct broadcast_adapter : net::dhcp_host_adapter {
+  using dhcp_host_adapter::dhcp_host_adapter;
+  bool leased = false;
+  void bind(const dhcp::lease_info& lease) noexcept {
+    dhcp_host_adapter::bind(lease), leased = true;
+  }
+  [[nodiscard]] bool broadcast_replies() noexcept { return !leased; }
+};
+} // namespace
+
+TEST_CASE("dhcp: a broadcast host's messages carry BROADCAST until it holds a lease (RFC 2131 "
+          "4.1)") {
+  CHECK(dhcp::broadcast_host<broadcast_adapter>);
+  CHECK(!dhcp::broadcast_host<net::dhcp_host_adapter>);
+  setup s;
+  bool ok = false;
+  REQUIRE(s.n.run(scenario<dhcp::no_lease_store, broadcast_adapter>(
+      s,
+      [](setup& st, setup::client_t<dhcp::no_lease_store, broadcast_adapter>& c) {
+        return c.current() == dhcp::state::bound && st.script.renewals >= 1;
+      },
+      seconds(100), &ok)));
+  CHECK(ok);
+  const auto discovers = s.script.of(dhcp::message_type::discover);
+  REQUIRE(!discovers.empty());
+  CHECK_EQ(discovers[0]->m.flags, 0x8000);
+  unsigned selecting = 0;
+  unsigned renewing = 0;
+  for (const auto* m : s.script.of(dhcp::message_type::request)) {
+    // BROADCAST with no lease yet; a renewal from the lease's address takes unicast.
+    CHECK_EQ(m->m.flags, m->m.ciaddr.is_any() ? 0x8000 : 0);
+    ++(m->m.ciaddr.is_any() ? selecting : renewing);
+  }
+  CHECK_EQ(selecting, 1u);
+  CHECK(renewing >= 1);
 }
 
 TEST_CASE("dhcp: a NAK to a renewal drops the lease and starts over (RFC 2131 4.4.5)") {

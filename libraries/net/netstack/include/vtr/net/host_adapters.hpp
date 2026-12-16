@@ -1,5 +1,6 @@
 // Adapters connecting protocol clients to the stack's interface: the DHCP host (applies a
-// lease, probes for address conflicts) and the address callback used by the mDNS responder.
+// lease, probes for address conflicts), the link-local host (claims a 169.254/16 address)
+// and the address callback used by the mDNS responder.
 #pragma once
 
 #include <algorithm>
@@ -45,6 +46,36 @@ public:
 
 private:
   stack* s_;
+};
+
+// The IPv4 link-local host (linklocal::host, decision 0112) on the stack: probes through
+// the stack's RFC 5227 series (one series at a time, shared with the DHCP host's), and the
+// claimed address configured with prefix length 0 and no router, so every destination is
+// on the link and is ARPed for (RFC 3927 2.6.2) and broadcast is 255.255.255.255 (2.8).
+// unbind() drops the address only while it is still the interface's: a lease that
+// replaced it stays.
+class link_local_host_adapter {
+public:
+  // `net` must outlive the adapter.
+  explicit link_local_host_adapter(stack& net) noexcept : s_(&net) {}
+  void probe(io::ipv4_address address) noexcept { s_->probe_address(address); }
+  void probe_done() noexcept { s_->end_probe(); }
+  [[nodiscard]] bool conflict() const noexcept { return s_->probe_conflict(); }
+  void bind(io::ipv4_address address) noexcept {
+    bound_ = address;
+    s_->configure({address, 0, {}});
+  }
+  void unbind() noexcept {
+    if (!bound_.is_any() && s_->interface().address == bound_)
+      s_->configure({});
+    bound_ = {};
+  }
+  // The address bound and not yet unbound (it may have been lost or replaced since).
+  [[nodiscard]] io::ipv4_address bound() const noexcept { return bound_; }
+
+private:
+  stack* s_;
+  io::ipv4_address bound_{}; // set by bind, cleared by unbind
 };
 
 // Tells `client` (a dhcp::client) when the stack loses its address to another host

@@ -114,8 +114,8 @@ struct request_fields {
   io::ipv4_address ciaddr{};
   std::optional<io::ipv4_address> requested, server_id;
   const char* hostname = nullptr;
-  // The BROADCAST flag (RFC 2131 4.1). The client leaves it clear: the stack accepts
-  // unicast before it has an address.
+  // The BROADCAST flag (RFC 2131 4.1). The client leaves it clear (the stack accepts
+  // unicast before it has an address) unless its host asks for it (`broadcast_host`).
   bool broadcast = false;
   std::uint16_t secs = 0;
 };
@@ -138,6 +138,15 @@ concept dhcp_host = requires(H& h, const lease_info& l, io::ipv4_address a) {
   h.probe(a);                             // one ARP probe of a series (RFC 5227 2.1.1)
   { h.conflict() } -> std::same_as<bool>; // anyone claimed `a` since the series began
   h.probe_done();                         // ends the series
+};
+
+// A host that may hold an address the stack accepts unicast for in place of the one it is
+// offered (an IPv4 link-local address, decision 0112) declares `bool broadcast_replies()`:
+// while it returns true the client sets the BROADCAST flag (RFC 2131 4.1) in what it
+// sends, so the server's replies reach it. A host without it costs nothing.
+template <class H>
+concept broadcast_host = requires(H& h) {
+  { h.broadcast_replies() } -> std::same_as<bool>;
 };
 
 // What survives a restart: enough for INIT-REBOOT (RFC 2131 3.2), which asks the server to
@@ -310,6 +319,8 @@ private:
     f.type = t;
     f.xid = xid;
     f.mac = mac_;
+    if constexpr (broadcast_host<Host>)
+      f.broadcast = host_->broadcast_replies();
     return f;
   }
 

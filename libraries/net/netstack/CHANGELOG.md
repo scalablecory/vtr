@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `link_local_host_adapter` (`host_adapters.hpp`): the IPv4 link-local agent's host
+  (`linklocal::host`) on the stack, the claimed address configured with prefix length 0
+  and no router (RFC 3927 2.6.2, 2.8). `attach_device<Edit>` (`device.hpp`) applies a
+  rewrite to every frame sent; both `attach_device` forms share `detail::transmit_to`
+  (decision 0112).
+
 - IGMPv3 host (RFC 3376) in `src/stack_igmp.cpp`, replacing IGMPv2: State-Change Reports
   on join and leave with Robustness Variable retransmissions, delayed answers to general,
   group and group-and-source queries, and the IGMPv2 and IGMPv1 compatibility modes. Its

@@ -222,12 +222,15 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   state the first join installs (`igmp::state`, `igmp::stats`).
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
-  `packet_device` to a stack (`steered_receive_loop` for per-core stacks).
+  `packet_device` to a stack (`steered_receive_loop` for per-core stacks);
+  `attach_device<Edit>` rewrites each frame before the device takes it (the link-local
+  option's ARP broadcast, decision 0112).
 - `include/vtr/net/steering.hpp`: `flow_steering` and `steer`, which say which core's
   stack a frame belongs to when per-core stacks share an address.
 - `include/vtr/net/segmentation.hpp`: software TCP segmentation and checksum completion,
   the reference for devices with offload.
-- `include/vtr/net/host_adapters.hpp`: `dhcp_host_adapter`, `dhcp6_host_adapter`, the
+- `include/vtr/net/host_adapters.hpp`: `dhcp_host_adapter`, `dhcp6_host_adapter`,
+  `link_local_host_adapter` (a `linklocal::host`: prefix 0, no router), the
   socket sources and the interface-address callbacks that attach the protocol clients to
   a stack.
 - `include/vtr/net/legacy.hpp`: `net::legacy`, the TCP streams, listeners, connects and

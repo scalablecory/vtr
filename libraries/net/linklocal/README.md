@@ -1,0 +1,93 @@
+# linklocal
+
+Status: experimental (0.1.0). Decision 0112.
+
+Names: target `vtr::linklocal`, include `<vtr/linklocal/...>`, namespace `vtr::linklocal`.
+
+IPv4 link-local address configuration (RFC 3927): a host with no DHCP lease picks an
+address in 169.254/16, checks it with ARP probes, claims it and claims another when it
+loses it. A sans-I/O engine and a coroutine driver over a timer service and a host that
+probes and configures; it names no stack, and the native stack's side is netstack's
+`net::link_local_host_adapter`. When to start and stop it (no lease for a while, a lease
+arriving) is the host's policy: the web hosts' `web::link_local` option.
+
+- The first candidate is a hash of the MAC, the same at every start; later ones come
+  from a generator keyed by the MAC and an entropy key.
+- PROBE_WAIT, PROBE_NUM probes PROBE_MIN to PROBE_MAX apart, ANNOUNCE_WAIT, then bind.
+- A conflict while probing or during ANNOUNCE_WAIT moves to the next candidate; from
+  MAX_CONFLICTS on, one candidate per RATE_LIMIT_INTERVAL.
+- A bound address the stack gives up (its RFC 5227 2.4 defence) is replaced.
+- ARP packets from a link-local address go as link-layer broadcast (2.5), through a
+  transmit rewrite a composition opts into.
+
+API: `vtr/linklocal/engine.hpp` (`engine`, `engine_config`, `first_candidate`),
+`vtr/linklocal/agent.hpp` (`agent`, `host`), `vtr/linklocal/arp.hpp`
+(`broadcast_link_local_arp`).
+
+```cpp
+net::link_local_host_adapter host(stack);
+linklocal::agent<exec::executor, net::link_local_host_adapter> agent(
+    ex, host, {.seed = entropy_key, .mac = stack.mac()});
+stack.set_address_lost_hook(
+    [](void* a) noexcept { static_cast<decltype(agent)*>(a)->lost(); }, &agent);
+net::attach_device<&linklocal::broadcast_link_local_arp>(stack, nic);
+co_await agent.run(stop);   // claims and keeps an address until `stop`
+```
+
+Standards: RFC 3927 (May 2005).
+
+Untrusted input: none (the stack parses the ARP packets; the engine reads only its
+verdict, and the rewrite reads frames the stack built).
+Footprint gate: none (no composition selects it alone; `hello_minimal` is unchanged by
+it, decision 0112).
+Compliance matrices (`research/protocols/compliance/`): `rfc3927.md`.
+
+## Files
+- `include/vtr/linklocal/engine.hpp`: the state machine, its config, stats and
+  actions, the address range.
+- `include/vtr/linklocal/detail/engine_impl.hpp`: the engine's bodies and the candidate
+  hash.
+- `include/vtr/linklocal/agent.hpp`: the driver and the `host` concept.
+- `include/vtr/linklocal/arp.hpp`: the transmit rewrite for RFC 3927 2.5.
+
+## Ownership, cancellation, allocation
+The engine holds its state by value. The agent keeps pointers to its timer service and
+host, which must outlive it; `run()` is one coroutine whose frame comes from the
+caller's task allocation, held for the agent's whole run. Cancelling `run()`'s token
+ends a probe series in progress or unbinds the bound address, then returns. Nothing
+allocates.
+
+### Errors
+The engine's and the agent's constructors throw `invalid_argument` (`invalid_argument`)
+for a config `valid()` refuses. Nothing else throws: a conflict, a lost address and the
+rate limit are outcomes the engine handles; the host's calls are `noexcept` in the
+stack's adapter.
+
+## Limits and frames
+One task per agent, one frame, no buffers. A host with `max_conflicts` conflicts in a
+row probes one candidate per `rate_limit_interval` (60 s) from then on.
+
+## Known hazards
+- The stack has one probe series. A DHCP client probing an acknowledged address while
+  the agent probes would reset each other's verdict, so the web hosts stop the agent
+  when the DHCP client starts probing.
+- The rewrite is not applied to frames the device segments (TCP only), which are never
+  ARP.
+
+## Not supported
+- Remembering the last address across restarts (RFC 3927 2.1 allows it for a host with
+  storage): the MAC's first candidate stands in.
+- More than one interface (RFC 3927 section 3): the agent configures one stack.
+
+## Verification
+`linklocal_test`: the engine driven with time passed in (the candidate sequence, the
+timing of probes and the claim, conflicts while probing and during ANNOUNCE_WAIT, the
+rate limit, loss, stop and restart, `valid()`), the rewrite on crafted frames, and the
+agent over the simulator's executor with a scripted host. `linklocal_stack_test`: the
+agent on native stacks in the simulator (distinct addresses, an address in use passed
+over, a lost address replaced, a lease kept on stop, ARP replies seen broadcast by a
+third NIC). Mutations: `tests/mutations.json`. The hosts' fallback runs in the hello-web
+twin.
+
+## Benchmarks
+None: nothing here is on a hot path (a few events per minute at most).

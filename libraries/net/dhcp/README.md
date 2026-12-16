@@ -6,7 +6,10 @@ DHCPv4 client (RFC 2131, options RFC 2132) in `vtr/dhcp/dhcp.hpp`: message codec
 option overload into `file` and `sname`), and `dhcp::client<Socket, Timers, Host, Store>`
 generic over any `io::datagram_socket` bound to port 68, any `io::timer_service`, a
 `dhcp_host` that applies leases and probes addresses (`net::dhcp_host_adapter` for the
-native stack), and an optional `lease_store`.
+native stack), and an optional `lease_store`. A host that declares
+`bool broadcast_replies()` (`dhcp::broadcast_host`: one that may hold an IPv4 link-local
+address, decision 0112) has the BROADCAST flag set in what the client sends while it
+returns true; any other host's messages leave it clear.
 
 States: INIT, SELECTING, REQUESTING, address probe (RFC 5227 2.1.1: a random wait up to
 1 s, three ARP probes 1-2 s apart, 2 s for late answers; DECLINE on conflict, 10 s
