@@ -30,6 +30,15 @@ Example: `examples/arm_example.cpp` (a PL011 line and an SGI over the models).
 Untrusted input: the bytes and line conditions arriving at the PL011 (`port::poll`), fuzzed by `arm_pl011_fuzz`
 Footprint gate: `arm_footprint`, `a64_footprint`, `kernel_footprint`
 
+## Files
+- `include/vtr/arm/gicv2.hpp`: the GICv2 distributor and CPU interface, SGIs,
+  `take_pending`, `decode_spi`, and the v2m MSI frame (`msi_frame`).
+- `include/vtr/arm/pl011.hpp`: the PL011's registers, `baud_divisor`, and `uart` (the
+  polled console, `put_some`, and the interrupt-driven port's register work).
+- `include/vtr/arm/pl011_stream.hpp`: `port` and its `stream`, the PL011 as an
+  `io::byte_stream`.
+- `include/vtr/arm/pl031.hpp`: the PL031 RTC's count (`read_seconds`).
+
 ## Ownership and lifetime
 The drivers own no memory beyond their counters. A `port` owns its two rings and holds
 at most one read and one write awaiter; the awaiter (in the caller's frame) owns the
