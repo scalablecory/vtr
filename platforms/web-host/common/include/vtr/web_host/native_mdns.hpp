@@ -19,16 +19,10 @@
 #include <vtr/net/stack.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/web_host/mdns_option.hpp>
+#include <vtr/web_host/mdns_reports.hpp>
 #include <vtr/web_host/reports.hpp>
 
 namespace vtr::web_host {
-
-// The ports the responder advertises: HTTP's, and HTTPS's when the table is served on it
-// (0: not).
-struct served_ports {
-  std::uint16_t http = 80;
-  std::uint16_t https = 0;
-};
 
 namespace detail {
 inline io::ipv4_address stack_address(void* stack) noexcept {
@@ -37,40 +31,6 @@ inline io::ipv4_address stack_address(void* stack) noexcept {
 inline bool stack_on_link(void* stack, io::ipv4_address a) noexcept {
   return static_cast<const net::stack*>(stack)->interface().on_link(a);
 }
-// What the event log calls a responder state.
-constexpr std::string_view describe(vtr::mdns::state now) noexcept {
-  switch (now) {
-  case vtr::mdns::state::waiting_address:
-    return "waits for an address";
-  case vtr::mdns::state::probing:
-    return "probing";
-  case vtr::mdns::state::announcing:
-    return "announcing";
-  case vtr::mdns::state::serving:
-    return "serving";
-  }
-  return "unknown";
-}
-
-// `Inner` (an mDNS observer) with each state change also reported to `*reports`: whether
-// the hostname is the one asked for (`wanted`) says whether a conflict renamed it. Each
-// change of the responder's addresses is reported too, as its cause.
-template <class Inner, class Reports>
-struct reported_states {
-  Inner inner;
-  const Reports* reports; // the native_mdns's own, which it sets by report_to
-  const char* wanted;     // the option's name
-  void state_changed(vtr::mdns::state now, const char* hostname) noexcept {
-    inner.state_changed(now, hostname);
-    reports->mdns_state(describe(now), std::string_view(hostname),
-                        std::string_view(hostname) != std::string_view(wanted));
-  }
-  // The whole set of addresses after a change, and what changed, before the state it
-  // causes: the event log's cause line.
-  void addresses_changed(const vtr::mdns::address_change& change, const char* hostname) noexcept {
-    reports->mdns_addresses(change, std::string_view(hostname));
-  }
-};
 } // namespace detail
 
 // The responder over the native stack `st`: `Observer` is told of its state changes (the

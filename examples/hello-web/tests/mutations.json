@@ -403,7 +403,7 @@
   "to": "  vtr::task<void> run(io::cancel_token stop) {\n    if (!has_server())\n      ex_->spawn(service_.poll(stop));\n    while (!stop.requested() && !has_server())",
   "test": "hello_web_twin", "filter": "before its lease NTP takes no timer wakeups",
   "why": "the client's polls start with the pool, after the lease: started before it (the mutant, which later polls twice), they wake each second for nothing"},
- {"file": "platforms/web-host/common/include/vtr/web_host/native_mdns.hpp",
+ {"file": "platforms/web-host/common/include/vtr/web_host/mdns_reports.hpp",
   "from": "    reports->mdns_addresses(change, std::string_view(hostname));",
   "to": "    (void)change;\n    (void)hostname;",
   "test": "hello_web_twin", "filter": "mDNS logs every address it advertises",
