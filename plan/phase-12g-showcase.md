@@ -81,7 +81,9 @@ line), each part's absence still proven by a footprint gate.
       route, or one on a route that binds no body, do not compile; a table without one
       has none of its code (`web_pull_test`, `web_serve_test`, `web_h2_test`,
       `web_refused_16` and `_17`).
-    - [ ] `web_json_bench`'s first numbers, on a quiet machine (the `measure` skill).
+    - [x] `web_json_bench`'s first numbers, on a quiet machine (the `measure` skill): a GET
+      347 ns, a POST 868 ns, under the lock at load 0.92 to 1.06 (2026-12-16), in the
+      README.
     - [x] `json_bench_smoke` takes 112 s, and timed out at its 120 s limit, in the -O0
       standalone build (`gate web-json`'s standalone step): a test over a minute is a
       defect; shrink or split it. Its `--quick` run makes 10 passes over the same
@@ -529,9 +531,9 @@ line), each part's absence still proven by a footprint gate.
             (`add_trailer` returns false); HTTP/1.1 sends them.
           - [ ] Buffered and awaited handlers still get the body whole in one connection
             buffer, bounded by its size as well as `limits.max_body`.
-          - [ ] `http2_bench` before and after (`connection::consume` now calls its two
-            halves): the measurement lock refused twice (load 9.6, then 93); take it
-            with `tools/bench/collect.py --ab` on a quiet machine.
+          - [x] `http2_bench` before and after (`connection::consume` now calls its two
+            halves): `tools/bench/collect.py --ab` at load 0.98 to 1.06 (2026-12-16),
+            every case within 2% (the connection case 3,553 to 3,496 ns), in the README.
         - [x] HTTP/2 requests share one connection in the host tests (the owner,
           2026-12-15). Today only the twin's helper sends several streams on one
           connection; on QEMU and Linux the route checks run one curl per request (a TLS
@@ -758,8 +760,9 @@ line), each part's absence still proven by a footprint gate.
               the waker taken back when a stopped drain's frame ends (under ASan), a
               reused slot's text area, a sequence cut by the end of the text, an
               instant before 1970 on the console.
-      - [ ] Their benchmark numbers in the READMEs, taken on a quiet machine (the
-        `measure` skill).
+      - [x] Their benchmark numbers in the READMEs, taken on a quiet machine (the
+        `measure` skill): `log_bench`, `log_linux_bench` and `text_grid_bench` under the
+        lock at load 0.92 to 1.06 (2026-12-16).
       - [x] Decision 0108 item 31's `hello_minimal_footprint_no_log` gate, once an image
         selects the log (and `_no_display` for the screen).
     - [ ] The display sink:
@@ -865,8 +868,9 @@ line), each part's absence still proven by a footprint gate.
           - [x] TG-7: `text_grid_render_fuzz` never reaches a scale of 2 or more: let a
                 seed byte choose the scale. Landed: a bit of the fourth byte picks scale
                 2 (a 2560 by 1440 view and up), seed `scale_two`.
-        - [ ] `text_grid_bench`'s numbers in the README retaken on a quiet machine
-              under the `measure` skill (the first ones were taken at load 5.3).
+        - [x] `text_grid_bench`'s numbers in the README retaken on a quiet machine
+              under the `measure` skill: load 0.92 to 1.06 (2026-12-16), within 2% of
+              the first ones.
       - [x] A fixed palette that reads in every pixel format GOP offers (RGB, BGR, a
         bit mask up to 8 bits a channel, 1 to 4 bytes a pixel): `text_grid::palette`.
       - Its library home is decided by the record: the framebuffer access is `hal/`,
@@ -1444,9 +1448,14 @@ line), each part's absence still proven by a footprint gate.
     - [ ] no Cortex-M or RV32 image links the capture: the wrap under their GCC
       toolchains' linkers, and the walk through `__wrap___cxa_throw` on the EHABI, are
       untried (the UEFI images on x86-64 and AArch64 run it in `hello_web_qemu`).
-    - [ ] `throw_trace_bench`'s numbers were taken with the capture at `raise`;
-      remeasure on a quiet machine (`measure` skill), with a throw without the capture
-      beside it.
+    - [x] `throw_trace_bench` remeasured on a quiet machine with the capture at
+      `__cxa_throw` (2026-12-16, load 0.97 to 0.98), beside the same objects linked
+      without the wraps: a caught raise 4,177 ns against 1,731 (31,799 instructions
+      against 12,894), in the README.
+      - [ ] The throw without the capture is a hand-linked copy (the bench's link
+        command less its three wrap options), not a target: a `throw_trace_bench`
+        variant linked without `vtr_throw_trace_capture` would let `collect.py --ab`
+        rerun it from the build.
 - HTTP/2 on the host's HTTPS: decision 0108, item 14, replaces the opt-in
   `.h2` field of `web::https` with the option `web::h2{}` ((c)'s sub-item above). What
   the field's item also said stays true of the option: it retires `examples/https`'s

@@ -85,5 +85,7 @@ file, the colour rule's table,
 and a console sink's line through `fd_out`. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
-Not yet measured on a quiet machine (`log_linux_bench`: a record's coloured console line
-written to /dev/null).
+`log_linux_bench`, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not
+pinned), linux-clang (clang 20, optimized), under the measurement lock at a 1-minute load
+of 0.92 to 1.06, `tools/bench/collect.py --runs 5 log_linux_bench`, fastest median of
+five: a record's coloured console line written to /dev/null, 903.3 ns.

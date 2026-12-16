@@ -137,5 +137,11 @@ with no body, not thrown: the handler has returned by then.
 
 ## Benchmarks
 
-No numbers taken yet: `web_json_bench` (a GET answering a described item, a POST
-reading one) runs as `web_json_bench_smoke`.
+`web_json_bench`, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not
+pinned), linux-clang (clang 20, optimized), under the measurement lock at a 1-minute load
+of 0.92 to 1.06, `tools/bench/collect.py --runs 5 web_json_bench`, fastest median of five:
+
+| Benchmark | ns/request |
+|---|---|
+| GET a described item, written as JSON | 347.2 |
+| POST an item read from a JSON body, answered 201 | 868.2 |

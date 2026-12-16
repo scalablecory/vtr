@@ -467,8 +467,20 @@ Before one-pass Accept rating, word-at-a-time compares, inlined folds and the ha
 heads first, the same requests took 1,064 against 994 (Clang, 1.07) and 1,032 against
 955 (GCC, 1.08); the CHANGELOG has each step. Code size of the dispatchers on these 14
 routes (`benchmarks/dispatch_size.py`): Clang 8,158 B in 23 functions against the bare
-twin's 3,617 B in 4 (2.26), GCC 9,845 B in 11 against 5,082 B in 7 (1.94). Wall time
-for these numbers is not yet measured on a quiet machine.
+twin's 3,617 B in 4 (2.26), GCC 9,845 B in 11 against 5,082 B in 7 (1.94).
+
+Wall time, Clang 20 (linux-clang, optimized), 2026-12-16, Intel Core i7-4810MQ (2.8 GHz,
+8 hardware threads, not pinned), under the measurement lock on a quiet machine (1-minute
+load 0.97 to 1.00, no other work), `tools/bench/collect.py --runs 5 web_bench`, fastest
+median of five:
+
+| Generated (ns/request) | Hand-written with duties | Ratio | Bare | Ratio |
+|---|---|---|---|---|
+| 107.8 | 98.9 | 1.09 | 84.6 | 1.27 |
+
+The wall-time ratio to the twin with duties (1.09) is larger than the instruction ratio
+(1.035). GCC's wall time is not measured: linux-gcc is a debug preset, and the GCC
+instruction counts above come from a one-file `-O2` build.
 
 The numbers below this point predate the fair twin and the two predicates' routes: 12
 routes, 32 requests, against the bare dispatcher.

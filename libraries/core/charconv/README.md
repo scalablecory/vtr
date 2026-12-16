@@ -116,7 +116,8 @@ boundary.
   digits reads twice: 28.7 to 33.8 µs for 805 bytes at the ends of the range (a tie at
   the least subnormal, the least normal or the largest double, in 799 digits), 32.7 to
   38.7 µs for 3,067 bytes (a probe at `-O2`, clang 20, not under the measurement lock,
-  load 4.06; `charconv_bench`'s "read twice" cases measure the 805-byte ones). So a
+  load 4.06; under the lock on a quiet machine `charconv_bench`'s "read twice" cases
+  take 28.0 and 28.4 µs for the 805-byte ties and 13.0 µs for the 804-byte one). So a
   peer's text costs at most about 0.9 µs per byte at the short end and far less per
   byte past it: a caller that reads doubles from a peer bounds the text it accepts.
 - `format_fixed` of a large value with many digits expands the whole exact value (up to
@@ -152,29 +153,33 @@ boundary.
 
 ## Benchmarks
 
-2026-12-15, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads), linux-clang (clang 20,
-optimized), not pinned, under the measurement lock, `tools/bench/collect.py --runs 5
-charconv_bench`, fastest median of five. **Measured on a loaded machine** (1-minute load
-1.98 to 6.50, `--max-load 2.0`: other builds ran): the two columns, taken in one run,
-compare; the absolute figures wait for a quiet-machine rerun.
+2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads), linux-clang (clang 20,
+optimized), not pinned, under the measurement lock on a quiet machine (1-minute load 0.97
+to 1.00, no other work), `tools/bench/collect.py --runs 5 charconv_bench`, fastest median
+of five.
 
 | Input | charconv ns/op | hosted libstdc++ ns/op |
 |---|---|---|
-| `to_integer<int64_t>` "1234567" / `from_chars` | 14.7 | 9.7 |
-| `to_double` "12.25" (short path) / `from_chars` | 26.0 | 18.3 |
-| `to_double` "0.12345678901234567890" (exact path) / `from_chars` | 339.9 | 55.6 |
-| `to_double` "2.2250738585072011e-308" (exact path, smallest normal) | 3,870 | 32.8 |
-| `to_double` "8e307" (exact path, near the top) | 2,164 | 23.2 |
-| `to_double` "1e-323" (exact path, subnormal) | 3,713 | |
-| `format_double` 1234.0 (whole number) | 26.0 | |
-| `format_double` 12.25 | 101.8 | |
-| `format_double` 0.1 / `to_chars` | 488.9 | 81.7 |
-| `format_double` 1.7976931348623157e308 (largest) / `to_chars` | 20,839 | 49.9 |
-| `format_double` 4.9406564584124654e-324 (smallest) | 30,756 | |
-| `format_integer<int64_t>` -1234567 / `to_chars` | 7.5 | 9.9 |
-| `format_fixed` 1234.5678, 3 digits / `to_chars` fixed | 156.7 | 76.5 |
+| `to_integer<int64_t>` "1234567" / `from_chars` | 14.3 | 9.8 |
+| `to_double` "12.25" (short path) / `from_chars` | 25.9 | 18.1 |
+| `to_double` "0.12345678901234567890" (exact path) / `from_chars` | 336.7 | 54.7 |
+| `to_double` "2.2250738585072011e-308" (exact path, smallest normal) | 3,860 | 32.6 |
+| `to_double` "8e307" (exact path, near the top) | 2,071 | 22.7 |
+| `to_double` "1e-323" (exact path, subnormal) | 3,671 | |
+| `to_double` tie at the least subnormal, 805 bytes (read twice) | 28,020 | |
+| `to_double` tie at the least normal, 805 bytes (read twice) / `from_chars` | 28,350 | 3,921 |
+| `to_double` tie below the largest, 804 bytes (read twice) | 13,034 | |
+| `format_double` 1234.0 (whole number) | 25.9 | |
+| `format_double` 12.25 | 101.2 | |
+| `format_double` 0.1 / `to_chars` | 487.5 | 80.9 |
+| `format_double` 1.7976931348623157e308 (largest) / `to_chars` | 20,687 | 49.3 |
+| `format_double` 4.9406564584124654e-324 (smallest) | 30,050 | |
+| `format_integer<int64_t>` -1234567 / `to_chars` | 21.3 | 9.8 |
+| `format_fixed` 1234.5678, 3 digits / `to_chars` fixed | 156.1 | 75.8 |
 
-glibc's `strtod` reads "0.12345678901234567890" in 172.2 ns in the same run.
+glibc's `strtod` reads "0.12345678901234567890" in 169.7 ns in the same run.
+`format_integer` takes 200 instructions to `to_chars`'s 105 (`tools/perf/insn.py
+charconv_bench --filter "int64_t> -1234567"`), which bears out its 21.3 ns.
 
 The decimal paths shift a decimal by powers of two: correct for every input, and two to
 six times slower than glibc and libstdc++ on ordinary numbers (libstdc++ uses

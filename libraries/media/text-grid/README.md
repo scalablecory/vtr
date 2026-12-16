@@ -166,9 +166,11 @@ reading back the screen.
 
 ## Benchmarks
 
-`text_grid_bench`, 1024 by 768 BGR (128 by 48 cells), clang 20 optimized, Intel Core
-i7-4810MQ, pinned to one CPU, load average 5.3 (two other agents building): writing a
-74-character line 0.83 µs; painting one row 27 µs; a line that scrolls plus the full
-repaint 1.28 ms (1.6 ns a pixel); the rejected alternative, moving 46 pixel rows up in
-RAM, 0.20 ms, a read of 3 MiB that on a write-combining framebuffer runs at uncached
-read speed instead.
+`text_grid_bench`, 1024 by 768 BGR (128 by 48 cells), 2026-12-16, Intel Core i7-4810MQ
+(2.8 GHz, 8 hardware threads, not pinned), linux-clang (clang 20, optimized), under the
+measurement lock at a 1-minute load of 0.92 to 1.06, `tools/bench/collect.py --runs 5
+text_grid_bench`, fastest median of five: writing a 74-character line 0.82 µs; painting
+one row 27.0 µs; a line that scrolls plus the full repaint 1.26 ms (1.6 ns a pixel); the
+rejected alternative, moving 47 pixel rows up in RAM, 0.19 ms, a read of 3 MiB that on a
+write-combining framebuffer runs at uncached read speed instead. The longest single paint
+pass per framebuffer size has no benchmark case yet.

@@ -312,4 +312,16 @@ Every limit is a template argument or a config value; the defaults:
 ## Benchmarks
 `benchmarks/http2_bench.cpp`: HPACK decoding of a browser request block, encoding of a
 response block, Huffman both ways, and the connection receiving a request and writing a
-1 KiB response. Not yet measured: the machine is shared with other builds.
+1 KiB response. 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not
+pinned), linux-clang (clang 20, optimized), under the measurement lock at a 1-minute load
+of 0.98 to 1.06, `tools/bench/collect.py --runs 5 --ab BEFORE http2_bench`, fastest
+median of five. BEFORE is `http2_bench` built at the commit before
+`connection::consume` was split into its connection and stream halves (4ada2738's
+parent); the split costs nothing measurable:
+
+| Benchmark | before the split (ns/op) | now (ns/op) | now/before |
+|---|---|---|---|
+| HPACK decode a browser request block (table primed) | 2,717 | 2,710 | 0.997 |
+| HPACK encode a response block (no dynamic table) | 509.4 | 508.8 | 0.999 |
+| Huffman encode and decode a 72-octet user agent | 736.8 | 737.1 | 1.000 |
+| connection receives a request and writes a 1 KiB response | 3,553 | 3,496 | 0.984 |
