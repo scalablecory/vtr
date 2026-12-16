@@ -8,6 +8,13 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 12c started (2026-12-16)
+
+- Phase 12c, in progress: IGMPv3 on the host side (RFC 3376) and IPv4 link-local
+  addresses (RFC 3927: the `linklocal` library, the hosts' fallback after 10 s with no
+  lease, DHCP's BROADCAST flag while none is held, decision 0112) landed, with
+  `hello_web_link_local_qemu`.
+
 ## Phases 10, 12 and 13b closed (2026-12-14)
 
 The owner approved `plan/reviews/2026-12-14-phase-closures.md` (all six questions).
