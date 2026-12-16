@@ -1601,6 +1601,15 @@ line), each part's absence still proven by a footprint gate.
         dropped SYNs and fewer posted receive buffers, then recovery, as back-pressure,
         not a failure; a lint refusing `fixed_buffer_pool` under `platforms/` and
         `examples/` outside simulations and tests.
+  - [ ] (i) The stack's tables sized at run time (0113 item 15; the owner, 2026-12-16:
+        "TCP connection tables must be at runtime. A raspberry pi image is expected to
+        discover the RAM available and fill it"): the TCP connection table and the
+        stack's other per-entry tables take memory from the page source, sized from a
+        run-time connection limit, not `sized_stack<Limits>`; the default limit follows
+        the RAM the platform discovers, a build may still fix one; the design (sized at
+        boot, or grown in chunks) recorded in 0113 before the code; hello_web's 105,664
+        bytes of tables leave .bss; the twin and the UEFI image run with a limit from
+        their memory.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.

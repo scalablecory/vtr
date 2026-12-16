@@ -257,6 +257,13 @@ milestones, open findings go into the next phase, hardware is last.
   time. An idle image holds what it uses, not its peak; the system page heap grows from
   the provider rather than a fixed carve at boot. Pages go back to the provider when a
   pool can return them. The work is 12g's "Pools draw pages on demand".
+- **Between embedded and general purpose; machine-dependent sizes at run time** (the
+  owner, 2026-12-16): an image discovers the RAM it has and fills it (a Raspberry Pi
+  image is the example), so sizes that depend on the machine, the TCP connection table
+  among them, are run-time values, not compile-time `Limits`; a build may still fix
+  one. A general page heap is a base feature beside the specific pools. Weigh later
+  decisions by this: strict pay-for-use stays, but "sized at compile time" is not by
+  itself a goal.
 - **Bodies stream; buffering is the handler's choice** (the owner, 2026-12-15): a
   request or response body is never bounded by a buffer's size. The server hands a body
   to the handler as it arrives, with the protocol's own back-pressure (TCP's window,

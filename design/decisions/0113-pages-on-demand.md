@@ -203,8 +203,8 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   dropped and counted in `tcp_syn_dropped` (the peer retransmits; back-pressure), or
   answered with a SYN cookie where those are on, and an active open ends with the stack's
   existing no-slot outcome (`no_buffer_space`), as when every slot is taken. The
-  connection limit (`stack_limits::connections`) stays the bound, as the rule before this
-  one says.
+  connection limit stays the bound, as the rule before this one says; by item 15 it is a
+  run-time value.
 - **9. Object pools and frame pools**: `object_pool<T, N>` becomes a pool of `T` with no
   `N`, slabs from `A` as in item 7. Compositions stop using `fixed_frame_pool` and
   `frame_pool_set` (the web app's mDNS frames take `bucket_pool<alloc::pages>` or the
@@ -225,8 +225,7 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   provider exists and needed to map what the provider gives), the main stack and its
   guard, the IST stacks, the IDT, the GDT and TSS (the CPU needs them before memory
   exists, and each has one fixed size), the exception slots (`cxxabi` states: four per
-  core, needed when allocation itself fails), the stack's tables (`sized_stack<Limits>`:
-  they are the protocol limit, 105,664 bytes in hello_web), driver objects of one fixed
+  core, needed when allocation itself fails), driver objects of one fixed
   size (the virtio NIC's queues, sized by the device's ring), and small fixed buffers
   that are part of an object (an mDNS name table, a TLS record header). None is a pool.
 - **13. Migration order**, each step a commit that builds and passes on its own:
@@ -277,9 +276,24 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   bytes for hello_web and -6,903,808 for hello_minimal (its `tcp_memory` and six host
   pools), and the 4 MiB boot carve gone.
   An idle hello_web then holds the receive buffers posted to the device (256 of 2 KiB),
-  the chunks its frames and arenas have touched, and the 105,664-byte stack tables. The
+  the chunks its frames and arenas have touched, and the stack's tables (item 15). The
   estimate is checked with `footprint.py diff --symbols` at step (b) and step (e), on
   kvm-x86_64 and qemu-aarch64, and the README's .bss line is remeasured.
+- **15. The stack's tables are sized at run time** (the owner, 2026-12-16, answering the
+  second open question; it replaces this record's first answer, which kept them static
+  as `sized_stack<Limits>`): the TCP connection table and the stack's other per-entry
+  tables take their memory from the page source at run time, sized from a run-time
+  connection limit, not a compile-time `Limits`. A Raspberry Pi image discovers the RAM
+  it has and fills it; the library sits between embedded and general purpose, and
+  sizes that depend on the machine are run-time values. A build may still fix a limit
+  (a test, a small no-MMU board); the default is the machine's. How the tables grow
+  (sized once at boot from the limit, or grown in chunks like the pools) is the item's
+  design, recorded in it; per-connection state stays bounded by the protocol limits.
+  The 105,664 bytes of hello_web's tables leave .bss with the rest of item 14's arrays.
+- **16. The heap is a base feature** (the owner, 2026-12-16, answering the fourth open
+  question): the system page heap and its growth are part of every UEFI, kernel-board
+  and hosted image, beside the specific pools, so item 14's cost in hello_minimal is
+  accepted as the platform's property.
 
 ## Consequences
 
@@ -308,13 +322,10 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
 - F3: the sanitizer presets keep `::operator new` per run (ASan and LSan see each run)
   while the other Linux presets use the chunked heap over `mmap`; or one source
   everywhere.
-- The stack's tables (`sized_stack<Limits>`, item 12) stay sized at compile time as the
-  connection limit itself, while the per-connection buffers move to pools.
 - `default_pool` (item 10) keeping its per-CPU chunks: accepted as the one exception,
   or a per-chunk count added in this item.
-- The UEFI and kernel-board builds pay item 3's growth code in every image (item 14),
-  hello_minimal included: acceptable as the platform's property, or growth an opt-in
-  per image.
+- Answered (the owner, 2026-12-16): the stack's tables are sized at run time (item 15),
+  and the heap's growth is a base feature of every image (item 16).
 
 ## Evidence
 
