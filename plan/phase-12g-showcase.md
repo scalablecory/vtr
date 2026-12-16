@@ -131,17 +131,13 @@ line), each part's absence still proven by a footprint gate.
       changed, naming the new address (or "address lost"), before its "probing" line, so the
       event log shows the cause of a second announcement; in the twin's and
       `hello_web_qemu`'s line checks, and in the retaken event-log GIF.
-      - Landed: the responder tells an observer with `address_changed(address, usable)` of
-        each IPv4 or IPv6 address its records gain or lose, before the state change it
-        causes (mdns6_test "an observer is told each IPv4 and IPv6 address gained or lost
-        before the state it causes"); the host's observer logs "I mdns address changed to
-        A" or "W mdns address A lost". Checked by the twin ("mDNS logs the address it
-        lost, then the new one before it probes and announces again", and the SLAAC
-        address before probing in twin_ipv6) and `hello_web_qemu --mdns` (the lease's
-        address before the first probing, and with `--ipv6` the global address).
+      - Landed: the responder tells an observer of each change of its records'
+        addresses, before the state change it causes, and the host logs it before the
+        "probing" line; the observer and the line took their present form in the
+        sub-item below ("The line reads as if ..."), with its checks.
       - [x] In the retaken event-log GIF: the retake waits for a quiet machine (the
         retake sub-item under (g)). Retaken (c01d6a36).
-      - [ ] The line reads as if the new address replaced the old (the owner, 2026-12-15:
+      - [x] The line reads as if the new address replaced the old (the owner, 2026-12-15:
         "the 'address changed' announcement makes it seem like the AAAA record is
         replaced. make it more clearly report the new 'total list of advertised
         addresses'"): after each change the observer gets the whole set the responder
@@ -153,6 +149,22 @@ line), each part's absence still proven by a footprint gate.
         they do not fit, the change always shown. The twin's, twin_ipv6's and
         `hello_web_qemu`'s line checks, mdns6_test for the observer, and the next GIF
         retake (in a quiet window).
+        - Landed: the observer's `addresses_changed(change, hostname)` gets
+          `mdns::address_change` (the set now, the addresses gained and lost; a new IPv4
+          address is both), checked by mdns6_test "an observer is told the whole set of
+          addresses after each change, with those gained and lost, before the state it
+          causes"; the host logs "vtr.local advertises ... (X added)" at info, "(X lost)" or
+          "(X added, Y lost)" at warning (`event_log.hpp`), fitted by `address_line.hpp`:
+          the change first, then the set with the columns left ("and N more", or "N
+          addresses" when not one fits). Checked by hello_web_events_twin's three "mDNS
+          address line" cases (four long IPv6 addresses, the 43-column edge, added and
+          lost, no address), the twin's "mDNS logs every address it advertises after each
+          change", twin_ipv6's two mDNS cases, and `hello_web_qemu`'s MDNS and IPV6
+          patterns. The owner's example line is 103 columns with its 20-column prefix, so
+          on the console it reads "advertises 192.168.100.79 and 1 more (192.168.100.79
+          added)"; in the twin, two IPv6 addresses gained at once read "(2 addresses
+          added)".
+        - [ ] In the next event-log GIF retake (the lead's quiet window).
     - [x] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
       `web_host::logged_handler`'s request line carries the connection's remote address
       (IPv4 dotted, IPv6 compressed, a mapped IPv4 shown as IPv4), on HTTP/1.1 and HTTP/2
@@ -1191,6 +1203,12 @@ line), each part's absence still proven by a footprint gate.
   - The log's RTC line says what happened ("time from the RTC: ..., not yet
     synchronized" or the like), and NTP's first adjustment says the clock moved from the
     RTC's time to NTP's and by how much.
+  - The log's lines and the status line show that time too, from the RTC's reading on,
+    not the uptime `+S.mmm` until NTP (the owner, 2026-12-16: "the log lines themselves
+    will also show that time too rather than just '+...'"; `log/console.hpp`'s
+    `set_utc_offset`, `web_host/status_line.hpp`); a line stamped with the RTC's time is
+    told apart from one with NTP's (a mark in the timestamp, decided and recorded), and
+    uptime stays only for a host with neither.
   - Tests: `wall_clock`'s cases for each quality and each change between them; the twin
     (an RTC, none, an implausible one) and `hello_web_qemu`'s lines; mutation entries.
     The showcase and `examples/hello-web/README.md` describe it.

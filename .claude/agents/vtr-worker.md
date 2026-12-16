@@ -56,6 +56,10 @@ after it) is the `merge-worker` skill.
   not opt in at the first build of the change, before tests or specs (always_fields'
   +173 bytes surfaced only at report time and was redone; so did 12g (c)'s two-argument
   coroutine boundary, 7 to 48 bytes a coroutine, and a second printf from `format`).
+  The same holds for a host header every image of an application includes
+  (`event_log.hpp`): measure the image that opts in too, at the first build, before
+  mutation entries (the mDNS address line's three templates cost +7,024 bytes, found
+  after its entries were written; one template saved 1.6 KB and the entries were redone).
   Find the types a change touches with grep, not a whole-tree build.
 - `.claude/agents/`, `.claude/skills/` and `.claude/rules/` are project documents: an item
   that names them is your work. `.claude/settings.json` and the hooks are configuration,

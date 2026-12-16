@@ -935,6 +935,14 @@ spaces). Ticked items stay as the record.
       per round ("watch decides on the state it printed", failing on the old code with no
       timing involved). The test reads its own lock file (`lock.LOCK` is patched), not
       the machine's.
+- [ ] From the mDNS address-line self-review (2026-12-16):
+      - `footprint.py diff --base main`: warn when main has moved past the branch's
+        merge base (the diff then counts main's own changes as the branch's);
+      - a script that prints a log template's width on the console, with the prefix and
+        its fields at their widest;
+      - the harness prints both sides of a `CHECK_EQ` on a vector of strings;
+      - `mutate.py` clears a lock whose PID is dead rather than refusing (a stopped run
+        left one behind).
 - [ ] From the showcase self-review (2026-12-16):
       - `mutate.py --presets A,B`: run selected entries on two presets in one run;
       - rename `tools/readme_image.py` to a name for what it now checks (the showcase and

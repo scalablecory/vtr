@@ -137,17 +137,19 @@ LOG_LINES = [
     r' I http ' + PEER + r' GET /now HTTP/1\.1 200 ',
     r' I http ' + PEER + r' GET /ntp HTTP/1\.1 200 ',
 ]
-# With --mdns, the responder's states, the lease's address named as the cause of its first
-# probing (with any other address read at once); with --ipv6, the addresses and DHCPv6's
-# DNS server.
-MDNS_LOG_LINES = [r' I mdns address changed to 192\.168\.100\.\d+\n'
-                  r'(?:[^\n]* I mdns address changed to [^\n]*\n)*'
+# With --mdns, the responder's states, and the set it advertises with the lease's address
+# added (A first, so it leads both lists) as the cause of a probing; with --ipv6, the
+# addresses and DHCPv6's DNS server, and the set with the ULA SLAAC address added.
+MDNS_LOG_LINES = [r' I mdns vtr\.local advertises 192\.168\.100\.\d+[^\n]* '
+                  r'\(192\.168\.100\.\d+[^\n]* added\)\n'
+                  r'(?:[^\n]* I mdns vtr\.local advertises [^\n]*\n)*'
                   r'[^\n]* I mdns vtr\.local probing$',
                   r' I mdns vtr\.local announcing$', r' I mdns vtr\.local serving$']
 IPV6_LOG_LINES = [r' I net  IPv6 address fe80::[0-9a-f:]+$',
                   r' I net  IPv6 address fd00:76:74:0:[0-9a-f:]+$',
                   r' I dhcp DHCPv6 DNS server fd00:76:74::1$',
-                  r' I mdns address changed to fd00:76:74:0:[0-9a-f:]+$']
+                  r' I mdns vtr\.local advertises [^\n]* '
+                  r'\((?:[^\n]*, )?fd00:76:74:0:[0-9a-f:]+(?:, [^\n]*)? added\)$']
 # With --https, a handshake for each version curl and Python asked for, and curl's HTTP/2
 # requests named as such.
 HTTPS_LOG_LINES = [r' I tls  handshake, ALPN h2$', r' I tls  handshake, ALPN http/1\.1$',

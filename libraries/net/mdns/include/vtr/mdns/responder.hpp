@@ -105,12 +105,27 @@ struct service {
 
 enum class state : std::uint8_t { waiting_address, probing, announcing, serving };
 
+// Addresses of the host's records: the A record's (unspecified: none), then the AAAA
+// records' in the order the responder writes them (sorted). The span is borrowed: valid
+// during the call that passes it.
+struct address_list {
+  io::ipv4_address v4{};
+  std::span<const io::ipv6_address> v6{};
+  [[nodiscard]] std::size_t size() const noexcept { return (v4.is_any() ? 0 : 1) + v6.size(); }
+  [[nodiscard]] bool empty() const noexcept { return size() == 0; }
+};
+// A change of the host's records: every address they hold now, and the addresses they
+// gained and lost (a new IPv4 address is one gained and one lost).
+struct address_change {
+  address_list now, added, lost;
+};
+
 // Told of every state change, with the current hostname: the composition's boot milestones
 // come from here rather than from polling. The default observer compiles away. An observer
-// may also have `void address_changed(io::ipv4_address, bool usable) noexcept` (and for a
-// dual-stack responder the same with `const io::ipv6_address&`): each address the records
-// gain (usable) or lose, before the state change it causes, so a log names why the
-// responder probes and announces again. Without it nothing of that is compiled.
+// may also have `void addresses_changed(const address_change&, const char* hostname)
+// noexcept`: after each change of the records' addresses, the whole set and what changed,
+// before the state change it causes, so a log names why the responder probes and announces
+// again. Without it nothing of that is compiled.
 struct no_observer {
   void state_changed(state, const char*) noexcept {}
 };
@@ -335,10 +350,11 @@ private:
     if (changed)
       observer_.state_changed(s, label_);
   }
-  // An observer with `address_changed(address, usable)` is told of each address the
-  // records gained (usable) or lost, before the state change they cause.
-  static constexpr bool observes_addresses =
-      requires(Observer& o) { o.address_changed(io::ipv4_address{}, true); };
+  // An observer with `addresses_changed(change, hostname)` is told of each change of the
+  // records' addresses, before the state change it causes.
+  static constexpr bool observes_addresses = requires(Observer& o, const address_change& c) {
+    o.addresses_changed(c, static_cast<const char*>(nullptr));
+  };
   void report_addresses(const address_set& old, const address_set& now) noexcept;
 
   // label_ = hostname, or hostname-(n+1) after n conflicts; name_ = label_.local. With an

@@ -581,25 +581,34 @@ TEST_CASE("mdns6: a changed IPv6 address set is probed and announced again, with
 }
 
 namespace {
-// What an observer with address_changed saw, in order: each state by name, each address as
-// "+text" (gained) or "-text" (lost).
+// What an observer with addresses_changed saw, in order: each state by name, each change as
+// "host: the set; +gained; -lost", each list's addresses in its order, space-separated.
 struct cause_log {
   std::vector<std::string> seen;
   void state(mdns::state s) {
     constexpr const char* names[] = {"waiting", "probing", "announcing", "serving"};
     seen.emplace_back(names[static_cast<int>(s)]);
   }
-  template <class Address>
-  void address(const Address& a, bool usable) {
+  static std::string text_of(const mdns::address_list& list) {
+    std::string out;
     char text[46];
-    seen.push_back((usable ? "+" : "-") + std::string(text, io::format(a, text)));
+    if (!list.v4.is_any())
+      out.append(text, io::format(list.v4, text));
+    for (const io::ipv6_address& a : list.v6)
+      out.append(out.empty() ? "" : " ").append(text, io::format(a, text));
+    return out;
+  }
+  void change(const mdns::address_change& c, const char* hostname) {
+    seen.push_back(std::string(hostname) + ": " + text_of(c.now) + "; +" + text_of(c.added) +
+                   "; -" + text_of(c.lost));
   }
 };
 struct cause_observer {
   cause_log* log;
   void state_changed(mdns::state s, const char*) noexcept { log->state(s); }
-  void address_changed(io::ipv4_address a, bool usable) noexcept { log->address(a, usable); }
-  void address_changed(const io::ipv6_address& a, bool usable) noexcept { log->address(a, usable); }
+  void addresses_changed(const mdns::address_change& c, const char* hostname) noexcept {
+    log->change(c, hostname);
+  }
 };
 using caused6 = mdns::responder<net::legacy::udp6_socket, exec::executor, cause_observer>;
 task<void> run_caused(caused6& r, io::cancel_token t) { co_await r.run(t); }
@@ -610,8 +619,8 @@ struct set_addresses {
 };
 } // namespace
 
-TEST_CASE("mdns6: an observer is told each IPv4 and IPv6 address gained or lost before the "
-          "state it causes") {
+TEST_CASE("mdns6: an observer is told the whole set of addresses after each change, with those "
+          "gained and lost, before the state it causes") {
   network segment;
   host_type& h = segment.add_host(1);
   REQUIRE(h.net.join_group(mdns::group));
@@ -645,17 +654,29 @@ TEST_CASE("mdns6: an observer is told each IPv4 and IPv6 address gained or lost 
     (void)segment.run_until([] { return false; }, seconds(10));
   };
   change(addr(1), {});
-  change(addr(1), {v6(0x2001, 1)});
-  change(addr(1), {v6(0x2001, 2)}); // one gained, one lost at the same read
+  change(addr(1), {v6(0x2001, 3), v6(0x2001, 1)}); // two gained, listed in record order
+  change(addr(1), {v6(0x2001, 2)});                // one gained, two lost at the same read
+  change(addr(2), {v6(0x2001, 2)});                // a new IPv4 address: gained and lost
   change({}, {v6(0x2001, 2)});
   change({}, {});
   stop.request_cancel();
   (void)segment.run_until([&] { return segment.ex.stats().live_tasks == 0; }, seconds(30));
-  CHECK_EQ(log.seen, (std::vector<std::string>{
-                         "+10.0.0.1", "probing", "announcing", "serving", "+2001:db8:0:1::1",
-                         "probing", "announcing", "serving", "+2001:db8:0:1::2", "-2001:db8:0:1::1",
-                         "probing", "announcing", "serving", "-10.0.0.1", "probing", "announcing",
-                         "serving", "-2001:db8:0:1::2", "waiting"}));
+  const std::vector<std::string> round = {"probing", "announcing", "serving"};
+  std::vector<std::string> want = {"box: 10.0.0.1; +10.0.0.1; -"};
+  want.insert(want.end(), round.begin(), round.end());
+  want.emplace_back("box: 10.0.0.1 2001:db8:0:1::1 2001:db8:0:1::3; +2001:db8:0:1::1 "
+                    "2001:db8:0:1::3; -");
+  want.insert(want.end(), round.begin(), round.end());
+  want.emplace_back("box: 10.0.0.1 2001:db8:0:1::2; +2001:db8:0:1::2; -2001:db8:0:1::1 "
+                    "2001:db8:0:1::3");
+  want.insert(want.end(), round.begin(), round.end());
+  want.emplace_back("box: 10.0.0.2 2001:db8:0:1::2; +10.0.0.2; -10.0.0.1");
+  want.insert(want.end(), round.begin(), round.end());
+  want.emplace_back("box: 2001:db8:0:1::2; +; -10.0.0.2");
+  want.insert(want.end(), round.begin(), round.end());
+  want.emplace_back("box: ; +; -2001:db8:0:1::2");
+  want.emplace_back("waiting");
+  CHECK_EQ(log.seen, want);
 }
 
 // --- unicast sources ------------------------------------------------------------------------

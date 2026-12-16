@@ -514,8 +514,8 @@ TEST_CASE("hello-web twin: before its lease NTP takes no timer wakeups, starts t
   CHECK_EQ(t.env.ntp->steps, steps); // the clock kept, not set again
 }
 
-TEST_CASE("hello-web twin: mDNS logs the address it lost, then the new one before it probes and "
-          "announces again") {
+TEST_CASE("hello-web twin: mDNS logs every address it advertises after each change, with the "
+          "address added or lost, before it probes and announces again") {
   twin t;
   REQUIRE(t.sim.run_until([&] { return !t.logged_line("I mdns vtr.local serving").empty(); },
                           seconds(10)));
@@ -523,21 +523,24 @@ TEST_CASE("hello-web twin: mDNS logs the address it lost, then the new one befor
   (void)t.sim.run_until([] { return false; }, seconds(5));
   t.lease(addr(3));
   (void)t.sim.run_until([] { return false; }, seconds(5));
-  // The IPv4 lines (each twin host's link-local IPv6 address is the responder's too).
-  std::vector<std::string> v4;
+  // The host's link-local address, as the net line named it.
+  const std::string ll = t.logged_line("I net IPv6 address fe80:").substr(19);
+  REQUIRE(!ll.empty());
+  std::string seen;
   for (const std::string& line : t.logged())
-    if (line.find(" mdns ") == 1 && line.find("fe80:") == std::string::npos)
-      v4.push_back(line);
-  // Each address before the probing it causes; the link-local address keeps the name
-  // served while there is no IPv4 one, so the loss alone is probed and announced too.
-  CHECK_EQ(v4, (std::vector<std::string>{
-                   "I mdns address changed to 10.0.0.2", "I mdns vtr.local probing",
-                   "I mdns vtr.local announcing", "I mdns vtr.local probing",
-                   "I mdns vtr.local announcing", "I mdns vtr.local serving",
-                   "W mdns address 10.0.0.2 lost", "I mdns vtr.local probing",
-                   "I mdns vtr.local announcing", "I mdns vtr.local serving",
-                   "I mdns address changed to 10.0.0.3", "I mdns vtr.local probing",
-                   "I mdns vtr.local announcing", "I mdns vtr.local serving"}));
+    if (line.find(" mdns ") == 1)
+      seen += line + "\n";
+  // Each change before the probing it causes: the lease's address, then the link-local one
+  // beside it (the set cut to "and 1 more" so that the change fits the console); the
+  // link-local address keeps the name served while there is no IPv4 one, so the loss alone
+  // is probed and announced too.
+  const std::string round = "I mdns vtr.local probing\nI mdns vtr.local announcing\n";
+  const std::string served = round + "I mdns vtr.local serving\n";
+  CHECK_EQ(seen, "I mdns vtr.local advertises 10.0.0.2 (10.0.0.2 added)\n" + round +
+                     "I mdns vtr.local advertises 10.0.0.2 and 1 more (" + ll + " added)\n" +
+                     served + "W mdns vtr.local advertises " + ll + " (10.0.0.2 lost)\n" + served +
+                     "I mdns vtr.local advertises 10.0.0.3, " + ll + " (10.0.0.3 added)\n" +
+                     served);
 }
 
 TEST_CASE("hello-web twin: the event log records each request, its level by its status") {

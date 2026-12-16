@@ -74,6 +74,8 @@ and what the repository does not hold:
 - the plan item (phase file and id), the goal, and what was ruled out; for a tool item,
   grep the git log and the tool's usage for the command it asks for first (two tool items
   were found already done mid-task, 2026-12-15);
+- an example output line, measured against the width rule the brief states before it
+  is sent (the owner's mDNS example was 103 columns under a 100-column rule);
 - the owner's words that bear on it, and the findings it acts on, by file and section
   (for a review backlog item, the area note's finding and table, and the exact sections
   the worker owns);
