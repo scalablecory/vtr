@@ -946,12 +946,49 @@ line), each part's absence still proven by a footprint gate.
               has AAAA) and `hello_web_events6_linux` (`HELLO_EVENTS_IPV6`: IPv6, then the
               A record's address when IPv6 refuses); mutations in dns's, uring's and
               hello-web's `tests/mutations.json`.
-        - [ ] RFC 8305's racing is not done: the connector asks AAAA and then A, waiting
-              for each answer (section 3 sends both queries at once), and makes one
-              attempt at a time, each waiting out its refusal or its
-              `connect_config::attempt_timeout` (5 s) before the next (section 5 starts
-              the next attempt 250 ms after the last); so an IPv6 address that drops SYNs
-              delays a fetch by 5 s before the IPv4 one is tried.
+        - [x] RFC 8305's racing (Happy Eyeballs v2) in the dual-stack `dns::connector`:
+              its decisions in a sans-I/O class, `dns::happy_eyeballs`
+              (`happy_eyeballs.hpp`, the time passed in), driven by the connect, whose
+              lookups and attempts are child coroutines (`detail/race.hpp`) it starts and
+              does not await, sleeping on the timer service until one ends (no executor
+              needed). Both queries in flight together, AAAA first; a 50 ms Resolution
+              Delay for AAAA after a positive A answer; the addresses sorted by RFC 6724
+              6's rules 6, 8 and 10 and the families interleaved, a late answer merged
+              into those not yet tried with the other family next; attempts started a
+              Connection Attempt Delay apart while one is in flight (250 ms,
+              `happy_eyeballs_config`, refused outside 100 ms to 2 s), 10 ms after the
+              last once none is; the first connection wins, every other attempt and a
+              lookup still asked are canceled and the connect returns once each has
+              ended, a loser that connected closed; a child's exception ends the race and
+              is rethrown after. Frames from a new `Frames` parameter (the default pool),
+              counted in a test; the IPv4 connector unchanged (its constructor, fields
+              and body; `dns_connect_test` and `web_fetch_test` pass as before).
+              `dns_happy_eyeballs_test` (15 cases), `dns_connect_dual_test` (23 cases:
+              timed lookups and simulated connections, each step at its simulated time),
+              46 mutation entries in dns's `tests/mutations.json`, all killed;
+              `research/protocols/compliance/rfc8305.md`. hello_web links no
+              `dns::connector` (nm: Linux, kvm-x86_64 and qemu-aarch64), so +0 there;
+              against main on linux-clang, `dns_connect_test` (the IPv4 connector) is +0
+              and `hello_web_events6` (the dual one, in its fetcher) +4,880 bytes of
+              .text, within the 4 to 6 KB estimate.
+          - [ ] RFC 6724 6's rules 1 to 5, 7 and 9 (RFC 8305 4's MUST sorts by all ten)
+                compare the source address each destination would use; no stream source
+                gives it, so they are not applied (matrix row 8, partial). Each source
+                would need a "source address for this destination" query (Linux: a
+                connected UDP socket's getsockname; the native stack: its route and
+                source selection).
+          - [ ] Section 5's SHOULD that the resolver go on processing answers for 1 s
+                after the connection, for its cache, is not done: a canceled lookup's
+                socket closes at once (matrix row 14). It needs a lookup that outlives
+                its caller, with the name copied.
+          - [ ] Section 3.1: the resolver asks its servers in the order set, not IPv6
+                first, and keeps at most three whatever their families (matrix rows 6
+                and 7).
+          - [ ] Section 7 (NAT64 and DNS64: detection, synthesis for IPv4 literals and
+                broken AAAA records) is not done (matrix rows 19 to 21).
+          - [ ] `platforms/web-host/README.md` (the Linux host's fetcher paragraph) still
+                says the connector tries the addresses in turn, falling back when one
+                refuses; it races them now. Left for the worker on web-host.
       - [ ] The stable secret is drawn per boot on UEFI (no storage), so the SLAAC
             address changes at each boot (RFC 7217 wants it stable per network).
       - [ ] The fetcher's resolver on the UEFI and simulated hosts (`web::fetcher`'s type

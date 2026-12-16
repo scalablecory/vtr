@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The dual-stack `connector` is Happy Eyeballs (RFC 8305): the AAAA and A lookups in
+  flight together, a 50 ms Resolution Delay for AAAA after A, the addresses sorted by
+  RFC 6724's precedence and scope then interleaved, attempts raced 250 ms apart
+  (`happy_eyeballs_config`, 100 ms to 2 s), the first connection winning and every other
+  attempt canceled and reclaimed; NXDOMAIN now ends it at the first such answer, A having
+  been asked too. Its decisions are `dns::happy_eyeballs` (`happy_eyeballs.hpp`), its
+  frames come from a new `Frames` template parameter (the default pool), and its
+  constructor takes the racing settings and the frames. The IPv4 connector is unchanged.
+
 - `connector` over a dual-stack stream source (IPv6 endpoints): AAAA, then A (not after
   NXDOMAIN), the addresses tried with the families interleaved, IPv6 first (RFC 8305 4);
   `connection` takes the endpoint type (IPv4 by default). An IPv4 connector is unchanged.
