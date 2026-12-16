@@ -83,6 +83,8 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::one_request
   bool keep = false;
   if constexpr (streaming)
     keep = co_await stream_request(in, parser.head_size(), head, stop);
+  else if constexpr (pulling)
+    keep = co_await pulled_request(in, parser.head_size(), head, stop);
   else
     keep = co_await buffered_request(in, parser.head_size(), head, stop);
   arena_.release(); // the request ended: its arena goes back (unless the handler took it)
@@ -235,7 +237,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::buffered_re
     vtr::lease& in, std::size_t head_size, request_head& head, io::cancel_token stop) {
   failure error{};
   {
-    const body_read b = co_await read_body(in, head_size, head, stop);
+    body_read b = co_await read_body(in, head_size, head, stop);
     error = b.error;
     if (b.ok) {
       ++stats_->requests;
@@ -310,7 +312,7 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(vtr::lease& in,
                                                                           std::size_t head_size,
                                                                           const request_head& head,
-                                                                          const body_read& b,
+                                                                          body_read& b,
                                                                           io::cancel_token stop)
     -> vtr::task<reply> {
   vtr::lease out = resp_pool_->try_acquire(response::header_room);
@@ -321,6 +323,10 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(vtr::l
   }
   response rs(out);
   detail::detach_state ds{&in, conn_pool_, head_size, b.body_size, b.consumed};
+  if constexpr (pulling) {
+    ds.stream = b.pulled.stream;
+    ds.detached = unread(b); // the body's reader works in `in`: it cannot be given away
+  }
   bool threw = false;
   // The handler's stop: the server's, or the peer's drop while the handler waits. A request
   // without a body is watched (watch_peer reads into `in` meanwhile, so the handler holds
@@ -338,7 +344,7 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(vtr::l
     bool at_once = false; // an awaiter that is ready needs no watch (a router's plain route)
     if constexpr (requires { answer.await_ready(); })
       at_once = answer.await_ready();
-    if (!at_once && b.body_size == 0 && in.tailroom() != 0) {
+    if (!at_once && b.body_size == 0 && !unread(b) && in.tailroom() != 0) {
       watch = watch_peer(in, handler_stop.source(), quit.token());
       watch.handle().resume(); // runs to its read
     }
@@ -356,7 +362,72 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(vtr::l
       last_ = true;
     }
   }
+  if constexpr (pulling) {
+    if (unread(b)) {
+      // What the handler left of the body is read and discarded, so the next request can be
+      // found; a body that failed replaces the handler's response (a throw's 500 stands).
+      body_reader& body = *b.pulled.reader;
+      const bool drained = co_await body.drain();
+      if (body.error_ && !threw) {
+        // Answered by its status; a peer gone (no status) gets nothing: an empty reply
+        // that closes the connection.
+        reply failed;
+        if (body.status_ != 0) {
+          ++stats_->bad_requests;
+          failed.error = {body.status_, body.why_};
+        }
+        co_return failed;
+      }
+      if (!drained)
+        last_ = true; // the response says Connection: close
+      body.compact(); // only the pipelined rest remains behind the head and trailers
+      b.consumed = body.raw_;
+      ds.detached = false;
+    }
+  }
   co_return finish_reply(in, out, rs, ds, threw, head, b, stop);
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
+          alloc::arena_source Arenas>
+vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::pulled_request(
+    vtr::lease& in, std::size_t head_size, request_head& head, io::cancel_token stop) {
+  ++stats_->requests;
+  body_reader body(this, &in, head_size, &head, t_->now() + cfg_->body_timeout, stop);
+  body_stream source(body);
+  failure error{};
+  {
+    body_read b;
+    b.ok = true;
+    b.consumed = head_size;
+    b.pulled.reader = &body;
+    b.pulled.stream = head.body == framing::none ? nullptr : &source;
+    reply r = co_await respond_awaited(in, head_size, head, b, stop);
+    error = r.error;
+    if (!error.status) {
+      // One send call site for both pieces (see `failure`), as buffered_request's.
+      bool ok = true;
+      for (int i = 0; ok && i < 2; ++i) {
+        vtr::lease& piece = i == 0 ? r.first : r.second;
+        if (piece.empty())
+          continue;
+        const bool last = i == 1 || r.second.empty();
+        ok = co_await send(std::move(piece), last ? last_write(r.keep) : io::write_option::none);
+      }
+      r.refund.release();
+      if (!ok)
+        co_return false;
+      if (!r.detached) {
+        const std::size_t rest = in.size() - b.consumed;
+        if (rest)
+          std::memmove(in.bytes().data(), in.bytes().data() + b.consumed, rest);
+        in.trim_back(static_cast<std::uint32_t>(b.consumed));
+      }
+      co_return r.keep;
+    }
+  }
+  co_await send_error(error.status, error.why, &in);
+  co_return false;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
@@ -474,20 +545,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::stream_requ
     // The handler stopped reading early: the rest of the body is read and discarded so the
     // next request can be found, unless the client still waits for 100 Continue (then it
     // never sent the body and the connection closes).
-    if (head.expect_continue && !body.continued_ && in.size() == head_size) {
-      keep = false;
-    } else {
-      body.continued_ = true;
-      for (;;) {
-        auto piece = co_await body.read();
-        if (!piece) {
-          keep = false;
-          break;
-        }
-        if (piece->empty())
-          break;
-      }
-    }
+    keep = co_await body.drain();
   }
   if (error.status) { // one send_error call site (see `failure`)
     co_await send_error(error.status, error.why);

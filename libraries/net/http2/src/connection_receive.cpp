@@ -194,7 +194,15 @@ event connection::data_event(stream_slot* to, std::uint32_t id, std::span<const 
 }
 
 void connection::consume(std::uint32_t stream, std::size_t n) noexcept {
+  consume_connection(n);
+  consume_stream(stream, n);
+}
+
+void connection::consume_connection(std::size_t n) noexcept {
   conn_unacked_ += static_cast<std::uint32_t>(n);
+}
+
+void connection::consume_stream(std::uint32_t stream, std::size_t n) noexcept {
   stream_slot* s = slot(stream);
   if (!s || (s->state != stream_state::open && s->state != stream_state::half_closed_local))
     return; // no more DATA comes on it: no stream WINDOW_UPDATE

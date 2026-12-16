@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A router with a body route is a pulling handler (`http::pulling_handler`): the server
+  calls it after the head, and it pulls the chosen body route's body through
+  `request::streamed_body()` into the request's arena before binding (413 when the arena
+  cannot hold it; a failed body left to the server). The trait adapters specialize is
+  renamed `web::body_reader` to `web::body_parameter`, so it is not confused with the
+  servers' `body_reader` class.
 - The default error page prints the record's awaited frames after its machine frames
   (decision 0107 items 1 to 3): each coroutine the exception left, numbered on from the
   machine frames, named by the page's symbols without its clone suffix and marked

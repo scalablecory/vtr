@@ -340,7 +340,7 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   // Before the application, whose router may refer to the NTP part's clock.
   std::tuple<option_part<Options, context_type>...> options_parts;
   application_type app;
-  http::server_config cfg = web_host::server_config();
+  http::server_config cfg = web_host::server_config_for<typename application_type::router_type>();
   http::server_stats stats;
   served_type served; // the router, or the router with each request logged
 };

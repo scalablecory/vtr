@@ -104,6 +104,9 @@ public:
   logged_handler(Handler& handler, Events& events) noexcept
       : handler_(&handler), events_(&events) {}
 
+  // A pulling handler stays one (http::pulling_handler): its server calls it after the head.
+  static constexpr bool pulls_body = http::pulling_handler<Handler>;
+
   // Answers as `Handler` does, and reports the request.
   // Throws: what the handler throws (reported as a failure first).
   decltype(auto) operator()(const http::request& rq, http::response& rs) {

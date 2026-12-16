@@ -2,7 +2,12 @@
 """Interoperability of the HTTP/2 server (cleartext, prior knowledge, on io_uring sockets)
 with independent implementations: h2spec 2.6.0 (every test of its http2 and hpack suites)
 and curl built with nghttp2 (--http2-prior-knowledge). Decision 0048 pins the h2spec binary
-by SHA-256: another binary is refused, an absent one skipped (exit 77, never a pass)."""
+by SHA-256: another binary is refused, an absent one skipped (exit 77, never a pass). The
+server is http2_hello (a buffered handler: http2_interop) or http2_stream_hello (a
+streaming handler, each body read as its DATA arrives: http2_stream_interop); both answer
+alike.
+
+usage: interop_test.py SERVER"""
 import hashlib
 import os
 import re

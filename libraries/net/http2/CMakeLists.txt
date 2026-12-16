@@ -23,6 +23,7 @@ vtr_test(NAME http2_priority_test SOURCES tests/http2_priority_test.cpp DEPS htt
 vtr_test(NAME http2_adapter_test SOURCES tests/http2_adapter_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_awaited_test SOURCES tests/http2_awaited_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_pool_test SOURCES tests/http2_pool_test.cpp DEPS http2 executor simulation)
+vtr_test(NAME http2_streaming_test SOURCES tests/http2_streaming_test.cpp DEPS http2 executor simulation)
 vtr_fuzz(NAME http2_hpack_fuzz SOURCES fuzz/hpack_fuzz.cpp DEPS http2 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/hpack_corpus)
 vtr_fuzz(NAME http2_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS http2 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/connection_corpus)
 vtr_benchmark(NAME http2_bench SOURCES benchmarks/http2_bench.cpp DEPS http2)
@@ -42,6 +43,16 @@ if(TARGET http2_hello AND VTR_BUILD_TESTS)
     --forbid "head_parser::" --forbid "chunked_decoder::" --forbid "response_parser::"
     --forbid "parse_trailers" --require "vtr::http2::connection::receive")
   set_tests_properties(http2_only_footprint PROPERTIES LABELS footprint TIMEOUT 60)
+endif()
+# The same interop against a streaming handler (each body read as its DATA arrives):
+# h2spec's flow-control cases against stream windows reopened only as the handler reads.
+vtr_example(NAME http2_stream_hello SOURCES examples/stream_hello.cpp
+  DEPS http2 uring executor pools)
+if(TARGET http2_stream_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
+  add_test(NAME http2_stream_interop COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http2_stream_hello>)
+  set_tests_properties(http2_stream_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77
+    LABELS "build-target:http2_stream_hello")
 endif()
 if(TARGET http_hello AND VTR_BUILD_TESTS)
   # ... and the HTTP/1.1 server carries no HTTP/2 (no frame layer, HPACK or Huffman code).

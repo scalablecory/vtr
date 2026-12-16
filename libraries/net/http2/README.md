@@ -54,7 +54,14 @@ parser (the footprint gates below).
   END_STREAM: the same handler object serves both protocols. An awaited handler runs as
   a child task per stream, at most SETTINGS_MAX_CONCURRENT_STREAMS at once, stopped when
   its stream is reset, the connection ends or the server stops (decision 0108 item 16).
-  A throw from either kind is answered 500, or by the handler's `failure_response`, and
+  Two kinds read the request body as its DATA arrives, their handler started at the
+  request's HEADERS: http's streaming kind, `task<void> stream(head, body, out)`, through
+  `server_connection::body_reader` and `response_stream` (the shapes of
+  `http::connection`'s, so one handler serves both versions), and a pulling awaited
+  handler (`http::pulling_handler`) through `request::streamed_body()`. The stream's
+  receive window reopens only for what the handler has read, so a slow reader holds its
+  own sender back while the connection's other streams go on.
+  A throw from any kind is answered 500, or by the handler's `failure_response`, and
   the connection goes on (decision 0096 item 19). A handler's `always_fields()`
   (`http::fielded_handler`) adds the host's fields (Alt-Svc) to every response (decision
   0108 item 17). The
@@ -91,9 +98,14 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
 - `include/vtr/http2/client.hpp`: `client`, which multiplexes a batch of requests over an
   `io::byte_stream` and an `io::timer_service`.
 - `include/vtr/http2/server.hpp`: `serve`, `serve_connection` and `server_connection`,
-  the server over a byte stream with http's buffered and awaited handler kinds.
+  the server over a byte stream with http's buffered, awaited and streaming handler kinds.
 - `include/vtr/http2/detail/server_impl.hpp`: the server's template bodies: the
-  connection loop, the stream events, the awaited handlers' tasks and the response head.
+  connection loop, the stream events and the response head.
+- `include/vtr/http2/detail/server_tasks.hpp`: the handler kinds that run as tasks: their
+  end, the loop's wake, and the answer for an ended one.
+- `include/vtr/http2/detail/server_stream.hpp`: pulled bodies: `body_reader`,
+  `response_stream`, and the loop's side (DATA stored for the reader, parked when it does
+  not fit, the writer's pieces taken and sent).
 - `include/vtr/http2/detail/fields.hpp`: the field checks applied to field sections
   received and sent.
 - `src/connection.cpp`: construction, the stream table and errors.
@@ -144,6 +156,25 @@ streams are open, `idle_timeout` otherwise, `write_timeout`), always armed (deci
 waiting for its answer, not idle). Stopping the server sends GOAWAY(NO_ERROR):
 open streams finish, new ones are refused, and the connection closes when none is left.
 
+### Pulled bodies
+A streaming or pulling handler's body goes through at most `body_buffers` (4) `conn_pool`
+buffers per stream, plus one while the reader still holds the front of the first: the
+stream's receive window advertised is at most four input buffers' worth (SETTINGS), the
+connection's window is given back as DATA arrives, and a stream's only as the handler
+reads, so a handler that stops reading holds those buffers and its sender, nothing more.
+DATA that does not fit (the pool dry, or a peer using the default 65,535-octet window
+before it acknowledged a smaller one) is parked in the input buffer, counted in
+`server_stats::parked`: nothing more is read from the connection until it is stored, and
+after `read_timeout` its stream is reset with CANCEL (`parked_resets`). A body over
+`limits.max_body` fails the reader (`invalid_argument`) and is answered 413 when the
+response has not started; a body that stops arriving for `read_timeout` fails it
+(`timed_out`, 408); a reset stream fails it (`connection_reset`) and drops the response.
+A streaming response is copied into `resp_pool` buffers, one in flight at a time: a
+write returns once the connection has taken the buffer before it. Its head goes out with
+the first piece or flush, with content-length only when the handler declared one or
+finished before flushing. The handler's task frame is from `alloc::default_pool` as an
+awaited one's, its body_reader and response_stream in it.
+
 An awaited handler's task frame comes from `alloc::default_pool`, not from the request's
 arena: the handler may take the arena and give it back while its task still runs. No
 frame is a 503 (`server_stats::no_frame`). The task holds its stream's slot, its request
@@ -157,10 +188,12 @@ The handler boundary (decision 0096 item 19) is the server's one catch: a buffer
 handler's call and an awaited handler's `co_await`. A throw there counts in
 `handler_failures`, calls the handler's `on_failure(head, what)` if it has one, discards
 the response's status, fields and body, and answers 500, or what `failure_response(head,
-what, response)` sets; the connection and its other streams go on. The response is
-always unsent when a handler throws (both kinds are buffered), so no stream needs
-RST_STREAM for it. Frame and field errors from the peer stay values (connection and
-stream errors of RFC 9113 5.4): a peer sends them at line rate.
+what, response)` sets; the connection and its other streams go on. A buffered or awaited
+response is always unsent when its handler throws, so no stream needs RST_STREAM for it;
+a streaming handler that throws before its head is answered a bare 500, and after it its
+stream is reset with INTERNAL_ERROR (as `response_stream::abort()` does), so the client
+never takes a cut body for a whole one. Frame and field errors from the peer stay values
+(connection and stream errors of RFC 9113 5.4): a peer sends them at line rate.
 
 ## Limits and frames
 Every limit is a template argument or a config value; the defaults:
@@ -185,12 +218,14 @@ Every limit is a template argument or a config value; the defaults:
   response.
 
 ## Known hazards
-- **Whole bodies are buffered.** A request body is gathered into one `conn_pool` buffer
-  (up to `limits.max_body`) before the handler runs, and a response into one `resp_pool`
-  buffer or a forwarded buffer; there is no streaming on HTTP/2 yet.
-- **A body's buffer wait stalls the connection.** While a stream waits (up to
-  `read_timeout`) for a buffer for its body, the connection reads nothing more, so its
-  other streams wait too.
+- **Buffered and awaited handlers get whole bodies.** Their request body is gathered
+  into one `conn_pool` buffer (up to `limits.max_body`) before the handler runs, and
+  their response into one `resp_pool` buffer or a forwarded buffer; a handler that wants
+  more streams or pulls (above).
+- **A dry pool stalls the connection.** While a buffered request waits (up to
+  `read_timeout`) for a buffer for its body, or a pulled body's DATA is parked for want
+  of one, the connection reads nothing more, so its other streams wait too. A slow
+  reader does not: its window, not the connection, holds its sender back.
 - **No whole-request deadline.** A client that keeps a stream open and sends a frame
   before each `read_timeout` holds its request buffer (at most `max_request_buffers` per
   connection) as long as it likes.
@@ -202,9 +237,8 @@ Every limit is a template argument or a config value; the defaults:
 - Server push (the client sends SETTINGS_ENABLE_PUSH = 0; the server never pushes).
 - Extended CONNECT (RFC 8441), and CONNECT tunnels: a CONNECT request reaches the handler
   as any request.
-- Streaming handlers on HTTP/2 (a request body as it arrives, a response written in
-  pieces): the buffered handler type only.
-- Trailers in responses (request trailers reach the handler).
+- Trailers in responses (request trailers reach the handler; a streaming response's
+  `add_trailer` refuses each).
 - A dynamic table in the server's encoder by default (`connection_storage`'s
   `EncoderTable` enables one).
 
@@ -234,6 +268,13 @@ Every limit is a template argument or a config value; the defaults:
   streams setting, past `read_timeout`, stopped by a reset, a close and the server's
   stop, a reset stream's slot refusing the next), both kinds' failure boundary, and
   a handler's `always_fields` on handler, error and limit answers.
+- `http2_streaming_test`: pulled bodies, the client driven frame by frame: a body many
+  times the connection buffer through the streaming and the pulling kinds, a slow
+  reader's window held closed while other streams on the connection complete (their
+  completion order pinned), 413 mid-body, a reset and a close mid-body, 408, DATA parked
+  before our SETTINGS were acknowledged (stored once the reader takes room, or its
+  stream reset), a response longer than a response buffer, and a throw before and after
+  the head.
 - `http2_pieces_test`: frames longer than a full input (`receive`'s `in_full`), each type
   taken in pieces with a whole frame's checks.
 - `http2_pool_test`: connection buffers smaller than a frame; what an idle and a busy
@@ -243,7 +284,9 @@ Every limit is a template argument or a config value; the defaults:
 - `http2_interop`: h2spec 2.6.0 (pinned by SHA-256, decision 0048) against `http2_hello`
   on io_uring sockets, 146 tests, 146 passed; curl 8.5.0 with nghttp2 1.59.0
   (`--http2-prior-knowledge`: GET, a body, three requests on one connection, a 413). Each
-  tool that is not installed is skipped, never passed.
+  tool that is not installed is skipped, never passed. `http2_stream_interop` runs the
+  same against `http2_stream_hello`, a streaming handler reading each body as its DATA
+  arrives, so h2spec's flow-control cases meet windows reopened only as it reads.
 - Fuzz targets `http2_connection_fuzz` (either role, with an adapter's actions between
   pieces) and `http2_hpack_fuzz` (blocks sharing a table, round trip through the encoder).
 - Mutations (`tools/mutate.py --spec tests/mutations.json`, each killed): the awaited

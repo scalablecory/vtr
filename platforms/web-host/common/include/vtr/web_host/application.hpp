@@ -36,6 +36,21 @@ inline http::server_config server_config() noexcept {
   return c;
 }
 
+// server_config() for a server of `Handler`: with room for a whole body (limits.max_body)
+// in each request's arena when `Handler` pulls one there (a web::router with a body route:
+// http::pulling_handler); server_config() itself otherwise, so a host without one compiles
+// as before.
+template <class Handler>
+http::server_config server_config_for() noexcept {
+  if constexpr (http::pulling_handler<Handler>) {
+    http::server_config c = server_config();
+    c.limits.handler_room += static_cast<std::uint32_t>(c.limits.max_body);
+    return c;
+  } else {
+    return server_config();
+  }
+}
+
 // No host clock (the `Clock` of an application without web::ntp).
 struct no_clock {};
 

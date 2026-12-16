@@ -122,6 +122,25 @@ public:
         co_return fail(io::error::connection_reset, 0, "");
     }
   }
+  // Reads the rest of the body and discards it, so the next request can be found. False
+  // when the connection cannot go on: the body failed, or the client still waits for 100
+  // Continue (so never sent it).
+  vtr::task<bool> drain() {
+    if (error_)
+      co_return false;
+    if (finished_)
+      co_return true;
+    if (head_->expect_continue && !continued_ && in_->size() == h_)
+      co_return false;
+    continued_ = true;
+    for (;;) {
+      auto piece = co_await read();
+      if (!piece)
+        co_return false;
+      if (piece->empty())
+        co_return true;
+    }
+  }
   [[nodiscard]] bool done() const noexcept { return finished_; }
   [[nodiscard]] std::uint64_t received() const noexcept { return received_; }
   [[nodiscard]] std::span<const field> trailers() const noexcept { return head_->trailers(); }
