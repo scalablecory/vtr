@@ -153,7 +153,8 @@ TEST_CASE("hello-web json twin: a bad item is 400 with a problem naming the memb
   CHECK_EQ(t.post(R"({"name":"a","id":-1})").body, problem("number out of range", "/id"));
   CHECK_EQ(t.post(R"({"name":"0123456789012345678901234567890123"})").body,
            problem("array or string too long", "/name"));
-  CHECK_EQ(t.post(R"({"name":"a")").body, problem("unexpected end of text", "/name"));
+  // Cut off after a member's value: the object's pointer, its last member being whole.
+  CHECK_EQ(t.post(R"({"name":"a")").body, problem("unexpected end of text", ""));
   CHECK_EQ(t.env.router->bad_request, 5u);
   CHECK_EQ(t.get("/items/3").code, 404);
 }
