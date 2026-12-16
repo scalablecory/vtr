@@ -100,7 +100,8 @@ def curl_h2_all(host, port, paths, cafile, pin, timeout=20):
     (None, error)."""
     with tempfile.TemporaryDirectory(prefix='vtr-h2-') as tmp:
         cmd = ['curl', '-sS', '-g', '--http2', '--tlsv1.3', '--cacert', cafile, '--pinnedpubkey',
-               pin, '--max-time', str(timeout), '-w', '%{http_code} %{http_version} %{num_connects}\n']
+               pin, '--max-time', str(timeout),
+               '-w', '%{http_code} %{http_version} %{num_connects}\n']
         for i, path in enumerate(paths):
             cmd += ['-o', os.path.join(tmp, str(i)), 'https://%s:%d%s' % (host, port, path)]
         run = run_curl(cmd)
@@ -137,7 +138,8 @@ def check_curl(host, port, checks, cafile, pin, log):
             return 'curl --http2 GET %s: HTTP/%s, wanted HTTP/2' % (path, got[2])
         log('GET %s %d (curl --http2, pinned)' % (path, status))
     if connects != 1:
-        return 'curl --http2 over %d paths opened %d connections, wanted 1' % (len(checks), connects)
+        return 'curl --http2 over %d paths opened %d connections, wanted 1' % (
+            len(checks), connects)
     log('%d paths over one HTTP/2 connection (curl --http2)' % len(checks))
     return None
 

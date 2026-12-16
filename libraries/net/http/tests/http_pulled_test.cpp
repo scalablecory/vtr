@@ -52,14 +52,15 @@ struct pfixture : fixture_t<pulling_h> {
 };
 
 std::string post(std::string_view path, std::size_t size) {
-  return "POST " + std::string(path) + " HTTP/1.1\r\nHost: a\r\nContent-Length: " +
-         std::to_string(size) + "\r\n\r\n" + std::string(size, 'b');
+  return "POST " + std::string(path) +
+         " HTTP/1.1\r\nHost: a\r\nContent-Length: " + std::to_string(size) + "\r\n\r\n" +
+         std::string(size, 'b');
 }
 
 // A chunked body of `chunks` chunks of `size` bytes each.
 std::string chunked(std::string_view path, std::size_t chunks, std::size_t size) {
-  std::string text = "POST " + std::string(path) +
-                     " HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n";
+  std::string text =
+      "POST " + std::string(path) + " HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n";
   char line[16];
   std::snprintf(line, sizeof line, "%zx\r\n", size);
   for (std::size_t i = 0; i < chunks; ++i)
@@ -111,8 +112,8 @@ TEST_CASE("http: a pulling handler's request without a body has no stream to pul
 TEST_CASE("http: a body a pulling handler leaves unread is discarded and the next request served") {
   pfixture f;
   std::string reply;
-  REQUIRE(f.run(exchange(f, post("/ignore", 50000) + "GET /next HTTP/1.1\r\nHost: a\r\n\r\n",
-                         &reply, 4096)));
+  REQUIRE(f.run(
+      exchange(f, post("/ignore", 50000) + "GET /next HTTP/1.1\r\nHost: a\r\n\r\n", &reply, 4096)));
   CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 2u);
   CHECK(reply.find("read 0") != std::string::npos);
   CHECK_EQ(f.h.calls, 2);
