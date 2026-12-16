@@ -1388,6 +1388,13 @@ spaces). Ticked items stay as the record.
             (the `parse` worker ran it on three files).
       - [ ] `footprint.py diff --symbols --disasm NAME`: a grown function's disassembly
             before and after (the ready line's +114 bytes were read by hand).
+      - [ ] `tools/perf/collect.py --filter CASE` (the http A/B pairs spent 6 of 8
+            minutes on cases nobody asked for), and every missing binary named before
+            it takes the lock (it stopped at the first).
+      - [ ] `tools/bench/at_commit.py REV TARGET`: build a benchmark at a past commit
+            with the current harness (the batch set up five worktrees by hand); and
+            `insn.py` naming a harness without `--iterations` instead of printing
+            valgrind's log.
       - [ ] `probe.py --sizes -p PRESET scratch.cpp`: compile with a target's flags and
             print each function's size, to compare forms of one change.
       - [ ] `tools/lint/rename_short.py FILE OLD NEW`: rename a one-letter name within

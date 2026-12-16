@@ -82,6 +82,11 @@ after it) is the `merge-worker` skill.
 
 ## The shared machine
 
+- A second worktree (another branch, a past commit) is for building and running only:
+  Claude Code refuses an isolated agent's git commands outside its own worktree. To
+  commit on another branch, merge or check it out in your own worktree, or ask the lead
+  to make that commit; no plumbing around the guard (2026-12-16).
+
 - Up to two build-heavy agents run at once on 8 cores. Build and test only what you touch:
   `tools/check.py test ...`, `tools/ci.sh inner <component>`, `tools/check.py gate <name>`.
 - Never run `tools/ci.sh outer` or `last-line`. The lead runs them on main.
