@@ -26,10 +26,10 @@ its marker and hanging indent.
 
 ## When work lands
 
-- Tick its checkbox in the phase file in the same commit as the work. A gap left is an
-  unticked sub-item under it, never `partial:` or `untested` text under a tick. When
-  ticking, reword the item's first clause from the defect to what landed (docs-check
-  refuses a ticked line that still says "untested").
+- Tick its checkbox in the phase file in the same commit as the work, each gap an
+  unticked sub-item (`plan/rules.md`, "What a tick claims"). When ticking, reword the
+  item's first clause from the defect to what landed (docs-check refuses a ticked line
+  that still says "untested").
 - A decision not to do a planned item (it cannot be done as written, or should not be)
   is the owner's: leave the item open with an unticked sub-item saying why and what would
   let it be done, and report it; never tick or close it.
@@ -43,21 +43,25 @@ its marker and hanging indent.
   elsewhere in the file).
   `tools/plan.py left [PHASE...]` lists what is left; never count by hand.
 - Update the status row and the "Last updated" date in `PLAN.md`.
-- Add a line to `plan/history.md` when a phase or milestone changes status; move a
-  finished phase's file to `plan/done/`.
+- Add a line to `plan/history.md` when a phase or milestone changes status.
+- Phase files hold open work. A finished phase's file, and the ticked body of a phase
+  still open, move to `plan/done/`, with a one-line stub where the body was; a phase file
+  with no open item is in `plan/done/` (`tools/plan.py check`).
 - Keep it consistent with `README.md` and the directory READMEs.
 - An open item about a ratcheted backlog cites the command that counts it
   (`tools/lint/backlog.py CHECK`), not a number, which goes stale.
 - Index tables kept by hand are one short line per entry, sorted, so that two workers'
   additions merge cleanly.
-- Moving items between phases: moved sub-items go under a one-line bullet "From phase N,
-  <old parent>:". That bullet cites a review id only if the id was open before the move;
-  a citation added on a ticked or new line changes the id's state in
-  `plan/reviews/README.md`. `tools/plan.py move "FIRST LINE" --to PHASE --section
-  HEADING` does such a move (dry run; `--write`) and refuses one that changes an id's
-  state; `tools/plan.py find` shows where an item is, and `tools/indexes.py diff main`
-  the ids whose state a hand edit changed. Order a pass that both moves and splits:
-  structural moves first, then the ticked-body split, then additive edits.
+- Moving items between phases (who approves: `plan/rules.md`, "Closing a phase"): moved
+  sub-items go under a one-line bullet "From phase N, <old parent>:", and a group heading
+  left open only by sub-items that moved is ticked. That bullet cites a review id only if
+  the id was open before the move; a citation added on a ticked or new line changes the
+  id's state in `plan/reviews/README.md`.
+  `tools/plan.py move "FIRST LINE" --to PHASE --section HEADING` does such a move (dry
+  run; `--write`) and refuses one that changes an id's state; `tools/plan.py find` shows
+  where an item is, and `tools/indexes.py diff main` the ids whose state a hand edit
+  changed. Order a pass that both moves and splits: structural moves first, then the
+  ticked-body split, then additive edits.
 
 ## Ad-hoc branches
 

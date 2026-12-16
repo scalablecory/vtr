@@ -10,8 +10,10 @@ paths:
 
 The invariants in `CLAUDE.md` (dependency direction, pay-for-use, ownership, freestanding,
 failures are not timeouts, floating point) apply to every line here and are not repeated;
-nor are errors (`errors.md`), public headers (`headers.md`), tests (`tests.md`), drivers
-(`drivers.md`) or protocols (`protocols.md`).
+nor are `plan/rules.md`'s ("What implemented means": every resource failure handled, drops
+counted; "Resource policies"; the owner's frame and pool directions), errors
+(`errors.md`), public headers (`headers.md`), tests (`tests.md`), drivers (`drivers.md`)
+or protocols (`protocols.md`).
 
 ## Correctness rules reviews keep catching
 
@@ -29,18 +31,14 @@ Advice, but for the bullets that name their check.
   accessor carries `// NOLINT(value-call)` on its line.
 - Generic over the I/O concepts (`io::datagram_socket`, `io::byte_stream`,
   `io::timer_service`), not over concrete backends.
-- Drops are counted.
-- Another core cancels a timer through a cancel source or a posted message, never by
-  disarming it (decision 0093).
 - Coroutines on a per-request or per-packet path take a frame resource
   (`std::allocator_arg`, `coro/frame.hpp`) from the composition, or the README states the
   frames per operation and where they come from.
 - A coroutine awaits each callee coroutine from one call site: Clang elides a callee's
-  frame into its caller once per call site, so eight `co_await send_error(...)` calls
-  cost eight copies of that frame. Funnel the cases into one await, and build the
-  response in plain functions. A frame holds no byte buffer or large table (the owner);
-  `tools/frames/frames.py check` holds a component to its budgets (`http`'s
-  `tests/frames.json`).
+  frame into its caller once per call site, so eight `co_await send_error(...)` calls cost
+  eight copies of that frame. Funnel the cases into one await, and build the response in
+  plain functions. `tools/frames/frames.py check` holds a component to its budgets
+  (`http`'s `tests/frames.json`).
 - A compile-time choice between two awaits is two statements under `if constexpr`, not an
   immediately invoked lambda that returns the awaitable, whose tables cost bytes for the
   branch never taken.
@@ -126,6 +124,9 @@ Advice.
 
 ## File and function size
 
-The rule is in `plan/rules.md` ("Library obligations"); `tools/check.py lint` fails on a
-file or function over it that `tools/size/exceptions.json` does not list, or that grew
-past its entry. Split along the file's seams; never add or raise an entry.
+The limits are in `plan/rules.md` ("Library obligations"). `tools/check.py lint` (the
+`size` check of `tools/lint/source_lint.py`, scanner `tools/size/size_check.py`) fails on
+a file or function over them that `tools/size/exceptions.json` does not list, or that grew
+past its entry. The list holds the outliers at their size when the rule became a ratchet;
+an entry goes when its file or function is split. Split along the seams; never add or
+raise an entry.
