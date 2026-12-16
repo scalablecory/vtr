@@ -28,6 +28,21 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 `fuzz/message_fuzz.cpp` fuzzes the reader, a name round trip and `parse_response`,
 seeded from `fuzz/corpus/`.
 
+## dns_connect_dual_test and dns_happy_eyeballs_test
+
+`tests/dns_connect_dual_test.cpp`: the dual-stack connector on the native stack over a
+simulated segment. Its first cases ask a scripted server; the race's cases (RFC 8305)
+use `timed_resolver`, whose AAAA and A answers come after set delays, and
+`racing_streams`, the simulated connections with an address that drops SYNs, one that
+completes late and one that throws, so each step of the race is checked at its exact
+simulated time (the second attempt 250 ms after the first, IPv4 50 ms after A, the next
+10 ms after a refusal). `counting_frames` as the connector's `Frames` counts the race's
+frames. `tests/dns_happy_eyeballs_test.cpp` drives the decisions alone with the time
+passed in: each order of answers, the delays, the sort and the interleaving, late
+answers, the settings' ranges, RFC 6724's precedences and scopes. Mutations: the
+`happy_eyeballs.hpp` and `detail/connect_impl.hpp` entries of `mutations.json`, all
+killed.
+
 ## A composition
 
 `examples/sntp-tool` (at the repository root) polls an NTP server by name (`poll-name`,

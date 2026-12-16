@@ -15,7 +15,9 @@ timers and the coroutines around them. Example: `libraries/net/ntp`
 (`engine.hpp`, `judge_reply`); `quic`, `http2`, `tcp` and `tls` have the same shape.
 `dhcp`, `dhcp6`, `dns` and `mdns` predate it (their state machines are coroutines of a
 `client<Socket, Timers>` template): when one is next opened for a feature, lift its
-decisions into plain functions first. Advice; not checked.
+decisions into plain functions first. Test and mutate the core before writing the driver:
+writing `happy_eyeballs.hpp`'s entries after its driver found state no test could tell
+apart, which was then removed (2026-12-16). Advice; not checked.
 
 ## Requirements, deviations and evidence
 

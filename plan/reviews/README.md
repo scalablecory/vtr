@@ -76,10 +76,10 @@ phase 13h by backlog item).
 | [2026-12-15-json.md](2026-12-15-json.md) | Phase 12d: the `json` library (reader, writer, number conversions, pointers) (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 7 (JSR-) | 0 |
 | [2026-12-15-log.md](2026-12-15-log.md) | Phase 12g: `libraries/core/log` and `hal/linux/log-linux`, and how the web hosts drain them (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 7 (LOG-) | 1: LOG-3 (tools) |
 | [2026-12-15-ntp.md](2026-12-15-ntp.md) | Phase 12g: `ntp::pool`, `ntp/snapshot.hpp` and the association events, `web::wall_clock`, `web::time_status_page` and the hosts' `ntp_service` (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 9 (NTPR-) | 0 |
-| [2026-12-15-text-grid.md](2026-12-15-text-grid.md) | Phase 12g: `libraries/media/text-grid`, the GOP framebuffer and the display sink | 2026-12-15 | 7 (TG-) | 1: TG-3 (phase 12g) |
+| [2026-12-15-text-grid.md](2026-12-15-text-grid.md) | Phase 12g: `libraries/media/text-grid`, the GOP framebuffer and the display sink | 2026-12-15 | 7 (TG-) | 0 |
 | [2026-12-15-throw-trace-linux.md](2026-12-15-throw-trace-linux.md) | Phase 13j: `hal/linux/throw-trace-linux`, throw-trace's capture on Linux by interposition | 2026-12-15 | 2 (TTL-) | 0 |
 | [2026-12-15-web-json.md](2026-12-15-web-json.md) | Phase 12g: `libraries/net/web-json` and `json`'s typed binding (fields, bounded, read, write) (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 6 (WJR-) | 0 |
-| [2026-12-16-web-routing-perf.md](2026-12-16-web-routing-perf.md) | Phase 12d: `web`'s routing as fast as hand-written dispatch: where the time goes per request, and the changes ranked | 2026-12-16 | 8 (WRP-) | 7: WRP-1 to 6, 8 (phase 12d) |
+| [2026-12-16-web-routing-perf.md](2026-12-16-web-routing-perf.md) | Phase 12d: `web`'s routing as fast as hand-written dispatch: where the time goes per request, and the changes ranked | 2026-12-16 | 8 (WRP-) | 3: WRP-5, 8 (phase 12d); WRP-3 (tools) |
 <!-- end generated -->
 
 ## How the open findings are counted

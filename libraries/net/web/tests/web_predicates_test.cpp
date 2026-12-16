@@ -2,6 +2,7 @@
 // Accept groups (406), custom fields, Host and query predicates, and the rule that each
 // field is read once and not at all without a field predicate.
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/negotiate.hpp>
@@ -230,6 +231,61 @@ TEST_CASE("web: match_accept ignores elements that do not parse") {
   CHECK_EQ(web::match_accept("texthtml, text/html;q=0.5", "text/html").value, 500);
   CHECK_EQ(web::match_accept(",,, text/html ,", "text/html").value, 1000);
   CHECK_EQ(web::match_accept("text/html;x=\"a,b;q=0\", text/html;q=0.2", "text/html").value, 200);
+  CHECK_EQ(web::match_accept("nonsense", "").specificity, 0); // rates no type, an empty one too
+}
+
+namespace {
+
+// How many one-byte changes of `text` equals_lower judges unlike a byte-wise case-blind
+// compare: every byte value at every position, and the text a byte shorter and longer.
+template <web::fixed_string Text>
+int word_compare_errors() {
+  static constexpr std::string_view lower = Text.view();
+  const auto same = [](std::string_view text) {
+    return web::detail::equals_lower<web::detail::lower_text<Text.length()>(Text.view())>(text);
+  };
+  int errors = 0;
+  for (std::size_t at = 0; at < lower.size(); ++at)
+    for (int b = 0; b < 256; ++b) {
+      std::string text(lower);
+      text[at] = static_cast<char>(b);
+      const char want = b >= 'A' && b <= 'Z' ? static_cast<char>(b + 32) : static_cast<char>(b);
+      errors += same(text) != (want == lower[at]) ? 1 : 0;
+    }
+  errors += same(lower.substr(0, lower.size() - 1)) ? 1 : 0;
+  errors += same(std::string(lower) + "x") ? 1 : 0;
+  // Read from a longer buffer: only the view's bytes count.
+  const std::string longer = std::string(lower) + "zzzzzzzz";
+  errors += same(std::string_view(longer).substr(0, lower.size())) ? 0 : 1;
+  return errors;
+}
+
+} // namespace
+
+// Field names, media types and hosts are compared without case against constants a word at
+// a time: a letter's byte takes the letter and its capital, any other byte only itself.
+TEST_CASE("web: a case-blind compare against a constant takes each letter's capital, no other "
+          "byte") {
+  CHECK_EQ(word_compare_errors<"a">(), 0);
+  CHECK_EQ(word_compare_errors<"accept">(), 0);
+  CHECK_EQ(word_compare_errors<"x-api-ve">(), 0);         // one whole word
+  CHECK_EQ(word_compare_errors<"x-api-ver">(), 0);        // a word and a byte
+  CHECK_EQ(word_compare_errors<"application/json">(), 0); // two words
+  CHECK_EQ(word_compare_errors<"[::1]@`{~ 09z">(), 0);    // the bytes beside the letters
+}
+
+// RFC 9110 5.6.2: a token is one or more tchars, the letters, the digits and fifteen marks.
+TEST_CASE("web: match_accept takes a range of every tchar and no other byte") {
+  const std::string_view all = "!#$%&'*+-.^_`|~09azAZ/!#$%&'*+-.^_`|~09azAZ";
+  CHECK_EQ(web::match_accept(all, all).specificity, 3);
+  for (const char mark : std::string_view("!#$%&'*+-.^_`|~")) {
+    const std::string range = std::string("a") + mark + "/b" + mark;
+    CHECK_EQ(web::match_accept(range, range).specificity, 3);
+  }
+  for (const char other : std::string_view("@()<>[]{}:?=\\\x7f\x80")) {
+    const std::string range = std::string("a") + other + "/b";
+    CHECK_EQ(web::match_accept(range, range).specificity, 0);
+  }
 }
 
 // RFC 9110 5.6.4: a quoted-pair ("\"") inside a quoted string does not end it, so the ','

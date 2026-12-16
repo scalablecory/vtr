@@ -112,6 +112,17 @@ under a line naming its old parent; `tools/lint/backlog.py` counts them.
         config structs without `valid()` (`tools/lint/backlog.py names-line headings
         test-files config-valid` counts them). Convert a component when it is next
         opened (AW-25), or in a D-item pass.
+- Names and helpers found by the 12g display-sink work (2026-12-16):
+  - [ ] `host_events`' `Rtc` parameter now also gates the NTP status state: rename it at
+        the next split of `event_log.hpp`.
+  - [ ] A simulator helper that runs to just before a deadline, so a twin checks "just
+        before expiry" without computing the step by hand.
+- Mirrored code waiting for a second user (2026-12-16):
+  - [ ] `dns/detail/race.hpp`'s detached child promise mirrors about 40 lines of
+        `coro/when_all.hpp`; extract a child promise templated on a group type (hooks
+        `child_ended()` and `keep(exception_ptr)`) into `coro` when a second racing
+        user appears (an HTTP client or TLS connect), rechecking `when_all`'s frame
+        budgets and elision.
 - From phase 13h, `check_deps.py` and the `deps` stage (B1, B6 to B8, B10):
   - [ ] The 47 paths in `missing-paths.json` (future components, paths relative to
         a component the text does not name, moved files) corrected or unquoted;

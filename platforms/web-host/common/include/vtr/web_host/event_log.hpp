@@ -45,7 +45,9 @@
 //
 // The status line (`format_status`) shows the NTP state as of the last adjustment
 // (`ntp_status`): the clock's offset after it (near zero after a step), the stratum and its
-// age ("past holdover" past it). The step's size is in the "clock stepped by" line only.
+// age ("past holdover" past it); with Rtc (the hosts with web::ntp and a status line) also
+// the server it was made from and a recent kiss (`ntp_marks_at`). The step's size is in the
+// "clock stepped by" line only.
 // Once the clock has given a wall time, the status line's time and every line's time are
 // UTC, not the uptime: from the RTC's time on, marked `~` until NTP's (decision 0108
 // amendment A4).
@@ -61,6 +63,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/http/server.hpp>
@@ -136,12 +139,18 @@ public:
     return out;
   }
   // What the status line marks at `at` (with Rtc): the time is the RTC's, or the last
-  // adjustment is older than `holdover` (web::ntp's .holdover_s).
+  // adjustment is older than `holdover` (web::ntp's .holdover_s); the system peer last
+  // selected; the last kiss, while not synchronized (it may be why) or for
+  // status_kiss_shown after it came.
   [[nodiscard]] ntp_marks ntp_marks_at(time::instant at, time::duration holdover) const noexcept
     requires Rtc
   {
+    const bool kiss = !sync_.synchronized || at - peer_.kiss_at < status_kiss_shown;
     return {.approximate = utc_.has_value() && rtc_mark::approximate,
-            .past_holdover = sync_.synchronized && at - synced_at_ > holdover};
+            .past_holdover = sync_.synchronized && at - synced_at_ > holdover,
+            .server = peer_.server,
+            .kiss_code = kiss ? peer_.kiss_code : 0,
+            .kiss_from = peer_.kiss_from};
   }
   // UTC minus the logger's clock, as the NTP clock last gave it (ntp_wall_time, or
   // ntp_rtc_time's approximate one); none before.
@@ -298,6 +307,11 @@ public:
                        const io::ipv6_endpoint& server) noexcept {
     if (event.what == ntp::association_event::kind::kiss) {
       const std::uint32_t kiss = event.kiss_code;
+      if constexpr (Rtc) {
+        peer_.kiss_code = kiss;
+        peer_.kiss_from = server.address();
+        peer_.kiss_at = now();
+      }
       const char code[4] = {static_cast<char>(kiss >> 24), static_cast<char>(kiss >> 16),
                             static_cast<char>(kiss >> 8), static_cast<char>(kiss)};
       at_server<log::level::warning, "{server} sent the kiss {code}">(
@@ -306,6 +320,13 @@ public:
     }
     const std::string_view from = ntp::name(event.from);
     const std::string_view to = ntp::name(event.to);
+    if constexpr (Rtc) {
+      // The system peer: the adjustment just reported was made from it (the client reports
+      // the selection after the reply's adjustment). Kept when it leaves the state: the last
+      // adjustment was still made from it.
+      if (event.to == ntp::source_state::selected)
+        peer_.server = server.address();
+    }
     switch (event.to) {
     case ntp::source_state::selected:
     case ntp::source_state::combined:
@@ -496,7 +517,19 @@ private:
       lg_.template at<L, log::cat::ntp, S>(server.address(), args...);
   }
 
+  // With Rtc, what the status line adds about the sources (ntp_marks): the system peer
+  // last selected, and the last kiss, its sender and when it came (ntp_association sets
+  // them). Without, empty.
+  struct peer_state {
+    io::ipv6_address server{};
+    std::uint32_t kiss_code = 0; // 0: none yet
+    io::ipv6_address kiss_from{};
+    time::instant kiss_at{};
+  };
+  struct no_peer_state {};
+
   logger_type lg_;
+  [[no_unique_address]] std::conditional_t<Rtc, peer_state, no_peer_state> peer_{};
   std::uint64_t requests_ = 0;        // request and request_failed add one each
   ntp_sync sync_{};                   // the last adjustment (`ago` unused); set by ntp_adjusted
   time::instant synced_at_{};         // when it was made; likewise

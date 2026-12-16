@@ -418,10 +418,11 @@ TEST_CASE("hello-web events twin: an mDNS address line names what was added and 
   CHECK_EQ(address_line_of(c), "W mdns vtr.local advertises no address (fe80::1 lost)");
 }
 
-// --- the lines' times across a change of the wall clock ------------------------------------
+// --- the lines' times and the status line's marks over the host's NTP events --------------
 
 namespace {
-struct moved_clock {
+// A clock the test sets.
+struct set_clock {
   instant at{};
   [[nodiscard]] instant now() const noexcept { return at; }
 };
@@ -438,7 +439,7 @@ TEST_CASE("hello-web events twin: a line logged with the RTC's time keeps its ma
   // NTP's time may come in between (hello_web_qemu's GET /now answered with the RTC's time).
   using console = log::console_sink<kept_text, true>;
   using sinks_type = log::sinks<console>;
-  moved_clock clock;
+  set_clock clock;
   std::string text;
   web_host::host_events<web::event_log, sinks_type, true> events(
       clock_ref(clock), sinks_type(console(kept_text{&text}, {.colors = false})));
@@ -458,4 +459,36 @@ TEST_CASE("hello-web events twin: a line logged with the RTC's time keeps its ma
   CHECK_EQ(text, std::string("+0.500 I dhcp address 10.0.0.4, DNS server 10.0.0.1\n"
                              "~12:00:01.00 I dhcp address 10.0.0.2, DNS server 10.0.0.1\n"
                              "12:00:03.500 I dhcp address 10.0.0.3, DNS server 10.0.0.1\n"));
+}
+
+TEST_CASE("hello-web events twin: the status line's kiss stays while not synchronized, then for "
+          "status_kiss_shown after it came, timed from when it came") {
+  using sinks_type = log::sinks<log::recording_sink<8>>;
+  set_clock clock{.at = instant{} + seconds(1000)};
+  web_host::host_events<web::event_log, sinks_type, true> events(
+      clock_ref(clock), sinks_type(log::recording_sink<8>{}));
+  const io::ipv6_endpoint server(io::ipv4_endpoint(addr(10), 123));
+  const auto kiss = [&](std::uint32_t code) {
+    events.ntp_association(
+        {.what = ntp::association_event::kind::kiss, .association = 0, .kiss_code = code}, server);
+  };
+  const auto shown = [&] { return events.ntp_marks_at(clock.at, seconds(86'400)).kiss_code; };
+  kiss(ntp::deny_code);
+  CHECK_EQ(shown(), ntp::deny_code);
+  CHECK(events.ntp_marks_at(clock.at, seconds(86'400)).kiss_from ==
+        io::ipv6_address::mapped(addr(10)));
+  // Not synchronized: however old, it stays.
+  clock.at = clock.at + web_host::status_kiss_shown * 6;
+  CHECK_EQ(shown(), ntp::deny_code);
+  // Synchronized: an old kiss is gone; a new one stays for status_kiss_shown from its
+  // arrival (not from the clock's origin), then goes.
+  events.ntp_adjusted({.what = ntp::adjustment::kind::slewed}, 0.001, 2);
+  CHECK_EQ(shown(), 0u);
+  kiss(ntp::rate_code);
+  const instant came = clock.at;
+  clock.at = came + web_host::status_kiss_shown - seconds(1);
+  CHECK_EQ(shown(), ntp::rate_code);
+  clock.at = came + web_host::status_kiss_shown;
+  CHECK_EQ(shown(), 0u);
+  (void)events.logger().drain_some(8);
 }

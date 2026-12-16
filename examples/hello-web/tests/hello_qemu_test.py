@@ -103,11 +103,15 @@ SLAAC_LINE = re.compile(r'IPv6 address (fd00:76:74:0:[0-9a-f:]+) at (\d+) ms sin
 #   before), checked against the host's (TimedStatus), the stratum at the last
 #   adjustment, the clock's offset after it, bounded under a
 #   second (chronyd on the host is the only source, so it is near zero: a step's size here
-#   is the bug of showing the adjustment, not the offset), and its age.
+#   is the bug of showing the adjustment, not the offset), its age, and the server it was
+#   made from, chronyd's address, which TimedStatus requires wherever the display's columns
+#   hold it (on q35's VGA at 1280 pixels, not AArch64's ramfb at 800).
 STATUS_LINE = re.compile(
     r'vtr  192\.168\.100\.\d+  (?P<utc>[0-2]\d:[0-5]\d:[0-5]\d) UTC  requests (\d+)  '
     r'ntp(?: stratum \d+)?  offset -?(?:\d{1,3} ns|\d{1,3}\.\d{3} (?:us|ms))  '
-    r'synced \d+ s ago$')
+    r'synced \d+ s ago(?P<server> from (?:192\.168\.100\.1|fd00:76:74::1))?$')
+# The columns of " from SERVER" (either server the line may name: both are as long).
+STATUS_SERVER_COLUMNS = len(' from 192.168.100.1')
 # How far the status line's UTC may be behind the host's when read: the paint task's status
 # period (1 s), the console's quiet wait and the screendump.
 STATUS_BEHIND_S = 15
@@ -115,15 +119,21 @@ STATUS_BEHIND_S = 15
 
 class TimedStatus:
     """STATUS_LINE whose UTC is the host's (chronyd serves the host's clock), at most
-    STATUS_BEHIND_S behind it: what screen_text.check matches the status line with."""
+    STATUS_BEHIND_S behind it, naming its server wherever the display's `columns` hold it:
+    what screen_text.check matches the status line with."""
     pattern = STATUS_LINE.pattern
 
-    def __init__(self):
+    def __init__(self, columns):
         self.problem = None
+        self.columns = columns
 
     def match(self, text):
         found = STATUS_LINE.match(text)
         if not found:
+            return None
+        if not found.group('server') and len(text) + STATUS_SERVER_COLUMNS <= self.columns:
+            self.problem = ('the status line names no server, with room for it in %d columns: '
+                            '%r' % (self.columns, text))
             return None
         now = time.gmtime()
         h, m, s = (int(v) for v in found.group('utc').split(':'))
@@ -633,7 +643,10 @@ def check_screen(out, tmp, image, display, save, wanted):
         targets.append(os.path.join(os.environ['VTR_SAVE_SCREEN_DIR'], name))
     for target in targets:
         save_screen(ppm, target)
-    status = TimedStatus()
+    # The grid's columns: text_grid's 8-pixel cells at its scale (grid.hpp's layout).
+    width, height, _ = st.read_ppm(ppm)
+    scale = max(1, min(width // 1280, height // 720))
+    status = TimedStatus(width // (8 * scale))
     if not st.check(before, ppm, out=lambda s: print('hello_qemu: ' + s), console=True,
                     status=status):
         return status.problem or 'the screendump is not the event log the console shows'

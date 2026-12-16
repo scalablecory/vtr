@@ -1,10 +1,14 @@
 // dns::connector over dual-stack streams on a simulated segment of IPv6 hosts: AAAA then A
 // asked of the scripted server (an IPv4 one, at its mapped address), the addresses tried
 // with the families interleaved from IPv6's first, an IPv4 address reached mapped, and how
-// a connect with no address ends.
+// a connect with no address ends; then the RFC 8305 race on the simulated clock, with a
+// scripted resolver whose answers come at set times and streams that drop, slow or refuse
+// an attempt: when each attempt starts, which wins, and that every loser is closed.
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/net/host_adapters.hpp>
@@ -145,14 +149,14 @@ TEST_CASE("dns connect dual: every address refusing is connect_failed after each
   CHECK_EQ(c.attempts, 2u);
 }
 
-TEST_CASE("dns connect dual: a name the server does not know is name_not_found, A not asked "
-          "after AAAA's NXDOMAIN") {
+TEST_CASE("dns connect dual: a name the server does not know is name_not_found at the first "
+          "NXDOMAIN") {
   lab t;
   t.script.hosts[0] = {"web.test", addr(3), 300};
   const auto c = t.connect("nowhere.test");
   CHECK(c.status == dns::connect_status::name_not_found);
   CHECK_EQ(c.attempts, 0u);
-  CHECK_EQ(t.script.queries, 1u);
+  CHECK_EQ(t.script.queries, 2u); // both asked at once (RFC 8305 3)
   CHECK_EQ(t.connector.stats().lookup_failures, 1u);
 }
 
@@ -191,7 +195,7 @@ task<void> stop_after(exec::executor& ex, io::cancel_source& src, duration after
 }
 } // namespace
 
-TEST_CASE("dns connect dual: a stop during the AAAA lookup is canceled, A not asked") {
+TEST_CASE("dns connect dual: a stop during the lookups is canceled at once") {
   lab t;
   t.script.hosts[0] = {"web.test", addr(3), 300};
   t.script.mode = dns::testing::server_script::reply::silent;
@@ -200,6 +204,336 @@ TEST_CASE("dns connect dual: a stop during the AAAA lookup is canceled, A not as
   const instant start = t.sim.ex.now();
   const auto c = t.connect("web.test", caller.token());
   CHECK(c.status == dns::connect_status::canceled);
-  CHECK_EQ(t.script.queries, 1u);
-  CHECK(t.sim.ex.now() - start < seconds(1));
+  CHECK_EQ(t.script.queries, 2u);
+  CHECK(t.sim.ex.now() - start < milliseconds(510));
+}
+
+// --- the race (RFC 8305), over lookups and connections whose timing the test sets ----------
+
+namespace {
+
+// Longer than any case runs: a wait that only its cancel ends.
+constexpr duration forever = seconds(3600);
+
+// A resolver whose AAAA and A answers come after set delays: what it was asked, when, and
+// which lookups were canceled.
+struct timed_resolver {
+  struct reply {
+    dns::result answer{};
+    duration after{};
+    bool never = false; // no answer: the lookup waits for its cancel
+  };
+  explicit timed_resolver(exec::executor& executor) noexcept : ex(&executor) {}
+
+  task<dns::result> resolve(const char* /*host*/, std::uint16_t type, io::cancel_token stop) {
+    const std::size_t index = asks++;
+    asked_type[index] = type;
+    asked_at[index] = ex->now();
+    const reply& r = type == dns::type_aaaa ? aaaa : a_reply;
+    const auto slept = co_await ex->sleep_until(ex->now() + (r.never ? forever : r.after), stop);
+    if (!slept) {
+      ++canceled;
+      dns::result none;
+      none.code = dns::status::canceled;
+      co_return none;
+    }
+    co_return r.answer;
+  }
+
+  exec::executor* ex;
+  reply aaaa, a_reply; // the AAAA and A answers
+  std::size_t asks = 0, canceled = 0;
+  std::array<std::uint16_t, 2> asked_type{};
+  std::array<instant, 2> asked_at{};
+};
+
+dns::result answer_of(io::ipv6_address address) {
+  dns::result r;
+  r.code = dns::status::ok;
+  r.count = 1;
+  for (std::size_t i = 0; i < 16; ++i)
+    r.addresses[0][i] = static_cast<std::byte>(address.bytes[i]);
+  return r;
+}
+dns::result answer_of(io::ipv4_address address) {
+  dns::result r;
+  r.code = dns::status::ok;
+  r.count = 1;
+  for (int i = 0; i < 4; ++i)
+    r.addresses[0][i] = static_cast<std::byte>(address.octet(i));
+  return r;
+}
+
+// What racing_streams throws for its `throws` address.
+struct source_failure {};
+
+// The simulated network's dual-stack connections, with an address whose SYNs are dropped
+// (its attempt waits for its cancel), one whose connection completes late (a loser that
+// connected) and one whose connect throws 5 ms on: when each attempt started, how many
+// ended or were canceled, and how many of the streams it gave were closed.
+struct racing_streams {
+  using inner_type = net::legacy::tcp6_stream_source;
+  using endpoint_type = io::ipv6_endpoint;
+  // The inner stream, whose close() is counted.
+  struct stream_type {
+    inner_type::stream_type inner;
+    racing_streams* owner;
+    auto read(vtr::lease buffer, io::cancel_token t) { return inner.read(std::move(buffer), t); }
+    auto write(vtr::lease buffer, io::cancel_token t) { return inner.write(std::move(buffer), t); }
+    auto write(vtr::lease buffer, io::cancel_token t, io::write_option o) {
+      return inner.write(std::move(buffer), t, o);
+    }
+    decltype(auto) shutdown_write() { return inner.shutdown_write(); }
+    void close() {
+      ++owner->closes;
+      inner.close();
+    }
+  };
+  racing_streams(inner_type& inner_source, exec::executor& executor) noexcept
+      : inner(&inner_source), ex(&executor) {}
+
+  task<io::result<stream_type>> connect(endpoint_type to, io::cancel_token stop) {
+    const std::size_t index = started++;
+    started_to[index] = to;
+    started_at[index] = ex->now();
+    if (to.address() == throws) {
+      (void)co_await ex->sleep_for(milliseconds(5));
+      ++ended;
+      throw source_failure{};
+    }
+    if (to.address() == hole) {
+      (void)co_await ex->sleep_until(ex->now() + forever, stop);
+      ++canceled;
+      ++ended;
+      co_return std::unexpected(io::error::canceled);
+    }
+    auto made = co_await inner->connect(to, stop);
+    if (made && to.address() == slow)
+      (void)co_await ex->sleep_for(slow_by); // the completion comes late, whatever the cancel
+    ++ended;
+    if (!made)
+      co_return std::unexpected(made.error());
+    co_return stream_type{std::move(*made), this};
+  }
+
+  inner_type* inner;
+  exec::executor* ex;
+  io::ipv6_address hole{}, slow{}, throws{};
+  duration slow_by{};
+  std::size_t started = 0, ended = 0, canceled = 0, closes = 0;
+  std::array<io::ipv6_endpoint, 8> started_to{};
+  std::array<instant, 8> started_at{};
+};
+
+using race_connector =
+    dns::connector<timed_resolver, racing_streams, exec::executor, vtr::testing::counting_frames>;
+using race_connection = dns::connection<racing_streams::stream_type, io::ipv6_endpoint>;
+
+// The lab's hosts with the timed resolver and the racing streams.
+struct race_lab : lab {
+  race_connection race(io::cancel_token token = {}) {
+    race_connection out;
+    start = sim.ex.now();
+    REQUIRE(sim.run(run_race(*this, token, &out), seconds(120)));
+    took = sim.ex.now() - start;
+    return out;
+  }
+  static task<void> run_race(race_lab& self, io::cancel_token token, race_connection* out) {
+    *out = co_await self.racer.connect("web.test", 80, token);
+  }
+  static task<void> run_with(race_connector& with, race_connection* out) {
+    *out = co_await with.connect("web.test", 80, {});
+  }
+  static task<void> run_catching(race_lab& self, bool* threw) {
+    try {
+      (void)co_await self.racer.connect("web.test", 80, {});
+    } catch (const source_failure&) {
+      *threw = true;
+    }
+  }
+  duration since_start(std::size_t attempt) const { return racing.started_at[attempt] - start; }
+
+  timed_resolver lookups{sim.ex};
+  racing_streams racing{streams, sim.ex};
+  vtr::testing::counting_frames frames;
+  race_connector racer{lookups, racing, sim.ex, {}, {}, frames};
+  instant start{};
+  duration took{};
+};
+
+} // namespace
+
+TEST_CASE("dns connect dual: both lookups are asked before either answers, AAAA first "
+          "(RFC 8305 3)") {
+  race_lab t;
+  t.lookups.aaaa = {answer_of(t.six(3)), milliseconds(30)};
+  t.lookups.a_reply = {answer_of(addr(3)), milliseconds(10)};
+  const auto c = t.race();
+  REQUIRE(t.lookups.asks == 2u);
+  CHECK(t.lookups.asked_type[0] == dns::type_aaaa);
+  CHECK(t.lookups.asked_type[1] == dns::type_a);
+  CHECK(t.lookups.asked_at[1] == t.start); // before the first answer, 10 ms on
+  CHECK(c.status == dns::connect_status::connected);
+}
+
+TEST_CASE("dns connect dual: an A answer, then AAAA within the Resolution Delay: IPv6 is "
+          "tried first") {
+  race_lab t;
+  t.lookups.aaaa = {answer_of(t.six(3)), milliseconds(40)};
+  t.lookups.a_reply = {answer_of(addr(3)), milliseconds(10)};
+  const auto c = t.race();
+  CHECK(c.status == dns::connect_status::connected);
+  CHECK(c.peer == io::ipv6_endpoint{t.six(3), 80});
+  CHECK_EQ(c.attempts, 1u);
+  CHECK(t.since_start(0) == milliseconds(40)); // as AAAA answered, not at the delay's end
+}
+
+TEST_CASE("dns connect dual: an A answer, and AAAA after the Resolution Delay: IPv4 is tried "
+          "50 ms after A, and the AAAA lookup canceled once connected") {
+  race_lab t;
+  t.lookups.aaaa = {answer_of(t.six(3)), milliseconds(500)};
+  t.lookups.a_reply = {answer_of(addr(3)), milliseconds(10)};
+  const auto c = t.race();
+  CHECK(c.status == dns::connect_status::connected);
+  CHECK(c.peer == io::ipv6_endpoint{io::ipv6_address::mapped(addr(3)), 80});
+  CHECK_EQ(c.attempts, 1u);
+  CHECK(t.since_start(0) == milliseconds(60));
+  CHECK_EQ(t.lookups.canceled, 1u);
+  CHECK(t.took < milliseconds(100));
+}
+
+TEST_CASE("dns connect dual: an IPv6 address that drops SYNs: IPv4 is connected 250 ms on, "
+          "not after the attempt's 5 s, and the IPv6 attempt canceled") {
+  race_lab t;
+  t.racing.hole = t.six(4);
+  t.lookups.aaaa = {answer_of(t.six(4)), milliseconds(1)};
+  t.lookups.a_reply = {answer_of(addr(3)), milliseconds(1)};
+  const auto c = t.race();
+  CHECK(c.status == dns::connect_status::connected);
+  CHECK(c.peer == io::ipv6_endpoint{io::ipv6_address::mapped(addr(3)), 80});
+  CHECK_EQ(c.attempts, 2u);
+  CHECK(t.since_start(1) - t.since_start(0) == milliseconds(250));
+  CHECK(t.took < milliseconds(300));
+  CHECK_EQ(t.racing.canceled, 1u);
+  CHECK_EQ(t.racing.ended, 2u); // reclaimed before the connect returned
+  CHECK_EQ(t.racer.stats().attempt_failures, 0u);
+}
+
+TEST_CASE("dns connect dual: the Connection Attempt Delay is the configured one") {
+  race_lab t;
+  race_connector slower{t.lookups, t.racing, t.sim.ex, {}, {.attempt_delay = milliseconds(700)},
+                        t.frames};
+  t.racing.hole = t.six(4);
+  t.lookups.aaaa = {answer_of(t.six(4)), milliseconds(1)};
+  t.lookups.a_reply = {answer_of(addr(3)), milliseconds(1)};
+  race_connection c;
+  REQUIRE(t.sim.run(race_lab::run_with(slower, &c), seconds(120)));
+  CHECK(c.status == dns::connect_status::connected);
+  CHECK(t.since_start(1) - t.since_start(0) == milliseconds(700));
+}
+
+TEST_CASE("dns connect dual: a loser that connected after the win is closed") {
+  race_lab t;
+  t.racing.slow = t.six(3);
+  t.racing.slow_by = milliseconds(400);
+  t.lookups.aaaa = {answer_of(t.six(3)), milliseconds(1)};
+  t.lookups.a_reply = {answer_of(addr(3)), milliseconds(1)};
+  const auto c = t.race();
+  CHECK(c.status == dns::connect_status::connected);
+  CHECK(c.peer == io::ipv6_endpoint{io::ipv6_address::mapped(addr(3)), 80});
+  CHECK_EQ(t.racing.closes, 1u); // the IPv6 one; the winner is open
+  CHECK_EQ(t.racing.ended, 2u);
+  CHECK(t.took >= milliseconds(400)); // the connect waited for the loser's end
+}
+
+TEST_CASE("dns connect dual: every address refusing: each tried, the next 10 ms after a "
+          "refusal, then connect_failed") {
+  race_lab t;
+  t.lookups.aaaa = {answer_of(t.six(4)), milliseconds(1)};
+  t.lookups.a_reply = {answer_of(addr(4)), milliseconds(1)};
+  const auto c = t.race();
+  CHECK(c.status == dns::connect_status::connect_failed);
+  CHECK(!c.stream.has_value());
+  CHECK_EQ(c.attempts, 2u);
+  CHECK(t.since_start(1) - t.since_start(0) == milliseconds(10));
+  CHECK_EQ(t.racer.stats().attempt_failures, 2u);
+}
+
+TEST_CASE("dns connect dual: a stop mid-race cancels each attempt and the lookup still asked, "
+          "and returns once they ended") {
+  race_lab t;
+  t.racing.hole = t.six(4);
+  dns::result three = answer_of(t.six(4));
+  three.addresses[1] = three.addresses[0];
+  three.addresses[2] = three.addresses[0];
+  three.count = 3; // three addresses that drop SYNs
+  t.lookups.aaaa = {three, milliseconds(1)};
+  t.lookups.a_reply.never = true;
+  io::cancel_source caller;
+  t.sim.ex.spawn(stop_after(t.sim.ex, caller, milliseconds(400)));
+  const auto c = t.race(caller.token());
+  CHECK(c.status == dns::connect_status::canceled);
+  CHECK_EQ(c.attempts, 2u); // none started after the stop
+  CHECK_EQ(t.racing.canceled, 2u);
+  CHECK_EQ(t.lookups.canceled, 1u);
+  CHECK_EQ(t.racer.stats().attempt_timeouts, 0u);
+  CHECK(t.took < milliseconds(410));
+}
+
+TEST_CASE("dns connect dual: a Connection Attempt Delay out of range tries no address") {
+  race_lab t;
+  race_connector refused{t.lookups, t.racing, t.sim.ex, {}, {.attempt_delay = milliseconds(50)},
+                         t.frames};
+  t.lookups.aaaa = {answer_of(t.six(3)), milliseconds(1)};
+  t.lookups.a_reply = {answer_of(addr(3)), milliseconds(1)};
+  race_connection c;
+  REQUIRE(t.sim.run(race_lab::run_with(refused, &c), seconds(120)));
+  CHECK(c.status == dns::connect_status::connect_failed);
+  CHECK_EQ(c.attempts, 0u);
+  CHECK_EQ(t.racing.started, 0u);
+}
+
+TEST_CASE("dns connect dual: an attempt past its bound is a timeout, and the next starts then, "
+          "before the Connection Attempt Delay") {
+  race_lab t;
+  race_connector bounded{t.lookups, t.racing,
+                         t.sim.ex,  dns::connect_config{.attempt_timeout = milliseconds(100)},
+                         {},        t.frames};
+  t.racing.hole = t.six(4);
+  t.lookups.aaaa = {answer_of(t.six(4)), milliseconds(1)};
+  t.lookups.a_reply = {answer_of(addr(3)), milliseconds(1)};
+  race_connection c;
+  REQUIRE(t.sim.run(race_lab::run_with(bounded, &c), seconds(120)));
+  CHECK(c.status == dns::connect_status::connected);
+  CHECK(t.racing.started_at[1] - t.racing.started_at[0] == milliseconds(100));
+  CHECK_EQ(bounded.stats().attempt_timeouts, 1u);
+  CHECK_EQ(bounded.stats().attempt_failures, 1u);
+}
+
+TEST_CASE("dns connect dual: an attempt that throws ends the race; the exception reaches the "
+          "caller once the others ended") {
+  race_lab t;
+  t.racing.throws = t.six(3);
+  t.lookups.aaaa = {answer_of(t.six(3)), milliseconds(1)};
+  t.lookups.a_reply.never = true;
+  bool threw = false;
+  t.start = t.sim.ex.now();
+  REQUIRE(t.sim.run(race_lab::run_catching(t, &threw), seconds(120)));
+  CHECK(threw);
+  CHECK_EQ(t.racing.started, 1u);
+  CHECK_EQ(t.lookups.canceled, 1u); // A's lookup canceled and ended first
+  CHECK(t.sim.ex.now() - t.start < milliseconds(250));
+}
+
+TEST_CASE("dns connect dual: the race's frames come from the connector's Frames, each freed") {
+  race_lab t;
+  t.racing.hole = t.six(4);
+  t.lookups.aaaa = {answer_of(t.six(4)), milliseconds(1)};
+  t.lookups.a_reply = {answer_of(addr(3)), milliseconds(1)};
+  const auto c = t.race();
+  CHECK(c.status == dns::connect_status::connected);
+  // Two lookups and two attempts, and the connect's own unless awaited into its caller's.
+  const std::size_t expected = vtr::testing::elides_awaited_frames ? 4u : 5u;
+  CHECK_EQ(t.frames.allocations, expected);
+  CHECK_EQ(t.frames.frees, expected);
 }

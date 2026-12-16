@@ -1,19 +1,27 @@
-// The generated router against a hand-written dispatcher for the same twelve routes: the
-// same handlers (out of line), the same requests, the same response helpers. Each
-// benchmark sends the 32 requests below in turn, one per operation: matches, 404s
-// (a trailing slash, a non-numeric id, an unknown path), 405s, a 415, a 406 and a 400
-// (an id past 2^32 - 1). The hand-written side is what a careful author writes: nested
-// ifs on the segments, a switch on the field name's length, Allow strings as constants.
-// It does not decode escaped literals, which the router does (one search for '%' per
-// request).
+// The generated router against a hand-written dispatcher for the same fourteen routes: the same
+// handlers (out of line), the same requests, the same response helpers. Each benchmark sends the 38
+// requests below in turn, one per operation: matches, 404s (a trailing slash, a non-numeric id, an
+// unknown path, a query or Host predicate that refuses), 405s, a 415, a 406, a 501 and a 400 (an id
+// past 2^32 - 1), Accept repeated across two fields, a query and a Host predicate that take their
+// request. The hand-written side is what a careful author writes: nested ifs on the segments, a
+// switch on the field name's length, Allow strings as constants.
 //
-// Also: the sizes of the two dispatchers (everything but the handlers) are read from the
-// symbol table by benchmarks/dispatch_size.py, not here.
+// Two hand-written dispatchers: `hand::dispatch` does only what this table needs, so it
+// sends no 501, decodes no escaped literal, counts nothing and leaves the head to be
+// written at send time; `fair::dispatch` wraps it with the router's duties (the 501 for a
+// method no standard defines, the search for '%', a counter per refusal, a prepared head
+// for every status), so the ratio against it measures the routing alone.
+//
+// Also: the sizes of the generated and the bare dispatcher (everything but the handlers)
+// are read from the symbol table by benchmarks/dispatch_size.py, not here.
 #include <array>
 #include <charconv>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <vtr/allocators/arena.hpp>
 #include <vtr/bench/bench.hpp>
@@ -39,6 +47,8 @@ using sv = std::string_view;
 [[gnu::noinline]] sv h_json() { return "json"; }
 [[gnu::noinline]] sv h_html() { return "html"; }
 [[gnu::noinline]] sv h_config() { return "config"; }
+[[gnu::noinline]] sv h_search() { return "search"; }
+[[gnu::noinline]] sv h_admin() { return "admin"; }
 
 struct api
     : web::routes<web::get<"/", h_root>, web::get<"/todos", h_list>,
@@ -48,11 +58,17 @@ struct api
                   web::get<"/users/{uid}/posts/{pid}", h_post>, web::get<"/users/{name}", h_user>,
                   web::get<"/items", h_json, web::accepts<"application/json">>,
                   web::get<"/items", h_html, web::accepts<"text/html">>,
-                  web::get<"/config", h_config, web::header<"x-api-version", "2">>> {};
+                  web::get<"/config", h_config, web::header<"x-api-version", "2">>,
+                  web::get<"/search", h_search, web::query_is<"format", "short">>,
+                  web::get<"/admin", h_admin, web::host<"admin.example.com">>> {};
 
 namespace hand {
 
-bool name_is(sv name, sv lower) noexcept { return web::detail::name_is(name, lower); }
+// Whether `text` is `Lower` without case: the router's word-at-a-time compare.
+template <web::fixed_string Lower>
+bool is(sv text) noexcept {
+  return web::detail::equals_lower<web::detail::lower_text<Lower.length()>(Lower.view())>(text);
+}
 
 bool to_u32(sv s, std::uint32_t& out) noexcept {
   if (s.empty())
@@ -69,30 +85,61 @@ void allow(http::response& rs, sv methods) {
   web::detail::write_status(rs, 405);
 }
 
+// The weights the request's Accept gives JSON and HTML: full without the field, rated
+// across every Accept field when it repeats (`seen` of them, up to 2; `first` the first
+// value), each value parsed once for both.
+void weights_of(const http::request& rq, int seen, sv first, web::weight (&out)[2]) noexcept {
+  static constexpr sv types[] = {"application/json", "text/html"};
+  if (seen == 0) {
+    out[0] = out[1] = web::full_weight;
+    return;
+  }
+  web::accept_match best[2]{};
+  if (seen == 1) {
+    web::match_accepts(first, types, best);
+  } else {
+    for (const http::field& f : rq.head.all_fields())
+      if (is<"accept">(f.name))
+        web::match_accepts(f.value, types, best); // a more specific range replaces a rating
+  }
+  out[0] = best[0].value;
+  out[1] = best[1].value;
+}
+
+// Whether the first query parameter named `name` has the value `value`, both compared as
+// they decode.
+bool query_is(sv query, sv name, sv value) noexcept {
+  for (const vtr::uri::query_param p : vtr::uri::query_params(query))
+    if (vtr::uri::decodes_to(p.name, name, vtr::uri::plus::space))
+      return vtr::uri::decodes_to(p.has_value ? p.value : sv{}, value, vtr::uri::plus::space);
+  return false;
+}
+
 // The hand-written dispatcher.
 [[gnu::noinline]] void dispatch(const http::request& rq, http::response& rs) {
   const sv target = rq.target();
-  const sv path = target.substr(0, target.find('?'));
+  const std::size_t mark = target.find('?');
+  const sv path = target.substr(0, mark);
+  const sv query = mark == sv::npos ? sv{} : target.substr(mark + 1);
   const sv method = rq.method();
   const bool get = method == "GET" || method == "HEAD";
   sv ctype, accept, version;
-  bool has_ctype = false, has_accept = false, has_version = false;
+  bool has_ctype = false, has_version = false;
+  int accepts = 0; // Accept fields seen, up to 2: a repeated one is rated across them
   for (const http::field& f : rq.head.all_fields()) {
     switch (f.name.size()) {
     case 6:
-      if (!has_accept && name_is(f.name, "accept")) {
+      if (accepts < 2 && is<"accept">(f.name) && accepts++ == 0)
         accept = f.value;
-        has_accept = true;
-      }
       break;
     case 12:
-      if (!has_ctype && name_is(f.name, "content-type")) {
+      if (!has_ctype && is<"content-type">(f.name)) {
         ctype = f.value;
         has_ctype = true;
       }
       break;
     case 13:
-      if (!has_version && name_is(f.name, "x-api-version")) {
+      if (!has_version && is<"x-api-version">(f.name)) {
         version = f.value;
         has_version = true;
       }
@@ -124,7 +171,7 @@ void allow(http::response& rs, sv methods) {
       if (get)
         return web::detail::write_text(rs, h_list());
       if (method == "POST") {
-        if (!has_ctype || !web::equal_without_case(web::media_type_of(ctype), "application/json"))
+        if (!has_ctype || !is<"application/json">(web::media_type_of(ctype)))
           return web::detail::write_status(rs, 415);
         return web::detail::write_text(rs, h_add());
       }
@@ -172,8 +219,10 @@ void allow(http::response& rs, sv methods) {
   if (seg[0] == "items" && count == 1) {
     if (!get)
       return allow(rs, "GET, HEAD");
-    const web::weight json = has_accept ? web::accept_weight(accept, "application/json") : 1000;
-    const web::weight html = has_accept ? web::accept_weight(accept, "text/html") : 1000;
+    (void)rs.add_field("Vary", "Accept"); // the answer depends on Accept: RFC 9110 12.5.5
+    web::weight weights[2];
+    weights_of(rq, accepts, accept, weights);
+    const web::weight json = weights[0], html = weights[1];
     if (json == 0 && html == 0)
       return web::detail::write_status(rs, 406);
     return web::detail::write_text(rs, html > json ? h_html() : h_json());
@@ -185,16 +234,79 @@ void allow(http::response& rs, sv methods) {
       return web::detail::write_status(rs, 404);
     return web::detail::write_text(rs, h_config());
   }
+  if (seg[0] == "search" && count == 1) {
+    if (!get)
+      return allow(rs, "GET, HEAD");
+    if (!query_is(query, "format", "short"))
+      return web::detail::write_status(rs, 404);
+    return web::detail::write_text(rs, h_search());
+  }
+  if (seg[0] == "admin" && count == 1) {
+    if (!get)
+      return allow(rs, "GET, HEAD");
+    if (!is<"admin.example.com">(web::detail::host_without_port(rq.head.host)))
+      return web::detail::write_status(rs, 404);
+    return web::detail::write_text(rs, h_admin());
+  }
   return web::detail::write_status(rs, 404);
 }
 
 } // namespace hand
+
+namespace fair {
+
+// The heads the router prepares for this table (its own refusals, the predicates' and the
+// handlers' statuses), the handlers' 200 first.
+using heads = web::detail::head_table<web::detail::codes<200, 400, 404, 405, 406, 415, 500, 501>>;
+
+web::router_stats counted;
+
+// The hand-written dispatcher with the router's duties around it.
+[[gnu::noinline]] void dispatch(const http::request& rq, http::response& rs) {
+  const sv method = rq.method();
+  const bool routed = method == "GET" || method == "HEAD" || method == "POST" || method == "PUT" ||
+                      method == "DELETE";
+  if (!routed && !web::detail::standard_method(method)) {
+    ++counted.not_implemented;
+    web::detail::write_status(rs, 501);
+  } else {
+    const sv target = rq.target();
+    // What a dispatcher decoding escaped literals searches for; the table has none to
+    // decode, so the answer is only kept.
+    bool escaped = target.substr(0, target.find('?')).find('%') != sv::npos;
+    vtr::bench::do_not_optimize(escaped);
+    hand::dispatch(rq, rs);
+    switch (rs.status) {
+    case 400:
+      ++counted.bad_request;
+      break;
+    case 404:
+      ++counted.not_found;
+      break;
+    case 405:
+      ++counted.method_not_allowed;
+      break;
+    case 406:
+      ++counted.not_acceptable;
+      break;
+    case 415:
+      ++counted.unsupported_media;
+      break;
+    default:
+      break;
+    }
+  }
+  web::detail::use_text_head(rs, heads::views);
+}
+
+} // namespace fair
 
 namespace {
 
 struct sample {
   sv method, target;
   std::vector<http::field> fields;
+  sv host = "example.com";
 };
 
 const std::vector<sample>& requests() {
@@ -231,6 +343,12 @@ const std::vector<sample>& requests() {
       {"POST", "/todos", {{"content-type", "application/json; charset=utf-8"}}},
       {"GET", "/todos/0", {{"Host", "example.com"}, {"Accept", "text/plain"}}},
       {"OPTIONS", "/items", {}},
+      {"GET", "/search?q=x&format=short", {}},
+      {"GET", "/search?format=long", {}},
+      {"GET", "/admin", {}, "Admin.Example.com:8080"},
+      {"GET", "/admin", {}},
+      {"GET", "/items", {{"Accept", "text/html;q=0.2"}, {"Accept", "application/json"}}},
+      {"BREW", "/coffee", {}},
   };
   return all;
 }
@@ -259,7 +377,7 @@ struct bench_state {
       http::request_head h{};
       h.method = s.method;
       h.target = s.target;
-      h.host = "example.com";
+      h.host = s.host;
       h.fields = s.fields.data();
       h.field_count = static_cast<std::uint16_t>(s.fields.size());
       heads.push_back(h);
@@ -283,33 +401,55 @@ bench_state& state() {
 
 web::router<api> generated;
 auto& handwritten = hand::dispatch;
+auto& with_duties = fair::dispatch;
 
-// Both dispatchers must answer every request alike before they are timed.
+// The status and body request `i` gets from `d`.
+template <class Dispatch>
+std::pair<std::uint16_t, std::string> answer(std::size_t i, Dispatch& d) {
+  const std::uint16_t status = state().send(i, d);
+  const auto bytes = state().out.bytes();
+  return {status, std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size())};
+}
+
+// The dispatchers must answer every request alike before they are timed (the bare one all
+// but the 501, a duty it skips), and the twin with the router's duties count each refusal
+// as the router does.
 [[maybe_unused]] const bool agree = [] {
   for (std::size_t i = 0; i < requests().size(); ++i) {
-    const std::uint16_t a = state().send(i, generated);
-    const auto ab = state().out.bytes();
-    const std::string body_a(reinterpret_cast<const char*>(ab.data()), ab.size());
-    const std::uint16_t b = state().send(i, handwritten);
-    const auto bb = state().out.bytes();
-    const std::string body_b(reinterpret_cast<const char*>(bb.data()), bb.size());
-    if (a != b || body_a != body_b) {
-      std::fprintf(stderr, "request %zu: generated %u \"%s\", hand-written %u \"%s\"\n", i, a,
-                   body_a.c_str(), b, body_b.c_str());
+    const auto a = answer(i, generated);
+    const auto b = answer(i, handwritten);
+    const auto c = answer(i, with_duties);
+    if ((a != b && a.first != 501) || a != c) {
+      std::fprintf(stderr, "request %zu: generated %u \"%s\", hand-written %u \"%s\", %u \"%s\"\n",
+                   i, a.first, a.second.c_str(), b.first, b.second.c_str(), c.first,
+                   c.second.c_str());
       std::abort();
     }
+  }
+  const web::router_stats& r = generated.stats();
+  const web::router_stats& f = fair::counted;
+  if (r.not_found != f.not_found || r.method_not_allowed != f.method_not_allowed ||
+      r.not_acceptable != f.not_acceptable || r.unsupported_media != f.unsupported_media ||
+      r.bad_request != f.bad_request || r.not_implemented != f.not_implemented) {
+    std::fprintf(stderr, "the twin with duties counts its refusals unlike the router\n");
+    std::abort();
   }
   return true;
 }();
 
 } // namespace
 
-BENCHMARK("web: generated router, 12 routes, 32 requests in turn (ns per request)", n) {
+BENCHMARK("web: generated router, 14 routes, 38 requests in turn (ns per request)", n) {
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(state().send(i, generated));
 }
 
-BENCHMARK("web: hand-written dispatcher, the same routes and requests (ns per request)", n) {
+BENCHMARK("web: hand-written dispatcher with the router's duties (ns per request)", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(state().send(i, with_duties));
+}
+
+BENCHMARK("web: hand-written dispatcher, only what the table needs (ns per request)", n) {
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(state().send(i, handwritten));
 }
