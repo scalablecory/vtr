@@ -56,8 +56,23 @@ line), each part's absence still proven by a footprint gate.
       `json::fields`, `json::read` and `json::write`, `json::bounded`, and the adapter
       `vtr::web-json`; hello.cpp grew from 64 to 80 lines for it, which the owner
       accepted (2026-12-15).
-    - [ ] The adversarial review of `web-json` and `json`'s binding (`fields.hpp`,
-      `bind.hpp`), not yet run.
+    - [x] The adversarial review of `web-json` and `json`'s binding (`fields.hpp`,
+      `bind.hpp`): `plan/reviews/2026-12-15-web-json.md` (repros in its `.patch` and
+      `-mutations.json`).
+    - [ ] WJR-1: `json::fields` accepts one member under two names, so a body naming
+      both sets it twice without `duplicate_member`: refuse a repeated member pointer at
+      compile time (`json_fields_refused_4` in the review's patch).
+    - [ ] WJR-2: `json::fields()` with no members does not compile (only with
+      `refuse_unknown`): make an empty description compile (`json_fields_refused_3`).
+    - [ ] WJR-3: a request `Content-Encoding` is ignored and the coded body read as JSON:
+      refuse a coding other than `identity` with 415 (RFC 9110 8.4, 15.5.16).
+    - [ ] WJR-4: the media type check splits parameters at a `;` inside a quoted string
+      (a false 415): skip quoted strings (RFC 9110 5.6.4).
+    - [ ] WJR-5: the branches the review's mutation spec shows no test kills: add the
+      killing cases and move the entries into `json`'s and `web-json`'s specs.
+    - [ ] WJR-6: the wrong comments and README lines in the review's table (500 for a
+      result that is not UTF-8, the doubles hazard, `router_stats`' `bad_request` and
+      `refused`, decision 0110 item 2).
     - [ ] `web::json_limit<N>`, a body limit per route (decision 0108 item 5): the
       server's `max_body` is the only limit.
     - [ ] `web_json_bench`'s first numbers, on a quiet machine (the `measure` skill).
@@ -813,12 +828,14 @@ line), each part's absence still proven by a footprint gate.
       them. The run is not fully deterministic (QEMU's timing, the lease's delay, the
       RTC's error picks a step or a slew: a slew boots again); `docs/README.md` names the
       commit instead of a staleness check.
-    - [ ] Retake the error pages once (b)'s async frames and (c)'s names are in the
-      image (today the trace is addresses): rerun the script and commit its output.
-      Until then the READMEs do not show them (the owner, 2026-12-15: "isn't really
-      impressive yet without the demangling and async stack traces"); the images stay in
-      `examples/hello-web/docs/` and go back into both READMEs, beside the `fail` and
-      `fail_plain` walk-through, with the retake.
+    - [ ] Retake both the event log and the error pages once (b)'s async frames and
+      (c)'s names are in the image (today the trace is addresses): rerun the script and
+      commit its output. Run it outside 16:00 to 17:00 PST (around midnight UTC), so the
+      screen's UTC clock does not read as a reset (the first set shows 00:00:45 UTC).
+      Until then the READMEs do not show the error pages (the owner, 2026-12-15: "isn't
+      really impressive yet without the demangling and async stack traces"); the images
+      stay in `examples/hello-web/docs/` and go back into both READMEs, beside the `fail`
+      and `fail_plain` walk-through, with the retake.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,

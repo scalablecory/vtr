@@ -109,6 +109,13 @@ shipped with its outputs blocked or closed (stderr unread, a reader that exits):
 how the log's SIGPIPE death and stall were found. A review brief gives each fork its own
 preset, so their builds don't collide.
 
+Start the component's mutation spec (`mutate.py --spec ... --quiet`, output to a file)
+in the background right after the first read, and wait on it with the completion notice:
+it is often the longest step, and run last it sets the review's length. Run
+`tools/check.py lint` on a probe before it goes into the patch. In the web-json review
+(2026-12-15) the four confirmed findings came from asking what the code does not check
+(section 2), not from probes or mutants: ask first, then prove.
+
 ## 4. Report, don't fix
 - The report is a file: `plan/reviews/<date>-<subject>.md`, committed before any fix
   starts, so the repros and reasoning outlive the session (phase 7's four reports were

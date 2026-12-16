@@ -93,17 +93,17 @@ def sub_blocks(data):
                     for i in range(0, len(data), 255)) + b'\x00'
 
 
-def frames_of(pictures, delays_cs, idle_cap_cs):
+def frames_of(pictures, delays_cs, idle_caps_cs):
     """The pictures as [(indices, delay in centiseconds)], each picture's DELAYS_CS its
     display time; a picture equal to the one before is dropped and its delay added to the
-    one before, up to IDLE_CAP_CS (so a long wait plays shorter than it took). The
-    palette with them."""
+    one before, up to that picture's IDLE_CAPS_CS (so a long wait plays shorter than it
+    took). The palette with them."""
     colors = palette_of(pictures)
     frames = []
-    for (_, _, rgb), delay in zip(pictures, delays_cs):
+    for (_, _, rgb), delay, cap in zip(pictures, delays_cs, idle_caps_cs):
         indices = bytes(colors[rgb[i:i + 3]] for i in range(0, len(rgb), 3))
         if frames and frames[-1][0] == indices:
-            frames[-1][1] = min(idle_cap_cs, frames[-1][1] + delay)
+            frames[-1][1] = min(cap, frames[-1][1] + delay)
         else:
             frames.append([indices, delay])
     return colors, [(indices, delay) for indices, delay in frames]

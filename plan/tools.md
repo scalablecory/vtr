@@ -924,6 +924,15 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the web-json review self-review (2026-12-15): `mutate.py` runs a
+      `needs_patch` entry on the working tree when the review's patch file does not exist
+      yet (it is being written), instead of reporting it `[STALE]`.
+- [ ] From the 12g screenshots self-review (2026-12-15):
+      - `mutate.py`: a per-entry timeout scaled from the oracle's baseline time;
+      - the hello-web QEMU lab (netns, dnsmasq, chronyd) as a module both
+        `examples/hello-web/tests/hello_qemu_test.py` and `tools/screenshots/` import;
+      - `tools/screenshots/screenshots.py --keep DIR`: keep a run's logs and
+        screendumps.
 - [ ] From the charconv CCV fixes self-review (2026-12-15):
       - `mutate.py --test NAME`: the entries whose oracle is that test;
       - a host test of `tests/freestanding/charconv_cases.py`'s layout against

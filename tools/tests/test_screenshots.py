@@ -188,11 +188,35 @@ class RenderTest(unittest.TestCase):
 
 class AnimationTest(unittest.TestCase):
     def test_each_frame_lasts_until_the_next_and_the_last_holds(self):
-        self.assertEqual(shots.frame_delays([10.0, 10.25, 10.75], 11.0, 500),
+        self.assertEqual(shots.frame_delays([10.0, 10.25, 10.75], 11.0, 500, [1, 1, 1, 1]),
                          [25, 50, 25, 500])
 
+    def test_each_frame_plays_at_its_own_speed(self):
+        self.assertEqual(shots.frame_delays([10.0, 11.0, 11.5], 12.5, 250, [4, 2, 2, 2]),
+                         [25, 25, 50, 250])
+
+    def test_the_boot_plays_at_4x_and_the_traffic_at_2x(self):
+        self.assertEqual((shots.BOOT_SPEED, shots.PLAYBACK_SPEED), (4, 2))
+        # A frame taken at the traffic's start is the traffic's.
+        self.assertEqual(shots.frame_speeds([1.0, 2.0, 3.0, 4.0], 3.0), [4, 4, 2, 2, 2])
+
     def test_no_frame_is_shorter_than_a_centisecond(self):
-        self.assertEqual(shots.frame_delays([1.0, 1.001], 1.002, 300), [1, 1, 300])
+        self.assertEqual(shots.frame_delays([1.0, 1.001], 1.002, 300, [2, 2, 2]), [1, 1, 300])
+
+    def test_a_wait_is_capped_in_the_run_s_time_at_its_speed(self):
+        a, b = (1, 1, b'\x00\x00\x00'), (1, 1, b'\xff\x00\x00')
+        # Boot frames (4x): a 3 s wait plays 1 s / 4; traffic frames (2x): 1 s / 2.
+        _, frames = shots.animation_frames([a, a, a, a, b, b, b, b],
+                                           [25] * 8, [4] * 4 + [2] * 4, 300)
+        self.assertEqual([d for _, d in frames], [25, 300])
+        _, frames = shots.animation_frames([a, a, a, b, b, b, a],
+                                           [25] * 7, [4] * 3 + [2] * 4, 300)
+        self.assertEqual([d for _, d in frames], [25, 50, 300])
+
+    def test_the_last_frame_holds_even_when_the_screen_did_not_change(self):
+        a, b = (1, 1, b'\x00\x00\x00'), (1, 1, b'\xff\x00\x00')
+        _, frames = shots.animation_frames([a, b, b], [10, 10, 300], [2, 2, 2], 300)
+        self.assertEqual([d for _, d in frames], [10, 300])
 
     def test_the_recorder_dumps_at_its_interval_until_stopped(self):
         dumped = []
@@ -227,7 +251,7 @@ class AnimationTest(unittest.TestCase):
             paths.append(os.path.join(tmp, '%d.ppm' % i))
             Path(paths[-1]).write_bytes(b'P6\n%d %d\n255\n' % (width, height) + rgb)
         return {'frames': [(i * 0.25, p) for i, p in enumerate(paths[:-1])],
-                'end': len(paths) * 0.25, 'last': paths[-1]}
+                'end': len(paths) * 0.25, 'last': paths[-1], 'traffic': 0.0}
 
     def test_the_animation_is_written_from_the_frames_and_the_last_picture(self):
         black, red = b'\x00\x00\x00' * 4, b'\xff\x00\x00' + b'\x00\x00\x00' * 3
@@ -238,7 +262,8 @@ class AnimationTest(unittest.TestCase):
             data = Path(target).read_bytes()
         self.assertEqual(size, len(data))
         self.assertTrue(data.startswith(b'GIF89a'))
-        # The second frame is the last picture, held LAST_FRAME_CS.
+        # Two frames, the second the last picture, held LAST_FRAME_CS.
+        self.assertEqual(data.count(b'\x21\xf9\x04'), 2)
         self.assertIn(b'\x21\xf9\x04\x04' + shots.LAST_FRAME_CS.to_bytes(2, 'little'), data)
 
     def test_an_animation_over_the_limit_is_refused(self):
@@ -252,11 +277,14 @@ class AnimationTest(unittest.TestCase):
 
 class MainTest(unittest.TestCase):
     def test_no_optimizer_refuses_before_anything_runs(self):
-        with mock.patch.object(png, 'find_optimizer', return_value=None), \
+        # --out a temporary directory: a mutant that drops the refusal writes the captions
+        # there, not over the checkout's docs/README.md.
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(png, 'find_optimizer', return_value=None), \
                 mock.patch.object(shots, 'take') as take, \
                 mock.patch.object(subprocess, 'run') as run:
             with self.assertRaisesRegex(SystemExit, 'no PNG optimizer'):
-                shots.main(['--no-build'])
+                shots.main(['--no-build', '--out', tmp])
         take.assert_not_called()
         run.assert_not_called()
 

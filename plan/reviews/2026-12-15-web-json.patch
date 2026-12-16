@@ -1,0 +1,266 @@
+diff --git a/libraries/formats/json/CMakeLists.txt b/libraries/formats/json/CMakeLists.txt
+index c43fd8a6..baffc34a 100644
+--- a/libraries/formats/json/CMakeLists.txt
++++ b/libraries/formats/json/CMakeLists.txt
+@@ -18,16 +18,17 @@ vtr_example(NAME json_example SOURCES examples/json_example.cpp DEPS json RUN FO
+ # A description with a name the writer cannot write as is, or a name twice, does not
+ # compile (decision 0110 item 2); case 0 does.
+ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+-  set(json_fields_refused_expect "compiles" "printable ASCII" "two members with one name")
+-  foreach(n 0 1 2)
++  set(json_fields_refused_expect "compiles" "printable ASCII" "two members with one name"
++    "compiles" "one member under two names")
++  foreach(n 0 1 2 3 4)
+     add_test(NAME json_fields_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+       -fsyntax-only -DVTR_CASE=${n} -I${VTR_ROOT}/libraries/formats/json/include
+       -I${VTR_ROOT}/libraries/core/core/include -I${VTR_ROOT}/libraries/core/charconv/include
+       ${CMAKE_CURRENT_SOURCE_DIR}/tests/json_fields_refused.cpp)
+     set_tests_properties(json_fields_refused_${n} PROPERTIES
+       LABELS "build-target:json_fields_test" TIMEOUT 60)
+-    if(NOT n EQUAL 0)
+-      list(GET json_fields_refused_expect ${n} expect)
++    list(GET json_fields_refused_expect ${n} expect)
++    if(NOT expect STREQUAL "compiles")
+       set_tests_properties(json_fields_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
+     endif()
+   endforeach()
+diff --git a/libraries/formats/json/tests/json_fields_refused.cpp b/libraries/formats/json/tests/json_fields_refused.cpp
+index 19fc3a45..17804a2a 100644
+--- a/libraries/formats/json/tests/json_fields_refused.cpp
++++ b/libraries/formats/json/tests/json_fields_refused.cpp
+@@ -17,5 +17,11 @@ struct pair {
+ #elif VTR_CASE == 2
+ [[maybe_unused]] constexpr auto description =
+     vtr::json::fields("x", &pair::first, "x", &pair::second);
++#elif VTR_CASE == 3
++// A type with no members (an empty object) is described too: this case must compile.
++[[maybe_unused]] constexpr auto description = vtr::json::fields();
++#elif VTR_CASE == 4
++[[maybe_unused]] constexpr auto description =
++    vtr::json::fields("x", &pair::first, "y", &pair::first);
+ #endif
+ } // namespace
+diff --git a/libraries/formats/json/tests/json_fields_test.cpp b/libraries/formats/json/tests/json_fields_test.cpp
+index 57e26a98..812b166e 100644
+--- a/libraries/formats/json/tests/json_fields_test.cpp
++++ b/libraries/formats/json/tests/json_fields_test.cpp
+@@ -339,6 +339,16 @@ TEST_CASE("json fields: text that is not JSON is refused with the reader's code"
+   CHECK(read_copy<point>(fits, s).result.has_value());
+ }
+ 
++TEST_CASE("json fields: a text cut off keeps the reader's code at a full array and a strict "
++          "object") {
++  // The array is full when the text ends: the reader's end, not too_long.
++  CHECK_EQ(refused<shape>(R"({"corners":[{"x":0,"y":0},{"x":0,"y":0},{"x":0,"y":0},)").code,
++           error::unexpected_end);
++  // A refusing object cut off where a member name is due: the reader's end, not
++  // unknown_member.
++  CHECK_EQ(refused<strict>(R"({"id":1,)").code, error::unexpected_end);
++}
++
+ TEST_CASE("json fields: a pointer escapes ~ and / in member names") {
+   const refusal r = refused<odd_names>(R"({"a/b":"no"})");
+   CHECK_EQ(r.pointer, "/a~1b");
+@@ -382,3 +392,14 @@ TEST_CASE("json fields: bounded holds text and elements up to its capacity") {
+   b.clear();
+   CHECK(b.empty());
+ }
++
++TEST_CASE("json fields: bounded's resize resets the elements it adds, unless kept") {
++  json::bounded<int, 2> b;
++  CHECK(b.push_back(7));
++  b.clear();
++  b.resize(1);
++  CHECK_EQ(b[0], 0);
++  b.storage()[1] = 9;
++  b.resize(2, true);
++  CHECK_EQ(b[1], 9);
++}
+diff --git a/libraries/net/web-json/tests/web_json_test.cpp b/libraries/net/web-json/tests/web_json_test.cpp
+index a85977d3..e96c8768 100644
+--- a/libraries/net/web-json/tests/web_json_test.cpp
++++ b/libraries/net/web-json/tests/web_json_test.cpp
+@@ -124,10 +124,13 @@ struct fixture {
+         source(std::make_unique<arenas_t>()), app(db) {}
+ 
+   answer send(std::string_view method, std::string_view target, std::string_view body = {},
+-              std::optional<std::string_view> type = "application/json") {
++              std::optional<std::string_view> type = "application/json",
++              std::optional<vtr::http::field> extra = std::nullopt) {
+     std::vector<vtr::http::field> f;
+     if (type.has_value())
+       f.push_back({"Content-Type", *type});
++    if (extra.has_value())
++      f.push_back(*extra);
+     vtr::http::request_head head{};
+     head.method = method;
+     head.target = target;
+@@ -355,4 +358,27 @@ TEST_CASE("web json: the media type check reads type, subtype and charset") {
+   CHECK(!is_json_media_type("application/json; charset=utf-16"));
+   CHECK(!is_json_media_type("text/json"));
+   CHECK(!is_json_media_type("application/+json"));
++  CHECK(is_json_media_type("application/json; charset")); // a bare parameter is skipped
++}
++
++TEST_CASE("web json: a quoted parameter value is not split at its semicolon") {
++  CHECK(web::json_detail::is_json_media_type("application/json; foo=\"x;charset=latin1\""));
++}
++
++TEST_CASE("web json: a body with a content coding is not read as JSON") {
++  fixture f;
++  const answer a = f.send("POST", "/items", R"({"name":"a"})", "application/json",
++                          vtr::http::field{"Content-Encoding", "gzip"});
++  CHECK_EQ(a.status, 415);
++  CHECK_EQ(f.db.count, 1u);
++}
++
++TEST_CASE("web json: a problem larger than the response buffer is a plain 400") {
++  fixture f;
++  // An unknown member whose pointer escapes each '~' to "~0": its problem body is over the
++  // response buffer, its pointer within the arena.
++  const answer a = f.send("POST", "/orders", "{\"" + std::string(1000, '~') + "\":1}");
++  CHECK_EQ(a.status, 400);
++  CHECK_EQ(a.body, "Bad Request\n");
++  CHECK(a.content_type != problem_type);
+ }
+diff --git a/libraries/formats/json/tests/json_bind_probe.cpp b/libraries/formats/json/tests/json_bind_probe.cpp
+new file mode 100644
+index 00000000..522022a4
+--- /dev/null
++++ b/libraries/formats/json/tests/json_bind_probe.cpp
+@@ -0,0 +1,135 @@
++// A probe of json::read and json::write kept from web-json's adversarial review: edge inputs read
++// and written back, printed with each refusal's code and pointer, and the cost of 64 KiB bodies of
++// the worst shapes. Built with tools/probe.py, not ctest:
++//   tools/probe.py libraries/formats/json/tests/json_bind_probe.cpp --link json,charconv
++#include <chrono>
++#include <cstdint>
++#include <cstdio>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <vector>
++#include <vtr/json/bind.hpp>
++
++namespace json = vtr::json;
++
++namespace {
++
++struct leaf {
++  std::uint8_t count = 0;
++  std::optional<std::uint8_t> extra;
++  static constexpr auto json = json::fields("n", &leaf::count, "o", &leaf::extra);
++};
++struct mid {
++  json::bounded<leaf, 3> leaves;
++  std::optional<leaf> one;
++  json::bounded<char, 4> text;
++  static constexpr auto json =
++      json::fields("a/b~c", &mid::leaves, "one", &mid::one, "t", &mid::text, json::refuse_unknown);
++};
++struct nums {
++  std::int64_t wide = 0;
++  std::uint64_t unsigned_wide = 0;
++  double real = 0;
++  std::int8_t small = 0;
++  static constexpr auto json = json::fields("i", &nums::wide, "u", &nums::unsigned_wide, "d",
++                                            &nums::real, "s", &nums::small);
++};
++struct texts {
++  std::string_view view;
++  json::bounded<std::string_view, 2> views;
++  static constexpr auto json = json::fields("v", &texts::view, "vs", &texts::views);
++};
++struct one_double {
++  double value = 0;
++  static constexpr auto json = json::fields("value", &one_double::value);
++};
++struct one_text {
++  std::string_view value;
++  static constexpr auto json = json::fields("value", &one_text::value);
++};
++
++struct store {
++  std::vector<char> mem = std::vector<char>(1 << 20);
++  std::size_t used = 0;
++  void* allocate(std::size_t n, std::size_t) noexcept {
++    if (mem.size() - used < n)
++      return nullptr;
++    void* p = mem.data() + used;
++    used += n;
++    return p;
++  }
++};
++
++struct string_sink {
++  std::string* out;
++  bool write(std::string_view b) noexcept {
++    out->append(b);
++    return true;
++  }
++};
++
++template <class T>
++void try_read(const char* text) {
++  store s;
++  const auto r = json::read<T>(text, s);
++  if (r.has_value()) {
++    std::string out;
++    json::basic_writer<string_sink, json::writer_options{.max_depth = json::depth<T> + 1}> w{
++        string_sink{&out}};
++    json::write(w, *r);
++    std::printf("%-44s -> ok  %s (complete=%d)\n", text, out.c_str(), w.complete());
++  } else {
++    std::printf("%-44s -> %s @%zu ptr='%.*s'%s\n", text, json::describe(r.error().code),
++                r.error().offset, static_cast<int>(r.error().pointer.size()),
++                r.error().pointer.data(), r.error().pointer_lost ? " LOST" : "");
++  }
++}
++
++template <class T>
++void time_it(const char* what, const std::string& body) {
++  store s;
++  constexpr int reps = 20;
++  const auto t0 = std::chrono::steady_clock::now();
++  for (int i = 0; i < reps; ++i) {
++    s.used = 0;
++    (void)json::read<T>(body, s);
++  }
++  const double us =
++      std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() /
++      reps;
++  std::printf("%-32s %6zu bytes %9.1f us/read\n", what, body.size(), us);
++}
++
++} // namespace
++
++int main() {
++  try_read<mid>(R"({"a/b~c":[{"n":1},{}]})");
++  try_read<mid>(R"({"a/b~c":[{"n":1},{"n":2,"o":300}]})");
++  try_read<mid>(R"({"one":{}})");
++  try_read<mid>(R"({"a\/b~c":[],"zz":1})");
++  try_read<mid>(R"({"a/b~c":[{"n":1},{"n":1},{"n":1},{"n":1}]})");
++  try_read<mid>(R"({"a/b~c":[],"t":"éé"})");
++  try_read<mid>(R"({"a/b~c":[],"t":"a😀"})");
++  try_read<mid>(R"({"a/b~c":[],"t":"\u0000"})");
++  try_read<mid>(R"({"a/b~c":[],"one":{"n":1,"n":2}})");
++  try_read<mid>(R"({"a/b~c":[1]})");
++  try_read<mid>("{\"a/b~c\":[],\"t\":\"\xed\xa0\x80\"}");
++  try_read<nums>(R"({"i":-9223372036854775808,"u":18446744073709551615,"d":-0.0,"s":-128})");
++  try_read<nums>(R"({"i":9223372036854775808,"u":0,"d":0,"s":0})");
++  try_read<nums>(R"({"i":0,"u":0,"d":1.7976931348623159e308,"s":0})");
++  try_read<nums>(R"({"i":0,"u":0,"d":1e-400,"s":0})");
++  try_read<texts>(R"({"v":"a\nb","vs":["x","A"]})");
++  try_read<texts>(R"({"v":"a","vs":[null]})");
++  const std::size_t n = 64 * 1024 - 32;
++  time_it<one_double>("double, 64 K digits", "{\"value\":1." + std::string(n, '0') + "1}");
++  time_it<one_double>("double, huge exponent", "{\"value\":1e" + std::string(n, '9') + "}");
++  std::string escapes = "{\"value\":\"";
++  while (escapes.size() < n)
++    escapes += "\\u0041";
++  time_it<one_text>("string of \\u escapes", escapes + "\"}");
++  std::string unknown = "{";
++  while (unknown.size() < n)
++    unknown += "\"valuf\":8e294,";
++  time_it<one_double>("unknown members of doubles", unknown + "\"value\":1}");
++}
