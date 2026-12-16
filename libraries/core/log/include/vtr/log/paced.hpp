@@ -112,15 +112,15 @@ public:
   paced_console& operator=(paced_console&&) = delete;
 
   // As console_sink's.
-  void set_utc_offset(time::duration utc_minus_monotonic) noexcept {
-    console_.set_utc_offset(utc_minus_monotonic);
+  void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
+    console_.set_utc_offset(utc_minus_monotonic, since);
   }
-  void set_approximate_utc_offset(time::duration utc_minus_monotonic) noexcept
+  void set_approximate_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept
     requires Marks
   {
-    console_.set_approximate_utc_offset(utc_minus_monotonic);
+    console_.set_approximate_utc_offset(utc_minus_monotonic, since);
   }
-  void clear_utc_offset() noexcept { console_.clear_utc_offset(); }
+  void clear_utc_offset(time::instant since) noexcept { console_.clear_utc_offset(since); }
 
   // Sends `rec`'s line (after the notice of cut lines, if any), suspending while the port's
   // FIFO is full. Never throws: a line that cannot go out is cut and counted.

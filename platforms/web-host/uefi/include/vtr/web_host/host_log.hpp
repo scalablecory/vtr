@@ -48,17 +48,17 @@ struct display_out {
     if (sink != nullptr)
       sink->write(rec);
   }
-  // Lines show UTC from now on (host_events::ntp_wall_time).
-  void set_utc_offset(time::duration utc_minus_monotonic) noexcept {
+  // Lines logged from `since` on show UTC (host_events::ntp_wall_time).
+  void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
     if (sink != nullptr)
-      sink->set_utc_offset(utc_minus_monotonic);
+      sink->set_utc_offset(utc_minus_monotonic, since);
   }
-  // Lines show the RTC's UTC, marked, from now on (host_events::ntp_rtc_time).
-  void set_approximate_utc_offset(time::duration utc_minus_monotonic) noexcept
-    requires requires(Sink& s) { s.set_approximate_utc_offset(utc_minus_monotonic); }
+  // Lines logged from `since` on show the RTC's UTC, marked (host_events::ntp_rtc_time).
+  void set_approximate_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept
+    requires requires(Sink& s) { s.set_approximate_utc_offset(utc_minus_monotonic, since); }
   {
     if (sink != nullptr)
-      sink->set_approximate_utc_offset(utc_minus_monotonic);
+      sink->set_approximate_utc_offset(utc_minus_monotonic, since);
   }
 };
 

@@ -6,15 +6,15 @@
 // The line's format is mirrored in tools/test-runner/screen_text.py's CONSOLE_LINE (the
 // QEMU tests' screen replay): change both.
 //
-// The time is UTC `HH:MM:SS.mmm` once the host has given a wall-clock offset
-// (set_utc_offset, after an NTP synchronization), `~HH:MM:SS.cc` while the offset it gave is
-// approximate (a sink with `Marks`: set_approximate_utc_offset, a real-time clock's time
-// before NTP's), and the uptime `+S.mmm` since `console_options::uptime_origin` with
-// neither; then the level's letter, the category padded
-// to four columns, and the message (vtr/log/text.hpp: fields substituted, their texts
-// escaped). With `colors`, ANSI SGR sequences colour the level letter by level, the
-// category by its palette colour, and a warning's or error's message by its level; each
-// coloured part is followed by SGR 0, so a colour never leaks into the next part or line.
+// The time is UTC `HH:MM:SS.mmm` once the host has given a wall-clock offset (set_utc_offset, after
+// an NTP synchronization), `~HH:MM:SS.cc` while the offset it gave is approximate (a sink with
+// `Marks`: set_approximate_utc_offset, a real-time clock's time before NTP's), and the uptime
+// `+S.mmm` since `console_options::uptime_origin` with neither, each as it was when the record was
+// logged (line_clock); then the level's letter, the category padded to four columns, and the
+// message (vtr/log/text.hpp: fields substituted, their texts escaped). With `colors`, ANSI SGR
+// sequences colour the level letter by level, the category by its palette colour, and a warning's
+// or error's message by its level; each coloured part is followed by SGR 0, so a colour never leaks
+// into the next part or line.
 //
 // The output is the host's: anything with `void write(std::string_view) noexcept`, the
 // images' serial console (`x86_64::serial_console`, `aarch64`'s) or vtr/log/linux.hpp's
@@ -126,38 +126,91 @@ struct approximate_flag<true> {
   bool approximate = false; // the offset is an RTC's (set_approximate_utc_offset)
 };
 
+// A sink's clock for its lines' times: the UTC offset in force (with `Marks`, and whether
+// it is approximate) and the instant from which it holds, and the one before it. A record
+// logged before the last change, still in the log's rings or in a sending sink's send when
+// the host made the change, is printed with the offset before it: a line shows the time
+// the host had when it was logged, whenever a sink prints it. So two sinks print one record
+// alike (a console paced by its UART prints it later than a display draws it), and a line
+// logged with a real-time clock's time keeps its mark. One change back: a record that
+// waits through two changes is printed with the one before the last.
+template <bool Marks>
+class line_clock {
+public:
+  // From `since` (the logger clock's instant of the change), lines show UTC
+  // (`utc_minus_monotonic`: UTC's nanoseconds since 1970 minus the logger clock's instant
+  // at the same moment), or the uptime when it is unset; with `Marks`, marked approximate
+  // when `approximate` (ignored without).
+  void set(const std::optional<time::duration>& utc_minus_monotonic, bool approximate,
+           time::instant since) noexcept {
+    before_ = now_;
+    now_.utc = utc_minus_monotonic;
+    if constexpr (Marks)
+      now_.approximate = approximate;
+    else
+      (void)approximate;
+    since_ = since;
+  }
+  // Whether a record logged at `at` is printed with the last change's offset (else with the
+  // one before): a sink that keeps more state per change picks it the same way.
+  [[nodiscard]] bool after_change(time::instant at) const noexcept { return !(at < since_); }
+  // The offset in force when a record was logged at `at` (unset: the uptime).
+  [[nodiscard]] const std::optional<time::duration>& utc_at(time::instant at) const noexcept {
+    return after_change(at) ? now_.utc : before_.utc;
+  }
+  // Writes the time of a record logged at `at` with the offset in force then:
+  // write_approximate_timestamp while it is approximate, else write_timestamp.
+  template <text_out O>
+  void write(O& out, time::instant at, time::instant uptime_origin) const noexcept {
+    const offset& in_force = after_change(at) ? now_ : before_;
+    if constexpr (Marks) {
+      if (in_force.approximate && in_force.utc) {
+        write_approximate_timestamp(out, at, *in_force.utc);
+        return;
+      }
+    }
+    write_timestamp(out, at, uptime_origin, in_force.utc);
+  }
+
+private:
+  // An offset and, with `Marks`, whether it is approximate.
+  struct offset : approximate_flag<Marks> {
+    std::optional<time::duration> utc; // unset: the uptime
+  };
+  offset now_{};          // in force from since_; set by set()
+  offset before_{};       // in force before since_; the previous now_
+  time::instant since_{}; // when now_ took over
+};
+
 // Columns the console and the display pad a category's name to.
 inline constexpr std::size_t category_columns = 4;
 
 // A writing sink that prints each record as a line on `Out` (the header comment). With
-// `Marks`, it can also print an approximate UTC (set_approximate_utc_offset).
+// `Marks`, it can also print an approximate UTC (set_approximate_utc_offset). Each setter
+// takes the logger clock's instant of the change: a record logged before it is printed
+// with the offset before (line_clock).
 template <text_out Out, bool Marks = false>
-class console_sink : approximate_flag<Marks> { // with Marks: utc_ is approximate
-  using mark = approximate_flag<Marks>;
-
+class console_sink {
   using target = std::remove_reference_t<Out>;
 
 public:
   console_sink(Out out, console_options opts) noexcept
       : out_(static_cast<Out&&>(out)), opts_(opts) {}
 
-  // From now on, lines show UTC: `utc_minus_monotonic` is UTC's nanoseconds since 1970
+  // From `since` on, lines show UTC: `utc_minus_monotonic` is UTC's nanoseconds since 1970
   // minus the logger clock's instant at the same moment.
-  void set_utc_offset(time::duration utc_minus_monotonic) noexcept {
-    utc_ = utc_minus_monotonic;
-    if constexpr (Marks)
-      mark::approximate = false;
+  void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
+    clock_.set(utc_minus_monotonic, false, since);
   }
-  // From now on, lines show UTC marked approximate (write_approximate_timestamp), until
+  // From `since` on, lines show UTC marked approximate (write_approximate_timestamp), until
   // set_utc_offset or clear_utc_offset.
-  void set_approximate_utc_offset(time::duration utc_minus_monotonic) noexcept
+  void set_approximate_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept
     requires Marks
   {
-    utc_ = utc_minus_monotonic;
-    mark::approximate = true;
+    clock_.set(utc_minus_monotonic, true, since);
   }
-  // Back to uptime (the wall clock was lost).
-  void clear_utc_offset() noexcept { utc_.reset(); }
+  // From `since` on, lines show the uptime (the wall clock was lost).
+  void clear_utc_offset(time::instant since) noexcept { clock_.set(std::nullopt, false, since); }
 
   void write(const record& rec) noexcept;
 
@@ -200,7 +253,7 @@ private:
 
   Out out_;
   console_options opts_;
-  std::optional<time::duration> utc_; // set while a wall clock is known
+  line_clock<Marks> clock_; // the lines' times; changed by the setters
 };
 
 template <text_out Out, bool Marks>
@@ -215,14 +268,7 @@ void console_sink<Out, Marks>::sgr(line& ln, unsigned code) const noexcept {
 template <text_out Out, bool Marks>
 void console_sink<Out, Marks>::write(const record& rec) noexcept {
   line ln(out_);
-  if constexpr (Marks) {
-    if (mark::approximate && utc_)
-      write_approximate_timestamp(ln, rec.at, *utc_);
-    else
-      write_timestamp(ln, rec.at, opts_.uptime_origin, utc_);
-  } else {
-    write_timestamp(ln, rec.at, opts_.uptime_origin, utc_);
-  }
+  clock_.write(ln, rec.at, opts_.uptime_origin);
   ln.write(" ");
   sgr(ln, sgr_foreground(level_color(rec.lvl())));
   const char letter = level_letter(rec.lvl());

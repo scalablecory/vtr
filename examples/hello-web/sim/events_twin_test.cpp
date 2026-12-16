@@ -1,9 +1,9 @@
-// hello_web_events (tests/events_app.cpp) on the simulated web host: its event log seen
-// end to end where hello.cpp does not reach it. An awaited route's answer and its throw,
-// the fetcher's DNS answers, and the TLS handshakes, completed and failed; and on host
-// events of their own, the mDNS address line fitted to the console. Host 1 serves
-// DNS (upstream.test is host 3), 2 the application, 3 the upstream (a 200 with a Date and
-// no body), 4 is the client; one segment, fixed seeds.
+// hello_web_events (tests/events_app.cpp) on the simulated web host: its event log seen end to end
+// where hello.cpp does not reach it. An awaited route's answer and its throw, the fetcher's DNS
+// answers, and the TLS handshakes, completed and failed; and on host events of their own, the mDNS
+// address line fitted to the console and a console line's time as it was when logged, across the
+// RTC's time and NTP's. Host 1 serves DNS (upstream.test is host 3), 2 the application, 3 the
+// upstream (a 200 with a Date and no body), 4 is the client; one segment, fixed seeds.
 #include <array>
 #include <cstring>
 #include <optional>
@@ -14,6 +14,7 @@
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/log/console.hpp>
 #include <vtr/log/recording.hpp>
 #include <vtr/log/sink.hpp>
 #include <vtr/net/testing/sim_network.hpp>
@@ -415,4 +416,46 @@ TEST_CASE("hello-web events twin: an mDNS address line names what was added and 
   c = {};
   c.lost = {{}, link_local};
   CHECK_EQ(address_line_of(c), "W mdns vtr.local advertises no address (fe80::1 lost)");
+}
+
+// --- the lines' times across a change of the wall clock ------------------------------------
+
+namespace {
+struct moved_clock {
+  instant at{};
+  [[nodiscard]] instant now() const noexcept { return at; }
+};
+// A console output that keeps what it is given.
+struct kept_text {
+  std::string* text;
+  void write(std::string_view s) noexcept { text->append(s); }
+};
+} // namespace
+
+TEST_CASE("hello-web events twin: a line logged with the RTC's time keeps its mark when NTP's "
+          "time comes before the console prints it") {
+  // The UEFI host's console, paced by its UART, prints a line seconds after it was logged;
+  // NTP's time may come in between (hello_web_qemu's GET /now answered with the RTC's time).
+  using console = log::console_sink<kept_text, true>;
+  using sinks_type = log::sinks<console>;
+  moved_clock clock;
+  std::string text;
+  web_host::host_events<web::event_log, sinks_type, true> events(
+      clock_ref(clock), sinks_type(console(kept_text{&text}, {.colors = false})));
+  constexpr std::int64_t noon_ns = 1'797'249'600'000'000'000; // 2026-12-15T12:00:00Z
+  clock.at = instant{} + milliseconds(500);
+  events.address(addr(4), addr(1)); // before any wall clock: the uptime
+  clock.at = instant{} + seconds(1);
+  events.ntp_rtc_time(noon_ns);
+  (void)events.logger().drain_some(1); // a sink keeps one change back (log::line_clock)
+  clock.at = instant{} + seconds(2);
+  events.address(addr(2), addr(1));
+  clock.at = instant{} + seconds(3);
+  events.ntp_wall_time(noon_ns + 2'000'000'000 + 500'000'000); // the RTC was 0.5 s slow
+  clock.at = instant{} + seconds(4);
+  events.address(addr(3), addr(1));
+  (void)events.logger().drain_some(4);
+  CHECK_EQ(text, std::string("+0.500 I dhcp address 10.0.0.4, DNS server 10.0.0.1\n"
+                             "~12:00:01.00 I dhcp address 10.0.0.2, DNS server 10.0.0.1\n"
+                             "12:00:03.500 I dhcp address 10.0.0.3, DNS server 10.0.0.1\n"));
 }

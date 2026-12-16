@@ -214,6 +214,24 @@ TEST_CASE("log paced: stop during a pause ends the send and counts the line cut"
   CHECK_EQ(f.ex.stats().live_tasks, 0u);
 }
 
+TEST_CASE("log paced: lines logged before the wall clock was set print as logged, though "
+          "the change came during their send") {
+  fixture f;
+  f.lg.info<log::cat::app, "hello from the drain's core">();
+  f.lg.info<log::cat::app, "hello from the drain's core">();
+  settle(f.ex); // the first line's first FIFO's worth; the second waits in the ring
+  CHECK_EQ(f.uart.sent, std::string(hello_line.substr(0, 16)));
+  f.sink().set_utc_offset(time::seconds(12 * 3600), time::instant{} + time::microseconds(1));
+  f.run();
+  CHECK_EQ(f.uart.sent, std::string(hello_line) + std::string(hello_line));
+  // A line logged after the change shows UTC.
+  f.uart.sent.clear();
+  f.lg.info<log::cat::app, "set">();
+  f.run();
+  CHECK(f.uart.sent.starts_with("12:00:00.0"));
+  CHECK(f.uart.sent.ends_with(" I app  set\r\n"));
+}
+
 TEST_CASE("log paced: a UART slower than fifo_drain is not cut while it takes bytes") {
   fixture f;
   f.uart.drains_per_fifo = 2; // half the rate: every other look finds the FIFO full
