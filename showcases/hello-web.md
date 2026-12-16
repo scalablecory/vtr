@@ -356,12 +356,12 @@ places, all sized when the program is built:
   did.
 - **Coroutine frames** for the connection's own work and the router's, from the default
   pool's size classes; where the compiler can, it places a callee's frame inside its
-  caller's (`fail`'s await of `stocked` takes no frame of its own).
+  caller's (`fail`'s await of `ship` takes no frame of its own).
 - **The application's state**, `store`, made once by `web::run` and never reallocated.
 
 Counted by `hello_web_memory` (`examples/hello-web/sim/memory_test.cpp`): hello.cpp's
 route table served as the hosts serve it, over simulated streams, linux-clang (Clang 20,
-`-O2`), 2026-12-15. Per request, from the default pool:
+`-O2`), 2026-12-15 (`/fail` 2026-12-16). Per request, from the default pool:
 
 | Request | Arena blocks | The router's frame | The connection's frames | Arena used (bytes) |
 |---|---|---|---|---|
@@ -372,15 +372,15 @@ route table served as the hosts serve it, over simulated streams, linux-clang (C
 | `GET /ntp` | 1 | 1 | 1 | 4,160 |
 | `GET /cert` | 1 | 1 | 1 | 85 |
 | `GET /fail/plain` | 1 | 1 | 1 | 72 |
-| `GET /fail` (a coroutine) | 1 | 1 | 1 | 232 |
+| `GET /fail` (a coroutine) | 1 | 1 | 1 | 224 |
 
 Every allocation is freed when the connection ends, and nothing else is taken: the
 greeting is a constant, and `find`'s JSON goes straight into the response's buffer.
-`/fail`'s frame is in its arena, the 160 bytes it uses beyond `/fail/plain`'s: the request
+`/fail`'s frame is in its arena, the 152 bytes it uses beyond `/fail/plain`'s: the request
 takes from the pool what `/fail/plain` takes. The router's frame is its body-pulling
 coroutine (`router::pull_body`), which every request of a table with a body route goes
 through. GCC 14 at `-Og` (linux-gcc) elides fewer frames: three of the connection's per
-request, five for the POST, and `stocked`'s frame from the pool.
+request, five for the POST, and `ship`'s frame from the pool.
 
 Each arena is 98,880 bytes: the head and trailer budgets, a coroutine handler's frame and
 a fetch's body, and, since the table has a body route, a 64 KiB body. The largest use

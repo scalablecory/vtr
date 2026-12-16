@@ -223,7 +223,8 @@ class Clones(unittest.TestCase):
 class Symbolizer(unittest.TestCase):
     """declaring_files on a symbolizer's output (a stand-in script prints it)."""
 
-    OUTPUT = ('0x1000\nf()\n  Filename: /t/a.cpp\n  Function start filename: /t/a.cpp\n'
+    # A path as a build's debug information holds it: through the build directory.
+    OUTPUT = ('0x1000\nf()\n  Filename: /t/a.cpp\n  Function start filename: /t/b/../a.cpp\n'
               '  Function start line: 3\n  Function start address: 0x1000\n  Line: 4\n\n'
               # the debug information of a dropped function: it starts elsewhere
               '0x1060\ng()\n  Filename: /t/b.hpp\n  Function start filename: /t/b.hpp\n'
@@ -249,6 +250,12 @@ class Symbolizer(unittest.TestCase):
     def test_only_a_function_starting_at_the_address_gets_its_file(self):
         self.assertEqual(trace_names.declaring_files('x.elf', [0x1000, 0x1060, 0x10a0]),
                          {0x1000: '/t/a.cpp'})
+
+    def test_a_clone_without_its_own_file_is_classed_with_its_coroutine(self):
+        functions = {0x1000: (4, '_Z1fv.resume'), 0x1060: (4, '_Z1fv.cleanup'),
+                     0x10a0: (4, 'h')}
+        self.assertEqual(trace_names.classes('x.elf', functions, ['/t/a.cpp']),
+                         {0x1000, 0x1060})
 
 
 @unittest.skipUnless(os.path.exists(GXX) and os.path.exists(trace_names.SYMBOLIZER),
@@ -303,6 +310,20 @@ class Classes(unittest.TestCase):
     def test_a_relative_or_indirect_source_path_names_the_same_file(self):
         indirect = os.path.join(self.dir, '..', os.path.basename(self.dir), 'app.cpp')
         self.assertTrue(self.classed(self.elf, [indirect])[b'mine(...)'])
+
+    def test_another_checkouts_sources_are_matched_from_its_root(self):
+        # As when a compiler cache built the object in another checkout of the tree.
+        other = os.path.join(self.dir, 'other-checkout')
+        out = os.path.join(self.dir, 'table.bin')
+        args = ['trace_names.py', self.elf, out, '--app-sources',
+                os.path.join(other, 'app.cpp')]
+        with self.assertRaises(SystemExit):
+            trace_names.main(args)
+        trace_names.main(args + ['--source-root', other])
+        with open(out, 'rb') as f:
+            application = []
+            decode(f.read(), application)
+        self.assertEqual(len(application), 2)  # mine and _start
 
     def test_without_sources_the_table_is_unclassed(self):
         with open(self.elf, 'rb') as f:

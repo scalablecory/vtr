@@ -270,15 +270,16 @@ def is_source(file, sources, root):
     that checkout's file, with the same contents)."""
     if file in sources:
         return True
-    return any(file.endswith(os.sep + os.path.relpath(s, root)) for s in sources
-               if root and s.startswith(root + os.sep))
+    return root is not None and any(file.endswith(os.sep + os.path.relpath(s, root))
+                                    for s in sources)
 
 
-def classes(path, starts, sources, root=None):
-    """The addresses among `starts` (function starts in the ELF at `path`) of the
-    application's functions: those declared in one of `sources` (the module comment),
-    which may also be matched from the tree `root` (is_source)."""
-    files = declaring_files(path, starts)
+def classes(path, functions, sources, root=None):
+    """The addresses among `functions` ({address: (size, mangled)} in the ELF at `path`) of
+    the application's: those declared in one of `sources` (the module comment), which may
+    also be matched from the tree `root` (is_source), with their coroutines' clones
+    (with_clones)."""
+    files = declaring_files(path, sorted(functions))
     if not files:
         raise Unclassable('no debug information (build it with -g)')
     mine = {os.path.realpath(s) for s in sources}
@@ -287,7 +288,7 @@ def classes(path, starts, sources, root=None):
     if not out:
         raise Unclassable('no function is declared in the application\'s sources (%s)' %
                           ', '.join(sorted(mine)))
-    return out
+    return with_clones(out, functions)
 
 
 def coroutine_base(mangled):
@@ -321,8 +322,8 @@ def table(elf, path=None, sources=(), root=None):
     tnames = type_names([types[a] for a in type_at])
     application = None
     if sources:
-        mine = with_clones(classes(path, starts, sources, root), functions)
-        application = {a - image_start for a in mine if a >= image_start}
+        kept = {a: functions[a] for a in starts}
+        application = {a - image_start for a in classes(path, kept, sources, root)}
     return encode(rows, [(a - image_start, n) for a, n in zip(type_at, tnames)], application)
 
 
