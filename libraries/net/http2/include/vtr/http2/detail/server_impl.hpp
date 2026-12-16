@@ -634,8 +634,8 @@ bool server_connection<Stream, Timers, Handler, Storage, Arenas>::write_head(
   char length[charconv::max_integer_chars<std::uint64_t>];
   const std::size_t length_size =
       content_length != nullptr ? charconv::format_integer(*content_length, length) : 0;
-  // Fields: content-type, server, date, content-length, an HTTP/1.1 prepared set's lines,
-  // the added ones. (An HPACK prepared set goes as it is.)
+  // Fields: an HTTP/1.1 prepared set's lines, content-type, server, date, always_fields,
+  // content-length, the added ones. (An HPACK prepared set goes as it is, before them.)
   http::field f[64];
   std::size_t count = 0;
   const http::field status_field{":status", std::string_view(digits, 3)};
@@ -644,8 +644,12 @@ bool server_connection<Stream, Timers, Handler, Storage, Arenas>::write_head(
   std::uint8_t has = 0;
   bool overflow = false;
   if (rs) {
-    const prepared_view& h2p = rs->h2_prepared();
     const http::prepared_view& h1p = rs->h1_prepared();
+    // An HTTP/1.1 head the handler lists (http::head_list) goes as its HPACK image.
+    prepared_view h2p = rs->h2_prepared();
+    if constexpr (!std::is_same_v<http::heads_of_t<Handler>, http::head_list<>>)
+      if (h2p.empty() && !h1p.empty())
+        h2p = block_for(h1p, head_pairs<http::heads_of_t<Handler>>::table);
     if (!h2p.empty()) {
       has = h2p.flags;
       prepared = h2p.image;

@@ -25,8 +25,14 @@ library depends only on `core`, `coro`, `time`, `buffer`, `pools`, `charconv` an
   at run time into the caller's storage. A handler passes one to `response_fields::use()`:
   the head copies the image whole, with the connection's fields and `add_field`'s after it,
   and the set's Server or Content-Type replace the connection's. `prepare_request_fields`
-  builds a set for requests (Host allowed); requests use them with the client.
-  The fields come from a captureless lambda because the image's size must be a constant,
+  builds a set for requests (Host allowed); requests use them with the client. A head
+  named by a type (`head_type`: a `status` and a `fields()` function) has one image per
+  program, `prepared_head<H>`; a handler lists the heads it uses as its member type
+  `prepared_heads` (a `head_list`), so `http2`'s server sends the same head's HPACK image.
+  The run-time head puts Content-Type right after the status line, then Server, Date and
+  the handler's always fields, so a head prepared with its status and Content-Type is
+  byte for byte what the connection writes without it (`default_content_type()` is the
+  response's own). The fields come from a captureless lambda because the image's size must be a constant,
   which a function argument (decision 0028's sketch, `prepare({{...}})`) is not.
 - `vtr/http/client.hpp`: `http::client` over any `io::byte_stream` and
   `io::timer_service`, one request at a time per connection (`pipeline.hpp` pipelines),
@@ -160,7 +166,8 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   token, reason-phrase and HTTP-date helpers.
 - `include/vtr/http/prepared.hpp`: `prepare`, `prepare_request_fields` and
   `prepare_response`: header sets validated and serialized once, at compile time where
-  possible.
+  possible; `head_type`, `prepared_head`, `head_list`, `heads_of_t`,
+  `default_content_type`.
 - `include/vtr/http/server.hpp`: `connection`, `serve_connection` and `serve`: the server
   over any `io::byte_stream` and `io::timer_service`, with `server_config`, `request`,
   `response` and the handler forms.
@@ -372,6 +379,9 @@ pooling or name resolution (the composition connects the stream).
   the connection buffer (length and chunked), a slow reader, an unread body drained and
   the next request served, 413 mid-body and before the call, the peer closing mid-body,
   408, and 100-continue sent only when the handler reads.
+- `tests/http_heads_test.cpp` (`http_heads_test`): a head type's image, and a head
+  prepared with its status line and Content-Type sent byte for byte as the head written
+  without it (with content and without).
 - `tests/http_always_fields_test.cpp` (`http_always_fields_test`): a handler's
   `always_fields` on its head, an error answer's and the parser's refusal's, and the sets
   a connection refuses.

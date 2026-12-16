@@ -6,6 +6,7 @@ vtr_library(NAME web KIND portable DEPS core allocators uri http dns throw-trace
   SOURCES src/negotiate.cpp src/respond.cpp src/error_page.cpp src/wall_clock.cpp
   src/time_page.cpp)
 vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
+vtr_test(NAME web_heads_test SOURCES tests/web_heads_test.cpp DEPS web)
 vtr_test(NAME web_wall_clock_test SOURCES tests/web_wall_clock_test.cpp DEPS web)
 vtr_test(NAME web_time_page_test SOURCES tests/web_time_page_test.cpp DEPS web)
 vtr_test(NAME web_bind_test SOURCES tests/web_bind_test.cpp DEPS web)

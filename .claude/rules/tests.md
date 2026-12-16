@@ -122,7 +122,9 @@ unreachable, deletes it, and the test passes for the wrong reason (13j E6). A mu
 that deletes a parameter's only use writes `(void)name;` in its `to`, or `-Werror` makes
 it INVALID rather than killed. To disable a condition, write `&& false` (or `& 0` for a
 mask) rather than deleting what it reads, which trips unused-variable and
-tautological-compare warnings.
+tautological-compare warnings. A line whose only guard is a must-fail-to-compile test
+(a `static_assert` in a template) gets no entry: every mutant of it breaks the compile
+pass and reads as INVALID; name the compile-fail test in the commit instead.
 
 A parser's tests read some inputs as views into longer buffers, or as exact-size heap
 copies under ASan: a NUL-terminated literal hides a read past the end (json, 2026-12-15:

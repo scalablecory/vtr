@@ -92,7 +92,10 @@ and what the repository does not hold:
   from `footprint.py report`): a baseline taken before editing goes stale when main
   changes the same images; a task touching web-host or another shared composition header
   diffs hello_minimal first, at the first build (a template's +10 bytes there cost the
-  streaming-bodies worker a second design pass);
+  streaming-bodies worker a second design pass); when the feature is on by default (every
+  router gets it), the brief says how much hello_minimal may grow, or that the worker
+  measures it before the rest and asks (prepared heads grew it 677 bytes against a "+0"
+  brief, 2026-12-15);
 - for findings that several workers append to one plan list, one anchor line per worker,
   committed on main before they start, and named in each prompt (2026-12-13: parallel
   A2 workers conflicted at one shared line four times);
@@ -213,7 +216,10 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   after each worker merge, each self-review merge and the lead's own commits that
   follow. Only `main`: never a `worktree-agent-*` branch, never a force push. A push
   refused because `origin` moved means the owner pushed: fetch, merge, check, push. A
-  failing check means fix first, then push.
+  failing check means fix first, then push. Gate the push on the check's own exit status,
+  never on a pipe's: `tools/ci.sh deps > LOG 2>&1 && git push ...`, then read LOG's last
+  line; `ci.sh deps | tail -1 && git push` pushes whatever `tail` returns (2026-12-15: a
+  failing deps run was pushed that way).
 
 Then act on the report's lists:
 

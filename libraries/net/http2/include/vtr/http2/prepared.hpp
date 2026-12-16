@@ -157,6 +157,40 @@ consteval auto prepare_response(F) {
   return detail::prepare_block_at_compile_time<http::prepared_for::response, Status, F>();
 }
 
+// Head `H`'s HPACK image (http::head_type): what a response whose HTTP/1.1 image is
+// http::prepared_head<H> sends on HTTP/2. Instantiated only by a server that looks it up
+// (head_pairs), so a program without HTTP/2 holds none.
+template <http::head_type H>
+inline constexpr auto prepared_head =
+    detail::prepare_block_at_compile_time<http::prepared_for::response, H::status,
+                                          http::detail::fields_of<H>>();
+
+// A head's two images: where its HTTP/1.1 image is (one prepared_head object per head and
+// program, so its address names the head) and its HPACK image.
+struct head_pair {
+  const char* h1 = nullptr;
+  prepared_view h2;
+};
+
+// The pairs of a head_list's heads, one table per list.
+template <class List>
+struct head_pairs;
+// The table for heads H...: each one's two images, in the list's order.
+template <class... H>
+struct head_pairs<http::head_list<H...>> {
+  static constexpr head_pair table[] = {
+      {http::prepared_head<H>.bytes.data(), prepared_head<H>.view()}...};
+};
+
+// The HPACK image of the head among `heads` whose HTTP/1.1 image `h1` is; empty when none is.
+constexpr prepared_view block_for(const http::prepared_view& h1,
+                                  std::span<const head_pair> heads) noexcept {
+  for (const head_pair& p : heads)
+    if (p.h1 == h1.image.data())
+      return p.h2;
+  return {};
+}
+
 // The run-time forms, into the caller's storage (which must outlive the view).
 constexpr std::expected<prepared_view, http::prepare_error>
 prepare_into(std::span<const http::field> fields, std::span<std::byte> out,
