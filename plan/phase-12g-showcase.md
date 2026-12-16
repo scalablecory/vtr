@@ -889,9 +889,11 @@ line), each part's absence still proven by a footprint gate.
     - [ ] Only UEFI images get a table: an aarch64-kernel image that names
       `__trace_names` would get none (its `.img` is `objcopy -O binary`, with no append
       step), and the microcontroller images print no image line or panic trace.
-    - [ ] The root README's size block (`tools/readme_image.py`) counts the table in
+    - [x] The root README's size block (`tools/readme_image.py`) counts the table in
       the file's size but does not name it: the sentence lists code, read-only data and
-      data only, so about 50 KB of the 1,175,552 bytes goes unexplained.
+      data only, so about 50 KB of the 1,175,552 bytes goes unexplained. Done
+      2026-12-15: a "Function names (stack traces)" row from the .efi's `.vtrn`, and
+      rows for the rest of the file, which add up to its size.
   - [ ] the streaming kind keeps the bare 500 (no `failure_response`); HTTP/2's
     per-stream boundary calls it (`http2_awaited_test`).
   - From its "strict pay-for-use" sub-item:
