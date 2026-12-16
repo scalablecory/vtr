@@ -287,29 +287,34 @@ TEST_CASE("web over h2: a server stop reaches what a coroutine handler awaits") 
 }
 
 // RFC 9113 8.1: a server may answer before the request ends, then reset the stream with
-// NO_ERROR; the client keeps the response. The body is larger than the stream's window, so
-// the client cannot send it all unless the server reads past the limit.
+// NO_ERROR; the client keeps the response. The first body fits the request's arena, so
+// only the limit refuses it; the second is larger than the stream's window, so the client
+// cannot send it all unless the server reads past the limit.
 TEST_CASE("web over h2: a body over the json_limit is 413, then the stream reset with NO_ERROR") {
   fixture f;
   f.cfg.limits.max_body = 1024 * 1024; // the route's limit, not the server's, refuses it
   web::router<limited_api, app> r(f.state);
   auto s = f.serve(r);
   client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
-  const std::vector<std::byte> over(300 * 1024, std::byte{'a'});
+  const std::vector<std::byte> over(8 * 1024, std::byte{'a'});
+  const std::vector<std::byte> large(300 * 1024, std::byte{'a'});
   const std::vector<std::byte> exact(posted_limit, std::byte{'a'});
-  batch b({"/posted", "/posted"});
-  b.rq[0].method = "POST";
+  batch b({"/posted", "/posted", "/posted"});
+  for (auto& rq : b.rq)
+    rq.method = "POST";
   b.rq[0].body = over;
-  b.rq[1].method = "POST";
-  b.rq[1].body = exact;
+  b.rq[1].body = large;
+  b.rq[2].body = exact;
   REQUIRE(f.run(exchange(c, b)));
   CHECK_EQ(b.rs[0].status, 413);
   CHECK(b.rs[0].code == http2::error_code::no_error); // a reset, not a stream error
-  CHECK(b.rs[0].sent < over.size());                  // the window was not opened past it
-  CHECK_EQ(b.rs[1].status, 200);
-  CHECK_EQ(b.body(1), "whole\n"sv);
-  CHECK_EQ(f.state.runs, 1u); // the first handler was not called
-  CHECK_EQ(r.stats().refused, 1u);
+  CHECK_EQ(b.rs[1].status, 413);
+  CHECK(b.rs[1].code == http2::error_code::no_error);
+  CHECK(b.rs[1].sent < large.size()); // the window was not opened past what was read
+  CHECK_EQ(b.rs[2].status, 200);
+  CHECK_EQ(b.body(2), "whole\n"sv);
+  CHECK_EQ(f.state.runs, 1u); // only the last handler was called
+  CHECK_EQ(r.stats().refused, 2u);
   batch again({"/plain-missing"});
   REQUIRE(f.run(exchange(c, again))); // the connection goes on
   CHECK_EQ(again.rs[0].status, 404);

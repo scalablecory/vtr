@@ -297,12 +297,11 @@ private:
     dispatch(rq, rs, out, &wanted);
     http::request whole = rq; // the same head, arena and stop, with the body pulled
     if (wanted) {
-      const pulled got = co_await [&] {
-        if constexpr (table::body_limits)
-          return read_whole(rq, whole.body, wanted);
-        else
-          return read_whole(rq, whole.body);
-      }();
+      pulled got; // one await per instantiation: a table without a limit passes none
+      if constexpr (table::body_limits)
+        got = co_await read_whole(rq, whole.body, wanted);
+      else
+        got = co_await read_whole(rq, whole.body);
       if (got == pulled::whole)
         dispatch(whole, rs, out, nullptr);
       else if (got == pulled::too_large)
