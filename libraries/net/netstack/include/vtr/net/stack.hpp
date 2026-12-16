@@ -1065,7 +1065,7 @@ private:
   void send_icmp_error(std::uint8_t type, std::uint8_t code, const ip::parsed& pk) noexcept;
   bool icmp_token(time::instant now) noexcept;
   // IGMP (stack_igmp.cpp): a message to `dst` with TTL 1, Router Alert and TOS 0xc0; an
-  // IGMPv3 report of one record per group, in as many reports as they need; one IS_IN
+  // IGMPv3 report of one record per group (igmp::records_per_report at most); one IS_IN
   // record of the recorded queried sources; a query; the timers; the compatibility mode
   // (re)computed from them, a change cancelling what is pending (RFC 3376 7.2.1); the
   // earliest timer, into igmp::state::due.

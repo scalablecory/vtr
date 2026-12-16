@@ -41,6 +41,10 @@ struct group {
 // state (RFC 3376 9.1: a host records only a limited number of sources).
 inline constexpr std::size_t query_source_capacity = 8;
 
+// Group records in one IGMPv3 report: more go in further reports (RFC 3376 4.2.16). 32
+// records of 8 octets keep a report well inside the minimum IPv4 MTU's 576 octets.
+inline constexpr std::size_t records_per_report = 32;
+
 // Defaults (RFC 3376 8): Robustness Variable (8.1), Query Interval (8.2), Unsolicited
 // Report Interval (8.11; RFC 2236 8.10's for the older versions), and IGMPv1's Max Resp
 // Time (7.2.1).

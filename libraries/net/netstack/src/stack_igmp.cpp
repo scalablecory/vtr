@@ -16,9 +16,9 @@ namespace {
 // No IGMP message is ever sent about the all-systems group (RFC 3376 5).
 bool reportable(io::ipv4_address g) noexcept { return g != wire::all_systems; }
 
-// Groups gathered for one kind of record, reported in batches of up to 32 records.
+// Groups gathered for one kind of record, reported in batches of one report each.
 struct record_batch {
-  io::ipv4_address groups[32];
+  io::ipv4_address groups[igmp::records_per_report];
   std::size_t count = 0;
 };
 } // namespace
@@ -134,20 +134,17 @@ void stack::igmp_send(std::span<const std::byte> msg, io::ipv4_address dst) noex
 
 void stack::igmp_report(std::span<const io::ipv4_address> groups,
                         std::uint8_t record_type) noexcept {
-  // Records that do not fit one report go in as many as needed (RFC 3376 4.2.16).
-  constexpr std::size_t per = 32;
-  for (std::size_t i = 0; i < groups.size(); i += per) {
-    const std::size_t n = std::min(per, groups.size() - i);
-    std::byte m[8 + per * wire::record_size];
-    std::size_t len = wire::write_report_header(m, static_cast<std::uint16_t>(n));
-    for (std::size_t k = 0; k < n; ++k)
-      len += wire::write_record(m + len, record_type, groups[i + k]);
-    wire::finish_report(std::span(m, len));
-    ++stats_.igmp_reports;
-    if (record_type == wire::change_to_include)
-      ++stats_.igmp_leaves;
-    igmp_send(std::span(m, len), wire::all_v3_routers);
-  }
+  // One report of at most records_per_report records: igmp_service's batches hold no
+  // more, so records that do not fit one report go in as many as needed (RFC 3376 4.2.16).
+  std::byte m[8 + igmp::records_per_report * wire::record_size];
+  std::size_t len = wire::write_report_header(m, static_cast<std::uint16_t>(groups.size()));
+  for (const io::ipv4_address group : groups)
+    len += wire::write_record(m + len, record_type, group);
+  wire::finish_report(std::span(m, len));
+  ++stats_.igmp_reports;
+  if (record_type == wire::change_to_include)
+    ++stats_.igmp_leaves;
+  igmp_send(std::span(m, len), wire::all_v3_routers);
 }
 
 void stack::igmp_report_sources(io::ipv4_address group) noexcept {

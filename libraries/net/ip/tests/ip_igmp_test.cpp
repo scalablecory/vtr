@@ -83,7 +83,8 @@ TEST_CASE("igmp: a query's version is its length and Max Resp Code (RFC 3376 7.1
 TEST_CASE("igmp: a query is refused for a bad checksum, 9 to 11 octets, sources past the end, "
           "another type or a unicast group (RFC 3376 4.1.2, 4.1.8, 7.1)") {
   auto bad_sum = message({0x11, 100, 0, 0, 224, 0, 0, 251, 2, 125, 0, 0});
-  bad_sum[11] = std::byte{1}; // after the checksum
+  REQUIRE(igmp::parse_query(bad_sum).has_value());
+  bad_sum[9] = std::byte{126}; // QQIC changed after the checksum: valid but for it
   CHECK(!igmp::parse_query(bad_sum).has_value());
   for (std::size_t length = 9; length <= 11; ++length) {
     auto cut = message({0x11, 100, 0, 0, 224, 0, 0, 251, 2, 125, 0});
@@ -118,6 +119,9 @@ TEST_CASE("igmp: messages and reports are built with their checksums (RFC 3376 4
                            4,    0, 0, 0, 224, 0, 0, 251, //
                            1,    0, 0, 1, 239, 1, 2, 3,   10, 0, 0, 1}));
   CHECK_EQ(ip::checksum(report), 0);
+  const auto first = report;
+  igmp::finish_report(report); // a report finished again (a record changed) is still right
+  CHECK(report == first);
 }
 
 TEST_CASE("igmp: Router Alert is found among other options, and not in a malformed area "
@@ -125,11 +129,11 @@ TEST_CASE("igmp: Router Alert is found among other options, and not in a malform
   CHECK(ip::has_router_alert(bytes({148, 4, 0, 0})));
   CHECK(ip::has_router_alert(bytes({1, 1, 7, 3, 4, 148, 4, 0, 0})));
   CHECK(!ip::has_router_alert(bytes({})));
-  CHECK(!ip::has_router_alert(bytes({0, 148, 4, 0, 0})));    // after the end option
-  CHECK(!ip::has_router_alert(bytes({148, 3, 0, 1})));       // a wrong length
-  CHECK(!ip::has_router_alert(bytes({7, 9, 0, 148, 4, 0}))); // runs past the area
-  CHECK(!ip::has_router_alert(bytes({7})));                  // no length octet
-  CHECK(!ip::has_router_alert(bytes({7, 1, 148, 4, 0, 0}))); // a length below 2
+  CHECK(!ip::has_router_alert(bytes({0, 4, 0, 0, 148, 4, 0, 0}))); // after the end option
+  CHECK(!ip::has_router_alert(bytes({148, 3, 0, 1})));             // a wrong length
+  CHECK(!ip::has_router_alert(bytes({7, 9, 0, 148, 4, 0})));       // runs past the area
+  CHECK(!ip::has_router_alert(bytes({7})));                        // no length octet
+  CHECK(!ip::has_router_alert(bytes({7, 1, 148, 4, 0, 0})));       // a length below 2
 }
 
 TEST_CASE("igmp: the fuzz oracle refuses each fault a parser could make") {
@@ -153,7 +157,10 @@ TEST_CASE("igmp: the fuzz oracle refuses each fault a parser could make") {
   q = *good;
   q.group = {};
   CHECK(igmp::fuzz::query_fault(v3, q) != nullptr); // sources on a General Query
-  CHECK(igmp::fuzz::query_fault(std::span<const std::byte>(v3).first(10), *good) != nullptr);
+  q = *good;
+  q.ver = igmp::version::v2; // a version that agrees with 10 octets, which no version has
+  q.sources = {};
+  CHECK(igmp::fuzz::query_fault(std::span<const std::byte>(v3).first(10), q) != nullptr);
 
   const auto v1 = message({0x11, 0, 0, 0, 0, 0, 0, 0});
   auto q1 = *igmp::parse_query(v1);

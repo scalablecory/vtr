@@ -273,8 +273,8 @@ TEST_CASE("netstack-ipv4: a General Query is answered after a random delay with 
   REQUIRE(t.host.net.join_group(other_group));
   t.joined(mdns_group);
   t.send(v3_query({}, 10)); // Max Resp Time 1 s
-  advance(t.sim, microseconds(10));
-  CHECK(records(t.peer).empty()); // never at once
+  advance(t.sim, milliseconds(5));
+  CHECK(records(t.peer).empty()); // never at once (with this seed the delay is over 5 ms)
   advance(t.sim, seconds(1));
   std::size_t reports = 0;
   const auto rs = records(t.peer, &reports);
@@ -447,27 +447,29 @@ TEST_CASE("netstack-ipv4: an IGMPv2 General Query switches to IGMPv2 until the O
           "Querier Present Timeout (RFC 3376 7.2.1, 8.12)") {
   lab t;
   t.joined(mdns_group);
-  t.send(old_message(wire::membership_query, 10, {})); // Max Resp Time 1 s
-  advance(t.sim, seconds(2));
+  t.send(old_message(wire::membership_query, 100, {})); // Max Resp Time 10 s, at 0
+  advance(t.sim, seconds(11));
   CHECK_EQ(count_type(t.peer, wire::v2_report), 1u);
   const auto sent = igmp_sent(t.peer);
   REQUIRE(!sent.empty());
   CHECK(sent.back().ip_header.destination == mdns_group); // to the group (4.2.14)
   REQUIRE(t.host.net.join_group(other_group));
-  advance(t.sim, seconds(11));
+  advance(t.sim, seconds(1)); // the repeat waits up to 10 s; with this seed, past 1 s
+  CHECK_EQ(count_type(t.peer, wire::v2_report), 2u);
+  advance(t.sim, seconds(10));
   CHECK_EQ(count_type(t.peer, wire::v2_report), 3u); // the join's report and its repeat
   t.host.net.leave_group(other_group);
   advance(t.sim, milliseconds(1));
   CHECK_EQ(count_type(t.peer, wire::leave), 1u);
   CHECK(igmp_sent(t.peer).back().ip_header.destination == wire::all_routers);
   CHECK(records(t.peer).empty());
-  // 2 x 125 s + 1 s from the query: still IGMPv2 just before, IGMPv3 after.
-  advance(t.sim, seconds(236));
+  // 2 x 125 s + 10 s from the query: still IGMPv2 at 255 s, IGMPv3 after 260 s.
+  advance(t.sim, seconds(233));
   REQUIRE(t.host.net.join_group(other_group));
   advance(t.sim, milliseconds(1));
   CHECK_EQ(count_type(t.peer, wire::v2_report), 4u);
   t.host.net.leave_group(other_group);
-  advance(t.sim, seconds(3));
+  advance(t.sim, seconds(6));
   REQUIRE(t.host.net.join_group(other_group));
   advance(t.sim, milliseconds(1));
   CHECK_EQ(count_records(t.peer, wire::change_to_exclude, other_group), 1u);
@@ -516,6 +518,27 @@ TEST_CASE("netstack-ipv4: a change of compatibility mode cancels pending reports
   CHECK_EQ(t.host.net.igmp_stats().mode_changes, 1u);
 }
 
+TEST_CASE("netstack-ipv4: an older mode that runs out cancels its pending reports and answers "
+          "(RFC 3376 7.2.1)") {
+  lab t;
+  t.joined(mdns_group);
+  t.send(old_message(wire::membership_query, 0, {}), wire::all_systems, false); // until 260 s
+  advance(t.sim, seconds(11));
+  REQUIRE(count_type(t.peer, wire::v1_report) == 1u);
+  advance(t.sim, milliseconds(248'900)); // 259.9 s
+  // An IGMPv2 query (answers within 25 s) and a join (its repeat within 10 s), both still
+  // pending when IGMPv1 mode ends at 260 s and IGMPv2 mode begins.
+  t.send(old_message(wire::membership_query, 250, {}));
+  REQUIRE(t.host.net.join_group(other_group));
+  advance(t.sim, milliseconds(1));
+  CHECK_EQ(count_type(t.peer, wire::v1_report), 2u); // the join's report
+  advance(t.sim, seconds(60));
+  CHECK_EQ(count_type(t.peer, wire::v1_report), 2u);
+  CHECK_EQ(count_type(t.peer, wire::v2_report), 0u); // neither the answers nor the repeat
+  CHECK(records(t.peer).empty());
+  CHECK_EQ(t.host.net.igmp_stats().mode_changes, 2u);
+}
+
 TEST_CASE("netstack-ipv4: a Group-Specific IGMPv2 query does not start IGMPv2 mode "
           "(RFC 3376 7.2.1)") {
   lab t;
@@ -530,11 +553,11 @@ TEST_CASE("netstack-ipv4: in IGMPv2 mode another member's report suppresses ours
           "it does not (RFC 2236 3, RFC 3376 7.2.2)") {
   lab t;
   t.joined(mdns_group);
-  t.send(v3_query({}, 100));
+  t.send(v3_query(mdns_group, 100), mdns_group); // a Group-Specific Query
   advance(t.sim, microseconds(10));
   t.send(old_message(wire::v2_report, 0, mdns_group), mdns_group);
   advance(t.sim, seconds(11));
-  CHECK_EQ(records(t.peer).size(), 1u);
+  CHECK_EQ(records(t.peer).size(), 1u); // answered all the same
   t.send(old_message(wire::membership_query, 100, {}));
   advance(t.sim, microseconds(10));
   t.send(old_message(wire::v1_report, 0, mdns_group), mdns_group);
@@ -554,16 +577,26 @@ TEST_CASE("netstack-ipv4: in IGMPv2 mode a query with a shorter Max Resp Time re
   CHECK_EQ(count_type(t.peer, wire::v2_report), 1u);
   advance(t.sim, seconds(11));
   CHECK_EQ(count_type(t.peer, wire::v2_report), 1u); // replaced, not sent twice
+  // A longer one keeps the sooner delay.
+  t.send(old_message(wire::membership_query, 5, {}));
+  advance(t.sim, microseconds(10));
+  t.send(old_message(wire::membership_query, 100, {}));
+  advance(t.sim, milliseconds(510));
+  CHECK_EQ(count_type(t.peer, wire::v2_report), 2u);
 }
 
 TEST_CASE("netstack-ipv4: in IGMPv2 mode a Leave goes only when ours was the last report "
           "(RFC 2236 3)") {
   lab t;
   t.joined(mdns_group);
+  t.send(old_message(wire::membership_query, 10, {}));
+  advance(t.sim, seconds(2));
+  REQUIRE(count_type(t.peer, wire::v2_report) == 1u); // ours, the last for now
   t.send(old_message(wire::membership_query, 100, {}));
   advance(t.sim, microseconds(10));
   t.send(old_message(wire::v2_report, 0, mdns_group), mdns_group); // the other member's
   advance(t.sim, seconds(11));
+  REQUIRE(count_type(t.peer, wire::v2_report) == 1u);
   t.host.net.leave_group(mdns_group);
   advance(t.sim, milliseconds(1));
   CHECK_EQ(count_type(t.peer, wire::leave), 0u);
