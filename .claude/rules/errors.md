@@ -41,8 +41,7 @@ comment:
 - A handler matches a library's code by kind, then value:
   `catch (const vtr::state_conflict& e) { if (e.is(fat::error::exists)) ... }`.
 - Besides vtr's kinds, library code lets through only `std::bad_alloc` and its callees'
-  and callbacks' exceptions. No `.value()` on `std::optional` or `std::expected` (checked:
-  `value-call`, `tools/check.py lint`).
+  and callbacks' exceptions (and no `.value()`: `code.md`).
 - An exception holds no lease, string or pointer into a frame or arena (`failure_kind`
   checks the vtr kinds). It may outlive the arena of the code that threw it.
 
@@ -87,7 +86,7 @@ returns `std::optional`; one that acts on its target throws `state_conflict`
   conditional `noexcept`.
 - A helper called inside a `noexcept` `await_suspend` or completion path returns the
   code, and the awaiter raises it in `await_resume` (`raise_failures`), as `block.hpp`'s
-  `check_block_*` do (13j E8 Block devices, 2026-12-14).
+  `check_block_*` do.
 
 ## Coroutines (item 16)
 
@@ -155,7 +154,5 @@ number of tasks can fail on one core, each holding the pool only while it unwind
 - A test of a throw path calls the throwing code through a `volatile` function pointer
   (`.claude/rules/tests.md`), and checks the kind, the code, and the state the README's
   guarantee promises after it (the lease back in its pool, the object usable or broken).
-- A mutation that deletes a parameter's only use writes `(void)name;`.
 - When a value becomes a throw, audit every path that produces each code now thrown, not
-  only the paths you changed: a requested cancel that cut a send short surfaced as a
-  thrown `io_failure` because only the `closed` paths were audited (2026-12-14).
+  only the paths you changed.

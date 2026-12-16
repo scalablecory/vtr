@@ -17,9 +17,7 @@ claims to test, not evidence.
 
 ## 2. Questions to ask of every mechanism
 **The other side.** For each message sent: what if the peer accepts it, refuses it,
-answers late, twice, never, or with the largest and smallest legal values? The zero-window
-probe was tested only against a peer that refused the byte; one that accepted it stalled
-the connection for good.
+answers late, twice, never, or with the largest and smallest legal values?
 
 **Every resource.** For each acquire or await (pool buffer, queue slot, timer, socket
 operation, device register): exhausted, failing once, failing forever, cancelled here.
@@ -52,9 +50,7 @@ special values and branch boundaries against a higher-precision reference) or
 `checklist-audio.md`. For numerics, ask what each existing test's verdict comes from: the
 C library or libstdc++ is not a reference for doubles. Write mutants of the decision
 branches before building a broad oracle: the mutants find the untested branches, the
-oracle mostly confirms (charconv, 2026-12-15). Search harnesses worth keeping go in the
-patch beside the report, named `tests/<component>_*` so the release check accepts them
-when the fixes land.
+oracle mostly confirms.
 
 **Tests that pass anyway.** For the tests the claims rest on, break the behaviour with
 `tools/mutate.py` and see that they fail. A `[SURVIVED]` mutation is a finding; so is a
@@ -86,40 +82,37 @@ Answer each before writing the report; each answer goes in it, "none" included.
    `plan/reviews/2026-12-13-agent-workability/areas/03-net-app.md` ("Wrong or stale
    comments and docs").
 
-The timer question of "Every resource" (armed or disarmed off its executor's core,
-decision 0093) is asked of every mechanism above, not only at close-out.
-
 ## 3. Prove it
-A finding is `confirmed` only with a repro: a failing test case, or a small program in
-the scratch directory built against the library (`tools/probe.py repro.cpp`, which adds
-every include directory and the project's flags; `--link tcp,netstack` for compiled
-libraries). Otherwise it is `plausible`, with the reasoning. Don't report what you could
-not explain from the code. A search harness written for the review (a worst-case
-argument search, a fuzz driver) is kept: it goes into the library's tests or `tools/`.
-Repro test cases go in a `.patch` beside the report (make the edits with Edit and Write,
-then `tools/review_patch.py REPORT.md PATH...` writes the changes under each PATH,
-new files included, as the report's `.patch` and restores the files), and a repro of a bug that must pass once fixed is written so it fails
-now and passes then (a concept check, not a call that stops compiling). Mutants killed
-only with the patch belong in the review's spec, each marked `"needs_patch": true` when
-its filter names a case the patch adds (`mutate.py --check-spec SPEC` then reads that
-case from the `.patch` beside the spec). Surviving mutants go in a
-`-mutations.json` beside it; `mutate.py --check-spec` does not scan `plan/`, so the fix
-moves them into the component's spec. A hosted library or program is also run as
-shipped with its outputs blocked or closed (stderr unread, a reader that exits): that is
-how the log's SIGPIPE death and stall were found. A review brief gives each fork its own
-preset, so their builds don't collide.
+A finding is `confirmed` only with a repro: a failing test case, or a small program in the
+scratch directory built against the library (`tools/probe.py repro.cpp`, which adds every
+include directory and the project's flags; `--link tcp,netstack` for compiled libraries).
+Otherwise it is `plausible`, with the reasoning. Don't report what you could not explain
+from the code. A search harness written for the review (a worst-case argument search, a
+fuzz driver) is kept: it goes in the patch beside the report, named `tests/<component>_*`
+so the release check accepts it when the fixes land, or in `tools/`. Repro test cases go
+in a `.patch` beside the report (make the edits with Edit and Write, then
+`tools/review_patch.py REPORT.md PATH...` writes the changes under each PATH, new files
+included, as the report's `.patch` and restores the files), and a repro of a bug that must
+pass once fixed is written so it fails now and passes then (a concept check, not a call
+that stops compiling). Mutants killed only with the patch belong in the review's spec,
+each marked `"needs_patch": true` when its filter names a case the patch adds
+(`mutate.py --check-spec SPEC` then reads that case from the `.patch` beside the spec).
+Surviving mutants go in a `-mutations.json` beside it; `mutate.py --check-spec` does not
+scan `plan/`, so the fix moves them into the component's spec. A hosted library or program
+is also run as shipped with its outputs blocked or closed (stderr unread, a reader that
+exits). A review brief gives each fork its own preset, so their builds don't collide.
 
 Start the component's mutation spec (`mutate.py --spec ... --quiet`, output to a file)
 in the background right after the first read, and wait on it with the completion notice:
 it is often the longest step, and run last it sets the review's length. Run
-`tools/check.py lint` on a probe before it goes into the patch. In the web-json review
-(2026-12-15) the four confirmed findings came from asking what the code does not check
-(section 2), not from probes or mutants: ask first, then prove.
+`tools/check.py lint` on a probe before it goes into the patch. Findings come mostly from
+asking what the code does not check (section 2), not from probes or mutants: ask first,
+then prove.
 
 ## 4. Report, don't fix
 - The report is a file: `plan/reviews/<date>-<subject>.md`, committed before any fix
-  starts, so the repros and reasoning outlive the session (phase 7's four reports were
-  lost with their transcripts). Plan items, fixes and commit messages cite its finding ids.
+  starts, so the repros and reasoning outlive the session. Plan items, fixes and commit
+  messages cite its finding ids.
 - Findings ranked: confirmed bugs, plausible bugs, incomplete mechanisms and hazards,
   performance, documentation that disagrees with the code. Each with `file:line`, the
   failing scenario and the repro path.

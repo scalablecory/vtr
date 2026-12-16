@@ -24,11 +24,10 @@ which waits for a quiet machine and refuses rather than measure a busy one.
   figures for a README to a quiet-machine rerun.
 - Don't build while your own measurement runs, and build everything it needs first.
 - **Quiet windows** (the owner, 2026-12-15): the lock checks that the machine is quiet; it
-  does not make it quiet, and builds never yield to it (two workers' runs never got it at
-  load 5 to 13, and one waited 90 minutes). The lead makes the machine quiet by pausing
-  the build workers, so a worker never queues on the lock with a long `--wait` (a worker
-  the lead has given the machine, a measurement batch with no other worker running,
-  skips the request and the window and measures directly under the lock):
+  does not make it quiet, and builds never yield to it. The lead makes the machine quiet
+  by pausing the build workers, so a worker never queues on the lock with a long `--wait`
+  (a worker the lead has given the machine, a measurement batch with no other worker
+  running, skips the request and the window and measures directly under the lock):
   1. **Request.** When the binaries a measurement needs are built, the worker records
      the numbers as an unticked sub-item (the durable intent), commits, and sends the
      lead `MEASURE: <command(s)>, about N minutes, <what it settles>`. It goes on with
@@ -75,8 +74,8 @@ For a ratio or a before/after of a micro-benchmark, count instructions first: th
 not depend on the machine's load. `tools/perf/insn.py BENCH [--filter T] [--by-function K]
 [--base OTHER]` gives callgrind instructions per operation (start-up subtracted), per
 function, and against another build. Wall time then confirms it under the lock. For a
-gap against a hand-written baseline, first give the baseline the same duties: the
-router's 1.25 was mostly duties its twin skipped (12d's analysis, 2026-12-16).
+gap against a hand-written baseline, first give the baseline the same duties, or the gap
+measures the duties it skips.
 
 End to end, over the web-app compositions:
 

@@ -16,8 +16,8 @@ in `CLAUDE.md` ("The map") and the `new-library` skill (step 1).
   `vtr_test`, `vtr_fuzz`, `vtr_benchmark` and `vtr_example`, as in
   `libraries/net/http/CMakeLists.txt`. Dependencies are component names (`async-io`),
   never target names. A new DEPS entry also goes into the include lists of the
-  component's compile-fail tests (`*_refused`), which are written by hand today (a
-  missed one failed `log_refused`, 2026-12-15). A new compile-fail test takes its flags
+  component's compile-fail tests (`*_refused`) that list includes by hand. A new
+  compile-fail test takes its flags
   from a target instead: a response file `file(GENERATE)` writes from the target's
   include directories and definitions, as `hello_web_events_refused` does in
   `examples/hello-web/CMakeLists.txt`.
@@ -25,14 +25,9 @@ in `CLAUDE.md` ("The map") and the `new-library` skill (step 1).
   builds it alone; `check_release.py` checks it).
 - A post-link step that reads debug information (`vtr_trace_names`, the images' name
   tables) adds `-g` to its target itself: the standalone build has no build type, so
-  nothing else gives it one (hosted frame names failed the standalone gate step).
-
-## Python
-
-`cmake/vtr.cmake` finds Python once for every directory: use `${Python3_EXECUTABLE}` or
-`Python3::Interpreter`, and never call `find_package(Python3)` (each call reruns the
-interpreter checks; 126 of them were most of a configure). Checked: `check.py lint`,
-`find-python`.
+  nothing else gives it one.
+- Python: use `${Python3_EXECUTABLE}` or `Python3::Interpreter`, which `cmake/vtr.cmake`
+  finds once; never `find_package(Python3)` (checked: `find-python`).
 
 ## The registry
 
@@ -49,10 +44,8 @@ or object file, which the gate cannot build from its path) declares
 `build-target:<target>` labels (one per target), so `check.py test` builds only those
 (`tools/README.md`); the `vtr_test`, `vtr_benchmark`, `vtr_example` and `vtr_fuzz` helpers
 add their own; a test that needs nothing built (a compile-only refusal test) declares
-`build-nothing`. Checked: `ci.sh deps` (`build_target_labels.py --check`, ratcheted in
-`tools/check-deps/unlabelled-tests.json`). Tests so carry labels holding a target's name:
-select by whole label, `ctest -LE '^(long|quiet)$'`, never `-LE long`
-(`tools/tests/test_ci_labels.py`).
+`build-nothing` (checked: `ci.sh deps`). Since labels hold target names, select by whole
+label, `ctest -LE '^(long|quiet)$'`, never `-LE long`.
 
 ## Presets
 

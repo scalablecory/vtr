@@ -73,15 +73,15 @@ Each says what checks it; "not checked" means only review does.
   stale completions with generation IDs; no mutex, interrupt guard or borrowed view held
   across `co_await`; named coroutine functions, not capturing lambdas. Not checked.
 - **Freestanding profiles:** no general-purpose heap, OS threads or hosted static init;
-  coroutine frames support caller-provided or bounded storage. **Errors** (decision
-  0096): exceptions and RTTI are on in every build, through the toolchain's runtime when
-  hosted and the in-tree one in an image. A failure throws a `vtr/core/failure.hpp`
-  kind; outcomes, input a peer sends at line rate, exhaustion the caller can wait out and
-  cancellation stay values; contract violations panic; interrupt handlers, completion
-  callbacks and the executor loop are `noexcept` (how: `.claude/rules/errors.md`). Code
-  written before the kinds landed returns failures as values until 13j's E9 converts
-  it. Checked: `freestanding_link_probe` and `unwind_frames_qemu`
-  throw and catch on the five no-OS presets.
+  coroutine frames support caller-provided or bounded storage.
+- **Errors** (decision 0096): exceptions and RTTI are on in every build, through the
+  toolchain's runtime when hosted and the in-tree one in an image. A failure throws a
+  `vtr/core/failure.hpp` kind; outcomes, input a peer sends at line rate, exhaustion the
+  caller can wait out and cancellation stay values; contract violations panic; interrupt
+  handlers, completion callbacks and the executor loop are `noexcept` (how:
+  `.claude/rules/errors.md`). Code written before the kinds landed returns failures as
+  values until 13j's E9 converts it. Checked: `freestanding_link_probe` and
+  `unwind_frames_qemu` throw and catch on the five no-OS presets.
 - **Single core first:** multicore is additive; the single-core profile has no cross-core
   queues or atomics beyond the interrupt handoff. Checked: the `kvm-x86_64-1core` preset.
 - **No hardware dependency:** everything outside the cloud-host and physical-hardware
@@ -113,10 +113,10 @@ Each says what checks it; "not checked" means only review does.
 ## Toolchain
 
 `clang`, `clang++`, `clang-tidy`, `clang-format`, `clangd` and `ld.lld` on PATH are
-**llvm-mos** (a 6502 fork): never use the unversioned names. Use `/usr/bin/g++-14`, `/usr/bin/clang++-20`,
-`clang-tidy-20`, `clang-format-20`, `clangd-20`, `lldb-20`; plain `g++` is GCC 13, and
-clang-18 cannot compile libstdc++ 14's `<expected>`. Cross targets, UEFI and QEMU:
-`.claude/rules/toolchain.md`.
+**llvm-mos** (a 6502 fork): never use the unversioned names. Use `/usr/bin/g++-14`,
+`/usr/bin/clang++-20`, `clang-tidy-20`, `clang-format-20`, `clangd-20`, `lldb-20`; plain
+`g++` is GCC 13, and clang-18 cannot compile libstdc++ 14's `<expected>`. Cross targets,
+UEFI and QEMU: `.claude/rules/toolchain.md`.
 
 ## Build and test
 
@@ -131,7 +131,7 @@ tools/ci.sh inner NAME | outer | status outer
 ```
 The rest (compliance, perf, soak, release, `wait.py`, the lab) is in `tools/README.md`;
 presets in `README.md`. Build through `tools/check.py`, not raw `cmake` or `ctest`, and
-don't filter its output (it is short; a filter once hid a failure).
+don't filter its output (it is short).
 
 Three tiers, each under its limit (the owner, 2026-12-12): a run past its limit is a
 failure of the objective and wasted time, not thoroughness; test for realistic gains, not
@@ -153,8 +153,9 @@ split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its b
   only on a quiet machine, with the load recorded.
 - **Done means gated, and gates are not enough:** `check.py gate` before a library's item
   is ticked; a feature is done when `ci.sh status outer` passes, a milestone when `status
-  last-line` does (until M5, items are done on the outer tier). "Implemented", "met" and "done" cover every input and failure in
-  scope (`plan/rules.md`, "What implemented means"); less is `partial: <gap>`.
+  last-line` does (until M5, items are done on the outer tier). "Implemented", "met" and
+  "done" cover every input and failure in scope (`plan/rules.md`, "What implemented
+  means"); less is `partial: <gap>`.
 - **Production-grade quality is the standing bar** (the owner, 2026-12-12), experimental
   status included: `plan/rules.md`, "Standing quality bar".
 - **Scope belongs to the owner:** moving plan items, closing a phase with items open, or
@@ -169,14 +170,11 @@ split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its b
   merge whose checks pass (the owner, 2026-12-15; `merge-worker` section 3); any other
   push (another branch, a force push) needs the user's go-ahead, and workers never push.
 - **The process** (the owner, 2026-12-14): the lead session plans, briefs, merges and
-  files; `vtr-worker` agents build, each in its own worktree, two build-heavy at once with
-  light ones beside. After each merge the worker writes a self-review, and the lead files
-  its lessons into the rules, the worker brief, the skills or the plan's tool list in the
-  same turn, so the next worker starts from them. The loop, the brief, the merge and its
-  checks are the `merge-worker` skill. Remove a worktree only after its worker's
-  self-review is merged: a removed worktree cannot be resumed.
-- **Skills:** `new-library`, `add-board`, `debug-network`, `adversarial-review`,
-  `merge-worker`, `upkeep`, `session-review`, `measure`.
+  files; `vtr-worker` agents build, each in its own worktree. After each merge the worker
+  writes a self-review, and the lead files its lessons into the rules, the worker brief,
+  the skills or the plan's tool list in the same turn (the `merge-worker` skill). Remove
+  a worktree only after its worker's self-review is merged: a removed worktree cannot be
+  resumed.
 
 When documents disagree, the winner is: checked data (`rules.json`, `registry.json`,
 `exceptions.json`, a tool's vocabulary), then `plan/rules.md`, then this file, then
