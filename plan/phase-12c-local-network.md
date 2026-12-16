@@ -13,9 +13,13 @@ work, and it is part of M5.
     - [x] `libraries/net/linklocal` (decision 0112): the sans-I/O engine, the agent, the
           ARP broadcast rewrite; netstack's `link_local_host_adapter` and
           `attach_device<Edit>`; DHCP's BROADCAST flag for a `broadcast_host`.
-    - [ ] The UEFI and twin hosts' `web::link_local` parts, and the hello-web twin's
+    - [x] The UEFI and twin hosts' `web::link_local` parts, and the hello-web twin's
           fallback test (no DHCP: 169.254.x.y and mDNS answers; a lease: the link-local
           address dropped).
+    - [ ] A QEMU run of the UEFI image with no DHCP server, then one that starts: the
+          console's link-local line, vtr.local over it, and the lease's offer reaching the
+          image by the BROADCAST flag (`console_dhcp_host::broadcast_replies` has no test
+          that fails without it today).
     - [ ] RFC 3927 2.6.2 with a lease: a 169.254/16 destination is ARPed for directly,
           never sent to the router (`rfc3927.md` row 21; today it goes by the routing
           table), at no cost to an image without the option.
