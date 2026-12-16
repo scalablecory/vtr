@@ -1179,6 +1179,12 @@ line), each part's absence still proven by a footprint gate.
   - The log's RTC line says what happened ("time from the RTC: ..., not yet
     synchronized" or the like), and NTP's first adjustment says the clock moved from the
     RTC's time to NTP's and by how much.
+  - The log's lines and the status line show that time too, from the RTC's reading on,
+    not the uptime `+S.mmm` until NTP (the owner, 2026-12-16: "the log lines themselves
+    will also show that time too rather than just '+...'"; `log/console.hpp`'s
+    `set_utc_offset`, `web_host/status_line.hpp`); a line stamped with the RTC's time is
+    told apart from one with NTP's (a mark in the timestamp, decided and recorded), and
+    uptime stays only for a host with neither.
   - Tests: `wall_clock`'s cases for each quality and each change between them; the twin
     (an RTC, none, an implausible one) and `hello_web_qemu`'s lines; mutation entries.
     The showcase and `examples/hello-web/README.md` describe it.
