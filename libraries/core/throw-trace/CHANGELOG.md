@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The name table's version 2 (decision 0107 item 10a): a header flag says the table
+  classes its functions, a row's name bit marks the application's (`name_table::classed`,
+  `application_at`); the block size is one byte. Version 1 tables are refused.
+
 - A record's awaited part (decision 0107 items 1 to 3): the capture wraps coro's
   `vtr_coro_keep_exception`, and the first coroutine boundary an exception crosses writes
   the coroutines awaiting it (`record::awaited`, `awaiters`, `awaited_truncated`). The

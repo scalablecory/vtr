@@ -5,8 +5,13 @@ Each PT_LOAD segment becomes one PE section at the same RVA (the linker script p
 first segment at 0x1000 so RVA 0 is free for the PE headers). R_X86_64_RELATIVE and
 R_AARCH64_RELATIVE relocations become IMAGE_REL_BASED_DIR64 base relocations; any other
 dynamic relocation is an error. An image that refers to `__trace_names` gets its
-embedded name table (trace_names.py) as one more read-only section at `__image_end`.
+embedded name table (trace_names.py) as one more read-only section at `__image_end`,
+its functions classed by the application's sources when `--app-sources` names them
+(`--source-root`, the tree they lie in: trace_names.is_source).
+
+usage: elf2efi.py input.elf output.efi [--app-sources SOURCE...] [--source-root DIR]
 """
+import argparse
 import importlib.util
 import os
 import struct
@@ -33,7 +38,7 @@ def align(v, a):
     return (v + a - 1) & ~(a - 1)
 
 
-def main(src, dst, subsystem=10):
+def main(src, dst, subsystem=10, app_sources=(), source_root=None):
     elf = open(src, 'rb').read()
     if elf[:4] != b'\x7fELF' or elf[4] != 2 or elf[5] != 1:
         sys.exit('elf2efi: not a little-endian ELF64 file')
@@ -105,7 +110,10 @@ def main(src, dst, subsystem=10):
     # __trace_names: a read-only section of its own at __image_end, past every segment.
     _, _, _, names_rva = trace_names.symbols(elf)
     if names_rva is not None:
-        names = trace_names.table(elf)
+        try:
+            names = trace_names.table(elf, src, app_sources, source_root)
+        except trace_names.Unclassable as e:
+            sys.exit('elf2efi: %s: the name table cannot class its functions: %s' % (src, e))
         if names_rva != image_end:
             sys.exit('elf2efi: __trace_names is at %#x, not at the image end %#x '
                      '(check the linker script)' % (names_rva, image_end))
@@ -163,6 +171,10 @@ def main(src, dst, subsystem=10):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 3:
-        sys.exit('usage: elf2efi.py input.elf output.efi')
-    main(sys.argv[1], sys.argv[2])
+    parser = argparse.ArgumentParser(prog='elf2efi.py')
+    parser.add_argument('input')
+    parser.add_argument('output')
+    parser.add_argument('--app-sources', nargs='+', default=[])
+    parser.add_argument('--source-root')
+    args = parser.parse_args()
+    main(args.input, args.output, app_sources=args.app_sources, source_root=args.source_root)

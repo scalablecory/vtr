@@ -18,6 +18,9 @@ to 4). This file is how tests are written here.
   `REQUIRE`, `SKIP`). Enforced by the harness: a binary that runs no case fails, and a
   skip is reported as not passed, never as a pass.
 - A test that cannot run on this machine calls `SKIP("why")`; it never returns early.
+- A README's Verification gives each test's case count, and the release step checks it:
+  a new `TEST_CASE` updates the count, and the line says what the new case covers, in
+  the same commit.
 - A component's test file is `tests/<component>_<topic>.cpp` (`uring_ipv6_test.cpp`);
   the gate's release step refuses another name.
 - Network tests re-exec themselves under `unshare -Urn` through `tools/netns/netns.py`;

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <typeinfo>
@@ -134,20 +135,59 @@ std::string_view coroutine_name(std::string_view name) noexcept {
   return name;
 }
 
-void write_trace(page& p, const std::exception& thrown, page_symbols symbols) noexcept {
-  const auto trace = throw_trace::find(thrown);
-  if (!trace) {
+// The style of a classed page's frames: the application's stand out, the platform's are
+// muted.
+constexpr std::string_view frame_style =
+    "<style>.platform{color:#707070}"
+    ".app{color:#000;background:#fff0a8;font-weight:bold}</style>";
+
+// Whose code the frame at return address `pc` is, by the source's `origin_at`.
+frame_origin origin(page_symbols symbols, std::uintptr_t pc) noexcept {
+  return symbols.origin_at == nullptr ? frame_origin::unclassed : symbols.origin_at(pc);
+}
+
+// Whether the source classes any of the record's frames: only then does the page mark
+// them. An awaited frame is looked up at its destroy function's start + 1, as for its name.
+bool classed(const throw_trace::record& trace, page_symbols symbols) noexcept {
+  for (std::uint8_t i = 0; i < trace.count; ++i) {
+    if (origin(symbols, trace.frames[i]) != frame_origin::unclassed)
+      return true;
+  }
+  for (std::uint8_t i = 0; i < trace.awaited; ++i) {
+    if (origin(symbols, trace.awaiters[i] + 1) != frame_origin::unclassed)
+      return true;
+  }
+  return false;
+}
+
+// A frame line's start: "  #<number> ", and on a classed page "* " for an application's
+// frame, inside a shaded span in HTML.
+void frame_start(page& p, std::size_t index, bool mine, std::span<char, 24> digits) noexcept {
+  if (mine && p.html)
+    p.raw("<span class=\"app\">");
+  p.raw("  #");
+  p.raw(number(index, 10, digits));
+  p.raw(mine ? " * " : " ");
+}
+
+// A frame line's end: its newline, and the span an application's frame opened.
+void frame_end(page& p, bool mine) noexcept { p.raw(mine && p.html ? "</span>\n" : "\n"); }
+
+void write_trace(page& p, const throw_trace::record* trace, page_symbols symbols,
+                 bool marked) noexcept {
+  if (trace == nullptr) {
     p.raw("trace: none (never thrown, or its record overwritten)\n");
     return;
   }
   p.raw("trace (the throw first):\n");
+  if (marked && p.html)
+    p.raw("<span class=\"platform\">");
   char name[line_room];
   char digits[24];
   for (std::uint8_t i = 0; i < trace->count; ++i) {
     const std::uintptr_t pc = trace->frames[i];
-    p.raw("  #");
-    p.raw(number(i, 10, digits));
-    p.raw(" ");
+    const bool mine = marked && origin(symbols, pc) == frame_origin::application;
+    frame_start(p, i, mine, digits);
     p.raw(number(pc, 16, digits));
     std::uintptr_t offset = 0;
     const std::string_view fn = symbols.function_at(pc, std::span<char>(name), offset);
@@ -157,7 +197,7 @@ void write_trace(page& p, const std::exception& thrown, page_symbols symbols) no
       p.raw("+");
       p.raw(number(offset, 16, digits));
     }
-    p.raw("\n");
+    frame_end(p, mine);
   }
   if (trace->truncated)
     p.raw("  (deeper frames not kept)\n");
@@ -165,9 +205,8 @@ void write_trace(page& p, const std::exception& thrown, page_symbols symbols) no
   // (a function's start: looked up at itself, not at the byte before as a return address).
   for (std::uint8_t i = 0; i < trace->awaited; ++i) {
     const std::uintptr_t fn_start = trace->awaiters[i];
-    p.raw("  #");
-    p.raw(number(std::size_t{trace->count} + i, 10, digits));
-    p.raw(" ");
+    const bool mine = marked && origin(symbols, fn_start + 1) == frame_origin::application;
+    frame_start(p, std::size_t{trace->count} + i, mine, digits);
     p.raw(number(fn_start, 16, digits));
     std::uintptr_t offset = 0;
     const std::string_view fn =
@@ -176,10 +215,16 @@ void write_trace(page& p, const std::exception& thrown, page_symbols symbols) no
       p.raw(" ");
       p.text(fn);
     }
-    p.raw(" (awaited)\n");
+    p.raw(" (awaited)");
+    frame_end(p, mine);
   }
   if (trace->awaited_truncated)
     p.raw("  (outer awaiting coroutines not kept)\n");
+  if (marked) {
+    if (p.html)
+      p.raw("</span>");
+    p.raw("  (* the application's frames; the others are the platform's)\n");
+  }
 }
 
 } // namespace
@@ -188,11 +233,16 @@ void write_error_page(const http::request_head& head, const std::exception* thro
                       http::response& rs, page_symbols symbols) noexcept {
   page out{rs, wants_html(head)};
   rs.status = 500;
+  const auto trace = thrown == nullptr ? std::nullopt : throw_trace::find(*thrown);
+  const bool marked = trace && classed(*trace, symbols);
   if (out.html) {
     rs.content_type = "text/html; charset=utf-8";
     out.raw("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>");
     out.raw(title);
-    out.raw("</title></head>\n<body><h1>");
+    out.raw("</title>");
+    if (marked)
+      out.raw(frame_style);
+    out.raw("</head>\n<body><h1>");
     out.raw(title);
     out.raw("</h1>\n<pre>");
   } else {
@@ -229,7 +279,7 @@ void write_error_page(const http::request_head& head, const std::exception* thro
       char image[line_room];
       out.line("image: ", symbols.image(std::span<char>(image)));
     }
-    write_trace(out, *thrown, symbols);
+    write_trace(out, trace ? &*trace : nullptr, symbols, marked);
   }
   if (out.html)
     out.raw("</pre></body></html>\n");

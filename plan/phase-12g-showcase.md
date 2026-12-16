@@ -1057,10 +1057,15 @@ line), each part's absence still proven by a footprint gate.
         (C) the images' embedded name table (`tools/image-builder/trace_names.py`, read
         by `web_host::image_symbols`) put into the Linux executable and the twin by a
         post-link step, with no new ELF parser on the read side. Then the twin and
-        `hello_web_linux` check the names as `hello_web_qemu` does.
+        `hello_web_linux` check the names as `hello_web_qemu` does. Route C also brings
+        the frames' classes to hosted builds (decision 0107 item 10a: the table's class
+        bit, from the build's debug information); route A would need its own classing
+        (dladdr and `.symtab` give no declaring file). Then the twin and
+        `hello_web_linux` check the classes too, which today assert that no frame is
+        marked.
       - [ ] The error pages retaken with the awaited frames: the retake sub-item under
         (g), taken by the lead on a quiet machine.
-      - [ ] The page tells the application's frames from the platform's. The owner,
+      - [x] The page tells the application's frames from the platform's. The owner,
         2026-12-16: "for exceptions, can we color-code or use shading so that the
         platform-provided code is shown differently from the user (i.e. the hello-web
         example code). and also, the example in hello-web would ideally show more of the
@@ -1080,6 +1085,25 @@ line), each part's absence still proven by a footprint gate.
           and `hello_web_linux` check the application frames by name and class; the
           showcase and `examples/hello-web/docs/` describe it; the error-page screenshots
           are retaken by the lead in a quiet window.
+        - Landed: decision 0107 item 10a (proposed): the name table (version 2) classes
+          each function by its declaring file in the image's debug information against
+          `vtr_app`'s sources, a coroutine's clones with it; an image whose functions
+          cannot be classed fails its build. `web::basic_error_page` stars the
+          application's frames (shaded in HTML), mutes the platform's and prints a legend
+          when its symbols' `origin_at` classes the trace; `image_symbols` does, and
+          `hosted_symbols` marks nothing (hosted classing is route C's, above).
+          `hello.cpp`'s `/fail` awaits `ship`, which calls `take`, which raises.
+          `hello_web_qemu` (kvm-x86_64 and qemu-aarch64) checks `take` and `ship` starred
+          in the machine frames, `ship` and `fail` starred among the awaited ones, the
+          raise and the router's frames unstarred, and the legend; the twin and
+          `hello_web_linux` (GCC and Clang) check `take` by name and that nothing is
+          marked; `web_error_test` checks the marks, the markup, an awaited frame's class
+          and a source that cannot class. UEFI images now link dropped functions' debug
+          addresses at -1: at 0 they covered the image's first functions, which the
+          table (and `tools/symbolize/symbolize.py`) then named from a dropped
+          function's file.
+        - [ ] The error-page screenshots retaken with the classes shown (the lead, in a
+          quiet window; `examples/hello-web/docs/README.md` is regenerated with them).
       - [ ] json's `binder::object` (`detail/bind_read.hpp`) renames its local `count`:
         GCC 14.2 crashes (an internal compiler error) instantiating it in a program with
         a function named `count` at namespace scope

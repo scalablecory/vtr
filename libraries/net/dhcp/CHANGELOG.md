@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `dhcp::broadcast_host`: a host with `bool broadcast_replies()` has the BROADCAST flag
+  (RFC 2131 4.1) set in the client's messages while it returns true, so a server's
+  replies reach a host holding an IPv4 link-local address (decision 0112). Other hosts
+  are unchanged.
+
 - `request_fields::broadcast` defaults to false, the value the client always sent; the
   client no longer sets it in three places. A caller of `build` that wants the BROADCAST
   bit sets it.

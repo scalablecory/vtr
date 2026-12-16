@@ -26,6 +26,8 @@
 //   void use_ipv6(const web_host::ipv6_view&) noexcept   with web::ipv6, likewise: the
 //                                    IPv6 part's view of the addresses and DNS servers
 //   void ipv6_changed() noexcept     with web::ipv6: after each change of that view
+// With web::link_local the link-local part's address changes reach every part's
+// address_changed as the host's do.
 // and the HTTPS part `serve(plain_listener, handler, cfg, stats, stop)`, which serves the
 // handler on port 80 and on its own port in place of http::serve. With web::event_log
 // (<vtr/web_host/host_log.hpp>) the handler served is the application's wrapped in
@@ -42,9 +44,10 @@
 #include <vtr/web_host/uefi.hpp>
 
 namespace vtr::web {
-struct https; // <vtr/web/https.hpp>
-struct mdns;  // <vtr/web/mdns.hpp>
-struct ipv6;  // <vtr/web/ipv6.hpp>
+struct https;      // <vtr/web/https.hpp>
+struct mdns;       // <vtr/web/mdns.hpp>
+struct ipv6;       // <vtr/web/ipv6.hpp>
+struct link_local; // <vtr/web/link_local.hpp>
 } // namespace vtr::web
 
 namespace vtr::web_host {
@@ -178,6 +181,8 @@ public:
       std::apply([&](auto&... part) { (use_ipv6(part, watch.view()), ...); }, parts_);
       watch.watch(&ipv6_changed, this);
     }
+    if constexpr (has<link_local>) // its addresses to every part that watches addresses
+      std::get<part_type<link_local>>(parts_).watch(&addresses_changed, this);
   }
   option_services(const option_services&) = delete;
   option_services& operator=(const option_services&) = delete;
@@ -263,6 +268,11 @@ private:
   // The IPv6 part's watch saw a change (`set` is this): to every part that watches.
   static void ipv6_changed(void* set) noexcept {
     std::apply([](auto&... part) { (tell_ipv6(part), ...); },
+               static_cast<option_services*>(set)->parts_);
+  }
+  // The link-local part bound or dropped an address (`set` is this): as the host's hook.
+  static void addresses_changed(void* set) noexcept {
+    std::apply([](auto&... part) { (tell_address(part), ...); },
                static_cast<option_services*>(set)->parts_);
   }
   template <class Part>

@@ -9,7 +9,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   time is still given (decision 0108 amendment A4). `unix_time()` (Date) only from NTP's
   time. `format_time` writes the quality after the time, and `/ntp`'s "synchronized" line
   says "no, past holdover" past it.
-
+- The error page tells the application's frames from the platform's (decision 0107 item
+  10a): a `symbol_source` may have `origin_at(pc)` (`web::frame_origin`); when it classes
+  the trace, the page stars the application's frames (shaded in HTML), mutes the
+  platform's and prints a legend; a source that cannot class marks nothing.
 - `web::created(value, location)` checks its location: one holding a byte no URI-reference
   holds (RFC 3986 2), or a response with no room for the field, is a 500 with its reason
   (the body and a body type's content type dropped) rather than a 201 without Location.

@@ -25,6 +25,9 @@ blocking (`log-linux`'s `fd_out::never_blocking`).
   builds against the simulator and runs in ctest with fixed seeds and link faults, so a
   composition bug reproduces before it reaches TAP or QEMU.
 - The twin lives in `examples/<app>/sim/`, as the web app's does.
+- A twin case checks what a client can see change (a fresh mDNS announcement on the
+  link, an answer at the new address), not only the state the test reads from the host:
+  two hello-web link-local mutants survived checks of the host's own fields.
 
 ## Where builds are defined
 

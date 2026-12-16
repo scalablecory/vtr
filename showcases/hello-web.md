@@ -24,6 +24,7 @@ build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 #include <vtr/web/https.hpp>
 #include <vtr/web/ipv6.hpp>
 #include <vtr/web/json.hpp>
+#include <vtr/web/link_local.hpp>
 #include <vtr/web/log.hpp>
 #include <vtr/web/mdns.hpp>
 #include <vtr/web/ntp.hpp>
@@ -64,13 +65,20 @@ web::result<std::string_view, web::unavailable_t> now(web::wall_clock& clock, we
   return web::unavailable(clock.next_poll_s());
 }
 
-vtr::task<std::uint32_t> stocked(store& db) {
-  co_return db.count;
+[[gnu::noinline]] void take(store& db, std::uint32_t n) {
+  if (n > db.count)
+    vtr::raise<vtr::state_conflict>(vtr::errc::out_of_range);
+  db.count -= n;
+}
+
+vtr::task<void> ship(store& db) {
+  take(db, 9);
+  co_return;
 }
 
 web::handler_task<std::string_view> fail(store& db, web::arena&) {
-  (void)co_await stocked(db);
-  vtr::raise<vtr::state_conflict>(vtr::errc::closed);
+  co_await ship(db);
+  co_return "shipped\n";
 }
 
 struct oops : std::exception {
@@ -101,6 +109,7 @@ int vtr::platform::app_main() noexcept {
     web::ntp("pool.ntp.org"),
     web::mdns("vtr"),
     web::ipv6{},
+    web::link_local{},
     web::error_page{},
     web::event_log{}
   );
@@ -110,7 +119,7 @@ int vtr::platform::app_main() noexcept {
 Its build is one line:
 
 ```cmake
-vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json TRACES EVENT_LOG DISPLAY)
+vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json TRACES EVENT_LOG DISPLAY LINK_LOCAL)
 ```
 
 ## Reading it top to bottom
@@ -167,15 +176,20 @@ freeing. Responses carry a `Date` header only once NTP has set the clock: nothin
 for the RTC.
 
 **`fail` and `fail_plain`** throw on purpose, to show what a failure looks like. `fail` is
-a coroutine: a handler returning `web::handler_task` may `co_await` (here `stocked`, a
-`vtr::task`), and it asks for the request's `web::arena&`, which holds its frame. After
-the await it raises one of vtr's own failure kinds with a code, and the page shows, after
-the stack the throw ran on, the coroutines the exception left, marked `(awaited)`: `fail`,
-the router and the connection that awaited it. `fail_plain` throws an ordinary C++
-exception from a plain function, whose message contains `<`, `&` and `"` to show they are
-escaped on the page. C++ exceptions work in every build, the bootable image included: the
-project carries its own unwinder and C++ runtime for it. `[[gnu::noinline]]` keeps
-`fail_plain` as its own frame, so the stack trace names it.
+a coroutine: a handler returning `web::handler_task` may `co_await` (here `ship`, a
+`vtr::task`), and it asks for the request's `web::arena&`, which holds its frame. `ship`
+calls `take` for nine items from a store holding three, and `take` raises one of vtr's own
+failure kinds with a code. The page shows the stack the throw ran on (`take`, then
+`ship`), then the coroutines the exception left, marked `(awaited)`: `ship`, `fail`, the
+router and the connection that awaited it. Each frame is classed: the application's own
+(hello.cpp's functions) are starred and shaded, the platform's (the libraries, the host,
+the runtime) muted, so the application's call chain stands out among the frames that serve
+it. The image's name table knows which functions hello.cpp declares, from the build's
+debug information. `fail_plain` throws an ordinary C++ exception from a plain function,
+whose message contains `<`, `&` and `"` to show they are escaped on the page. C++
+exceptions work in every build, the bootable image included: the project carries its own
+unwinder and C++ runtime for it. `[[gnu::noinline]]` keeps `take` and `fail_plain` as
+frames of their own, so the stack trace names them.
 
 <img src="../examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: 500 Internal Server Error, the exception vtr::state_conflict, its code and what(), the stack trace and the coroutines awaiting" width="374"> <img src="../examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception oops, its what() with markup escaped, and the stack trace" width="374">
 
@@ -218,6 +232,10 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
 - `web::ipv6{}`: takes an IPv6 address without a server (SLAAC), DNS servers from
   DHCPv6, and listens on both IPv4 and IPv6 through one dual-stack socket per port. NTP,
   DNS and mDNS then work over either family.
+- `web::link_local{}`: with no DHCP server answering for ten seconds, takes an IPv4
+  address in 169.254/16 (RFC 3927) after checking with ARP that no other host holds it,
+  and gives it up when a lease arrives; DHCP keeps trying meanwhile. Two machines on one
+  cable, with no router, still find each other as `vtr.local`.
 - `web::error_page{}`: a `500` becomes a page showing the exception and the stack trace
   of its throw, as HTML or text according to the request's `Accept` header. It is opt-in
   because it shows internals.
@@ -256,7 +274,7 @@ posts each body `add` refuses and a ninth item. The other tests are listed in
 ## What is in the image
 
 <!-- generated by tools/readme_image.py: do not edit by hand -->
-`hello_web.efi` for x86-64 is **1,240,064 bytes**, 951,793 bytes of them code. Its
+`hello_web.efi` for x86-64 is **1,250,304 bytes**, 959,585 bytes of them code. Its
 buffers and pools, which take no space in the file, are 10.9 MB. The file holds the code
 grouped by role, then its data, its tables and its headers:
 
@@ -264,29 +282,29 @@ grouped by role, then its data, its tables and its headers:
 |---|---|---|
 | Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 29.7 KB |
 | Network driver | virtio-net | 16.5 KB |
-| TCP/IP | Ethernet, ARP, IPv4, IPv6 with SLAAC, UDP, ICMP, ICMPv6, TCP | 142.6 KB |
-| Address and name services | DHCPv4 and DHCPv6 clients, DNS resolver | 59.3 KB |
+| TCP/IP | Ethernet, ARP, IPv4, IPv6 with SLAAC, UDP, ICMP, ICMPv6, TCP | 143.1 KB |
+| Address and name services | DHCPv4 and DHCPv6 clients, DNS resolver | 59.4 KB |
 | mDNS | the `vtr.local` responder, over IPv4 and IPv6 | 51.6 KB |
 | NTP | the pool, the clock discipline and its filter, the wall clock | 33.2 KB |
 | TLS | TLS 1.3 server, its handshake and record layer, the stream over TCP | 134.6 KB |
 | Cryptography | TLS 1.3's AEAD ciphers, key exchange and signatures, SHA-2, HMAC, the DRBG | 71.7 KB |
 | X.509 | certificate parsing, and the writer of the certificate issued at boot | 21.0 KB |
 | HTTP/2 | HTTP/2 server, HPACK | 69.6 KB |
-| HTTP | HTTP/1.1 server, URI parsing | 70.5 KB |
+| HTTP | HTTP/1.1 server, URI parsing | 70.6 KB |
 | JSON | the reader and writer, typed binding, problem details | 14.9 KB |
-| The web framework | routing, parameter binding, error pages, the host's services | 92.7 KB |
+| The web framework | routing, parameter binding, error pages, the host's services | 97.4 KB |
 | Event log and screen | the log, its serial and screen sinks, the text grid and font | 51.1 KB |
-| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 32.7 KB |
+| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 32.8 KB |
 | Runtime | cooperative executor, allocators and pools, buffers, entropy, clocks, number formatting | 33.0 KB |
-| Other | sorting, memory copies, compiler support | 17.7 KB |
-| Code outside the symbols | alignment between functions, code with no symbol size | 9.4 KB |
-| Read-only data | constants, strings, tables, the font | 83.2 KB |
-| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 116.9 KB |
-| Data | initialized variables | 12.7 KB |
-| Function names (stack traces) | the name table elf2efi.py appends (`.vtrn`) | 51.4 KB |
-| Relocations | the ELF's and the PE's (`.rela.dyn`, `.reloc`) | 21.4 KB |
-| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.7 KB |
-| **Total** | | **1,240.1 KB** |
+| Other | sorting, memory copies, compiler support | 20.0 KB |
+| Code outside the symbols | alignment between functions, code with no symbol size | 9.5 KB |
+| Read-only data | constants, strings, tables, the font | 83.4 KB |
+| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 118.2 KB |
+| Data | initialized variables | 12.6 KB |
+| Function names (stack traces) | the name table elf2efi.py appends (`.vtrn`) | 51.7 KB |
+| Relocations | the ELF's and the PE's (`.rela.dyn`, `.reloc`) | 21.3 KB |
+| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 3.4 KB |
+| **Total** | | **1,250.3 KB** |
 
 The same greeting and items with no option, `hello_minimal.efi` (tests/hello-minimal),
 is **313,856 bytes**.
@@ -350,12 +368,12 @@ places, all sized when the program is built:
   did.
 - **Coroutine frames** for the connection's own work and the router's, from the default
   pool's size classes; where the compiler can, it places a callee's frame inside its
-  caller's (`fail`'s await of `stocked` takes no frame of its own).
+  caller's (`fail`'s await of `ship` takes no frame of its own).
 - **The application's state**, `store`, made once by `web::run` and never reallocated.
 
 Counted by `hello_web_memory` (`examples/hello-web/sim/memory_test.cpp`): hello.cpp's
 route table served as the hosts serve it, over simulated streams, linux-clang (Clang 20,
-`-O2`), 2026-12-15. Per request, from the default pool:
+`-O2`), 2026-12-15 (`/fail` 2026-12-16). Per request, from the default pool:
 
 | Request | Arena blocks | The router's frame | The connection's frames | Arena used (bytes) |
 |---|---|---|---|---|
@@ -366,15 +384,15 @@ route table served as the hosts serve it, over simulated streams, linux-clang (C
 | `GET /ntp` | 1 | 1 | 1 | 4,160 |
 | `GET /cert` | 1 | 1 | 1 | 85 |
 | `GET /fail/plain` | 1 | 1 | 1 | 72 |
-| `GET /fail` (a coroutine) | 1 | 1 | 1 | 232 |
+| `GET /fail` (a coroutine) | 1 | 1 | 1 | 224 |
 
 Every allocation is freed when the connection ends, and nothing else is taken: the
 greeting is a constant, and `find`'s JSON goes straight into the response's buffer.
-`/fail`'s frame is in its arena, the 160 bytes it uses beyond `/fail/plain`'s: the request
+`/fail`'s frame is in its arena, the 152 bytes it uses beyond `/fail/plain`'s: the request
 takes from the pool what `/fail/plain` takes. The router's frame is its body-pulling
 coroutine (`router::pull_body`), which every request of a table with a body route goes
 through. GCC 14 at `-Og` (linux-gcc) elides fewer frames: three of the connection's per
-request, five for the POST, and `stocked`'s frame from the pool.
+request, five for the POST, and `ship`'s frame from the pool.
 
 Each arena is 98,880 bytes: the head and trailer budgets, a coroutine handler's frame and
 a fetch's body, and, since the table has a body route, a 64 KiB body. The largest use

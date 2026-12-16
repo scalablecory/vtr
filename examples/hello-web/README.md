@@ -17,10 +17,10 @@ one; 503 with Retry-After, the seconds to the next poll, while there is no time 
 frequency, stratum, root delay and dispersion, and per source its reach, offset, delay,
 jitter and selection state, as chrony's `tracking` and `sources` show them), `/cert`, the
 fingerprint and key pin of the certificate the host made, and two routes that fail:
-`/fail`, a coroutine, awaits a task and then raises a `vtr::failure`, `/fail/plain` throws
-an exception of its own whose what() holds markup. Responses carry Date once NTP set the
-clock (not from the RTC's time: nothing checked it). `/ntp` is text until the json library lands; then the page is the `web::time_status`
-value as JSON.
+`/fail`, a coroutine, awaits a task (`ship`) whose call to `take` raises a `vtr::failure`,
+`/fail/plain` throws an exception of its own whose what() holds markup. Responses carry
+Date once NTP set the clock (not from the RTC's time: nothing checked it). `/ntp` is text
+until the json library lands; then the page is the `web::time_status` value as JSON.
 
 ### The error page
 
@@ -28,21 +28,26 @@ hello.cpp passes `web::error_page{}` to `run` (decision 0105), so a failure is a
 with the standard 500 page: HTML, or plain text when Accept asks for it, with the
 exception's type, code and what() (escaped), and the stack trace of its throw: `/fail`'s
 raise and `/fail/plain`'s own `throw` alike. After the frames the throw ran on, `/fail`'s
-page lists the coroutines the exception left, marked `(awaited)`: `fail`, the router's and
-the connection's, down to the detached task that runs the connection (decision 0107 items
-2 and 3). `hello_web` is built with `vtr_app(... TRACES)`, which links throw-trace's
-capture (the runtime's throw wrapped in the image, interposed on Linux with libstdc++ kept
-a shared library, decision 0107 item 7) into every build of it. In the image the trace and
-the awaited frames are named from the image's embedded table (`fail(...)`,
+page lists the coroutines the exception left, marked `(awaited)`: `ship`, `fail`, the
+router's and the connection's, down to the detached task that runs the connection
+(decision 0107 items 2 and 3). In the image each frame is also classed (item 10a): the
+application's (`take`, `ship`, `fail`, `app_main`: functions hello.cpp declares, by the
+build's debug information) starred and shaded, the platform's muted, under a legend; the
+Linux host and the twin cannot class frames and mark none. `hello_web` is built with
+`vtr_app(... TRACES)`, which links throw-trace's capture (the runtime's throw wrapped in
+the image, interposed on Linux with libstdc++ kept a shared library, decision 0107 item 7)
+into every build of it. In the image the trace and the awaited frames are named from the
+image's embedded table (`take(...)`, `ship(...)`,
 `vtr::web::router<...>::pull_body(...)`). On the Linux host and in the twin, which export
 their symbols, the trace names the exported functions
-(`vtr::raise<vtr::state_conflict>(vtr::errc)`, `fail_plain()`; built by Clang 20 the raise
-shows mangled, since GCC 14's demangler refuses Clang's constrained-parameter mangling;
-`fail_plain()` is noinline so that every compiler keeps its frame), but a coroutine's
-frames, `fail`'s and the awaited ones, show as addresses: its resume and destroy functions
-have internal linkage, which dladdr does not name. It is opt-in: an application that does
-not pass it answers a bare 500 and links none of the capture
-(`hello_minimal_footprint_no_trace`, tests/hello-minimal).
+(`vtr::raise<vtr::state_conflict>(vtr::errc)`, `take(store&, unsigned int)`,
+`fail_plain()`; built by Clang 20 the raise shows mangled, since GCC 14's demangler
+refuses Clang's constrained-parameter mangling; `take` and `fail_plain()` are noinline so
+that every compiler keeps their frames), but a coroutine's frames, `ship`'s, `fail`'s and
+the awaited ones, show as addresses: its resume and destroy functions have internal
+linkage, which dladdr does not name. It is opt-in: an application that does not pass it
+answers a bare 500 and links none of the capture (`hello_minimal_footprint_no_trace`,
+tests/hello-minimal).
 
 The pages as the image serves them are in the
 [showcase](../../showcases/hello-web.md#reading-it-top-to-bottom)
@@ -60,23 +65,22 @@ The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web hos
 ### The event log
 
 hello.cpp also passes `web::event_log{}` (decision 0108 items 23 to 28;
-`platforms/web-host/README.md`, "The event log"): every request with its status and
-time, each DNS answer of the NTP pool's lookups, the pool's sources added and replaced,
-their kisses and selection, the clock's step, and on the image the time from the RTC and
-the move from it to NTP's (by how much), the lease and the
-carrier, at info and above. On Linux they go to stderr, coloured on a terminal and plain
-otherwise (or with `NO_COLOR`); on the image to the serial console in colour, and when the
-firmware has a display, to the screen too: the same lines in the same colours under a
-status line (the address, the time, requests served, and "ntp not synchronized" or the
-clock's offset after the last adjustment, with the stratum and its age, or "past
-holdover"). On the image the clock starts at the firmware's RTC and gives its time at
-once: `/now` answers it marked "(RTC, not synchronized)", and every line is stamped with it
-marked `~HH:MM:SS.cc`, then with NTP's `HH:MM:SS.mmm` from NTP's first adjustment, which is
-the RTC's error, not years (the uptime `+S.mmm` only on a host with neither). With
-`web::https` each TLS handshake is a line too
-(its ALPN). `hello_web` is built with `vtr_app(... EVENT_LOG DISPLAY)`; an application
-that does not pass `web::event_log` links none of the log, and its parts' report calls
-cost nothing (`hello_minimal_footprint_no_log` and `_no_display`).
+`platforms/web-host/README.md`, "The event log"): every request with its status and time,
+each DNS answer of the NTP pool's lookups, the pool's sources added and replaced, their
+kisses and selection, the clock's step, and on the image the time from the RTC and the
+move from it to NTP's (by how much), the lease and the carrier, at info and above. On
+Linux they go to stderr, coloured on a terminal and plain otherwise (or with `NO_COLOR`);
+on the image to the serial console in colour, and when the firmware has a display, to the
+screen too: the same lines in the same colours under a status line (the address, the time,
+requests served, and "ntp not synchronized" or the clock's offset after the last
+adjustment, with the stratum and its age, or "past holdover"). On the image the clock
+starts at the firmware's RTC and gives its time at once: `/now` answers it marked "(RTC,
+not synchronized)", and every line is stamped with it marked `~HH:MM:SS.cc`, then with
+NTP's `HH:MM:SS.mmm` from NTP's first adjustment, which is the RTC's error, not years (the
+uptime `+S.mmm` only on a host with neither). With `web::https` each TLS handshake is a
+line too (its ALPN). `hello_web` is built with `vtr_app(... EVENT_LOG DISPLAY)`; an
+application that does not pass `web::event_log` links none of the log, and its parts'
+report calls cost nothing (`hello_minimal_footprint_no_log` and `_no_display`).
 
 The display's animation is at the top of the [showcase](../../showcases/hello-web.md).
 Retake the pictures with `tools/screenshots/screenshots.py`;
@@ -122,6 +126,16 @@ the event log; the image prints each usable IPv6 address on the console. The Lin
 serves IPv6 on dual-stack listeners (its OS owns the addresses, and `hello_web_linux`
 reaches each port over ::1); it has no mDNS and says so on stderr at start.
 
+### Link-local addresses
+
+hello.cpp passes `web::link_local{}` (decision 0112; `platforms/web-host/README.md`, "IPv4
+link-local addresses"), and its build `LINK_LOCAL`: on the image and in the twin, when no
+DHCP lease has come ten seconds after the start (or after a lease is lost), the host
+claims a 169.254/16 address with ARP probes, serves on it and answers vtr.local with it,
+so two machines on one cable with no DHCP server still find each other; DHCP keeps trying,
+and a lease replaces the address. The image prints `link-local address A` on the console.
+On Linux the option does nothing: the OS owns the addresses.
+
 tests/hello-minimal (`hello_minimal`, decision 0108 item 31) is hello.cpp's `/` and
 `/items/{id}` with no option: its `hello_minimal_footprint_no_<part>` gates prove that an
 application asking for none of these parts links none of their code.
@@ -140,35 +154,39 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   with four distinct sources from a pool of six; DENY and RSTR sources, an unreachable one
   and a falseticker each replaced from the pool; slews after the step; three seeds of
   loss, duplication and reordering; a stop ending the service; `/fail`'s page with its
-  trace naming the raise and at least three awaited coroutines after it, then the next
-  request served on that connection and on a new one; `/fail/plain` escaped in HTML and as
-  is in text, its trace naming `fail_plain()`; the event log's lines: each request at its
-  level, a throw as an error, the pool's DNS answer and its NXDOMAIN, the pool's sources,
-  kiss, replacement, step and selection, the status line before and after the clock is set
-  (its offset after a step under a millisecond); an RTC two seconds slow (its time on
-  `/now` and the status line, no Date, then NTP's and the move from it), one right (a
-  slew, no step), one failing and one implausible (no time until NTP's), and past the
-  holdover (24 cases, `router_stats::no_room == 0` in each). `sim/twin_ipv6.cpp` (11
-  cases): a dual-stack and an IPv6-only segment, a router advertising the prefix and a
-  DHCPv6 server (`sim/ipv6_link.hpp`): the SLAAC address and DHCPv6's DNS server, GET over
-  IPv6 and over IPv4 to the one listener, the pool's AAAA records and NTP over IPv6, the
-  log's address, DNS server and mDNS state lines, the status line's IPv6 address without
-  IPv4, vtr.local's AAAA (and A only with IPv4), an address after the name is served
-  probed at once, no DHCPv6 server (no lookup, no spin), three seeds of link faults, and
-  the stack limits web::ipv6 adds. `sim/twin_https.cpp` (10 cases): the same routes over
-  HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key the host made), the router's and
-  the server's counters shared by all, `/now` over HTTPS on both versions, the leaf naming
-  the address and vtr.local and `/cert` serving its fingerprint and pin, no dNSName
-  without a label, IPv6 SANs, the leaf reissued on the same key for the SLAAC address and
-  both versions answering over IPv6, a wrong pin and a client offering only `h3` refused
-  before any request, three seeds of link faults. `sim/twin_mdns.cpp` (5 cases): vtr.local
-  by a legacy unicast query once announced, then GET /; DNS-SD naming `_http._tcp` on 80
-  and `_https._tcp` on 443; another name unanswered; three seeds of loss and duplication.
-  `sim/twin_json.cpp` (6 cases): an item as JSON, one posted (escapes and a surrogate
-  pair) answered 201 and read back; 415 for no, another and a non-UTF-8 media type; 400
-  problems for a missing member, a wrong type, a number out of range, a name too long and
-  a cut-off body; 413 past the body limit; 507 once the eight slots are full; nothing kept
-  after a refusal; three seeds of link faults.
+  trace naming the raise and `take`, no frame marked, and at least three awaited
+  coroutines after it, then the next request served on that connection and on a new one;
+  `/fail/plain` escaped in HTML and as is in text, its trace naming `fail_plain()`; the
+  event log's lines: each request at its level, a throw as an error, the pool's DNS answer
+  and its NXDOMAIN, the pool's sources, kiss, replacement, step and selection, the status
+  line before and after the clock is set (its offset after a step under a millisecond);
+  an RTC two seconds slow (its time on `/now` and the status line, no Date, then NTP's and
+  the move from it), one right (a slew, no step), one failing and one implausible (no time
+  until NTP's), and past the holdover (24 cases, `router_stats::no_room == 0` in each).
+  `sim/twin_ipv6.cpp` (11 cases): a dual-stack and an IPv6-only segment, a router
+  advertising the prefix and a DHCPv6 server (`sim/ipv6_link.hpp`): the SLAAC address and
+  DHCPv6's DNS server, GET over IPv6 and over IPv4 to the one listener, the pool's AAAA
+  records and NTP over IPv6, the log's address, DNS server and mDNS state lines, the
+  status line's IPv6 address without IPv4, vtr.local's AAAA (and A only with IPv4), an
+  address after the name is served probed at once, no DHCPv6 server (no lookup, no spin),
+  three seeds of link faults, and the stack limits web::ipv6 adds. `sim/twin_https.cpp`
+  (10 cases): the same routes over HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key
+  the host made), the router's and the server's counters shared by all, `/now` over HTTPS
+  on both versions, the leaf naming the address and vtr.local and `/cert` serving its
+  fingerprint and pin, no dNSName without a label, IPv6 SANs, the leaf reissued on the
+  same key for the SLAAC address and both versions answering over IPv6, a wrong pin and a
+  client offering only `h3` refused before any request, three seeds of link faults.
+  `sim/twin_mdns.cpp` (5 cases): vtr.local by a legacy unicast query once announced, then
+  GET /; DNS-SD naming `_http._tcp` on 80 and `_https._tcp` on 443; another name
+  unanswered; three seeds of loss and duplication. `sim/twin_link_local.cpp` (4 cases): no
+  DHCP, so after the wait a 169.254/16 address with prefix 0, vtr.local and GET / on it
+  from a link-local client; a lease replacing it (vtr.local re-announced with the lease)
+  and its loss bringing one back after the wait; an address another host takes replaced; a
+  lease before the wait ends, no claim. `sim/twin_json.cpp` (6 cases): an item as JSON,
+  one posted (escapes and a surrogate pair) answered 201 and read back; 415 for no,
+  another and a non-UTF-8 media type; 400 problems for a missing member, a wrong type, a
+  number out of range, a name too long and a cut-off body; 413 past the body limit; 507
+  once the eight slots are full; nothing kept after a refusal; three seeds of link faults.
 - `hello_web_memory` (`sim/memory_test.cpp`): hello.cpp's table served as the hosts
   serve it, over simulated streams; per request from the default pool one arena block,
   the router's `pull_body` frame and the connection's frames (exact under optimized
@@ -183,14 +201,15 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   and `pool.ntp.org` (A and AAAA) with the host, where chronyd serves its clock on both
   families (`tests/ntp_peer.py`); the address found as vtr.local; the routes, `/fail`'s
   and `/fail/plain`'s pages (their frames and types named from the image's embedded table,
-  `fail(...)` and `fail_plain()` among them, then `fail(...)`, the router's `pull_body`
-  and the rest down to `run_detached` marked awaited, and the image line), each then a
-  request on that connection and on a new one; `/now` NTP's time within 2 s with Date (the
-  RTC's before, without Date, when the run asks before NTP set the clock; the log's lines
-  stamped `~` until then), `/ntp` with the IPv6 source; the
-  SLAAC address from the console, GET / with curl -6 to it, vtr.local's AAAA records
-  holding it and its A record the lease, asked over IPv4 and IPv6; with chronyd and
-  dnsmasq stopped, `/now` still the time (holdover); DNS-SD's `_http._tcp` and
+  `take(...)`, `ship(...)` and `fail_plain()` among them, then `ship(...)`, `fail(...)`,
+  the router's `pull_body` and the rest down to `run_detached` marked awaited, each frame
+  classed: the application's starred and shaded, the platform's muted, under the legend;
+  and the image line), each then a request on that connection and on a new one; `/now`
+  NTP's time within 2 s with Date (the RTC's before, without Date, when the run asks
+  before NTP set the clock; the log's lines stamped `~` until then), `/ntp` with the IPv6
+  source; the SLAAC address from the console, GET / with curl -6 to it, vtr.local's AAAA
+  records holding it and its A record the lease, asked over IPv4 and IPv6; with chronyd
+  and dnsmasq stopped, `/now` still the time (holdover); DNS-SD's `_http._tcp` and
   `_https._tcp` by dig; the printed fingerprint the served certificate's, reissued for the
   SLAAC address, verifying for the leased one; the routes through curl pinning the key
   over HTTP/1.1 and HTTP/2, over IPv4 and IPv6, `/cert`, POST /items as JSON over each
@@ -203,16 +222,15 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   back from the pixels and matched; `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps
   it, with a copy zoomed twice.
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
-- `hello_web_linux` (`tests/hello_linux_test.py`, label
-  netns): the Linux process in an unprivileged network namespace with its own mounts
-  (resolv.conf naming dnsmasq on 127.0.0.1, chronyd named pool.ntp.org); `/now` 503 then
-  the time within 2 s, `/ntp`; the routes, each with a Date field, over HTTP and over
-  HTTPS from the same table, the certificate the printed one, naming
-  127.0.0.1, curl pinning its key over HTTP/1.1 and HTTP/2 (`tests/self_signed_check.py`),
-  `/cert`, and the same POSTs as on QEMU; `/fail`'s and `/fail/plain`'s pages with their
-  traces by function name, each then `/` again; SIGTERM's exit 0;
-  `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup, the source added
-  and the step among the lines, and the notices for mDNS and IPv6),
+- `hello_web_linux` (`tests/hello_linux_test.py`, label netns): the Linux process in an
+  unprivileged network namespace with its own mounts (resolv.conf naming dnsmasq on
+  127.0.0.1, chronyd named pool.ntp.org); `/now` 503 then the time within 2 s, `/ntp`; the
+  routes, each with a Date field, over HTTP and over HTTPS from the same table, the
+  certificate the printed one, naming 127.0.0.1, curl pinning its key over HTTP/1.1 and
+  HTTP/2 (`tests/self_signed_check.py`), `/cert`, and the same POSTs as on QEMU; `/fail`'s
+  and `/fail/plain`'s pages with their traces by function name, each then `/` again;
+  SIGTERM's exit 0; `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup,
+  the source added and the step among the lines, and the notices for mDNS and IPv6),
   coloured on a pty, plain on a pty with `NO_COLOR`.
 - Footprint gates, what `hello_web` selects: `hello_web_footprint_https` (the TLS server,
   the DRBG, the host's server, HTTP/2's server and `/cert`, and no TLS client),

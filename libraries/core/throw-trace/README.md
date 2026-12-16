@@ -26,19 +26,20 @@ error page, decision 0105).
 
 - An image's embedded name table (`TRACE_NAMES`, decision 0107 item 10): the reader of the
   front-coded function and type names `tools/image-builder/trace_names.py` writes into an
-  image that refers to it, so the image names its own frames with no tool.
+  image that refers to it, so the image names its own frames with no tool, and tells the
+  application's functions from the platform's (item 10a).
 
 API: `vtr/throw_trace/trace.hpp` (`record`, `find`, `counters`);
-`vtr/throw_trace/names.hpp` (`name_table`: `open`, `open_at`, `function_at`, `type_at`),
-which needs no capture. To opt in, link
+`vtr/throw_trace/names.hpp` (`name_table`: `open`, `open_at`, `function_at`, `type_at`,
+`classed`, `application_at`), which needs no capture. To opt in, link
 `vtr::throw-trace-capture` (`vtr_app(... TRACES)` does for a web application). It adds
-`-Wl,--wrap=vtr_coro_keep_exception` (coro's boundary, `src/awaited.cpp`) everywhere. In an
-image it adds `-Wl,--wrap=__cxa_throw,--wrap=__cxa_allocate_exception`; on Linux it links
-`hal/linux/throw-trace-linux`, which makes the program's own `__cxa_throw` and
+`-Wl,--wrap=vtr_coro_keep_exception` (coro's boundary, `src/awaited.cpp`) everywhere. In
+an image it adds `-Wl,--wrap=__cxa_throw,--wrap=__cxa_allocate_exception`; on Linux it
+links `hal/linux/throw-trace-linux`, which makes the program's own `__cxa_throw` and
 `__cxa_allocate_exception` the capture's and calls libstdc++.so's through
 `dlsym(RTLD_NEXT)`, so the throws inside the standard library reach the capture too. A
-program that calls `find` without it fails to link (`undefined symbol:
-__real___cxa_allocate_exception`) rather than finding no trace.
+program that calls `find` without it fails to link
+(`undefined symbol: __real___cxa_allocate_exception`) rather than finding no trace.
 
 ```cpp
 try {
@@ -128,9 +129,10 @@ thrown or whose record is gone.
   linux-gcc and linux-clang (each frame read as the walk reads it, elided or not).
 - `throw_trace_needs_capture`: a program that calls `find` without the capture does not
   link.
-- `throw_trace_names_test` (9 cases) on the table `trace_names.py --fixture` writes: every
-  function by any offset inside it, gaps and ends, a 255-byte name and a short buffer,
-  types by exact offset, refused headers, a cut name, a restart past the end, `open_at`;
+- `throw_trace_names_test` (11 cases) on the table `trace_names.py --fixture` writes:
+  every function by any offset inside it, gaps and ends, a 255-byte name and a short
+  buffer, types by exact offset, refused headers, a cut name, a restart past the end,
+  `open_at`, the application's functions in a classed table and none in an unclassed one;
   `throw_trace_names_fuzz` with its seed. The writer's own tests are
   `tools/tests/test_trace_names.py`; in an image, `hello_web_qemu` (names on the page).
 - The example runs, and the footprint gate holds it to throw-trace's closure.

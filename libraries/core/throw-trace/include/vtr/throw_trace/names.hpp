@@ -8,7 +8,9 @@
 // not carries none. It holds each function's start and size and each type-name string's
 // address, all as offsets from the image's start, and a short readable name for each:
 // demangled at build time, template arguments shown as `<...>`, parameters as `()` or
-// `(...)`. The full name and the line are the offline symbolizer's
+// `(...)`. A table built with the application's sources also classes each function as
+// the application's or the platform's (`application_at`). The full name and the line are
+// the offline symbolizer's
 // (tools/symbolize/symbolize.py, from the image's ELF).
 //
 // The reader checks every offset and length against the table's own size, so a table
@@ -42,6 +44,12 @@ public:
   // instruction) and add the 1 back to the offset.
   [[nodiscard]] std::string_view function_at(std::uint32_t offset, std::span<char> out,
                                              std::uint32_t& out_into) const noexcept;
+  // Whether the table classes its functions as the application's or the platform's
+  // (trace_names.py, from the application's sources), and whether the function holding
+  // `offset` is the application's: false when the table is unclassed or no function holds
+  // it.
+  [[nodiscard]] bool classed() const noexcept { return classed_; }
+  [[nodiscard]] bool application_at(std::uint32_t offset) const noexcept;
   // The name of the type whose name string (std::type_info::name) is at `offset`, into
   // `out`; empty when the table has no type there.
   [[nodiscard]] std::string_view type_at(std::uint32_t offset, std::span<char> out) const noexcept;
@@ -54,6 +62,8 @@ public:
 private:
   name_table() = default;
   [[nodiscard]] std::uint32_t word(std::size_t at) const noexcept;
+  // The offset of the row of the function holding `offset`, or 0 when none does.
+  [[nodiscard]] std::size_t row_at(std::uint32_t offset) const noexcept;
   [[nodiscard]] std::string_view name(std::uint32_t index, std::span<char> out) const noexcept;
 
   std::span<const std::byte> bytes_; // the whole table
@@ -61,6 +71,7 @@ private:
   std::uint32_t types_ = 0;          // rows of (at, name)
   std::uint32_t names_ = 0;          // distinct names
   std::uint16_t block_ = 0;          // names per restart point
+  bool classed_ = false;             // the header's classed flag
   std::size_t restarts_at_ = 0;      // where the restart offsets start
   std::size_t names_at_ = 0;         // where the name bytes start
 };

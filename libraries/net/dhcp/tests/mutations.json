@@ -30,5 +30,21 @@
   "test": "dhcp_test",
   "filter": "T1 and T2 out of order",
   "why": "the client's messages leave the BROADCAST bit clear (RFC 2131 4.1)"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp",
+  "from": "      f.broadcast = host_->broadcast_replies();",
+  "to": "      (void)0;",
+  "test": "dhcp_test",
+  "filter": "a broadcast host's messages carry BROADCAST",
+  "why": "a broadcast host's messages set the flag while it asks for it"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp",
+  "from": "      f.broadcast = host_->broadcast_replies();",
+  "to": "      f.broadcast = host_->broadcast_replies() || true;",
+  "test": "dhcp_test",
+  "filter": "a broadcast host's messages carry BROADCAST",
+  "why": "the flag follows the host's answer: clear once it holds a lease"
  }
 ]

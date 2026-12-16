@@ -935,6 +935,13 @@ spaces). Ticked items stay as the record.
       per round ("watch decides on the state it printed", failing on the old code with no
       timing involved). The test reads its own lock file (`lock.LOCK` is patched), not
       the machine's.
+- [ ] From the frame-classes self-review (2026-12-16): a resolver for a merge conflict
+      in `readme_image.py`'s generated blocks (take either side, then `measure --build`),
+      as `plan.py resolve` does for `PLAN.md`.
+- [ ] From the IGMPv3 and link-local self-review (2026-12-16):
+      - `check.py test`: keep a quoted filter with a space whole, and match `*` as a
+        glob rather than literally;
+      - `check.py gates A,B,C`: several gates in one run, one summary line each.
 - [ ] From the mDNS address-line self-review (2026-12-16):
       - `footprint.py diff --base main`: warn when main has moved past the branch's
         merge base (the diff then counts main's own changes as the branch's);

@@ -104,21 +104,36 @@ public:
   void bind(const Lease& lease) noexcept {
     dhcp_host_adapter::bind(lease);
     dns_ = lease.dns;
+#if VTR_WEB_LINK_LOCAL
+    leased_ = true;
+#endif
     changed();
   }
   void unbind() noexcept {
     dhcp_host_adapter::unbind();
     dns_ = {};
+#if VTR_WEB_LINK_LOCAL
+    leased_ = false;
+#endif
     changed();
   }
   // The lease's DNS server; unspecified before a lease, after one is given up, or when the
   // lease names none.
   [[nodiscard]] io::ipv4_address dns_server() const noexcept { return dns_; }
+#if VTR_WEB_LINK_LOCAL
+  // An image with web::link_local (vtr_app's LINK_LOCAL, decision 0112): the client sets
+  // the BROADCAST flag while no lease is held, as the host may hold a link-local address a
+  // server's unicast reply would not reach (dhcp::broadcast_host, RFC 2131 4.1).
+  [[nodiscard]] bool broadcast_replies() const noexcept { return !leased_; }
+#endif
 
 private:
   void changed() const noexcept;
   net::stack* stack_;
   io::ipv4_address dns_{}; // the bound lease's DNS server; bind and unbind change it
+#if VTR_WEB_LINK_LOCAL
+  bool leased_ = false; // bind sets, unbind clears
+#endif
 };
 
 using dhcp_client = dhcp::client<net::legacy::udp_socket, exec::executor, console_dhcp_host>;

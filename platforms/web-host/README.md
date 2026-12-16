@@ -23,17 +23,19 @@ until it is set. Without it the Linux host passes its realtime clock as the last
 object (`linux_host::realtime_clock`, a `web::date_source`), so responses carry Date; the
 UEFI and simulated hosts have none and send no Date.
 
-Each host also names `web::error_page`, the error page an application opts into by
-passing it among its state (decision 0105): on the Linux and simulated hosts over
-`web_host::hosted_symbols`, which names a trace's frames with dladdr; in the image over
-`web_host::image_symbols` (decision 0107 item 10), which names frames and types from the
-image's embedded name table (`TRACE_NAMES`: passing the page is what puts the table in
-the image, 48 KB in hello_web) and prints the page's `image:` line (build id and load
-address) for `tools/symbolize/symbolize.py`. An application passing the page is built
-with `vtr_app(... TRACES)`: every build of it links throw-trace's capture, and the Linux
+Each host also names `web::error_page`, the error page an application opts into by passing
+it among its state (decision 0105): on the Linux and simulated hosts over
+`web_host::hosted_symbols`, which names a trace's frames with dladdr and cannot class them
+(no frame is marked as the application's); in the image over `web_host::image_symbols`
+(decision 0107 item 10), which names frames and types, and classes frames as the
+application's or the platform's (item 10a), from the image's embedded name table
+(`TRACE_NAMES`: passing the page is what puts the table in the image, 48 KB in hello_web)
+and prints the page's `image:` line (build id and load address) for
+`tools/symbolize/symbolize.py`. An application passing the page is built with
+`vtr_app(... TRACES)`: every build of it links throw-trace's capture, and the Linux
 program is linked with exported symbols, which only such an application asks for (they
-made a hello-web build with HTTPS 940 KB larger in text); a twin that shows names sets ENABLE_EXPORTS
-on its executable.
+made a hello-web build with HTTPS 940 KB larger in text); a twin that shows names sets
+ENABLE_EXPORTS on its executable.
 
 ### Host options
 
@@ -50,6 +52,7 @@ options from the state.
 | `web::h2{}` (with `https`) | `<vtr/web/h2.hpp>` | HTTP/2 beside HTTP/1.1 on HTTPS, by ALPN (below) | all |
 | `web::mdns("vtr")` | `<vtr/web/mdns.hpp>` | answers for vtr.local, DNS-SD `_http._tcp` (`_https._tcp`), probes again after a carrier change, the ready line once announced; with `https` the leaf must cover vtr.local; with `ipv6` AAAA records too, on both groups | uefi, sim (linux: a notice) |
 | `web::ipv6{}` | `<vtr/web/ipv6.hpp>` | dual stack (decision 0108 item 29, below): SLAAC, stateless DHCPv6 for DNS servers, one dual-stack listener per port, NTP and its lookups over either family; on Linux the listeners alone (the OS owns the addresses) | all |
+| `web::link_local{}` (`.after`, 10 s) | `<vtr/web/link_local.hpp>` | an IPv4 link-local address (RFC 3927, decision 0112, below) when no lease has come for `.after`, dropped when one arrives; DHCP keeps trying with the BROADCAST flag set; on Linux nothing (the OS owns the addresses) | all (UEFI: `vtr_app(... LINK_LOCAL)`) |
 | `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own | uefi, sim |
 | `web::ntp("pool.ntp.org")` | `<vtr/web/ntp.hpp>` | the time from NTP (decision 0108 items 8 to 12): up to `.servers` (4) sources from the name as a pool, replaced when unreachable, refused or unselected (`ntp::pool`), polled by `ntp::full_client` on one UDP socket, disciplining `web::wall_clock` (a handler's state, the router's Date); `.holdover_s` (1 day) | all |
 | `web::event_log{}` (`event_log_at<level>`) | `<vtr/web/log.hpp>` | logs each request, DNS answer, TLS handshake, lease and carrier change (below) | all |
@@ -100,6 +103,26 @@ addresses. The NTP part's resolver asks over a dual-stack socket the lease's ser
 (mapped) and DHCPv6's (`listed_resolver`), and its pool takes AAAA records before A
 (`dns::named_pool`); on an IPv6-only link its first lookup waits for DHCPv6's server. The
 status line shows the IPv4 address, or without one the first global IPv6 address.
+
+### IPv4 link-local addresses
+
+With `web::link_local` the part (`native_link_local`) waits `.after` with no lease, from
+the start or the loss of a lease, then runs `linklocal::agent` on the stack: a 169.254/16
+address probed, announced and bound with prefix length 0 (every destination on the
+link), replaced when another host takes it. A lease, which the part tells from its own
+address by the interface's address leaving 169.254/16, stops the agent and replaces the
+address; losing the lease starts the wait again. Each address the part binds or drops
+reaches every part's `address_changed`, as the host's lease hook does (mDNS announces it,
+HTTPS reissues its leaf). On UEFI the console prints `link-local address A at T ms since
+power-on` (or `link-local address given up`), the NIC is attached through
+`linklocal::broadcast_link_local_arp` (ARP from a link-local address goes as broadcast,
+RFC 3927 2.5), the stack's address-lost hook goes to the agent while it holds the address
+and to the DHCP client otherwise, and the image's DHCP host
+(`console_dhcp_host::broadcast_replies`, compiled with `VTR_WEB_LINK_LOCAL=1`, which
+`vtr_app`'s `LINK_LOCAL` sets) has the client set the BROADCAST flag while it holds no
+lease, so a server's offer reaches a host whose address is link-local. The twin has no
+DHCP client: `environment::address_changed` after the test changes the address is its
+lease, and `environment::link_local` its part.
 
 ### HTTPS
 
@@ -237,9 +260,9 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/limits.hpp`: `max_connections`.
 - `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names by
   dladdr and the demangler (Linux and simulated hosts).
-- `common/include/vtr/web/https.hpp`, `h2.hpp`, `mdns.hpp`, `test_services.hpp`, `ntp.hpp`,
-  `ipv6.hpp`: what an application includes to ask for an option (the host's `run` and its
-  part for the option).
+- `common/include/vtr/web/https.hpp`, `h2.hpp`, `mdns.hpp`, `test_services.hpp`,
+  `ntp.hpp`, `ipv6.hpp`, `link_local.hpp`: what an application includes to ask for an
+  option (the host's `run` and its part for the option).
 - `common/include/vtr/web_host/https_h2.hpp`: `web::h2`, `h1_h2` (the HTTP/2 side of
   `https_server`), `h2_alpn`, `h2_streams`.
 - `common/include/vtr/web_host/self_signed.hpp`: `self_signed` (the key, the two
@@ -249,6 +272,9 @@ an image on this host for a file that calls `run_services` itself.
   addresses and DHCPv6's DNS servers).
 - `common/include/vtr/web_host/native_ipv6.hpp`: `native_ipv6`, the DHCPv6 client and the
   address watch on a native stack; `no_ipv6_observer`.
+- `common/include/vtr/web_host/link_local_option.hpp`: `web::link_local`.
+- `common/include/vtr/web_host/native_link_local.hpp`: `native_link_local`, the
+  link-local agent on a native stack and when it runs; `link_local_stats`.
 - `common/include/vtr/web_host/listed_resolver.hpp`: `listed_resolver`, a resolver asking
   the servers a function lists at each lookup.
 - `common/include/vtr/web_host/options.hpp`: `option_needs`, `web::host_option`,
@@ -295,6 +321,7 @@ an image on this host for a file that calls `run_services` itself.
   (`secure_server`, `server_for<true, H2, Reports, V6>`) and its self-signed identity;
   `host_h2.hpp` brings HTTP/2's side; `host_ipv6.hpp` is the IPv6 option (the run's
   listeners serve it); `host_mdns.hpp` declares the option it accepts and does not serve;
+  `host_link_local.hpp` the option it accepts and has nothing to do for;
   `host_test_services.hpp` refuses to compile.
 - `linux/include/vtr/web_host/linux_tls.hpp`: credentials from files (`--tls-chain`,
   `--tls-key`, `--https-port`), checked at startup, and `https_server_for`.
@@ -308,7 +335,7 @@ an image on this host for a file that calls `run_services` itself.
   primary `option_part`.
 - `uefi/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`
   (`ready_line`), `host_test_services.hpp` (`use_segmentation`), `host_ntp.hpp`,
-  `host_ipv6.hpp` (`ipv6_console_line`): the UEFI host's parts.
+  `host_ipv6.hpp` (`ipv6_console_line`), `host_link_local.hpp`: the UEFI host's parts.
 - `uefi/include/vtr/web_host/uefi_https.hpp`: `image_entropy`, `https_server_for` (the
   image's server, its DRBG and clock), `self_signed_for`, `print_identity` and the HTTPS
   part (its reissue on `address_changed`).
@@ -327,7 +354,8 @@ an image on this host for a file that calls `run_services` itself.
 - `sim/include/vtr/web/app.hpp`: the simulated host's `run`, `environment`, `bundle` and
   `part_context`.
 - `sim/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`,
-  `host_test_services.hpp`, `host_ntp.hpp`, `host_ipv6.hpp`: the simulated host's parts.
+  `host_test_services.hpp`, `host_ntp.hpp`, `host_ipv6.hpp`, `host_link_local.hpp`: the
+  simulated host's parts.
 
 ## Ownership and lifetime
 
@@ -352,6 +380,9 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   virtio-net only (a route-table application cannot name an Intel NIC yet), and the GEM
   kernel image is not on a host.
 - The Linux host reads `/etc/resolv.conf` once at start; a change later is not seen.
+- With `web::link_local`, the stack's one ARP probe series is shared: a DHCP client's
+  probe of an acknowledged address that starts while the agent probes restarts the
+  agent's series (decision 0112 item 7).
 
 ## Not supported
 
@@ -423,7 +454,11 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   requires the responder, DHCPv6 and the stack's IPv6 in the UEFI `hello_web` and forbids
   them in the Linux one; `hello_minimal_footprint_no_mdns`, `_no_ipv6` and
   `_no_test_services` forbid each option's code in a program without it; web-app's UEFI
-  tests run the mDNS, test-services and HTTPS parts. Mutations:
+  tests run the mDNS, test-services and HTTPS parts. `web::link_local`:
+  `hello_web_twin`'s `sim/twin_link_local.cpp` (no lease: the wait, the claim, vtr.local
+  and `/` on the address; a lease replacing it and its loss bringing one back; an address
+  another host takes replaced); the UEFI part builds in `hello_web` but no QEMU test runs
+  without a DHCP server yet. Mutations:
   `examples/hello-web/tests/mutations.json`.
 - The event log: `hello_web_twin` (levels, a throw, DNS answers and failures, the NTP
   pool, kisses, step and selection, the status line before and after synchronizing, the
