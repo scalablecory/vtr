@@ -30,6 +30,15 @@ if(TARGET hello_web_sim)
     # Exported symbols: the error page's trace names hello.cpp's functions (decision 0105).
     set_target_properties(hello_web_twin PROPERTIES ENABLE_EXPORTS ON)
   endif()
+  # hello.cpp's memory per request (the showcase's numbers): its route table served over
+  # simulated streams as the hosts serve it, the default pool's allocations and the arena's
+  # peak per request. The file includes hello.cpp; hello_web_sim gives it hello.cpp's
+  # dependencies and host headers.
+  vtr_test(NAME hello_web_memory SOURCES sim/memory_test.cpp LABELS "sim"
+    DEPS web simulation executor web-json)
+  if(TARGET hello_web_memory)
+    target_link_libraries(hello_web_memory PRIVATE hello_web_sim)
+  endif()
 endif()
 
 # A test program (tests/events_app.cpp): the hosts' wiring hello.cpp does not reach, on the
