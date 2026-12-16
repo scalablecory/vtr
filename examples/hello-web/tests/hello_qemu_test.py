@@ -161,7 +161,8 @@ LOG_LINES = [
 ]
 # With --mdns, the responder's states, and the set it advertises with the lease's address
 # added (A first, so it leads both lists) as the cause of a probing; with --ipv6, the
-# addresses and DHCPv6's DNS server, and the set with the ULA SLAAC address added.
+# addresses and DHCPv6's DNS server, and the set with the ULA SLAAC address added (named,
+# or counted when it came with another address: ula_advertised).
 MDNS_LOG_LINES = [r' I mdns vtr\.local advertises 192\.168\.100\.\d+[^\n]* '
                   r'\(192\.168\.100\.\d+[^\n]* added\)\n'
                   r'(?:[^\n]* I mdns vtr\.local advertises [^\n]*\n)*'
@@ -170,8 +171,46 @@ MDNS_LOG_LINES = [r' I mdns vtr\.local advertises 192\.168\.100\.\d+[^\n]* '
 IPV6_LOG_LINES = [r' I net  IPv6 address fe80::[0-9a-f:]+$',
                   r' I net  IPv6 address fd00:76:74:0:[0-9a-f:]+$',
                   r' I dhcp DHCPv6 DNS server fd00:76:74::1$',
-                  r' I mdns vtr\.local advertises [^\n]* '
-                  r'\((?:[^\n]*, )?fd00:76:74:0:[0-9a-f:]+(?:, [^\n]*)? added\)$']
+                  lambda plain: ula_advertised(plain)]  # noqa: F821 (defined below)
+ULA = re.compile(r'^fd00:76:74:0:[0-9a-f:]+$')
+# An mDNS address line's change: "X added", "Y lost" or "X added, Y lost", each list as
+# address_line.hpp fits it: "A, B", "A and N more" or "N addresses".
+ADDRESS_LINE = re.compile(r' [IW] mdns vtr\.local advertises .* \((?:(.+?) added)?(?:, )?'
+                          r'(?:(.+) lost)?\)$', re.MULTILINE)
+
+
+def fitted_list(text):
+    """A fitted address list's text (address_line.hpp): the addresses it names, and how many
+    more it counts without naming."""
+    if text is None:
+        return [], 0
+    whole = re.fullmatch(r'(\d+) address(?:es)?', text)
+    if whole:
+        return [], int(whole.group(1))
+    more = re.fullmatch(r'(.+) and (\d+) more', text)
+    if more:
+        return more.group(1).split(', '), int(more.group(2))
+    return text.split(', '), 0
+
+
+def ula_advertised(plain):
+    """The responder's address lines report the ULA SLAAC address added: named, or counted in
+    a change too long to name it (the RA's address added in the same look at the interface
+    as another, the line fitted to the console) when the lines' changes add up to every
+    address the console says the image has. Why not, or None."""
+    named, unnamed, held = False, 0, 0
+    for added, lost in ADDRESS_LINE.findall(plain):
+        names, more = fitted_list(added or None)
+        named = named or any(ULA.match(n) for n in names)
+        unnamed += more
+        held += len(names) + more
+        names, more = fitted_list(lost or None)
+        held -= len(names) + more
+    has = 1 + len(re.findall(r' I net  IPv6 address [0-9a-f:]+$', plain, re.MULTILINE))
+    if named or (unnamed > 0 and held == has):
+        return None
+    return ('no mDNS address line reports the ULA SLAAC address added (%d added in all, '
+            '%d unnamed; the image has %d)' % (held, unnamed, has))
 # With --https, a handshake for each version curl and Python asked for, and curl's HTTP/2
 # requests named as such.
 HTTPS_LOG_LINES = [r' I tls  handshake, ALPN h2$', r' I tls  handshake, ALPN http/1\.1$',
@@ -546,24 +585,38 @@ def save_screen(ppm, target):
 
 
 def check_screen(out, tmp, image, display, save, wanted):
-    """With the console quiet, the log's lines `wanted` (regular expressions) are on it and
-    the screendump is their grid: why not, or None."""
+    """With the console quiet, the log's lines `wanted` (regular expressions, or functions of
+    the console's text returning why not) are on it and the screendump is their grid: why
+    not, or None."""
     st = qemu_run.screen_text_module()
     ppm = os.path.join(tmp, 'screen.ppm')
+    seen = output(out)
     for _ in range(5):
         # Past the drain's last line and a status refresh: the paint task reads the status
         # line once per text_grid::status_period (1 s, log_sink.hpp), so a step just before
-        # the quiet shows only at the next refresh.
+        # the quiet shows only at the next refresh. Quiet for the whole wait, not only
+        # during the screendump: the display draws a line after the console has printed
+        # it (the drain writes the sinks in turn) and paints it up to
+        # text_grid::paint_interval later, so a line that has just reached the console
+        # may not be on the screen yet.
         time.sleep(1.2)
         before = output(out)
+        if before != seen:
+            seen = before
+            continue
         monitor(tmp, 'screendump ' + ppm)
         if output(out) == before:
             break
+        seen = output(out)
     else:
         return 'the console never went quiet for a screendump'
     plain = st.SGR.sub('', before)
     for want in wanted:
-        if not re.search(want, plain, re.MULTILINE):
+        if callable(want):
+            problem = want(plain)
+            if problem:
+                return problem
+        elif not re.search(want, plain, re.MULTILINE):
             return 'no log line matching %r on the console' % want
     moves = re.findall(MOVED_LINE + r'.*$', plain, re.MULTILINE)
     if len(moves) != 1 or not SMALL_MOVE.search(moves[0]):
@@ -769,7 +822,8 @@ def main():
         dns.stop()
         peer.stop()
     if problem:
-        sys.stdout.write(output(out)[-4000:])
+        # The whole console: a failure's cause may be at boot, long before its last lines.
+        sys.stdout.write(output(out))
         sys.stdout.write(dns.read_log()[-2000:])
         sys.exit('hello_qemu FAILED: ' + problem)
     print('hello_qemu ok: %s, %.1f s' % (arch, time.monotonic() - started))
