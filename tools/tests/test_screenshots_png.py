@@ -96,6 +96,14 @@ class ReadPngTest(Scratch):
         path = self.write('f.png', png_bytes(width, height, 8, 2, raw))
         self.assertEqual(png.read_png(path), (width, height, rgb))
 
+    def test_paeth_prefers_the_left_pixel_on_a_tie_with_the_upper_left(self):
+        # Left 0, up 3, upper-left 2: p = 1, so |p - left| = |p - upper-left| = 1 < 2.
+        prior, line = bytes([2, 2, 2, 3, 3, 3]), bytes([0, 0, 0, 9, 9, 9])
+        raw = filtered(0, prior, bytes(6), 3) + filtered(4, line, prior, 3)
+        path = self.write('p.png', png_bytes(2, 2, 8, 2, raw))
+        self.assertEqual(png.read_png(path)[2], prior + line)
+        self.assertEqual(raw[-3:], bytes([9, 9, 9]))  # predicted from the left (0)
+
     def test_an_unknown_filter_is_refused(self):
         path = self.write('f.png', png_bytes(1, 1, 8, 2, b'\x05' + RED))
         with self.assertRaisesRegex(ValueError, 'filter type 5'):
@@ -178,6 +186,10 @@ class CropTest(unittest.TestCase):
     def test_the_margin_stops_at_the_edges(self):
         rgb = self.picture(10, 10, [(0, 0), (9, 9)])
         self.assertEqual(png.content_box(10, 10, rgb, 4), (0, 0, 10, 10))
+
+    def test_content_in_the_top_left_corner_is_not_the_background(self):
+        rgb = self.picture(10, 8, [(0, 0), (1, 1)])
+        self.assertEqual(png.content_box(10, 8, rgb, 1), (0, 0, 3, 3))
 
     def test_one_colour_is_kept_whole(self):
         self.assertEqual(png.content_box(5, 4, WHITE * 20, 2), (0, 0, 5, 4))

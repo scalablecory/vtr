@@ -1,32 +1,39 @@
 #!/usr/bin/env python3
 """Takes the README's screenshots of hello-web from the booted image, not drawn: the
-event log on the QEMU display, and the error page for GET /fail and /fail/plain as a
-headless browser shows it. Writes them, optimized, under examples/hello-web/docs/ with
-docs/README.md captioning each with what it shows and the build it came from.
+event log on the QEMU display (an animated GIF from boot through the traffic, and its last
+frame as a PNG), and the error page for GET /fail and /fail/plain as a headless browser
+shows it. Writes them under examples/hello-web/docs/ with docs/README.md captioning each
+with what it shows and the build it came from.
 
 usage: tools/screenshots/screenshots.py [--image IMG] [--no-build] [--out DIR]
-                                        [--display WxH] [--page-width PX]
+                                        [--display WxH] [--interval S] [--page-width PX]
 
-To retake them (after a change to what they show: the event log's lines or colours, the
-status line, the error page, the routes): run it with no arguments, look at the PNGs, and
-commit them with docs/README.md. It builds hello_web on kvm-x86_64 (--image IMG and
---no-build use an image already built), then in an unprivileged network namespace (the
-lab of examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and DNS, chronyd as
-pool.ntp.org) boots it under QEMU with `VGA,xres=W,yres=H` (--display, 800x480 by
-default: the text grid's scale 1, 100 columns for the status line and 29 rows of log, so
-the log fills the picture), waits for NTP to set the
-clock, and drives TRAFFIC: HTTP/1.1 on port 80 and HTTP/2 on port 443 alternating, the
-HTTP/2 requests on one connection (one handshake line, then its requests), JSON GETs and
-POSTs, a 404, a 400 and the two failing routes. Then, the console quiet, QMP's
-screendump of the display; and each failing route's page (fetched as text/html during the
-traffic) rendered by headless Chromium (Playwright's, in ~/.cache/ms-playwright) or else
-`firefox --headless` at --page-width pixels, cropped to its content.
+To retake them (after a change to what they show: the event log's lines or colors, the
+status line, the error page, the routes): run it with no arguments (about a minute), look
+at the pictures, and commit them with docs/README.md. It builds hello_web on kvm-x86_64
+(--image IMG and --no-build use an image already built), then in an unprivileged network
+namespace (the lab of examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and
+DNS, chronyd as pool.ntp.org) boots it under QEMU with `VGA,xres=W,yres=H` (--display,
+800x480 by default: the text grid's scale 1, 100 columns for the status line and 29 rows
+of log, so the log fills the picture). From the grid's first picture it takes a QMP
+screendump every --interval seconds (0.25). It waits for NTP to step the clock (a boot
+whose clock NTP slews, the firmware's RTC having been close, is booted again: the step is
+part of the show), then drives TRAFFIC: HTTP/1.1 on port 80 and HTTP/2 on port 443
+alternating, the HTTP/2 requests on one connection (one handshake line, then its
+requests), JSON GETs and POSTs, a 404, a 400 and the two failing routes. Then, the
+console quiet, the last screendump; and each failing route's page (fetched as text/html
+during the traffic) rendered by headless Chromium (Playwright's, in ~/.cache/ms-playwright)
+or else `firefox --headless` at --page-width pixels, cropped to its content.
 
-Every PNG is written indexed when it has at most 256 colours, then optimized losslessly by
-the first of oxipng, zopflipng and optipng found (tools/README.md says how to get oxipng);
-with none the run refuses before booting. Needs chronyd, dnsmasq, KVM and QEMU (as
-hello_web_qemu does). Its tests: tools/tests/test_screenshots.py (the PNG work, the
-HTTP/2 client, the traffic driver and the captions, on fixtures; no QEMU run).
+The GIF is written by gif.py, exact (the screen's colors are its color table), each frame
+the rectangle that changed, a wait with nothing changing played at most IDLE_CAP_CS long,
+the last frame held LAST_FRAME_CS, looping; over MAX_GIF_BYTES it refuses (take frames
+less often). Every PNG is written indexed when it has at most 256 colors, then optimized
+losslessly by the first of oxipng, zopflipng and optipng found (tools/README.md says how
+to get oxipng); with none the run refuses before booting. Needs chronyd, dnsmasq, KVM and
+QEMU (as hello_web_qemu does). Its tests: tools/tests/test_screenshots.py,
+test_screenshots_png.py, test_screenshots_gif.py and test_screenshots_h2.py (on fixtures;
+no QEMU run).
 """
 import argparse
 import datetime
@@ -39,6 +46,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import http.client
 import json
@@ -46,6 +54,7 @@ import json
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
+import gif  # noqa: E402
 import h2  # noqa: E402
 import png  # noqa: E402
 
@@ -53,8 +62,12 @@ PRESET = 'kvm-x86_64'
 IMAGE = os.path.join(ROOT, 'build', PRESET, 'vtr', 'hello-web', 'hello_web.img')
 OUT = os.path.join(ROOT, 'examples', 'hello-web', 'docs')
 HOST = 'vtr.local'
-# Seconds between the traffic's steps, so that each line has its own time on the screen.
-STEP_PAUSE_S = 0.15
+# Seconds between the traffic's steps: each line scrolls in on a frame of its own.
+STEP_PAUSE_S = 0.4
+ATTEMPTS = 4  # boots, each with a 1 in 8 chance that NTP slews instead of stepping
+LAST_FRAME_CS = 500  # the pause on the last frame before the animation loops
+IDLE_CAP_CS = 100  # the longest a frame with nothing changing after it is shown
+MAX_GIF_BYTES = 1_000_000
 
 # The traffic, in order: ('h1', request) is one HTTP/1.1 request on a kept-alive
 # connection to port 80; ('h2', [request, ...]) sends its requests at once as streams of
@@ -78,13 +91,17 @@ TRAFFIC = [
     ('h1', ('GET', '/now', None, 200, None)),
 ]
 
-# The pictures: file, the page it is rendered from (None: the display), caption.
+# The pictures: file, what it is made from ('animation': the boot's screendumps;
+# 'display': the last one; else the page kept by TRAFFIC), caption.
 SHOTS = [
-    ('event-log.png', None,
-     'The event log on the QEMU display: the status line (address, UTC, requests, NTP '
-     'stratum and offset), the lease, DNS and NTP at boot, the clock stepped, then HTTP/1.1 '
-     'requests interleaved with HTTP/2 ones on one TLS connection (one handshake, then its '
-     'requests), JSON GETs and POSTs, a 404, a 400, and the two failing routes in red.'),
+    ('event-log.gif', 'animation',
+     'The event log on the QEMU display from boot: the status line (address, uptime then '
+     'UTC, requests, NTP stratum and offset), the lease, mDNS, DNS and NTP, the clock '
+     'stepped and the times turning to UTC, then HTTP/1.1 requests scrolling in interleaved '
+     'with HTTP/2 ones on one TLS connection (one handshake, then its requests), JSON GETs '
+     'and POSTs, a 404, a 400, and the two failing routes in red.'),
+    ('event-log.png', 'display',
+     'The animation\'s last frame, for places that do not animate.'),
     ('error-page-fail.png', 'fail.html',
      'GET /fail with web::error_page{}: the vtr::failure kind, its code and what(), and the '
      'stack trace of the raise.'),
@@ -110,6 +127,8 @@ def parse_args(argv):
     ap.add_argument('--out', default=OUT, help='where the PNGs go (default: %(default)s)')
     ap.add_argument('--display', type=parse_size, default=(800, 480),
                     help='the QEMU display, WxH (default: 800x480)')
+    ap.add_argument('--interval', type=float, default=0.25,
+                    help='seconds between the animation\'s screendumps (default: 0.25)')
     ap.add_argument('--page-width', type=int, default=760,
                     help='the browser\'s width for the error page, in pixels')
     return ap.parse_args(argv)
@@ -268,8 +287,116 @@ def wait_for(out, pattern, timeout, plain):
     raise RuntimeError('no console line matching %r in %d s' % (pattern, timeout))
 
 
+class Recorder(threading.Thread):
+    """Takes a screendump into TMP every INTERVAL seconds, through DUMP(path), until
+    stopped: `frames` holds (monotonic time, path) of each."""
+
+    def __init__(self, dump, tmp, interval):
+        super().__init__(daemon=True)
+        self.dump, self.tmp, self.interval = dump, tmp, interval
+        self.frames = []
+        self.done = threading.Event()
+        self.failure = None
+
+    def run(self):
+        while not self.done.is_set():
+            at = time.monotonic()
+            path = os.path.join(self.tmp, 'frame-%04d.ppm' % len(self.frames))
+            try:
+                self.dump(path)
+            except OSError as e:
+                self.failure = e
+                return
+            self.frames.append((at, path))
+            self.done.wait(max(0.0, at + self.interval - time.monotonic()))
+
+    def stop(self):
+        self.done.set()
+        self.join()
+        if self.failure:
+            raise RuntimeError('a screendump failed: %s' % self.failure)
+
+
+def frame_delays(times, end, last_cs):
+    """Each frame's display time in centiseconds: until the next frame (the last real one
+    until END), and LAST_CS for the final picture, the pause before the loop."""
+    stamps = list(times) + [end]
+    return [max(1, round((b - a) * 100)) for a, b in zip(stamps, stamps[1:])] + [last_cs]
+
+
+def boot(lab, args, plain, tmp):
+    """One boot of the image: its frames from the display's first picture through
+    TRAFFIC, the quiet screen's last picture and the bodies kept, or None when NTP slewed
+    the clock rather than stepping it (the step is in the pictures: boot again)."""
+    out = lab.qemu_run.output_file()
+    display = 'VGA,xres=%d,yres=%d' % args.display
+    guest = subprocess.Popen(lab.boot_command(args.image, 'x86_64', tmp, display), stdout=out,
+                             stderr=subprocess.STDOUT)
+    recorder = Recorder(lambda path: lab.monitor(tmp, 'screendump ' + path), tmp,
+                        args.interval)
+    try:
+        # From the grid's first picture (the firmware's screen before it is not the log).
+        wait_for(out, r'^display: \d+x\d+, \d+ columns', 30, plain)
+        recorder.start()
+        # hello.cpp passes web::mdns: the ready line names vtr.local, which may come before
+        # the lease (DHCP's first message waits a random delay).
+        addr = wait_for(out, r' dhcp address (192\.168\.100\.\d+),', 60, plain).group(1)
+        # NTP set the clock: the log's lines show UTC from then on.
+        wait_for(out, r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} ', 60, plain)
+        if not re.search(r' I ntp  clock stepped by ', plain(console_text(out))):
+            recorder.stop()
+            return None
+        print('screenshots: %s ready, its clock stepped; driving the traffic' % addr)
+        seen = lab.self_signed_check.identity(console_text(out))
+        if seen is None:
+            raise RuntimeError('no certificate printed on the console')
+        secure = Http2(addr, seen[0], lab.self_signed_check.fingerprint_of)
+        kept = drive(TRAFFIC, Http1(addr).request, secure.requests)
+        ppm = os.path.join(tmp, 'screen.ppm')
+        for _ in range(10):
+            time.sleep(1.2)  # past a status line refresh (1 s)
+            before = console_text(out)
+            if recorder.is_alive():
+                recorder.stop()
+            ended = time.monotonic()
+            lab.monitor(tmp, 'screendump ' + ppm)
+            if console_text(out) == before:
+                break
+        else:
+            raise RuntimeError('the console never went quiet for a screendump')
+        return {'kept': kept, 'frames': recorder.frames, 'end': ended, 'last': ppm}
+    except (RuntimeError, OSError) as e:
+        log = os.path.join(tmp, 'console.log')
+        with open(log, 'w') as f:
+            f.write(console_text(out))
+        raise RuntimeError('%s (the console: %s)' % (e, log)) from e
+    finally:
+        recorder.done.set()
+        guest.kill()
+        guest.wait()
+
+
+def write_animation(run, path, log=print):
+    """The GIF of a boot's frames and its last picture: its size in bytes. Refuses one
+    over MAX_GIF_BYTES (a longer --interval takes fewer frames)."""
+    pictures = [png.read_ppm(p) for _, p in run['frames']] + [png.read_ppm(run['last'])]
+    delays = frame_delays([t for t, _ in run['frames']], run['end'], LAST_FRAME_CS)
+    colors, frames = gif.frames_of(pictures, delays, IDLE_CAP_CS)
+    data = gif.encode(pictures[0][0], pictures[0][1], colors, frames)
+    if len(data) > MAX_GIF_BYTES:
+        raise RuntimeError('the animation is %d bytes, over %d: take frames less often' %
+                           (len(data), MAX_GIF_BYTES))
+    with open(path, 'wb') as f:
+        f.write(data)
+    log('screenshots: %s %dx%d, %d screendumps as %d frames, %d colors: %d bytes' % (
+        os.path.basename(path), pictures[0][0], pictures[0][1], len(pictures), len(frames),
+        len(colors), len(data)))
+    return len(data)
+
+
 def take(args, optimizer):
-    """Boots the image in the lab, drives TRAFFIC and writes the pictures."""
+    """Boots the image in the lab (again while NTP slews rather than steps, up to
+    ATTEMPTS times), drives TRAFFIC and writes the pictures: {file: bytes}."""
     sys.path.insert(0, os.path.join(ROOT, 'examples', 'hello-web', 'tests'))
     import hello_qemu_test as lab  # the lab's helpers, its netns, ntp_peer and qemu_run
     st = lab.qemu_run.screen_text_module()
@@ -286,53 +413,33 @@ def take(args, optimizer):
         # 2.91 otherwise refuses it, with no upstream, and the log shows a server failure.
         '--no-resolv', '--no-hosts', '--host-record=pool.ntp.org,' + lab.HOST_ADDR,
         '--dhcp-option=option:dns-server,' + lab.HOST_ADDR, '--filter-AAAA'])
-    tmp = tempfile.mkdtemp(prefix='vtr-shots-')
-    out = lab.qemu_run.output_file()
-    display = 'VGA,xres=%d,yres=%d' % args.display
-    guest = subprocess.Popen(lab.boot_command(args.image, 'x86_64', tmp, display), stdout=out,
-                             stderr=subprocess.STDOUT)
     try:
-        # hello.cpp passes web::mdns: the ready line names vtr.local, which may come before
-        # the lease (DHCP's first message waits a random delay).
-        addr = wait_for(out, r' dhcp address (192\.168\.100\.\d+),', 60, plain).group(1)
-        # NTP set the clock: the log's lines show UTC from then on.
-        wait_for(out, r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} ', 60, plain)
-        print('screenshots: %s ready, its clock set; driving the traffic' % addr)
-        seen = lab.self_signed_check.identity(console_text(out))
-        if seen is None:
-            raise RuntimeError('no certificate printed on the console')
-        secure = Http2(addr, seen[0], lab.self_signed_check.fingerprint_of)
-        kept = drive(TRAFFIC, Http1(addr).request, secure.requests)
-        ppm = os.path.join(tmp, 'screen.ppm')
-        for _ in range(10):
-            time.sleep(1.2)  # past a status line refresh (1 s)
-            before = console_text(out)
-            lab.monitor(tmp, 'screendump ' + ppm)
-            if console_text(out) == before:
+        for attempt in range(ATTEMPTS):
+            tmp = tempfile.mkdtemp(prefix='vtr-shots-')
+            run = boot(lab, args, plain, tmp)
+            if run:
                 break
+            print('screenshots: NTP slewed the clock (the RTC was close): booting again')
         else:
-            raise RuntimeError('the console never went quiet for a screendump')
-        os.makedirs(args.out, exist_ok=True)
-        sizes = {}
-        for name, page, _ in SHOTS:
-            if page is None:
-                picture = png.read_ppm(ppm)
-            else:
-                html = os.path.join(tmp, page)
-                with open(html, 'w') as f:
-                    f.write(kept[page])
-                picture = render_page(make, html, os.path.join(tmp, name), args.page_width)
-            sizes[name] = save(picture, os.path.join(args.out, name), optimizer)
-    except (RuntimeError, OSError) as e:
-        log = os.path.join(tmp, 'console.log')
-        with open(log, 'w') as f:
-            f.write(console_text(out))
-        raise RuntimeError('%s (the console: %s)' % (e, log)) from e
+            raise RuntimeError('NTP slewed the clock in each of %d boots' % ATTEMPTS)
     finally:
-        guest.kill()
-        guest.wait()
         dns.stop()
         peer.stop()
+    os.makedirs(args.out, exist_ok=True)
+    sizes = {}
+    for name, source, _ in SHOTS:
+        target = os.path.join(args.out, name)
+        if source == 'animation':
+            sizes[name] = write_animation(run, target)
+            continue
+        if source == 'display':
+            picture = png.read_ppm(run['last'])
+        else:
+            html = os.path.join(tmp, source)
+            with open(html, 'w') as f:
+                f.write(run['kept'][source])
+            picture = render_page(make, html, os.path.join(tmp, name), args.page_width)
+        sizes[name] = save(picture, target, optimizer)
     return sizes
 
 

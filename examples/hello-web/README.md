@@ -31,6 +31,11 @@ since GCC 14's demangler refuses Clang's constrained-parameter mangling; `fail()
 is addresses. It is opt-in: an application that does not pass it answers a bare 500 and
 links none of the capture (`hello_minimal_footprint_no_trace`, tests/hello-minimal).
 
+<img src="docs/error-page-fail.png" alt="The error page for GET /fail" width="374"> <img src="docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain" width="374">
+
+*`/fail` and `/fail/plain` as the image under QEMU serves them, in a headless browser
+([docs/README.md](docs/README.md) has the build).*
+
 The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web host
 (`platforms/web-host/README.md`):
 
@@ -57,6 +62,13 @@ years; `/now` still waits for NTP. With `web::https` each TLS handshake is a lin
 (its ALPN). `hello_web` is built with `vtr_app(... EVENT_LOG DISPLAY)`; an application
 that does not pass `web::event_log` links none of the log, and its parts' report calls
 cost nothing (`hello_minimal_footprint_no_log` and `_no_display`).
+
+![The event log on the QEMU display, from boot through HTTP/1.1 and HTTP/2 requests](docs/event-log.gif)
+
+*The image's display at 800x480 under QEMU, from boot through a mix of HTTP/1.1 and
+HTTP/2 requests, each frame a QMP screendump ([still](docs/event-log.png)). Retake these
+with `tools/screenshots/screenshots.py`; [docs/README.md](docs/README.md) captions each
+and names the build.*
 
 `tests/events_app.cpp` (`hello_web_events`, Linux and simulated hosts) is a test program,
 not a demo: `web::https` and `web::event_log` without `web::ntp`, an awaited route that

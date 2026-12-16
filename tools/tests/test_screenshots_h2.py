@@ -130,6 +130,7 @@ class StatusTest(unittest.TestCase):
     def test_what_is_not_decoded_is_none(self):
         self.assertIsNone(h2.response_status(b'\x41\x03201'))  # :authority's name
         self.assertIsNone(h2.response_status(b'\x48\x02ok'))
+        self.assertIsNone(h2.response_status(b'\x48\x03abc'))
         self.assertIsNone(h2.response_status(b'\x48'))
         self.assertIsNone(h2.response_status(b''))
 

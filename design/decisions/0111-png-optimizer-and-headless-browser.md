@@ -1,4 +1,4 @@
-# 0111: oxipng and a headless browser as dev tools for the README screenshots
+# 0111: oxipng, a headless browser and an in-tree GIF writer for the README screenshots
 
 - Status: proposed (decided by Claude under the owner's directions of 2026-12-14 and
   2026-12-15; the number may change when the branch merges)
@@ -18,7 +18,7 @@ browser engine to render it as a reader sees it.
 
 ## Alternatives
 - **Commit what Python's zlib writes**: about a third larger for the console (9,457 bytes
-  against oxipng's 6,127 on a 640x480 probe), more for the browser's anti-aliased pages.
+  against oxipng's 6,127 on an 800x480 probe), a tenth for the browser's pages.
 - **zopflipng or optipng alone**: both in apt for other releases, neither installed here;
   oxipng tries more filter and reduction strategies and runs Zopfli itself, so it is first.
 - **Render the page with our own HTML layout**: not what a reader's browser shows.
@@ -39,6 +39,11 @@ browser engine to render it as a reader sees it.
 - **4. Dev tools only**: none of them is run by a ctest test or linked into anything;
   `tools/tests/test_screenshots*.py` run on fixtures and skip the one case that needs an
   optimizer when none is installed.
+- **5. The animated console is written in-tree**: the owner asked (2026-12-15) for the
+  event log as an animated GIF. No GIF tool is installed (gifsicle, ffmpeg, ImageMagick)
+  and the screen's fixed palette needs no color reduction, so `tools/screenshots/gif.py`
+  writes it (global color table, each frame's changed rectangle, LZW), tested against a
+  decoder of its own and Pillow's when Pillow is present. No GIF optimizer runs on it.
 
 ## Consequences
 Retaking the screenshots needs oxipng (or one of the others) and a browser on the
@@ -46,5 +51,7 @@ machine; reading them needs nothing. A PNG optimizer's output differs between ve
 so a retake changes the files' bytes even when the pixels are the same.
 
 ## Evidence
-- 2026-12-15: a 640x480 screendump of the event log, 9 colours: indexed by `png.py`
-  9,457 bytes, after oxipng 6,127 bytes (8 s).
+- 2026-12-15: an 800x480 screendump of the event log, 9 colors: indexed by `png.py`
+  9,457 bytes, after oxipng 6,127 bytes (8 s); a 374x387 browser render of `/fail`, RGB,
+  15,935 then 14,389 bytes. The animation: 87 screendumps at 0.25 s as 37 frames,
+  11 colors, 100,894 bytes.

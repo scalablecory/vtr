@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -102,7 +103,7 @@ class TrafficTest(unittest.TestCase):
     def test_the_failing_routes_are_kept_for_the_pages(self):
         kept = {r[1]: r[4] for r in self.requests('h1') if r[4]}
         self.assertEqual(kept, {'/fail': 'fail.html', '/fail/plain': 'fail-plain.html'})
-        pages = [page for _, page, _ in shots.SHOTS if page]
+        pages = [source for _, source, _ in shots.SHOTS if source.endswith('.html')]
         self.assertEqual(sorted(pages), sorted(kept.values()))
 
     def test_there_is_a_404(self):
@@ -183,6 +184,70 @@ class RenderTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 1, '', 'no display')
         with self.assertRaisesRegex(RuntimeError, 'did not render /x/p.html: no display'):
             shots.render_page(lambda *a: ['b'], '/x/p.html', '/nonexistent/o.png', 60, run=run)
+
+
+class AnimationTest(unittest.TestCase):
+    def test_each_frame_lasts_until_the_next_and_the_last_holds(self):
+        self.assertEqual(shots.frame_delays([10.0, 10.25, 10.75], 11.0, 500),
+                         [25, 50, 25, 500])
+
+    def test_no_frame_is_shorter_than_a_centisecond(self):
+        self.assertEqual(shots.frame_delays([1.0, 1.001], 1.002, 300), [1, 1, 300])
+
+    def test_the_recorder_dumps_at_its_interval_until_stopped(self):
+        dumped = []
+        with tempfile.TemporaryDirectory() as tmp:
+            recorder = shots.Recorder(dumped.append, tmp, 0.05)
+            recorder.start()
+            while len(dumped) < 3:
+                time.sleep(0.01)
+            recorder.stop()
+            count = len(dumped)
+            time.sleep(0.12)
+            self.assertEqual(len(dumped), count)  # nothing after the stop
+            self.assertEqual([p for _, p in recorder.frames], dumped)
+            self.assertEqual(dumped[:3], [os.path.join(tmp, 'frame-%04d.ppm' % i)
+                                          for i in range(3)])
+            gaps = [b - a for (a, _), (b, _) in zip(recorder.frames, recorder.frames[1:])]
+            self.assertTrue(all(0.04 < gap < 0.5 for gap in gaps), gaps)
+
+    def test_a_failed_screendump_stops_the_recorder_and_is_reported(self):
+        def dump(path):
+            raise OSError('the monitor went away')
+        recorder = shots.Recorder(dump, '/tmp', 0.01)
+        recorder.start()
+        recorder.join(5)
+        self.assertFalse(recorder.is_alive())
+        with self.assertRaisesRegex(RuntimeError, 'a screendump failed: the monitor went away'):
+            recorder.stop()
+
+    def run_of(self, tmp, pictures):
+        paths = []
+        for i, (width, height, rgb) in enumerate(pictures):
+            paths.append(os.path.join(tmp, '%d.ppm' % i))
+            Path(paths[-1]).write_bytes(b'P6\n%d %d\n255\n' % (width, height) + rgb)
+        return {'frames': [(i * 0.25, p) for i, p in enumerate(paths[:-1])],
+                'end': len(paths) * 0.25, 'last': paths[-1]}
+
+    def test_the_animation_is_written_from_the_frames_and_the_last_picture(self):
+        black, red = b'\x00\x00\x00' * 4, b'\xff\x00\x00' + b'\x00\x00\x00' * 3
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self.run_of(tmp, [(2, 2, black), (2, 2, red)])
+            target = os.path.join(tmp, 'a.gif')
+            size = shots.write_animation(run, target, log=lambda s: None)
+            data = Path(target).read_bytes()
+        self.assertEqual(size, len(data))
+        self.assertTrue(data.startswith(b'GIF89a'))
+        # The second frame is the last picture, held LAST_FRAME_CS.
+        self.assertIn(b'\x21\xf9\x04\x04' + shots.LAST_FRAME_CS.to_bytes(2, 'little'), data)
+
+    def test_an_animation_over_the_limit_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(shots, 'MAX_GIF_BYTES', 10):
+            run = self.run_of(tmp, [(2, 2, b'\x00' * 12)] * 2)
+            with self.assertRaisesRegex(RuntimeError, 'over 10: take frames less often'):
+                shots.write_animation(run, os.path.join(tmp, 'a.gif'), log=lambda s: None)
+            self.assertFalse(os.path.exists(os.path.join(tmp, 'a.gif')))
 
 
 class MainTest(unittest.TestCase):
