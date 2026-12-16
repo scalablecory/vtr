@@ -12,7 +12,9 @@
 // The fields come from a lambda (a constant the size can be computed from; a function
 // parameter is not one). An invalid field, or one the connection writes itself, fails to
 // compile. prepare_into() and prepare_response_into() do the same at run time, into the
-// caller's storage, for values known only at start-up.
+// caller's storage, for values known only at start-up. A head named by a type (head_type)
+// has its image in prepared_head<H>, and a handler lists the heads it answers with
+// (head_list), so a server of another version can send its own image of the same head.
 //
 // Validation is add_field's (RFC 9110 5.1 token names; no CR, LF or NUL in values), and a
 // set may not hold the fields the connection owns: Content-Length, Transfer-Encoding and
@@ -21,6 +23,7 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -230,6 +233,52 @@ prepare_response_into(std::uint16_t status, std::span<const field> fields,
   return prepared_view{std::string_view(out.data(), m->size), status, m->count, m->flags,
                        prepared_for::response};
 }
+
+// The Content-Type a response has when its handler sets none (response_fields). A function,
+// not a variable: a copy of a constant variable would make the program hold the variable.
+constexpr std::string_view default_content_type() noexcept { return "text/plain; charset=utf-8"; }
+
+// A response head known at compile time, as a type: `H::status` (100 to 999) and
+// `H::fields()`, a static constexpr function returning a std::array of field. Naming the
+// head by a type gives it one image per program (prepared_head) that a second encoding
+// (http2's HPACK image of the same head) can be found from.
+template <class H>
+concept head_type = requires {
+  { H::status } -> std::convertible_to<std::uint16_t>;
+  H::fields();
+};
+
+namespace detail {
+template <class H>
+struct fields_of {
+  constexpr auto operator()() const noexcept { return H::fields(); }
+};
+} // namespace detail
+
+// Head `H`'s image (a prepared response: its status line, then its fields), one object per
+// program, so its address names the head: what response_fields::use takes.
+template <head_type H>
+inline constexpr auto prepared_head =
+    detail::prepare_at_compile_time<prepared_for::response, H::status, detail::fields_of<H>>();
+
+// The heads a handler answers with, as its member type `prepared_heads` (a head_list), for a
+// server that keeps another image per head (http2's HPACK image) and finds it from the
+// prepared_head a response uses. heads_of_t is a handler's list, empty when it declares none.
+template <class... H>
+struct head_list {};
+// A handler's head_list: none for a handler without `prepared_heads`.
+template <class Handler>
+struct heads_of {
+  using type = head_list<>;
+};
+// A handler's head_list: its `prepared_heads`.
+template <class Handler>
+  requires requires { typename Handler::prepared_heads; }
+struct heads_of<Handler> {
+  using type = typename Handler::prepared_heads;
+};
+template <class Handler>
+using heads_of_t = typename heads_of<Handler>::type;
 
 // Whether `set` can be a server's always_fields (http::server_config, http2::server_config):
 // empty, or a response field set with no status line and neither Server nor Content-Type,

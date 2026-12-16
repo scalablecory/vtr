@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `prepared_head<H>`, the HPACK image of an `http::head_type`: the server sends a
+  response that uses `http::prepared_head<H>` as it when its handler lists `H`
+  (`prepared_heads`), rather than encoding the lines field by field.
+
 - The server takes http's streaming handler kind (`stream(head, body, out)`, through
   `server_connection::body_reader` and `response_stream`) and a pulling awaited handler
   (`http::pulling_handler`): the request body reaches the handler as its DATA arrives,

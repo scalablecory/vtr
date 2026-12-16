@@ -456,7 +456,38 @@ struct boot_clock {
   std::int64_t unix_time() const noexcept { return 784111777; }
 };
 struct plain_api : web::routes<web::get<"/plain", plain>> {};
+
+// The same answers as /plain and a 404 refusal, written by a handler that binds the
+// response: the router uses no prepared head for it, so the server writes the head.
+void bound_plain(http::response& rs) { (void)rs.write("plain\n"); }
+void bound_missing(http::response& rs) {
+  rs.status = 404;
+  (void)rs.write("Not Found\n");
+}
+struct heads_api : web::routes<web::get<"/plain", plain>, web::get<"/bound/plain", bound_plain>,
+                               web::get<"/bound/missing", bound_missing>> {};
 } // namespace
+
+// Decisions 0028 and 0048: a prepared head is the head the server writes at run time.
+TEST_CASE("web: a served prepared head is byte for byte the head the server writes without it") {
+  fixture f;
+  f.cfg.server_name = "vtr";
+  boot_clock clock;
+  web::router<heads_api, boot_clock> r(clock);
+  const auto get = [&](std::string_view path) {
+    std::string reply;
+    CHECK(
+        f.run(exchange(f, r, "GET " + std::string(path) + " HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+    return reply;
+  };
+  const std::string plain_reply = get("/plain");
+  CHECK(plain_reply.starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                                "Server: vtr\r\nDate: "));
+  CHECK_EQ(plain_reply, get("/bound/plain"));
+  const std::string missing = get("/nowhere");
+  CHECK(missing.starts_with("HTTP/1.1 404 Not Found\r\n"));
+  CHECK_EQ(missing, get("/bound/missing"));
+}
 
 // RFC 9110 6.6.1: a server with a clock sends Date; the router has one only over a clock.
 TEST_CASE("web: a served router over a wall clock state sends Date, and one without sends none") {

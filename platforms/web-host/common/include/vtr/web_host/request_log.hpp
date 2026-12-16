@@ -106,6 +106,8 @@ public:
 
   // A pulling handler stays one (http::pulling_handler): its server calls it after the head.
   static constexpr bool pulls_body = http::pulling_handler<Handler>;
+  // The handler's prepared heads (http::head_list), so http2 sends their HPACK images.
+  using prepared_heads = http::heads_of_t<Handler>;
 
   // Answers as `Handler` does, and reports the request.
   // Throws: what the handler throws (reported as a failure first).

@@ -16,6 +16,7 @@
 #include <vtr/uri/percent.hpp>
 #include <vtr/web/bind.hpp>
 #include <vtr/web/detail/handler.hpp>
+#include <vtr/web/detail/heads.hpp>
 #include <vtr/web/detail/respond.hpp>
 #include <vtr/web/handler_task.hpp>
 #include <vtr/web/results.hpp>
@@ -276,7 +277,7 @@ void write_value(http::response& rs, const R& value) noexcept {
 
 // Writes what a handler returned.
 template <class R>
-void write_result(http::response& rs, const R& r) noexcept {
+void write_outcome(http::response& rs, const R& r) noexcept {
   if constexpr (std::same_as<R, status>) {
     write_status(rs, r.code);
   } else if constexpr (is_status_of<R>::value) {
@@ -300,6 +301,21 @@ void write_result(http::response& rs, const R& r) noexcept {
   }
 }
 
+// Writes what a handler returned, then uses the prepared head of the status written when
+// `Heads` (the router's statuses, heads.hpp; none for a handler that binds the response,
+// which may set its own fields) holds it and the content type is the default (a body
+// type's writer sets its own).
+template <class Heads, class R>
+void write_result(http::response& rs, const R& r) noexcept {
+  write_outcome(rs, r);
+  if constexpr (!std::same_as<Heads, codes<>>) {
+    if constexpr (may_set_type<R>::value)
+      if (rs.content_type != http::default_content_type())
+        return;
+    use_text_head(rs, head_table<Heads>::views);
+  }
+}
+
 // An arena_handle where the handler binds one, nothing otherwise.
 struct no_arena {
   explicit no_arena(alloc::arena_ref) noexcept {}
@@ -309,8 +325,9 @@ struct no_arena {
 struct no_pending {};
 
 // An awaited_response's finish for a handler_task<T>: rethrows what the body let escape
-// (its route recorded first), else writes the result as a plain handler's is.
-template <class T>
+// (its route recorded first), else writes the result as a plain handler's is (`Heads`: as
+// write_result's).
+template <class T, class Heads>
 void finish_route(awaited_response& a) {
   auto& p = std::coroutine_handle<handler_promise<T>>::from_address(a.frame().address()).promise();
   if (p.failure) [[unlikely]] {
@@ -319,7 +336,7 @@ void finish_route(awaited_response& a) {
   }
   if constexpr (!std::is_void_v<T>) {
     VTR_ASSERT(p.has_value);
-    write_result(a.response(), p.value);
+    write_result<Heads>(a.response(), p.value);
   }
 }
 
@@ -355,8 +372,9 @@ consteval bool takes_body() {
 // binding's status: 0 when the handler was called or its task built, else 400 or 500
 // (the handler not called, the arena rewound to before the binding; 500 too when the
 // arena cannot hold the task's frame or arena handle), or a body_parameter's status (415,
-// 413, or 400 with `body_answered` when it wrote its own response).
-template <class Placed, class Out, class State, class... S>
+// 413, or 400 with `body_answered` when it wrote its own response). `Heads`: the statuses
+// whose prepared heads the router has (heads.hpp's codes).
+template <class Placed, class Heads, class Out, class State, class... S>
 bind_status invoke(Out& started, const State& m, const http::request& rq, http::response& rs,
                    std::string_view query, S&... states) {
   using traits = typename Placed::traits;
@@ -370,6 +388,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
     static constexpr param_kind kinds[] = {classify<std::tuple_element_t<J, args>, S...>()...,
                                            param_kind::state};
     static constexpr bool binds_arena = ((kinds[J] == param_kind::arena) || ...);
+    using heads = std::conditional_t<binds_response_v<arg_t>, codes<>, Heads>;
     static constexpr bool decodes_query = ((kinds[J] == param_kind::query) || ...);
     static constexpr bool decodes_path =
         ((kinds[J] == param_kind::capture &&
@@ -492,12 +511,12 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
       if (!task.valid()) // the arena could not hold the frame: the handler never ran
         return undo();
       auto frame = task.release();
-      started.hold(frame, frame.promise(), &finish_route<typename R::value_type>, rs, keep);
+      started.hold(frame, frame.promise(), &finish_route<typename R::value_type, heads>, rs, keep);
     } else if constexpr (std::is_void_v<R>) {
       call();
     } else {
       const R r = call();
-      write_result(rs, r);
+      write_result<heads>(rs, r);
     }
     return bound;
   }(std::make_index_sequence<std::tuple_size_v<args>>{});

@@ -32,10 +32,13 @@
 // read_timeout passes and its stream is reset (CANCEL; parked, parked_resets).
 // The others are called with the head rebuilt as an http::request_head (pseudo fields as
 // method, target and host, version_major 2) and the whole body. The response goes out as HEADERS
-// (:status, then content-type, server, date, the handler's always_fields, content-length,
-// the prepared set, the added fields) and DATA under flow control; the responses of every
-// open stream are interleaved by RFC 9218 priority. The handler gets an http2::response,
-// an http::response that also takes a prepared HPACK set (http2::prepare).
+// (:status, the prepared set: an HPACK image or an HTTP/1.1 set's fields, then content-type,
+// server, date, the handler's always_fields, content-length, the added fields) and
+// DATA under flow control; the responses of every open stream are interleaved by RFC 9218
+// priority. The handler gets an http2::response, an http::response that also takes a
+// prepared HPACK set (http2::prepare). An http::prepared_head it uses that its handler lists
+// (the member type prepared_heads, an http::head_list) goes as that head's HPACK image
+// (http2::prepared_head), :status included; one it does not list is encoded field by field.
 //
 // A handler may throw anything (decision 0096 item 19: the per-stream boundary). The
 // throw is caught where the handler is called or awaited, counted (handler_failures), and
