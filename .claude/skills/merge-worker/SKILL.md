@@ -92,6 +92,9 @@ and what the repository does not hold:
 - for findings that several workers append to one plan list, one anchor line per worker,
   committed on main before they start, and named in each prompt (2026-12-13: parallel
   A2 workers conflicted at one shared line four times);
+- the decision items that constrain an ABI or a signature the task touches, quoted, not
+  only cited (12g (c) built a two-argument boundary that decision 0107 item 3 had
+  already ruled out, and redid it);
 - a reserved decision number for each record the task will write: the next free number
   on main after the ones other running workers hold (2026-12-13: two branches both
   committed 0092). A drafted record's plan item is ticked citing the number, without its

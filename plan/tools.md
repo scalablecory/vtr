@@ -924,6 +924,14 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the 12g names and async frames self-review (2026-12-15):
+      - `footprint.py diff-main TARGET`: the symbol diff against the merge base with
+        main, built there in a scratch worktree;
+      - `check_release.py --only CHECK`, runnable before a gate, so the release step's
+        name and count checks fail early;
+      - `readme_image.py` reports the appended `.vtrn` name table as its own row (about
+        48 KB of the size block is unexplained today);
+      - the clone-suffix stripping moves into `tools/image-builder/trace_names.py`.
 - [ ] From the --only branch self-review (2026-12-15):
       - one shared merge-base helper (tools/gitbase.py) for `mutate.py`, `rewrap.py` and
         `ci.sh`, which each compute it today;

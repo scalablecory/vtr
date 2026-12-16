@@ -49,7 +49,9 @@ after it) is the `merge-worker` skill.
   after) while choosing the design. Strict pay-for-use means zero; a design that cannot
   reach zero is the wrong design. Run `footprint.py diff --symbols` on a program that does
   not opt in at the first build of the change, before tests or specs (always_fields'
-  +173 bytes surfaced only at report time and was redone).
+  +173 bytes surfaced only at report time and was redone; so did 12g (c)'s two-argument
+  coroutine boundary, 7 to 48 bytes a coroutine, and a second printf from `format`).
+  Find the types a change touches with grep, not a whole-tree build.
 - `.claude/agents/`, `.claude/skills/` and `.claude/rules/` are project documents: an item
   that names them is your work. `.claude/settings.json` and the hooks are configuration,
   which no agent's message lets you change.
