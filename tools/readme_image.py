@@ -8,9 +8,12 @@
   readme_image.py measure [--build] [--elf ELF] [--efi EFI] [--minimal-efi EFI] [--map MAP]
                           [--check] [--date YYYY-MM-DD]
       Measures the kvm-x86_64 hello_web image: the size of hello_web.efi, the .text,
-      .rodata, .data and .bss of hello_web.elf, and its code by part from the symbol table
-      through tools/readme_image_parts.json (each part's regex is matched against a code
-      symbol's qualified name; the first match wins, an empty one takes the rest). A name
+      .rodata, unwind tables, .data, .rela.dyn and .bss of hello_web.elf, and its code by
+      part from the symbol table through tools/readme_image_parts.json (each part's regex
+      is matched against a code symbol's qualified name; the first match wins, an empty one
+      takes the rest). From the .efi's section table it reads what elf2efi.py appends: the
+      function-name table (.vtrn) and the PE relocations (.reloc). The rows add up to the
+      file's size: the last, headers and alignment, takes what the others leave. A name
       no other regex takes (a function in an anonymous namespace, a static initializer) is
       placed by its object file's library, read from the link map (hello_web.map beside the
       ELF, or --map): an object of libvtr_NAME.a counts as `vtr::NAME`. It also gives the
@@ -29,6 +32,7 @@ import glob
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import textwrap
@@ -47,7 +51,9 @@ NM = 'llvm-nm-20'
 SIZE = 'llvm-size-20'
 CXXFILT = 'llvm-cxxfilt-20'
 CODE_TYPES = frozenset('tTwW')
-SECTIONS = ('.text', '.rodata', '.data', '.bss')
+UNWIND = ('.eh_frame_hdr', '.eh_frame', '.gcc_except_table')
+SECTIONS = ('.text', '.rodata', '.data', '.bss', '.rela.dyn') + UNWIND
+NAMES = '.vtrn'  # the function-name table elf2efi.py appends (image-builder/trace_names.py)
 WIDTH = 88
 
 
@@ -246,6 +252,28 @@ def section_sizes(elf):
             for s in SECTIONS}
 
 
+def pe_sections(path):
+    """{name: virtual size} of the PE image's section table (the bytes each section holds,
+    before its file alignment), or None when path is not a PE image."""
+    with open(path, 'rb') as f:
+        data = f.read(4096)
+    if len(data) < 0x40 or data[:2] != b'MZ':
+        return None
+    pe = struct.unpack_from('<I', data, 0x3c)[0]
+    if pe + 24 > len(data) or data[pe:pe + 4] != b'PE\0\0':
+        return None
+    count, opt_size = struct.unpack_from('<H12xH', data, pe + 6)  # COFF header
+    table = pe + 24 + opt_size
+    if table + 40 * count > len(data):
+        return None
+    found = {}
+    for i in range(count):
+        raw_name, vsize = struct.unpack_from('<8sI', data, table + 40 * i)
+        name = raw_name.rstrip(b'\0').decode('ascii', 'replace')
+        found[name] = found.get(name, 0) + vsize
+    return found
+
+
 def compiler(build_dir):
     """'Clang 20' from the build tree's CMake compiler record, or '' when it has none."""
     for path in glob.glob(os.path.join(build_dir, 'CMakeFiles', '*', 'CMakeCXXCompiler.cmake')):
@@ -264,12 +292,34 @@ def measure(elf, efi, parts, minimal_efi, link_map=None):
     file size."""
     objects = map_objects(link_map) if link_map else None
     return {'file': os.path.getsize(efi), 'sections': section_sizes(elf),
+            'pe': pe_sections(efi),
             'parts': part_sizes(code_symbols(elf, addresses=True), parts, objects),
             'minimal': os.path.getsize(minimal_efi)}
 
 
+def file_rows(m):
+    """[(part, contents, bytes)] of the file past the code by part, whose last row takes
+    what the others leave, so that with the parts they add up to the file's size."""
+    s, pe = m['sections'], m['pe']
+    rows = [
+        ('Code outside the symbols', 'alignment between functions, code with no symbol size',
+         s['.text'] - sum(m['parts'].values())),
+        ('Read-only data', 'constants, strings, tables, the font', s['.rodata']),
+        ('Unwind tables', 'what exceptions and stack traces unwind by (`.eh_frame`, '
+         '`.gcc_except_table`)', sum(s[k] for k in UNWIND)),
+        ('Data', 'initialized variables', s['.data']),
+        ('Function names (stack traces)', 'the name table elf2efi.py appends (`%s`)' % NAMES,
+         pe.get(NAMES, 0)),
+        ('Relocations', 'the ELF\'s and the PE\'s (`.rela.dyn`, `.reloc`)',
+         s['.rela.dyn'] + pe.get('.reloc', 0)),
+    ]
+    rest = m['file'] - sum(m['parts'].values()) - sum(r[2] for r in rows)
+    return rows + [('Headers and alignment', 'the PE headers, each section\'s padding to its '
+                    'file alignment, the ELF\'s dynamic-link remnants', rest)]
+
+
 def kb(n):
-    return '%.1f KB' % (n / 1000)
+    return '%s KB' % format(n / 1000, ',.1f')
 
 
 def fill(text):
@@ -280,16 +330,18 @@ def render(m, parts, date, compiled_by):
     """The generated block's Markdown."""
     s = m['sections']
     lines = [fill(
-        '`%s.efi` for x86-64 is **%s bytes**: %s bytes of code, %s of read-only data and %s '
-        'of data. Its buffers and pools, which take no space in the file, are %.1f MB. '
-        'Grouped by role, the code is:' % (APP, format(m['file'], ','), format(s['.text'], ','),
-                                           format(s['.rodata'], ','), format(s['.data'], ','),
-                                           s['.bss'] / 1e6)),
-        '', '| Part | Libraries | Code |', '|---|---|---|']
+        '`%s.efi` for x86-64 is **%s bytes**, %s bytes of them code. Its buffers and pools, '
+        'which take no space in the file, are %.1f MB. The file holds the code grouped by '
+        'role, then its data, its tables and its headers:'
+        % (APP, format(m['file'], ','), format(s['.text'], ','), s['.bss'] / 1e6)),
+        '', '| Part | Contents | Size |', '|---|---|---|']
     for p in parts:
         lines.append('| %s | %s | %s |' % (p['part'], p['libraries'], kb(m['parts'][p['part']])))
     if not any(p['part'] == 'Other' for p in parts):
         lines.append('| Other | | %s |' % kb(m['parts']['Other']))
+    for part, contents, size in file_rows(m):
+        lines.append('| %s | %s | %s |' % (part, contents, kb(size)))
+    lines.append('| **Total** | | **%s** |' % kb(m['file']))
     by = ' (%s)' % compiled_by if compiled_by else ''
     lines += ['', fill(
         'The same greeting and items with no option, `%s.efi` (tests/hello-minimal), is '
@@ -341,8 +393,11 @@ def cmd_measure(a, root=ROOT, out=print):
             out('readme_image: %s does not exist' % link_map)
             return 2
         link_map = None  # names no regex takes stay in the catch-all part
-    new = render(measure(elf, efi, parts, minimal_efi, link_map), parts, date,
-                 compiler(build_dir))
+    numbers = measure(elf, efi, parts, minimal_efi, link_map)
+    if numbers['pe'] is None:
+        out('readme_image: %s is not a PE image' % efi)
+        return 2
+    new = render(numbers, parts, date, compiler(build_dir))
     if a.check:
         if old == new:
             out('readme_image: README.md matches %s' % os.path.relpath(elf, root))

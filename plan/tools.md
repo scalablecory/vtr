@@ -924,13 +924,24 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the readme_image .vtrn row self-review (2026-12-15): the size block's last
+      row ("Headers and alignment") takes whatever the others leave, unchecked; bound it
+      (a few KB) so a new linker section fails `measure --check` instead of hiding there,
+      and a `readme_image.py layout` mode printing how the PE and ELF sections line up.
 - [ ] From the 12g names and async frames self-review (2026-12-15):
       - `footprint.py diff-main TARGET`: the symbol diff against the merge base with
         main, built there in a scratch worktree;
       - `check_release.py --only CHECK`, runnable before a gate, so the release step's
         name and count checks fail early;
-      - `readme_image.py` reports the appended `.vtrn` name table as its own row (about
-        48 KB of the size block is unexplained today);
+      - [x] `readme_image.py` reports the appended `.vtrn` name table as its own row (about
+            48 KB of the size block is unexplained today). Done 2026-12-15: rows read from
+            the .efi's section table (`.vtrn`, `.reloc`) and the ELF's (unwind tables,
+            `.rela.dyn`), a last row of headers and alignment, and a total, so the rows add
+            up to the file (`tools/tests/test_readme_image.py`, 17 entries of
+            `tools/tests/readme_image_mutations.json`);
+      - the image carries the ELF's `.rela.dyn` (18.5 KB of hello_web.efi's `.rdata`)
+        beside the PE `.reloc` that `elf2efi.py` builds from it: drop it from the loaded
+        segment if nothing reads it at run time;
       - the clone-suffix stripping moves into `tools/image-builder/trace_names.py`.
 - [ ] From the --only branch self-review (2026-12-15):
       - one shared merge-base helper (tools/gitbase.py) for `mutate.py`, `rewrap.py` and

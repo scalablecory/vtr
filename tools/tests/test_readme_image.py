@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -53,6 +54,21 @@ def write(root, rel, text):
     p = Path(root, rel)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text)
+
+
+def pe_image(sections, size, signature=b'PE\0\0'):
+    """A PE file of size bytes whose section table holds [(name, virtual size)], laid out
+    as elf2efi.py writes one: the DOS header, PE signature at 0x40, the COFF header and a
+    240-byte optional header; the rest is zeros."""
+    out = bytearray(b'MZ' + bytes(0x3a) + struct.pack('<I', 0x40) + signature)
+    out += struct.pack('<HHIIIHH', 0x8664, len(sections), 0, 0, 0, 240, 0x22) + bytes(240)
+    for name, vsize in sections:
+        out += struct.pack('<8sIIIIIIHHI', name.encode(), vsize, 0, 0, 0, 0, 0, 0, 0, 0)
+    assert len(out) <= size
+    return bytes(out) + bytes(size - len(out))
+
+
+IMAGE = [('.text', 5000), ('.rdata', 300), ('.vtrn', 48777), ('.reloc', 1568)]
 
 
 class Sources(unittest.TestCase):
@@ -206,6 +222,53 @@ class LinkMap(unittest.TestCase):
         self.assertEqual(ri.part_sizes(rows, PARTS), {'TCP/IP': 16, 'Web': 0, 'Other': 108})
 
 
+class FileLayout(unittest.TestCase):
+    def pe(self, data):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, 'image.efi')
+        Path(path).write_bytes(data)
+        return ri.pe_sections(path)
+
+    def test_the_section_table_gives_each_section_s_size(self):
+        self.assertEqual(self.pe(pe_image(IMAGE, 4096)),
+                         {'.text': 5000, '.rdata': 300, '.vtrn': 48777, '.reloc': 1568})
+
+    def test_sections_of_one_name_add_up(self):
+        self.assertEqual(self.pe(pe_image([('.rdata', 7), ('.text', 1), ('.rdata', 5)], 600)),
+                         {'.rdata': 12, '.text': 1})
+
+    def test_an_image_without_a_name_table_has_no_vtrn(self):
+        self.assertEqual(self.pe(pe_image([('.text', 9)], 600)), {'.text': 9})
+
+    def test_a_file_that_is_not_a_pe_image_has_no_sections(self):
+        self.assertIsNone(self.pe(b'x' * 1000))
+        self.assertIsNone(self.pe(pe_image(IMAGE, 600, signature=b'PX\0\0')))
+        self.assertIsNone(self.pe(b'MZ'))
+        self.assertIsNone(self.pe(b'ZM' + pe_image(IMAGE, 600)[2:]))
+
+    def test_a_section_table_past_the_read_is_refused(self):
+        self.assertIsNone(self.pe(pe_image([('.text', 1)] * 100, 8000)))
+
+    def test_the_rows_add_up_to_the_file(self):
+        sections = {'.text': 1000, '.rodata': 200, '.data': 30, '.bss': 5, '.rela.dyn': 40,
+                    '.eh_frame_hdr': 4, '.eh_frame': 60, '.gcc_except_table': 6}
+        m = {'file': 4000, 'sections': sections, 'parts': {'A': 900, 'Other': 70},
+             'pe': {'.text': 1000, '.vtrn': 700, '.reloc': 8}}
+        rows = ri.file_rows(m)
+        self.assertEqual([(r[0], r[2]) for r in rows],
+                         [('Code outside the symbols', 30), ('Read-only data', 200),
+                          ('Unwind tables', 70), ('Data', 30),
+                          ('Function names (stack traces)', 700), ('Relocations', 48),
+                          ('Headers and alignment', 4000 - 970 - 1078)])
+        self.assertEqual(sum(m['parts'].values()) + sum(r[2] for r in rows), m['file'])
+
+    def test_an_image_without_names_or_relocations_shows_zero(self):
+        sections = dict.fromkeys(ri.SECTIONS, 0)
+        m = {'file': 10, 'sections': sections, 'parts': {}, 'pe': {}}
+        self.assertEqual([r[2] for r in ri.file_rows(m)], [0, 0, 0, 0, 0, 0, 10])
+
+
 @unittest.skipUnless(all(shutil.which(t) for t in ('clang++-20', ri.NM, ri.SIZE, ri.CXXFILT)),
                      'needs clang++-20 and the LLVM 20 tools')
 class Measure(unittest.TestCase):
@@ -230,7 +293,7 @@ class Measure(unittest.TestCase):
         write(self.root, 'README.md', readme())
         write(self.root, 'parts.json', json.dumps(PARTS))
         self.efi = os.path.join(self.root, 'image.efi')
-        write(self.root, 'image.efi', 'x' * 1234567)
+        Path(self.efi).write_bytes(pe_image(IMAGE, 1234567))
         self.minimal = os.path.join(self.root, 'minimal.efi')
         write(self.root, 'minimal.efi', 'x' * 7654)
         write(self.root, 'build/kvm-x86_64/CMakeFiles/4.1/CMakeCXXCompiler.cmake',
@@ -257,8 +320,8 @@ class Measure(unittest.TestCase):
         self.assertEqual(sections['.bss'], 300000)
         self.assertEqual(sections['.data'], 0)
         self.assertGreater(sections['.text'], 0)
-        self.assertIn('**1,234,567 bytes**: %s bytes of code' % format(sections['.text'], ','),
-                      block)
+        self.assertIn('**1,234,567 bytes**, %s bytes of them code.'
+                      % format(sections['.text'], ','), block)
         self.assertIn(' are 0.3 MB.', block)
         tcp, web = self.size_of('_ZN3vtr3tcp'), self.size_of('_ZN3vtr3web')
         self.assertGreater(tcp, 0)
@@ -268,6 +331,11 @@ class Measure(unittest.TestCase):
         self.assertIn('\n| TCP/IP | the stack | %s |\n' % ri.kb(tcp), block)
         self.assertIn('\n| Web | the framework | %s |\n' % ri.kb(web), block)
         self.assertIn('\n| Other | the rest | %s |\n' % ri.kb(other), block)
+        self.assertIn('\n| Function names (stack traces) | the name table elf2efi.py appends '
+                      '(`.vtrn`) | 48.8 KB |\n', block)
+        self.assertIn('\n| Relocations | the ELF\'s and the PE\'s (`.rela.dyn`, `.reloc`) | '
+                      '1.6 KB |\n', block)
+        self.assertIn('\n| **Total** | | **1,234.6 KB** |\n', block)
         self.assertIn('measured on 2030-01-02 by `tools/readme_image.py`', block)
         self.assertIn('(Clang 20)', block)
         self.assertIn('no option, `hello_minimal.efi` (tests/hello-minimal),\nis **7,654 bytes**.',
@@ -289,12 +357,12 @@ class Measure(unittest.TestCase):
     def test_check_reports_drift_and_writes_nothing(self):
         self.measure('--date', '2030-01-02')
         before = Path(self.root, 'README.md').read_text()
-        write(self.root, 'image.efi', 'x' * 99)
+        Path(self.efi).write_bytes(pe_image(IMAGE, 9999))
         rc, lines = self.measure('--check')
         self.assertEqual(rc, 1)
         self.assertEqual(Path(self.root, 'README.md').read_text(), before)
         self.assertTrue(lines[0].startswith("readme_image: README.md's image numbers drifted"))
-        self.assertIn('**99 bytes**', lines[1])
+        self.assertIn('**9,999 bytes**', lines[1])
         self.assertFalse(any('| TCP/IP |' in line for line in lines))  # unchanged rows
 
     def test_a_second_run_leaves_the_readme_unchanged(self):
@@ -363,6 +431,13 @@ class Measure(unittest.TestCase):
         rc, lines = self.measure()
         self.assertEqual(rc, 2)
         self.assertTrue(lines[0].endswith('does not exist; pass --build to build it'))
+
+    def test_an_image_that_is_not_pe_is_refused(self):
+        write(self.root, 'image.efi', 'x' * 5000)
+        before = Path(self.root, 'README.md').read_text()
+        rc, lines = self.measure()
+        self.assertEqual((rc, lines), (2, ['readme_image: %s is not a PE image' % self.efi]))
+        self.assertEqual(Path(self.root, 'README.md').read_text(), before)
 
     def test_a_missing_minimal_image_names_build(self):
         os.remove(self.minimal)
