@@ -930,6 +930,11 @@ spaces). Ticked items stay as the record.
       without printing the free line (a race between the holder's exit and the last read),
       or whether the test's 0.6 s hold is too short for that load; fix the tool or the test,
       and prove it with a loaded run.
+- [ ] From the web-json review fixes self-review (2026-12-15):
+      - `mutate.py`: an entry whose oracle is a compile-fail test skips the generic
+        compile pass;
+      - `mutate.py --move-from SPEC`: move a review's entries into the components' specs;
+      - `footprint.py diff`: say whether each side was rebuilt.
 - [ ] From the build-target labels self-review (2026-12-15):
       - a `vtr_footprint_check` CMake helper that labels its test, emptying most of
         `tools/check-deps/unlabelled-tests.json`;

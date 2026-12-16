@@ -63,7 +63,9 @@ after it) is the `merge-worker` skill.
 - Up to two build-heavy agents run at once on 8 cores. Build and test only what you touch:
   `tools/check.py test ...`, `tools/ci.sh inner <component>`, `tools/check.py gate <name>`.
 - Never run `tools/ci.sh outer` or `last-line`. The lead runs them on main.
-- Build linux-clang as well as linux-gcc (`tools/check.py build -p linux-clang`).
+- Build linux-clang as well as linux-gcc (`tools/check.py build -p linux-clang`), both
+  at the first build of a changed header template: GCC's warnings differ (unused-but-set
+  on an empty pack cost a gate cycle, 2026-12-15).
   linux-clang, linux-asan and linux-tsan compile with clang-20 under -Werror, and catch
   what gcc does not.
 - `gate` and `lint --fix` rewrite files: don't run them, or edit any source, while
