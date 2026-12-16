@@ -51,7 +51,8 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
 - Error handlers (decision 0105): a state object that is a `web::error_handler` answers a
   handler's failure in place of the bare 500; the default, `basic_error_page`, is the
   standard 500 page (HTML or text by Accept, escaped) with the exception and the stack
-  trace of its throw (throw-trace). Opt-in: without one nothing of it is linked; a program
+  trace of its throw (throw-trace), then the coroutines that awaited the one it left,
+  innermost first, each marked `(awaited)` (decision 0107 items 1 to 3). Opt-in: without one nothing of it is linked; a program
   that passes one links throw-trace's capture (`vtr_app(... TRACES)`), or fails to link.
 - Fetching from another web server by name, for a coroutine handler: resolve, connect,
   one request on a fresh `http` client, the status, Date field and body in the arena, and
@@ -157,7 +158,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `include/vtr/web/errors.hpp`: `error_handler`, `symbol_source`, `no_symbols`,
   `basic_error_page`.
 - `src/error_page.cpp`: the default error page (HTML or text, escaping, the `image:` line
-  when the symbols describe their image, the trace).
+  when the symbols describe their image, the trace and its awaited frames).
 
 ## Ownership, cancellation, allocation
 

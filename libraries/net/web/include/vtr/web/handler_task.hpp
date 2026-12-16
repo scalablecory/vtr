@@ -44,6 +44,7 @@
 #include <utility>
 #include <vtr/allocators/arena_ref.hpp>
 #include <vtr/core/panic.hpp>
+#include <vtr/coro/async_frame.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/web/detail/handler.hpp>
 
@@ -68,8 +69,11 @@ alloc::arena_ref arena_among(const First& first, const Rest&... rest) noexcept {
 }
 
 // The promise part every handler_task shares: lazy start, the frame from the request's
-// arena, the awaiter resumed at the end, and the exception that ended the body.
-struct handler_promise_base {
+// arena, the awaiter resumed at the end, and the exception that ended the body. Its header
+// (vtr/coro/async_frame.hpp) holds the continuation, the server's coroutine awaiting the
+// response (set by awaited_response::await_suspend), and that exception, held only from
+// the body's end to awaited_response's rethrow, with no suspension between.
+struct handler_promise_base : async_frame {
   // The frame's alignment: what operator new without an alignment argument promises.
   static constexpr std::size_t frame_alignment = __STDCPP_DEFAULT_NEW_ALIGNMENT__;
 
@@ -102,14 +106,7 @@ struct handler_promise_base {
     void await_resume() noexcept {}
   };
   final_awaiter final_suspend() noexcept { return {}; }
-  void unhandled_exception() noexcept { failure = std::current_exception(); }
-
-  // Resumed when the body finishes: the server's coroutine awaiting the response, set by
-  // awaited_response::await_suspend.
-  std::coroutine_handle<> continuation = std::noop_coroutine();
-  // The exception that ended the body, until awaited_response rethrows it. Held only
-  // from the body's end to that rethrow, with no suspension between.
-  std::exception_ptr failure;
+  void unhandled_exception() noexcept { vtr_coro_keep_exception(this, &failure); }
 };
 
 template <class T>
@@ -286,7 +283,13 @@ public:
   }
 
   [[nodiscard]] bool await_ready() const noexcept { return !frame_; }
-  std::coroutine_handle<> await_suspend(std::coroutine_handle<> caller) noexcept {
+  // The caller's promise starts with an async frame, so the chain from the handler goes on
+  // through the server's coroutines.
+  template <class P>
+  std::coroutine_handle<> await_suspend(std::coroutine_handle<P> caller) noexcept {
+    static_assert(is_async_frame_promise<P>,
+                  "web::awaited_response is awaited from a coroutine whose promise derives "
+                  "first from vtr::async_frame (vtr/coro/async_frame.hpp)");
     promise_->continuation = caller;
     return frame_;
   }

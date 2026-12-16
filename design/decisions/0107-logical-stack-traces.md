@@ -5,7 +5,7 @@
 - Date: 2026-12-14
 - Phase: 13j
 - Governs: `libraries/core/coro/`, `libraries/core/throw-trace/`, `libraries/core/cxxabi/`,
-  `libraries/io/executor/`, `libraries/net/web/`, `tools/`, `hal/linux/throw-trace-linux/`,
+  `libraries/io/executor/`, `libraries/net/web/`, `libraries/net/http2/`, `tools/`, `hal/linux/throw-trace-linux/`,
   `cmake/vtr-app.cmake`, `cmake/vtr-native.cmake`, `CMakeLists.txt`, `examples/hello-web/`,
   `tests/hello-minimal/`, `platforms/uefi-common/src/runtime.cpp`, `platforms/web-host/`,
   `platforms/aarch64-kernel/`, `platforms/mps2-an505/`, `platforms/riscv32-virt/`,

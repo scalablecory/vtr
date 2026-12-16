@@ -37,6 +37,7 @@
 #include <new>
 #include <type_traits>
 #include <utility>
+#include <vtr/coro/async_frame.hpp>
 #include <vtr/coro/frame.hpp>
 
 // Marks a coroutine return type whose immediately awaited calls may have their frames
@@ -59,11 +60,6 @@ class task;
 
 namespace detail {
 
-// Out of line and shared by every coroutine, so each handler and each await site carries
-// a call, not the exception_ptr code: `slot` takes the exception being handled.
-[[gnu::noinline]] inline void keep_current_exception(std::exception_ptr& slot) noexcept {
-  slot = std::current_exception();
-}
 // Rethrows what `slot` holds, leaving it null. Not `noexcept`: an exception leaves through
 // it (on Arm a `noreturn noexcept` function would not save its callee-saved registers).
 [[noreturn, gnu::noinline, gnu::cold]] inline void rethrow_kept(std::exception_ptr& slot) {
@@ -71,12 +67,10 @@ namespace detail {
 }
 
 // The promise part shared by every task: lazy start, and symmetric transfer back to the
-// awaiter at the end.
-struct task_promise_base : frame_allocation {
-  // Resumed when the body finishes: the awaiting coroutine, set by task::awaiter; a no-op
-  // coroutine for a task started by a runner that does not await it.
-  std::coroutine_handle<> continuation = std::noop_coroutine();
-
+// awaiter at the end. Its header (async_frame.hpp) holds the continuation, set by
+// task::awaiter (the no-op coroutine for a task a runner starts without awaiting it), and
+// the exception that ended the body, until the awaiter rethrows it.
+struct task_promise_base : async_frame, frame_allocation {
   std::suspend_always initial_suspend() noexcept { return {}; }
   struct final_awaiter {
     bool await_ready() noexcept { return false; }
@@ -88,15 +82,12 @@ struct task_promise_base : frame_allocation {
   };
   final_awaiter final_suspend() noexcept { return {}; }
   // Called inside the body's implicit handler: keeps the exception for the awaiter.
-  void unhandled_exception() noexcept { keep_current_exception(failure); }
+  void unhandled_exception() noexcept { vtr_coro_keep_exception(this, &failure); }
   // Throws the stored exception, if any, giving up the promise's reference to it.
   void rethrow_failure() {
     if (failure) [[unlikely]]
       rethrow_kept(failure);
   }
-
-  // The exception that ended the body, until the awaiter rethrows it (null otherwise).
-  std::exception_ptr failure;
 };
 
 // Holds the co_return value of a task<T> until the awaiter takes it.
@@ -164,7 +155,13 @@ public:
   struct awaiter {
     handle_type h;
     bool await_ready() noexcept { return false; }
-    std::coroutine_handle<> await_suspend(std::coroutine_handle<> caller) noexcept {
+    // The caller is a coroutine whose promise starts with an async frame (async_frame.hpp),
+    // so the chain from this task can be walked through it.
+    template <class P>
+    std::coroutine_handle<> await_suspend(std::coroutine_handle<P> caller) noexcept {
+      static_assert(is_async_frame_promise<P>,
+                    "a vtr::task is awaited from a coroutine whose promise derives first "
+                    "from vtr::async_frame (vtr/coro/async_frame.hpp)");
       h.promise().continuation = caller;
       return h;
     }

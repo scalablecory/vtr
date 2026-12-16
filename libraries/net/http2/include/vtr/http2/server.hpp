@@ -177,7 +177,8 @@ namespace detail {
 // start it, and its body ends suspended in an end_of_run awaiter (server_impl.hpp), where
 // the connection destroys it. It lets nothing escape (unhandled_exception panics).
 struct stream_run {
-  struct promise_type {
+  // Its header (vtr/coro/async_frame.hpp) ends a chain: nothing awaits a stream's run.
+  struct promise_type : async_frame {
     static void* operator new(std::size_t size) noexcept {
       return alloc::default_pool::allocate(size);
     }

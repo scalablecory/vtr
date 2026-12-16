@@ -847,6 +847,19 @@ line), each part's absence still proven by a footprint gate.
     marking from a handler two awaits deep, elided under Clang; a table without the
     page still links none of it (`web_footprint_unused`). With the full tier on
     (13j's T3) the page also shows each `co_await`'s line on Linux.
+    - [x] The page's awaited frames: after the machine frames, numbered on from them,
+      each named by `Symbols` without its clone suffix and marked `(awaited)`, from the
+      record's awaited part (13j's T1, below); `web_error_test`'s "a handler two awaits
+      above the throw" checks the order, the marking, the numbering and the suffix on
+      linux-gcc and linux-clang, and its coroutine-handler case that a handler's own
+      boundary gives the chain.
+    - [ ] hello-web shows it: its `/fail` is a plain handler, whose exception the server
+      catches inside its own coroutine, so its record has no awaited part (only the full
+      tier, 13j's T3, would give one). Shown once `/fail` is a coroutine handler, which
+      adds a line to the 80-line `hello.cpp` the owner accepted (the owner's call); then
+      `hello_web_twin`, `hello_web_linux` (GCC and Clang) and `hello_web_qemu` check
+      `fail`'s coroutine and its awaiters, and the error pages go back into the READMEs.
+    - [ ] Causes under "caused by" (13j's T6).
   - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
     a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
     log's or a panic's addresses from the image's ELF (function and line); hello_web,

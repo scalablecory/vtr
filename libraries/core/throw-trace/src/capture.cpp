@@ -1,5 +1,5 @@
 // The capture (trace.hpp): the wraps of `__cxa_throw` and `__cxa_allocate_exception`, the
-// ring of records, and `find`.
+// ring of records, `find`, and the awaited part's writer (attach.hpp, for awaited.cpp).
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -7,6 +7,8 @@
 #include <optional>
 #include <typeinfo>
 #include <vtr/throw_trace/trace.hpp>
+
+#include "attach.hpp"
 
 // The Itanium ABI's level I backtrace (section 1.6.2 of its unwinding interface): the
 // toolchain's libgcc when hosted, libraries/core/unwind's abi.hpp in an image. Declared
@@ -113,6 +115,30 @@ std::optional<record> find(const std::exception& thrown_object) noexcept {
   }
   return std::nullopt;
 }
+
+namespace detail {
+
+void attach_awaited(const void* object, void* frame, awaited_walk walk) noexcept {
+  // This core's (hosted: this thread's) ring has one writer, the caller: no record changes
+  // under it, and the sequence tells a concurrent `find` (an interrupt's) to retry.
+  const std::uint32_t newest = thrown.load(std::memory_order_relaxed);
+  const std::uint32_t kept = newest < slots ? newest : static_cast<std::uint32_t>(slots);
+  for (std::uint32_t back = 1; back <= kept; ++back) {
+    slot& s = ring[(newest - back) % slots];
+    if (s.held.object == object) {
+      if (s.held.awaited != 0)
+        return; // an inner boundary already gave it its chain
+      s.sequence.fetch_add(1, std::memory_order_acq_rel); // odd: being written
+      bool more = false;
+      s.held.awaited = walk(frame, s.held.awaiters, more);
+      s.held.awaited_truncated = more;
+      s.sequence.fetch_add(1, std::memory_order_release); // even: whole
+      return;
+    }
+  }
+}
+
+} // namespace detail
 
 stats counters() noexcept {
   return {thrown.load(std::memory_order_relaxed), torn.load(std::memory_order_relaxed)};

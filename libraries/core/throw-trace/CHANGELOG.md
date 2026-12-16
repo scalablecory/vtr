@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A record's awaited part (decision 0107 items 1 to 3): the capture wraps coro's
+  `vtr_coro_keep_exception`, and the first coroutine boundary an exception crosses writes
+  the coroutines awaiting it (`record::awaited`, `awaiters`, `awaited_truncated`). The
+  library depends on `coro`.
 - New, experimental (decision 0105): the stack trace of every thrown exception, captured
   by the link-time wrap of the runtime's `__cxa_throw` (`vtr::throw-trace-capture`, only in
   a program that opts in) into a ring of four records of sixteen return addresses, and

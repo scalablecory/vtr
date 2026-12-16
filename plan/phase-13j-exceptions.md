@@ -286,6 +286,23 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             check shows `coro`'s await and frame code identical to before for a program
             without the capture; the mutations killed (`coro`'s and throw-trace's
             `tests/mutations.json`).
+            - [x] The header (`vtr/coro/async_frame.hpp`) as the first base of `task`'s,
+                  `when_all`'s children's, the detached starter's, `web::handler_task`'s
+                  and http2's stream run's promises; `task`, `when_all` and
+                  `web::awaited_response` refuse at compile time an awaiter whose
+                  promise is not one (`sync_test`'s and `executor_test`'s promises await
+                  no task, so stay as they are); `vtr_coro_keep_exception` in coro's
+                  first source file; throw-trace's `src/awaited.cpp` wraps it and writes
+                  the record's awaited part (`awaited`, `awaiters`,
+                  `awaited_truncated`). `throw_trace_awaited_test` on linux-gcc and
+                  linux-clang: three awaits deep, a `when_all` child, a throw caught
+                  where thrown, sixteen kept whole and a longer chain cut.
+            - [ ] A `task_scope` case in `throw_trace_awaited_test` (exec's).
+            - [ ] `coro_exceptions_qemu` prints the chain on the five no-OS presets: the
+                  panic for an exception that leaves a detached task prints no record.
+            - [ ] The footprint check that a program without the capture has `coro`'s
+                  await and frame code as before (measured by hand with `footprint.py
+                  diff`, not gated).
       - [ ] T2. Records live as long as their exception (0107 item 6): in an image one
             record per exception slot per core, indexed by the slot `cxxabi` names for a
             thrown object (a dependent exception names its primary's); on Linux a bounded

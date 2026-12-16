@@ -19,6 +19,11 @@ Footprint gate: `coro_footprint`
 ## Files
 
 - `include/vtr/coro/task.hpp`: `task<T>`, its promise and the final awaiter.
+- `include/vtr/coro/async_frame.hpp`: `async_frame`, the header every vtr promise
+  starts with (continuation and stored exception), the walk from a frame through its
+  awaiters (`walk_awaiters`, `frame_function`), and `vtr_coro_keep_exception`.
+- `src/async_frame.cpp`: `vtr_coro_keep_exception`, the boundary every promise's
+  `unhandled_exception` calls, out of line so throw-trace's capture can wrap it.
 - `include/vtr/coro/frame.hpp`: the frame allocation policy: `frame_allocator_source`,
   `frame_allocator_owner`, `default_frames`, `fixed_frame_pool`, `frame_pool_set`, the
   frame trailer.
@@ -33,8 +38,14 @@ API (decisions 0013, 0040): `vtr/coro/task.hpp` (`task<T>`: awaited once, as an 
 what destroying it does in each state), `vtr/coro/frame.hpp` (where a frame comes from,
 in order: an `std::allocator_arg` parameter, the object's `coroutine_frame_allocator()`,
 the default pool; the frame trailer; `fixed_frame_pool`, `frame_pool_set`),
-`vtr/coro/when_all.hpp` and `vtr/coro/detached.hpp`. Each header's comments are the
-reference.
+`vtr/coro/when_all.hpp`, `vtr/coro/detached.hpp` and `vtr/coro/async_frame.hpp`. Each
+header's comments are the reference.
+
+- Async frames (decision 0107 items 1 to 3): every vtr promise derives first from
+  `async_frame`, and a `task` or `when_all` is awaited only from a coroutine whose
+  promise does (a compile error otherwise), so the chain of coroutines awaiting any vtr
+  frame can be walked from it. throw-trace walks it when an exception first leaves a
+  coroutine's body; nothing walks it in a program without throw-trace's capture.
 
 - A coroutine passes its allocator on to its children by type, or a single-instance pool
   over it (`alloc::single_instance_over<A>`) to a child called in a loop.
@@ -78,8 +89,12 @@ Not built into the task: cancellation is passed explicitly as a `vtr::io::cancel
 the operations that support it, and comes back as a value, never as an exception.
 
 ## Pay-for-use
-Header-only. Its own code has no global state and no atomics; the default pool it takes
-frames from has per-CPU state (`allocators`). Example: `examples/coro_example.cpp`.
+Headers and one out-of-line function (`vtr_coro_keep_exception`, which every promise's
+`unhandled_exception` calls). Its own code has no global state and no atomics; the
+default pool it takes frames from has per-CPU state (`allocators`). The async frame
+header costs no word in a task's promise (its two members are what the promise held
+before); a `when_all` child's and a detached starter's frame hold it too, two words
+more each. Example: `examples/coro_example.cpp`.
 
 ## Not supported
 

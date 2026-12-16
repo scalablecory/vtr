@@ -5,6 +5,8 @@
 // handler, and a router without one. The run loop and the exchange are mirrored from
 // tests/web_serve_test.cpp: change both.
 #include <algorithm>
+#include <coroutine>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <exception>
@@ -15,7 +17,9 @@
 #include <utility>
 #include <vtr/allocators/testing/arenas.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/coro/async_frame.hpp>
 #include <vtr/coro/detached.hpp>
+#include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
@@ -85,10 +89,40 @@ web::handler_task<std::string_view> coro_route(sleeper& s, web::arena& arena) {
   vtr::raise<vtr::state_conflict>(vtr::errc::exists);
 }
 
+// The function naming each coroutine of /awaits (vtr::frame_function of its frame), as
+// each saw it: what the record's awaited part holds for it.
+std::uintptr_t awaited_functions[3]{};
+struct own_frame {
+  std::uintptr_t* out;
+  bool await_ready() noexcept { return false; }
+  bool await_suspend(std::coroutine_handle<> self) noexcept {
+    *out = vtr::frame_function(self.address());
+    return false;
+  }
+  void await_resume() noexcept {}
+};
+vtr::task<void> one_deep(sleeper& s) {
+  co_await own_frame{&awaited_functions[0]};
+  (void)co_await s.ex->sleep_for(milliseconds(10));
+  vtr::raise<vtr::state_conflict>(vtr::errc::exists);
+}
+vtr::task<void> two_deep(sleeper& s) {
+  co_await own_frame{&awaited_functions[1]};
+  co_await one_deep(s);
+}
+// A handler two awaits above the throw.
+web::handler_task<std::string_view> awaits_route(sleeper& s, web::arena& arena) {
+  (void)arena;
+  co_await own_frame{&awaited_functions[2]};
+  co_await two_deep(s);
+  co_return "never\n";
+}
+
 struct api : web::routes<web::get<"/raise", raise_route>, web::get<"/std", std_route>,
                          web::get<"/int", int_route>, web::get<"/made", made_route>,
                          web::get<"/plain", plain>, web::get<"/coro", coro_route>,
-                         web::get<"/long", long_route>, web::get<"/deep", deep_route>> {};
+                         web::get<"/long", long_route>, web::get<"/deep", deep_route>,
+                         web::get<"/awaits", awaits_route>> {};
 struct plain_api : web::routes<web::get<"/raise", raise_route>, web::get<"/plain", plain>> {};
 
 // Names the frames of raise_route and std_route: a symbol_source for the page. The two
@@ -228,6 +262,25 @@ struct imaged_symbols : test_symbols {
 };
 static_assert(web::symbol_source<imaged_symbols>);
 using imaged_page_t = web::basic_error_page<imaged_symbols>;
+
+// Names /awaits' coroutines by the functions they saw, one with the clone suffix GCC's
+// demangler gives a destroy function (which the page strips); a pc that is none of them
+// is test_symbols'.
+struct awaited_symbols : test_symbols {
+  static std::string_view function_at(std::uintptr_t pc, std::span<char> out,
+                                      std::uintptr_t& out_offset) noexcept {
+    constexpr std::string_view names[] = {"one_deep(sleeper&) [clone .destroy]",
+                                          "two_deep(sleeper&)", "awaits_route(sleeper&)"};
+    for (std::size_t i = 0; i < 3; ++i) {
+      if (awaited_functions[i] != 0 && pc - 1 == awaited_functions[i]) {
+        out_offset = 1;
+        return names[i];
+      }
+    }
+    return test_symbols::function_at(pc, out, out_offset);
+  }
+};
+using awaited_page_t = web::basic_error_page<awaited_symbols>;
 
 // Whether http's boundary finds a failure_response on `Router`.
 template <class Router>
@@ -373,6 +426,39 @@ TEST_CASE("web errors: a coroutine handler's failure is answered by the page too
   CHECK(has(reply, "exception: vtr::state_conflict\n"));
   CHECK(has(reply, "code: exists\n"));
   CHECK(has(reply, "trace (the throw first):\n  #0 0x"));
+  // The handler's own boundary gave the record the coroutines awaiting it.
+  CHECK(has(reply, " (awaited)\n"));
+}
+
+TEST_CASE("web errors: a handler two awaits above the throw shows its coroutines after the "
+          "machine frames, innermost first, each marked awaited") {
+  fixture f;
+  awaited_page_t page;
+  web::router<api, sleeper, awaited_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/awaits", "text/plain"), &reply)));
+  CHECK(reply.starts_with(status_500));
+  CHECK(has(reply, "exception: vtr::state_conflict\n"));
+  const std::size_t trace_at = reply.find("trace (the throw first):\n  #0 0x");
+  const std::size_t one = reply.find(" one_deep(sleeper&) (awaited)\n");
+  const std::size_t two = reply.find(" two_deep(sleeper&) (awaited)\n");
+  const std::size_t handler = reply.find(" awaits_route(sleeper&) (awaited)\n");
+  REQUIRE(trace_at != std::string::npos);
+  REQUIRE(one != std::string::npos);
+  REQUIRE(two != std::string::npos);
+  REQUIRE(handler != std::string::npos);
+  CHECK(trace_at < one);
+  CHECK(one < two);
+  CHECK(two < handler);
+  CHECK(!has(reply, "[clone"));
+  // One numbering: the awaited frames go on from the machine frames'.
+  CHECK_EQ(reply.find("  #0 0x"), reply.rfind("  #0 0x"));
+  // The machine frames come first: the first "(awaited)" is the innermost coroutine's.
+  CHECK_EQ(reply.find(" (awaited)\n"), one + std::string_view(" one_deep(sleeper&)").size());
+  // The server's coroutines awaiting the handler follow it, unnamed by these symbols.
+  CHECK(has(reply.substr(handler), "0x"));
+  const std::size_t after = reply.find("(awaited)", handler + 1);
+  CHECK(after != std::string::npos);
 }
 
 TEST_CASE("web errors: an application's own error handler answers every failure") {
