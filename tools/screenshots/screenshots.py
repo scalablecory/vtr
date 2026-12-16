@@ -26,7 +26,8 @@ during the traffic) rendered by headless Chromium (Playwright's, in ~/.cache/ms-
 or else `firefox --headless` at --page-width pixels, cropped to its content.
 
 The GIF is written by gif.py, exact (the screen's colors are its color table), each frame
-the rectangle that changed, a wait with nothing changing played at most IDLE_CAP_CS long,
+the rectangle that changed, played PLAYBACK_SPEED times as fast as the run took, a wait
+with nothing changing played at most IDLE_CAP_CS long,
 the last frame held LAST_FRAME_CS, looping; over MAX_GIF_BYTES it refuses (take frames
 less often). Every PNG is written indexed when it has at most 256 colors, then optimized
 losslessly by the first of oxipng, zopflipng and optipng found (tools/README.md says how
@@ -65,8 +66,10 @@ HOST = 'vtr.local'
 # Seconds between the traffic's steps: each line scrolls in on a frame of its own.
 STEP_PAUSE_S = 0.4
 ATTEMPTS = 4  # boots, each with a 1 in 8 chance that NTP slews instead of stepping
-LAST_FRAME_CS = 500  # the pause on the last frame before the animation loops
-IDLE_CAP_CS = 100  # the longest a frame with nothing changing after it is shown
+# The animation plays this many times faster than the run took (the owner, 2026-12-15).
+PLAYBACK_SPEED = 2
+LAST_FRAME_CS = 250  # the pause on the last frame before the animation loops
+IDLE_CAP_CS = 50  # the longest a frame with nothing changing after it is shown
 MAX_GIF_BYTES = 1_000_000
 
 # The traffic, in order: ('h1', request) is one HTTP/1.1 request on a kept-alive
@@ -317,11 +320,13 @@ class Recorder(threading.Thread):
             raise RuntimeError('a screendump failed: %s' % self.failure)
 
 
-def frame_delays(times, end, last_cs):
+def frame_delays(times, end, last_cs, speed=PLAYBACK_SPEED):
     """Each frame's display time in centiseconds: until the next frame (the last real one
-    until END), and LAST_CS for the final picture, the pause before the loop."""
+    until END) divided by SPEED, and LAST_CS for the final picture, the pause before the
+    loop."""
     stamps = list(times) + [end]
-    return [max(1, round((b - a) * 100)) for a, b in zip(stamps, stamps[1:])] + [last_cs]
+    return [max(1, round((b - a) * 100 / speed))
+            for a, b in zip(stamps, stamps[1:])] + [last_cs]
 
 
 def boot(lab, args, plain, tmp):

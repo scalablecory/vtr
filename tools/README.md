@@ -136,7 +136,7 @@ Components:
   log's animation is written by `gif.py` (no GIF tool needed). Tests
   `tools/tests/test_screenshots.py`, `test_screenshots_png.py`, `test_screenshots_gif.py`
   and `test_screenshots_h2.py` (fixtures, no QEMU), mutations
-  `tools/tests/screenshots_mutations.json`, 90, all killed.
+  `tools/tests/screenshots_mutations.json`, 92, all killed.
 - [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
   output (`qemu_run.py`: targets, flags, exit protocol).
 - `testing/`, `bench/`: the in-tree test harness and benchmark harness.

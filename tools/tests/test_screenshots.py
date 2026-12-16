@@ -188,8 +188,12 @@ class RenderTest(unittest.TestCase):
 
 class AnimationTest(unittest.TestCase):
     def test_each_frame_lasts_until_the_next_and_the_last_holds(self):
-        self.assertEqual(shots.frame_delays([10.0, 10.25, 10.75], 11.0, 500),
+        self.assertEqual(shots.frame_delays([10.0, 10.25, 10.75], 11.0, 500, speed=1),
                          [25, 50, 25, 500])
+
+    def test_it_plays_at_the_playback_speed(self):
+        self.assertEqual(shots.PLAYBACK_SPEED, 2)
+        self.assertEqual(shots.frame_delays([10.0, 10.5, 11.5], 12.0, 250), [25, 50, 25, 250])
 
     def test_no_frame_is_shorter_than_a_centisecond(self):
         self.assertEqual(shots.frame_delays([1.0, 1.001], 1.002, 300), [1, 1, 300])
@@ -252,11 +256,14 @@ class AnimationTest(unittest.TestCase):
 
 class MainTest(unittest.TestCase):
     def test_no_optimizer_refuses_before_anything_runs(self):
-        with mock.patch.object(png, 'find_optimizer', return_value=None), \
+        # --out a temporary directory: a mutant that drops the refusal writes the captions
+        # there, not over the checkout's docs/README.md.
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(png, 'find_optimizer', return_value=None), \
                 mock.patch.object(shots, 'take') as take, \
                 mock.patch.object(subprocess, 'run') as run:
             with self.assertRaisesRegex(SystemExit, 'no PNG optimizer'):
-                shots.main(['--no-build'])
+                shots.main(['--no-build', '--out', tmp])
         take.assert_not_called()
         run.assert_not_called()
 

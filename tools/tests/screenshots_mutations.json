@@ -209,7 +209,7 @@
    "from": "for a, b in zip(stamps, stamps[1:])] + [last_cs]", "to": "for a, b in zip(stamps, stamps[1:])]",
    "cmd": "python3 -m unittest -q tools/tests/test_screenshots.py"},
   {"file": "tools/screenshots/screenshots.py", "why": "a frame can last no time",
-   "from": "[max(1, round((b - a) * 100))", "to": "[round((b - a) * 100)",
+   "from": "[max(1, round((b - a) * 100 / speed))", "to": "[round((b - a) * 100 / speed)",
    "cmd": "python3 -m unittest -q tools/tests/test_screenshots.py"},
   {"file": "tools/screenshots/screenshots.py", "why": "the last real frame is cut at its own time",
    "from": "    stamps = list(times) + [end]", "to": "    stamps = list(times) + [times[-1]]",
@@ -279,5 +279,12 @@
 
   {"file": "tools/screenshots/screenshots.py", "why": "no optimizer does not refuse",
    "from": "    if optimizer is None:\n        sys.exit(", "to": "    if False:\n        sys.exit(",
+   "cmd": "python3 -m unittest -q tools/tests/test_screenshots.py"},
+
+  {"file": "tools/screenshots/screenshots.py", "why": "the animation plays at the run's speed",
+   "from": "PLAYBACK_SPEED = 2", "to": "PLAYBACK_SPEED = 1",
+   "cmd": "python3 -m unittest -q tools/tests/test_screenshots.py"},
+  {"file": "tools/screenshots/screenshots.py", "why": "the delays are not divided by the speed",
+   "from": "round((b - a) * 100 / speed)", "to": "round((b - a) * 100)",
    "cmd": "python3 -m unittest -q tools/tests/test_screenshots.py"}
 ]
