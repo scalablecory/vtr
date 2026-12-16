@@ -13,7 +13,10 @@ and proved here; `.claude/rules/tests.md` covers mutation in general.
 - **Lint:** `tools/check.py lint` runs `tools/lint/py_lint.py` (100 characters a line).
   `tools/lint/rewrap.py FILE LINE` refills a docstring or comment paragraph after an
   edit; run `py_lint.py FILE` before editing a file's docstring, since lines already over
-  the limit are flagged once the file is touched.
+  the limit are flagged once the file is touched. Lint prints that command beside a long
+  comment or docstring line it reports (C++ too, when the format step fails). After any
+  change to `rewrap.py`, run `tools/lint/rewrap.py --selftest-tree` (20 to 60 s; no CI
+  step runs it).
 - **Tests run on fixture trees,** never on the checkout: a mutant can widen what the tool
   writes, and a test that calls `main` with default paths writes the real files (a
   screenshots test's mutant rewrote `examples/hello-web/docs/README.md`, 2026-12-15).

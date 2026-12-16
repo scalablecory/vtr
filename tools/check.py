@@ -793,6 +793,18 @@ def lint_python(files, base=None):
     return not found
 
 
+def refill_hints(files):
+    """`tools/lint/rewrap.py FILE LINE` for each line of the C++ `files` (relative to ROOT)
+    over the limit in a `//` comment paragraph that a rewrap shortens."""
+    out = []
+    for f in files:
+        with open(os.path.join(ROOT, f), encoding='utf-8', errors='replace') as fh:
+            text = fh.read()
+        out += ['overlong comment: tools/lint/rewrap.py %s %d' % (f, n)
+                for n in sorted(rewrap.refillable(f, text, rewrap.limit_of(f)))]
+    return out
+
+
 def cmd_lint(args):
     # --changed [REV]: what this branch changed since its merge base with REV (main), as
     # --base does, without naming the files.
@@ -825,7 +837,12 @@ def cmd_lint(args):
         bad = sorted({m.group(1) for m in re.finditer(r'^(\S+):\d+:\d+: error', out, re.M)})
         excerpt = ['needs formatting: ' + os.path.relpath(b, ROOT) for b in bad[:20]]
         if bad:
-            excerpt.append('fix with: tools/check.py lint --fix')
+            hints = refill_hints(files)
+            excerpt += hints[:10] + (['(%d more)' % (len(hints) - 10)] if len(hints) > 10
+                                     else [])
+            excerpt.append('fix with: tools/check.py lint --fix' + (
+                ', after the rewrap commands (clang-format breaks a comment unevenly)'
+                if hints else ''))
         report(st == 0, 'format (%d files)' % len(files), secs, log, excerpt)
     ok &= st == 0
     ok &= lint_source(checked)
@@ -872,6 +889,7 @@ import cmake_tests  # noqa: E402  test names without a configure
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
 import py_lint  # noqa: E402  the Python checks (tools/lint/)
+import rewrap  # noqa: E402  the comment refill lint names (tools/lint/)
 from mutate import spec as spec_tools  # noqa: E402  mutation specs (the package tools/mutate/)
 
 LIBRARY_AREAS = registry.AREAS  # decisions 0024, 0031, 0033

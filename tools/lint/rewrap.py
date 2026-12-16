@@ -7,6 +7,11 @@ block, a C or C++ `//` comment block, or a Markdown paragraph or list item.
                                              limit that a rewrap shortens (exit 1)
   tools/lint/rewrap.py --fix FILE...         rewrap every paragraph --check lists
   --width N                                  the limit instead of the file kind's
+  tools/lint/rewrap.py --selftest-tree [ROOT]
+      refill every paragraph of every tracked .py, .md, C and C++ file under ROOT (the
+      checkout) in memory, writing nothing, and print each paragraph that loses, adds
+      or reorders a word, stops Python parsing, or changes on a second refill (exit 1);
+      run it after any change to this tool (2,846 files: 21 s at a load of 11, 55 at 16)
 
 The limit: 100 for Python (`tools/lint/py_lint.py`'s LIMIT) and C or C++ (`.clang-format`'s
 ColumnLimit), 90 for Markdown, which no check bounds but the tree wraps at (nearly every
@@ -27,7 +32,9 @@ import ast
 import io
 import os
 import re
+import subprocess
 import sys
+import time
 import tokenize
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -37,6 +44,8 @@ MARKER = re.compile(r'(?:[-*+]|\d+[.)])(?: \[[ xX]\])? +')
 DIRECTIVE = re.compile(r'(?:noqa|NOLINT|clang-format|IWYU|pragma|type:|fmt:|-\*-)')
 NOT_PROSE_MD = re.compile(r'\s*(?:#|\||>|<|\[[^\]]+\]:|([-*_])(?:\s*\1){2,}\s*$)')
 FENCE = re.compile(r'\s*(`{3,}|~{3,})')
+RAW = re.compile(r'R"([^ ()\\]{0,16})\(')
+SPECIAL = re.compile(r'[R/"\']')  # where a raw string, comment or literal may start
 
 
 def limit_of(path, root=ROOT):
@@ -225,7 +234,7 @@ def cxx_comment_lines(lines):
                     break
                 i, state = k + len(state), None
                 continue
-            raw = re.compile(r'R"([^ ()\\]{0,16})\(').match(line, i)
+            raw = RAW.match(line, i)
             if raw and (i == 0 or not (line[i - 1].isalnum() or line[i - 1] == '_')):
                 state, i = ')%s"' % raw.group(1), raw.end()
             elif line.startswith('/*', i):
@@ -238,7 +247,8 @@ def cxx_comment_lines(lines):
                     i += 2 if line[i] == '\\' else 1
                 i += 1
             else:
-                i += 1
+                m = SPECIAL.search(line, i + 1)  # nothing before it can open a state
+                i = m.start() if m else len(line)
     return out
 
 
@@ -293,12 +303,15 @@ def paragraphs(path, text):
 
 def rewrap(path, text, targets, width):
     """(new text, [(paragraph, its new lines)] changed) with the paragraphs holding the
-    0-based lines `targets` rewrapped; raises ValueError naming a line in none."""
+    0-based lines `targets` (None: every paragraph) rewrapped; raises ValueError naming a
+    line in none."""
     lines = text.split('\n')
     found, holding = {}, {}
     for p in paragraphs(path, text):
         holding.update((n, p) for n in range(p.start, p.end + 1))
-    for t in targets:
+        if targets is None:
+            found[p.start] = p
+    for t in targets or ():
         if t not in holding:
             raise ValueError('%s:%d: not in a paragraph of prose (a comment, docstring or '
                              'Markdown paragraph)' % (path, t + 1))
@@ -325,13 +338,91 @@ def overlong(path, text, width):
     return out
 
 
+def refillable(path, text, width):
+    """The 1-based numbers of the lines over `width` that `rewrap.py FILE LINE` shortens:
+    the long lines of the paragraphs `overlong` lists."""
+    lines = text.split('\n')
+    return {n + 1 for p in overlong(path, text, width) for n in range(p.start, p.end + 1)
+            if len(lines[n]) > width}
+
+
+MARKS = {'#', '//', '///', '//!'}  # a comment's marker, one per line: not a word of it
+
+
+def words(lines):
+    return [w for w in ' '.join(lines).split() if w not in MARKS]
+
+
+def selftest_text(path, text, width):
+    """[(line, why)] where refilling every paragraph of `path` (its content `text`) loses,
+    adds or reorders a word, stops Python parsing, or is changed by a second refill; None
+    when the file has no paragraphs to find (Python that does not parse)."""
+    try:
+        new, changed = rewrap(path, text, None, width)
+    except SyntaxError:
+        return None
+    lines, out = text.split('\n'), []
+    for p, filled in changed:
+        if words(lines[p.start:p.end + 1]) != words(filled):
+            out.append((p.start + 1, 'a word lost, added or moved'))
+    if path.endswith('.py'):
+        try:
+            ast.parse(new)
+        except SyntaxError as e:
+            return out + [(e.lineno or 0, 'no longer parses (line of the refilled text): '
+                           + e.msg)]
+    _, changed = rewrap(path, new, None, width)
+    if changed:
+        out.append((changed[0][0].start + 1, 'a second refill changes it (line of the '
+                    'refilled text)'))
+    return out
+
+
+def selftest_tree(root):
+    """Refills every paragraph of every tracked Python, Markdown, C and C++ file under
+    `root` in memory, writing nothing; prints each failure and a summary. 1 on any."""
+    start = time.monotonic()
+    listed = subprocess.run(['git', 'ls-files', '-z'], cwd=root, capture_output=True,
+                            text=True, check=True).stdout.split('\0')
+    files = [f for f in listed if f.endswith(('.py', '.md') + CXX)]
+    widths, skipped, failures = {}, 0, 0
+    for f in files:
+        kind = os.path.splitext(f)[1]
+        if kind not in widths:
+            widths[kind] = limit_of(f)  # this tool's limits, whatever tree it sweeps
+        try:
+            with open(os.path.join(root, f), encoding='utf-8') as fh:
+                text = fh.read()
+        except (OSError, UnicodeDecodeError):
+            skipped += 1
+            continue
+        found = selftest_text(f, text, widths[kind])
+        if found is None:
+            skipped += 1
+            continue
+        for line, why in found:
+            print('%s:%d: %s' % (f, line, why))
+        failures += len(found)
+    print('rewrap --selftest-tree: %d file(s), %d skipped (unreadable or not parsed), '
+          '%d failure(s), %.1f s' % (len(files), skipped, failures,
+                                     time.monotonic() - start))
+    return 1 if failures else 0
+
+
 def main(argv=None, root=ROOT):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('args', nargs='+', metavar='FILE [LINE...] | FILE...')
+    ap.add_argument('args', nargs='*', metavar='FILE [LINE...] | FILE...')
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--fix', action='store_true')
     ap.add_argument('--width', type=int)
+    ap.add_argument('--selftest-tree', nargs='?', const=root, metavar='ROOT')
     a = ap.parse_args(argv)
+    if a.selftest_tree:
+        if a.args or a.check or a.fix or a.width:
+            ap.error('--selftest-tree takes no other argument')
+        return selftest_tree(a.selftest_tree)
+    if not a.args:
+        ap.error('give FILE LINE [LINE...], --check or --fix FILE..., or --selftest-tree')
     if a.check and a.fix:
         ap.error('--check or --fix, not both')
     if a.check or a.fix:
