@@ -92,6 +92,34 @@ def log_path(name):
     return os.path.join(LOGS, re.sub(r'[^A-Za-z0-9_.-]+', '_', name) + '.log')
 
 
+# Failed runs' logs keep_failed keeps per test: a mutation run fails its oracle once per
+# killed mutant, so the oldest copies beyond these go.
+KEEP_FAILED = 5
+
+
+def keep_failed(log, now=None):
+    """A copy of a failed test's `log` beside it, named for when it ran
+    (NAME.failed-YYYYMMDD-HHMMSS.log, a counter added when that exists), so the next run of
+    the test, which rewrites `log`, cannot lose a failure that does not repeat (a flaky
+    test's); the oldest copies beyond KEEP_FAILED are removed. The copy's path."""
+    stamp = time.strftime('%Y%m%d-%H%M%S', time.localtime(now))
+    base = log[:-len('.log')] if log.endswith('.log') else log
+    kept = '%s.failed-%s.log' % (base, stamp)
+    n = 1
+    while os.path.exists(kept):
+        n += 1
+        kept = '%s.failed-%s-%02d.log' % (base, stamp, n)
+    shutil.copyfile(log, kept)
+    copies = []
+    for path in glob.glob(glob.escape(base) + '.failed-*.log'):
+        m = re.search(r'\.failed-(\d{8}-\d{6})(?:-(\d+))?\.log$', path)
+        if m:
+            copies.append(((m.group(1), int(m.group(2) or 1)), path))
+    for _, old in sorted(copies)[:-KEEP_FAILED]:
+        os.remove(old)
+    return kept
+
+
 def run(cmd, log, timeout=None, env=None):
     """Runs cmd with output to `log`; returns (status, output, seconds)."""
     start = time.monotonic()
@@ -665,7 +693,7 @@ def run_one_test(args, preset, build_dir, name, command, props):
         s = summary_line(out)
         report(True, what + (': ' + s if s else ''), secs, log)
         return 0
-    report(False, what, secs, log, test_excerpt(out))
+    report(False, what, secs, keep_failed(log), test_excerpt(out))
     return 1
 
 
