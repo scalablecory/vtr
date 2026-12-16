@@ -41,7 +41,11 @@ With --event-log (hello_web: it passes web::event_log), the event log on stderr 
 11. stderr a pipe whose reader closed, in a fifth: requests answered, SIGTERM exits 0 (the
     host ignores SIGPIPE).
 
-usage: hello_linux_test.py BINARY [--https] [--error-page] [--event-log]
+With --ipv6 (hello_web: it passes web::ipv6), each port also serves ::1: the serving lines
+name [::1], and step 3's requests (and with --https, over HTTPS, the certificate verified
+for ::1) are made over IPv6 as well, to the same listener that serves 127.0.0.1.
+
+usage: hello_linux_test.py BINARY [--https] [--error-page] [--event-log] [--ipv6]
 """
 import datetime
 import email.utils
@@ -124,17 +128,17 @@ def date_problem(value):
     return None
 
 
-def get(port, path, tls=None, field='Date', name='vtr.local'):
-    """(status, body, `field`) of GET path on 127.0.0.1, over HTTPS when `tls` is an ssl
-    context (the certificate verified for `name`: the self-signed one names 127.0.0.1, the
-    test credentials vtr.local), or (None, error, None)."""
+def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1'):
+    """(status, body, `field`) of GET path on `host`, over HTTPS when `tls` is an ssl
+    context (the certificate verified for `name`: the self-signed one names 127.0.0.1, and
+    ::1 with web::ipv6; the test credentials vtr.local), or (None, error, None)."""
     if tls is None:
-        c = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+        c = http.client.HTTPConnection(host, port, timeout=10)
     else:
-        c = http.client.HTTPSConnection('127.0.0.1', port, timeout=10, context=tls)
+        c = http.client.HTTPSConnection(host, port, timeout=10, context=tls)
     try:
         if tls is not None:
-            raw = socket.create_connection(('127.0.0.1', port), timeout=10)
+            raw = socket.create_connection((host, port), timeout=10)
             c.sock = tls.wrap_socket(raw, server_hostname=name)
         c.request('GET', path, headers={'Host': 'vtr.local'})
         r = c.getresponse()
@@ -239,10 +243,9 @@ PLAIN_LINES = [
     r'^' + WHEN + r' I dns  pool\.ntp\.org → 127\.0\.0\.1$',
     r'^' + WHEN + r' I ntp  127\.0\.0\.1 added from the pool$',
     r'^' + WHEN + r' I ntp  clock stepped by -?\d+\.\d{3} (?:us|ms|s)$',
-    # hello.cpp passes web::mdns and web::ipv6, which this host accepts and does not serve
-    # (platforms/web-host/linux/include/vtr/web/app.hpp's notices: change both).
+    # hello.cpp passes web::mdns, which this host accepts and does not serve
+    # (platforms/web-host/linux/include/vtr/web/app.hpp's notice: change both).
     r'^mdns: vtr\.local is not announced: the Linux host has no mDNS part$',
-    r'^ipv6: not served: the Linux host\'s sockets are IPv4 only$',
 ]
 # GET /'s line on a terminal: the letter in the info colour (SGR 37), the category in
 # http's (37), each followed by SGR 0; the message plain.
@@ -434,6 +437,7 @@ def check_terminal_log(args):
 def main():
     binary = sys.argv[1]
     secure = '--https' in sys.argv
+    ipv6 = '--ipv6' in sys.argv
     tls = None
     if not ntp_peer.available():
         print('SKIP: chronyd not installed')
@@ -451,10 +455,15 @@ def main():
     proc = subprocess.Popen(args, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE if event_log else subprocess.STDOUT, text=True)
     problem = None
+    hosts = ['127.0.0.1'] + (['::1'] if ipv6 else [])
     try:
         wanted = ['serving on http://127.0.0.1:8080/']
+        if ipv6:
+            wanted.append('serving on http://[::1]:8080/')
         if secure:
             wanted.append('serving on https://127.0.0.1:8443/')
+            if ipv6:
+                wanted.append('serving on https://[::1]:8443/')
         seen = []
 
         def missing():
@@ -492,17 +501,18 @@ def main():
             if problem:
                 raise RuntimeError(problem)
         ports = [(8080, None)] + ([] if tls is None else [(8443, tls)])
-        for port, scheme in ports:
-            name = 'https' if scheme else 'http'
-            for path, status, body in CHECKS:
-                got = get(port, path, scheme, name='127.0.0.1')
-                if got[0] != status or (body is not None and got[1] != body):
-                    raise RuntimeError('GET %s (%s): %r, wanted %r %r' %
-                                       (path, name, got[:2], status, body))
-                dated = date_problem(got[2])
-                if dated:
-                    raise RuntimeError('GET %s (%s): %s' % (path, name, dated))
-                print('hello_linux: GET %s %d (%s)' % (path, status, name))
+        for host in hosts:  # with --ipv6, ::1 reaches each port's one dual-stack listener
+            for port, scheme in ports:
+                name = ('https' if scheme else 'http') + ' on ' + host
+                for path, status, body in CHECKS:
+                    got = get(port, path, scheme, name=host, host=host)
+                    if got[0] != status or (body is not None and got[1] != body):
+                        raise RuntimeError('GET %s (%s): %r, wanted %r %r' %
+                                           (path, name, got[:2], status, body))
+                    dated = date_problem(got[2])
+                    if dated:
+                        raise RuntimeError('GET %s (%s): %s' % (path, name, dated))
+                    print('hello_linux: GET %s %d (%s)' % (path, status, name))
         fail_problem = check_fail('--error-page' in sys.argv)
         if fail_problem:
             raise RuntimeError(fail_problem)

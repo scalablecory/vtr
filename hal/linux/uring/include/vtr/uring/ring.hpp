@@ -43,10 +43,14 @@ struct op_payload {
   // reports canceled rather than io_failure (cancellation is a value, decision 0096).
   bool cancel_asked = false;
   // What the kernel reads or writes until the terminal completion: the message header,
-  // one iovec, the peer address and its length, and ancillary data.
+  // one iovec, the peer address (`addr` for an IPv4 socket, `addr6` for an IPv6 one; a
+  // receive offers the room of both) and its length, and ancillary data.
   ::msghdr msg{};
   ::iovec iov{};
-  ::sockaddr_in addr{};
+  union {
+    ::sockaddr_in addr{};
+    ::sockaddr_in6 addr6;
+  };
   ::socklen_t addrlen = 0;
   alignas(::cmsghdr) unsigned char control[64]{};
   // Called for every terminal completion before the slot is completed (accounting hooks,

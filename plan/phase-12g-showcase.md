@@ -752,8 +752,17 @@ line), each part's absence still proven by a footprint gate.
             (IPv4 clients seen mapped), so each port has one dual-stack listener, which
             serves both with one connection budget. The owner accepted the single socket
             (2026-12-15); 0108 is amended.
-      - [ ] The Linux host: listeners per family need 11b's IPv6 hosted sockets (open);
-            until then it accepts `web::ipv6` and says on stderr that it serves none.
+      - [x] The Linux host: listeners per family need 11b's IPv6 hosted sockets. With
+            `web::ipv6` each port's listener is one dual-stack `uring::tcp6_listener`
+            on the unspecified address (item 14 as amended), the self-signed leaf names
+            ::1 too, and the host prints the `[::1]` serving lines; `hello_web_linux`
+            (`--ipv6`) GETs the routes over ::1 on HTTP and HTTPS (the certificate
+            verified for ::1), mutations in hello-web's `tests/mutations.json`.
+        - [ ] The namespace lab (`tools/netns/m1_lab.py`) disables IPv6 and runs the
+              web-app builds, not hello-web's Linux process: no lab run over a routed
+              IPv6 address.
+        - [ ] The Linux host's NTP and fetches stay on IPv4 (resolv.conf's IPv4
+              servers, IPv4 sockets).
       - [ ] The stable secret is drawn per boot on UEFI (no storage), so the SLAAC
             address changes at each boot (RFC 7217 wants it stable per network).
       - [ ] The fetcher's resolver (`web::fetcher`'s type does not depend on the

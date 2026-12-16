@@ -11,15 +11,18 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
   number of operations in flight, and a monotonic clock.
 - Kernel TCP streams and listeners, UDP sockets and the socket sources a DNS resolver
   takes, all data transfer through the ring.
+- The same over IPv6, dual-stack as the native stack's: IPv4 peers seen as mapped
+  addresses, a wildcard port taken in both families.
 - A doorbell any thread rings to wake the core that owns a ring (decision 0029).
 - A TAP as a packet device, plain or with the kernel's segmentation offload.
 - A file or block device as an `io::block_device` (decision 0051).
 
 API: `vtr/uring/ring.hpp` (`ring`, `sized_ring`, `monotonic_clock`), `vtr/uring/net.hpp`
 (`tcp_stream`, `tcp_listener`, `connect`, `udp_socket`, `udp_socket_source`,
-`tcp_stream_source`), `vtr/uring/doorbell.hpp` (`doorbell`), `vtr/uring/tap.hpp`
-(`tap_device`, `segmenting_tap_device`), `vtr/uring/block.hpp` (`block_file`). Each
-header opens with its contract.
+`tcp_stream_source`), `vtr/uring/net6.hpp` (`tcp6_stream`, `tcp6_listener`, `connect` to
+an `io::ipv6_endpoint`, `udp6_socket`), `vtr/uring/doorbell.hpp` (`doorbell`),
+`vtr/uring/tap.hpp` (`tap_device`, `segmenting_tap_device`), `vtr/uring/block.hpp`
+(`block_file`). Each header opens with its contract.
 
 Examples: `examples/tcp_echo.cpp`, `examples/udp_echo.cpp` (no executor: the ring is the
 loop).
@@ -40,9 +43,11 @@ selects it (the M1 TAP image keeps `tap_device`).
   `recv_ops`, `send_ops`, `send_all_ops`, `read_ops`, `gather_send_ops`).
 - `include/vtr/uring/net.hpp`: kernel sockets over the ring: `tcp_stream`,
   `tcp_listener`, `connect`, `udp_socket`, their sources and `interface_address`.
+- `include/vtr/uring/net6.hpp`: the dual-stack IPv6 sockets: `tcp6_stream`,
+  `tcp6_listener`, `connect` to an IPv6 endpoint, `udp6_socket`, their operation kinds.
 - `include/vtr/uring/legacy.hpp`: the TCP types, `listen`, `connect`, the UDP socket, its
-  source and `bind` in the form from before decision 0096 (`uring::legacy`), for callers
-  not yet converted.
+  source and `bind` (each in both families) in the form from before decision 0096
+  (`uring::legacy`), for callers not yet converted.
 - `include/vtr/uring/tap.hpp`: `tap_device` and `segmenting_tap_device`, a TAP as a
   packet device.
 - `include/vtr/uring/block.hpp`: `block_file`, a file or block device as an
@@ -51,7 +56,8 @@ selects it (the M1 TAP image keeps `tap_device`).
   core that owns a ring.
 - `src/ring.cpp`: ring setup and teardown, submission, reaping, cancellation, `wait`
   and errno mapping.
-- `src/net.cpp`: address conversion, `connect` and `interface_address`.
+- `src/net.cpp`: address conversion, the sockets' opening (both families), `connect` and
+  `interface_address`.
 - `src/tap.cpp`: attaching to a TAP (with or without the virtio-net header) and its
   receive and transmit paths.
 - `src/block.cpp`: `block_file::open` (statx without glibc's wrapper) and the block
@@ -129,6 +135,10 @@ refused request (and `EINVAL`, `EOPNOTSUPP`); `state_conflict` (`read_only`) for
 to a file opened read-only, (`closed`) for `EBADF`. Values: the bytes moved, `canceled`,
 and `no_buffer_space` (no slot or SQE, `ENOMEM`, `EAGAIN`).
 
+The IPv6 sockets (`net6.hpp`) throw and keep as values what their IPv4 counterparts do,
+with the same guarantees; a dual-stack `listen` or `bind` to the unspecified address also
+throws `state_conflict` (`address_in_use`) when the port is taken in IPv4 alone.
+
 The TAP devices are converted (`io::packet_device`'s comment, `vtr/io/packet.hpp`). A
 receive throws from its awaiter's `await_resume`, the lease back in its pool first:
 `io_failure` for a failed read (`EBADFD` once the interface was deleted under the
@@ -152,8 +162,10 @@ The op table (1024 slots) is inline in the ring; the TAP device allocates one sm
 block for in-flight accounting.
 
 Fixed limits: 1024 operations in flight per ring (the next fails with
-`no_buffer_space`); the TAP device's MTU at most 1500. Frames: socket operations are
-awaiters and take none; `uring::connect` is one coroutine frame.
+`no_buffer_space`); the TAP device's MTU at most 1500. Each slot's payload holds either
+family's address (a `sockaddr_in6`, 12 bytes more than an IPv4 one). Frames: socket
+operations are awaiters and take none; `uring::connect` is one coroutine frame, in either
+family.
 
 ## Known hazards
 - **Kernel failures are not injected in tests.** `io_uring_setup`, `mmap`, socket and
@@ -236,24 +248,30 @@ Separate library; nothing else depends on it except Linux composition roots.
 - Zero copy over a real NIC and registered buffers (which mainly serve zero-copy sends)
   are measured on phase 14's cloud hosts: this machine has no NIC to measure them on
   (loopback says nothing about either).
-- IPv6 sockets, Unix sockets, and files other than as block devices (`block_file`):
-  no byte-granular file I/O, no discard.
+- Unix sockets, and files other than as block devices (`block_file`): no byte-granular
+  file I/O, no discard.
+- On the IPv6 sockets: multicast (no group join), the hop limit (no `set_hop_limit`),
+  socket and stream sources for a resolver, an IPv6-only socket (`IPV6_V6ONLY` is always
+  off), and scope ids (a link-local peer needs its interface's zone, which `ipv6_endpoint`
+  does not carry).
 - Kernels without single-mmap rings, extended enter arguments, no-drop completions or
   the probed opcodes: the ring refuses to start rather than degrade.
 
 ## Verification
 `uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment),
-`uring_tap_netns` (packet contract on a TAP in a network namespace, its converted cases
-with the interface deleted under the device, and the packet and segmentation contracts
-on the segmenting TAP), `uring_echo_examples`,
-`uring_block_test` (the block contract on a file, buffered and with `O_DIRECT` at 4096
-bytes, a skip where the file system refuses it; writes at the right offset; a file
-shrunk under it giving a short read, and `RLIMIT_FSIZE` half-way through a write giving
-a short write, both thrown `io_failure` with the lease back; refusals, each with its
-kind: a file under one block, block sizes that are not a power of two or under 512, a
-transfer limit of 0, a character device, a missing file, the partial last block, writes
-when read-only). Mutations: `tests/mutations.json`, each killed but
-two whose `why` says why they survive (a cancel the kernel cuts short only under load;
+`uring_ipv6_test` (the stream and datagram contracts over ::1 and over IPv4 through the
+dual-stack sockets; IPv4 peers seen mapped, the port taken in both families, IPv4 still
+through them with `net.ipv6.bindv6only` set in a namespace of its own), `uring_tap_netns`
+(packet contract on a TAP in a network namespace, its converted cases with the interface
+deleted under the device, and the packet and segmentation contracts on the segmenting
+TAP), `uring_echo_examples`, `uring_block_test` (the block contract on a file, buffered
+and with `O_DIRECT` at 4096 bytes, a skip where the file system refuses it; writes at the
+right offset; a file shrunk under it giving a short read, and `RLIMIT_FSIZE` half-way
+through a write giving a short write, both thrown `io_failure` with the lease back;
+refusals, each with its kind: a file under one block, block sizes that are not a power of
+two or under 512, a transfer limit of 0, a character device, a missing file, the partial
+last block, writes when read-only). Mutations: `tests/mutations.json`, each killed but two
+whose `why` says why they survive (a cancel the kernel cuts short only under load;
 set_ttl's closed check, equivalent because the closed handle's EBADF maps to `closed`).
 
 ## Benchmarks

@@ -102,7 +102,8 @@ both mDNS groups, advertises `_http._tcp` on 80 and `_https._tcp` on 443, and pr
 ready line once the name is announced (which no longer waits for the lease: a link-local
 address is enough). Each address, DHCPv6's DNS server and the responder's states are in
 the event log; the image prints each usable IPv6 address on the console. The Linux host
-serves neither and says so on stderr at start.
+serves IPv6 on dual-stack listeners (its OS owns the addresses, and `hello_web_linux`
+reaches each port over ::1); it has no mDNS and says so on stderr at start.
 
 tests/hello-minimal (`hello_minimal`, decision 0108 item 31) is hello.cpp's `/` and
 `/items/{id}` with no option: its `hello_minimal_footprint_no_<part>` gates prove that an

@@ -214,8 +214,8 @@ Leave an argument out and its code is not in the program: each service is a sepa
 type chosen at compile time, not a run-time flag, and the build's footprint gates check
 that a program without a service links none of it. JSON is the same: its code comes with
 `<vtr/web/json.hpp>` and a handler that takes or returns a described type, and a program
-without one links none of it. (The Linux process serves IPv4 only, without mDNS, until
-the hosted IPv6 sockets land.)
+without one links none of it. (The Linux process serves both families through
+dual-stack listeners, the OS owning the addresses, and has no mDNS.)
 
 The same file builds three ways:
 
