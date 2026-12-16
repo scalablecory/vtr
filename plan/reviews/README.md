@@ -79,7 +79,7 @@ phase 13h by backlog item).
 | [2026-12-15-text-grid.md](2026-12-15-text-grid.md) | Phase 12g: `libraries/media/text-grid`, the GOP framebuffer and the display sink | 2026-12-15 | 7 (TG-) | 1: TG-3 (phase 12g) |
 | [2026-12-15-throw-trace-linux.md](2026-12-15-throw-trace-linux.md) | Phase 13j: `hal/linux/throw-trace-linux`, throw-trace's capture on Linux by interposition | 2026-12-15 | 2 (TTL-) | 0 |
 | [2026-12-15-web-json.md](2026-12-15-web-json.md) | Phase 12g: `libraries/net/web-json` and `json`'s typed binding (fields, bounded, read, write) (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 6 (WJR-) | 0 |
-| [2026-12-16-web-routing-perf.md](2026-12-16-web-routing-perf.md) | Phase 12d: `web`'s routing as fast as hand-written dispatch: where the time goes per request, and the changes ranked | 2026-12-16 | 8 (WRP-) | 7: WRP-1 to 6, 8 (phase 12d) |
+| [2026-12-16-web-routing-perf.md](2026-12-16-web-routing-perf.md) | Phase 12d: `web`'s routing as fast as hand-written dispatch: where the time goes per request, and the changes ranked | 2026-12-16 | 8 (WRP-) | 6: WRP-1 to 5, 8 (phase 12d) |
 <!-- end generated -->
 
 ## How the open findings are counted

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Code size of web_bench's two dispatchers, everything but the handlers they share.
+"""Code size of web_bench's generated and bare hand-written dispatchers, everything but the
+handlers they share (the wrapper with the router's duties, namespace `fair`, counts for
+neither).
 
     libraries/net/web/benchmarks/dispatch_size.py BINARY
 
@@ -30,7 +32,8 @@ def main():
         if len(parts) < 4 or parts[2] not in 'tTwW':
             continue
         size, name = int(parts[1], 16), parts[3]
-        side = 'generated' if GENERATED.search(name) else 'hand-written' if HAND.search(name) else None
+        side = ('generated' if GENERATED.search(name) else
+                'hand-written' if HAND.search(name) else None)
         if side:
             sizes[side][0] += size
             sizes[side][1] += 1

@@ -397,9 +397,15 @@ are the first application that uses phase 12's storage.
         Given the router's duties, the twin is already 1.03 (Clang) and 1.09 (GCC) of the
         router in instructions; WRP-1 to 5 together take the router from 931 to 689
         instructions a request (Clang) and 927 to 715 (GCC).
-    - [ ] Not measured (WRP-8): hello_web's kvm-x86_64 and qemu-aarch64 images (the code
-          costs come from the bench binary and a hosted `hello.cpp.o`), the query pass,
-          the Host predicate, and wall time on a quiet machine.
+    - [ ] Not measured (WRP-8):
+      - [ ] hello_web's kvm-x86_64 and qemu-aarch64 images (the code costs come from the
+            bench binary and a hosted `hello.cpp.o`);
+      - [x] the query pass: `web_bench`'s `/search` requests (a `query_is` taking and
+            refusing), 1,180 and 929 instructions generated against 1,084 and 848 for the
+            twin with duties (Clang; GCC 1,126 / 888 against 1,061 / 869);
+      - [x] the Host predicate: `/admin` with a Host taking and refusing, 980 and 667
+            against 872 and 571 (Clang; GCC 912 / 651 against 807 / 579);
+      - [ ] wall time on a quiet machine.
   - [ ] The changes the owner picks from it, with `web_bench` numbers on a quiet machine.
     - [ ] WRP-1: an `accepts` group parses the Accept field once per candidate
           (`accept_weight_of` calls `match_accept` per route; `error_page.cpp` twice), and
@@ -419,9 +425,12 @@ are the first application that uses phase 12's storage.
           instructions for `GET /`). Handlers' statuses first: -16 / -16, no code.
     - [ ] WRP-5: a single-pass Accept scanner on top of WRP-1: -11 / -14 a request,
           +555 / +198 bytes; for Accept-heavy tables only.
-    - [ ] WRP-6: `web_bench`'s twin skips the router's duties (the '%' scan, 501, prepared
-          heads, refusal counters), so its ratio measures them; and no request exercises
-          a query or Host predicate. A twin with the same duties, and those requests.
+    - [x] WRP-6: `web_bench` has a second hand-written twin with the router's duties (the
+          501, the '%' scan, a counter per refusal checked against the router's, a
+          prepared head for every status), and routes and requests for a `query_is`, a
+          `host` and a repeated Accept field (14 routes, 38 requests). Instructions per
+          request: Clang 1,064 against 994 (1.07; the bare twin 859, 1.24), GCC 1,032
+          against 955 (1.08; bare 824, 1.25).
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37): JSONTestSuite for
       `json`; the Canterbury and Silesia corpora for `compress`; a headless-browser
       harness, which GAP-4's discovery and the Bluetooth page need.

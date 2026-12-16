@@ -443,8 +443,24 @@ is no conversion boundary in this component.
 
 ## Benchmarks
 
-Measured with `web_bench` against a hand-written dispatcher of the same 12 routes (the
-research probe's), 32 requests in turn: matches, 404s, 405s, 415, 406 and a 400.
+Measured with `web_bench` against a hand-written dispatcher of the same 14 routes (the
+research probe's 12, a `query_is` and a `host` route), 38 requests in turn: matches,
+404s, 405s, 415, 406, 501, a 400, a repeated Accept field and both new predicates, each
+taking and refusing. The hand-written dispatcher comes twice: bare, doing only what the
+table needs, and wrapped with the router's duties (the 501 for an unknown method, the
+search for '%', a counter per refusal, a prepared head for every status), which is the
+fair comparison.
+
+Instructions per request (callgrind over 1,000 passes of the 38 requests, less a run that
+sends none; the load does not change them), 2026-12-16, `-O2`:
+
+| Compiler | Generated | Hand-written with duties | Ratio | Bare | Ratio |
+|---|---|---|---|---|---|
+| Clang 20 | 1,064 | 994 | 1.07 | 859 | 1.24 |
+| GCC 14 | 1,032 | 955 | 1.08 | 824 | 1.25 |
+
+The numbers below this point predate the fair twin and the two predicates' routes: 12
+routes, 32 requests, against the bare dispatcher.
 
 Provisional: the machine was never quiet (the lock refused at load 8 to 12), so these
 are pinned single runs at load 8.7 to 9.4, 2026-12-14, Intel Core i7-4810MQ. Clang from
