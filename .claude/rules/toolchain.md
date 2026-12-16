@@ -33,6 +33,12 @@ headers. Firmware entry points and calls need `__attribute__((ms_abi))`. Native 
 no compiler-rt: avoid 128-bit division (`__udivti3`). Clang rejects libstdc++ headers
 under `-mgeneral-regs-only`, so the ISR file includes none.
 
+Every UEFI image links with `-z dead-reloc-in-nonalloc=.debug_*=0xffffffffffffffff`
+(`cmake/vtr-native.cmake`): without it the debug ranges of functions the linker dropped
+sit at address 0, over the image's first function, and `llvm-symbolizer` names that
+function from another file (the image's name table classes and `symbolize.py` read them).
+It is part of every image's build id.
+
 ## QEMU
 
 Every QEMU run uses the build in `~/.local/opt/qemu-11.1.4` (decision 0049, built by
