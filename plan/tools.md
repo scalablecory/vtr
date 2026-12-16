@@ -935,6 +935,14 @@ spaces). Ticked items stay as the record.
       per round ("watch decides on the state it printed", failing on the old code with no
       timing involved). The test reads its own lock file (`lock.LOCK` is patched), not
       the machine's.
+- [ ] From the 12g IPv6 coverage self-review (2026-12-16):
+      - `footprint.py diff --base B` diffs against B's tip, so a branch behind main shows
+        main's own changes as its cost: diff against the merge base, or warn when B is
+        not an ancestor;
+      - check a README's Verification section against its 15-line limit when it is
+        edited (a lint step), not first at the gate;
+      - `hello_qemu_test.py`'s scenario modes (`--mdns`, `--ipv6`, `--dns6-only`, ...)
+        split into scenario functions or scripts.
 - [ ] From the link-local loose-ends self-review (2026-12-16):
       - `check.py pycheck FILE`: import a lab test script and compile its regexes without
         booting QEMU (a first QEMU run died in 0.3 s on a Python error);

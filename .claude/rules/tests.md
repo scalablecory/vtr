@@ -53,7 +53,8 @@ concept's refusal is tested at run time (`CHECK(!concept<T>)`), not by `static_a
 a mutated concept must build and fail, or the entry counts as invalid, not killed. A
 mutant that empties an `if` body uses `(void)0;`, not `;` (`-Werror` rejects an empty
 body), and never deletes a name's only use or leaves a local set but unused (GCC
-rejects that where Clang does not; write `(void)name;`); a self-assignment (`x = x;`)
+rejects that where Clang does not; write `(void)name;`, or `(void)v6, false` for a
+condition that was a parameter's only use); a self-assignment (`x = x;`)
 fails Clang's `-Wself-assign`. A Python test compares a long sequence whole
 (`self.assertTrue(a == b)` or a digest), not with `assertEqual`, whose diff of a mutant's
 40,000-element list looks like a hang (a script's mutant runs at most five times its
