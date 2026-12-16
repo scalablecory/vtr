@@ -98,10 +98,14 @@ Forces:
   server's OFFER and the REQUEST and ACK; avahi-autoipd under dhclient waits for
   dhclient's 60 s timeout, longer than M1's boot-to-ready target) since the host started
   or the last lease was lost. The DHCP client keeps running throughout (1.9). When a
-  lease is bound (or the client probes an acknowledged address, which shares the stack's
-  one probe series) the agent stops, and the lease's configuration replaces the
-  link-local one; the host's `address_changed()` hook runs after each change either way,
-  so mDNS and NTP see the address they serve.
+  lease is bound the agent stops, and the lease's configuration replaces the link-local
+  one; the host's `address_changed()` hook runs after each change either way, so mDNS
+  and NTP see the address they serve. The host part
+  (`platforms/web-host/common/include/vtr/web_host/native_link_local.hpp`) tells a lease
+  from its own address by the interface's address: one outside 169.254/16 is a lease. The
+  stack has one probe series, which the DHCP client's probe of an acknowledged address
+  and an agent's probe share: one that starts while the other runs restarts it, a hazard
+  both components' READMEs record rather than a lock between them.
 - **8. Recovery by the BROADCAST flag.** A DHCP host type that declares
   `bool broadcast_replies()` (`dhcp::broadcast_host`) makes the client set the flag in
   what it sends while that returns true; the link-local host returns true while it holds

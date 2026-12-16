@@ -24,6 +24,7 @@ build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 #include <vtr/web/https.hpp>
 #include <vtr/web/ipv6.hpp>
 #include <vtr/web/json.hpp>
+#include <vtr/web/link_local.hpp>
 #include <vtr/web/log.hpp>
 #include <vtr/web/mdns.hpp>
 #include <vtr/web/ntp.hpp>
@@ -101,6 +102,7 @@ int vtr::platform::app_main() noexcept {
     web::ntp("pool.ntp.org"),
     web::mdns("vtr"),
     web::ipv6{},
+    web::link_local{},
     web::error_page{},
     web::event_log{}
   );
@@ -110,7 +112,7 @@ int vtr::platform::app_main() noexcept {
 Its build is one line:
 
 ```cmake
-vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json TRACES EVENT_LOG DISPLAY)
+vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json TRACES EVENT_LOG DISPLAY LINK_LOCAL)
 ```
 
 ## Reading it top to bottom
@@ -213,6 +215,10 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
 - `web::ipv6{}`: takes an IPv6 address without a server (SLAAC), DNS servers from
   DHCPv6, and listens on both IPv4 and IPv6 through one dual-stack socket per port. NTP,
   DNS and mDNS then work over either family.
+- `web::link_local{}`: with no DHCP server answering for ten seconds, takes an IPv4
+  address in 169.254/16 (RFC 3927) after checking with ARP that no other host holds it,
+  and gives it up when a lease arrives; DHCP keeps trying meanwhile. Two machines on one
+  cable, with no router, still find each other as `vtr.local`.
 - `web::error_page{}`: a `500` becomes a page showing the exception and the stack trace
   of its throw, as HTML or text according to the request's `Accept` header. It is opt-in
   because it shows internals.

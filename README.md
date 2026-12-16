@@ -51,6 +51,7 @@ int vtr::platform::app_main() noexcept {
     web::ntp("pool.ntp.org"),
     web::mdns("vtr"),
     web::ipv6{},
+    web::link_local{},
     web::error_page{},
     web::event_log{}
   );
