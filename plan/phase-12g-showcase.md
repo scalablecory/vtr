@@ -119,6 +119,12 @@ line), each part's absence still proven by a footprint gate.
       changed, naming the new address (or "address lost"), before its "probing" line, so the
       event log shows the cause of a second announcement; in the twin's and
       `hello_web_qemu`'s line checks, and in the retaken event-log GIF.
+    - [ ] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
+      `web_host::logged_handler`'s request line carries the connection's remote address
+      (IPv4 dotted, IPv6 compressed, a mapped IPv4 shown as IPv4), on HTTP/1.1 and HTTP/2
+      alike, on every host; a line still fits the console's 100 columns with an IPv6
+      address (the path shortened first). In the twin's, `hello_web_linux`'s and
+      `hello_web_qemu`'s line checks, and in the retaken GIF.
     - [ ] `/now`'s offset and time since the last sync: `/now` gives the time alone
       (text); the offset and the last update are on `/ntp`. With (a)'s JSON, `/now`
       returns an object with all three and `/ntp` returns `web::time_status` as JSON.
