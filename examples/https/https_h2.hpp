@@ -31,8 +31,8 @@ struct h2_server {
   template <vtr::io::byte_stream Stream, vtr::io::timer_service Timers>
   vtr::task<void> operator()(Stream s, Timers& timers, server_context& ctx,
                              vtr::io::cancel_token stop) {
-    return vtr::http2::serve_connection(std::move(s), timers, *ctx.conn_pool, *ctx.resp_pool,
-                                        ctx.g, cfg, stats, stop);
+    return vtr::http2::serve_connection(std::move(s), timers, *ctx.conn_pool, *ctx.resp_pool, ctx.g,
+                                        cfg, stats, stop);
   }
 };
 
