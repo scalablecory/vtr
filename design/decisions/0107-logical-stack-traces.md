@@ -244,3 +244,10 @@ line-rate input (the research's section 7 compares the alternatives). It gains:
   coroutine's resume function unchanged but `exec::run` and `run_detached` (+16 each). An
   earlier form passing the frame as a second argument grew each coroutine's resume by 7
   to 48 bytes, hence item 3's one-argument call.
+- 2026-12-16, item 10a against main, kvm-x86_64 (`footprint.py diff --symbols`):
+  `hello_minimal` +0 (no name differs); `hello_web` .text +528 bytes, of which the page's
+  marks are 696 (`frame_start` +482, `write_error_page` +214), the table's class reader
+  `application_at` 99, `image_symbols::origin_at` 85, and `/fail`'s new chain
+  (`take`, `ship`) replaces `stocked` (-647). The table grows by nothing: the class is
+  bit 31 of a row's name index and a flag in the byte the header's block size no longer
+  uses. `hello_web.efi` is 1,241,088 bytes (+1,024).

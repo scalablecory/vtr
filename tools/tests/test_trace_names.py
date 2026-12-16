@@ -285,6 +285,7 @@ class Classes(unittest.TestCase):
 
     def link(self, flags):
         out = os.path.join(self.dir, 'x%d.elf' % len(flags))
+        # exceptions-off: a fixture ELF linked with no runtime, read only for its DWARF.
         subprocess.run([GXX, '-O1', *flags, '-nostdlib', '-static', '-fno-exceptions',
                         self.app, os.path.join(self.dir, 'lib.cpp'), '-o', out,
                         '-Wl,--defsym=__image_start=0x400000',
