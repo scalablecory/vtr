@@ -25,7 +25,15 @@ In order:
 7. SIGTERM: the process exits 0, and nothing on stderr says a socket could not be opened or
    a group joined.
 
-usage: hello_mdns_linux_test.py BINARY
+With --conflict (ctest hello_web_mdns_linux_conflict), another responder holds vtr.local on
+eth0 before the process starts (mdns_rival.py, from RIVAL, a second IPv4 address on eth0:
+the host reads the first, and its responder drops what comes from its own address), so the
+process takes vtr-2: its ready lines name vtr-2.local, and then it is checked as
+hello_web_twin's conflict case is (mdns_rival.check_renamed: the leaf reissued for
+vtr-2.local, verified by that name, the old name refused; the host's responder asked by
+unicast from ADDR6); then step 7. Steps 2 to 6 are not run.
+
+usage: hello_mdns_linux_test.py BINARY [--conflict]
 """
 import http.client
 import os
@@ -40,6 +48,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
+sys.path.insert(0, HERE)
+import mdns_rival  # noqa: E402
 import netns  # noqa: E402
 
 ADDR = '192.168.100.1'
@@ -48,12 +58,13 @@ TENTATIVE6 = 'fd00::99'
 DAD_TRANSMITS = 60
 MOVED = '192.168.100.2'
 GATEWAY = '192.168.100.254'
+RIVAL = '192.168.100.3'  # --conflict's rival responder sends from it
 # The probes (three, 250 ms apart, after up to 250 ms) and the first announcement take about
 # a second (RFC 6762 8.1, 8.3); the bound leaves room for a loaded machine.
 ANNOUNCED_WITHIN = 5.0
-# The ready lines (platforms/web-host/linux/include/vtr/web_host/host_mdns.hpp's
-# mdns_ready_line: change both).
-READY = ['serving on http://vtr.local:8080/', 'serving on https://vtr.local:8443/']
+# The ready lines by the name answered for (platforms/web-host/linux/include/vtr/web_host/
+# host_mdns.hpp's mdns_ready_line: change both).
+READY = ['serving on http://%s.local:8080/', 'serving on https://%s.local:8443/']
 
 
 def setup():
@@ -75,18 +86,20 @@ def setup():
     netns.sh('mount', '--bind', conf, '/etc/resolv.conf')
 
 
-def read_ready(proc):
-    """The ready lines the process printed among its first lines, or raises."""
+def read_ready(proc, name):
+    """The process's first lines, up to its ready lines by NAME.local, or raises."""
     seen = []
+    ready = [line % name for line in READY]
     deadline = time.time() + 15
-    while any(w not in seen for w in READY) and time.time() < deadline and len(seen) < 16:
+    while any(w not in seen for w in ready) and time.time() < deadline and len(seen) < 16:
         line = proc.stdout.readline()
         if not line:
             break
         seen.append(line.strip())
-    if any(w not in seen for w in READY):
-        raise RuntimeError('stdout %r, wanted the lines %r' % (seen, READY))
-    print('hello_mdns_linux: ready lines %r' % READY)
+    if any(w not in seen for w in ready):
+        raise RuntimeError('stdout %r, wanted the lines %r' % (seen, ready))
+    print('hello_mdns_linux: ready lines %r' % ready)
+    return seen
 
 
 def get(host):
@@ -175,17 +188,29 @@ def check_move(listener):
 
 def main():
     binary = sys.argv[1]
+    conflict = '--conflict' in sys.argv
     netns.reexec_in_netns(mount=True)
     setup()
     avahi = netns.Avahi('eth0') if shutil.which('avahi-daemon') else None
+    rival = None
+    if conflict:
+        # Holding vtr.local before the process starts, so its first probe meets the defence.
+        netns.sh('ip', 'addr', 'add', RIVAL + '/24', 'dev', 'eth0')
+        rival = mdns_rival.Rival('eth0', 'vtr', RIVAL)
     proc = subprocess.Popen([binary, '--port', '8080', '--https-port', '8443'],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     listener = None
     problem = None
     try:
-        read_ready(proc)
-        listener = netns.MdnsListener('eth0', 'vtr')
-        problem = check_names(avahi) or check_move(listener)
+        seen = read_ready(proc, 'vtr-2' if conflict else 'vtr')
+        if conflict:
+            tmp = tempfile.mkdtemp(prefix='vtr-hello-mdns-conflict-')
+            problem = mdns_rival.check_renamed(
+                'vtr', ADDR, 8443, lambda: '\n'.join(seen), tmp, rival, ADDR6,
+                lambda s: print('hello_mdns_linux: ' + s))
+        else:
+            listener = netns.MdnsListener('eth0', 'vtr')
+            problem = check_names(avahi) or check_move(listener)
         if not problem:
             proc.send_signal(signal.SIGTERM)
             code = proc.wait(timeout=10)
@@ -201,6 +226,8 @@ def main():
     finally:
         if listener:
             listener.stop()
+        if rival:
+            rival.stop()
         if proc.poll() is None:
             proc.kill()
             proc.wait()

@@ -52,6 +52,14 @@ has no IPv6, so no RA and no DHCPv6), the lease's DNS server is the image's only
 through the host's address hook alone: step 1's routes over HTTP, then step 2's /now with its
 source HOST_ADDR; the rest is not run.
 
+With --mdns-conflict too (hello_web_qemu_mdns_conflict, with --mdns NAME and --https, an
+IPv4-only lab), another responder on tap0 holds NAME.local's A record before the image boots
+(mdns_rival.py, from HOST_ADDR), so the image's responder takes NAME-2 once it has the lease:
+step 1 waits for the ready line (by either name) and the event log's line that NAME-2.local is
+served, finds the address by resolving NAME-2.local, and checks what hello_web_twin's conflict
+case does (mdns_rival.check_renamed: the leaf reissued for NAME-2.local, verified by that name,
+the old name refused); the rest is not run.
+
 With --error-page (hello_web_qemu: hello.cpp passes web::error_page), /fail and
 /fail/plain are the error page; without it a bare 500.
 
@@ -66,7 +74,8 @@ synchronized"). --save-screen PNG (or $VTR_SAVE_SCREEN_DIR) keeps the screendump
 twice beside it.
 
 usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https] [--mdns NAME] [--ipv6]
-                          [--dns6-only | --dns6-late | --dns4-only] [--error-page]
+                          [--dns6-only | --dns6-late | --dns4-only] [--mdns-conflict]
+                          [--error-page]
                           [--display DEVICE] [--save-screen PNG]
 """
 import http.client
@@ -85,6 +94,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
 sys.path.insert(0, HERE)
 import netns  # noqa: E402
+import mdns_rival  # noqa: E402
 import ntp_peer  # noqa: E402
 import qemu_run  # noqa: E402
 import self_signed_check  # noqa: E402
@@ -94,6 +104,9 @@ HOST_ADDR6 = 'fd00:76:74::1'  # a unique local prefix (RFC 4193) for the lab's /
 NET6 = 'fd00:76:74::/64'
 READY = re.compile(r'ready: serving HTTP on http://([0-9.]+)/ at (\d+) ms since power-on')
 MDNS_READY = r'ready: %s\.local serving HTTP(?: and HTTPS)? at (\d+) ms since power-on'
+# The event log's line once a renamed name is served (event_log.hpp's mdns_state: change
+# both), its SGR codes between the words.
+RENAMED_SERVING = r'mdns\S* \S*%s\.local serving: the name asked for was taken'
 # The UEFI host's line for each IPv6 address that became usable (host_ipv6.hpp's
 # ipv6_console_line: change both); the SLAAC one is on the lab's prefix.
 SLAAC_LINE = re.compile(r'IPv6 address (fd00:76:74:0:[0-9a-f:]+) at (\d+) ms since power-on')
@@ -703,7 +716,13 @@ def main():
     dns6_only = ipv6 and ('--dns6-only' in sys.argv or dns6_late)
     dns4_only = not ipv6 and '--dns4-only' in sys.argv
     error_page = '--error-page' in sys.argv
-    ready_line = re.compile(MDNS_READY % re.escape(mdns)) if mdns else READY
+    conflict = mdns is not None and secure and '--mdns-conflict' in sys.argv
+    # The name the image ends up answering for: NAME-2 when the rival holds NAME (RFC 6762 9).
+    # The ready line is printed once, by the name served first: NAME while the image has
+    # only its IPv6 link-local address, NAME-2 when the lease comes before that serves.
+    served = mdns + '-2' if conflict else mdns
+    ready_name = re.escape(mdns) + ('(?:-2)?' if conflict else '') if mdns else None
+    ready_line = re.compile(MDNS_READY % ready_name) if mdns else READY
     source = HOST_ADDR6 if ipv6 else HOST_ADDR
     wanted = [line % {'source': re.escape(source)} for line in LOG_LINES]
     wanted += (MDNS_LOG_LINES if mdns else []) + (IPV6_LOG_LINES if ipv6 else [])
@@ -734,6 +753,8 @@ def main():
     # With --dns6-late, no RA or DHCPv6 until the image serves its routes (dns6_late below).
     dns = netns.Dnsmasq('tap0', dns_port=53, extra=v4 + ([] if dns6_late else six))
     tmp = tempfile.mkdtemp(prefix='vtr-hello-')
+    # Holding the name's A record before the image is up (mdns_rival.py says why that alone).
+    rival = mdns_rival.Rival('tap0', mdns, HOST_ADDR) if conflict else None
     out = qemu_run.output_file()
     guest = subprocess.Popen(boot_command(image, arch, tmp, display), stdout=out,
                              stderr=subprocess.STDOUT)
@@ -749,17 +770,25 @@ def main():
             time.sleep(0.2)
         if not ready:
             raise RuntimeError('no ready line on the console')
+        while conflict and not re.search(RENAMED_SERVING % re.escape(served), output(out)):
+            if time.monotonic() > deadline:
+                raise RuntimeError('no event log line saying %s.local is served' % served)
+            time.sleep(0.2)
         if mdns:
             # Found by name: a multicast query, confirmed by dig sent to the responder.
             boot_ms = int(ready.group(1))
-            addr = netns.resolve(mdns, time.time() + 20)
-            if not addr.startswith('192.168.100.'):
-                raise RuntimeError('%s.local resolved to %s, not the lease' % (mdns, addr))
-            print('hello_qemu: %s.local resolves to %s' % (mdns, addr))
+            addr = netns.resolve(served, time.time() + 20)
+            if not addr.startswith('192.168.100.') or addr == HOST_ADDR:
+                raise RuntimeError('%s.local resolved to %s, not the lease' % (served, addr))
+            print('hello_qemu: %s.local resolves to %s' % (served, addr))
         else:
             addr, boot_ms = ready.group(1), int(ready.group(2))
         print('hello_qemu: ready at %s, %d ms since power-on (%.1f s after QEMU started)' %
               (addr, boot_ms, time.monotonic() - started))
+        if conflict:
+            raise Finished(mdns_rival.check_renamed(
+                mdns, addr, 443, lambda: output(out), tmp, rival, addr,
+                lambda s: print('hello_qemu: ' + s)))
         checks = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, '{"id":1,"name":"serve"}'),
                   ('/items/9', 404, None)]
         if mdns:
@@ -832,6 +861,8 @@ def main():
     finally:
         guest.kill()
         guest.wait()
+        if rival:
+            rival.stop()
         dns.stop()
         peer.stop()
     if problem:
