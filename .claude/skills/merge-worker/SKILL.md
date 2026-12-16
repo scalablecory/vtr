@@ -121,7 +121,9 @@ and what the repository does not hold:
   brief for a line with a width budget (a status or log line) asks for its worst case in
   columns before the design (the NTP status line's server fits only on q35's VGA); a
   brief that cites plan line numbers tells the worker to merge main first, since main
-  moves between the brief and the worktree's base;
+  moves between the brief and the worktree's base; a brief for a branch kept off main
+  (the `io-prototype` branch) says merging main into it is expected, and only the
+  self-review is cherry-picked to main;
 - for findings that several workers append to one plan list, one anchor line per worker,
   committed on main before they start, and named in each prompt (2026-12-13: parallel
   A2 workers conflicted at one shared line four times);

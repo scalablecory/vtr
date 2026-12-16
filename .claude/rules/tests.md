@@ -53,6 +53,9 @@ to 4). This file is how tests are written here.
 
 Show that a test fails without the behaviour with `tools/mutate.py FILE --from OLD --to
 NEW TEST [FILTER]` (or `--spec` for several); it restores the file whatever happens. A
+mutant that changes what happens on a repeated event (a second serving state, a second
+lease) needs an oracle whose unmutated log shows that event at least twice; check the
+log before choosing it (2026-12-16: `hello_web_qemu` serves once, `m1_uefi` twice). A
 concept's refusal is tested at run time (`CHECK(!concept<T>)`), not by `static_assert`:
 a mutated concept must build and fail, or the entry counts as invalid, not killed. A
 mutant that empties an `if` body uses `(void)0;`, not `;` (`-Werror` rejects an empty

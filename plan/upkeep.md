@@ -153,6 +153,14 @@ time, forever. A test that fails only under load is a defect, not a timeout to r
 Moved from phase 13h on 2026-12-14 with the owner's approval (the reorganization,
 change 2), each under a line naming its old parent.
 
+- [ ] `http_bench`'s cases and comment name a 480-byte head; it is 458 bytes (a brief
+      quoted the wrong size from it). Rename the cases with their README rows.
+- [ ] The mDNS ready line's rule lives in four copies (UEFI `host.cpp`, Linux
+      `host_mdns.hpp`, `examples/web-app/rpi_app.hpp` and `kernel.cpp`), each comparing
+      and copying the name through `string_view` (155 bytes of x86-64 against 26 for the
+      once-only flag). One helper beside the observer interface in the mdns library,
+      keyed on the responder's rename count passed to `state_changed` (26 to 36 bytes),
+      replaces them; every observer takes the count.
 - [ ] `https_testssl_1` and `https_testssl_2` take about 71 s each on linux-gcc (the 12g
       https shared-pool worker, 2026-12-16), over the one-minute limit: split the
       testssl.sh checks across more tests or narrow each run's checks.

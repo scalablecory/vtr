@@ -1378,7 +1378,18 @@ spaces). Ticked items stay as the record.
             failed run kept (the hello_web_qemu flake hunt wrote its own loop); and
             `check.py test` accepting the test names after `-p`, or naming the mistake.
       - [ ] `hello_qemu_test.py --keep-console FILE`: keep a passing run's console to
-            read (the mDNS conflict work had none to check the ready line against).
+            read (the mDNS conflict work had none to check the ready line against;
+            asked for again by the ready-line rename work).
+      - [ ] `tools/perf/insn.py` and `tools/lint/py_lint.py` executable (run directly,
+            each fails "Permission denied"); `insn.py` names the valid iteration
+            multiple when it refuses a count.
+      - [ ] `footprint.py absent NAMESPACE -p PRESET IMAGE`: fail if any symbol of the
+            namespace is in the image (.elf, .efi, .map), replacing a hand `nm` check
+            (the `parse` worker ran it on three files).
+      - [ ] `footprint.py diff --symbols --disasm NAME`: a grown function's disassembly
+            before and after (the ready line's +114 bytes were read by hand).
+      - [ ] `probe.py --sizes -p PRESET scratch.cpp`: compile with a target's flags and
+            print each function's size, to compare forms of one change.
       - [ ] `tools/lint/rename_short.py FILE OLD NEW`: rename a one-letter name within
             its scope (the I/O prototype's step 1 renamed by hand across 11 files for
             `short-name`).

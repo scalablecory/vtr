@@ -118,6 +118,9 @@ footprint probe that measures code at a call site must hold there or set its own
 Run `tools/ci.sh standalone` once early, with the first tests, not first at the gate: an
 -O0-only failure (a function linked only when not inlined) shows nowhere else
 (2026-12-15). Run the composition's `footprint.py diff --symbols` at the first build too.
+A kernel or state machine is built and linted after its first state is written: lint's
+function-size limit caught a 241-line `run()` only after its tests passed, and the split
+cost a rebuild and retest (2026-12-16).
 Every image, the freestanding link probe included, links the in-tree runtime
 (`libraries/core/unwind` and `cxxabi`) with exceptions and RTTI on; the probe throws and
 catches through it on each no-OS preset (decision 0096 item 7). A fuzz target catches only the kinds its entry
