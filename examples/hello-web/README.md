@@ -274,6 +274,13 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
 - `hello_web_qemu_dns4` (kvm-x86_64, 22 s): an IPv4-only lab (no RA, no DHCPv6), so only
   the host's address hook tells the NTP part of the lease's DNS server: the routes, then
   `/now` NTP's time from the IPv4 source.
+- `hello_web_qemu_mdns_conflict` (kvm-x86_64 19 s, qemu-aarch64 23 s): an IPv4-only lab
+  where another responder (`tests/mdns_rival.py`) holds vtr.local's A record first, so once
+  leased the image takes vtr-2.local (RFC 6762 9): vtr-2.local resolves to the lease by
+  mDNS and by unicast; the leaf the console printed last is the one served and names
+  vtr-2.local alone; TLS asking for vtr-2.local (SNI) verifies it by that name and GET
+  /cert serves its fingerprint; TLS asking for vtr.local is refused, and vtr.local is the
+  rival's (hello_web_twin's conflict case, end to end).
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
 - `hello_web_serial_stall_qemu` (`tests/serial_stall_qemu_test.py`, kvm-x86_64, 16 s):
   the serial port on a one-page pipe whose reader stops; once QEMU's 16550 has filled it,
@@ -303,7 +310,10 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   left out), a unicast query over IPv6, avahi-resolve and avahi-browse (`_http._tcp` and
   `_https._tcp` with their ports), the self-signed leaf naming vtr.local, GET / at the
   address, and the address moved (the default route kept) and announced within 5 s, every
-  response with TTL 255.
+  response with TTL 255. `hello_web_mdns_linux_conflict` (about 7 s): the rival holds
+  vtr.local first, from a second address on eth0 (the responder drops what comes from its
+  own), beside avahi-daemon: the ready lines by vtr-2.local, then the checks
+  `hello_web_qemu_mdns_conflict` makes, the unicast queries sent over IPv6.
 - `hello_web_services_linux` (`tests/services_linux_test.py` on `tests/services_app.cpp`,
   `hello_web_services`, Linux alone: `web::test_services` and `web::mdns` without
   `web::ipv6`; about 5 s): discard and chargen (RFC 864's lines checked), the mDNS

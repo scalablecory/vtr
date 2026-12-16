@@ -381,10 +381,21 @@ line), each part's absence still proven by a footprint gate.
         and Linux). `hello_web_twin`: another host announces vtr.local first, and a client
         resolves vtr-2.local by mDNS and verifies the leaf by that name (the old name
         refused); `self_signed::rename` unit case.
-        - [ ] No end-to-end conflict test on UEFI (QEMU) or the Linux host: their `named`
-          hooks and wiring are compiled, but only the twin's are exercised. Each needs a
-          second responder on the lab's segment holding vtr.local before the host probes
-          (on Linux, beside avahi in the same namespace).
+        - [x] End-to-end conflict tests on UEFI (QEMU) and the Linux host, the twin's
+          oracle (`tests/mdns_rival.py`: a Python responder holding vtr.local first, which
+          has no probe or tie-break to lose, unlike avahi, whose answers on Linux would
+          come from the host's own address): `hello_web_qemu_mdns_conflict` (kvm-x86_64 and
+          qemu-aarch64; the rival holds the A record, so the rename after the lease is the
+          image's last reissue) and `hello_web_mdns_linux_conflict` (the rival on a second
+          address of eth0, beside avahi): vtr-2.local resolved by mDNS, the leaf last
+          printed is served and names vtr-2.local alone, TLS with SNI vtr-2.local verifies
+          it by name, vtr.local refused and left to the rival. Mutations on each host's
+          `named` wiring in `examples/hello-web/tests/mutations.json`.
+        - [ ] The hosts' mDNS ready line is printed once, at the first serving state, by
+          the name served then: on UEFI, when the lease comes after the image first serves
+          on its IPv6 link-local address, a later rename to vtr-2 leaves the console saying
+          `ready: vtr.local`, which the host no longer answers for (only the event log's
+          warning names vtr-2.local; seen in `hello_web_qemu_mdns_conflict`'s runs).
       - [x] An image given credentials links none of the self-signed path: the choice is
         the option's type (`web::https<Credentials>`; `web::https{}` deduces
         `https<self_signed_credentials>`, `web::https{.credentials = ...}`

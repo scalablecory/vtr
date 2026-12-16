@@ -163,6 +163,14 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_mdns_linux_test.py $<TARGET_FILE:hello_web>)
   set_tests_properties(hello_web_mdns_linux PROPERTIES LABELS "netns;build-target:hello_web"
     TIMEOUT 60)
+  # An mDNS conflict (RFC 6762 9; tests/mdns_rival.py): another responder on eth0 holds
+  # vtr.local first, so the process takes vtr-2.local; a client resolves it by mDNS and
+  # verifies the reissued leaf by that name (SNI), the old name refused.
+  add_test(NAME hello_web_mdns_linux_conflict COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_mdns_linux_test.py $<TARGET_FILE:hello_web>
+    --conflict)
+  set_tests_properties(hello_web_mdns_linux_conflict PROPERTIES
+    LABELS "netns;build-target:hello_web" TIMEOUT 60)
 endif()
 
 if(VTR_BUILD_TESTS AND TARGET hello_web)
@@ -315,6 +323,15 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
     $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH})
   set_tests_properties(hello_web_link_local_qemu PROPERTIES
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120)
+  # An mDNS conflict (RFC 6762 9; tests/mdns_rival.py): another responder holds vtr.local's
+  # A record first, so once leased the image takes vtr-2.local; a client resolves it by
+  # mDNS and verifies the reissued leaf by that name (SNI), the old name refused.
+  add_test(NAME hello_web_qemu_mdns_conflict COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
+    $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --https --mdns vtr
+    --mdns-conflict)
+  set_tests_properties(hello_web_qemu_mdns_conflict PROPERTIES
+    LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120 SKIP_RETURN_CODE 77)
   # tools/run.py's serve mode on this application (QEMU's user-mode network).
   if(VTR_UEFI_ARCH STREQUAL "x86_64")
     # The event log's paced console (tests/serial_stall_qemu_test.py): with the serial

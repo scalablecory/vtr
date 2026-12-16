@@ -532,6 +532,8 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   by name, a wrong pin and an unknown protocol refused, link faults); `hello_web_linux`
   and `hello_web_qemu` (the printed fingerprint is the served certificate's, it verifies
   for the address, curl pinning the key over HTTP/1.1 and HTTP/2, over IPv6 too on QEMU);
+  `hello_web_qemu_mdns_conflict` and `hello_web_mdns_linux_conflict` (the twin's
+  `vtr-2.local` case on each host, a Python responder holding `vtr.local` first);
   `hello_web_footprint_https` requires the server side, HTTP/2 and `/cert` in `hello_web`,
   `hello_minimal_footprint_no_tls`, `_no_x509_writer` and `_no_h2` forbid them in a
   program without the options; the web-app's TLS tests run the host's server with

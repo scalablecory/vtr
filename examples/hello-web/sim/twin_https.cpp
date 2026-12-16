@@ -565,7 +565,8 @@ TEST_CASE("hello-web https twin: the self-signed leaf names the host's address, 
 
 TEST_CASE("hello-web https twin: after an mDNS conflict the leaf names vtr-2.local, which a "
           "client resolves and verifies") {
-  // Host 3 answers for vtr.local first, so the application's responder takes vtr-2.
+  // Host 3 answers for vtr.local first, so the application's responder takes vtr-2. The same
+  // oracle runs on the UEFI and Linux hosts (tests/mdns_rival.py's check_renamed): change both.
   twin host(1, {}, false, "vtr");
   REQUIRE(host.started == 0);
   REQUIRE(host.env.identity != nullptr);
