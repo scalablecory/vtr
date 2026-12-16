@@ -16,10 +16,13 @@ work, and it is part of M5.
     - [x] The UEFI and twin hosts' `web::link_local` parts, and the hello-web twin's
           fallback test (no DHCP: 169.254.x.y and mDNS answers; a lease: the link-local
           address dropped).
-    - [ ] A QEMU run of the UEFI image with no DHCP server, then one that starts: the
+    - [x] A QEMU run of the UEFI image with no DHCP server, then one that starts: the
           console's link-local line, vtr.local over it, and the lease's offer reaching the
           image by the BROADCAST flag (`console_dhcp_host::broadcast_replies` has no test
-          that fails without it today).
+          that fails without it today). Now `hello_web_link_local_qemu`
+          (`examples/hello-web/tests/link_local_qemu_test.py`), 37 s on kvm-x86_64; its
+          mutation of `link_local_dhcp_host::broadcast_replies` is killed. Not yet run
+          on qemu-aarch64.
     - [ ] RFC 3927 2.6.2 with a lease: a 169.254/16 destination is ARPed for directly,
           never sent to the router (`rfc3927.md` row 21; today it goes by the routing
           table), at no cost to an image without the option.
@@ -33,8 +36,11 @@ work, and it is part of M5.
       the macro (the lead, at the merge, 2026-12-16). Now `link_local_dhcp_host`, the
       set's `dhcp_host` with `web::link_local`, `nic_machine<Nic, Host>`, and a
       `static_assert` in the part; `hello_minimal` and `hello_web` .text -16 bytes.
-    - [ ] The event log has a link-local line (bound, replaced, given up for a lease), as
-      the UEFI console prints today; the twin and `hello_web_qemu` check it.
+    - [x] The event log has a link-local line (bound, replaced, given up for a lease), as
+      the UEFI console prints today; the twin and `hello_web_qemu` check it. Now
+      `host_events::link_local` (bound, lost to a conflict, given up for a lease, given
+      up), checked by the twin's link-local cases and by `hello_web_link_local_qemu`
+      (the image `hello_web_qemu` boots has a lease from the start, so no line).
     - [x] One probe series per stack: a DHCP probe during the agent's probing restarts
       the other's series. Serialize them or give each its own, with a test of both at
       once. Now `net::probe_series` gives each prober its share (neither reads nor ends

@@ -194,6 +194,11 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged
   once, the fetcher's lookup, a TLS handshake and a refused one in the log; on Linux the
   realtime clock's Date on both schemes.
+- `hello_web_link_local_qemu` (`tests/link_local_qemu_test.py`, labels netns and qemu):
+  the image with no DHCP server, its console's and event log's link-local lines, the
+  address as vtr.local by the in-tree mDNS querier and GET / on it; then dnsmasq, whose
+  offer reaches the image by the BROADCAST flag, the link-local address given up for the
+  lease (console and log) and GET / at the lease (kvm-x86_64: 37 s).
 - `hello_web_qemu` (`tests/hello_qemu_test.py`, labels netns and qemu): the image in a
   network namespace, dnsmasq leasing the address, sending RAs, answering stateless DHCPv6
   and `pool.ntp.org` (A and AAAA) with the host, where chronyd serves its clock on both
