@@ -401,6 +401,10 @@ are the first application that uses phase 12's storage.
           costs come from the bench binary and a hosted `hello.cpp.o`), the query pass,
           the Host predicate, and wall time on a quiet machine.
   - [ ] The changes the owner picks from it, with `web_bench` numbers on a quiet machine.
+        Picked (the owner, 2026-12-16): WRP-1 to WRP-4 and WRP-6, the goal being
+        compile-time routing that comes close to hand-written routing. Done when, against
+        WRP-6's twin with the same duties, the router is within a few percent of its
+        instructions on both compilers and hello_web's images do not grow.
     - [ ] WRP-1: an `accepts` group parses the Accept field once per candidate
           (`accept_weight_of` calls `match_accept` per route; `error_page.cpp` twice), and
           one call on `application/json` costs about 900 instructions in five byte loops.
@@ -418,7 +422,9 @@ are the first application that uses phase 12's storage.
     - [ ] WRP-4: `use_text_head` walks the heads with the handlers' 200 last (54
           instructions for `GET /`). Handlers' statuses first: -16 / -16, no code.
     - [ ] WRP-5: a single-pass Accept scanner on top of WRP-1: -11 / -14 a request,
-          +555 / +198 bytes; for Accept-heavy tables only.
+          +555 / +198 bytes; for Accept-heavy tables only. Not picked (the owner,
+          2026-12-16): left open, to be reconsidered if a table where Accept negotiation
+          is the common path shows it in a measurement.
     - [ ] WRP-6: `web_bench`'s twin skips the router's duties (the '%' scan, 501, prepared
           heads, refusal counters), so its ratio measures them; and no request exercises
           a query or Host predicate. A twin with the same duties, and those requests.
