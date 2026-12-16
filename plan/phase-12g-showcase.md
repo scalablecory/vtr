@@ -1613,16 +1613,17 @@ line), each part's absence still proven by a footprint gate.
         "TCP connection tables must be at runtime. A raspberry pi image is expected to
         discover the RAM available and fill it"): the TCP connection table and the
         stack's other per-entry tables take memory from the page source, sized from a
-        run-time connection limit, not `sized_stack<Limits>`; the default limit follows
-        the RAM the platform discovers, a build may still fix one; the design (sized at
-        boot, or grown in chunks) recorded in 0113 before the code; hello_web's 105,664
-        bytes of tables leave .bss; the twin and the UEFI image run with a limit from
-        their memory.
+        run-time connection limit, not `sized_stack<Limits>`; the limit is configured
+        (the owner, 2026-12-16: "total connection count, and total request size, are
+        the two limiting factors. there will be no 'connections take half of system
+        memory' type limit"); the design (sized at boot, or grown in chunks) recorded in
+        0113 before the code; hello_web's 105,664 bytes of tables leave .bss.
     - [x] The design, in 0113 item 15: every table but the connection slots sized once
           at construction from run-time `stack_limits`, the slots grown in chunks of up
           to 32 and given back with one spare, the timer heap and generations in the
-          sized-once arrays, the default limit from `platform::memory_bytes()`; its
-          three open questions wait on the owner.
+          sized-once arrays; the limit configured (the owner replaced the proposed
+          share-of-memory default the same day); its open question on giving chunks
+          back waits on the owner.
     - [ ] (i1) Run-time limits, tables sized once: `stack_limits` a constructor argument,
           `stack_protocols` the template parameter that selects the protocol hooks,
           `sized_stack<L>` replaced by a stack over a page source `A` whose tables are
@@ -1651,13 +1652,12 @@ line), each part's absence still proven by a footprint gate.
           and after. No fixed ceiling on connections (the owner, 2026-12-16: "We must
           support any number of connections with a runtime configured limit"): slot
           numbers and handles are 32-bit, the limit a run-time value only.
-    - [ ] (i4) The default limit from memory, after (b) and (e): `platform::memory_bytes()`
-          on the UEFI, kernel-board and no-MMU platforms, the Linux TAP host and the
-          simulator; `net::connections_for` with its tests; `web::connection_limit` among
-          `web::run`'s host options; the web hosts pass their per-connection buffers.
-          `hello_web_qemu` prints the limit (the conventional memory read from its boot
-          line into 0113 item 15's example), the twin's limit comes through the formula,
-          and the README and the showcase say how an image sizes its connections.
+    - [ ] (i4) The configured limit, after (b) and (e): `web::connection_limit` among
+          `web::run`'s host options (absent: the host's documented default); the image
+          prints its configured connection and request-size limits at boot and the
+          memory they imply at worst; whether an overcommitted configuration is refused
+          or only reported, decided and recorded in 0113; the twin passes a small limit;
+          the README and the showcase say how an image sets its connections.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.

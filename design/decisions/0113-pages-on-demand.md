@@ -375,10 +375,11 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     - Address stability: a slot never moves (waiters, `write_op` and lent leases point
       into it), which rules out growing one contiguous table by copying.
     - Memory follows load (this record's rule): a listening, idle stack holds its
-      sized-once run (8.7 KB at QEMU hello_web's limit below) and no chunk. A new slot
+      sized-once run (about 12 bytes a connection of the limit) and no chunk. A new slot
       is the lowest free bit, so the top chunks drain; a chunk whose slots are all free
       goes back when another free chunk is held (C3). Sized once at the limit instead
-      would hold 5.7 MB on the Pi 3B below from boot, idle.
+      would hold 1,952 bytes a connection of the limit from boot, idle (195 MB at a
+      limit of 100,000).
     - Exhaustion is the existing value: a chunk the page source refuses is a full table
       (a SYN dropped, counted in `tcp_syn_dropped`, or a cookie; an active open's
       `no_buffer_space`), as item 8 does for a refused buffer. The sized-once run is
@@ -395,31 +396,24 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
       chunk code. A stack with TCP pays the growth path on every host, the owner's
       direction; a fixed limit (a test, a no-MMU board) uses the same path, one code to
       test. No no-MMU image links the stack today.
-  - *The default limit.* `net::connections_for(memory, per_connection, share)`:
-    `floor(share * memory / per_connection)`, at least the options' needs, with no cap.
-    `memory` is what the page source can give at boot; `share` is 1/2 (the rest for
-    frames, arenas, device buffers and the application: a limit is a ceiling, and the
-    memory is taken only as connections come, item 8); `per_connection` is the table
-    bytes (1,952 with IPv6) plus `tcp_rx_buffer + tcp_tx_buffer` (item 8's leases) plus
-    the host's own buffers per connection, which the web hosts pass (hello_web's
-    `conn_buffers` and `resp_buffers`, 819,712 bytes over 48 connections: 17,077).
-    hello_web's `per_connection` is 166,485 bytes. Each platform reports `memory` through
-    one name, `platform::memory_bytes()`: the UEFI platforms' conventional memory from
-    the firmware's memory map (`boot_info::conventional_bytes` today), the kernel boards'
-    provider capacity from the device tree's memory nodes less the image, the tree and
-    reservations (`boot_info::memory_bytes` today), the no-MMU boards' item 6 region from
-    the linker script's symbols, the Linux TAP host the smaller of physical memory and
-    its cgroup's `memory.max`, and the simulator a configured size. Per-core stacks
-    (`examples/multiqueue-http`) divide the share among them. A build fixes the limit
-    instead with the web hosts' option `web::connection_limit{N}`, or by passing
-    `stack_limits::connections` to a stack it builds itself.
-    - Raspberry Pi 3B, 1 GiB: about 940 MiB left after the GPU's share and the image;
-      `0.5 * 985,661,440 / 166,485` = 2,960 connections; the sized-once run 35 KB; at
-      the limit 93 chunks, 5.7 MB of slots, and 436 MB of TCP buffers in leases.
-    - QEMU hello_web, `-m 256` (`qemu_run.qemu_command`'s default): about 230 MiB of
-      conventional memory (the figure is to be read from the boot line at step i4) gives
-      724 connections, where the image has 48 today; the sized-once run 8.7 KB, 23
-      chunks and 1.4 MB of slots at the limit.
+  - *The limit is configured, not derived from memory* (the owner, 2026-12-16: "total
+    connection count, and total request size, are the two limiting factors. there will
+    be no 'connections take half of system memory' type limit: that is entirely
+    unscalable with regard to balancing the entire system"). This replaces the design's
+    first proposal, a default of half the discovered memory over a connection's cost.
+    An image's memory bound is what its two configured limits imply: the connection
+    count (`stack_limits::connections`, the web hosts' `web::connection_limit{N}`, a
+    run-time value) and the request size (the HTTP limits on a head and a body held,
+    decision 0104's options). Pools and the page heap grow on demand up to what those
+    limits ask and RAM gives (the earlier rule: pools are unlimited, limits live in the
+    protocols); no component sizes itself as a share of RAM. The limit's default when
+    the host option is absent is the host's documented value (hello_web's 48 today); a
+    deployment sets its own. An image prints its configured limits at boot, and the
+    memory they imply at worst (connections times the table bytes, `tcp_rx_buffer +
+    tcp_tx_buffer` and the request size), so an operator sees an overcommitted
+    configuration; whether such a configuration is refused at boot or only reported is
+    step i4's to decide and record. Per connection, hello_web's tables are 1,952 bytes
+    (IPv6 on) and its TCP buffers 147,456 at the leases' full size.
   - *The API.* `sized_stack<L>` is replaced by `net::protocol_stack<P, A = alloc::pages>`
     (the name checked with `check.py list` at step i1), `P` a `stack_protocols`, `A` the
     page source (`sim::faulty_allocator<A>` in a twin, item 11). Its constructor takes
@@ -428,16 +422,16 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     pointers to take and give back a chunk (item 7's erasure, D2), so code that uses a
     stack still takes `stack&`. `stack::limits()` returns the run-time limits.
     `web_host::with_needs` adds the options' needs at run time. `web::run` takes
-    `web::connection_limit` among its host options (decision 0104); absent, the host
-    computes the limit from `platform::memory_bytes()`. The twin reports a small memory
-    (so its limit comes through the same formula) or passes `web::connection_limit`;
+    `web::connection_limit` among its host options (decision 0104); absent, the host's
+    documented default applies. The twin passes `web::connection_limit`;
     `basic_sim_network` and the netstack tests take `stack_limits` as a constructor
     argument, `{.connections = 4}` where a test fills the table.
   - *Estimate* (kvm-x86_64 hello_web, from the measured symbols): .bss -103,024 bytes
     (the storage; the 2,640-byte `stack` object stays where the host puts it); .text
     -4,930 for `sized_stack<L>`'s constructor (a template that zero-fills each array
     inline), +1,000 to +1,500 for growth, give-back, the directory at 35 slot-lookup
-    sites and the limit's formula, so about -3.5 KB; an idle image commits 8.7 KB and
+    sites and the boot report, so about -3.5 KB; an idle image commits its sized-once
+    run and
     one 64 KiB chunk on its first connection. The receive path pays the directory load
     (+2 to +4 instructions a segment). Checked with `footprint.py diff --symbols` on
     hello_web and hello_minimal, kvm-x86_64 and qemu-aarch64, at the first build of
@@ -448,10 +442,10 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     table sized once from the page source, every caller converted; (i2) connection slots
     in chunks, given back with one spare; (i3) the per-SYN and per-open scans as lists or
     indexes, with a benchmark at a limit of 1,000,000 (a SYN and an open at a full
-    table cost the same as at an empty one); (i4) `platform::memory_bytes()`,
-    `connections_for` and `web::connection_limit`, after steps (b) and (e) (the page
-    heap reaching all of RAM, and TCP buffers as leases: until then a run-time limit
-    would size a static `tcp_memory`).
+    table cost the same as at an empty one); (i4) `web::connection_limit` and the boot
+    report of the configured limits and their worst-case memory, after steps (b) and
+    (e) (the page heap reaching all of RAM, and TCP buffers as leases: until then a
+    run-time limit would size a static `tcp_memory`).
 - **16. The heap is a base feature** (the owner, 2026-12-16, answering the fourth open
   question): the system page heap and its growth are part of every UEFI, kernel-board
   and hosted image, beside the specific pools, so item 14's cost in hello_minimal is
@@ -486,15 +480,15 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   everywhere.
 - `default_pool` (item 10) keeping its per-CPU chunks: accepted as the one exception,
   or a per-chunk count added in this item.
-- Item 15's share of memory for TCP connections: half of what the page source can give
-  at boot (recommended), or another fraction, or a share the image's build chooses.
-- Item 15's connection chunks given back with one spare (recommended: a burst's slots,
-  5.7 MB on the Pi 3B at its limit, are not held while idle), or kept at their peak,
+- Item 15's connection chunks given back with one spare (recommended: a burst's slots
+  are not held while idle), or kept at their peak,
   which needs no free-slot bitmap or chunk counts.
 - Answered (the owner, 2026-12-16): the stack's tables are sized at run time (item 15),
   and the heap's growth is a base feature of every image (item 16); no fixed ceiling on
   connections, 32-bit slot numbers and a run-time limit (item 15, replacing the
-  recommended 16,384).
+  recommended 16,384); the limit is configured, with connection count and request size
+  the two limiting factors and no share-of-memory default (item 15, replacing the
+  proposed half of memory).
 
 ## Evidence
 
