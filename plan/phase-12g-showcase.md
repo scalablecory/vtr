@@ -1446,7 +1446,9 @@ line), each part's absence still proven by a footprint gate.
         byte in the page heap's chunk header, double release and foreign pointers still
         panic, an empty slab given back with one spare; tests that grow past the first
         slab and give it back over the hosted pages, a span provider and a refusing `A`;
-        mutation entries in a new libraries/core/pools/tests/mutations.json.
+        mutation entries in a new libraries/core/pools/tests/mutations.json. Its author
+        suggests a small per-run tag API in the page heap instead of tying the pool to
+        the chunk header's layout: decide when (b) and (d) are briefed.
   - [ ] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a
         send pool instead of `tcp_memory`; `tcp_memory_needed` removed; a refused lease
         drops the SYN (`tcp_syn_dropped`) or ends an active open with `no_buffer_space`;

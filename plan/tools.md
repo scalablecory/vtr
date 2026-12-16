@@ -1331,3 +1331,7 @@ spaces). Ticked items stay as the record.
             (13j T6 ran `throw_causes_qemu` preset by preset).
       - [ ] `footprint.py diff --images a,b --presets p,q`: one table for a brief's
             "both architectures" (13j T6 ran four diffs by hand).
+      - [ ] `footprint.py bss IMAGE [--top N] [--match RE]`: the largest static objects
+            (the 0113 record took every figure from `nm` by hand).
+      - [ ] `rewrap.py --check FILE --lines A-B`: check only an edited range of a long
+            plan file.
