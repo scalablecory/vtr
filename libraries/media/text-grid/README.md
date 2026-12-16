@@ -146,9 +146,10 @@ reading back the screen.
   renderer in the test draws from the expected text, in RGB and BGR 8:8:8:8, 5:6:5,
   packed 24-bit and 3:3:2, at scale 2, with stride padding untouched; painting
   independent of the framebuffer's old contents; dirty rows only.
-- `text_grid_log_test` (13 cases): a record's display line equal to the console's, its
+- `text_grid_log_test` (15 cases): a record's display line equal to the console's, its
   colours part by part, escaping, UTC and uptime times, the marked sink's approximate UTC
-  equal to the marked console's, the status attribute, and the
+  equal to the marked console's, a record logged before a change of the wall clock drawn
+  as logged (as the console printed it, marked or plain), the status attribute, and the
   paint task's first paint, status period, wake on a record, coalescing of a burst into
   one paint per interval, a scroll's repaint one pass per resumption, and its end.
 - `text_grid_render_fuzz`: any bytes as text and operations, at scale 1 or 2 (a byte's
