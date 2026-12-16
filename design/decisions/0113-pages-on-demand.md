@@ -315,8 +315,8 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   - `platforms/mps2-an505/src/runtime.cpp`, `platforms/riscv32-virt/src/runtime.cpp`:
     `page_region`; the platforms' and demos' `heap_bytes` definitions
     (`platforms/uefi-common/demo/smp_demo.cpp`,
-    `platforms/x86_64-uefi/demo/memory_demo.cpp`, whose check of `heap_bytes` becomes a
-    check of growth).
+    `platforms/uefi-common/demo/memory_demo.cpp`, moved there at step (b), whose check of
+    `heap_bytes` becomes a check of growth).
   Simulations and tests (`examples/*/sim*.cpp`, `tests/`) may keep span-backed pools.
 - **14. Pay-for-use**: a program that names no `paged_buffer_pool` or growing object
   pool links none of item 7's or 9's code (templates, instantiated on use). A no-MMU
