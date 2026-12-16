@@ -25,9 +25,11 @@ or a JSON Pointer evaluator.
   written as the shortest text that reads back (`charconv` converts, after RFC 8259's
   number grammar is checked here).
 - Described types (decision 0110): a `static constexpr auto json = json::fields("name",
-  &T::member, ...)` beside the members, read with `json::read<T>` (every refusal a value
-  with the bad member's JSON Pointer) and written with `json::write`; `json::bounded`
-  for arrays and text of a peer-chosen length.
+  &T::member, ...)` beside the members, checked when it compiles (a name empty, repeated
+  or not plain ASCII, or one member under two names, is an error; `fields()` is an empty
+  object), read with `json::read<T>` (every refusal a value with the bad member's JSON
+  Pointer) and written with `json::write`; `json::bounded` for arrays and text of a
+  peer-chosen length.
 
 API: `vtr/json/reader.hpp` (`basic_reader`, `reader`, `reader_options`, `token`,
 `path_element`), `vtr/json/writer.hpp` (`basic_writer`, `writer`, `writer_options`,
@@ -180,11 +182,11 @@ second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to
   against a full read, the text rewritten and read back the same.
 - `json_fuzz_check_test` (3 cases): the fuzz target's `skip()` oracle
   (`fuzz/read_fuzz_skip.hpp`) on hand-built token lists.
-- `json_fields_test` (19 cases): described types read and written, every member kind,
-  round trips, escapes and surrogate pairs, each refusal's code and pointer, a full store,
-  the names a description accepts.
-- `json_fields_refused_*`: a description with a name that is not plain ASCII, or a name
-  twice, does not compile.
+- `json_fields_test` (23 cases): described types read and written, every member kind,
+  round trips, escapes and surrogate pairs, each refusal's code and pointer, a text cut
+  off, a full store, the names and members a description accepts, an empty type.
+- `json_fields_refused_*`: a description with a name that is not plain ASCII, a name
+  twice, or a member under two names does not compile; one with no members does.
 - `web_json_fuzz` (in `web-json`): `read` on any text, an accepted value rewritten and
   reread to the same text.
 - Mutations: `tests/mutations.json`.

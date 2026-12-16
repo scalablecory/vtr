@@ -17,5 +17,11 @@ struct pair {
 #elif VTR_CASE == 2
 [[maybe_unused]] constexpr auto description =
     vtr::json::fields("x", &pair::first, "x", &pair::second);
+#elif VTR_CASE == 3
+// A type with no members (an empty object) is described too: this case must compile.
+[[maybe_unused]] constexpr auto description = vtr::json::fields();
+#elif VTR_CASE == 4
+[[maybe_unused]] constexpr auto description =
+    vtr::json::fields("x", &pair::first, "y", &pair::first);
 #endif
 } // namespace

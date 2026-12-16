@@ -85,9 +85,9 @@ struct router_stats {
   std::uint64_t method_not_allowed = 0; // 405
   std::uint64_t not_acceptable = 0;     // 406
   std::uint64_t unsupported_media = 0;  // 415
-  std::uint64_t bad_request = 0;        // 400: a bad target, capture, query or escape
+  std::uint64_t bad_request = 0;        // 400: a bad target, capture, query, escape or body
   std::uint64_t no_room = 0;         // 500: the arena could not hold a decoded value or the Allow
-  std::uint64_t refused = 0;         // another status a header predicate gave
+  std::uint64_t refused = 0;         // another status: a header predicate's, a body's 413
   std::uint64_t failures = 0;        // handlers that threw (on_failure)
   std::uint64_t not_implemented = 0; // 501: a method no route names and no standard defines
   std::uint64_t server_options = 0;  // OPTIONS * answered 200 with Allow

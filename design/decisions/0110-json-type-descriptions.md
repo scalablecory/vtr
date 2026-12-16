@@ -56,9 +56,14 @@ clash, cannot be "delete").
   both exist.
 - **2. Checked when it is built**: `fields` is `consteval`; a name that is empty, repeated,
   or holds a byte JSON escapes (`"`, `\`, a control byte) or a non-ASCII byte is a compile
-  error, as is a member of a type the binding does not map (decision 0108 item 1's list).
-  So the writer writes names as they are, and the reader compares raw names with
-  `raw_equals`.
+  error, and so is one member pointer under two names (a body could set it twice, past
+  the duplicate check). So the writer writes names as they are, and the reader compares
+  raw names with `raw_equals`. A member of a type the binding does not map (decision
+  0108 item 1's list) is a compile error where the type is read or written (`readable`,
+  `writable`), not in `fields`, which does not know which of the two the type is for.
+  `fields()` with no members describes an empty object: a type is an object whose
+  unknown members are skipped by default (item 3), so a type with none yet, or an action
+  route's empty body, is described like any other.
 - **3. Unknown members**: ignored by default; a last argument `json::refuse_unknown`
   refuses them (decision 0108 item 5).
 - **4. Optional members**: a `std::optional<M>` member is optional; every other member is
