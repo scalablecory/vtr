@@ -161,6 +161,11 @@ the tool can widen what the inner run writes, and a timeout's SIGKILL skips its 
 
 ## Shared helpers
 
+An adapter between two concepts is tested over a scripted implementation of its source
+concept (`scripted_stream.hpp`, `script_stream.hpp`) before a contract suite runs through
+it: a suite over a real implementation hid that `byte_stream_as_stream` assumed one
+`await_suspend` form (2026-12-16).
+
 Search this list before writing a fake, a run loop or an RNG:
 
 - Contract suites for every implementation of an abstraction: `vtr/io/testing/`

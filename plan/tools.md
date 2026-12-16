@@ -1377,6 +1377,9 @@ spaces). Ticked items stay as the record.
       - [ ] `check.py test NAME --repeat N` on `keep_failed`: a failure rate, and every
             failed run kept (the hello_web_qemu flake hunt wrote its own loop); and
             `check.py test` accepting the test names after `-p`, or naming the mistake.
+      - [ ] `tools/lint/rename_short.py FILE OLD NEW`: rename a one-letter name within
+            its scope (the I/O prototype's step 1 renamed by hand across 11 files for
+            `short-name`).
       - [ ] `mutate.py --check-spec` warns when an entry's `to` drops a parameter's or
             local's only use: the `(void)name;` rule in tests.md is broken in nearly every
             batch (six rebuilds in the flake fix, two INVALID in the https and NTP
