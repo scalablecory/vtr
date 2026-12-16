@@ -4,8 +4,10 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <fcntl.h>
+#include <net/if.h>
 #include <string_view>
 #include <sys/signalfd.h>
 #include <unistd.h>
@@ -102,7 +104,8 @@ std::size_t system_name_servers(std::span<io::ipv6_address> out) noexcept {
 
 } // namespace vtr::web::linux_host
 
-// Usage: APP [--port N] [--https-port N] (the second for an application that asks for HTTPS)
+// Usage: APP [--port N] [--https-port N] [--interface IF] (the second for an application that
+// asks for HTTPS, the third for one that asks for mDNS)
 int main(int argc, char** argv) {
   namespace host = vtr::web::linux_host;
   for (int i = 1; i < argc; ++i) {
@@ -111,8 +114,11 @@ int main(int argc, char** argv) {
       host::settings.port = host::parse_port(option, argv[++i]);
     } else if (option == "--https-port" && i + 1 < argc) {
       host::settings.https_port = host::parse_port(option, argv[++i]);
+    } else if (option == "--interface" && i + 1 < argc && std::strlen(argv[i + 1]) > 0 &&
+               std::strlen(argv[i + 1]) < IF_NAMESIZE) {
+      host::settings.interface = argv[++i];
     } else {
-      std::fprintf(stderr, "usage: %s [--port N] [--https-port N]\n", argv[0]);
+      std::fprintf(stderr, "usage: %s [--port N] [--https-port N] [--interface IF]\n", argv[0]);
       return 2;
     }
   }

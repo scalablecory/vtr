@@ -78,7 +78,9 @@ Forces:
   services' reserve): about 0.9 MB more `.bss` in `web_app_uefi_test` (128 KiB receive
   buffers each).
 - The Linux host has no mDNS or test-services part: an application that asks for them is
-  built for UEFI and the twin only (`vtr_app(... HOSTS sim uefi)`).
+  built for UEFI and the twin only (`vtr_app(... HOSTS sim uefi)`). Since 2026-12-16 it
+  has both (decision 0108 item 30): the interface is the host's (`--interface IF`), so
+  no option takes a runtime value.
 - Revisit if an option needs a runtime value the application file cannot give (the Linux
   host's interface for mDNS), or if two options must share a resource the context cannot
   express.

@@ -124,8 +124,11 @@ address is enough). Each address, DHCPv6's DNS server and the responder's states
 the event log; the image prints each usable IPv6 address on the console. The Linux host
 serves IPv6 on dual-stack listeners (its OS owns the addresses, and `hello_web_linux`
 reaches each port over ::1), and asks NTP's pool over IPv6 through resolv.conf's servers
-of both families (decision 0108 item 33; `hello_web_linux_routed6` over a routed
-address); it has no mDNS and says so on stderr at start.
+of both families (decision 0108 item 33; `hello_web_linux_routed6` over a routed address).
+It answers for vtr.local too, on the interface of its default route (or `--interface IF`),
+beside avahi on port 5353, reading the addresses again whenever rtnetlink says they
+changed (decision 0108 item 30), and prints `serving on http://vtr.local:8080/` once the
+name is served (`hello_web_mdns_linux`).
 
 ### Link-local addresses
 
@@ -244,19 +247,36 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   HTTP/2 (`tests/self_signed_check.py`), `/cert`, and the same POSTs as on QEMU; `/fail`'s
   and `/fail/plain`'s pages with their traces by function name, each then `/` again;
   SIGTERM's exit 0; `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup,
-  the source added and the step among the lines, and the notices for mDNS and IPv6),
+  the source added and the step among the lines, and mDNS's no-default-route notice),
   coloured on a pty, plain on a pty with `NO_COLOR`.
 - `hello_web_linux_routed6` (`tests/hello_routed6_test.py`, label netns, 10 to 13 s): the
   Linux process in a namespace of its own behind a router namespace whose RAs give it a
   SLAAC address and a default route; GET / to that address, and NTP over IPv6 through the
   router (resolv.conf naming an IPv6 server alone, pool.ntp.org an AAAA record on another
   prefix): the lookup, the source and the step in the event log, `/now` 200.
+- `hello_web_mdns_linux` (`tests/hello_mdns_linux_test.py`, label netns, about 5 s): the
+  Linux process on a dummy eth0 with a default route, avahi-daemon on port 5353 first; the
+  ready lines by the name, vtr.local's A and AAAA records (a tentative address and lo's
+  left out), a unicast query over IPv6, avahi-resolve and avahi-browse (`_http._tcp` and
+  `_https._tcp` with their ports), the self-signed leaf naming vtr.local, GET / at the
+  address, and the address moved (the default route kept) and announced within 5 s, every
+  response with TTL 255.
+- `hello_web_services_linux` (`tests/services_linux_test.py` on `tests/services_app.cpp`,
+  `hello_web_services`, Linux alone: `web::test_services` and `web::mdns` without
+  `web::ipv6`; about 5 s): discard and chargen (RFC 864's lines checked), the mDNS
+  notices with no default route and with `--interface nosuch0`, with `--interface eth0`
+  a unicast query over IPv4, multicast leaving by eth0 though the multicast route leads
+  to eth1, the name probed again after a link flap, and the refusal (exit 1, the line
+  naming CAP_NET_BIND_SERVICE) when setpriv drops the capability.
+  `hello_web_interface` (`tests/interface_test.cpp`, 6 cases): the host's reading of
+  rtnetlink link messages.
 - Footprint gates, what `hello_web` selects: `hello_web_footprint_https` (the TLS server,
   the DRBG, the host's server, HTTP/2's server and `/cert`, and no TLS client),
   `_mdns_ipv6` (on UEFI the responder, the DHCPv6 client, the address watch and the
-  stack's IPv6; the Linux process none of them), `_ntp` (the NTP client, pool, service
-  and clock), `_event_log` (the logger, its console sink and on UEFI the display's sink),
-  `_error_page`. What it does not, on tests/hello-minimal's `hello_minimal`, the table
-  with no option: `hello_minimal_footprint_no_<part>` for tls, x509_writer, h2, mdns,
-  ipv6, ntp, log, display, trace, test_services and fetch.
+  stack's IPv6; the Linux process the responder and its own `mdns_part`, none of the
+  rest), `_ntp` (the NTP client, pool, service and clock), `_event_log` (the logger, its
+  console sink and on UEFI the display's sink), `_error_page`. What it does not, on
+  tests/hello-minimal's `hello_minimal`, the table with no option:
+  `hello_minimal_footprint_no_<part>` for tls, x509_writer, h2, mdns, ipv6, ntp, log,
+  display, trace, test_services and fetch.
 - Mutations: `tests/mutations.json`.

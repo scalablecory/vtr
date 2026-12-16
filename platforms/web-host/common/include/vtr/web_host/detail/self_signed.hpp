@@ -150,6 +150,8 @@ inline std::string_view tls_identity_page(const tls_identity& identity,
     vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
   std::size_t at = 0;
   for (const std::string_view part : parts) {
+    if (part.empty())
+      continue; // an empty view's data() may be null, which memcpy may not take
     std::memcpy(out + at, part.data(), part.size());
     at += part.size();
   }

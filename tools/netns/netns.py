@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -107,6 +108,107 @@ def mdns_query(name, timeout=1.0, qtype=1, iface=None, every=False):
         return None
     finally:
         s.close()
+
+
+def a_records(data, name):
+    """The A records' addresses (strings) owned by `name` (lower case, no trailing dot) in
+    every section of DNS response `data`; [] when it is a query or cannot be read."""
+    def read_name(p):
+        labels, end = [], None
+        for _ in range(128):
+            n = data[p]
+            if n & 0xc0 == 0xc0:
+                end = p + 2 if end is None else end
+                p = ((n & 0x3f) << 8) | data[p + 1]
+                continue
+            if n == 0:
+                return '.'.join(labels).lower(), (p + 1 if end is None else end)
+            labels.append(data[p + 1:p + 1 + n].decode('ascii', 'replace'))
+            p += 1 + n
+        raise ValueError('a name that loops')
+    try:
+        _, flags, qd, an, ns, ar = struct.unpack('!HHHHHH', data[:12])
+        if not flags & 0x8000:
+            return []
+        pos = 12
+        for _ in range(qd):
+            pos = read_name(pos)[1] + 4
+        found = []
+        for _ in range(an + ns + ar):
+            owner, pos = read_name(pos)
+            typ, _cls, _ttl, rdlen = struct.unpack('!HHIH', data[pos:pos + 10])
+            pos += 10
+            if typ == 1 and rdlen == 4 and owner == name:
+                found.append(socket.inet_ntoa(data[pos:pos + 4]))
+            pos += rdlen
+        return found
+    except (ValueError, IndexError, struct.error):
+        return []
+
+
+class MdnsListener:
+    """A socket on port 5353 joined to 224.0.0.251 on interface `iface` (by index, so an
+    address change does not matter; the port shared by SO_REUSEADDR), noting when each
+    response carrying `<name>.local`'s A record arrives, with its addresses, and the IP TTL
+    of each (`ttls`: RFC 6762 11 wants 255)."""
+
+    def __init__(self, iface, name):
+        self.name = name + '.local'
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # IP_RECVTTL (12 on Linux; Python names it only on some platforms).
+        self.sock.setsockopt(socket.IPPROTO_IP, getattr(socket, 'IP_RECVTTL', 12), 1)
+        self.sock.bind(('', 5353))
+        mreqn = struct.pack('4s4si', socket.inet_aton('224.0.0.251'), b'\0' * 4,
+                            socket.if_nametoindex(iface))  # struct ip_mreqn
+        self.sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreqn)
+        self.sock.settimeout(0.2)
+        self.seen = []  # (time.monotonic(), [addresses]) per response
+        self.ttls = set()
+        self.done = False
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        while not self.done:
+            try:
+                data, ancillary, _, _ = self.sock.recvmsg(9000, 64)
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            found = a_records(data, self.name)
+            if found:
+                self.seen.append((time.monotonic(), found))
+                for level, kind, value in ancillary:
+                    if level == socket.IPPROTO_IP and kind == socket.IP_TTL:
+                        self.ttls.add(struct.unpack('i', value[:4])[0])
+
+    def wait_for(self, address, after, within):
+        """The time (time.monotonic()) of the first response after `after` whose A records
+        hold `address`, waiting up to `within` seconds past `after`; None if none came."""
+        while True:
+            for at, found in list(self.seen):
+                if at >= after and address in found:
+                    return at
+            if time.monotonic() - after > within:
+                return None
+            time.sleep(0.05)
+
+    def wait_for_count(self, address, count, within):
+        """True once `count` responses whose A records hold `address` have arrived, waiting
+        up to `within` seconds."""
+        deadline = time.monotonic() + within
+        while sum(1 for _, found in list(self.seen) if address in found) < count:
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.05)
+        return True
+
+    def stop(self):
+        self.done = True
+        self.thread.join()
+        self.sock.close()
 
 
 def resolve(name, deadline, cross_check=True):
