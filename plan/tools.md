@@ -1388,6 +1388,15 @@ spaces). Ticked items stay as the record.
             (the `parse` worker ran it on three files).
       - [ ] `footprint.py diff --symbols --disasm NAME`: a grown function's disassembly
             before and after (the ready line's +114 bytes were read by hand).
+      - [ ] `check.py list [--exact] async-io` lists only `async-io_footprint`: tests of a
+            hyphenated component use underscores (`async_io_stream_test`) or the
+            parser's name (`address_text_fuzz_replay`), and `exact_match`
+            (`tools/check.py`) compares the name as written. Match tests by the
+            component's directory (a ctest property) or at least `-` as `_`; then drop
+            the interim line in `vtr-worker.md`.
+      - [ ] `check.py test --component NAME -p A,B` with one summary, and
+            `mutate.py --only branch` over every spec changed since main in one call
+            (io-prototype step 2b).
       - [ ] `tools/perf/collect.py --filter CASE` (the http A/B pairs spent 6 of 8
             minutes on cases nobody asked for), and every missing binary named before
             it takes the lock (it stopped at the first).
