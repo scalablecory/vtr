@@ -652,11 +652,19 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/fields.hpp",
-  "from": "        ((repeated = repeated || (j++ < i && same_member(f, later))), ...);",
-  "to": "        ((repeated = repeated || (j++ + 1 < i && same_member(f, later))), ...);",
+  "from": "  return (same_member(first, rest) || ...) || repeats_member(rest...);",
+  "to": "  return (same_member(first, rest) || ...);",
   "test": "json_fields_test",
   "filter": "one member under two names is refused",
-  "why": "a member is compared with every one before it, the one just before included"
+  "why": "every pair is compared, not only the first member against the rest"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/fields.hpp",
+  "from": "  return (same_member(first, rest) || ...) || repeats_member(rest...);",
+  "to": "  return ((void)first, repeats_member(rest...));",
+  "test": "json_fields_test",
+  "filter": "one member under two names is refused",
+  "why": "the first member is compared with each later one"
  },
  {
   "file": "libraries/formats/json/include/vtr/json/fields.hpp",

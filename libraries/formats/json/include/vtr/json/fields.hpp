@@ -139,19 +139,12 @@ constexpr bool same_member(const F& a, const G& b) {
     return false;
 }
 
-// Whether a list of fields names one member twice (under two names).
-template <class... F>
-constexpr bool repeats_member(const F&... f) {
-  bool repeated = false;
-  std::size_t i = 0;
-  (
-      [&](const auto& later) {
-        std::size_t j = 0;
-        ((repeated = repeated || (j++ < i && same_member(f, later))), ...);
-        ++i;
-      }(f),
-      ...);
-  return repeated;
+// Whether a list of fields names one member twice (under two names): the first against
+// each later one, then the rest the same way.
+constexpr bool repeats_member() { return false; }
+template <class F, class... Rest>
+constexpr bool repeats_member(const F& first, const Rest&... rest) {
+  return (same_member(first, rest) || ...) || repeats_member(rest...);
 }
 
 template <class Tuple, std::size_t... I>
