@@ -269,7 +269,10 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   line; `ci.sh deps | tail -1 && git push` pushes whatever `tail` returns (2026-12-15: a
   failing deps run was pushed that way). Read the job's exit status before anything else:
   a chain whose push was skipped leaves main ahead, and the next small commit's push then
-  carries the unchecked merge out (2026-12-15: a README size drift reached origin so).
+  carries the unchecked merge out (2026-12-15: a README size drift reached origin so;
+  again 2026-12-16, when a `tail -2 | head -1` read of the job printed a blank line and
+  hid `rc=1`). Read the line starting `rc=` itself (`grep '^rc=' OUTPUT`), and when
+  `git status -sb` says `ahead` before a new chain, find out why first.
   Lessons drafted while a push is pending are stashed for the self-review's merge, then
   popped: never chain a commit after `git stash pop`. A pop that conflicts leaves markers
   in the file and the chain commits them (2026-12-16, a 12c plan file); check `git
