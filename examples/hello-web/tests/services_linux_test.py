@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The Linux host's parts for web::test_services and web::mdns (ctest
 hello_web_services_linux), on tests/services_app.cpp in an unprivileged network namespace
-with a dummy eth0 (ADDR/24) and no default route. In order:
+with a dummy eth0 (ADDR/24), a dummy eth1 holding the multicast route (so what reaches eth0
+was sent by the interface the host chose, not by the route), and no default route. In
+order:
 
 1. the process serves: its serving line, and on stderr the mDNS part's notice that there is
    no default route, so vtr.local waits for an interface (a notice, not a refusal);
@@ -11,7 +13,8 @@ with a dummy eth0 (ADDR/24) and no default route. In order:
 4. SIGTERM: the process exits 0;
 5. with --interface nosuch0, the notice names that interface instead, and it serves;
 6. with --interface eth0, vtr.local is announced with ADDR, and dig asking the responder by
-   unicast from ADDR (on its subnet: RFC 6762 5.5, 11) gets ADDR; eth0 goes down and up again
+   unicast from ADDR (on its subnet: RFC 6762 5.5, 11) gets ADDR; eth0 goes down for
+   DOWN_FOR seconds and up again
    (its address kept), and the name is probed and announced again within ANNOUNCED_WITHIN
    seconds of the link's return (RFC 6762 13);
 7. without CAP_NET_BIND_SERVICE (setpriv drops it from the bounding set), the process
@@ -33,8 +36,10 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 import netns  # noqa: E402
 
 ADDR = '192.168.100.1'
+OTHER = '192.168.101.1'  # eth1's, where the namespace's 224.0.0.0/4 route goes
 # The probes and the first announcement take about a second (RFC 6762 8.1, 8.3).
 ANNOUNCED_WITHIN = 5.0
+DOWN_FOR = 3.0  # how long eth0 stays down
 DISCARDED = 1 << 20
 CHARGEN_LINES = 200
 SERVING = 'serving on http://127.0.0.1:8080/'
@@ -118,6 +123,9 @@ def check_relink(binary):
             raise RuntimeError('dig by unicast from %s: %r, wanted %s' % (ADDR, r.stdout, ADDR))
         print('services_linux: a unicast query from an on-link source answered')
         netns.sh('ip', 'link', 'set', 'eth0', 'down')
+        # Longer than a probe and both announcements: what is announced after the link
+        # returns was caused by its return, not by its going down.
+        time.sleep(DOWN_FOR)
         netns.sh('ip', 'link', 'set', 'eth0', 'up')
         up_at = time.monotonic()
         seen_at = listener.wait_for(ADDR, up_at, ANNOUNCED_WITHIN)
@@ -149,7 +157,9 @@ def check_refused(binary):
 def main():
     binary = sys.argv[1]
     netns.reexec_in_netns()
-    netns.setup_dummy('eth0', ADDR + '/24')
+    # The multicast route leads to eth1, so what reaches eth0 left by the socket's interface.
+    netns.setup_dummy('eth0', ADDR + '/24', multicast=False)
+    netns.setup_dummy('eth1', OTHER + '/24')
     problem = None
     proc = None
     try:

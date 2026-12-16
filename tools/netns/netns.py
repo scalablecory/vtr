@@ -149,18 +149,22 @@ def a_records(data, name):
 class MdnsListener:
     """A socket on port 5353 joined to 224.0.0.251 on interface `iface` (by index, so an
     address change does not matter; the port shared by SO_REUSEADDR), noting when each
-    response carrying `<name>.local`'s A record arrives, with its addresses."""
+    response carrying `<name>.local`'s A record arrives, with its addresses, and the IP TTL
+    of each (`ttls`: RFC 6762 11 wants 255)."""
 
     def __init__(self, iface, name):
         self.name = name + '.local'
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # IP_RECVTTL (12 on Linux; Python names it only on some platforms).
+        self.sock.setsockopt(socket.IPPROTO_IP, getattr(socket, 'IP_RECVTTL', 12), 1)
         self.sock.bind(('', 5353))
         mreqn = struct.pack('4s4si', socket.inet_aton('224.0.0.251'), b'\0' * 4,
                             socket.if_nametoindex(iface))  # struct ip_mreqn
         self.sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreqn)
         self.sock.settimeout(0.2)
         self.seen = []  # (time.monotonic(), [addresses]) per response
+        self.ttls = set()
         self.done = False
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
@@ -168,7 +172,7 @@ class MdnsListener:
     def _run(self):
         while not self.done:
             try:
-                data, _ = self.sock.recvfrom(9000)
+                data, ancillary, _, _ = self.sock.recvmsg(9000, 64)
             except socket.timeout:
                 continue
             except OSError:
@@ -176,6 +180,9 @@ class MdnsListener:
             found = a_records(data, self.name)
             if found:
                 self.seen.append((time.monotonic(), found))
+                for level, kind, value in ancillary:
+                    if level == socket.IPPROTO_IP and kind == socket.IP_TTL:
+                        self.ttls.add(struct.unpack('i', value[:4])[0])
 
     def wait_for(self, address, after, within):
         """The time (time.monotonic()) of the first response after `after` whose A records

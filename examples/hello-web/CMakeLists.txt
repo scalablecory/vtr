@@ -87,6 +87,14 @@ endif()
 # web::mdns without web::ipv6. Discard and chargen served, refused without
 # CAP_NET_BIND_SERVICE; the mDNS part's notices with no interface to answer on.
 vtr_app(NAME hello_web_services SOURCES tests/services_app.cpp DEPS mdns HOSTS linux)
+# The Linux host's reading of rtnetlink link messages (tests/interface_test.cpp).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT VTR_FREESTANDING)
+  vtr_test(NAME hello_web_interface SOURCES tests/interface_test.cpp DEPS mdns async-io)
+  if(TARGET hello_web_interface)
+    target_include_directories(hello_web_interface PRIVATE
+      ${VTR_ROOT}/platforms/web-host/linux/include)
+  endif()
+endif()
 if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_web_services)
   add_test(NAME hello_web_services_linux COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/services_linux_test.py $<TARGET_FILE:hello_web_services>)

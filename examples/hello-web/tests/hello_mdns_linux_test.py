@@ -9,17 +9,19 @@ In order:
 
 1. the process prints its ready lines by the name, http://vtr.local:8080/ and
    https://vtr.local:8443/ (hello.cpp passes web::https), once the name is served;
-2. vtr.local's A record is ADDR and its AAAA records hold ADDR6 and not TENTATIVE6 (tools/
-   netns's querier, asking over IPv4 and over IPv6 on eth0);
+2. vtr.local's A record is ADDR and its AAAA records hold ADDR6, and neither TENTATIVE6
+   nor lo's ::1 (tools/netns's querier, asking over IPv4 and over IPv6 on eth0);
 3. dig asking the responder by unicast from ADDR6 (a source on its subnet: RFC 6762 5.5,
    11) gets ADDR6;
-4. avahi-resolve agrees on ADDR (skipped, with a line saying so, when avahi-daemon is not
-   installed);
-5. GET / at the resolved address is the greeting;
+4. avahi-resolve agrees on ADDR, and avahi-browse finds _http._tcp on 8080 and
+   _https._tcp on 8443 at vtr.local (skipped, with a line saying so, when avahi-daemon is
+   not installed);
+5. the self-signed leaf on 8443 names vtr.local; GET / at the resolved address is the
+   greeting;
 6. eth0's IPv4 address moves to MOVED: an unsolicited response for vtr.local with the A
    record MOVED reaches a socket joined to 224.0.0.251 within ANNOUNCED_WITHIN seconds (the
    host reads the change from rtnetlink, the responder probes and announces), and the
-   querier then answers MOVED;
+   querier then answers MOVED; every response that socket saw came with IP TTL 255;
 7. SIGTERM: the process exits 0, and nothing on stderr says a socket could not be opened or
    a group joined.
 
@@ -29,6 +31,7 @@ import http.client
 import os
 import shutil
 import signal
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -109,8 +112,9 @@ def check_names(avahi):
     if found != ADDR:
         return 'vtr.local A: %r, wanted %s' % (found, ADDR)
     found6 = netns.mdns_query('vtr', timeout=2.0, qtype=28, iface='eth0', every=True) or []
-    if ADDR6 not in found6 or TENTATIVE6 in found6:
-        return 'vtr.local AAAA: %r, wanted %s and not %s' % (found6, ADDR6, TENTATIVE6)
+    if ADDR6 not in found6 or TENTATIVE6 in found6 or '::1' in found6:
+        return 'vtr.local AAAA: %r, wanted %s and not %s or lo\'s ::1' % (found6, ADDR6,
+                                                                         TENTATIVE6)
     print('hello_mdns_linux: vtr.local A %s, AAAA %s' % (found, ', '.join(found6)))
     # Over IPv6 only: an IPv4 datagram to ADDR:5353 goes to avahi's IPv4 socket, which the
     # kernel prefers to the host's dual-stack one (services_linux_test.py asks over IPv4).
@@ -125,6 +129,18 @@ def check_names(avahi):
         if resolved != ADDR:
             return 'avahi-resolve vtr.local: %r, wanted %s' % (resolved, ADDR)
         print('hello_mdns_linux: avahi-resolve agrees, %s' % resolved)
+        for service, port in (('_http._tcp', 8080), ('_https._tcp', 8443)):
+            _, host, address, got, _ = avahi.browse(service, time.time() + 15)
+            if (host, address, got) != ('vtr.local', ADDR, port):
+                return 'avahi-browse %s: %s %s port %d, wanted vtr.local %s port %d' % (
+                    service, host, address, got, ADDR, port)
+        print('hello_mdns_linux: avahi-browse finds _http._tcp on 8080, _https._tcp on 8443')
+    names = subprocess.run(
+        ['openssl', 'x509', '-noout', '-ext', 'subjectAltName'],
+        input=ssl.get_server_certificate((ADDR, 8443)), capture_output=True, text=True).stdout
+    if 'DNS:vtr.local' not in names:
+        return 'the self-signed leaf names %r, wanted DNS:vtr.local among them' % names
+    print('hello_mdns_linux: the self-signed leaf names vtr.local')
     status, body = get(found)
     if status != 200 or body != 'Hello from vtr!\n':
         return 'GET / at %s: %d %r' % (found, status, body)
@@ -146,6 +162,9 @@ def check_move(listener):
     if found != MOVED:
         return 'vtr.local A after the move: %r, wanted %s' % (found, MOVED)
     print('hello_mdns_linux: %s announced %.2f s after the move' % (MOVED, seen_at - moved_at))
+    if listener.ttls != {255}:
+        return 'the responses came with IP TTL %r, wanted 255 alone' % sorted(listener.ttls)
+    print('hello_mdns_linux: every response came with IP TTL 255')
     return None
 
 
