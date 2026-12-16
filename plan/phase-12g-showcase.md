@@ -1028,6 +1028,12 @@ line), each part's absence still proven by a footprint gate.
         a function named `count` at namespace scope
         (`research/gcc14-ice-shadowed-constant.md`, a reduced repro; GCC 13 and Clang 20
         compile it).
+      - [ ] Rerun `examples/hello-web/tests/mutations.json` over the entries whose file or
+        oracle these changes touched: `--since main` selected all 136 (about 2.8 h, 37 of
+        them on QEMU), since hello.cpp and the web-host headers feed every oracle. The 22
+        entries this work added ran (18 killed, 4 expected survivors); the other 114 did
+        not. Split the run by `--match` into jobs under the outer tier's budget, or run
+        it in a quiet window.
     - [ ] Causes under "caused by" (13j's T6).
   - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
     a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
