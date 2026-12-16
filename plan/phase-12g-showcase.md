@@ -80,9 +80,13 @@ line), each part's absence still proven by a footprint gate.
       standalone build (`gate web-json`'s standalone step): a test over a minute is a
       defect; shrink or split it. Its `--quick` run makes 10 passes over the same
       documents instead of 1000: 1.1 s in the -O0 standalone build.
-    - [ ] A body cut off right after a member's value (`{"name":"a"`) is refused with that
+    - [x] A body cut off right after a member's value (`{"name":"a"`) is refused with that
       member's pointer (`/name`) rather than the empty pointer: `json::read`'s failure
-      takes the reader's path as it stands at the error.
+      takes the reader's path as it stands at the error. The reader's path after an error
+      where a `,` or close is due (the end, or a wrong byte) names the container;
+      `json_reader_test`, `json_fields_test` (views into longer buffers and exact-size
+      copies) and `web_json_test`'s 400 table check it. The fuzz oracles check only that
+      the path formats, so they needed no change.
   - [ ] (b) Time from NTP, not from an upstream HTTP server. The host runs an NTP sync
     loop as a service (`web::ntp("pool.ntp.org")`, the server's name resolved through
     the host's resolver, polled on RFC 5905's schedule with the discipline in

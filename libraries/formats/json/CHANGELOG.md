@@ -36,4 +36,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `read<T>` compiles under GCC 14.2 in a program with a function named `count` (or
   `desc`) at namespace scope: the walk sizes its member array with a qualified constant
   rather than a local one, which crashed the compiler.
+- After an error where a container's `,` or close is due (the text cut off right after a
+  value included), `path()` and `read`'s pointer name the container: `{"name":"a"` is
+  refused with "", not "/name".
 - `json_bench`'s smoke run (`--quick`) makes 10 passes over its documents, not 1000.
