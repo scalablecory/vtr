@@ -7,10 +7,11 @@
 // A reading, as /now answers it in examples/hello-web:
 //   {"time":"2026-12-16T10:20:30.123Z","quality":"synchronized","stratum":2,
 //    "offset_s":0.000123,"since_sync_s":12.5}
-// `time` is UTC to the millisecond (RFC 3339, format_time's); `quality` names the
-// `time_quality` ("rtc", "synchronized", "past_holdover"). `stratum`, `offset_s` and
-// `since_sync_s` are the last adjustment's (wall_time's), absent from an `rtc` reading,
-// which has none to claim (json writes an empty optional as no member).
+// `time` is UTC to the millisecond (RFC 3339, format_time's); `quality` names the `time_quality`
+// ("rtc", "synchronized", "past_holdover"). `stratum`, `offset_s` and `since_sync_s` are the last
+// adjustment's (wall_time's; the offset what a step left, not the step: decision 0108 amendment
+// A5), absent from an `rtc` reading, which has none to claim (json writes an empty optional as no
+// member).
 //
 // The status, the same values as the text page:
 //   {"name":"pool.ntp.org","wanted":4,"time":{...a reading...},
@@ -25,12 +26,13 @@
 //    "pool":{"lookups":1,"lookup_failures":0,"added":4,"replaced_unreachable":0,
 //            "replaced_refused":0,"replaced_unselected":0,"duplicates":0,"held_out":0,
 //            "short_answers":0,"unheld":0,"blocked":0}}
-// Times are in seconds, the frequency correction in parts per million, a poll interval as
-// its base-2 logarithm in seconds (RFC 5905's poll exponent); `system_peer` is an index
-// into `sources`, `replaced` newest first. Absent: `name` with no service, `time` with no
-// reading, `since_update_s` and `system_peer` before the discipline's first update, and a
-// source's `offset_s` to `jitter_s` before its filter has a sample. A server is written as
-// the text page writes it (`format_server`).
+// Times are in seconds, the frequency correction in parts per million, a poll interval as its
+// base-2 logarithm in seconds (RFC 5905's poll exponent); `system_peer` is an index into `sources`,
+// `replaced` newest first. The system's `synchronized`, `stratum` and `leap` are the text page's,
+// the clock's view (`web::clock_system`). Absent: `name` with no service, `time` with no reading,
+// `since_update_s` and `system_peer` before the discipline's first update, and a source's
+// `offset_s` to `jitter_s` before its filter has a sample. A server is written as the text page
+// writes it (`format_server`).
 #pragma once
 
 #include <cstdint>

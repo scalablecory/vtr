@@ -70,14 +70,15 @@ web::time_status sample_status() {
                              .reach = 0377,
                              .stratum = 1,
                              .leap = 0,
-                             .poll = 6,
+                             .poll = 10, // a RATE kiss lengthened it
                              .has_sample = true,
                              .offset = 0.0001,
                              .delay = 0.01,
-                             .jitter = 0.00001},
+                             .jitter = 0.00001,
+                             .kisses = 1},
                    .since_added = 120.0};
   st.sources[1] = {.server = server(2),
-                   .state = {.state = ntp::source_state::pending, .reach = 0},
+                   .state = {.state = ntp::source_state::pending, .reach = 0, .poll = 6},
                    .since_added = 3.0};
   st.source_count = 2;
   st.replaced[0] = {.server = server(9), .ago = 300.0, .why = ntp::replace_reason::refused};
@@ -139,15 +140,55 @@ TEST_CASE("time page: the system lines give offset, jitter, frequency, stratum a
   CHECK(has_line(page, "time 2026-12-15T10:20:30.123Z (NTP, stratum 2)"));
 }
 
-TEST_CASE("time page: each source's reach, offset, delay, jitter and state in columns") {
+TEST_CASE("time page: each source's reach, poll, offset, delay, jitter, kisses and state in "
+          "columns") {
   char out[web::time_page_max];
   const std::string_view page = web::format_status(sample_status(), out);
-  CHECK(has_line(page, "source                  state       reach  stratum offset (s)   "
-                       "delay (s)  jitter (s) added"));
-  CHECK(has_line(page, "192.0.2.1:123           selected    377    1       +0.000100    "
-                       "0.010000   0.000010   120 s ago"));
-  CHECK(has_line(page, "192.0.2.2:123           pending     000    0       -            -"
-                       "          -          3 s ago"));
+  CHECK(has_line(page, "source                  state       reach  poll    stratum offset (s)   "
+                       "delay (s)  jitter (s) kisses added"));
+  CHECK(has_line(page, "192.0.2.1:123           selected    377    1024 s  1       +0.000100    "
+                       "0.010000   0.000010   1      120 s ago"));
+  CHECK(has_line(page, "192.0.2.2:123           pending     000    64 s    0       -            "
+                       "-          -          0      3 s ago"));
+}
+
+TEST_CASE("time page: every source and replacement fits, at their widest") {
+  web::time_status st = sample_status();
+  // The longest endpoint text, and every number at its widest.
+  const auto widest = vtr::io::ipv6_address::from_groups(0xffff, 0xffff, 0xffff, 0xffff, 0xffff,
+                                                         0xffff, 0xffff, 0xffff);
+  constexpr std::uint64_t most = ~std::uint64_t{0};
+  for (auto& row : st.sources)
+    row = {.server = vtr::io::ipv6_endpoint(widest, 65535),
+           .state = {.state = ntp::source_state::unreachable,
+                     .reach = 0377,
+                     .stratum = 255,
+                     .poll = 17,
+                     .has_sample = true,
+                     .offset = -9.2e9,
+                     .delay = 9.2e9,
+                     .jitter = 9.2e9,
+                     .kisses = most},
+           .since_added = 9.2e18};
+  st.source_count = st.sources.size();
+  for (auto& row : st.replaced)
+    row = {.server = vtr::io::ipv6_endpoint(widest, 65535),
+           .ago = 9.2e18,
+           .why = ntp::replace_reason::unreachable};
+  st.replaced_count = st.replaced.size();
+  st.pool = {.lookups = most,
+             .lookup_failures = most,
+             .added = most,
+             .replaced_unreachable = most,
+             .replaced_refused = most,
+             .replaced_unselected = most,
+             .duplicates = most,
+             .held_out = most,
+             .short_answers = most};
+  char out[web::time_page_max];
+  const std::string_view page = web::format_status(st, out);
+  // Not cut: the last line, the counters', is there.
+  CHECK(page.ends_with("  short answers 18446744073709551615\n"));
 }
 
 TEST_CASE("time page: the replacements and the pool's counters") {

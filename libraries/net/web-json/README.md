@@ -119,9 +119,10 @@ with no body, not thrown: the handler has returned by then.
   quoted parameters included), 400 and 413 path with its problem body and pointer, a
   problem too large for the response buffer, the arena rewound, 507, 500 for an oversized
   (201 included) or non-finite result.
-- `web_json_time_test` (5 cases): a reading of each quality and a status with every member
-  and with none, compared as whole texts (names, units, order, absent members); a status
-  too large for the response or holding a NaN is 500.
+- `web_json_time_test` (6 cases): a reading of each quality and a status with every member
+  and with none, the system synchronized as the clock is (from a step, not past the
+  holdover, not on the RTC's time), compared as whole texts (names, units, order, absent
+  members); a status too large for the response or holding a NaN is 500.
 - `web_json_refused_*`: a body on a GET route and two bodies on one handler do not compile.
 - `web_json_fuzz`: any body through a router (201, a 400 problem that reads back, or 413)
   and through `json::read`, an accepted value rewritten and reread to the same text.

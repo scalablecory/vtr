@@ -96,6 +96,50 @@ class NamesLine(unittest.TestCase):
                              [('names-line', 'a platform without include/ names its images')])
 
 
+class HeaderSet(unittest.TestCase):
+    """A header set (cmake/registry.json's header_sets): no target, an include directory per
+    host part, and a README with the sections and declaration lines but no version."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = make(self.tmp.name, {'linux/include/vtr/h/a.hpp': 'namespace vtr::h {}\n',
+                                      'uefi/include/vtr/w/b.hpp': 'namespace vtr::w {}\n'})
+        self.comp = {'name': 'h-set', 'dir': str(self.d), 'kind': 'header-set'}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_its_names_line_has_an_include_under_a_part_and_a_namespace_opened(self):
+        ok = 'Names: include `<vtr/w/...>`, namespace `vtr::h`.\n'
+        self.assertEqual(rc.names_line_findings(self.comp, self.d, ok), [])
+        got = rc.names_line_findings(self.comp, self.d,
+                                     'Names: include `<vtr/x/...>`, namespace `vtr::x`.\n')
+        self.assertEqual([item.split(' ')[0] for _, item in got], ['include', 'namespace'])
+
+    def readme(self, text):
+        (self.d / 'README.md').write_text(text)
+        return check_release.check(self.comp, {'gate_a'})
+
+    def test_its_release_fields_are_the_readme_alone(self):
+        whole = ('Untrusted input: none (why).\nFootprint gate: `gate_a`.\n'
+                 '## Ownership, cancellation, allocation\n## Not supported\n## Verification\n')
+        self.assertEqual(self.readme(whole), [])  # no CMakeLists.txt, version or CHANGELOG
+        self.assertEqual(self.readme('# h\n'), [
+            'README section ownership', 'README section Not supported',
+            'README section Verification', 'README "Untrusted input:" line',
+            'README "Footprint gate:" line'])
+        self.assertEqual(self.readme(whole.replace('gate_a', 'gate_b')),
+                         ['footprint gate gate_b (not a registered test)'])
+        self.assertEqual(self.readme(whole.replace('`gate_a`', 'none')),
+                         ['footprint gate (none named) (not a registered test)'])
+        (self.d / 'README.md').unlink()
+        self.assertEqual(check_release.check(self.comp, set()), ['README.md'])
+
+    def test_the_registry_header_sets_are_components(self):
+        names = {c['name']: c['kind'] for c in check_release.components([])}
+        self.assertEqual(names.get('web-host'), 'header-set')
+
+
 class Identifiers(unittest.TestCase):
     def find(self, text, **kw):
         with tempfile.TemporaryDirectory() as tmp:

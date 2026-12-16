@@ -43,7 +43,14 @@ for the SLAAC address: curl over HTTP/1.1 and HTTP/2 to it, pinning the key.
 With --dns6-only too (hello_web_qemu_dns6), DHCPv4 names no DNS server (dnsmasq sends no
 option 6, its log shows), so DHCPv6's is the image's only one: step 1's routes over HTTP,
 then step 2's /now with its source HOST_ADDR6, which the image found through DHCPv6's
-server alone; the rest is not run.
+server alone; the rest is not run. With --dns6-late instead (hello_web_qemu_dns6_late), as
+--dns6-only, but dnsmasq sends no RA and answers no DHCPv6 until the routes have answered: the
+lease is bound first, so only the host's IPv6 hook tells the NTP part of the server.
+
+With --dns4-only instead of --ipv6 (hello_web_qemu_dns4: the image passes web::ipv6, the lab
+has no IPv6, so no RA and no DHCPv6), the lease's DNS server is the image's only one, learnt
+through the host's address hook alone: step 1's routes over HTTP, then step 2's /now with its
+source HOST_ADDR; the rest is not run.
 
 With --error-page (hello_web_qemu: hello.cpp passes web::error_page), /fail and
 /fail/plain are the error page; without it a bare 500.
@@ -59,7 +66,8 @@ synchronized"). --save-screen PNG (or $VTR_SAVE_SCREEN_DIR) keeps the screendump
 twice beside it.
 
 usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https] [--mdns NAME] [--ipv6]
-                          [--dns6-only] [--error-page] [--display DEVICE] [--save-screen PNG]
+                          [--dns6-only | --dns6-late | --dns4-only] [--error-page]
+                          [--display DEVICE] [--save-screen PNG]
 """
 import http.client
 import os
@@ -247,9 +255,9 @@ def check_time(addr, tls, source):
         if time.monotonic() > deadline:
             return 'GET /now (%s): not NTP\'s time after 30 s: %r' % (name, body)
         time.sleep(0.5)
-    # NTP's first step from the RTC's time is the seed's error, which the check above allows
-    # 3 s (a whole second read once at boot, then QEMU's drift).
-    late = ntp_peer.time_problem(body, max_offset_s=RTC_SLACK_S + 2.0)
+    # The offset is what NTP's last adjustment left, not the first step from the RTC's time
+    # (decision 0108 amendment A5): within the default slack.
+    late = ntp_peer.time_problem(body)
     if late:
         return late
     if fields['Date'] is None:
@@ -450,6 +458,24 @@ def check_dns6_only(addr, dnsmasq_log):
     return problem
 
 
+def check_dns4_only(addr, dnsmasq_log):
+    """--dns4-only's checks: the lease named the DNS server (dnsmasq sent option 6) and
+    nothing answered DHCPv6, and /now's time is NTP's from HOST_ADDR, its pool found through
+    the lease's server, which the image learnt from the host's address hook alone
+    (check_time): why not, or None."""
+    if not re.search(r'option:\s+6 dns-server', dnsmasq_log):
+        return 'the lease named no DNS server (dnsmasq sent no option 6)'
+    if re.search(r'DHCP(REPLY|ADVERTISE)', dnsmasq_log):
+        return 'dnsmasq answered DHCPv6 in an IPv4-only lab'
+    print('hello_qemu: the lease names the only DNS server')
+    synced = time.monotonic()
+    problem = check_time(addr, None, HOST_ADDR)
+    if problem is None:
+        print('hello_qemu: the clock set %.1f s after the routes, from %s found through the '
+              'lease\'s DNS server' % (time.monotonic() - synced, HOST_ADDR))
+    return problem
+
+
 def check_dns_sd(addr, name, secure):
     """DNS-SD: NAME as `_http._tcp` on port 80, and with `secure` as `_https._tcp` on 443,
     each a PTR to the instance and its SRV naming NAME.local and the port: why not, or
@@ -598,7 +624,9 @@ def main():
     display = sys.argv[sys.argv.index('--display') + 1] if '--display' in sys.argv else None
     save = sys.argv[sys.argv.index('--save-screen') + 1] if '--save-screen' in sys.argv else None
     ipv6 = '--ipv6' in sys.argv
-    dns6_only = ipv6 and '--dns6-only' in sys.argv
+    dns6_late = ipv6 and '--dns6-late' in sys.argv
+    dns6_only = ipv6 and ('--dns6-only' in sys.argv or dns6_late)
+    dns4_only = not ipv6 and '--dns4-only' in sys.argv
     error_page = '--error-page' in sys.argv
     ready_line = re.compile(MDNS_READY % re.escape(mdns)) if mdns else READY
     source = HOST_ADDR6 if ipv6 else HOST_ADDR
@@ -625,10 +653,11 @@ def main():
     # DHCP as the other tests have it, and DNS on the same address: pool.ntp.org is the
     # host, and nothing is forwarded. With --dns6-only the lease names no DNS server (an
     # option without a value: dnsmasq sends none).
-    dns = netns.Dnsmasq('tap0', dns_port=53, extra=[
-        '--no-resolv', '--no-hosts', '--address=/pool.ntp.org/' + HOST_ADDR,
-        '--dhcp-option=option:dns-server' + ('' if dns6_only else ',' + HOST_ADDR),
-        '--log-queries'] + six)
+    v4 = ['--no-resolv', '--no-hosts', '--address=/pool.ntp.org/' + HOST_ADDR,
+          '--dhcp-option=option:dns-server' + ('' if dns6_only else ',' + HOST_ADDR),
+          '--log-queries']
+    # With --dns6-late, no RA or DHCPv6 until the image serves its routes (dns6_late below).
+    dns = netns.Dnsmasq('tap0', dns_port=53, extra=v4 + ([] if dns6_late else six))
     tmp = tempfile.mkdtemp(prefix='vtr-hello-')
     out = qemu_run.output_file()
     guest = subprocess.Popen(boot_command(image, arch, tmp, display), stdout=out,
@@ -675,8 +704,20 @@ def main():
                     raise RuntimeError('GET %s (%s): %r, wanted %r %r' %
                                        (path, name, got, status, body))
                 print('hello_qemu: GET %s %d (%s)' % (path, status, name))
+        if dns6_late:
+            # The lease is bound and the IPv4 hook has run: now RAs and DHCPv6 start, so
+            # only the IPv6 hook can tell the image that a DNS server has come.
+            log = dns.read_log()
+            dns.stop()
+            dns = netns.Dnsmasq('tap0', dns_port=53, extra=v4 + six)
+            if re.search(r'DHCP(REPLY|ADVERTISE)|RTR-ADVERT', log):
+                raise RuntimeError('dnsmasq sent an RA or answered DHCPv6 before the routes')
+            print('hello_qemu: RAs and DHCPv6 start after the routes')
         if dns6_only:
-            raise Finished(check_dns6_only(addr, dns.read_log()))
+            raise Finished(check_dns6_only(addr, log + dns.read_log() if dns6_late else
+                                           dns.read_log()))
+        if dns4_only:
+            raise Finished(check_dns4_only(addr, dns.read_log()))
         fail_problem = check_fail(addr, error_page)
         if fail_problem:
             raise RuntimeError(fail_problem)
@@ -694,10 +735,9 @@ def main():
         peer.stop()
         dns.stop()
         got = get(addr, '/now')
-        # offset_s is NTP's first step off the RTC's whole-second seed (under RTC_SLACK_S),
-        # as in the synchronized check above.
-        late = (ntp_peer.time_problem(got[1], max_offset_s=RTC_SLACK_S + 2.0)
-                if got[0] == 200 else 'GET /now: %r' % (got,))
+        # offset_s is what the last adjustment left, never the step off the RTC's seed
+        # (decision 0108 amendment A5), as in the synchronized check above.
+        late = ntp_peer.time_problem(got[1]) if got[0] == 200 else 'GET /now: %r' % (got,)
         if late:
             raise RuntimeError('with the NTP server and DNS gone: ' + late)
         print('hello_qemu: GET /now 200 with the NTP server and DNS gone (holdover)')

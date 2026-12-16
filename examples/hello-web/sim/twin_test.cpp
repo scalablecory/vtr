@@ -451,9 +451,22 @@ TEST_CASE("hello-web twin: /ntp shows the system and four distinct sources from 
   CHECK(page.body.find(" s  jitter ") != std::string::npos);
   CHECK(page.body.find(" ppm\nroot delay ") != std::string::npos);
   CHECK(page.body.find(" selected ") != std::string::npos);
+  CHECK(page.body.find("  reach  poll    stratum ") != std::string::npos);
+  CHECK(page.body.find(" kisses added\n") != std::string::npos);
   // Four rows, four addresses: no address polled twice.
   const auto st = t.status();
   REQUIRE(st.source_count == 4);
+  // Each row shows its own poll (column 43) and kisses (column 94), none yet.
+  for (std::size_t i = 0; i < st.source_count; ++i) {
+    const std::string row_start =
+        "\n10.0.0." + std::to_string(st.sources[i].server.v4().address().value & 0xff) + ":123 ";
+    const std::size_t at = page.body.find(row_start);
+    REQUIRE(at != std::string::npos);
+    const std::string row = page.body.substr(at + 1, page.body.find('\n', at + 1) - at - 1);
+    const std::string poll = std::to_string(1u << st.sources[i].state.poll) + " s ";
+    CHECK_EQ(row.substr(43, poll.size()), poll);
+    CHECK_EQ(row.substr(94, 2), std::string("0 "));
+  }
   for (std::size_t i = 0; i < st.source_count; ++i)
     for (std::size_t j = i + 1; j < st.source_count; ++j)
       CHECK(!(st.sources[i].server == st.sources[j].server));
@@ -583,6 +596,15 @@ TEST_CASE("hello-web twin: a RATE kiss slows its source's polls, which the serve
   // /ntp shows the source with its kiss, as text and as JSON.
   const auto page = t.request("/ntp");
   CHECK(has(page.body, R"(^10\.0\.0\.10:123 )"));
+  // Its row has its own, longer poll (column 43) and its kiss (column 94), so the text
+  // shows why it is polled less than the rest.
+  const std::size_t row_at = page.body.find("\n10.0.0.10:123 ");
+  REQUIRE(row_at != std::string::npos);
+  const std::string row =
+      page.body.substr(row_at + 1, page.body.find('\n', row_at + 1) - row_at - 1);
+  const std::string poll = std::to_string(1u << source->state.poll) + " s ";
+  CHECK_EQ(row.substr(43, poll.size()), poll);
+  CHECK_EQ(row.substr(94, 2), "1 "sv);
   const auto doc = t.request_accepting("/ntp", "application/json");
   CHECK(has(doc.body, R"(\{"server":"10\.0\.0\.10:123","state":"[a-z]+","reach":[1-9]\d*,)"
                       R"([^}]*"kisses":1,)"));
@@ -927,6 +949,31 @@ TEST_CASE("hello-web twin: from the first step /now answers and /ntp says synchr
     const auto page = t.request("/ntp");
     CHECK(page.body.find("synchronized yes  stratum 2  leap 0") != std::string::npos);
   }
+}
+
+TEST_CASE("hello-web twin: as on the Linux host, right after a first step from no time /now's "
+          "offset is what the step left and /ntp's JSON says synchronized") {
+  // One server, no RTC (the Linux host's case): the step comes before any slew, and before
+  // the discipline's first update, which waits for the next poll.
+  twin t(1, {}, {ntp_role::answer});
+  REQUIRE(t.synchronize());
+  REQUIRE(t.status().system.updates == 0u);
+  CHECK(t.logged_line("I ntp clock stepped by ").starts_with("I ntp clock stepped by 31"));
+  const auto now = t.request("/now");
+  REQUIRE(now.code == 200);
+  REQUIRE(t.status().system.updates == 0u); // still before it while answering
+  CHECK_EQ(quality_of(now.body), "synchronized stratum 2");
+  // Decision 0108 amendment A5: not the step of years, which no clock was off by.
+  const auto reading = reading_of(now.body);
+  REQUIRE(reading.has_value());
+  REQUIRE(reading->offset_s.has_value());
+  CHECK(*reading->offset_s < 0.001);
+  CHECK(*reading->offset_s > -0.001);
+  const auto doc = t.request_accepting("/ntp", "application/json");
+  CHECK_EQ(doc.code, 200);
+  CHECK(has(doc.body, R"(\},"system":\{"synchronized":true,"stratum":2,"leap":0,)"));
+  CHECK(has(doc.body, R"("steps":1,"updates":0\},)"));
+  CHECK(t.request("/ntp").body.find("\nsynchronized yes  stratum 2  leap 0") != std::string::npos);
 }
 
 TEST_CASE("hello-web twin: an RTC on the servers' time gives its time, and NTP takes over with a "

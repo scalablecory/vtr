@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The status page's source table has each source's poll and the kisses it sent, so a
+  source a RATE kiss slowed shows its longer poll.
+- A reading's offset after a step is what the step left, not the step (decision 0108
+  amendment A5): after a step from no time it was years. `clock_system`: the system's
+  variables as the clock reports them, which the text page and the JSON form share.
 - A response an `accepts` route gives, and the 406 when no route's type is acceptable,
   carry `Vary: Accept` (RFC 9110 12.5.5); a table without an `accepts` predicate has none
   of it. `format_server`: a source's server as the status page writes it, for the JSON

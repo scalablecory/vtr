@@ -50,7 +50,7 @@ void wall_clock::adjust(const ntp::adjustment& change, double offset, std::uint8
   steer_.apply(change, raw_tai());
   synced_ = true;
   adjusted_ns_ = raw_(raw_ctx_);
-  offset_ = stepped ? change.step : offset;
+  offset_ = offset;
   stratum_ = stratum;
   leap_ = leap;
 }
