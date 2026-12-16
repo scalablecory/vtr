@@ -4,10 +4,11 @@
   patches or proposals; the rest decided by Claude under the owner's delegation)
 - Date: 2026-12-14
 - Phase: 13j
-- Governs: `libraries/core/coro/`, `libraries/core/throw-trace/`, `libraries/core/cxxabi/`,
-  `libraries/io/executor/`, `libraries/net/web/`, `libraries/net/http2/`, `tools/`, `hal/linux/throw-trace-linux/`,
-  `cmake/vtr-app.cmake`, `cmake/vtr-native.cmake`, `cmake/vtr.cmake`, `CMakeLists.txt`, `examples/hello-web/`,
-  `tests/hello-minimal/`, `platforms/uefi-common/src/runtime.cpp`, `platforms/web-host/`,
+- Governs: `libraries/core/coro/`, `libraries/core/throw-trace/`,
+  `libraries/core/cxxabi/`, `libraries/io/executor/`, `libraries/net/web/`,
+  `libraries/net/http2/`, `tools/`, `hal/linux/throw-trace-linux/`, `cmake/`,
+  `CMakeLists.txt`, `examples/hello-web/`, `tests/hello-minimal/`,
+  `platforms/uefi-common/src/runtime.cpp`, `platforms/web-host/`,
   `platforms/aarch64-kernel/`, `platforms/mps2-an505/`, `platforms/riscv32-virt/`,
   `platforms/rp2350-gpsdo-hat/`
 
