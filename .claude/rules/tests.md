@@ -18,6 +18,8 @@ to 4). This file is how tests are written here.
   `REQUIRE`, `SKIP`). Enforced by the harness: a binary that runs no case fails, and a
   skip is reported as not passed, never as a pass.
 - A test that cannot run on this machine calls `SKIP("why")`; it never returns early.
+- A component's test file is `tests/<component>_<topic>.cpp` (`uring_ipv6_test.cpp`);
+  the gate's release step refuses another name.
 - Network tests re-exec themselves under `unshare -Urn` through `tools/netns/netns.py`;
   dnsmasq there needs the `nosetgroups` preload shim that helper builds.
 

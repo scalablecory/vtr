@@ -930,6 +930,12 @@ spaces). Ticked items stay as the record.
       without printing the free line (a race between the holder's exit and the last read),
       or whether the test's 0.6 s hold is too short for that load; fix the tool or the test,
       and prove it with a loaded run.
+- [ ] From the uring IPv6 self-review (2026-12-15):
+      - a parameter-renaming helper for `short-name` fixes (29 one-letter parameters
+        copied from `net.hpp` were renamed by hand);
+      - code: per-kind slot payloads in `uring`'s ring, removing the address union's 8
+        bytes per slot (11b's "slot payloads per operation kind", measured first), and a
+        comment in `raising` that a derived policy's `finish` is found by name lookup.
 - [ ] From the prepared heads self-review (2026-12-15):
       - `tools/bench/collect.py --filter TEXT`, passed to each benchmark;
       - `footprint.py diff --top N`;
