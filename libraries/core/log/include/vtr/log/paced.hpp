@@ -62,7 +62,8 @@ public:
     held_ = 0;
     total_ = 0;
   }
-  void write(std::string_view piece) noexcept {
+  // Out of line: inlined, its loop would be copied into every flush of the console's line.
+  [[gnu::noinline]] void write(std::string_view piece) noexcept {
     for (const char c : piece) {
       if (c == '\n')
         put('\r');
