@@ -455,5 +455,13 @@
   "test": "ntp_full_test",
   "filter": "a step after slews is the last update",
   "why": "the last update stays on the old time: since_update reads the step, and root dispersion grows by PHI times it"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_select.hpp",
+  "from": "      event_ = event_ + by;",
+  "to": "      (void)0;",
+  "test": "ntp_full_test",
+  "filter": "after a step the frequency correction runs from the step",
+  "why": "the last event stays on the old time: the next advance applies the frequency error over the step's span too"
  }
 ]

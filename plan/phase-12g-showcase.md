@@ -132,11 +132,14 @@ line), each part's absence still proven by a footprint gate.
       - [ ] The sim part without web::ipv6 (its environment's DNS server followed on the
         hook) and the fetcher's resolver following the twin's lease are compiled, not run:
         no twin passes web::ntp without web::ipv6, or a fetcher with a lease change.
-      - [ ] On UEFI each hook alone is untested: `hello_web_qemu`'s lab gives both the
+      - [x] On UEFI each hook alone gets a test: `hello_web_qemu`'s lab gives both the
         lease's and DHCPv6's DNS server, so removing either hook's notify survives (two
         `"expect": "survives"` entries in `examples/hello-web/tests/mutations.json`); a
         run of the image with web::ntp and without web::ipv6 (or a lab without DHCPv6)
-        would prove the IPv4 one.
+        would prove the IPv4 one. Landed: `hello_web_qemu_dns6` does not kill the IPv6
+        one (DHCPv6 answers before the lease binds, so the address hook starts NTP);
+        `hello_web_qemu_dns4` (an IPv4-only lab) and `hello_web_qemu_dns6_late` (RA and
+        DHCPv6 only after the routes) each kill one; both entries are now killed.
     - [x] mDNS logs why it probes and announces again (the owner, 2026-12-15): on
       `address_changed()` (and `ipv6_changed()`) the responder's event says the address
       changed, naming the new address (or "address lost"), before its "probing" line, so the
@@ -204,15 +207,25 @@ line), each part's absence still proven by a footprint gate.
       Vary to every negotiated answer and its 406). hello_web grows 9.8 KB on kvm-x86_64
       (/now's JSON about 1.5 KB, /ntp's about 3.5 KB, the negotiated pair 1.6 KB, member
       names 3 KB); `hello_minimal` and `web_json_example` are unchanged.
-      - [ ] The `/ntp` text page shows neither a source's poll nor its kisses, so a source
+      - [x] The `/ntp` text page shows neither a source's poll nor its kisses, so a source
         a RATE kiss slowed looks like the others there; the JSON has both
-        (`poll_log2_s`, `kisses`).
-      - [ ] On the Linux host, which has no RTC seed, `/now`'s `offset_s` after NTP's
+        (`poll_log2_s`, `kisses`). Landed: "poll" and "kisses" columns;
+        `web_time_page_test`'s columns case and a case with every row at its widest
+        within `time_page_max`; `hello_web_twin`'s RATE case reads the kissed source's
+        row (its longer poll, its one kiss) and the pool case every row's.
+      - [x] On the Linux host, which has no RTC seed, `/now`'s `offset_s` after NTP's
         first step is the whole step from the raw clock's epoch (313,132,452 s in
         `hello_web_linux`), as `wall_time::offset` defines it (the last adjustment's), and
         the system's `synchronized` is false until the discipline's first update, though
         the clock's quality is `synchronized`. A reader takes the offset for an error
-        estimate; `hello_web_linux` bounds it by the time since 1970 alone.
+        estimate; `hello_web_linux` bounds it by the time since 1970 alone. Landed as
+        decision 0108 amendment A5 (proposed, awaiting the owner): the offset is what the
+        last adjustment left (a step's residual, about zero, never the step), as the
+        status line already showed; `/ntp`'s JSON `system` says synchronized, stratum and
+        leap as the text page does (`web::clock_system`). `hello_web_twin` "as on the
+        Linux host, right after a first step from no time" (one server, no RTC, before
+        the discipline's first update); `hello_web_linux` and `hello_web_qemu` bound
+        `offset_s` by the 2 s slack and Linux checks the JSON's `synchronized`.
     - [x] A RATE kiss in the twin: a server limiting its clients (16 s minimum interval,
       no burst) kisses the twin's burst once, which ends the burst (two requests over the
       limit, none after); the source stays, polls slower than the
@@ -253,9 +266,12 @@ line), each part's absence still proven by a footprint gate.
             after the Linux host's first step of years every source reads `unfit` until
             its next reply (an event-log line each): move them with the step. Landed:
             `clock_filter::move_times`, `event_`, `updated_` and an in-flight `t1`.
-        - [ ] No case kills the mutant that leaves `event_` on the old time: it shows
+        - [x] No case kills the mutant that leaves `event_` on the old time: it shows
               only as the frequency correction over a later step's span, which needs a
-              learned frequency error before a step (an engine rig case).
+              learned frequency error before a step (an engine rig case). Landed:
+              `ntp_full_test` "after a step the frequency correction runs from the step,
+              not over it" (a server drifting 20 ppm, a 100 s step, three polls
+              unanswered); its entry in ntp's `tests/mutations.json` killed.
       - [x] NTPR-5: `/now`'s Retry-After is 1 s while the pool has no source (DNS
             failing, backing off to 1024 s): answer the pool's next lookup instead.
             Landed: `ntp::pool::next_lookup()`, which Retry-After follows with no source.
@@ -268,13 +284,20 @@ line), each part's absence still proven by a footprint gate.
             the `static_assert` in `ntp_service`; `web_host::pool_name_problem` (labels
             of 1 to 63 letters, digits and inner hyphens, names to 253 bytes); a full
             arena throws `out_of_space` (500).
-        - [ ] web's `tests/mutations.json` entry #138 (the version-refusal mutant of
+        - [x] web's `tests/mutations.json` entry #138 (the version-refusal mutant of
               `detail/invoke.hpp`, `false && (...) ||`) does not build under GCC
-              (`-Werror=parentheses`): parenthesize its `to` and rerun it.
-        - [ ] `platforms/web-host` has no gate (`check.py gate web-host`: no component
+              (`-Werror=parentheses`): parenthesize its `to` and rerun it. Landed: its
+              `to` was parenthesized in the async-frames commit (now #136, 0-based);
+              rerun on linux-gcc with #137, both killed.
+        - [x] `platforms/web-host` has no gate (`check.py gate web-host`: no component
               under the paths it searches), so its headers' README, release and lint
               checks run only through hello-web's tests: give the host a gate or a
-              `ci.sh inner` entry.
+              `ci.sh inner` entry. Landed: a header set in `cmake/registry.json`
+              (`header_sets`, its directory and `tested_by: hello-web`, read through
+              `tools/registry.py`); `check.py gate web-host` runs lint, deps,
+              hello-web's tests on linux-gcc and linux-clang, and `check_release.py`'s
+              header-set check (README sections, `Names:`, `Untrusted input:` and
+              `Footprint gate:` lines, the scans); the README gained those lines.
       - [x] NTPR-9: cases for six surviving mutants (`2026-12-15-ntp-mutations.json`):
             the pool's "in a row", `added_at`, two replacements in the ring, a
             snapshot's RATE-floored poll and `kisses`, `unreachable` only after

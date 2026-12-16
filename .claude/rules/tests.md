@@ -101,7 +101,10 @@ which fails when an entry's `from` no longer occurs
 exactly once, its `test` is not a ctest name of its preset, or its `filter` is in no
 `TEST_CASE` name of that test. A mutant on a defensive line no test can reach stays in
 the spec with `"expect": "survives"` and its reason in `why`; `--spec` then passes on
-it, and fails once something kills it. `--append-to SPEC --why TEXT` writes a single
+it, and fails once something kills it. Before choosing a test to kill a mutant of an
+event's order on QEMU (which hook starts NTP), read a baseline run's log for the order
+the events come in: DHCPv6 answering before the lease binds settled one in a read, after
+a 3-minute baseline-and-mutant run. `--append-to SPEC --why TEXT` writes a single
 killed mutation into a spec; `--union SPEC` resolves a merge conflict in one by keeping
 both sides' entries.
 

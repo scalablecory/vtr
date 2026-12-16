@@ -5,7 +5,9 @@ build manifest that lacks one of the things a release needs.
     tools/check-release/check_release.py build/linux-gcc [--only NAME ...]
 
 For each component of kind portable, driver, hosted or machine, and each directory under platforms/
-(a QEMU test counts as a test, a bootable image as the example), it checks:
+(a QEMU test counts as a test, a bootable image as the example), it checks the list below; for a
+header set (cmake/registry.json's header_sets: platforms/web-host), only the readme and footprint
+items and the scans, since its target, tests and version are its covering component's:
   standalone   its CMakeLists.txt is a project of its own (tools/ci.sh standalone builds it)
   tests        a vtr_test
   benchmark    a vtr_benchmark (for a platform, also an image named *_bench timed in the guest)
@@ -59,6 +61,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'tools' / 'check-release'))
 import cmake_tests  # noqa: E402
 import readme_checks  # noqa: E402
+import registry  # noqa: E402  cmake/registry.json's header sets
 
 KINDS = ('portable', 'driver', 'hosted', 'machine', 'platform')
 # The presets whose tests a README or a footprint gate may name; together they register
@@ -119,7 +122,38 @@ def hold(name, found, ratchet, today, skip=()):
     return fails, held
 
 
+# The README sections every component and header set has: (title, heading pattern).
+SECTIONS = (('ownership', r'^## .*[Oo]wnership'), ('Not supported', r'^## Not supported'),
+            ('Verification', r'^## Verification'))
+
+
+def check_header_set(comp, tests):
+    """A header set's release fields (it has no CMakeLists.txt, version, target or tests of
+    its own: the component that covers it has those): its README with the ownership, "Not
+    supported" and "Verification" sections and the two declaration lines."""
+    readme = pathlib.Path(comp['dir']) / 'README.md'
+    if not readme.exists():
+        return ['README.md']
+    text, missing = readme.read_text(), []
+    for title, pat in SECTIONS:
+        if not re.search(pat, text, re.M):
+            missing.append('README section ' + title)
+    if not re.search(r'^Untrusted input: (.+)$', text, re.M):
+        missing.append('README "Untrusted input:" line')
+    g = re.search(r'^Footprint gate: (.+)$', text, re.M)
+    if not g:
+        missing.append('README "Footprint gate:" line')
+    else:
+        for name in re.findall(r'`([\w-]+)`', g.group(1)) or ['']:
+            if name not in tests:
+                missing.append('footprint gate %s (not a registered test)' % (name or
+                                                                              '(none named)'))
+    return missing
+
+
 def check(comp, tests):
+    if comp['kind'] == 'header-set':
+        return check_header_set(comp, tests)
     d = pathlib.Path(comp['dir'])
     cm = (d / 'CMakeLists.txt').read_text()
     missing = []
@@ -164,8 +198,7 @@ def check(comp, tests):
             if title.rstrip('.:').lower() not in entry.lower():
                 missing.append('release notes for %s do not name the hazard "%s"' %
                                (version.group(1), title.rstrip('.:')))
-    for title, pat in (('ownership', r'^## .*[Oo]wnership'), ('Not supported', r'^## Not supported'),
-                       ('Verification', r'^## Verification')):
+    for title, pat in SECTIONS:
         if not re.search(pat, text, re.M):
             missing.append('README section ' + title)
     m = re.search(r'^Untrusted input: (.+)$', text, re.M)
@@ -233,6 +266,10 @@ def components(manifest):
     for d in sorted((ROOT / 'platforms').iterdir()):
         if (d / 'CMakeLists.txt').exists():
             out.setdefault(str(d.resolve()), {'name': d.name, 'dir': str(d), 'kind': 'platform'})
+    # Header sets (cmake/registry.json): headers with no target, checked by their README.
+    for name in registry.header_sets():
+        d = ROOT / registry.header_set(name)[0]
+        out.setdefault(str(d.resolve()), {'name': name, 'dir': str(d), 'kind': 'header-set'})
     return list(out.values())
 
 

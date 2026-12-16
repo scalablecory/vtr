@@ -935,6 +935,19 @@ spaces). Ticked items stay as the record.
       per round ("watch decides on the state it printed", failing on the old code with no
       timing involved). The test reads its own lock file (`lock.LOCK` is patched), not
       the machine's.
+- [ ] From the 12g https shared-pool and NTP loose-ends self-reviews (2026-12-16):
+      - `check.py gate` builds the targets its tests name in `build-target:` labels (the
+        https gate never built `tls_interop_peer`, so `https_tlsfuzzer_*` failed on a
+        fresh linux-clang and linux-asan tree);
+      - the gate's summary lists failed tests apart from the slowest, and ends with a
+        build-time and test-time line per preset;
+      - `readme_image.py measure --build --write` rewrites the numbers and checks them
+        in one command;
+      - one shared `Footprint gate:` line parser in `check_release.py`;
+      - `--dns6-late` waits, with a bound, for dnsmasq's first RA instead of a fixed
+        restart point;
+      - `h2_interop_test.py` gains a load case of several HTTP/2 connections with one
+        uploading, to kill `examples/https`'s surviving spare-buffer mutant.
 - [ ] From the 12g LOG-3 self-review (2026-12-16): `footprint.py diff --all-presets`
       (or a list of presets) diffs one target on every image preset at once, so an
       AArch64 cost is not skipped.

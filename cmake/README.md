@@ -107,6 +107,7 @@ Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
 | `components.native` | machine and platform components (`KIND machine` and `platform`, and the board directories): in a hosted build only their host tests; in a freestanding one, those of the profile |
 | `freestanding.<profile>` | the profile's `platform` and the `components` it builds |
 | `footprint` | the exceptions of the footprint gates: `shared` implementations counted as their contract's component, `untracked` components |
+| `header_sets.<name>` | headers with no target of their own (`platforms/web-host`): their `dir` and the component `tested_by` (read by the tools only: `check.py gate NAME` runs that component's tests, `check_release.py` the README's scans) |
 
 `KIND tool` components (`testing`, `bench`) are in no list: the helpers add them.
 

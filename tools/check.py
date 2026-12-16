@@ -1125,12 +1125,14 @@ def cmd_gate(args):
     once, as they cover the tree); then each component's tests, release and standalone
     checks, and the freestanding link probe once. Every step after deps runs even after a
     failure, so one call shows everything that is open; the last lines give each
-    component's verdict."""
+    component's verdict. A header set (cmake/registry.json's header_sets, platforms/web-host)
+    gates as a component: its tests are those of the component that covers it."""
     names = [n for n in args.component.split(',') if n]
-    dirs = {n: component_dir(n) for n in names}
+    dirs = {n: component_dir(n) or (registry.header_set(n) or (None,))[0] for n in names}
     missing = [n for n in names if not dirs[n]]
     if missing or not names:
-        print('[FAIL] no component %s under libraries/<area>/, hal/, platforms/ or examples/'
+        print('[FAIL] no component %s under libraries/<area>/, hal/, platforms/ or examples/, '
+              'nor a header set in cmake/registry.json'
               % ', '.join(repr(n) for n in missing or [args.component]))
         return 1
     name = ','.join(names)
@@ -1205,8 +1207,15 @@ def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_stand
     steps that failed (`tests PRESET`, `release`, `standalone`) are appended to `failed`."""
     failed = [] if failed is None else failed
     ok = True
+    # A header set (registry.header_set: no target of its own) is tested by the component
+    # that builds it, on the hosted presets: its images' QEMU tests belong to that
+    # component's own gate.
+    covered = registry.header_set(name)
+    tests_of = covered[1] if covered else name
     if 'tests' not in steps:
         presets = ''
+    elif presets is None and covered:
+        presets = 'linux-gcc,linux-clang'
     elif presets is None:
         # A platform's tests boot images; its parts' host tests are in hal/ (decision 0025).
         # A board's firmware (rp2350-*) is tested on its host twin and built for its chip.
@@ -1220,7 +1229,7 @@ def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_stand
         else:
             presets = 'linux-gcc,linux-clang,linux-asan'
     for preset in [p for p in presets.split(',') if p]:
-        if not gate_tests_on(preset, name):
+        if not gate_tests_on(preset, tests_of):
             ok = False
             failed.append('tests ' + preset)
     # The release check CI runs (benchmark, example, fuzz target for untrusted input, README

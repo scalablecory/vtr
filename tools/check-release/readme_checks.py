@@ -119,6 +119,20 @@ def names_line_findings(comp, d, text):
     if not m:
         return [('names-line', 'no Names: line')]
     line, out = m.group(1), []
+    if comp.get('kind') == 'header-set':
+        # No target: its include directories (one per host part, `*/include/`) and the
+        # namespace its headers open.
+        inc = re.search(r'include\s+`<(vtr/[\w/.-]+?)/?(?:\.\.\.)?>`', line)
+        if not inc or not any((p / inc.group(1)).exists() for p in d.glob('*/include')):
+            out.append(('names-line', 'include is not a directory or header under */include/'))
+        ns = re.search(r'namespace\s+`vtr::(\w+)`', line)
+        opened = {n for p in d.glob('*/include/**/*.hpp')
+                  for n in re.findall(r'^namespace vtr::(\w+)', p.read_text(errors='replace'),
+                                      re.M)}
+        if not ns or ns.group(1) not in opened:
+            out.append(('names-line', 'namespace is not one the headers open (%s)' %
+                        (', '.join(sorted(opened)) or 'vtr')))
+        return out
     if comp.get('kind') == 'platform' and not (d / 'include').is_dir():
         images = re.findall(r'`([\w-]+)`', line) if line.startswith('images ') else []
         if not images:

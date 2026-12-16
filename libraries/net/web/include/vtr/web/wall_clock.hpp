@@ -55,8 +55,11 @@ enum class time_quality : std::uint8_t {
 // leaves them at their defaults (stratum 16 and leap 3: unsynchronized, RFC 5905 7.3).
 struct wall_time {
   std::int64_t unix_ns = 0; // UTC as POSIX counts it (86,400 s a day), in nanoseconds
-  double offset = 0.0;      // the last adjustment's offset (s): a step, or the combined offset
-  double since_sync = 0.0;  // since that adjustment (s)
+  // The clock's offset from NTP's time as of the last adjustment (s): a slew's combined
+  // offset, or what a step left (about zero), never the step itself, which is not an error
+  // of the clock it set (decision 0108 amendment A5).
+  double offset = 0.0;
+  double since_sync = 0.0;             // since that adjustment (s)
   std::uint8_t stratum = 16, leap = 3; // the service's (RFC 5905 11.2), at that adjustment
   time_quality quality = time_quality::rtc;
 };
@@ -126,8 +129,9 @@ public:
   // For the host's NTP service only:
   // The disciplined clock as TAI: what the full client reads (ntp's tai_clock).
   [[nodiscard]] vtr::ntp::instant tai_now() const noexcept { return steer_.at(raw_tai()); }
-  // Applies a step or slew (held and refused ones change nothing), with the combined offset
-  // it came from and the service's stratum and leap indicator.
+  // Applies a step or slew (held and refused ones change nothing), with the clock's offset
+  // after it (the engine's system offset: the combined offset, less the step when it
+  // stepped), which readings carry, and the service's stratum and leap indicator.
   void adjust(const vtr::ntp::adjustment& change, double offset, std::uint8_t stratum,
               std::uint8_t leap) noexcept;
   // Starts the clock at `unix_s` (UTC seconds since 1970, from the host's real-time clock)
