@@ -242,13 +242,20 @@ PAGE_PARTS = {
                     'what: &lt;oops&gt; &amp; &quot;why&quot;\n',
                     'trace (the throw first):\n  #0 0x'),
 }
-# Each page's image line, and the frame that names the route's function: a raise is
-# vtr::raise's own frame first, then fail()'s; the plain throw's first frame is
-# fail_plain()'s.
+# Each page's image line, and the frames that name the route's function: a raise is
+# vtr::raise's own frame first, then the coroutine fail's (the table names it by its
+# arguments elided), and after the machine frames the coroutines the exception left,
+# fail's first, then the router's, through to the detached task that runs the connection;
+# the plain throw's first frame is fail_plain()'s.
 PAGE_IMAGE = re.compile(r'^image: build [0-9a-f]{40} at 0x[0-9a-f]{16}$', re.M)
 PAGE_NAMED = {
-    '/fail': re.compile(r'^  #1 0x[0-9a-f]+ fail\(\)\+0x[0-9a-f]+$', re.M),
-    '/fail/plain': re.compile(r'^  #0 0x[0-9a-f]+ fail_plain\(\)\+0x[0-9a-f]+$', re.M),
+    '/fail': (re.compile(r'^  #1 0x[0-9a-f]+ fail\(\.\.\.\)\+0x[0-9a-f]+$', re.M),
+              re.compile(r'^  #\d+ 0x[0-9a-f]+ fail\(\.\.\.\) \(awaited\)\n'
+                         r'  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body\(\.\.\.\)'
+                         r' \(awaited\)\n(?:  #\d+ 0x[0-9a-f]+ \S.* \(awaited\)\n)*'
+                         r'  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)$',
+                         re.M)),
+    '/fail/plain': (re.compile(r'^  #0 0x[0-9a-f]+ fail_plain\(\)\+0x[0-9a-f]+$', re.M),),
 }
 
 
@@ -276,7 +283,7 @@ def check_fail(addr, error_page):
             for part in parts:
                 if part not in body:
                     return 'GET %s: the page lacks %r:\n%s' % (path, part, body)
-            for want in (PAGE_IMAGE, PAGE_NAMED[path]):
+            for want in (PAGE_IMAGE, *PAGE_NAMED[path]):
                 if not want.search(body):
                     return 'GET %s: the page lacks a line matching %r:\n%s' % (
                         path, want.pattern, body)

@@ -59,7 +59,12 @@ web::result<std::string_view, web::unavailable_t> now(web::wall_clock& clock, we
   return web::unavailable(clock.next_poll_s());
 }
 
-[[gnu::noinline]] std::string_view fail() {
+vtr::task<std::uint32_t> stocked(store& db) {
+  co_return db.count;
+}
+
+web::handler_task<std::string_view> fail(store& db, web::arena&) {
+  (void)co_await stocked(db);
   vtr::raise<vtr::state_conflict>(vtr::errc::closed);
 }
 
@@ -152,12 +157,24 @@ into the request's arena: memory owned by this one request and released when the
 response has been sent, so a handler never allocates from a heap or worries about
 freeing.
 
-**`fail` and `fail_plain`** throw on purpose, to show what a failure looks like. `fail`
-raises one of vtr's own failure kinds with a code; `fail_plain` throws an ordinary C++
-exception, whose message contains `<`, `&` and `"` to show they are escaped on the page.
-C++ exceptions work in every build, the bootable image included: the project carries its
-own unwinder and C++ runtime for it. `[[gnu::noinline]]` keeps each function as its own
-frame, so the stack trace names it.
+**`fail` and `fail_plain`** throw on purpose, to show what a failure looks like. `fail` is
+a coroutine: a handler returning `web::handler_task` may `co_await` (here `stocked`, a
+`vtr::task`), and it asks for the request's `web::arena&`, which holds its frame. After
+the await it raises one of vtr's own failure kinds with a code, and the page shows, after
+the stack the throw ran on, the coroutines the exception left, marked `(awaited)`: `fail`,
+the router and the connection that awaited it. `fail_plain` throws an ordinary C++
+exception from a plain function, whose message contains `<`, `&` and `"` to show they are
+escaped on the page. C++ exceptions work in every build, the bootable image included: the
+project carries its own unwinder and C++ runtime for it. `[[gnu::noinline]]` keeps
+`fail_plain` as its own frame, so the stack trace names it.
+
+<img src="examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: 500 Internal Server Error, the exception vtr::state_conflict, its code and what(), the stack trace and the coroutines awaiting" width="374"> <img src="examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception oops, its what() with markup escaped, and the stack trace" width="374">
+
+*`/fail` and `/fail/plain` in a browser, served by the booted image under QEMU: the
+exception's type, its code and `what()` (escaped), and the stack trace of the throw, named
+from the image's own table, then for `/fail` the coroutines it left. Taken by
+`tools/screenshots/screenshots.py`; the build is in
+[examples/hello-web/docs/README.md](examples/hello-web/docs/README.md).*
 
 **`api`** is the route table, and it is a type. Each `web::get<pattern, handler>` or
 `web::post<pattern, handler>` is one route. The table is turned into matching code at

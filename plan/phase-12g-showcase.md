@@ -923,13 +923,12 @@ line), each part's absence still proven by a footprint gate.
       `screenshots.py` takes the measurement lock (`tools/perf/lock.py`) and waits for a
       quiet machine, and `docs/README.md` records the load beside the build; the
       committed set is taken by the lead with no build-heavy worker running.
-      Until then the READMEs do not show the error pages (the owner, 2026-12-15: "isn't
-      really impressive yet without the demangling and async stack traces"); the images
-      stay in `examples/hello-web/docs/` and go back into both READMEs, beside the `fail`
-      and `fail_plain` walk-through, with the retake. Retaken once (c) landed: the
-      event log is current, and the pages in `docs/` name their frames and show the image
-      line, but have no awaited frames until (b)'s hello-web sub-item, so they stay out of
-      the READMEs and are retaken with it.
+      The error pages were out of the READMEs until (b)'s hello-web sub-item (the owner,
+      2026-12-15: "isn't really impressive yet without the demangling and async stack
+      traces"); they are back in both, beside the `fail` and `fail_plain` walk-through,
+      at their paths in `examples/hello-web/docs/`, and the retake replaces those files.
+      Retaken once (c) landed: the event log is current, and the pages in `docs/` name
+      their frames and show the image line, but have no awaited frames yet.
       - [x] `screenshots.py` takes the measurement lock after its build (`--max-load`
         1.0, `--wait` 60 s, then exit 75) and runs itself again inside it;
         `docs/README.md` records the 1-minute load at the start and the end, and
@@ -988,7 +987,7 @@ line), each part's absence still proven by a footprint gate.
       above the throw" checks the order, the marking, the numbering and the suffix on
       linux-gcc and linux-clang, and its coroutine-handler case that a handler's own
       boundary gives the chain.
-    - [ ] hello-web shows it: its `/fail` is a plain handler, whose exception the server
+    - [x] hello-web shows it: its `/fail` is a plain handler, whose exception the server
       catches inside its own coroutine, so its record has no awaited part (only the full
       tier, 13j's T3, would give one). The owner, 2026-12-15: "make `/fail` a coroutine
       and have it perform a co_await before throwing, so we can see the async stack trace"
@@ -996,6 +995,30 @@ line), each part's absence still proven by a footprint gate.
       `hello_web_linux` (GCC and Clang) and `hello_web_qemu` check `fail`'s coroutine and
       its awaiters, the screenshots are retaken, and the error pages go back into both
       READMEs.
+      - Landed: `fail` is a `web::handler_task` taking `web::arena&` that awaits
+        `stocked`, a `vtr::task`, then raises. `hello_web_qemu` checks `#1 fail(...)+0x`
+        and the awaited part named from the image's table, in order: `fail(...)`, the
+        router's `pull_body`, the frames between, `run_detached`. The twin and
+        `hello_web_linux` (GCC and Clang) check the raise named, frame #1 and at least
+        three awaited frames. Both READMEs show the error pages again, beside the
+        walk-through, at the existing paths.
+      - [ ] The Linux process and the twin name a coroutine's frames: today `fail`'s
+        frame and every awaited one show as addresses, since a coroutine's resume and
+        destroy functions (GCC's `.actor`/`.destroy`, Clang's `.resume`/`.destroy`) have
+        internal linkage and `web_host::hosted_symbols` names through dladdr's dynamic
+        table. Two routes, to be compared first: (A) a `.symtab` fallback in
+        `hosted_symbols` (the executable's own ELF; a new parser, so a fuzz target), or
+        (C) the images' embedded name table (`tools/image-builder/trace_names.py`, read
+        by `web_host::image_symbols`) put into the Linux executable and the twin by a
+        post-link step, with no new ELF parser on the read side. Then the twin and
+        `hello_web_linux` check the names as `hello_web_qemu` does.
+      - [ ] The error pages retaken with the awaited frames: the retake sub-item under
+        (g), taken by the lead on a quiet machine.
+      - [ ] json's `binder::object` (`detail/bind_read.hpp`) renames its local `count`:
+        GCC 14.2 crashes (an internal compiler error) instantiating it in a program with
+        a function named `count` at namespace scope
+        (`research/gcc14-ice-shadowed-constant.md`, a reduced repro; GCC 13 and Clang 20
+        compile it).
     - [ ] Causes under "caused by" (13j's T6).
   - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
     a build id, and `tools/` gains an offline symbolizer that names a page's, a serial

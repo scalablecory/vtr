@@ -146,17 +146,21 @@ def get(port, path, tls=None, field='Date', name='vtr.local'):
 
 
 # What hello_web's error page holds for each failing route: the exception, and its trace
-# naming the throw and the handler (the process exports its symbols). /fail raises a
-# vtr::failure; /fail/plain throws the application's own exception, traced as well. A part
-# that is a tuple is met by any of its forms: the raise is demangled when built by GCC 14,
-# but shown mangled when built by Clang 20, whose constrained-parameter mangling (`Tk`) the
-# toolchain's demangler (GCC 14's libstdc++) refuses, and the page then shows the symbol
-# as it is.
+# naming the throw (the process exports its symbols). /fail is a coroutine that awaits
+# before it raises a vtr::failure: after the machine frames come the coroutines the
+# exception left (AWAITED), fail's and those that awaited it, as addresses: a coroutine's
+# resume and destroy functions have internal linkage, which dladdr does not name.
+# /fail/plain throws the application's own exception from a plain function, named. A part
+# that is a tuple is met by any of its forms, one that is a pattern by a match: the raise is
+# demangled when built by GCC 14, but shown mangled when built by Clang 20, whose
+# constrained-parameter mangling (`Tk`) the toolchain's demangler (GCC 14's libstdc++)
+# refuses, and the page then shows the symbol as it is.
 RAISE_FRAME = ('vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x',
                '_ZN3vtr5raiseITkNS_12failure_kindENS_14state_conflictEEEvNS_4errcE+0x')
+AWAITED = re.compile(r'^(?:  #\d+ 0x[0-9a-f]+(?: \S.*)? \(awaited\)\n){3,}', re.M)
 FAIL_PAGES = [
     ('/fail', ('<title>500 Internal Server Error</title>', 'exception: vtr::state_conflict',
-               'what: closed', RAISE_FRAME, ' fail()+0x')),
+               'what: closed', RAISE_FRAME, '\n  #1 0x', AWAITED)),
     ('/fail/plain', ('<title>500 Internal Server Error</title>', 'exception: oops',
                      'trace (the throw first):\n  #0 0x', ' fail_plain()+0x')),
 ]
@@ -172,6 +176,10 @@ def check_fail(error_page):
             return 'GET %s: %r, wanted 500' % (path, status)
         if error_page:
             for part in parts:
+                if isinstance(part, re.Pattern):
+                    if not part.search(body):
+                        return 'GET %s: the page lacks %r:\n%s' % (path, part.pattern, body)
+                    continue
                 forms = part if isinstance(part, tuple) else (part,)
                 if not any(form in body for form in forms):
                     return 'GET %s: the page lacks %r:\n%s' % (path, part, body)

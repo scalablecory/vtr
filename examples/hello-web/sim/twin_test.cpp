@@ -43,6 +43,15 @@ bool names_raise(const std::string& page) {
              std::string::npos;
 }
 
+// How many of the page's frames are coroutines the exception left (the awaited part).
+std::size_t awaited_frames(const std::string& page) {
+  std::size_t count = 0;
+  for (std::size_t at = page.find(" (awaited)\n"); at != std::string::npos;
+       at = page.find(" (awaited)\n", at + 1))
+    ++count;
+  return count;
+}
+
 // What the client saw: the status code (0: no response), the head and the body.
 struct reply {
   int code = 0;
@@ -289,8 +298,9 @@ TEST_CASE("hello-web twin: the greeting and the items answer, an unknown item is
   CHECK(t.env.fetches == nullptr); // no route takes a fetcher
 }
 
-TEST_CASE("hello-web twin: /fail is the error page with the failure and its named trace, and "
-          "the server serves the next request on the same and on a new connection") {
+TEST_CASE("hello-web twin: /fail is the error page with the failure, its trace and the "
+          "coroutines it left, and the server serves the next request on the same and on a "
+          "new connection") {
   twin t;
   std::string text;
   REQUIRE(t.sim.run(converse(t.sim.hosts[2]->net, t.client_pool,
@@ -303,9 +313,13 @@ TEST_CASE("hello-web twin: /fail is the error page with the failure and its name
   CHECK(text.find("<title>500 Internal Server Error</title>") != std::string::npos);
   CHECK(text.find("exception: vtr::state_conflict\n") != std::string::npos);
   CHECK(text.find("what: closed\n") != std::string::npos);
-  // The raise and the handler that raised, by name (the twin exports its symbols).
+  // The raise by name (the twin exports its symbols), then the coroutine fail's frame, and
+  // the coroutines the exception left: fail's, the router's and the connection's, as
+  // addresses (a coroutine's resume and destroy functions have internal linkage, which
+  // dladdr does not name).
   CHECK(names_raise(text));
-  CHECK(text.find(" fail()+0x") != std::string::npos);
+  CHECK(text.find("\n  #1 0x") != std::string::npos);
+  CHECK(awaited_frames(text) >= 3);
   CHECK(text.ends_with(R"({"id":0,"name":"boot"})")); // the next request, on the same connection
   CHECK_EQ(t.request("/items/2").body, R"({"id":2,"name":"ship"})"sv); // and on a new one
   CHECK_EQ(t.env.router->failures, 1u);
