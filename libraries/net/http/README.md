@@ -445,6 +445,8 @@ stream: parse, handler, response, flush):
 | parse a 4 KiB head (57 fields) | | 4065 ns (5607 ns before) |
 | chunked decode, 64 KiB in 4 KiB chunks | 6868 ns | |
 
+| request round trip in memory, minimal GET, keep-alive | | 334 ns |
+| request round trip in memory, 480-byte browser GET, keep-alive | | 944 ns |
 Profiled 2026-12-09 against picohttpparser and llhttp (callgrind on
 `benchmarks/compare/http-parser`): a tenth of the parse was `valid_host` searching the
 punctuation for each character (now a table) and most of the field-value scan was its
@@ -520,8 +522,6 @@ of the first table above predate all three runs).
 
 The NEON scans (2026-12-09) have no numbers yet: qemu-user emulates them, which says
 nothing about an Arm core; the phase-14 Arm hosts measure them (`http_bench` on AArch64).
-| request round trip in memory, minimal GET, keep-alive | | 334 ns |
-| request round trip in memory, 480-byte browser GET, keep-alive | | 944 ns |
 
 2026-12-08, same machine at a load average of about 3, the committed code against this
 change, interleaved runs (phase 6c section 5):
