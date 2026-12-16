@@ -63,8 +63,9 @@ None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no 
   (`vtr/allocators/testing/provider_contract.hpp`) and large alignments.
 - `allocators_hosted_pages_test` (3 cases): a chunk aligned to its size, still mapped and
   released once given back and taken again first; a larger run aligned and unmapped;
-  refusals; the system page heap over it growing and giving chunks back (skipped under a
-  sanitizer that keeps `::operator new`). Mutations: `tests/mutations.json`.
+  refusals; the system page heap over it growing and giving chunks back (under a sanitizer
+  that keeps `::operator new`: a run is an aligned allocation of its own). Mutations:
+  `tests/mutations.json`.
 
 ## Benchmarks
 

@@ -52,10 +52,18 @@ TEST_CASE("hosted pages: a run of several chunks is aligned, and unmapped when g
   CHECK(take_system_chunks(std::size_t{1} << 50, chunk) == nullptr); // refused unmapped
 }
 
-TEST_CASE("hosted pages: the system page heap takes chunks as it grows and gives them back") {
 #if VTR_ALLOC_PAGES_FROM_NEW
-  SKIP("pages come from ::operator new under this sanitizer (VTR_ALLOC_SANITIZERS_TAKE_NEW)");
+// Under AddressSanitizer or ThreadSanitizer (VTR_ALLOC_SANITIZERS_TAKE_NEW) the pages are
+// ::operator new's, each run its own allocation the sanitizer sees.
+TEST_CASE("hosted pages: under a sanitizer each run is an aligned allocation of its own") {
+  void* run = pages::allocate(64 * 1024);
+  REQUIRE(run);
+  CHECK(aligned(run, 64 * 1024));
+  std::memset(run, 0x77, 64 * 1024);
+  pages::deallocate(run, 64 * 1024);
+}
 #else
+TEST_CASE("hosted pages: the system page heap takes chunks as it grows and gives them back") {
   auto& heap = system_page_heap();
   const auto before = heap.stats();
   constexpr std::size_t run = 64 * 1024;
@@ -76,5 +84,5 @@ TEST_CASE("hosted pages: the system page heap takes chunks as it grows and gives
   CHECK(aligned(large, 2 * chunk));
   pages::deallocate(large, 2 * chunk);
   CHECK(!mapped(large));
-#endif
 }
+#endif

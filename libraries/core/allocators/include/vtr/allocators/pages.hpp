@@ -48,9 +48,11 @@
 #include <span>
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
-#include <vtr/allocators/chunk_heap.hpp>
 #include <vtr/allocators/provider.hpp>
 #include <vtr/core/panic.hpp>
+#if VTR_ALLOC_PAGE_CHUNK_BYTES > 0 // chunk_heap.hpp is for 64-bit targets
+#include <vtr/allocators/chunk_heap.hpp>
+#endif
 
 // The hosted page source under a sanitizer, the one switch for decision 0113's open
 // question F3: 1 takes each run from ::operator new under AddressSanitizer (and so

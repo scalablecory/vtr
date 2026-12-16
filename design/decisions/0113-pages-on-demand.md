@@ -336,6 +336,15 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   the chunks its frames and arenas have touched, and the stack's tables (item 15). The
   estimate is checked with `footprint.py diff --symbols` at step (b) and step (e), on
   kvm-x86_64 and qemu-aarch64, and the README's .bss line is remeasured.
+  Measured at step (b) (items 3 to 5 alone), symbols against the merge base: hello_web
+  +2,120 bytes on kvm-x86_64 and +2,492 on qemu-aarch64, hello_minimal +2,302 and +2,652
+  (.text sections +2,304, +2,048, +2,496 and +4,096, the last rounded to a page). The
+  chunk heap's members total 3,586 bytes on x86-64 (`grow` 1,258, `allocate_order` 652,
+  `allocate_untracked` 642, `give_back` 623, `deallocate_order` 411), against `page_heap`'s
+  928 they replace, plus the two source functions (367) and `span_provider::deallocate`
+  (333), less 567 of boot code and `region_provider::allocate` (134). .bss is unchanged:
+  the boot carve came from `memory()`, not .bss, and the system heap object shrinks from
+  288 to 136 bytes; the .bss drops are items 7 and 8's.
 - **15. The stack's tables are sized at run time** (the owner, 2026-12-16, answering the
   second open question; it replaces this record's first answer, which kept them static
   as `sized_stack<Limits>`): the TCP connection table and the stack's other per-entry
