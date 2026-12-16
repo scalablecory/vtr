@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <typeinfo>
 
 #include <vtr/core/failure.hpp>
 #include <vtr/cxxabi/abi.hpp>
@@ -103,6 +104,14 @@ bool causes_case() noexcept {
       ok = first != 0 && second != 0 && third != 0;
       if (ok)
         vtr::platform::print("causes: three traces\n");
+      // Each level named by the class it was made around (the ABI's type-info layout read
+      // on this target's word size).
+      const bool named = trace::made_around(outer) == typeid(request_failed) &&
+                         trace::made_around(*middle.exception) == typeid(load_failed) &&
+                         trace::made_around(*inner.exception) == typeid(vtr::io_failure);
+      if (named)
+        vtr::platform::print("causes: each named by its class\n");
+      ok = ok && named;
     }
     if (!held)
       vtr::platform::print("causes: %u pool slots held while caught, wanted 3\n",

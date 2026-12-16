@@ -372,13 +372,25 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             to `cxxabi`'s and the pool's per-core state. Done when T3's cost on
             kvm-x86_64 (multicore) is within one instruction per await of
             kvm-x86_64-1core's, measured.
-      - [ ] T6. Causes (0107 item 8): `std::nested_exception` and
-            `std::throw_with_nested` in `cxxabi` for images; the trace printer (the
-            error page, the panic) walks the nest, each cause with its own machine and
-            async trace under "caused by"; `.claude/rules/errors.md` says who may wrap
-            (an application, a conversion boundary) and that library code does not (a
-            nest holds a pool slot per level). Done when a test wraps twice and prints
-            three traces on linux-gcc, linux-clang and the five no-OS presets.
+      - [x] T6. Causes (0107 item 8): `std::nested_exception` in `cxxabi` for images
+            (`src/nested.cpp`), so `std::throw_with_nested` works there; throw-trace's
+            `cause_of` walks the nest and `made_around` names a nest by the class it was
+            made around; the error page prints each cause with its own machine and async
+            trace under "caused by", the frames it shares with the trace above as one
+            line; `.claude/rules/errors.md` says who may wrap (an application) and that
+            library code does not (a nest holds a pool slot per level), and that a failure
+            kind, being final, drops its cause. Landed with `throw_trace_causes_test`
+            (linux-gcc, linux-clang) and `throw_causes_qemu` (two wraps, three traces
+            printed, on the five no-OS presets); hello-web's `/fail` wraps its failure,
+            its page checked in `hello_web_qemu` and the twin.
+        - [ ] The panic prints no exception's trace, so it walks no causes: an exception
+              escaping a detached task panics with its type alone (`escaped_detached`
+              in `vtr/coro/detached.hpp`), and the platform's panic walks only its own
+              stack. Suggested fix: make `escaped_detached` an out-of-line function in
+              coro's library that throw-trace's capture wraps (as it wraps
+              `vtr_coro_keep_exception`), printing the trace and each cause; a program
+              without the capture keeps its call as it is, and `hello_minimal` must stay
+              +0 (`footprint.py diff --symbols`).
       - [ ] T7. Joins keep what they drop (0107 item 11): `when_all`, `exec::when_all`
             and `task_scope` keep each failure they drop (type name, code, domain, and
             its trace copied out of its record) as values in a bounded list the first

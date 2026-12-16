@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The default error page names an exception's causes (decision 0107 item 8): each level
+  of a `std::throw_with_nested` nest, up to three, under "caused by" with its own trace;
+  the outer frames a cause shares with the trace above are one line. The legend is
+  printed once, after the last trace.
 - A response an `accepts` route gives, and the 406 when no route's type is acceptable,
   carry `Vary: Accept` (RFC 9110 12.5.5); a table without an `accepts` predicate has none
   of it. `format_server`: a source's server as the status page writes it, for the JSON

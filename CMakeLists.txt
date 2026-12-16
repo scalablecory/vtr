@@ -228,7 +228,8 @@ if(VTR_FREESTANDING)
       DEPS ${VTR_PLATFORM} unwind cxxabi core throw-trace)
     target_link_libraries(throw_causes PRIVATE vtr::throw-trace-capture)
     vtr_qemu_test(NAME throw_causes_qemu IMAGE throw_causes TIMEOUT 60
-      EXPECT "causes: three traces" "causes: pool empty after the handler" "throw causes ok")
+      EXPECT "causes: three traces" "causes: each named by its class"
+             "causes: pool empty after the handler" "throw causes ok")
     set_property(TEST throw_causes_qemu APPEND PROPERTY LABELS "build-target:throw_causes")
 
     # http's handler boundary on the in-tree runtime (decision 0096 items 19 and 21):

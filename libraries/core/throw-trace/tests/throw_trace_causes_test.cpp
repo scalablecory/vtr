@@ -170,6 +170,31 @@ TEST_CASE("throw-trace causes: a cause not derived from std::exception is there,
   }
 }
 
+TEST_CASE("throw-trace causes: a nest is made around the class throw_with_nested was given") {
+  try {
+    serve_fn();
+  } catch (const std::exception& outer) {
+    CHECK(typeid(outer) != typeid(request_failed)); // the runtime's nest type
+    CHECK(trace::made_around(outer) == typeid(request_failed));
+    const trace::cause middle = trace::cause_of(outer);
+    REQUIRE(middle.exception != nullptr);
+    CHECK(trace::made_around(*middle.exception) == typeid(load_failed));
+    const trace::cause inner = trace::cause_of(*middle.exception);
+    REQUIRE(inner.exception != nullptr);
+    CHECK(trace::made_around(*inner.exception) == typeid(vtr::io_failure));
+  }
+}
+
+TEST_CASE("throw-trace causes: a class of the application's that derives from "
+          "nested_exception is named as itself") {
+  struct own_nest : std::exception, std::nested_exception {};
+  try {
+    throw own_nest{};
+  } catch (const std::exception& e) {
+    CHECK(trace::made_around(e) == typeid(own_nest));
+  }
+}
+
 TEST_CASE("throw-trace causes: a failure kind thrown with throw_with_nested drops its cause") {
   bool caught = false;
   try {

@@ -10,6 +10,7 @@
 #include <string_view>
 #include <typeinfo>
 #include <vtr/core/failure.hpp>
+#include <vtr/throw_trace/causes.hpp>
 #include <vtr/throw_trace/trace.hpp>
 #include <vtr/web/errors.hpp>
 #include <vtr/web/negotiate.hpp>
@@ -18,6 +19,9 @@ namespace vtr::web::detail {
 namespace {
 
 constexpr std::string_view title = "500 Internal Server Error";
+// The causes the page names at most below its exception. An image's exception pool holds
+// a nest of at most three while the page walks it (vtr/throw_trace/causes.hpp).
+constexpr std::size_t max_causes = 3;
 // One line's longest text before escaping, and its longest escaped (6 bytes per '"').
 constexpr std::size_t line_room = 160;
 
@@ -173,8 +177,30 @@ void frame_start(page& p, std::size_t index, bool mine, std::span<char, 24> digi
 // A frame line's end: its newline, and the span an application's frame opened.
 void frame_end(page& p, bool mine) noexcept { p.raw(mine && p.html ? "</span>\n" : "\n"); }
 
-void write_trace(page& p, const throw_trace::record* trace, page_symbols symbols,
-                 bool marked) noexcept {
+// How many frames at the outer end of `inner` (the innermost first) are, in order, a run
+// of `outer`'s frames too, keeping `inner`'s first: the longest such tail. A record cut at
+// max_frames lost its outermost frames, so the run need not end where `outer` ends; it
+// must reach `inner`'s end, or what follows it was not above.
+std::uint8_t shared_tail(const std::uintptr_t* inner, std::uint8_t inner_count,
+                         const std::uintptr_t* outer, std::uint8_t outer_count) noexcept {
+  for (std::uint8_t from = 1; from < inner_count; ++from) {
+    for (std::uint8_t at = 0; at < outer_count; ++at) {
+      std::uint8_t run = 0;
+      while (from + run < inner_count && at + run < outer_count &&
+             inner[from + run] == outer[at + run])
+        ++run;
+      if (run != 0 && from + run == inner_count)
+        return run;
+    }
+  }
+  return 0;
+}
+
+// `trace`'s frames, its machine frames then its awaited ones; with `above` (the trace of
+// the exception this one caused, printed before it), the outer frames both share are one
+// line saying how many.
+void write_trace(page& p, const throw_trace::record* trace, const throw_trace::record* above,
+                 page_symbols symbols, bool marked) noexcept {
   if (trace == nullptr) {
     p.raw("trace: none (never thrown, or its record overwritten)\n");
     return;
@@ -184,7 +210,13 @@ void write_trace(page& p, const throw_trace::record* trace, page_symbols symbols
     p.raw("<span class=\"platform\">");
   char name[line_room];
   char digits[24];
-  for (std::uint8_t i = 0; i < trace->count; ++i) {
+  const std::uint8_t shared =
+      above == nullptr ? 0 : shared_tail(trace->frames, trace->count, above->frames, above->count);
+  const std::uint8_t shared_awaited =
+      above == nullptr
+          ? 0
+          : shared_tail(trace->awaiters, trace->awaited, above->awaiters, above->awaited);
+  for (std::uint8_t i = 0; i + shared < trace->count; ++i) {
     const std::uintptr_t pc = trace->frames[i];
     const bool mine = marked && origin(symbols, pc) == frame_origin::application;
     frame_start(p, i, mine, digits);
@@ -199,11 +231,16 @@ void write_trace(page& p, const throw_trace::record* trace, page_symbols symbols
     }
     frame_end(p, mine);
   }
+  if (shared != 0) {
+    p.raw("  (");
+    p.raw(number(shared, 10, digits));
+    p.raw(" frames as above)\n");
+  }
   if (trace->truncated)
     p.raw("  (deeper frames not kept)\n");
   // The awaited part: each coroutine the exception left, outward, by its destroy function
   // (a function's start: looked up at itself, not at the byte before as a return address).
-  for (std::uint8_t i = 0; i < trace->awaited; ++i) {
+  for (std::uint8_t i = 0; i + shared_awaited < trace->awaited; ++i) {
     const std::uintptr_t fn_start = trace->awaiters[i];
     const bool mine = marked && origin(symbols, fn_start + 1) == frame_origin::application;
     frame_start(p, std::size_t{trace->count} + i, mine, digits);
@@ -218,12 +255,43 @@ void write_trace(page& p, const throw_trace::record* trace, page_symbols symbols
     p.raw(" (awaited)");
     frame_end(p, mine);
   }
+  if (shared_awaited != 0) {
+    p.raw("  (");
+    p.raw(number(shared_awaited, 10, digits));
+    p.raw(" awaited frames as above)\n");
+  }
   if (trace->awaited_truncated)
     p.raw("  (outer awaiting coroutines not kept)\n");
-  if (marked) {
-    if (p.html)
-      p.raw("</span>");
-    p.raw("  (* the application's frames; the others are the platform's)\n");
+  if (marked && p.html)
+    p.raw("</span>");
+}
+
+// The lines naming one exception: its type after `label` (for a nest, the class
+// std::throw_with_nested was given, not the runtime's nest type), its code and domain (a
+// vtr::failure), its what(); and the image line after the first's.
+void write_exception(page& p, std::string_view label, const std::exception& thrown,
+                     page_symbols symbols, bool first) noexcept {
+  const std::type_info& type = throw_trace::made_around(thrown);
+  std::string_view name = kind_name(type);
+  char readable[line_room];
+  if (name.empty())
+    name = symbols.type_name(type.name(), std::span<char>(readable));
+  p.line(label, name);
+  if (const auto* f = dynamic_cast<const failure*>(&thrown)) {
+    p.line("code: ", errc_name(f->code()));
+    if (f->domain() != nullptr) {
+      char digits[24];
+      p.raw("domain: ");
+      p.text(f->domain()->name);
+      p.raw(" (detail ");
+      p.raw(number(f->detail(), 10, digits));
+      p.raw(")\n");
+    }
+  }
+  p.line("what: ", thrown.what());
+  if (first && symbols.image != nullptr) {
+    char image[line_room];
+    p.line("image: ", symbols.image(std::span<char>(image)));
   }
 }
 
@@ -233,8 +301,30 @@ void write_error_page(const http::request_head& head, const std::exception* thro
                       http::response& rs, page_symbols symbols) noexcept {
   page out{rs, wants_html(head)};
   rs.status = 500;
-  const auto trace = thrown == nullptr ? std::nullopt : throw_trace::find(*thrown);
-  const bool marked = trace && classed(*trace, symbols);
+  // The exception, then each cause inward (std::throw_with_nested's nest), up to max_causes.
+  const std::exception* levels[1 + max_causes] = {thrown};
+  std::size_t count = thrown == nullptr ? 0 : 1;
+  bool foreign_cause = false; // the innermost named level's cause is not a std::exception
+  bool more_causes = false;   // a cause past max_causes was left out
+  while (count != 0) {
+    const throw_trace::cause next = throw_trace::cause_of(*levels[count - 1]);
+    if (!next.nested)
+      break;
+    if (next.exception == nullptr) {
+      foreign_cause = true;
+      break;
+    }
+    if (count == 1 + max_causes) {
+      more_causes = true;
+      break;
+    }
+    levels[count++] = next.exception;
+  }
+  bool marked = false;
+  for (std::size_t i = 0; i < count && !marked; ++i) {
+    const auto trace = throw_trace::find(*levels[i]);
+    marked = trace && classed(*trace, symbols);
+  }
   if (out.html) {
     rs.content_type = "text/html; charset=utf-8";
     out.raw("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>");
@@ -254,33 +344,21 @@ void write_error_page(const http::request_head& head, const std::exception* thro
   out.text(head.method);
   out.raw(" ");
   out.line("", head.target);
-  if (thrown == nullptr) {
+  if (thrown == nullptr)
     out.raw("exception: a type not derived from std::exception\n");
-  } else {
-    const std::type_info& type = typeid(*thrown);
-    std::string_view name = kind_name(type);
-    char readable[line_room];
-    if (name.empty())
-      name = symbols.type_name(type.name(), std::span<char>(readable));
-    out.line("exception: ", name);
-    if (const auto* f = dynamic_cast<const failure*>(thrown)) {
-      out.line("code: ", errc_name(f->code()));
-      if (f->domain() != nullptr) {
-        char digits[24];
-        out.raw("domain: ");
-        out.text(f->domain()->name);
-        out.raw(" (detail ");
-        out.raw(number(f->detail(), 10, digits));
-        out.raw(")\n");
-      }
-    }
-    out.line("what: ", thrown->what());
-    if (symbols.image != nullptr) {
-      char image[line_room];
-      out.line("image: ", symbols.image(std::span<char>(image)));
-    }
-    write_trace(out, trace ? &*trace : nullptr, symbols, marked);
+  std::optional<throw_trace::record> above;
+  for (std::size_t i = 0; i < count; ++i) {
+    write_exception(out, i == 0 ? "exception: " : "caused by: ", *levels[i], symbols, i == 0);
+    const auto trace = throw_trace::find(*levels[i]);
+    write_trace(out, trace ? &*trace : nullptr, above ? &*above : nullptr, symbols, marked);
+    above = trace;
   }
+  if (foreign_cause)
+    out.raw("caused by: a type not derived from std::exception\n");
+  if (more_causes)
+    out.raw("(more causes not shown)\n");
+  if (marked)
+    out.raw("  (* the application's frames; the others are the platform's)\n");
   if (out.html)
     out.raw("</pre></body></html>\n");
 }

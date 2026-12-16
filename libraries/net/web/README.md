@@ -78,9 +78,11 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   trace of its throw (throw-trace), then the coroutines that awaited the one it left,
   innermost first, each marked `(awaited)` (decision 0107 items 1 to 3); with symbols that
   class frames (an image's), the application's frames starred and shaded and the
-  platform's muted, under a legend (item 10a). Opt-in: without one nothing of it is
-  linked; a program that passes one links throw-trace's capture (`vtr_app(... TRACES)`),
-  or fails to link.
+  platform's muted, under a legend (item 10a); then each cause of a
+  `std::throw_with_nested` nest, up to three, under "caused by" with its own trace, the
+  outer frames it shares with the trace above said in one line (item 8). Opt-in: without
+  one nothing of it is linked; a program that passes one links throw-trace's capture
+  (`vtr_app(... TRACES)`), or fails to link.
 - Fetching from another web server by name, for a coroutine handler: resolve, connect,
   one request on a fresh `http` client, the status, Date field and body in the arena, and
   every way it ends a `fetch_status` value.
@@ -190,7 +192,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   `no_symbols`, `basic_error_page`.
 - `src/error_page.cpp`: the default error page (HTML or text, escaping, the `image:` line
   when the symbols describe their image, the trace and its awaited frames, each frame's
-  class when the symbols give one).
+  class when the symbols give one, the causes with the frames they share elided).
 
 ## Ownership, cancellation, allocation
 
@@ -401,7 +403,13 @@ is no conversion boundary in this component.
   throw (its coroutines after the machine frames, innermost first, marked awaited), the
   image line, an application's own handler, a router without one, and frame classes: the
   application's starred under a legend in text and shaded in HTML, an awaited frame
-  classed by its coroutine, no marks from symbols that cannot class (16 cases).
+  classed by its coroutine, no marks from symbols that cannot class; causes: one wrap (its
+  cause's own trace, the shared frames one line), two wraps outermost first, a cause not
+  derived from std::exception, a nest deeper than the page names, a coroutine's cause (its
+  shared awaited frames one line), a classed page with causes (one legend, spans closed),
+  a nest named by the class it was made around, frames elided only from where two traces
+  meet (not at an earlier recursion frame they share), a nest never thrown classed by its
+  cause (25 cases).
 - `web_refused_0` to `web_refused_17`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic, as do two `json_limit`s on
   one route and one on a route that binds no body.

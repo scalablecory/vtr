@@ -1,5 +1,101 @@
 [
  {
+  "file": "libraries/net/web/src/error_page.cpp",
+  "from": "      foreign_cause = true;",
+  "to": "      foreign_cause = false;",
+  "test": "web_error_test",
+  "filter": "a wrap's cause of a type not derived",
+  "why": "a cause not derived from std::exception goes unmentioned"
+ },
+ {
+  "file": "libraries/net/web/src/error_page.cpp",
+  "from": "      more_causes = true;",
+  "to": "      more_causes = false;",
+  "test": "web_error_test",
+  "filter": "deeper than the page names",
+  "why": "causes past max_causes are dropped without saying so"
+ },
+ {
+  "file": "libraries/net/web/src/error_page.cpp",
+  "from": "constexpr std::size_t max_causes = 3;",
+  "to": "constexpr std::size_t max_causes = 4;",
+  "test": "web_error_test",
+  "filter": "deeper than the page names",
+  "why": "the page names more causes than an image's pool can hold while it walks them"
+ },
+ {
+  "file": "libraries/net/web/src/error_page.cpp",
+  "from": "      if (run != 0 && from + run == inner_count)",
+  "to": "      if (run != 0)",
+  "test": "web_error_test",
+  "filter": "elided only from where the two traces meet",
+  "why": "a run of shared frames that stops short of the cause's end is elided as if it reached it"
+ },
+ {
+  "file": "libraries/net/web/src/error_page.cpp",
+  "from": "        return run;",
+  "to": "        return 0;",
+  "test": "web_error_test",
+  "filter": "a wrapped failure shows its cause",
+  "why": "a cause's frames shared with the trace above are printed again, not one line"
+ },
+ {
+  "file": "libraries/net/web/src/error_page.cpp",
+  "from": "  if (shared != 0) {",
+  "to": "  if (false) {",
+  "test": "web_error_test",
+  "filter": "a wrapped failure shows its cause",
+  "why": "the elided frames are dropped without the line saying how many"
+ },
+ {
+  "file": "libraries/net/web/src/error_page.cpp",
+  "from": "    above = trace;",
+  "to": "    (void)0;",
+  "test": "web_error_test",
+  "filter": "a wrapped failure shows its cause",
+  "why": "a cause is not compared with the trace above it: nothing is elided"
+ },
+ {
+  "file": "libraries/net/web/src/error_page.cpp",
+  "from": "  if (shared_awaited != 0) {",
+  "to": "  if (false) {",
+  "test": "web_error_test",
+  "filter": "a wrapped coroutine failure",
+  "why": "the elided awaited frames are dropped without the line saying how many"
+ },
+ {
+  "file": "libraries/net/web/src/error_page.cpp",
+  "from": "i == 0 ? \"exception: \" : \"caused by: \"",
+  "to": "i == 0 ? \"exception: \" : \"exception: \"",
+  "test": "web_error_test",
+  "filter": "a wrapped failure shows its cause",
+  "why": "a cause reads as another exception, not as the cause of the one above"
+ },
+ {
+  "file": "libraries/net/web/src/error_page.cpp",
+  "from": "  if (first && symbols.image != nullptr) {",
+  "to": "  if ((void)first, symbols.image != nullptr) {",
+  "test": "web_error_test",
+  "filter": "a wrapped failure shows its cause",
+  "why": "the image line is repeated under every cause"
+ },
+ {
+  "file": "libraries/net/web/src/error_page.cpp",
+  "from": "  const std::type_info& type = throw_trace::made_around(thrown);",
+  "to": "  const std::type_info& type = typeid(thrown);",
+  "test": "web_error_test",
+  "filter": "a nest is named by the class",
+  "why": "a nest is named by the runtime's nest type, not the class it was made around"
+ },
+ {
+  "file": "libraries/net/web/src/error_page.cpp",
+  "from": "  for (std::size_t i = 0; i < count && !marked; ++i) {",
+  "to": "  for (std::size_t i = 0; i < 1 && !marked; ++i) {",
+  "test": "web_error_test",
+  "filter": "classed by its cause's",
+  "why": "a page whose outer exception has no trace leaves its causes' frames unclassed"
+ },
+ {
   "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
   "from": "      if constexpr (nd.edge_count > 0) {\n        bool taken = false;",
   "to": "      if constexpr (nd.edge_count > 0 && false) {\n        bool taken = false;",
@@ -501,12 +597,12 @@
  {"file": "libraries/net/web/src/error_page.cpp", "from": "  if (trace->truncated)", "to": "  if (trace->truncated && false)", "test": "web_error_test", "filter": "deeper frames were not kept", "why": "a trace cut at the record's size does not say so"},
  {"file": "libraries/net/web/src/error_page.cpp", "from": "      p.text(fn);\n      p.raw(\"+\");", "to": "      (void)fn;\n      p.raw(\"+\");", "test": "web_error_test", "filter": "the default page shows a raised failure's", "why": "a frame's name is not shown"},
  {"file": "libraries/net/web/src/error_page.cpp", "from": "    return \"vtr::io_failure\";", "to": "    return {};", "test": "web_error_test", "filter": "the default page shows a raised failure's", "why": "a vtr kind is shown by the symbols' type name instead of its own"},
- {"file": "libraries/net/web/src/error_page.cpp", "from": "      out.line(\"code: \", errc_name(f->code()));", "to": "      (void)f;", "test": "web_error_test", "filter": "the default page shows a raised failure's", "why": "a vtr::failure's code is not shown"},
- {"file": "libraries/net/web/src/error_page.cpp", "from": "      if (f->domain() != nullptr) {", "to": "      if (f->domain() != nullptr && false) {", "test": "web_error_test", "filter": "the default page shows a raised failure's", "why": "a library's domain and detail are not shown"},
- {"file": "libraries/net/web/src/error_page.cpp", "from": "    if (const auto* f = dynamic_cast<const failure*>(thrown)) {", "to": "    if (const auto* f = dynamic_cast<const failure*>(thrown); f && false) {", "test": "web_error_test", "filter": "the default page shows a raised failure's", "why": "no vtr::failure detail is shown"},
- {"file": "libraries/net/web/src/error_page.cpp", "from": "  if (thrown == nullptr) {\n    out.raw(\"exception: a type not derived from std::exception\\n\");", "to": "  if (thrown == nullptr) {\n    (void)0;", "test": "web_error_test", "filter": "a thrown type not derived from std::exception", "why": "a throw of a non-std type leaves the page without an exception line"},
+ {"file": "libraries/net/web/src/error_page.cpp", "from": "    p.line(\"code: \", errc_name(f->code()));", "to": "    (void)f;", "test": "web_error_test", "filter": "the default page shows a raised failure's", "why": "a vtr::failure's code is not shown"},
+ {"file": "libraries/net/web/src/error_page.cpp", "from": "    if (f->domain() != nullptr) {", "to": "    if (f->domain() != nullptr && false) {", "test": "web_error_test", "filter": "the default page shows a raised failure's", "why": "a library's domain and detail are not shown"},
+ {"file": "libraries/net/web/src/error_page.cpp", "from": "  if (const auto* f = dynamic_cast<const failure*>(&thrown)) {", "to": "  if (const auto* f = dynamic_cast<const failure*>(&thrown); f && false) {", "test": "web_error_test", "filter": "the default page shows a raised failure's", "why": "no vtr::failure detail is shown"},
+ {"file": "libraries/net/web/src/error_page.cpp", "from": "  if (thrown == nullptr)\n    out.raw(\"exception: a type not derived from std::exception\\n\");", "to": "  if (thrown == nullptr)\n    (void)0;", "test": "web_error_test", "filter": "a thrown type not derived from std::exception", "why": "a throw of a non-std type leaves the page without an exception line"},
  {"file": "libraries/net/web/src/error_page.cpp", "from": "    out.raw(\"</pre></body></html>\\n\");", "to": "    (void)0;", "test": "web_error_test", "filter": "the default page shows a raised failure's", "why": "the HTML page is not closed"},
- {"file": "libraries/net/web/src/error_page.cpp", "from": "    out.line(\"what: \", thrown->what());", "to": "    (void)0;", "test": "web_error_test", "filter": "the default page shows a raised failure's", "why": "what() is not shown"},
+ {"file": "libraries/net/web/src/error_page.cpp", "from": "  p.line(\"what: \", thrown.what());", "to": "  (void)0;", "test": "web_error_test", "filter": "the default page shows a raised failure's", "why": "what() is not shown"},
  {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "  else if constexpr ((std::derived_from<U, http::request> && !std::same_as<U, http::request>) ||", "to": "  else if constexpr ((false && std::derived_from<U, http::request> && !std::same_as<U, http::request>) ||", "test": "web_version_refused_2", "why": "a handler taking a version's own request type is refused only by the generic diagnostic, not as naming a version"},
  {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "                     (std::derived_from<U, http::response> && !std::same_as<U, http::response>)) {", "to": "                     (false && std::derived_from<U, http::response> && !std::same_as<U, http::response>)) {", "test": "web_version_refused_1", "why": "a handler taking http2::response& is refused only by the generic diagnostic, not as naming a version"},
  {"file": "libraries/net/web/src/wall_clock.cpp", "from": "  if (synced_ || leaps_->size() == 0)", "to": "  if (leaps_->size() == 0)", "test": "web_wall_clock_test", "filter": "a seed gives the RTC's time", "why": "a seed after an adjustment moves the set clock"},
@@ -540,14 +636,14 @@
  {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    data = moved;", "to": "    (void)moved;", "test": "web_pull_test", "filter": "copied to a larger block", "why": "the span does not move to the larger block: later pieces overrun it"},
  {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "        if (rq.streamed_body() == nullptr) { // nothing to pull: answered now", "to": "        if (false) {", "test": "web_json_test", "why": "a request whose body was given whole (no stream) is answered only when awaited, which a synchronous caller never does"},
  {"file": "libraries/net/web/src/error_page.cpp", "from": "    p.raw(\" (awaited)\");", "to": "    p.raw(\"\");", "test": "web_error_test", "filter": "two awaits above the throw", "why": "an awaited frame is not marked as one"},
- {"file": "libraries/net/web/src/error_page.cpp", "from": "  for (std::uint8_t i = 0; i < trace->awaited; ++i) {", "to": "  for (std::uint8_t i = 0; i < trace->awaited && false; ++i) {", "test": "web_error_test", "filter": "two awaits above the throw", "why": "the page shows no awaited frames"},
+ {"file": "libraries/net/web/src/error_page.cpp", "from": "  for (std::uint8_t i = 0; i + shared_awaited < trace->awaited; ++i) {", "to": "  for (std::uint8_t i = 0; i + shared_awaited < trace->awaited && false; ++i) {", "test": "web_error_test", "filter": "two awaits above the throw", "why": "the page shows no awaited frames"},
  {"file": "libraries/net/web/src/error_page.cpp", "from": "    frame_start(p, std::size_t{trace->count} + i, mine, digits);", "to": "    frame_start(p, i, mine, digits);", "test": "web_error_test", "filter": "two awaits above the throw", "why": "the awaited frames are numbered from 0 again"},
  {"file": "libraries/net/web/src/error_page.cpp", "from": "symbols.function_at(fn_start + 1, ", "to": "symbols.function_at(fn_start, ", "test": "web_error_test", "filter": "two awaits above the throw", "why": "an awaited frame is looked up a byte before its function, in the one before"},
  {"file": "libraries/net/web/src/error_page.cpp", "from": "      return name.substr(0, name.size() - suffix.size());", "to": "      return name;", "test": "web_error_test", "filter": "two awaits above the throw", "why": "a coroutine shows its destroy function's clone suffix"},
  {"file": "libraries/net/web/include/vtr/web/handler_task.hpp", "from": "  void unhandled_exception() noexcept { vtr_coro_keep_exception(&failure); }", "to": "  void unhandled_exception() noexcept { failure = std::current_exception(); }", "test": "web_error_test", "filter": "coroutine handler's failure is answered", "why": "a handler's own boundary goes around the capture: a throw from its body has no awaited frames"},
- {"file": "libraries/net/web/src/error_page.cpp", "from": "    if (symbols.image != nullptr) {", "to": "    if (false) {", "test": "web_error_test", "filter": "image line before the trace", "why": "symbols that describe their image print no image line"},
+ {"file": "libraries/net/web/src/error_page.cpp", "from": "  if (first && symbols.image != nullptr) {", "to": "  if ((void)first, false) {", "test": "web_error_test", "filter": "image line before the trace", "why": "symbols that describe their image print no image line"},
  {"file": "libraries/net/web/include/vtr/web/errors.hpp", "from": "    return &S::image;", "to": "    return nullptr;", "test": "web_error_test", "filter": "image line before the trace", "why": "a source's image is never found"},
- {"file": "libraries/net/web/src/error_page.cpp", "from": "    if (symbols.image != nullptr) {", "to": "    if (true) {", "test": "web_error_test", "filter": "image line before the trace", "why": "symbols without an image line are called through a null pointer"},
+ {"file": "libraries/net/web/src/error_page.cpp", "from": "  if (first && symbols.image != nullptr) {", "to": "  if (first) {", "test": "web_error_test", "filter": "image line before the trace", "why": "symbols without an image line are called through a null pointer"},
  {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    detail::use_text_head(rs, detail::head_table<head_codes>::views);", "to": "    if (false)\n      detail::use_text_head(rs, detail::head_table<head_codes>::views);", "test": "web_heads_test", "filter": "the router's refusals use their heads", "why": "the router's refusals are written field by field, not from their prepared heads"},
  {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "    use_text_head(rs, head_table<Heads>::views);", "to": "    if (false)\n      use_text_head(rs, head_table<Heads>::views);", "test": "web_heads_test", "filter": "a text result uses the prepared 200 head", "why": "a route's result is written field by field, not from its prepared head"},
  {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "      if (rs.content_type != http::default_content_type())\n        return;", "to": "      if (false)\n        return;", "test": "web_heads_test", "filter": "a body type's own content type", "why": "a body type's own Content-Type is replaced by the text head's"},
@@ -594,10 +690,10 @@
  {"file": "libraries/net/web/src/error_page.cpp", "from": "void frame_end(page& p, bool mine) noexcept { p.raw(mine && p.html ? \"</span>\\n\" : \"\\n\"); }", "to": "void frame_end(page& p, bool mine) noexcept { p.raw(mine && false ? \"</span>\\n\" : \"\\n\"); }", "test": "web_error_test", "filter": "shade the application's in HTML", "why": "an application frame's span is never closed"},
  {"file": "libraries/net/web/src/error_page.cpp", "from": "  if (marked && p.html)\n    p.raw(\"<span class=\\\"platform\\\">\");", "to": "  if (false)\n    p.raw(\"<span class=\\\"platform\\\">\");", "test": "web_error_test", "filter": "shade the application's in HTML", "why": "the platform's frames are not muted"},
  {"file": "libraries/net/web/src/error_page.cpp", "from": "    const bool mine = marked && origin(symbols, fn_start + 1) == frame_origin::application;", "to": "    const bool mine = marked && origin(symbols, fn_start) == frame_origin::application;", "test": "web_error_test", "filter": "an awaited frame is classed by its coroutine", "why": "an awaited frame is classed at the byte before its coroutine's function"},
- {"file": "libraries/net/web/src/error_page.cpp", "from": "  if (marked) {", "to": "  if (true) {", "test": "web_error_test", "filter": "cannot class frames give no marks", "why": "a page that marks nothing prints the legend"},
+ {"file": "libraries/net/web/src/error_page.cpp", "from": "  if (marked)\n    out.raw(\"  (* the application's", "to": "  if (true)\n    out.raw(\"  (* the application's", "test": "web_error_test", "filter": "cannot class frames give no marks", "why": "a page that marks nothing prints the legend"},
  {"file": "libraries/net/web/src/error_page.cpp", "from": "    if (marked)\n      out.raw(frame_style);", "to": "    if (true)\n      out.raw(frame_style);", "test": "web_error_test", "filter": "cannot class frames give no marks", "why": "a page that marks nothing carries the frames' style"},
- {"file": "libraries/net/web/src/error_page.cpp", "from": "  const bool marked = trace && classed(*trace, symbols);", "to": "  const bool marked = trace && (classed(*trace, symbols) || true);", "test": "web_error_test", "filter": "cannot class frames give no marks", "why": "symbols that cannot class still get the markup and the legend"},
- {"file": "libraries/net/web/src/error_page.cpp", "from": "    p.raw(\"  (* the application's frames; the others are the platform's)\\n\");", "to": "    p.raw(\"\\n\");", "test": "web_error_test", "filter": "star the application's in plain text", "why": "a marked page has no legend"},
+ {"file": "libraries/net/web/src/error_page.cpp", "from": "    marked = trace && classed(*trace, symbols);", "to": "    marked = trace && (classed(*trace, symbols) || true);", "test": "web_error_test", "filter": "cannot class frames give no marks", "why": "symbols that cannot class still get the markup and the legend"},
+ {"file": "libraries/net/web/src/error_page.cpp", "from": "    out.raw(\"  (* the application's frames; the others are the platform's)\\n\");", "to": "    out.raw(\"\\n\");", "test": "web_error_test", "filter": "star the application's in plain text", "why": "a marked page has no legend"},
  {"file": "libraries/net/web/include/vtr/web/errors.hpp", "from": "    return &S::origin_at;", "to": "    return nullptr;", "test": "web_error_test", "filter": "star the application's in plain text", "why": "the page never asks its symbols for a frame's class"},
  {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "      if constexpr (table::infos[I].accept >= 0)", "to": "      if constexpr (false)", "test": "web_predicates_test", "filter": "a response Accept chose", "why": "RFC 9110 12.5.5: a negotiated answer without Vary lets a cache serve one type to a client that asked for the other"},
  {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "      if constexpr (table::infos[I].accept >= 0)", "to": "      if constexpr (table::infos[I].accept >= 0 && !detail::reads_body<typename table::template at<I>::traits::args>::value)", "test": "web_pull_test", "filter": "a body route chosen by Accept says Vary once", "why": "a body route chosen by Accept answers without Vary"},
