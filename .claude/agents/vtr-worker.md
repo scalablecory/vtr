@@ -65,7 +65,10 @@ after it) is the `merge-worker` skill.
   Find the types a change touches with grep, not a whole-tree build. Measure every preset
   the change compiles into (kvm-x86_64 and qemu-aarch64 for an image), and remeasure each
   after a refactor: LOG-3's noinline cut was measured on x86-64 only (+8,016 to +3,488),
-  and its AArch64 cost went unknown. A plan's estimate states what it is based on.
+  and its AArch64 cost went unknown. A plan's estimate states what it is based on (lines
+  counted, instantiations, runtime pieces it pulls in) and is checked against the first
+  `footprint.py diff`: a count of 40 page lines estimated 1.5 KB for a change that cost
+  3.1 KB, half of it a search instantiated twice and the runtime's nest pieces.
 - A test that relies on how QEMU's model of a device behaves under back-pressure (a full
   FIFO, a stopped reader) starts by reading that model in QEMU's source: QEMU's PL011
   blocks the vCPU thread on a stalled reader ("XXX this blocks entire thread"), found
@@ -250,7 +253,10 @@ after it) is the `merge-worker` skill.
   `http_frames_awaited`, failed at the gate, 2026-12-15).
 - Before rewriting a demo feature whose output a host renders (a page, a trace, a log
   line), probe that output on every host first: hosted builds could not name a
-  coroutine's frames, found only after `/fail` was rewritten (2026-12-15).
+  coroutine's frames, found only after `/fail` was rewritten (2026-12-15). Probe type
+  names too: an image's name table shortens template arguments, so a test, a helper and
+  two mutation entries written against a hosted type line were replaced once the image
+  named the nest `std::_Nested_exception<...>` (2026-12-16).
 - Never filter a check's output to its last lines: a tier's failures may be at the top.
   Read the log the check names, or its summary, whole.
 - Rules load from the main checkout, so they can name a tool your branch lacks: when one
@@ -302,7 +308,8 @@ The lead reads only your final message. Make it complete and checkable:
   or not run: a brief's `readme_image.py measure --build --check` went unrun and
   unmentioned (2026-12-16).
 
-After merging main, rerun a composition's spec with `--only branch`, not `--since main`:
+After merging main, rerun a composition's spec with `--only branch` (even when the merge
+touched no mutated file: a passing gate is weaker evidence), not `--since main`:
 your edits to a shared test change the oracle of most of its entries, and `--since`
 then selects them all (186 entries, 4 of them yours, 2026-12-16). A check of a value a
 real host computes (an offset, a timestamp) runs on that host as soon as it is written;
