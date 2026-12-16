@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Instructions per operation of a benchmark, under callgrind: a count the load does not change.
+
+  insn.py BENCH_BINARY [--filter TEXT] [--iterations N] [--by-function K] [--base OTHER]
+
+Runs the binary (a `vtr_benchmark`, whose harness takes `--iterations N`: one run of exactly N
+iterations, no calibration) under `valgrind --tool=callgrind` twice per benchmark: once with N
+iterations and once with 0. The difference over N is the instructions of one operation, without
+start-up, static initialization or the harness's header. Prints one line per benchmark the
+filter selects (`--filter`, as the binary takes it; default every benchmark).
+
+`--by-function K` adds the K functions with the largest self cost per operation (the same
+difference, function by function; names without their file, so a function inlined in several
+places counts once per name), with a line for the rest. `--base OTHER` runs a second binary
+(the code before a change) the same way and prints both counts and the change in percent.
+
+A benchmark with several in one binary is measured one at a time: `--filter` matches by
+substring, so give each run text that selects one (an exact name is safest). Needs valgrind
+with callgrind_annotate on PATH; each run takes the time of N iterations under callgrind
+(about 50 times slower than native: the default N of 10,000 suits operations of up to a few
+microseconds). Build the binary optimized (linux-clang, or `-O2`) with debug information for
+the function names.
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+LINE = re.compile(r'^\s*([\d,]+)\s+(?:\([^)]*\)\s+)?(.*)$')
+NAME = re.compile(r'^\s*(\S.*?)\s{2,}\d+ iters')
+
+
+def names(binary, filt):
+    """The benchmark names the binary runs under `filt` (one zero-iteration run)."""
+    cmd = [binary, '--iterations', '0'] + (['--filter', filt] if filt else [])
+    out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    return [m.group(1) for m in map(NAME.match, out.splitlines()) if m]
+
+
+def callgrind(binary, name, iterations, out_dir):
+    """Total instructions of one run, and the callgrind output file holding them."""
+    out = os.path.join(out_dir, f'cg.{os.getpid()}.{len(os.listdir(out_dir))}')
+    cmd = ['valgrind', '--tool=callgrind', f'--callgrind-out-file={out}', binary,
+           '--iterations', str(iterations), '--filter', name]
+    run = subprocess.run(cmd, capture_output=True, text=True)
+    if run.returncode != 0:
+        sys.exit(f'insn: {" ".join(cmd)} failed:\n{run.stderr[-2000:]}')
+    m = re.search(r'Collected : (\d+)', run.stderr)
+    if not m:
+        sys.exit(f'insn: no instruction count in callgrind\'s output for {binary}')
+    return int(m.group(1)), out
+
+
+def by_function(path):
+    """Self instructions by function name (file prefix and object suffix dropped)."""
+    out = subprocess.run(['callgrind_annotate', '--auto=no', '--show-percs=no',
+                          '--threshold=100', path], capture_output=True, text=True,
+                         check=True).stdout
+    costs = {}
+    for line in out.splitlines():
+        m = LINE.match(line)
+        if not m or 'PROGRAM TOTALS' in line or 'file:function' in line:
+            continue
+        name = re.sub(r'\s*\[[^\]]*\]$', '', m.group(2))
+        head = name.split('(', 1)[0]
+        if ':' in head and not head.split(':', 1)[0].endswith(':'):
+            prefix = name.split(':', 1)[0]
+            if '/' in prefix or prefix.startswith('.') or prefix == '???':
+                name = name.split(':', 1)[1]
+        costs[name] = costs.get(name, 0) + int(m.group(1).replace(',', ''))
+    return costs
+
+
+def measure(binary, name, iterations, out_dir, top):
+    """(instructions per operation, [(per operation, function)] largest first)."""
+    base, base_file = callgrind(binary, name, 0, out_dir)
+    full, full_file = callgrind(binary, name, iterations, out_dir)
+    per_op = (full - base) / iterations
+    rows = []
+    if top:
+        b, f = by_function(base_file), by_function(full_file)
+        rows = sorted(((f.get(k, 0) - b.get(k, 0)) / iterations, k) for k in set(b) | set(f))
+        rows = [r for r in reversed(rows) if abs(r[0]) >= 0.05]
+    return per_op, rows
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
+                                formatter_class=argparse.RawDescriptionHelpFormatter,
+                                epilog=__doc__.split('\n\n', 1)[1])
+    p.add_argument('binary')
+    p.add_argument('--filter', default='', help='benchmarks whose name holds TEXT')
+    p.add_argument('--iterations', type=int, default=10000, help='operations per run')
+    p.add_argument('--by-function', type=int, default=0, metavar='K',
+                   help='the K functions costing most per operation')
+    p.add_argument('--base', help='a second binary to compare with (before a change)')
+    a = p.parse_args(argv)
+    if a.iterations < 1:
+        p.error('--iterations takes 1 or more')
+    for tool in ('valgrind', 'callgrind_annotate'):
+        if not shutil.which(tool):
+            sys.exit(f'insn: {tool} is not on PATH')
+    selected = names(a.binary, a.filter)
+    if not selected:
+        sys.exit(f'insn: no benchmark of {a.binary} matches {a.filter!r}')
+    with tempfile.TemporaryDirectory(prefix='insn.') as tmp:
+        for name in selected:
+            per_op, rows = measure(a.binary, name, a.iterations, tmp, a.by_function)
+            if a.base:
+                before, _ = measure(a.base, name, a.iterations, tmp, 0)
+                change = (per_op - before) / before * 100 if before else float('nan')
+                print(f'{name}: {per_op:.1f} instructions per operation '
+                      f'(base {before:.1f}, {change:+.1f}%)')
+            else:
+                print(f'{name}: {per_op:.1f} instructions per operation')
+            if a.by_function:
+                for cost, fn in rows[:a.by_function]:
+                    print(f'  {cost:9.1f}  {fn[:120]}')
+                rest = sum(r[0] for r in rows[a.by_function:])
+                print(f'  {rest:9.1f}  (the rest)')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
