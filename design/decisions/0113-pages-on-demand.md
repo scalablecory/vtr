@@ -399,18 +399,25 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   - *The limit is configured, not derived from memory* (the owner, 2026-12-16: "total
     connection count, and total request size, are the two limiting factors. there will
     be no 'connections take half of system memory' type limit: that is entirely
-    unscalable with regard to balancing the entire system"). This replaces the design's
-    first proposal, a default of half the discovered memory over a connection's cost.
-    An image's memory bound is what its two configured limits imply: the connection
-    count (`stack_limits::connections`, the web hosts' `web::connection_limit{N}`, a
-    run-time value) and the request size (the HTTP limits on a head and a body held,
-    decision 0104's options). Pools and the page heap grow on demand up to what those
+    unscalable with regard to balancing the entire system"; then, refining it: "rather
+    than 'total request size' -- the limit is 'total request headers (including request
+    line) size'. the 'total request size' (content-wise) doesn't make sense to restrict
+    because we should generally not be buffering content unbounded, but processing it
+    streaming-wise"). This replaces the design's first proposal, a default of half the
+    discovered memory over a connection's cost. An image's memory bound is what its two
+    configured limits imply: the connection count (`stack_limits::connections`, the web
+    hosts' `web::connection_limit{N}`, a run-time value) and the request head's size,
+    request line and header fields together (HTTP/1.1's `max_head`; HTTP/2's and
+    HTTP/3's decoded header list, `SETTINGS_MAX_HEADER_LIST_SIZE`). Bodies are not a
+    memory limit: they stream with flow control as back-pressure, and only a handler
+    that asks for a whole body buffers one (plan/rules.md, "Bodies stream"). Pools and
+    the page heap grow on demand up to what those
     limits ask and RAM gives (the earlier rule: pools are unlimited, limits live in the
     protocols); no component sizes itself as a share of RAM. The limit's default when
     the host option is absent is the host's documented value (hello_web's 48 today); a
     deployment sets its own. An image prints its configured limits at boot, and the
     memory they imply at worst (connections times the table bytes, `tcp_rx_buffer +
-    tcp_tx_buffer` and the request size), so an operator sees an overcommitted
+    tcp_tx_buffer` and the head limit), so an operator sees an overcommitted
     configuration; whether such a configuration is refused at boot or only reported is
     step i4's to decide and record. Per connection, hello_web's tables are 1,952 bytes
     (IPv6 on) and its TCP buffers 147,456 at the leases' full size.
@@ -486,9 +493,9 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
 - Answered (the owner, 2026-12-16): the stack's tables are sized at run time (item 15),
   and the heap's growth is a base feature of every image (item 16); no fixed ceiling on
   connections, 32-bit slot numbers and a run-time limit (item 15, replacing the
-  recommended 16,384); the limit is configured, with connection count and request size
-  the two limiting factors and no share-of-memory default (item 15, replacing the
-  proposed half of memory).
+  recommended 16,384); the limit is configured, with connection count and the request
+  head's size (request line and header fields; bodies stream) the two limiting factors and
+  no share-of-memory default (item 15, replacing the proposed half of memory).
 
 ## Evidence
 

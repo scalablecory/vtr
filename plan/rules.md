@@ -269,8 +269,11 @@ milestones, open findings go into the next phase, hardware is last.
   2026-12-16). Limits are configured, never a share of memory: "total connection count,
   and total request size, are the two limiting factors. there will be no 'connections take
   half of system memory' type limit: that is entirely unscalable with regard to balancing
-  the entire system" (the owner, 2026-12-16). Pools grow on demand to what those limits
-  ask.
+  the entire system" (the owner, 2026-12-16), and the second factor is the request head:
+  "the limit is 'total request headers (including request line) size'. the 'total request
+  size' (content-wise) doesn't make sense to restrict because we should generally not be
+  buffering content unbounded, but processing it streaming-wise". Pools grow on demand to
+  what those limits ask.
 - **Bodies stream; buffering is the handler's choice** (the owner, 2026-12-15): a
   request or response body is never bounded by a buffer's size. The server hands a body
   to the handler as it arrives, with the protocol's own back-pressure (TCP's window,

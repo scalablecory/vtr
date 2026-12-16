@@ -1611,13 +1611,14 @@ line), each part's absence still proven by a footprint gate.
         `examples/` outside simulations and tests.
   - [ ] (i) The stack's tables sized at run time (0113 item 15; the owner, 2026-12-16:
         "TCP connection tables must be at runtime. A raspberry pi image is expected to
-        discover the RAM available and fill it"): the TCP connection table and the
-        stack's other per-entry tables take memory from the page source, sized from a
-        run-time connection limit, not `sized_stack<Limits>`; the limit is configured
-        (the owner, 2026-12-16: "total connection count, and total request size, are
-        the two limiting factors. there will be no 'connections take half of system
-        memory' type limit"); the design (sized at boot, or grown in chunks) recorded in
-        0113 before the code; hello_web's 105,664 bytes of tables leave .bss.
+        discover the RAM available and fill it"): the TCP connection table and the stack's
+        other per-entry tables take memory from the page source, sized from a run-time
+        connection limit, not `sized_stack<Limits>`; the limit is configured (the owner,
+        2026-12-16: connection count and the request head's size, request line and header
+        fields, are the two limiting factors; bodies stream; "there will be no
+        'connections take half of system memory' type limit"); the design (sized at boot,
+        or grown in chunks) recorded in 0113 before the code; hello_web's 105,664 bytes of
+        tables leave .bss.
     - [x] The design, in 0113 item 15: every table but the connection slots sized once
           at construction from run-time `stack_limits`, the slots grown in chunks of up
           to 32 and given back with one spare, the timer heap and generations in the
@@ -1654,7 +1655,7 @@ line), each part's absence still proven by a footprint gate.
           numbers and handles are 32-bit, the limit a run-time value only.
     - [ ] (i4) The configured limit, after (b) and (e): `web::connection_limit` among
           `web::run`'s host options (absent: the host's documented default); the image
-          prints its configured connection and request-size limits at boot and the
+          prints its configured connection and request-head limits at boot and the
           memory they imply at worst; whether an overcommitted configuration is refused
           or only reported, decided and recorded in 0113; the twin passes a small limit;
           the README and the showcase say how an image sets its connections.
