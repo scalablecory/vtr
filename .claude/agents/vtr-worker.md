@@ -35,10 +35,11 @@ after it) is the `merge-worker` skill.
   compositions, CMake, READMEs, the plan) are in `.claude/rules/`; each loads when you
   read a file it covers. `.claude/README.md` says which rules a check enforces.
 - Before writing code in a component, run `tools/lint/source_lint.py` and
-  `tools/size/size_check.py` on its headers to see which limits are tight; split a file
-  at its limit first, as a move. Start configuring linux-clang (`cmake --preset
-  linux-clang`) in the background at the start: an unconfigured preset builds the whole
-  tree the first time it is used.
+  `tools/size/size_check.py` on its headers and the test files you will add to (a test
+  file at its limit forced a move after the case was written) to see which limits are
+  tight; split a file at its limit first, as a move. Start configuring linux-clang
+  (`cmake --preset linux-clang`) in the background at the start: an unconfigured preset
+  builds the whole tree the first time it is used.
 - A long run (a `mutate.py` spec, a soak) runs in the background with its output to a
   file, never piped through `tail` and never under a timeout shorter than its
   `--estimate`: a 20-minute run cut by its timeout lost every verdict (2026-12-15). For
@@ -280,9 +281,11 @@ after it) is the `merge-worker` skill.
   and again before you cite an item (2026-12-14: 0108's item moved from 12d to 12g
   mid-task).
 - Before you report, merge main into your branch. Main gains checks and conventions while
-  you work (2026-12-13: three branches failed on ones added after their base). A merge
-  that stops on a conflict is committed with `-F FILE` carrying the attribution lines,
-  not `--no-edit` (a merge after `plan.py resolve` went out without them, 2026-12-16).
+  you work (2026-12-13: three branches failed on ones added after their base). Every
+  merge commit carries the attribution lines: a clean merge's `-m` gives them, and a
+  merge that stops on a conflict is committed with `-F FILE`, not `--no-edit` (a
+  merge after `plan.py resolve`, and a clean `-m "Merge main"`, went out without them,
+  2026-12-16).
   Then:
   - rebuild and retest what the merge touches, and run the preset-wide checks the brief
     names (`ci.sh build-test` and the like), its QEMU test and `readme_image.py measure

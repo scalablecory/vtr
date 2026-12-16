@@ -51,46 +51,48 @@ to 4). This file is how tests are written here.
 
 ## Proving a test
 
-Show that a test fails without the behaviour with `tools/mutate.py FILE --from OLD --to
-NEW TEST [FILTER]` (or `--spec` for several); it restores the file whatever happens. A
-mutant that changes what happens on a repeated event (a second serving state, a second
-lease) needs an oracle whose unmutated log shows that event at least twice; check the
-log before choosing it (2026-12-16: `hello_web_qemu` serves once, `m1_uefi` twice). A
-concept's refusal is tested at run time (`CHECK(!concept<T>)`), not by `static_assert`:
-a mutated concept must build and fail, or the entry counts as invalid, not killed. A
-mutant that empties an `if` body uses `(void)0;`, not `;` (`-Werror` rejects an empty
-body), and never deletes a name's only use or leaves a local set but unused (GCC
-rejects that where Clang does not; write `(void)name;`, or `(void)v6, false` for a
-condition that was a parameter's only use); a self-assignment (`x = x;`)
-fails Clang's `-Wself-assign`. A Python test compares a long sequence whole
-(`self.assertTrue(a == b)` or a digest), not with `assertEqual`, whose diff of a mutant's
-40,000-element list looks like a hang (a script's mutant runs at most five times its
-oracle's baseline time, at least 20 s, so such a hang shows as `[INVALID]` in seconds;
-`--timeout S` or an entry's `timeout` sets the limit instead). To disable a call, guard it
-(`if (false) f();` or `&& false`) rather than delete it: deleting a static function's
-only call trips the unused-function warning. A mutant of a wait's deadline
+Show that a test fails without the behaviour with
+`tools/mutate.py FILE --from OLD --to NEW TEST [FILTER]` (or `--spec` for several); it
+restores the file whatever happens. A mutant that changes what happens on a repeated event
+(a second serving state, a second lease) needs an oracle whose unmutated log shows that
+event at least twice; check the log before choosing it (2026-12-16: `hello_web_qemu`
+serves once, `m1_uefi` twice). A concept's refusal is tested at run time
+(`CHECK(!concept<T>)`), not by `static_assert`: a mutated concept must build and fail, or
+the entry counts as invalid, not killed. A mutant that empties an `if` body uses
+`(void)0;`, not `;` (`-Werror` rejects an empty body), and never deletes a name's only use
+or leaves a local set but unused (GCC rejects that where Clang does not; write
+`(void)name;`, or `(void)v6, false` for a condition that was a parameter's only use); a
+self-assignment (`x = x;`) fails Clang's `-Wself-assign`. A Python test compares a long
+sequence whole (`self.assertTrue(a == b)` or a digest), not with `assertEqual`, whose diff
+of a mutant's 40,000-element list looks like a hang (a script's mutant runs at most five
+times its oracle's baseline time, at least 20 s, so such a hang shows as `[INVALID]` in
+seconds; `--timeout S` or an entry's `timeout` sets the limit instead). To disable a call,
+guard it (`if (false) f();` or `&& false`) rather than delete it: deleting a static
+function's only call trips the unused-function warning. A mutant of a wait's deadline
 keeps the bound finite (`idle_timeout * 720`, not `|| false`): an unbounded pause spins,
-and the hang counts as invalid, not killed. Format a file before writing its mutation entries,
-or their `from` text goes stale; copy an entry's `from` from the file, never retype it,
-and run `--check-spec` after any reflow of a line an entry quotes. Before writing an
-entry, trace the path its test's
-input takes to the mutated line: a test that an earlier check rejects passes for the
-wrong reason. Each
-mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Write and run
-each entry right after the test it proves (`--match` or `--only new` for the new entries
-alone, never `--since main` mid-work: a tool spec whose oracles share one glob selects
-hundreds), and rerun
-an entry as soon as its test, filter or oracle changes, not in a batch at the end: weak tests surface while their code is fresh (2026-12-16: 28 Linux mDNS entries run as one batch took 56 minutes and showed two weak tests and three unbuildable mutants an hour late). After a run, rebuild before running a test by hand: `mutate.py` restores the sources but leaves the last mutant's binary built. Keep the
-mutations in `tests/mutations.json` (a list of `file`, `from`, `to`, `test`, `filter`,
-`why`, and `preset` for one only another compiler kills, such as Clang's frame elision
-in `libraries/core/coro/tests/mutations.json`, or whose test only a cross preset
-registers, as in `platforms/rpi-3b/tests/mutations.json`;
+and the hang counts as invalid, not killed. Format a file before writing its mutation
+entries, or their `from` text goes stale; copy an entry's `from` from the file, never
+retype it, and run `--check-spec` after any reflow of a line an entry quotes. Before
+writing an entry, trace the path its test's input takes to the mutated line: a test that
+an earlier check rejects passes for the wrong reason. Each mutation must be `[killed]`; a
+`[SURVIVED]` test does not test the behaviour. Write and run each entry right after the
+test it proves (`--match` or `--only new` for the new entries alone, never `--since main`
+mid-work: a tool spec whose oracles share one glob selects hundreds), and rerun an entry
+as soon as its test, filter or oracle changes, not in a batch at the end: weak tests
+surface while their code is fresh (2026-12-16: 28 Linux mDNS entries run as one batch took
+56 minutes and showed two weak tests and three unbuildable mutants an hour late). After a
+run, rebuild before running a test by hand: `mutate.py` restores the sources but leaves
+the last mutant's binary built. Keep the mutations in `tests/mutations.json` (a list of
+`file`, `from`, `to`, `test`, `filter`, `why`, and `preset` for one only another compiler
+kills, such as Clang's frame elision in `libraries/core/coro/tests/mutations.json`, or
+whose test only a cross preset registers, as in `platforms/rpi-3b/tests/mutations.json` (a
+cross preset whose test runs under an emulator takes no `filter`: `mutate.py` runs it as a
+script test and refuses the filtered baseline);
 `libraries/net/http2/tests/mutations.json`) so a reviewer reruns them with
 `tools/mutate.py --spec`; the README's Verification names the file, not the list. Where a
-composition's spec holds a library's mutations because research reports cite it (the
-audio libraries: `examples/contour-wav/*mutations.json`), the library's
-`tests/README.md` names that spec instead. Don't
-break code by editing, running and editing back.
+composition's spec holds a library's mutations because research reports cite it (the audio
+libraries: `examples/contour-wav/*mutations.json`), the library's `tests/README.md` names
+that spec instead. Don't break code by editing, running and editing back.
 
 Removing or renaming a test helper, a matcher or a CMake function: grep the component's
 `mutations.json` for its name in the same change (a removed raise-forms matcher left a

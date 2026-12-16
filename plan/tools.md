@@ -1392,7 +1392,11 @@ spaces). Ticked items stay as the record.
             minutes on cases nobody asked for), and every missing binary named before
             it takes the lock (it stopped at the first).
       - [ ] `tools/bench/at_commit.py REV TARGET`: build a benchmark at a past commit
-            with the current harness (the batch set up five worktrees by hand); and
+            with the current harness (the batch set up five worktrees by hand, the http
+            regression four more); `insn.py --diff OTHER`, a per-function change
+            between two binaries (`--base` prints only the new list), and
+            `--filter` matching a case's exact name (a substring summed two cases into
+            a false 2x regression); and
             `insn.py` naming a harness without `--iterations` instead of printing
             valgrind's log.
       - [ ] `probe.py --sizes -p PRESET scratch.cpp`: compile with a target's flags and
