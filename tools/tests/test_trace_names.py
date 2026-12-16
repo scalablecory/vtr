@@ -123,6 +123,7 @@ class Elf(unittest.TestCase):
                     'int fail(int x) { return x + fail(); }\n'
                     'extern "C" int _start() { return fail(1) + __trace_names[0]; }\n')
         self.elf = os.path.join(self.dir, 'x.elf')
+        # exceptions-off: a -nostdlib fixture ELF that links no runtime to throw with
         subprocess.run([GXX, '-O1', '-nostdlib', '-static', '-fno-exceptions', source,
                         '-o', self.elf, '-Wl,--defsym=__image_start=0x400000',
                         '-Wl,--defsym=__trace_names=0x500000',

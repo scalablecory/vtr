@@ -6,9 +6,8 @@
 #include <exception>
 #include <optional>
 #include <typeinfo>
+#include <vtr/throw_trace/detail/attach.hpp>
 #include <vtr/throw_trace/trace.hpp>
-
-#include "attach.hpp"
 
 // The Itanium ABI's level I backtrace (section 1.6.2 of its unwinding interface): the
 // toolchain's libgcc when hosted, libraries/core/unwind's abi.hpp in an image. Declared

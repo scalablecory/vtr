@@ -39,6 +39,7 @@ class Symbolize(unittest.TestCase):
         with open(source, 'w') as f:
             f.write(SOURCE)
         self.elf = os.path.join(self.dir, 'x.elf')
+        # exceptions-off: a -nostdlib fixture ELF that links no runtime to throw with
         subprocess.run([GXX, '-O1', '-g', '-nostdlib', '-static', '-fno-exceptions', source,
                         '-o', self.elf, '-Wl,--build-id=sha1',
                         '-Wl,--defsym=__image_start=0x400100'], check=True)

@@ -7,9 +7,8 @@
 #include <cstring>
 #include <exception>
 #include <vtr/coro/async_frame.hpp>
+#include <vtr/throw_trace/detail/attach.hpp>
 #include <vtr/throw_trace/trace.hpp>
-
-#include "attach.hpp"
 
 // NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the linker's names
 extern "C" void __real_vtr_coro_keep_exception(vtr::async_frame* frame,

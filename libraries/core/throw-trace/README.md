@@ -59,7 +59,8 @@ Footprint gate: `throw-trace_footprint`.
 - `include/vtr/throw_trace/trace.hpp`: the record, its limits, `find` and the counters.
 - `src/capture.cpp`: `__wrap___cxa_throw`, `__wrap___cxa_allocate_exception`, the ring
   and `find`; `detail::attach_awaited`, the awaited part's writer.
-- `src/attach.hpp`: `attach_awaited`'s declaration, between capture.cpp and awaited.cpp.
+- `include/vtr/throw_trace/detail/attach.hpp`: `attach_awaited`'s declaration, between
+  capture.cpp and awaited.cpp.
 - `src/awaited.cpp`: `__wrap_vtr_coro_keep_exception`, the coroutine boundary's capture:
   an archive member of its own, so only a program with coroutines and the capture has it.
 - `include/vtr/throw_trace/names.hpp`: `name_table`, the reader of an image's embedded
