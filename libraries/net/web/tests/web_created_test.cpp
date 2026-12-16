@@ -1,6 +1,6 @@
 // web::created (results.hpp): 201 Created with its value as the body and a Location field
 // (RFC 9110 15.3.2, 10.2.2) a handler gives at run time, after the prepared 201 head; a
-// location that is not a URI-reference, or no room for the field, is a 500 instead. Over
+// location holding a byte no URI-reference holds, or no room for the field, is a 500. Over
 // HTTP/2: web_h2_test.
 #include <cstdint>
 #include <string_view>
@@ -40,14 +40,19 @@ constexpr std::string_view locations[] = {"/items/7",
                                           "https://example.com/items/7?x=1#top",
                                           "items/7",
                                           "/a%20b",
+                                          "/p-._~!$&'()*+,;=:@?q=/#[f]",
                                           "/items/7\r\nX-A: b",
                                           "/items/7\n",
                                           "/a b",
                                           "/a\x01",
                                           "/caf\xc3\xa9",
                                           "/a%2",
-                                          "/a\"b"};
-constexpr std::size_t valid_locations = 4;
+                                          "/a%2g",
+                                          "/a%g2",
+                                          "/a\"b",
+                                          "/a<b>",
+                                          "/a\\b"};
+constexpr std::size_t valid_locations = 5;
 
 web::created_with<std::string_view> make(std::uint32_t i) {
   return web::created("made"sv, i < std::size(locations) ? locations[i] : ""sv);
@@ -98,7 +103,7 @@ TEST_CASE("web created: an empty location answers 201 without Location") {
 }
 
 // RFC 9110 10.2.2: Location = URI-reference. A CR or LF would split the response.
-TEST_CASE("web created: a location that is not a URI-reference is a 500 without Location") {
+TEST_CASE("web created: a location with a byte no URI holds is a 500 without Location") {
   fixture f;
   web::router<api> r;
   for (std::size_t i = valid_locations; i < std::size(locations); ++i) {

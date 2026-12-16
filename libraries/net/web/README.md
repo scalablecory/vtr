@@ -29,7 +29,7 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   kind.
 - Results: text, `web::status`, the named statuses, `web::unavailable(seconds)` (503 with
   Retry-After), `web::created(value, location)` (201 with a body and a run-time Location
-  after the prepared head; 500 for a location that is not a URI-reference), and
+  after the prepared head; 500 for a location with a byte no URI holds), and
   `web::result<T, Errors...>` whose declared outcomes are the only ones it can hold.
 - Adapter points for body types (`body_parameter`, `body_writer`): `web-json`'s
   `<vtr/web/json.hpp>` makes JSON-described types parameters read from the body and
@@ -126,7 +126,7 @@ Standards: RFC 9110 (HTTP semantics: 9.3.2 HEAD, 9.3.7 OPTIONS, 12.5.1 Accept, 1
 3986 (path segments and their percent-encoding, through `uri`).
 
 Untrusted input: request targets, methods and fields from HTTP clients; fuzzed by
-`web_match_fuzz`.
+`web_match_fuzz` and `web_accept_fuzz`.
 Footprint gate: `web_footprint`.
 Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.md`.
 
@@ -333,9 +333,10 @@ is no conversion boundary in this component.
   page's system lines, columns, replacements and counters, a page cut at a line, the
   handler in the arena, a full arena thrown as `out_of_space`, "synchronized" from the
   clock once a step set it (8 cases).
-- `web_created_test`: `web::created`'s 201 with Location (absolute, relative, escaped),
-  none for an empty location, a 500 for each byte a URI-reference refuses (CR LF, space,
-  control, raw non-ASCII, a cut escape, '"') and for no room, a body type's 500 (5 cases);
+- `web_created_test`: `web::created`'s 201 with Location (absolute, relative, escaped,
+  every delimiter), none for an empty location, a 500 for each kind of byte no
+  URI-reference holds (CR LF, space, control, raw non-ASCII, a cut or non-hex escape, '"',
+  '<', '\') and for no room, a body type's 500 (5 cases);
   over HTTP/2 in `web_h2_test`.
 - `web_bind_test`: each binding, query defaults and refusals (control bytes included),
   `takes_any_bytes`, the arena's rewind, results, response overflow, lambdas,
@@ -388,6 +389,12 @@ is no conversion boundary in this component.
   group, a HEAD route, a `from_text` capture, a 405 whose `Allow` is a union); its seeds
   reach negotiation and each refusal. 300 s, 13.1 million runs, clean, on the 17-route
   table.
+- `web_accept_fuzz`: negotiation through the router (three negotiated groups, one within a
+  Content-Type beside a route of another) against `fuzz/accept_reference.hpp`, a
+  negotiator written apart from `negotiate.cpp`: every Accept value rated as
+  `match_accept` rates it, and the route, 406, 415, 405 or 404 chosen as the reference
+  chooses; 14 seeds. `web_accept_reference_test` checks the reference by hand (7 cases).
+  300 s on linux-fuzz (ASan and UBSan), 1.0 million runs, clean, 2026-12-15.
 - `web_footprint`, `web_footprint_unused`, `web_footprint_absent`: the example links
   nothing outside web's closure, no predicate code when the table has none, none of the
   awaited path when it has no coroutine route, none of the error page or throw-trace (no

@@ -61,6 +61,11 @@ if(TARGET http_hello AND VTR_BUILD_TESTS)
 endif()
 vtr_benchmark(NAME web_bench SOURCES benchmarks/web_bench.cpp DEPS web)
 vtr_fuzz(NAME web_match_fuzz SOURCES fuzz/match_fuzz.cpp DEPS web CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+# Negotiation through the router against fuzz/accept_reference.hpp, which
+# web_accept_reference_test checks by hand.
+vtr_fuzz(NAME web_accept_fuzz SOURCES fuzz/accept_fuzz.cpp DEPS web
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/accept_corpus)
+vtr_test(NAME web_accept_reference_test SOURCES tests/web_accept_reference_test.cpp DEPS web)
 # A table that breaks a rule must not compile: each case is compiled and must fail with
 # the table's own diagnostic for that rule (case 0, a table every rule allows, must
 # compile). routes.hpp needs no http: the compiler and three include directories.

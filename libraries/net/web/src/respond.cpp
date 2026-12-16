@@ -1,7 +1,6 @@
 // The router's responses that are not a handler's: statuses with their reason phrase, text
 // bodies, a 201's Location, and the Allow field of a 405 (detail/respond.hpp).
 #include <cstring>
-#include <vtr/uri/uri.hpp>
 #include <vtr/web/detail/heads.hpp>
 #include <vtr/web/detail/respond.hpp>
 
@@ -63,8 +62,38 @@ void write_text(http::response& rs, std::string_view text) noexcept {
     rs.status = 500; // nothing was appended: the body is empty
 }
 
+namespace {
+
+constexpr bool is_hex(char c) noexcept {
+  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+// Whether `text` holds only the bytes a URI-reference may (RFC 3986 2.2, 2.3: unreserved,
+// gen-delims and sub-delims), each '%' starting an escape of two hex digits (2.1). Not the
+// grammar's structure (uri::parse's, whose code a program that sends no Location would
+// then hold): what this refuses is what could not be a URI in any position.
+bool uri_bytes(std::string_view text) noexcept {
+  static constexpr std::string_view others = "-._~:/?#[]@!$&'()*+,;=";
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+      continue;
+    if (c == '%') {
+      if (i + 2 >= text.size() || !is_hex(text[i + 1]) || !is_hex(text[i + 2]))
+        return false;
+      i += 2;
+      continue;
+    }
+    if (others.find(c) == std::string_view::npos)
+      return false;
+  }
+  return true;
+}
+
+} // namespace
+
 void write_location(http::response& rs, std::string_view location) noexcept {
-  if (uri::parse(location).has_value() && rs.add_field("Location", location)) {
+  if (uri_bytes(location) && rs.add_field("Location", location)) {
     rs.status = 201;
     return;
   }

@@ -25,10 +25,11 @@ void write_unavailable(http::response& rs, std::uint32_t retry_after_s) noexcept
 void write_text(http::response& rs, std::string_view text) noexcept;
 
 // Makes a written 200 a 201 with a Location field (RFC 9110 15.3.2, 10.2.2) holding
-// `location`, which must outlive the response. A location that is not a URI-reference
-// (RFC 3986 4.1: CR, LF, NUL, a space or a raw non-ASCII byte included), or no room for
-// the field, makes the response a 500 with its reason as the body instead: a 201 that
-// lost its Location would name the request's target as the resource created.
+// `location`, which must outlive the response. A location holding a byte no URI-reference
+// holds (RFC 3986 2: CR, LF, NUL, a space or a raw non-ASCII byte included, or a '%' not
+// starting an escape), or no room for the field, makes the response a 500 with its reason
+// as the body instead: a 201 that lost its Location would name the request's target as
+// the resource created.
 void write_location(http::response& rs, std::string_view location) noexcept;
 
 // Adds "Allow: GET, HEAD, ..." for the methods whose bit is set in `bits` (bit i is
