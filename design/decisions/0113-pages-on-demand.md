@@ -151,6 +151,25 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   memory map's regions: a bump per region plus a free list of chunks threaded through
   the freed chunks themselves (no table). A multi-chunk run comes from a bump and goes
   back as single chunks (hazard below).
+  Built (step (a)): `span_provider` itself gained the free list, and `region_provider<N>`
+  stays a set of them, rather than a new type beside them. The three no-OS platforms'
+  `memory_provider` is `region_provider<memory_regions_max>`, so the alias and every
+  caller (the boot carve, the per-core memory, the NICs' DMA rings, the display's cells)
+  stay as they are; `sim::faulty_provider` over a `span_provider` passes the contract's
+  new cases unchanged; and a second type of the same shape, one that takes back only its
+  last allocation, would have no user the free list harms. Each `span_provider` is one
+  region: a chunk size (a constructor argument, a power of two; the page by default),
+  its span trimmed to chunk boundaries, a bump, and a free list whose links live in the
+  freed chunks' first bytes. Every allocation occupies whole chunks; one of up to a
+  chunk, aligned to at most a chunk, pops the free list first; anything else comes from
+  the bump, and the chunks an alignment skips go on the free list. A free that ends at
+  the bump lowers it, and then takes off the list every chunk at its head that sits just
+  below the bump (frees in order of address give a run back whole); any other free puts
+  its chunks on the list one by one. A chunk goes back to the region it came from. No
+  lock and no atomics: the caller serializes, as item 4's lock will. The platforms keep
+  the page as their chunk until step (b) sets `VTR_ALLOC_PAGE_CHUNK_BYTES`; then each
+  small allocation there (a DMA ring, the display's cells) occupies a whole chunk, which
+  step (b) weighs (those could come from the page heap instead).
 - **3. The system page heap grows by chunks** (`page_heap`, 0040 item 2, extended): its
   memory is chunks of `VTR_ALLOC_PAGE_CHUNK_BYTES` (2 MiB on the UEFI, kernel-board and
   hosted builds) aligned to their size, each with its side table (4 bytes a page) and a

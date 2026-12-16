@@ -134,5 +134,158 @@
   "test": "allocators_test",
   "filter": "a provider whose deallocate may throw",
   "why": "a provider's deallocate must be noexcept (decision 0096 item 15)"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "if (n <= chunk_ && align <= chunk_ && free_)",
+  "to": "if (n <= chunk_ && align <= chunk_ && free_ && false)",
+  "test": "allocators_test",
+  "filter": "span provider takes a chunk freed out of order back first",
+  "why": "a freed chunk is never served again: the span is used up by the bump"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "if (n <= chunk_ && align <= chunk_ && free_)",
+  "to": "if (align <= chunk_ && free_)",
+  "test": "allocators_test",
+  "filter": "span provider takes a chunk freed out of order back first",
+  "why": "a run of several chunks is served from one free chunk and overruns it"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "if (n <= chunk_ && align <= chunk_ && free_)",
+  "to": "if (n <= chunk_ && free_)",
+  "test": "allocators_test",
+  "filter": "span provider puts the chunks an alignment skips",
+  "why": "a request aligned past a chunk gets a free chunk that is not so aligned"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "push(mem_.data() + skipped);",
+  "to": "(void)skipped;",
+  "test": "allocators_test",
+  "filter": "span provider puts the chunks an alignment skips",
+  "why": "the chunks an alignment skips are lost"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "if (n > mem_.size())",
+  "to": "if (false && n > mem_.size())",
+  "test": "allocators_test",
+  "filter": "span provider lowers its bump",
+  "why": "a request near SIZE_MAX wraps its rounding to zero and is served"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "const std::size_t len = align_up(n, chunk_);",
+  "to": "const std::size_t len = n;",
+  "test": "allocators_test",
+  "filter": "span provider trims its span to chunk boundaries",
+  "why": "an allocation smaller than a chunk does not occupy the whole chunk"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "const std::size_t len = align_up(s.size(), chunk_);",
+  "to": "const std::size_t len = s.size();",
+  "test": "allocators_test",
+  "filter": "span provider trims its span to chunk boundaries",
+  "why": "a free smaller than its chunk is not seen to end at the bump"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "if (offset + len == used_) {",
+  "to": "if (offset + len == used_ && false) {",
+  "test": "allocators_test",
+  "filter": "span provider lowers its bump",
+  "why": "a free at the bump never lowers it: the span cannot serve a whole run again"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "while (free_ && used_ && free_ == mem_.data() + used_ - chunk_) {",
+  "to": "while (free_ && used_ && free_ == mem_.data() + used_ - chunk_ && false) {",
+  "test": "allocators_test",
+  "filter": "span provider lowers its bump",
+  "why": "chunks freed just below the bump stay on the list: a run freed from its lowest chunk never fits again"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "push(s.data() + piece);",
+  "to": "(void)piece;",
+  "test": "allocators_test",
+  "filter": "span provider passes the provider contract",
+  "why": "the contract's out-of-order case: a chunk freed below the bump is lost"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "in_use -= chunk_;",
+  "to": "(void)chunk;",
+  "test": "allocators_test",
+  "filter": "span provider takes a chunk freed out of order back first",
+  "why": "used() counts free chunks as used"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "const std::size_t skip = align_up(base, chunk) - base;",
+  "to": "const std::size_t skip = ((void)base, 0);",
+  "test": "allocators_test",
+  "filter": "span provider trims its span to chunk boundaries",
+  "why": "a span starting off a chunk boundary is not trimmed: its chunks are misaligned"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "(memory.size() - skip) & ~(chunk - 1)",
+  "to": "(memory.size() - skip)",
+  "test": "allocators_test",
+  "filter": "span provider trims its span to chunk boundaries",
+  "why": "a span's partial last chunk is kept and could be handed out"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "VTR_ASSERT(is_pow2(chunk));",
+  "to": "VTR_ASSERT(true || is_pow2(chunk));",
+  "test": "allocators_test",
+  "filter": "span provider panics on memory it did not hand out",
+  "why": "a chunk size that is not a power of two is accepted"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "VTR_ASSERT(offset % chunk_ == 0 && offset < used_ && len <= used_ - offset);",
+  "to": "VTR_ASSERT(offset < used_ && len <= used_ - offset);",
+  "test": "allocators_test",
+  "filter": "span provider panics on memory it did not hand out",
+  "why": "a free off a chunk boundary is taken"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "VTR_ASSERT(offset % chunk_ == 0 && offset < used_ && len <= used_ - offset);",
+  "to": "VTR_ASSERT(offset % chunk_ == 0 && len <= used_ - offset);",
+  "test": "allocators_test",
+  "filter": "span provider panics on memory it did not hand out",
+  "why": "a free past the bump wraps the length check and is taken"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "VTR_ASSERT(offset % chunk_ == 0 && offset < used_ && len <= used_ - offset);",
+  "to": "VTR_ASSERT(offset % chunk_ == 0 && offset < used_);",
+  "test": "allocators_test",
+  "filter": "span provider panics on memory it did not hand out",
+  "why": "a free that runs past the bump is taken"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "if (at > UINTPTR_MAX - (step - 1))",
+  "to": "if (false && at > UINTPTR_MAX - (step - 1))",
+  "test": "allocators_test",
+  "filter": "span provider",
+  "expect": "survives",
+  "why": "defensive: a span ending within an alignment of the top of the address space would wrap the bump's rounding; no test can place a span there"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
+  "from": "regions_[count_++] = span_provider(memory, page_, chunk_);",
+  "to": "regions_[count_++] = span_provider(memory, page_);",
+  "test": "allocators_test",
+  "filter": "region provider gives its regions its chunk size",
+  "why": "a region provider's regions ignore its chunk size"
  }
 ]

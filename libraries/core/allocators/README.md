@@ -105,6 +105,10 @@ undefined (the page heap asserts its range).
 ## Limits and frames
 - Fixed limits: a `region_provider<N>` holds up to N spans (an allocation never spans
   two); the heap's blocks are multiples of 16 bytes (`granule`) with a tag header.
+- A `span_provider` (and each region of a `region_provider`) hands out whole chunks (its
+  chunk size, the page by default), trims its span to chunk boundaries, and keeps its
+  free list in the freed chunks themselves: no table, 48 bytes a region on a 64-bit
+  target (its span, page and chunk sizes, the bump and the list's head).
 - The page heap tracks runs of up to 2^31 pages (2^19 on 32-bit targets) in a side
   table of 4 bytes a page at the start of its region; a run freed at one order serves
   only that order.
@@ -130,6 +134,11 @@ undefined (the page heap asserts its range).
   another thread adopts it: in a process whose thread count shrinks and never grows
   again, they are held to the end. Bound the peak, or use an arena whose destructor
   returns everything.
+- **A provider's multi-chunk run goes back as single chunks** (decision 0113 item 2): a
+  `span_provider`'s free list serves only requests of one chunk, so a later run takes a
+  fresh bump, and many runs freed and asked for again can exhaust a span whose free
+  chunks are scattered. Freeing at the bump lowers it over the chunks just below, which
+  frees in order of address give back whole. A double free is not detected.
 - **Page runs are never split or merged**, and untracked pages are never freed: a
   workload that frees many runs of one size and then asks for another grows the heap.
 - **A concurrent arena's install race can retire a chunk** with its tail unused
@@ -149,9 +158,10 @@ undefined (the page heap asserts its range).
 - Growth of a `span_arena` or a heap beyond its region.
 
 ## Verification
-- `allocators_test`: the span provider against the provider contract
-  (`vtr/allocators/testing/provider_contract.hpp`, also run by `allocators-hosted` and
-  the simulated faulty provider), span arenas, the arena handles and block arenas (an
+- `allocators_test`: the span and region providers against the provider contract
+  (`vtr/allocators/testing/provider_contract.hpp`, also run by `allocators-hosted` and the
+  simulated faulty provider; it frees out of order and returns a run chunk by chunk),
+  their free list, bump and trimming, span arenas, the arena handles and block arenas (an
   arena given back once, on destroy, release or assignment), a randomized heap workload,
   over-aligned requests refused. Mutations: `tests/mutations.json`.
 - `allocators_arena_test`: typed allocation through every handle (alignment, a full

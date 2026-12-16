@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Chunk providers that free what they give (decision 0113 item 2): `span_provider` hands
+  out whole chunks (a new constructor argument, the page by default; `chunk_size()`),
+  trims its span to chunk boundaries, and takes back any allocation in any order through
+  a free list threaded through the freed chunks; a single chunk comes from that list
+  first, a run from the bump, and a run may go back chunk by chunk. `region_provider<N>`
+  passes the chunk size to its regions. The span constructor is no longer `constexpr`.
+  `provider_contract` frees out of order and returns a run chunk by chunk, and checks a
+  provider's `used()` where it has one.
 - Breaking (decision 0096 item 15): `memory_provider` requires `deallocate` to be
   `noexcept`, and its comment gives the provider's errors (moved from async-io's
   `timer.hpp`): nothing throws; `out_of_memory` is exhaustion, a value. The provider
