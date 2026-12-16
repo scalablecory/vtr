@@ -924,6 +924,12 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the rewrap self-review (2026-12-15):
+      - `tools/lint/rewrap.py --selftest-tree`: the in-memory sweep of every tracked
+        file (idempotent, every word kept, Python still parses), rerun after any change
+        to it;
+      - `tools/check.py lint` prints the rewrap command beside an overlong comment line
+        it reports.
 - [ ] From the mutate tool items self-review (2026-12-15):
       - [x] a rewrap tool (`tools/lint/rewrap.py`): rewrap a docstring or comment
             paragraph to the line limit (touching a file with overlong lines cost about
