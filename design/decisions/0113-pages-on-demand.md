@@ -254,7 +254,8 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   (item 6), the `page_region` arrays removed; (d) `paged_buffer_pool` and its tests
   (item 7); (e) the TCP pools (item 8), `tcp_memory` removed from every composition;
   (f) the web hosts' and examples' pools (below); (g) frame and object pools (item 9);
-  (h) the twin's refusing allocator (item 11) and the lint of item 7.
+  (h) the twin's refusing allocator (item 11) and the lint of item 7; (i1) to (i4) the
+  stack's run-time tables (item 15), (i4) after (b) and (e).
   The static arrays that go, with their files:
   - `platforms/web-host/uefi/include/vtr/web_host/uefi.hpp`: `tcp_memory`;
   - `platforms/web-host/uefi/src/host.cpp`: `conn_buffers`, `resp_buffers`, `dhcp_pool`,
@@ -305,10 +306,145 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   connection limit, not a compile-time `Limits`. A Raspberry Pi image discovers the RAM
   it has and fills it; the library sits between embedded and general purpose, and
   sizes that depend on the machine are run-time values. A build may still fix a limit
-  (a test, a small no-MMU board); the default is the machine's. How the tables grow
-  (sized once at boot from the limit, or grown in chunks like the pools) is the item's
-  design, recorded in it; per-connection state stays bounded by the protocol limits.
-  The 105,664 bytes of hello_web's tables leave .bss with the rest of item 14's arrays.
+  (a test, a small no-MMU board); the default is the machine's. Per-connection state
+  stays bounded by the protocol limits. The design:
+  - *The tables today.* `sized_stack<L>` derives from `stack::storage<L>`, which holds
+    every table as a `std::array` sized by `stack_limits`; the base `stack` already
+    reaches each through a `std::span` (`stack::tables`), so no hot path indexes a
+    template array. The stack also uses `L` to pick its protocol hooks (`hooks_for<L>`: a
+    zero `connections`, `reassembly` or `ipv6_addresses` links none of that protocol's
+    code). hello_web's object (`start<>`'s `st`, kvm-x86_64, limits 48, 5, 8, 16, 4, 8, 4,
+    4, 4, 8, 4, 2, 2, 4, 8) is 105,664 bytes: the `stack` base 2,640 (its ARP
+    `neighbor_cache<16>` and state) and the storage 103,024. Entry sizes (a probe of
+    `sizeof` on linux-gcc, the same on the image; total in hello_web):
+
+    | Table | Sized by | Entry | hello_web |
+    |---|---|---|---|
+    | `conns` (`conn_slot`: `tcp::connection` 1,488, lent leases, waiters) | `connections` | 1,904 | 91,392 |
+    | `conn_index` (4-tuple hash, `int16`) | `bit_ceil(2 * connections)` | 2 | 256 |
+    | `timer_heap`, `due` (`uint16` slot numbers) | `connections` | 2 + 2 | 192 |
+    | IPv6 `conns` (`conn_addrs`) | `connections` | 36 | 1,728 |
+    | `listeners` (accept backlog of 8 inside) | `listeners` | 32 | 160 |
+    | `udps` (receive queue inside) | `udp_sockets` | 504 | 4,032 |
+    | IPv6 `udp_errors` | `udp_sockets` | 32 | 256 |
+    | `pending` (frames awaiting ARP) | `arp_pending` | 48 | 768 |
+    | `reasm` (IPv4) | `reassembly` | 144 | 576 |
+    | `path_mtus` | `path_mtus` | 16 | 128 |
+    | `groups` and IGMP state | `groups` | 24 (+128) | 224 |
+    | `routes` | `routes` | 12 | 48 |
+    | IPv6 addresses, neighbors, routers, prefixes, pending, groups, destinations | `ipv6_*` | 56, 48, 24, 32, 64, 48, 72 | 2,256 |
+    | IPv6 `reasm`, state | `ipv6_reassembly` | 168 (+672) | 1,008 |
+
+    A connection costs 1,952 bytes of tables (slot, IPv6 addresses, index, heap entries),
+    against 147,456 of the hello_web host's TCP buffers (128 KiB receive, 16 KiB send).
+  - *What becomes run-time.* Every count in `stack_limits` becomes a run-time value given
+    to the constructor; the compile-time part shrinks to which protocols are linked, a
+    new `stack_protocols` (TCP, IPv4 reassembly, IGMP, IPv6) that selects the hooks as
+    zero limits do today, so `netstack_udp_only` and `netstack_all_protocols` keep their
+    meaning. Only the connection table and its parallel arrays depend on the machine; the
+    rest are counts the application's options and the link choose (listeners, sockets,
+    groups, routes, IPv6 addresses, the caches, reassembly slots), each a few hundred
+    bytes. These stay constants, as protocol or per-object bounds that no machine size
+    changes: the accept backlog of 8 a listener (`refill_backlog` queues the rest, so it
+    bounds no connection count), a UDP socket's receive queue, a connection's lent
+    ranges (`tcp::send_buffer::max_ranges`), the ARP cache's 16 entries (an evicting cache
+    of the link's neighbors: its size bounds lookup work, not what the machine holds),
+    MLD's query sources, and 16-bit slot numbers (at most 16,384 connections).
+  - *Sized once, or grown.* The two are combined by what each table is. Sized once at
+    construction, from the run-time limits, in one run of pages from the stack's page
+    source: every table but the connection slots, and the connection limit's parallel
+    arrays: `conn_index`, `timer_heap`, `due`, the slots' generations (moved out of
+    `conn_slot`), a free-slot bitmap and the chunk directory, about 12 bytes a
+    connection of the limit. Grown in chunks: the connection slots, with their IPv6
+    addresses beside them, in chunks of up to 32 slots (a power of two; fewer when the
+    limit is smaller) in one 64 KiB page run (32 slots: 62,080 bytes). The reasons:
+    - Hot path: a span stays a span; the slots become `chunks_[i >> shift_][i & mask_]`,
+      one dependent load from the directory more than `conns_[i]` on each slot lookup
+      (a segment's, a handle's), estimated +2 to +4 instructions, and no rehash ever.
+    - The timer heap (decision 0093): the stack's per-connection heap is sized once to
+      the limit, so it still holds at most one entry a connection and arming still
+      cannot fail. Growth fails only in taking a slot, which already has an outcome.
+    - Generation IDs: handles are `{index, generation}`; the generations live in the
+      sized-once array, so a chunk given back and taken again never restarts a slot's
+      generation and a stale handle never matches a new connection.
+    - Address stability: a slot never moves (waiters, `write_op` and lent leases point
+      into it), which rules out growing one contiguous table by copying.
+    - Memory follows load (this record's rule): a listening, idle stack holds its
+      sized-once run (8.7 KB at QEMU hello_web's limit below) and no chunk. A new slot
+      is the lowest free bit, so the top chunks drain; a chunk whose slots are all free
+      goes back when another free chunk is held (C3). Sized once at the limit instead
+      would hold 5.7 MB on the Pi 3B below from boot, idle.
+    - Exhaustion is the existing value: a chunk the page source refuses is a full table
+      (a SYN dropped, counted in `tcp_syn_dropped`, or a cookie; an active open's
+      `no_buffer_space`), as item 8 does for a refused buffer. The sized-once run is
+      taken at construction: refused, the constructor throws `out_of_space` (a boot that
+      cannot hold its own tables is not exhaustion to wait out; decision 0096 item 4).
+    - Scans: the stack walks the whole table in eight places; at thousands of slots,
+      those that run per packet or per open (`alloc_conn`'s reclaim passes on every SYN
+      at a full table, `ephemeral_port`'s check of each candidate port,
+      `refill_backlog`, `retry_blocked_output`) become lists or indexes, or a SYN flood
+      at a full 16,384-slot table costs a pass over all of it per SYN. Walks of the
+      grown chunks only remain for the rare paths (stats, abort all).
+    - Pay-for-use: which protocols link stays compile-time, so a UDP-only stack links no
+      chunk code. A stack with TCP pays the growth path on every host, the owner's
+      direction; a fixed limit (a test, a no-MMU board) uses the same path, one code to
+      test. No no-MMU image links the stack today.
+  - *The default limit.* `net::connections_for(memory, per_connection, share)`:
+    `min(16384, floor(share * memory / per_connection))`, at least the options' needs.
+    `memory` is what the page source can give at boot; `share` is 1/2 (the rest for
+    frames, arenas, device buffers and the application: a limit is a ceiling, and the
+    memory is taken only as connections come, item 8); `per_connection` is the table
+    bytes (1,952 with IPv6) plus `tcp_rx_buffer + tcp_tx_buffer` (item 8's leases) plus
+    the host's own buffers per connection, which the web hosts pass (hello_web's
+    `conn_buffers` and `resp_buffers`, 819,712 bytes over 48 connections: 17,077).
+    hello_web's `per_connection` is 166,485 bytes. Each platform reports `memory` through
+    one name, `platform::memory_bytes()`: the UEFI platforms' conventional memory from
+    the firmware's memory map (`boot_info::conventional_bytes` today), the kernel boards'
+    provider capacity from the device tree's memory nodes less the image, the tree and
+    reservations (`boot_info::memory_bytes` today), the no-MMU boards' item 6 region from
+    the linker script's symbols, the Linux TAP host the smaller of physical memory and
+    its cgroup's `memory.max`, and the simulator a configured size. Per-core stacks
+    (`examples/multiqueue-http`) divide the share among them. A build fixes the limit
+    instead with the web hosts' option `web::connection_limit{N}`, or by passing
+    `stack_limits::connections` to a stack it builds itself.
+    - Raspberry Pi 3B, 1 GiB: about 940 MiB left after the GPU's share and the image;
+      `0.5 * 985,661,440 / 166,485` = 2,960 connections; the sized-once run 35 KB; at
+      the limit 93 chunks, 5.7 MB of slots, and 436 MB of TCP buffers in leases.
+    - QEMU hello_web, `-m 256` (`qemu_run.qemu_command`'s default): about 230 MiB of
+      conventional memory (the figure is to be read from the boot line at step i4) gives
+      724 connections, where the image has 48 today; the sized-once run 8.7 KB, 23
+      chunks and 1.4 MB of slots at the limit.
+  - *The API.* `sized_stack<L>` is replaced by `net::protocol_stack<P, A = alloc::pages>`
+    (the name checked with `check.py list` at step i1), `P` a `stack_protocols`, `A` the
+    page source (`sim::faulty_allocator<A>` in a twin, item 11). Its constructor takes
+    `stack_config`, the run-time `stack_limits`, the clock and the transmit pool (and
+    `ipv6_config` with IPv6); it passes `stack` the sized-once run and two function
+    pointers to take and give back a chunk (item 7's erasure, D2), so code that uses a
+    stack still takes `stack&`. `stack::limits()` returns the run-time limits.
+    `web_host::with_needs` adds the options' needs at run time. `web::run` takes
+    `web::connection_limit` among its host options (decision 0104); absent, the host
+    computes the limit from `platform::memory_bytes()`. The twin reports a small memory
+    (so its limit comes through the same formula) or passes `web::connection_limit`;
+    `basic_sim_network` and the netstack tests take `stack_limits` as a constructor
+    argument, `{.connections = 4}` where a test fills the table.
+  - *Estimate* (kvm-x86_64 hello_web, from the measured symbols): .bss -103,024 bytes
+    (the storage; the 2,640-byte `stack` object stays where the host puts it); .text
+    -4,930 for `sized_stack<L>`'s constructor (a template that zero-fills each array
+    inline), +1,000 to +1,500 for growth, give-back, the directory at 35 slot-lookup
+    sites and the limit's formula, so about -3.5 KB; an idle image commits 8.7 KB and
+    one 64 KiB chunk on its first connection. The receive path pays the directory load
+    (+2 to +4 instructions a segment). Checked with `footprint.py diff --symbols` on
+    hello_web and hello_minimal, kvm-x86_64 and qemu-aarch64, at the first build of
+    steps i1 and i2; the receive path with `insn.py` on `netstack_bench` before and
+    after; `netstack_udp_only` and `netstack_all_protocols` unchanged.
+  - *Migration* (phase 12g, "Pools draw pages on demand", (i1) to (i4); each a commit
+    that builds and passes): (i1) run-time `stack_limits`, `stack_protocols` and every
+    table sized once from the page source, every caller converted; (i2) connection slots
+    in chunks, given back with one spare; (i3) the per-SYN and per-open scans as lists or
+    indexes, with a benchmark at a 16,384 limit; (i4) `platform::memory_bytes()`,
+    `connections_for` and `web::connection_limit`, after steps (b) and (e) (the page
+    heap reaching all of RAM, and TCP buffers as leases: until then a run-time limit
+    would size a static `tcp_memory`).
 - **16. The heap is a base feature** (the owner, 2026-12-16, answering the fourth open
   question): the system page heap and its growth are part of every UEFI, kernel-board
   and hosted image, beside the specific pools, so item 14's cost in hello_minimal is
@@ -343,6 +479,15 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   everywhere.
 - `default_pool` (item 10) keeping its per-CPU chunks: accepted as the one exception,
   or a per-chunk count added in this item.
+- Item 15's share of memory for TCP connections: half of what the page source can give
+  at boot (recommended), or another fraction, or a share the image's build chooses.
+- Item 15's ceiling of 16,384 connections (16-bit slot numbers): kept (recommended; an
+  8 GiB board would reach it, at about 25,000 by the formula, and 16,384 connections
+  already ask 2.4 GB of buffers), or 32-bit slot numbers now, +6 bytes a connection of
+  the limit in the sized-once arrays.
+- Item 15's connection chunks given back with one spare (recommended: a burst's slots,
+  5.7 MB on the Pi 3B at its limit, are not held while idle), or kept at their peak,
+  which needs no free-slot bitmap or chunk counts.
 - Answered (the owner, 2026-12-16): the stack's tables are sized at run time (item 15),
   and the heap's growth is a base feature of every image (item 16).
 

@@ -10,6 +10,9 @@ after it) is the `merge-worker` skill.
 
 ## Before you start
 
+- The scratch plan a brief asks for first is `plan/adhoc/scratch-<slug>.md` (your plan in
+  a few lines, committed before costly work so a successor can resume); remove it in a
+  commit before you report.
 - A text-only item (a decision record, research, plan or `.claude/` edits) skips the
   build steps below (source_lint and size_check on headers, the linux-clang configure);
   "Commits and checks" says what its evidence is instead. A Python-only tool item skips
@@ -262,10 +265,11 @@ after it) is the `merge-worker` skill.
   so a successor can finish from the plan if your session ends (2026-12-14: a worker ran
   out of session with three parts committed and nothing ticked).
 - Before the first gate, run every test `tools/check.py list --exact <component>` names
-  (`--exact` leaves out names that only contain it: `sd` matched gpsdo's), not the
-  ones whose names look relevant (2026-12-13: a guessed set missed the one RFC trace test
-  a change broke), on linux-gcc and linux-clang both (a clang-only frame budget,
-  `http_frames_awaited`, failed at the gate, 2026-12-15).
+  (`--exact` leaves out names that only contain it: `sd` matched gpsdo's; a hyphenated
+  component's tests use underscores and are not found, so read its `CMakeLists.txt` until
+  `plan/tools.md`'s fix lands), not the ones whose names look relevant (2026-12-13: a
+  guessed set missed the one RFC trace test a change broke), on linux-gcc and linux-clang
+  both (a clang-only frame budget, `http_frames_awaited`, failed at the gate, 2026-12-15).
 - Before rewriting a demo feature whose output a host renders (a page, a trace, a log
   line), probe that output on every host first: hosted builds could not name a
   coroutine's frames, found only after `/fail` was rewritten (2026-12-15). Probe type

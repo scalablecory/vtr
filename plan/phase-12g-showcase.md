@@ -1618,6 +1618,43 @@ line), each part's absence still proven by a footprint gate.
         boot, or grown in chunks) recorded in 0113 before the code; hello_web's 105,664
         bytes of tables leave .bss; the twin and the UEFI image run with a limit from
         their memory.
+    - [x] The design, in 0113 item 15: every table but the connection slots sized once
+          at construction from run-time `stack_limits`, the slots grown in chunks of up
+          to 32 and given back with one spare, the timer heap and generations in the
+          sized-once arrays, the default limit from `platform::memory_bytes()`; its
+          three open questions wait on the owner.
+    - [ ] (i1) Run-time limits, tables sized once: `stack_limits` a constructor argument,
+          `stack_protocols` the template parameter that selects the protocol hooks,
+          `sized_stack<L>` replaced by a stack over a page source `A` whose tables are
+          one run from `A` (refused: `out_of_space` from the constructor); every caller
+          converted (`platforms/web-host/uefi`'s `start<>` and `with_needs`,
+          `examples/web-app/native.hpp`, `examples/multiqueue-http`, the hello-web
+          twin, `basic_sim_network`, `tests/interoperability/tcp_differential.cpp`, the
+          netstack, dns, mdns and dhcp6 tests, fuzz targets and benchmark).
+          `footprint.py diff --symbols` on hello_web and hello_minimal, kvm-x86_64 and
+          qemu-aarch64, at the first build (estimate: .bss -103,024, .text about
+          -3.5 KB); `netstack_udp_only` and `netstack_all_protocols` unchanged; mutation
+          entries in `libraries/net/netstack/tests/mutations.json`.
+    - [ ] (i2) Connection slots in chunks: a directory sized to the limit, chunks of up
+          to 32 slots and their IPv6 addresses in a 64 KiB run, the lowest free slot
+          from a bitmap, generations outside the slots, a wholly free chunk given back
+          when another is held; a refused chunk is a full table (a SYN dropped or a
+          cookie, `no_buffer_space` for an open). Tests that grow past the first chunk,
+          give it back, refuse a chunk (`sim::faulty_allocator` or a refusing `A`) and
+          show a stale handle failing after a chunk came back; `insn.py` on
+          `netstack_bench`'s receive path before and after (estimate +2 to +4
+          instructions a segment).
+    - [ ] (i3) The scans that run per SYN or per open at thousands of slots
+          (`alloc_conn`'s reclaim passes, `ephemeral_port`, `refill_backlog`,
+          `retry_blocked_output`) become lists or indexes; a benchmark of SYNs at a full
+          16,384-slot table, before and after.
+    - [ ] (i4) The default limit from memory, after (b) and (e): `platform::memory_bytes()`
+          on the UEFI, kernel-board and no-MMU platforms, the Linux TAP host and the
+          simulator; `net::connections_for` with its tests; `web::connection_limit` among
+          `web::run`'s host options; the web hosts pass their per-connection buffers.
+          `hello_web_qemu` prints the limit (the conventional memory read from its boot
+          line into 0113 item 15's example), the twin's limit comes through the formula,
+          and the README and the showcase say how an image sizes its connections.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.
