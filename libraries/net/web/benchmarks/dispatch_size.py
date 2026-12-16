@@ -7,17 +7,16 @@ neither).
 
 Sums `nm -C -S` sizes of the text symbols of each side: the generated router (the
 router's, matcher's and binding functions of vtr::web) and the hand-written dispatcher
-(namespace `hand`). The helpers both call (write_text, write_status, accept_weight,
-media_type_of, equal_without_case) and the handlers count for neither. Prints one line per
-side and their ratio.
+(namespace `hand`). The helpers both call (write_text, write_status, match_accepts,
+media_type_of, equals_lower, host_without_port) and the handlers count for neither. Prints
+one line per side and their ratio.
 """
 import re
 import subprocess
 import sys
 
 GENERATED = re.compile(r'vtr::web::(router<|detail::(matcher<|invoke<|bind_|decode_text|'
-                       r'convert<|write_result<|write_value<|match_state<|name_is|'
-                       r'host_without_port))')
+                       r'convert<|write_result<|write_value<|match_state<))')
 HAND = re.compile(r'^hand::')
 
 

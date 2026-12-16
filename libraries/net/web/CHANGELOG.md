@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The router compares field names, a Content-Type's media type and a Host against its
+  constants a word at a time (the constant's words and letter mask built while
+  compiling), not a byte at a time lowering both sides.
 - `match_accepts`: an Accept value rates several media types in one pass, each element
   parsed once. The router rates a negotiated group's types with it once per request
   (it parsed the value again for each candidate route), and the error page its two

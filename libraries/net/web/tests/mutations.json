@@ -177,11 +177,11 @@
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
-  "from": "        return equal_without_case(media_type_of(s.field[slot]), pred.value);",
-  "to": "        return s.field[slot] == pred.value;",
+  "from": "            media_type_of(s.field[slot]));",
+  "to": "            s.field[slot]);",
   "test": "web_predicates_test",
   "filter": "without case or parameters",
-  "why": "Content-Type compared whole: a charset parameter or upper case refuses it"
+  "why": "Content-Type compared whole: a charset parameter refuses it"
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
@@ -718,5 +718,10 @@
  {"file": "libraries/net/web/src/error_page.cpp", "from": "  const accept_match as_html = rated[0], as_text = rated[1];", "to": "  const accept_match as_html = rated[1], as_text = rated[0];", "test": "web_error_test", "filter": "plain text when Accept prefers it", "why": "the page rates HTML by text/plain's rating"},
  {"file": "libraries/net/web/src/negotiate.cpp", "from": "          std::string_view(\"!#$%&'*+-.^_`|~\").find(ch) != std::string_view::npos)", "to": "          std::string_view(\"!#$%&'*+-.^_`|\").find(ch) != std::string_view::npos)", "test": "web_predicates_test", "filter": "takes a range of every tchar", "why": "'~' is not a tchar"},
  {"file": "libraries/net/web/src/negotiate.cpp", "from": "      if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||", "to": "      if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '@' ||", "test": "web_predicates_test", "filter": "takes a range of every tchar", "why": "'@' taken as a tchar"},
- {"file": "libraries/net/web/src/negotiate.cpp", "from": "    if (((tchars.bits[byte / 64] >> (byte % 64)) & 1) == 0)", "to": "    if (((tchars.bits[byte / 64] >> (byte % 63)) & 1) == 0)", "test": "web_predicates_test", "filter": "takes a range of every tchar", "why": "a byte's tchar bit read from the wrong place"}
+ {"file": "libraries/net/web/src/negotiate.cpp", "from": "    if (((tchars.bits[byte / 64] >> (byte % 64)) & 1) == 0)", "to": "    if (((tchars.bits[byte / 64] >> (byte % 63)) & 1) == 0)", "test": "web_predicates_test", "filter": "takes a range of every tchar", "why": "a byte's tchar bit read from the wrong place"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "      return (loaded | Lower.fold[W]) == Lower.word[W];", "to": "      return loaded == Lower.word[W];", "test": "web_predicates_test", "filter": "a case-blind compare against a constant", "why": "a capital refused where its letter is expected"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "        folds[i] = c >= 'a' && c <= 'z' ? 0x20 : 0;", "to": "        folds[i] = c >= '`' && c <= 'z' ? 0x20 : 0;", "test": "web_predicates_test", "filter": "a case-blind compare against a constant", "why": "a byte beside the letters ('`', whose fold partner is '@') folded as a letter"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "      constexpr std::size_t bytes = N - W * 8 < 8 ? N - W * 8 : 8;", "to": "      constexpr std::size_t bytes = 8;", "test": "web_predicates_test", "filter": "a case-blind compare against a constant", "why": "the last word loaded past the text's end"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "  if (text.size() != N)\n    return false;\n  return [&]", "to": "  if (text.size() < N)\n    return false;\n  return [&]", "test": "web_predicates_test", "filter": "a case-blind compare against a constant", "why": "a longer text whose start is the constant taken"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "      return equals_lower<lower_text<pred.value.size()>(pred.value)>(\n          host_without_port(s.head->host));", "to": "      return equals_lower<lower_text<pred.value.size()>(pred.value)>(s.head->host);", "test": "web_predicates_test", "filter": "a host predicate compares the host without case and without its port", "why": "the host compared with its port"}
 ]

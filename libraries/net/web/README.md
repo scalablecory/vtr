@@ -376,8 +376,9 @@ through what its connector throws. There is no conversion boundary in this compo
   (14 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
   negotiation, `Vary: Accept` on its answers and its 406 and on no other route, split
-  Accept, a quoted-pair, a token's every tchar and no other byte, an IP-literal host, no
-  field loop without field predicates (19 cases).
+  Accept, a quoted-pair, a token's every tchar and no other byte, the word-at-a-time
+  case-blind compare against every one-byte change of constants across word boundaries, an
+  IP-literal host, no field loop without field predicates (20 cases).
 - `web_coro_test`: coroutine handlers at the router: lazy start, the frame in the arena,
   plain routes and refusals ready at once, an arena without room for the frame or the
   handle, bindings by value, a throw naming its route, a destroyed answer, the stop, a

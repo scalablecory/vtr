@@ -18,6 +18,7 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -31,18 +32,48 @@
 
 namespace vtr::web::detail {
 
-// Whether a field name (as received) is `lower` without case; `lower` is a constant.
-inline bool name_is(std::string_view name, std::string_view lower) noexcept {
-  if (name.size() != lower.size())
-    return false;
-  for (std::size_t i = 0; i < name.size(); ++i) {
-    char c = name[i];
-    if (c >= 'A' && c <= 'Z')
-      c = static_cast<char>(c + 32);
-    if (c != lower[i])
-      return false;
+// A constant without capitals (a field name, a media type, a host: the predicates' checks
+// refuse a capital), as a template argument: its bytes in 8-byte words, the last one
+// zero-filled, and in `fold` 0x20 in each letter's byte. A capital in it is a compile
+// error.
+template <std::size_t N>
+struct lower_text {
+  static constexpr std::size_t size = N;
+  static constexpr std::size_t words = N == 0 ? 1 : (N + 7) / 8;
+  std::uint64_t word[words]{};
+  std::uint64_t fold[words]{};
+  consteval explicit lower_text(std::string_view text) {
+    for (std::size_t w = 0; w * 8 < N; ++w) {
+      char bytes[8]{}, folds[8]{};
+      for (std::size_t i = 0; i < 8 && w * 8 + i < N; ++i) {
+        const char c = text[w * 8 + i];
+        if (c >= 'A' && c <= 'Z')
+          throw "web: a constant compared without case is written without capitals";
+        bytes[i] = c;
+        folds[i] = c >= 'a' && c <= 'z' ? 0x20 : 0;
+      }
+      word[w] = std::bit_cast<std::uint64_t>(bytes);
+      fold[w] = std::bit_cast<std::uint64_t>(folds);
+    }
   }
-  return true;
+};
+
+// Whether `text` is `Lower` without case, a word at a time: each word loaded (the last
+// one's bytes only), the case bit set in its letters' bytes, and compared. Exact, since a
+// letter's byte with 0x20 set is that letter only for the letter and its capital.
+template <auto Lower>
+inline bool equals_lower(std::string_view text) noexcept {
+  constexpr std::size_t N = Lower.size;
+  if (text.size() != N)
+    return false;
+  return [&]<std::size_t... W>(std::index_sequence<W...>) {
+    return ([&] {
+      constexpr std::size_t bytes = N - W * 8 < 8 ? N - W * 8 : 8;
+      std::uint64_t loaded = 0;
+      std::memcpy(&loaded, text.data() + W * 8, bytes);
+      return (loaded | Lower.fold[W]) == Lower.word[W];
+    }() && ...);
+  }(std::make_index_sequence<(N + 7) / 8>{});
 }
 
 // The host of a Host value or authority, without its port ("[::1]:80" gives "[::1]").
@@ -103,12 +134,16 @@ struct matcher {
     return id;
   }
 
+  // The name of the table's field I, for equals_lower.
+  template <std::size_t I>
+  static constexpr auto field_text = lower_text<T::fields.at[I].size()>(T::fields.at[I]);
+
   // Reads the fields the predicates test, in one pass: the first value of each, and
   // whether it repeats. Compiled only when some predicate reads a field.
   static void read_fields(state& s, const http::request_head& h) noexcept {
     for (const http::field& f : h.all_fields())
       [&]<std::size_t... I>(std::index_sequence<I...>) {
-        (void)((name_is(f.name, T::fields.at[I])
+        (void)((equals_lower<field_text<I>>(f.name)
                     ? (s.field_seen[I] == 0 ? (s.field[I] = f.value, s.field_seen[I] = 1)
                                             : (s.field_seen[I] = 2),
                        true)
@@ -236,7 +271,8 @@ private:
     if constexpr (pred.kind == predicate_kind::accepts) {
       return true; // negotiated by choose
     } else if constexpr (pred.kind == predicate_kind::host) {
-      return equal_without_case(host_without_port(s.head->host), pred.value);
+      return equals_lower<lower_text<pred.value.size()>(pred.value)>(
+          host_without_port(s.head->host));
     } else if constexpr (pred.kind == predicate_kind::query) {
       static constexpr std::size_t slot = T::queries.find(pred.name);
       return s.query_seen[slot] && uri::decodes_to(s.query[slot], pred.value, uri::plus::space);
@@ -245,7 +281,8 @@ private:
       if (s.field_seen[slot] == 0)
         return false;
       if constexpr (pred.kind == predicate_kind::content_type)
-        return equal_without_case(media_type_of(s.field[slot]), pred.value);
+        return equals_lower<lower_text<pred.value.size()>(pred.value)>(
+            media_type_of(s.field[slot]));
       else
         return s.field[slot] == pred.value;
     }
@@ -303,7 +340,7 @@ private:
       match_accepts(s.field[slot], types, best);
     } else {
       for (const http::field& f : s.head->all_fields())
-        if (name_is(f.name, "accept"))
+        if (equals_lower<lower_text<6>("accept")>(f.name))
           match_accepts(f.value, types, best); // a more specific range replaces a rating
     }
     for (std::size_t k = 0; k < N; ++k)

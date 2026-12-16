@@ -419,10 +419,13 @@ are the first application that uses phase 12's storage.
           kvm-x86_64 and -116 on qemu-aarch64; hello_minimal unchanged. Equal to main's
           `match_accept` on two million random values (a scratch run), and to the
           reference on 20,000 in `web_accept_reference_test`.
-    - [ ] WRP-2: case-blind compares lower both sides a byte at a time against a constant
-          (`equal_without_case` 19 instructions a byte: 312 for one JSON Content-Type;
-          `name_is` in the field pass). A word-at-a-time compare against the lowercased
-          constant: -45 / -44 a request, 976 bytes smaller on Clang.
+    - [x] WRP-2: the router compares field names, a Content-Type's media type and a Host
+          against its constants a word at a time (`equals_lower`: the constant's words and
+          letter mask built while compiling; the predicates already refuse a capital in a
+          constant, and `lower_text` makes one a compile error). Instructions per request:
+          Clang 922 to 873 (the twin, given the same compare, 853 to 801), GCC 934 to 881
+          (855 to 803); a JSON POST 717 (Clang). With WRP-1, hello_web -400 B on
+          kvm-x86_64 and -228 on qemu-aarch64 against main; hello_minimal unchanged.
     - [ ] WRP-3: the matcher's fold lambdas are outlined (the root's literal fold builds
           a five-pointer closure per request). Forced inline: -23 / -36 a request, 744 /
           2,031 bytes smaller; `compile_time.py` at 200 routes to be rerun.

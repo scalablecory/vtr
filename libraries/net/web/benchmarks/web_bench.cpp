@@ -64,7 +64,11 @@ struct api
 
 namespace hand {
 
-bool name_is(sv name, sv lower) noexcept { return web::detail::name_is(name, lower); }
+// Whether `text` is `Lower` without case: the router's word-at-a-time compare.
+template <web::fixed_string Lower>
+bool is(sv text) noexcept {
+  return web::detail::equals_lower<web::detail::lower_text<Lower.length()>(Lower.view())>(text);
+}
 
 bool to_u32(sv s, std::uint32_t& out) noexcept {
   if (s.empty())
@@ -95,7 +99,7 @@ void weights_of(const http::request& rq, int seen, sv first, web::weight (&out)[
     web::match_accepts(first, types, best);
   } else {
     for (const http::field& f : rq.head.all_fields())
-      if (name_is(f.name, "accept"))
+      if (is<"accept">(f.name))
         web::match_accepts(f.value, types, best); // a more specific range replaces a rating
   }
   out[0] = best[0].value;
@@ -125,17 +129,17 @@ bool query_is(sv query, sv name, sv value) noexcept {
   for (const http::field& f : rq.head.all_fields()) {
     switch (f.name.size()) {
     case 6:
-      if (accepts < 2 && name_is(f.name, "accept") && accepts++ == 0)
+      if (accepts < 2 && is<"accept">(f.name) && accepts++ == 0)
         accept = f.value;
       break;
     case 12:
-      if (!has_ctype && name_is(f.name, "content-type")) {
+      if (!has_ctype && is<"content-type">(f.name)) {
         ctype = f.value;
         has_ctype = true;
       }
       break;
     case 13:
-      if (!has_version && name_is(f.name, "x-api-version")) {
+      if (!has_version && is<"x-api-version">(f.name)) {
         version = f.value;
         has_version = true;
       }
@@ -167,7 +171,7 @@ bool query_is(sv query, sv name, sv value) noexcept {
       if (get)
         return web::detail::write_text(rs, h_list());
       if (method == "POST") {
-        if (!has_ctype || !web::equal_without_case(web::media_type_of(ctype), "application/json"))
+        if (!has_ctype || !is<"application/json">(web::media_type_of(ctype)))
           return web::detail::write_status(rs, 415);
         return web::detail::write_text(rs, h_add());
       }
@@ -240,7 +244,7 @@ bool query_is(sv query, sv name, sv value) noexcept {
   if (seg[0] == "admin" && count == 1) {
     if (!get)
       return allow(rs, "GET, HEAD");
-    if (!web::equal_without_case(web::detail::host_without_port(rq.head.host), "admin.example.com"))
+    if (!is<"admin.example.com">(web::detail::host_without_port(rq.head.host)))
       return web::detail::write_status(rs, 404);
     return web::detail::write_text(rs, h_admin());
   }
