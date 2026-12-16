@@ -386,6 +386,15 @@ are the first application that uses phase 12's storage.
   - [ ] HTTP caching (RFC 9111), last.
   - [ ] Health endpoints in `web` (liveness and readiness) that Aspire's health checks
         can probe.
+- [ ] `web`'s routing as fast as hand-written dispatch (the owner, 2026-12-16): the
+      generated router takes about 1.25 times a hand-written dispatcher of the same 12
+      routes (README "Benchmarks", 231 against 184 ns a request on Clang 20, measured at
+      load 9), and an `accepts` group parses the Accept field once per candidate
+      (`accept_weight_of` calls `match_accept` per route).
+  - [ ] An analysis: where the generated router's time goes against the hand-written one
+        (generated code, per-request passes, the Accept parse), and a ranked list of
+        changes with their expected gain and cost in code size.
+  - [ ] The changes the owner picks from it, with `web_bench` numbers on a quiet machine.
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37): JSONTestSuite for
       `json`; the Canterbury and Silesia corpora for `compress`; a headless-browser
       harness, which GAP-4's discovery and the Bluetooth page need.

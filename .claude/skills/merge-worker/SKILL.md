@@ -229,6 +229,11 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   mutations in the main checkout. Skip it for a merge with no code on one side.
 - The worker's removed or renamed APIs (its report): grep main for the old names, since
   a branch merged meanwhile may call them.
+- A branch that changes what a host puts on the link (a protocol's packets, a timer, a
+  join or report) runs the web-app twin's fault matrix after the merge:
+  `tools/check.py test m1_sim -p linux-gcc` (seconds). Its rows run fixed seeds through
+  seeded loss, so one more packet moves every later drop: the IGMPv3 merge left the loss
+  rows failing on main for a day, found by a worker's gate and bisected (2026-12-16).
 - `tools/ci.sh outer` in the background after the merges of a batch, and `tools/ci.sh
   status outer` before calling a feature done.
 - **The hello-web showcase and the root README's teaser** (the owner, 2026-12-15): after a

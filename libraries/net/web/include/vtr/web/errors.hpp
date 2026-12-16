@@ -19,7 +19,10 @@
 // the request's Accept, with the exception's dynamic type, its code and domain (a
 // vtr::failure), its what(), and the stack trace of its throw (throw-trace), each frame
 // named by `Symbols` and, where `Symbols` can tell, marked as the application's or the
-// platform's. Every text from the exception or the request is HTML-escaped. Each
+// platform's. An exception thrown by std::throw_with_nested is named by the class it was
+// made around, and its causes follow under "caused by", each with its own trace, the
+// frames it shares with the trace above it said in one line (decision 0107 item 8).
+// Every text from the exception or the request is HTML-escaped. Each
 // web host names its own as `web::error_page`; an application opts in by passing one
 // among its state (`web::run<Api>(state, web::error_page{})`), and never by default: a
 // page with a server's internals must not reach every client. A program that passes it is
@@ -118,8 +121,10 @@ void write_error_page(const http::request_head& head, const std::exception* thro
 } // namespace detail
 
 // The default error handler: the standard 500 page (the header comment). Its body is
-// bounded by the response buffer: the trace has at most throw_trace::max_frames lines and
-// each line is cut at a fixed length, so the page fits a 4 KB response buffer.
+// bounded by the response buffer: each trace has at most throw_trace::max_frames lines,
+// each line is cut at a fixed length, and at most three causes are shown, so one
+// exception's page fits a 4 KB response buffer; a page with causes may not, and a piece
+// that does not fit is left out (the response's write takes a piece whole or not at all).
 template <symbol_source Symbols = no_symbols>
 struct basic_error_page {
   void answer_failure(const http::request_head& head, const std::exception* thrown,

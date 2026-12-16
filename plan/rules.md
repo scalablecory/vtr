@@ -250,6 +250,13 @@ milestones, open findings go into the next phase, hardware is last.
   enforced by the protocol and server code. No per-protocol fixed cache sized to a guess
   (HTTP/2's frame cache, 12g (c)). Without a growing allocator a pool holds what memory
   it was given, and running dry is back-pressure, not a failure.
+- **Pools take pages on demand** (the owner, 2026-12-16): buffer pools, object pools and
+  arena sources get their memory dynamically from a page-level provider, "akin to
+  VirtualAlloc" (reserve and commit; `mmap` hosted, the platform's memory provider with
+  no OS), not from a general-purpose heap and not from backing arrays sized at compile
+  time. An idle image holds what it uses, not its peak; the system page heap grows from
+  the provider rather than a fixed carve at boot. Pages go back to the provider when a
+  pool can return them. The work is 12g's "Pools draw pages on demand".
 - **Bodies stream; buffering is the handler's choice** (the owner, 2026-12-15): a
   request or response body is never bounded by a buffer's size. The server hands a body
   to the handler as it arrives, with the protocol's own back-pressure (TCP's window,

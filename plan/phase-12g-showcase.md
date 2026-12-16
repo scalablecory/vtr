@@ -1289,7 +1289,14 @@ line), each part's absence still proven by a footprint gate.
         entries this work added ran (18 killed, 4 expected survivors); the other 114 did
         not. Split the run by `--match` into jobs under the outer tier's budget, or run
         it in a quiet window.
-    - [ ] Causes under "caused by" (13j's T6).
+    - [x] Causes under "caused by" (13j's T6): `/fail` wraps the raise in its own
+      `order_failed`; the page shows it, then the raise under "caused by" with its trace
+      and awaited frames (`hello_web_qemu`, `hello_web_twin`, `hello_web_linux`).
+      - [ ] A page cut by the 4 KB response buffer says so: with causes a page can
+            exceed it, and the pieces that do not fit are dropped with no marker (web's
+            `error_page.cpp`; `errors.hpp` documents the drop).
+      - [ ] `examples/hello-web/docs/error-page-fail.png` and its alt text show the
+            page before causes: retake it in a quiet window.
   - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
     a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
     log's or a panic's addresses from the image's ELF (function and line); hello_web,
@@ -1422,6 +1429,24 @@ line), each part's absence still proven by a footprint gate.
   - Tests: `wall_clock`'s cases for each quality and each change between them; the twin
     (an RTC, none, an implausible one) and `hello_web_qemu`'s lines; mutation entries.
     The showcase and `examples/hello-web/README.md` describe it.
+- [ ] Pools draw pages on demand (the owner, 2026-12-16; `plan/rules.md`, "Pools take
+  pages on demand"): buffer pools, object pools and arena sources get memory dynamically
+  from a page-level provider, akin to VirtualAlloc, not from static arrays or a fixed
+  carve. Found in hello_web on kvm-x86_64 (.bss 10.9 MB): `tcp_memory` (7,077,888 bytes,
+  48 connections' buffers), the host's `rx_pool` (787,008), `conn_buffers` (655,616),
+  `tx_pool` (524,736), `resp_buffers` (164,096), `reasm_pool` and `dhcp_pool` are static
+  arrays sized at compile time, and the boot code carves `heap_bytes` (16 MiB) for the
+  system page heap, which cannot grow past it.
+  - [ ] A decision record (proposed, for the owner): the page provider's interface
+        (reserve and commit, release), how the system page heap grows from the platform's
+        memory provider, which pools return pages and when, and what each host provides
+        (the UEFI memory map, `mmap` on Linux, the simulator's provider with faults).
+  - [ ] The system page heap grows from the provider: no fixed `heap_bytes` carve.
+  - [ ] The network stack's and the hosts' buffer pools take pages on demand: no
+        static backing arrays in any web host; an idle hello_web's .bss holds no pool.
+  - [ ] Tests: a pool that grows past its first pages and gives them back, on every
+        host's provider; the twin under the simulator's provider refusing pages
+        (back-pressure, not a failure); hello_web's .bss before and after in the README.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.

@@ -13,7 +13,7 @@ set(cxxabi_sources src/runtime.cpp)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64|riscv32|arm)$")
   list(APPEND cxxabi_sources src/abi.cpp src/personality.cpp src/except_table.cpp
        src/std_exceptions.cpp src/type_info.cpp src/class_walk.cpp src/pointer_type_info.cpp
-       src/bad_cast.cpp)
+       src/bad_cast.cpp src/nested.cpp)
   if(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     # 32-bit Arm (the EHABI) ends a cleanup through __cxa_end_cleanup.
     list(APPEND cxxabi_sources src/end_cleanup.cpp)

@@ -136,6 +136,20 @@ library code keeps no `exception_ptr` across a suspension, and a boundary catche
 records what it needs as values, and lets the exception go before it suspends: then any
 number of tasks can fail on one core, each holding the pool only while it unwinds.
 
+## Causes (decision 0107 item 8)
+
+- Only an application, or a conversion boundary in an application, wraps an exception
+  in another (`std::throw_with_nested(app_error{})` in a handler); library code never
+  does: it raises one exception per failure, and its callers see the kind and code it
+  documents. A nest holds a pool slot per level for as long as the outermost lives, and
+  naming each cause (`throw_trace::cause_of`, the error page) takes one more while it
+  runs: a wrap with three slots already held, or a page asked of a three-level nest with
+  a fourth exception in flight, panics with the pool exhausted. In an image wrap once,
+  at most twice.
+- The wrapper is the application's own class, not final. vtr's failure kinds are final,
+  so `std::throw_with_nested(vtr::state_conflict(...))` throws the kind alone and
+  silently drops the cause (`throw_trace_causes_test` shows it). Never wrap with a kind.
+
 ## Tests
 
 - A test of a throw path calls the throwing code through a `volatile` function pointer

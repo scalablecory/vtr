@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The default error page names an exception's causes (decision 0107 item 8): each level
+  of a `std::throw_with_nested` nest, up to three, under "caused by" with its own trace;
+  the outer frames a cause shares with the trace above are one line. The legend is
+  printed once, after the last trace.
 - The status page's source table has each source's poll and the kisses it sent, so a
   source a RATE kiss slowed shows its longer poll.
 - A reading's offset after a step is what the step left, not the step (decision 0108
