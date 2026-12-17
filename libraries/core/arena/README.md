@@ -111,7 +111,7 @@ block or draws from other memory are contract violations: they panic.
   nothing).
 
 ## Verification
-`arena_test` (28 cases): the inline path's layout and alignment, zero-byte allocations,
+`arena_test` (29 cases): the inline path's layout and alignment, zero-byte allocations,
 pages kept current or not, runs of the request's size, the page size read from the pool
 (256 B, 1000 B, 4 KiB and 64 KiB buffers), a pool that refuses, heap pages,
 `default_pool` as the heap, refusals and what follows them, alignments above 16 and at
@@ -119,7 +119,8 @@ run time, rewind across pages and runs and from before the first page, contract
 violations (alignment, stale positions, `adopt`) in forked children, release and the
 destructor, `adopt`, an arena released from inside its own newest block, peaks through
 rewind, shrink and release, a caller's room (alone, with memory, unaligned, too small),
-`extend`, `shrink`, typed allocation, and `test_memory`'s failures.
+`extend`, `shrink`, typed allocation (alignment, zeroing reused memory, an overflowing
+count), and `test_memory`'s failures.
 `arena_make_refused_0` to `_2` check that `make` and `make_array` refuse a type with a
 destructor. The mutation spec is `tests/mutations.json`. `arena_footprint` checks the
 example links nothing outside the arena's dependencies; the freestanding link probe

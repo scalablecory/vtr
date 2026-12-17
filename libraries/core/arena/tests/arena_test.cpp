@@ -252,8 +252,9 @@ TEST_CASE("arena: an alignment that is not a power of two panics") {
     (void)a.allocate(8, three);
   }));
   CHECK(panics([] {
-    test_memory mem;
+    test_memory mem(nullptr, 1024);
     arena a(mem);
+    (void)a.allocate(8, 8); // a page, so the inline path has room to serve the next
     (void)a.allocate(8, 3);
   }));
 }
@@ -295,6 +296,7 @@ TEST_CASE("arena: a mark taken before the first page rewinds to an empty arena")
   CHECK_EQ(a.held(), 0u);
   CHECK(a.allocate(0, 8) != nullptr);
   CHECK(a.allocate(8, 8) != nullptr);
+  CHECK_EQ(pool.available(), 1u); // a fresh page: nothing is left of the one given back
 }
 
 TEST_CASE("arena: rewinding to a position already rewound past panics") {
@@ -528,11 +530,28 @@ TEST_CASE("arena: make, make_array and copy, and nullptr or empty when refused")
   CHECK_EQ(*text, std::string_view("field"));
   const auto none = a.copy("");
   CHECK(none.has_value() && none->empty());
-  CHECK(a.make_array<entry>(SIZE_MAX / 8).empty()); // overflowing count
+  // A count whose size wraps to a small one (sizeof(entry) * 2 bytes) is refused.
+  CHECK(a.make_array<entry>(SIZE_MAX / sizeof(entry) + 3).empty());
   mem.none = true;
   CHECK(a.make<entry>() == nullptr);
   CHECK(a.make_array<entry>(2).data() == nullptr);
   CHECK(!a.copy("x").has_value());
+}
+
+TEST_CASE("arena: make aligns for its type, and make_array zeroes reused memory") {
+  vtr::fixed_buffer_pool<1024, 1> pool;
+  test_memory mem(&pool);
+  arena a(mem);
+  (void)a.allocate(1, 1);
+  const arena::position m = a.mark();
+  entry* e = a.make<entry>();
+  REQUIRE(e != nullptr);
+  CHECK(aligned_to(e, alignof(entry)));
+  std::memset(static_cast<void*>(e), 0xff, sizeof(entry));
+  a.rewind(m);
+  std::span<entry> again = a.make_array<entry>(1);
+  REQUIRE(again.data() == e); // the same bytes
+  CHECK(again[0].name == nullptr && again[0].value_size == 0);
 }
 
 // ---------------------------------------------------------------- the test memory

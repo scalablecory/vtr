@@ -4,7 +4,8 @@
 - Date: 2026-12-16
 - Phase: 12g, item (j) ("One arena type"); replaces 0100 items 4, 5, 8 and 9 and 0113
   item 10 once built
-- Governs: `libraries/core/allocators/`, `libraries/core/pools/`, `libraries/net/http/`,
+- Governs: `libraries/core/arena/`, `libraries/core/allocators/`, `libraries/core/pools/`,
+  `libraries/net/http/`,
   `libraries/net/http2/`, `libraries/net/uri/`, `libraries/net/web/`,
   `libraries/net/web-json/`, `platforms/web-host/`, `examples/`
 
@@ -163,7 +164,10 @@ parser's entries in batches paid under every arena form.
   page or a heap run) starts with a header, rounded up to `fast_align` (48 bytes on
   64-bit targets, 32 on 32-bit): the block before it in `blocks_`, how to give it back
   (the lease's `release_fn` and context for a page, from `lease::detach()`; the memory's
-  `give` for a run), its size, and the `retired_` at its creation.
+  `give` for a run), its size, and the bytes held by it and every older block, so that
+  `held()` is the newest header's and needs no field of the arena. The page size is the
+  pool's `buffer_size()`, read at run time (the owner, 2026-12-16: "Arena pages can come
+  from a configurable pool size"); nothing in the arena assumes 4 KiB.
   - A request that fits an empty page's room (`page_bytes` less the header, at its
     alignment) takes a page: `pages->try_acquire()`, detached into the header. The new
     page becomes current only when its room left after the request is more than the
@@ -192,7 +196,9 @@ parser's entries in batches paid under every arena form.
     hands (item 4).
   - An arena over a caller's room: `arena(std::span<std::byte> room, arena_memory*
     more = nullptr)` makes the room its first block, with a header whose give-back does
-    nothing, and draws from `more` after it (none: a refusal). This replaces `span_arena`
+    nothing, and draws from `more` after it (none: a refusal; the arena's memory is then
+    null, the one case it is). `release()` keeps the room, empty, so the arena can be
+    used again over it. This replaces `span_arena`
     where a caller has scratch (the server's stack scratch for a held response's head,
     the pipeline's lease, the examples' 1 KiB rooms); `arena::header_bytes` is the
     header to add to such a room.
@@ -247,8 +253,8 @@ parser's entries in batches paid under every arena form.
 - **5. Peak and usage**: `used()` is `retired_` plus the current page's bytes handed out
   (`cur_` less the page's start), computed when asked; `held()` is the bytes of the
   blocks held, headers included, kept by the slow path and rewind. `peak()` is the
-  largest `used()` the arena has had, exact: `used()` only falls at a rewind, reset or
-  release, each of which folds it into `peak_` first, and `peak()` folds the present
+  largest `used()` the arena has had, exact: `used()` only falls at a rewind, reset,
+  release or `shrink`, each of which folds it into `peak_` first, and `peak()` folds the present
   one. The memory's `arena_stats` (pages and runs taken and given, refusals, the
   largest `used()` and `held()` any arena reached, arenas released) are written only by
   the slow path, rewind and release, never by the bump. `hello_web_memory` reads a
@@ -287,7 +293,11 @@ parser's entries in batches paid under every arena form.
   starts the next block twice as large when it fills, and links or copies the blocks;
   `arena::extend(p, old_bytes, new_bytes)` grows the newest allocation in place when
   nothing was allocated after it and the page has room (inline: one compare and a store),
-  so the copy is rarely needed. This is in addition to the bump and needs no second type.
+  so the copy is rarely needed. `arena::shrink(p, old_bytes, new_bytes)` is its converse:
+  it gives back the newest allocation's tail in place under the same condition (else
+  returns false and changes nothing), so a builder may reserve entries generously and
+  return the rest when it finishes. This is in addition to the bump and needs no second
+  type.
 
 - **8. Freestanding and pay-for-use**: `arena.hpp` and `arena.cpp` name no OS, device or
   hypervisor: the page comes through `buffer_pool` and the heap through `default_pool`
@@ -377,7 +387,9 @@ parser's entries in batches paid under every arena form.
   (`arena_pages`, 4 KiB buffers: every route of hello_web fits one page but `/ntp`, whose
   4,160 bytes take two blocks). The alternative is to take pages from a pool the host
   already has (the connection buffers, 16 KiB and larger), one pool fewer but four times
-  the memory per request.
+  the memory per request. Answered in part (the owner, 2026-12-16): "Arena pages can come
+  from a configurable pool size"; the arena reads the page size from its pool at run
+  time (item 2), and which pool a host gives it is step 2's.
 
 ## Evidence
 

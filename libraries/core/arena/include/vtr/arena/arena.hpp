@@ -155,7 +155,8 @@ public:
   // newest allocation of the current page and the page has the room; false (nothing
   // changed) otherwise, or when new_bytes is smaller (see shrink).
   [[nodiscard]] bool extend(void* last, std::size_t old_bytes, std::size_t new_bytes) noexcept {
-    if (static_cast<std::byte*>(last) + old_bytes != cur_ || new_bytes < old_bytes ||
+    // A smaller new_bytes wraps the difference past any page's room: false.
+    if (static_cast<std::byte*>(last) + old_bytes != cur_ ||
         new_bytes - old_bytes > static_cast<std::size_t>(end_ - cur_))
       return false;
     cur_ += new_bytes - old_bytes;

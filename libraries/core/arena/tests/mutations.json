@@ -1,0 +1,338 @@
+[
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "    if (bytes > reinterpret_cast<std::uintptr_t>(end_) - at) [[unlikely]]",
+  "to": "    if (bytes > reinterpret_cast<std::uintptr_t>(end_) - at && false) [[unlikely]]",
+  "test": "arena_test",
+  "filter": "allocations in a page are consecutive",
+  "why": "the inline bump runs past its page's room (here the empty arena's sentinel)"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "    const std::uintptr_t at = (c + (align - 1)) & ~(align - 1);",
+  "to": "    const std::uintptr_t at = c;",
+  "test": "arena_test",
+  "filter": "allocations in a page are consecutive",
+  "why": "the inline bump ignores the alignment"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "    if (!is_pow2(align))                  // a constant: folds away, or always panics",
+  "to": "    if (!is_pow2(align) && false)         // a constant: folds away, or always panics",
+  "test": "arena_test",
+  "filter": "an alignment that is not a power of two panics",
+  "why": "a constant alignment of 3 is bumped with a garbage mask"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "    if (static_cast<std::byte*>(last) + old_bytes != cur_ ||\n        new_bytes - old_bytes",
+  "to": "    if (((void)last, false) ||\n        new_bytes - old_bytes",
+  "test": "arena_test",
+  "filter": "extend grows the newest allocation",
+  "why": "extend grows an allocation that is not the newest, over the ones after it"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "        new_bytes - old_bytes > static_cast<std::size_t>(end_ - cur_))",
+  "to": "        (new_bytes - old_bytes > static_cast<std::size_t>(end_ - cur_) && false))",
+  "test": "arena_test",
+  "filter": "extend grows the newest allocation",
+  "why": "extend grows past the page's end, or shrinks through it"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "    if (static_cast<std::byte*>(last) + old_bytes != cur_ || new_bytes > old_bytes)",
+  "to": "    if (new_bytes > old_bytes)",
+  "test": "arena_test",
+  "filter": "shrink gives back the newest",
+  "why": "shrink of an older allocation moves the bump back over newer ones"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "    if (static_cast<std::byte*>(last) + old_bytes != cur_ || new_bytes > old_bytes)",
+  "to": "    if (static_cast<std::byte*>(last) + old_bytes != cur_)",
+  "test": "arena_test",
+  "filter": "shrink gives back the newest",
+  "why": "shrink to a larger size grows without checking the page's room"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "    peak_ = now > peak_ ? now : peak_;",
+  "to": "    (void)now;",
+  "test": "arena_test",
+  "filter": "the peak survives rewind, shrink and release",
+  "why": "shrink loses the peak it lowers used() from"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "    void* p = allocate(sizeof(T), alignof(T));",
+  "to": "    void* p = allocate(sizeof(T), 1);",
+  "test": "arena_test",
+  "filter": "make aligns for its type",
+  "why": "make misaligns its object"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "    if (count > max_request / sizeof(T))\n      return {};",
+  "to": "    if (count > max_request / sizeof(T) && false)\n      return {};",
+  "test": "arena_test",
+  "filter": "make, make_array and copy",
+  "why": "an overflowing count wraps to a small allocation and constructs past it"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "      ::new (first + i) T();",
+  "to": "      (void)i;",
+  "test": "arena_test",
+  "filter": "make_array zeroes reused memory",
+  "why": "make_array leaves reused bytes in its elements"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "    std::memcpy(p, text.data(), text.size());",
+  "to": "    (void)p;",
+  "test": "arena_test",
+  "filter": "make, make_array and copy",
+  "why": "copy returns uninitialized bytes"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  VTR_ASSERT(is_pow2(align));",
+  "to": "  VTR_ASSERT(true || is_pow2(align));",
+  "test": "arena_test",
+  "filter": "an alignment that is not a power of two panics",
+  "why": "a run-time alignment of 3 is used as a mask"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (n == 0) // takes no room, at any alignment",
+  "to": "  if (n == 0 && false) // takes no room, at any alignment",
+  "test": "arena_test",
+  "filter": "a zero-byte allocation never fails",
+  "why": "a zero-byte allocation at a large alignment asks the heap, and fails when it refuses"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (n > max_request || align > max_request) {",
+  "to": "  if ((n > max_request || align > max_request) && false) {",
+  "test": "arena_test",
+  "filter": "memory that refuses is nullptr",
+  "why": "an oversized request reaches the heap, where its size overflows"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (at <= end && n <= end - at) {",
+  "to": "  if (at <= end && n <= end - at && false) {",
+  "test": "arena_test",
+  "filter": "alignments above sixteen and run-time ones",
+  "why": "a run-time alignment never uses the current page"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  taken->held = taken->bytes + (blocks_ != nullptr ? blocks_->held : 0);",
+  "to": "  taken->held = taken->bytes;",
+  "test": "arena_test",
+  "filter": "a request larger than a page's room is a run",
+  "why": "held() counts only the newest block"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (taken->held > memory->stats.peak_held)",
+  "to": "  if (false)",
+  "test": "arena_test",
+  "filter": "the peak survives rewind, shrink and release",
+  "why": "the memory's peak_held is never written"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "    if (left > static_cast<std::size_t>(end_ - cur_)) {",
+  "to": "    if ((void)left, true) {",
+  "test": "arena_test",
+  "filter": "a page that leaves less room holds its request alone",
+  "why": "every new page becomes current, abandoning the current page's room"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "    if (left > static_cast<std::size_t>(end_ - cur_)) {",
+  "to": "    if ((void)left, false) {",
+  "test": "arena_test",
+  "filter": "a page that leaves more room than the current one becomes current",
+  "why": "no new page becomes current: every later request takes a block"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "        retired_ += static_cast<std::size_t>(cur_ - room_of(current_, header_bytes));",
+  "to": "        (void)0;",
+  "test": "arena_test",
+  "filter": "a page that leaves more room than the current one becomes current",
+  "why": "used() forgets what the page that stops being current handed out"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  retired_ += at + n - room;",
+  "to": "  (void)room;",
+  "test": "arena_test",
+  "filter": "a page that leaves less room holds its request alone",
+  "why": "used() forgets requests held in blocks that are not current"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  const std::size_t need = n + (align > fast_align ? align - fast_align : 0);",
+  "to": "  const std::size_t need = n + 0 * align;",
+  "test": "arena_test",
+  "filter": "alignments above sixteen and run-time ones",
+  "why": "a block is too small for its request once aligned"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (page > header_bytes && need <= page - header_bytes) {",
+  "to": "  if (page > header_bytes && need < page - header_bytes) {",
+  "test": "arena_test",
+  "filter": "the page size is the pool's buffer size",
+  "why": "a request of exactly a page's room becomes a run"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "      fresh = ::new (got) block{blocks_, nullptr, heap_page, page, 0};",
+  "to": "      fresh = ::new (got) block{blocks_, nullptr, nullptr, page, 0};",
+  "test": "arena_test",
+  "filter": "with no pool, pages of page_bytes come from the heap",
+  "why": "a heap page is taken for a run: never current, counted as a run"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  ++(page ? m->stats.pages_given : m->stats.runs_given);",
+  "to": "  (void)page;\n  ++m->stats.runs_given;",
+  "test": "arena_test",
+  "filter": "with no pool, pages of page_bytes come from the heap",
+  "why": "a heap page given back is counted as a run"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "    if (b == nullptr)\n      vtr::panic(\"arena: rewind to a position already rewound past\");",
+  "to": "    if (b == nullptr)\n      break;",
+  "test": "arena_test",
+  "filter": "rewinding to a position already rewound past panics",
+  "why": "a stale position is rewound to, giving back blocks twice"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (to.current == current_)\n    VTR_ASSERT(to.cur <= cur_);",
+  "to": "  if (false)\n    VTR_ASSERT(to.cur <= cur_);",
+  "test": "arena_test",
+  "filter": "rewinding to a position already rewound past panics",
+  "why": "a rewind forward in the current page hands out bytes twice"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  arena_memory* const m = memory_;\n  if (m != nullptr && peak_ > m->stats.peak_used)\n    m->stats.peak_used = peak_;\n  block* newer = blocks_;",
+  "to": "  arena_memory* const m = memory_;\n  block* newer = blocks_;",
+  "test": "arena_test",
+  "filter": "the peak survives rewind, shrink and release",
+  "why": "the memory's peak_used misses the peak a rewind ends"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  end_ = current_ != nullptr ? end_of(current_, fast_align) : empty_;",
+  "to": "  (void)0;",
+  "test": "arena_test",
+  "filter": "a mark taken before the first page",
+  "why": "the room's end stays the given-back page's: the bump runs into memory not held"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "    give_back(newer, m);",
+  "to": "    (void)m;",
+  "test": "arena_test",
+  "filter": "rewind gives back the pages and runs",
+  "why": "rewind keeps the blocks taken after the mark"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  peak_ = peak();\n  if (m != nullptr && peak_ > m->stats.peak_used)\n    m->stats.peak_used = peak_;\n  // A caller's room",
+  "to": "  // A caller's room",
+  "test": "arena_test",
+  "filter": "the peak survives rewind, shrink and release",
+  "why": "release loses the peak, in the arena and its memory"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "    if (b->next == nullptr && b->release == &keep_room)",
+  "to": "    if (false)",
+  "test": "arena_test",
+  "filter": "a caller's room serves first",
+  "why": "release forgets the caller's room"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  ++m->stats.arenas;",
+  "to": "  (void)m;",
+  "test": "arena_test",
+  "filter": "release gives every block back",
+  "why": "releases are not counted"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "    give_back(b, m);",
+  "to": "    (void)m;",
+  "test": "arena_test",
+  "filter": "release gives every block back",
+  "why": "release keeps every block"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  VTR_ASSERT(&from != this && blocks_ == nullptr && memory_ == from.memory_);",
+  "to": "  VTR_ASSERT(&from != this && memory_ == from.memory_);",
+  "test": "arena_test",
+  "filter": "adopt into an arena that holds a block",
+  "why": "adopt over held blocks loses them"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  VTR_ASSERT(&from != this && blocks_ == nullptr && memory_ == from.memory_);",
+  "to": "  VTR_ASSERT(&from != this && blocks_ == nullptr);",
+  "test": "arena_test",
+  "filter": "adopt into an arena that holds a block",
+  "why": "adopt from other memory gives blocks back to the wrong heap"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  from.peak_ = from.peak();",
+  "to": "  (void)0;",
+  "test": "arena_test",
+  "filter": "adopt takes the blocks whole",
+  "why": "the arena adopted from loses its peak"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  from.current_ = from.blocks_ = nullptr;",
+  "to": "  from.current_ = nullptr;",
+  "test": "arena_test",
+  "filter": "adopt takes the blocks whole",
+  "why": "both arenas hold the blocks: given back twice"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (room.empty() || start > stop || stop - start <= header_bytes)",
+  "to": "  if (room.empty() || start > stop || stop - start < header_bytes)",
+  "test": "arena_test",
+  "filter": "a room is aligned inside",
+  "why": "a room of only its header becomes a block with no room"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/testing/memory.hpp",
+  "from": "    if (self->none || self->takes == self->fail_at || self->live >= self->max_live) {",
+  "to": "    if (self->none || self->live >= self->max_live) {",
+  "test": "arena_test",
+  "filter": "test_memory fails its k-th take",
+  "why": "fail_at fails nothing"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/testing/memory.hpp",
+  "from": "    if (self->none || self->takes == self->fail_at || self->live >= self->max_live) {",
+  "to": "    if (self->none || self->takes == self->fail_at) {",
+  "test": "arena_test",
+  "filter": "test_memory fails its k-th take",
+  "why": "max_live refuses nothing"
+ }
+]
