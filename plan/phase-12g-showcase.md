@@ -1599,6 +1599,10 @@ line), each part's absence still proven by a footprint gate.
           another thread until the merge, and trades blocks across threads (linux-gcc,
           linux-clang, linux-asan, linux-tsan); 14 mutation entries in
           libraries/core/allocators/tests/mutations.json. `allocators_bench` retaken.
+      - [ ] The cost recovery's final code (allocators, arena, pools) has no footprint
+            diff on either arch (`footprint.py diff --symbols` against 1996f63b on
+            hello_web, kvm-x86_64 and qemu-aarch64); the last, before its final short
+            paths, was hello_web .text -160 on kvm-x86_64.
       - [x] The fast path is below its number before the give-back (`insn.py
             --by-function --base` the merge base 1996f63b's binary, linux-clang,
             2026-12-17): allocate and free of 256 bytes 34.7 (base 40.7, before the

@@ -97,6 +97,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   when main has moved, not `main`: `footprint.py diff --base REV` takes the revision;
   `insn.py --base` takes a binary, built at the merge base in a scratch worktree.
 - When main has moved, merge it before the first full two-compiler run, not after.
+- A changed header (template or inline code) builds on both compilers at its first build,
+  before any mutation run.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the
   spec at once: a moved line makes its entry stale.
 - After the first fix commit, run every changed component's full test list on both

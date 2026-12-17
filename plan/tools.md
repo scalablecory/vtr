@@ -1452,6 +1452,12 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 12g cost recovery self-review (2026-12-17):
+      - [ ] `check.py list --exact -p PRESET`: a test list naming only what the preset
+            registers.
+      - [ ] `footprint.py sizes ELF REGEX`: symbol sizes from a built image, no build.
+      - [ ] A `mutate.py` mode running one mutant against every case of a test and
+            naming the cases that kill it.
 - [ ] From the 12g (i) table limits self-review (2026-12-17):
       - [ ] `mutate.py --append-to` writes `preset` when `-p` is given.
       - [ ] `check.py test --component-set` leaves out footprint tests and prints its
