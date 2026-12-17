@@ -28,8 +28,8 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
   // A share past the count would leave the stack no ephemeral port (review P9D-7).
   VTR_ASSERT(cfg.flow_shares >= 1 && cfg.flow_share < cfg.flow_shares);
   VTR_ASSERT(std::has_single_bit(conn_index_.size()) || conn_index_.empty());
-  VTR_ASSERT(conn_index_.size() >= 2 * conns_.size() && timer_heap_.size() == conns_.size() &&
-             due_.size() == conns_.size());
+  VTR_ASSERT(conn_index_.size() >= 2 * std::size_t{conns_.limit()} &&
+             timer_heap_.size() == conns_.limit() && due_.size() == conns_.limit());
   icmp_tokens_ = std::uint64_t{cfg_.icmp_error_burst} * 1000;
   challenge_.jitter = [](void* ctx, std::uint32_t bound) noexcept {
     return static_cast<stack*>(ctx)->rng_.below(bound);
@@ -41,7 +41,7 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
   for (auto& e : conn_index_)
     e = -1;
   VTR_ASSERT(tcp_memory.size() >=
-             tcp_memory_needed(conns_.size(), cfg.tcp_rx_buffer, cfg.tcp_tx_buffer));
+             tcp_memory_needed(conns_.limit(), cfg.tcp_rx_buffer, cfg.tcp_tx_buffer));
   if (cfg_.tcp.mss > 1460)
     cfg_.tcp.mss = 1460;
 }
@@ -217,7 +217,10 @@ void stack::service_timers(time::instant now) noexcept {
 
 // --- protocol hooks (stack_limits: only the protocols a composition has slots for) ---------
 
-void stack::hook_tcp_timers(stack& s, time::instant now) noexcept { s.service_connections(now); }
+void stack::hook_tcp_timers(stack& s, time::instant now) noexcept {
+  s.conns_.trim(); // wholly free chunks but one go back (release_conn made the poll due)
+  s.service_connections(now);
+}
 void stack::hook_tcp_retry_output(stack& s) noexcept { s.retry_blocked_output(); }
 void stack::hook_tcp_input(stack& s, const ip::parsed& pk) noexcept { s.on_tcp(pk); }
 void stack::hook_reasm_input(stack& s, const ip::parsed& pk) noexcept { s.on_fragment(pk); }

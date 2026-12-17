@@ -205,8 +205,8 @@ struct state {
   stats st;
 };
 
-// The IPv6 addresses of a TCP connection, indexed like the stack's connection slots (the
-// slot keeps only the ports; decision 0043).
+// The IPv6 addresses of a TCP connection, in its slot's chunk after the slots (the slot
+// keeps only the ports; decision 0043; stack::addrs6).
 struct conn_addrs {
   io::ipv6_address local{}, remote{};
   std::uint32_t flow_label = 0; // its packets' (RFC 6437 3), fixed when it is set up
@@ -216,7 +216,7 @@ struct conn_addrs {
 // stack_limits (stack_tables.cpp): `pending` has a place for each neighbor entry
 // that may be resolving (RFC 4861 7.2.2: at least one packet each) and never fewer than
 // four; `groups` an entry for each address's solicited-node group and `ipv6_groups` for
-// the application's; `conns` and `udp_errors` as many as the stack's TCP and UDP slots.
+// the application's; `udp_errors` as many as the stack's UDP slots.
 struct view {
   std::span<address_slot> addresses;
   std::span<neighbor> neighbors;
@@ -225,7 +225,6 @@ struct view {
   std::span<pending_frame> pending;
   std::span<group> groups;
   std::span<destination> destinations;
-  std::span<conn_addrs> conns;
   std::span<udp_error_addrs> udp_errors;
   std::span<reasm_slot> reasm;
   state* s = nullptr;

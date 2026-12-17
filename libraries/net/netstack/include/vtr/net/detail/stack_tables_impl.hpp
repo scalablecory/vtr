@@ -64,12 +64,16 @@ std::size_t stack::table_bytes(const stack_limits& limits) {
 }
 
 template <stack_protocols P>
-stack::tables stack::build_tables(std::byte* run, const stack_limits& limits) noexcept {
+stack::tables stack::build_tables(std::byte* run, const stack_limits& limits,
+                                  detail::slot_chunk_source chunks) noexcept {
   const stack_limits counts = effective_limits(limits, P);
   std::size_t used = 0;
   if constexpr (P.ipv6)
     used = lay_out_v6(run, counts);
   tables built{};
+  built.chunk_source = chunks;
+  if constexpr (P.ipv6)
+    built.conn_extra = sizeof(v6::conn_addrs); // each connection's IPv6 addresses
   if constexpr (P.tcp)
     used = lay_out_tcp(run, used, counts, &built);
   if constexpr (P.reassembly)

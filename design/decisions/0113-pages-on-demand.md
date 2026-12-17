@@ -519,6 +519,33 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     the template constructor's 4,930 bytes went, but laying the tables out at run time
     (the `lay_out_*` functions, `check_limits`, the entries' constructors) costs about
     4,300 on x86-64, which the estimate did not count.
+  - *Step (i2) as built.* `detail::slot_chunks<Slot>` (`slot_chunks.hpp`) holds the slots:
+    the run has its directory (a slot pointer and a taken count a chunk), the bitmap (a bit
+    set while a slot is taken, past the limit or in a chunk not held, so the lowest clear
+    bit is the lowest free slot of a held chunk) and the generations; the slot number is
+    in the slot (`conn_slot::index`) for the index, the heap and the backlog. A chunk is
+    taken only when no held chunk has a free slot (the lowest chunk not held), so a
+    refused chunk never hides a free slot. A release gives nothing back: it marks a trim
+    due when a second chunk is wholly free and makes the next poll service the timers,
+    whose TCP hook trims first (every wholly free chunk but the lowest goes back). A
+    release inside a walk of the slots (`after_change` releases) so never frees the chunk
+    under the walk. Slot numbers, the index, the heap and handles are 32-bit: connections
+    and listeners up to 2^31 - 1 (signed: -1 is none), UDP sockets up to 2^32 - 2, routes
+    unbounded. The per-connection run is 19 to 27 bytes (index entries 8 to 16, heap and
+    scratch 8, generation 2, a bit, a 32nd of a 16-byte directory entry), not 12: the
+    estimate counted 16-bit entries. Measured against main (`footprint.py diff
+    --symbols`): hello_web .text +3,440 on kvm-x86_64 and +2,048 on qemu-aarch64
+    (symbols +3,512 and +3,404), hello_minimal +3,152 and +4,096 (symbols +3,278 and
+    +3,348), .bss +0 on all four (the `stack` object grew 112 bytes inside its section's
+    rounding). Over the estimate's +1,000 to +1,500: the chunk's slots built and destroyed
+    in `hold` and `give_back` (about 900 bytes, where the run's one constructor call stood),
+    the sized-once parts' layout (+554) and the walks (an iterator step and an
+    out-of-line next chunk at each of 15 sites, +50 to +100 each; inlined in full it was
+    +6,464). The receive path (`insn.py` on `netstack_bench`, linux-clang): a pure ACK on
+    1 connection 1,582.1 instructions against 1,572.1 (+10: `find_conn` +4, the timer
+    heap's slot lookups +6), on 32 connections 1,846.1 against 1,792.1 (+54, of which
+    `find_conn` +48: about +4 a probe of the 4-tuple index, whose chains in that bench
+    are long).
 - **16. The heap is a base feature** (the owner, 2026-12-16, answering the fourth open
   question): the system page heap and its growth are part of every UEFI, kernel-board
   and hosted image, beside the specific pools, so item 14's cost in hello_minimal is

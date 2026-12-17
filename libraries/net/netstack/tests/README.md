@@ -23,7 +23,15 @@ neither reads nor ends the other's). `tests/netstack_tables_test.cpp` covers the
 (decision 0113 item 15): one run from the page source, given back at destruction; a
 refused run thrown as `out_of_space`; each limit refused past its bound with
 `invalid_argument` before a run is taken, and taken at it; a run too large to count
-saturating; `limits()` as built.
+saturating; `limits()` as built. The connection slots in chunks: through the stack, an
+idle stack holding no chunk, the 33rd connection taking a second chunk, a burst's free
+chunks given back at the next poll and not inside a release, one kept as a spare that
+serves the next connection; a refused chunk answered as a full table (a cookie, a dropped
+SYN, an eviction from a full chunk, `no_buffer_space` for an open). Through `slot_chunks`
+alone: the lowest free slot, a chunk only when the held ones are full, no slot past the
+limit (a last chunk partly past it, a chunk under 32 slots), a refused chunk while free
+slots of held chunks are still served, trim keeping the lowest free chunk, generations
+that outlive a chunk given back, and the extra bytes after a chunk's slots.
 
 ## netstack_ipv6_test
 
@@ -41,5 +49,5 @@ IPv6 host from a raw peer:
   one), delivery both ways, mapped IPv4, slot reuse across families, bad datagrams, port
   unreachable and the error rate limit, the multicast hop limit, and refusals.
 - TCP: the stream contract between two IPv6 hosts (also over loss, duplication and
-  jitter), endpoints, IPv4 clients of a dual-stack listener, connecting to a mapped
-  address, early refusals and resets.
+  jitter), endpoints (each connection's own, with two peers), IPv4 clients of a dual-stack
+  listener, connecting to a mapped address, early refusals and resets.

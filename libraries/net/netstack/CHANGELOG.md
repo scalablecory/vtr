@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- TCP connection slots in chunks (decision 0113 item 15): the run holds the chunk
+  directory, a free-slot bitmap and the generations, and the slots (with an IPv6 stack's
+  addresses for them) come from the page source in chunks of up to 32, taken when the held
+  ones are full and given back at the next poll when wholly free, one kept as a spare. A
+  refused chunk is a full table. Slot numbers and handles are 32-bit: up to 2^31 - 1
+  connections and listeners and 2^32 - 2 UDP sockets, and no bound on routes (was 16,384,
+  32,766, 65,534 and 65,535).
 - Breaking (decision 0113 item 15): `sized_stack<L>` is replaced by
   `protocol_stack<P, A = alloc::pages>`. The limits are a constructor argument, checked at
   run time; `stack_protocols P` selects the protocols linked (`protocols_of(limits)`
