@@ -273,6 +273,166 @@ TEST_CASE("netstack: a connection chunk the page source refuses is a full table:
   }
 }
 
+namespace vtr::net::testing {
+// The stack's private state these tests read (stack.hpp befriends it).
+struct stack_access {
+  // The handle a stream on connection slot `slot` would hold now.
+  static detail::handle_id handle(const stack& s, std::uint32_t slot) {
+    return {slot, s.conns_.generation(slot)};
+  }
+  // Whether the stack resolves `id` to a connection, as a stream's every call does.
+  static bool resolves(stack& s, detail::handle_id id) { return s.conn(id) != nullptr; }
+};
+} // namespace vtr::net::testing
+
+TEST_CASE("netstack: a stale connection handle resolves to nothing, whether its slot was taken "
+          "again or its chunk went back") {
+  using access = net::testing::stack_access;
+  logged_stack s({.connections = 64});
+  s.syn(0);
+  REQUIRE(s.st->connections_in_use() == 1u);
+  const net::detail::handle_id first = access::handle(*s.st, 0);
+  CHECK(access::resolves(*s.st, first));
+  s.reset(0);
+  s.syn(1); // takes slot 0 again, in a new generation
+  REQUIRE(s.st->connections_in_use() == 1u);
+  CHECK(!access::resolves(*s.st, first));
+  CHECK(access::resolves(*s.st, access::handle(*s.st, 0)));
+  // Slot 32 is in the second chunk, which goes back at the poll after its last release.
+  for (std::uint16_t i = 2; i <= 33; ++i)
+    s.syn(i);
+  REQUIRE(s.st->connections_in_use() == 33u);
+  REQUIRE(s.log.taken == 3u);
+  const net::detail::handle_id in_second = access::handle(*s.st, 32);
+  CHECK(access::resolves(*s.st, in_second));
+  for (std::uint16_t i = 1; i <= 33; ++i)
+    s.reset(i);
+  s.st->poll();
+  REQUIRE(s.log.given == 1u);
+  CHECK(!access::resolves(*s.st, in_second)); // its chunk is gone
+  for (std::uint16_t i = 40; i < 73; ++i)
+    s.syn(i);
+  REQUIRE(s.st->connections_in_use() == 33u);
+  REQUIRE(s.log.taken == 4u);                 // the second chunk taken again
+  CHECK(!access::resolves(*s.st, in_second)); // its slot is in use, in a later generation
+  CHECK(access::resolves(*s.st, access::handle(*s.st, 32)));
+}
+
+namespace {
+// Runs a guarded_pages source gave, and those given back with a guard byte changed.
+struct guard_log {
+  std::size_t runs = 0, damaged = 0;
+  std::vector<std::pair<const std::byte*, std::size_t>> live; // each held run and its bytes
+};
+constexpr std::size_t guard_bytes = 4096; // a multiple of every alignment the stack asks
+constexpr std::byte guard_fill{0xa5};
+
+// Whether the guards around the run at `run` of `bytes` are as filled.
+bool guards_intact(const std::byte* run, std::size_t bytes) {
+  for (std::size_t i = 0; i < guard_bytes; ++i)
+    if (run[-1 - static_cast<std::ptrdiff_t>(i)] != guard_fill || run[bytes + i] != guard_fill)
+      return false;
+  return true;
+}
+
+// A page source over the system pages that puts filled guard bytes before and after each run
+// it gives, so a write outside the run shows when the guards are read.
+struct guarded_pages {
+  guard_log* log = nullptr;
+  void* allocate(std::size_t bytes, std::size_t align) noexcept {
+    VTR_ASSERT(align <= guard_bytes);
+    auto* block = static_cast<std::byte*>(alloc::pages::allocate(bytes + 2 * guard_bytes, align));
+    if (block == nullptr)
+      return nullptr;
+    std::memset(block, std::to_integer<int>(guard_fill), guard_bytes);
+    std::memset(block + guard_bytes + bytes, std::to_integer<int>(guard_fill), guard_bytes);
+    ++log->runs;
+    log->live.emplace_back(block + guard_bytes, bytes);
+    return block + guard_bytes;
+  }
+  void deallocate(void* run, std::size_t bytes, std::size_t align) noexcept {
+    const auto* at = static_cast<const std::byte*>(run);
+    if (!guards_intact(at, bytes))
+      ++log->damaged;
+    std::erase(log->live, std::pair<const std::byte*, std::size_t>(at, bytes));
+    alloc::pages::deallocate(static_cast<std::byte*>(run) - guard_bytes, bytes + 2 * guard_bytes,
+                             align);
+  }
+};
+static_assert(alloc::allocator<guarded_pages>);
+
+// Every count nonzero, so every table of every protocol is in the run.
+constexpr net::stack_limits every_table{.connections = 40,
+                                        .listeners = 2,
+                                        .udp_sockets = 3,
+                                        .arp_pending = 2,
+                                        .reassembly = 2,
+                                        .path_mtus = 2,
+                                        .groups = 2,
+                                        .routes = 2,
+                                        .ipv6_addresses = 2,
+                                        .ipv6_neighbors = 2,
+                                        .ipv6_groups = 2,
+                                        .ipv6_reassembly = 2,
+                                        .ipv6_routers = 2,
+                                        .ipv6_prefixes = 2,
+                                        .ipv6_destinations = 2};
+
+// Builds a stack linking `P` over a guarded source, fills two connection chunks and uses a
+// table of each other kind, and destroys it; the log says what the guards saw.
+template <net::stack_protocols P>
+void use_guarded(guard_log& log) {
+  fixed_clock clock;
+  fixed_buffer_pool<2048, 16> tx, rx, reassembly;
+  const net::stack_config cfg = tables_config();
+  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  std::optional<net::protocol_stack<P, guarded_pages>> st;
+  if constexpr (P.ipv6)
+    st.emplace(cfg, every_table,
+               net::ipv6_config{.stable_secret = {3, 4}, .reassembly = reassembly},
+               time::clock_ref(clock), tx, net::tcp_pools(tcp_rx, tcp_tx), guarded_pages{&log});
+  else
+    st.emplace(cfg, every_table, time::clock_ref(clock), tx, net::tcp_pools(tcp_rx, tcp_tx),
+               guarded_pages{&log});
+  capture_sink out;
+  st->attach(&capture_sink::transmit, &out, {});
+  const auto feed = [&](const std::vector<std::byte>& f) {
+    auto frame = rx.try_acquire();
+    std::memcpy(frame.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    st->input(std::move(frame));
+  };
+  feed(arp_reply_to(cfg.mac, addr(2)));
+  auto listener = st->tcp_listen(80);
+  for (std::uint16_t i = 0; i < 40; ++i)
+    feed(syn_frame(cfg.mac, addr(2), static_cast<std::uint16_t>(5000 + i), 1000u * i));
+  REQUIRE(st->connections_in_use() == 40u);
+  auto socket = st->udp_bind(53);
+  REQUIRE(st->join_group(io::ipv4_address::from_octets(224, 0, 0, 251)));
+  const ip::route route{.destination = addr(0), .prefix_length = 16, .router = addr(1)};
+  REQUIRE(st->set_routes(std::span(&route, 1)) == 1u);
+  st->poll();
+  REQUIRE(log.live.size() == 3u); // the run and two chunks
+  for (const auto& [run, bytes] : log.live)
+    CHECK(guards_intact(run, bytes));
+  socket.close();
+  listener.close();
+  st.reset();
+}
+} // namespace
+
+TEST_CASE("netstack: every table lies inside the run the stack took, and every connection "
+          "slot inside its chunk's run") {
+  guard_log v4, v6;
+  use_guarded<net::stack_protocols{}>(v4);
+  CHECK_EQ(v4.runs, 3u);
+  CHECK_EQ(v4.damaged, 0u);
+  CHECK(v4.live.empty());
+  use_guarded<net::testing::with_ipv6>(v6);
+  CHECK_EQ(v6.runs, 3u);
+  CHECK_EQ(v6.damaged, 0u);
+  CHECK(v6.live.empty());
+}
+
 TEST_CASE("netstack: a page source that refuses the tables' run makes the constructor throw "
           "out_of_space") {
   page_log log;

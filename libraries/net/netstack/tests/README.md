@@ -34,7 +34,11 @@ connection slots in chunks: through the stack, an
 idle stack holding no chunk, the 33rd connection taking a second chunk, a burst's free
 chunks given back at the next poll and not inside a release, one kept as a spare that
 serves the next connection; a refused chunk answered as a full table (a cookie, a dropped
-SYN, an eviction from a full chunk, `no_buffer_space` for an open). Through `slot_chunks`
+SYN, an eviction from a full chunk, `no_buffer_space` for an open); a stale handle
+(presented through the tests' `net::testing::stack_access`) resolving to nothing once its
+slot is taken again or its chunk has gone back; every table of an IPv4 and an IPv6 stack
+with every count nonzero, and every slot of two chunks, inside its run (a page source
+that puts guard bytes around each run finds them untouched). Through `slot_chunks`
 alone: the lowest free slot, a chunk only when the held ones are full, no slot past the
 limit (a last chunk partly past it, a chunk under 32 slots), a refused chunk while free
 slots of held chunks are still served, trim keeping the lowest free chunk, generations
@@ -68,4 +72,6 @@ IPv6 host from a raw peer:
   unreachable and the error rate limit, the multicast hop limit, and refusals.
 - TCP: the stream contract between two IPv6 hosts (also over loss, duplication and
   jitter), endpoints (each connection's own, with two peers), IPv4 clients of a dual-stack
-  listener, connecting to a mapped address, early refusals and resets.
+  listener, connecting to a mapped address, early refusals and resets, and an open
+  skipping only a port whose IPv6 four-tuple a connection holds (the port shared with
+  another destination port).

@@ -1797,16 +1797,18 @@ line), each part's absence still proven by a footprint gate.
           +3,152 and +4,096, .bss +0 (0113 item 15, "Step (i2) as built", says why .text
           is over the +1,000 to +1,500 estimate). `netstack_udp_only` and
           `netstack_all_protocols` pass unchanged.
-      - [ ] A stale handle is shown failing at `slot_chunks` (its generation after its
-            chunk came back), not through the stack: no public handle outlives its
-            slot's release (a handle keeps its slot attached), so `stack::conn`'s
-            generation check is a defensive survivor in the mutation spec. A test hook
-            that presents a stale handle to the stack would prove it.
-      - [ ] No test checks that every table lies inside the run (the layout and the
-            counting pass share each `lay_out_*` function); one layout descriptor per
-            protocol, which would make that check a loop, was not done in (i3) either
-            (its lists and bitmaps took the item; `lay_out_tcp` now places a
-            `slot_lists` too).
+      - [x] A stale handle resolves to nothing through the stack: the tests' hook
+            `net::testing::stack_access` (befriended by `stack`, defined in
+            `netstack_tables_test.cpp`) presents one whose slot was taken again and one
+            whose chunk went back ("a stale connection handle resolves to nothing");
+            `stack::conn`'s generation and null checks are killed mutants, no longer a
+            survivor.
+      - [x] Every table lies inside the run: an IPv4 and an IPv6 stack with every count
+            nonzero over a page source that puts guard bytes around each run, two chunks
+            filled and a table of each kind used, find every guard untouched ("every
+            table lies inside the run"; mutants that leave a protocol's tables or a
+            chunk's last slot out of the count are killed). A check by layout
+            descriptor was not needed: the guards see what the layout writes.
       - [x] Taking a chunk and trim find the lowest free slot, the lowest chunk not held
             and each wholly free chunk past the spare through three hierarchical bitmaps
             (`detail::bit_tree`, done in (i3)): a few words a search at any limit.
@@ -1851,8 +1853,10 @@ line), each part's absence still proven by a footprint gate.
             scans; closing a listener (a walk of the table, once per listener); and, not
             per SYN or open, `stats()` (it sums every connection's counters), the path
             MTU and address-loss hooks.
-      - [ ] An IPv6 open's four-tuple check (`tcp6_connect`'s callback through
-            `find_conn6`) has no test of its own: the IPv4 one is tested and mutated.
+      - [x] An IPv6 open's four-tuple check (`tcp6_connect`'s callback through
+            `find_conn6`) has its own test, "an IPv6 open skips a port only where a
+            connection holds its four-tuple" (the port skipped for the same destination,
+            shared with another destination port), and a killed mutant.
       - [x] The stuck-orphan tie-break (decision 0064 as amended): among equal timeouts,
             the first to reach the count, then the longest closed past its limit, then the
             first whose probe went unanswered (was the longest closed), so each silent

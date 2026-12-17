@@ -636,6 +636,61 @@ TEST_CASE("netstack-ipv6: IPv4 and IPv6 connections share the 4-tuple index; clo
   CHECK_EQ(delivered, count);
 }
 
+namespace {
+// The local ports of the host's connections, in slot order.
+std::vector<std::uint16_t> local_ports(net::stack& s) {
+  std::vector<std::uint16_t> ports;
+  s.for_each_connection([&](const auto&, io::ipv4_endpoint local, io::ipv4_endpoint) {
+    ports.push_back(local.port());
+  });
+  return ports;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: an IPv6 open skips a port only where a connection holds its "
+          "four-tuple") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  net::stack& host = t.h.net;
+  auto first = host.tcp6_connect({peer_ll, 80}); // SYN-SENT: it holds its four-tuple
+  REQUIRE(!first.await_ready());
+  REQUIRE(local_ports(host).size() == 1u);
+  const std::uint16_t held = local_ports(host)[0];
+  REQUIRE(held >= 49152);
+  const auto after = [](std::uint16_t p) {
+    return static_cast<std::uint16_t>(p == 65535 ? 49152 : p + 1);
+  };
+  // RFC 6056's offset for an IPv6 destination takes its address folded to 32 bits, so an
+  // IPv4 endpoint of that value and the port draws the same ports (no IPv4 connection holds
+  // them). Once round the range, the counter comes back to the held port: an open to the
+  // same destination skips it.
+  std::uint32_t folded = 0;
+  for (int i = 0; i < 16; i += 4)
+    folded ^= load_be32(reinterpret_cast<const std::byte*>(peer_ll.bytes.data() + i));
+  const io::ipv4_endpoint same{io::ipv4_address{folded}, 80}, other{io::ipv4_address{folded}, 443};
+  for (int i = 0; i < 16383; ++i)
+    (void)host.next_ephemeral_port(same);
+  auto second = host.tcp6_connect({peer_ll, 80});
+  REQUIRE(!second.await_ready());
+  const auto ports = local_ports(host);
+  REQUIRE(ports.size() == 2u);
+  CHECK_EQ(ports[0] == held ? ports[1] : ports[0], after(held));
+  // An open to another destination port may take it (RFC 6056 algorithm 3): find where
+  // that destination's ports reach the held one, go once round, and open.
+  bool shared = false;
+  for (int i = 0; i < 16384 && !shared; ++i)
+    shared = host.next_ephemeral_port(other) == held;
+  REQUIRE(shared);
+  for (int i = 0; i < 16383; ++i)
+    (void)host.next_ephemeral_port(other);
+  auto third = host.tcp6_connect({peer_ll, 443});
+  REQUIRE(!third.await_ready());
+  std::size_t on_held = 0;
+  for (const std::uint16_t p : local_ports(host))
+    on_held += p == held ? 1 : 0;
+  CHECK_EQ(on_held, 2u);
+}
+
 TEST_CASE("netstack-ipv6: TCP over IPv6 sends multi-segment frames a segmenting device "
           "cuts, with valid checksums") {
   stream6_fixture f(26);
