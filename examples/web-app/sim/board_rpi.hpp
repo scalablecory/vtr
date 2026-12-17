@@ -90,9 +90,11 @@ struct app_host {
   // notify_period) and the supervisor checks the function every 250 ms (recovery.hpp):
   // 12 wakeups a second, as on the CDC-ECM build.
   static constexpr unsigned idle_polls_per_minute = 720;
+  // pool.rx.count: the receive pool's one slab, four 2 KiB buffers (paged_buffer_pool's
+  // slab_count), in every Pi build below too.
   static constexpr const char* stats_keys[] = {
       "\nlan95xx.halts 0\n",    "\nlan95xx.rx_bad 0\n",   "\nusb_recovery.losses 0\n",
-      "\ndwc2.transfers ",      "\ndwc2.port_losses 0\n", "\npool.rx.count 32 gauge\n",
+      "\ndwc2.transfers ",      "\ndwc2.port_losses 0\n", "\npool.rx.count 4 gauge\n",
       "\nsd.present 1 gauge\n", "\nsd.blocks_read 8\n",   "\nsd.errors 0\n"};
 #else
   static constexpr const char* nic_group = "ecm";
@@ -102,14 +104,14 @@ struct app_host {
   static constexpr unsigned idle_polls_per_minute = 720;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
   static constexpr const char* stats_keys[] = {
-      "\necm.tx_timeouts 0\n",      "\nusb_recovery.losses 0\n",
-      "\ndwc2.transfers ",          "\ndwc2.port_losses 0\n",
-      "\npool.rx.count 32 gauge\n", "\nsd.present 1 gauge\n",
-      "\nsd.blocks_read 8\n",       "\nsd.errors 0\n"};
+      "\necm.tx_timeouts 0\n",     "\nusb_recovery.losses 0\n",
+      "\ndwc2.transfers ",         "\ndwc2.port_losses 0\n",
+      "\npool.rx.count 4 gauge\n", "\nsd.present 1 gauge\n",
+      "\nsd.blocks_read 8\n",      "\nsd.errors 0\n"};
 #else
   static constexpr const char* stats_keys[] = {"\necm.tx_timeouts 0\n", "\nusb_recovery.losses 0\n",
                                                "\ndwc2.transfers ", "\ndwc2.port_losses 0\n",
-                                               "\npool.rx.count 32 gauge\n"};
+                                               "\npool.rx.count 4 gauge\n"};
 #endif
 #endif
   // The twin wakes 10 to 12 times a second: three periods of 2 hours (two flaps) keep
