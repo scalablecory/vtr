@@ -59,7 +59,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   and an entry quoting the old line goes stale), before the first gate and again after
   each merge
   of main.
-- Before changing what a library outputs (an error's pointer, a line, a body), grep the
+- Before changing what a library outputs (an error's pointer, a line, a body, a pool's
+  counts, a gauge or a `/stats` key's value), grep the
   compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output; the
   same before changing how a library allocates from an arena (tests that assert arena
   peaks or allocation sites).
@@ -84,6 +85,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - **QEMU items:** after a baseline run of the test you will change, boot a probe image
   on every architecture before writing the feature (the new platform call alone, printed
   from an existing image such as `boot_smoke`).
+- A change to a host or a shared host header builds the images (with and without HTTPS)
+  before the host tests: an image's variant macros select code the hosted builds skip.
+- Before writing a check meant to kill mutants, list the mutants it must kill; then
+  write the check to kill each.
 
 ## Building on a shared machine
 

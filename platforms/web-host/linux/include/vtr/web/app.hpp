@@ -21,7 +21,8 @@
 // avahi, the ready line once the name is served; decision 0108 item 30) and web::test_services
 // (<vtr/web/test_services.hpp>: discard and chargen; without the right to listen on ports 9 and 19
 // run returns 1). web::link_local is accepted and needs nothing here (the OS owns the addresses,
-// link-local ones included).
+// link-local ones included). web::connection_limit sets the connections served at once over
+// every port (web_host::default_connection_limit without it); the kernel owns the TCP tables.
 #pragma once
 
 #include <cstdint>
@@ -222,11 +223,13 @@ void print_serving(const char* scheme, std::uint16_t port) {
     std::printf("serving on %s://[::1]:%u/\n", scheme, unsigned{port});
 }
 
-// Plain HTTP alone: the accept loop on the host's port, with the signal watcher.
+// Plain HTTP alone: the accept loop on the host's port, with the signal watcher, serving the
+// options' connection limit at once.
 struct plain_server {
-  // The options are none but the event log, which the run serves.
+  // The options are none but the event log, which the run serves, and the limit.
   template <class... Options>
-  explicit plain_server(std::tuple<const Options&...> /*options*/) noexcept {}
+  explicit plain_server(std::tuple<const Options&...> options) noexcept
+      : connections_(web_host::connection_limit_of(options)) {}
   // Nothing more to open.
   bool open(uring::ring&) noexcept { return true; }
   void announce() const noexcept {}
@@ -239,9 +242,12 @@ struct plain_server {
     const http::server_config cfg = web_host::server_config();
     http::server_stats stats;
     ex.spawn(watch_signals(ring, stop));
-    co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats,
-                         web_host::max_connections, stop.token(), vtr::default_frames, memory);
+    co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats, connections_,
+                         stop.token(), vtr::default_frames, memory);
   }
+
+private:
+  unsigned connections_; // served at once (web::connection_limit, or the default)
 };
 
 // No NTP part: the application did not pass web::ntp.
@@ -449,11 +455,12 @@ int run(Args&&... args) {
             ((web_host::https_option<Options> || std::is_same_v<Options, h2> ||
               std::is_same_v<Options, ntp> || std::is_same_v<Options, mdns> ||
               std::is_same_v<Options, ipv6> || std::is_same_v<Options, link_local> ||
-              std::is_same_v<Options, test_services> || web_host::event_log_option<Options>) &&
+              std::is_same_v<Options, test_services> || std::is_same_v<Options, connection_limit> ||
+              web_host::event_log_option<Options>) &&
              ...),
             "web::run on Linux: of the host options, web::https, web::h2, web::ntp, "
-            "web::mdns, web::ipv6, web::test_services and web::event_log are served "
-            "here, web::link_local accepted");
+            "web::mdns, web::ipv6, web::test_services, web::connection_limit and "
+            "web::event_log are served here, web::link_local accepted");
         using https_type = web_host::https_of<Options...>;
         constexpr bool h2_too = web_host::has_option<h2, Options...>;
         constexpr bool v6 = web_host::has_option<ipv6, Options...>;

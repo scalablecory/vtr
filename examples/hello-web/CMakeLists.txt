@@ -14,16 +14,25 @@ include(${VTR_ROOT}/cmake/vtr-app.cmake)
 # LINK_LOCAL: hello.cpp passes web::link_local (decision 0112): an IPv4 link-local address
 # when DHCP gives none, on UEFI and in the twin.
 vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json TRACES EVENT_LOG DISPLAY LINK_LOCAL)
+# A test image: hello.cpp unchanged, built with VTR_WEB_HOST_MEMORY_REPORT 1, so the UEFI
+# host prints the system pages' gauge and each pool's buffers held on a connection to TCP
+# port 11 (platforms/web-host/common/include/vtr/web_host/memory_report.hpp). The shipped
+# image has none of it.
+vtr_app(NAME hello_web_report SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json HOSTS uefi TRACES EVENT_LOG DISPLAY LINK_LOCAL)
+if(TARGET hello_web_report)
+  target_compile_definitions(hello_web_report PRIVATE VTR_WEB_HOST_MEMORY_REPORT=1)
+endif()
 
 if(TARGET hello_web_sim)
   # The twin: hello.cpp on the simulated host, with DNS, an upstream and link faults;
   # (twin_ipv6.cpp) on a dual-stack and an IPv6-only segment with a router and DHCPv6;
   # (twin_https.cpp) over HTTPS/1.1 and HTTPS/2 with the self-signed leaf checked;
   # (twin_mdns.cpp) found as vtr.local; (twin_json.cpp) items posted and read as JSON, and
-  # each refusal; (twin_link_local.cpp) with no DHCP, on a 169.254/16 address until a lease.
+  # each refusal; (twin_link_local.cpp) with no DHCP, on a 169.254/16 address until a lease;
+  # (twin_limits.cpp) under a small connection limit, and the limit's arithmetic.
   vtr_test(NAME hello_web_twin
     SOURCES sim/twin_test.cpp sim/twin_ipv6.cpp sim/twin_https.cpp sim/twin_mdns.cpp
-      sim/twin_json.cpp sim/twin_link_local.cpp
+      sim/twin_json.cpp sim/twin_link_local.cpp sim/twin_limits.cpp
     LABELS "sim"
     DEPS web dns netstack simulation executor pools dhcp6 mdns tls tls-stream crypto x509
       random http2 web-json)
@@ -314,6 +323,16 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
     --error-page --https --mdns vtr --ipv6)
   set_tests_properties(hello_web_qemu PROPERTIES
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120 SKIP_RETURN_CODE 77)
+  # The same run on hello_web_report (no display), then its memory report at idle: the page
+  # heap's gauge and each pool's buffers held, printed by the test.
+  if(TARGET hello_web_report)
+    add_test(NAME hello_web_report_qemu COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
+      $<TARGET_FILE_DIR:hello_web_report>/hello_web_report.img --arch ${VTR_UEFI_ARCH}
+      --error-page --https --mdns vtr --ipv6 --memory-report)
+    set_tests_properties(hello_web_report_qemu PROPERTIES
+      LABELS "netns;qemu;build-target:hello_web_report" TIMEOUT 120 SKIP_RETURN_CODE 77)
+  endif()
   # web::link_local on the image (tests/link_local_qemu_test.py): no DHCP server, so a
   # 169.254/16 address, vtr.local and GET / on it; then dnsmasq, whose offer the image
   # takes by the BROADCAST flag, the link-local address given up for the lease (console

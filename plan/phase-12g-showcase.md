@@ -1615,13 +1615,27 @@ line), each part's absence still proven by a footprint gate.
           fit loop gone, the constructor `constexpr`); in hello_web on kvm-x86_64
           `take_slab` 1,011 to 583, the constructor 222 to 0, `take_record` +524
           (`footprint.py diff --symbols` against main, 2026-12-17).
-      - [ ] The paged pool's own members in hello_web are still 2,152 bytes on kvm-x86_64
-            and 1,656 on qemu-aarch64 (`take_slab` 583, `take_record` 524, `release` 467,
-            `give_slab` 257, `grow` 178, the destructor 143 on x86-64) against 0113 item
-            14's estimate of about 600.
-      - [ ] A slab taken and given back costs 4,367.9 instructions against 4,188.8 before
-            the record became every slab's header (+4.3%, `pools_bench`, `insn.py`,
-            linux-clang); acquire and release are 65.5 against 65.4.
+      - [x] The paged pool's members in hello_web shrunk from 2,152 to 1,355 bytes on
+            kvm-x86_64 (`nm`: `release` 467, `take_slab` 287, `grow` 178) and 1,656 to
+            1,428 on qemu-aarch64: one record size from `alloc::default_pool`
+            (`take_record` gone), `give_slab` out of line, the buffer-threading loop not
+            unrolled; hello_web .text -864 on kvm-x86_64 and +0 on qemu-aarch64,
+            hello_minimal -800 and +0 (`footprint.py diff --symbols` against main,
+            2026-12-17).
+        - [ ] Still above 0113 item 14's estimate of about 600 bytes: `release` (467 and
+              396) and `take_slab` (287 and 284) are most of it.
+      - [x] A slab taken and given back, looked at after the shrink (`insn.py
+            --by-function`, linux-clang, 2026-12-17): acquire and release 65.7 against
+            65.5; a slab's own cost (its record, its run, threading its buffers, giving
+            both back) about 290 instructions against 321.
+        - [ ] With four-buffer slabs a loop that takes and gives back a slab per slab's
+              worth pays that cost eight times as often: 186.6 instructions a 2 KiB
+              buffer against 132.4 with 32-buffer slabs (`pools_bench`'s slab benchmark,
+              now 932.9 for 5 acquires and releases, 4,367.9 for 33 before). The
+              spare keeps a steady pool from paying it; a burst pattern that crosses a
+              slab boundary on every cycle does. To measure: a slab that grows with
+              its pool (the first a page, each next doubling up to 64 KiB), which keeps
+              the small pools' idle cost and gives rx 9 slabs, not 65.
     - [ ] A second release after the buffer's slab went back reads freed memory; it is
           caught only while the slab is held (a named hazard in the pools CHANGELOG).
   - [x] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a send
@@ -1675,13 +1689,24 @@ line), each part's absence still proven by a footprint gate.
     - [x] From (d)'s self-review: every slab's header is a record, so a slab of 2 KiB
           buffers holds 32 and one of 4 KiB 16 (0113 item 7, "Built (step (f))"); the
           record path is out of line (`take_record`).
-      - [ ] A small pool that has been used keeps a 64 KiB slab and its 4 KiB record page:
-            in the UEFI host the NTP service's 128-byte pool goes from 1 KiB to 68 KiB,
-            DHCPv6's from 8 KiB, DHCP's from 16 KiB and mDNS's from 32 KiB to 68 KiB
-            each (computed from the strides, not measured in an image). A slab sized to
-            the stride (a page for small strides) would cut it.
-      - [ ] hello_web's committed memory at idle was computed per pool, not measured in a
-            running image: the image has no gauge of the page heap's chunks in use.
+      - [x] A used small pool keeps a page or two: a slab is the smallest power-of-two
+            page run holding four buffers (`slab_count`), its 112-byte record from
+            `alloc::default_pool` (freed on another CPU through its inbox, tested); both
+            options measured apart and together in 0113 item 7. Idle in
+            `hello_web_report_qemu` on both arches: NTP's pool 4,096 bytes, DHCP's,
+            DHCPv6's and mDNS's 8,192 each (`pools_paged_test`, 25 cases; mutation
+            entries in libraries/core/pools/tests/mutations.json).
+      - [x] hello_web's committed memory measured in the running image:
+            `chunk_page_heap::gauge()` and `system_pages_gauge()` (pages taken, held and
+            free, read on demand; `allocators_chunk_heap_test`, five mutation entries,
+            all killed); the test image `hello_web_report` (`VTR_WEB_HOST_MEMORY_REPORT`,
+            the shipped hello_web +0 bytes on both arches) prints the gauge and each
+            pool on a connection to TCP port 11, and `hello_web_report_qemu` reads it:
+            2,048 KiB taken, 1,192 KiB held on kvm-x86_64 (1,176 on qemu-aarch64); the
+            table in examples/hello-web/README.md and the showcase.
+        - [ ] The gauge leaves out runs above half a chunk (taken from the source
+              directly; counting them costs every heap a field), and a slab's record in
+              `default_pool` is in the gauge's held pages but in no pool's line.
   - [ ] (g) Object and frame pools (0113 item 9): `object_pool<T>` grows by slabs; the web
         app's mDNS `frame_pool_set` replaced; `fixed_frame_pool` and `frame_pool_set`
         removed if nothing needs them.
@@ -1727,8 +1752,9 @@ line), each part's absence still proven by a footprint gate.
             (2026-12-16).
       - [x] Slot numbers and handles are 32-bit (done in (i2)): connections and listeners
             up to 2^31 - 1, UDP sockets up to 2^32 - 2, routes unbounded.
-      - [ ] The UEFI host's `start<>` still takes its limits as a template argument, and
-            its TCP buffer memory is a static array sized from them, until (e) and (i4).
+      - [x] The UEFI host's `start<Nic, P, Host>(limits)` takes its limits at run time (done
+            in (i4)): a service set gives its protocols as a constant and its limits from
+            its arguments; its TCP buffers are leases from paged pools (done in (e)).
     - [x] (i2) Connection slots in chunks: `detail::slot_chunks` (`slot_chunks.hpp`), a
           directory sized to the limit in the run, chunks of up to 32 slots and their
           IPv6 addresses one page run each from the stack's page source, the lowest free
@@ -1810,12 +1836,35 @@ line), each part's absence still proven by a footprint gate.
             first whose probe went unanswered (was the longest closed), so each silent
             list is appended, not sorted; decided by Claude under the delegation
             (2026-12-16), recorded in 0113 and noted in 0064.
-    - [ ] (i4) The configured limit, after (b) and (e): `web::connection_limit` among
-          `web::run`'s host options (absent: the host's documented default); the image
-          prints its configured connection and request-head limits at boot and the
-          memory they imply at worst; whether an overcommitted configuration is refused
-          or only reported, decided and recorded in 0113; the twin passes a small limit;
-          the README and the showcase say how an image sets its connections.
+    - [x] (i4) The configured limit: `web::connection_limit{N}` among `web::run`'s host
+          options on every host (`web_host::connection_limit_of`; absent,
+          `default_connection_limit`, 32; 0 panics), the HTTP server's and the HTTPS
+          budget's total (each port's reserve `reserve_for(N)`); the UEFI host's
+          `start<Nic, P, Host>(limits)` takes the stack's limits at run time (N plus each
+          option's connections, `stack_limits_for`). At boot the image prints `limits: 32
+          connections, request head 8192 bytes; at worst 8914 KiB (...) of 215 MiB of
+          RAM` (hello_web on kvm-x86_64; `stack::bytes_at_limit` for the tables,
+          `web_host::report_limits`), and a second line past the RAM present: an
+          overcommitted configuration is reported, not refused (decided by Claude under
+          the delegation, 2026-12-16, recorded in 0113 item 15, "Step (i4) as built").
+          The twin passes a limit of 4 (`environment::connections`): a fourth plain
+          connection is answered 503 and closed, then served once one ends
+          (`sim/twin_limits.cpp`, 5 cases; `hello_web_qemu` checks the boot line). The
+          web-host README ("The connection limit"), hello-web's and the showcase say how
+          an image sets it. `footprint.py diff --symbols` against main, hello_web:
+          kvm-x86_64 .text +1,312, .rodata +384, .bss +0 (symbols +1,263); qemu-aarch64
+          .text +0, .rodata +432, .data +8, .bss +0 (symbols +940). Mutation entries in
+          `examples/hello-web/tests/mutations.json` and
+          `libraries/net/netstack/tests/mutations.json`.
+      - [ ] A UEFI image reads no start-up configuration (load options), so its limit is
+            set when it is built, in the application's `run` call (as its arena page size,
+            (j)); the Linux host has no command-line flag for it either.
+      - [ ] No test passes `web::connection_limit` to the Linux host: its plain and HTTPS
+            servers read the option (`plain_server`, `secure_server`) but only the default
+            is exercised (`hello_web_linux`).
+      - [ ] The worst case counts each connection's request head at its limit in the
+            arena, not a handler's frames or a body it pulls (those grow with the
+            handler, not the configuration).
   - [ ] (j) One arena type (the owner, 2026-12-16: "an arena should be a single type. an
         arena itself does not need a template parameter. and similarly, whatever uses an
         arena should really only use the single arena type ... the arena should pull from
@@ -1941,7 +1990,8 @@ line), each part's absence still proven by a footprint gate.
               mark it took", each with a mutation entry.
         - [ ] The UEFI host's arena page size is `default_arena_page_bytes` alone: the
               UEFI hosts read no load options or other start-up configuration, so an
-              option there needs that mechanism first.
+              option there needs that mechanism first ((i4) found none either: its
+              connection limit is set in the application's `run` call).
         - [x] hello_minimal's growth of .text +2,224 and .bss +29 on kvm-x86_64
               (`allocate_more` 828, `default_give` 595, `default_take` 462 at step 5) is
               the request arena's pages: the UEFI host's `arena_pages` memory takes heap

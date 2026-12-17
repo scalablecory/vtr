@@ -288,6 +288,12 @@ inline system_page_heap_type& system_page_heap() noexcept {
   constinit static system_page_heap_type heap;
   return heap;
 }
+#if VTR_ALLOC_PAGE_CHUNK_BYTES > 0
+// The system pages' chunks: taken, held by callers, free (chunk_page_heap::gauge, which
+// says what it leaves out and when it is exact). Not under the sanitizers' ::operator new,
+// nor with one region (VTR_ALLOC_PAGE_CHUNK_BYTES 0).
+inline page_gauge system_pages_gauge() noexcept { return system_page_heap().gauge(); }
+#endif
 #if VTR_ALLOC_PAGE_CHUNK_BYTES == 0
 // Gives the single-region system pages their memory: once, at start, before any
 // allocation (and before other cores start).

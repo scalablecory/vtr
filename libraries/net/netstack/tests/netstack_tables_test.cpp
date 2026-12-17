@@ -20,6 +20,7 @@ struct page_log {
   std::size_t bytes = 0, align = 0;             // the last run taken
   std::size_t given_bytes = 0, given_align = 0; // the last run given back
   std::size_t refused = 0;                      // requests refused
+  std::size_t taken_bytes = 0;                  // every run taken, summed
   bool refuse = false;
 };
 // A page source over the system pages that records its calls in a log, or refuses.
@@ -31,6 +32,7 @@ struct logged_pages {
       return nullptr;
     }
     ++log->taken;
+    log->taken_bytes += bytes;
     log->bytes = bytes;
     log->align = align;
     return alloc::pages::allocate(bytes, align);
@@ -198,6 +200,41 @@ TEST_CASE("netstack: connection slots grow past the first chunk and the chunks a
     s.syn(static_cast<std::uint16_t>(100 + i));
   CHECK_EQ(s.st->connections_in_use(), 35u);
   CHECK_EQ(s.log.taken, 5u);
+}
+
+TEST_CASE("netstack: bytes_at_limit is the tables' run and every connection chunk a full table "
+          "holds, each as the page source holds it") {
+  const net::stack_limits limits{.connections = 70};
+  logged_stack s(limits);
+  for (std::uint16_t i = 0; i < 80; ++i)
+    s.syn(i);
+  REQUIRE(s.st->connections_in_use() == 70u);
+  REQUIRE(s.log.taken == 4u); // the run and three chunks, the last partly past the limit
+  constexpr net::stack_protocols v4{};
+  CHECK_EQ(net::stack::bytes_at_limit<v4>(limits), s.log.taken_bytes);
+  const std::size_t chunk = s.log.bytes;
+  // Each run as a page source that rounds to 4 KiB pages holds it.
+  std::size_t (*pages)(std::size_t) = [](std::size_t bytes) -> std::size_t {
+    return (bytes + 4095) / 4096 * 4096;
+  };
+  CHECK_EQ(net::stack::bytes_at_limit<v4>(limits, pages),
+           pages(net::stack::table_bytes<v4>(limits)) + 3 * pages(chunk));
+  // A limit under a chunk's slots: one chunk of that many.
+  const net::stack_limits few{.connections = 5};
+  logged_stack small(few);
+  for (std::uint16_t i = 0; i < 5; ++i)
+    small.syn(i);
+  REQUIRE(small.log.taken == 2u);
+  CHECK_EQ(net::stack::bytes_at_limit<v4>(few), small.log.taken_bytes);
+  // An IPv6 stack's slots each hold their IPv6 addresses after the chunk's slots.
+  constexpr net::stack_protocols v6 = net::testing::with_ipv6;
+  const net::stack_limits dual{.connections = 70, .ipv6_addresses = 2};
+  CHECK_EQ(net::stack::bytes_at_limit<v6>(dual) - net::stack::table_bytes<v6>(dual),
+           3 * 32 * sizeof(net::v6::conn_addrs) + 3 * chunk);
+  // Without TCP, the run alone.
+  constexpr net::stack_protocols udp_only{.tcp = false};
+  const net::stack_limits no_tcp{.connections = 0};
+  CHECK_EQ(net::stack::bytes_at_limit<udp_only>(no_tcp), net::stack::table_bytes<udp_only>(no_tcp));
 }
 
 TEST_CASE("netstack: a connection chunk the page source refuses is a full table: a SYN gets a "

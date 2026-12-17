@@ -97,6 +97,8 @@ baseline run's log shows: read the log before choosing.
   Clang does not. A self-assignment (`x = x;`) fails Clang's `-Wself-assign`.
 - A mutant of a wait's deadline keeps the bound finite (`idle_timeout * 720`, not `||
   false`): a hang counts as invalid, not killed.
+- A `static_assert` states the invariant's bound (`<=`), not today's value (`==`): an
+  equality makes every mutant of the constants it reads fail to compile (INVALID).
 - A concept's refusal is tested at run time (`CHECK(!concept<T>)`), not by
   `static_assert`, so a mutated concept builds and fails. A `static_assert` guarded by a
   compile-fail test (`*_refused`) gets an entry that weakens its condition (`true ||

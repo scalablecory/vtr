@@ -6,6 +6,9 @@
 // names no NIC driver.
 #include <string_view>
 #include <vtr/core/panic.hpp>
+#include <vtr/io/error.hpp>
+#include <vtr/io/timer.hpp>
+#include <vtr/web_host/limits_report.hpp>
 #include <vtr/web_host/uefi.hpp>
 #include <vtr/web_host/uefi_routes.hpp>
 
@@ -17,8 +20,8 @@ namespace {
 // Every pool takes slabs from the system pages as it is used and gives them back with one
 // spare (decision 0113 item 7), so an idle machine holds what it uses; the connection limit
 // and the stack's tables bound them, not the pools.
-paged_buffer_pool<> conn_buffers{16384};
-paged_buffer_pool<> resp_buffers{4096};
+paged_buffer_pool<> conn_buffers{conn_buffer_bytes};
+paged_buffer_pool<> resp_buffers{resp_buffer_bytes};
 // The request arenas' memory (web_host::arena_pages' policy): pages of the default size
 // from the heap, which takes them from the chunked page heap on demand, one spare kept.
 alloc::arena_memory arena_pages{.page_bytes = web_host::default_arena_page_bytes};
@@ -85,6 +88,12 @@ const nic_wiring* start_platform() noexcept {
   clock_in_use = &clock;
   executor_in_use = &ex;
   irq_in_use = &irq;
+  web_host::report_pool("conn", conn_buffers);
+  web_host::report_pool("resp", resp_buffers);
+  web_host::report_pool("dhcp", dhcp_pool);
+  web_host::report_pool("tx", tx_pool);
+  web_host::report_pool("reasm", reasm_pool);
+  web_host::report_pool("rx", rx_pool);
   static const nic_wiring wiring{lines, rx_pool, clock};
   return &wiring;
 }
@@ -108,6 +117,14 @@ net::ipv6_config ipv6_config() noexcept {
 }
 
 void print_no_stack() noexcept { platform::print("no memory for the network stack's tables\n"); }
+
+void print_bad_limits(const net::stack_limits& limits) noexcept {
+  platform::print("the network stack refuses its limits (%llu TCP connections, %llu listeners, "
+                  "%llu UDP sockets)\n",
+                  static_cast<unsigned long long>(limits.connections),
+                  static_cast<unsigned long long>(limits.listeners),
+                  static_cast<unsigned long long>(limits.udp_sockets));
+}
 
 template <class Host>
 started_machine<Host> finish_start(net::stack& st, io::mac_address mac) noexcept {
@@ -170,6 +187,24 @@ void print_ready(const char* hostname, bool https) noexcept {
                   https ? "HTTP and HTTPS" : "HTTP", now);
 }
 
+void print_limits(web_host::limits_report report) noexcept {
+  report.present = platform::info().conventional_bytes;
+  const auto kib = [](std::uint64_t bytes) {
+    return static_cast<unsigned long long>((bytes + 1023) / 1024);
+  };
+  // hello_qemu_test.py reads this line: change both.
+  platform::print("limits: %u connections, request head %u bytes; at worst %llu KiB (tables of "
+                  "%llu TCP connections %llu KiB, TCP buffers %llu KiB, HTTP %llu KiB, TLS %llu "
+                  "KiB) of %llu MiB of RAM\n",
+                  report.connections, static_cast<unsigned>(report.head_bytes), kib(report.total()),
+                  static_cast<unsigned long long>(report.tcp_connections), kib(report.tables),
+                  kib(report.tcp_buffers), kib(report.http), kib(report.tls),
+                  static_cast<unsigned long long>(report.present >> 20));
+  if (report.overcommitted())
+    platform::print("limits: at worst more than the RAM present: a connection past what memory "
+                    "holds is refused (a SYN dropped, a 503)\n");
+}
+
 fetcher& fetcher_for(machine& m, web_host::dns_hook reports) noexcept {
   static paged_buffer_pool<> resolver_pool{2048};
   static paged_buffer_pool<> client_pool{8192}; // two per get: request and response
@@ -180,7 +215,61 @@ fetcher& fetcher_for(machine& m, web_host::dns_hook reports) noexcept {
   static connector_type connector(following, streams, m.ex);
   static fetcher fetch(connector, m.ex, client_pool);
   following.report_to(reports);
+  web_host::report_pool("resolver", resolver_pool);
+  web_host::report_pool("client", client_pool);
   return fetch;
 }
+
+#if VTR_WEB_HOST_MEMORY_REPORT
+namespace {
+
+unsigned long long kib(std::size_t bytes) { return bytes / 1024; }
+
+// The report (report_memory's comment in uefi.hpp), on the console.
+void print_memory_report() noexcept {
+  const alloc::page_gauge pages = alloc::system_pages_gauge();
+  platform::print("memory: page heap: %llu KiB taken, %llu KiB held, %llu KiB free\n",
+                  kib(pages.taken * alloc::page_bytes), kib(pages.held * alloc::page_bytes),
+                  kib(pages.free * alloc::page_bytes));
+  const unsigned listed = web_host::reported_count < web_host::max_reported_pools
+                              ? web_host::reported_count
+                              : web_host::max_reported_pools;
+  for (unsigned i = 0; i < listed; ++i) {
+    const buffer_pool& pool = *web_host::reported_pools[i].pool;
+    const std::size_t stride = (pool.buffer_size() + buffer_pool::alignment - 1) /
+                               buffer_pool::alignment * buffer_pool::alignment;
+    platform::print("memory: pool %s: stride %llu, %u buffers held (%llu bytes), %u leased\n",
+                    web_host::reported_pools[i].name, static_cast<unsigned long long>(stride),
+                    pool.count(), static_cast<unsigned long long>(stride * pool.count()),
+                    pool.count() - pool.available());
+  }
+  if (listed < web_host::reported_count)
+    platform::print("memory: %u pools not listed\n", web_host::reported_count - listed);
+  platform::print("memory: end\n");
+}
+
+} // namespace
+
+namespace detail {
+
+vtr::task<void> report_memory(net::stack& st, exec::executor& ex, io::cancel_token stop) {
+  net::legacy::tcp_listener listener = listen_or_panic(st, memory_report_port);
+  while (!stop.requested()) {
+    auto accepted = co_await listener.accept(stop);
+    if (!accepted) {
+      const auto action = io::after_failed_accept(accepted.error());
+      if (action == io::accept_action::stop)
+        co_return;
+      if (action == io::accept_action::back_off)
+        co_await io::pause_until(ex, ex.now() + time::milliseconds(100), stop);
+      continue;
+    }
+    accepted->close();
+    print_memory_report();
+  }
+}
+
+} // namespace detail
+#endif
 
 } // namespace vtr::web::uefi_host

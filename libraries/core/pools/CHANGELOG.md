@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `paged_buffer_pool`: a slab is the smallest power-of-two run of pages holding four
+  buffers, a page at least (`slab_count`; a stride above 8 KiB is a run of its own), and
+  its record (`detail::slab_record_bytes`) comes from `alloc::default_pool`, freed across
+  CPUs through its inbox: a used 128-byte pool keeps a page, not 64 KiB and a record page
+  (decision 0113 item 7). `slab_bytes`, `record_page_bytes` and `record_bytes()` are
+  removed; `slab_stats::refusals` also counts a record the default pool refused.
 - `paged_buffer_pool<A = alloc::pages>` (`paged_buffer_pool.hpp`, decision 0113 item 7): a
   `buffer_pool` that grows by 64 KiB slabs from an allocator of the family (a buffer above
   8 KiB is a slab of its own) and gives an empty slab back with one spare; `A` refusing is

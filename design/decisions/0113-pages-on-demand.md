@@ -299,6 +299,26 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   strides (the NTP service's 128-byte buffers) did not need before; the threshold would
   have kept that page and both code paths. In `pools_bench` (linux-clang) the members fell
   from 2,271 to 2,123 bytes.
+  Built (after step (f), small pools): a slab is sized to its stride, and its record comes
+  from `alloc::default_pool` (both, approved by the lead, 2026-12-17). A slab is the
+  smallest power-of-two run of pages holding four buffers, a page at least
+  (`slab_count`): 32 buffers of 128 bytes in a page, 4 of 2 KiB in 8 KiB, 4 of 8 KiB in
+  32 KiB; a stride above 8 KiB is a run of its own. A record is one fixed size
+  (`detail::slab_record_bytes`, 112 bytes: the header and a state byte for each of a
+  page's 64-byte buffers), so `default_pool`'s bucket is chosen at compile time; a record
+  freed on another CPU goes to its owner's inbox (a test gives a slab back on another
+  thread and sees two remote frees). The two options apart, from the layouts: sizing alone
+  leaves a used 128-byte pool a page of buffers and a 4 KiB record page (8 KiB, against
+  the target of its old 1 KiB plus a page); records from `default_pool` alone leave it a
+  64 KiB slab. Together, measured: the hosted test of a used and emptied pool holds 4,096
+  bytes of buffers at 128 bytes and 8,192 at 2 KiB, and `hello_web_report_qemu`'s report
+  at idle shows the NTP pool at 4,096 bytes and DHCPv6's and mDNS's at 8,192 each (the
+  slab and its 112-byte record; at most one spare beside them). The pool's members in
+  hello_web fell to 1,355 bytes on kvm-x86_64 and 1,428 on qemu-aarch64 (`nm`; `release`
+  467 and 396, `take_slab` 287 and 284), still above item 14's 600. A slab's fixed cost
+  fell (about 290 instructions against 321 in `pools_bench`), but a churn loop that takes
+  and gives back a slab per four buffers pays it more often: 186.6 instructions a buffer
+  against 132.4 with 64 KiB slabs.
 - **8. TCP buffers are leases** (E2): the stack takes a receive pool and a send pool
   (`buffer_pool&`, of the configured `tcp_rx_buffer` and `tcp_tx_buffer` sizes) instead of
   `tcp_memory`; `alloc_conn` leases both and the slot's release returns them;
@@ -401,7 +421,14 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   64 KiB slab and its record page (the NTP service's 128-byte pool: 1 KiB fixed, 68 KiB
   once used). The request arenas keep heap pages with a spare: `http_bench`'s round trip
   is 3,365.2 instructions with them and 3,516.3 over a 4 KiB `paged_buffer_pool`, whose
-  idle cost is a slab, not a page.
+  idle cost is a slab, not a page. Measured since (item 7's small pools): committed
+  memory is read, not computed, from `chunk_page_heap::gauge()` (the chunks' pages taken,
+  held and free, a walk of the free stacks on request, no counter on allocate or free).
+  The test image `hello_web_report` (hello.cpp with `VTR_WEB_HOST_MEMORY_REPORT`; the
+  shipped hello_web is +0 bytes) prints it and each pool's buffers on a connection to TCP
+  port 11; `hello_web_report_qemu` reads it at idle after its requests: 2,048 KiB taken,
+  1,192 KiB held and 852 KiB free on kvm-x86_64 (1,176 and 868 on qemu-aarch64), the
+  device's 260 receive buffers (532,480 bytes) the largest pool.
 - **14. Pay-for-use**: a program that names no `paged_buffer_pool` or growing object
   pool links none of item 7's or 9's code (templates, instantiated on use). A no-MMU
   build (item 6) links none of items 3 and 4: +0 bytes of .text, measured by the
@@ -544,12 +571,18 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     the page heap grow on demand up to what those
     limits ask and RAM gives (the earlier rule: pools are unlimited, limits live in the
     protocols); no component sizes itself as a share of RAM. The limit's default when
-    the host option is absent is the host's documented value (hello_web's 48 today); a
+    the host option is absent is the host's documented value (32 connections; hello_web's
+    stack table 48 with HTTPS's own 16); a
     deployment sets its own. An image prints its configured limits at boot, and the
     memory they imply at worst (connections times the table bytes, `tcp_rx_buffer +
     tcp_tx_buffer` and the head limit), so an operator sees an overcommitted
-    configuration; whether such a configuration is refused at boot or only reported is
-    step i4's to decide and record. Per connection, hello_web's tables are 1,952 bytes
+    configuration. Such a configuration is reported, not refused (decided by Claude under
+    the owner's delegation, 2026-12-16): pages are taken on demand, so an image whose
+    limits could ask for more than it has still serves every load its memory holds, and
+    past that a refusal is back-pressure (a chunk refused is a full table, so a SYN is
+    dropped or answered with a cookie; a refused arena page is a 503), which the stack
+    and the servers already handle; refusing at boot would turn a limit sized for a
+    larger machine into an image that does not start. Per connection, hello_web's tables are 1,952 bytes
     (IPv6 on) and its TCP buffers 147,456 at the leases' full size.
   - *The API.* `sized_stack<L>` is replaced by `net::protocol_stack<P, A = alloc::pages>`
     (the name checked with `check.py list` at step i1), `P` a `stack_protocols`, `A` the
@@ -678,6 +711,25 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     index hashing bytes, hello_web was +4,912 on kvm-x86_64), `lay_out_tcp` (+879) and the
     two SipHash-1-3 word forms (+944), against `alloc_conn` -801 and the timer heap's
     lookups gone.
+  - *Step (i4) as built.* `web::connection_limit{N}` (`web_host/options.hpp`) is a host
+    option on every host, read by `web_host::connection_limit_of`
+    (`default_connection_limit`, 32, without it; 0 panics): the connections served at once
+    over HTTP and HTTPS, the HTTPS budget's total with each port's reserve
+    `reserve_for(N)` (8, or a quarter of a smaller limit). The UEFI host's `start<Nic, P,
+    Host>(limits)` takes the stack's limits at run time; a service set gives its protocols
+    as a constant (`stack_protocols`) and its limits from its arguments
+    (`stack_limits(args...)`; `option_services`': N plus each option's own connections,
+    `stack_limits_for`). The image reads no start-up configuration (no load options), so an
+    image sets its limit in its `run` call; the twin passes one through
+    `environment::connections`. At boot `option_services` prints the limits and their
+    worst case (`print_limits` over `web_host::report_limits`): the stack's tables with
+    every connection chunk held (`stack::bytes_at_limit`, each run as the page heap holds
+    it, a power of two pages), every TCP connection's receive and send buffers, every HTTP
+    connection's input and response buffers and its head limit, and every TLS slot the
+    budget admits, beside the RAM the firmware's map gave, with a second line when the
+    worst case is past it. The request head's limit is http's `max_head`, as the
+    application's server settings give it; the UEFI host's arena page size stays
+    `default_arena_page_bytes` (no start-up options).
 - **16. The heap is a base feature** (the owner, 2026-12-16, answering the fourth open
   question): the system page heap and its growth are part of every UEFI, kernel-board
   and hosted image, beside the specific pools, so item 14's cost in hello_minimal is

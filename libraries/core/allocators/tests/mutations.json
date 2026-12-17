@@ -241,5 +241,45 @@
   "test": "allocators_chunk_heap_test",
   "filter": "runs above half a chunk come from the source and go back to it",
   "why": "a run of half a chunk is carved from a chunk instead of the source"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
+  "from": "      free += std::size_t{1} << o;",
+  "to": "      free += 1;",
+  "test": "allocators_chunk_heap_test",
+  "filter": "the gauge counts the chunks' pages taken, held and free",
+  "why": "the gauge counts a free run of two pages as one page"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
+  "from": "t != 0 && runs < taken;",
+  "to": "t != 0 && runs < 1;",
+  "test": "allocators_chunk_heap_test",
+  "filter": "the gauge counts the chunks' pages taken, held and free",
+  "why": "the gauge's walk stops after an order's first free run"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
+  "from": "    free += chunk_of(cur - 1) + chunk_pages - cur; // the current chunk's pages past the bump",
+  "to": "    free += 0; // the current chunk's pages past the bump",
+  "test": "allocators_chunk_heap_test",
+  "filter": "the gauge counts the chunks' pages taken, held and free",
+  "why": "the current chunk's pages past the bump count as held"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
+  "from": "  const std::size_t unheld = free + chunks;        // the free pages and the header pages",
+  "to": "  const std::size_t unheld = free;        // the free pages and the header pages",
+  "test": "allocators_chunk_heap_test",
+  "filter": "the gauge counts the chunks' pages taken, held and free",
+  "why": "the chunks' header pages count as held"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pages.hpp",
+  "from": "inline page_gauge system_pages_gauge() noexcept { return system_page_heap().gauge(); }",
+  "to": "inline page_gauge system_pages_gauge() noexcept { return {}; }",
+  "test": "allocators_chunk_heap_test",
+  "filter": "the system pages' gauge sees a run taken and given back",
+  "why": "the system pages' gauge reads nothing"
  }
 ]

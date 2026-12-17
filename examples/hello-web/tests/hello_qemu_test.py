@@ -16,6 +16,11 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    started at the firmware's RTC);
 3. chronyd and dnsmasq stopped: GET /now is still NTP's time (the clock's holdover).
 
+With --memory-report (hello_web_report_qemu, on hello_web_report: hello.cpp with the UEFI
+host's memory report), after step 3 and 3 s idle a connection to TCP port 11 asks for the
+report: the console's "memory:" lines, the page heap's gauge and each pool's buffers held,
+are checked for every host and service pool and printed.
+
 With --https (hello_web_qemu: hello.cpp passes web::https{} without credentials and web::h2{}), step
 1 first checks the certificate the image made (self_signed_check.py): the one whose fingerprint the
 console printed last, naming the leased address; GETs /, /items/1 and /items/9 through curl pinning
@@ -588,6 +593,51 @@ def check_ready_lines(console, name):
     return None
 
 
+# The boot line of the image's limits (platforms/web-host/uefi/src/host.cpp, print_limits:
+# change both): hello.cpp passes no web::connection_limit, so the host's default.
+LIMITS_LINE = re.compile(
+    r'^limits: (\d+) connections, request head (\d+) bytes; at worst (\d+) KiB \(tables of '
+    r'(\d+) TCP connections (\d+) KiB, TCP buffers (\d+) KiB, HTTP (\d+) KiB, TLS (\d+) KiB\) '
+    r'of (\d+) MiB of RAM$', re.M)
+
+
+def check_limits_line(console, secure):
+    """Why CONSOLE's limits line is not the default limit's (32 connections, an 8192-byte
+    head) with a worst case that is its parts' sum, within the RAM present, and TLS slots
+    counted exactly when SECURE (HTTPS served), or None."""
+    lines = LIMITS_LINE.findall(console)
+    if len(lines) != 1:
+        return 'limits lines: %d, wanted one' % len(lines)
+    (connections, head, total, tcp_connections, tables, tcp_buffers, http, tls,
+     ram_mib) = (int(v) for v in lines[0])
+    parts = tables + tcp_buffers + http + tls
+    problems = []
+    if (connections, head) != (32, 8192):
+        problems.append('%d connections and a %d-byte head, wanted 32 and 8192' %
+                        (connections, head))
+    if tcp_connections < connections:
+        problems.append('%d TCP connections, under the limit' % tcp_connections)
+    # Each part rounds up to a KiB on its own; so does the total.
+    if not parts - 4 <= total <= parts:
+        problems.append('a worst case of %d KiB from parts of %d KiB' % (total, parts))
+    # Each connection's TCP buffers (128 KiB and 16 KiB), its HTTP buffers and head (28 KiB).
+    if tcp_buffers != tcp_connections * 144 or http != connections * 28:
+        problems.append('TCP buffers %d KiB and HTTP %d KiB, wanted %d and %d' %
+                        (tcp_buffers, http, tcp_connections * 144, connections * 28))
+    if (tls > 0) != bool(secure):
+        problems.append('TLS %d KiB with HTTPS %s' % (tls, 'on' if secure else 'off'))
+    if ram_mib == 0 or total > ram_mib * 1024:
+        problems.append('%d KiB at worst of %d MiB of RAM, reported as within it' %
+                        (total, ram_mib))
+    if 'limits: at worst more than the RAM present' in console:
+        problems.append('flagged as past the RAM present')
+    if problems:
+        return 'limits line: ' + '; '.join(problems)
+    print('hello_qemu: limits %d connections (%d TCP), head %d bytes, at worst %d KiB of %d '
+          'MiB' % (connections, tcp_connections, head, total, ram_mib))
+    return None
+
+
 def boot_command(image, arch, tmp, display=None):
     vars_ = os.path.join(tmp, 'vars.fd')
     shutil.copy(qemu_run.vars_template(arch), vars_)
@@ -722,6 +772,46 @@ def check_self_signed(addr, out, tmp, checks):
     return tls
 
 
+MEMORY_PORT = 11  # uefi.hpp's memory_report_port (systat, RFC 866)
+MEMORY_GAUGE = re.compile(r'^memory: page heap: (\d+) KiB taken, (\d+) KiB held, (\d+) KiB free$',
+                          re.M)
+MEMORY_POOL = re.compile(r'^memory: pool ([a-z0-9 ]+): stride (\d+), (\d+) buffers held '
+                         r'\((\d+) bytes\), (\d+) leased$', re.M)
+# The pools hello_web_report enters (host.cpp, uefi.hpp and the services' parts).
+MEMORY_POOLS = {'conn', 'resp', 'dhcp', 'tx', 'reasm', 'rx', 'tcp rx', 'tcp tx', 'ntp', 'mdns',
+                'dhcp6'}
+
+
+def check_memory_report(addr, out):
+    """With --memory-report (hello_web_report): after the run's requests and 3 s idle, a
+    connection to port 11 asks the image for its memory report; its lines are printed. A
+    problem, or None."""
+    time.sleep(3)  # the connections' slots and buffers go back (the orphan drain is 2 s)
+    before = len(output(out))
+    with socket.create_connection((addr, MEMORY_PORT), timeout=5) as s:
+        s.recv(1)  # the image closes it
+    deadline = time.monotonic() + 10
+    report = ''
+    while time.monotonic() < deadline:
+        report = output(out)[before:]
+        if '\nmemory: end' in '\n' + report:
+            break
+        time.sleep(0.2)
+    else:
+        return 'no memory report on the console after a connection to port %d' % MEMORY_PORT
+    gauge = MEMORY_GAUGE.search(report)
+    pools = {m.group(1): m for m in MEMORY_POOL.finditer(report)}
+    if not gauge or int(gauge.group(2)) == 0:
+        return 'memory report: no page heap line, or nothing held: %r' % report
+    if not MEMORY_POOLS <= set(pools):
+        return 'memory report: pools %r, wanted at least %r' % (sorted(pools),
+                                                                 sorted(MEMORY_POOLS))
+    for line in report.splitlines():
+        if line.startswith('memory: ') and line != 'memory: end':
+            print('hello_qemu: ' + line)
+    return None
+
+
 def main():
     image = sys.argv[1]
     arch = sys.argv[sys.argv.index('--arch') + 1] if '--arch' in sys.argv else 'x86_64'
@@ -735,6 +825,7 @@ def main():
     dns6_only = ipv6 and ('--dns6-only' in sys.argv or dns6_late)
     dns4_only = not ipv6 and '--dns4-only' in sys.argv
     error_page = '--error-page' in sys.argv
+    memory_report = '--memory-report' in sys.argv
     conflict = mdns is not None and secure and '--mdns-conflict' in sys.argv
     # The name the image ends up answering for: NAME-2 when the rival holds NAME (RFC 6762 9).
     # A ready line comes at the first serving state, by NAME while the image has only its
@@ -800,6 +891,9 @@ def main():
             addr, boot_ms = ready.group(1), int(ready.group(2))
         print('hello_qemu: ready at %s, %d ms since power-on (%.1f s after QEMU started)' %
               (addr, boot_ms, time.monotonic() - started))
+        limits_problem = check_limits_line(output(out), secure)
+        if limits_problem:
+            raise RuntimeError(limits_problem)
         if conflict:
             raise Finished(mdns_rival.check_renamed(
                 mdns, addr, 443, lambda: output(out), tmp, rival, addr,
@@ -874,6 +968,10 @@ def main():
             screen_problem = check_screen(out, tmp, image, display, save, wanted)
             if screen_problem:
                 raise RuntimeError(screen_problem)
+        if memory_report:
+            report_problem = check_memory_report(addr, out)
+            if report_problem:
+                raise RuntimeError(report_problem)
     except Finished as e:
         problem = e.problem
     except RuntimeError as e:
