@@ -65,7 +65,8 @@
 - **A `requires` expression in non-template code** (twin.hpp's `starve`, scenarios.cpp)
   would not compile for boards without the member; moved into a variable template and a
   template helper before the build.
-- **`m1_sim_https` direct run** (above): a false alarm from a case the ctest list excludes.
+- **`m1_sim_https` direct run** (above): a false alarm from a case its ctest list
+  excludes.
 
 ## The work product
 
