@@ -355,6 +355,27 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   per-CPU chunks for the program's life (0040: a CPU's free lists hold blocks from
   every chunk, so a chunk cannot be known empty without a count per chunk); that is the
   one pool here that does not give pages back, recorded as a hazard.
+  Built (`default_pool` gives its chunks back, decided by Claude under the delegation,
+  2026-12-16: no exception to memory following load): a CPU's arena chunks are tracked
+  pages (`chunk_carver<pages, local>`), and each chunk's header counts its blocks carved
+  and its blocks out: raised on a carve and on a pop from a free list, lowered on a push.
+  The current chunk counts one more while it is current, so a block taken and freed on a
+  lightly used CPU never empties it; when the bump moves on the count drops by one, and a
+  chunk then at 0 is handled at once. A block freed on another CPU stays counted until
+  its owner merges the inbox, so no chunk goes back while an inbox holds a pointer into
+  it. An empty chunk is kept as the CPU's one spare with its blocks on the free lists (no
+  walk, and no recarving when a load hovers at a chunk boundary) unless the spare is held
+  and empty too; then the chunk's blocks are unlinked from the free lists (a walk that
+  stops once the carved count is found) and it goes back to the pages. A CPU whose blocks
+  are all back holds its current chunk and at most one spare. Cost, `allocators_bench`
+  under `insn.py` (linux-clang) against main: allocate and free of 256 bytes 36.7 to 30.7
+  instructions (the slow path now out of line), the compile-time bucket 36.7 to 39.7
+  (+3.0: the count's increment and decrement), a block freed on another thread, merged
+  and reused 100.6 to 105.4, the local carver's allocate 53.4 to 57.4. hello_web
+  (`footprint.py diff --symbols` against main): .text +1,888 on kvm-x86_64 and +4,096 on
+  qemu-aarch64 (symbols +1,708 and +2,364: the give-back's walk, unlink and keep, about
+  480 and 530 bytes; the carver's allocate +183 and +156 with the counts and tracked
+  pages; a free site a few bytes more).
 - **11. The simulator injects refusals at the pool**: `sim::faulty_allocator<A>` (an
   allocator of the family that refuses with a probability or after a count, as
   `faulty_provider` does for providers) is the `A` of the twin's pools; the twin runs
@@ -760,8 +781,9 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   fresh bump, so many large runs freed and requested again can exhaust a region whose
   free chunks are scattered. Nothing in the tree asks for more than one chunk.
 - The chunk's first page costs 1/512 of memory in use (4 KiB a 2 MiB chunk).
-- `default_pool` still holds its peak; a per-chunk live count to give its chunks back
-  is a separate change, revisited if a soak shows frame memory high after a burst.
+- `default_pool` gives its chunks back with a per-chunk count (item 10, "Built"): a chunk
+  goes back only when every block in it is back, so one long-lived block holds 256 KiB,
+  and giving one back walks the CPU's free lists.
 - The provider's interface does not change (0014); its implementations gain a real
   free.
 - Revisit reserve-and-commit (A1) if a host needs memory that is not identity mapped

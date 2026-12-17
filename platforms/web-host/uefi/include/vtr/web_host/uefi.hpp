@@ -263,7 +263,8 @@ void tell_link(bool up) noexcept;
 inline constexpr std::uint16_t memory_report_port = 11;
 // Until `stop`: each connection accepted on memory_report_port is closed and the memory
 // report printed on the console, "memory: " lines ending with "memory: end": the system
-// pages' gauge, then each pool web_host::report_pool entered (memory_report.hpp).
+// pages' gauge, the default pool's chunks on the executor's core (held, given back), then
+// each pool web_host::report_pool entered (memory_report.hpp).
 // Defined in src/host.cpp.
 vtr::task<void> report_memory(net::stack& st, exec::executor& ex, io::cancel_token stop);
 #endif

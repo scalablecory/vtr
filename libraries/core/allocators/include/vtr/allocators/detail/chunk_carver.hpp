@@ -21,6 +21,15 @@
 // aligned further than asked. A fresh chunk is sure to hold a request with its worst-case
 // padding (align - 16), which is what the shared-chunk threshold counts.
 // allocate<Size, Align>() rounds at compile time.
+//
+// Counted chunks (`local` only, for the default pool's per-CPU state, decision 0113): every
+// shared chunk's header counts the blocks carved from it and the blocks out (`live`: one
+// per block carved, which the owner lowers and raises as blocks go to and come back from
+// its free lists: count_freed, count_taken), plus one while the chunk is current, so the
+// current chunk never reads empty. A chunk whose count reaches 0 is kept as the spare, its
+// blocks left on the owner's free lists (keep), when there is no spare or the spare has a
+// block out again; otherwise the owner takes its blocks off its free lists and it goes back
+// to the source (give_back). A lone chunk is never counted or given back.
 #pragma once
 
 #include <cstddef>
@@ -54,6 +63,10 @@ class chunk_carver {
     std::size_t align; // the alignment the source was asked for
     const void* owner;
     typename Sync::template atomic<std::size_t> used; // payload bytes handed out, padding included
+    // Counted chunks only (`local`; the top of this file): blocks carved from the chunk, and
+    // the blocks out (not on the owner's free lists) plus one while the chunk is current.
+    std::size_t carved;
+    std::size_t live;
   };
   static constexpr std::size_t header = align_up(sizeof(chunk), alignment);
 
@@ -119,8 +132,14 @@ private:
         p = take(fresh, n, align); // fits: with its padding, at most half the payload
       }
       if (current_.compare_exchange_strong(c, fresh, std::memory_order_acq_rel,
-                                           std::memory_order_acquire))
+                                           std::memory_order_acquire)) {
+        if constexpr (!Sync::is_concurrent) {
+          ++fresh->live; // current
+          if (c)
+            --c->live;
+        }
         return p;
+      }
       // Another thread installed a chunk first: offer ours as the next spare.
       chunk* expected = nullptr;
       if (!spare_.compare_exchange_strong(expected, fresh, std::memory_order_release,
@@ -131,7 +150,7 @@ private:
   }
 
 public:
-  // Chunks taken from the source so far (all held until the destructor), the bytes they
+  // Chunks held now (taken from the source, not given back by recycle), the bytes they
   // hold, and how many were retired with their tails unused.
   [[nodiscard]] std::size_t chunks() const noexcept {
     return chunks_.load(std::memory_order_relaxed);
@@ -153,7 +172,78 @@ public:
     return reinterpret_cast<const chunk*>(a)->owner;
   }
 
+  // Counted chunks (the top of this file), for the default pool's owner of the chunks only:
+  // `block` is one it gave out from a shared chunk of a carver with aligned chunks of
+  // `ChunkBytes`. count_taken: a block of the chunk came off a free list. count_freed: one
+  // went onto a free list; true when the chunk is now empty (call keep, then give_back).
+  template <std::size_t ChunkBytes>
+  static void count_taken(const void* block) noexcept {
+    ++chunk_at<ChunkBytes>(block)->live;
+  }
+  template <std::size_t ChunkBytes>
+  static bool count_freed(const void* block) noexcept {
+    return --chunk_at<ChunkBytes>(block)->live == 0;
+  }
+  template <std::size_t ChunkBytes>
+  static std::size_t live_blocks(const void* block) noexcept {
+    return chunk_at<ChunkBytes>(block)->live;
+  }
+  template <std::size_t ChunkBytes>
+  static std::size_t carved_blocks(const void* block) noexcept {
+    return chunk_at<ChunkBytes>(block)->carved;
+  }
+  // The start of the chunk the bump carves from now, or nullptr before the first.
+  [[nodiscard]] const void* current_chunk() const noexcept {
+    return current_.load(std::memory_order_relaxed);
+  }
+  // A counted chunk that is empty (`live` 0: not current): kept as the spare, its blocks left
+  // on the owner's free lists, when it is the spare already, there is none, or the spare has
+  // a block out again (then it is the spare in its place). False when the spare is held and
+  // empty: then the caller takes this chunk's blocks off its free lists and gives it back.
+  template <std::size_t ChunkBytes>
+  bool keep(const void* block) noexcept {
+    static_assert(!Sync::is_concurrent, "counted chunks are the owner's: local only");
+    chunk* c = chunk_at<ChunkBytes>(block);
+    VTR_ASSERT(c->live == 0);
+    if (kept_ && kept_ != c && kept_->live == 0)
+      return false;
+    kept_ = c;
+    return true;
+  }
+  // An empty counted chunk that keep did not keep, its blocks off the owner's free lists (the
+  // owner holds no pointer into it): back to the source.
+  template <std::size_t ChunkBytes>
+  void give_back(const void* block) noexcept {
+    static_assert(!Sync::is_concurrent, "counted chunks are the owner's: local only");
+    chunk* c = chunk_at<ChunkBytes>(block);
+    VTR_ASSERT(c->live == 0 && c != kept_);
+    chunk* first = list_.load(std::memory_order_relaxed);
+    if (first == c) {
+      list_.store(c->next, std::memory_order_relaxed);
+    } else {
+      while (first->next != c)
+        first = first->next;
+      first->next = c->next;
+    }
+    const std::size_t size = c->size, align = c->align;
+    chunks_.fetch_sub(1, std::memory_order_relaxed);
+    reserved_.fetch_sub(size, std::memory_order_relaxed);
+    given_back_.fetch_add(1, std::memory_order_relaxed);
+    c->~chunk();
+    source_.deallocate(c, size, align);
+  }
+  // Chunks given back by give_back.
+  [[nodiscard]] std::size_t given_back() const noexcept {
+    return given_back_.load(std::memory_order_relaxed);
+  }
+
 private:
+  template <std::size_t ChunkBytes>
+  static chunk* chunk_at(const void* block) noexcept {
+    static_assert(is_pow2(ChunkBytes));
+    const auto a = reinterpret_cast<std::uintptr_t>(block) & ~(std::uintptr_t{ChunkBytes} - 1);
+    return reinterpret_cast<chunk*>(a);
+  }
   [[nodiscard]] std::size_t payload() const noexcept { return chunk_bytes_ - header; }
   static std::byte* data(chunk* c) noexcept { return reinterpret_cast<std::byte*>(c) + header; }
 
@@ -175,6 +265,8 @@ private:
           return data(c) + start;
       } else {
         c->used.store(start + n, std::memory_order_relaxed);
+        ++c->carved;
+        ++c->live;
         return data(c) + start;
       }
     }
@@ -190,7 +282,7 @@ private:
     void* m = source_.allocate(bytes, align);
     if (!m)
       return nullptr;
-    auto* c = ::new (m) chunk{nullptr, bytes, align, owner_, {}};
+    auto* c = ::new (m) chunk{nullptr, bytes, align, owner_, {}, 0, 0};
     c->used.store(0, std::memory_order_relaxed);
     c->next = list_.load(std::memory_order_relaxed);
     while (!list_.compare_exchange_weak(c->next, c, std::memory_order_release,
@@ -233,6 +325,8 @@ private:
   typename Sync::template atomic<std::size_t> chunks_{0};
   typename Sync::template atomic<std::size_t> reserved_{0};
   typename Sync::template atomic<std::size_t> retired_{0};
+  typename Sync::template atomic<std::size_t> given_back_{0}; // by give_back
+  chunk* kept_ = nullptr; // counted chunks: the spare (keep), or nullptr
 };
 
 } // namespace vtr::alloc::pool_detail

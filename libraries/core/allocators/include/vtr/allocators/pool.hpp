@@ -20,14 +20,22 @@
 //
 // default_pool: the thread-safe singleton, and the default allocator of coroutine frames.
 //   Each CPU (each thread, hosted) has its own state: a bucket_pool's free lists over its
-//   own arena (the per-CPU bump, `cpu_bump`, unsynchronized, its chunks from untracked
-//   pages and aligned to their size), and an inbox. Allocation and a free of the CPU's own
+//   own arena (the per-CPU bump, `cpu_bump`, unsynchronized, its chunks from tracked pages
+//   and aligned to their size), and an inbox. Allocation and a free of the CPU's own
 //   block touch only that state: no atomic instruction. A block freed on another CPU is
 //   pushed on its owner's inbox (a lock-free stack: compare-and-swap push, and the owner
 //   takes the whole list with one exchange, so there is no ABA); the owner merges the
 //   inbox into its free lists when a list it allocates from is empty, or on collect().
 //   The owner of a block is recorded in the header of the arena chunk holding it, found
 //   by masking the block's address.
+//   Memory follows load (decision 0113): each chunk's header counts its blocks out, raised
+//   when a block leaves a free list and lowered when one joins (a block sent to another
+//   CPU's inbox stays out until that CPU merges it); the chunk being carved counts one more
+//   and never empties. An empty chunk is kept as the CPU's one spare, its blocks still on
+//   the free lists, unless the spare is held and empty too: then its blocks are taken off
+//   the free lists (a walk of the lists, the cost of the give-back) and it goes back to the
+//   pages. A CPU whose blocks are all back holds its current chunk and at most one spare;
+//   a chunk `cpu_bump` carved from never empties.
 //   Freestanding: a state per CPU index (vtr_cpu_index(), which the platform defines when
 //   VTR_ALLOC_MAX_CPUS > 1; with 1, the default, no index is asked for and no atomic
 //   instruction is compiled). Hosted: a state per thread; when a thread exits its state
@@ -250,6 +258,22 @@ public:
     large_.deallocate(p, n, align);
   }
   pool_stats& mutable_stats() noexcept { return stats_; }
+  // Takes off the free lists the blocks within [base, base + bytes), stopping once `blocks`
+  // are found (a walk of the lists up to there); returns how many were found.
+  std::size_t unlink_within(const void* base, std::size_t bytes, std::size_t blocks) noexcept {
+    const auto low = reinterpret_cast<std::uintptr_t>(base);
+    std::size_t found = 0;
+    for (std::size_t b = 0; b < buckets::count && found < blocks; ++b)
+      for (void** link = &free_[b]; *link && found < blocks;) {
+        if (reinterpret_cast<std::uintptr_t>(*link) - low < bytes) {
+          *link = *static_cast<void**>(*link);
+          ++found;
+        } else {
+          link = static_cast<void**>(*link);
+        }
+      }
+    return found;
+  }
 
 private:
   [[no_unique_address]] Source source_;
@@ -273,7 +297,8 @@ struct inbox_node {
   std::size_t bucket;
 };
 
-using cpu_carver = pool_detail::chunk_carver<untracked_pages, local>;
+// Counted chunks (chunk_carver.hpp) of tracked pages, so an empty one can go back.
+using cpu_carver = pool_detail::chunk_carver<pages, local>;
 
 // The inbox of a build with one CPU: no block is ever freed on another, so it is empty,
 // takes no space and has no atomic instruction (review CA-4). The paths that would use it
@@ -325,17 +350,76 @@ inline cpu_state* new_cpu_state() noexcept {
   return m ? ::new (m) cpu_state() : nullptr;
 }
 
+// A chunk of s that is empty (its count reached 0, so it is not current; `block` is any
+// address in it): kept as the spare, or its blocks come off the free lists and it goes
+// back to the pages. Its blocks are all on the free lists: a block freed on another CPU
+// counts as out until drain takes it from the inbox, so no inbox holds a pointer into a
+// chunk given back.
+[[gnu::cold, gnu::noinline]] inline void chunk_emptied(cpu_state& s, const void* block) noexcept {
+  if (s.carver.keep<cpu_chunk_bytes>(block))
+    return;
+  const std::size_t carved = cpu_carver::carved_blocks<cpu_chunk_bytes>(block);
+  const auto base =
+      reinterpret_cast<std::uintptr_t>(block) & ~(std::uintptr_t{cpu_chunk_bytes} - 1);
+  const std::size_t found =
+      s.pool.unlink_within(reinterpret_cast<const void*>(base), cpu_chunk_bytes, carved);
+  VTR_ASSERT(found == carved);
+  s.carver.give_back<cpu_chunk_bytes>(block);
+}
+
+// Block p of bucket b back on its owner s's free list.
+inline void free_own(cpu_state& s, void* p, std::size_t b) noexcept {
+  s.pool.push(b, p);
+  if (cpu_carver::count_freed<cpu_chunk_bytes>(p)) [[unlikely]]
+    chunk_emptied(s, p);
+}
+
+// take() from s's carver; a current chunk it leaves with no block out is now empty.
+template <class Take>
+inline void* from_carver(cpu_state& s, Take take) noexcept {
+  const void* was = s.carver.current_chunk();
+  void* p = take();
+  if (was != s.carver.current_chunk() && was && cpu_carver::live_blocks<cpu_chunk_bytes>(was) == 0)
+      [[unlikely]]
+    chunk_emptied(s, was);
+  return p;
+}
+
 inline std::size_t drain(cpu_state& s) noexcept {
   inbox_node* n = s.inbox.exchange(nullptr, std::memory_order_acquire);
   std::size_t k = 0;
   while (n) {
     inbox_node* next = n->next;
-    s.pool.push(n->bucket, n);
+    free_own(s, n, n->bucket);
     n = next;
     ++k;
   }
   s.pool.mutable_stats().collected += k;
   return k;
+}
+
+// allocate_on's slow path: the blocks other CPUs sent back, then s's carver.
+[[gnu::noinline]] inline void* allocate_slow(cpu_state& s, std::size_t b) noexcept {
+  if constexpr (cross_cpu)
+    if (s.inbox.load(std::memory_order_relaxed) && drain(s))
+      if (void* p = s.pool.pop(b)) {
+        cpu_carver::count_taken<cpu_chunk_bytes>(p);
+        ++s.pool.mutable_stats().allocations;
+        return p;
+      }
+  void* p = from_carver(s, [&s, b]() noexcept { return s.pool.carve(b); });
+  s.pool.count(p);
+  return p;
+}
+
+// A block of bucket b from s: its free list, else allocate_slow.
+VTR_ALLOC_FORCE_INLINE inline void* allocate_on(cpu_state& s, std::size_t b) noexcept {
+  if (void* p = s.pool.pop(b)) [[likely]] {
+    cpu_carver::count_taken<cpu_chunk_bytes>(p);
+    ++s.pool.mutable_stats().allocations;
+    return p;
+  }
+  return allocate_slow(s, b);
 }
 
 inline void send(cpu_state& owner, void* p, std::size_t b) noexcept {
@@ -449,24 +533,10 @@ inline auto with_state(F f) noexcept {
   return f(s);
 }
 
-inline void* pool_allocate(std::size_t b) noexcept {
-  return with_state([b](cpu_state* s) noexcept -> void* {
-    if (!s)
-      return nullptr;
-    if (void* p = s->pool.pop(b)) [[likely]] {
-      ++s->pool.mutable_stats().allocations;
-      return p;
-    }
-    if constexpr (cross_cpu)
-      if (s->inbox.load(std::memory_order_relaxed) && drain(*s))
-        if (void* p = s->pool.pop(b)) {
-          ++s->pool.mutable_stats().allocations;
-          return p;
-        }
-    void* p = s->pool.carve(b);
-    s->pool.count(p);
-    return p;
-  });
+// Out of line: one copy, not one in every coroutine's operator new.
+[[gnu::noinline]] inline void* pool_allocate(std::size_t b) noexcept {
+  return with_state(
+      [b](cpu_state* s) noexcept -> void* { return s ? allocate_on(*s, b) : nullptr; });
 }
 
 inline void pool_deallocate(void* p, std::size_t b) noexcept {
@@ -484,7 +554,7 @@ inline void pool_deallocate(void* p, std::size_t b) noexcept {
     }
   }
   ++me->pool.mutable_stats().frees;
-  me->pool.push(b, p);
+  free_own(*me, p, b);
 }
 } // namespace detail
 
@@ -561,13 +631,24 @@ struct default_pool {
       slot = detail::new_cpu_state();
     if (!slot)
       return false;
-    void* p = slot->pool.allocate(alignment);
+    void* p = detail::allocate_on(*slot, 0);
     if (!p)
       return false;
-    slot->pool.deallocate(p, alignment);
+    ++slot->pool.mutable_stats().frees;
+    detail::free_own(*slot, p, 0);
     return true;
   }
 #endif
+  // This CPU's (thread's) arena chunks: held now (the current chunk and the spare
+  // included), and given back to the pages since its state was made.
+  struct chunk_counts {
+    std::size_t held = 0;
+    std::size_t given_back = 0;
+  };
+  static chunk_counts chunks() noexcept {
+    detail::cpu_state* s = detail::current_state();
+    return s ? chunk_counts{s->carver.chunks(), s->carver.given_back()} : chunk_counts{};
+  }
 
 private:
   static void* allocate_large(std::size_t n, std::size_t align) noexcept {
@@ -597,13 +678,17 @@ struct cpu_bump {
   static constexpr bool deallocate_is_noop = true;
   static void* allocate(std::size_t n, std::size_t align = natural) noexcept {
     return detail::with_state([n, align](detail::cpu_state* s) noexcept -> void* {
-      return s ? s->carver.allocate(n, align) : nullptr;
+      return s ? detail::from_carver(
+                     *s, [s, n, align]() noexcept { return s->carver.allocate(n, align); })
+               : nullptr;
     });
   }
   template <std::size_t N, std::size_t A = natural>
   static void* allocate() noexcept {
     return detail::with_state([](detail::cpu_state* s) noexcept -> void* {
-      return s ? s->carver.template allocate<N, A>() : nullptr;
+      return s ? detail::from_carver(*s,
+                                     [s]() noexcept { return s->carver.template allocate<N, A>(); })
+               : nullptr;
     });
   }
   static void deallocate(void*, std::size_t, std::size_t = natural) noexcept {}
