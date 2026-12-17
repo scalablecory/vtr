@@ -72,10 +72,10 @@ Footprint gate: `rv_constrained_footprint`
 ## Not supported
 
 Device interrupts other than through `route_device_lines` (the goldfish RTC is the one
-device a test drives; the UART's receive interrupt is not used), the FPU (Hazard3 has none: soft float),
-user mode, networking (virt's virtio-mmio devices are not driven), entropy (Hazard3 has
-no Zkr; the RP2350's TRNG is not modelled), the second hart, a heap, and booting on the
-RP2350 itself (phase 15).
+device a test drives; the UART's receive interrupt is not used), the FPU (Hazard3 has
+none: soft float), user mode, networking (virt's virtio-mmio devices are not driven),
+entropy (Hazard3 has no Zkr; the RP2350's TRNG is not modelled), the second hart, a heap,
+and booting on the RP2350 itself (phase 15).
 
 ## Verification
 

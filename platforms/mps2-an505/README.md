@@ -56,10 +56,10 @@ Footprint gate: `cm_constrained_footprint`
 
 ## Known hazards
 
-- **Addresses are QEMU's model.** They are taken from the AN505 application note and QEMU's
-  `mps2-tz` model and checked only under QEMU: the UART at 0x50200000, timers at
-  0x50000000 and 0x50001000 (interrupts 3 and 4), the 20 MHz clock, and interrupts 80
-  to 87 being free. A real MPS2+ board is phase 15.
+- **Addresses are QEMU's model.** They are taken from the AN505 application note and
+  QEMU's `mps2-tz` model and checked only under QEMU: the UART at 0x50200000, timers at
+  0x50000000 and 0x50001000 (interrupts 3 and 4), the 20 MHz clock, and interrupts 80 to
+  87 being free. A real MPS2+ board is phase 15.
 - **The system pages never grow past the free RAM.** There is nothing behind them (no
   MMU, decision 0113 item 6). The page heap's runs are never split or merged, so pages
   freed at one size serve only that size; the default pool keeps its chunks.
@@ -77,8 +77,8 @@ more than one core, and a heap.
   handed to a waiting task, every frame back in its pool, ten device interrupts counted,
   and the elapsed time within bounds; the system pages are the free RAM by the sections'
   symbols, and the page heap hands out all of it but 64 KiB of overhead.
-- `cm_overflow_qemu`: a runaway recursion ends in "stack overflow (main stack limit)" and a
-  panic, with exit status 35.
+- `cm_overflow_qemu`: a runaway recursion ends in "stack overflow (main stack limit)" and
+  a panic, with exit status 35.
 - `cm_frames_qemu`: a chain of awaits, one for every 64 bytes of the system pages, all
   frames alive at once. This ends in the frame-allocation panic, not in corruption.
 - The mutations of the region's bounds: `tests/mutations.json`.
