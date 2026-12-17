@@ -2,6 +2,19 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `paged_buffer_pool<A = alloc::pages>` (`paged_buffer_pool.hpp`, decision 0113 item 7): a
+  `buffer_pool` that grows by 64 KiB slabs from an allocator of the family (a buffer above
+  8 KiB is a slab of its own, its header a record in a record page) and gives an empty slab
+  back with one spare; `A` refusing is an empty lease, counted. `slab_stats`. The library
+  now depends on `allocators`.
+- `buffer_pool`: a free buffer's node carries its state byte and its lease's context, so
+  `try_acquire` does no division (fewer instructions per acquire and release); a derived
+  pool sets a grow and a release function (two pointers more in every pool object).
+  `count()` is the buffers held now; `owns()` is false for a paged pool's buffers.
+- Known hazards (README): a second release after a paged pool gave its slab back.
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds. Moved to `libraries/core/` (decision 0024).

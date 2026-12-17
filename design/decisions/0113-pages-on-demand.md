@@ -253,6 +253,29 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   stays for memory a caller owns (a test's array, a device window); `fixed_buffer_pool`
   stays for tests only, and no composition under `platforms/` or `examples/` names it
   (a lint).
+  Built (step (d)): `paged_buffer_pool<A>` (`paged_buffer_pool.hpp`), `A` any allocator of
+  the family (`alloc::pages` by default; a stateful one as `allocator_ref`). The large
+  buffer's state byte: the brief for (d) first settled the open question for a small
+  per-run tag API in the page heap, rather than the pool reading the chunk header's
+  layout; at build both were dropped for a record per large buffer (decided by Claude under
+  the delegation, 2026-12-16). Neither page-heap form covers every `A` the pool takes: the
+  sanitizer presets' `pages` is `::operator new` (no chunk header), the no-MMU `page_heap`
+  has no such byte, runs above half a chunk come from the source with no header, and a
+  span provider or a test's allocator has none; and a tag found by masking a released
+  pointer reads memory the pool may not hold when the pointer is foreign. So each lease's
+  context is its buffer's slab header: for a small buffer the header at its 64 KiB slab's
+  start, for a large one a 56-byte record (the same header and one state byte) in a 4 KiB
+  record page from `A`, 72 to a page, given back with its last record. A release checks
+  the pointer against that slab's buffers and the state byte, so a foreign or misaligned
+  pointer and a double release panic with no read outside the pool's own memory; a
+  second release after the slab went back reads freed memory (a hazard in the README).
+  A 128 KiB buffer costs 128 KiB of pages plus its 56-byte record. The base pool's free
+  nodes carry the buffer's state byte and the lease context, so the acquire fast path is
+  the same code for both pools and does no division (`pools_bench` under `insn.py`: a
+  transmit frame's life 172.2 instructions against 223.2 before). The one spare: a slab
+  that empties goes back when the pool's other free buffers fill a slab, else it is kept,
+  and a release into the current slab gives the kept one back under the same rule; the
+  current slab is never given back, so an idle pool holds it and at most one spare.
 - **8. TCP buffers are leases** (E2): the stack takes a receive pool and a send pool
   (`buffer_pool&`, of the configured `tcp_rx_buffer` and `tcp_tx_buffer` sizes) instead of
   `tcp_memory`; `alloc_conn` leases both and the slot's release returns them;

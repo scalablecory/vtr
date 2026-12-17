@@ -87,8 +87,8 @@ void paged_buffer_pool<A>::release(void* ctx, std::byte* storage) noexcept {
   paged_buffer_pool& self = *home->pool;
   const auto at = reinterpret_cast<std::uintptr_t>(storage);
   const auto first = reinterpret_cast<std::uintptr_t>(home->first);
-  const std::size_t off = at - first;
-  if (at < first || off % self.stride_ != 0 || off / self.stride_ >= home->count)
+  const std::size_t off = at - first; // below the first buffer: wraps past every buffer
+  if (off % self.stride_ != 0 || off / self.stride_ >= home->count)
     vtr::panic("paged_buffer_pool: release of a pointer that is not one of its buffers");
   std::uint8_t* state = home->state() + off / self.stride_;
   if (*state != leased_state)

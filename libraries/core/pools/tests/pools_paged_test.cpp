@@ -171,6 +171,28 @@ TEST_CASE("paged pools: an emptied slab is kept as the one spare when the others
   CHECK_EQ(pool.available(), n);
 }
 
+TEST_CASE("paged pools: a spare that becomes current again is not given back as the spare") {
+  ledger book;
+  counted_pool pool(2048, counting{&book});
+  const std::uint32_t n = pool.buffers_per_slab();
+  auto first = take(pool, n);
+  auto second = take(pool, n);
+  auto third = take(pool, n); // three full slabs; the third current
+  second[0].reset();          // the second slab is partial
+  first.clear();              // the first is wholly free, and kept: the others are short
+  CHECK_EQ(book.gives, 0u);
+  auto again = take(pool, 1); // the third is full: the first, the newest partial, serves
+  again.clear();              // back into the current slab, the first
+  third.resize(1);            // the third slab: all free but one
+  // The other free buffers fill a slab now; the first is current, so nothing goes back.
+  auto once = take(pool, 1);
+  once.clear();
+  CHECK_EQ(book.gives, 0u);
+  CHECK_EQ(pool.slabs().slabs, 3u);
+  CHECK_EQ(pool.count(), 3 * n);
+  CHECK(pool.owns(take(pool, 1)[0].storage()));
+}
+
 TEST_CASE("paged pools: an acquire takes a slab with free buffers before a new one") {
   ledger book;
   counted_pool pool(2048, counting{&book});
@@ -273,10 +295,17 @@ TEST_CASE("paged pools: records span several record pages and their pages go bac
   constexpr std::uint32_t size = counted_pool::large_stride + 64;
   {
     counted_pool pool(size, counting{&book});
-    // More large buffers than one record page holds.
-    auto held = take(pool, 100);
-    const std::size_t pages = book.live - 100;
-    CHECK(pages >= 2u);
+    // Two record pages' worth of large buffers: both pages full.
+    auto held = take(pool, 144);
+    CHECK_EQ(book.live, 146u);
+    held[0].reset(); // kept as the spare
+    held[1].reset(); // given back: its record returns to the first page, open again
+    CHECK_EQ(book.live, 145u);
+    const std::size_t takes = book.takes;
+    held[0] = pool.try_acquire(); // the spare
+    held[1] = pool.try_acquire(); // a new run, its record from the first page
+    REQUIRE(held[0] && held[1]);
+    CHECK_EQ(book.takes, takes + 1);
     held.clear();
     CHECK_EQ(book.live, 2u); // one run and its record page
   }
@@ -347,11 +376,13 @@ TEST_CASE("paged pools: owns() is true for the pool's buffers in every slab only
   counted_pool other(2048, counting{&book});
   const std::uint32_t n = pool.buffers_per_slab();
   auto first = take(pool, n);
-  auto second = take(pool, 2);
-  first[1].reset(); // the first slab is partial, the second current
+  auto second = take(pool, n);
+  auto third = take(pool, 2);
+  first[1].reset(); // the first slab is partial, the second full, the third current
   auto foreign = other.try_acquire();
   CHECK(pool.owns(first[0].storage()));
-  CHECK(pool.owns(second[0].storage() + 2047));
+  CHECK(pool.owns(second[0].storage()));
+  CHECK(pool.owns(third[0].storage() + 2047));
   CHECK(!pool.owns(foreign.storage()));
   std::byte local{};
   CHECK(!pool.owns(&local));
@@ -397,8 +428,12 @@ TEST_CASE("paged pools: a release past the slab's last buffer panics") {
   CHECK(vtr::testing::panics([] {
     vtr::paged_buffer_pool<> pool(2048);
     auto r = pool.try_acquire().detach();
-    const std::size_t past = std::size_t{2048} * pool.buffers_per_slab();
-    r.release(r.ctx, r.storage + past); // aligned to the stride, one buffer too far
+    // A pointer aligned to the stride, far past the slab's last buffer, whose state byte
+    // (counted from the slab's first) would land in the leased first buffer: filled with
+    // anything, the range check alone must refuse it.
+    for (std::size_t i = 0; i < 2048; ++i)
+      r.storage[i] = std::byte{0x1e};
+    r.release(r.ctx, r.storage + std::size_t{2048} * 200);
   }));
 }
 
