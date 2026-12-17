@@ -33,6 +33,20 @@ void stack::for_each_connection(F&& fn) const {
       fn(c.c, c.local, c.remote);
 }
 
+inline tcp::seq stack::isn_for(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept {
+  return make_isn(local, remote);
+}
+
+inline std::uint16_t stack::next_ephemeral_port(io::ipv4_endpoint to) noexcept {
+  return ephemeral_port(to, &tcp_taken, &to);
+}
+
+inline std::uint32_t stack::ipv6_flow_label(const io::ipv6_address& src,
+                                            const io::ipv6_address& dst, std::uint8_t protocol,
+                                            std::uint16_t sport, std::uint16_t dport) noexcept {
+  return has_ipv6() ? flow_label6(src, dst, protocol, sport, dport) : 0;
+}
+
 namespace detail {
 
 template <alloc::allocator A>

@@ -66,7 +66,9 @@ connections with nothing outstanding are reclaimed):
    or LAST-ACK is reset for the new connection if its peer has gone silent (its data or FIN
    has timed out at least once, or a zero-window probe went unanswered: 0064) or it was
    closed longer ago than the drain limit (this record). The most-timed-out goes first, the
-   longest closed on a tie.
+   longest closed on a tie (since decision 0113 item 15, step (i3): the first to reach that
+   count, then the longest closed past its limit, then the first whose probe went
+   unanswered).
 3. A zero window whose probes the peer answers no longer makes a closed connection
    reclaimable (review M4RR-3; 0064 had counted it as stalled): the connection may stay open
    as long as the peer answers (MUST-37), unless the application's drain limit has passed.

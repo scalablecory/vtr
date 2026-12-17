@@ -21,9 +21,9 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
       index_key_(random::derive(cfg.secret, purpose_index)),
       cookie_key_(random::derive(cfg.secret, purpose_cookie)), clock_(clock), pool_(&tx_pool),
       pending_(t.pending), conns_(t.conns), conn_index_(t.conn_index), timer_heap_(t.timer_heap),
-      due_(t.due), listeners_(t.listeners), udps_(t.udps), groups_(t.groups), igmp_(t.igmp),
-      rng_(random::derive(cfg.secret, purpose_rng)), reasm_(t.reasm), tcp_memory_(tcp_memory),
-      path_mtus_(t.path_mtus), routes_(t.routes) {
+      due_(t.due), lists_(t.lists), listeners_(t.listeners), udps_(t.udps), groups_(t.groups),
+      igmp_(t.igmp), rng_(random::derive(cfg.secret, purpose_rng)), reasm_(t.reasm),
+      tcp_memory_(tcp_memory), path_mtus_(t.path_mtus), routes_(t.routes) {
   VTR_ASSERT(cfg.ttl != 0); // RFC 1122 3.2.1.7: MUST NOT send a datagram with TTL 0
   // A share past the count would leave the stack no ephemeral port (review P9D-7).
   VTR_ASSERT(cfg.flow_shares >= 1 && cfg.flow_share < cfg.flow_shares);
@@ -38,8 +38,6 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
   challenge_.per_window = cfg_.challenge_acks_per_window;
   arp_ = ethernet::neighbor_cache<16>(cfg_.neighbors);
   challenge_.window = cfg_.challenge_ack_window;
-  for (auto& e : conn_index_)
-    e = -1;
   VTR_ASSERT(tcp_memory.size() >=
              tcp_memory_needed(conns_.limit(), cfg.tcp_rx_buffer, cfg.tcp_tx_buffer));
   if (cfg_.tcp.mss > 1460)
@@ -147,7 +145,7 @@ time::instant stack::next_deadline() const noexcept {
 void stack::recompute_deadline() noexcept {
   time::instant t = arp_.next_deadline();
   if (heap_size_ > 0)
-    t = std::min(t, conns_[timer_heap_[0]].timer_at);
+    t = std::min(t, timer_heap_[0]->timer_at);
   for (auto& r : reasm_)
     t = std::min(t, r.deadline);
   if (igmp_)
@@ -241,9 +239,9 @@ void stack::hook_tcp_abort_all(stack& s) noexcept {
 void stack::service_connections(time::instant now) noexcept {
   // Take the due connections off the heap first, so each runs its timer once per pass.
   std::size_t n = 0;
-  while (heap_size_ > 0 && conns_[timer_heap_[0]].timer_at <= now) {
-    due_[n++] = timer_heap_[0];
-    set_timer(conns_[timer_heap_[0]], time::instant::max()); // removes it
+  while (heap_size_ > 0 && timer_heap_[0]->timer_at <= now) {
+    due_[n++] = timer_heap_[0]->index;
+    set_timer(*timer_heap_[0], time::instant::max()); // removes it
   }
   for (std::size_t i = 0; i < n; ++i) {
     auto& c = conns_[due_[i]];

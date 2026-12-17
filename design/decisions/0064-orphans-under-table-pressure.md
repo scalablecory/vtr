@@ -9,6 +9,8 @@
   nothing (M4RR-2); a zero window whose probes are answered does not make a closed
   connection stuck (MUST-37, M4RR-3); the application's drain limit covers peers that
   acknowledge slowly (M4RR-1). The final rule is in "Decision (as amended)" below.
+  Decision 0113 item 15, step (i3): the candidates are kept in lists, and the tie-break
+  among stuck orphans with equal timeouts is the first to reach that count (see there).
 - Governs: `examples/web-app/`, `libraries/net/netstack/`
 
 ## Context
@@ -86,7 +88,8 @@ On a full table, after TIME-WAIT and nothing-outstanding FIN-wait reclaim:
    answers, and a stack reset of it on its own initiative would be a deviation (review
    M4RR-3; the original rule counted any zero window with data held). Or it was closed
    longer ago than the application's drain limit (0065). Most timeouts first, then the
-   longest closed.
+   longest closed (since 0113's step (i3): the first to reach that count, then the longest
+   closed past its limit, then the first whose probe went unanswered).
 3. The drain check and the eviction of the oldest half-open connection are unchanged.
 The RFC argument for 2 (silent peers): the application has closed the connection and no
 longer holds it; the peer is not acknowledging, so no data is moving; R2 still governs

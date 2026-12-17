@@ -90,7 +90,7 @@ struct stack_protocols {
 // `arp_pending`, `path_mtus`, `groups` or `routes` leaves that table out (no listeners in
 // a client; no groups: join_group refuses).
 struct stack_limits {
-  // TCP connection slots, 1 to 2^31 - 1 with TCP: the run holds about 19 to 27 bytes each,
+  // TCP connection slots, 1 to 2^31 - 1 with TCP: the run holds about 31 to 47 bytes each,
   // the slots come in chunks as connections open (slot_chunks.hpp).
   std::size_t connections = 32;
   std::size_t listeners = 8;    // TCP listening ports (at most 2^31 - 1)

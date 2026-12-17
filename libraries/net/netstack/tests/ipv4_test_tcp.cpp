@@ -197,6 +197,77 @@ TEST_CASE("netstack-ipv4: a connection reset in the accept backlog does not end 
   advance(n, milliseconds(1));
 }
 
+namespace {
+// Ten SYNs to port 80 from ports 43000 on, then their ten handshakes completed in order:
+// eight fill the backlog, two wait for room, and their peers send nothing more. False if a
+// SYN-ACK is missing.
+bool ten_completed(sim_network& n, raw_peer& peer, net::testing::sim_host& h) {
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  peer.captured.clear();
+  for (std::uint16_t i = 0; i < 10; ++i)
+    peer.send(syn_frame(h.port.mac(), addr(2), static_cast<std::uint16_t>(43000 + i), 1000));
+  advance(n, milliseconds(1));
+  std::uint32_t next[10]{};
+  for (auto& f : peer.captured)
+    if (f.size() >= 54 && std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp &&
+        load_be16(f.data() + 36) - 43000u < 10u)
+      next[load_be16(f.data() + 36) - 43000u] = load_be32(f.data() + 38) + 1;
+  for (std::uint16_t i = 0; i < 10; ++i) {
+    if (next[i] == 0)
+      return false;
+    peer.send(tcp_frame(h.port.mac(), addr(2), static_cast<std::uint16_t>(43000 + i), 1001, next[i],
+                        tcp::flag::ack));
+    advance(n, milliseconds(1));
+  }
+  return true;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: connections that complete while the backlog is full are accepted "
+          "in order as it makes room, with nothing more from their peers") {
+  sim_network n(25);
+  auto& h = n.add_host(2);
+  auto listener = h.net.tcp_listen(80);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  REQUIRE(ten_completed(n, peer, h));
+  for (std::uint16_t i = 0; i < 10; ++i) {
+    io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
+    REQUIRE(n.run(accept_one(listener, &r), seconds(1)));
+    REQUIRE(r.has_value());
+    CHECK_EQ(r->peer_endpoint().port(), 43000u + i);
+    r->close();
+  }
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: closing a listener resets the connections waiting for room in its "
+          "backlog, and their slots serve new connections") {
+  sim_network n(26);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  {
+    auto listener = h.net.tcp_listen(80);
+    REQUIRE(ten_completed(n, peer, h));
+    CHECK_EQ(h.net.connections_in_use(), 10u);
+  }
+  advance(n, milliseconds(1));
+  CHECK_EQ(h.net.connections_in_use(), 0u);
+  // A listener on the same port starts with an empty waiting list.
+  auto again = h.net.tcp_listen(80);
+  REQUIRE(handshake(n, peer, h, 44000) != 0);
+  io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
+  REQUIRE(n.run(accept_one(again, &r), seconds(1)));
+  REQUIRE(r.has_value());
+  CHECK_EQ(r->peer_endpoint().port(), 44000u);
+  r->close();
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
 TEST_CASE("netstack-ipv4: closing a listener resets its half-open connections") {
   sim_network n(24);
   auto& h = n.add_host(2);

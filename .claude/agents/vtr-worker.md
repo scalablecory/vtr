@@ -57,7 +57,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - Before rewriting a demo feature whose output a host renders (a page, a trace, a log
   line), probe that output on every host first, type names included: an image's name
   table shortens template arguments, so hosted output does not predict the image's.
-- **Cost.** A change to a library an image links, to a shared header (core, `raise`, a
+- **Cost.** New code for a few users goes in a header of its own, not into a core header
+  most of the tree includes (every preset rebuilds its includers). A change to a library
+  an image links, to a shared header (core, `raise`, a
   concept every component uses) or to a host header every image of an application
   includes runs `tools/footprint/footprint.py diff --symbols` at its first build, before
   tests or mutation entries: on a program that does not opt in (strict pay-for-use means
@@ -169,7 +171,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - Commit each coherent unit on your branch; say in the message when its tests have not
   run. Commit before a gate: `check_release` resolves a README's names from `git
   ls-files`. A message that names paths or holds backticks goes through `git commit -F
-  FILE`. Every commit, merges included, ends with the attribution lines your session
+  FILE`, a file written with Write (a heredoc is a shell edit the hook does not see).
+  Every commit, merges included, ends with the attribution lines your session
   gives: a clean merge through `-m`, a conflicted one through `-F FILE`, never
   `--no-edit`. Never push.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`;
@@ -191,7 +194,9 @@ Merge main into your branch (main gains checks and conventions while you work), 
 - rebuild and retest what the merge touches; after the last merge, run the preset-wide
   checks the brief names (`ci.sh build-test` and the like, its QEMU test,
   `tools/readme_image.py measure --build --check`). A change to `hal/` interrupt, ISR or
-  atomic code, or to what an image links, adds `kvm-x86_64-1core` to the no-OS presets;
+  atomic code, or to any library an image links (netstack, http, web, a host), adds
+  `kvm-x86_64-1core` to the no-OS presets: `check.py test hello_web_qemu,m1_uefi -p
+  kvm-x86_64-1core`;
 - `tools/ci.sh deps` (on dependency errors in files you did not touch, run `cmake
   --preset linux-gcc` and rerun);
 - `tools/ci.sh compliance` only when your branch or the merge changed a matrix

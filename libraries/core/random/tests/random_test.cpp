@@ -37,6 +37,28 @@ TEST_CASE("random: siphash-2-4 reference vectors") {
   static_assert(random::siphash24(ref_key, {}) == 0x726fdb47dd0e0e31ull);
 }
 
+// SipHash-1-3 over the same key and messages. The empty message's bytes (dc c4 0f 05 58 01
+// ac ab) are the first of Rust's SipHasher13 test vectors; the rest are from an independent
+// implementation of the paper's algorithm with c = 1, d = 3.
+TEST_CASE("random: siphash-1-3 reference vectors") {
+  const auto ref13 = [](std::size_t n) {
+    std::byte m[64];
+    for (std::size_t i = 0; i < n; ++i)
+      m[i] = static_cast<std::byte>(i);
+    return random::siphash13(ref_key, std::span<const std::byte>(m, n));
+  };
+  CHECK_EQ(ref13(0), 0xabac0158050fc4dcull);
+  CHECK_EQ(ref13(1), 0xc9f49bf37d57ca93ull);
+  CHECK_EQ(ref13(7), 0xd3927d989bb11140ull);
+  CHECK_EQ(ref13(8), 0x369095118d299a8eull);
+  CHECK_EQ(ref13(15), 0xd320d86d2a519956ull);
+  CHECK_EQ(ref13(63), 0x9d199062b7bbb3a8ull);
+  constexpr std::uint64_t at_compile_time = random::siphash13(ref_key, {});
+  CHECK_EQ(at_compile_time, 0xabac0158050fc4dcull);
+  const std::uint64_t w[2] = {0x0706050403020100ull, 0x0f0e0d0c0b0a0908ull};
+  CHECK_EQ(random::siphash13_words(ref_key, w), 0xcc4fdd1a7d908b66ull); // ref13(16)
+}
+
 TEST_CASE("random: siphash words form equals byte form") {
   const std::uint64_t w[2] = {0x0706050403020100ull, 0x0f0e0d0c0b0a0908ull};
   std::byte m[16];

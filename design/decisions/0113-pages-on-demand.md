@@ -4,7 +4,8 @@
 - Date: 2026-12-16
 - Phase: 12g ("Pools draw pages on demand"); extends 0014 and 0040
 - Governs: `libraries/core/allocators/`, `libraries/core/arena/`, `libraries/core/pools/`,
-  `libraries/core/coro/`, `libraries/net/netstack/`, `libraries/io/simulation/`, `hal/linux/allocators-hosted/`,
+  `libraries/core/coro/`, `libraries/core/random/`, `libraries/net/netstack/`,
+  `libraries/io/simulation/`, `hal/linux/allocators-hosted/`,
   `platforms/`, `examples/`, `cmake/`
 
 ## Context
@@ -546,6 +547,54 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     heap's slot lookups +6), on 32 connections 1,846.1 against 1,792.1 (+54, of which
     `find_conn` +48: about +4 a probe of the 4-tuple index, whose chains in that bench
     are long).
+  - *Step (i3) as built.* No work per SYN, per open or per packet is linear in the limit.
+    The 4-tuple index's entry is the slot number and a 32-bit tag (the key's SipHash-1-3,
+    `random::siphash13`; its home bucket is `tag & mask`), so a probe reads a slot only
+    when the tags match and an erase reads none; SipHash-1-3 keys the table against chains
+    an outsider aims at half SipHash-2-4's cost, and nothing secret depends on it (the
+    ISNs, cookies and port offsets keep SipHash-2-4). A stronger mix would not shorten the
+    chains: SipHash-2-4 on sequential ports measured like random four-tuples (1.41 and
+    1.47 probes on average at 32 in 64 buckets, 1.50 at 1,024 and 65,536); the bench's
+    long chain was one key's luck. The timer heap holds slot pointers, so a sift reads no
+    directory. `slot_chunks` finds the lowest free slot, the lowest chunk not held and
+    each wholly free chunk past the lowest through three hierarchical bitmaps
+    (`detail::bit_tree`: a bit at level k+1 is set while its word at level k is all ones,
+    so a search reads at most six words a level) and counts its taken slots, so take and
+    trim are logarithmic and `connections_in_use` constant. Each connection is in at most
+    three intrusive lists (`detail::slot_lists`, in the run): one by kind (half-open by
+    when it was taken, TIME-WAIT, FIN-wait with nothing outstanding, orphans by when they
+    were closed, or its listener's list of those completed while the backlog was full),
+    one of silent orphans by timeouts in a row (16, the last for 15 and more, each in the
+    order its members reached it) and the blocked-output list; a count of the draining
+    ones replaces the walk for the drain check. `stack::classify` moves a connection
+    between them after every change (`after_change`, an accept, a connect's end); an open
+    connection with a handle costs one test. So `alloc_conn` at a full table takes list
+    fronts, `refill_backlog` and `retry_blocked_output` pop their lists, and
+    `ephemeral_port` asks the index whether a TCP open's four-tuple is taken (a lookup
+    each port tried; a port then serves opens to several destinations, as RFC 6056's
+    algorithm 3 intends, and a UDP bind no longer avoids the ports TCP connections use).
+    The stuck-orphan tie-break (decision 0064, item 2 as amended by 0065: the longest
+    closed first) becomes the first to reach that timeout count, and with none timed out,
+    the longest closed when its drain limit has passed, else the first whose probe went
+    unanswered: keeping "longest closed" would need each silent list sorted by close time,
+    an insertion walk where a count's list is now appended (decided by Claude under the
+    owner's standing delegation; the reset's conditions are unchanged). Left linear: the
+    UDP-socket and listener scans in `ephemeral_port` (in their own limits) and closing a
+    listener (a walk of the table, once per listener). Measured: a pure ACK 1,506.1
+    instructions at 1 connection and at 32 (`insn.py`, linux-clang; 1,582.1 and 1,846.1
+    before, 1,572.1 and 1,792.1 before (i2)); `netstack_bench` at 1,000,000 slots, a SYN
+    at a full table 2,539 ns against 6,260 at an empty one and an open, abandon and SYN
+    4,494 against 8,878 (328,041,678 and 475,372,743 ns at the full table before; not
+    quiet, load 10). The per-connection run grows to 31 to 47 bytes (8-byte index entries,
+    an 8-byte heap entry) and each slot by its three list links (48 bytes) and three bytes
+    of list state. Code, against main (`footprint.py diff --symbols`): hello_web .text
+    +3,024 on kvm-x86_64 and +4,096 on qemu-aarch64 (symbols +3,478 and +3,552),
+    hello_minimal +2,288 and +2,048 (symbols +2,773 and +2,876), .data and .bss +0 on all
+    four: chiefly `classify` (+1,162), `bit_tree` (its constructor 772, out of line in
+    `src/bit_tree.cpp` so an image holds one copy: with its bodies inlined, and the IPv6
+    index hashing bytes, hello_web was +4,912 on kvm-x86_64), `lay_out_tcp` (+879) and the
+    two SipHash-1-3 word forms (+944), against `alloc_conn` -801 and the timer heap's
+    lookups gone.
 - **16. The heap is a base feature** (the owner, 2026-12-16, answering the fourth open
   question): the system page heap and its growth are part of every UEFI, kernel-board
   and hosted image, beside the specific pools, so item 14's cost in hello_minimal is

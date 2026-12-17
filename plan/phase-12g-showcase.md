@@ -1695,31 +1695,60 @@ line), each part's absence still proven by a footprint gate.
             that presents a stale handle to the stack would prove it.
       - [ ] No test checks that every table lies inside the run (the layout and the
             counting pass share each `lay_out_*` function); one layout descriptor per
-            protocol, which would make that check a loop, is left to (i3).
-      - [ ] Taking a chunk scans the directory from the lowest chunk not known held, and
-            trim scans the whole directory: linear in the limit over 32, at a chunk's
-            take and at a poll after a second chunk empties; for (i3)'s 1,000,000-slot
-            benchmark.
+            protocol, which would make that check a loop, was not done in (i3) either
+            (its lists and bitmaps took the item; `lay_out_tcp` now places a
+            `slot_lists` too).
+      - [x] Taking a chunk and trim find the lowest free slot, the lowest chunk not held
+            and each wholly free chunk past the spare through three hierarchical bitmaps
+            (`detail::bit_tree`, done in (i3)): a few words a search at any limit.
       - [x] 0113's open question (chunks given back with one spare, or kept at their
             peak): one spare, decided by Claude under the delegation (2026-12-16), in the
             spirit of "pools grow on demand" and "never a share of memory": memory
             follows load, and one spare damps a burst's churn.
-      - [ ] The receive path grew past the estimate (+2 to +4 a segment): a pure ACK costs
-            +10 instructions at 1 connection and +54 at 32 (`find_conn` +4 a probe through
-            the directory and chunk, about 12 probes a lookup at 32 connections from one
-            peer; `set_timer` +6 through `conns_[timer_heap_[k]]`). Recover it in (i3): a
-            hash fingerprint beside each 4-tuple index entry, so a probe touches the slot
-            only on a match; the chain length on sequential ports measured before and
-            after a stronger `index_hash` mix; the timer heap sifting without a directory
-            lookup per entry; a free-chunk bitmap for take and trim; `insn.py` before and
-            after.
-    - [ ] (i3) The scans that run per SYN or per open at thousands of slots
-          (`alloc_conn`'s reclaim passes, `ephemeral_port`, `refill_backlog`,
-          `retry_blocked_output`) become lists or indexes; a benchmark of SYNs and opens
-          at a full table of 1,000,000 slots costs what it does at an empty one, before
-          and after. No fixed ceiling on connections (the owner, 2026-12-16: "We must
-          support any number of connections with a runtime configured limit"); slot
-          numbers and handles became 32-bit in (i2).
+      - [x] The receive path recovered in (i3): a pure ACK costs 1,506.1 instructions at 1
+            connection and at 32 (`insn.py`, linux-clang; 1,582.1 and 1,846.1 on main
+            before, 1,572.1 and 1,792.1 before (i2)). Each 4-tuple index entry holds a
+            32-bit tag beside the slot number (a probe reads a slot only on a match), the
+            index hashes with SipHash-1-3 (`random::siphash13`), and the timer heap holds
+            slot pointers. A stronger mix would not shorten the chains: SipHash-2-4 on
+            sequential ports measured like random four-tuples (1.41 and 1.47 probes at 32
+            in 64 buckets, 1.50 at 1,024 and 65,536); the bench's 12-probe chain was one
+            key's luck.
+    - [x] (i3) The scans that ran per SYN or per open became lists or indexes: free slots
+          and chunks through hierarchical bitmaps (`detail::bit_tree`); a full table's
+          reclaim and eviction candidates, the connections waiting for backlog room and
+          those whose output is blocked in intrusive lists (`detail::slot_lists`, kept by
+          `stack::classify`), a count of the draining ones; an open's port checked
+          against the 4-tuple index; `connections_in_use()` constant time (0113 item 15,
+          "Step (i3) as built"). `netstack_bench`'s 1,000,000-slot benchmarks: a SYN at a
+          full table 2,539 ns against 6,260 at an empty one, an open, abandon and SYN
+          4,494 against 8,878 (before: 328,041,678 and 475,372,743 ns at the full table;
+          unquiet, load 10). hello_web .text against main: +3,024 on kvm-x86_64.
+      - [ ] MEASURE: the 1,000,000-slot benchmarks in a quiet window, before and after:
+            `netstack_bench --filter "1,000,000"` on the before binary (main plus the
+            bench, commit eb7d69c9) and the after binary (this branch), both linux-clang;
+            the README's table holds the unquiet numbers.
+      - [x] A SYN at an empty table measured 3,186 then 6,260 ns, the second at load 10:
+            load, not the change. Under callgrind it fell from 11,118.9 to 6,389.3
+            instructions an operation (`insn.py --filter "SYN at an empty table"
+            --iterations 16384`, the before binary main plus the bench, -42.5%; the
+            table's construction is spread over the iterations in both, and the index no
+            longer has its 2,097,152 entries set to -1 one by one); the open, abandon and
+            SYN from 408,120.6 to 10,278.3. The quiet MEASURE run above still records the
+            nanoseconds.
+      - [x] `kvm-x86_64-1core` after (i3): `hello_web_qemu` passed (28.2 s), `m1_uefi`
+            ready after 42.48 s (53.6 s).
+      - [ ] Still linear in their own limits: `ephemeral_port`'s UDP-socket and listener
+            scans; closing a listener (a walk of the table, once per listener); and, not
+            per SYN or open, `stats()` (it sums every connection's counters), the path
+            MTU and address-loss hooks.
+      - [ ] An IPv6 open's four-tuple check (`tcp6_connect`'s callback through
+            `find_conn6`) has no test of its own: the IPv4 one is tested and mutated.
+      - [x] The stuck-orphan tie-break (decision 0064 as amended): among equal timeouts,
+            the first to reach the count, then the longest closed past its limit, then the
+            first whose probe went unanswered (was the longest closed), so each silent
+            list is appended, not sorted; decided by Claude under the delegation
+            (2026-12-16), recorded in 0113 and noted in 0064.
     - [ ] (i4) The configured limit, after (b) and (e): `web::connection_limit` among
           `web::run`'s host options (absent: the host's documented default); the image
           prints its configured connection and request-head limits at boot and the

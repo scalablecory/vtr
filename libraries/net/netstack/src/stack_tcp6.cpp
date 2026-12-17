@@ -155,14 +155,14 @@ bool stack::hook_v6_tcp_icmp_error(stack& s, const icmp6::error_info& e) noexcep
   return true;
 }
 
-std::size_t stack::index_hash6(const io::ipv6_address& local, std::uint16_t lport,
-                               const io::ipv6_address& remote, std::uint16_t rport) const noexcept {
-  std::byte m[36];
-  std::memcpy(m, local.bytes.data(), 16);
-  std::memcpy(m + 16, remote.bytes.data(), 16);
-  store_be16(m + 32, lport);
-  store_be16(m + 34, rport);
-  return static_cast<std::size_t>(random::siphash24(index_key_, m)) & (conn_index_.size() - 1);
+std::uint32_t stack::index_hash6(const io::ipv6_address& local, std::uint16_t lport,
+                                 const io::ipv6_address& remote,
+                                 std::uint16_t rport) const noexcept {
+  std::uint64_t w[5];
+  std::memcpy(w, local.bytes.data(), 16);
+  std::memcpy(w + 2, remote.bytes.data(), 16);
+  w[4] = std::uint64_t{lport} << 16 | rport;
+  return static_cast<std::uint32_t>(random::siphash13_words(index_key_, w)); // as index_hash's
 }
 
 stack::conn_slot* stack::find_conn6(const io::ipv6_address& local, std::uint16_t lport,
@@ -170,14 +170,16 @@ stack::conn_slot* stack::find_conn6(const io::ipv6_address& local, std::uint16_t
                                     bool finished_too) noexcept {
   // Through the 4-tuple index, as find_conn: per-packet work does not grow with the slots.
   // A finished connection still in its slot answers nothing (as find_conn): a segment for
-  // its four-tuple is reset, a new SYN finds the listener (RFC 9293 3.10.7.1).
-  if (conn_index_.empty())
-    return nullptr;
-  for (std::size_t i = index_hash6(local, lport, remote, rport); conn_index_[i] >= 0;
-       i = (i + 1) & (conn_index_.size() - 1)) {
-    auto& c = conns_[static_cast<std::uint32_t>(conn_index_[i])];
-    if (c.in_use && c.v6 && c.local.port() == lport && c.remote.port() == rport &&
-        addrs6(c).remote == remote && addrs6(c).local == local && (finished_too || !c.c.finished()))
+  // its four-tuple is reset, a new SYN finds the listener (RFC 9293 3.10.7.1). Reached only
+  // through the IPv6 TCP hooks: the index has buckets, and an indexed slot is in use.
+  const std::uint32_t tag = index_hash6(local, lport, remote, rport);
+  const std::size_t mask = conn_index_.size() - 1;
+  for (std::size_t i = tag & mask; conn_index_[i].slot >= 0; i = (i + 1) & mask) {
+    if (conn_index_[i].tag != tag)
+      continue; // another four-tuple: its slot is not read
+    auto& c = conns_[static_cast<std::uint32_t>(conn_index_[i].slot)];
+    if (c.v6 && c.local.port() == lport && c.remote.port() == rport && addrs6(c).remote == remote &&
+        addrs6(c).local == local && (finished_too || !c.c.finished()))
       return &c;
   }
   return nullptr;
@@ -371,7 +373,7 @@ void stack::flush_conn6(conn_slot& c) noexcept {
   }
   for (;;) {
     if (tx_retry_at_ != time::instant::max()) {
-      c.output_blocked = true;
+      mark_blocked(c);
       break;
     }
     // Several segments in one frame when the device cuts them and the next hop's link
@@ -494,7 +496,16 @@ bool stack::connect6_awaiter::await_ready() noexcept {
   std::uint32_t folded = 0;
   for (int i = 0; i < 16; i += 4)
     folded ^= load_be32(reinterpret_cast<const std::byte*>(dst.bytes.data() + i));
-  const std::uint16_t port = s_->ephemeral_port({io::ipv4_address{folded}, to_.port()});
+  // Taken: a connection on the IPv6 four-tuple the port would make.
+  struct tuple {
+    io::ipv6_address src, dst;
+    std::uint16_t dport;
+  } const t{src, dst, to_.port()};
+  const port_check taken = [](stack& s, std::uint16_t p, const void* ctx) noexcept {
+    const auto& u = *static_cast<const tuple*>(ctx);
+    return s.find_conn6(u.src, p, u.dst, u.dport, true) != nullptr;
+  };
+  const std::uint16_t port = s_->ephemeral_port({io::ipv4_address{folded}, to_.port()}, taken, &t);
   if (!idx || port == 0) {
     if (idx)
       s_->release_conn(s_->conns_[*idx]);
@@ -535,6 +546,7 @@ io::outcome<tcp6_stream> stack::connect6_awaiter::await_resume() {
     c->connecting = false;
     if (c->c.established_once() && !c->c.error()) {
       c->attached = true;
+      s_->classify(*c); // as connect_awaiter's
       return tcp6_stream(tcp_stream(s_, id_));
     }
     if (!c->c.finished())

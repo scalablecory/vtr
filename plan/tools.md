@@ -1453,6 +1453,13 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 12g (i3) lists and bitmaps self-review (2026-12-16):
+      - [ ] `insn.py --by-function --base OTHER`: a per-function diff against the base.
+      - [ ] `check.py includers HEADER`: how many targets and build steps a header
+            change rebuilds, per preset.
+      - [ ] `footprint.py diff --summary`: the section deltas and the ten largest symbol
+            changes only.
+      - [ ] Globs in `check.py test` names (`m1_sim*`).
 - [ ] From the 12g (i2) connection chunks self-review (2026-12-16):
       - [ ] `mutate.py --rerun-failed LOG`: rerun the entries a log marked SURVIVED or
             INVALID.
