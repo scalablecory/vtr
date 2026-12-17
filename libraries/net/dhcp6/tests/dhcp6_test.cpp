@@ -25,13 +25,7 @@ namespace v6 = vtr::ip::v6;
 namespace icmp6 = vtr::ip::icmp6;
 
 namespace {
-constexpr net::stack_limits v6_limits = [] {
-  net::stack_limits l;
-  l.ipv6_addresses = 4;
-  l.ipv6_neighbors = 4;
-  return l;
-}();
-using network = net::testing::basic_sim_network<v6_limits>;
+using network = net::testing::basic_sim_network<net::testing::with_ipv6>;
 
 const io::mac_address router_mac{{0x02, 0, 0, 0, 0, 0x99}};
 const io::ipv6_address router_ll = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x99);

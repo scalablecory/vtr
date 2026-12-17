@@ -100,6 +100,8 @@ net::ipv6_config ipv6_config() noexcept {
   return net::ipv6_config{.stable_secret = new_key(), .reassembly = reasm_pool};
 }
 
+void print_no_stack() noexcept { platform::print("no memory for the network stack's tables\n"); }
+
 template <class Host>
 started_machine<Host> finish_start(net::stack& st, io::mac_address mac) noexcept {
   st.enable_reassembly(reasm_pool);

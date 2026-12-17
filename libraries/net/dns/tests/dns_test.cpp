@@ -258,13 +258,6 @@ task<void> tcp_server(net::stack& st, server_script& sc, exec::executor& ex, io:
 }
 
 // --- the setup ---------------------------------------------------------------------------------
-constexpr net::stack_limits v6_limits = [] {
-  net::stack_limits l;
-  l.ipv6_addresses = 4;
-  l.ipv6_neighbors = 4;
-  return l;
-}();
-
 // `V6`: the client asks over a dual-stack `udp6_socket`, the IPv4 servers at their mapped
 // addresses (::ffff:10.0.0.1). `Tcp`: the resolver has a stream source and asks again over
 // TCP after a truncated answer; the servers listen on TCP port 53 too (make() starts them,
@@ -303,7 +296,7 @@ struct lab {
         seconds(5));
   }
   net::stack& server_stack(unsigned i) { return n.hosts[i == 0 ? 0 : 2]->net; }
-  net::testing::basic_sim_network<V6 ? v6_limits : net::stack_limits{}> n;
+  net::testing::basic_sim_network<V6 ? net::testing::with_ipv6 : net::stack_protocols{}> n;
   server_script scripts[2];
   bool done[2] = {false, false};
   bool tcp_started[2] = {false, false}, tcp_done[2] = {false, false};

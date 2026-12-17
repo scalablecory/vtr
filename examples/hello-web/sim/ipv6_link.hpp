@@ -41,7 +41,7 @@ inline constexpr net::stack_limits twin_limits = [] {
   limits.ipv6_addresses = web::ipv6::addresses;
   return limits;
 }();
-using twin_network = net::testing::basic_sim_network<twin_limits>;
+using twin_network = net::testing::limited_sim_network<net::testing::with_ipv6, twin_limits>;
 
 // The router's port: MAC 02:00:00:00:00:fe, link-local fe80::fe.
 inline constexpr io::mac_address router_mac{{0x02, 0, 0, 0, 0, 0xfe}};

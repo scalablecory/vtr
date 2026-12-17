@@ -71,18 +71,19 @@ struct fixture {
   sink out;
   fixed_buffer_pool<2048, 64> tx, rx;
   std::vector<std::byte> mem;
-  alignas(net::sized_stack<>) std::byte storage[sizeof(net::sized_stack<>)];
-  net::sized_stack<>* st;
+  alignas(net::protocol_stack<>) std::byte storage[sizeof(net::protocol_stack<>)];
+  net::protocol_stack<>* st;
   std::optional<net::tcp_listener> listener;
   std::vector<net::tcp_stream> accepted;
   io::cancel_source stop;
   std::vector<std::byte> ack;
 
-  explicit fixture(unsigned n) : mem(net::sized_stack<>::tcp_memory_needed()) {
+  explicit fixture(unsigned n) {
     net::stack_config cfg{.secret = random::key{1, 2}};
     cfg.mac = host_mac;
     cfg.ip = {host_ip, 24, {}};
-    st = new (storage) net::sized_stack<>(cfg, time::clock_ref(clock), tx, mem);
+    mem.resize(net::stack::tcp_memory_needed({}, cfg));
+    st = new (storage) net::protocol_stack<>(cfg, {}, time::clock_ref(clock), tx, mem);
     st->attach(&sink::transmit, &out, {});
     // Teach the stack the peer's MAC so replies leave at once.
     std::vector<std::byte> arp(60);
@@ -122,7 +123,7 @@ struct fixture {
     st->poll();
     accepted.clear();
     listener.reset();
-    st->~sized_stack();
+    st->~protocol_stack();
   }
   void feed(std::span<const std::byte> f) {
     auto l = rx.try_acquire();

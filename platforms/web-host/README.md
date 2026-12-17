@@ -285,29 +285,29 @@ display's entry.
 ### The UEFI host's service sets
 
 `<vtr/web_host/uefi.hpp>` is the UEFI machine and its hook for services beyond a route
-table. `uefi_host::run_services<S, Nic>(args...)` brings the machine up (entropy, the
-NIC `Nic`, a `net::sized_stack` of `S::stack_limits` or `default_limits`, DHCP, the
-console), builds `S(nic_machine<Nic>&, args...)` once (a `nic_machine` is a `machine`
-with its NIC), and runs `S::run(stop)` beside the receive loop, the DHCP client and the
-link watch. The NIC is a template parameter, so an image holds one driver alone
-(decision 0060): `virtio_nic` (`<vtr/web_host/virtio_nic.hpp>`, x86-64 and AArch64),
-`e1000e_nic` and `igb_nic` (`<vtr/web_host/intel_nic.hpp>`, QEMU q35's 82574L and
-82576, x86-64). A NIC type names its `device` and a `start(const nic_wiring&)` that
-finds, wires and initializes it (the contract is `uefi.hpp`'s header comment);
-`vtr_app_uefi`'s `NIC` argument links the matching driver. `S` may also declare `address_changed()` (after each
-lease bound or given up), `link_changed(bool)` (after DHCP is told) and
-`reports_ready = true` (it prints its own ready line). `S` binds its own sockets on
-`machine::stack` (`listen_or_panic`) and reports from the machine's NIC, DHCP client and
-pools. The set with options, `option_services<App, Nic, Options...>`
-(`uefi_services.hpp`), serves an application `App`'s handler on port 80 with each option's
-part beside it (the HTTPS part serves both ports) and sums the stack's limits; `App` is
-built after the parts from the machine and the set, and may name the set's frame source
-(`frames_type`), its server settings and a task of its own. `web::run<Api>` is that set
-over `route_app<Api, State...>` on virtio-net; `examples/web-app/uefi.cpp` is that set over
-its own `App` (its routes behind `front`, `/stats`, the counter dump; on virtio-net, the
-82574L or the 82576 by macro) with `mdns` and `test_services` or `https`, including the
-host's `host_*.hpp` directly (the `<vtr/web/*.hpp>` headers bring `run`, which names
-virtio-net).
+table. `uefi_host::run_services<S, Nic>(args...)` brings the machine up (entropy, the NIC
+`Nic`, a `net::protocol_stack` with `S::stack_limits` or `default_limits`, its tables a
+run of the system pages (no memory for them: a console line and no start), DHCP, the
+console), builds `S(nic_machine<Nic>&, args...)` once (a `nic_machine` is a `machine` with
+its NIC), and runs `S::run(stop)` beside the receive loop, the DHCP client and the link
+watch. The NIC is a template parameter, so an image holds one driver alone (decision
+0060): `virtio_nic` (`<vtr/web_host/virtio_nic.hpp>`, x86-64 and AArch64), `e1000e_nic`
+and `igb_nic` (`<vtr/web_host/intel_nic.hpp>`, QEMU q35's 82574L and 82576, x86-64). A NIC
+type names its `device` and a `start(const nic_wiring&)` that finds, wires and initializes
+it (the contract is `uefi.hpp`'s header comment); `vtr_app_uefi`'s `NIC` argument links
+the matching driver. `S` may also declare `address_changed()` (after each lease bound or
+given up), `link_changed(bool)` (after DHCP is told) and `reports_ready = true` (it prints
+its own ready line). `S` binds its own sockets on `machine::stack` (`listen_or_panic`) and
+reports from the machine's NIC, DHCP client and pools. The set with options,
+`option_services<App, Nic, Options...>` (`uefi_services.hpp`), serves an application
+`App`'s handler on port 80 with each option's part beside it (the HTTPS part serves both
+ports) and sums the stack's limits; `App` is built after the parts from the machine and
+the set, and may name the set's frame source (`frames_type`), its server settings and a
+task of its own. `web::run<Api>` is that set over `route_app<Api, State...>` on
+virtio-net; `examples/web-app/uefi.cpp` is that set over its own `App` (its routes behind
+`front`, `/stats`, the counter dump; on virtio-net, the 82574L or the 82576 by macro) with
+`mdns` and `test_services` or `https`, including the host's `host_*.hpp` directly (the
+`<vtr/web/*.hpp>` headers bring `run`, which names virtio-net).
 `vtr_app_uefi(NAME SOURCES [NIC virtio|e1000e|igb] DEPS)` (`cmake/vtr-app.cmake`) builds
 an image on this host for a file that calls `run_services` itself.
 

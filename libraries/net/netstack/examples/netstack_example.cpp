@@ -91,20 +91,16 @@ int main() {
   net::stack_config cfg{.secret = random::key{0x0123456789abcdef, 0xfedcba9876543210}};
   cfg.mac = us;
   cfg.ip = {our_ip, 24, {}};
-  // No TCP here: a stack without connection or listener slots needs no TCP memory, and
-  // its tables hold only what the example uses. Nor reassembly or multicast groups: the
-  // limits leave the three protocols' code out of the program (netstack_udp_only gate).
-  using stack_type = net::sized_stack<net::stack_limits{.connections = 0,
-                                                        .listeners = 0,
-                                                        .udp_sockets = 2,
-                                                        .arp_pending = 4,
-                                                        .reassembly = 0,
-                                                        .path_mtus = 2,
-                                                        .groups = 0}>;
-  static_assert(stack_type::tcp_memory_needed() == 0);
+  // No TCP here: a stack without TCP needs no TCP memory, and its tables (one run from
+  // the system pages) hold only what the example uses. Nor reassembly or multicast groups:
+  // the protocols leave TCP's and reassembly's code out of the program (netstack_udp_only
+  // gate), and joining no group leaves IGMP's.
+  using stack_type = net::protocol_stack<net::stack_protocols{.tcp = false, .reassembly = false}>;
+  const net::stack_limits limits{
+      .listeners = 0, .udp_sockets = 2, .arp_pending = 4, .path_mtus = 2, .groups = 0};
   static fixed_buffer_pool<2048, 8> tx, rx;
   still_clock clock;
-  stack_type st(cfg, time::clock_ref(clock), tx, {});
+  stack_type st(cfg, limits, time::clock_ref(clock), tx, {});
   st.attach(&transmit, nullptr, {});
 
   std::byte frame[128];

@@ -232,9 +232,9 @@ TEST_CASE("hello-web mdns twin: on a lossy, duplicating link the name still reso
 // The UEFI host sizes its stack this way (uefi_services.hpp): its defaults plus each
 // option's sockets, so an option's socket always binds.
 TEST_CASE("hello-web mdns twin: a native host's stack limits add each option's needs") {
-  constexpr net::stack_limits base{};
+  const net::stack_limits base{}; // at run time, as a stack's limits are
   constexpr auto needs = web_host::needs_of<web::mdns, web::test_services>;
-  constexpr net::stack_limits sized = web_host::with_needs(base, needs);
+  const net::stack_limits sized = web_host::with_needs(base, needs);
   CHECK_EQ(needs.udp_sockets, 1u);
   CHECK_EQ(needs.listeners, 2u);
   CHECK_EQ(needs.connections, 2 * web_host::bulk_sessions + 2);

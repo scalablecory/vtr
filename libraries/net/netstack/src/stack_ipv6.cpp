@@ -210,7 +210,7 @@ void stack::v6_start() noexcept {
   if (v.s->started)
     return;
   v.s->started = true;
-  // The identifiers' key is ipv6_config::stable_secret (sized_stack), kept across restarts.
+  // The identifiers' key is ipv6_config::stable_secret (protocol_stack), kept across restarts.
   v.s->frag_key = random::derive(cfg_.secret, purpose_frag);
   v.s->flow_key = random::derive(cfg_.secret, purpose_flow);
   v6_randomize_reachable();

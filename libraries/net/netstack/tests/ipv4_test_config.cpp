@@ -9,9 +9,9 @@ namespace {
 struct direct_stack {
   fixed_clock clock;
   fixed_buffer_pool<2048, 8> tx, rx;
-  std::vector<std::byte> mem = std::vector<std::byte>(net::sized_stack<>::tcp_memory_needed());
   net::stack_config cfg = make_config();
-  net::sized_stack<> st{cfg, time::clock_ref(clock), tx, mem};
+  std::vector<std::byte> mem = std::vector<std::byte>(net::stack::tcp_memory_needed({}, cfg));
+  net::protocol_stack<> st{cfg, {}, time::clock_ref(clock), tx, mem};
   capture_sink out;
   direct_stack() { st.attach(&capture_sink::transmit, &out, {}); }
   static net::stack_config make_config() {
@@ -49,10 +49,10 @@ TEST_CASE("netstack-ipv4: a stack configured with TTL 0 is refused (RFC 1122 3.2
   if (pid == 0) {
     fixed_clock clock;
     fixed_buffer_pool<2048, 8> tx;
-    std::vector<std::byte> mem(net::sized_stack<>::tcp_memory_needed());
     net::stack_config c = direct_stack::make_config();
     c.ttl = 0;
-    net::sized_stack<> st{c, time::clock_ref(clock), tx, mem};
+    std::vector<std::byte> mem(net::stack::tcp_memory_needed({}, c));
+    net::protocol_stack<> st{c, {}, time::clock_ref(clock), tx, mem};
     vtr::testing::exit_child(2); // constructed: not refused
   }
   int status = 0;
@@ -133,22 +133,24 @@ TEST_CASE("netstack-ipv4: a configured address is announced twice, 2 s apart (RF
 TEST_CASE("netstack: table sizes are the composition's choice") {
   // They were namespace constants (32 connections, 8 listeners, 16 UDP sockets) with 8-bit
   // slot numbers: no composition could have more than 127 connections or fewer tables.
-  constexpr net::stack_limits limits{.connections = 200,
-                                     .listeners = 1,
-                                     .udp_sockets = 0,
-                                     .arp_pending = 2,
-                                     .reassembly = 0,
-                                     .path_mtus = 0};
-  using big_stack = net::sized_stack<limits>;
+  // Run-time values: the limits come from a variable, not the stack's type.
+  volatile std::size_t connections = 200;
+  const net::stack_limits limits{.connections = connections,
+                                 .listeners = 1,
+                                 .udp_sockets = 0,
+                                 .arp_pending = 2,
+                                 .reassembly = 0,
+                                 .path_mtus = 0};
   fixed_clock clock;
   fixed_buffer_pool<2048, 16> tx, rx;
   net::stack_config cfg{.secret = random::key{5, 6}};
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
   cfg.tcp_rx_buffer = cfg.tcp_tx_buffer = 1024;
-  std::vector<std::byte> mem(big_stack::tcp_memory_needed(cfg));
+  std::vector<std::byte> mem(net::stack::tcp_memory_needed(limits, cfg));
   CHECK_EQ(mem.size(), 200u * 2048);
-  big_stack st(cfg, time::clock_ref(clock), tx, mem);
+  net::protocol_stack<net::stack_protocols{.reassembly = false}> st(
+      cfg, limits, time::clock_ref(clock), tx, mem);
   CHECK_EQ(st.limits().connections, 200u);
   capture_sink out;
   st.attach(&capture_sink::transmit, &out, {});

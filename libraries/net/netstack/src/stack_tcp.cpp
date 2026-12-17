@@ -582,11 +582,6 @@ void stack::detach_conn(handle_id id, bool abortive) noexcept {
   after_change(*c);
 }
 
-stack_limits stack::limits() const noexcept {
-  return {conns_.size(), listeners_.size(), udps_.size(),  pending_.size(),
-          reasm_.size(), path_mtus_.size(), groups_.size()};
-}
-
 std::size_t stack::connections_in_use() const noexcept {
   std::size_t n = 0;
   for (auto& c : conns_)

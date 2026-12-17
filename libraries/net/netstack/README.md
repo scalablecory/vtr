@@ -46,15 +46,21 @@ segments. `vtr/net/segmentation.hpp` has the software segmenter and checksum com
 `netstack_segmentation_fuzz`). Tests: `netstack_tso_test`, `netstack_ipv6_test`
 "segmenting device" and "never waits".
 
-Table sizes are the composition's: construct a `sized_stack<stack_limits{...}>` (TCP
-connections up to 16384, listeners, UDP sockets, frames parked for ARP, reassembly slots,
-path MTU estimates, multicast groups, static routes; defaults 32, 8, 16, 16, 4, 8, 4, 4) and pass it on as
-`stack&`. The tables are arrays inside the `sized_stack`, so a zero leaves one out.
-`sized_stack<L>::tcp_memory_needed(cfg)` sizes the TCP buffer memory.
+Table sizes are the composition's, chosen at run time (decision 0113 item 15): construct a
+`protocol_stack<P>` with a `stack_limits` (TCP connections, listeners, UDP sockets, frames
+parked for ARP, reassembly slots, path MTU estimates, multicast groups, static routes;
+defaults 32, 8, 16, 16, 4, 8, 4, 4) and pass it on as `stack&`. Its tables are one run of
+`stack::table_bytes<P>(limits)` bytes from a page source (`alloc::pages`, the system's, by
+default; given back when the stack is destroyed), so a zero leaves a table out. The
+constructor throws `invalid_argument` for limits its protocols cannot use and
+`out_of_space` when the source refuses the run. `stack::tcp_memory_needed(limits, cfg)`
+sizes the TCP buffer memory.
 
-Pay-for-use per protocol: zero connections or reassembly slots also leave out TCP or
-reassembly code. The core reaches them only through `protocol_hooks`, a constant table
-`sized_stack<L>` picks at compile time; every vtr build compiles with function sections
+Pay-for-use per protocol: `stack_protocols P` (`tcp`, `reassembly`, `ipv6`) says at
+compile time which protocols' code the stack links (`protocols_of(limits)` derives it
+from constant limits: a zero connection or reassembly count, IPv6 only with addresses).
+The core reaches them only through `protocol_hooks`, a constant table
+`protocol_stack<P>` picks at compile time; every vtr build compiles with function sections
 and links with section GC (`cmake/vtr.cmake`), so code no hook names is not in the
 program. Without TCP a segment draws ICMP protocol unreachable; without reassembly a
 fragment is dropped and counted (`fragments_dropped`). IGMP's code is linked by a call of
@@ -116,90 +122,88 @@ up, its fragments carry it), and not predictable from other flows'. Neighbor dis
 MLD and ICMPv6 errors, which are no flow, carry 0. Received labels are ignored (RFC 8200
 3: no decision depends on them; a reply does not copy the request's).
 
-IPv6 (decision 0043; partial: no `udp6_connect`, no temporary addresses or optimistic
-DAD, whole-group MLD joins only; the matrices list the rest).
-`stack_limits::ipv6_addresses` (0 by default: none of it) sizes the address table;
-`ipv6_neighbors` (8) the neighbor cache; `ipv6_groups` (4) the groups the application may
-join at once (`join_group6` refuses more and counts `groups_full`; each address's
-solicited-node group has an entry of its own, so the application cannot take them);
-`ipv6_routers` (2), `ipv6_prefixes` (4) and `ipv6_destinations` (8) the default routers,
-on-link prefixes and destination cache (path MTU and redirects); `ipv6_reassembly` (2,
-at least 1) the packets reassembled at once. Its tables live in the `sized_stack`
-(`detail/ipv6_tables.hpp`) and its code is reached only through hooks, so a stack without
-it has neither (`netstack_udp_only` forbids the IPv6 symbols in the IPv4-only example). A
-`sized_stack` with IPv6 takes an `ipv6_config` too: `stable_secret`, RFC 7217 5's secret
-key, which the composition generates once from the platform entropy source and keeps
-across restarts (it is not the per-boot `stack_config::secret`; both have no default),
-and `reassembly`, a pool of leases of at least 1548 bytes (RFC 8200 5: a node MUST take a
-1500-octet packet after reassembly; checked at construction), which IPv4 reassembly uses
-too. Once a device is attached, the stack forms a link-local address from an RFC 7217
-identifier (SipHash under a subkey of the stable secret over the prefix, the MAC and the
-DAD counter: the same after a restart, not the EUI-64), checks it with DAD (RFC 4862 5.4:
-`stack_config::ipv6_dad_transmits` solicitations, one by default, 0 for none, after a
-random delay that the solicited-node group's report shares, each with an RFC 7527 nonce
-so the link reflecting our own is not a duplicate; an advertisement, or another node's
-DAD, makes it a duplicate, and the next identifier is tried a second later, three times
-at most, RFC 7217 6), and solicits routers (three at most, one at least). Its groups are
-reported again once it is usable (RFC 3810 5.2.13).
-Router advertisements set the hop limit,
-the link MTU, ReachableTime and RetransTimer, the default routers and on-link prefixes,
-and form an address for each autonomous /64 (SLAAC, with RFC 4862 5.5.3 (e)'s two-hour
-rule; addresses, duplicates included, deprecate and expire with their lifetimes; the
-connections on a removed address are aborted). Neighbor discovery follows
-RFC 4861 7: resolution parks a frame per neighbor entry (the newest of a neighbor replacing
-its oldest; a fragmented datagram whose fragments do not all fit is refused whole with
-`no_buffer_space`, counted in `fragments_unqueued`), then three multicast solicitations,
-and a failure reports address unreachable to each parked packet's sender; routers not
-known reachable take turns; reachability runs reachable, stale, delay (5 s), probe (three
-unicast solicitations), and TCP's forward progress confirms a neighbor (RFC 4861 7.3.1);
-the override flag guards a known address; redirects from the current first hop apply, and
-go with the router that sent them or the target NUD deletes.
-The stack defends its addresses, answers solicitations and echo requests (to its
-addresses and to groups it is in), and reports its groups with MLDv2 (RFC 3810: two
-unsolicited reports per change, current-state answers to general, group and
-source-specific queries, queries without Router Alert dropped, MLDv1 compatibility for
-the Older Version Querier Present Timeout with RFC 2710's report suppression, a change of
-mode cancelling pending reports). Packets from `::` or `::1` reach no socket (RFC 4291
-2.5.2, 2.5.3). `add_ipv6_address`, `ipv6_addresses`, `ipv6_link_local`, `ipv6_source_for`
-(RFC 6724 for one interface; no link-local source for a destination beyond the link, so
-a send there before a global address exists throws `invalid_argument`
-(`address_unavailable`)),
-`join_group6`/`leave_group6`, `ipv6_neighbors`, `ipv6_routers` and `ipv6_stats` are the
-API. UDP: `udp6_bind` gives a dual-stack `udp6_socket`
-(`endpoint_type = io::ipv6_endpoint`): IPv6 datagrams and IPv4 ones on its port, the
-IPv4 ones reported mapped, a mapped destination sent over IPv4; the port is taken from
-both families. A queued IPv6 datagram keeps its addresses in its lease's headroom and a
-slot its family in padding, so IPv4 sockets and queues are no larger. The checksum is
-mandatory (a zero one is dropped) and computed in software even with offload. A datagram
-for no socket draws port unreachable; ICMPv6 errors follow RFC 4443 2.4 (none to groups,
-errors or unspecified sources) under the IPv4 errors' token bucket; a malformed extension
-chain draws a parameter problem. TCP: `tcp6_listen` gives a dual-stack `tcp6_listener`
-(IPv4 clients seen mapped; the port taken from both families) and `tcp6_connect` a
-`tcp6_stream` (to a mapped address over IPv4); the stream is a `tcp_stream` with IPv6
-endpoints. An IPv6 connection is an ordinary slot flagged in padding, its addresses in the
-IPv6 tables beside the slots, found through the same 4-tuple index as IPv4 connections
-(keyed by a hash of the IPv6 four-tuple; each slot keeps its home bucket, so removal hashes
-neither family); its ISN and timestamp offset hash the IPv6 four-tuple (RFC 6528); its MSS
-fits 60 bytes of headers. SYN cookies work over IPv6 as over IPv4, the MAC over the IPv6
-four-tuple. ICMPv6 errors
-received (RFC 4443 3) about our packets go to the transport they quote: Packet Too Big
-lowers the destination cache's path MTU estimate (RFC 8201: never below 1280, never raised
-by a report, tried again after ten minutes; for TCP only if it quotes data in flight, RFC
-5927), and the connections to that destination resize and resend; port unreachable and an
-unrecognized next header end a TCP connection, the rest are soft; a `udp6_socket` hears of
-them through `take_error()`. A router advertisement's new link MTU reaches the connections
-too; a black hole an IPv6 connection suspects lowers its destination's estimate to 1280,
-and R1 asks neighbor discovery to check the next hop (no IPv4 state is touched). A UDP datagram over the path MTU (the link MTU to a group) goes in fragments (RFC 8200
-4.5), each identification a keyed hash of the destination and a counter (RFC 7739), unless
-`set_dont_fragment` refuses it (`invalid_argument`, `message_too_long`); an echo reply that does not fit
-goes in fragments too. Reassembly (RFC 8200 4.5) takes `stack_limits::ipv6_reassembly`
-packets at once (2 by default) into leases from `ipv6_config::reassembly`:
-fragments keyed by source, destination and
-identification, any order, exact duplicates tolerated; an overlap discards the packet (RFC
-5722); a fragment that is not 8n bytes with M set, or reaches past 65535, draws a parameter
-problem; a first fragment without the whole header chain draws code 3 (RFC 7112), any
-other fault of its chain the error the whole packet would draw; after 60
-s an incomplete packet goes, with time exceeded if its first fragment came; the oldest is
+IPv6 (decision 0043; partial: no `udp6_connect`, no temporary addresses or optimistic DAD,
+whole-group MLD joins only; the matrices list the rest). A stack has it when its protocols
+do (`stack_protocols::ipv6`); `stack_limits::ipv6_addresses` (at least 1, at most 16)
+sizes the address table; `ipv6_neighbors` (8) the neighbor cache; `ipv6_groups` (4) the
+groups the application may join at once (`join_group6` refuses more and counts
+`groups_full`; each address's solicited-node group has an entry of its own, so the
+application cannot take them); `ipv6_routers` (2), `ipv6_prefixes` (4) and
+`ipv6_destinations` (8) the default routers, on-link prefixes and destination cache (path
+MTU and redirects); `ipv6_reassembly` (2, at least 1) the packets reassembled at once. Its
+tables lead the stack's run (`detail/ipv6_tables.hpp`) and its code is reached only
+through hooks, so a stack without it has neither (`netstack_udp_only` forbids the IPv6
+symbols in the IPv4-only example). A `protocol_stack` with IPv6 takes an `ipv6_config`
+too: `stable_secret`, RFC 7217 5's secret key, which the composition generates once from
+the platform entropy source and keeps across restarts (it is not the per-boot
+`stack_config::secret`; both have no default), and `reassembly`, a pool of leases of at
+least 1548 bytes (RFC 8200 5: a node MUST take a 1500-octet packet after reassembly;
+checked at construction), which IPv4 reassembly uses too. Once a device is attached, the
+stack forms a link-local address from an RFC 7217 identifier (SipHash under a subkey of
+the stable secret over the prefix, the MAC and the DAD counter: the same after a restart,
+not the EUI-64), checks it with DAD (RFC 4862 5.4: `stack_config::ipv6_dad_transmits`
+solicitations, one by default, 0 for none, after a random delay that the solicited-node
+group's report shares, each with an RFC 7527 nonce so the link reflecting our own is not a
+duplicate; an advertisement, or another node's DAD, makes it a duplicate, and the next
+identifier is tried a second later, three times at most, RFC 7217 6), and solicits routers
+(three at most, one at least). Its groups are reported again once it is usable (RFC 3810
+5.2.13). Router advertisements set the hop limit, the link MTU, ReachableTime and
+RetransTimer, the default routers and on-link prefixes, and form an address for each
+autonomous /64 (SLAAC, with RFC 4862 5.5.3 (e)'s two-hour rule; addresses, duplicates
+included, deprecate and expire with their lifetimes; the connections on a removed address
+are aborted). Neighbor discovery follows RFC 4861 7: resolution parks a frame per neighbor
+entry (the newest of a neighbor replacing its oldest; a fragmented datagram whose
+fragments do not all fit is refused whole with `no_buffer_space`, counted in
+`fragments_unqueued`), then three multicast solicitations, and a failure reports address
+unreachable to each parked packet's sender; routers not known reachable take turns;
+reachability runs reachable, stale, delay (5 s), probe (three unicast solicitations), and
+TCP's forward progress confirms a neighbor (RFC 4861 7.3.1); the override flag guards a
+known address; redirects from the current first hop apply, and go with the router that
+sent them or the target NUD deletes. The stack defends its addresses, answers
+solicitations and echo requests (to its addresses and to groups it is in), and reports its
+groups with MLDv2 (RFC 3810: two unsolicited reports per change, current-state answers to
+general, group and source-specific queries, queries without Router Alert dropped, MLDv1
+compatibility for the Older Version Querier Present Timeout with RFC 2710's report
+suppression, a change of mode cancelling pending reports). Packets from `::` or `::1`
+reach no socket (RFC 4291 2.5.2, 2.5.3). `add_ipv6_address`, `ipv6_addresses`,
+`ipv6_link_local`, `ipv6_source_for` (RFC 6724 for one interface; no link-local source for
+a destination beyond the link, so a send there before a global address exists throws
+`invalid_argument` (`address_unavailable`)), `join_group6`/`leave_group6`,
+`ipv6_neighbors`, `ipv6_routers` and `ipv6_stats` are the API. UDP: `udp6_bind` gives a
+dual-stack `udp6_socket` (`endpoint_type = io::ipv6_endpoint`): IPv6 datagrams and IPv4
+ones on its port, the IPv4 ones reported mapped, a mapped destination sent over IPv4; the
+port is taken from both families. A queued IPv6 datagram keeps its addresses in its
+lease's headroom and a slot its family in padding, so IPv4 sockets and queues are no
+larger. The checksum is mandatory (a zero one is dropped) and computed in software even
+with offload. A datagram for no socket draws port unreachable; ICMPv6 errors follow RFC
+4443 2.4 (none to groups, errors or unspecified sources) under the IPv4 errors' token
+bucket; a malformed extension chain draws a parameter problem. TCP: `tcp6_listen` gives a
+dual-stack `tcp6_listener` (IPv4 clients seen mapped; the port taken from both families)
+and `tcp6_connect` a `tcp6_stream` (to a mapped address over IPv4); the stream is a
+`tcp_stream` with IPv6 endpoints. An IPv6 connection is an ordinary slot flagged in
+padding, its addresses in the IPv6 tables beside the slots, found through the same 4-tuple
+index as IPv4 connections (keyed by a hash of the IPv6 four-tuple; each slot keeps its
+home bucket, so removal hashes neither family); its ISN and timestamp offset hash the IPv6
+four-tuple (RFC 6528); its MSS fits 60 bytes of headers. SYN cookies work over IPv6 as
+over IPv4, the MAC over the IPv6 four-tuple. ICMPv6 errors received (RFC 4443 3) about our
+packets go to the transport they quote: Packet Too Big lowers the destination cache's path
+MTU estimate (RFC 8201: never below 1280, never raised by a report, tried again after ten
+minutes; for TCP only if it quotes data in flight, RFC 5927), and the connections to that
+destination resize and resend; port unreachable and an unrecognized next header end a TCP
+connection, the rest are soft; a `udp6_socket` hears of them through `take_error()`. A
+router advertisement's new link MTU reaches the connections too; a black hole an IPv6
+connection suspects lowers its destination's estimate to 1280, and R1 asks neighbor
+discovery to check the next hop (no IPv4 state is touched). A UDP datagram over the path
+MTU (the link MTU to a group) goes in fragments (RFC 8200 4.5), each identification a
+keyed hash of the destination and a counter (RFC 7739), unless `set_dont_fragment` refuses
+it (`invalid_argument`, `message_too_long`); an echo reply that does not fit goes in
+fragments too. Reassembly (RFC 8200 4.5) takes `stack_limits::ipv6_reassembly` packets at
+once (2 by default) into leases from `ipv6_config::reassembly`: fragments keyed by source,
+destination and identification, any order, exact duplicates tolerated; an overlap discards
+the packet (RFC 5722); a fragment that is not 8n bytes with M set, or reaches past 65535,
+draws a parameter problem; a first fragment without the whole header chain draws code 3
+(RFC 7112), any other fault of its chain the error the whole packet would draw; after 60 s
+an incomplete packet goes, with time exceeded if its first fragment came; the oldest is
 evicted when every slot is busy; neighbor discovery in fragments is ignored (RFC 6980).
 DHCPv6 is the `dhcp6` library, attached through `net::dhcp6_host_adapter`.
 
@@ -215,9 +219,10 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 ## Files
 
 - `include/vtr/net/stack.hpp`: `stack` for one interface, the sockets (`tcp_stream`,
-  `tcp_listener`, `udp_socket` and their IPv6 forms) and `sized_stack`, which carries the
-  storage its limits ask for.
-- `include/vtr/net/stack_config.hpp`: `stack_config`, `stack_limits` and `ipv6_config`.
+  `tcp_listener`, `udp_socket` and their IPv6 forms) and `protocol_stack`, which takes
+  the run its limits ask for from a page source.
+- `include/vtr/net/stack_config.hpp`: `stack_config`, `stack_limits`, `stack_protocols`
+  and `ipv6_config`.
 - `include/vtr/net/detail/igmp_tables.hpp`: the IGMP group table, its timers and the
   state the first join installs (`igmp::state`, `igmp::stats`).
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
@@ -239,9 +244,13 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   codes) for callers not yet converted.
 - `include/vtr/net/detail/ipv6_tables.hpp`: the IPv6 state (addresses, neighbor cache,
   routers, prefixes, pending frames, MLD groups, path MTUs), held only by a stack whose
-  limits ask for IPv6.
+  protocols include IPv6.
+- `include/vtr/net/detail/stack_tables_impl.hpp`: the template bodies of construction: the
+  protocol hooks a `protocol_stack<P>` installs and its tables' run, sized and built.
 - `include/vtr/net/detail/stack_internal.hpp`: constants shared by the stack's source
   files.
+- `src/stack_tables.cpp`: the limits checked against the protocols, the tables' run laid
+  out and built, and destroyed.
 - `src/stack.cpp`: construction, device attachment, wakeups, polling, timers and the
   protocol hooks.
 - `src/stack_input.cpp`: frames in: Ethernet, ARP, IPv4 acceptance and options, delivery
@@ -266,8 +275,7 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `src/stack_mld6.cpp`: MLDv2 (with MLDv1 compatibility) and the group table.
 - `src/stack_output6.cpp`: the IPv6 output path: packets, flow labels, ICMPv6 errors,
   next hop and default routers, fragmentation.
-- `src/stack_reasm6.cpp`: IPv6 reassembly, linked only when a `sized_stack` has
-  `ipv6_reassembly` slots.
+- `src/stack_reasm6.cpp`: IPv6 reassembly, linked only by a `protocol_stack` with IPv6.
 - `src/stack_tcp6.cpp`: TCP over IPv6 and the dual-stack handles.
 - `src/stack_udp6.cpp`: UDP over IPv6 and `udp6_socket`.
 
@@ -335,6 +343,12 @@ out, so a response and its FIN leave in one segment when the peer's window has r
 The TCP handles and UDP sockets are converted to decision 0096 (`io::byte_stream`'s and
 `io::datagram_socket`'s converted forms, async-io's README, Errors).
 
+- `protocol_stack`'s constructor (and `stack::table_bytes`): throws `invalid_argument`
+  (`invalid_argument`) for limits its protocols cannot use (a linked protocol with no
+  entries; more connections, listeners, UDP sockets or routes than the 16-bit slot
+  numbers hold; IPv6 outside its bounds in `stack_config.hpp`), before taking any memory;
+  `out_of_space` (`no_space`) when the page source refuses the tables' run. Nothing is
+  left behind.
 - `tcp_listen`, `tcp6_listen`: throw `state_conflict` (`address_in_use`) for a port
   already listened on, in either family; `out_of_space` (`no_space`) when every listener
   slot of `stack_limits` is taken (a configuration limit, not one to wait out);
@@ -454,12 +468,13 @@ each for 10 minutes, after which the interface MTU is tried again. `path_mtu(dst
 the estimate.
 
 ## Allocation
-None after construction. Transmit frames come from a caller-supplied pool; reassembly
-buffers from another (optional) one, held until the datagram completes, is read, or times
-out (30 s). When TCP output finds the transmit pool empty or the device refusing frames,
-every connection's output waits for one retry (local backpressure, not loss): after
-1 ms, doubling after each retry that is blocked again up to 64 ms, back to 1 ms once
-output flows (`detail::tx_retry_delay`, `tx_retry_max_delay`; counted in
+One run at construction, the tables', from the `protocol_stack`'s page source (given back
+by its destructor); none after it. Transmit frames come from a caller-supplied pool;
+reassembly buffers from another (optional) one, held until the datagram completes, is
+read, or times out (30 s). When TCP output finds the transmit pool empty or the device
+refusing frames, every connection's output waits for one retry (local backpressure, not
+loss): after 1 ms, doubling after each retry that is blocked again up to 64 ms, back to 1
+ms once output flows (`detail::tx_retry_delay`, `tx_retry_max_delay`; counted in
 `tcp_output_blocked`).
 
 `receive_loop` never spins on its device: it ends when the device is closed (VirtIO

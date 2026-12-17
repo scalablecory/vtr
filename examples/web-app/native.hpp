@@ -31,14 +31,16 @@ inline constexpr vtr::net::stack_limits native_limits{.connections = native_conn
                                                       .arp_pending = 16,
                                                       .reassembly = 4,
                                                       .path_mtus = 8};
-using native_stack = vtr::net::sized_stack<native_limits>;
+// The stack links what native_limits has entries for; its tables, sized by native_limits
+// at construction, come from the system pages.
+using native_stack = vtr::net::protocol_stack<vtr::net::protocols_of(native_limits)>;
 
 // A receive buffer over 64 KiB, so connections advertise a window scale (RFC 7323) and the
 // scaling code runs in every composition, not only in the unit tests.
 inline constexpr std::uint32_t native_tcp_rx = 128 * 1024;
 inline constexpr std::uint32_t native_tcp_tx = vtr::net::default_tcp_buffer;
 inline constexpr std::size_t native_tcp_memory =
-    native_stack::tcp_memory_needed(native_tcp_rx, native_tcp_tx);
+    vtr::net::stack::tcp_memory_needed(native_limits.connections, native_tcp_rx, native_tcp_tx);
 
 // How long a connection the app has closed may take to deliver the rest of its response
 // and its FIN before the app's ABORT may take its slot on a full table (decision 0065).

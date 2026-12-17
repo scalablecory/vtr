@@ -1,7 +1,7 @@
-// The native stack's IGMP host state (RFC 3376, stack_igmp.cpp): the group table's entries
-// and what the interface keeps besides them. A sized_stack holds both when its limits give
-// it groups; the stack reaches the IGMP code only through the entry points the first join
-// installs (stack::join_group), so a program that joins no IPv4 group links none of it.
+// The native stack's IGMP host state (RFC 3376, stack_igmp.cpp): the group table's entries and what
+// the interface keeps besides them. A stack's table run holds both when its limits give it groups;
+// the stack reaches the IGMP code only through the entry points the first join installs
+// (stack::join_group), so a program that joins no IPv4 group links none of it.
 #pragma once
 
 #include <cstddef>
@@ -84,8 +84,5 @@ struct state {
   io::ipv4_address query_sources[query_source_capacity]{};
   stats st{};
 };
-
-// A stack without groups keeps none of it.
-struct no_state {};
 
 } // namespace vtr::net::igmp

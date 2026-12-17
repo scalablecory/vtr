@@ -48,7 +48,7 @@ constexpr net::stack_limits v6_limits = [] {
   l.ipv6_neighbors = 4;
   return l;
 }();
-using network = net::testing::basic_sim_network<v6_limits>;
+using network = net::testing::limited_sim_network<net::testing::with_ipv6, v6_limits>;
 using host = network::host_type;
 
 const io::mac_address peer_mac{{0x02, 0, 0, 0, 0, 0x99}};

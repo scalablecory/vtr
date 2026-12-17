@@ -557,12 +557,8 @@ TEST_CASE("netstack-ipv6: an upper layer the stack does not take (ESP, AH; TCP w
     CHECK_EQ(t.h.net.ipv6_stats()->unknown_next_header, 2u);
   }
   {
-    constexpr net::stack_limits no_tcp = [] {
-      net::stack_limits l = v6_limits;
-      l.connections = 0;
-      return l;
-    }();
-    net::testing::basic_sim_network<no_tcp> n;
+    constexpr net::stack_protocols no_tcp{.tcp = false, .ipv6 = true};
+    net::testing::basic_sim_network<no_tcp> n(1, {}, v6_limits);
     auto& h = n.add_host(2);
     raw_peer peer(n.seg);
     n.ex.spawn(capture(peer));
