@@ -553,11 +553,11 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     when the tags match and an erase reads none; SipHash-1-3 keys the table against chains
     an outsider aims at half SipHash-2-4's cost, and nothing secret depends on it (the
     ISNs, cookies and port offsets keep SipHash-2-4). A stronger mix would not shorten the
-    chains: SipHash-2-4 on sequential ports measured like random four-tuples (1.41 and 1.47
-    probes on average at 32 in 64 buckets, 1.50 at 1,024 and 65,536); the bench's long
-    chain was one key's luck. The timer heap holds slot pointers, so a sift reads no
-    directory. `slot_chunks` finds the lowest free slot, the lowest chunk not held and each
-    wholly free chunk past the lowest through three hierarchical bitmaps
+    chains: SipHash-2-4 on sequential ports measured like random four-tuples (1.41 and
+    1.47 probes on average at 32 in 64 buckets, 1.50 at 1,024 and 65,536); the bench's
+    long chain was one key's luck. The timer heap holds slot pointers, so a sift reads no
+    directory. `slot_chunks` finds the lowest free slot, the lowest chunk not held and
+    each wholly free chunk past the lowest through three hierarchical bitmaps
     (`detail::bit_tree`: a bit at level k+1 is set while its word at level k is all ones,
     so a search reads at most six words a level) and counts its taken slots, so take and
     trim are logarithmic and `connections_in_use` constant. Each connection is in at most
@@ -580,7 +580,21 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     an insertion walk where a count's list is now appended (decided by Claude under the
     owner's standing delegation; the reset's conditions are unchanged). Left linear: the
     UDP-socket and listener scans in `ephemeral_port` (in their own limits) and closing a
-    listener (a walk of the table, once per listener).
+    listener (a walk of the table, once per listener). Measured: a pure ACK 1,506.1
+    instructions at 1 connection and at 32 (`insn.py`, linux-clang; 1,582.1 and 1,846.1
+    before, 1,572.1 and 1,792.1 before (i2)); `netstack_bench` at 1,000,000 slots, a SYN
+    at a full table 2,539 ns against 6,260 at an empty one and an open, abandon and SYN
+    4,494 against 8,878 (328,041,678 and 475,372,743 ns at the full table before; not
+    quiet, load 10). The per-connection run grows to 31 to 47 bytes (8-byte index entries,
+    an 8-byte heap entry) and each slot by its three list links (48 bytes) and three bytes
+    of list state. Code, against main (`footprint.py diff --symbols`): hello_web .text
+    +3,024 on kvm-x86_64 and +4,096 on qemu-aarch64 (symbols +3,478 and +3,552),
+    hello_minimal +2,288 and +2,048 (symbols +2,773 and +2,876), .data and .bss +0 on all
+    four: chiefly `classify` (+1,162), `bit_tree` (its constructor 772, out of line in
+    `src/bit_tree.cpp` so an image holds one copy: with its bodies inlined, and the IPv6
+    index hashing bytes, hello_web was +4,912 on kvm-x86_64), `lay_out_tcp` (+879) and the
+    two SipHash-1-3 word forms (+944), against `alloc_conn` -801 and the timer heap's
+    lookups gone.
 - **16. The heap is a base feature** (the owner, 2026-12-16, answering the fourth open
   question): the system page heap and its growth are part of every UEFI, kernel-board
   and hosted image, beside the specific pools, so item 14's cost in hello_minimal is
