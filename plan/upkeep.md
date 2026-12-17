@@ -303,3 +303,4 @@ under a ticked item. Worktrees: listed / branches merged into main of all branch
 | Date | Tree | Size | Lint | Coverage | deps | Decisions | Compliance | Release | Gaps | Ad-hoc | Worktrees |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 2026-12-14 | 08e09f0f | 0 / 16+16 | 0 / 298, 292, 693, 81 | 53%, 51%, 26% | 0 | 0 failures, 53 of 93 proposed | 0; 1322 / 28 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 1 (phase 12's P12S-36, an accepted untestable defence) | 10 listed, 3 with worktrees | 26 / 83 of 100 |
+| 2026-12-17 | 3d3b7f14 | 0 / 11+17 | 0 / 295, 291, 726, 62 | 58%, 53%, 31% | 0 (in the push chain) | 0 failures, 59 of 103 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 23 `partial:`/`untested` lines in open phases, not classified under ticks this pass (carried over) | 3 listed in the tail, 1 with a worktree | 11 / 82 of 86 |
