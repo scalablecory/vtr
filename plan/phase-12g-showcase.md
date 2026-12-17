@@ -1859,7 +1859,39 @@ line), each part's absence still proven by a footprint gate.
         - [x] `cpu_arena`, default_pool's public per-CPU bump (pool.hpp), renamed
               `cpu_bump` (decided by Claude under the delegation, 2026-12-16: the coro
               test names it, so it stays public, without "arena" in its name).
-        - [ ] An adversarial review of libraries/core/arena (`adversarial-review`).
+        - [x] An adversarial review of libraries/core/arena (`adversarial-review`):
+              `plan/reviews/2026-12-17-arena.md`, ten findings; repros in its `.patch`
+              and `-mutations.json`. The open ones:
+          - [ ] ARR-1: http2 reads the request's head (the struct, in the stream's
+                arena) after the handler: `respond`'s HEAD check, `handler_failed` after
+                a throw, `dropped()`; a handler that took the arena into a local frees
+                it first (a HEAD request crashes the twin). Read what the connection
+                needs before the call and give `on_failure` an empty head after a take,
+                as http/1 does; fix the comments the report lists (http2 `server.hpp`,
+                `server_stream.hpp`, http `request::take_arena`, web `handler_task.hpp`).
+          - [ ] ARR-2: http/1's `failed_head` tells a taken arena by `held() == 0`; an
+                allocation from the request's arena after the take defeats it and
+                `on_failure` reads freed head bytes.
+          - [ ] ARR-3: `rewind`'s stale-position check is keyed by block address: a
+                position from before `release()` passes when the heap reuses its newest
+                block's address, and rewind restores a page already back in its pool.
+          - [ ] ARR-4: a zero-byte allocation on the inline path moves the position to
+                its alignment, though the header says it takes no room (the comment or
+                the code).
+          - [ ] ARR-5: `shrink` below a mark makes a rewind to it panic; the header does
+                not list shrink among what ends a position (rewind or the header).
+          - [ ] ARR-6: arena branches no test kills (the spare's alignment guard, its
+                size check, both `give` comparisons; `first_from_spare`'s pool check
+                survives even with the patch): move the patch's cases and entries into
+                the component.
+          - [ ] ARR-7: `allocate_slow`'s `n != 0` cannot be reached: drop it, or keep
+                its mutant as `"expect": "survives"` in the component's spec.
+          - [ ] ARR-8: blocks go back through the memory's current hooks; the header
+                should say the hooks change only while no arena holds a block.
+          - [ ] ARR-9: `arena_test` runs on no 32-bit target (`vtr_test` skips
+                freestanding presets); the 32-bit sizes are checked by reading only.
+          - [ ] ARR-10: a spare that stops matching (a pool set later, or `page_bytes`
+                at most the header) is held until the memory ends.
       - [x] Step 2: the servers and their users. `http::connection`, `serve` and
             `server` take an `alloc::arena_memory&` (overloads without one make their
             own, heap pages); `default_arenas`, `held_arenas`, `limits::handler_room`
