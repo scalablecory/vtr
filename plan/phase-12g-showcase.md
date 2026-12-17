@@ -1688,16 +1688,17 @@ line), each part's absence still proven by a footprint gate.
           across pages and runs; release and `adopt`; test exhaustion through
           `arena_memory`'s heap hooks with no pages, so every allocation is a take; the
           peak folded at rewind and release; a six-step migration.
-      - [ ] The owner's answers to 0114's two open questions (the family's
-            `arena<Source, Sync>` renamed `chunk_bump`, or folded into `default_pool`;
-            a pool of 4 KiB arena pages per host, or the connection buffers).
+      - [ ] The owner's answer to 0114's open question (the family's `arena<Source, Sync>`
+            renamed `chunk_bump`, or folded into `default_pool`). Answered: arena pages
+            come from a pool whose buffer size is configured (the owner, 2026-12-16:
+            "Arena pages can come from a configurable pool size").
     - [ ] The code, in 0114 item 9's six steps: the libraries/core/arena component
-          (`alloc::arena`, `arena_memory`, src/arena.cpp, testing/memory.hpp); the
-          servers without their `Arenas` parameter, each composition giving an
-          `arena_memory` (the hosts' over an `arena_pages` pool), a refused allocation
-          answered 503 in `http` and `http2` (431 stays for a head over `max_head`);
-          `web`, `uri`, then the parser and clients taking `alloc::arena&`; the old types
-          removed and the family's arena renamed. `http_bench`'s heads and
+          (`alloc::arena`, `arena_memory`, src/arena.cpp, testing/memory.hpp); the servers
+          without their `Arenas` parameter, each composition giving an `arena_memory` (the
+          hosts' over an `arena_pages` pool, its buffer size a host option), a refused
+          allocation answered 503 in `http` and `http2` (431 stays for a head over
+          `max_head`); `web`, `uri`, then the parser and clients taking `alloc::arena&`;
+          the old types removed and the family's arena renamed. `http_bench`'s heads and
           `hello_web_memory`'s peaks retaken (its table gains pages and runs);
           `footprint.py diff --symbols` on hello_web, both arches.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
