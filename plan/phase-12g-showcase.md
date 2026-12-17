@@ -1266,6 +1266,38 @@ line), each part's absence still proven by a footprint gate.
       (98,880 bytes for hello.cpp: the 64 KiB body, a handler frame and a fetch's body),
       while hello.cpp's routes use 64 to 4,160 bytes (`hello_web_memory`); size it per
       route, or grow it on demand, so a GET does not reserve a POST's body.
+  - [ ] (i) A live dashboard as the index page (the owner, 2026-12-17): `/` serves a
+    static HTML page (no server-side templating) whose script uses the showcase's own
+    APIs, so hello-web shows a website built on the libraries, not only REST routes. A
+    decision record first (an amendment to 0108 or its own): the page's asset, the new
+    routes, and which parts they opt into. Each new route or source is an argument to
+    `web::run`, so `hello_web`'s footprint gates still price each part and hello.cpp
+    stays one screen.
+    - [ ] The page: one HTML file with its script and style, served from the image
+      (embedded; 12d's static files on `fat` are not needed), working on every HTTP
+      version hello-web serves, refreshing its panels from the JSON routes below
+      without a reload.
+    - [ ] Time panels: the NTP state `/ntp` already gives (servers, offset, delay,
+      jitter, stratum, the clock's source and quality), plus the clock's stability:
+      ADEV and TDEV (and MDEV) over a range of averaging times, from
+      `libraries/time/stability/`, fed from the NTP offsets the host already takes, as
+      a JSON route and a chart.
+    - [ ] Server metrics panels: every counter the host collects (requests by version
+      and status, TLS handshakes and failures, connections open and refused, the TCP
+      and IP counters, DHCP and mDNS events, uptime) and the memory gauges (page heap,
+      each pool's pages and leases, the request arenas), as one JSON route. The
+      pools gauge now in the separate `hello_web_report` image moves into this part,
+      opt-in, with its cost on the footprint gate.
+    - [ ] A live log view: the page shows the event log of part (d) as it happens,
+      streamed by server-sent events (`text/event-stream`) through a `log::sink` that
+      fans records out to the open streams, color-coded as on the console. It needs
+      12d's server-sent events item, pulled forward; a slow or stalled reader is
+      bounded (a per-stream queue that drops the oldest records and says so), never
+      holds a buffer the logger waits on, and its cancellation frees its slot.
+    - [ ] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
+      client in the twin reads log records in order, with a reader that stalls; the
+      README and `showcases/hello-web.md` gain a screenshot of the dashboard (part
+      (g)'s tools).
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
