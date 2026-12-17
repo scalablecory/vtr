@@ -293,7 +293,8 @@ template <class A>
 [[gnu::noinline]] vtr::task<int> default_child(int x) { co_return x - 1; }
 
 vtr::task<void> run_typed(counting_alloc& c,
-                          vtr::alloc::arena<vtr::alloc::pages, vtr::alloc::local>& ar, int* out) {
+                          vtr::alloc::chunk_bump<vtr::alloc::pages, vtr::alloc::local>& ar,
+                          int* out) {
   vtr::alloc::cpu_arena per_cpu;
   vtr::alloc::default_pool pool;
   *out = co_await typed_child(std::allocator_arg, c, 1);        // 3: two-word trailer
@@ -315,7 +316,7 @@ vtr::task<void> loop(std::allocator_arg_t, A& a, int n, int* sum, std::size_t* a
 
 TEST_CASE("coro: a frame from any allocator of the family is freed to it") {
   counting_alloc c;
-  vtr::alloc::arena<vtr::alloc::pages, vtr::alloc::local> ar;
+  vtr::alloc::chunk_bump<vtr::alloc::pages, vtr::alloc::local> ar;
   int out = 0;
   vtr::start_detached(run_typed(c, ar, &out));
   CHECK_EQ(out, 3 + 6 + 9 + 12);
@@ -386,7 +387,7 @@ bool frame_aligned_64(const auto& t) {
 TEST_CASE("coro: frames are aligned naturally, from every source") {
   bool ok = true;
   // The allocators first: they must outlive the frames (destroyed with `held`).
-  vtr::alloc::arena<vtr::alloc::pages, vtr::alloc::local> ar;
+  vtr::alloc::chunk_bump<vtr::alloc::pages, vtr::alloc::local> ar;
   vtr::fixed_frame_pool<512, 4> pool;
   vtr::alloc::cpu_arena per_cpu;
   std::vector<vtr::task<int>> held; // live at once, so each is a separate block

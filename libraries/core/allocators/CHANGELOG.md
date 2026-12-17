@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking (decision 0114 item 9.6): the family's chunk bump `arena<Source, Sync>` is
+  renamed `chunk_bump<Source, Sync>`, and `arena_options` `chunk_bump_options`, so that
+  `alloc::arena` can name the one per-request arena. Behaviour is unchanged.
 - The system page heap grows by chunks and gives wholly free ones back with one spare
   (decision 0113 items 3 to 5): `chunk_page_heap<Sync, Source, ChunkBytes>`
   (`chunk_heap.hpp`), `chunk_source`, `provider_chunks<P>`, `chunk_heap_stats`. Where

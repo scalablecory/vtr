@@ -121,7 +121,7 @@ TEST_CASE("allocators: an arena_ref marks and rewinds the arena it refers to") {
 }
 
 TEST_CASE("allocators: an arena that cannot rewind gives marks that rewind nothing") {
-  arena<pages, local> chunks;
+  chunk_bump<pages, local> chunks;
   arena_ref ref(chunks);
   const arena_mark m = ref.mark();
   CHECK(!m.rewindable);

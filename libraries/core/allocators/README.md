@@ -36,7 +36,7 @@ arena as an object that is neither copied nor moved, for code that binds it by r
 (decision 0100). Every handle makes typed objects (`make<T>`, `make_array<T>`, `copy`),
 of trivially destructible types only, since an arena runs no destructor (a compile error
 otherwise), and marks and rewinds (`mark`, `rewind`): an arena that cannot rewind
-(`arena<>`) gives marks that rewind nothing, and `rewind` says so by returning false.
+(`chunk_bump<>`) gives marks that rewind nothing, and `rewind` says so by returning false.
 
 Examples: `examples/allocators_example.cpp`. Hosted provider: `allocators-hosted`
 (`mmap_provider`). Native provider: the UEFI platforms. Simulated provider with fault
@@ -62,9 +62,8 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/chunk_heap.hpp`: `chunk_page_heap<Sync, Source, ChunkBytes>`
   (decision 0113 items 3 and 4), `chunk_source`, `provider_chunks<P>`,
   `chunk_heap_stats`; its members' bodies in `detail/chunk_heap_impl.hpp`.
-- `include/vtr/allocators/arena.hpp`: `arena_operations` (typed allocation),
-  `span_arena` (one span, mark and rewind) and `arena<Source, Sync>` (chunks from a
-  source).
+- `include/vtr/allocators/arena.hpp`: `arena_operations` (typed allocation), `span_arena`
+  (one span, mark and rewind) and `chunk_bump<Source, Sync>` (chunks from a source).
 - `include/vtr/allocators/arena_ref.hpp` (included by arena.hpp): the arenas lent per
   request: `arena_allocator`, `arena_mark`, `arena_ref`, `arena_source`, `owned_arena`,
   `arena_handle`, `block_arenas<A>`.
@@ -87,7 +86,7 @@ take back what they handed out, with its size: a foreign pointer or a wrong size
 undefined (the page heap asserts its range).
 
 ## Concurrency
-- `pages`, `untracked_pages`, `page_heap<concurrent>`, `arena<S, concurrent>` and
+- `pages`, `untracked_pages`, `page_heap<concurrent>`, `chunk_bump<S, concurrent>` and
   `default_pool` are thread-safe and lock-free. The memory orderings are stated in each
   header (release on every publication, acquire before every read of what was
   published); the stacks are push by compare-and-swap with take-all by exchange (no
@@ -111,9 +110,9 @@ undefined (the page heap asserts its range).
   runtime defines the configuration's symbol with `VTR_ALLOC_DEFINE_CONFIG`, so a
   translation unit built with other values fails to link. Hosted, a thread's state is abandoned at its exit and adopted by
   the next thread, with whatever was freed to it meanwhile.
-- `bucket_pool`, `single_instance_pool`, `span_arena`, `arena<S, local>` and the heaps
-  have one owner. Per-core caches with batched remote frees and a fixed span per core are
-  also `core-cache` (decision 0029).
+- `bucket_pool`, `single_instance_pool`, `span_arena`, `chunk_bump<S, local>` and the
+  heaps have one owner. Per-core caches with batched remote frees and a fixed span per
+  core are also `core-cache` (decision 0029).
 
 ## Limits and frames
 - Fixed limits: a `region_provider<N>` holds up to N spans (an allocation never spans
@@ -231,8 +230,8 @@ The allocator family, 2026-12-09, same machine and method, load 1.5 to 2.2:
 | default_pool allocate+free 256 B (own thread) | 5.0 |
 | default_pool allocate<256>+free (bucket at compile time) | 5.0 |
 | default_pool free on another thread, merged and reused, per block | 34.5 |
-| arena (local) allocate 64 B | 6.4 |
-| arena (concurrent, one thread) allocate 64 B | 13.4 |
+| chunk_bump (local) allocate 64 B | 6.4 |
+| chunk_bump (concurrent, one thread) allocate 64 B | 13.4 |
 | single_instance_pool allocate+free | 1.0 |
 | page_heap allocate+free one page | 26.5 |
 

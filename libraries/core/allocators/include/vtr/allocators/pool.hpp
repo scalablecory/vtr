@@ -273,7 +273,7 @@ struct inbox_node {
   std::size_t bucket;
 };
 
-using cpu_arena_type = arena<untracked_pages, local>;
+using cpu_arena_type = chunk_bump<untracked_pages, local>;
 
 // The inbox of a build with one CPU: no block is ever freed on another, so it is empty,
 // takes no space and has no atomic instruction (review CA-4). The paths that would use it

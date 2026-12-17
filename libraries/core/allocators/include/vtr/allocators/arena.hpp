@@ -10,7 +10,7 @@
 // request or response, for libraries that let their caller choose the memory
 // (arena_ref.hpp, included at the end).
 //
-// arena<Source, Sync> (decision 0040): chunks taken from `Source` (tracked pages by
+// chunk_bump<Source, Sync> (decision 0040): chunks taken from `Source` (tracked pages by
 // default) and handed out by a bump pointer; deallocate does nothing, and the destructor
 // returns every chunk to the source (nothing, when the source cannot deallocate). Not a
 // singleton: a request or connection can own one for locality. Thread-safe with
@@ -138,7 +138,8 @@ private:
   std::size_t high_water_ = 0;
 };
 
-struct arena_options {
+// How a chunk_bump sizes and labels its chunks.
+struct chunk_bump_options {
   std::size_t chunk_bytes = 64 * 1024;
   // Chunks aligned to chunk_bytes (a power of two), so chunk_owner(p) finds the chunk of
   // any pointer the arena gave out from a regular chunk (the source is asked for that
@@ -148,8 +149,10 @@ struct arena_options {
   const void* owner = nullptr;
 };
 
+// The family's chunk carver (the header comment): what default_pool's per-CPU chunks
+// come from.
 template <allocation_source Source = pages, sync_policy Sync = concurrent>
-class arena {
+class chunk_bump {
   struct chunk {
     chunk* next;
     std::size_t size;  // bytes, header included (what the source was asked for)
@@ -163,13 +166,13 @@ public:
   static constexpr bool deallocate_is_noop = true;
   static constexpr std::size_t header_bytes = header; // at the start of every chunk
 
-  explicit arena(Source source = {}, arena_options o = {}) noexcept
+  explicit chunk_bump(Source source = {}, chunk_bump_options o = {}) noexcept
       : source_(source), chunk_bytes_(o.chunk_bytes), owner_(o.owner), aligned_(o.aligned_chunks) {
     VTR_ASSERT(chunk_bytes_ >= 4 * header && (!aligned_ || is_pow2(chunk_bytes_)));
   }
-  arena(const arena&) = delete;
-  arena& operator=(const arena&) = delete;
-  ~arena() { release(); }
+  chunk_bump(const chunk_bump&) = delete;
+  chunk_bump& operator=(const chunk_bump&) = delete;
+  ~chunk_bump() { release(); }
 
   // `n` bytes (rounded up to 16) aligned to `align` (a power of two, at least 16, or
   // `natural`: allocator.hpp), or nullptr when the source is out of memory.

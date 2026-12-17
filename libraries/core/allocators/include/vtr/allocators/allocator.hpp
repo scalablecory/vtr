@@ -178,7 +178,7 @@ void destroy(A& a, T* p) noexcept {
 }
 
 // A stateful allocator held by reference, so it can be the source of another allocator
-// (arena<allocator_ref<bucket_pool<...>>>). The referenced allocator must outlive it.
+// (chunk_bump<allocator_ref<bucket_pool<...>>>). The referenced allocator must outlive it.
 template <allocation_source A>
 class allocator_ref {
 public:

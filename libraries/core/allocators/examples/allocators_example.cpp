@@ -57,7 +57,7 @@ int main() {
 
   // A request-scoped arena over tracked pages: everything goes back when it ends.
   {
-    vtr::alloc::arena<vtr::alloc::pages, vtr::alloc::local> request;
+    vtr::alloc::chunk_bump<vtr::alloc::pages, vtr::alloc::local> request;
     for (int i = 0; i < 100; ++i)
       (void)request.allocate(48);
     std::printf("request arena: %zu chunk(s), %zu bytes reserved\n", request.chunks(),

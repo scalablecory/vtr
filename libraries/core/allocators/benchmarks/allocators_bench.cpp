@@ -83,16 +83,16 @@ BENCHMARK("allocators: default_pool free on another thread, merged and reused, p
   }
 }
 
-BENCHMARK("allocators: arena (local) allocate 64 B", n) {
-  auto a = std::make_unique<vtr::alloc::arena<vtr::alloc::pages, vtr::alloc::local>>(
-      vtr::alloc::pages{}, vtr::alloc::arena_options{.chunk_bytes = 1 << 20});
+BENCHMARK("allocators: chunk_bump (local) allocate 64 B", n) {
+  auto a = std::make_unique<vtr::alloc::chunk_bump<vtr::alloc::pages, vtr::alloc::local>>(
+      vtr::alloc::pages{}, vtr::alloc::chunk_bump_options{.chunk_bytes = 1 << 20});
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(a->allocate(64));
 }
 
-BENCHMARK("allocators: arena (concurrent, one thread) allocate 64 B", n) {
-  auto a = std::make_unique<vtr::alloc::arena<>>(vtr::alloc::pages{},
-                                                 vtr::alloc::arena_options{.chunk_bytes = 1 << 20});
+BENCHMARK("allocators: chunk_bump (concurrent, one thread) allocate 64 B", n) {
+  auto a = std::make_unique<vtr::alloc::chunk_bump<>>(
+      vtr::alloc::pages{}, vtr::alloc::chunk_bump_options{.chunk_bytes = 1 << 20});
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(a->allocate(64));
 }
