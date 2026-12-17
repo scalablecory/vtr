@@ -1610,6 +1610,12 @@ line), each part's absence still proven by a footprint gate.
         over the hosted pages, a span provider and a refusing `A`; mutation entries in
         libraries/core/pools/tests/mutations.json; `pools_bench` acquire and release 65.4
         instructions against `fixed_buffer_pool`'s 61.1 (`insn.py`, linux-clang).
+    - [ ] The paged pool's own code is about 2.35 KB in `pools_bench` against 0113 item
+          14's estimate of about 600 bytes (`take_slab` 1,011 with the record page
+          inlined, `release` 446, the constructor 302): measure it in the first image
+          (f) instantiates, and shrink it there (the record page's path out of line).
+    - [ ] A second release after the buffer's slab went back reads freed memory; it is
+          caught only while the slab is held (a named hazard in the pools CHANGELOG).
   - [ ] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a
         send pool instead of `tcp_memory`; `tcp_memory_needed` removed; a refused lease
         drops the SYN (`tcp_syn_dropped`) or ends an active open with `no_buffer_space`;
