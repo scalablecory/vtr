@@ -26,7 +26,8 @@
 #include <cstring>
 #include <string>
 #include <vector>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
+#include <vtr/arena/testing/memory.hpp>
 #include <vtr/uri/normalize.hpp>
 #include <vtr/uri/percent.hpp>
 #include <vtr/uri/uri.hpp>
@@ -151,8 +152,8 @@ void fuzz_query(std::string_view s) {
   for (const char c : query)
     if (c != '&')
       without_amp += c;
-  std::vector<std::byte> room(query.size());
-  alloc::span_arena arena(room);
+  alloc::testing::test_memory memory; // every allocation a heap run of its exact size
+  alloc::arena arena(memory);
   const uri::query_params params(query);
   for (const uri::query_param p : params) {
     check(p.name.find_first_of("&=") == std::string_view::npos);
@@ -174,8 +175,8 @@ void fuzz_query(std::string_view s) {
 }
 
 void fuzz_decode(std::string_view s) {
-  std::vector<std::byte> room(s.size()); // the decoded size is at most the input's
-  alloc::span_arena arena(room);
+  alloc::testing::test_memory memory; // every allocation a heap run of its exact size
+  alloc::arena arena(memory);
   for (const uri::plus p : {uri::plus::literal, uri::plus::space}) {
     arena.reset();
     const auto size = uri::decoded_size(s);
@@ -220,24 +221,24 @@ void fuzz_segments(std::string_view s) {
 }
 
 void fuzz_normalize(std::string_view s) {
-  // Each arena exactly as large as the header's bound.
-  std::vector<std::byte> room(s.size() + 3);
-  alloc::span_arena arena(room);
+  // Every allocation a heap run of exactly the size asked, so a write past it is out of
+  // bounds (ASan); the result's size is checked against the header's bound.
+  alloc::testing::test_memory memory;
+  alloc::arena arena(memory);
   const auto once = uri::normalize(s, arena);
   check(once.has_value() == uri::parse(s).has_value());
   if (!once)
     return;
-  check(uri::parse(*once).has_value());
+  check(once->size() <= s.size() + 3 && uri::parse(*once).has_value());
   const std::string first(*once);
-  std::vector<std::byte> again_room(first.size() + 3);
-  alloc::span_arena again(again_room);
+  alloc::arena again(memory);
   const auto twice = uri::normalize(first, again);
   check(twice && *twice == first);
 }
 
 void fuzz_resolve(std::string_view s) {
-  std::vector<std::byte> room(18 + s.size() + 3); // the fixed base's 18 bytes, the bound
-  alloc::span_arena arena(room);
+  alloc::testing::test_memory memory; // every allocation a heap run of its exact size
+  alloc::arena arena(memory);
   const std::string_view half = s.substr(0, s.size() / 2), rest = s.substr(s.size() / 2);
   const std::pair<std::string_view, std::string_view> pairs[] = {{"http://a/b/c/d;p?q", s},
                                                                  {half, rest}};

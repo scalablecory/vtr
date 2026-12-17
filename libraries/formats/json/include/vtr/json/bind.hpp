@@ -45,7 +45,7 @@
 namespace vtr::json {
 
 // Where `read` puts a decoded string: `allocate(bytes, align)` returns memory that lives as
-// long as the value read, or nullptr when it is full (an arena: `alloc::arena_ref`).
+// long as the value read, or nullptr when it is full (an arena: `alloc::arena`).
 template <class S>
 concept string_store = requires(S& s, std::size_t n) {
   { s.allocate(n, n) } noexcept -> std::convertible_to<void*>;

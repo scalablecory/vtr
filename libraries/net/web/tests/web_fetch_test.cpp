@@ -8,7 +8,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
@@ -165,8 +165,8 @@ struct lab {
   resolver_type resolver{sockets, sim.ex, resolver_pool, dns::config{.seed = random::key{5, 5}}};
   connector_type connector{resolver, streams, sim.ex};
   fetcher_type fetcher{connector, sim.ex, client_pool};
-  alignas(16) std::byte arena_bytes[8192]{};
-  alloc::span_arena arena{arena_bytes};
+  alignas(16) std::byte arena_bytes[alloc::arena::header_bytes + 8192]{};
+  alloc::arena arena{arena_bytes};
   [[nodiscard]] bool in_arena(const void* p) const noexcept {
     const auto* b = static_cast<const std::byte*>(p);
     return b >= arena_bytes && b < arena_bytes + sizeof arena_bytes;
@@ -246,7 +246,7 @@ TEST_CASE("web fetch: a body with no length that runs past max_body is too_large
 }
 
 namespace {
-task<void> get_with(fetcher_type& fetch, alloc::span_arena& arena, web::fetched* out) {
+task<void> get_with(fetcher_type& fetch, alloc::arena& arena, web::fetched* out) {
   *out = co_await fetch.get("time.test", 80, "/", arena, {});
 }
 } // namespace

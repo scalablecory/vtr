@@ -308,14 +308,13 @@ TEST_CASE("hello-web memory: a coroutine handler's frame is in its arena, not fr
   if (elides) {
     CHECK_EQ(coro.other, plain.other);
     CHECK_EQ(coro.frames, plain.frames);
-    // The showcase's figure: fail's frame, with ship's elided into it, and the handle.
-    CHECK_EQ(coro.peak, 224u);
+    // The showcase's figure: fail's frame, with ship's elided into it.
+    CHECK_EQ(coro.peak, 208u);
   } else {
     CHECK(coro.other <= plain.other + 1);
   }
-  // Beyond the plain handler's: the arena handle the router keeps for it, its alignment, and
-  // more than a frame's resume and destroy pointers. Without the frame, only the handle.
-  const std::size_t handle_only = sizeof(vtr::alloc::arena_handle) + alignof(std::max_align_t);
-  CHECK(coro.peak > plain.peak + handle_only + 2 * sizeof(void*));
+  // Beyond the plain handler's: more than a frame's resume and destroy pointers (the handler's
+  // web::arena& is the request's arena itself, which the router copies nowhere).
+  CHECK(coro.peak > plain.peak + 2 * sizeof(void*));
   CHECK(coro.peak < vtr::web_host::default_arena_page_bytes);
 }

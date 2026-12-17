@@ -35,7 +35,6 @@
 #include <span>
 #include <string_view>
 #include <type_traits>
-#include <vtr/allocators/arena_ref.hpp>
 #include <vtr/arena/arena.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/when_all.hpp>
@@ -129,7 +128,7 @@ struct tls_identity {
 // (curl's --pinnedpubkey takes PIN). Route it as `web::get<"/cert", web::tls_identity_page>`.
 // Throws: `vtr::out_of_space` (`errc::no_space`) when the arena has no room for the text.
 [[nodiscard]] std::string_view tls_identity_page(const tls_identity& identity,
-                                                 alloc::arena_handle& scratch);
+                                                 alloc::arena& scratch);
 
 } // namespace vtr::web
 

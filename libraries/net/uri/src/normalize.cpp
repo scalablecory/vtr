@@ -120,7 +120,7 @@ std::size_t remove_dot_segments(std::string_view path, std::span<char> out) noex
 }
 
 std::expected<std::string_view, outcome> resolve(std::string_view base, std::string_view ref,
-                                                 alloc::arena_ref arena) noexcept {
+                                                 alloc::arena& arena) noexcept {
   const auto base_parts = parse(base);
   const auto ref_parts = parse(ref);
   if (!base_parts || !ref_parts || !base_parts->has_scheme)
@@ -168,7 +168,7 @@ std::expected<std::string_view, outcome> resolve(std::string_view base, std::str
 }
 
 std::expected<std::string_view, outcome> normalize(std::string_view text,
-                                                   alloc::arena_ref arena) noexcept {
+                                                   alloc::arena& arena) noexcept {
   const auto parts = parse(text);
   if (!parts)
     return std::unexpected(outcome::malformed);

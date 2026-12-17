@@ -58,20 +58,21 @@ Footprint gate: `uri_footprint`.
 ## Ownership, cancellation, allocation
 
 Every view the parsers and iterators return borrows from the text given, which must
-outlive it. `decode`, `resolve` and `normalize` write into the `alloc::arena_ref` the
-caller passes, one allocation each, and the result lives as long as that arena: `decode`
-exactly the decoded size (nothing when the text needs no decoding, or holds an invalid
-escape), `resolve` at most `base.size() + ref.size() + 3` bytes, `normalize` at most
-`text.size() + 3`. Nothing else allocates, and nothing suspends.
+outlive it. `decode`, `resolve` and `normalize` write into the `alloc::arena&` the caller
+passes (`vtr::arena`, decision 0114), one allocation each, and the result lives until that
+arena is released or rewound to before it: `decode` exactly the decoded size (nothing when
+the text needs no decoding, or holds an invalid escape), `resolve` at most
+`base.size() + ref.size() + 3` bytes, `normalize` at most `text.size() + 3`. Nothing else
+allocates, and nothing suspends.
 
 ### Errors
 
 Nothing throws, and every function is `noexcept`. A text that does not match the grammar
 is `std::nullopt` (the parsers) or `outcome::malformed`; an invalid escape is
-`outcome::invalid_escape`: both are input a peer sends as often as it likes (decision
-0096 item 4.3). An arena that cannot hold a result is `outcome::no_room`, with nothing
-written: the arena is the caller's, sized by the caller, so the caller decides what it
-means (a server's 500). There is no conversion boundary.
+`outcome::invalid_escape`: both are input a peer sends as often as it likes (decision 0096
+item 4.3). An arena whose memory refuses the result is `outcome::no_room`, with nothing
+written: the arena is the caller's, over the caller's memory, so the caller decides what
+it means (a server's 500). There is no conversion boundary.
 
 ## Limits and frames
 
@@ -120,7 +121,9 @@ No fixed limit: the sizes are the input's. No coroutines.
   `parse_target` takes; `is_ipv6` agrees with a second implementation of the grammar
   written side by side of the "::"; both `decodes_to` modes agree with `decode`; the
   parameters rebuild the query; normalize is idempotent and its result parses; a
-  resolution parses; no dot segment survives). Seeds reach every target form, 5.2.4's
+  resolution parses; no dot segment survives; every allocation is a heap run of exactly
+  its size, so a write past it is out of bounds, and normalize's and resolve's results
+  stay within their documented bounds). Seeds reach every target form, 5.2.4's
   rootless rules, malformed IP literals and an out-of-range port.
 - Mutations: `tests/mutations.json`.
 
@@ -140,3 +143,12 @@ uri_bench`, fastest median of five:
 | parse a 69-byte absolute URI with every component | 111.8 |
 | normalize a 69-byte absolute URI | 343.4 |
 | resolve `../../g` against RFC 3986's base | 159.4 |
+
+Over `alloc::arena&` (decision 0114) in place of `arena_ref`, by instruction count
+(`tools/perf/insn.py uri_bench --filter CASE --base`, linux-clang, 10,000 iterations,
+2026-12-17): decoding 3 segments, 2 escaped, 1,092.1 (from 1,055.1), normalize 3,409.2
+(from 3,312.3), resolve 1,515.2 (from 1,453.2). The allocation is now inline in `decode`
+(746 instructions with it, against 745 plus 54 through `arena_ref`'s erased call); each
+case also makes and releases an `alloc::arena` over its room per operation (its
+constructor 32, `release` 60), where `span_arena`'s was three stores. The ns/op above
+were taken over `span_arena`.

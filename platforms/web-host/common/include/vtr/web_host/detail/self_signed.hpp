@@ -148,8 +148,7 @@ inline std::string_view tls_identity::pin() const noexcept {
   return source != nullptr ? source->pin() : std::string_view();
 }
 
-inline std::string_view tls_identity_page(const tls_identity& identity,
-                                          alloc::arena_handle& scratch) {
+inline std::string_view tls_identity_page(const tls_identity& identity, alloc::arena& scratch) {
   constexpr std::string_view sha = "sha256 ", pin = "\npin ", end = "\n";
   const std::string_view parts[] = {sha, identity.fingerprint(), pin, identity.pin(), end};
   std::size_t size = 0;

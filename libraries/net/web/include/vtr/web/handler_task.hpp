@@ -24,8 +24,8 @@
 // server's handler boundary (decision 0096 item 19), which answers 500 before the head.
 //
 // Lifetimes: captures and queries are taken by value (a compile error otherwise), so they
-// live in the frame; state objects, the request, the response and the arena handle outlive
-// the task. Text a handler returns must outlive the frame: a view of state, of the request
+// live in the frame; state objects, the request, the response and the request's arena
+// outlive the task. Text a handler returns must outlive the frame: a view of state, of the request
 // or of the arena, never of a local. A handler that binds the request may take its arena
 // (take_arena) into an arena of its own, a local or one in state: its frame is then in an
 // arena apart, over the same memory, given back when the frame ends
@@ -43,7 +43,6 @@
 #include <new>
 #include <type_traits>
 #include <utility>
-#include <vtr/allocators/arena_ref.hpp>
 #include <vtr/arena/arena.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/async_frame.hpp>
@@ -54,20 +53,37 @@ namespace vtr::web {
 
 namespace detail {
 
-// Whether a handler parameter of type A holds the request's arena.
+// Whether a handler parameter of type A is the request, or the request's arena.
 template <class A>
-inline constexpr bool holds_arena = std::same_as<std::remove_cvref_t<A>, alloc::arena_handle> ||
-                                    std::same_as<std::remove_cvref_t<A>, http::request>;
+inline constexpr bool is_request = std::same_as<std::remove_cvref_t<A>, http::request>;
+template <class A>
+inline constexpr bool is_arena = std::same_as<std::remove_cvref_t<A>, alloc::arena>;
+template <class A>
+inline constexpr bool holds_arena = is_request<A> || is_arena<A>;
 
-// The request's arena from the first argument that holds it.
+// The arena a handler's frame comes from: the arena of its request parameter when it has
+// one (when the router keeps the frame in an arena apart, frame_arena below, that request
+// is over it while the frame is made), else its web::arena& parameter.
 template <class First, class... Rest>
-alloc::arena_ref arena_among(const First& first, const Rest&... rest) noexcept {
-  if constexpr (std::same_as<std::remove_cvref_t<First>, alloc::arena_handle>)
-    return first.ref();
-  else if constexpr (std::same_as<std::remove_cvref_t<First>, http::request>)
+alloc::arena& request_arena_among(First& first, Rest&... rest) noexcept {
+  if constexpr (is_request<First>)
     return first.arena();
   else
+    return request_arena_among(rest...);
+}
+template <class First, class... Rest>
+alloc::arena& arena_among(First& first, Rest&... rest) noexcept {
+  if constexpr (is_arena<First>)
+    return first;
+  else
     return arena_among(rest...);
+}
+template <class... Args>
+alloc::arena& frame_arena_among(Args&... args) noexcept {
+  if constexpr ((is_request<Args> || ...))
+    return request_arena_among(args...);
+  else
+    return arena_among(args...);
 }
 
 // The promise part every handler_task shares: lazy start, the frame from the request's
@@ -80,16 +96,16 @@ struct handler_promise_base : async_frame {
   static constexpr std::size_t frame_alignment = __STDCPP_DEFAULT_NEW_ALIGNMENT__;
 
   // C++ passes the coroutine's arguments (the object first, for a member function): the
-  // frame comes from the arena of the first that holds one. nullptr when the arena is
-  // full: the call then returns an empty task (get_return_object_on_allocation_failure).
-  // Both operators inlined into the coroutine, as coro's are (frame.hpp): GCC otherwise
-  // pairs a class's operator new with its delete and warns that they do not match.
+  // frame comes from frame_arena_among's arena. nullptr when the arena refuses: the call
+  // then returns an empty task (get_return_object_on_allocation_failure). Both operators
+  // inlined into the coroutine, as coro's are (frame.hpp): GCC otherwise pairs a class's
+  // operator new with its delete and warns that they do not match.
   template <class... Args>
-  VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t size, const Args&... args) noexcept {
+  VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t size, Args&... args) noexcept {
     static_assert((holds_arena<Args> || ...),
                   "web::handler_task: a coroutine handler takes web::arena& or const "
                   "http::request&, whose arena holds its frame");
-    return arena_among(args...).allocate(size, frame_alignment);
+    return frame_arena_among(args...).allocate(size, frame_alignment);
   }
   // The arena frees the frame when the request ends.
   VTR_ALLOC_FORCE_INLINE static void operator delete(void* frame, std::size_t size) noexcept {
@@ -145,7 +161,7 @@ public:
   [[nodiscard]] const http::request& inner() const noexcept {
     return *std::launder(reinterpret_cast<const http::request*>(inner_));
   }
-  // The arena the frame and the router's arena handle come from.
+  // The arena the frame comes from.
   [[nodiscard]] alloc::arena& frame() noexcept { return frame_; }
   // The handler's frame is made: inner() is now `from` itself (a copy over its arena).
   void handler_called() noexcept { ::new (static_cast<void*>(inner_)) http::request(*from_); }
@@ -160,7 +176,7 @@ private:
   }
   static_assert(std::is_trivially_destructible_v<http::request>); // replaced, never destroyed
 
-  alloc::arena frame_;        // holds this object, the frame and the router's arena handle
+  alloc::arena frame_;        // holds this object and the frame
   const http::request* from_; // the request the handler is called for
   alignas(http::request) std::byte inner_[sizeof(http::request)]; // inner()
 };

@@ -1,5 +1,5 @@
-// Typed allocation (arena_operations), mark and rewind through every arena handle,
-// arena_handle, and the testing arena (vtr/allocators/testing/arenas.hpp).
+// Typed allocation (arena_operations), mark and rewind through every arena handle, and
+// the testing arena (vtr/allocators/testing/arenas.hpp).
 #include <array>
 #include <cstdint>
 #include <string>
@@ -112,22 +112,6 @@ TEST_CASE("allocators: an arena that cannot rewind gives marks that rewind nothi
   CHECK(!ref.rewind(m));
   void* q = ref.allocate(64, 16);
   CHECK(q != p); // kept: the first block is still in use
-}
-
-TEST_CASE("allocators: arena_handle is a stable object over an arena_ref") {
-  static_assert(!std::is_copy_constructible_v<arena_handle>);
-  static_assert(!std::is_move_constructible_v<arena_handle>);
-  alignas(16) std::array<std::byte, 64> room{};
-  span_arena arena(room);
-  arena_handle handle{arena_ref(arena)};
-  arena_handle& bound = handle; // what a router binds
-  const arena_mark m = bound.mark();
-  point* p = bound.make<point>(1, 2);
-  REQUIRE(p != nullptr);
-  CHECK(bound.ref().refers_to(&arena));
-  CHECK(bound.copy("xy").has_value());
-  CHECK(bound.rewind(m));
-  CHECK_EQ(arena.used(), 0u);
 }
 
 TEST_CASE("allocators: a failing_arena fails exactly its k-th allocation") {

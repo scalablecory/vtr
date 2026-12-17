@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
-#include <vtr/allocators/arena_ref.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/http/server.hpp>
 
 namespace vtr::web::detail {
@@ -36,7 +36,7 @@ void write_location(http::response& rs, std::string_view location) noexcept;
 // methods[i]), the value built in `arena`. False when no bit is set, the arena cannot hold
 // it, or the response has no room for another field.
 bool write_allow(http::response& rs, std::uint32_t bits, std::span<const std::string_view> methods,
-                 alloc::arena_ref arena) noexcept;
+                 alloc::arena& arena) noexcept;
 
 // Whether RFC 9110 9.3 (GET, HEAD, POST, PUT, DELETE, CONNECT, OPTIONS, TRACE) or RFC 5789
 // (PATCH) defines `method`, compared with case (RFC 9110 9.1): the router answers 501 for

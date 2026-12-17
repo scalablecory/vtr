@@ -323,9 +323,9 @@ private:
   enum class pulled : std::uint8_t { whole, too_large, failed };
 
   // Pulls the request's whole body into its arena as one span (`out`). A declared length is
-  // allocated at once; else the span grows, in place while the arena's next bytes follow
-  // it, by a copy otherwise. With `limit` (a json_limit's bytes; the pack is empty in a
-  // table without one, so its frame has no such parameter): too_large for a declared
+  // allocated at once; else the span grows (grow): in place while nothing else allocated after it
+  // and its page has the room, by a copy otherwise. With `limit` (a json_limit's bytes; the pack is
+  // empty in a table without one, so its frame has no such parameter): too_large for a declared
   // length over it before a byte is read, or as soon as the bytes read pass it.
   template <std::same_as<std::size_t>... Limit>
   static vtr::task<pulled> read_whole(const http::request& rq, std::span<const std::byte>& out,
@@ -336,7 +336,7 @@ private:
       out = rq.body;
       co_return pulled::whole;
     }
-    const alloc::arena_ref memory = rq.arena();
+    alloc::arena& memory = rq.arena();
     std::byte* data = nullptr;
     std::size_t size = 0, room = 0;
     if (((rq.head.body == http::framing::length && rq.head.content_length > limit) || ...))
@@ -364,24 +364,22 @@ private:
     co_return pulled::whole;
   }
 
-  // Makes room for `more` bytes after `size` in `data` (of `room`), in place when the
-  // arena's next bytes follow it, else in a copy; false when the arena is full.
-  static bool grow(alloc::arena_ref memory, std::byte*& data, std::size_t size, std::size_t& room,
+  // Makes room for `more` bytes after `size` in `data` (of `room`), in place when `data` is
+  // the arena's newest allocation and its page has the room (alloc::arena::extend), else in
+  // a copy; false when the arena's memory refuses.
+  static bool grow(alloc::arena& memory, std::byte*& data, std::size_t size, std::size_t& room,
                    std::size_t more) noexcept {
     const std::size_t extra = std::max(more - (room - size), room); // at least doubles
-    auto* next = static_cast<std::byte*>(memory.allocate(extra, 1));
-    if (next == nullptr)
-      return false;
-    if (data == nullptr || next == data + room) {
-      data = data == nullptr ? next : data;
+    if (data != nullptr && memory.extend(data, room, room + extra)) {
       room += extra;
       return true;
     }
-    // Something else took the bytes after it: a block of both sizes, `next` left unused.
+    // Something else took the bytes after it, or its page is full: a block of both sizes.
     auto* moved = static_cast<std::byte*>(memory.allocate(room + extra, 1));
     if (moved == nullptr)
       return false;
-    std::memcpy(moved, data, size);
+    if (data != nullptr)
+      std::memcpy(moved, data, size);
     data = moved;
     room += extra;
     return true;

@@ -211,8 +211,8 @@ TEST_CASE("web: a coroutine handler runs when its answer is awaited, its frame i
   auto x = f.start("/slow");
   CHECK(!x->answer.await_ready());
   CHECK_EQ(f.state.runs, 0u);    // built, not started: the server starts it
-  CHECK(x->used() > 0);          // its frame (and arena handle) are in the arena already
-  CHECK_EQ(f.source->takes, 2u); // the arena handle, then the frame: nothing else
+  CHECK(x->used() > 0);          // its frame is in the arena already
+  CHECK_EQ(f.source->takes, 1u); // the frame: nothing else (web::arena& is the arena itself)
   CHECK_EQ(f.source->live_bytes, x->arena.held());
   x->drive();
   CHECK_EQ(f.state.runs, 1u);
@@ -267,10 +267,10 @@ TEST_CASE("web: a memory that refuses a coroutine handler's frame answers 500 an
 
 TEST_CASE("web: a coroutine handler's frame that does not fit leaves what the request's arena "
           "held before the route") {
-  // The head's copy is the arena's first take, the arena handle its second, the frame its
-  // third: the frame fails, and the arena is rewound to the head, not emptied.
+  // The head's copy is the arena's first take, the frame its second: the frame fails, and
+  // the arena is rewound to the head, not emptied.
   fixture f;
-  f.source->fail_at = 3;
+  f.source->fail_at = 2;
   auto x = f.start("/slow", {}, 64);
   REQUIRE(x->held_before >= 64u);
   CHECK(x->answer.await_ready());
@@ -280,15 +280,27 @@ TEST_CASE("web: a coroutine handler's frame that does not fit leaves what the re
   CHECK_EQ(f.state.runs, 0u);
 }
 
-TEST_CASE("web: a coroutine handler's frame or arena handle that does not fit answers 500") {
-  // The arena handle is the arena's first allocation, the frame its second: each fails in
-  // turn, and nothing is left in the arena.
-  for (std::size_t fail : {1u, 2u}) {
+TEST_CASE("web: a coroutine handler's frame or its arena apart that does not fit answers 500") {
+  // The frame is the arena's only allocation: it fails, and nothing is left in the arena.
+  {
     fixture f;
-    f.source->fail_at = fail;
+    f.source->fail_at = 1;
     auto x = f.start("/slow");
     CHECK(x->answer.await_ready());
     CHECK_EQ(x->rs.status, 500);
+    CHECK_EQ(x->used(), 0u);
+    CHECK_EQ(f.source->live, 0u);
+    CHECK_EQ(f.state.runs, 0u);
+  }
+  // After two decoded values ("a b", then "x+y", each a run of its own): the frame fails,
+  // and the values go back with it.
+  {
+    fixture f;
+    f.source->fail_at = 3;
+    auto x = f.start("/item/42/a%20b?q=x%2By");
+    CHECK(x->answer.await_ready());
+    CHECK_EQ(x->rs.status, 500);
+    CHECK_EQ(f.source->takes, 3u);
     CHECK_EQ(x->used(), 0u);
     CHECK_EQ(f.source->live, 0u);
     CHECK_EQ(f.state.runs, 0u);

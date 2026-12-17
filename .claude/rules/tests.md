@@ -65,8 +65,8 @@ to 4). This file is how tests are written here.
   a C++ raw string: write such a backslash as `\x5c` (`"\x5cu00e9"`), and check the
   input bytes of a test about escapes.
 - A test that asserts an arena peak or a pool's allocation count first lists every
-  allocation on the path (the router's `arena_handle`, a coroutine frame, the block
-  itself), so the check fails when the one it is about moves.
+  allocation on the path (a decoded value, a coroutine frame, the block itself), so the
+  check fails when the one it is about moves.
 - An adapter between two concepts is tested over a scripted implementation of its source
   concept (`vtr/io/testing/scripted_stream.hpp`) before a contract suite runs
   through it: a real implementation hides the forms it does not use.
