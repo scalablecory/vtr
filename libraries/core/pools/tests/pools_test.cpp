@@ -2,7 +2,6 @@
 #include <type_traits>
 #include <unistd.h>
 #include <vtr/pools/buffer_pool.hpp>
-#include <vtr/pools/object_pool.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace {
@@ -183,130 +182,6 @@ TEST_CASE("pools: destroying a buffer pool with leases out panics") {
     auto* pool = new vtr::fixed_buffer_pool<64, 2>;
     auto r = pool->try_acquire().detach();
     (void)r;
-    delete pool; // panics
-    survived();
-  }));
-}
-
-// object_pool
-
-namespace {
-struct widget {
-  int* counter;
-  int value;
-  explicit widget(int* c, int v = 0) : counter(c), value(v) { ++*counter; }
-  ~widget() { --*counter; }
-  widget(const widget&) = delete;
-  widget& operator=(const widget&) = delete;
-};
-} // namespace
-
-TEST_CASE("pools: object pool constructs with the arguments and is bounded") {
-  int alive = 0;
-  vtr::object_pool<widget, 2> pool;
-  static_assert(vtr::object_pool<widget, 2>::capacity() == 2);
-  auto a = pool.acquire(&alive, 7);
-  auto b = pool.acquire(&alive, 8);
-  REQUIRE(a && b);
-  CHECK_EQ(a->value, 7);
-  CHECK_EQ((*b).value, 8);
-  CHECK_EQ(alive, 2);
-  CHECK_EQ(pool.live(), 2u);
-  auto c = pool.acquire(&alive); // exhausted: empty, nothing constructed
-  CHECK(!c);
-  CHECK(c.get() == nullptr);
-  CHECK_EQ(alive, 2);
-  CHECK(pool.create(&alive) == nullptr);
-  CHECK_EQ(alive, 2);
-}
-
-TEST_CASE("pools: object slots are aligned for the type") {
-  struct alignas(64) wide {
-    std::byte b[3];
-  };
-  vtr::object_pool<wide, 3> pool;
-  auto a = pool.acquire();
-  auto b = pool.acquire();
-  auto c = pool.acquire();
-  REQUIRE(a && b && c);
-  for (auto* p : {a.get(), b.get(), c.get()})
-    CHECK_EQ(reinterpret_cast<std::uintptr_t>(p) % 64, 0u);
-}
-
-TEST_CASE("pools: a handle destroys its object and frees the slot") {
-  int alive = 0;
-  vtr::object_pool<widget, 1> pool;
-  {
-    auto a = pool.acquire(&alive);
-    CHECK_EQ(alive, 1);
-  }
-  CHECK_EQ(alive, 0);
-  CHECK_EQ(pool.live(), 0u);
-  auto b = pool.acquire(&alive); // the slot is free again
-  CHECK(b);
-  b.reset();
-  CHECK(!b);
-  CHECK_EQ(alive, 0);
-  b.reset(); // a second reset does nothing
-  CHECK_EQ(pool.live(), 0u);
-}
-
-TEST_CASE("pools: handles move; assignment releases the object held before") {
-  int alive = 0;
-  vtr::object_pool<widget, 2> pool;
-  auto a = pool.acquire(&alive, 1);
-  auto b = pool.acquire(&alive, 2);
-  vtr::pool_ptr<widget> c = std::move(a);
-  CHECK(!a); // NOLINT(bugprone-use-after-move): moved-from state is specified
-  CHECK_EQ(c->value, 1);
-  c = std::move(b); // widget 1 is destroyed
-  CHECK_EQ(alive, 1);
-  CHECK_EQ(c->value, 2);
-  CHECK_EQ(pool.live(), 1u);
-  auto& self = c;
-  c = std::move(self); // self-assignment keeps the object
-  CHECK(c);
-  CHECK_EQ(alive, 1);
-  static_assert(!std::is_copy_constructible_v<vtr::pool_ptr<widget>>);
-}
-
-TEST_CASE("pools: create and destroy without handles") {
-  int alive = 0;
-  vtr::object_pool<widget, 1> pool;
-  widget* raw = pool.create(&alive, 3);
-  REQUIRE(raw);
-  CHECK_EQ(raw->value, 3);
-  CHECK_EQ(pool.live(), 1u);
-  pool.destroy(raw);
-  CHECK_EQ(alive, 0);
-  CHECK_EQ(pool.live(), 0u);
-  CHECK(pool.create(&alive) != nullptr);
-  pool.destroy(raw); // the same slot again
-}
-
-TEST_CASE("pools: destroying an object twice or one not from the pool panics") {
-  CHECK(dies([] {
-    int alive = 0;
-    vtr::object_pool<widget, 2> pool;
-    widget* w = pool.create(&alive);
-    pool.destroy(w);
-    pool.destroy(w); // panics
-    survived();
-  }));
-  CHECK(dies([] {
-    int alive = 0;
-    vtr::object_pool<widget, 2> pool;
-    widget outside(&alive);
-    pool.destroy(&outside); // panics
-    survived();
-  }));
-}
-
-TEST_CASE("pools: destroying an object pool with objects live panics") {
-  CHECK(dies([] {
-    int alive = 0;
-    auto* pool = new vtr::object_pool<widget, 2>;
-    (void)pool->create(&alive);
     delete pool; // panics
     survived();
   }));

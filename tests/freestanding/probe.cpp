@@ -55,7 +55,7 @@ vtr::task<void> parent(int* out) { *out = co_await child(); }
 extern "C" int vtr_freestanding_probe() {
   static vtr::fixed_buffer_pool<256, 4> pool;
   static vtr::time::timer_heap timers;
-  static vtr::fixed_frame_pool<256, 4> frames;
+  static vtr::object_pool<int> objects;
   auto l = pool.try_acquire(vtr::share_headroom<vtr::local_count>);
   l.append(10);
   auto s = vtr::share<vtr::local_count>(std::move(l));
@@ -67,6 +67,7 @@ extern "C" int vtr_freestanding_probe() {
   vtr::start_detached(parent(&out));
   static vtr::paged_buffer_pool<> paged(512);
   auto from_slab = paged.try_acquire();
-  return static_cast<int>(s.size()) + out + static_cast<int>(frames.in_use()) +
+  auto object = objects.acquire(2);
+  return static_cast<int>(s.size()) + out + (object ? *object : 0) +
          static_cast<int>(from_slab.capacity());
 }

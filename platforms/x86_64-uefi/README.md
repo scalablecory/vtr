@@ -67,9 +67,9 @@ boot-time carve to size. Anything smaller than a chunk that must be identity map
 contiguous (a DMA ring, a display's cells) comes from `alloc::pages_provider`. `memory()`
 is not synchronized: once other cores run, only the system page heap calls it. Coroutine
 frames given no allocator come from the default pool (decision 0040) over the system
-pages; `default_frames()` reports that pool's counters on the running core
-(`platform_frames` in the web app's `/stats`: every default-pool block, "fallbacks" being
-those too large for a bucket). Exhaustion panics. DMA is identity mapped and assumed
+pages; `default_frames()` reports that pool's counters on the running core (every
+default-pool block, "fallbacks" being those too large for a bucket; the web app's
+`/stats` reports the same pool as `frames.*`). Exhaustion panics. DMA is identity mapped and assumed
 cache-coherent (true for x86-64 with virtio under QEMU; recorded for the hardware phases).
 Exceptions print the vector and registers, then panic: the runtime's `vtr_panic_handler`
 prints the message and `finish(1)` exits QEMU with status 35.

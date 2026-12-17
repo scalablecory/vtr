@@ -316,17 +316,6 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
   CHECK(w.app->dhcp->current() == dhcp::state::bound ||
         w.app->dhcp->current() == dhcp::state::renewing);
   CHECK(w.app->st->interface().configured());
-  // Every connection busy at its deepest: each frame still found a block of its class.
-  const auto& fr = w.app->a->frame_storage;
-  std::fprintf(stderr,
-               "    frames: %zu allocated, largest %zu B, high water 512 B %zu/%zu, 1 KiB "
-               "%zu/%zu, 4 KiB %zu/%zu, 16 KiB %zu/%zu, fallbacks %zu\n",
-               fr.allocations(), fr.largest(), fr.pool<0>().high_water(), fr.pool<0>().block_count,
-               fr.pool<1>().high_water(), fr.pool<1>().block_count, fr.pool<2>().high_water(),
-               fr.pool<2>().block_count, fr.pool<3>().high_water(), fr.pool<3>().block_count,
-               fr.fallbacks());
-  CHECK_EQ(fr.fallbacks(), 0u);
-
   // Afterwards: every client is served again and nothing stayed allocated.
   w.stop_attack();
   std::fill(w.sh.client_succeeded.begin(), w.sh.client_succeeded.end(), false);
@@ -382,9 +371,6 @@ void exhaust(resource r) {
 
   app_host& a = *w.app;
   switch (r) {
-  case resource::frame_pools:
-    w.starve_frames();
-    break;
   case resource::tx_ring:
     a.hold_tx();
     break;
@@ -422,7 +408,6 @@ void exhaust(resource r) {
     CHECK(fetch_stats(w, got, spent));
     CHECK_EQ(a.st->stats().tso_frames, tso0);
   }
-  const std::size_t app_fallbacks = a.a->frame_storage.fallbacks() - w.harness_fallbacks;
 #ifdef VTR_WEB_APP_SIM_HTTPS
   // The HTTPS side under the shortage (review M4R-6).
   const auto& tls1 = w.app->tls->server.stats();
@@ -436,12 +421,6 @@ void exhaust(resource r) {
   w.release();
   if (r == resource::tx_ring)
     a.release_tx();
-  // The classes are sized for every connection at its deepest: only taking their blocks
-  // sends the app's frames to the fallback, where they are counted.
-  if (r == resource::frame_pools)
-    CHECK(app_fallbacks > 0u);
-  else
-    CHECK_EQ(app_fallbacks, 0u);
   w.report("exhausted");
   std::fprintf(stderr,
                "    app resumptions: %llu in the two minutes before, %llu exhausted; spins %llu\n",
@@ -491,14 +470,14 @@ void exhaust(resource r) {
   if (!(after == before))
     std::fprintf(stderr,
                  "    before/after: conn %u/%u resp %u/%u mdns %u/%u dhcp %u/%u tx %u/%u nic %u/%u "
-                 "rx %u/%u reasm %u/%u usb %u/%u app_conns %zu/%zu frames %zu/%zu timers %zu/%zu "
+                 "rx %u/%u reasm %u/%u usb %u/%u app_conns %zu/%zu timers %zu/%zu "
                  "tasks %zu/%zu tls slots %u/%u budget %u+%u/%u+%u\n",
                  before.conn, after.conn, before.resp, after.resp, before.mdns, after.mdns,
                  before.dhcp, after.dhcp, before.tx, after.tx, before.nic_rx, after.nic_rx,
                  before.rx, after.rx, before.reasm, after.reasm, before.usb, after.usb,
-                 before.app_conns, after.app_conns, before.frames, after.frames, before.timers,
-                 after.timers, before.tasks, after.tasks, before.tls_slots, after.tls_slots,
-                 before.plain_active, before.tls_active, after.plain_active, after.tls_active);
+                 before.app_conns, after.app_conns, before.timers, after.timers, before.tasks,
+                 after.tasks, before.tls_slots, after.tls_slots, before.plain_active,
+                 before.tls_active, after.plain_active, after.tls_active);
   CHECK(w.app->device_clean());
 }
 } // namespace
@@ -513,5 +492,4 @@ TEST_CASE("m1-sim exhausted: receive swap pool empty") { exhaust(resource::rx_po
 TEST_CASE("m1-sim exhausted: reassembly pool empty") { exhaust(resource::reasm_pool); }
 TEST_CASE("m1-sim exhausted: segmentation frame pool empty") { exhaust(resource::tso_pool); }
 TEST_CASE("m1-sim exhausted: USB request pool empty") { exhaust(resource::usb_pool); }
-TEST_CASE("m1-sim exhausted: coroutine frame classes empty") { exhaust(resource::frame_pools); }
 TEST_CASE("m1-sim exhausted: device transmit ring full") { exhaust(resource::tx_ring); }
