@@ -12,7 +12,8 @@ the same op-table ownership machinery as the io_uring backend.
 
 - a world of totally ordered events with a replayable trace hash;
 - simulated byte streams, datagram networks and Ethernet segments;
-- allocation failure injection for memory providers.
+- allocation failure injection for memory providers, and a page source that refuses on a
+  schedule for a twin's pools.
 
 ## Files
 
@@ -25,17 +26,21 @@ the same op-table ownership machinery as the io_uring backend.
 - `include/vtr/sim/devices.hpp`: datagram networks and sockets (`datagram_socket`,
   `legacy::datagram_socket`), Ethernet segments and packet ports; includes the two above.
 - `src/devices.cpp`: the simulated devices' operations, delivery and faults.
-- `include/vtr/sim/memory.hpp`: `faulty_provider`.
+- `include/vtr/sim/memory.hpp`: `faulty_provider` and `faulty_allocator`.
 - `include/vtr/net/testing/sim_network.hpp`: `net::testing::sim_network`, simulated hosts
   each running `netstack`'s stack on one Ethernet segment, driven by one executor (it
   links netstack and executor, so it lives here, in the hosted component, rather than in
-  netstack).
+  netstack). Each host's frame, receive and TCP pools are `paged_buffer_pool`s over its
+  own `faulty_allocator` (`basic_sim_host::pages`), so a test refuses a host pages, and
+  `basic_sim_network::page_limit` starts new hosts with a page limit.
 
 API: `vtr/sim/world.hpp` (`world`, an `io::blocking_event_source` an executor can be
 driven by; `rng`; `virtual_clock`), `vtr/sim/devices.hpp` (`stream` pairs,
 `datagram_network`, `ethernet_segment` and their ports, each fault a field of its
-config) and `vtr/sim/memory.hpp` (`faulty_provider`). Each header's comments are the
-reference.
+config) and `vtr/sim/memory.hpp` (`faulty_provider`; `faulty_allocator`, an allocator of
+the family that refuses runs with a seeded probability, after a count or beyond a page
+limit until `recover()`, counting the runs and pages it holds: decision 0113 item 11).
+Each header's comments are the reference.
 
 Determinism: the same seed and inputs produce the same trace hash
 (`tests/lifetime_test.cpp`). The cancellation and lifetime suite also lives in
@@ -102,6 +107,9 @@ E9 items convert those libraries, and the legacy form goes with the last.
 - Objects made with `io_backend::make` (stream ends, datagram endpoints, segments,
   ports) live until the backend is destroyed, so a test that opens a stream pair per
   session grows with the number of sessions.
+- A simulated host's pools grow until the machine's memory runs out, as an image's do: a
+  test that takes a host's buffers until `try_acquire` comes back empty never ends unless
+  it first refuses the host pages (`pages.fail_after = 0`, then `pages.recover()`).
 - `world::run(task, limit)` returning false (a stall, or the next event past the limit)
   leaves the task suspended and its frame not freed, with its completion hook on `run`'s
   stack: an event run later that finishes the task writes through a dangling pointer. A
@@ -124,7 +132,9 @@ frames (`world::run` drives the task it is given; it is not a coroutine).
   packet, clock, memory-provider and entropy contracts, every fixture converted (the
   thrown kinds and the leases back in the pool); `stream::abort()` read by the peer
   before and after the reset arrived; a port unreachable (`refuse_unbound`) a value on
-  the next receive, once. Mutations: `tests/mutations.json`, each killed.
+  the next receive, once; `faulty_allocator`'s refusals after a count, beyond its page
+  limit and by a seeded probability, its recovery, and a `paged_buffer_pool` over it
+  refused a slab and growing after. Mutations: `tests/mutations.json`, each killed.
 - `tests/lifetime_test.cpp` (`simulation_lifetime_test`): completion inline and during
   suspension, abandonment, late completions, pool exhaustion as no-buffer; the same seed
   gives the same trace and another seed differs, and a stream's trace does not depend on

@@ -699,9 +699,12 @@ task<void> transfer(sim_network& n, std::size_t total, bool hold_frames, instant
   co_await when_all(stream_fixture::do_accept(l, &server),
                     stream_fixture::do_connect(a, {addr(2), 80}, &client));
   std::vector<lease> held;
-  if (hold_frames)
+  if (hold_frames) {
+    // The frame pool grows from the host's pages: refused, its free frames are all it has.
+    n.hosts[0]->pages.fail_after = 0;
     for (lease f = n.hosts[0]->tx.try_acquire(); !f.empty(); f = n.hosts[0]->tx.try_acquire())
       held.push_back(std::move(f));
+  }
   fixed_buffer_pool<2048, 64> pool;
   *started = n.ex.now();
   std::size_t sent = 0;
@@ -717,6 +720,7 @@ task<void> transfer(sim_network& n, std::size_t total, bool hold_frames, instant
   if (hold_frames) {
     co_await n.ex.sleep_for(milliseconds(50));
     held.clear();
+    n.hosts[0]->pages.recover();
   }
   std::size_t got = 0;
   while (got < total) {

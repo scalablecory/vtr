@@ -150,13 +150,15 @@ TEST_CASE("netstack: with SYN cookies, a SYN whose buffers are refused is answer
   const auto ack = [&] {
     s.feed(tcp_frame(s.cfg.mac, addr(2), 5000, 1, synack.sequence.v + 1, tcp::flag::ack));
   };
-  ack(); // still refused: dropped, the cookie still valid for the next try
+  ack(); // still refused: dropped and counted, the cookie still valid for the next try
   CHECK_EQ(s.st->connections_in_use(), 0u);
   CHECK_EQ(s.st->stats().tcp_syn_cookies_accepted, 0u);
+  CHECK_EQ(s.st->stats().tcp_syn_dropped, 1u);
   s.refuse_rx = false;
   ack();
   CHECK_EQ(s.st->connections_in_use(), 1u);
   CHECK_EQ(s.st->stats().tcp_syn_cookies_accepted, 1u);
+  CHECK_EQ(s.st->stats().tcp_syn_dropped, 1u);
 }
 
 TEST_CASE("netstack: an open whose buffers are refused ends with no_buffer_space") {

@@ -6,7 +6,7 @@
 - Governs: `libraries/core/allocators/`, `libraries/core/arena/`, `libraries/core/pools/`,
   `libraries/core/coro/`, `libraries/core/random/`, `libraries/net/netstack/`,
   `libraries/io/simulation/`, `libraries/net/http/`, `hal/linux/allocators-hosted/`,
-  `platforms/`, `examples/`, `showcases/`, `cmake/`
+  `platforms/`, `examples/`, `showcases/`, `cmake/`, `tools/lint/`, `.claude/rules/`
 
 ## Context
 
@@ -360,6 +360,16 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   `faulty_provider` does for providers) is the `A` of the twin's pools; the twin runs
   with it refusing and shows back-pressure (dropped SYNs, fewer receive buffers posted,
   retries), not a failure. `faulty_provider` stays for the provider contract.
+  Built (step (h)): `sim::faulty_allocator<A = alloc::pages>` (simulation's `memory.hpp`)
+  refuses with a seeded probability, after a count of runs, or beyond a number of pages
+  held (which recovers by itself as runs come back), until `recover()`, and counts its
+  refusals and the runs and pages it holds. It is not copied: pools take it as
+  `allocator_ref`. Every simulated host (`sim_network.hpp`) has one, the source of its
+  frame and receive pools (now `paged_buffer_pool`s, where they were fixed pools of 256)
+  and its TCP pools; the hello-web twin's `hello_web_pages_twin` shows the back-pressure
+  and the recovery to a never-refused twin's holdings. The request arenas' heap is
+  refused through `arena_memory`'s take and give over a `faulty_allocator<default_pool>`.
+  The Pi twins keep their per-pool `twin_pages` (`starve` refuses one pool, not all).
 - **12. What stays static, and why**: the page tables (`table_pool`, built before any
   provider exists and needed to map what the provider gives), the main stack and its
   guard, the IST stacks, the IDT, the GDT and TSS (the CPU needs them before memory

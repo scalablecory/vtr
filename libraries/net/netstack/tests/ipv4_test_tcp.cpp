@@ -837,10 +837,12 @@ TEST_CASE("netstack-ipv4: a connection from a SYN cookie starts from the path MT
     REQUIRE(c.has_value());
     cookies[i] = *c;
   }
+  const std::uint64_t dropped = h.net.stats().tcp_syn_dropped;
   for (std::uint16_t i = 0; i < 9; ++i)
     return_cookie(n, peer, h, static_cast<std::uint16_t>(42000 + i), cookies[i]);
   CHECK_EQ(h.net.stats().tcp_syn_cookies_accepted, 8u);
-  CHECK_EQ(h.net.stats().tcp_resets_sent, 0u); // the ninth is dropped, not reset
+  CHECK_EQ(h.net.stats().tcp_resets_sent, 0u);          // the ninth is dropped, not reset
+  CHECK_EQ(h.net.stats().tcp_syn_dropped, dropped + 1); // and counted
   io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
   REQUIRE(n.run(accept_one(l, &r), seconds(1)));
   REQUIRE(r.has_value());
