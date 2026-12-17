@@ -1752,8 +1752,17 @@ line), each part's absence still proven by a footprint gate.
               direction on pools asks; `buffer_pool` cannot grow. A request past the
               pool's pages takes heap runs instead (counted in `arena_stats`).
         - [ ] MEASURE: http_bench's round trips in wall time against the merge base, on a
-              quiet machine: `tools/perf/lock.py run --wait 300 -- tools/bench/collect.py
-              --runs 5 --ab http_bench` (linux-clang, base 033c1dc0).
+              quiet machine: build http_bench on linux-clang at 033c1dc0 (a detached
+              worktree, `tools/check.py build -p linux-clang http_bench`) and here, then
+              `tools/perf/lock.py run --wait 300 -- tools/bench/collect.py --runs 5 --ab
+              BASE/build/linux-clang/vtr/http/http_bench
+              build/linux-clang/vtr/http/http_bench`. The instruction counts are in the
+              http README's Benchmarks.
+        - [ ] Each round trip costs about 213 instructions more than over the block arenas
+              (2.7% to 6.8%, `insn.py`, http README): a request's first allocation takes a
+              block through `allocate_slow` and its end gives it back. Keeping the
+              connection's first block across requests (a rewind, not a release) would
+              recover it, at a page held per idle connection.
         - [ ] `return_arena` is removed rather than changed to take `alloc::arena&`
               (0114 item 9.2 names it): its only caller, web's handler_task, adopts the
               request's pages instead. 0114's text still names it.
