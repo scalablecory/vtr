@@ -544,8 +544,11 @@ TEST_CASE("sim: faulty allocator refuses after a count, then recovers") {
   void* c = pages.allocate(8192, 4096);
   REQUIRE(c != nullptr);
   CHECK_EQ(pages.pages_held(), 4u);
-  pages.fail_after = 1; // counted from the recovery: one run (c) granted already
+  pages.fail_after = 2; // counted from the recovery: one run (c) granted already
+  void* d = pages.allocate(4096, 4096);
+  CHECK(d != nullptr);
   CHECK(pages.allocate(4096, 4096) == nullptr);
+  pages.deallocate(d, 4096, 4096);
   pages.deallocate(a, 4096, 4096);
   pages.deallocate(b, 4096, 4096);
   pages.deallocate(c, 8192, 4096);
@@ -597,6 +600,13 @@ TEST_CASE("sim: faulty allocator's refusals by probability follow its seed") {
   CHECK(schedule(8, 0.5) != one);
   CHECK_EQ(schedule(7, 0.0), 0u);
   CHECK_EQ(schedule(7, 1.0), ~std::uint64_t{0});
+  sim::faulty_allocator<> pages(7);
+  pages.failure_probability = 1.0;
+  CHECK(pages.allocate(4096, 4096) == nullptr);
+  pages.recover(); // the probability too
+  void* run = pages.allocate(4096, 4096);
+  CHECK(run != nullptr);
+  pages.deallocate(run, 4096, 4096);
 }
 
 TEST_CASE("sim: a paged pool over a faulty allocator is refused slabs, then grows") {
