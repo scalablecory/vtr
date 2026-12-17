@@ -17,6 +17,7 @@ void udp_socket::close() noexcept {
       u->head = static_cast<std::uint8_t>((u->head + 1) % udp_queue);
       --u->count;
     }
+    s_->ports_.erase(u->port, port_kind::udp, id_.index);
     u->in_use = false;
   }
   s_ = nullptr;

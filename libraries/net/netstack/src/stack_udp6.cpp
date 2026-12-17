@@ -26,10 +26,13 @@ udp6_socket stack::udp6_bind(std::uint16_t port) {
 }
 
 stack::udp_slot* stack::find_udp6(std::uint16_t port) noexcept {
-  for (auto& u : udps_)
-    if (u.in_use && u.v6 && u.port == port && u.peer == io::ipv4_endpoint{})
-      return &u;
-  return nullptr;
+  udp_slot* found = nullptr;
+  ports_.find(port, [&](port_kind kind, std::uint32_t slot) noexcept {
+    if (kind == port_kind::udp && udps_[slot].v6 && udps_[slot].peer == io::ipv4_endpoint{})
+      found = &udps_[slot];
+    return found != nullptr;
+  });
+  return found;
 }
 
 void stack::on_udp6(vtr::lease& frame, const ip::v6::parsed& pk,
