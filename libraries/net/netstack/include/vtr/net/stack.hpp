@@ -41,6 +41,7 @@
 #include <vtr/net/detail/held_buffer.hpp>
 #include <vtr/net/detail/igmp_tables.hpp>
 #include <vtr/net/detail/ipv6_tables.hpp>
+#include <vtr/net/detail/port_index.hpp>
 #include <vtr/net/detail/slot_chunks.hpp>
 #include <vtr/net/detail/slot_list.hpp>
 #include <vtr/net/stack_config.hpp>
@@ -878,6 +879,7 @@ private:
     detail::slot_lists<conn_slot>* lists = nullptr; // null without TCP
     std::span<listener_slot> listeners;
     std::span<udp_slot> udps;
+    std::span<detail::port_entry> ports; // their ports' index: twice their count at least
     std::span<pending_frame> pending;
     std::span<reasm_slot> reasm;
     std::span<path_mtu_entry> path_mtus;
@@ -1127,6 +1129,8 @@ private:
   // an unconnected one.
   udp_slot* find_udp(std::uint16_t port, io::ipv4_endpoint remote) noexcept;
   udp_slot* find_udp6(std::uint16_t port) noexcept;
+  // The slot of the listener on `port`, or -1 (one at most: tcp_listen refuses a second).
+  [[nodiscard]] std::int32_t listener_on(std::uint16_t port) const noexcept;
   void on_udp6(vtr::lease& frame, const ip::v6::parsed& pk,
                std::span<const std::byte> seg) noexcept;
   // ICMPv6 errors (RFC 4443 2.4), under the IPv4 token bucket's limits: not for errors,
@@ -1354,6 +1358,7 @@ private:
   std::uint32_t heap_size_ = 0;
   std::span<listener_slot> listeners_;
   std::span<udp_slot> udps_;
+  detail::port_index ports_; // the ports of the UDP sockets and listeners in use
   std::span<igmp::group> groups_;
   igmp::state* igmp_;      // null without groups
   v6::view* v6_ = nullptr; // IPv6's tables, at the run's start; null without IPv6

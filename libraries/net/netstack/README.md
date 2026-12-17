@@ -271,6 +271,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   generations.
 - `include/vtr/net/detail/bit_tree.hpp`: `bit_tree`, a hierarchical bitmap whose lowest
   and next clear bits are found in a few words at any size.
+- `include/vtr/net/detail/port_index.hpp`: `port_index`, the ports of the UDP sockets and
+  listeners in use, an open-addressed table in the stack's run.
 - `include/vtr/net/detail/slot_list.hpp`: `slot_list`, an intrusive list of slots, and
   `slot_lists`, the connection lists a full table and the output retry take from.
 - `include/vtr/net/detail/slot_chunks_impl.hpp`: `slot_chunks`' taking, giving back and
@@ -292,6 +294,7 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `src/stack_igmp.cpp`: IGMPv3 group membership with the IGMPv2 and IGMPv1 compatibility
   modes, linked only by a call of `join_group`.
 - `src/bit_tree.cpp`: `bit_tree`'s bodies, one copy an image.
+- `src/port_index.cpp`: `port_index`'s sizing, insertion and backward-shift removal.
 - `src/stack_tcp.cpp`: TCP connection slots: allocation and reclaim, ISNs, ephemeral
   ports, output, the connection index and the timer heap.
 - `src/stack_streams.cpp`: binding and listening, `tcp_stream`, `tcp_listener` and

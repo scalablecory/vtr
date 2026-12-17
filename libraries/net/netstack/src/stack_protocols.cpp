@@ -391,10 +391,8 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
   }
   // New connection?
   if (s->has(tcp::flag::syn) && !s->has(tcp::flag::ack) && !s->has(tcp::flag::rst)) {
-    for (std::size_t li = 0; li < listeners_.size(); ++li) {
-      auto& l = listeners_[li];
-      if (!l.in_use || l.port != local.port())
-        continue;
+    if (const std::int32_t li = listener_on(local.port()); li >= 0) {
+      auto& l = listeners_[static_cast<std::size_t>(li)];
       // Accepted connections waiting in the backlog cap the listener. A half-open
       // connection may take any free slot; when none is left, alloc_conn reclaims a closed
       // one or evicts the oldest half-open one (decision 0022, RFC 4987 3.3 "oldest
@@ -417,7 +415,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
       c.local = local;
       c.remote = remote;
       index_insert(c);
-      c.listener = static_cast<std::int32_t>(li);
+      c.listener = li;
       c.c.set_path_mtu(path_mtu(remote.address()));
       c.c.open_passive(*s, make_isn(local, remote), now, make_ts_offset(local, remote));
       flush_conn(c);
@@ -428,10 +426,9 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
   // An ACK to a listener with no connection: perhaps the return of a SYN cookie.
   if (cfg_.syn_cookies && s->has(tcp::flag::ack) && !s->has(tcp::flag::syn) &&
       !s->has(tcp::flag::rst))
-    for (std::size_t li = 0; li < listeners_.size(); ++li)
-      if (listeners_[li].in_use && listeners_[li].port == local.port() &&
-          accept_cookie(*s, li, local, remote, now))
-        return;
+    if (const std::int32_t li = listener_on(local.port());
+        li >= 0 && accept_cookie(*s, static_cast<std::size_t>(li), local, remote, now))
+      return;
   send_reset(pk, *s);
 }
 

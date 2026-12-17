@@ -173,6 +173,11 @@ std::size_t stack::lay_out_v4(std::byte* run, std::size_t used, const stack_limi
   tables& t = out != nullptr ? *out : counted;
   t.listeners = c.table<listener_slot>(n.listeners);
   t.udps = c.table<udp_slot>(n.udp_sockets);
+  // One entry a socket and a listener at most (their sum saturates where it would wrap).
+  const std::size_t bound = n.listeners > std::numeric_limits<std::size_t>::max() - n.udp_sockets
+                                ? std::numeric_limits<std::size_t>::max()
+                                : n.listeners + n.udp_sockets;
+  t.ports = c.table<detail::port_entry>(detail::port_index::buckets_for(bound));
   t.pending = c.table<pending_frame>(n.arp_pending);
   t.path_mtus = c.table<path_mtu_entry>(n.path_mtus);
   t.groups = c.table<igmp::group>(n.groups);

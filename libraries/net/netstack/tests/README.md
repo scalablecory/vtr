@@ -46,6 +46,15 @@ that outlive a chunk given back, the extra bytes after a chunk's slots, and a ta
 chunks taken, counted, trimmed and refilled through its bitmaps' summary levels.
 `bit_tree` alone, at sizes from 1 to 300,001 bits: the lowest and next clear bit, the
 padding past the size never returned, and a tree made full that finds a cleared bit.
+`port_index` alone: six entries of eight ports in 16 buckets inserted and removed in a
+seeded random order, each port's entries (a socket and a listener sharing slot numbers)
+found and no other, 32,000 lookups against a model, the buckets empty at the end.
+Through the stack (`ipv4_test_tcp.cpp`, `netstack_test.cpp`): an open skipping the ports a
+UDP socket and a listener hold and taking them once they close, UDP and TCP binding the
+same port, and closing one of two listeners resetting its own interleaved half-open
+connections and not the other's, a SYN to its port then reset; a connected UDP socket
+taking its peer's datagrams whichever of it and the port's unconnected socket was bound
+first.
 `tests/netstack_buffers_test.cpp` covers the connections' buffers (decision 0113 item 8)
 over paged pools whose source refuses on demand: a receive and a send buffer leased per
 connection and both returned when its slot is freed, an idle stack holding none; a

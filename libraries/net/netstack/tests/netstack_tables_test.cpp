@@ -860,3 +860,83 @@ TEST_CASE("netstack: a bit tree made full finds nothing until a bit is cleared")
   tree.set_bits(1000, 0x30);
   CHECK_EQ(tree.lowest_clear(), 64'006u);
 }
+
+TEST_CASE("netstack: a port index finds each port's entries through inserts and removals in "
+          "any order, at half its buckets") {
+  using net::detail::port_entry;
+  using net::detail::port_index;
+  using net::detail::port_kind;
+  CHECK_EQ(port_index::buckets_for(0), 0u);
+  CHECK_EQ(port_index::buckets_for(3), 8u);
+  CHECK_EQ(port_index::buckets_for(4), 8u);
+  CHECK_EQ(port_index::buckets_for(std::numeric_limits<std::size_t>::max() / 2),
+           std::numeric_limits<std::size_t>::max());
+  CHECK(!port_index{}.bound(80)); // none: no buckets
+  // Six entries in 16 buckets over eight ports whose home buckets are the last two and the
+  // first (each found by inserting it alone), so clusters form, cross the end and hold
+  // several entries of a port; the model is a list of (port, kind, slot).
+  struct entry {
+    std::uint16_t port;
+    port_kind kind;
+    std::uint32_t slot;
+  };
+  constexpr std::size_t entries = 6;
+  std::vector<port_entry> buckets(port_index::buckets_for(entries));
+  REQUIRE(buckets.size() == 16u);
+  port_index index(buckets);
+  std::vector<std::uint16_t> ports;
+  std::size_t at_home[16] = {};
+  for (std::uint16_t p = 8000; ports.size() < 8 && p < 60000; ++p) {
+    index.insert(p, port_kind::udp, 0);
+    std::size_t home = 0;
+    while (buckets[home].slot == port_entry::empty)
+      ++home;
+    index.erase(p, port_kind::udp, 0);
+    const std::size_t wanted = home == 15 || home == 0 ? 3 : home == 14 ? 2 : 0;
+    if (at_home[home] < wanted) {
+      ++at_home[home];
+      ports.push_back(p);
+    }
+  }
+  REQUIRE(ports.size() == 8u);
+  std::vector<entry> model;
+  random::generator rng(random::key{11, 12});
+  // Slot numbers counted per kind, so a socket and a listener share each number.
+  std::uint32_t next_slot[2] = {0, 0};
+  std::size_t checked = 0, mismatches = 0;
+  for (int step = 0; step < 4000; ++step) {
+    if (model.size() < entries && (model.empty() || rng.below(2) == 0)) {
+      const std::uint32_t kind = rng.below(2);
+      const entry e{ports[rng.below(8)], kind == 0 ? port_kind::udp : port_kind::listener,
+                    next_slot[kind]++};
+      index.insert(e.port, e.kind, e.slot);
+      model.push_back(e);
+    } else {
+      const std::size_t at = rng.below(static_cast<std::uint32_t>(model.size()));
+      index.erase(model[at].port, model[at].kind, model[at].slot);
+      model.erase(model.begin() + static_cast<std::ptrdiff_t>(at));
+    }
+    // Every port's entries, and only those, are found.
+    for (const std::uint16_t port : ports) {
+      std::size_t want = 0, found = 0;
+      for (const entry& e : model)
+        want += e.port == port ? 1 : 0;
+      index.find(port, [&](port_kind kind, std::uint32_t slot) noexcept {
+        for (const entry& e : model)
+          found += e.port == port && e.kind == kind && e.slot == slot ? 1 : 0;
+        return false;
+      });
+      mismatches += found != want || index.bound(port) != (want > 0) ? 1 : 0;
+      ++checked;
+    }
+  }
+  CHECK_EQ(checked, 32'000u);
+  CHECK_EQ(mismatches, 0u);
+  // Emptied, every bucket is empty again.
+  for (const entry& e : model)
+    index.erase(e.port, e.kind, e.slot);
+  std::size_t left = 0;
+  for (const port_entry& b : buckets)
+    left += b.slot != port_entry::empty ? 1 : 0;
+  CHECK_EQ(left, 0u);
+}
