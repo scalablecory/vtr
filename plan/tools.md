@@ -1452,6 +1452,12 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the plan reorganization self-review (2026-12-17):
+      - [ ] `plan.py move --batch FILE`: every move in one pass, no driver script.
+      - [ ] `plan.py move --prune`: drop the "From" bullets and headings a move empties.
+      - [ ] `plan.py check --milestones`: an open phase in no milestone row, in two, or
+            only under a range row fails.
+      - [ ] `rewrap.py` refuses a line inside a generated section.
 - [ ] From the 12g cost recovery self-review (2026-12-17):
       - [ ] `check.py list --exact -p PRESET`: a test list naming only what the preset
             registers.

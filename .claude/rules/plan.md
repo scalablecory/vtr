@@ -61,8 +61,9 @@ its marker and hanging indent.
   `tools/plan.py move "FIRST LINE" --to PHASE --section HEADING` does such a move (dry
   run; `--write`) and refuses one that changes an id's state; `tools/plan.py find` shows
   where an item is, and `tools/indexes.py diff main` the ids whose state a hand edit
-  changed. Order a pass that both moves and splits: structural moves first, then the
-  ticked-body split, then additive edits.
+  changed. Order a pass that both moves and splits: structural moves first (commit them),
+  then the ticked-body split, then additive edits. A script driving many moves only
+  calls `plan.py move`; it never opens or writes a plan file itself.
 
 ## Ad-hoc branches
 
