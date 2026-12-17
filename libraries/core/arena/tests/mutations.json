@@ -260,8 +260,8 @@
   "from": "    if (b->next == nullptr && b->release == &keep_room)",
   "to": "    if (false)",
   "test": "arena_test",
-  "filter": "a caller's room serves first",
-  "why": "release forgets the caller's room"
+  "filter": "a full room draws from its memory, which release gives back",
+  "why": "release of a room and the pages after it forgets the room (a room held alone takes release()'s short path)"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
