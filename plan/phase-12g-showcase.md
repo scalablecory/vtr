@@ -1862,7 +1862,11 @@ line), each part's absence still proven by a footprint gate.
             skips a port a UDP socket or a listener is bound to, and takes it once that
             closes", "closing a listener resets its own half-open connections, not
             another's, and a SYN to its port is then reset", and the connected-UDP case
-            with the unconnected socket bound first; 14 mutation entries.
+            with the unconnected socket bound first; 14 mutation entries. Code, against
+            the merge base (`footprint.py diff --symbols`, hello_web, with (i4)'s report
+            change): kvm-x86_64 .text -112, .rodata +320, .data +48, .bss +0 (symbols
+            -107: `ephemeral_port` -1,189, `port_index` +425); qemu-aarch64 .text +0,
+            .rodata +320, .data +48, .bss +0 (symbols +580).
       - [ ] The index's cost on the SYN path (`insn.py --by-function`, linux-clang,
             against the merge base's `netstack_bench`): a SYN at a full stack answered
             with a cookie 2,348.2 instructions against 2,324.1 (+1.0%), a SYN at an empty
