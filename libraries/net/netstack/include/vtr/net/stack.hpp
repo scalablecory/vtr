@@ -40,6 +40,7 @@
 #include <vtr/ip/reassembly.hpp>
 #include <vtr/net/detail/igmp_tables.hpp>
 #include <vtr/net/detail/ipv6_tables.hpp>
+#include <vtr/net/detail/slot_chunks.hpp>
 #include <vtr/net/stack_config.hpp>
 #include <vtr/net/stack_stats.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -114,10 +115,11 @@ inline constexpr time::duration rx_retry_max_delay = time::seconds(1);
 // An empty receive pool is retried after 1 ms, doubling to 64 ms (receive_loop).
 inline constexpr time::duration rx_pool_max_delay = time::milliseconds(64);
 
+// A socket's slot: its 32-bit number and the generation it was taken in.
 struct handle_id {
-  std::uint16_t index = 0xffff;
+  std::uint32_t index = 0xffffffff;
   std::uint16_t generation = 0;
-  [[nodiscard]] bool valid() const noexcept { return index != 0xffff; }
+  [[nodiscard]] bool valid() const noexcept { return index != 0xffffffff; }
 };
 } // namespace detail
 
@@ -230,21 +232,6 @@ private:
   std::size_t written_ = 0;
 };
 
-inline tcp_stream::read_awaiter tcp_stream::read(vtr::lease l, io::cancel_token t) noexcept {
-  return {s_, id_, std::move(l), t};
-}
-inline tcp_stream::write_awaiter tcp_stream::write(vtr::lease l, io::cancel_token t,
-                                                   io::write_option o) noexcept {
-  return {s_, id_, std::move(l), t, false, o};
-}
-inline tcp_stream::write_awaiter tcp_stream::write_owned(vtr::lease l, io::cancel_token t,
-                                                         io::write_option o) noexcept {
-  return {s_, id_, std::move(l), t, true, o};
-}
-inline tcp_stream::write_awaiter tcp_stream::write_gather(vtr::lease l, io::cancel_token t,
-                                                          io::write_option o) noexcept {
-  return {s_, id_, std::move(l), t, false, o, true};
-}
 static_assert(io::owned_write_stream<tcp_stream>);
 static_assert(io::gather_write_stream<tcp_stream> && io::abortable_stream<tcp_stream>);
 
@@ -267,7 +254,7 @@ public:
 
   class accept_awaiter {
   public:
-    accept_awaiter(stack* s, std::uint16_t index, io::cancel_token t) noexcept
+    accept_awaiter(stack* s, std::uint32_t index, io::cancel_token t) noexcept
         : s_(s), index_(index), t_(t) {}
     accept_awaiter(const accept_awaiter&) = delete;
     ~accept_awaiter();
@@ -278,7 +265,7 @@ public:
   private:
     io::outcome<tcp_stream> accepted() noexcept; // every code
     stack* s_;
-    std::uint16_t index_;
+    std::uint32_t index_;
     io::cancel_token t_;
     wait_node w_{};
   };
@@ -289,9 +276,9 @@ public:
 private:
   friend class stack;
   friend class tcp6_listener;
-  tcp_listener(stack* s, std::uint16_t index) noexcept : s_(s), index_(index) {}
+  tcp_listener(stack* s, std::uint32_t index) noexcept : s_(s), index_(index) {}
   stack* s_ = nullptr;
-  std::uint16_t index_ = 0;
+  std::uint32_t index_ = 0;
 };
 static_assert(io::stream_listener<tcp_listener>);
 
@@ -485,7 +472,7 @@ public:
 
   class accept_awaiter {
   public:
-    accept_awaiter(stack* s, std::uint16_t index, io::cancel_token t) noexcept : a_(s, index, t) {}
+    accept_awaiter(stack* s, std::uint32_t index, io::cancel_token t) noexcept : a_(s, index, t) {}
     bool await_ready() noexcept { return a_.await_ready(); }
     bool await_suspend(std::coroutine_handle<> h) noexcept { return a_.await_suspend(h); }
     io::outcome<tcp6_stream> await_resume() {
@@ -762,11 +749,7 @@ public:
   // Calls fn(const tcp::connection&, local, remote) for every connection slot in use
   // (diagnostics and telemetry; does not change anything).
   template <class F>
-  void for_each_connection(F&& fn) const {
-    for (const auto& c : conns_)
-      if (c.in_use)
-        fn(c.c, c.local, c.remote);
-  }
+  void for_each_connection(F&& fn) const;
   // Diagnostics for tests.
   [[nodiscard]] const tcp::connection* connection_for(const tcp_stream& s) const noexcept;
   [[nodiscard]] tcp::seq isn_for(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept {
@@ -793,11 +776,11 @@ private:
   struct conn_slot {
     tcp::connection c;
     io::ipv4_endpoint local{}, remote{};
-    std::uint16_t generation = 0;
-    std::int16_t listener = -1;
+    std::uint32_t index = 0; // its slot number (alloc_conn); its generation is conns_'
+    std::int32_t listener = -1;
     time::instant opened{}; // when taken (SYN eviction order); once closed, when closed
     time::instant timer_at = time::instant::max(); // its key in the timer heap
-    std::int16_t heap_pos = -1;                    // index in timer_heap_, -1 if not there
+    std::int32_t heap_pos = -1;                    // index in timer_heap_, -1 if not there
     bool indexed = false;                          // in the 4-tuple index
     bool in_use = false;
     bool attached = false;       // an application handle refers to it
@@ -805,11 +788,11 @@ private:
     bool connecting = false;     // a connect_awaiter still refers to it
     bool output_blocked = false; // has output waiting for a frame or device room
     std::uint8_t ttl = 0;        // tcp_stream::set_ttl; 0: stack_config::ttl
-    // An IPv6 connection: its addresses are in the IPv6 tables' `conns`, `local` and
+    // An IPv6 connection: its addresses are its slot's extra bytes (addrs6), `local` and
     // `remote` hold only the ports; it is in the 4-tuple index under a hash of its IPv6
     // four-tuple (padding: no cost).
     bool v6 = false;
-    std::uint16_t index_home = 0; // its home bucket in the 4-tuple index (padding)
+    std::uint32_t index_home = 0; // its home bucket in the 4-tuple index
     wait_node* reader = nullptr;
     wait_node* writer = nullptr;
     tcp_stream::write_awaiter* write_op = nullptr; // the waiting writer, valid while `writer`
@@ -822,7 +805,7 @@ private:
     std::uint16_t port = 0;
     bool in_use = false;
     bool v6 = false; // a tcp6_listener's: takes IPv6 SYNs too (padding)
-    std::uint16_t backlog[detail::accept_backlog]{};
+    std::uint32_t backlog[detail::accept_backlog]{}; // connection slot numbers
     std::uint8_t head = 0, count = 0;
     wait_node* acceptor = nullptr;
   };
@@ -870,10 +853,14 @@ private:
   };
   // The tables, carved from the run the protocol_stack takes (stack_tables.cpp).
   struct tables {
-    std::span<conn_slot> conns;
-    std::span<std::int16_t> conn_index;  // a power of two, at least twice conns
-    std::span<std::uint16_t> timer_heap; // as many as conns
-    std::span<std::uint16_t> due;        // as many as conns (scratch for service_timers)
+    // Given to lay_out_tcp: where the connection chunks come from, and each slot's extra
+    // bytes in them (an IPv6 stack's v6::conn_addrs).
+    detail::slot_chunk_source chunk_source;
+    std::size_t conn_extra = 0;
+    detail::slot_chunks<conn_slot> conns; // its limit is the connection limit
+    std::span<std::int32_t> conn_index;   // a power of two, at least twice the limit
+    std::span<std::uint32_t> timer_heap;  // as many as the limit
+    std::span<std::uint32_t> due;         // as many as the limit (scratch for service_timers)
     std::span<listener_slot> listeners;
     std::span<udp_slot> udps;
     std::span<pending_frame> pending;
@@ -933,9 +920,10 @@ protected:
   static const protocol_hooks& hooks_for() noexcept;
   // The tables of a stack linking `P`, built in `run` (table_bytes<P>(limits) bytes aligned
   // to table_align, `limits` checked by table_bytes): IPv6's at the run's start (set_ipv6
-  // finds them there), the IPv4 ones returned.
+  // finds them there), the IPv4 ones returned; the connection slots' chunks from `chunks`.
   template <stack_protocols P>
-  static tables build_tables(std::byte* run, const stack_limits& limits) noexcept;
+  static tables build_tables(std::byte* run, const stack_limits& limits,
+                             detail::slot_chunk_source chunks) noexcept;
   // The TCP and IPv4 reassembly tables destroyed (protocol_stack's destructor, before the
   // stack's own).
   void destroy_tcp_tables() noexcept;
@@ -949,8 +937,8 @@ protected:
 private:
   // Throws invalid_argument for limits `protocols` cannot use (table_bytes).
   static void check_limits(const stack_limits& limits, stack_protocols protocols);
-  // `limits` with the connection count set to 0 without TCP (IPv6 keeps addresses per
-  // connection; the other protocols' tables and checks are reached only when linked).
+  // `limits` with the connection count set to 0 without TCP (the other protocols' tables
+  // and checks are reached only when linked).
   static stack_limits effective_limits(const stack_limits& limits,
                                        stack_protocols protocols) noexcept;
   // The run's layout for (effective) `limits`, IPv6's tables from its start, TCP's,
@@ -1135,13 +1123,13 @@ private:
   // TCP
   // A connection slot set up for `peer`: the second overload with tcp_config_for(peer)
   // (window scaling offered only to on-link peers), and the interface MTU as its link limit.
-  std::optional<std::uint16_t> alloc_conn(bool for_syn, io::ipv4_address peer,
+  std::optional<std::uint32_t> alloc_conn(bool for_syn, io::ipv4_address peer,
                                           bool evict = true) noexcept;
   // A slot for a new connection with `tc` (stack_tcp.cpp): a free one, a reclaimed closed
   // one, or the oldest half-open one evicted. `for_syn`: none while connections are
   // draining. `evict` false: no half-open connection is evicted (a SYN cookie answers
-  // instead).
-  std::optional<std::uint16_t> alloc_conn(bool for_syn, const tcp::config& tc,
+  // instead). A chunk the page source refuses is a full table.
+  std::optional<std::uint32_t> alloc_conn(bool for_syn, const tcp::config& tc,
                                           bool evict = true) noexcept;
   // TCP over IPv6 (stack_tcp6.cpp), reached through the hooks below.
   void on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) noexcept;
@@ -1161,8 +1149,10 @@ private:
   std::size_t index_hash6(const io::ipv6_address& local, std::uint16_t lport,
                           const io::ipv6_address& remote, std::uint16_t rport) const noexcept;
   // Sets up slot `idx` as an IPv6 connection between the two endpoints, indexed.
-  conn_slot& setup_conn6(std::uint16_t idx, const io::ipv6_address& local, std::uint16_t lport,
+  conn_slot& setup_conn6(std::uint32_t idx, const io::ipv6_address& local, std::uint16_t lport,
                          const io::ipv6_address& remote, std::uint16_t rport) noexcept;
+  // An IPv6 connection's addresses: its slot's extra bytes, built by setup_conn6.
+  v6::conn_addrs& addrs6(const conn_slot& c) noexcept;
   // SYN cookies over IPv6 (RFC 4987 3.6), as send_cookie and accept_cookie: the MAC is
   // over the IPv6 four-tuple.
   tcp::seq make_cookie6(const io::ipv6_address& local, std::uint16_t lport,
@@ -1411,11 +1401,11 @@ private:
   ethernet::neighbor_cache<16> arp_;
   static constexpr unsigned tcp_r1 = 3; // retransmissions before negative advice
   std::span<pending_frame> pending_;
-  std::span<conn_slot> conns_;
-  std::span<std::int16_t> conn_index_; // slot numbers, -1 empty; set in the constructor
-  std::span<std::uint16_t> timer_heap_;
-  std::span<std::uint16_t> due_;
-  std::uint16_t heap_size_ = 0;
+  detail::slot_chunks<conn_slot> conns_; // owns its chunks; given back by destroy_tcp_tables
+  std::span<std::int32_t> conn_index_;   // slot numbers, -1 empty; set in the constructor
+  std::span<std::uint32_t> timer_heap_;
+  std::span<std::uint32_t> due_;
+  std::uint32_t heap_size_ = 0;
   std::span<listener_slot> listeners_;
   std::span<udp_slot> udps_;
   std::span<igmp::group> groups_;
@@ -1448,7 +1438,7 @@ private:
   void end_device_backoff(wait_node& w) noexcept;
   std::span<path_mtu_entry> path_mtus_;
   std::span<ip::route> routes_;
-  std::uint16_t route_count_ = 0;
+  std::size_t route_count_ = 0;
   std::uint16_t device_mtu_ = 1500; // the attached device's, before set_interface_mtu
   std::uint16_t ip_id_ = 1;
   std::uint16_t port_counter_ = 0;
@@ -1466,15 +1456,13 @@ template <alloc::allocator A>
 class stack_run {
 protected:
   // Throws: out_of_space (io::error::no_space) when `A` refuses the run.
-  stack_run(std::size_t bytes, A source)
-      : source_(source), bytes_(bytes),
-        run_(static_cast<std::byte*>(source_.allocate(bytes, stack::table_align))) {
-    if (run_ == nullptr)
-      vtr::raise<vtr::out_of_space>(io::error::no_space);
-  }
+  stack_run(std::size_t bytes, A source);
   ~stack_run() { source_.deallocate(run_, bytes_, stack::table_align); }
   stack_run(const stack_run&) = delete;
   stack_run& operator=(const stack_run&) = delete;
+  // The connection chunks' source: `A` behind slot_chunk_source's functions, with TCP.
+  template <bool Tcp>
+  slot_chunk_source chunks() noexcept;
   [[no_unique_address]] A source_;
   std::size_t bytes_;
   std::byte* run_;
@@ -1482,8 +1470,9 @@ protected:
 } // namespace detail
 
 // A stack linking the protocols `P`, its tables one run of stack::table_bytes<P>(limits)
-// bytes from the page source `A` (decision 0113 item 15). Construct this; pass it on as
-// `stack&`. `source` must outlive the stack when `A` holds a reference.
+// bytes from the page source `A` (decision 0113 item 15), its connection slots in chunks
+// from `A` as connections come and go. Construct this; pass it on as `stack&`. `source`
+// must outlive the stack when `A` holds a reference.
 template <stack_protocols P = stack_protocols{}, alloc::allocator A = alloc::pages>
 class protocol_stack : private detail::stack_run<A>, public stack {
 public:
@@ -1496,29 +1485,20 @@ public:
                  buffer_pool& tx_pool, std::span<std::byte> tcp_memory, A source = A{})
     requires(!P.ipv6)
       : detail::stack_run<A>(stack::table_bytes<P>(limits), source),
-        stack(cfg, clock, tx_pool, tcp_memory, stack::build_tables<P>(this->run_, limits),
+        stack(cfg, clock, tx_pool, tcp_memory,
+              stack::build_tables<P>(this->run_, limits, this->template chunks<P.tcp>()),
               stack::hooks_for<P>()) {}
   // A stack with IPv6 takes its IPv6 configuration too (the stable secret and the
   // reassembly pool have no default). Throws as the other.
   protocol_stack(const stack_config& cfg, const stack_limits& limits, const ipv6_config& v6cfg,
                  time::clock_ref clock, buffer_pool& tx_pool, std::span<std::byte> tcp_memory,
                  A source = A{})
-    requires(P.ipv6)
-      : detail::stack_run<A>(stack::table_bytes<P>(limits), source),
-        stack(cfg, clock, tx_pool, tcp_memory, stack::build_tables<P>(this->run_, limits),
-              stack::hooks_for<P>()) {
-    set_ipv6(this->run_, v6cfg);
-  }
-  ~protocol_stack() {
-    if constexpr (P.ipv6)
-      destroy_v6_tables();
-    if constexpr (P.tcp)
-      destroy_tcp_tables();
-    if constexpr (P.reassembly)
-      destroy_reasm_table();
-  }
+    requires(P.ipv6);
+  ~protocol_stack();
 };
 
 } // namespace vtr::net
 
 #include <vtr/net/detail/stack_tables_impl.hpp>
+
+#include <vtr/net/detail/stack_impl.hpp> // IWYU pragma: export

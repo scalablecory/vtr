@@ -1,26 +1,35 @@
 // netstack_ipv4_test: the stack's tables (decision 0113 item 15): run-time limits checked
 // against the protocols linked, one run from the page source taken at construction and
-// given back at destruction, a refused run thrown as out_of_space (see ipv4_test.hpp).
+// given back at destruction, a refused run thrown as out_of_space; the connection slots in
+// chunks from the same source, grown, given back with a spare and refused as a full table,
+// through the stack and through slot_chunks alone (see ipv4_test.hpp).
 #include "ipv4_test.hpp"
 
 #include <limits>
+#include <new>
+#include <optional>
 #include <vtr/io/testing/thrown.hpp>
+#include <vtr/net/detail/slot_chunks_impl.hpp>
 
 namespace {
 
-// What a logged_pages source was asked for and gave back.
+// What a logged_pages source was asked for and gave back: the table run first, then the
+// connection chunks.
 struct page_log {
   std::size_t taken = 0, given = 0;             // runs
   std::size_t bytes = 0, align = 0;             // the last run taken
   std::size_t given_bytes = 0, given_align = 0; // the last run given back
+  std::size_t refused = 0;                      // requests refused
   bool refuse = false;
 };
 // A page source over the system pages that records its calls in a log, or refuses.
 struct logged_pages {
   page_log* log = nullptr;
   void* allocate(std::size_t bytes, std::size_t align) noexcept {
-    if (log->refuse)
+    if (log->refuse) {
+      ++log->refused;
       return nullptr;
+    }
     ++log->taken;
     log->bytes = bytes;
     log->align = align;
@@ -72,6 +81,44 @@ io::testing::thrown refusal(const net::stack_limits& limits, bool* coded = nullp
 
 } // namespace
 
+// A logged stack with a listener on port 80, fed frames from a raw peer (addr(99)).
+struct logged_stack {
+  page_log log;
+  fixed_clock clock;
+  fixed_buffer_pool<2048, 16> tx, rx;
+  net::stack_config cfg = tables_config();
+  std::vector<std::byte> mem;
+  capture_sink out;
+  std::optional<net::protocol_stack<net::stack_protocols{}, logged_pages>> st;
+  std::optional<net::tcp_listener> listener;
+
+  explicit logged_stack(const net::stack_limits& limits, bool syn_cookies = true) {
+    cfg.syn_cookies = syn_cookies;
+    mem.resize(net::stack::tcp_memory_needed(limits, cfg));
+    st.emplace(cfg, limits, time::clock_ref(clock), tx, mem, logged_pages{&log});
+    st->attach(&capture_sink::transmit, &out, {});
+    feed(arp_reply_to(cfg.mac, addr(2)));
+    listener.emplace(st->tcp_listen(80));
+  }
+  ~logged_stack() {
+    listener.reset();
+    st.reset();
+  }
+  void feed(const std::vector<std::byte>& f) {
+    auto frame = rx.try_acquire();
+    std::memcpy(frame.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    st->input(std::move(frame));
+  }
+  // A SYN from port 5000 + i, leaving a half-open connection; its reset ends it.
+  void syn(std::uint16_t i) {
+    feed(syn_frame(cfg.mac, addr(2), static_cast<std::uint16_t>(5000 + i), 1000u * i));
+  }
+  void reset(std::uint16_t i) {
+    feed(tcp_frame(cfg.mac, addr(2), static_cast<std::uint16_t>(5000 + i), 1000u * i + 1, 0,
+                   tcp::flag::rst));
+  }
+};
+
 TEST_CASE("netstack: a stack's tables are one run from its page source, given back when it "
           "is destroyed") {
   const net::stack_limits limits{.connections = 64, .listeners = 2, .udp_sockets = 3};
@@ -83,7 +130,7 @@ TEST_CASE("netstack: a stack's tables are one run from its page source, given ba
     std::vector<std::byte> mem(net::stack::tcp_memory_needed(limits, cfg));
     net::protocol_stack<net::stack_protocols{}, logged_pages> st(
         cfg, limits, time::clock_ref(clock), tx, mem, logged_pages{&log});
-    CHECK_EQ(log.taken, 1u);
+    CHECK_EQ(log.taken, 1u); // the run, and no connection chunk yet
     CHECK_EQ(log.bytes, net::stack::table_bytes<net::stack_protocols{}>(limits));
     CHECK_EQ(log.align, net::stack::table_align);
     CHECK_EQ(log.given, 0u);
@@ -100,14 +147,93 @@ TEST_CASE("netstack: a stack's tables are one run from its page source, given ba
     for (std::uint16_t i = 0; i < 70; ++i)
       feed(syn_frame(cfg.mac, addr(2), static_cast<std::uint16_t>(5000 + i), 1000u * i));
     CHECK_EQ(st.connections_in_use(), 64u);
+    CHECK_EQ(log.taken, 3u); // the run and two chunks of 32 slots
+    CHECK_EQ(log.align, net::stack::table_align);
     listener.close();
   }
-  CHECK_EQ(log.given, 1u);
-  CHECK_EQ(log.given_bytes, log.bytes);
+  CHECK_EQ(log.given, 3u); // the chunks, then the run
+  CHECK_EQ(log.given_bytes, net::stack::table_bytes<net::stack_protocols{}>(limits));
   CHECK_EQ(log.given_align, net::stack::table_align);
-  // The run grows with the limits: each connection adds its slot and its index entries.
+  // The run grows with the limits: each connection adds its index, heap and generation
+  // entries, a bit and a share of a directory entry (the slots are in the chunks).
   CHECK(net::stack::table_bytes<net::stack_protocols{}>({.connections = 64}) >
         net::stack::table_bytes<net::stack_protocols{}>({.connections = 32}));
+  CHECK(net::stack::table_bytes<net::stack_protocols{}>({.connections = 1001}) -
+            net::stack::table_bytes<net::stack_protocols{}>({.connections = 1}) <
+        1000u * 32);
+}
+
+TEST_CASE("netstack: connection slots grow past the first chunk and the chunks a burst left "
+          "free go back at the next poll, one kept as a spare") {
+  logged_stack s({.connections = 100});
+  REQUIRE(s.log.taken == 1u); // the run alone: an idle stack holds no chunk
+  for (std::uint16_t i = 0; i < 32; ++i)
+    s.syn(i);
+  CHECK_EQ(s.st->connections_in_use(), 32u);
+  CHECK_EQ(s.log.taken, 2u); // the first chunk holds 32
+  const std::size_t chunk = s.log.bytes;
+  s.syn(32);
+  CHECK_EQ(s.st->connections_in_use(), 33u);
+  CHECK_EQ(s.log.taken, 3u); // the 33rd slot is in a second chunk
+  CHECK_EQ(s.log.bytes, chunk);
+  for (std::uint16_t i = 33; i < 70; ++i)
+    s.syn(i);
+  CHECK_EQ(s.st->connections_in_use(), 70u);
+  CHECK_EQ(s.log.taken, 4u);
+  for (std::uint16_t i = 0; i < 70; ++i)
+    s.reset(i);
+  CHECK_EQ(s.st->connections_in_use(), 0u);
+  CHECK_EQ(s.log.given, 0u); // nothing goes back inside a release
+  s.st->poll();
+  CHECK_EQ(s.log.given, 2u); // two of the three free chunks
+  CHECK_EQ(s.log.given_bytes, chunk);
+  s.st->poll();
+  CHECK_EQ(s.log.given, 2u); // the spare stays
+  s.syn(0);                  // and serves the next connection
+  CHECK_EQ(s.st->connections_in_use(), 1u);
+  CHECK_EQ(s.log.taken, 4u);
+  s.syn(1);
+  s.syn(40); // chunks given back are taken again as the table grows
+  for (std::uint16_t i = 2; i < 34; ++i)
+    s.syn(static_cast<std::uint16_t>(100 + i));
+  CHECK_EQ(s.st->connections_in_use(), 35u);
+  CHECK_EQ(s.log.taken, 5u);
+}
+
+TEST_CASE("netstack: a connection chunk the page source refuses is a full table: a SYN gets a "
+          "cookie or is dropped, an open no_buffer_space, a full chunk evicts") {
+  {
+    logged_stack s({.connections = 100});
+    s.log.refuse = true;
+    s.syn(0);
+    CHECK_EQ(s.st->connections_in_use(), 0u);
+    CHECK_EQ(s.st->stats().tcp_syn_cookies_sent, 1u);
+    auto open = s.st->tcp_connect({addr(99), 80});
+    REQUIRE(open.await_ready());
+    const auto opened = open.await_resume();
+    REQUIRE(!opened);
+    CHECK(opened.error() == io::error::no_buffer_space);
+    CHECK_EQ(s.log.refused, 2u);
+    s.log.refuse = false; // the same table grows once the source gives
+    s.syn(1);
+    CHECK_EQ(s.st->connections_in_use(), 1u);
+  }
+  {
+    logged_stack s({.connections = 100}, /*syn_cookies=*/false);
+    s.log.refuse = true;
+    s.syn(0);
+    CHECK_EQ(s.st->connections_in_use(), 0u);
+    CHECK_EQ(s.st->stats().tcp_syn_dropped, 1u);
+    s.log.refuse = false;
+    for (std::uint16_t i = 1; i <= 32; ++i)
+      s.syn(i);
+    REQUIRE(s.st->connections_in_use() == 32u);
+    // A full chunk and a refused one: the oldest half-open connection gives up its slot.
+    s.log.refuse = true;
+    s.syn(33);
+    CHECK_EQ(s.st->connections_in_use(), 32u);
+    CHECK_EQ(s.st->stats().tcp_syn_evicted, 1u);
+  }
 }
 
 TEST_CASE("netstack: a page source that refuses the tables' run makes the constructor throw "
@@ -165,10 +291,11 @@ TEST_CASE("netstack: limits a stack's protocols cannot use are refused with inva
     bool ipv6;
   };
   const bound bounds[] = {
-      {[](auto& l) { l.connections = 16385; }, [](auto& l) { l.connections = 16384; }, false},
-      {[](auto& l) { l.listeners = 0x7fff; }, [](auto& l) { l.listeners = 0x7ffe; }, false},
-      {[](auto& l) { l.udp_sockets = 0xffff; }, [](auto& l) { l.udp_sockets = 0xfffe; }, false},
-      {[](auto& l) { l.routes = 0x10000; }, [](auto& l) { l.routes = 0xffff; }, false},
+      {[](auto& l) { l.connections = 0x80000000; }, [](auto& l) { l.connections = 0x7fffffff; },
+       false},
+      {[](auto& l) { l.listeners = 0x80000000; }, [](auto& l) { l.listeners = 0x7fffffff; }, false},
+      {[](auto& l) { l.udp_sockets = 0xffffffff; }, [](auto& l) { l.udp_sockets = 0xfffffffe; },
+       false},
       {[](auto& l) { l.reassembly = 0; }, [](auto& l) { l.reassembly = 1; }, false},
       {[](auto& l) { l.ipv6_addresses = 0; }, [](auto& l) { l.ipv6_addresses = 1; }, true},
       {[](auto& l) { l.ipv6_addresses = 17; }, [](auto& l) { l.ipv6_addresses = 16; }, true},
@@ -265,4 +392,204 @@ TEST_CASE("netstack: limits() is what the stack was built with, a protocol not l
   more_connections.connections = 500;
   CHECK_EQ(net::stack::table_bytes<v6_no_tcp>(more_connections),
            net::stack::table_bytes<v6_no_tcp>(limits));
+}
+
+// --- slot_chunks alone -------------------------------------------------------------------------
+
+namespace {
+
+// A slot that counts the live ones, so a chunk's slots are seen built and destroyed.
+struct counted_slot {
+  static inline int live = 0;
+  int value = 7;
+  counted_slot() noexcept { ++live; }
+  counted_slot(const counted_slot&) = delete;
+  ~counted_slot() { --live; }
+};
+
+struct chunk_log {
+  std::size_t taken = 0, given = 0, refused = 0;
+  std::size_t bytes = 0, given_bytes = 0;
+  bool refuse = false;
+};
+void* take_chunk(void* ctx, std::size_t bytes) noexcept {
+  auto* log = static_cast<chunk_log*>(ctx);
+  if (log->refuse) {
+    ++log->refused;
+    return nullptr;
+  }
+  ++log->taken;
+  log->bytes = bytes;
+  return ::operator new(bytes, std::align_val_t{64});
+}
+void give_chunk(void* ctx, void* chunk, std::size_t bytes) noexcept {
+  auto* log = static_cast<chunk_log*>(ctx);
+  ++log->given;
+  log->given_bytes = bytes;
+  ::operator delete(chunk, std::align_val_t{64});
+}
+
+// slot_chunks over arrays of its own, `limit` slots of `extra` bytes each besides.
+struct chunk_table {
+  using table = net::detail::slot_chunks<counted_slot>;
+  chunk_log log;
+  std::vector<net::detail::slot_chunk<counted_slot>> directory;
+  std::vector<std::uint64_t> bits;
+  std::vector<std::uint16_t> generations;
+  table slots;
+  explicit chunk_table(std::uint32_t limit, std::size_t extra = 0)
+      : directory(table::directory_size(limit)), bits(table::bitmap_words(limit)),
+        generations(limit),
+        slots(directory, bits, generations, extra, {&log, &take_chunk, &give_chunk}) {}
+  chunk_table(const chunk_table&) = delete;
+  ~chunk_table() { slots.give_back_all(); }
+  // `count` slots taken; false if one was refused or out of order.
+  bool take(std::uint32_t first, std::uint32_t count) {
+    for (std::uint32_t i = first; i < first + count; ++i)
+      if (slots.acquire() != std::optional<std::uint32_t>(i))
+        return false;
+    return true;
+  }
+  void release(std::uint32_t first, std::uint32_t count) {
+    for (std::uint32_t i = first; i < first + count; ++i)
+      slots.release(i);
+  }
+  [[nodiscard]] std::size_t walked() const {
+    std::size_t n = 0;
+    for (const counted_slot& s : slots)
+      n += s.value == 7 ? 1 : 0;
+    return n;
+  }
+};
+
+} // namespace
+
+TEST_CASE("netstack: slot chunks give the lowest free slot of a held chunk, and take a chunk "
+          "only when the held ones are full") {
+  {
+    chunk_table t(100);
+    CHECK_EQ(t.slots.chunks_held(), 0u);
+    CHECK(t.take(0, 32));
+    CHECK_EQ(t.log.taken, 1u);
+    CHECK_EQ(t.log.bytes, 32 * sizeof(counted_slot));
+    CHECK_EQ(counted_slot::live, 32);
+    t.slots.release(5);
+    t.slots.release(9);
+    CHECK(t.slots.acquire() == std::optional<std::uint32_t>(5));
+    CHECK(t.slots.acquire() == std::optional<std::uint32_t>(9));
+    CHECK_EQ(t.log.taken, 1u);
+    CHECK(t.take(32, 1)); // the held chunk is full: the next one
+    CHECK_EQ(t.log.taken, 2u);
+    CHECK_EQ(t.slots.chunks_held(), 2u);
+    CHECK_EQ(counted_slot::live, 64);
+    CHECK_EQ(t.walked(), 64u); // the walk covers the held chunks' slots
+    // Past the first bitmap word, a slot released below it is still the lowest free one.
+    CHECK(t.take(33, 32));
+    CHECK_EQ(t.slots.chunks_held(), 3u);
+    t.slots.release(5);
+    CHECK(t.slots.acquire() == std::optional<std::uint32_t>(5));
+  }
+  CHECK_EQ(counted_slot::live, 0);
+}
+
+TEST_CASE("netstack: slot chunks hold no slot past the limit, in a last chunk partly past it "
+          "or a chunk smaller than 32") {
+  {
+    chunk_table t(40);
+    CHECK(t.take(0, 40));
+    CHECK(!t.slots.acquire());
+    CHECK_EQ(t.log.taken, 2u);
+    t.slots.release(39);
+    CHECK(t.slots.acquire() == std::optional<std::uint32_t>(39));
+    CHECK(t.slots.find(40) == nullptr);
+    CHECK(t.slots.find(39) != nullptr);
+  }
+  {
+    chunk_table t(5, 4);
+    CHECK_EQ(t.slots.chunk_bytes(), 5 * (sizeof(counted_slot) + 4));
+    CHECK(t.take(0, 5));
+    CHECK(!t.slots.acquire());
+    CHECK_EQ(t.log.taken, 1u);
+    CHECK_EQ(t.log.bytes, 5 * (sizeof(counted_slot) + 4));
+  }
+  CHECK_EQ(counted_slot::live, 0);
+}
+
+TEST_CASE("netstack: a slot chunk the source refuses leaves the table full until it gives, "
+          "free slots of held chunks still served") {
+  chunk_table t(64);
+  t.log.refuse = true;
+  CHECK(!t.slots.acquire());
+  CHECK_EQ(t.log.refused, 1u);
+  CHECK_EQ(t.slots.chunks_held(), 0u);
+  t.log.refuse = false;
+  CHECK(t.take(0, 32));
+  t.log.refuse = true;
+  CHECK(!t.slots.acquire());
+  CHECK_EQ(t.log.refused, 2u);
+  t.slots.release(3);
+  CHECK(t.slots.acquire() == std::optional<std::uint32_t>(3)); // asking the source nothing
+  CHECK_EQ(t.log.refused, 2u);
+  t.log.refuse = false;
+  CHECK(t.take(32, 1));
+}
+
+TEST_CASE("netstack: a release that frees a second slot chunk gives nothing back until trim, "
+          "which keeps the lowest free chunk as the spare") {
+  chunk_table t(128);
+  REQUIRE(t.take(0, 96));
+  t.release(32, 32); // the first wholly free chunk: the spare
+  CHECK(!t.slots.trim_due());
+  t.release(64, 32);
+  CHECK(t.slots.trim_due());
+  CHECK_EQ(t.log.given, 0u);
+  CHECK(t.slots.find(64) != nullptr); // still there for a caller walking the slots
+  t.slots.trim();
+  CHECK(!t.slots.trim_due());
+  CHECK_EQ(t.log.given, 1u);
+  CHECK_EQ(t.log.given_bytes, 32 * sizeof(counted_slot));
+  CHECK(t.slots.find(64) == nullptr);
+  CHECK(t.slots.find(32) != nullptr);
+  t.release(0, 32); // a lower chunk empties: it becomes the spare, the higher goes
+  t.slots.trim();
+  CHECK_EQ(t.log.given, 2u);
+  CHECK(t.slots.find(32) == nullptr);
+  CHECK(t.slots.find(0) != nullptr);
+  CHECK_EQ(t.slots.chunks_held(), 1u);
+  CHECK_EQ(counted_slot::live, 32);
+  CHECK(t.take(0, 1)); // from the spare
+  CHECK_EQ(t.log.taken, 3u);
+  t.slots.trim(); // nothing due
+  CHECK_EQ(t.log.given, 2u);
+}
+
+TEST_CASE("netstack: slot generations outlive the chunks, so a slot taken again after its "
+          "chunk came back never matches an old handle") {
+  chunk_table t(64);
+  REQUIRE(t.take(0, 33));
+  const std::uint16_t first = t.slots.generation(32);
+  t.release(0, 33);
+  t.slots.trim();
+  REQUIRE(t.slots.find(32) == nullptr); // its chunk went back
+  CHECK_EQ(t.slots.generation(32), first);
+  REQUIRE(t.take(0, 33));
+  CHECK(t.slots.find(32) != nullptr);
+  CHECK_EQ(t.slots.generation(32), static_cast<std::uint16_t>(first + 1));
+  CHECK_EQ(t.slots.generation(31), static_cast<std::uint16_t>(2));
+}
+
+TEST_CASE("netstack: a slot's extra bytes follow its chunk's slots, one run a chunk") {
+  chunk_table t(64, 12);
+  CHECK_EQ(t.slots.chunk_bytes(), 32 * (sizeof(counted_slot) + 12));
+  REQUIRE(t.take(0, 33));
+  auto* first = reinterpret_cast<std::byte*>(&t.slots[0]);
+  CHECK(t.slots.extra(0) == first + 32 * sizeof(counted_slot));
+  CHECK(t.slots.extra(31) == first + 32 * sizeof(counted_slot) + 31 * 12);
+  auto* second = reinterpret_cast<std::byte*>(&t.slots[32]);
+  CHECK(t.slots.extra(32) == second + 32 * sizeof(counted_slot));
+  CHECK(&t.slots[33] == &t.slots[32] + 1);
+  t.slots.give_back_all();
+  CHECK_EQ(t.log.given, t.log.taken);
+  CHECK_EQ(counted_slot::live, 0);
+  CHECK_EQ(t.walked(), 0u);
 }

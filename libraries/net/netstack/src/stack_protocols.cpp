@@ -354,7 +354,7 @@ bool stack::accept_cookie(const tcp::segment& ack, std::size_t li, io::ipv4_endp
   c.local = local;
   c.remote = remote;
   index_insert(c);
-  c.listener = static_cast<std::int16_t>(li);
+  c.listener = static_cast<std::int32_t>(li);
   c.c.set_path_mtu(path_mtu(remote.address()));
   c.c.open_from_cookie(tcp::cookie_syn(ack, *mss_index), ack, now, make_ts_offset(local, remote));
   flush_conn(c);
@@ -411,7 +411,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
       c.local = local;
       c.remote = remote;
       index_insert(c);
-      c.listener = static_cast<std::int16_t>(li);
+      c.listener = static_cast<std::int32_t>(li);
       c.c.set_path_mtu(path_mtu(remote.address()));
       c.c.open_passive(*s, make_isn(local, remote), now, make_ts_offset(local, remote));
       flush_conn(c);

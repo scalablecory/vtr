@@ -1585,10 +1585,14 @@ line), each part's absence still proven by a footprint gate.
         `heap_bytes` and its weak definitions removed;
         `platforms/uefi-common/demo/memory_demo.cpp` checks growth and give-back on
         both UEFI platforms (`memory_qemu`, `a64_memory_qemu`).
-    - [ ] 0113 F3 waits on the owner: the sanitizer presets take `::operator new` today
-          (`VTR_ALLOC_SANITIZERS_TAKE_NEW` 1 in
-          `libraries/core/allocators/include/vtr/allocators/pages.hpp`); the answer is
-          that one line.
+    - [x] 0113 F3: the sanitizer presets keep `::operator new`
+          (`VTR_ALLOC_SANITIZERS_TAKE_NEW` 1), decided by Claude under the delegation
+          (2026-12-16).
+    - [ ] `default_pool` gives its per-CPU chunks back (0113's question, decided by
+          Claude under the delegation, 2026-12-16: no exception to memory following
+          load): a per-chunk live count, a wholly free chunk given back with one spare
+          per CPU; tests that grow, empty and give back, and `allocators_bench`'s
+          allocate and free retaken.
     - [ ] `storage_demo_uefi` on qemu-aarch64 hung once in the firmware (no line from
           the image in 340 s, exit status None) and passed in 13 s on the rerun; the
           cause is not known (AAVMF's boot order over the test's disks is a guess).
@@ -1656,27 +1660,62 @@ line), each part's absence still proven by a footprint gate.
             not a hook; recorded in 0113 item 15). Kept: it is pay-for-use as built (no
             join, no code; no groups, no state); decided by Claude under the delegation
             (2026-12-16).
-      - [ ] Slot numbers are still 16-bit: the constructor refuses more than 16,384
-            connections, 32,767 listeners and 65,535 UDP sockets or routes until (i3)
-            makes them 32-bit.
+      - [x] Slot numbers and handles are 32-bit (done in (i2)): connections and listeners
+            up to 2^31 - 1, UDP sockets up to 2^32 - 2, routes unbounded.
       - [ ] The UEFI host's `start<>` still takes its limits as a template argument, and
             its TCP buffer memory is a static array sized from them, until (e) and (i4).
-    - [ ] (i2) Connection slots in chunks: a directory sized to the limit, chunks of up
-          to 32 slots and their IPv6 addresses in a 64 KiB run, the lowest free slot
-          from a bitmap, generations outside the slots, a wholly free chunk given back
-          when another is held; a refused chunk is a full table (a SYN dropped or a
-          cookie, `no_buffer_space` for an open). Tests that grow past the first chunk,
-          give it back, refuse a chunk (`sim::faulty_allocator` or a refusing `A`) and
-          show a stale handle failing after a chunk came back; `insn.py` on
-          `netstack_bench`'s receive path before and after (estimate +2 to +4
-          instructions a segment).
+    - [x] (i2) Connection slots in chunks: `detail::slot_chunks` (`slot_chunks.hpp`), a
+          directory sized to the limit in the run, chunks of up to 32 slots and their
+          IPv6 addresses one page run each from the stack's page source, the lowest free
+          slot of a held chunk from a bitmap (a chunk taken only when the held ones are
+          full), generations in the run, the wholly free chunks but the lowest given back
+          at the next poll (a release only marks the trim due, so no walk loses its
+          chunk); a refused chunk is a full table (a cookie, a dropped SYN, an eviction
+          from a full chunk, `no_buffer_space` for an open). Slot numbers and handles
+          32-bit. Tests in `netstack_tables_test.cpp`: through the stack (growth past the
+          first chunk, give-back with a spare at the next poll, refusals) and through
+          `slot_chunks` alone (the lowest free slot, the limit, refusal, trim, a stale
+          generation after a chunk came back, the extra bytes); mutation entries in
+          `libraries/net/netstack/tests/mutations.json`. `insn.py` on `netstack_bench`
+          (linux-clang), a pure ACK in: 1 connection 1,582.1 against 1,572.1 (+10), 32
+          connections 1,846.1 against 1,792.1 (+54: about +4 a probe of the 4-tuple
+          index, and the timer heap's slot lookups). `footprint.py diff --symbols`:
+          hello_web .text +3,440 (kvm-x86_64) and +2,048 (qemu-aarch64), hello_minimal
+          +3,152 and +4,096, .bss +0 (0113 item 15, "Step (i2) as built", says why .text
+          is over the +1,000 to +1,500 estimate). `netstack_udp_only` and
+          `netstack_all_protocols` pass unchanged.
+      - [ ] A stale handle is shown failing at `slot_chunks` (its generation after its
+            chunk came back), not through the stack: no public handle outlives its
+            slot's release (a handle keeps its slot attached), so `stack::conn`'s
+            generation check is a defensive survivor in the mutation spec. A test hook
+            that presents a stale handle to the stack would prove it.
+      - [ ] No test checks that every table lies inside the run (the layout and the
+            counting pass share each `lay_out_*` function); one layout descriptor per
+            protocol, which would make that check a loop, is left to (i3).
+      - [ ] Taking a chunk scans the directory from the lowest chunk not known held, and
+            trim scans the whole directory: linear in the limit over 32, at a chunk's
+            take and at a poll after a second chunk empties; for (i3)'s 1,000,000-slot
+            benchmark.
+      - [x] 0113's open question (chunks given back with one spare, or kept at their
+            peak): one spare, decided by Claude under the delegation (2026-12-16), in the
+            spirit of "pools grow on demand" and "never a share of memory": memory
+            follows load, and one spare damps a burst's churn.
+      - [ ] The receive path grew past the estimate (+2 to +4 a segment): a pure ACK costs
+            +10 instructions at 1 connection and +54 at 32 (`find_conn` +4 a probe through
+            the directory and chunk, about 12 probes a lookup at 32 connections from one
+            peer; `set_timer` +6 through `conns_[timer_heap_[k]]`). Recover it in (i3): a
+            hash fingerprint beside each 4-tuple index entry, so a probe touches the slot
+            only on a match; the chain length on sequential ports measured before and
+            after a stronger `index_hash` mix; the timer heap sifting without a directory
+            lookup per entry; a free-chunk bitmap for take and trim; `insn.py` before and
+            after.
     - [ ] (i3) The scans that run per SYN or per open at thousands of slots
           (`alloc_conn`'s reclaim passes, `ephemeral_port`, `refill_backlog`,
           `retry_blocked_output`) become lists or indexes; a benchmark of SYNs and opens
           at a full table of 1,000,000 slots costs what it does at an empty one, before
           and after. No fixed ceiling on connections (the owner, 2026-12-16: "We must
-          support any number of connections with a runtime configured limit"): slot
-          numbers and handles are 32-bit, the limit a run-time value only.
+          support any number of connections with a runtime configured limit"); slot
+          numbers and handles became 32-bit in (i2).
     - [ ] (i4) The configured limit, after (b) and (e): `web::connection_limit` among
           `web::run`'s host options (absent: the host's documented default); the image
           prints its configured connection and request-head limits at boot and the
@@ -1724,8 +1763,8 @@ line), each part's absence still proven by a footprint gate.
             `arena<Source, Sync>` folded into `default_pool` first, as
             `pool_detail::chunk_carver` (`detail/chunk_carver.hpp`, step 6's part).
         - [x] `cpu_arena`, default_pool's public per-CPU bump (pool.hpp), renamed
-              `cpu_bump` (decided by Claude under the delegation: the coro test names it,
-              so it stays public, without "arena" in its name).
+              `cpu_bump` (decided by Claude under the delegation, 2026-12-16: the coro
+              test names it, so it stays public, without "arena" in its name).
         - [ ] An adversarial review of libraries/core/arena (`adversarial-review`).
       - [x] Step 2: the servers and their users. `http::connection`, `serve` and
             `server` take an `alloc::arena_memory&` (overloads without one make their

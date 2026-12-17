@@ -1,9 +1,10 @@
 // TCP over IPv6 (decision 0043): input, output, resets, the dual-stack handles. An IPv6
-// connection is an ordinary slot flagged v6 whose addresses sit in the IPv6 tables'
-// `conns` (the slot's endpoints keep the ports only); the tcp::connection is the same.
-// Reached only through the IPv6 TCP hooks and the v6 handles, so a stack without IPv6
+// connection is an ordinary slot flagged v6 whose addresses are its slot's extra bytes in
+// its chunk (addrs6; the slot's endpoints keep the ports only); the tcp::connection is the
+// same. Reached only through the IPv6 TCP hooks and the v6 handles, so a stack without IPv6
 // (or without TCP) links none of it.
 #include <cstring>
+#include <new>
 #include <vtr/net/detail/stack_internal.hpp>
 
 namespace vtr::net {
@@ -56,14 +57,15 @@ std::uint64_t stack::isn_hash6(const io::ipv6_address& local, std::uint16_t lpor
   return random::siphash24(isn_key_, m);
 }
 
-stack::conn_slot& stack::setup_conn6(std::uint16_t idx, const io::ipv6_address& local,
+stack::conn_slot& stack::setup_conn6(std::uint32_t idx, const io::ipv6_address& local,
                                      std::uint16_t lport, const io::ipv6_address& remote,
                                      std::uint16_t rport) noexcept {
   auto& c = conns_[idx];
   c.v6 = true;
   c.local = {io::ipv4_address{}, lport};
   c.remote = {io::ipv4_address{}, rport};
-  v6v().conns[idx] = {local, remote, flow_label6(local, remote, ip::v6::next::tcp, lport, rport)};
+  ::new (static_cast<void*>(conns_.extra(idx)))
+      v6::conn_addrs{local, remote, flow_label6(local, remote, ip::v6::next::tcp, lport, rport)};
   index_insert_at(c, index_hash6(local, lport, remote, rport));
   // The connection budgets 40 bytes of headers against a path MTU; IPv6's are 20 more. A
   // Packet Too Big may already have lowered the estimate to this peer.
@@ -71,13 +73,15 @@ stack::conn_slot& stack::setup_conn6(std::uint16_t idx, const io::ipv6_address& 
   return c;
 }
 
+v6::conn_addrs& stack::addrs6(const conn_slot& c) noexcept {
+  return *std::launder(reinterpret_cast<v6::conn_addrs*>(conns_.extra(c.index)));
+}
+
 void stack::hook_v6_tcp_path_mtu(stack& s, const io::ipv6_address* dst) noexcept {
-  auto table = s.v6v().conns;
-  for (std::size_t i = 0; i < s.conns_.size(); ++i) {
-    auto& c = s.conns_[i];
-    if (!c.in_use || !c.v6 || (dst && table[i].remote != *dst))
+  for (auto& c : s.conns_) {
+    if (!c.in_use || !c.v6 || (dst && s.addrs6(c).remote != *dst))
       continue;
-    c.c.set_path_mtu(static_cast<std::uint16_t>(s.v6_path_mtu(table[i].remote) - 20));
+    c.c.set_path_mtu(static_cast<std::uint16_t>(s.v6_path_mtu(s.addrs6(c).remote) - 20));
     s.flush_conn(c);
     s.after_change(c);
   }
@@ -86,10 +90,8 @@ void stack::hook_v6_tcp_path_mtu(stack& s, const io::ipv6_address* dst) noexcept
 void stack::hook_v6_tcp_address_removed(stack& s, const io::ipv6_address& a) noexcept {
   // RFC 4862 5.5.4: the address is invalid; its connections end without another segment
   // from it (flush_conn6 sends nothing from an address no longer ours, the reset either).
-  auto table = s.v6v().conns;
-  for (std::size_t i = 0; i < s.conns_.size(); ++i) {
-    auto& c = s.conns_[i];
-    if (!c.in_use || !c.v6 || c.c.finished() || table[i].local != a)
+  for (auto& c : s.conns_) {
+    if (!c.in_use || !c.v6 || c.c.finished() || s.addrs6(c).local != a)
       continue;
     c.c.abort();
     s.flush_conn(c);
@@ -99,8 +101,7 @@ void stack::hook_v6_tcp_address_removed(stack& s, const io::ipv6_address& a) noe
 
 void stack::hook_v6_tcp_path_advice(stack& s, conn_slot& c, bool black_hole,
                                     time::instant now) noexcept {
-  const io::ipv6_address remote =
-      s.v6v().conns[static_cast<std::size_t>(&c - s.conns_.data())].remote;
+  const io::ipv6_address remote = s.addrs6(c).remote;
   if (!black_hole) { // R1 (RFC 9293 MUST-20): neighbor unreachability detection checks the hop
     s.v6_reachability_hint(remote, false, now);
     return;
@@ -172,13 +173,11 @@ stack::conn_slot* stack::find_conn6(const io::ipv6_address& local, std::uint16_t
   // its four-tuple is reset, a new SYN finds the listener (RFC 9293 3.10.7.1).
   if (conn_index_.empty())
     return nullptr;
-  auto table = v6v().conns;
   for (std::size_t i = index_hash6(local, lport, remote, rport); conn_index_[i] >= 0;
        i = (i + 1) & (conn_index_.size() - 1)) {
-    const auto k = static_cast<std::size_t>(conn_index_[i]);
-    auto& c = conns_[k];
+    auto& c = conns_[static_cast<std::uint32_t>(conn_index_[i])];
     if (c.in_use && c.v6 && c.local.port() == lport && c.remote.port() == rport &&
-        table[k].remote == remote && table[k].local == local && (finished_too || !c.c.finished()))
+        addrs6(c).remote == remote && addrs6(c).local == local && (finished_too || !c.c.finished()))
       return &c;
   }
   return nullptr;
@@ -244,7 +243,7 @@ bool stack::accept_cookie6(const ip::v6::parsed& pk, const tcp::segment& ack, st
     return true; // dropped: the cookie stays valid for the client's retransmission
   ++stats_.tcp_syn_cookies_accepted;
   auto& c = setup_conn6(*idx, local, ack.destination_port, remote, ack.source_port);
-  c.listener = static_cast<std::int16_t>(li);
+  c.listener = static_cast<std::int32_t>(li);
   const std::uint64_t h = isn_hash6(local, ack.destination_port, remote, ack.source_port);
   c.c.open_from_cookie(tcp::cookie_syn(ack, mss_index), ack, now,
                        static_cast<std::uint32_t>(h >> 32));
@@ -306,7 +305,7 @@ void stack::on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) no
       }
       auto& c =
           setup_conn6(*idx, pk.h.destination, s->destination_port, pk.h.source, s->source_port);
-      c.listener = static_cast<std::int16_t>(li);
+      c.listener = static_cast<std::int32_t>(li);
       const std::uint64_t h =
           isn_hash6(pk.h.destination, s->destination_port, pk.h.source, s->source_port);
       c.c.open_passive(
@@ -357,7 +356,7 @@ void stack::send_reset6(const ip::v6::parsed& pk, const tcp::segment& s) noexcep
 // As flush_conn, over IPv6.
 void stack::flush_conn6(conn_slot& c) noexcept {
   const time::instant now = clock_.now();
-  const auto& a = v6v().conns[static_cast<std::size_t>(&c - conns_.data())];
+  const auto& a = addrs6(c);
   const std::uint8_t hops = c.ttl ? c.ttl : v6v().s->hop_limit;
   // RFC 4862 5.5.4: nothing goes from an address no longer ours (removed, or expired). The
   // connection ends; what it would send (a reset among it) is dropped.
@@ -442,7 +441,7 @@ io::ipv6_endpoint tcp6_stream::peer_endpoint() const noexcept {
     return {};
   if (!c->v6)
     return io::ipv6_endpoint(c->remote);
-  return {s_.s_->v6v().conns[s_.id_.index].remote, c->remote.port()};
+  return {s_.s_->addrs6(*c).remote, c->remote.port()};
 }
 
 io::ipv6_endpoint tcp6_stream::local_endpoint() const noexcept {
@@ -451,7 +450,7 @@ io::ipv6_endpoint tcp6_stream::local_endpoint() const noexcept {
     return {};
   if (!c->v6)
     return io::ipv6_endpoint(c->local);
-  return {s_.s_->v6v().conns[s_.id_.index].local, c->local.port()};
+  return {s_.s_->addrs6(*c).local, c->local.port()};
 }
 
 stack::connect6_awaiter::~connect6_awaiter() {
@@ -503,7 +502,7 @@ bool stack::connect6_awaiter::await_ready() noexcept {
     return true;
   }
   auto& c = s_->setup_conn6(*idx, src, port, dst, to_.port());
-  id_ = {*idx, c.generation};
+  id_ = {*idx, s_->conns_.generation(*idx)};
   c.connecting = true;
   const std::uint64_t h = s_->isn_hash6(src, port, dst, to_.port());
   c.c.open_active({static_cast<std::uint32_t>(h) + static_cast<std::uint32_t>(s_->now().ns / 4000)},

@@ -97,6 +97,17 @@ task<void> endpoints6(stream6_fixture& f, bool* ok) {
 task<void> accept_one(net::tcp6_listener& l, io::result<net::tcp6_stream>* out) {
   *out = co_await l.accept();
 }
+// Hosts 0 and 2 each connect to host 1's listener: host 1 holds two IPv6 connections with
+// different peer addresses, each kept beside its own slot.
+task<void> two_peers6(stream6_fixture& f, net::tcp6_stream (&client)[2],
+                      net::tcp6_stream (&server)[2]) {
+  auto listener = f.n.hosts[1]->net.tcp6_listen(++f.port);
+  const io::ipv6_endpoint to{f.n.hosts[1]->net.ipv6_link_local(), f.port};
+  co_await when_all(stream6_fixture::do_connect(f.n.hosts[0]->net, to, &client[0]),
+                    stream6_fixture::do_accept(listener, &server[0]));
+  co_await when_all(stream6_fixture::do_connect(f.n.hosts[2]->net, to, &client[1]),
+                    stream6_fixture::do_accept(listener, &server[1]));
+}
 task<void> connect4(net::stack& st, io::ipv4_endpoint to, io::result<net::tcp_stream>* out) {
   try {
     *out = co_await st.tcp_connect(to);
@@ -153,6 +164,26 @@ TEST_CASE("netstack-ipv6: IPv6 streams report their endpoints") {
   b.close();
   peer.stop.request_cancel();
   advance(f.n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv6: connections from different peers each keep their own addresses") {
+  stream6_fixture f(23);
+  f.n.add_host(3);
+  REQUIRE(
+      f.n.run_until([&] { return !f.n.hosts[2]->net.ipv6_link_local().is_any(); }, seconds(10)));
+  net::tcp6_stream client[2], server[2];
+  REQUIRE(f.run(two_peers6(f, client, server)));
+  for (std::size_t i = 0; i < 2; ++i) {
+    const std::size_t host = i == 0 ? 0 : 2;
+    CHECK(server[i].peer_endpoint() == client[i].local_endpoint());
+    CHECK(server[i].peer_endpoint().address() == f.n.hosts[host]->net.ipv6_link_local());
+    CHECK(server[i].local_endpoint() == client[i].peer_endpoint());
+  }
+  for (auto& s : client)
+    s.close();
+  for (auto& s : server)
+    s.close();
+  advance(f.n, milliseconds(10));
 }
 
 TEST_CASE("netstack-ipv6: an IPv4 client reaches a tcp6 listener and is seen mapped; "

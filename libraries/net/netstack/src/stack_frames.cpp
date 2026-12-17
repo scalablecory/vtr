@@ -208,7 +208,7 @@ void stack::send_arp(ethernet::arp_op op, io::mac_address dst_mac, io::ipv4_addr
 std::size_t stack::set_routes(std::span<const ip::route> r) noexcept {
   const std::size_t keep = std::min(r.size(), routes_.size());
   std::copy_n(r.begin(), keep, routes_.begin());
-  route_count_ = static_cast<std::uint16_t>(keep);
+  route_count_ = keep;
   stats_.routes_dropped += r.size() - keep;
   return keep;
 }
