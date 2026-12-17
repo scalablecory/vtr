@@ -162,7 +162,8 @@ std::size_t stack::lay_out_reasm(std::byte* run, std::size_t used, const stack_l
 std::size_t stack::lay_out_v4(std::byte* run, std::size_t used, const stack_limits& n,
                               tables* out) noexcept {
   carver c(run, used);
-  tables t = out != nullptr ? *out : tables{};
+  tables counted{}; // the tables of a count only, not built
+  tables& t = out != nullptr ? *out : counted;
   t.listeners = c.table<listener_slot>(n.listeners);
   t.udps = c.table<udp_slot>(n.udp_sockets);
   t.pending = c.table<pending_frame>(n.arp_pending);
@@ -170,8 +171,6 @@ std::size_t stack::lay_out_v4(std::byte* run, std::size_t used, const stack_limi
   t.groups = c.table<igmp::group>(n.groups);
   t.routes = c.table<ip::route>(n.routes);
   t.igmp = n.groups > 0 ? c.place<igmp::state>(1) : nullptr;
-  if (out != nullptr)
-    *out = t;
   return c.used();
 }
 

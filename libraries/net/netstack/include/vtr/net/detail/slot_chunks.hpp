@@ -114,40 +114,47 @@ public:
   [[nodiscard]] std::size_t chunks_held() const noexcept { return held_; }
 
   // The slots of the held chunks, in slot order (taken or not; past the limit too, in the
-  // last chunk: never taken): the walks of the rare paths and of the scans.
+  // last chunk: never taken): the walks of the rare paths and of the scans. A walk may
+  // release slots (trim gives nothing back under it), not take them. Moving to the next
+  // held chunk is out of line, so each walk inlines only a pointer step and a compare.
   template <bool Const>
   class basic_iterator {
   public:
     using entry = std::conditional_t<Const, const slot_chunk<Slot>, slot_chunk<Slot>>;
-    basic_iterator(std::span<entry> directory, std::uint32_t chunk, std::uint32_t per) noexcept
-        : directory_(directory), chunk_(chunk), per_(per) {
-      skip();
+    using slot = std::conditional_t<Const, const Slot, Slot>;
+    basic_iterator() noexcept = default; // the end
+    basic_iterator(std::span<entry> directory, std::uint32_t per) noexcept
+        : directory_(directory), per_(per) {
+      next_chunk(0);
     }
-    auto& operator*() const noexcept { return directory_[chunk_].slots[at_]; }
+    slot& operator*() const noexcept { return *at_; }
     basic_iterator& operator++() noexcept {
-      if (++at_ == per_) {
-        at_ = 0;
-        ++chunk_;
-        skip();
-      }
+      if (++at_ == end_)
+        next_chunk(chunk_ + 1);
       return *this;
     }
-    bool operator==(const basic_iterator& o) const noexcept {
-      return chunk_ == o.chunk_ && at_ == o.at_;
-    }
+    bool operator==(const basic_iterator& o) const noexcept { return at_ == o.at_; }
 
   private:
-    void skip() noexcept {
-      while (chunk_ < directory_.size() && directory_[chunk_].slots == nullptr)
-        ++chunk_;
+    // The first held chunk from `from` on, or the end.
+    [[gnu::noinline]] void next_chunk(std::uint32_t from) noexcept {
+      for (chunk_ = from; chunk_ < directory_.size(); ++chunk_)
+        if (directory_[chunk_].slots != nullptr) {
+          at_ = directory_[chunk_].slots;
+          end_ = at_ + per_;
+          return;
+        }
+      at_ = end_ = nullptr;
     }
-    std::span<entry> directory_;
-    std::uint32_t chunk_, at_ = 0, per_;
+    std::span<entry> directory_{};
+    slot* at_ = nullptr;
+    slot* end_ = nullptr;
+    std::uint32_t chunk_ = 0, per_ = 0;
   };
-  basic_iterator<false> begin() noexcept { return {directory_, 0, per_chunk_}; }
-  basic_iterator<false> end() noexcept { return {directory_, chunk_count(), per_chunk_}; }
-  basic_iterator<true> begin() const noexcept { return {directory_, 0, per_chunk_}; }
-  basic_iterator<true> end() const noexcept { return {directory_, chunk_count(), per_chunk_}; }
+  basic_iterator<false> begin() noexcept { return {directory_, per_chunk_}; }
+  basic_iterator<false> end() noexcept { return {}; }
+  basic_iterator<true> begin() const noexcept { return {directory_, per_chunk_}; }
+  basic_iterator<true> end() const noexcept { return {}; }
 
 private:
   [[nodiscard]] std::uint32_t chunk_count() const noexcept {
