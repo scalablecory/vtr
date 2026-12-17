@@ -393,5 +393,21 @@
   "test": "allocators_giveback_test",
   "filter": "an emptied chunk becomes the spare, the next goes back to the source",
   "why": "a chunk given back is not counted"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "    ++s.pool.mutable_stats().carved;",
+  "to": "    (void)0;",
+  "test": "allocators_giveback_test",
+  "filter": "the default pool counts each block it carves and the largest carved",
+  "why": "default_pool's carve from the per-CPU carver is not counted in pool_stats::carved"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "    s.pool.note_size(size);",
+  "to": "    (void)size;",
+  "test": "allocators_giveback_test",
+  "filter": "the default pool counts each block it carves and the largest carved",
+  "why": "default_pool's carve does not raise pool_stats::largest"
  }
 ]
