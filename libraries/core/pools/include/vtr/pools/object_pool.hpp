@@ -75,7 +75,7 @@ template <class T, alloc::allocator A = alloc::pages>
 class object_pool {
 public:
   static_assert(alignof(T) <= buffer_pool::alignment, "a slot is aligned to 64 bytes");
-  static_assert(sizeof(T) <= UINT32_MAX);
+  static_assert(std::in_range<std::uint32_t>(sizeof(T)), "a slot's size is a 32-bit count");
 
   // An empty pool over `source`, which must outlive it. Takes nothing until the first
   // acquire. Constant: a pool with static storage needs no initializer code.

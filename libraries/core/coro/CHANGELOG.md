@@ -9,8 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   unless a caller passes an allocator. `vtr::testing::counting_frames` gains `in_use()`,
   `high_water`, `largest` and `aligned_requests`, for the tests that counted frames
   through a set. `frame.hpp` no longer includes `<algorithm>`. The fixed pool's benchmark
-  is removed. The hazard "Fallback hides exhaustion" becomes "A frame the pages cannot
-  hold panics".
+  and its rows in the README's benchmarks are removed. The hazard "Fallback hides
+  exhaustion" becomes "A frame the pages cannot hold panics".
 - The async frame header (decision 0107 items 1 to 3, `vtr/coro/async_frame.hpp`):
   every promise (`task`'s, `when_all`'s children, the detached starter) derives first
   from `vtr::async_frame`, which holds the continuation and the stored exception;

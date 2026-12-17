@@ -180,14 +180,11 @@ more each. Example: `examples/coro_example.cpp`.
 
 2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
 optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
-machine is shared). Reproduce with `tools/bench/collect.py coro_bench`. The fixed pool
-rows below measured `fixed_frame_pool`, removed with its benchmark (decision 0113 item
-9): the default pool cost the same.
+machine is shared). Reproduce with `tools/bench/collect.py coro_bench`.
 
 | Benchmark | ns/op |
 |---|---|
 | create+await+destroy child task (heap frame, before decision 0040) | 23.9 |
-| create+await+destroy child task (fixed pool) | 9.5 |
 
 2026-12-09, same machine and method, load 1.7 to 2.0, with the allocator family,
 allocators passed by type, and the single-instance pool's free a no-op:
@@ -195,7 +192,6 @@ allocators passed by type, and the single-instance pool's free a no-op:
 | Benchmark | ns/op |
 |---|---|
 | create+await+destroy child task (default pool frame) | 9.3 |
-| create+await+destroy child task (fixed pool) | 10.1 |
 | create+await+destroy child task (single-instance pool) | 6.1 |
 
 A single-instance frame costs one compare and a load to allocate and, freed, one load
