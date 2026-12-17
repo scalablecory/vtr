@@ -1637,6 +1637,11 @@ line), each part's absence still proven by a footprint gate.
           `init` no longer folds over a constant size), `frame_pool_bytes` +2 there and
           +6 on `rv_constrained_demo` (the absolute symbol's load); the demos' own check
           adds +124 to `app_main` on each.
+    - [ ] The demos' drain check allows 64 KiB of slack, so an install short by under
+          about 36 KiB passes; a `page_heap` capacity accessor would make it exact.
+    - [ ] `main_stack_bytes` in each `platform.hpp` and the 16K in its `link.ld` are kept
+          equal by a comment only; a link-time ASSERT (or the size from one symbol)
+          would check it.
   - [x] (d) `paged_buffer_pool<A>` (0113 item 7): slabs of 64 KiB from `A`, a buffer
         above 8 KiB a slab of its own with its header and state byte in a record (decided
         by Claude under the delegation, 2026-12-16, over the page heap's chunk header or a
