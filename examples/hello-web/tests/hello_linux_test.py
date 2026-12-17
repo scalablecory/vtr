@@ -99,19 +99,20 @@ def check_h2_buffers(output):
     """Why the host's exit line on HTTP/2's connection buffers is missing or out of bounds
     after the curl load (one connection at a time: its input and output, a body while one
     arrives), or None."""
-    found = re.search(r'^h2 buffers: at most (\d+) per connection, (\d+) of (\d+) in the pool$',
+    found = re.search(r'^h2 buffers: at most (\d+) per connection, (\d+) leased from the pool$',
                       output, re.M)
     if not found:
         return 'no "h2 buffers" line at exit in %r' % output[-500:]
-    peak, pool_peak, total = (int(found.group(i)) for i in (1, 2, 3))
-    print('hello_linux: an HTTP/2 connection held at most %d connection buffers (the pool %d '
-          'of %d)' % (peak, pool_peak, total))
+    peak, pool_peak = (int(found.group(i)) for i in (1, 2))
+    print('hello_linux: an HTTP/2 connection held at most %d connection buffers (the pool '
+          'leased %d at most)' % (peak, pool_peak))
     if not 3 <= peak <= H2_BUFFERS_PER_CONNECTION:
         return 'HTTP/2 held %d buffers, wanted 3 (a POST\'s body) to %d' % (
             peak, H2_BUFFERS_PER_CONNECTION)
-    if not peak <= pool_peak <= total:
-        return 'the pool held %d of %d at most, under the %d of one connection' % (
-            pool_peak, total, peak)
+    # curl runs one connection at a time, so the pool leased what one connection held at most.
+    if not peak <= pool_peak <= H2_BUFFERS_PER_CONNECTION:
+        return 'the pool leased %d at most, outside %d (one connection\'s) to %d' % (
+            pool_peak, peak, H2_BUFFERS_PER_CONNECTION)
     return None
 
 
