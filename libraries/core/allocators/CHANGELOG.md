@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `chunk_page_heap::gauge()` and `page_gauge` (`chunk_heap.hpp`), and
+  `system_pages_gauge()` (`pages.hpp`, where the system heap is chunked): the chunks'
+  pages taken, held by callers and free, read on demand by a walk of the free stacks, so
+  nothing is counted on allocate or free.
 - Breaking (decision 0114 item 9.6): the arena handles are removed, with their tests
   (`allocators_arena_test`, `allocators_make_refused_0` to `_2`) and mutations:
   `arena.hpp` (`span_arena`, `arena_operations`), `arena_ref.hpp` (`arena_allocator`,

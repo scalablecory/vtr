@@ -16,6 +16,11 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    started at the firmware's RTC);
 3. chronyd and dnsmasq stopped: GET /now is still NTP's time (the clock's holdover).
 
+With --memory-report (hello_web_report_qemu, on hello_web_report: hello.cpp with the UEFI
+host's memory report), after step 3 and 3 s idle a connection to TCP port 11 asks for the
+report: the console's "memory:" lines, the page heap's gauge and each pool's buffers held,
+are checked for every host and service pool and printed.
+
 With --https (hello_web_qemu: hello.cpp passes web::https{} without credentials and web::h2{}), step
 1 first checks the certificate the image made (self_signed_check.py): the one whose fingerprint the
 console printed last, naming the leased address; GETs /, /items/1 and /items/9 through curl pinning
@@ -767,6 +772,46 @@ def check_self_signed(addr, out, tmp, checks):
     return tls
 
 
+MEMORY_PORT = 11  # uefi.hpp's memory_report_port (systat, RFC 866)
+MEMORY_GAUGE = re.compile(r'^memory: page heap: (\d+) KiB taken, (\d+) KiB held, (\d+) KiB free$',
+                          re.M)
+MEMORY_POOL = re.compile(r'^memory: pool ([a-z0-9 ]+): stride (\d+), (\d+) buffers held '
+                         r'\((\d+) bytes\), (\d+) leased$', re.M)
+# The pools hello_web_report enters (host.cpp, uefi.hpp and the services' parts).
+MEMORY_POOLS = {'conn', 'resp', 'dhcp', 'tx', 'reasm', 'rx', 'tcp rx', 'tcp tx', 'ntp', 'mdns',
+                'dhcp6'}
+
+
+def check_memory_report(addr, out):
+    """With --memory-report (hello_web_report): after the run's requests and 3 s idle, a
+    connection to port 11 asks the image for its memory report; its lines are printed. A
+    problem, or None."""
+    time.sleep(3)  # the connections' slots and buffers go back (the orphan drain is 2 s)
+    before = len(output(out))
+    with socket.create_connection((addr, MEMORY_PORT), timeout=5) as s:
+        s.recv(1)  # the image closes it
+    deadline = time.monotonic() + 10
+    report = ''
+    while time.monotonic() < deadline:
+        report = output(out)[before:]
+        if '\nmemory: end' in '\n' + report:
+            break
+        time.sleep(0.2)
+    else:
+        return 'no memory report on the console after a connection to port %d' % MEMORY_PORT
+    gauge = MEMORY_GAUGE.search(report)
+    pools = {m.group(1): m for m in MEMORY_POOL.finditer(report)}
+    if not gauge or int(gauge.group(2)) == 0:
+        return 'memory report: no page heap line, or nothing held: %r' % report
+    if not MEMORY_POOLS <= set(pools):
+        return 'memory report: pools %r, wanted at least %r' % (sorted(pools),
+                                                                 sorted(MEMORY_POOLS))
+    for line in report.splitlines():
+        if line.startswith('memory: ') and line != 'memory: end':
+            print('hello_qemu: ' + line)
+    return None
+
+
 def main():
     image = sys.argv[1]
     arch = sys.argv[sys.argv.index('--arch') + 1] if '--arch' in sys.argv else 'x86_64'
@@ -780,6 +825,7 @@ def main():
     dns6_only = ipv6 and ('--dns6-only' in sys.argv or dns6_late)
     dns4_only = not ipv6 and '--dns4-only' in sys.argv
     error_page = '--error-page' in sys.argv
+    memory_report = '--memory-report' in sys.argv
     conflict = mdns is not None and secure and '--mdns-conflict' in sys.argv
     # The name the image ends up answering for: NAME-2 when the rival holds NAME (RFC 6762 9).
     # A ready line comes at the first serving state, by NAME while the image has only its
@@ -922,6 +968,10 @@ def main():
             screen_problem = check_screen(out, tmp, image, display, save, wanted)
             if screen_problem:
                 raise RuntimeError(screen_problem)
+        if memory_report:
+            report_problem = check_memory_report(addr, out)
+            if report_problem:
+                raise RuntimeError(report_problem)
     except Finished as e:
         problem = e.problem
     except RuntimeError as e:

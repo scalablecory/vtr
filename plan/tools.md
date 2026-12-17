@@ -1452,6 +1452,12 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 12g small-pools self-review (2026-12-17):
+      - [ ] `check.py test --component-set` warns before it plans the whole preset (it
+            built 1,771 steps for netstack's set).
+      - [ ] `mutate.py` stops before running oracles when mutants do not compile, unless
+            `--keep-going`.
+      - [ ] `check.py test --show-output PATTERN` prints a test's measurement lines.
 - [ ] From the core/arena adversarial review's self-review (2026-12-17):
       - [ ] `probe.py --link` resolves a component's link dependencies (it failed on
             `default_pool`'s), or lists the ones missing.

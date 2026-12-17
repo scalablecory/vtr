@@ -166,6 +166,30 @@ diff --symbols` on 2026-12-17, before and after the static pools became paged:
 What `.bss` still holds is the boot CPU's stacks and page tables, the exception states
 and the NIC driver's object.
 
+What the pools hold once used is measured, not computed: `hello_web_report` is hello.cpp
+built for UEFI with `VTR_WEB_HOST_MEMORY_REPORT` 1 (the variant macro; a test image, the
+shipped `hello_web` is +0 bytes), whose host prints the system page heap's gauge and each
+pool's buffers on the console when a connection reaches TCP port 11.
+`hello_web_report_qemu` asks for it after `hello_web_qemu`'s requests and 3 s idle; on
+2026-12-17:
+
+| Pool | Stride | kvm-x86_64 held | qemu-aarch64 held |
+|---|---|---|---|
+| page heap (all chunks) | | 2,048 KiB taken: 1,192 held, 852 free | 2,048 KiB taken: 1,176 held, 868 free |
+| `rx` (the NIC's receive buffers, posted) | 2,048 | 260 buffers, 532,480 bytes | 260 buffers, 532,480 bytes |
+| `tcp rx` | 131,072 | 1 buffer, 131,072 bytes | 1 buffer, 131,072 bytes |
+| `tcp tx` | 16,384 | 1 buffer, 16,384 bytes | 1 buffer, 16,384 bytes |
+| `conn` | 16,384 | 1 buffer, 16,384 bytes | 1 buffer, 16,384 bytes |
+| `resp` | 4,096 | 4 buffers, 16,384 bytes | 4 buffers, 16,384 bytes |
+| `dhcp`, `tx`, `dhcp6`, `mdns` | 2,048 | 4 buffers, 8,192 bytes each | 4 buffers, 8,192 bytes each |
+| `ntp` | 128 | 32 buffers, 4,096 bytes | 32 buffers, 4,096 bytes |
+| `reasm` | 9,216 | none | none |
+
+A pool's slab is the smallest power-of-two run of pages holding four buffers, so a small
+pool that has been used keeps a page or two (decision 0113 item 7). A slab's 112-byte
+record comes from the allocators' default pool and is not in the table; the page heap's
+held pages also count the request arenas, coroutine frames and the stack's tables.
+
 Under `tools/run.py`'s QEMU serve mode (user networking) the image leases 10.0.2.15 and
 its DNS server is slirp's 10.0.2.3, which forwards to the host's: `/now` there uses the
 real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
@@ -284,6 +308,9 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   pixels and matched (naming chronyd's address as its server wherever the display's
   columns hold it: q35's VGA, not the 100 of AArch64's ramfb); `--save-screen PNG` or
   `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed twice.
+- `hello_web_report_qemu` (kvm-x86_64 17 s, qemu-aarch64 22 s): `hello_web_qemu`'s run
+  on `hello_web_report` without a display, then its memory report after 3 s idle: the
+  page heap's gauge with pages held, and a line for each host and service pool.
 - `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the same lab with a lease that names no DNS
   server, so the image finds pool.ntp.org through DHCPv6's alone: the routes, then `/now`
   NTP's time from the IPv6 source.

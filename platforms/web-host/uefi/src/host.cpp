@@ -6,6 +6,8 @@
 // names no NIC driver.
 #include <string_view>
 #include <vtr/core/panic.hpp>
+#include <vtr/io/error.hpp>
+#include <vtr/io/timer.hpp>
 #include <vtr/web_host/limits_report.hpp>
 #include <vtr/web_host/uefi.hpp>
 #include <vtr/web_host/uefi_routes.hpp>
@@ -86,6 +88,12 @@ const nic_wiring* start_platform() noexcept {
   clock_in_use = &clock;
   executor_in_use = &ex;
   irq_in_use = &irq;
+  web_host::report_pool("conn", conn_buffers);
+  web_host::report_pool("resp", resp_buffers);
+  web_host::report_pool("dhcp", dhcp_pool);
+  web_host::report_pool("tx", tx_pool);
+  web_host::report_pool("reasm", reasm_pool);
+  web_host::report_pool("rx", rx_pool);
   static const nic_wiring wiring{lines, rx_pool, clock};
   return &wiring;
 }
@@ -207,7 +215,61 @@ fetcher& fetcher_for(machine& m, web_host::dns_hook reports) noexcept {
   static connector_type connector(following, streams, m.ex);
   static fetcher fetch(connector, m.ex, client_pool);
   following.report_to(reports);
+  web_host::report_pool("resolver", resolver_pool);
+  web_host::report_pool("client", client_pool);
   return fetch;
 }
+
+#if VTR_WEB_HOST_MEMORY_REPORT
+namespace {
+
+unsigned long long kib(std::size_t bytes) { return bytes / 1024; }
+
+// The report (report_memory's comment in uefi.hpp), on the console.
+void print_memory_report() noexcept {
+  const alloc::page_gauge pages = alloc::system_pages_gauge();
+  platform::print("memory: page heap: %llu KiB taken, %llu KiB held, %llu KiB free\n",
+                  kib(pages.taken * alloc::page_bytes), kib(pages.held * alloc::page_bytes),
+                  kib(pages.free * alloc::page_bytes));
+  const unsigned listed = web_host::reported_count < web_host::max_reported_pools
+                              ? web_host::reported_count
+                              : web_host::max_reported_pools;
+  for (unsigned i = 0; i < listed; ++i) {
+    const buffer_pool& pool = *web_host::reported_pools[i].pool;
+    const std::size_t stride = (pool.buffer_size() + buffer_pool::alignment - 1) /
+                               buffer_pool::alignment * buffer_pool::alignment;
+    platform::print("memory: pool %s: stride %llu, %u buffers held (%llu bytes), %u leased\n",
+                    web_host::reported_pools[i].name, static_cast<unsigned long long>(stride),
+                    pool.count(), static_cast<unsigned long long>(stride * pool.count()),
+                    pool.count() - pool.available());
+  }
+  if (listed < web_host::reported_count)
+    platform::print("memory: %u pools not listed\n", web_host::reported_count - listed);
+  platform::print("memory: end\n");
+}
+
+} // namespace
+
+namespace detail {
+
+vtr::task<void> report_memory(net::stack& st, exec::executor& ex, io::cancel_token stop) {
+  net::legacy::tcp_listener listener = listen_or_panic(st, memory_report_port);
+  while (!stop.requested()) {
+    auto accepted = co_await listener.accept(stop);
+    if (!accepted) {
+      const auto action = io::after_failed_accept(accepted.error());
+      if (action == io::accept_action::stop)
+        co_return;
+      if (action == io::accept_action::back_off)
+        co_await io::pause_until(ex, ex.now() + time::milliseconds(100), stop);
+      continue;
+    }
+    accepted->close();
+    print_memory_report();
+  }
+}
+
+} // namespace detail
+#endif
 
 } // namespace vtr::web::uefi_host
