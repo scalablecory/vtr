@@ -26,14 +26,11 @@ a single-instance pool over a stateless A held as itself or a stateful one by re
 (`allocator_ref`). The standard and pmr adapters store their A by value: pass a stateful
 allocator to them as `allocator_ref<A>`.
 
-Arenas for a request or a response, which its caller supplies and whose lifetime the
-caller controls (`http` and `http2` take them): any type with `allocate(n, align)` is an
-`arena_allocator`; `arena_ref` refers to one, type-erased, for code that is not a
-template; an `arena_source` lends arenas (`acquire`, `release`), and `owned_arena` holds
-one lent arena and gives it back when destroyed or released; `block_arenas<A>` is a
-source whose arenas are span arenas over blocks of allocator `A`; `arena_handle` is an
-arena as an object that is neither copied nor moved, for code that binds it by reference
-(decision 0100). Every handle makes typed objects (`make<T>`, `make_array<T>`, `copy`),
+Arenas by reference, which a caller supplies and whose lifetime the caller controls (a
+server's requests are over `alloc::arena`, the `arena` component, decision 0114): any type
+with `allocate(n, align)` is an `arena_allocator`; `arena_ref` refers to one, type-erased,
+for code that is not a template; `arena_handle` is an arena as an object that is neither
+copied nor moved, for code that binds it by reference (decision 0100). Every handle makes typed objects (`make<T>`, `make_array<T>`, `copy`),
 of trivially destructible types only, since an arena runs no destructor (a compile error
 otherwise), and marks and rewinds (`mark`, `rewind`): an arena with no `mark` and
 `rewind` of its own gives marks that rewind nothing, and `rewind` says so by returning
@@ -65,9 +62,8 @@ Each header opens with its contract; these lines say only what lives where.
   `chunk_heap_stats`; its members' bodies in `detail/chunk_heap_impl.hpp`.
 - `include/vtr/allocators/arena.hpp`: `arena_operations` (typed allocation) and
   `span_arena` (one span, mark and rewind).
-- `include/vtr/allocators/arena_ref.hpp` (included by arena.hpp): the arenas lent per
-  request: `arena_allocator`, `arena_mark`, `arena_ref`, `arena_source`, `owned_arena`,
-  `arena_handle`, `block_arenas<A>`.
+- `include/vtr/allocators/arena_ref.hpp` (included by arena.hpp): arenas by reference:
+  `arena_allocator`, `arena_mark`, `arena_ref`, `arena_handle`.
 - `include/vtr/allocators/pool.hpp`: `buckets`, `bucket_pool<Source>`, `default_pool`
   and `cpu_bump`.
 - `include/vtr/allocators/detail/chunk_carver.hpp`: the default pool's chunk carver
@@ -79,9 +75,7 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/testing/provider_contract.hpp`: the contract suite for
   providers.
 - `include/vtr/allocators/testing/arenas.hpp`: `failing_arena` (its k-th allocation
-  fails) and `test_arenas` (a counting, poisoning arena source failing the k-th
-  allocation of each loan), for tests of code that takes a caller's arena (`http`,
-  `http2`).
+  fails), for tests of code that takes a caller's arena (`http2`'s client).
 
 ## Ownership
 Providers and heaps never track ownership beyond their own bookkeeping; freeing memory the
@@ -193,12 +187,11 @@ undefined (the page heap asserts its range).
 - `allocators_test`: the span and region providers against the provider contract
   (`vtr/allocators/testing/provider_contract.hpp`, also run by `allocators-hosted` and the
   simulated faulty provider; it frees out of order and returns a run chunk by chunk),
-  their free list, bump and trimming, span arenas, the arena handles and block arenas (an
-  arena given back once, on destroy, release or assignment), a randomized heap workload,
-  over-aligned requests refused. Mutations: `tests/mutations.json`.
+  their free list, bump and trimming, span arenas, `arena_ref`, a randomized heap
+  workload, over-aligned requests refused. Mutations: `tests/mutations.json`.
 - `allocators_arena_test`: typed allocation through every handle (alignment, a full
-  arena, an overflowing count, empty text), mark and rewind through `arena_ref`,
-  `owned_arena` and `arena_handle`, an arena that cannot rewind, and the testing arenas.
+  arena, an overflowing count, empty text), mark and rewind through `arena_ref` and
+  `arena_handle`, an arena that cannot rewind, and the testing arena.
   `allocators_make_refused_1` and `_2`: `make` and `make_array` of a type with a
   destructor fail to compile with make's diagnostic (`_0`, a trivial type, compiles).
 - `allocator_family_test` (also under linux-asan and linux-tsan): every member of the
