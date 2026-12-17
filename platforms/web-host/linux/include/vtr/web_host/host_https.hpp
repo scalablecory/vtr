@@ -48,7 +48,8 @@ public:
   // the others are the run's.
   template <class... Options>
   explicit secure_server(std::tuple<const Options&...> options) noexcept
-      : secure_(&std::get<const Https&>(options)), label_(mdns_label(options)) {}
+      : secure_(&std::get<const Https&>(options)), label_(mdns_label(options)),
+        connections_(web_host::connection_limit_of(options)) {}
 
   // Listens on the HTTPS port and builds the TLS server (a panic when getrandom fails, the
   // key is not the leaf's, or with web::mdns given credentials whose leaf does not cover
@@ -71,6 +72,7 @@ public:
     static random::getrandom_source entropy; // the DRBG reseeds from it
     static unix_clock wall;
     static server_type tls(credentials(), random::entropy_ref(entropy), tls::clock_ref(wall));
+    tls.limit_connections(connections_);
     server_ = &tls;
     return true;
   }
@@ -177,7 +179,8 @@ private:
 
   struct no_identity {};
   const Https* secure_;
-  const char* label_; // web::mdns's label, which the certificate covers; nullptr: none
+  const char* label_;    // web::mdns's label, which the certificate covers; nullptr: none
+  unsigned connections_; // served at once over both ports (web::connection_limit)
   std::optional<listener_type<V6>> listener_; // the HTTPS port's, from open
   // Without credentials, the self-signed identity, from open; nothing otherwise.
   [[no_unique_address]] std::conditional_t<self_signed, web_host::self_signed*, no_identity>

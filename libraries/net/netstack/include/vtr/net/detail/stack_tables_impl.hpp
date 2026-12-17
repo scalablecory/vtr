@@ -64,6 +64,26 @@ std::size_t stack::table_bytes(const stack_limits& limits) {
 }
 
 template <stack_protocols P>
+std::size_t stack::bytes_at_limit(const stack_limits& limits,
+                                  std::size_t (*held)(std::size_t bytes)) {
+  const auto as_held = [held](std::size_t bytes) { return held != nullptr ? held(bytes) : bytes; };
+  const std::size_t run = as_held(table_bytes<P>(limits));
+  if constexpr (!P.tcp) {
+    return run;
+  } else {
+    // slot_chunks: chunks of chunk_max slots (the limit when smaller), each slot with its
+    // IPv6 addresses after the chunk's slots on an IPv6 stack (build_tables' conn_extra).
+    const std::size_t connections = limits.connections;
+    std::size_t slot = sizeof(conn_slot);
+    if constexpr (P.ipv6)
+      slot += sizeof(v6::conn_addrs);
+    const std::size_t per_chunk = connections < detail::chunk_max ? connections : detail::chunk_max;
+    const std::size_t chunks = detail::slot_chunks<conn_slot>::directory_size(connections);
+    return run + chunks * as_held(per_chunk * slot);
+  }
+}
+
+template <stack_protocols P>
 stack::tables stack::build_tables(std::byte* run, const stack_limits& limits,
                                   detail::slot_chunk_source chunks) noexcept {
   const stack_limits counts = effective_limits(limits, P);

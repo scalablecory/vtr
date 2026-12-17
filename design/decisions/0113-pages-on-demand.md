@@ -571,12 +571,18 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     the page heap grow on demand up to what those
     limits ask and RAM gives (the earlier rule: pools are unlimited, limits live in the
     protocols); no component sizes itself as a share of RAM. The limit's default when
-    the host option is absent is the host's documented value (hello_web's 48 today); a
+    the host option is absent is the host's documented value (32 connections; hello_web's
+    stack table 48 with HTTPS's own 16); a
     deployment sets its own. An image prints its configured limits at boot, and the
     memory they imply at worst (connections times the table bytes, `tcp_rx_buffer +
     tcp_tx_buffer` and the head limit), so an operator sees an overcommitted
-    configuration; whether such a configuration is refused at boot or only reported is
-    step i4's to decide and record. Per connection, hello_web's tables are 1,952 bytes
+    configuration. Such a configuration is reported, not refused (decided by Claude under
+    the owner's delegation, 2026-12-16): pages are taken on demand, so an image whose
+    limits could ask for more than it has still serves every load its memory holds, and
+    past that a refusal is back-pressure (a chunk refused is a full table, so a SYN is
+    dropped or answered with a cookie; a refused arena page is a 503), which the stack
+    and the servers already handle; refusing at boot would turn a limit sized for a
+    larger machine into an image that does not start. Per connection, hello_web's tables are 1,952 bytes
     (IPv6 on) and its TCP buffers 147,456 at the leases' full size.
   - *The API.* `sized_stack<L>` is replaced by `net::protocol_stack<P, A = alloc::pages>`
     (the name checked with `check.py list` at step i1), `P` a `stack_protocols`, `A` the
@@ -705,6 +711,25 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     index hashing bytes, hello_web was +4,912 on kvm-x86_64), `lay_out_tcp` (+879) and the
     two SipHash-1-3 word forms (+944), against `alloc_conn` -801 and the timer heap's
     lookups gone.
+  - *Step (i4) as built.* `web::connection_limit{N}` (`web_host/options.hpp`) is a host
+    option on every host, read by `web_host::connection_limit_of`
+    (`default_connection_limit`, 32, without it; 0 panics): the connections served at once
+    over HTTP and HTTPS, the HTTPS budget's total with each port's reserve
+    `reserve_for(N)` (8, or a quarter of a smaller limit). The UEFI host's `start<Nic, P,
+    Host>(limits)` takes the stack's limits at run time; a service set gives its protocols
+    as a constant (`stack_protocols`) and its limits from its arguments
+    (`stack_limits(args...)`; `option_services`': N plus each option's own connections,
+    `stack_limits_for`). The image reads no start-up configuration (no load options), so an
+    image sets its limit in its `run` call; the twin passes one through
+    `environment::connections`. At boot `option_services` prints the limits and their
+    worst case (`print_limits` over `web_host::report_limits`): the stack's tables with
+    every connection chunk held (`stack::bytes_at_limit`, each run as the page heap holds
+    it, a power of two pages), every TCP connection's receive and send buffers, every HTTP
+    connection's input and response buffers and its head limit, and every TLS slot the
+    budget admits, beside the RAM the firmware's map gave, with a second line when the
+    worst case is past it. The request head's limit is http's `max_head`, as the
+    application's server settings give it; the UEFI host's arena page size stays
+    `default_arena_page_bytes` (no start-up options).
 - **16. The heap is a base feature** (the owner, 2026-12-16, answering the fourth open
   question): the system page heap and its growth are part of every UEFI, kernel-board
   and hosted image, beside the specific pools, so item 14's cost in hello_minimal is

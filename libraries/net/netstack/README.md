@@ -51,7 +51,9 @@ Table sizes are the composition's, chosen at run time (decision 0113 item 15): c
 parked for ARP, reassembly slots, path MTU estimates, multicast groups, static routes;
 defaults 32, 8, 16, 16, 4, 8, 4, 4) and pass it on as `stack&`. Its tables are one run of
 `stack::table_bytes<P>(limits)` bytes from a page source (`alloc::pages`, the system's, by
-default; given back when the stack is destroyed), so a zero leaves a table out. The
+default; given back when the stack is destroyed), so a zero leaves a table out;
+`stack::bytes_at_limit<P>(limits, held)` adds every connection chunk at the limit, each
+run as the page source holds it (a composition's worst case). The
 constructor throws `invalid_argument` for limits its protocols cannot use and
 `out_of_space` when the source refuses the run.
 

@@ -519,12 +519,17 @@ public:
   // The limits the stack was built with, a count of a protocol it does not link as 0.
   [[nodiscard]] stack_limits limits() const noexcept;
   // The bytes of the tables' run for `limits` over the protocols `P`, and the alignment the
-  // run is taken at. For protocol_stack, and for a composition reporting its memory.
+  // run is taken at; bytes_at_limit: the run and every connection chunk at the limit, each
+  // as `held(bytes)` says the page source holds a run of that size (null: the bytes asked).
+  // For protocol_stack, and for a composition reporting its memory at worst.
   // Throws: invalid_argument (io::error::invalid_argument) for limits `P` cannot use
   // (stack_limits' comments: a linked protocol with no entries, a count past its slot
   // numbers).
   template <stack_protocols P>
   static std::size_t table_bytes(const stack_limits& limits);
+  template <stack_protocols P>
+  static std::size_t bytes_at_limit(const stack_limits& limits,
+                                    std::size_t (*held)(std::size_t bytes) = nullptr);
   static constexpr std::size_t table_align = 64;
 
   void attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noexcept;

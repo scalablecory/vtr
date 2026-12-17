@@ -593,6 +593,51 @@ def check_ready_lines(console, name):
     return None
 
 
+# The boot line of the image's limits (platforms/web-host/uefi/src/host.cpp, print_limits:
+# change both): hello.cpp passes no web::connection_limit, so the host's default.
+LIMITS_LINE = re.compile(
+    r'^limits: (\d+) connections, request head (\d+) bytes; at worst (\d+) KiB \(tables of '
+    r'(\d+) TCP connections (\d+) KiB, TCP buffers (\d+) KiB, HTTP (\d+) KiB, TLS (\d+) KiB\) '
+    r'of (\d+) MiB of RAM$', re.M)
+
+
+def check_limits_line(console, secure):
+    """Why CONSOLE's limits line is not the default limit's (32 connections, an 8192-byte
+    head) with a worst case that is its parts' sum, within the RAM present, and TLS slots
+    counted exactly when SECURE (HTTPS served), or None."""
+    lines = LIMITS_LINE.findall(console)
+    if len(lines) != 1:
+        return 'limits lines: %d, wanted one' % len(lines)
+    (connections, head, total, tcp_connections, tables, tcp_buffers, http, tls,
+     ram_mib) = (int(v) for v in lines[0])
+    parts = tables + tcp_buffers + http + tls
+    problems = []
+    if (connections, head) != (32, 8192):
+        problems.append('%d connections and a %d-byte head, wanted 32 and 8192' %
+                        (connections, head))
+    if tcp_connections < connections:
+        problems.append('%d TCP connections, under the limit' % tcp_connections)
+    # Each part rounds up to a KiB on its own; so does the total.
+    if not parts - 4 <= total <= parts:
+        problems.append('a worst case of %d KiB from parts of %d KiB' % (total, parts))
+    # Each connection's TCP buffers (128 KiB and 16 KiB), its HTTP buffers and head (28 KiB).
+    if tcp_buffers != tcp_connections * 144 or http != connections * 28:
+        problems.append('TCP buffers %d KiB and HTTP %d KiB, wanted %d and %d' %
+                        (tcp_buffers, http, tcp_connections * 144, connections * 28))
+    if (tls > 0) != bool(secure):
+        problems.append('TLS %d KiB with HTTPS %s' % (tls, 'on' if secure else 'off'))
+    if ram_mib == 0 or total > ram_mib * 1024:
+        problems.append('%d KiB at worst of %d MiB of RAM, reported as within it' %
+                        (total, ram_mib))
+    if 'limits: at worst more than the RAM present' in console:
+        problems.append('flagged as past the RAM present')
+    if problems:
+        return 'limits line: ' + '; '.join(problems)
+    print('hello_qemu: limits %d connections (%d TCP), head %d bytes, at worst %d KiB of %d '
+          'MiB' % (connections, tcp_connections, head, total, ram_mib))
+    return None
+
+
 def boot_command(image, arch, tmp, display=None):
     vars_ = os.path.join(tmp, 'vars.fd')
     shutil.copy(qemu_run.vars_template(arch), vars_)
@@ -846,6 +891,9 @@ def main():
             addr, boot_ms = ready.group(1), int(ready.group(2))
         print('hello_qemu: ready at %s, %d ms since power-on (%.1f s after QEMU started)' %
               (addr, boot_ms, time.monotonic() - started))
+        limits_problem = check_limits_line(output(out), secure)
+        if limits_problem:
+            raise RuntimeError(limits_problem)
         if conflict:
             raise Finished(mdns_rival.check_renamed(
                 mdns, addr, 443, lambda: output(out), tmp, rival, addr,

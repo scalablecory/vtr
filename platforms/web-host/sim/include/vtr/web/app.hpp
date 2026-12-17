@@ -16,9 +16,11 @@
 // (<vtr/web/mdns.hpp>; the responder keyed from that seed, the address the stack's when
 // `run` is called), web::test_services (<vtr/web/test_services.hpp>), web::ntp
 // (<vtr/web/ntp.hpp>; the service's resolver at dns_server, keyed from the seed; its clock
-// the router's Date source, environment::clock) and web::event_log
+// the router's Date source, environment::clock), web::event_log
 // (<vtr/web/log.hpp>; the host's events in a recording sink, environment::log, drained by
-// a task on the executor; every request through web_host::logged_handler). Each is a part,
+// a task on the executor; every request through web_host::logged_handler) and
+// web::connection_limit (<vtr/web_host/options.hpp>; environment::connections, when set,
+// replaces it as the Linux host's flags replace options). Each is a part,
 // `option_part<Option, Context>`, that the option's header defines
 // (<vtr/web_host/host_*.hpp>); a part may have `run(stop)`, spawned beside the server, and
 // the HTTPS part serves the table on both ports in place of http::serve.
@@ -114,6 +116,9 @@ struct environment {
   io::cancel_token stop;         // ends the server and every request
   // The request arenas' page size (web_host::arena_pages), the Linux host's --arena-page.
   std::uint32_t arena_page_bytes = web_host::default_arena_page_bytes;
+  // The connection limit the twin passes in place of the application's (web::connection_limit,
+  // or web_host::default_connection_limit without one); 0: the application's.
+  unsigned connections = 0;
   // Set by run: the request arenas' memory, its counters (pages and runs taken, refusals)
   // and its spare; a test may swap its heap hooks (a page source that refuses).
   alloc::arena_memory* arenas = nullptr;
@@ -244,6 +249,7 @@ struct part_context {
   environment& env;
   buffer_pool& conn_pool;
   std::tuple<const Options&...> options; // run's arguments, read while the parts are built
+  unsigned connections;                  // the connection limit, served over every port
 
   // The set's option `O`.
   template <class O>
@@ -256,6 +262,14 @@ struct part_context {
 // option's header (the header comment).
 template <class Option, class Context>
 class option_part;
+
+// web::connection_limit's part: nothing of its own; the bundle serves the limit
+// (part_context::connections).
+template <class Context>
+class option_part<connection_limit, Context> {
+public:
+  explicit option_part(const Context&) noexcept {}
+};
 
 // What `run` builds and the environment owns: the pools, the fetcher's parts, each option's
 // part, and the application.
@@ -298,7 +312,9 @@ struct bundle<Api, std::tuple<Options...>, State...> {
 
   template <class... Args>
   bundle(environment& env, std::tuple<const Options&...> options, Args&&... args)
-      : home(&env), pages(env.arena_page_bytes), parts(env),
+      : home(&env), connections(env.connections != 0 ? env.connections
+                                                     : web_host::connection_limit_of(options)),
+        pages(env.arena_page_bytes), parts(env),
         options_parts(context_of<Options>(env, options)...),
         app(pointer(parts), clock(), std::forward<Args>(args)...), served(app.handler(), events()) {
     (void)options; // unused when there is no option
@@ -376,14 +392,15 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   }
   template <class O>
   context_type context_of(environment& env, std::tuple<const Options&...> options) noexcept {
-    return context_type{env, conn_pool, options};
+    return context_type{env, conn_pool, options, connections};
   }
   template <class O>
   option_part<O, context_type>& part() noexcept {
     return std::get<option_part<O, context_type>>(options_parts);
   }
 
-  environment* home; // the one run built this on, which owns it
+  environment* home;    // the one run built this on, which owns it
+  unsigned connections; // served at once over every port: env.connections, else the options'
   fixed_buffer_pool<16384, 8> conn_pool;
   fixed_buffer_pool<4096, 8> resp_pool;
   web_host::arena_pages pages; // the request arenas' memory, pages of env.arena_page_bytes
@@ -400,10 +417,10 @@ struct bundle<Api, std::tuple<Options...>, State...> {
 template <class Listener, class Router>
 vtr::task<void> serve(Listener listener, exec::executor& ex, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Router& router, const http::server_config& cfg,
-                      http::server_stats& stats, alloc::arena_memory& memory,
+                      http::server_stats& stats, unsigned connections, alloc::arena_memory& memory,
                       io::cancel_token stop) {
-  co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats,
-                       web_host::max_connections, stop, vtr::default_frames, memory);
+  co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats, connections,
+                       stop, vtr::default_frames, memory);
 }
 
 // Spawns `part`'s own task, when it has one.
@@ -435,8 +452,8 @@ int start(Bundle& built, environment& env) {
                                built.served.get(), built.cfg, built.stats, built.pages.memory()));
   } else {
     env.ex->spawn(serve(std::move(*listener), *env.ex, built.conn_pool, built.resp_pool,
-                        built.served.get(), built.cfg, built.stats, built.pages.memory(),
-                        env.stop));
+                        built.served.get(), built.cfg, built.stats, built.connections,
+                        built.pages.memory(), env.stop));
   }
   return 0;
 }
