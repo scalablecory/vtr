@@ -85,6 +85,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - **QEMU items:** after a baseline run of the test you will change, boot a probe image
   on every architecture before writing the feature (the new platform call alone, printed
   from an existing image such as `boot_smoke`).
+- A change to a host or a shared host header builds the images (with and without HTTPS)
+  before the host tests: an image's variant macros select code the hosted builds skip.
+- Before writing a check meant to kill mutants, list the mutants it must kill; then
+  write the check to kill each.
 
 ## Building on a shared machine
 
