@@ -11,8 +11,8 @@ template <alloc::allocator A>
 constexpr paged_buffer_pool<A>::paged_buffer_pool(std::uint32_t buffer_size, A source) noexcept
     : buffer_pool(buffer_size, &grow, &release), source_(source),
       per_slab_(slab_count(buffer_size)) {
-  // The largest slab's state bytes fit a record: a page of the smallest stride.
-  static_assert(slab_count(1) == alloc::page_bytes / alignment);
+  // The largest slab's state bytes fit a record: at most a page of the smallest stride.
+  static_assert(slab_count(1) <= alloc::page_bytes / alignment);
   static_assert(sizeof(slab) + alloc::page_bytes / alignment <= detail::slab_record_bytes);
 }
 

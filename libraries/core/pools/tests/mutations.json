@@ -202,11 +202,11 @@
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/paged_buffer_pool.hpp",
-  "from": "        std::bit_ceil(least > alloc::page_bytes ? least : alloc::page_bytes) / stride);",
-  "to": "        std::bit_ceil(std::size_t{64} * 1024) / stride);",
+  "from": "  static constexpr std::size_t slab_buffers = 4;",
+  "to": "  static constexpr std::size_t slab_buffers = 16;",
   "test": "pools_paged_test",
   "filter": "a small pool used and emptied holds one slab of a page or a few",
-  "why": "every shared slab is 64 KiB, as before slabs were sized to the stride: a used NTP pool keeps 64 KiB"
+  "why": "a slab holds sixteen buffers at least: a used 2 KiB pool keeps 32 KiB, not 8 KiB (a slab of 64 KiB at every stride cannot build: a record holds a page's state bytes)"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/paged_buffer_pool.hpp",
