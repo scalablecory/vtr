@@ -1838,12 +1838,18 @@ line), each part's absence still proven by a footprint gate.
               `allocate_more` (785), `default_give` (595) and `default_take` (462) now
               link there; shrink the page paths (one take and give per memory, not per
               hook pair), or show what hello_minimal uses them for.
-        - [ ] `hello_web_qemu` on kvm-x86_64 failed 2 of 4 runs at load 10–11 on the
-              step-2 branch ("ready lines by [], wanted one, by vtr": `output()` in
-              examples/hello-web/tests/hello_qemu_test.py read '' while the serial log
-              had content), and once "no mDNS address line reports the ULA SLAAC
-              address"; main passed 4 of 4 then. Read the log by position (with
-              `\r\n` normalized) and rerun 10 times under load.
+        - [x] `hello_web_qemu` reads the serial log by position: `output()` in
+              examples/hello-web/tests/hello_qemu_test.py reads with `os.pread` from
+              offset 0 (QEMU's appends moved the shared file offset, so a seek and
+              read could return '' while the log had content), with `\r\n` and a lone
+              `\r` normalized. On kvm-x86_64 on the step-3 branch it passed 9 of 10
+              runs (16.2 to 18.3 s, load 0.4 to 1.5); no run read '' or missed a
+              ready or mDNS line.
+          - [ ] Run 7 of those 10 failed "GET /now (http): not NTP's time after 30 s"
+                (44.4 s): the image added both pool servers (fd00:76:74::1 and
+                192.168.100.1) at 08:58:46 and logged no NTP line after, quality
+                stayed "rtc". Find whether the lab's chronyd answered (capture the
+                lab's port 123) or the client stopped polling.
         - [ ] Not rerun after the last merge of main into step 2: the http and http2
               gates, the linux-gcc set, qemu-aarch64's QEMU runs.
         - [x] The hosts' arena pages are taken on demand: no `buffer_pool`, heap pages
