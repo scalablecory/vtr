@@ -7,15 +7,14 @@
 #include <vtr/allocators/pool.hpp>
 #include <vtr/platform/platform.hpp>
 
-namespace {
-// The system pages (decision 0040): the side table's page, the default pool's state, then
-// 16 KiB arena chunks (aligned to their size, as the region is) and runs for frames over
-// the largest bucket. 64 KiB holds the constrained profile's compositions (the demo's
-// frames are under 256 bytes; the largest block is reported so a composition can size
-// its own); there is nothing behind it.
-constexpr std::size_t page_region_bytes = 64 * 1024;
-alignas(VTR_ALLOC_CPU_CHUNK_BYTES) std::byte page_region[page_region_bytes];
+// The system pages (decisions 0040 and 0113 item 6): every byte of RAM between the end of
+// .bss and the bottom of the main stack, from link.ld's symbols. They hold the side
+// table's pages, the default pool's state, then 16 KiB arena chunks (aligned to their
+// size by the page heap) and runs for frames over the largest bucket; there is nothing
+// behind them. __pages_bytes is an absolute symbol: its address is the region's size.
+extern "C" std::byte __pages_start[], __pages_bytes[];
 
+namespace {
 // One CPU (the single-core profile, review CA-4): the system pages and the default pool
 // have no synchronization, so no atomic instruction, and a CPU's state no inbox.
 static_assert(VTR_ALLOC_MAX_CPUS == 1);
@@ -31,7 +30,7 @@ VTR_ALLOC_DEFINE_CONFIG;
 namespace vtr::platform {
 namespace detail {
 // At reset, before any allocation (startup.cpp).
-void setup_pages() noexcept { alloc::install_system_pages(page_region); }
+void setup_pages() noexcept { alloc::install_system_pages({__pages_start, frame_pool_bytes()}); }
 } // namespace detail
 
 frame_counters default_frames() noexcept {
@@ -41,7 +40,7 @@ frame_counters default_frames() noexcept {
   return {allocated, static_cast<std::size_t>(s.large), allocated > freed ? allocated - freed : 0,
           static_cast<std::size_t>(s.largest)};
 }
-std::size_t frame_pool_bytes() noexcept { return page_region_bytes; }
+std::size_t frame_pool_bytes() noexcept { return reinterpret_cast<std::uintptr_t>(__pages_bytes); }
 
 [[noreturn]] void finish(int status) noexcept { cortex_m::semihosting_exit(status == 0 ? 33 : 35); }
 } // namespace vtr::platform

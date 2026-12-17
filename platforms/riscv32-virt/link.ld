@@ -44,9 +44,10 @@ SECTIONS
     . = ALIGN(4);
     __bss_end = .;
   } > RAM
-  /* The main stack above its guard: PMP entry 0 makes the guard inaccessible
-     (hal/riscv), so it is aligned to its size, a power of two. */
-  .stack (NOLOAD) : ALIGN(512)
+  /* The main stack at the top of RAM, above its guard: PMP entry 0 makes the guard
+     inaccessible (hal/riscv), so it is aligned to its size, a power of two (the top of
+     RAM less the stack's 16 KiB is). */
+  .stack ORIGIN(RAM) + LENGTH(RAM) - 16K - 512 (NOLOAD) :
   {
     __stack_guard = .;
     . += 512;
@@ -54,5 +55,12 @@ SECTIONS
     . += 16K;
     __stack_top = .;
   } > RAM
+  ASSERT(__stack_guard % 512 == 0, "riscv32-virt: the stack guard is not aligned to its size")
+  /* The system pages (decision 0113 item 6): every byte from the end of .bss to the
+     stack's guard, installed by src/runtime.cpp. */
+  __pages_start = __bss_end;
+  __pages_end = __stack_guard;
+  __pages_bytes = __pages_end - __pages_start;
+  ASSERT(__pages_end >= __pages_start, "riscv32-virt: .bss runs into the stack guard")
   /DISCARD/ : { *(.comment) *(.note*) *(.riscv.attributes) }
 }

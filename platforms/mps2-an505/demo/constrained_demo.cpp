@@ -1,12 +1,17 @@
 // The constrained profile's exit test (phase 8): on a Cortex-M33 with no heap and no MMU,
 // coroutine tasks sleep on the timer, a task waits on interrupt line 3 which another raises
 // through the NVIC's software trigger, and every frame comes from the default pool over the
-// platform's page region and goes back to it. With VTR_DEMO_OVERFLOW a runaway recursion
-// must end in the stack-limit fault, and with VTR_DEMO_FRAMES a composition needing more
-// frames than the region holds must end in a panic, not in memory corruption.
+// platform's page region and goes back to it; the region is all the RAM link.ld leaves
+// free. With VTR_DEMO_OVERFLOW a runaway recursion must end in the stack-limit fault, and
+// with VTR_DEMO_FRAMES a composition needing more frames than the region holds must end in
+// a panic, not in memory corruption.
+#include <bit>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/platform/platform.hpp>
+
+extern "C" std::byte __bss_end[], __stack_bottom[]; // link.ld
 
 namespace {
 using namespace vtr;
@@ -35,10 +40,39 @@ task<void> irq_raiser(exec::executor& ex, int n) {
   }
 }
 
+// The RAM between .bss and the main stack, by link.ld's symbols for the sections
+// themselves, not the system pages' own.
+std::size_t free_ram_bytes() noexcept {
+  return static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(__stack_bottom) -
+                                  reinterpret_cast<std::uintptr_t>(__bss_end));
+}
+
+// What the page heap may hold back from the free RAM after a run: the page lost to aligning
+// the region, its side table's page, the default pool's state and the arena chunks the pool
+// keeps (two of VTR_ALLOC_CPU_CHUNK_BYTES).
+constexpr std::size_t pages_overhead_bytes = 64 * 1024;
+
+// The system pages are the free RAM (decision 0113 item 6): the region is every byte from
+// the end of .bss to the bottom of the main stack, and the page heap hands out all of it
+// but its overhead, largest runs first (a run is never split, so the pages skipped to
+// align one are found at smaller sizes). Run last: the pages taken are not given back.
+bool pages_are_free_ram() noexcept {
+  const std::size_t free_ram = free_ram_bytes();
+  std::size_t taken = 0;
+  for (std::size_t run = std::bit_floor(free_ram); run >= alloc::pages::page_size(); run /= 2)
+    while (alloc::pages::allocate(run) != nullptr)
+      taken += run;
+  platform::print("system pages: %u bytes of %u free, %u taken after the run\n",
+                  static_cast<unsigned>(platform::frame_pool_bytes()),
+                  static_cast<unsigned>(free_ram), static_cast<unsigned>(taken));
+  return platform::frame_pool_bytes() == free_ram && taken <= free_ram &&
+         free_ram - taken <= pages_overhead_bytes;
+}
+
 #ifdef VTR_DEMO_FRAMES
 // A chain of awaits deeper than the page region has room for, all alive at once (one timer
 // at the bottom): the allocation that does not fit panics. Each frame takes at least 64
-// bytes, so 4096 need more than the region's 64 KiB.
+// bytes, so one for every 64 bytes of the region is more than it holds.
 task<void> chain(exec::executor& ex, int depth) {
   if (depth == 0) {
     co_await ex.sleep_for(time::milliseconds(10));
@@ -55,8 +89,9 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
   s.spawn(ticker(ex, "fast", time::milliseconds(100), 5));
   s.spawn(ticker(ex, "slow", time::milliseconds(250), 2));
 #ifdef VTR_DEMO_FRAMES
-  platform::print("awaiting a chain of 4096 frames\n");
-  co_await chain(ex, 4096);
+  const auto depth = static_cast<int>(platform::frame_pool_bytes() / 64);
+  platform::print("awaiting a chain of %d frames\n", depth);
+  co_await chain(ex, depth);
   platform::print("the chain completed: the pools were not exhausted\n");
 #endif
   co_await s.join();
@@ -77,8 +112,8 @@ volatile int depth_limit = 1 << 30;
 } // namespace
 
 int vtr::platform::app_main() noexcept {
-  platform::print("mps2-an505: Cortex-M33, timer %u Hz, %u interrupt lines, frame pools "
-                  "%u bytes, no heap\n",
+  platform::print("mps2-an505: Cortex-M33, timer %u Hz, %u interrupt lines, system pages "
+                  "%u bytes\n",
                   static_cast<unsigned>(cortex_m::timer_hz()), platform::interrupt_lines{}.lines(),
                   static_cast<unsigned>(platform::frame_pool_bytes()));
 #ifdef VTR_DEMO_OVERFLOW
@@ -118,9 +153,10 @@ int vtr::platform::app_main() noexcept {
   // sleep, each ended by the deadline's interrupt or a line's.
   const auto waits = ex.stats().idle_waits;
   const bool slept = irqs.timer >= 7 && waits >= 7 && waits <= 64;
+  const bool pages_ok = pages_are_free_ram();
   const bool ok = idle_took < time::milliseconds(100) && irq_got == 10 && ticks_seen == 7 &&
                   f.in_use == 0 && irqs.device == 10 && elapsed >= time::milliseconds(500) &&
-                  elapsed < time::milliseconds(3000) && slept;
+                  elapsed < time::milliseconds(3000) && slept && pages_ok;
   platform::print("constrained demo %s\n", ok ? "ok" : "FAILED");
   return ok ? 0 : 1;
 }

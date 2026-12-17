@@ -18,7 +18,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
   vtr_qemu_test(NAME rv_constrained_qemu IMAGE rv_constrained_demo TIMEOUT 60
     EXPECT "riscv32-virt: RV32" "tick fast 5 at" "tick slow 2 at"
            "interrupt handoff: 10 of 10 delivered" "frames: [0-9]+ allocated, 0 in use"
-           "constrained demo ok")
+           "system pages: [0-9]+ bytes of [0-9]+ free, [0-9]+ taken" "constrained demo ok")
   # Each failure ends in a diagnosis and an exit, not a hang or memory corruption.
   vtr_mcu_image(NAME rv_overflow_demo SOURCES demo/constrained_demo.cpp DEPS riscv32-virt)
   target_compile_definitions(rv_overflow_demo PRIVATE VTR_DEMO_OVERFLOW)

@@ -7,12 +7,13 @@
 #include <vtr/allocators/pool.hpp>
 #include <vtr/platform/platform.hpp>
 
-namespace {
-// The system pages (decision 0040), as on the Cortex-M profile: 64 KiB holds the
-// constrained compositions; there is nothing behind it.
-constexpr std::size_t page_region_bytes = 64 * 1024;
-alignas(VTR_ALLOC_CPU_CHUNK_BYTES) std::byte page_region[page_region_bytes];
+// The system pages (decisions 0040 and 0113 item 6), as on the Cortex-M profile: every
+// byte of RAM between the end of .bss and the main stack's guard, from link.ld's symbols;
+// there is nothing behind them. __pages_bytes is an absolute symbol: its address is the
+// region's size.
+extern "C" std::byte __pages_start[], __pages_bytes[];
 
+namespace {
 // One CPU (the single-core profile, review CA-4): no synchronization in the system pages
 // or the default pool, so no atomic instruction there, and a CPU's state has no inbox.
 static_assert(VTR_ALLOC_MAX_CPUS == 1);
@@ -27,7 +28,7 @@ VTR_ALLOC_DEFINE_CONFIG;
 
 namespace vtr::platform {
 namespace detail {
-void setup_pages() noexcept { alloc::install_system_pages(page_region); }
+void setup_pages() noexcept { alloc::install_system_pages({__pages_start, frame_pool_bytes()}); }
 } // namespace detail
 
 frame_counters default_frames() noexcept {
@@ -37,7 +38,7 @@ frame_counters default_frames() noexcept {
   return {allocated, static_cast<std::size_t>(s.large), allocated > freed ? allocated - freed : 0,
           static_cast<std::size_t>(s.largest)};
 }
-std::size_t frame_pool_bytes() noexcept { return page_region_bytes; }
+std::size_t frame_pool_bytes() noexcept { return reinterpret_cast<std::uintptr_t>(__pages_bytes); }
 
 [[noreturn]] void finish(int status) noexcept { riscv::semihosting_exit(status == 0 ? 33 : 35); }
 } // namespace vtr::platform
