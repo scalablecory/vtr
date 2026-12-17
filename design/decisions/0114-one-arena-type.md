@@ -347,10 +347,13 @@ parser's entries in batches paid under every arena form.
      `hosted-http-client` and `https` examples, `twin_https.cpp`.
   6. `allocators`: `arena_ref`, `arena_mark`, `arena_allocator`, `arena_operations`,
      `span_arena` and `testing/arenas.hpp` removed with their tests and mutations;
-     `arena.hpp` keeps only the family's chunk bump, renamed `chunk_bump<Source, Sync>`
-     (decision 0040; `cpu_arena`, the coro test, the example and the benchmark follow),
-     so `alloc::arena` names one type. The io-prototype branch's `spill_arena` is not
-     brought to main; that branch takes this arena when it merges main.
+     `arena.hpp` goes. The family's chunk bump (decision 0040) is already folded into
+     `default_pool` as a detail with no public type,
+     `pool_detail::chunk_carver<Source, Sync>` in `detail/chunk_carver.hpp` (done with
+     step 1: `cpu_arena`'s state carves from it, the family's tests and benchmark reach it
+     directly, the coro test and the example use public allocators), so `alloc::arena`
+     names one type. The io-prototype branch's `spill_arena` is not brought to main; that
+     branch takes this arena when it merges main.
   Each step greps the tree (agent, skill and rule files included) for the names it
   removes.
 
@@ -379,10 +382,10 @@ parser's entries in batches paid under every arena form.
 
 - The allocator family's `arena<Source, Sync>` is not a per-request arena: it carves the
   per-CPU chunks `default_pool` allocates coroutine frames from, concurrent and with an
-  owner in each chunk header, which this class cannot be. Step 6 renames it
-  `chunk_bump<Source, Sync>` and keeps it, so that `alloc::arena` is one type. Is the
-  rename what "a single type" asks, or should the family's chunk carving be folded into
-  `default_pool` as a detail with no arena name at all?
+  owner in each chunk header, which this class cannot be. Should it be renamed and kept
+  public, or folded into `default_pool` as a detail with no arena name at all? Decided by
+  Claude under the delegation (2026-12-16): folded into `default_pool` as a detail
+  (step 6).
 - Which buffer pool: the design gives the hosts a pool of their own for arena pages
   (`arena_pages`, 4 KiB buffers: every route of hello_web fits one page but `/ntp`, whose
   4,160 bytes take two blocks). The alternative is to take pages from a pool the host

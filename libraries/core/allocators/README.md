@@ -18,13 +18,13 @@ the allocator it picks.
 - a single-instance pool for a coroutine called in a loop;
 - adapters to and from standard and pmr allocators.
 
-Coroutine frames take any of these (`coro`), the allocator's type a template argument,
-the default pool by default. Allocators are passed by type, never erased: the family's
-only type erasures are the pmr adapter and the arena handles below. `held_allocator<A>` keeps one in a class (a pointer,
-or nothing for a stateless A), and `single_instance_over<A>` is a single-instance pool
-over a stateless A held as itself or a stateful one by reference (`allocator_ref`). The
-standard and pmr adapters store their A by value: pass a stateful allocator to them as
-`allocator_ref<A>`.
+Coroutine frames take any of these (`coro`), the allocator's type a template argument, the
+default pool by default. Allocators are passed by type, never erased: the family's only
+type erasures are the pmr adapter and the arena handles below. `held_allocator<A>` keeps
+one in a class (a pointer, or nothing for a stateless A), and `single_instance_over<A>` is
+a single-instance pool over a stateless A held as itself or a stateful one by reference
+(`allocator_ref`). The standard and pmr adapters store their A by value: pass a stateful
+allocator to them as `allocator_ref<A>`.
 
 Arenas for a request or a response, which its caller supplies and whose lifetime the
 caller controls (`http` and `http2` take them): any type with `allocate(n, align)` is an
@@ -35,8 +35,9 @@ source whose arenas are span arenas over blocks of allocator `A`; `arena_handle`
 arena as an object that is neither copied nor moved, for code that binds it by reference
 (decision 0100). Every handle makes typed objects (`make<T>`, `make_array<T>`, `copy`),
 of trivially destructible types only, since an arena runs no destructor (a compile error
-otherwise), and marks and rewinds (`mark`, `rewind`): an arena that cannot rewind
-(`chunk_bump<>`) gives marks that rewind nothing, and `rewind` says so by returning false.
+otherwise), and marks and rewinds (`mark`, `rewind`): an arena with no `mark` and
+`rewind` of its own gives marks that rewind nothing, and `rewind` says so by returning
+false.
 
 Examples: `examples/allocators_example.cpp`. Hosted provider: `allocators-hosted`
 (`mmap_provider`). Native provider: the UEFI platforms. Simulated provider with fault
@@ -62,13 +63,16 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/chunk_heap.hpp`: `chunk_page_heap<Sync, Source, ChunkBytes>`
   (decision 0113 items 3 and 4), `chunk_source`, `provider_chunks<P>`,
   `chunk_heap_stats`; its members' bodies in `detail/chunk_heap_impl.hpp`.
-- `include/vtr/allocators/arena.hpp`: `arena_operations` (typed allocation), `span_arena`
-  (one span, mark and rewind) and `chunk_bump<Source, Sync>` (chunks from a source).
+- `include/vtr/allocators/arena.hpp`: `arena_operations` (typed allocation) and
+  `span_arena` (one span, mark and rewind).
 - `include/vtr/allocators/arena_ref.hpp` (included by arena.hpp): the arenas lent per
   request: `arena_allocator`, `arena_mark`, `arena_ref`, `arena_source`, `owned_arena`,
   `arena_handle`, `block_arenas<A>`.
 - `include/vtr/allocators/pool.hpp`: `buckets`, `bucket_pool<Source>`, `default_pool`
   and `cpu_arena`.
+- `include/vtr/allocators/detail/chunk_carver.hpp`: the default pool's chunk carver
+  (`pool_detail::chunk_carver<Source, Sync>`: chunks from a source, handed out by a bump
+  pointer), no public type; the family's tests and benchmark reach it directly.
 - `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`.
 - `include/vtr/allocators/std_adapter.hpp`: `std_allocator<T, A>`,
   `memory_resource_adapter<A>`, `from_std<Alloc>`, `from_pmr`.
@@ -86,32 +90,32 @@ take back what they handed out, with its size: a foreign pointer or a wrong size
 undefined (the page heap asserts its range).
 
 ## Concurrency
-- `pages`, `untracked_pages`, `page_heap<concurrent>`, `chunk_bump<S, concurrent>` and
-  `default_pool` are thread-safe and lock-free. The memory orderings are stated in each
-  header (release on every publication, acquire before every read of what was
-  published); the stacks are push by compare-and-swap with take-all by exchange (no
-  ABA), or tagged heads (the page heaps). `chunk_page_heap<concurrent, ...>` is
-  lock-free on its runs, its stacks and its current chunk's bump; a spin lock serializes
-  only its source's calls (a chunk taken or given back, a run above half a chunk) and a
-  give-back's walk of the stacks. With `local` the lock is nothing.
+- `pages`, `untracked_pages`, `page_heap<concurrent>`, the chunk carver with `concurrent`
+  and `default_pool` are thread-safe and lock-free. The memory orderings are stated in
+  each header (release on every publication, acquire before every read of what was
+  published); the stacks are push by compare-and-swap with take-all by exchange (no ABA),
+  or tagged heads (the page heaps). `chunk_page_heap<concurrent, ...>` is lock-free on its
+  runs, its stacks and its current chunk's bump; a spin lock serializes only its source's
+  calls (a chunk taken or given back, a run above half a chunk) and a give-back's walk of
+  the stacks. With `local` the lock is nothing.
 - The system page heap is synchronized when hosted or `VTR_ALLOC_MAX_CPUS` is above 1.
   Its chunk, `VTR_ALLOC_PAGE_CHUNK_BYTES` (2 MiB by default, 0 on Cortex-M and RV32: one
   region the platform installs, which never grows), is a third configuration value like
   the two below.
 - `default_pool`: each CPU's state is touched only by that CPU except its inbox. A
   freestanding image builds with `VTR_ALLOC_MAX_CPUS` (the toolchain sets it; with 1, the
-  default, the pool's states have no inbox and the system page heap is unsynchronized:
-  no atomic instruction) and defines `vtr_cpu_index()` when it is above 1. The value is
-  per build, not per image: compiled libraries include the pool, so a UEFI image that
-  starts no core still carries the multi-CPU path; the single-core x86 profile is a
-  build of its own, the `kvm-x86_64-1core` preset. `VTR_ALLOC_MAX_CPUS`
-  and `VTR_ALLOC_CPU_CHUNK_BYTES` are integer literals, the same in every translation
-  unit: the per-CPU state is in an inline namespace named after them, and the platform
-  runtime defines the configuration's symbol with `VTR_ALLOC_DEFINE_CONFIG`, so a
-  translation unit built with other values fails to link. Hosted, a thread's state is abandoned at its exit and adopted by
-  the next thread, with whatever was freed to it meanwhile.
-- `bucket_pool`, `single_instance_pool`, `span_arena`, `chunk_bump<S, local>` and the
-  heaps have one owner. Per-core caches with batched remote frees and a fixed span per
+  default, the pool's states have no inbox and the system page heap is unsynchronized: no
+  atomic instruction) and defines `vtr_cpu_index()` when it is above 1. The value is per
+  build, not per image: compiled libraries include the pool, so a UEFI image that starts
+  no core still carries the multi-CPU path; the single-core x86 profile is a build of its
+  own, the `kvm-x86_64-1core` preset. `VTR_ALLOC_MAX_CPUS` and `VTR_ALLOC_CPU_CHUNK_BYTES`
+  are integer literals, the same in every translation unit: the per-CPU state is in an
+  inline namespace named after them, and the platform runtime defines the configuration's
+  symbol with `VTR_ALLOC_DEFINE_CONFIG`, so a translation unit built with other values
+  fails to link. Hosted, a thread's state is abandoned at its exit and adopted by the next
+  thread, with whatever was freed to it meanwhile.
+- `bucket_pool`, `single_instance_pool`, `span_arena`, the chunk carver with `local` and
+  the heaps have one owner. Per-core caches with batched remote frees and a fixed span per
   core are also `core-cache` (decision 0029).
 
 ## Limits and frames
@@ -230,8 +234,8 @@ The allocator family, 2026-12-09, same machine and method, load 1.5 to 2.2:
 | default_pool allocate+free 256 B (own thread) | 5.0 |
 | default_pool allocate<256>+free (bucket at compile time) | 5.0 |
 | default_pool free on another thread, merged and reused, per block | 34.5 |
-| chunk_bump (local) allocate 64 B | 6.4 |
-| chunk_bump (concurrent, one thread) allocate 64 B | 13.4 |
+| chunk carver (local) allocate 64 B | 6.4 |
+| chunk carver (concurrent, one thread) allocate 64 B | 13.4 |
 | single_instance_pool allocate+free | 1.0 |
 | page_heap allocate+free one page | 26.5 |
 

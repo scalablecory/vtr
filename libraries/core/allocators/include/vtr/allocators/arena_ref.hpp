@@ -11,9 +11,9 @@
 //
 // Every handle here allocates typed (arena_operations, arena.hpp) and marks and rewinds (decision
 // 0100 item 5): mark() records the arena's position and rewind(mark) frees what was allocated after
-// it, so a router drops a rejected route's decoding. An arena that cannot rewind (chunk_bump<>,
-// whose chunks other threads may share) gives a mark that rewinds nothing: rewind() returns false
-// and keeps everything. A mark is valid until the arena is rewound to an earlier one or given back;
+// it, so a router drops a rejected route's decoding. An arena that cannot rewind (one without
+// mark() and rewind() of its own) gives a mark that rewinds nothing: rewind() returns false and
+// keeps everything. A mark is valid until the arena is rewound to an earlier one or given back;
 // rewinding to a later mark than the arena's position is a contract violation (span_arena panics).
 // Nothing made after a mark may be used after a rewind to it.
 #pragma once
@@ -25,8 +25,7 @@ namespace vtr::alloc {
 
 // An arena: allocate(n, align) hands out memory, nullptr when it is full, and nothing is
 // given back block by block; the owner frees it all at once (reset, rewind, destructor or
-// giving it back to its source). `align` is a power of two. span_arena and chunk_bump<>
-// are arenas.
+// giving it back to its source). `align` is a power of two. span_arena is one.
 template <class A>
 concept arena_allocator = allocation_source<A>;
 

@@ -1,7 +1,9 @@
 // The allocator family (decision 0040): size classes, page heap, arenas, the bucketed pools
 // and the per-CPU default pool with its remote-free inbox, the single-instance pool and the
-// standard adapters. The threaded cases run under TSan and ASan in their presets.
+// standard adapters. The threaded cases run under TSan and ASan in their presets. The
+// default pool's chunk carver (detail/chunk_carver.hpp) is tested here directly.
 #include <vtr/allocators/arena.hpp>
+#include <vtr/allocators/detail/chunk_carver.hpp>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/allocators/single_instance.hpp>
@@ -297,12 +299,13 @@ TEST_CASE("family: page heap under four threads hands out no page twice") {
   CHECK(h.fresh_pages() <= 4 * 8 * 4 * 3);
 }
 
-// ---------------------------------------------------------------- arena
+// ---------------------------------------------------------------- chunk carver
 
-TEST_CASE("family: arena bumps within chunks, gives large requests their own, frees all") {
+TEST_CASE("family: the chunk carver bumps within chunks, gives large requests their own, "
+          "frees all") {
   counting c;
   {
-    chunk_bump<counting_ref, local> a(counting_ref{&c}, {.chunk_bytes = 4096});
+    pool_detail::chunk_carver<counting_ref, local> a(counting_ref{&c}, {.chunk_bytes = 4096});
     void* x = a.allocate(1);
     void* y = a.allocate(17, 16); // alignment 16 asked for: no padding after x
     REQUIRE(x && y);
@@ -347,14 +350,14 @@ void check_prepadding() {
   CHECK(r == q + 32);
 }
 
-TEST_CASE("family: arena prepads an unaligned bump pointer exactly") {
-  check_prepadding<chunk_bump<pages, concurrent>>();
-  check_prepadding<chunk_bump<pages, local>>();
+TEST_CASE("family: the chunk carver prepads an unaligned bump pointer exactly") {
+  check_prepadding<pool_detail::chunk_carver<pages, concurrent>>();
+  check_prepadding<pool_detail::chunk_carver<pages, local>>();
 }
 
-TEST_CASE("family: arena reports out of memory from its source") {
+TEST_CASE("family: the chunk carver reports out of memory from its source") {
   counting c;
-  chunk_bump<counting_ref, local> a(counting_ref{&c}, {.chunk_bytes = 4096});
+  pool_detail::chunk_carver<counting_ref, local> a(counting_ref{&c}, {.chunk_bytes = 4096});
   c.fail = true;
   CHECK(a.allocate(16) == nullptr);
   CHECK(a.allocate(100000) == nullptr);
@@ -363,10 +366,10 @@ TEST_CASE("family: arena reports out of memory from its source") {
   CHECK(a.allocate(16) != nullptr);
 }
 
-TEST_CASE("family: arena chunks aligned to their size name their owner") {
+TEST_CASE("family: chunk carver chunks aligned to their size name their owner") {
   counting c;
   int owner_tag = 0;
-  chunk_bump<counting_ref, local> a(
+  pool_detail::chunk_carver<counting_ref, local> a(
       counting_ref{&c}, {.chunk_bytes = 8192, .aligned_chunks = true, .owner = &owner_tag});
   for (int i = 0; i < 300; ++i) {
     void* p = a.allocate(1 + static_cast<std::size_t>(i) % 500);
@@ -375,10 +378,10 @@ TEST_CASE("family: arena chunks aligned to their size name their owner") {
   }
 }
 
-TEST_CASE("family: concurrent arena under four threads hands out no byte twice") {
+TEST_CASE("family: a concurrent chunk carver under four threads hands out no byte twice") {
   counting c;
   {
-    chunk_bump<counting_ref> a(counting_ref{&c}, {.chunk_bytes = 16384});
+    pool_detail::chunk_carver<counting_ref> a(counting_ref{&c}, {.chunk_bytes = 16384});
     std::atomic<bool> bad{false};
     std::vector<std::thread> threads;
     for (unsigned t = 0; t < 4; ++t)
@@ -412,7 +415,7 @@ TEST_CASE("family: concurrent arena under four threads hands out no byte twice")
 
 TEST_CASE("family: bucket pool reuses freed blocks by bucket, and sends large ones to pages") {
   counting c;
-  chunk_bump<counting_ref, local> a(counting_ref{&c});
+  pool_detail::chunk_carver<counting_ref, local> a(counting_ref{&c});
   bucket_pool<allocator_ref<decltype(a)>> p(a);
   void* x = p.allocate(100); // natural alignment, 64: the 128-byte bucket
   void* y = p.allocate<128>();
@@ -691,7 +694,7 @@ TEST_CASE("family: single-instance pool replaces a block not aligned enough") {
 }
 
 TEST_CASE("family: single-instance pool over an arena, the default pool or a failing source") {
-  chunk_bump<pages, local> a;
+  pool_detail::chunk_carver<pages, local> a;
   single_instance_pool<allocator_ref<decltype(a)>> over_arena(a);
   void* p = over_arena.allocate(128);
   over_arena.deallocate(p, 128);
@@ -727,7 +730,7 @@ TEST_CASE("family: a size near SIZE_MAX fails at every allocator") {
   CHECK(bp.allocate(huge) == nullptr);
   single_instance_pool<> once;
   CHECK(once.allocate(huge) == nullptr);
-  chunk_bump<pages, local> a;
+  pool_detail::chunk_carver<pages, local> a;
   CHECK(a.allocate(huge) == nullptr);
   CHECK(from_std<std::allocator<int>>{}.allocate(huge) == nullptr);
   // memory_resource_adapter<> panics on the default pool's nullptr (no longer a live
@@ -799,7 +802,7 @@ TEST_CASE("family: standard and pmr allocators as allocators of the family") {
   void* q = m.allocate(100);
   CHECK(q && aligned16(q));
   m.deallocate(q, 100);
-  chunk_bump<from_pmr, local> a(from_pmr{std::pmr::new_delete_resource()});
+  pool_detail::chunk_carver<from_pmr, local> a(from_pmr{std::pmr::new_delete_resource()});
   CHECK(a.allocate(10) != nullptr);
   for (std::size_t align : {32u, 64u, 256u, 8192u}) {
     void* w = s.allocate(100, align); // std::allocator: asked for the alignment
@@ -874,8 +877,9 @@ TEST_CASE("family: every allocator aligns to what is asked, and naturally by def
   CHECK(aligned_sweep(*std::make_unique<default_pool>(), sweep_sizes, sweep_aligns));
   counting c;
   {
-    chunk_bump<counting_ref, local> local_arena(counting_ref{&c}, {.chunk_bytes = 16384});
-    chunk_bump<counting_ref> shared_arena(counting_ref{&c}, {.chunk_bytes = 16384});
+    pool_detail::chunk_carver<counting_ref, local> local_arena(counting_ref{&c},
+                                                               {.chunk_bytes = 16384});
+    pool_detail::chunk_carver<counting_ref> shared_arena(counting_ref{&c}, {.chunk_bytes = 16384});
     bucket_pool<counting_ref> pool(counting_ref{&c});
     single_instance_pool<counting_ref> single(counting_ref{&c});
     CHECK(aligned_sweep(local_arena, sweep_sizes, sweep_aligns));
@@ -930,7 +934,7 @@ TEST_CASE("family: constant size and alignment pick what the run-time call picks
   REQUIRE(q);
   CHECK(aligned_to(q, 8192));
   default_pool::deallocate<64, 8192>(q);
-  chunk_bump<pages, local> a;
+  pool_detail::chunk_carver<pages, local> a;
   void* r = a.allocate<24, 128>();
   CHECK(aligned_to(r, 128));
   // An allocator without the template form is called with the constants.
