@@ -384,11 +384,12 @@ through what its connector throws. There is no conversion boundary in this compo
   IP-literal host, no field loop without field predicates (20 cases).
 - `web_coro_test`: coroutine handlers at the router: lazy start, the frame in the arena,
   plain routes and refusals ready at once, a memory refusing the frame or the handle at
-  each allocation (500), a frame larger than a page in a run of its own, bindings by
-  value, a throw naming its route, a destroyed answer, the stop, a taken arena kept past
-  the frame (12 cases).
+  each allocation (500) with what the arena held before the route kept, a frame larger
+  than a page in a run of its own, bindings by value, a throw naming its route, a
+  destroyed answer, the stop, a taken arena kept past the frame (13 cases).
 - `web_arena_test`: a taken arena over heap blocks, given back at once, dropped or kept:
-  the frame's arena is given back only after the frame (4 cases; ASan on linux-asan).
+  the frame's arena and the arena handle are given back only after the frame (5 cases;
+  freed blocks are overwritten, and ASan on linux-asan).
 - `web_serve_test`: coroutine handlers through `http`'s connection: the connection's
   frames with a 4 KB and an empty handler on both compilers, a throw's 500, a server stop,
   a dropped or half-closed peer stopping its handler, a request pipelined behind one, an

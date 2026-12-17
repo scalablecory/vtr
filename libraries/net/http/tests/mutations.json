@@ -299,7 +299,7 @@
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
   "from": "    if (refusals() != before) { // the arena's memory said no: not the client's fault",
-  "to": "    if (false) {",
+  "to": "    if (refusals() != before && false) {",
   "test": "http_entries_test",
   "filter": "a request whose arena's memory refuses everything is answered 503",
   "why": "a head the arena's memory refused is answered as the client's fault (431), not 503"
@@ -307,7 +307,7 @@
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
   "from": "    if (refusals() != before) { // the arena's memory said no: counted here, not as bad",
-  "to": "    if (false) {",
+  "to": "    if (refusals() != before && false) {",
   "test": "http_entries_test",
   "filter": "a refusal of the arena's memory at each allocation site of a request",
   "why": "trailers the arena's memory refused are answered as malformed, not 503"

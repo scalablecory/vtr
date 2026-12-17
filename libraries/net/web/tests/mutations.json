@@ -350,7 +350,7 @@
   "from": "      if (!task.valid()) // the arena could not hold the frame: the handler never ran",
   "to": "      if (false) // the arena could not hold the frame: the handler never ran",
   "test": "web_coro_test",
-  "filter": "a memory that refuses a coroutine handler's frame answers 500",
+  "filter": "frame that does not fit leaves what the request's arena",
   "why": "a frame the arena's memory refused is not answered 500"
  },
  {
@@ -374,8 +374,8 @@
   "from": "        coroutine || (decodes && marks) ? request_arena.mark() : alloc::arena::position{};",
   "to": "        (decodes && marks) ? request_arena.mark() : alloc::arena::position{};",
   "test": "web_coro_test",
-  "filter": "frame or arena handle that does not fit",
-  "why": "a coroutine route without decoding takes no mark: a failed frame cannot rewind its handle"
+  "filter": "frame that does not fit leaves what the request's arena",
+  "why": "a coroutine route without decoding takes no mark: a failed frame empties the request's arena, the head's copy with it"
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
@@ -567,7 +567,7 @@
  {"file": "libraries/net/web/include/vtr/web/handler_task.hpp", "from": "  void frame_ended() noexcept { frame_.release(); }", "to": "  void frame_ended() noexcept {}", "test": "web_arena_test", "filter": "gives the arena back at once still runs", "why": "the frame's arena is never given back: its pages leak"},
  {"file": "libraries/net/web/include/vtr/web/handler_task.hpp", "from": "      arena_->frame_ended();", "to": "      (void)arena_;", "test": "web_arena_test", "filter": "never takes the arena leaves it with the request", "why": "the frame's arena never goes back after the frame"},
  {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "        handler_rq = &keep->inner();", "to": "        (void)keep;", "test": "web_arena_test", "filter": "local arena that took the request's does not free its", "why": "the handler binds the request itself: its frame is in the request's arena, and its take takes the frame"},
- {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "        live = &keep->frame();", "to": "        (void)live;", "test": "web_arena_test", "filter": "local arena that took the request's does not free its", "why": "the frame and the arena handle go in the request's arena: the handler's take takes its own frame"},
+ {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "        live = &keep->frame();", "to": "        (void)live;", "test": "web_arena_test", "filter": "arena handle outlives the request's arena it took", "why": "the arena handle goes in the request's arena: the handler's take frees it under the handler"},
  {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "        if (keep == nullptr)\n          return undo();", "to": "        if (false)\n          return undo();", "test": "web_coro_test", "filter": "a memory that refuses a coroutine handler's frame answers 500", "why": "a frame arena the memory refused is used at a null address"},
  {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "    if (seg.empty())\n      return true;", "to": "    if (seg.empty() && false)\n      return true;", "test": "web_test", "filter": "begins with '/' or holds an empty segment", "why": "/files//etc/passwd binds /etc/passwd"},
  {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "    if (is_dot_segment(seg) || seg.find('\\\\') != std::string_view::npos)", "to": "    if (is_dot_segment(seg))", "test": "web_test", "filter": "never binds a backslash", "why": "a catch-all binds ..\\x"},

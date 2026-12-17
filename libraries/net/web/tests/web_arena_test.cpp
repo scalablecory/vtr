@@ -5,6 +5,7 @@
 // when. web_coro_test has the same over a memory that counts and fails.
 #include <coroutine>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -30,7 +31,9 @@ struct gate {
   void open() { std::exchange(waiting, {}).resume(); }
 };
 
-// Blocks from malloc, so ASan sees a freed one; counts what is out.
+// Blocks from malloc, so ASan sees a freed one; counts what is out. A block given back is
+// overwritten first, so a frame still running in it fails on every preset, not only
+// under ASan.
 struct malloc_blocks {
   unsigned live = 0;  // blocks out now
   unsigned freed = 0; // blocks given back
@@ -38,10 +41,11 @@ struct malloc_blocks {
     ++static_cast<malloc_blocks*>(ctx)->live;
     return std::aligned_alloc(align, (n + align - 1) / align * align);
   }
-  static void give(void* ctx, void* p, std::size_t, std::size_t) noexcept {
+  static void give(void* ctx, void* p, std::size_t n, std::size_t) noexcept {
     auto* self = static_cast<malloc_blocks*>(ctx);
     --self->live;
     ++self->freed;
+    std::memset(p, 0xdd, n);
     std::free(p);
   }
 };
@@ -83,8 +87,20 @@ web::handler_task<std::string_view> leaves(state& s, const http::request& rq) {
   co_await s.wait;
   co_return rq.head.method;
 }
-struct api : web::routes<web::get<"/take", takes>, web::get<"/drop", drops>,
-                         web::get<"/keep", keeps>, web::get<"/leave", leaves>> {};
+// Binds the request and the arena, holds the taken arena across its suspension, gives it
+// back, then allocates through its arena handle.
+web::handler_task<std::string_view> takes_both(state& s, const http::request& rq,
+                                               web::arena& handle) {
+  (void)rq.arena().allocate(64, 8);
+  vtr::alloc::arena held(*rq.arena().memory());
+  rq.take_arena(held);
+  co_await s.wait;
+  held.release();
+  co_return handle.allocate(8, 8) != nullptr ? "handle\n" : "none\n";
+}
+struct api
+    : web::routes<web::get<"/take", takes>, web::get<"/drop", drops>, web::get<"/keep", keeps>,
+                  web::get<"/leave", leaves>, web::get<"/both", takes_both>> {};
 
 vtr::task<void> await_answer(web::awaited_response& a) { co_await std::move(a); }
 
@@ -141,6 +157,16 @@ TEST_CASE("web: a coroutine handler's local arena that took the request's does n
   CHECK_EQ(request_held, 0u); // the handler's local had it
   CHECK_EQ(blocks.live, 0u);
   CHECK(blocks.freed >= 2u); // the frame's block and the request's
+}
+
+TEST_CASE("web: a coroutine handler's arena handle outlives the request's arena it took") {
+  malloc_blocks blocks;
+  vtr::alloc::arena_memory memory = memory_over(blocks);
+  state s(memory);
+  std::size_t request_held = 0;
+  CHECK_EQ(run(s, "/both", memory, &request_held), "handle\n"sv);
+  CHECK(request_held != 0u); // the handle's allocation, after the take
+  CHECK_EQ(blocks.live, 0u);
 }
 
 TEST_CASE("web: a coroutine handler that gives the arena back at once still runs") {

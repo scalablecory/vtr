@@ -135,11 +135,20 @@ using memory_t = vtr::alloc::testing::test_memory;
 
 // One request through the router, held while its answer is awaited.
 struct in_flight {
+  // `held`: bytes the request's arena holds before the route runs, as a server's copy of
+  // the head does.
   in_flight(router_t& r, memory_t& source, vtr::buffer_pool& pool, std::string_view target,
-            vtr::io::cancel_token stop = {})
-      : head(make_head(target)), arena(source), out(pool.try_acquire(http::response::header_room)),
-        rs(out), rq(head, {}, nullptr, arena, stop), answer(r(rq, rs)) {}
+            vtr::io::cancel_token stop = {}, std::size_t held = 0)
+      : head(make_head(target)), arena(source), held_before(preload(arena, held)),
+        out(pool.try_acquire(http::response::header_room)), rs(out),
+        rq(head, {}, nullptr, arena, stop), answer(r(rq, rs)) {}
   in_flight(const in_flight&) = delete;
+
+  static std::size_t preload(vtr::alloc::arena& into, std::size_t bytes) {
+    if (bytes != 0)
+      REQUIRE(into.allocate(bytes) != nullptr);
+    return into.used();
+  }
 
   static http::request_head make_head(std::string_view target) {
     http::request_head h{};
@@ -169,6 +178,7 @@ struct in_flight {
 
   http::request_head head;
   vtr::alloc::arena arena;
+  std::size_t held_before; // what the arena held when the route ran
   vtr::lease out;
   http::response rs;
   http::request rq;
@@ -182,8 +192,9 @@ struct fixture {
   fixture()
       : memory(vtr::buffer_pool::memory_required(buffer_size, 4)), pool(memory, buffer_size, 4),
         source(std::make_unique<memory_t>()), router(state) {}
-  std::unique_ptr<in_flight> start(std::string_view target, vtr::io::cancel_token stop = {}) {
-    return std::make_unique<in_flight>(router, *source, pool, target, stop);
+  std::unique_ptr<in_flight> start(std::string_view target, vtr::io::cancel_token stop = {},
+                                   std::size_t held = 0) {
+    return std::make_unique<in_flight>(router, *source, pool, target, stop, held);
   }
   std::vector<std::byte> memory;
   vtr::buffer_pool pool;
@@ -251,6 +262,21 @@ TEST_CASE("web: a memory that refuses a coroutine handler's frame answers 500 an
   CHECK_EQ(f.source->live, 0u);
   x->drive();
   CHECK(x->finished);
+  CHECK_EQ(f.state.runs, 0u);
+}
+
+TEST_CASE("web: a coroutine handler's frame that does not fit leaves what the request's arena "
+          "held before the route") {
+  // The head's copy is the arena's first take, the arena handle its second, the frame its
+  // third: the frame fails, and the arena is rewound to the head, not emptied.
+  fixture f;
+  f.source->fail_at = 3;
+  auto x = f.start("/slow", {}, 64);
+  REQUIRE(x->held_before >= 64u);
+  CHECK(x->answer.await_ready());
+  CHECK_EQ(x->rs.status, 500);
+  CHECK_EQ(f.router.stats().no_room, 1u);
+  CHECK_EQ(x->used(), x->held_before);
   CHECK_EQ(f.state.runs, 0u);
 }
 
