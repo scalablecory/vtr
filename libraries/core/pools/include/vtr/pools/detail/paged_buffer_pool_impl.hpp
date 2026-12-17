@@ -10,7 +10,7 @@ namespace vtr {
 template <alloc::allocator A>
 paged_buffer_pool<A>::paged_buffer_pool(std::uint32_t buffer_size, A source) noexcept
     : buffer_pool(buffer_size, &grow, &release), source_(source),
-      per_slab_(stride_ > large_stride ? 1 : small_count(stride_)) {}
+      per_slab_(stride_ > large_stride ? 1 : static_cast<std::uint32_t>(slab_bytes / stride_)) {}
 
 template <alloc::allocator A>
 paged_buffer_pool<A>::~paged_buffer_pool() {
@@ -39,30 +39,6 @@ bool paged_buffer_pool<A>::owns(const std::byte* address) const noexcept {
       if (in(s))
         return true;
   return false;
-}
-
-// The most buffers of `stride` bytes that fit a slab_bytes run after the header and their
-// state bytes (the buffers start on the alignment). The first estimate (each buffer costs
-// its stride and a state byte) fits for every stride a slab takes, as the static_assert
-// checks; it is at most one short (a stride of 320: 203 of 204).
-template <alloc::allocator A>
-std::uint32_t paged_buffer_pool<A>::small_count(std::size_t stride) noexcept {
-  constexpr auto fits = [](std::size_t each, std::size_t n) {
-    return round(sizeof(slab) + n) + n * each <= slab_bytes;
-  };
-  constexpr auto estimate = [](std::size_t each) {
-    return (slab_bytes - round(sizeof(slab))) / (each + 1);
-  };
-  static_assert([fits, estimate] {
-    for (std::size_t each = alignment; each <= large_stride; each += alignment)
-      if (!fits(each, estimate(each)))
-        return false;
-    return true;
-  }());
-  std::size_t n = estimate(stride);
-  while (fits(stride, n + 1))
-    ++n;
-  return static_cast<std::uint32_t>(n);
 }
 
 template <alloc::allocator A>
@@ -140,29 +116,19 @@ void paged_buffer_pool<A>::put(slab* home, std::byte* storage, std::uint8_t* sta
   home->free = n;
 }
 
-// A new slab with every buffer free on its own list, or null when A refuses.
+// A new slab with every buffer free on its own list, or null when A refuses its record
+// page or its run.
 template <alloc::allocator A>
 auto paged_buffer_pool<A>::take_slab() noexcept -> slab* {
-  slab* fresh = nullptr;
-  if (large()) {
-    fresh = take_record();
-    void* run = fresh != nullptr ? source_.allocate(stride_, alignment) : nullptr;
-    if (run == nullptr) {
-      if (fresh != nullptr)
-        give_record(fresh);
-      ++slabs_.refusals;
-      return nullptr;
-    }
-    fresh->first = static_cast<std::byte*>(run);
-  } else {
-    void* run = source_.allocate(slab_bytes, alignment);
-    if (run == nullptr) {
-      ++slabs_.refusals;
-      return nullptr;
-    }
-    fresh = ::new (run) slab{};
-    fresh->first = static_cast<std::byte*>(run) + round(sizeof(slab) + per_slab_);
+  slab* fresh = take_record();
+  void* run = fresh != nullptr ? source_.allocate(run_bytes(), alignment) : nullptr;
+  if (run == nullptr) {
+    if (fresh != nullptr)
+      give_record(fresh);
+    ++slabs_.refusals;
+    return nullptr;
   }
+  fresh->first = static_cast<std::byte*>(run);
   fresh->pool = this;
   fresh->prev = fresh->next = nullptr;
   fresh->count = fresh->unused = per_slab_;
@@ -187,16 +153,11 @@ void paged_buffer_pool<A>::give_slab(slab* s) noexcept {
   stats_.cached_bytes -= std::size_t{size_} * s->count;
   --slabs_.slabs;
   ++slabs_.given_back;
-  if (large()) {
-    source_.deallocate(s->first, stride_, alignment);
-    give_record(s);
-  } else {
-    s->~slab();
-    source_.deallocate(s, slab_bytes, alignment);
-  }
+  source_.deallocate(s->first, run_bytes(), alignment);
+  give_record(s);
 }
 
-// A record for a large buffer's header, or null when A refuses a record page.
+// A record for a slab's header, or null when A refuses a record page.
 template <alloc::allocator A>
 auto paged_buffer_pool<A>::take_record() noexcept -> slab* {
   record_page* page = open_records_;
@@ -205,8 +166,9 @@ auto paged_buffer_pool<A>::take_record() noexcept -> slab* {
     if (run == nullptr)
       return nullptr;
     page = ::new (run) record_page{};
-    for (std::size_t k = records_per_page; k-- > 0;) {
-      auto* r = ::new (static_cast<std::byte*>(run) + records_offset + k * record_bytes) slab{};
+    const std::size_t each = record_bytes();
+    for (std::size_t k = (record_page_bytes - records_offset) / each; k-- > 0;) {
+      auto* r = ::new (static_cast<std::byte*>(run) + records_offset + k * each) slab{};
       r->next = page->free;
       page->free = r;
     }
