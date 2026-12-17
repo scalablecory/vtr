@@ -150,12 +150,12 @@ instructions an operation on clang), the others "loop alone" (37.1), each over 1
 | `alloc::arena` allocate | 11.69 | 13.94 | 12.00 |
 | `alloc::arena` make<field> (zeroes the entry) | 14.25 | 17.94 | 15.06 |
 | bare offset bump | 15.25 | 16.38 | 15.25 |
-| `span_arena` inlined | 18.75 | 34.50 | 18.75 |
-| `span_arena` through `arena_ref` | 35.44 | 40.50 | 35.44 |
 
-The bare bump, `span_arena` and `arena_ref` match the probe exactly on clang. The arena's
-own cases count 0.3 and 0.8 fewer: the probe's stand-in reset its bump with one store
-each operation and was subtracted against the loop alone, where the class rewinds through
+The bare bump matches the probe exactly on clang. The probe's other two forms, an arena
+over a span inlined (18.75) and the same through an erased reference (35.44), were removed
+with the types (decision 0114 item 9.6; the CHANGELOG's 0.1.0 entry). The arena's own
+cases count 0.3 and 0.8 fewer: the probe's stand-in reset its bump with one store each
+operation and was subtracted against the loop alone, where the class rewinds through
 `rewind` (out of line) and is subtracted against that rewind. The linux-gcc preset builds
 at -Og, not the probe's -O2: the adapters are not inlined into the loop there, which adds
 calls to every case; the arena's allocate is still inlined into them and its constant

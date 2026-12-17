@@ -20,5 +20,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   path before `release_more`), so a scratch arena over a room costs its constructor and
   a few instructions to give back. `testing::room_for<Bytes>` (`testing/room.hpp`): a
   room with space for the block header and `Bytes` bytes.
+- `arena_bench` drops its `span_arena` and `arena_ref` cases, removed from allocators
+  (decision 0114 item 9.6); the typed allocation is no longer mirrored there.
 - Known hazards (README): a page that leaves less room holds its request alone; the
   inline path needs the inliner; adopting an arena over a caller's room takes the room.

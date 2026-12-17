@@ -549,11 +549,12 @@ Clang had also inlined the SSE2 field-value scan into the field loop, where its 
 checks took 40% more instructions than out of line. The count is now a SIMD scan
 (`detail::count_lf`, per-byte counters summed every 255 blocks) and the value scan stays
 out of line: the parses are 2.1% (browser) and 2.8% (4 KiB) over the build before both
-arenas. The arena itself costs one `arena_ref` call (27 instructions) a parse. In wall
-time (`collect.py --runs 5 --ab` under the lock, 1-minute load 1.12 to 1.98, another
-worker's builds beside it), the browser head parses in 622.6 ns against 641.6 before both
-arenas and 876.9 on main, the 4 KiB head in 2,407 against 2,343 and 5,185; the browser
-GET's round trip takes 1,008 ns against 970 and 1,265.
+arenas; the arena then cost one erased call (27 instructions) a parse, which the parser
+over `alloc::arena&` (below) removes. In wall time (`collect.py --runs 5 --ab` under the
+lock, 1-minute load 1.12 to 1.98, another worker's builds beside it), the browser head
+parses in 622.6 ns against 641.6 before both arenas and 876.9 on main, the 4 KiB head in
+2,407 against 2,343 and 5,185; the browser GET's round trip takes 1,008 ns against 970 and
+1,265.
 
 The round trips keep the rest: the server lent each request an arena (acquired from and
 given back to its arena source, about 80 instructions) and copied the head into it, about

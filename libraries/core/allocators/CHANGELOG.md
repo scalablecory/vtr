@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking (decision 0114 item 9.6): the arena handles are removed, with their tests
+  (`allocators_arena_test`, `allocators_make_refused_0` to `_2`) and mutations:
+  `arena.hpp` (`span_arena`, `arena_operations`), `arena_ref.hpp` (`arena_allocator`,
+  `arena_mark`, `arena_ref`) and `testing/arenas.hpp` (`failing_arena`). Their users take
+  `alloc::arena` (`vtr::arena`), the one per-request arena; a test's caller-sized arena
+  is an `alloc::arena` over a room, its failures `alloc::testing::test_memory`. The
+  example no longer shows an arena. Code that included `arena.hpp` for the family's
+  other headers includes `allocator.hpp` or `provider.hpp`.
 - Breaking (decision 0114 item 9.3): `arena_handle` is removed: `web::arena` is
   `alloc::arena` itself, its one user. `arena_ref`, `arena_mark` and
   `testing::failing_arena` stay until the parser and clients take `alloc::arena&`.

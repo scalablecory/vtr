@@ -1854,10 +1854,18 @@ line), each part's absence still proven by a footprint gate.
         - [ ] The UEFI host's arena page size is `default_arena_page_bytes` alone: the
               UEFI hosts read no load options or other start-up configuration, so an
               option there needs that mechanism first.
-        - [ ] hello_minimal grows by .text +2,224 and .bss +29 on kvm-x86_64:
-              `allocate_more` (785), `default_give` (595) and `default_take` (462) now
-              link there; shrink the page paths (one take and give per memory, not per
-              hook pair), or show what hello_minimal uses them for.
+        - [x] hello_minimal's growth of .text +2,224 and .bss +29 on kvm-x86_64
+              (`allocate_more` 828, `default_give` 595, `default_take` 462 at step 5) is
+              the request arena's pages: the UEFI host's `arena_pages` memory takes heap
+              pages through `default_take` and gives them through `default_give` (each
+              inlines `default_pool`'s small path, which no other call in the image
+              keeps out of line), and every request's head copy takes its first page
+              through `allocate_slow`, from the memory's spare after the first. A
+              server with no arena memory has no requests to parse, so the paths are
+              the feature, not an unselected one.
+          - [ ] `default_take` and `default_give` each inline `default_pool`'s small path
+                (1,057 bytes together); one out-of-line `allocate` and `deallocate` in
+                allocators that both call would save about half. Not measured.
         - [x] `hello_web_qemu` reads the serial log by position: `output()` in
               examples/hello-web/tests/hello_qemu_test.py reads with `os.pread` from
               offset 0 (QEMU's appends moved the shared file offset, so a seek and
@@ -1933,7 +1941,11 @@ line), each part's absence still proven by a footprint gate.
             `twin_https.cpp` and web_h2_test converted; `room_for` moved to
             `vtr/arena/testing/room.hpp`. Round trips -0.1% to -1.1% (`insn.py`
             against 98ffd4cf, the http README's Benchmarks). Test: http2_adapter_test's
-            "a response with fields and no arena fails as too_large".
+            "a response with fields and no arena fails as too_large". `footprint.py diff
+            --symbols` against 98ffd4cf: hello_web .text -128 (kvm-x86_64) and +0
+            (qemu-aarch64), symbols -18 and -36 bytes; hello_minimal .text -192 and
+            +192, symbols -49 and -112 bytes (`arena_ref`'s operations gone, the room
+            constructor 250 and 192 bytes in).
         - [ ] The 4 KiB head's `parse_head` is 13,085 instructions against 12,977 over
               `arena_ref` (+108, about two a field: two more stack spills an iteration
               in Clang's register allocation of the field loop once the bump and its
@@ -1941,6 +1953,14 @@ line), each part's absence still proven by a footprint gate.
               entries out of line (13,184) or the field loop out of line (13,305) cost
               more. Find the spill's cause (the slow path's call inside the function)
               and bring the loop back to 12,977 or below.
+      - [x] Step 6: allocators loses `arena.hpp` (`arena_operations`, `span_arena`),
+            `arena_ref.hpp` (`arena_allocator`, `arena_mark`, `arena_ref`) and
+            `testing/arenas.hpp` (`failing_arena`), with `allocators_arena_test`,
+            `allocators_make_refused_0` to `_2` (`arena_test` and `arena_make_refused_*`
+            test the same typed allocation on `alloc::arena`), two `allocators_test`
+            cases and seven mutation entries; `arena_bench` drops its `span_arena` cases
+            (their numbers stay in the arena README). `alloc::arena` is the one arena
+            type in the tree.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.

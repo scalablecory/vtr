@@ -1,4 +1,3 @@
-#include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/detail/chunk_carver.hpp>
 #include <vtr/allocators/heap.hpp>
 #include <vtr/allocators/pages.hpp>

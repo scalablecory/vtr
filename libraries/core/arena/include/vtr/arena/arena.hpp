@@ -116,10 +116,10 @@ public:
   arena& operator=(const arena&) = delete;
   ~arena() { release(); }
 
-  // `bytes` aligned to `align` (a power of two), or nullptr when the memory refuses. An
-  // alignment of at most fast_align is the inline bump (a run-time one checked inline, as
-  // arena_ref passes it); a larger one, and a request the current page cannot hold, goes to
-  // the slow path. A zero-byte allocation never fails and takes no room.
+  // `bytes` aligned to `align` (a power of two), or nullptr when the memory refuses. An alignment
+  // of at most fast_align is the inline bump (a run-time one checked inline); a larger one, and a
+  // request the current page cannot hold, goes to the slow path. A zero-byte allocation never fails
+  // and takes no room.
   [[nodiscard]] VTR_ALLOC_FORCE_INLINE void*
   allocate(std::size_t bytes, std::size_t align = alignof(std::max_align_t)) noexcept {
     if (__builtin_constant_p(align)) {
@@ -139,8 +139,7 @@ public:
     return reinterpret_cast<void*>(at);
   }
 
-  // Typed allocation, mirrored in `libraries/core/allocators/include/vtr/allocators/arena.hpp`
-  // (arena_operations) until decision 0114 item 9.6 removes that one: change both.
+  // Typed allocation.
   //
   // A T constructed from `args`, or nullptr when the memory refuses. A constructor that
   // throws leaves its bytes in the arena.

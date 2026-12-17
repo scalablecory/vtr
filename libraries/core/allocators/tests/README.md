@@ -11,8 +11,8 @@ chunks first and a run of four chunks returned chunk by chunk; the span provider
 list (a chunk freed out of order served first, a run from the bump though a chunk is
 free, the chunks an alignment skips reused), its bump lowered over the chunks freed
 below it, its span trimmed to chunk boundaries, and a chunk returned to its own region;
-span arena mark and rewind, a randomized heap workload that
-must coalesce back to one block, over-aligned requests refused.
+a randomized heap workload that must coalesce back to one block, over-aligned requests
+refused.
 
 ## allocators_chunk_heap_test
 
