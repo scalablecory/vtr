@@ -124,8 +124,9 @@ struct buffered_thrower {
 template <class Handler>
 task<void> serve_one(stream_type& s, vtr::exec::executor& ex, Handler& h,
                      const vtr::http::server_config& cfg, vtr::http::server_stats& stats) {
+  vtr::alloc::arena_memory memory{}; // the request arenas' blocks, from the default pool
   vtr::http::connection<stream_type, vtr::exec::executor, Handler> c(
-      s, ex, state->conn_pool, state->resp_pool, h, cfg, stats, vtr::default_frames);
+      s, ex, state->conn_pool, state->resp_pool, h, cfg, stats, vtr::default_frames, memory);
   co_await c.run({});
 }
 
