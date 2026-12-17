@@ -239,10 +239,8 @@ advertises `_https._tcp` on 443 beside `_http._tcp` on 80 (checked by `m1_test.p
   QEMU gives it (about 202 MiB of conventional memory left to the image).
   The handshake runs under a 10 s deadline (the server's `handshake_timeout`), then
   `http::connection` over the TLS stream; the slot is free again once the stream's last
-  send completed. Coroutine frames come from the app's `frame_pools`, as plain
-  connections' do (no fallback in the tests, including `m1_sim_https_keyupdate` with all
-  24 TLS connections past their handshakes at once, review M4RR-6); the stream's pump
-  takes its starter frame from the platform default.
+  send completed. Coroutine frames come from the default pool (`web_app::frame_source`),
+  as plain connections' do, and the stream's pump takes its starter frame there too.
 - **Image sizes** (`kvm-x86_64`, clang 20 -O2, 2026-12-11): `web_app_uefi` (plaintext)
   307,200 bytes of PE image, `.text` 277,387, `.rodata` 19,280, `.data` 3,680, `.bss`
   8,445,986; `web_app_uefi_tls` 574,464 bytes of PE image, `.text` 526,279, `.rodata`
@@ -262,7 +260,7 @@ the server's FIN); the vanishing peers are not. `m1_linux_tap_https_shipped` and
 `m1_uefi_https_shipped` run the shipped TLS builds (no `/stats`). The twin: `m1_sim_https`
 and `m1_sim_https_<row>` (1,000 HTTP and 40 HTTPS clients through the link fault matrix
 with fixed seeds and a link flap, one test per row; DHCP renews, mDNS answers, every client
-of both kinds served, no frame fallback), `m1_sim_https_budget` (30 silent connections on
+of both kinds served), `m1_sim_https_budget` (30 silent connections on
 443, then on 80, two minutes each, beside 200 HTTP and 40 HTTPS clients: the flood holds
 exactly 24, the other port's clients are all served), `m1_sim_https_vanishing` (56 peers
 vanish after the handshake on 443, then 56 on 80; the other port is served throughout,
@@ -274,7 +272,7 @@ idle deadline; 3 under ASan, where every long scenario runs at a smaller size:
 `sanitized` in `sim/host.hpp`),
 `m1_sim_https_deadline` (a silent TLS connection closed at 10 s, not before),
 `m1_sim_https_reject`, `m1_sim_https_dnssd`, `m1_sim_https_key`, and the
-`m1_sim_https_exhausted_*` cases (each pool, the frame classes and the transmit ring
+`m1_sim_https_exhausted_*` cases (each pool and the transmit ring
 exhausted for two minutes: the HTTPS clients are served again afterwards, and the TLS
 slots and budget return to their quiet values). The timer heap has no row since
 decision 0093: arming a timer cannot fail.
@@ -392,8 +390,9 @@ devices, firmware or KVM.
   test each: the connection,
   response, mDNS, DHCP, transmit, device receive, receive swap, reassembly and
   segmentation (large frame) pools empty (without large frames /stats still arrives
-  whole, in ordinary frames), the coroutine frame classes empty (frames go to the counted fallback), the
-  device's transmit ring full (the device model stops consuming it).
+  whole, in ordinary frames), the device's transmit ring full (the device model stops
+  consuming it). Coroutine frames have no case: they come from the default pool, which
+  refuses only when the pages run out, and a frame refused panics.
   The app's work while exhausted must follow its traffic (a loop that retries without
   waiting fails it; one that never lets virtual time advance is stopped and counted),
   DHCP renews at most twice across the shortage (a refused timer once made its wait for
@@ -401,8 +400,8 @@ devices, firmware or KVM.
   so the work bound let it through; DHCP's wait for T1 made to return at once fails
   `m1_sim_exhausted_mdns_buffer`, though by the 120 s ctest timeout, not by that check:
   `tools/mutate.py`, 2026-12-13), and afterwards every client is served again, names
-  resolve, the lease is held and pools, connections, frames, timers and tasks at a quiet
-  point equal the earlier sample.
+  resolve, the lease is held and pools, connections, timers and tasks at a quiet point
+  equal the earlier sample.
   It found the stack retrying blocked TCP output every millisecond for as long as the
   transmit pool or ring stayed full (120,000 scans of every connection in two minutes);
   the retry now backs off to 64 ms.
@@ -456,7 +455,7 @@ devices, firmware or KVM.
   the Pi boards, whose USB model moves a packet a pass and wakes 12 times a second), pools,
   slots, timers and tasks equal at the two samples. What stays with the virtio twin does
   not depend on the device: the app's own pools (connection, response, mDNS, DHCP,
-  reassembly, segmentation, coroutine frames), slowloris and the floods (the stack's and
+  reassembly, segmentation), slowloris and the floods (the stack's and
   the app's load shedding), the week, and the bulk services' timeouts and accept errors.
   (The Pi twins' full-timer-heap row, which found the USB path's waits spinning while
   the heap stayed full, finding P13B-C1 in `plan/done/phase-13b-emulated-devices.md`,

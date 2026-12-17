@@ -53,7 +53,7 @@ if(NOT VTR_FREESTANDING)
   # The resources whose shortage the virtio twin and the TLS twin each run (one test per
   # resource): each names one TEST_CASE in sim/scenarios.cpp ("m1-sim exhausted: <what>").
   set(m1_shortages "connection buffer" "response buffer" "mDNS buffer" "DHCP buffer"
-    "transmit buffer" "device receive" "receive swap" "reassembly pool" "coroutine frame"
+    "transmit buffer" "device receive" "receive swap" "reassembly pool"
     "device transmit ring" "segmentation frame pool")
   # The driver-path shortages: the transmit pool (the driver's transmit path), the receive
   # pools (the ring's refill) and the transmit ring (the device's).

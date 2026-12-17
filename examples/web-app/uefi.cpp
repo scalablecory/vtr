@@ -119,14 +119,13 @@ void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s
 // set, after its parts, and lives as the image.
 class uefi_app {
 public:
-  using frames_type = web_app::frame_pools; // the set's frames: every connection's, the parts'
+  using frames_type = web_app::frame_source; // the set's frames: every connection's, the parts'
   using router_type = web_app::owner_router<exec::executor, uefi_app, stats_route>;
 
   // `running` and `set` live as the image.
   template <class Services>
   uefi_app(host::nic_machine<nic>& running, Services& set)
-      : board_(&running), frames_(&set.frames()), http_(&set.server_stats()),
-        responder_(&set.template part<web::mdns>()),
+      : board_(&running), http_(&set.server_stats()), responder_(&set.template part<web::mdns>()),
         hello_{&running.ex, running.ex.now(), image_name, &label_},
         handler_{make_router(), &hello_.served} {
     label_ = responder_->hostname();
@@ -161,7 +160,7 @@ public:
   void counters(Emit&& emit) {
     web_app::report::http(emit, *http_);
     web_app::report::mdns(emit, responder_->stats());
-    web_app::report_frames(emit, *frames_);
+    web_app::report_frames(emit);
     if (discard_ != nullptr)
       web_app::report_bulk(emit, *discard_, *chargen_);
 #ifdef VTR_WEB_APP_TLS
@@ -178,12 +177,6 @@ public:
     web_app::report::pool(emit, "pool.tx", board_->tx_pool);
     web_app::report::pool(emit, "pool.rx", board_->rx_pool);
     web_app::report::pool(emit, "pool.reasm", board_->reasm_pool);
-    const auto fr = platform::default_frames();
-    const telemetry::counter f[] = {{"allocated", fr.allocations},
-                                    {"fallbacks", fr.fallbacks},
-                                    telemetry::gauge("in_use", fr.in_use),
-                                    {"largest", fr.largest}};
-    emit("platform_frames", std::span<const telemetry::counter>(f));
   }
 
 private:
@@ -211,7 +204,6 @@ private:
   }
 
   host::nic_machine<nic>* board_;
-  frames_type* frames_;
   const http::server_stats* http_;
   const mdns_part* responder_;
   const web_host::bulk_stats* discard_ = nullptr; // the test services' (null: none)

@@ -136,17 +136,16 @@ TEST_CASE("http: an awaited handler's connection takes its frames from the alloc
     std::string text, reply;
     for (int i = 0; i < requests; ++i)
       text += "GET /p HTTP/1.1\r\nHost: a\r\n\r\n";
-    const std::size_t before = set.allocations();
+    const std::size_t before = set.allocations;
     VTR_ASSERT(f.run(exchange(f, text, &reply)));
     VTR_ASSERT(count(reply, "HTTP/1.1 200 OK\r\n") == static_cast<std::size_t>(requests));
-    return set.allocations() - before;
+    return set.allocations - before;
   };
   const std::size_t one = frames_for(1), five = frames_for(5);
   std::printf("awaited: %zu frames for 1 request, %zu per further request, largest %zu B\n", one,
-              (five - one) / 4, set.largest());
+              (five - one) / 4, set.largest);
   CHECK_EQ((five - one) % 4, 0u);
   CHECK(five - one <= 4 * 8);
-  CHECK_EQ(set.fallbacks(), 0u);
   CHECK_EQ(set.in_use(), 0u);
 }
 

@@ -1,11 +1,12 @@
 // The server over simulated byte streams with a virtual clock, for the server's tests
-// (http_test.cpp, http_entries_test.cpp): an echoing handler, frame pools in the M1
-// composition's classes, the fixture that runs a test's coroutine to completion, and the
+// (http_test.cpp, http_entries_test.cpp): an echoing handler, a counting frame allocator,
+// the fixture that runs a test's coroutine to completion, and the
 // exchanges a test makes over one connection.
 #pragma once
 
 #include <cstring>
 #include <string>
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/sim/devices.hpp>
@@ -55,21 +56,11 @@ struct echo_handler {
   }
 };
 
-// Frame storage in the four classes the M1 composition uses. GCC keeps each coroutine
-// separate; Clang at -O2 merges a connection's coroutines into larger frames (HALO).
-using frame_classes = frame_pool_set<fixed_frame_pool<512, 16>, fixed_frame_pool<1024, 16>,
-                                     fixed_frame_pool<4096, 8>, fixed_frame_pool<16384, 4>>;
-// Counts the requests made with an explicit alignment: a coroutine frame asks for
-// `natural`, a single-instance pool for its block's alignment, so these are the blocks the
-// connection's per-request pool took.
-struct frame_set : frame_classes {
-  std::size_t aligned_requests = 0;
-  void* allocate(std::size_t n, std::size_t align = vtr::alloc::natural) noexcept {
-    if (align != vtr::alloc::natural)
-      ++aligned_requests;
-    return frame_classes::allocate(n, align);
-  }
-};
+// The connections' frames, counted, from the default pool. GCC keeps each coroutine
+// separate; Clang at -O2 merges a connection's coroutines into larger frames (HALO). Its
+// aligned_requests are the blocks the connection's per-request pool took: a coroutine
+// frame asks for `natural`, a single-instance pool for its block's alignment.
+using frame_set = vtr::testing::counting_frames;
 
 // One simulated world with an executor, the server's pools and config, and a client pool.
 template <class Handler, std::size_t RespSize = 4096>

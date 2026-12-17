@@ -215,5 +215,61 @@
   "test": "pools_paged_test",
   "filter": "a slab is the smallest page run that holds four buffers, a page at least",
   "why": "a slab's run is longer than its buffers"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/object_pool.hpp",
+  "from": "    if (slot.empty())\n      return {};",
+  "to": "    if (false)\n      return {};",
+  "test": "pools_object_test",
+  "filter": "an object pool whose allocator refuses gives an empty handle",
+  "why": "a refused slot is built into: the object is constructed at a null pointer"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/object_pool.hpp",
+  "from": "    object->~T();",
+  "to": "    (void)object;",
+  "test": "pools_object_test",
+  "filter": "a handle destroys its object and frees the slot",
+  "why": "a handle frees its slot without destroying the object"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/object_pool.hpp",
+  "from": "    release_(ctx_, reinterpret_cast<std::byte*>(object));",
+  "to": "    if (false)\n      release_(ctx_, reinterpret_cast<std::byte*>(object));",
+  "test": "pools_object_test",
+  "filter": "a handle destroys its object and frees the slot",
+  "why": "a handle destroys its object but keeps its slot leased"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/object_pool.hpp",
+  "from": "    if (this != &other) {\n      reset();",
+  "to": "    if (this != &other) {",
+  "test": "pools_object_test",
+  "filter": "handles move; assignment releases the object held before",
+  "why": "assigning over a handle leaks the object it held"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/object_pool.hpp",
+  "from": "      : p_(std::exchange(other.p_, nullptr)), release_(other.release_), ctx_(other.ctx_) {}",
+  "to": "      : p_(other.p_), release_(other.release_), ctx_(other.ctx_) {}",
+  "test": "pools_object_test",
+  "filter": "handles move; assignment releases the object held before",
+  "why": "a moved-from handle still owns the object: it is destroyed twice"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/object_pool.hpp",
+  "from": "    T* object = ::new (static_cast<void*>(slot.storage())) T(std::forward<Args>(args)...);\n    const lease::raw parts = slot.detach();",
+  "to": "    const lease::raw parts = slot.detach();\n    T* object = ::new (static_cast<void*>(parts.storage)) T(std::forward<Args>(args)...);",
+  "test": "pools_object_test",
+  "filter": "a constructor that throws gives its slot back",
+  "why": "the slot is detached before the constructor runs: a throw leaks it"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/object_pool.hpp",
+  "from": "return slots_.stats().live_bytes / sizeof(T); }",
+  "to": "return slots_.stats().live_bytes; }",
+  "test": "pools_object_test",
+  "filter": "object pool constructs with the arguments and takes nothing before",
+  "why": "live() counts bytes, not objects"
  }
 ]

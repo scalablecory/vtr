@@ -1743,9 +1743,14 @@ line), each part's absence still proven by a footprint gate.
         - [ ] The gauge leaves out runs above half a chunk (taken from the source
               directly; counting them costs every heap a field), and a slab's record in
               `default_pool` is in the gauge's held pages but in no pool's line.
-  - [ ] (g) Object and frame pools (0113 item 9): `object_pool<T>` grows by slabs; the web
-        app's mDNS `frame_pool_set` replaced; `fixed_frame_pool` and `frame_pool_set`
-        removed if nothing needs them.
+  - [x] (g) Object and frame pools (0113 item 9): `object_pool<T, A = alloc::pages>` grows
+        by slabs as a typed face over `paged_buffer_pool<A>` (`pools_object_test`, 8
+        cases; 7 mutation entries in the pools spec, killed); the web app's frame set (all
+        of its frames, mDNS's among them) replaced by the default pool
+        (`web_app::frame_source`), `web_app_uefi` .bss -942,080 on kvm-x86_64 and
+        qemu-aarch64; `fixed_frame_pool` and `frame_pool_set` removed, the tests that
+        counted through them on `vtr::testing::counting_frames`. 0113 item 9 says why no
+        frame pool is needed.
   - [x] (h) The twin under a refusing allocator (0113 item 11, `sim::faulty_allocator`):
         `sim::faulty_allocator<A>` (simulation's `memory.hpp`: refusals by a seeded
         probability, after a count or beyond a page limit, until `recover()`; the runs and
@@ -1766,6 +1771,10 @@ line), each part's absence still proven by a footprint gate.
           took a simulated host's frames until the pool came back empty, which a growing
           pool never does (25 GB resident before the kill); it refuses the host pages
           first. The simulation README names the hazard.
+    - [ ] Since (g) the twins' frame shortage case ("coroutine frame classes empty") is
+          gone with `frame_pool_set`: a refused frame is now a refused `default_pool`
+          page, which no web-app twin case drives. Restore it under the refusing
+          allocator with the case below.
     - [ ] The web-app twins (`m1_sim*`) are not run under the refusing allocator: their
           application pools are the boards' (`board_nic.hpp`, `board_gem.hpp` hold
           `fixed_buffer_pool`s; the Pi boards' `twin_pages` refuses a starved pool only),

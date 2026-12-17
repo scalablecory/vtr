@@ -3,8 +3,8 @@
 // A coroutine takes its frame from, in order:
 //   - `std::allocator_arg, a` as its first two parameters (after the object, for a member
 //     coroutine): `a` is any allocator of the family (vtr/allocators: an arena, singleton
-//     or not, the default pool, a single-instance pool, pages, a fixed frame pool, an
-//     adapter), its type a template argument:
+//     or not, the default pool, a single-instance pool, pages, an adapter), its type a
+//     template argument:
 //         template <class A> task<int> child(std::allocator_arg_t, A& a, int x);
 //   - its object's coroutine_frame_allocator(), for a member coroutine of a
 //     frame_allocator_owner: a reference to a stateful allocator, or a stateless one;
@@ -26,10 +26,12 @@
 // A frame is aligned naturally (alloc::natural: its size with the trailer rounded up to a
 // power of two, from 16 to 64 bytes), since the size is all operator new is given: a frame
 // under 64 bytes shares no cache line with another, a larger one starts on a line.
-// Allocation failure is fatal (panic): frame storage is sized by the composition.
+// There is no frame pool of fixed classes: the default pool's per-CPU buckets serve frames
+// as they serve everything else, growing from the pages and giving empty chunks back
+// (decision 0113 items 9 and 10). Allocation failure is fatal (panic): with the default
+// pool, only when the pages run out.
 #pragma once
 
-#include <algorithm>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -187,148 +189,5 @@ struct frame_allocation {
 };
 
 } // namespace detail
-
-// Fixed-capacity frame storage, an allocator of the family: Count blocks of up to Size
-// bytes each, no heap, every block aligned naturally for Size (natural alignment grows
-// with size, so every frame that fits is aligned naturally too; blocks are spaced Size
-// rounded up to that). A request that does not fit, or finds no block free, gets nullptr:
-// as a coroutine's allocator that is the frame-allocation panic, so size it for the worst
-// case.
-template <std::size_t Size, std::size_t Count>
-class fixed_frame_pool {
-public:
-  fixed_frame_pool() noexcept {
-    for (std::size_t i = Count; i-- > 0;)
-      push(block(i));
-  }
-  fixed_frame_pool(const fixed_frame_pool&) = delete;
-  fixed_frame_pool& operator=(const fixed_frame_pool&) = delete;
-
-  // A free block, or nullptr when n is over Size, the alignment is invalid or larger than
-  // block_align, or every block is in use.
-  void* allocate(std::size_t n, std::size_t align = alloc::natural) noexcept {
-    if (n > Size || !alloc::valid_alignment(align) ||
-        alloc::resolve_alignment(n, align) > block_align || !free_)
-      return nullptr;
-    node* b = free_;
-    free_ = b->next;
-    if (++in_use_ > high_water_)
-      high_water_ = in_use_;
-    return b;
-  }
-  // Returns a block; p must be one of this pool's (asserted). nullptr does nothing.
-  void deallocate(void* p, std::size_t, std::size_t = alloc::natural) noexcept {
-    if (!p)
-      return;
-    VTR_ASSERT(owns(p));
-    --in_use_;
-    push(p);
-  }
-
-  [[nodiscard]] std::size_t in_use() const noexcept { return in_use_; }         // blocks now
-  [[nodiscard]] std::size_t high_water() const noexcept { return high_water_; } // most at once
-  // Whether p points into this pool's storage.
-  [[nodiscard]] bool owns(const void* p) const noexcept {
-    return p >= storage_ && p < storage_ + sizeof storage_;
-  }
-  static constexpr std::size_t block_size = Size;
-  static constexpr std::size_t block_count = Count;
-  static constexpr std::size_t block_align = alloc::natural_alignment(Size) > alignof(void*)
-                                                 ? alloc::natural_alignment(Size)
-                                                 : alignof(void*);
-
-private:
-  struct node {
-    node* next;
-  };
-  static constexpr std::size_t stride = (Size + block_align - 1) / block_align * block_align;
-  void* block(std::size_t i) noexcept { return storage_ + i * stride; }
-  void push(void* p) noexcept {
-    auto* n = static_cast<node*>(p);
-    n->next = free_;
-    free_ = n;
-  }
-
-  static_assert(Size >= sizeof(node), "a block holds the free-list link");
-  alignas(block_align) std::byte storage_[stride * Count];
-  node* free_ = nullptr;       // free blocks, linked through their first word
-  std::size_t in_use_ = 0;     // blocks allocated and not yet freed
-  std::size_t high_water_ = 0; // the largest in_use_ seen
-};
-
-// Frame storage in size classes, each a fixed_frame_pool listed in increasing block size;
-// an allocator of the family. A frame takes a block from the first class it fits that has
-// one free, so allocation and release cost O(classes), never a search of free memory. A
-// frame that fits no class, or finds every class it fits empty, goes to the default pool
-// and is counted: a composition sized right sees none.
-template <class... Pools>
-class frame_pool_set {
-public:
-  frame_pool_set() noexcept = default;
-  frame_pool_set(const frame_pool_set&) = delete;
-  frame_pool_set& operator=(const frame_pool_set&) = delete;
-
-  // From the first class that fits and has a block free, else the default pool (counted).
-  void* allocate(std::size_t n, std::size_t align = alloc::natural) noexcept {
-    ++allocations_;
-    largest_ = std::max(largest_, n);
-    void* p = std::apply(
-        [n, align](auto&... pool) {
-          void* r = nullptr;
-          ((r = r ? r : pool.allocate(n, align)), ...);
-          return r;
-        },
-        pools_);
-    if (p)
-      return p;
-    ++fallbacks_;
-    return alloc::default_pool::allocate(n, align);
-  }
-  // Back to the class that owns p, or to the default pool when none does.
-  void deallocate(void* p, std::size_t n, std::size_t align = alloc::natural) noexcept {
-    if (!p)
-      return;
-    const bool mine = std::apply(
-        [p, n, align](auto&... pool) {
-          return ((pool.owns(p) && (pool.deallocate(p, n, align), true)) || ...);
-        },
-        pools_);
-    if (!mine)
-      alloc::default_pool::deallocate(p, n, align);
-  }
-
-  // Blocks in use across the classes (fallback frames are not counted here).
-  [[nodiscard]] std::size_t in_use() const noexcept {
-    return std::apply([](const auto&... p) { return (p.in_use() + ... + 0); }, pools_);
-  }
-  // Frames allocated in all, those the classes could not hold, and the largest frame asked
-  // for (with its trailer).
-  [[nodiscard]] std::size_t allocations() const noexcept { return allocations_; }
-  [[nodiscard]] std::size_t fallbacks() const noexcept { return fallbacks_; }
-  [[nodiscard]] std::size_t largest() const noexcept { return largest_; }
-  template <std::size_t I>
-  [[nodiscard]] const auto& pool() const noexcept {
-    return std::get<I>(pools_);
-  }
-
-private:
-  static_assert(sizeof...(Pools) > 0);
-  static constexpr bool ascending() {
-    const std::size_t sizes[] = {Pools::block_size...};
-    for (std::size_t i = 1; i < sizeof...(Pools); ++i)
-      if (sizes[i] <= sizes[i - 1])
-        return false;
-    return true;
-  }
-  static_assert(ascending(), "size classes must be listed in increasing block size");
-
-  std::tuple<Pools...> pools_;
-  std::size_t allocations_ = 0; // see allocations(), fallbacks(), largest()
-  std::size_t fallbacks_ = 0;
-  std::size_t largest_ = 0;
-};
-
-static_assert(alloc::allocator<fixed_frame_pool<64, 1>>);
-static_assert(alloc::allocator<frame_pool_set<fixed_frame_pool<64, 1>>>);
 
 } // namespace vtr

@@ -1,12 +1,14 @@
 // What callers pay for in pools: a transmit frame's life (acquire with headroom, fill the
 // payload, prepend the headers, hand the lease on, release), a lease moved through the
 // layers that pass it along, and asking an exhausted pool; a bare acquire and release on a
-// fixed and on a paged pool, and a paged pool's growth and give-back.
+// fixed and on a paged pool, a paged pool's growth and give-back, and an object pool's
+// acquire and release.
 #include <cstring>
 #include <utility>
 #include <vector>
 #include <vtr/bench/bench.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/object_pool.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 
 namespace {
@@ -60,6 +62,19 @@ BENCHMARK("pools: paged_buffer_pool takes a slab and gives one back", n) {
     held.clear();
   }
   vtr::bench::do_not_optimize(pool.slabs().given_back);
+}
+
+// An object built in a slot and destroyed with its handle; the current slab has room.
+BENCHMARK("pools: object_pool acquire and release", n) {
+  struct session {
+    std::uint64_t id;
+    std::uint64_t bytes;
+  };
+  static vtr::object_pool<session> pool;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    vtr::pool_ptr<session> held = pool.acquire(i, std::uint64_t{0});
+    vtr::bench::do_not_optimize(held.get());
+  }
 }
 
 BENCHMARK("pools: try_acquire on an exhausted pool", n) {

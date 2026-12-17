@@ -496,8 +496,8 @@ struct server_stats {
 
 // `Frames` is where the connection's coroutine frames come from (its own, not a streaming
 // handler's): any allocator of the family (decision 0040), the default pool by default. A
-// stateful one is referenced and must outlive the connection; a frame_pool_set sized for
-// the connections makes them bounded and O(1) (see the README for frames per request).
+// stateful one is referenced and must outlive the connection (see the README for frames
+// per request).
 // Each request's arena (decision 0114 item 4) is the connection's one alloc::arena, over
 // the composition's alloc::arena_memory (one per core; serve() makes one of its own when
 // given none): the head's bytes and field entries, its trailers and what the handler

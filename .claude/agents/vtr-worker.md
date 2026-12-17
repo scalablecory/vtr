@@ -211,11 +211,12 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   the components whose library code changed; a test-only edit runs that component's tests
   on linux-gcc and linux-clang. A forced one-line edit in an off-limits component's tests
   (a dead variable `-Werror` now rejects) is made and reported.
-- Before the first gate: `tools/ci.sh deps` once (every gate runs it), then `gate NAME
-  --only release,lint` (README fields, `valid()`, the CHANGELOG's hazard names,
-  clang-tidy; a minute at most). After a gate fails, fix and rerun only the failed steps
-  (`--only tests,release`), then the whole gate once before you report. The standalone
-  step runs only when a CMake file it reads changed since main (`--standalone` forces it).
+- After each library's first commit, and before the first gate: `tools/ci.sh deps` once
+  (every gate runs it), then `gate NAME --only release,lint` (README fields, `valid()`,
+  the CHANGELOG's hazard names, clang-tidy; a minute at most). After a gate fails, fix and
+  rerun only the failed steps (`--only tests,release`), then the whole gate once before
+  you report. The standalone step runs only when a CMake file it reads changed since main
+  (`--standalone` forces it).
 
 ## Before you report
 

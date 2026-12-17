@@ -11,8 +11,10 @@ Status: preview (0.4.0). Freestanding, header-only.
   `buffer_pool&` (the stack, the drivers, `alloc::arena_memory::pages`) takes it unchanged.
   Its constructor is `constexpr`, so a pool with static storage needs no initializer;
   `source()` reaches a stateful allocator (a twin makes one refuse).
-- `vtr/pools/object_pool.hpp`: `object_pool<T, N>` with `create`/`destroy` or move-only
-  `pool_ptr<T>` handles.
+- `vtr/pools/object_pool.hpp`: `object_pool<T, A = alloc::pages>`, objects built in place
+  in the slots of a `paged_buffer_pool<A>` (no count: it grows by slabs and gives empty
+  ones back with one spare, decision 0113 item 9), each owned by a move-only `pool_ptr<T>`;
+  `acquire(args...)` gives an empty handle when `A` refuses.
 - Example: `examples/pools_example.cpp`.
 
 Untrusted input: none
@@ -25,7 +27,7 @@ Footprint gate: `pools_footprint`
 - `include/vtr/pools/paged_buffer_pool.hpp`: `paged_buffer_pool<A>` and `slab_stats`.
 - `include/vtr/pools/detail/paged_buffer_pool_impl.hpp`: its members: growth, release,
   slabs and records taken and given back.
-- `include/vtr/pools/object_pool.hpp`: `object_pool<T, N>`, `pool_ptr<T>`.
+- `include/vtr/pools/object_pool.hpp`: `object_pool<T, A>`, `pool_ptr<T>`.
 
 ## Ownership
 A lease or `pool_ptr` returns its slot on destruction. Releasing a buffer that is not
@@ -42,8 +44,13 @@ Single core, no synchronization. Per-core caches with remote frees are a separat
 component, `core-cache` (`libraries/core/core-cache`).
 
 ## Allocation
-`buffer_pool`, `fixed_buffer_pool` and `object_pool`: none after construction; capacity is
-fixed. Exhaustion is reported, never fatal.
+`buffer_pool` and `fixed_buffer_pool`: none after construction; capacity is fixed.
+Exhaustion is reported, never fatal.
+
+`object_pool<T, A>`: a `paged_buffer_pool<A>` of `sizeof(T)`-byte buffers, so what follows
+holds for it: nothing at construction, a slot of `sizeof(T)` rounded to 64 bytes, slabs
+taken on `acquire` and given back with one spare. A refusal is an empty handle with
+nothing constructed; a constructor that throws gives its slot back first.
 
 `paged_buffer_pool<A>`: nothing at construction. A slab is a run from `A` holding buffers
 and nothing else, sized to the stride (the buffer's size rounded to 64 bytes): a stride of
@@ -64,8 +71,9 @@ and their records: a used pool of 128-byte buffers keeps a page, one of 2 KiB bu
 8 KiB.
 
 Fixed limits: the count and buffer size given at construction (`fixed_buffer_pool<Size,
-Count>`, `object_pool<T, N>`); a paged pool has no count, only its buffer size; blocks
-aligned to 64 bytes. No coroutines, no frames.
+Count>`); a paged pool and an object pool have no count, only their buffer size; blocks
+aligned to 64 bytes, so an object pool refuses (at compile time) a type aligned beyond 64.
+No coroutines, no frames.
 
 ## Known hazards
 - **A second release after the slab went back.** A paged pool checks a release against
@@ -83,12 +91,17 @@ was not leased, or destroying a pool with leases outstanding.
 
 - Per-core caches and remote frees: use `core-cache`.
 - Variable-sized buffers within one pool (use pools of different sizes).
-- Growing `object_pool` (decision 0113 item 9).
+- Taking an object out of its handle (`create`/`destroy` by raw pointer): a slot's release
+  needs its slab, which only the handle carries.
 
 ## Verification
 
-- `tests/pools_test.cpp` (19 cases): exhaustion, reuse and accounting; leases moving
-  without double release; the object pool's bound and handles.
+- `tests/pools_test.cpp` (12 cases): exhaustion, reuse and accounting; leases moving
+  without double release; double, foreign and misaligned releases panic.
+- `tests/pools_object_test.cpp` (8 cases): the object pool constant-initialized, built with
+  its arguments, growing past a slab and giving slabs back with one spare, slots aligned,
+  a refusing allocator (an empty handle, then served), handles destroying and moving, a
+  throwing constructor's slot given back, and a pool destroyed with objects live panics.
 - `tests/pools_paged_test.cpp` (25 cases): a pool with static storage constant-initialized;
   growth past the first slab and give-back with one spare (a spare taken again as the
   current slab, a spare the destructor gives back) over the hosted pages, a span provider
@@ -134,6 +147,7 @@ count the load does not change):
 | acquire and release, `fixed_buffer_pool` | 61.1 (acquire 25, release 36) |
 | acquire and release, `paged_buffer_pool` (the current slab has room) | 65.7 (2026-12-17) |
 | `paged_buffer_pool` takes a slab and gives one back (5 acquires and releases of 2 KiB, 2026-12-17) | 932.9 |
+| `object_pool` acquire and release of a 16-byte object (the current slab has room, 2026-12-17) | 65.8 (release 40, the rest inlined) |
 
 A slab's own cost (taking it with its record, threading its buffers, giving both back) is
 about 290 instructions in the slab benchmark's profile; at 2 KiB a slab holds four

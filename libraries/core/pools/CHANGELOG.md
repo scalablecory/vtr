@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `object_pool<T, N>` is `object_pool<T, A = alloc::pages>` (decision 0113 item 9): its
+  slots are the buffers of a `paged_buffer_pool<A>`, so it takes nothing until the first
+  `acquire`, grows by slabs and gives empty ones back with one spare; `A` refusing is an
+  empty handle. `create`, `destroy` and `capacity()` are removed (a slot's release needs
+  the slab its handle carries); `stats()`, `slabs()`, `slots_per_slab()` and `source()`
+  are new, and a constructor that throws gives its slot back. `pool_ptr<T>` holds the
+  slot's release function and slab.
 - `paged_buffer_pool`: a slab is the smallest power-of-two run of pages holding four
   buffers, a page at least (`slab_count`; a stride above 8 KiB is a run of its own), and
   its record (`detail::slab_record_bytes`) comes from `alloc::default_pool`, freed across

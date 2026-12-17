@@ -1535,10 +1535,10 @@ std::size_t frames_for(F& f, frame_set& set, int requests, const char* req) {
   std::string text, reply;
   for (int i = 0; i < requests; ++i)
     text += req;
-  const std::size_t before = set.allocations();
+  const std::size_t before = set.allocations;
   VTR_ASSERT(f.run(exchange(f, text, &reply)));
   VTR_ASSERT(count(reply, "HTTP/1.1 200 OK\r\n") == static_cast<std::size_t>(requests));
-  return set.allocations() - before;
+  return set.allocations - before;
 }
 using failing_listener = io::legacy_listener<io::testing::failing_listener>;
 } // namespace
@@ -1555,11 +1555,10 @@ TEST_CASE("http: a connection's coroutine frames come from the allocator it is g
     const auto five =
         frames_for(f, set, 5, "POST /p HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nhi");
     std::printf("buffered: %zu frames for 1 request, %zu per further request, largest %zu B\n", one,
-                (five - one) / 4, set.largest());
+                (five - one) / 4, set.largest);
     CHECK(one > 0 || vtr::testing::elides_awaited_frames); // Clang elides them into the test's
     CHECK_EQ((five - one) % 4, 0u);                        // the same number for each request
     CHECK(five - one <= 4 * 8);
-    CHECK_EQ(set.fallbacks(), 0u);
     CHECK_EQ(set.in_use(), 0u);
     // A connection's requests share one block (CA-8); under an elided frame, none at all.
     CHECK_EQ(set.aligned_requests, (vtr::testing::elides_awaited_frames ? 0u : 2u));
@@ -1571,9 +1570,8 @@ TEST_CASE("http: a connection's coroutine frames come from the allocator it is g
     const auto one = frames_for(f, set, 1, "GET /s HTTP/1.1\r\nHost: a\r\n\r\n");
     const auto five = frames_for(f, set, 5, "GET /s HTTP/1.1\r\nHost: a\r\n\r\n");
     std::printf("streaming: %zu frames for 1 request, %zu per further request, largest %zu B\n",
-                one, (five - one) / 4, set.largest());
+                one, (five - one) / 4, set.largest);
     CHECK_EQ((five - one) % 4, 0u);
-    CHECK_EQ(set.fallbacks(), 0u);
     CHECK_EQ(set.in_use(), 0u);
   }
 }

@@ -191,8 +191,7 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
 
 // The client's frames: from `set` when a test gives one, else from the default pool. One
 // allocator type for every scenario, so the client's type does not depend on it.
-using frame_set =
-    frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>;
+using frame_set = vtr::testing::counting_frames;
 struct test_frames {
   frame_set* set = nullptr;
   // Requests with an explicit alignment: a coroutine frame asks for `natural`, the run
@@ -323,20 +322,17 @@ TEST_CASE("dhcp: binds, configures the stack and renews at T1") {
 
 TEST_CASE("dhcp: the client's coroutine frames all come from its Frames allocator") {
   // All of them, none left behind.
-  frame_set frames; // the large class for Clang -O2, which merges callee frames (HALO)
+  frame_set frames;
   setup s;
   s.frames.set = &frames;
   REQUIRE(binds_and_renews(s));
-  // The README's figure: at most 5 frames live at once (the sum of each class's peak; 5
-  // with GCC 14, 2 with Clang 20 -O2).
-  CHECK(frames.pool<0>().high_water() + frames.pool<1>().high_water() +
-            frames.pool<2>().high_water() <=
-        5u);
+  // The README's figure: at most 5 frames live at once (5 with GCC 14, 2 with Clang 20
+  // -O2, which merges callee frames, HALO).
+  CHECK(frames.high_water <= 5u);
   // Under an optimizing Clang the client's run is awaited at once, so it and every state
   // it awaits are elided into the test's frame (coro's VTR_CORO_AWAIT_ELIDABLE): none
   // is allocated at all.
-  CHECK(frames.allocations() > 0 || vtr::testing::elides_awaited_frames);
-  CHECK_EQ(frames.fallbacks(), 0u);
+  CHECK(frames.allocations > 0 || vtr::testing::elides_awaited_frames);
   CHECK_EQ(frames.in_use(), 0u);
 }
 

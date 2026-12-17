@@ -85,8 +85,10 @@ columns before the design. Plan items are anchored by their quoted first line (w
 parent when it repeats), never a line number, and destinations by the receiving phase's
 section heading; a brief that cites plan line numbers tells the worker to merge main
 first. A brief that deletes a public API asks for its caller count and a stop point before
-the deletion. A brief resting on an owner decision made on numbers asks for them retaken
-against the current base.
+the deletion, and the lead `git grep`s the users before writing it, so the scope it states
+is the real one (`frame_pool_set` held every web-app frame, not only mDNS's). A brief
+resting on an owner decision made on numbers asks for them retaken against the current
+base.
 
 **Other workers.**
 - The busy list: every other running worker's item and the components, files and types

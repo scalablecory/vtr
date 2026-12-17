@@ -79,13 +79,6 @@ BENCHMARK("coro: create+await+destroy child task (default pool frame)", n) {
   vtr::bench::do_not_optimize(out);
 }
 
-BENCHMARK("coro: create+await+destroy child task (fixed pool)", n) {
-  static vtr::fixed_frame_pool<128, 4> pool;
-  int out = 0;
-  vtr::start_detached(pooled_loop(pool, n, &out));
-  vtr::bench::do_not_optimize(out);
-}
-
 BENCHMARK("coro: create+await+destroy child task (single-instance pool)", n) {
   int out = 0;
   vtr::start_detached(cached_loop(n, &out));
