@@ -1453,3 +1453,7 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 12g arena self-review (2026-12-16):
+      - [ ] An inline_count.py in tools/perf: the instructions in one function's body
+            as compiled, for fast-path claims (with `linkers.py` above for choosing the
+            image).

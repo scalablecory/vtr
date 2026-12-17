@@ -1724,7 +1724,9 @@ line), each part's absence still proven by a footprint gate.
             `arena<Source, Sync>` folded into `default_pool` first, as
             `pool_detail::chunk_carver` (`detail/chunk_carver.hpp`, step 6's part).
         - [ ] `cpu_arena`, default_pool's public per-CPU bump (pool.hpp), still has
-              "arena" in its name; whether it stays public under that name is open.
+              "arena" in its name. Decided by Claude under the delegation (2026-12-16): it
+              becomes a `pool_detail` type if nothing outside the pool names it, otherwise
+              it is renamed without "arena"; done in 0114 step 2 or 6.
         - [ ] An adversarial review of libraries/core/arena (`adversarial-review`).
         - [ ] MEASURE: `tools/perf/lock.py run --wait 300 -- tools/bench/collect.py --runs
               5 arena_bench` (linux-clang), its nanoseconds per operation into the
