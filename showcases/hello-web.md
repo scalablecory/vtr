@@ -335,8 +335,9 @@ These figures were measured on 2026-12-17 by `tools/readme_image.py`, from the s
 table of the kvm-x86_64 build (Clang 20), with every option above selected.
 <!-- end generated -->
 
-The image has no kernel and no POSIX layer. It runs no threads and has no
-general-purpose heap. Multitasking is cooperative, written as C++ coroutines.
+The image has no kernel and no POSIX layer. It runs no threads; its memory comes from an
+in-tree page heap that grows and gives back as the image's use does (decision 0113).
+Multitasking is cooperative, written as C++ coroutines.
 
 Part by part:
 
@@ -354,8 +355,11 @@ Part by part:
   loaded image either: every pool (the NIC's receive and transmit buffers, the
   connections' and responses' buffers, TCP's, the services') and every TLS connection's
   memory comes from the page heap as it is used and goes back with one spare, so an idle
-  image holds what it uses, not its peak. What `.bss` still holds is the boot CPU's
-  stacks, its page tables, the exception slots and the driver objects (BSS_TABLE).
+  image holds what it uses, not its peak. `hello_web.efi`'s `.bss` went from 3,768,357
+  to 548,901 bytes on x86-64 (`hello_minimal.efi`'s from 2,699,329 to 516,161; both
+  measured on 2026-12-17, [examples/hello-web/README.md](../examples/hello-web/README.md)
+  has the AArch64 figures); what it still holds is the boot CPU's stacks, its page
+  tables, the exception slots and the driver objects.
 
 ## Prepared responses
 

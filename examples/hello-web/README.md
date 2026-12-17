@@ -153,6 +153,19 @@ tests/hello-minimal (`hello_minimal`, decision 0108 item 31) is hello.cpp's `/` 
 `/items/{id}` with no option: its `hello_minimal_footprint_no_<part>` gates prove that an
 application asking for none of these parts links none of their code.
 
+No pool is static (decision 0113): the host's buffer pools, TCP's and the services' are
+paged pools that take slabs from the page heap as they are used, and each TLS connection
+takes its memory when it is admitted. `.bss`, measured with `tools/footprint/footprint.py
+diff --symbols` on 2026-12-17, before and after the static pools became paged:
+
+| Image | kvm-x86_64 | qemu-aarch64 |
+|---|---|---|
+| `hello_web` | 3,768,357 to 548,901 bytes | 3,850,400 to 626,848 bytes |
+| `hello_minimal` | 2,699,329 to 516,161 bytes | 2,781,361 to 594,097 bytes |
+
+What `.bss` still holds is the boot CPU's stacks and page tables, the exception states
+and the NIC driver's object.
+
 Under `tools/run.py`'s QEMU serve mode (user networking) the image leases 10.0.2.15 and
 its DNS server is slirp's 10.0.2.3, which forwards to the host's: `/now` there uses the
 real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
