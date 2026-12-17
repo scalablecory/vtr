@@ -1,0 +1,4 @@
+[
+ {"file": "libraries/core/random/include/vtr/random/siphash.hpp", "from": "  return s.finish13(last);", "to": "  return s.finish(last);", "test": "random_test", "filter": "siphash-1-3 reference vectors", "why": "SipHash-1-3 finishes with three rounds"},
+ {"file": "libraries/core/random/include/vtr/random/siphash.hpp", "from": "    s.compress13(w);", "to": "    s.compress(w);", "test": "random_test", "filter": "siphash-1-3 reference vectors", "why": "SipHash-1-3 compresses with one round (its words form)"}
+]

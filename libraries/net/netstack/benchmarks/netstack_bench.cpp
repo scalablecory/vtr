@@ -3,6 +3,8 @@
 // connection-count variants check that lookup and poll work do not grow with the number of
 // connections (phase 6b: per-poll work proportional to events, not slots).
 #include <cstring>
+#include <memory>
+#include <optional>
 #include <vector>
 #include <vtr/bench/bench.hpp>
 #include <vtr/coro/detached.hpp>
@@ -126,9 +128,9 @@ struct fixture {
     st->~protocol_stack();
   }
   void feed(std::span<const std::byte> f) {
-    auto l = rx.try_acquire();
-    std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
-    st->input(std::move(l));
+    auto frame = rx.try_acquire();
+    std::memcpy(frame.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    st->input(std::move(frame));
   }
 };
 
@@ -243,6 +245,132 @@ BENCHMARK("netstack: SYN to a full stack, SYN cookie sent", n) {
     fx.feed(f);
   if (fx.st->stats().tcp_syn_cookies_sent - before != n)
     __builtin_trap(); // not the cookie path
+}
+
+// A stack whose connection limit is `limit`, holding `fill` half-open connections from SYNs
+// of distinct peers behind the gateway (SYN cookies off, so a SYN at a full table evicts the
+// oldest half-open one): what a SYN and an open cost at a full table of a large limit
+// against an empty one (decision 0113 item 15: nothing per SYN or per open is linear in the
+// limit). The TCP buffers are 2 KiB each and never touched, so a million connections
+// reserve 4 GiB of address space but commit only their slots (about 2 KB each).
+struct big_table {
+  fixed_clock clock;
+  sink out;
+  fixed_buffer_pool<2048, 64> tx, rx;
+  std::unique_ptr<std::byte[]> mem;
+  std::unique_ptr<net::protocol_stack<>> st;
+  std::optional<net::tcp_listener> listener;
+  std::uint32_t next_peer = 0; // the next SYN's peer: a fresh four-tuple each time
+
+  big_table(std::size_t limit, std::size_t fill) {
+    net::stack_config cfg{.secret = random::key{1, 2}};
+    cfg.mac = host_mac;
+    cfg.ip = {host_ip, 24, peer_ip}; // the peers are off the link, through 10.0.0.2
+    cfg.tcp_rx_buffer = cfg.tcp_tx_buffer = 2048;
+    cfg.syn_cookies = false;
+    const net::stack_limits limits{.connections = limit};
+    mem.reset(new std::byte[net::stack::tcp_memory_needed(limits, cfg)]);
+    st = std::make_unique<net::protocol_stack<>>(
+        cfg, limits, time::clock_ref(clock), tx,
+        std::span(mem.get(), net::stack::tcp_memory_needed(limits, cfg)));
+    st->attach(&sink::transmit, &out, {});
+    std::vector<std::byte> arp(60);
+    ethernet::write(arp, {host_mac, peer_mac, ethernet::type_arp});
+    ethernet::write_arp(std::span(arp).subspan(14),
+                        {ethernet::arp_op::reply, peer_mac, peer_ip, host_mac, host_ip});
+    feed(arp);
+    listener.emplace(st->tcp_listen(80));
+    for (std::size_t i = 0; i < fill; ++i)
+      syn();
+    if (st->connections_in_use() != fill)
+      __builtin_trap();
+  }
+  void feed(std::span<const std::byte> f) {
+    auto frame = rx.try_acquire();
+    std::memcpy(frame.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    st->input(std::move(frame));
+  }
+  // A SYN to port 80 from a peer not seen before (172.16.0.0/12, 50,000 ports an address).
+  void syn() {
+    const std::uint32_t k = next_peer++;
+    tcp::segment s;
+    s.source_port = static_cast<std::uint16_t>(10000 + k % 50000);
+    s.destination_port = 80;
+    s.sequence = tcp::seq{7000};
+    s.flags = tcp::flag::syn;
+    s.window = 65535;
+    s.mss = 1460;
+    auto f = tcp_frame(s);
+    ip::header h;
+    h.total_length = static_cast<std::uint16_t>(f.size() - 14);
+    h.protocol = ip::proto::tcp;
+    h.source = io::ipv4_address{0xac100000u + k / 50000};
+    h.destination = host_ip;
+    ip::write(std::span(f).subspan(14), h);
+    tcp::write(std::span(f).subspan(34), s, h.source, host_ip);
+    feed(f);
+  }
+  // An active open, abandoned at once (the connect awaiter's destructor aborts it and frees
+  // its slot).
+  void open_and_abandon() {
+    auto c = st->tcp_connect({io::ipv4_address::from_octets(172, 31, 0, 1), 443});
+    if (c.await_ready()) // the SYN went out; it waits for the SYN-ACK
+      __builtin_trap();
+  }
+};
+
+// The full table, built once (a million SYNs take seconds) and kept full by each
+// benchmark that uses it. A SYN at it evicts the oldest half-open connection, checked once
+// here: stats() walks every connection, so a check in the measured loop would time it.
+big_table& full_table() {
+  static big_table t(bench::size<std::size_t>(10'000, 1'000'000),
+                     bench::size<std::size_t>(10'000, 1'000'000));
+  static const bool evicts = [] {
+    const auto before = t.st->stats().tcp_syn_evicted;
+    t.syn();
+    return t.st->stats().tcp_syn_evicted == before + 1;
+  }();
+  if (!evicts)
+    __builtin_trap(); // not the eviction path
+  return t;
+}
+
+BENCHMARK("netstack: SYN at an empty table of 1,000,000 slots", n) {
+  big_table t(bench::size<std::size_t>(10'000, 1'000'000), 0);
+  for (std::uint64_t i = 0; i < n; ++i)
+    t.syn();
+  if (t.st->connections_in_use() != n)
+    __builtin_trap();
+}
+
+BENCHMARK("netstack: SYN at a full table of 1,000,000 slots (the oldest evicted)", n) {
+  big_table& t = full_table();
+  for (std::uint64_t i = 0; i < n; ++i)
+    t.syn();
+  if (t.st->connections_in_use() != t.st->limits().connections)
+    __builtin_trap(); // the table stays full
+}
+
+// An open and its abandonment, then a SYN; at a full table the open evicts the oldest
+// half-open connection and the SYN takes the slot the abandoned open gave back.
+BENCHMARK("netstack: open, abandon and a SYN at an empty table of 1,000,000 slots", n) {
+  big_table t(bench::size<std::size_t>(10'000, 1'000'000), 0);
+  for (std::uint64_t i = 0; i < n; ++i) {
+    t.open_and_abandon();
+    t.syn();
+  }
+  if (t.st->connections_in_use() != n)
+    __builtin_trap();
+}
+
+BENCHMARK("netstack: open, abandon and a SYN at a full table of 1,000,000 slots", n) {
+  big_table& t = full_table();
+  for (std::uint64_t i = 0; i < n; ++i) {
+    t.open_and_abandon();
+    t.syn();
+  }
+  if (t.st->connections_in_use() != t.st->limits().connections)
+    __builtin_trap(); // the table stays full
 }
 
 BENCHMARK("netstack: ACK with a forged SYN cookie, checked and reset", n) {

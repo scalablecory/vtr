@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- No work per SYN, open or packet linear in the connection limit (decision 0113 item 15,
+  step (i3)): the 4-tuple index holds a tag beside each slot number (a probe reads a slot
+  only on a match) and hashes with SipHash-1-3; the timer heap holds slot pointers; free
+  slots and chunks are found through hierarchical bitmaps; a full table's reclaim and
+  eviction, `refill_backlog` and the output retry take from intrusive lists; an open's
+  ephemeral port is checked against the index; `connections_in_use()` is constant time.
+- Changed: a TCP open's ephemeral port may be one another connection uses toward a
+  different destination (RFC 6056 algorithm 3's intent), and a UDP bind's no longer
+  avoids ports TCP connections use. Among stuck orphans with equal timeouts, the first to
+  reach that count is reset first (was the longest closed; decision 0064 as amended).
 - TCP connection slots in chunks (decision 0113 item 15): the run holds the chunk
   directory, a free-slot bitmap and the generations, and the slots (with an IPv6 stack's
   addresses for them) come from the page source in chunks of up to 32, taken when the held

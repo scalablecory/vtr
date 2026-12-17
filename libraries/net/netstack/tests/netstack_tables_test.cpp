@@ -593,3 +593,73 @@ TEST_CASE("netstack: a slot's extra bytes follow its chunk's slots, one run a ch
   CHECK_EQ(counted_slot::live, 0);
   CHECK_EQ(t.walked(), 0u);
 }
+
+TEST_CASE("netstack: slot chunks over hundreds of chunks take, count and trim through their "
+          "bitmaps' summary levels") {
+  // 5,000 slots: 157 chunks, so the chunk bitmaps have three words and a summary above.
+  chunk_table t(5000);
+  REQUIRE(t.take(0, 3000)); // 94 chunks, the last partly taken
+  CHECK_EQ(t.slots.taken(), 3000u);
+  CHECK_EQ(t.slots.chunks_held(), 94u);
+  t.release(1, 2998); // every chunk but the first and the last wholly free except slot 0, 2999
+  CHECK_EQ(t.slots.taken(), 2u);
+  CHECK(t.slots.trim_due());
+  t.slots.trim(); // chunk 1 stays as the spare; chunks 2 to 92 go back
+  CHECK_EQ(t.log.given, 91u);
+  CHECK_EQ(t.slots.chunks_held(), 3u);
+  CHECK(t.slots.find(32) != nullptr);
+  CHECK(t.slots.find(64) == nullptr);
+  CHECK(t.slots.find(2944) == nullptr);
+  CHECK(t.slots.find(2999) != nullptr);
+  // Taking again fills the held chunks lowest first (chunk 0, the spare, the last's free
+  // slots), and only then takes the lowest chunk not held.
+  CHECK(t.take(1, 31));
+  CHECK(t.take(32, 32));
+  CHECK(t.take(2976, 23));
+  CHECK(t.take(3000, 8));
+  CHECK_EQ(t.log.taken, 94u);
+  CHECK(t.take(64, 1));
+  CHECK_EQ(t.log.taken, 95u);
+  CHECK_EQ(t.slots.taken(), 97u);
+}
+
+// --- bit_tree alone ----------------------------------------------------------------------------
+
+TEST_CASE("netstack: a bit tree finds the lowest and the next clear bit through its summary "
+          "levels, and never a bit past its size") {
+  for (const std::size_t size : {std::size_t{1}, std::size_t{64}, std::size_t{65},
+                                 std::size_t{4096}, std::size_t{4097}, std::size_t{300'001}}) {
+    std::vector<std::uint64_t> words(net::detail::bit_tree::words_for(size));
+    net::detail::bit_tree tree(words, size, true);
+    CHECK_EQ(tree.size(), size);
+    CHECK_EQ(tree.lowest_clear(), 0u);
+    CHECK_EQ(tree.next_clear(size - 1), size - 1);
+    CHECK_EQ(tree.next_clear(size), net::detail::bit_tree::none);
+    for (std::size_t i = 0; i < size; ++i)
+      tree.set(i);
+    CHECK_EQ(tree.lowest_clear(), net::detail::bit_tree::none); // the padding stays set
+    const std::size_t middle = size / 2;
+    tree.clear(size - 1);
+    CHECK_EQ(tree.lowest_clear(), size - 1);
+    tree.clear(middle);
+    CHECK_EQ(tree.lowest_clear(), middle);
+    CHECK_EQ(tree.next_clear(middle + 1),
+             middle + 1 < size ? size - 1 : net::detail::bit_tree::none);
+    tree.set(middle);
+    tree.set(size - 1);
+    CHECK_EQ(tree.lowest_clear(), net::detail::bit_tree::none);
+    CHECK(tree.test(middle));
+  }
+}
+
+TEST_CASE("netstack: a bit tree made full finds nothing until a bit is cleared") {
+  std::vector<std::uint64_t> words(net::detail::bit_tree::words_for(70'000));
+  net::detail::bit_tree tree(words, 70'000);
+  CHECK_EQ(tree.lowest_clear(), net::detail::bit_tree::none);
+  tree.clear_bits(1000, 0xf0);
+  CHECK_EQ(tree.lowest_clear(), 64'004u);
+  CHECK_EQ(tree.next_clear(64'006), 64'006u);
+  CHECK_EQ(tree.next_clear(64'008), net::detail::bit_tree::none);
+  tree.set_bits(1000, 0x30);
+  CHECK_EQ(tree.lowest_clear(), 64'006u);
+}

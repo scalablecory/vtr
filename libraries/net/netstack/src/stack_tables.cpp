@@ -30,7 +30,9 @@ public:
   template <class T>
   T* place(std::size_t count) noexcept {
     static_assert(alignof(T) <= stack::table_align);
-    T* first = static_cast<T*>(take(count, sizeof(T), alignof(T)));
+    // T may be a pointer (the timer heap's entries): its own size is the one meant.
+    T* first =
+        static_cast<T*>(take(count, sizeof(T), alignof(T))); // NOLINT(bugprone-sizeof-expression)
     if (first != nullptr)
       for (std::size_t i = 0; i < count; ++i)
         build_entry(first + i);
@@ -138,14 +140,16 @@ std::size_t stack::lay_out_tcp(std::byte* run, std::size_t used, const stack_lim
   const std::size_t buckets = n.connections > std::numeric_limits<std::size_t>::max() / 4
                                   ? std::numeric_limits<std::size_t>::max()
                                   : std::bit_ceil(2 * n.connections);
-  auto conn_index = c.table<std::int32_t>(buckets);
-  auto timer_heap = c.table<std::uint32_t>(n.connections);
+  auto conn_index = c.table<index_entry>(buckets);
+  auto timer_heap = c.table<conn_slot*>(n.connections);
   auto due = c.table<std::uint32_t>(n.connections);
+  auto* lists = c.place<detail::slot_lists<conn_slot>>(1);
   if (out != nullptr) {
     out->conns = chunks(directory, bits, generations, out->conn_extra, out->chunk_source);
     out->conn_index = conn_index;
     out->timer_heap = timer_heap;
     out->due = due;
+    out->lists = lists;
   }
   return c.used();
 }

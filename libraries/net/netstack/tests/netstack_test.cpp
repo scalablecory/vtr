@@ -1023,6 +1023,28 @@ TEST_CASE("netstack: ephemeral ports follow RFC 6056 algorithm 3") {
   CHECK_EQ(a.next_ephemeral_port(d1), static_cast<std::uint16_t>(p2 + 2));
 }
 
+TEST_CASE("netstack: an open skips a port only where a connection holds its four-tuple") {
+  sim_network n(4);
+  auto& a = n.add_host(1).net;
+  const io::ipv4_endpoint d1{addr(9), 80}, d2{addr(9), 443};
+  auto open = a.tcp_connect(d1); // SYN-SENT: it holds its four-tuple until it ends
+  REQUIRE(!open.await_ready());
+  std::uint16_t held = 0;
+  a.for_each_connection(
+      [&](const auto&, io::ipv4_endpoint local, io::ipv4_endpoint) { held = local.port(); });
+  REQUIRE(held >= 49152);
+  // Once round the range: the counter comes back to the held port, which an open to d1
+  // skips.
+  for (int i = 0; i < 16383; ++i)
+    (void)a.next_ephemeral_port(d1);
+  CHECK_EQ(a.next_ephemeral_port(d1), static_cast<std::uint16_t>(held == 65535 ? 49152 : held + 1));
+  // An open to another destination may take it (RFC 6056 algorithm 3).
+  bool shared = false;
+  for (int i = 0; i < 16384 && !shared; ++i)
+    shared = a.next_ephemeral_port(d2) == held;
+  CHECK(shared);
+}
+
 namespace {
 // A device whose receive fails at once with `err`, thrown as a converted device throws it
 // (decision 0096): a stopped device's state_conflict (closed), a failed one's io_failure.

@@ -317,6 +317,7 @@ void tcp_listener::close() noexcept {
   // reclaimed.
   for (auto& c : s_->conns_) {
     if (c.in_use && c.listener == static_cast<std::int32_t>(index_)) {
+      s_->unlist(c); // out of the listener's waiting list before it forgets the listener
       c.listener = -1;
       c.c.abort();
       s_->flush_conn(c);
@@ -359,6 +360,7 @@ io::outcome<tcp_stream> tcp_listener::accept_awaiter::accepted() noexcept {
     }
     c.attached = true;
     c.listener = -1; // owned by the application from now on
+    s_->classify(c);
     // Room in the backlog: connections that completed while it was full take it, so a
     // client waiting for the server to speak first is not left unaccepted.
     s_->refill_backlog(index_);
@@ -401,7 +403,7 @@ bool stack::connect_awaiter::await_ready() noexcept {
     return true;
   }
   auto idx = s_->alloc_conn(false, to_.address());
-  const std::uint16_t port = s_->ephemeral_port(to_);
+  const std::uint16_t port = s_->ephemeral_port(to_, &stack::tcp_taken, &to_);
   if (!idx || port == 0) {
     if (idx)
       s_->release_conn(s_->conns_[*idx]);
@@ -437,6 +439,7 @@ io::outcome<tcp_stream> stack::connect_awaiter::await_resume() {
     c->connecting = false;
     if (c->c.established_once() && !c->c.error()) {
       c->attached = true;
+      s_->classify(*c); // a simultaneous open's SYN-RECEIVED was a half-open one
       return tcp_stream(s_, id_);
     }
     if (!c->c.finished())

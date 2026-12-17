@@ -250,8 +250,12 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/detail/stack_impl.hpp`: the other bodies of `stack.hpp`'s inline and
   template functions (`tcp_stream`'s, `protocol_stack`'s, the run's chunk source).
 - `include/vtr/net/detail/slot_chunks.hpp`: `slot_chunks`, the connection slots in chunks
-  of up to 32 from the page source, with their directory, free-slot bitmap and
+  of up to 32 from the page source, with their directory, free-slot and chunk bitmaps and
   generations.
+- `include/vtr/net/detail/bit_tree.hpp`: `bit_tree`, a hierarchical bitmap whose lowest
+  and next clear bits are found in a few words at any size.
+- `include/vtr/net/detail/slot_list.hpp`: `slot_list`, an intrusive list of slots, and
+  `slot_lists`, the connection lists a full table and the output retry take from.
 - `include/vtr/net/detail/slot_chunks_impl.hpp`: `slot_chunks`' taking, giving back and
   trim.
 - `include/vtr/net/detail/stack_internal.hpp`: constants shared by the stack's source
@@ -268,6 +272,7 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   TCP segments and resets.
 - `src/stack_igmp.cpp`: IGMPv3 group membership with the IGMPv2 and IGMPv1 compatibility
   modes, linked only by a call of `join_group`.
+- `src/bit_tree.cpp`: `bit_tree`'s bodies, one copy an image.
 - `src/stack_tcp.cpp`: TCP connection slots: allocation and reclaim, ISNs, ephemeral
   ports, output, the connection index and the timer heap.
 - `src/stack_streams.cpp`: binding and listening, `tcp_stream`, `tcp_listener` and
@@ -313,6 +318,22 @@ optimized (linux-clang), under the measurement lock on a quiet machine (1-minute
 The ACK input path covers the keyed index lookup, checksum and state machine, with TCP
 timestamps, SACK and RACK; poll is the same for 1 or 32 idle connections (timer heap,
 decision 0022 per-poll work).
+
+A table of 1,000,000 connection slots (decision 0113 item 15), 2026-12-16, same machine
+and build but not quiet (1-minute load 10.1 at the start and 10.2 at the end, other
+builds running), `netstack_bench --filter "1,000,000"`, median of five; a full table
+costs no more than an empty one (before the lists and bitmaps, 328,041,678 and
+475,372,743 ns at the full table):
+
+| Benchmark | ns/op |
+|---|---|
+| SYN at an empty table | 6,259.89 |
+| SYN at a full table (the oldest half-open evicted; one SYN a run) | 2,539.00 |
+| open, abandon and a SYN at an empty table | 8,878.03 |
+| open, abandon and a SYN at a full table | 4,493.89 |
+
+Under callgrind (`tools/perf/insn.py`) a pure ACK costs 1,506.1 instructions at 1
+connection and at 32 (1,572.1 and 1,792.1 before the connection chunks).
 
 ## Ownership and lifetime
 The stack owns connection, listener and socket slots (fixed counts) and the TCP ring
@@ -483,9 +504,14 @@ and the next poll gives back every wholly free chunk but the lowest, so an idle 
 holds its run and at most one chunk. A chunk the source refuses is a full table: a SYN
 gets a cookie or is dropped (`tcp_syn_dropped`), or evicts as at a full table; an open
 fails with `no_buffer_space` (decision 0113 item 15). The run holds per connection of
-the limit its 4-tuple index entries, timer heap and scratch entries, its generation, a
-bitmap bit and a share of the chunk directory (19 to 27 bytes); the generations outlive
-the chunks, so a handle never matches a slot of a chunk given back and taken again.
+the limit its 4-tuple index entries (two or four of 8 bytes: a slot number and a tag),
+timer heap and scratch entries (12 bytes), its generation, a bitmap bit and a share of the
+chunk directory and its bitmaps (31 to 47 bytes); the generations outlive the chunks, so
+a handle never matches a slot of a chunk given back and taken again. Nothing per SYN, open
+or packet walks the table: free slots and chunks are found through hierarchical bitmaps,
+a full table's reclaim and eviction candidates, the connections waiting for a backlog
+and those whose output is blocked are in intrusive lists, and an open's port is checked
+against the 4-tuple index.
 Transmit frames come from a caller-supplied pool;
 reassembly buffers from another (optional) one, held until the datagram completes, is
 read, or times out (30 s). When TCP output finds the transmit pool empty or the device
@@ -544,8 +570,8 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
   discovery through a simulated router, IGMPv3 and its compatibility modes
   (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits, and
-  the connection chunks grown, given back and refused, through the stack and alone
-  (`tests/netstack_tables_test.cpp`).
+  the connection chunks grown, given back and refused, through the stack and alone, and
+  the chunks' bitmaps (`tests/netstack_tables_test.cpp`).
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
   SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4, with each connection's addresses.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
