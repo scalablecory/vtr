@@ -23,6 +23,7 @@ struct ledger {
   std::size_t refused = 0;
   bool refuse = false;            // refuse every take while set
   std::vector<std::size_t> sizes; // each take's size, in order
+  std::vector<void*> runs;        // each take's address, in order
 };
 
 // An allocator over the hosted pages that records into a ledger and refuses on request.
@@ -39,6 +40,7 @@ struct counting {
       ++book->takes;
       book->live_bytes += bytes;
       book->sizes.push_back(bytes);
+      book->runs.push_back(p);
     }
     return p;
   }
@@ -116,7 +118,7 @@ TEST_CASE("paged pools: a slab's buffers are aligned, spaced by the stride and i
     }
     CHECK_EQ(static_cast<std::size_t>(highest - lowest), stride * (n - 1));
     // The slab is the run of slab_bytes holding them all: the header before, nothing past.
-    const auto run = reinterpret_cast<std::uintptr_t>(lowest) & ~std::uintptr_t{0xffff};
+    const auto run = reinterpret_cast<std::uintptr_t>(book.runs[0]);
     const std::uintptr_t end = run + counted_pool::slab_bytes;
     CHECK(reinterpret_cast<std::uintptr_t>(highest) + stride <= end);
     // One buffer more would not fit: the count is the most that do.

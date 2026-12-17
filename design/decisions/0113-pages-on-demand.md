@@ -279,7 +279,9 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   Measured against main (`footprint.py diff --symbols`), with no composition naming the
   paged pool yet (step (f)): on kvm-x86_64 hello_web .text -6,352 (symbols -6,338) and
   hello_minimal .text -1,024 (symbols -1,061), .data +128 on both (two function pointers
-  in each pool object), .bss +0: the base pool's acquire is shorter, and its span
+  in each pool object); on qemu-aarch64 hello_web .text -6,144 (symbols -5,952, .data
+  +144) and hello_minimal .text +0 (symbols -340, .data +120); .bss +0 on all four: the
+  base pool's acquire is shorter, and its span
   constructor is out of line, one copy for every static initializer. The paged pool's
   own members total about 2.4 KB in `pools_bench` (linux-clang; `take_slab` 1,011 with
   the record page inlined, `release` 446), against item 14's estimate of 600 bytes for
