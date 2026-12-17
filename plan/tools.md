@@ -1441,3 +1441,9 @@ spaces). Ticked items stay as the record.
       - [ ] `probe.py` puts `tools/bench/include` on its include path, and `probe.py
             --insn FILTER` builds and counts in one step (a failed compile let `insn.py`
             measure the previous binary).
+- [ ] From the io-prototype step 4 second self-review (2026-12-16):
+      - [ ] `insn.py --target NAME -p PRESET --filter A --filter B`: builds the target,
+            finds its binary, refuses a filter matching two cases.
+      - [ ] A tools/perf/variants.py: instructions per case for each compile-time
+            variant of a benchmark, as one table.
+      - [ ] `check_release.py` prints its usage when run without a build directory.

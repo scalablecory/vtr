@@ -62,6 +62,7 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   includes runs `tools/footprint/footprint.py diff --symbols` at its first build, before
   tests or mutation entries: on a program that does not opt in (strict pay-for-use means
   zero there; a design that cannot reach zero is the wrong design) and on one that does.
+  It is due even when the change is a speed-up measured with `insn.py`.
   Measure every preset the change compiles into (kvm-x86_64 and qemu-aarch64 for an
   image), and rerun after every refactor of such code, not only at the end. A plan's
   estimate states what it is based on (lines, instantiations, runtime pieces it pulls in)

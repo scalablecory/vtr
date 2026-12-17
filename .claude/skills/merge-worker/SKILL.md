@@ -105,7 +105,9 @@ against the current base.
   on main after the ones other running workers hold. A drafted record's plan item is
   ticked citing the number, without its status (`plan/rules.md`), with an unticked
   sub-item for the owner's acceptance. A design brief that adds migration steps says the
-  worker also updates the record's migration-order item.
+  worker also updates the record's migration-order item. While a design question is with
+  the owner, the brief says: measure the options as variants, convert no callers until
+  the answer.
 
 **Size and time.**
 - A size comparison against main at the merge base, with its measure named (`.text` from
