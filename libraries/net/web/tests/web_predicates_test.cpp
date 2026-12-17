@@ -198,8 +198,8 @@ TEST_CASE("web: a table without field predicates never reads the fields") {
   head.target = "/";
   head.fields = nullptr;
   head.field_count = 1000;
-  vtr::alloc::owned_arena arena(*f.source, f.source->acquire());
-  vtr::http::request rq(head, {}, nullptr, &arena);
+  vtr::alloc::arena arena(*f.source);
+  vtr::http::request rq(head, {}, nullptr, arena);
   vtr::lease out = f.pool.try_acquire(vtr::http::response::header_room);
   vtr::http::response rs(out);
   r(rq, rs);

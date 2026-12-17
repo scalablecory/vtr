@@ -22,7 +22,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/allocators/testing/arenas.hpp>
+#include <vtr/arena/testing/memory.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/uri/percent.hpp>
 #include <vtr/web/router.hpp>
@@ -199,7 +199,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   static std::vector<std::byte> memory(vtr::buffer_pool::memory_required(2048, 1));
   static vtr::buffer_pool pool(memory, 2048, 1);
-  static auto* source = new vtr::alloc::testing::test_arenas<1, 1024>();
+  vtr::alloc::testing::test_memory source; // counts what the request's arena takes
   static web::router<api> router;
 
   vtr::http::request_head head{};
@@ -208,15 +208,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   head.host = "a.example";
   head.fields = rq.fields.data();
   head.field_count = static_cast<std::uint16_t>(rq.fields.size());
-  vtr::alloc::owned_arena arena(*source, source->acquire());
-  vtr::http::request hrq(head, {}, nullptr, &arena);
+  vtr::alloc::arena arena(source);
+  vtr::http::request hrq(head, {}, nullptr, arena);
   vtr::lease out = pool.try_acquire(vtr::http::response::header_room);
   check(!out.empty());
   vtr::http::response rs(out);
   router(hrq, rs);
   const auto bytes = out.bytes();
   const sv body(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-  check(arena.mark().position == 0); // no binding, and no path reaches two leaves
+  check(arena.used() == 0); // no binding, and no path reaches two leaves
 
   if (!web::detail::standard_method(rq.method)) {
     check(rs.status == 501);

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking: each stream's request arena is an `alloc::arena` over the composition's
+  `alloc::arena_memory` (decision 0114): `server_connection`, `serve` and
+  `serve_connection` take an `alloc::arena_memory&` in place of an `Arenas` source (or
+  make one over heap pages); `default_arenas` is gone. A refusal of the memory for a
+  request's head or trailers is answered 503 (`server_stats::arena_refusals`); 431
+  (`too_large`) is only for fields over the limits.
 - A handler that asks for the connection's peer (`http::peer_handler`, `vtr/http/peer.hpp`)
   is called as `h(rq, rs, peer)` when the connection's stream knows it, buffered and
   awaited alike, as the HTTP/1.1 server does.

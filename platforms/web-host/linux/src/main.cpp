@@ -104,8 +104,9 @@ std::size_t system_name_servers(std::span<io::ipv6_address> out) noexcept {
 
 } // namespace vtr::web::linux_host
 
-// Usage: APP [--port N] [--https-port N] [--interface IF] (the second for an application that
-// asks for HTTPS, the third for one that asks for mDNS)
+// Usage: APP [--port N] [--https-port N] [--interface IF] [--arena-page BYTES] (the second
+// for an application that asks for HTTPS, the third for one that asks for mDNS; the last
+// the request arenas' page size, web_host::default_arena_page_bytes by default)
 int main(int argc, char** argv) {
   namespace host = vtr::web::linux_host;
   for (int i = 1; i < argc; ++i) {
@@ -117,8 +118,12 @@ int main(int argc, char** argv) {
     } else if (option == "--interface" && i + 1 < argc && std::strlen(argv[i + 1]) > 0 &&
                std::strlen(argv[i + 1]) < IF_NAMESIZE) {
       host::settings.interface = argv[++i];
+    } else if (option == "--arena-page" && i + 1 < argc) {
+      host::settings.arena_page_bytes = host::parse_page_bytes(option, argv[++i]);
     } else {
-      std::fprintf(stderr, "usage: %s [--port N] [--https-port N] [--interface IF]\n", argv[0]);
+      std::fprintf(stderr,
+                   "usage: %s [--port N] [--https-port N] [--interface IF] [--arena-page BYTES]\n",
+                   argv[0]);
       return 2;
     }
   }

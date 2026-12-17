@@ -14,7 +14,7 @@
 #include <string_view>
 #include <tuple>
 #include <vtr/allocators/pool.hpp>
-#include <vtr/allocators/testing/arenas.hpp>
+#include <vtr/arena/testing/memory.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/client.hpp>
@@ -34,7 +34,8 @@ namespace {
 
 using stream_t = vtr::sim::legacy::stream;
 using client_t = http::client<stream_t, vtr::exec::executor>;
-using arenas_t = vtr::alloc::testing::test_arenas<4, 16 * 1024>;
+// The request arenas' memory: every allocation a block of its own, counted.
+using arenas_t = vtr::alloc::testing::test_memory;
 
 // Records every frame it hands out, by size: an allocator of coro's family.
 struct sized_frames {
@@ -57,8 +58,8 @@ struct app {
   client_t* upstream = nullptr;
   unsigned runs = 0, destroyed = 0;
   bool canceled = false;
-  std::size_t arena_used = 0;  // the arena's use, seen from inside the last handler
-  const void* local = nullptr; // a local of the last handler that ran
+  const vtr::alloc::testing::test_memory* memory = nullptr; // the arenas'
+  std::size_t arena_used = 0; // the bytes out of `memory`, seen from inside the last handler
 };
 
 struct witness {
@@ -77,21 +78,21 @@ struct witness {
 }
 
 web::handler_task<std::string_view> small(app& a, web::arena& arena) {
+  (void)arena;
   witness w(a);
   ++a.runs;
-  a.local = &w;
-  a.arena_used = arena.mark().position;
+  a.arena_used = a.memory->live_bytes;
   (void)co_await a.ex->sleep_for(milliseconds(10));
   co_return "small\n";
 }
 
 // Holds 4 KB across its suspension.
 web::handler_task<std::string_view> big(app& a, web::arena& arena) {
+  (void)arena;
   char buffer[4096];
   fill(buffer, sizeof buffer);
   ++a.runs;
-  a.local = buffer;
-  a.arena_used = arena.mark().position;
+  a.arena_used = a.memory->live_bytes;
   (void)co_await a.ex->sleep_for(milliseconds(10));
   co_return whole(buffer, sizeof buffer) ? "big\n" : "torn\n";
 }
@@ -165,6 +166,7 @@ struct fixture {
   fixture()
       : backend(world), clock(world), ex(clock_ref(clock)), arenas(std::make_unique<arenas_t>()) {
     state.ex = &ex;
+    state.memory = arenas.get();
   }
   ~fixture() {
     stop.request_cancel();
@@ -214,7 +216,7 @@ struct fixture {
 template <class Router>
 vtr::task<void> serve_counted(std::allocator_arg_t, sized_frames& frames, stream_t s, fixture& f,
                               Router& r) {
-  http::connection<stream_t, vtr::exec::executor, Router, sized_frames, arenas_t> c(
+  http::connection<stream_t, vtr::exec::executor, Router, sized_frames> c(
       s, f.ex, f.conn_pool, f.resp_pool, r, f.cfg, f.stats, frames, *f.arenas);
   co_await c.run(f.stop.token());
 }
@@ -302,14 +304,12 @@ TEST_CASE("web: a coroutine handler's frame is in the arena, not in the connecti
   struct measured {
     sized_frames frames;
     std::size_t arena_used = 0;
-    bool in_arena = false;
     std::string reply;
   };
   auto serve = [](auto& router, fixture& f) {
     measured m;
     VTR_ASSERT(f.run(exchange(f, router, std::string(get_r), &m.reply, &m.frames)));
     m.arena_used = f.state.arena_used;
-    m.in_arena = f.arenas->holds(f.state.local);
     return m;
   };
   fixture fs, fb;
@@ -326,11 +326,9 @@ TEST_CASE("web: a coroutine handler's frame is in the arena, not in the connecti
   CHECK_EQ(s.frames.bytes, b.frames.bytes);
   CHECK_EQ(s.frames.largest, b.frames.largest);
   CHECK_EQ(b.frames.frees, b.frames.allocations);
-  CHECK(s.in_arena);
-  CHECK(b.in_arena);
   // The 4 KB, less the few words only the small handler's frame holds (its witness).
   CHECK(b.arena_used >= s.arena_used + 4096 - 64);
-  CHECK_EQ(fb.arenas->lent, fb.arenas->returned);
+  CHECK_EQ(fb.arenas->live, 0u);
 }
 
 TEST_CASE("web: a served coroutine handler's throw is a 500 before the head, its route recorded") {
@@ -346,7 +344,7 @@ TEST_CASE("web: a served coroutine handler's throw is a 500 before the head, its
   CHECK_EQ(f.stats.handler_failures, 1u);
   CHECK_EQ(r.stats().failures, 1u);
   CHECK_EQ(r.last_failure().path, "/fails"sv);
-  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+  CHECK_EQ(f.arenas->live, 0u);
 }
 
 TEST_CASE("web: a server stop reaches what a coroutine handler awaits through its stop token") {
@@ -362,7 +360,7 @@ TEST_CASE("web: a server stop reaches what a coroutine handler awaits through it
   CHECK(f.state.canceled);
   CHECK(f.world.now() - stopped_at < seconds(1)); // not the minute it would have slept
   REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(5)));
-  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+  CHECK_EQ(f.arenas->live, 0u);
 }
 
 TEST_CASE("web: a peer that drops while a coroutine handler waits leaves nothing behind") {
@@ -372,8 +370,8 @@ TEST_CASE("web: a peer that drops while a coroutine handler waits leaves nothing
   REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(30)));
   CHECK_EQ(f.state.runs, 1u);
   CHECK_EQ(f.state.destroyed, 1u); // the handler finished; its frame ended with the request
-  CHECK_EQ(f.arenas->lent, f.arenas->returned);
-  CHECK_EQ(f.arenas->stray, 0u);
+  CHECK_EQ(f.arenas->live, 0u);
+  CHECK_EQ(f.arenas->gives, f.arenas->takes - f.arenas->refused);
 }
 
 // A peer that sends a request to a slow coroutine route and drops would otherwise leave the
@@ -389,7 +387,7 @@ TEST_CASE("web: a peer that drops while a coroutine handler waits stops what the
   REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(120)));
   CHECK(f.state.canceled);
   CHECK(f.world.now() - dropped_by < seconds(1));
-  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+  CHECK_EQ(f.arenas->live, 0u);
 }
 
 // A client that half-closes after its request is taken for gone, as a reset is: what the
@@ -404,7 +402,7 @@ TEST_CASE(
   CHECK(f.state.canceled);
   CHECK(f.world.now() - start < seconds(1));
   CHECK(reply.ends_with("\r\n\r\nstopped\n"));
-  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+  CHECK_EQ(f.arenas->live, 0u);
 }
 
 // A request pipelined behind one whose handler waits is read by the peer watch (not a drop)
@@ -422,7 +420,7 @@ TEST_CASE("web: a request pipelined while a coroutine handler waits is answered 
   CHECK(plain_at != std::string::npos);
   CHECK(small_at < plain_at);
   CHECK_EQ(f.stats.pipelined, 1u);
-  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+  CHECK_EQ(f.arenas->live, 0u);
 }
 
 TEST_CASE("web: a coroutine handler fetches from an upstream through the client in its state") {
@@ -450,7 +448,7 @@ TEST_CASE("web: a coroutine handler fetches from an upstream through the client 
   CHECK(reply.substr(0, second).ends_with("\r\n\r\n12:00:00\n"));
   CHECK_EQ(up_stats.requests, 2u);
   CHECK_EQ(f.state.runs, 2u);
-  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+  CHECK_EQ(f.arenas->live, 0u);
 }
 
 namespace {

@@ -86,7 +86,7 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions>::accept_plain(
       accepted->set_nodelay(true);
     ++st.active;
     sp.spawn(run_plain<stream>(std::allocator_arg, frames, std::move(*accepted), t, cp, rp, h, cfg,
-                               st, budget_, stop));
+                               st, budget_, *memory_, stop));
   }
 }
 
@@ -122,9 +122,9 @@ template <class Stream, class Timers, class Handler>
 vtr::task<void> https_server<Listener, Frames, Reports, Versions>::run_plain(
     std::allocator_arg_t, Frames& f, Stream s, Timers& t, buffer_pool& cp, buffer_pool& rp,
     Handler& h, const http::server_config& cfg, http::server_stats& st, connection_budget& b,
-    io::cancel_token stop) {
+    alloc::arena_memory& memory, io::cancel_token stop) {
   {
-    http::connection<Stream, Timers, Handler, Frames> c(s, t, cp, rp, h, cfg, st, f);
+    http::connection<Stream, Timers, Handler, Frames> c(s, t, cp, rp, h, cfg, st, f, memory);
     co_await c.run(stop);
   }
   --st.active;
@@ -193,12 +193,13 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions>::run_tls(
       bool served = false;
       if constexpr (!std::is_same_v<Versions, h1_only>) {
         if (sl.conn->alpn() == "h2") { // RFC 9113 3.2: HTTP/2 from the first octet
-          co_await self.versions_.serve(ts, t, cp, rp, h, stop);
+          co_await self.versions_.serve(ts, t, cp, rp, h, *self.memory_, stop);
           served = true;
         }
       }
       if (!served) {
-        http::connection<decltype(ts), Timers, Handler, Frames> c(ts, t, cp, rp, h, cfg, st, f);
+        http::connection<decltype(ts), Timers, Handler, Frames> c(ts, t, cp, rp, h, cfg, st, f,
+                                                                  *self.memory_);
         co_await c.run(stop);
       }
     } else {

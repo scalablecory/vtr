@@ -18,7 +18,7 @@ Footprint gate: `hello_web_footprint_ntp`, `hello_minimal_footprint_no_ntp`.
 
 | Host | Include dir | Preset | What it wires |
 |---|---|---|---|
-| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); `--interface IF` (mDNS's; default: the default route's); SIGINT and SIGTERM stop it; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2); the realtime clock as the router's wall clock (Date) |
+| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); `--interface IF` (mDNS's; default: the default route's); `--arena-page BYTES` (the request arenas' page size; default 4096); SIGINT and SIGTERM stop it; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2); the realtime clock as the router's wall clock (Date) |
 | uefi | `uefi/include`, `uefi/src/host.cpp`, `uefi/src/virtio_nic.cpp` | kvm-x86_64, qemu-aarch64 | entropy (RDSEED/RDRAND, RNDR), the NIC on PCI with MSI-X (virtio-net for `run`; a service set may name an Intel NIC), the native stack, DHCP, port 80, the console's boot timing and ready line; the resolver follows the lease's DNS server. An image with more services than a route table runs them on the same machine (`run_services`, below) |
 | sim | `sim/include` | hosted presets (the `NAME_sim` library) | the native stack of a simulated host a twin test gives through `sim_host::environment`; `run` starts serving and returns |
 
@@ -313,8 +313,9 @@ an image on this host for a file that calls `run_services` itself.
 
 ## Files
 
-- `common/include/vtr/web_host/application.hpp`: `application`, `handler_room`,
-  `server_config()`, `server_config_for<Handler>()`.
+- `common/include/vtr/web_host/application.hpp`: `application`, `server_config()`.
+- `common/include/vtr/web_host/arena_pages.hpp`: `arena_pages` (the request arenas'
+  `alloc::arena_memory`: heap pages on demand, one spare), `default_arena_page_bytes`.
 - `common/include/vtr/web_host/limits.hpp`: `max_connections`.
 - `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names and
   classes by the program's appended name table, else by dladdr and the demangler (Linux
@@ -393,11 +394,11 @@ an image on this host for a file that calls `run_services` itself.
   for.
 - `linux/include/vtr/web_host/linux_tls.hpp`: credentials from files (`--tls-chain`,
   `--tls-key`, `--https-port`), checked at startup, and `https_server_for`.
-- `linux/include/vtr/web_host/linux_options.hpp`: `parse_port`.
+- `linux/include/vtr/web_host/linux_options.hpp`: `parse_port`, `parse_page_bytes`.
 - `linux/include/vtr/web_host/host_log.hpp`, `uefi/include/vtr/web_host/host_log.hpp`,
   `sim/include/vtr/web_host/host_log.hpp`: each host's event-log part and its sinks.
-- `linux/src/main.cpp`: `main` (`--port`, `--https-port`, `--interface`), the signals,
-  getrandom(2), the realtime clock, `/etc/resolv.conf`.
+- `linux/src/main.cpp`: `main` (`--port`, `--https-port`, `--interface`, `--arena-page`),
+  the signals, getrandom(2), the realtime clock, `/etc/resolv.conf`.
 - `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on virtio-net.
 - `uefi/include/vtr/web_host/uefi_services.hpp`: `option_services`, `part_context`, the
   primary `option_part`.
@@ -427,20 +428,25 @@ an image on this host for a file that calls `run_services` itself.
 
 ## Ownership, cancellation, allocation
 
-The application's state objects are moved into the host's application object, which
-lives as long as the server: the process (linux), the image (uefi, a function-local
-static) or the environment (sim, which owns it on the heap and destroys it after the
-test's stacks). Each request's arena is `http::default_arenas`' block: the head and
-trailer budgets plus `handler_room`, 16 KB for a coroutine handler's frame (the
-connector's and client's coroutines elided into it under Clang, `web_serve_test`'s
-measurement) and what a fetch keeps (`fetch_config::max_body` and the fields), about
-33 KB, from the default pool and, past its classes, the system pages (decision 0113).
-`server_config_for<Handler>()` adds `limits.max_body` (64 KiB) when the handler pulls bodies
-(a router with a body route, as hello.cpp's `POST /items`): the router gathers a body
-into the arena, so a body up to the limit fits; a larger one the server answers 413.
-`router_stats::no_room` stays 0 in the twin. A fetch's two buffers come from the
-fetcher's own pool, not the server's. The UEFI machine keeps every object the NIC and
-its transport refer to (the PCI device, the DMA mapper, its memory) for the image's life.
+The application's state objects are moved into the host's application object, which lives
+as long as the server: the process (linux), the image (uefi, a function-local static) or
+the environment (sim, which owns it on the heap and destroys it after the test's stacks).
+Each request's arena is an `alloc::arena` (decision 0114) over the host's `arena_pages`
+(`arena_pages.hpp`): heap pages of `default_arena_page_bytes` (4 KiB) unless the host is
+given another size (Linux: `--arena-page BYTES`; the twin: its environment's
+`arena_page_bytes`; the UEFI images keep the default, as they read no start-up options),
+taken on demand. A request takes pages as it needs them and gives them back whole when its
+response has gone; the memory keeps one page given back as its spare for the next request
+and gives the others to the heap at once, so nothing is reserved at start-up and an idle
+connection holds no page. An allocation larger than a page is a run from the heap. A
+refused page is a run too, and a refused run a refusal. No arena has a ceiling: the
+server's limits bound what a request takes (a head over `max_head` is 431, a body over
+`max_body` 413), and a refusal of the memory itself is answered 503. A coroutine handler's
+frame and what a fetch keeps go in the request's arena too (a handler that binds the
+request, in an arena of its own over the same pages, web's `frame_arena`). A fetch's two
+buffers come from the fetcher's own pool, not the server's. The UEFI machine keeps every
+object the NIC and its transport refer to (the PCI device, the DMA mapper, its memory) for
+the image's life.
 
 ## Known hazards
 

@@ -20,7 +20,7 @@
 //
 // default_pool: the thread-safe singleton, and the default allocator of coroutine frames.
 //   Each CPU (each thread, hosted) has its own state: a bucket_pool's free lists over its
-//   own arena (the per-CPU arena, `cpu_arena`, unsynchronized, its chunks from untracked
+//   own arena (the per-CPU bump, `cpu_bump`, unsynchronized, its chunks from untracked
 //   pages and aligned to their size), and an inbox. Allocation and a free of the CPU's own
 //   block touch only that state: no atomic instruction. A block freed on another CPU is
 //   pushed on its owner's inbox (a lock-free stack: compare-and-swap push, and the owner
@@ -589,10 +589,11 @@ private:
   }
 };
 
-// The per-CPU arena: this CPU's (thread's) unsynchronized arena, the one default_pool
+// The per-CPU bump: this CPU's (thread's) unsynchronized chunk carver, the one default_pool
 // carves its blocks from. deallocate does nothing and the memory is never returned: for
-// allocations that live as long as the program, or bounded by the caller.
-struct cpu_arena {
+// allocations that live as long as the program, or bounded by the caller. Not a
+// per-request arena (that is alloc::arena, vtr/arena/arena.hpp).
+struct cpu_bump {
   static constexpr bool deallocate_is_noop = true;
   static void* allocate(std::size_t n, std::size_t align = natural) noexcept {
     return detail::with_state([n, align](detail::cpu_state* s) noexcept -> void* {
@@ -608,11 +609,11 @@ struct cpu_arena {
   static void deallocate(void*, std::size_t, std::size_t = natural) noexcept {}
   template <std::size_t N, std::size_t A = natural>
   static void deallocate(void*) noexcept {}
-  friend constexpr bool operator==(cpu_arena, cpu_arena) noexcept { return true; }
+  friend constexpr bool operator==(cpu_bump, cpu_bump) noexcept { return true; }
 };
 
 static_assert(allocator<default_pool> && is_stateless<default_pool>);
-static_assert(allocator<cpu_arena> && deallocate_is_noop<cpu_arena>);
+static_assert(allocator<cpu_bump> && deallocate_is_noop<cpu_bump>);
 static_assert(has_static_allocate<default_pool, 64, 64> &&
               has_static_deallocate<default_pool, 64, 64>);
 

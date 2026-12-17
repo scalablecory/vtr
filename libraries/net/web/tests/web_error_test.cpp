@@ -16,7 +16,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vtr/allocators/testing/arenas.hpp>
+#include <vtr/arena/testing/memory.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/async_frame.hpp>
 #include <vtr/coro/detached.hpp>
@@ -35,7 +35,7 @@ using namespace vtr::time;
 namespace {
 
 using stream_t = vtr::sim::legacy::stream;
-using arenas_t = vtr::alloc::testing::test_arenas<4, 16 * 1024>;
+using arenas_t = vtr::alloc::testing::test_memory; // the request arenas' memory
 
 enum class demo_error : std::uint16_t { stuck = 9 };
 const char* describe_demo(std::uint16_t) noexcept { return "stuck <&> \"here\""; }
@@ -328,7 +328,8 @@ template <class Router>
 vtr::task<void> exchange(fixture& f, Router& r, std::string text, std::string* reply) {
   auto [client, server] = vtr::sim::legacy::make_stream_pair(f.backend);
   f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, r, f.cfg,
-                                    f.stats, f.stop.token(), vtr::default_frames, *f.arenas));
+                                    f.stats, f.stop.token(), vtr::default_frames,
+                                    f.arenas->memory()));
   vtr::lease buffer = f.client_pool.try_acquire();
   std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
               text.size());

@@ -23,7 +23,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/bench/bench.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/web/router.hpp>
@@ -353,25 +353,15 @@ const std::vector<sample>& requests() {
   return all;
 }
 
-// One arena, rewound for each request.
-struct one_arena {
-  using arena_type = vtr::alloc::span_arena;
-  arena_type* acquire() noexcept {
-    arena.reset();
-    return &arena;
-  }
-  void release(arena_type*) noexcept {}
-  std::array<std::byte, 1024> room{};
-  arena_type arena{room};
-};
-
 struct bench_state {
   std::vector<http::request_head> heads;
   std::vector<std::byte> memory =
       std::vector<std::byte>(vtr::buffer_pool::memory_required(2048, 1));
   vtr::buffer_pool pool{memory, 2048, 1};
   vtr::lease out = pool.try_acquire(http::response::header_room);
-  one_arena arenas;
+  // One arena over a room of its own, released for each request.
+  alignas(16) std::array<std::byte, 1024> room{};
+  vtr::alloc::arena arena{room};
   bench_state() {
     for (const sample& s : requests()) {
       http::request_head h{};
@@ -385,8 +375,8 @@ struct bench_state {
   }
   template <class Dispatch>
   std::uint16_t send(std::size_t i, Dispatch& d) {
-    vtr::alloc::owned_arena arena(arenas, arenas.acquire());
-    const http::request rq(heads[i % heads.size()], {}, nullptr, &arena);
+    arena.release();
+    const http::request rq(heads[i % heads.size()], {}, nullptr, arena);
     out.clear(http::response::header_room);
     http::response rs(out);
     d(rq, rs);

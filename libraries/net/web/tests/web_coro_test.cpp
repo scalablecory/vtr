@@ -13,7 +13,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <vtr/allocators/testing/arenas.hpp>
+#include <vtr/arena/testing/memory.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
@@ -129,16 +129,26 @@ static_assert(std::same_as<decltype(std::declval<router_t&>()(std::declval<const
                                                               std::declval<http::response&>())),
                            web::awaited_response>);
 
-using arenas_t = vtr::alloc::testing::test_arenas<2, 2048>;
+// The arenas' memory (vtr/arena/testing/memory.hpp): without pages every allocation is a
+// take of its own, so `fail_at = k` fails the k-th.
+using memory_t = vtr::alloc::testing::test_memory;
 
 // One request through the router, held while its answer is awaited.
 struct in_flight {
-  in_flight(router_t& r, arenas_t& source, vtr::buffer_pool& pool, std::string_view target,
-            vtr::io::cancel_token stop = {})
-      : head(make_head(target)), arena(source, source.acquire()),
+  // `held`: bytes the request's arena holds before the route runs, as a server's copy of
+  // the head does.
+  in_flight(router_t& r, memory_t& source, vtr::buffer_pool& pool, std::string_view target,
+            vtr::io::cancel_token stop = {}, std::size_t held = 0)
+      : head(make_head(target)), arena(source), held_before(preload(arena, held)),
         out(pool.try_acquire(http::response::header_room)), rs(out),
-        rq(head, {}, nullptr, &arena, stop), answer(r(rq, rs)) {}
+        rq(head, {}, nullptr, arena, stop), answer(r(rq, rs)) {}
   in_flight(const in_flight&) = delete;
+
+  static std::size_t preload(vtr::alloc::arena& into, std::size_t bytes) {
+    if (bytes != 0)
+      REQUIRE(into.allocate(bytes) != nullptr);
+    return into.used();
+  }
 
   static http::request_head make_head(std::string_view target) {
     http::request_head h{};
@@ -164,10 +174,11 @@ struct in_flight {
   std::string body() const {
     return {reinterpret_cast<const char*>(out.bytes().data()), out.size()};
   }
-  std::size_t used() const { return arena.mark().position; }
+  std::size_t used() const { return arena.used(); }
 
   http::request_head head;
-  vtr::alloc::owned_arena arena;
+  vtr::alloc::arena arena;
+  std::size_t held_before; // what the arena held when the route ran
   vtr::lease out;
   http::response rs;
   http::request rq;
@@ -180,13 +191,14 @@ struct fixture {
   static constexpr std::uint32_t buffer_size = 2048;
   fixture()
       : memory(vtr::buffer_pool::memory_required(buffer_size, 4)), pool(memory, buffer_size, 4),
-        source(std::make_unique<arenas_t>()), router(state) {}
-  std::unique_ptr<in_flight> start(std::string_view target, vtr::io::cancel_token stop = {}) {
-    return std::make_unique<in_flight>(router, *source, pool, target, stop);
+        source(std::make_unique<memory_t>()), router(state) {}
+  std::unique_ptr<in_flight> start(std::string_view target, vtr::io::cancel_token stop = {},
+                                   std::size_t held = 0) {
+    return std::make_unique<in_flight>(router, *source, pool, target, stop, held);
   }
   std::vector<std::byte> memory;
   vtr::buffer_pool pool;
-  std::unique_ptr<arenas_t> source;
+  std::unique_ptr<memory_t> source;
   app state;
   router_t router;
 };
@@ -198,11 +210,12 @@ TEST_CASE("web: a coroutine handler runs when its answer is awaited, its frame i
   fixture f;
   auto x = f.start("/slow");
   CHECK(!x->answer.await_ready());
-  CHECK_EQ(f.state.runs, 0u); // built, not started: the server starts it
-  CHECK(x->used() > 0);       // its frame (and arena handle) are in the arena already
+  CHECK_EQ(f.state.runs, 0u);    // built, not started: the server starts it
+  CHECK(x->used() > 0);          // its frame (and arena handle) are in the arena already
+  CHECK_EQ(f.source->takes, 2u); // the arena handle, then the frame: nothing else
+  CHECK_EQ(f.source->live_bytes, x->arena.held());
   x->drive();
   CHECK_EQ(f.state.runs, 1u);
-  CHECK(f.source->holds(f.state.local)); // a local of the handler lives in the arena
   CHECK(!x->finished);
   CHECK(x->body().empty()); // nothing written while it waits
   f.state.wait.open();
@@ -226,28 +239,69 @@ TEST_CASE("web: a plain route and a refusal in a coroutine table answer at once"
   CHECK_EQ(p->body(), "plain\n");
 }
 
-TEST_CASE("web: an arena too small for a coroutine handler's frame answers 500 and runs nothing") {
+TEST_CASE("web: a coroutine handler's frame larger than a page takes a run of its own") {
   fixture f;
-  auto x = f.start("/big"); // 4 KB of locals, a 2 KB arena
+  f.source = std::make_unique<memory_t>(nullptr, 2048);
+  auto x = f.start("/big"); // 4 KB of locals, 2 KB pages
+  CHECK(!x->answer.await_ready());
+  x->drive();
+  f.state.wait.open();
+  CHECK(x->finished);
+  CHECK_EQ(x->body(), "big\n");
+  CHECK_EQ(f.source->memory().stats.runs_taken, 1u);
+}
+
+TEST_CASE("web: a memory that refuses a coroutine handler's frame answers 500 and runs nothing") {
+  fixture f;
+  f.source->none = true;
+  auto x = f.start("/big");
   CHECK(x->answer.await_ready());
   CHECK_EQ(x->rs.status, 500);
   CHECK_EQ(f.router.stats().no_room, 1u);
   CHECK_EQ(x->used(), 0u); // rewound
+  CHECK_EQ(f.source->live, 0u);
   x->drive();
   CHECK(x->finished);
   CHECK_EQ(f.state.runs, 0u);
 }
 
+TEST_CASE("web: a coroutine handler's frame that does not fit leaves what the request's arena "
+          "held before the route") {
+  // The head's copy is the arena's first take, the arena handle its second, the frame its
+  // third: the frame fails, and the arena is rewound to the head, not emptied.
+  fixture f;
+  f.source->fail_at = 3;
+  auto x = f.start("/slow", {}, 64);
+  REQUIRE(x->held_before >= 64u);
+  CHECK(x->answer.await_ready());
+  CHECK_EQ(x->rs.status, 500);
+  CHECK_EQ(f.router.stats().no_room, 1u);
+  CHECK_EQ(x->used(), x->held_before);
+  CHECK_EQ(f.state.runs, 0u);
+}
+
 TEST_CASE("web: a coroutine handler's frame or arena handle that does not fit answers 500") {
-  // The arena handle is the loan's first allocation, the frame its second: each fails in
+  // The arena handle is the arena's first allocation, the frame its second: each fails in
   // turn, and nothing is left in the arena.
-  for (unsigned fail : {1u, 2u}) {
+  for (std::size_t fail : {1u, 2u}) {
     fixture f;
     f.source->fail_at = fail;
     auto x = f.start("/slow");
     CHECK(x->answer.await_ready());
     CHECK_EQ(x->rs.status, 500);
     CHECK_EQ(x->used(), 0u);
+    CHECK_EQ(f.source->live, 0u);
+    CHECK_EQ(f.state.runs, 0u);
+  }
+  // A handler that binds the request: its frame's arena (whose first block holds the
+  // frame_arena), then the frame.
+  for (std::size_t fail : {1u, 2u}) {
+    fixture f;
+    f.source->fail_at = fail;
+    auto x = f.start("/void");
+    CHECK(x->answer.await_ready());
+    CHECK_EQ(x->rs.status, 500);
+    CHECK_EQ(f.source->live, 0u);
     CHECK_EQ(f.state.runs, 0u);
   }
 }
@@ -300,7 +354,7 @@ TEST_CASE("web: destroying an answer while its coroutine handler waits destroys 
   x.reset(); // the connection torn down: the waiting task, then the answer and its frame
   CHECK_EQ(f.state.destroyed, 1u);
   f.state.wait.waiting = {}; // the gate held a handle into the destroyed frame
-  CHECK_EQ(f.source->lent, f.source->returned);
+  CHECK_EQ(f.source->live, 0u);
 }
 
 TEST_CASE("web: a coroutine handler sees the connection's stop through io::cancel_token") {
@@ -314,99 +368,82 @@ TEST_CASE("web: a coroutine handler sees the connection's stop through io::cance
   CHECK_EQ(x->body(), "watched");
 }
 
-// A coroutine handler's frame is in the arena that take_arena() hands out. A holder that is
-// a local of the handler is destroyed when the body ends, before final_suspend, while the
-// frame (its promise, the continuation the final awaiter resumes, the value finish_route
-// writes) is still in the arena: the arena must not go back then. This source does not
-// poison what it gets back, so the cases count returns rather than crash; web_arena_test
-// runs the same over heap blocks, for ASan.
+// A coroutine handler that binds the request has its frame in an arena apart from the
+// request's (detail::frame_arena). An arena that took the request's and is a local of the
+// handler is released when the body ends, before final_suspend, while the frame (its
+// promise, the continuation the final awaiter resumes, the value finish_route writes) is
+// still in use: the frame must not be among what goes back then. test_memory poisons what
+// comes back, so a frame among it would end torn; web_arena_test runs the same over heap
+// blocks, for ASan.
 namespace {
-struct quiet_arenas {
-  using arena_type = vtr::alloc::span_arena;
-  arena_type* acquire() noexcept {
-    ++lent;
-    arena.reset();
-    return &arena;
-  }
-  void release(arena_type*) noexcept { ++returned; }
-  [[nodiscard]] bool holds(const void* where) const noexcept {
-    const auto* b = static_cast<const std::byte*>(where);
-    return b >= mem && b < mem + sizeof mem;
-  }
-  alignas(16) std::byte mem[8192]{};
-  arena_type arena{mem};
-  unsigned lent = 0, returned = 0;
-};
 struct taker {
-  quiet_arenas* source = nullptr;
+  explicit taker(memory_t& m) : memory(&m), kept(m) {}
+  memory_t* memory;
   gate wait;
-  unsigned returned_at_end = ~0u; // the source's returns when the body's last local ended
-  bool local_in_arena = false;
-  vtr::alloc::owned_arena kept; // what `keeps` moved into the state
+  std::size_t gives_at_end = ~std::size_t{0}; // the memory's gives when the body's last
+                                              // local ended
+  vtr::alloc::arena kept;                     // what `keeps` took into the state
 };
 struct end_watch {
   taker& owner;
-  ~end_watch() {
-    owner.returned_at_end = owner.source->returned;
-    owner.local_in_arena = owner.source->holds(this);
-  }
+  ~end_watch() { owner.gives_at_end = owner.memory->gives; }
 };
 web::handler_task<std::string_view> takes(taker& t, const http::request& rq) {
   end_watch w{t};
-  vtr::alloc::owned_arena held = rq.take_arena();
+  (void)rq.arena().allocate(64, 8); // so that the request's arena holds a block
+  vtr::alloc::arena held(*rq.arena().memory());
+  rq.take_arena(held);
   co_await t.wait;
-  co_return "taken\n";
+  co_return held.held() != 0 ? "taken\n" : "none\n";
 }
-// Moves the arena into the state, past the request.
+// Takes the arena into the state, past the request.
 web::handler_task<std::string_view> keeps(taker& t, const http::request& rq) {
-  t.kept = rq.take_arena();
+  (void)rq.arena().allocate(64, 8);
+  rq.take_arena(t.kept);
   co_await t.wait;
-  co_return t.kept ? "kept\n" : "none\n";
+  co_return t.kept.held() != 0 ? "kept\n" : "none\n";
 }
 struct taker_api : web::routes<web::get<"/take", takes>, web::get<"/keep", keeps>> {};
 } // namespace
 
-TEST_CASE("web: a coroutine handler that takes the arena into a local keeps it until its frame "
-          "ends") {
+TEST_CASE("web: a coroutine handler that takes the arena into a local runs on in a frame of its "
+          "own") {
   fixture f;
-  quiet_arenas source;
-  taker t;
-  t.source = &source;
+  memory_t memory(nullptr, 1024);
+  taker t(memory);
   web::router<taker_api, taker> r(t);
   const http::request_head head = in_flight::make_head("/take");
-  vtr::alloc::owned_arena arena(source, source.acquire());
+  vtr::alloc::arena arena(memory);
   vtr::lease out = f.pool.try_acquire(http::response::header_room);
   {
     http::response rs(out);
-    const http::request rq(head, {}, nullptr, &arena);
+    const http::request rq(head, {}, nullptr, arena);
     web::awaited_response answer = r(rq, rs);
     bool threw = false, finished = false;
     vtr::task<void> waiter = in_flight::await_answer(answer, threw, finished);
     waiter.handle().resume();
     t.wait.open();
     CHECK(finished);
-    CHECK(t.local_in_arena);         // the frame is in the arena the handler took
-    CHECK_EQ(t.returned_at_end, 0u); // not given back when the body's locals end
-    CHECK_EQ(source.returned, 0u);   // nor while the answer still holds the frame
+    CHECK_EQ(t.gives_at_end, 1u); // the local's block (the request's) went back, not the frame's
+    CHECK(memory.live > 0u);      // the frame's arena, while the answer holds the frame
   }
-  CHECK(arena); // back with the request after the frame, given back when the request ends
-  CHECK_EQ(source.returned, 0u);
-  arena.release();
-  CHECK_EQ(source.returned, 1u);
+  CHECK_EQ(std::string_view(reinterpret_cast<const char*>(out.bytes().data()), out.size()),
+           "taken\n"sv); // the frame was whole to the end
+  CHECK_EQ(arena.held(), 0u);
+  CHECK_EQ(memory.live, 0u); // the frame's arena went back with the answer
 }
 
 TEST_CASE("web: a coroutine handler that keeps the arena it took gives it back when it releases") {
   fixture f;
-  quiet_arenas source;
-  taker t;
-  t.source = &source;
+  memory_t memory(nullptr, 1024);
+  taker t(memory);
   web::router<taker_api, taker> r(t);
   const http::request_head head = in_flight::make_head("/keep");
-  vtr::alloc::owned_arena arena(source, source.acquire());
+  vtr::alloc::arena arena(memory);
   vtr::lease out = f.pool.try_acquire(http::response::header_room);
   {
     http::response rs(out);
-    const http::request rq(head, {}, nullptr, &arena);
+    const http::request rq(head, {}, nullptr, arena);
     web::awaited_response answer = r(rq, rs);
     bool threw = false, finished = false;
     vtr::task<void> waiter = in_flight::await_answer(answer, threw, finished);
@@ -414,11 +451,9 @@ TEST_CASE("web: a coroutine handler that keeps the arena it took gives it back w
     t.wait.open();
     CHECK(finished);
   }
-  CHECK(!arena); // the request's holder stays empty: the state holds the arena
-  CHECK_EQ(source.returned, 0u);
-  void* more = t.kept.allocate(16, 8); // still the request's arena, usable after its frame
-  CHECK(more != nullptr);
-  CHECK(source.holds(more));
+  CHECK_EQ(arena.held(), 0u); // the request's arena stays empty: the state holds its blocks
+  CHECK_EQ(memory.live, 1u);  // the request's page, in the state
+  CHECK(t.kept.allocate(16, 8) != nullptr); // usable after the frame
   t.kept.release();
-  CHECK_EQ(source.returned, 1u);
+  CHECK_EQ(memory.live, 0u);
 }

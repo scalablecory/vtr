@@ -14,10 +14,8 @@ namespace vtr::http {
 // by close (HTTP/1.0); a response finished before anything was flushed gets a
 // Content-Length instead. finish() is called for the handler if it returns without.
 // A write returning false means the connection failed: stop writing.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-class connection<Stream, Timers, Handler, Frames, Arenas>::response_stream
-    : public response_fields {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+class connection<Stream, Timers, Handler, Frames>::response_stream : public response_fields {
 public:
   static constexpr std::uint64_t unknown_length = ~std::uint64_t{0};
   static constexpr unsigned max_trailers = 4;
@@ -387,13 +385,11 @@ private:
 };
 
 // Prepends the status line and fields to the body in `out`.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-bool connection<Stream, Timers, Handler, Frames, Arenas>::write_head(vtr::lease& out,
-                                                                     const response_fields& rs,
-                                                                     body_kind kind,
-                                                                     std::uint64_t length,
-                                                                     bool keep) const noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::write_head(vtr::lease& out,
+                                                             const response_fields& rs,
+                                                             body_kind kind, std::uint64_t length,
+                                                             bool keep) const noexcept {
   // Built on the stack and copied in front of the body: writing straight into the
   // headroom needs the length first, and a counting pass measured no faster than the
   // copy (http README, Benchmarks).
@@ -407,9 +403,8 @@ bool connection<Stream, Timers, Handler, Frames, Arenas>::write_head(vtr::lease&
 
 // Formats the head into `h`; returns its size, larger than the buffer when it did not
 // fit (then `h` holds only a prefix).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-std::size_t connection<Stream, Timers, Handler, Frames, Arenas>::format_head_into(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+std::size_t connection<Stream, Timers, Handler, Frames>::format_head_into(
     char (&h)[response::header_room], const response_fields& rs, body_kind kind,
     std::uint64_t length, bool keep) const noexcept {
   char date[29];
@@ -429,11 +424,11 @@ std::size_t connection<Stream, Timers, Handler, Frames, Arenas>::format_head_int
 
 // A prepared set's field lines; for a response without content, without Content-Type
 // (a set prepared for any status may hold one).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 template <class Put>
-void connection<Stream, Timers, Handler, Frames, Arenas>::put_prepared_fields(
-    Put& put, std::string_view lines, bool no_content) noexcept {
+void connection<Stream, Timers, Handler, Frames>::put_prepared_fields(Put& put,
+                                                                      std::string_view lines,
+                                                                      bool no_content) noexcept {
   if (!no_content) {
     put(lines);
     return;
@@ -449,10 +444,9 @@ void connection<Stream, Timers, Handler, Frames, Arenas>::put_prepared_fields(
 
 // The status line and fields of a response head, as pieces handed to `put`. `date` is
 // the formatted Date value, or empty for none.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 template <class Put>
-void connection<Stream, Timers, Handler, Frames, Arenas>::format_head(
+void connection<Stream, Timers, Handler, Frames>::format_head(
     Put&& put, const response_fields& rs, body_kind kind, std::uint64_t length, bool keep,
     std::string_view date) const noexcept {
   auto put_num = [&](std::uint64_t v) {
@@ -518,10 +512,9 @@ void connection<Stream, Timers, Handler, Frames, Arenas>::format_head(
 
 // `o`: flush_and_shutdown_write on a connection's last send, so the stream can send its
 // close with the data (TCP: the FIN on the last segment; decision 0027).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::send(vtr::lease l,
-                                                                          io::write_option o) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l,
+                                                                  io::write_option o) {
   // A held response goes first: in front of these bytes when they fit behind it, else in
   // a send of its own first (these bytes wait in held_ meanwhile). No other state: Clang
   // merges this frame into the connection's at each call site, where every byte counts
@@ -555,11 +548,10 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::send(vtr::l
 
 // Borrowed bytes: sent from the caller's memory, which must stay valid until this
 // returns (the stream copies them, or sends them before completing).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<bool>
-connection<Stream, Timers, Handler, Frames, Arenas>::send_borrowed(std::span<const std::byte> data,
-                                                                   io::write_option o) {
+connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::byte> data,
+                                                           io::write_option o) {
   // (Streamed responses only: nothing is held on a streaming connection.)
   io::linked_cancel_source src(stop_);
   typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
@@ -573,10 +565,9 @@ connection<Stream, Timers, Handler, Frames, Arenas>::send_borrowed(std::span<con
 
 // A gather table (io::gather) in `g`, whose borrowed ranges stay valid until this
 // returns: one write where the stream has write_gather.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-vtr::task<bool>
-connection<Stream, Timers, Handler, Frames, Arenas>::send_gather(vtr::lease g, io::write_option o) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_gather(vtr::lease g,
+                                                                         io::write_option o) {
   io::linked_cancel_source src(stop_);
   typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
   auto&& f = coroutine_frame_allocator();
@@ -584,9 +575,8 @@ connection<Stream, Timers, Handler, Frames, Arenas>::send_gather(vtr::lease g, i
   co_return c.status.has_value();
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-bool connection<Stream, Timers, Handler, Frames, Arenas>::next_request_complete(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::next_request_complete(
     std::span<const char> rest) const noexcept {
   if (rest.empty())
     return false;
@@ -605,9 +595,8 @@ bool connection<Stream, Timers, Handler, Frames, Arenas>::next_request_complete(
          rest.size() - p.head_size() >= h.content_length;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-bool connection<Stream, Timers, Handler, Frames, Arenas>::try_hold(vtr::lease& out) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::try_hold(vtr::lease& out) noexcept {
   if (held_.empty()) {
     held_ = std::move(out);
   } else if (held_.tailroom() >= out.size()) {
@@ -620,9 +609,8 @@ bool connection<Stream, Timers, Handler, Frames, Arenas>::try_hold(vtr::lease& o
   return true;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::send_raw(std::string_view s) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_raw(std::string_view s) {
   vtr::lease l = resp_pool_->try_acquire();
   if (l.empty() || l.tailroom() < s.size())
     co_return false;
@@ -632,10 +620,10 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::send_raw(st
 
 // `fallback`, if given, is used when the response pool is empty: a buffer the closing
 // connection no longer needs (its input).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-vtr::task<void> connection<Stream, Timers, Handler, Frames, Arenas>::send_error(
-    std::uint16_t status, const char* why, vtr::lease* fallback) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<void> connection<Stream, Timers, Handler, Frames>::send_error(std::uint16_t status,
+                                                                        const char* why,
+                                                                        vtr::lease* fallback) {
   vtr::lease out = error_response(status, why, fallback);
   if (!out.empty())
     (void)co_await send(std::move(out), last_write(false)); // the connection closes next
@@ -643,10 +631,10 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames, Arenas>::send_error(
 
 // The error response, head and body, ready to send; empty when no buffer was to be had.
 // Built here, not in send_error, so the `response` stays out of the coroutine frame.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-vtr::lease connection<Stream, Timers, Handler, Frames, Arenas>::error_response(
-    std::uint16_t status, const char* why, vtr::lease* fallback) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::lease
+connection<Stream, Timers, Handler, Frames>::error_response(std::uint16_t status, const char* why,
+                                                            vtr::lease* fallback) noexcept {
   vtr::lease out = resp_pool_->try_acquire(response::header_room);
   if (out.empty() && fallback != nullptr && fallback->capacity() > response::header_room) {
     out = std::move(*fallback);
@@ -668,10 +656,9 @@ vtr::lease connection<Stream, Timers, Handler, Frames, Arenas>::error_response(
 // discarding: a lingering connection holding a second one emptied the pool under churn
 // (wrk reconnecting every max_requests_per_connection), and new connections were then
 // turned away. Without a buffer (it went into an error response), any free one serves.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-vtr::task<void> connection<Stream, Timers, Handler, Frames, Arenas>::finish(vtr::lease& scratch,
-                                                                            io::cancel_token stop) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& scratch,
+                                                                    io::cancel_token stop) {
   // Nothing is held here: a response is held only when the next request is complete in
   // the buffer and the server is not stopping, and that request's handling does not
   // suspend before its own send (which carries the held bytes) or its error response

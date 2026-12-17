@@ -1,8 +1,7 @@
 // Typed allocation (arena_operations), mark and rewind through every arena handle,
-// arena_handle, and the testing arenas (vtr/allocators/testing/arenas.hpp).
+// arena_handle, and the testing arena (vtr/allocators/testing/arenas.hpp).
 #include <array>
 #include <cstdint>
-#include <memory>
 #include <string>
 #include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/detail/chunk_carver.hpp>
@@ -19,22 +18,6 @@ struct point {
 struct alignas(64) wide {
   std::uint8_t tag;
 };
-
-// A source of one span arena over a fixed buffer, for owned_arena.
-struct one_arena {
-  using arena_type = span_arena;
-  alignas(16) std::array<std::byte, 256> room{};
-  span_arena arena{room};
-  int lent = 0, returned = 0;
-  span_arena* acquire() noexcept {
-    ++lent;
-    arena.reset();
-    return &arena;
-  }
-  void release(span_arena*) noexcept { ++returned; }
-};
-static_assert(arena_source<one_arena>);
-static_assert(arena_source<testing::test_arenas<2, 64>>);
 } // namespace
 
 TEST_CASE("allocators: make constructs a typed object in the arena, nullptr when it is full") {
@@ -55,8 +38,6 @@ TEST_CASE("allocators: make constructs a typed object in the arena, nullptr when
   REQUIRE(through_ref != nullptr);
   CHECK_EQ(*through_ref, 42);
   CHECK(arena_ref{}.make<int>(1) == nullptr);
-  owned_arena empty;
-  CHECK(empty.make<int>(1) == nullptr);
 }
 
 TEST_CASE("allocators: make honours the type's alignment") {
@@ -133,28 +114,6 @@ TEST_CASE("allocators: an arena that cannot rewind gives marks that rewind nothi
   CHECK(q != p); // kept: the first block is still in use
 }
 
-TEST_CASE("allocators: an owned_arena marks and rewinds the arena it holds, and nothing once "
-          "empty") {
-  one_arena source;
-  owned_arena held(source, source.acquire());
-  (void)held.allocate(16, 16);
-  const arena_mark m = held.mark();
-  (void)held.make<point>(1, 2);
-  CHECK(held.rewind(m));
-  CHECK_EQ(source.arena.used(), 16u);
-  // Through an arena_ref to the owned_arena, as a server's request::arena() gives.
-  arena_ref ref(held);
-  const arena_mark m2 = ref.mark();
-  (void)ref.allocate(16, 16);
-  CHECK(ref.rewind(m2));
-  CHECK_EQ(source.arena.used(), 16u);
-  held.release();
-  CHECK(!held.mark().rewindable);
-  CHECK(!held.rewind(m));
-  CHECK(!ref.rewind(m2));
-  CHECK_EQ(source.returned, 1);
-}
-
 TEST_CASE("allocators: arena_handle is a stable object over an arena_ref") {
   static_assert(!std::is_copy_constructible_v<arena_handle>);
   static_assert(!std::is_move_constructible_v<arena_handle>);
@@ -181,40 +140,4 @@ TEST_CASE("allocators: a failing_arena fails exactly its k-th allocation") {
   for (int i = 0; i < 4; ++i)
     CHECK(never.allocate(8, 8) != nullptr);
   CHECK(never.holds(never.room.data()));
-}
-
-TEST_CASE("allocators: test_arenas counts loans, fails the k-th allocation of each, and poisons "
-          "what comes back") {
-  auto source = std::make_unique<testing::test_arenas<2, 64>>();
-  source->fail_at = 2;
-  auto* a = source->acquire();
-  REQUIRE(a != nullptr);
-  CHECK(a->allocate(8, 8) != nullptr);
-  CHECK(a->allocate(8, 8) == nullptr); // the second of this loan
-  auto* b = source->acquire();
-  REQUIRE(b != nullptr);
-  CHECK(b != a);
-  CHECK(b->allocate(8, 8) != nullptr); // counted per loan
-  CHECK(source->acquire() == nullptr); // both out
-  auto* kept = static_cast<unsigned char*>(a->allocate(1, 1));
-  REQUIRE(kept != nullptr);
-  *kept = 7;
-  source->release(a);
-  CHECK_EQ(*kept, 0xddu);  // poisoned
-  (void)a->allocate(1, 1); // after it went back
-  CHECK_EQ(source->stray, 1u);
-  CHECK_EQ(source->lent, 2u);
-  CHECK_EQ(source->returned, 1u);
-  source->at_once = 1;
-  CHECK(source->acquire() == nullptr); // one is still out
-  source->release(b);
-  // A new loan starts empty and counts afresh: its second allocation fails again.
-  auto* again = source->acquire();
-  REQUIRE(again != nullptr);
-  CHECK(again->allocate(56, 8) != nullptr); // the region is empty again
-  CHECK(again->allocate(8, 8) == nullptr);  // the loan's second
-  CHECK(again->allocate(8, 8) != nullptr);  // room left: only the second failed
-  source->release(again);
-  source->none = true;
-  CHECK(source->acquire() == nullptr);
 }

@@ -16,6 +16,9 @@ namespace {
 
 fixed_buffer_pool<16384, web_host::max_connections + 8> conn_buffers;
 fixed_buffer_pool<4096, web_host::max_connections + 8> resp_buffers;
+// The request arenas' memory (web_host::arena_pages' policy): pages of the default size
+// from the heap, which takes them from the chunked page heap on demand, one spare kept.
+alloc::arena_memory arena_pages{.page_bytes = web_host::default_arena_page_bytes};
 fixed_buffer_pool<2048, 8> dhcp_pool;
 fixed_buffer_pool<2048, 256> tx_pool;
 fixed_buffer_pool<9216, default_limits.reassembly> reasm_pool;
@@ -59,6 +62,7 @@ void console_dhcp_host::changed() const noexcept {
 
 buffer_pool& conn_pool() noexcept { return conn_buffers; }
 buffer_pool& resp_pool() noexcept { return resp_buffers; }
+alloc::arena_memory& arena_memory() noexcept { return arena_pages; }
 
 namespace detail {
 

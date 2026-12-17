@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-web VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME web KIND portable DEPS core allocators uri http dns throw-trace ntp timebase charconv
+vtr_library(NAME web KIND portable DEPS core allocators arena uri http dns throw-trace ntp timebase charconv
   SOURCES src/negotiate.cpp src/respond.cpp src/error_page.cpp src/wall_clock.cpp
   src/time_page.cpp)
 vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
@@ -84,6 +84,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     add_test(NAME web_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
       -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
       -I${VTR_ROOT}/libraries/core/allocators/include -I${VTR_ROOT}/libraries/core/core/include
+      -I${VTR_ROOT}/libraries/core/arena/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_refused.cpp)
     # The compiler is all it needs; the label keeps check.py from building the tree.
     set_tests_properties(web_refused_${n} PROPERTIES LABELS "build-target:web_test")
@@ -96,7 +97,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   # http::response) does not compile (decision 0108 item 13); case 0 compiles. The router
   # needs these components' headers; http2 brings http2::response.
   set(web_version_includes "")
-  foreach(d net/web net/http net/http2 net/uri net/dns core/core core/allocators core/coro
+  foreach(d net/web net/http net/http2 net/uri net/dns core/core core/allocators core/arena core/coro
           core/time core/pools core/buffer core/throw-trace io/async-io core/charconv)
     list(APPEND web_version_includes -I${VTR_ROOT}/libraries/${d}/include)
   endforeach()

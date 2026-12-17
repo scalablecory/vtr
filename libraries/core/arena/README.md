@@ -13,11 +13,14 @@ files alike, goes through one `alloc::arena&`. It is not a general heap: nothing
 one allocation at a time, and it runs no destructor.
 
 - An inline fast path: a constant alignment of at most 16 is two loads, an align, a
-  compare, a branch and a store; any other alignment, and a request the current page
-  cannot hold, goes out of line.
+  compare, a branch and a store (a run-time one adds its check); a larger alignment, and
+  a request the current page cannot hold, goes out of line.
 - Pages on demand from an `arena_memory`'s buffer pool, whatever its buffer size (read at
   run time), or heap pages of `page_bytes`; a run of exactly the request's size from the
   heap for anything larger; no ceiling of its own.
+- One spare heap page kept by the memory (`keep_spare`, decision 0113's one spare): an
+  empty arena's first page is the spare and a released arena's only page becomes it,
+  each in a few tens of instructions, and no page is held for an arena that holds none.
 - A refused allocation is `nullptr`, counted; the arena goes on.
 - Marks and rewind across pages and runs; release, which may run from inside one of the
   arena's own blocks; `adopt`, which moves a request's memory to another owner without
@@ -71,8 +74,11 @@ an arena may live in one of its own blocks (a handler's frame that holds the req
 memory).
 
 Allocation: per block, a buffer pool page (`try_acquire`, detached into the block's
-header) or a heap block from `arena_memory::take` (`default_pool` by default); none on
-the inline path.
+header) or a heap block from `arena_memory::take` (`default_pool` by default), or the
+memory's spare page; none on the inline path. With `keep_spare` (the default; not in
+`test_memory`), the memory holds at most one heap page between arenas, given back through
+the `give` it came with when the memory is destroyed or `spare.drain()` runs, or when the
+next take finds it kept under other hooks or another page size.
 
 ### Errors
 Nothing throws. A refusal (the pool and the heap both said no, or a size or alignment
@@ -111,20 +117,20 @@ block or draws from other memory are contract violations: they panic.
   nothing).
 
 ## Verification
-`arena_test` (29 cases): the inline path's layout and alignment, zero-byte allocations,
+`arena_test` (35 cases): the inline path's layout and alignment, zero-byte allocations,
 pages kept current or not, runs of the request's size, the page size read from the pool
-(256 B, 1000 B, 4 KiB and 64 KiB buffers), a pool that refuses, heap pages,
-`default_pool` as the heap, refusals and what follows them, alignments above 16 and at
-run time, rewind across pages and runs and from before the first page, contract
-violations (alignment, stale positions, `adopt`) in forked children, release and the
-destructor, `adopt`, an arena released from inside its own newest block, peaks through
-rewind, shrink and release, a caller's room (alone, with memory, unaligned, too small),
-`extend`, `shrink`, typed allocation (alignment, zeroing reused memory, an overflowing
-count), and `test_memory`'s failures.
-`arena_make_refused_0` to `_2` check that `make` and `make_array` refuse a type with a
-destructor. The mutation spec is `tests/mutations.json`. `arena_footprint` checks the
-example links nothing outside the arena's dependencies; the freestanding link probe
-links it on the no-OS presets.
+(256 B, 1000 B, 4 KiB and 64 KiB buffers), a pool that refuses, heap pages, `default_pool`
+as the heap, the spare page (kept, taken, one only, given back on another size or heap,
+off, at the memory's end), pages past `default_pool`'s first chunk on demand, refusals and
+what follows them, alignments above 16 and at run time, rewind across pages and runs and
+from before the first page, contract violations (alignment, stale positions, `adopt`) in
+forked children, release and the destructor, `adopt`, an arena released from inside its
+own newest block, peaks through rewind, shrink and release, a caller's room (alone, with
+memory, unaligned, too small), `extend`, `shrink`, typed allocation (alignment, zeroing
+reused memory, an overflowing count), and `test_memory`'s failures. `arena_make_refused_0`
+to `_2` check that `make` and `make_array` refuse a type with a destructor. The mutation
+spec is `tests/mutations.json`. `arena_footprint` checks the example links nothing outside
+the arena's dependencies; the freestanding link probe links it on the no-OS presets.
 
 ## Benchmarks
 `arena_bench` runs decision 0114's probe cases

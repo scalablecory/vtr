@@ -121,8 +121,8 @@ bootable web app's footprint gate forbids the streaming code):
   end of stream or a failed read requests the stop; data (a pipelined request) ends the
   watch and is kept for the next request; `detach()` is refused meanwhile. A request with
   a body is not watched (a failed read would give its buffer, and the body, back).
-  `request::with_arena` and `return_arena` let a router keep the arena for a handler
-  frame in it (`web`'s coroutine routes). `web::router` with a coroutine route is one;
+  `request::with_arena` gives a router the request over an arena of its own for a
+  handler frame (`web`'s coroutine routes that bind the request). `web::router` with a coroutine route is one;
   its handler frames live in the request's arena. A `vtr::task` returned here is held by
   the connection until it completes, never elided into its frame.
   A **pulling** awaited handler (`pulling_handler`: `static constexpr bool pulls_body =
@@ -226,26 +226,26 @@ outermost frame (which holds its state) from the resource too; `serve_connection
 the default for that one.
 
 ### Arenas
-Every request and response has an arena, any `alloc::arena_allocator` (`vtr/allocators`),
-which the caller supplies and whose lifetime the caller controls. What a head needs
-beyond the read buffer goes there: a copy of the head's bytes, its field entries, the
-trailers and their entries.
-- **Server.** The composition gives `serve`, `serve_connection` or `connection` an
-  `alloc::arena_source` (after the frame allocator), which must outlive every
-  connection. Each request takes an arena from it once its head has arrived, before the
-  parse, and gives it back when the request ends. A handler allocates from
-  `request::arena()` (a streaming one from `body.arena()`), typed through the arena
-  handles' `make<T>` and `copy` (`vtr/allocators`), and keeps the arena, with the head in
-  it, past the call with `request::take_arena()` (an `alloc::owned_arena`, which gives it
-  back when destroyed; the body stays in the connection buffer, see `detach`). A
-  streaming handler asks with `body.take_arena(out)`, which takes effect when the body
-  ends, after its trailers went into the arena (at once when there is no body); a body
-  that fails, or a handler that returns or throws before the end, takes nothing
-  (decision 0100 item 7). Given no source, each connection holds a `default_arenas`: one
-  block of `max_head + max_trailer + handler_room + 64` bytes from the default pool per
-  request (`limits::handler_room`, 1024 by default, is the handler's). A connection given a source
-  instantiates none of it. A source with no arena to lend gets the request a 503
-  (`server_stats::no_arena`) and the connection closes.
+Every request and response has an arena. What a head needs beyond the read buffer goes
+there: a copy of the head's bytes, its field entries, the trailers and their entries.
+- **Server.** A request's arena is an `alloc::arena` (`libraries/core/arena`, decision
+  0114) over the composition's `alloc::arena_memory`, given to `serve`,
+  `serve_connection` or `connection` after the frame allocator; it must outlive every
+  connection. Given none, `serve` and `serve_connection` make one of their own, its
+  pages from the heap. Each connection holds one arena; a request's head, fields and
+  what its handler allocates take pages from the memory as they need them, and the
+  arena gives them all back when the request ends. There is no ceiling: the limits bound
+  what a peer can make a request take. A handler allocates from `request::arena()` (an
+  `alloc::arena&`; a streaming one from `body.arena()`), and keeps what it holds, the
+  head with it, past the call with `request::take_arena(into)`, which moves the arena's
+  pages into the handler's own `alloc::arena` over the same memory (the body stays in the
+  connection buffer, see `detach`). A streaming handler asks with `body.take_arena(into)`,
+  which takes effect when the body ends, after its trailers went into the arena (at once
+  when there is no body); a body that fails, or a handler that returns or throws before
+  the end, takes nothing (decision 0100 item 7). When the memory refuses a page (the
+  pool and the heap both said no), the request is answered 503
+  (`server_stats::arena_refusals`) and the connection closes; a head over `max_head`
+  stays 431.
 - **Clients.** `client::receive(arena)` and the pipelined `request::receive(arena)` copy
   the response head and later its trailers into the caller's arena, valid for as long as
   the caller keeps it (the `response_head` itself until the next `begin()`). Interim
@@ -286,8 +286,7 @@ third row of item 19, their own stream failing, has no throw to catch yet).
 ## Limits and frames
 `http::limits` (per server, defaults): a head budget of 8192 bytes, a decoded body of 64
 KiB, 256 bytes of chunk extensions per chunk line, a trailer budget of 4096 bytes; each
-also bounded by the connection buffer. `handler_room` (1024 bytes) is not a bound on the
-peer: it sizes the default arenas' room for the handler.
+also bounded by the connection buffer.
 
 `max_head` is the head's budget, not a bound on its raw bytes alone: the head's bytes
 plus one field entry (`field_entry_bytes`, the size of `http::field`) per field. There is
@@ -390,12 +389,13 @@ pooling or name resolution (the composition connects the stream).
   `always_fields` on its head, an error answer's and the parser's refusal's, and the sets
   a connection refuses.
 - `tests/http_entries_test.cpp` (`http_entries_test`): the head and trailer budgets with
-  their entries, and the arenas: lent and given back per request, taken past the
-  connection, given back early, exhausted at each allocation site (server, client and
-  pipelined client), none to lend (503), given back only after a handler's catch, a
-  streaming handler's take at the body's end (none when the body fails or the handler
-  leaves first), the default arenas' `handler_room`; reads
-  to the buffer's end and a chunked body that fills it.
+  their entries, and the arenas: pages taken and given back per request, taken past the
+  connection, given back early (a HEAD's method read before the handler; on_failure
+  given an empty head after a take), the memory refusing at each allocation site (503; the
+  client and pipelined client fail their receive), a memory that refuses everything (503),
+  a head over `max_head` still 431, given back only after a handler's catch, a streaming
+  handler's take at the body's end (none when the body fails or the handler leaves first);
+  reads to the buffer's end and a chunked body that fills it.
 - `tests/http_failure_test.cpp` (`http_failure_test`): the handler-failure table above
   over simulated streams, with and without `abort()`; the native stack and io_uring in
   `tests/integration/http_failure_test.cpp`, the in-tree runtime on QEMU (five
@@ -547,13 +547,36 @@ worker's builds beside it), the browser head parses in 622.6 ns against 641.6 be
 arenas and 876.9 on main, the 4 KiB head in 2,407 against 2,343 and 5,185; the browser
 GET's round trip takes 1,008 ns against 970 and 1,265.
 
-The round trips keep the rest: the server lends each request an arena (acquired from and
-given back to `default_arenas`, about 80 instructions) and copies the head into it, about
+The round trips keep the rest: the server lent each request an arena (acquired from and
+given back to its arena source, about 80 instructions) and copied the head into it, about
 240 instructions a minimal request at d5389ca0; the commits after it (the handler
 boundary, awaited and pulling handlers, prepared heads) add 295 more on main. Those are
 not recovered yet (phase 13k). hello_web grows by 380 bytes on kvm-x86_64 and 124 on
 qemu-aarch64 (`footprint.py diff --symbols` against main: `field_lines` with the SIMD
 count, the value scan's own copy).
+
+Requests over `alloc::arena` (decision 0114, 2026-12-16), instructions per round trip
+under callgrind (`tools/perf/insn.py http_bench --filter CASE --base`, linux-clang, 10,000
+iterations), against the arena sources at 033c1dc0. The server's own `arena_memory` (heap
+pages of 4 KiB, one spare kept) is what these cases use: each request's first allocation
+takes the spare page (`allocate_slow`, 51 instructions) and the request's end makes it the
+spare again (`release`, 42), where the block arenas took and gave one default-pool block
+(78 instructions with their adapters). The four-fields-added case's +32 is a `memset` the
+connection now calls per request (36 instructions under `__memset_avx2_unaligned_erms`
+from the connection's frame, none at 033c1dc0), less 30 in the connection's own code: a
+change in how Clang clears the response's fields, not the arena's paths. Wall time is not
+taken yet.
+
+| Case | Before | After |
+|---|---|---|
+| round trip, four fields added per response | 3,693.2 | 3,725.2 (+0.9%) |
+| round trip, four fields from a prepared response | 3,179.2 | 3,176.2 (-0.1%) |
+| round trip, owned body with the head in its headroom (1 send) | 3,816.2 | 3,799.2 (-0.4%) |
+| round trip, owned body without room for the head (2 sends) | 5,145.2 | 5,128.2 (-0.3%) |
+| round trip, eight pipelined GETs per read (per response) | 3,872.6 | 3,873.0 (+0.0%) |
+| request round trip in memory, minimal GET, keep-alive | 6,475.3 | 6,469.4 (-0.1%) |
+| request round trip in memory, minimal GET, keep-alive, prepared head | 3,124.2 | 3,121.2 (-0.1%) |
+| request round trip in memory, 480-byte browser GET, keep-alive | 8,026.2 | 8,025.2 (-0.0%) |
 
 The NEON scans (2026-12-09) have no numbers yet: qemu-user emulates them, which says
 nothing about an Arm core; the phase-14 Arm hosts measure them (`http_bench` on AArch64).

@@ -1,7 +1,8 @@
 // A request sent straight to a router's call operator, as the HTTP server would call it,
 // and the response it made: no connection, no parser. The head is built by hand (method,
-// target, fields, host) and the request's arena comes from a test_arenas source, so a
-// test can fail the k-th allocation and see what the router kept there.
+// target, fields, host) and the request's arena draws from a test_memory of 2 KiB pages,
+// so a test can refuse every allocation (`none`: a refused page falls back to a run, so
+// fail_at alone does not fail an allocation) and see what the router kept there.
 #pragma once
 
 #include <array>
@@ -11,7 +12,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/allocators/testing/arenas.hpp>
+#include <vtr/arena/testing/memory.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 
@@ -34,11 +35,11 @@ struct answer {
 
 struct fixture {
   static constexpr std::uint32_t buffer_size = 2048;
-  using arenas_t = vtr::alloc::testing::test_arenas<2, 2048>;
+  using memory_t = vtr::alloc::testing::test_memory;
 
   fixture()
       : memory(vtr::buffer_pool::memory_required(buffer_size, 2)), pool(memory, buffer_size, 2),
-        source(std::make_unique<arenas_t>()) {}
+        source(std::make_unique<memory_t>(nullptr, 2048)) {}
 
   // Sends `method target` with `fields` (and a Host of `host`) to `r`.
   template <class Router>
@@ -52,8 +53,8 @@ struct fixture {
     head.host = host;
     head.fields = f.data();
     head.field_count = static_cast<std::uint16_t>(f.size());
-    vtr::alloc::owned_arena arena(*source, source->acquire());
-    vtr::http::request rq(head, {}, nullptr, &arena);
+    vtr::alloc::arena arena(*source);
+    vtr::http::request rq(head, {}, nullptr, arena);
     vtr::lease out = pool.try_acquire(vtr::http::response::header_room);
     answer a;
     {
@@ -77,15 +78,15 @@ struct fixture {
           a.vary = a.has_vary ? a.vary + ", " + std::string(x.value) : std::string(x.value);
           a.has_vary = true;
         }
-      used = arena.mark().position;
+      used = arena.used();
     }
     return a;
   }
 
   std::vector<std::byte> memory;
   vtr::buffer_pool pool;
-  std::unique_ptr<arenas_t> source;
-  std::size_t used = 0; // bytes the last request left allocated in its arena
+  std::unique_ptr<memory_t> source; // the arenas' memory
+  std::size_t used = 0;             // bytes the last request left allocated in its arena
 
 private:
   // The fields a handler added: response_fields keeps them for the connection, so they

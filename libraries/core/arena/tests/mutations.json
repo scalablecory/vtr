@@ -17,8 +17,8 @@
  },
  {
   "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
-  "from": "    if (!is_pow2(align))                  // a constant: folds away, or always panics",
-  "to": "    if (!is_pow2(align) && false)         // a constant: folds away, or always panics",
+  "from": "      if (!is_pow2(align)) // a constant: folds away, or always panics",
+  "to": "      if (!is_pow2(align) && false) // a constant: folds away, or always panics",
   "test": "arena_test",
   "filter": "an alignment that is not a power of two panics",
   "why": "a constant alignment of 3 is bumped with a garbage mask"
@@ -177,7 +177,7 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  const std::size_t need = n + (align > fast_align ? align - fast_align : 0);",
+  "from": "  const std::size_t need = n + (align > arena::fast_align ? align - arena::fast_align : 0);",
   "to": "  const std::size_t need = n + 0 * align;",
   "test": "arena_test",
   "filter": "alignments above sixteen and run-time ones",
@@ -185,24 +185,24 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  if (page > header_bytes && need <= page - header_bytes) {",
-  "to": "  if (page > header_bytes && need < page - header_bytes) {",
+  "from": "  if (page > header && need <= page - header) {",
+  "to": "  if (page > header && need < page - header) {",
   "test": "arena_test",
   "filter": "the page size is the pool's buffer size",
   "why": "a request of exactly a page's room becomes a run"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "      fresh = ::new (got) block{blocks_, nullptr, heap_page, page, 0};",
-  "to": "      fresh = ::new (got) block{blocks_, nullptr, nullptr, page, 0};",
+  "from": "      fresh = ::new (got) B{next, nullptr, heap_page, page, 0};",
+  "to": "      fresh = ::new (got) B{next, nullptr, nullptr, page, 0};",
   "test": "arena_test",
   "filter": "with no pool, pages of page_bytes come from the heap",
   "why": "a heap page is taken for a run: never current, counted as a run"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  ++(page ? m->stats.pages_given : m->stats.runs_given);",
-  "to": "  (void)page;\n  ++m->stats.runs_given;",
+  "from": "  ++m->stats.pages_given;\n  spare_page& spare = m->spare;",
+  "to": "  ++m->stats.runs_given;\n  spare_page& spare = m->spare;",
   "test": "arena_test",
   "filter": "with no pool, pages of page_bytes come from the heap",
   "why": "a heap page given back is counted as a run"
@@ -334,5 +334,93 @@
   "test": "arena_test",
   "filter": "test_memory fails its k-th take",
   "why": "max_live refuses nothing"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  spare.page = nullptr;\n  blocks_ = current_ = ::new (page)",
+  "to": "  blocks_ = current_ = ::new (page)",
+  "test": "arena_test",
+  "filter": "a heap page given back is the memory's spare, and the next arena takes it",
+  "why": "the spare stays kept while an arena holds it"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "      bytes != align_down(memory.page_bytes, fast_align) || n > bytes - header_bytes ||",
+  "to": "      n > bytes - header_bytes ||",
+  "test": "arena_test",
+  "filter": "a spare of another page size, or under other hooks",
+  "why": "an empty arena takes a spare of the old page size"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "      spare.give != memory.give || spare.ctx != memory.ctx)",
+  "to": "      spare.give != memory.give)",
+  "test": "arena_test",
+  "filter": "a spare of another page size, or under other hooks",
+  "why": "an empty arena takes a spare kept from another heap"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "    if (spare.bytes == bytes && spare.give == memory.give && spare.ctx == memory.ctx) {",
+  "to": "    if (spare.give == memory.give && spare.ctx == memory.ctx) {",
+  "test": "arena_test",
+  "filter": "a spare of another page size, or under other hooks",
+  "why": "the general path takes a spare of the old page size as a page of the new"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (m->keep_spare && spare.page == nullptr) {",
+  "to": "  if (m->keep_spare && spare.page == nullptr && false) {",
+  "test": "arena_test",
+  "filter": "past the one spare, heap pages go back at once",
+  "why": "a release of several blocks keeps no spare"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (only != nullptr && only->next == nullptr && only->ctx == heap_page && memory->keep_spare &&",
+  "to": "  if (only != nullptr && only->next == nullptr && only->ctx == heap_page &&",
+  "test": "arena_test",
+  "filter": "with keep_spare false every heap page goes back",
+  "why": "release's short path keeps a spare when told not to"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "    ++stats.pages_given;",
+  "to": "    (void)stats;",
+  "test": "arena_test",
+  "filter": "a heap page given back is the memory's spare, and the next arena takes it",
+  "why": "release's short path does not count the page given"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  give(ctx, kept, bytes, arena::fast_align);",
+  "to": "  (void)kept;",
+  "test": "arena_test",
+  "filter": "the memory's destruction gives its spare back",
+  "why": "the spare is never given back"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "  bool keep_spare = true; // keep one heap page given back for the next take",
+  "to": "  bool keep_spare = false; // keep one heap page given back for the next take",
+  "test": "arena_test",
+  "filter": "arenas over the default memory take pages past the heap's first chunk",
+  "why": "the default memory keeps no spare"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "    } else if (align - 1 >= fast_align || ((small_pow2 >> align) & 1U) == 0) {",
+  "to": "    } else if (align - 1 >= fast_align) {",
+  "test": "arena_test",
+  "filter": "an alignment that is not a power of two panics",
+  "why": "a run-time alignment that is not a power of two is bumped inline"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/testing/memory.hpp",
+  "from": "    memory_.keep_spare = false;",
+  "to": "    memory_.keep_spare = true;",
+  "test": "arena_test",
+  "filter": "with keep_spare false every heap page goes back",
+  "why": "test_memory keeps a spare, so its take counts are not the sites'"
  }
 ]

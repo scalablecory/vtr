@@ -60,6 +60,7 @@
 #include <vtr/net/stack.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/random/generator.hpp>
+#include <vtr/web_host/arena_pages.hpp>
 
 namespace vtr::web::uefi_host {
 
@@ -191,6 +192,9 @@ struct nic_machine : machine {
 // set's (examples/web-app's app takes them as its conn_pool and resp_pool).
 buffer_pool& conn_pool() noexcept;
 buffer_pool& resp_pool() noexcept;
+// The request arenas' memory: heap pages of web_host::default_arena_page_bytes taken on
+// demand, one spare kept (<vtr/web_host/arena_pages.hpp>).
+alloc::arena_memory& arena_memory() noexcept;
 
 // What the host calls on a service set, type-erased so the console's DHCP host stays in
 // src/host.cpp.

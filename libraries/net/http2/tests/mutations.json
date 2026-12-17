@@ -236,55 +236,63 @@
   "to": "    entry->head->trailer_fields = nullptr;\n    entry->head->trailer_count = static_cast<std::uint16_t>(trailers.size());\n    complete(*entry);",
   "test": "http2_adapter_test",
   "why": "a request's trailers do not reach the handler",
-  "filter": "live in an arena from the composition's source"
+  "filter": "live in an arena over the composition's memory"
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
-  "from": "  if (!c.arena) {\n    ++stats_->no_arena;",
-  "to": "  if (false) {\n    ++stats_->no_arena;",
+  "from": "  if (at == nullptr || !http::copy_fields(arena, ev.fields, fields)) {\n    ++stats_->arena_refusals;\n    return 503;",
+  "to": "  if (at == nullptr || !http::copy_fields(arena, ev.fields, fields)) {\n    ++stats_->arena_refusals;\n    return 431;",
   "test": "http2_adapter_test",
-  "why": "a request with no arena is not answered 503",
-  "filter": "no arena from the source"
+  "why": "a head the arena's memory refused is answered as fields over the limits (431), not 503",
+  "filter": "a request whose arena's memory refuses is answered 503"
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "  if (at == nullptr || !http::copy_fields(arena, ev.fields, fields)) {",
   "to": "  if (!http::copy_fields(arena, ev.fields, fields)) {",
   "test": "http2_adapter_test",
-  "why": "the request head is placed at a null allocation when the arena is full",
-  "filter": "too small for any part of a request"
+  "why": "the request head is placed at a null allocation when the arena's memory refuses",
+  "filter": "a refusal of the arena's memory at any part of a request"
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "  if (at == nullptr || !http::copy_fields(arena, ev.fields, fields)) {",
   "to": "  if (at == nullptr) {",
   "test": "http2_adapter_test",
-  "why": "a request whose fields the arena cannot hold reaches the handler without them",
-  "filter": "too small for any part of a request"
+  "why": "a request whose fields the arena's memory refused reaches the handler without them",
+  "filter": "a refusal of the arena's memory at any part of a request"
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "  if (head->method.size() != ev.method.size() || head->target.size() != ev.path.size() ||",
   "to": "  if (false || false ||",
   "test": "http2_adapter_test",
-  "why": "a method or path the arena cannot hold reaches the handler empty",
-  "filter": "too small for any part of a request"
+  "why": "a method or path the arena's memory refused reaches the handler empty",
+  "filter": "a refusal of the arena's memory at any part of a request"
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
   "from": "      head->host.size() != ev.authority.size()) {",
   "to": "      false) {",
   "test": "http2_adapter_test",
-  "why": "an authority the arena cannot hold reaches the handler empty",
-  "filter": "too small for any part of a request"
+  "why": "an authority the arena's memory refused reaches the handler empty",
+  "filter": "a refusal of the arena's memory at any part of a request"
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
-  "from": "        !http::copy_fields(entry->arena, ev.fields, trailers)) {\n      ++stats_->too_large;\n      refuse(*entry, 431);",
-  "to": "        (http::copy_fields(entry->arena, ev.fields, trailers) && false)) {\n      ++stats_->too_large;\n      refuse(*entry, 431);",
+  "from": "    if (!http::copy_fields(entry->arena, ev.fields, trailers)) {\n      ++stats_->arena_refusals;\n      refuse(*entry, 503);",
+  "to": "    if (http::copy_fields(entry->arena, ev.fields, trailers) && false) {\n      ++stats_->arena_refusals;\n      refuse(*entry, 503);",
   "test": "http2_adapter_test",
-  "why": "trailers the arena cannot hold are dropped instead of answered 431",
-  "filter": "too small for any part of a request"
+  "why": "trailers the arena's memory refused are dropped instead of answered 503",
+  "filter": "a refusal of the arena's memory at any part of a request"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "      ++stats_->arena_refusals;\n      refuse(*entry, 503);",
+  "to": "      ++stats_->arena_refusals;\n      refuse(*entry, 431);",
+  "test": "http2_adapter_test",
+  "why": "trailers the arena's memory refused are answered as fields over the limits (431), not 503",
+  "filter": "a refusal of the arena's memory at any part of a request"
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
@@ -351,12 +359,12 @@
   "filter": "client with an invalid config"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
-  "from": "cfg.limits.handler_room +",
-  "to": "0 +",
+  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "from": "  void take_arena(alloc::arena& into) const noexcept { into.adopt(*arena_); }",
+  "to": "  void take_arena(alloc::arena& into) const noexcept { (void)into; }",
   "test": "http2_adapter_test",
-  "why": "the default arenas leave the handler no room beyond two header lists",
-  "filter": "the default arenas keep the limits' handler_room"
+  "why": "an HTTP/2 handler's take leaves the head's pages with the stream, which gives them back when its response's HEADERS are written",
+  "filter": "a handler that takes the request's arena keeps its fields"
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_tasks.hpp",

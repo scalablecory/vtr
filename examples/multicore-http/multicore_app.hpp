@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstdint>
 #include <string>
+#include <vtr/arena/arena.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/http/server.hpp>
@@ -126,13 +127,15 @@ struct core_server {
   vtr::http::server_config cfg;
   vtr::http::server_stats stats;
   vtr::io::cancel_source stop;
+  // The core's request arenas' memory (decision 0114: one per core), pages from the heap.
+  vtr::alloc::arena_memory arena_pages{};
 };
 
 template <class Group, class Core, class Executor, class Listener, unsigned Connections>
 vtr::task<void> core_main(Group& g, Core& c, Executor& ex, Listener& l,
                           core_server<Connections>& s) {
   ex.spawn(vtr::http::serve(l, ex, ex, s.conn_pool, s.resp_pool, s.h, s.cfg, s.stats, Connections,
-                            s.stop.token()));
+                            s.stop.token(), vtr::default_frames, s.arena_pages));
   co_await pump(g, c, ex, s.stop);
   // Its final count to core 0 (core 0 has its own). Connections end on the stop and are
   // drained by the caller.
@@ -150,6 +153,7 @@ vtr::task<void> load(Connector connect, Timers& ex, vtr::io::ipv4_endpoint to, i
   vtr::fixed_buffer_pool<16384, 4> pool; // this client's (the frame outlives every use)
   vtr::http::client_config cfg;
   vtr::http::client_stats stats;
+  vtr::alloc::arena_memory heap{}; // the responses' arenas: pages from the heap
   for (int i = 0; i < connections; ++i) {
     auto s = co_await connect(to);
     if (!s)
@@ -159,8 +163,7 @@ vtr::task<void> load(Connector connect, Timers& ex, vtr::io::ipv4_endpoint to, i
       if (!c.begin("GET", "/", "localhost") || !co_await c.finish())
         co_return;
       // The response's head: an arena of its own, given back once it is read.
-      vtr::alloc::block_arenas<vtr::alloc::default_pool> arenas(16 * 1024);
-      vtr::alloc::owned_arena arena(arenas, arenas.acquire());
+      vtr::alloc::arena arena(heap);
       auto h = co_await c.receive(arena);
       if (!h || (*h)->status != 200)
         co_return;

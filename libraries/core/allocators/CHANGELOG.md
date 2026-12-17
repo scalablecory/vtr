@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking (decision 0114 item 9.2): `arena_source`, `owned_arena`, `block_arenas<A>` and
+  `testing::test_arenas` are removed: the servers' requests are over `alloc::arena` and
+  an `arena_memory` (`vtr::arena`), and tests use `alloc::testing::test_memory`.
+  `arena_ref`, `arena_handle`, `arena_mark` and `testing::failing_arena` stay.
+- Breaking (decision 0114): `cpu_arena` is renamed `cpu_bump`, so that "arena" names only
+  `alloc::arena`. The hazard "`cpu_arena` never frees" is now "`cpu_bump` never frees".
 - Breaking (decision 0114 item 9.6): the family's chunk bump `arena<Source, Sync>` and
   `arena_options` are no longer public. They are the default pool's detail,
   `pool_detail::chunk_carver<Source, Sync>` and `chunk_carver_options` in

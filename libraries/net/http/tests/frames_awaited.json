@@ -1,6 +1,6 @@
 {
  "why": "Per-coroutine frame budgets of the server's connection with an awaited handler (http_frames_awaited over http_awaited_test, tools/frames/frames.py check), as tests/frames.json is for the other kinds: each the measured frame plus 64 bytes, rounded up to 64. respond_awaited holds the request, the response and the handler's awaitable across the await (the test's awaitable is a timer sleep), and the handler's stop and the peer watch (watch_peer, its own frame, a read of the connection buffer while the handler waits); under Clang it is elided into buffered_request, one_request and run. Raise a budget only with the reason in the commit.",
- "pattern": "^vtr::http::connection<.*frame_set, vtr::http::default_arenas>::",
+ "pattern": "^vtr::http::connection<.*frame_set>::",
  "exclude": "^\\(anonymous namespace\\)::",
  "budgets": {
   "GNU-Debug": {
