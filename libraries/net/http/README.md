@@ -557,22 +557,26 @@ count, the value scan's own copy).
 
 Requests over `alloc::arena` (decision 0114, 2026-12-16), instructions per round trip
 under callgrind (`tools/perf/insn.py http_bench --filter CASE --base`, linux-clang, 10,000
-iterations), against the arena sources at 033c1dc0. The server's own `arena_memory` (no
-pages: the default pool's runs) is what these cases use; each request's first allocation
-takes a block through `allocate_slow` (120 instructions) and the end of the request gives
-it back, where a block arena was one default-pool block before. Wall time is not taken
-yet.
+iterations), against the arena sources at 033c1dc0. The server's own `arena_memory` (heap
+pages of 4 KiB, one spare kept) is what these cases use: each request's first allocation
+takes the spare page (`allocate_slow`, 51 instructions) and the request's end makes it the
+spare again (`release`, 42), where the block arenas took and gave one default-pool block
+(78 instructions with their adapters). The four-fields-added case's +32 is a `memset` the
+connection now calls per request (36 instructions under `__memset_avx2_unaligned_erms`
+from the connection's frame, none at 033c1dc0), less 30 in the connection's own code: a
+change in how Clang clears the response's fields, not the arena's paths. Wall time is not
+taken yet.
 
 | Case | Before | After |
 |---|---|---|
-| round trip, four fields added per response | 3,693.2 | 3,906.2 (+5.8%) |
-| round trip, four fields from a prepared response | 3,179.2 | 3,392.2 (+6.7%) |
-| round trip, owned body with the head in its headroom (1 send) | 3,816.2 | 4,019.2 (+5.3%) |
-| round trip, owned body without room for the head (2 sends) | 5,145.2 | 5,348.2 (+3.9%) |
-| round trip, eight pipelined GETs per read (per response) | 3,872.5 | 4,088.9 (+5.6%) |
-| request round trip in memory, minimal GET, keep-alive | 6,475.3 | 6,901.3 (+6.6%) |
-| request round trip in memory, minimal GET, keep-alive, prepared head | 3,124.2 | 3,337.2 (+6.8%) |
-| request round trip in memory, 480-byte browser GET, keep-alive | 8,026.2 | 8,241.2 (+2.7%) |
+| round trip, four fields added per response | 3,693.2 | 3,725.2 (+0.9%) |
+| round trip, four fields from a prepared response | 3,179.2 | 3,176.2 (-0.1%) |
+| round trip, owned body with the head in its headroom (1 send) | 3,816.2 | 3,799.2 (-0.4%) |
+| round trip, owned body without room for the head (2 sends) | 5,145.2 | 5,128.2 (-0.3%) |
+| round trip, eight pipelined GETs per read (per response) | 3,872.6 | 3,873.0 (+0.0%) |
+| request round trip in memory, minimal GET, keep-alive | 6,475.3 | 6,469.4 (-0.1%) |
+| request round trip in memory, minimal GET, keep-alive, prepared head | 3,124.2 | 3,121.2 (-0.1%) |
+| request round trip in memory, 480-byte browser GET, keep-alive | 8,026.2 | 8,025.2 (-0.0%) |
 
 The NEON scans (2026-12-09) have no numbers yet: qemu-user emulates them, which says
 nothing about an Arm core; the phase-14 Arm hosts measure them (`http_bench` on AArch64).

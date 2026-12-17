@@ -1617,6 +1617,10 @@ line), each part's absence still proven by a footprint gate.
   - [ ] (f) The web hosts' and examples' static pools become paged pools (0113 item 13's
         list): an idle hello_web's .bss holds no pool; hello_web's and hello_minimal's
         .bss before and after in `examples/hello-web/README.md` and the showcase.
+      - [ ] The hosts' request-arena pages (`web_host::arena_pages`: heap pages of the
+            host's page size, the `arena_memory`'s one spare, nothing in .bss) move onto
+            `paged_buffer_pool` once (d) lands, if `http_bench` and `hello_web_memory`
+            measure it better than heap pages plus the spare.
   - [ ] (g) Object and frame pools (0113 item 9): `object_pool<T>` grows by slabs; the web
         app's mDNS `frame_pool_set` replaced; `fixed_frame_pool` and `frame_pool_set`
         removed if nothing needs them.
@@ -1802,11 +1806,11 @@ line), each part's absence still proven by a footprint gate.
               BASE/build/linux-clang/vtr/http/http_bench
               build/linux-clang/vtr/http/http_bench`. The instruction counts are in the
               http README's Benchmarks.
-        - [ ] Each round trip costs about 213 instructions more than over the block arenas
-              (2.7% to 6.8%, `insn.py`, http README): a request's first allocation takes a
-              block through `allocate_slow` and its end gives it back. Keeping the
-              connection's first block across requests (a rewind, not a release) would
-              recover it, at a page held per idle connection.
+        - [x] The round trips cost what they did over the block arenas (`insn.py`, http
+              README: -0.4% to +0.0%, and +0.9% for four fields added, a `memset` Clang
+              now calls in the connection): the memory's spare page makes a request's
+              page take 51 instructions and its give 42, and a run-time alignment up to
+              16 is inline, with no page held per idle connection.
         - [x] `return_arena` is removed rather than changed to take `alloc::arena&`: its
               only caller, web's handler_task, adopts the request's pages instead. 0114's
               `http` users item and item 9.2 (the migration's step 2) say so.
