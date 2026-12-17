@@ -103,9 +103,21 @@ public:
   template <std::size_t Size, std::size_t Align = natural>
   void deallocate(void*) noexcept {}
 
+  // `n` bytes aligned to `align`, both already rounded: n a multiple of 16, align a power of
+  // two of at least 16 (a bucket's size and alignment, for the pool). The current chunk's
+  // bump inline; a new chunk, the spare or a lone chunk out of line (allocate_more), so the
+  // bump saves no registers.
+  VTR_ALLOC_FORCE_INLINE void* allocate_rounded(std::size_t n, std::size_t align) noexcept {
+    if (n + (align - alignment) <= payload() / 2) [[likely]]
+      if (chunk* c = current_.load(std::memory_order_acquire)) [[likely]]
+        if (void* p = take(c, n, align)) [[likely]]
+          return p;
+    return allocate_more(n, align);
+  }
+
 private:
-  // n a multiple of 16, align a power of two of at least 16.
-  void* allocate_rounded(std::size_t n, std::size_t align) noexcept {
+  // allocate_rounded's slow path: the request alone, or the current chunk is full or absent.
+  [[gnu::noinline]] void* allocate_more(std::size_t n, std::size_t align) noexcept {
     // The threshold counts the worst-case prepadding, so a fresh chunk always holds the
     // request.
     if (n + (align - alignment) > payload() / 2)

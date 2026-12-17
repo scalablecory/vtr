@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `rewind` takes its position by `const&` and checks the serial, restores the fields and
+  only then hands the newer blocks to an out-of-line give-back; `release` has short paths
+  for a heap page kept as the spare, a room held alone and a single block, and no second
+  function. `arena_bench` (linux-clang): rewind alone 108.1 to 92.1 instructions, a page
+  taken and given back 273.1 to 248.1, a run 322.7 to 292.7.
 - Each block's header carries a serial number from `arena_memory::serial`, and a position
   records its newest block's: a rewind to a position whose block went back panics even
   when a later block reuses its address. A rewind to a position in the current page past

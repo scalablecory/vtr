@@ -57,16 +57,16 @@
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "  if (off % self.stride_ != 0 || index",
-  "to": "  if (false || index",
+  "from": "      static_cast<std::uint32_t>(off) % self.stride_ != 0)",
+  "to": "      false)",
   "test": "pools_paged_test",
   "filter": "releasing a foreign or misaligned pointer panics",
   "why": "a pointer inside a buffer but not at its start releases that buffer"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "|| index >= home->count)",
-  "to": "|| false)",
+  "from": "  if (off >= std::size_t{self.stride_} * home->count ||",
+  "to": "  if (false ||",
   "test": "pools_paged_test",
   "filter": "a release past the slab's last buffer panics",
   "why": "a stride-aligned pointer past the slab's buffers reads a state byte beyond the header and is taken back"
@@ -138,8 +138,8 @@
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "  while (partial_ != nullptr) {",
-  "to": "  while (false && partial_ != nullptr) {",
+  "from": "  while (partial_ != nullptr)\n    give_slab(partial_);",
+  "to": "  while (false && partial_ != nullptr)\n    give_slab(partial_);",
   "test": "pools_paged_test",
   "filter": "the destructor gives back the spare when no slab is current",
   "why": "the destructor keeps the partial slabs and the spare"
@@ -271,5 +271,29 @@
   "test": "pools_object_test",
   "filter": "object pool constructs with the arguments and takes nothing before",
   "why": "live() counts bytes, not objects"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  if (s->pprev != nullptr)\n    unlink(s);",
+  "to": "  if (false)\n    unlink(s);",
+  "test": "pools_paged_test",
+  "filter": "the pool grows past its first slab and gives the slab back",
+  "why": "a slab given back from the partial list stays on it after its record is freed"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "    item->next->pprev = item->pprev;",
+  "to": "    (void)0;",
+  "test": "pools_paged_test",
+  "filter": "a spare that becomes current again is not given back as the spare",
+  "why": "the slab after an unlinked one keeps a link into the unlinked slab, so its own unlink leaves the list naming it"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  item->pprev = &head;",
+  "to": "  (void)head;",
+  "test": "pools_paged_test",
+  "filter": "the pool grows past its first slab and gives the slab back",
+  "why": "a linked slab does not know the link that points to it, so it cannot be unlinked or given back"
  }
 ]

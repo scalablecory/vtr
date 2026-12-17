@@ -157,20 +157,20 @@ it on the no-OS presets.
 then goes back to where it began. Instructions per allocation, counted under callgrind
 (`tools/perf/insn.py build/<preset>/vtr/arena/arena_bench --iterations 20000`: valgrind
 3.22, 2026-12-16, Intel Core i7-4810MQ; a count the load does not change). The arena's
-cases subtract "rewind alone" (the loop with the arena's mark and rewind, 107.1
-instructions an operation on clang, 2026-12-17), the others "loop alone" (37.1), each
-over 16:
+cases subtract "rewind alone" (the loop with the arena's mark and rewind, 92.1
+instructions an operation on clang, 2026-12-17; the linux-gcc column was taken against
+its rewind before `rewind` was reworked), the others "loop alone" (37.1), each over 16:
 
 | Case | linux-clang (-O2) | linux-gcc (-Og) | the probe, clang-20 -O2 |
 |---|---|---|---|
-| `alloc::arena` allocate | 11.69 | 13.94 | 12.00 |
-| `alloc::arena` make<field> (zeroes the entry) | 14.25 | 17.94 | 15.06 |
+| `alloc::arena` allocate | 11.81 | 13.94 | 12.00 |
+| `alloc::arena` make<field> (zeroes the entry) | 14.38 | 17.94 | 15.06 |
 | bare offset bump | 15.25 | 16.38 | 15.25 |
 
 The bare bump matches the probe exactly on clang. The probe's other two forms, an arena
 over a span inlined (18.75) and the same through an erased reference (35.44), were removed
 with the types (decision 0114 item 9.6; the CHANGELOG's 0.1.0 entry). The arena's own
-cases count 0.3 and 0.8 fewer: the probe's stand-in reset its bump with one store each
+cases count 0.2 and 0.7 fewer: the probe's stand-in reset its bump with one store each
 operation and was subtracted against the loop alone, where the class rewinds through
 `rewind` (out of line) and is subtracted against that rewind. The linux-gcc preset builds
 at -Og, not the probe's -O2: the adapters are not inlined into the loop there, which adds

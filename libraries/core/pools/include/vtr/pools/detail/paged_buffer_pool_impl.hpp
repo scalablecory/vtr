@@ -22,11 +22,8 @@ paged_buffer_pool<A>::~paged_buffer_pool() {
   free_ = nullptr;
   if (current_ != nullptr)
     give_slab(current_);
-  while (partial_ != nullptr) {
-    slab* s = partial_;
-    unlink(partial_, s);
-    give_slab(s);
-  }
+  while (partial_ != nullptr)
+    give_slab(partial_);
 }
 
 template <alloc::allocator A>
@@ -56,7 +53,7 @@ bool paged_buffer_pool<A>::grow(buffer_pool& base) noexcept {
   }
   slab* s = self.partial_;
   if (s != nullptr) {
-    unlink(self.partial_, s);
+    unlink(s);
     if (s == self.spare_)
       self.spare_ = nullptr;
   } else {
@@ -77,9 +74,11 @@ void paged_buffer_pool<A>::release(void* ctx, std::byte* storage) noexcept {
   const auto at = reinterpret_cast<std::uintptr_t>(storage);
   const auto first = reinterpret_cast<std::uintptr_t>(home->first);
   const std::size_t off = at - first; // below the first buffer: wraps past every buffer
-  const std::size_t index = off / self.stride_;
-  if (off % self.stride_ != 0 || index >= home->count)
+  // Within the slab's buffers, the offset fits 32 bits: one 32-bit division.
+  if (off >= std::size_t{self.stride_} * home->count ||
+      static_cast<std::uint32_t>(off) % self.stride_ != 0)
     vtr::panic("paged_buffer_pool: release of a pointer that is not one of its buffers");
+  const std::uint32_t index = static_cast<std::uint32_t>(off) / self.stride_;
   std::uint8_t* state = home->state() + index;
   if (*state != leased_state)
     vtr::panic("paged_buffer_pool: release of a buffer that is not leased");
@@ -91,20 +90,18 @@ void paged_buffer_pool<A>::release(void* ctx, std::byte* storage) noexcept {
     self.push(storage, state, home);
     if (slab* spare = self.spare_; spare != nullptr && self.stats_.cached_bytes >= 2 * slab_worth) {
       self.spare_ = nullptr;
-      unlink(self.partial_, spare);
       self.give_slab(spare);
     }
     return;
   }
   put(home, storage, state);
   if (++home->unused == 1) {
-    unlink(self.full_, home);
+    unlink(home);
     link(self.partial_, home);
   }
   if (home->unused != home->count)
     return;
   if (self.stats_.cached_bytes >= 2 * slab_worth) { // the others fill a slab: give it back
-    unlink(self.partial_, home);
     self.give_slab(home);
   } else {
     self.spare_ = home;
@@ -135,7 +132,8 @@ auto paged_buffer_pool<A>::take_slab() noexcept -> slab* {
   auto* fresh = ::new (record) slab;
   fresh->first = static_cast<std::byte*>(run);
   fresh->pool = this;
-  fresh->prev = fresh->next = nullptr;
+  fresh->pprev = nullptr;
+  fresh->next = nullptr;
   fresh->count = fresh->unused = per_slab_;
   fresh->free = nullptr;
   // The lowest buffer first. Not unrolled: it runs once a slab, and a copy is bytes in every
@@ -155,9 +153,12 @@ auto paged_buffer_pool<A>::take_slab() noexcept -> slab* {
   return fresh;
 }
 
-// Gives back `s`, every buffer free and on no list.
+// Gives back `s`, every buffer free, taking it off its list first (partial_; none while
+// current).
 template <alloc::allocator A>
 void paged_buffer_pool<A>::give_slab(slab* s) noexcept {
+  if (s->pprev != nullptr)
+    unlink(s);
   count_ -= s->count;
   stats_.reserved_bytes -= std::size_t{size_} * s->count;
   stats_.cached_bytes -= std::size_t{size_} * s->count;
@@ -170,22 +171,22 @@ void paged_buffer_pool<A>::give_slab(slab* s) noexcept {
 
 template <alloc::allocator A>
 void paged_buffer_pool<A>::link(slab*& head, slab* item) noexcept {
-  item->prev = nullptr;
+  item->pprev = &head;
   item->next = head;
   if (head != nullptr)
-    head->prev = item;
+    head->pprev = &item->next;
   head = item;
 }
 
+// No head to name: the link that points at `item` (a list head or the previous slab's
+// next) is in its pprev.
 template <alloc::allocator A>
-void paged_buffer_pool<A>::unlink(slab*& head, slab* item) noexcept {
-  if (item->prev != nullptr)
-    item->prev->next = item->next;
-  else
-    head = item->next;
+void paged_buffer_pool<A>::unlink(slab* item) noexcept {
+  *item->pprev = item->next;
   if (item->next != nullptr)
-    item->next->prev = item->prev;
-  item->prev = item->next = nullptr;
+    item->next->pprev = item->pprev;
+  item->pprev = nullptr;
+  item->next = nullptr;
 }
 
 } // namespace vtr

@@ -197,6 +197,30 @@ TEST_CASE("giveback: the default pool grows, empties and gives its chunks back")
   CHECK(default_pool::chunks().held <= before.held + 2);
 }
 
+TEST_CASE("giveback: the default pool counts each block it carves and the largest carved") {
+  // A thread of its own, so its state's free lists hold no block of the bucket yet (a new
+  // state, or one an exited thread left that never used this size).
+  constexpr std::size_t size = default_pool::max_bucketed;
+  pool_stats first{}, carved{}, reused{};
+  void* block = nullptr;
+  void* again = nullptr;
+  std::thread([&] {
+    first = default_pool::stats();
+    block = default_pool::allocate(size);
+    carved = default_pool::stats();
+    default_pool::deallocate(block, size);
+    again = default_pool::allocate(size); // from the free list: nothing carved
+    reused = default_pool::stats();
+    default_pool::deallocate(again, size);
+  }).join();
+  REQUIRE(block != nullptr);
+  CHECK(again == block);
+  CHECK_EQ(carved.carved, first.carved + 1);
+  CHECK_EQ(carved.largest, first.largest > size ? first.largest : std::uint64_t{size});
+  CHECK_EQ(reused.carved, carved.carved);
+  CHECK_EQ(reused.allocations, carved.allocations + 1);
+}
+
 TEST_CASE("giveback: a chunk freed on another thread goes back only after its owner merges") {
   std::thread([] {
     std::vector<void*> blocks;

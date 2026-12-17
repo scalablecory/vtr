@@ -407,7 +407,16 @@ inline std::size_t drain(cpu_state& s) noexcept {
         ++s.pool.mutable_stats().allocations;
         return p;
       }
-  void* p = from_carver(s, [&s, b]() noexcept { return s.pool.carve(b); });
+  // The bucket's size and alignment are rounded already: the carver's bump directly, not
+  // through its allocate's checks.
+  const std::size_t size = buckets::size(b);
+  void* p = from_carver(s, [&s, b, size]() noexcept {
+    return s.carver.allocate_rounded(size, buckets::block_align(b));
+  });
+  if (p) {
+    ++s.pool.mutable_stats().carved;
+    s.pool.note_size(size);
+  }
   s.pool.count(p);
   return p;
 }
@@ -533,10 +542,26 @@ inline auto with_state(F f) noexcept {
   return f(s);
 }
 
-// Out of line: one copy, not one in every coroutine's operator new.
-[[gnu::noinline]] inline void* pool_allocate(std::size_t b) noexcept {
+// pool_allocate's path with no state at hand: the thread's (CPU's) first allocation makes
+// its state; a thread that is exiting borrows one (with_state).
+[[gnu::noinline]] inline void* pool_allocate_unattached(std::size_t b) noexcept {
+  if (cpu_state* s = this_state())
+    return allocate_on(*s, b);
+#if __STDC_HOSTED__
   return with_state(
       [b](cpu_state* s) noexcept -> void* { return s ? allocate_on(*s, b) : nullptr; });
+#else
+  return nullptr; // no pages for the CPU's state
+#endif
+}
+
+// Out of line: one copy, not one in every coroutine's operator new. A leaf when the state
+// exists and the free list holds a block (the rest are tail calls), so it saves no
+// registers.
+[[gnu::noinline]] inline void* pool_allocate(std::size_t b) noexcept {
+  if (cpu_state* s = current_state()) [[likely]]
+    return allocate_on(*s, b);
+  return pool_allocate_unattached(b);
 }
 
 inline void pool_deallocate(void* p, std::size_t b) noexcept {

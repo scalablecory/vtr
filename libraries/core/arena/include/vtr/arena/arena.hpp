@@ -229,8 +229,9 @@ public:
   [[nodiscard]] position mark() const noexcept {
     return {blocks_, current_, cur_, retired_, blocks_ != nullptr ? blocks_->serial : 0};
   }
-  // Gives back every block taken after `to` and restores the current page's position.
-  void rewind(position to) noexcept;
+  // Gives back every block taken after `to` and restores the current page's position. `to`
+  // may live in a block that goes back: it is copied before any does.
+  void rewind(const position& to) noexcept;
 
   // Gives every block back, newest first, except a caller's room, which it keeps (empty):
   // the arena is then as constructed. Touches no field of the arena after the first block
@@ -290,8 +291,6 @@ private:
   void* allocate_slow(std::size_t n, std::size_t align) noexcept;
   void* first_from_spare(arena_memory& memory, std::size_t n) noexcept;
   [[gnu::noinline]] void* allocate_more(std::size_t n, std::size_t align) noexcept;
-  // release() past its short path (one heap page becoming the spare).
-  [[gnu::noinline]] void release_more() noexcept;
 
   // Where an empty arena's cur_ and end_ point: a zero-byte allocation returns it, any
   // other reaches the slow path.

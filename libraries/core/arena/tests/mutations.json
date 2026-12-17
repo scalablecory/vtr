@@ -209,7 +209,7 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "    if (b == nullptr)\n      vtr::panic(\"arena: rewind to a position already rewound past\");",
+  "from": "    if (b == nullptr)\n      rewound_past();",
   "to": "    if (b == nullptr)\n      break;",
   "test": "arena_test",
   "filter": "rewinding to a position already rewound past panics",
@@ -321,8 +321,8 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  arena_memory* const m = memory_;\n  if (m != nullptr && peak_ > m->stats.peak_used)\n    m->stats.peak_used = peak_;\n  block* newer = blocks_;",
-  "to": "  arena_memory* const m = memory_;\n  block* newer = blocks_;",
+  "from": "  arena_memory* const m = memory_;\n  if (m != nullptr && peak_ > m->stats.peak_used)\n    m->stats.peak_used = peak_;\n  block* const newer = blocks_;",
+  "to": "  arena_memory* const m = memory_;\n  block* const newer = blocks_;",
   "test": "arena_test",
   "filter": "the peak survives rewind, shrink and release",
   "why": "the memory's peak_used misses the peak a rewind ends"
@@ -337,7 +337,7 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "    give_back(newer, m);",
+  "from": "    give_back_all(newer, stop, m);",
   "to": "    (void)m;",
   "test": "arena_test",
   "filter": "rewind gives back the pages and runs",
@@ -345,8 +345,8 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  peak_ = peak();\n  if (m != nullptr && peak_ > m->stats.peak_used)\n    m->stats.peak_used = peak_;\n  // A caller's room",
-  "to": "  // A caller's room",
+  "from": "  peak_ = peak();\n  if (m != nullptr && peak_ > m->stats.peak_used)\n    m->stats.peak_used = peak_;\n  if (list != nullptr",
+  "to": "  if (list != nullptr",
   "test": "arena_test",
   "filter": "the peak survives rewind, shrink and release",
   "why": "release loses the peak, in the arena and its memory"
@@ -361,19 +361,44 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  ++m->stats.arenas;",
-  "to": "  (void)m;",
+  "from": "  ++m->stats.arenas;\n  give_back_all(list, room, m);",
+  "to": "  give_back_all(list, room, m);",
   "test": "arena_test",
   "filter": "release gives every block back",
   "why": "releases are not counted"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "    give_back(b, m);",
-  "to": "    (void)m;",
+  "from": "  give_back_all(list, room, m);",
+  "to": "  (void)m;",
   "test": "arena_test",
   "filter": "release gives every block back",
   "why": "release keeps every block"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "    ++m->stats.arenas;\n    blocks_ = current_ = nullptr;",
+  "to": "    blocks_ = current_ = nullptr;",
+  "test": "arena_test",
+  "filter": "release gives every block back and leaves the arena usable",
+  "why": "release() of one block from the memory (a pool page or a run) is not counted"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "    return give_back(list, m);",
+  "to": "    return (void)m;",
+  "test": "arena_test",
+  "filter": "release gives every block back and leaves the arena usable",
+  "why": "release() of one block from the memory (a pool page or a run) keeps it"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (list != nullptr && list->next == nullptr) {",
+  "to": "  if (list != nullptr && list->next == nullptr && false) {",
+  "test": "arena_test",
+  "filter": "release gives every block back and leaves the arena usable",
+  "why": "release()'s one-block path is a short path: with it disabled the general path gives the block back the same way, so no test can tell (an equivalent mutant)",
+  "expect": "survives"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
@@ -521,5 +546,5 @@
  },
  {"file": "libraries/core/arena/src/arena.cpp", "from": "    cur_ = room_of(only, header_bytes);\n    return;", "to": "    return;", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "release of a room held alone keeps what the room handed out"},
  {"file": "libraries/core/arena/src/arena.cpp", "from": "    if (memory != nullptr && peak_ > memory->stats.peak_used)", "to": "    if (memory != nullptr && peak_ > memory->stats.peak_used && false)", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "release of a room held alone does not fold its peak into the memory's stats"},
- {"file": "libraries/core/arena/src/arena.cpp", "from": "  if (only != nullptr && only->next == nullptr && only->release == &keep_room) {", "to": "  if (only != nullptr && only->next == nullptr && only->release == &keep_room && false) {", "test": "arena_test", "filter": "release empties a room held alone in place", "expect": "survives", "why": "release's short path for a room held alone is release_more's room case without its walk: the same state either way, only fewer instructions (uri_bench, http_bench's pipelined case)"}
+ {"file": "libraries/core/arena/src/arena.cpp", "from": "  if (only != nullptr && only->next == nullptr && only->release == &keep_room) {", "to": "  if (only != nullptr && only->next == nullptr && only->release == &keep_room && false) {", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "a room held alone reaches release()'s one-block path, which gives it back as a block from the memory: that path relies on the room's short path coming first"}
 ]

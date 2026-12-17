@@ -1599,11 +1599,16 @@ line), each part's absence still proven by a footprint gate.
           another thread until the merge, and trades blocks across threads (linux-gcc,
           linux-clang, linux-asan, linux-tsan); 14 mutation entries in
           libraries/core/allocators/tests/mutations.json. `allocators_bench` retaken.
-      - [ ] The fast path rose (`insn.py --by-function`, linux-clang, against main,
-            2026-12-17): allocate and free of 256 bytes 36.7 to 40.7 instructions at
-            either bucket path (the count's mask and increment on allocate, 18 to 20;
-            its decrement and test on free, 18 to 20), a block freed on another thread,
-            merged and reused 100.6 to 113.2, the local carver's allocate 53.4 to 57.4.
+      - [x] The fast path is below its number before the give-back (`insn.py
+            --by-function --base` the merge base 1996f63b's binary, linux-clang,
+            2026-12-17): allocate and free of 256 bytes 34.7 (base 40.7, before the
+            give-back 36.7), a block freed on another thread, merged and reused 82.6
+            (113.2; 100.6), the local carver's allocate 29.4 (57.4; 53.4). `pool_allocate`
+            is a leaf that saves no registers when the state exists and the free list
+            holds a block (`pool_allocate_unattached` out of line); `allocate_slow` calls
+            the carver's `allocate_rounded`, whose bump in the current chunk is inline
+            and the rest in `allocate_more`. Test: allocators_giveback_test's "the
+            default pool counts each block it carves and the largest carved".
       - [ ] hello_web grew (`footprint.py diff --symbols` against main, 2026-12-17):
             .text +1,888 on kvm-x86_64 and +4,096 on qemu-aarch64 (symbols +1,708 and
             +2,364), the give-back's four functions 463 and 532 bytes of it.
@@ -1613,7 +1618,9 @@ line), each part's absence still proven by a footprint gate.
             two chunks (512 KiB of frames on one core) would show it: a burst case in
             `hello_web_report_qemu` that reads the report before and after.
       - [ ] Giving a chunk back walks all of the CPU's free lists; a per-chunk mask of
-            the buckets it served would bound the walk to those.
+            the buckets it served would bound the walk to those. Not tried (2026-12-17):
+            the mask costs a store on every carve, and no benchmark measures a give-back
+            yet, so one is needed first to show the walk's cost.
       - [ ] `default_pool::prepare_cpu` counts its probe block (a block left counted
             would pin the CPU's first chunk); only the no-OS SMP platforms call it and no
             test checks the count it leaves.
@@ -1636,7 +1643,10 @@ line), each part's absence still proven by a footprint gate.
           base, 2026-12-17): `setup_pages` +12 on `cm_constrained_demo` (the page heap's
           `init` no longer folds over a constant size), `frame_pool_bytes` +2 there and
           +6 on `rv_constrained_demo` (the absolute symbol's load); the demos' own check
-          adds +124 to `app_main` on each.
+          adds +124 to `app_main` on each. Not tried (2026-12-17): the region's start
+          and size are link-time symbols and the start is not page-aligned, so `init`
+          has no constant to fold; a linker-computed aligned start and page count would
+          need a second `init` that repeats its checks.
     - [ ] The demos' drain check allows 64 KiB of slack, so an install short by under
           about 36 KiB passes; a `page_heap` capacity accessor would make it exact.
     - [ ] `main_stack_bytes` in each `platform.hpp` and the 16K in its `link.ld` are kept
@@ -1664,7 +1674,13 @@ line), each part's absence still proven by a footprint gate.
             hello_minimal -800 and +0 (`footprint.py diff --symbols` against main,
             2026-12-17).
         - [ ] Still above 0113 item 14's estimate of about 600 bytes: `release` (467 and
-              396) and `take_slab` (287 and 284) are most of it.
+              396) and `take_slab` (287 and 284) are most of it. Since (2026-12-17, `nm`
+              on kvm-x86_64): doubly linked slab lists (no walk to unlink; `give_slab`
+              unlinks) and a 32-bit index division: `release` 327, the destructor 93,
+              `grow` 161, `give_slab` 146 (+32), `take_slab` 287: 1,029 bytes with the two
+              record functions (was 1,204); `pools_bench`'s slab case 931.9 against 937.9,
+              acquire and release 65.8 equal. qemu-aarch64 not measured. Tried and
+              reverted: `take_slab`'s loop over locals (278, -9 bytes, +1 instruction).
       - [x] A slab taken and given back, looked at after the shrink (`insn.py
             --by-function`, linux-clang, 2026-12-17): acquire and release 65.7 against
             65.5; a slab's own cost (its record, its run, threading its buffers, giving
@@ -1676,7 +1692,13 @@ line), each part's absence still proven by a footprint gate.
               spare keeps a steady pool from paying it; a burst pattern that crosses a
               slab boundary on every cycle does. To measure: a slab that grows with
               its pool (the first a page, each next doubling up to 64 KiB), which keeps
-              the small pools' idle cost and gives rx 9 slabs, not 65.
+              the small pools' idle cost and gives rx 9 slabs, not 65. Not built
+              (2026-12-17), traced on paper: with C3's one-spare rule a burst of 0 to 5
+              buffers and back churns one slab a cycle at any slab size below the burst;
+              growing slabs stop the churn only once the current slab holds the burst,
+              and then a used and emptied pool keeps that larger slab (the test "a small
+              pool used and emptied holds one slab of a page or a few" would hold 32 KiB
+              at 2 KiB buffers), raising the idle cost the item keeps.
     - [ ] A second release after the buffer's slab went back reads freed memory; it is
           caught only while the slab is held (a named hazard in the pools CHANGELOG).
   - [x] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a send
@@ -2118,18 +2140,23 @@ line), each part's absence still proven by a footprint gate.
                 hazard in the README).
           - [x] ARR-10: a spare that can no longer be taken (a pool set, or `page_bytes`
                 at most the header) goes back at the next block taken (`take_block`).
-          - [ ] The fixes' cost (`insn.py --by-function --base` against main, linux-clang,
-                valgrind 3.22): `arena_bench` "rewind alone" 107.1 instructions an
-                operation (base 100.1, +7.0%: `rewind` 60.0 against 55.0, the position's
-                fifth word in the caller); "a page taken and given back" 273.1 (261.1,
-                +4.6%), "a run taken and given back" 318.7 (307.7, +3.6%); per
-                allocation unchanged (allocate 294.1 against 287.1 per operation, all of
-                it the rewind). `http_bench` parse of a 480-byte head 5731.8 (5722.8,
-                +0.2%), the minimal GET round trip 6450.7 (6440.7, +0.2%), the round trip
-                over heap pages with a spare 3337.9 (3332.9, +0.1%). To try: check the
-                serial only where a block goes back, not on every rewind; hold
-                `{arena, taken}` as one pair per request, so `respond_awaited`'s frame
-                budget returns to 1024 bytes (it is 1152 since the taken flag).
+          - [x] The fixes' cost recovered (`insn.py --base` the merge base 1996f63b's
+                binary, linux-clang, 2026-12-17): rewind alone 92.1 (base 108.1, target
+                100.1), a page taken and given back 248.1 (273.1; 261.1), a run 292.4
+                (322.7; 307.7); http_bench's round trips equal to base. `rewind` takes
+                its position by `const&`, checks the serial and restores the fields
+                before an out-of-line `give_back_all`; `release` has short paths for the
+                heap spare, a room alone and one block (`release_more` gone).
+            - [ ] Per allocation the arena cases are 11.81 and 14.38 over "rewind
+                  alone" (were 11.69 and 14.25): a rewind after allocations costs 2
+                  instructions more than the case alone does, while each operation is 14
+                  fewer. `respond_awaited`'s frame budget stays 1152 (measured 1032):
+                  `{arena, taken}` as one pair saves one pointer, not the 72 bytes the
+                  1024 budget needs; not tried.
+            - [ ] `http_bench`'s round trips are where the fixes left them (the heap-spare
+                  round trip 3337.2, before the fixes 3332.9; the minimal GET's 6440.7
+                  before them, not remeasured); the parse of a 480-byte head is 5705.1,
+                  below its 5722.8.
       - [x] Step 2: the servers and their users. `http::connection`, `serve` and
             `server` take an `alloc::arena_memory&` (overloads without one make their
             own, heap pages); `default_arenas`, `held_arenas`, `limits::handler_room`
@@ -2165,7 +2192,10 @@ line), each part's absence still proven by a footprint gate.
               the feature, not an unselected one.
           - [ ] `default_take` and `default_give` each inline `default_pool`'s small path
                 (1,057 bytes together); one out-of-line `allocate` and `deallocate` in
-                allocators that both call would save about half. Not measured.
+                allocators that both call would save about half. Not measured; not tried
+                (2026-12-17): they are the only run-time-size callers in hello_web, so an
+                out-of-line copy moves the bytes rather than sharing them, unless a second
+                caller appears.
         - [x] `hello_web_qemu` reads the serial log by position: `output()` in
               examples/hello-web/tests/hello_qemu_test.py reads with `os.pread` from
               offset 0 (QEMU's appends moved the shared file offset, so a seek and
@@ -2226,9 +2256,12 @@ line), each part's absence still proven by a footprint gate.
               3,312.3), resolve 1,464.2 (from 1,515.2; 1,453.2). Test: arena_test's
               "release empties a room held alone in place, its peak in its memory's
               stats".
-          - [ ] normalize and resolve stay 30 and 11 instructions over the numbers
-                through `arena_ref` (whose cases made a `span_arena` per operation, three
-                stores, where these rewind, 53); not broken down by function.
+          - [ ] normalize and resolve stay 30 and 11 instructions over the numbers through
+                `arena_ref` (whose cases made a `span_arena` per operation, three stores,
+                where these rewind, 53); not broken down by function. With the cheaper
+                `rewind` (2026-12-17, measured before `release`'s last short paths, not
+                remeasured): normalize 3,329.2 (target 3,312.3), resolve 1,451.2 (at
+                target 1,453.2), decoding 1,039.1.
       - [x] Step 5: the parser (`head_parser`, `response_parser`, `parse_trailers`,
             `parse_response_trailers`, `copy_into`, `copy_fields`), `client::receive`
             and the pipeline's `receive` and `wait_continue` take `alloc::arena&`; the
@@ -2252,7 +2285,10 @@ line), each part's absence still proven by a footprint gate.
               slow-path call are inlined; the browser head's is +5). Taking the
               entries out of line (13,184) or the field loop out of line (13,305) cost
               more. Find the spill's cause (the slow path's call inside the function)
-              and bring the loop back to 12,977 or below.
+              and bring the loop back to 12,977 or below. Tried (2026-12-17):
+              `[[gnu::cold]]` on `arena::allocate_slow` left `parse_head` at 13,085 and
+              raised the round trips 0.5%; reverted. The whole 4 KiB parse is 24,092.2
+              against 24,119.2 with the cheaper rewind, `parse_head` itself unchanged.
       - [x] Step 6: allocators loses `arena.hpp` (`arena_operations`, `span_arena`),
             `arena_ref.hpp` (`arena_allocator`, `arena_mark`, `arena_ref`) and
             `testing/arenas.hpp` (`failing_arena`), with `allocators_arena_test`,

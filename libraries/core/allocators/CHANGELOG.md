@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `default_pool`'s allocate is a leaf that saves no registers when the CPU's state exists
+  and the bucket's free list holds a block (attaching a thread or borrowing a state is out
+  of line); a block carved goes straight to the chunk carver's rounded allocate, whose
+  bump in the current chunk is inline and the rest out of line. 256-byte allocate and
+  free 40.7 to 34.7 instructions, a remote free merged and reused 113.2 to 82.6, the local
+  carver 57.4 to 29.4 (`allocators_bench`, linux-clang).
 - `default_pool` gives its per-CPU chunks back (decision 0113): its chunks are tracked
   pages, each chunk's header counts its blocks out (the current chunk one more), and an
   empty chunk is kept as the CPU's one spare or, when the spare is empty too, taken off

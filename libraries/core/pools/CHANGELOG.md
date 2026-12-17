@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `paged_buffer_pool`'s slab lists are doubly linked (each slab holds the link that points
+  to it), so a slab leaves its list without a walk and `give_slab` unlinks it; `release`
+  computes the buffer's index with one 32-bit division. In hello_web on kvm-x86_64
+  `release` 467 to 327 bytes, the destructor 143 to 93, `grow` 178 to 161, `give_slab` 114
+  to 146.
 - `object_pool<T, N>` is `object_pool<T, A = alloc::pages>` (decision 0113 item 9): its
   slots are the buffers of a `paged_buffer_pool<A>`, so it takes nothing until the first
   `acquire`, grows by slabs and gives empty ones back with one spare; `A` refusing is an
