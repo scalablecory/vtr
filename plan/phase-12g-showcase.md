@@ -1636,6 +1636,10 @@ line), each part's absence still proven by a footprint gate.
         6,456.5 against 6,249.3 (+3.3%, the two leases taken and returned).
     - [ ] `netstack_bench` has no benchmark of a data segment, so the brief's
           before-and-after of one was not taken.
+    - [ ] A SYN at an empty table costs +3.3% (6,249.3 to 6,456.5 instructions) and an
+          open, abandon and SYN +3.6%: the two leases per connection. Look at it with
+          `insn.py --by-function --base` when the paged pool's code is shrunk ((d)'s
+          sub-item).
   - [ ] (f) The web hosts' and examples' static pools become paged pools (0113 item 13's
         list): an idle hello_web's .bss holds no pool; hello_web's and hello_minimal's
         .bss before and after in `examples/hello-web/README.md` and the showcase.
