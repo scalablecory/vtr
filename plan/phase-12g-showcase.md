@@ -1731,9 +1731,14 @@ line), each part's absence still proven by a footprint gate.
         - [ ] The gauge leaves out runs above half a chunk (taken from the source
               directly; counting them costs every heap a field), and a slab's record in
               `default_pool` is in the gauge's held pages but in no pool's line.
-  - [ ] (g) Object and frame pools (0113 item 9): `object_pool<T>` grows by slabs; the web
-        app's mDNS `frame_pool_set` replaced; `fixed_frame_pool` and `frame_pool_set`
-        removed if nothing needs them.
+  - [x] (g) Object and frame pools (0113 item 9): `object_pool<T, A = alloc::pages>` grows
+        by slabs as a typed face over `paged_buffer_pool<A>` (`pools_object_test`, 8
+        cases; 7 mutation entries in the pools spec, killed); the web app's frame set (all
+        of its frames, mDNS's among them) replaced by the default pool
+        (`web_app::frame_source`), `web_app_uefi` .bss -942,080 on kvm-x86_64 and
+        qemu-aarch64; `fixed_frame_pool` and `frame_pool_set` removed, the tests that
+        counted through them on `vtr::testing::counting_frames`. 0113 item 9 says why no
+        frame pool is needed.
   - [x] (h) The twin under a refusing allocator (0113 item 11, `sim::faulty_allocator`):
         `sim::faulty_allocator<A>` (simulation's `memory.hpp`: refusals by a seeded
         probability, after a count or beyond a page limit, until `recover()`; the runs and

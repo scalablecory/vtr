@@ -349,6 +349,30 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   `frame_pool_set` (the web app's mDNS frames take `bucket_pool<alloc::pages>` or the
   default pool); the two types stay in `coro` over a caller's span only if a test or a
   library still needs them, otherwise they go.
+  Built (step (g)): `object_pool<T, A = alloc::pages>` is a typed face over a
+  `paged_buffer_pool<A>` of `sizeof(T)`-byte buffers (item 7's slabs, records from
+  `default_pool` and give-back with one spare, no third slab machinery): `acquire(args...)`
+  builds a `T` in a slot and returns a `pool_ptr<T>` holding the slot's release function
+  and slab, so `create`, `destroy` and `capacity()` went (a slot's release needs that slab,
+  which a raw pointer does not carry); a refusal is an empty handle with nothing
+  constructed, and a constructor that throws gives its slot back. An acquire and release
+  costs what the paged pool's does (`pools_bench` under `insn.py`, linux-clang: 65.8
+  instructions, `release` 40 of them). No image names it. A separate frame pool is not
+  needed at all (decided by Claude under the delegation, 2026-12-17): `default_pool`'s
+  per-CPU buckets serve a frame in O(1) like any small block, grow from the pages and,
+  since item 10's give-back, return empty chunks, which is everything a frame pool of
+  fixed classes did except holding its peak from boot; a bounded set per composition
+  would be a second sizing guess beside the protocol limits that already bound the
+  frames. So the web app's `frame_pools` (every frame of the app's, not only mDNS's)
+  became `web_app::frame_source`, the default pool, and `fixed_frame_pool` and
+  `frame_pool_set`, left with no user, were removed; tests that counted frames through a
+  set count them through `vtr::testing::counting_frames`. The twin's "coroutine frame
+  classes empty" shortage went with them: a frame is refused only when the pages are,
+  and that panics. `/stats`' `frames.*` is the default pool's counters (the images'
+  duplicate `platform_frames` group went). Measured against the merge base
+  (`footprint.py diff --symbols`): `web_app_uefi` .bss -942,080 on kvm-x86_64 and
+  qemu-aarch64 (the set's blocks in `run_services`' statics), .text -1,136 and -1,804,
+  .rodata -1,584, .data -32; hello_web, which used the default pool already, +0 on both.
 - **10. Arena sources need no change of their own**: `block_arenas<A>` and `arena<Source>`
   take a block from their allocator on each acquire and give it back on release; with
   items 3 and 4 that reaches the provider. `default_pool` and `cpu_arena` keep their
