@@ -453,7 +453,7 @@ devices, firmware or KVM.
   PHY poll, ECM's notification; no vouched row where the device vouches for no
   checksum), `/stats` with the board's own groups, `_idle`, `_port`, the shortages of what the
   driver touches (`_exhausted_transmit_buffer`, `_receive_swap`, `_device_transmit_ring`,
-  `_application_pages`;
+  `_application_pages`, and `_request_arena`, which each board's host routes;
   `_device_receive` on the Intel NICs, `_usb_request_pool` on the Pi
   boards with CDC-ECM; the LAN9514 build has neither that nor `_device_transmit_ring`),
   each followed by a link flap that must reach DHCP and mDNS (a DHCP reboot and an mDNS

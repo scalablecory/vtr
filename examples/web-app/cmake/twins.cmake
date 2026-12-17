@@ -95,7 +95,7 @@ foreach(board 3b zero_2w 3b_lan)
   set(t m1_sim_rpi_${board})
   set(defs VTR_WEB_APP_TEST_SERVICES)
   set(shortages "transmit buffer" "receive swap" "device transmit ring" "USB request pool"
-    "application pages")
+    "application pages" "request arena")
   if(board STREQUAL "3b_lan")
     list(APPEND defs VTR_WEB_APP_BOARD_RPI_3B VTR_WEB_APP_NIC_LAN95XX)
     list(REMOVE_ITEM shortages "device transmit ring")
