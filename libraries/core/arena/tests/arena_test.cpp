@@ -252,10 +252,13 @@ TEST_CASE("arena: past the one spare, heap pages go back at once") {
     REQUIRE(a.allocate(10, 8) != nullptr);
     REQUIRE(b.allocate(10, 8) != nullptr);
     REQUIRE(c.allocate(10, 8) != nullptr);
-    // A page that held more than one block and a run: the run goes back, the pages too
-    // when a spare is kept.
+    // An arena of a page and a run: the run goes back, the page is the spare. The other
+    // pages go back when a spare is kept.
     REQUIRE(c.allocate(4000, 8) != nullptr);
     CHECK_EQ(mem.live, 4u);
+    c.release();
+    CHECK_EQ(mem.live, 3u);
+    CHECK(mem.memory().spare.page != nullptr);
   }
   CHECK_EQ(mem.live, 1u); // the spare
   CHECK_EQ(mem.gives, 3u);
@@ -399,6 +402,13 @@ TEST_CASE("arena: an alignment that is not a power of two panics") {
     arena a(mem);
     (void)a.allocate(8, 8); // a page, so the inline path has room to serve the next
     (void)a.allocate(8, 3);
+  }));
+  CHECK(panics([] { // a run-time one, with room for it in the page
+    test_memory mem(nullptr, 1024);
+    arena a(mem);
+    (void)a.allocate(8, 8);
+    volatile std::size_t three = 3;
+    (void)a.allocate(8, three);
   }));
 }
 
