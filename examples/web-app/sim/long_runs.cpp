@@ -55,7 +55,7 @@ void long_run(duration period, int periods, std::uint64_t seed, unsigned clients
                  last.dhcp, first.tx, last.tx, first.nic_rx, last.nic_rx, first.rx, last.rx,
                  first.usb, last.usb, first.app_conns, last.app_conns, first.client_conns,
                  last.client_conns, first.timers, last.timers, first.tasks, last.tasks);
-  CHECK_EQ(last.conn, 40u); // every connection buffer back
+  CHECK_EQ(last.conn, 0u); // every connection buffer back
   CHECK_EQ(last.app_conns, 0u);
   // One-hour leases renewed at T1: 300 in seven days (168 hours); shorter leases as often
   // more, less one a flap (its INIT-REBOOT starts T1 again).

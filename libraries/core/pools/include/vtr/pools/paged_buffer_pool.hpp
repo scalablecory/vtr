@@ -69,6 +69,8 @@ public:
   // Buffers in one slab (1 for a buffer above large_stride).
   [[nodiscard]] std::uint32_t buffers_per_slab() const noexcept { return per_slab_; }
   [[nodiscard]] const slab_stats& slabs() const noexcept { return slabs_; }
+  // The allocator the pool takes from, for a test that switches a stateful one (to refuse).
+  [[nodiscard]] A& source() noexcept { return source_; }
   // Whether `address` is in one of the pool's buffers, leased or free: a walk of every
   // slab, for tests and assertions.
   [[nodiscard]] bool owns(const std::byte* address) const noexcept;

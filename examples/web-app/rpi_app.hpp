@@ -42,10 +42,13 @@ struct no_extra_counters {
   void operator()(Emit&) const {}
 };
 
-template <class Host, class Extra = no_extra_counters>
+// `Pages` is what the pools take slabs from: the system pages, or a twin's that it can make
+// refuse (sim/board_rpi.hpp).
+template <class Host, class Extra = no_extra_counters, alloc::allocator Pages = alloc::pages>
 class composition {
 public:
-  using usb_pool_type = vtr::paged_buffer_pool<>;
+  using pool_type = vtr::paged_buffer_pool<Pages>;
+  using usb_pool_type = pool_type;
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
   using nic_type = vtr::lan95xx::device<Host, exec::executor, 16>;
   using path_type = lan_path<Host>;
@@ -226,20 +229,20 @@ public:
   random::generator* rng;
   print_fn print;
   [[no_unique_address]] Extra extra;
-  // Pools first: everything below holds leases from them. Each takes slabs from the system
-  // pages as it is used and gives them back with one spare (decision 0113 item 7); the
-  // stack's and the server's limits bound them.
-  vtr::paged_buffer_pool<> conn_pool{16384};
+  // Pools first: everything below holds leases from them. Each takes slabs from `Pages` as
+  // it is used and gives them back with one spare (decision 0113 item 7); the stack's and
+  // the server's limits bound them.
+  pool_type conn_pool{16384};
   // 8 KiB: /stats of the LAN9514 build (its device's, the supervisor's, the controller's and
   // the card's groups) passed the 3.5 KiB of body a 4 KiB buffer holds.
-  vtr::paged_buffer_pool<> resp_pool{8192};
-  vtr::paged_buffer_pool<> mdns_pool{2048};
-  vtr::paged_buffer_pool<> dhcp_pool{2048};
-  vtr::paged_buffer_pool<> tx_pool{2048};
-  vtr::paged_buffer_pool<> reasm_pool{9216};
+  pool_type resp_pool{8192};
+  pool_type mdns_pool{2048};
+  pool_type dhcp_pool{2048};
+  pool_type tx_pool{2048};
+  pool_type reasm_pool{9216};
   // One receive in flight on the bulk IN endpoint at a time (receive_loop), the rest for
   // the stack's swaps; and the USB requests' scratch.
-  vtr::paged_buffer_pool<> rx_pool{2048};
+  pool_type rx_pool{2048};
   usb_pool_type usb_pool{2048};
   nic_type nic;
   path_type path;      // the hub's port or the root port (rpi_usb.hpp)

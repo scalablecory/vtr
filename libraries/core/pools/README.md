@@ -9,6 +9,8 @@ Status: preview (0.4.0). Freestanding, header-only.
   `buffer_pool` that takes nothing until used, grows by slabs from an allocator of the
   family and gives empty slabs back with one spare (decision 0113 item 7). Code that takes
   `buffer_pool&` (the stack, the drivers, `alloc::arena_memory::pages`) takes it unchanged.
+  Its constructor is `constexpr`, so a pool with static storage needs no initializer;
+  `source()` reaches a stateful allocator (a twin makes one refuse).
 - `vtr/pools/object_pool.hpp`: `object_pool<T, N>` with `create`/`destroy` or move-only
   `pool_ptr<T>` handles.
 - Example: `examples/pools_example.cpp`.

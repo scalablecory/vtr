@@ -8,7 +8,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `buffer_pool` that grows by 64 KiB slabs from an allocator of the family (a buffer above
   8 KiB is a slab of its own) and gives an empty slab back with one spare; `A` refusing is
   an empty lease, counted. Every slab's header is a record in a record page, so a slab's
-  run holds exactly `slab_bytes / stride` buffers (32 of 2 KiB, 16 of 4 KiB). `slab_stats`.
+  run holds exactly `slab_bytes / stride` buffers (32 of 2 KiB, 16 of 4 KiB). `slab_stats`;
+  `source()`. The constructor is `constexpr` (constant initialization for a static pool).
   The library now depends on `allocators`.
 - `buffer_pool`: a free buffer's node carries its state byte and its lease's context, so
   `try_acquire` does no division (fewer instructions per acquire and release); a derived

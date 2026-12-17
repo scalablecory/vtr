@@ -48,9 +48,23 @@ struct sd_counters {
     sd->report(emit);
   }
 };
-using composition = web_app::rpi::composition<host_t, sd_counters>;
+#endif
+// The pools' page source: the system pages, or none while `refuse` is set, so the twin
+// can hold a pool empty (twin.hpp's starve) where the image's pool would take a slab.
+struct twin_pages {
+  bool refuse = false;
+  void* allocate(std::size_t bytes, std::size_t align) noexcept {
+    return refuse ? nullptr : alloc::pages::allocate(bytes, align);
+  }
+  void deallocate(void* run, std::size_t bytes, std::size_t align) noexcept {
+    alloc::pages::deallocate(run, bytes, align);
+  }
+};
+static_assert(alloc::allocator<twin_pages>);
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+using composition = web_app::rpi::composition<host_t, sd_counters, twin_pages>;
 #else
-using composition = web_app::rpi::composition<host_t>;
+using composition = web_app::rpi::composition<host_t, web_app::rpi::no_extra_counters, twin_pages>;
 #endif
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
 inline constexpr std::uint8_t function_port = 1; // the LAN9514's, as on the board
@@ -157,6 +171,9 @@ struct app_host {
   bool step();
   instant next_deadline() { return st ? st->next_deadline() : instant::max(); }
   buffer_pool* pool(resource r) noexcept;
+  // Whether `p` (one of pool()'s) may take slabs: a starved pool may not, so it stays
+  // empty once the twin holds its buffers.
+  void refuse_growth(const buffer_pool* p, bool refuse) noexcept;
   unsigned link_changes() const noexcept { return c.link.events; }
 
 #if defined(VTR_WEB_APP_NIC_LAN95XX)

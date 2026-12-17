@@ -174,10 +174,14 @@ TEST_CASE("m1-sim: /stats reports every library's counters") {
   CHECK(got.find("truncated") == got.npos); // it fits in one response buffer
   for (const char* key :
        {"\nhttp.requests ", "\nmdns.queries ", "\nnet.rx_frames ", "\ntcp.retransmissions ",
-        "\ntcp.connections ", "\ndhcp.acks 1\n", "\nexec.live_tasks ",
-        "\npool.conn.count 40 gauge\n", "\npool.reasm.available 4 gauge\n",
-        "\nhttp.active 1 gauge\n", "\nexec.stalls "}) // gauges marked; this request is active
+        "\ntcp.connections ", "\ndhcp.acks 1\n", "\nexec.live_tasks ", "\npool.conn.count ",
+        "\npool.reasm.available ", "\nhttp.active 1 gauge\n",
+        "\nexec.stalls "}) // gauges marked; this request is active
     CHECK(got.find(key) != got.npos);
+  // A fixed pool's gauges are its size; a growing pool's (the Pi boards') follow its slabs.
+  if (!grows_pools<app_host>)
+    for (const char* key : {"\npool.conn.count 40 gauge\n", "\npool.reasm.available 4 gauge\n"})
+      CHECK(got.find(key) != got.npos);
   CHECK(got.find("\n" + std::string(app_host::nic_group) + ".rx_frames ") != got.npos);
   for (const char* key : app_host::stats_keys) // the board's own groups
     CHECK(got.find(key) != got.npos);

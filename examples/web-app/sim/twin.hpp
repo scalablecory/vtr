@@ -190,6 +190,17 @@ struct world_cfg {
 constexpr std::uint8_t first_attacker_octet = 100;
 constexpr unsigned slow_per_attacker = 25;
 
+// Whether the board's pools grow (the Pi boards', rpi_app.hpp's paged pools): the twin
+// refuses them slabs to hold them empty (board_rpi.hpp's refuse_growth).
+template <class Host>
+constexpr bool grows_pools = requires(Host& h, const buffer_pool* p) { h.refuse_growth(p, true); };
+template <class Host>
+void refuse_growth(Host& h, const buffer_pool* p, bool refuse) {
+  if constexpr (grows_pools<Host>)
+    h.refuse_growth(p, refuse);
+}
+
+// Each pool's buffers leased, and the other counts a quiet app returns to.
 struct snapshot {
   std::uint32_t conn, resp, mdns, dhcp, tx, nic_rx, rx, reasm, tso, usb, bridge;
   std::size_t app_conns, client_conns, timers, tasks, frames;
@@ -327,7 +338,12 @@ struct sim_world {
   // While starved, every lease the pool has free (now or once released) is taken and
   // held. release() gives everything back. (The timer heap has no capacity to exhaust:
   // decision 0093.)
-  void starve(buffer_pool& p) { starved.push_back(&p); }
+  // `p`'s buffers held by the harness; a pool that grows (the Pi boards') is first refused
+  // slabs, so it stays empty rather than growing as the harness takes from it.
+  void starve(buffer_pool& p) {
+    refuse_growth(*app, &p, true);
+    starved.push_back(&p);
+  }
   void starve_all_pools() {
     for (resource r : pool_resources)
       if (buffer_pool* p = app->pool(r))
@@ -336,6 +352,8 @@ struct sim_world {
   // Every block of the app's frame classes taken: its frames go to the fallback (counted).
   void starve_frames() { starving_frames = true; }
   void release() {
+    for (buffer_pool* p : starved)
+      refuse_growth(*app, p, false);
     starved.clear();
     held.clear();
     starving_frames = false;
@@ -425,9 +443,11 @@ struct sim_world {
 #endif
     run_for(minutes(10));
     snapshot s{};
+    // Buffers leased, not buffers free: a pool that grows (the Pi boards') holds as many
+    // free as its slabs have, which is not the same before and after a run.
     auto avail = [&](resource r) -> std::uint32_t {
       const buffer_pool* p = app->pool(r);
-      return p ? p->available() : 0;
+      return p ? p->count() - p->available() : 0;
     };
     s.conn = avail(resource::conn_pool);
     s.resp = avail(resource::resp_pool);

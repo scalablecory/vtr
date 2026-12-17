@@ -96,6 +96,13 @@ buffer_pool* app_host::pool(resource r) noexcept {
   }
 }
 
+void app_host::refuse_growth(const buffer_pool* p, bool refuse) noexcept {
+  for (composition::pool_type* q : {&c.conn_pool, &c.resp_pool, &c.mdns_pool, &c.dhcp_pool,
+                                    &c.tx_pool, &c.rx_pool, &c.reasm_pool, &c.usb_pool})
+    if (q == p)
+      q->source().refuse = refuse;
+}
+
 bool app_host::device_clean() const {
   for (const char* v : dev.violations)
     std::fprintf(stderr, "  the driver broke a device rule: %s\n", v);
