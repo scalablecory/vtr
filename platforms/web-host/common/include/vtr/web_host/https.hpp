@@ -168,18 +168,8 @@ struct tls_versions {
 using tls_provider = tls::default_provider;
 using tls_signer = crypto::ecdsa_p256_sha256::signer;
 
-// The share of the connection limit each listener is guaranteed (at most a quarter of it:
-// reserve_for).
-inline constexpr unsigned listener_reserve = 8;
-static_assert(4 * listener_reserve <= default_connection_limit);
 // The most TLS connections the default budget admits at once (so TLS slots held at once).
 inline constexpr unsigned max_https_connections = default_connection_limit - listener_reserve;
-
-// The reserve of each listener under a limit of `connections`: listener_reserve, or a
-// quarter of the limit when that is fewer, so a small limit still serves both ports.
-constexpr unsigned reserve_for(unsigned connections) noexcept {
-  return connections / 4 < listener_reserve ? connections / 4 : listener_reserve;
-}
 
 // The connection budget shared by the plain (0) and TLS (1) listeners (the header comment).
 struct connection_budget {

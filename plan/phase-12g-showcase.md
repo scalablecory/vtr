@@ -1727,8 +1727,9 @@ line), each part's absence still proven by a footprint gate.
             (2026-12-16).
       - [x] Slot numbers and handles are 32-bit (done in (i2)): connections and listeners
             up to 2^31 - 1, UDP sockets up to 2^32 - 2, routes unbounded.
-      - [ ] The UEFI host's `start<>` still takes its limits as a template argument, and
-            its TCP buffer memory is a static array sized from them, until (e) and (i4).
+      - [x] The UEFI host's `start<Nic, P, Host>(limits)` takes its limits at run time (done
+            in (i4)): a service set gives its protocols as a constant and its limits from
+            its arguments; its TCP buffers are leases from paged pools (done in (e)).
     - [x] (i2) Connection slots in chunks: `detail::slot_chunks` (`slot_chunks.hpp`), a
           directory sized to the limit in the run, chunks of up to 32 slots and their
           IPv6 addresses one page run each from the stack's page source, the lowest free
@@ -1881,7 +1882,8 @@ line), each part's absence still proven by a footprint gate.
               mark it took", each with a mutation entry.
         - [ ] The UEFI host's arena page size is `default_arena_page_bytes` alone: the
               UEFI hosts read no load options or other start-up configuration, so an
-              option there needs that mechanism first.
+              option there needs that mechanism first ((i4) found none either: its
+              connection limit is set in the application's `run` call).
         - [x] hello_minimal's growth of .text +2,224 and .bss +29 on kvm-x86_64
               (`allocate_more` 828, `default_give` 595, `default_take` 462 at step 5) is
               the request arena's pages: the UEFI host's `arena_pages` memory takes heap

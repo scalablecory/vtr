@@ -69,6 +69,7 @@ options from the state.
 | `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own; on Linux the run refuses to start (exit 1, the reason on stderr) without the right to listen on them | all |
 | `web::ntp("pool.ntp.org")` | `<vtr/web/ntp.hpp>` | the time from NTP (decision 0108 items 8 to 12): up to `.servers` (4) sources from the name as a pool, replaced when unreachable, refused or unselected (`ntp::pool`), polled by `ntp::full_client` on one UDP socket, disciplining `web::wall_clock` (a handler's state, the router's Date); `.holdover_s` (1 day) | all |
 | `web::event_log{}` (`event_log_at<level>`) | `<vtr/web/log.hpp>` | logs each request, DNS answer, TLS handshake, lease and carrier change (below) | all |
+| `web::connection_limit{N}` | `<vtr/web_host/options.hpp>` (every `run` includes it) | serves N connections at once over every port, 32 without it (below); 0 panics | all |
 
 ```cpp
 return web::run<api>(store{}, web::mdns("vtr"));
@@ -88,7 +89,8 @@ timer, so it takes no wakeups before the lease. The twin's lease is
 
 The label of `web::mdns` and the name of `web::ntp` are checked at compile time
 (`consteval`). On a host with the native stack the stack's tables are the host's own plus
-every option's `needs`, summed at compile time, so an option's sockets always bind. Each
+every option's `needs`, its connection table the connection limit plus theirs (below), so
+an option's sockets always bind. Each
 host defines its parts in `<vtr/web_host/host_https.hpp>`, `host_mdns.hpp`,
 `host_ipv6.hpp` and `host_test_services.hpp`; the UEFI and sim ones wrap the native-stack
 parts in `common` (`native_mdns.hpp`, `native_ipv6.hpp`, `native_test_services.hpp`), and
@@ -166,6 +168,28 @@ offer reaches a host whose address is link-local. The twin has no DHCP client:
 `environment::address_changed` after the test changes the address is its lease, and
 `environment::link_local` its part.
 
+### The connection limit
+
+`web::connection_limit{N}` (decision 0113 item 15) is the connections a host serves at
+once over every port; without it, `web_host::default_connection_limit` (32). A further
+plain connection gets 503 with `Retry-After` and is closed, a TLS one is closed. With
+`web::https` each port keeps `reserve_for(N)` of them. It has no ceiling of its own: on a
+native stack (UEFI, the twin) the TCP connection table holds N and each option's own
+connections (`stack_limits_for`), its slots and the pools taken as connections come.
+Where it is set:
+
+- UEFI: in the application's `run` call (`web::run<api>(store{},
+  web::connection_limit{256})`); the image reads no start-up options, so the call is the
+  configuration. At boot the image prints its limits and the memory they imply at worst,
+  beside the RAM the firmware's map gave: `limits: 32 connections, request head 8192
+  bytes; at worst ... KiB (tables of 48 TCP connections ... KiB, TCP buffers ... KiB, HTTP
+  ... KiB, TLS ... KiB) of ... MiB of RAM`, and a second line when the worst case is past
+  the RAM. Such a configuration is reported, not refused: memory is taken as connections
+  come, and past what it holds a connection is refused as back-pressure (a SYN dropped or
+  answered with a cookie, a 503).
+- Linux: the same option; the kernel owns the TCP tables.
+- The twin: `environment::connections` replaces the application's.
+
 ### HTTPS
 
 ```cpp
@@ -180,7 +204,8 @@ has no default; the host builds the signer, refuses a key that is not the leaf's
 panic), and instantiates the server's HMAC-DRBG from its entropy: getrandom(2),
 RDSEED/RDRAND or RNDR, the environment's seed in the twin. The server is
 `web_host::https_server` (`common/include/vtr/web_host/https.hpp`): two accept loops, the
-budget (`max_connections` over both ports, `listener_reserve` guaranteed to each), a TLS
+budget (the connection limit over both ports, `reserve_for(limit)` guaranteed to each:
+`listener_reserve`, or a quarter of a smaller limit; `limit_connections`), a TLS
 slot per connection taken from the request arenas' heap when it is admitted and given back
 when it ends (a refused one closes the connection, counted in `slot_refusals`; decision
 0113), the handshake deadline, HTTP/1.1 without `web::h2` (no ALPN offered). An
@@ -302,7 +327,9 @@ its own ready line). `S` binds its own sockets on `machine::stack` (`listen_or_p
 reports from the machine's NIC, DHCP client and pools. The set with options,
 `option_services<App, Nic, Options...>` (`uefi_services.hpp`), serves an application
 `App`'s handler on port 80 with each option's part beside it (the HTTPS part serves both
-ports) and sums the stack's limits; `App` is built after the parts from the machine and
+ports) and gives the stack's limits at run time (`stack_protocols`, `stack_limits(args...)`:
+the connection limit and the options' needs) and prints them at boot (`print_limits`);
+`App` is built after the parts from the machine and
 the set, and may name the set's frame source (`frames_type`), its server settings and a
 task of its own. `web::run<Api>` is that set over `route_app<Api, State...>` on
 virtio-net; `examples/web-app/uefi.cpp` is that set over its own `App` (its routes behind
@@ -317,7 +344,9 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/application.hpp`: `application`, `server_config()`.
 - `common/include/vtr/web_host/arena_pages.hpp`: `arena_pages` (the request arenas'
   `alloc::arena_memory`: heap pages on demand, one spare), `default_arena_page_bytes`.
-- `common/include/vtr/web_host/limits.hpp`: `max_connections`.
+- `common/include/vtr/web_host/limits.hpp`: `default_connection_limit`.
+- `common/include/vtr/web_host/limits_report.hpp`: `memory_inputs`, `limits_report`,
+  `report_limits` (the memory a native-stack host's limits imply at worst).
 - `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names and
   classes by the program's appended name table, else by dladdr and the demangler (Linux
   and simulated hosts).

@@ -360,6 +360,14 @@ Part by part:
   measured on 2026-12-17, [examples/hello-web/README.md](../examples/hello-web/README.md)
   has the AArch64 figures); what it still holds is the boot CPU's stacks, its page
   tables, the exception slots and the driver objects.
+- **Connections** are a run-time limit, not a table sized at compile time: hello.cpp
+  passes none, so the host serves its default of 32 at once; an image that wants more
+  passes `web::connection_limit{N}` in its `web::run` call (the UEFI image reads no
+  start-up options, so the call is its configuration). The TCP connection table grows in
+  chunks as connections come, and at boot the image prints the limit, the request head's
+  limit and what they imply at worst beside the RAM it found, flagging a configuration
+  that could ask for more: it is reported, not refused, since past what memory holds a
+  connection is turned away like any other back-pressure (a SYN dropped, a 503).
 
 ## Prepared responses
 
