@@ -4,8 +4,10 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <thread>
 #include <vector>
 #include <vtr/allocators/pages.hpp>
+#include <vtr/allocators/pool.hpp>
 #include <vtr/allocators/provider.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/testing/panics.hpp>
@@ -104,27 +106,29 @@ TEST_CASE("paged pools: a new pool holds nothing until the first acquire") {
   CHECK_EQ(pool.stats().reserved_bytes, 0u);
   auto a = pool.try_acquire();
   REQUIRE(a);
-  // A record page for the slab's header, then the slab.
-  REQUIRE(book.sizes.size() == 2u);
-  CHECK_EQ(book.sizes[0], counted_pool::record_page_bytes);
-  CHECK_EQ(book.sizes[1], counted_pool::slab_bytes);
+  // The slab's run alone: its record comes from the default pool.
+  REQUIRE(book.sizes.size() == 1u);
+  CHECK_EQ(book.sizes[0], std::size_t{2048} * pool.buffers_per_slab());
   CHECK_EQ(pool.count(), pool.buffers_per_slab());
   CHECK_EQ(a.capacity(), 2048u);
 }
 
-TEST_CASE("paged pools: a slab's run holds its buffers and nothing else, below 1 KiB and above") {
-  // 100 rounds to a stride of 128 and 1000 to 1024; 320 does not divide the slab. The
-  // header is a record whatever the stride, so the run holds slab_bytes / stride buffers,
-  // the first at its start.
-  for (const std::uint32_t size : {100u, 320u, 1000u, 1024u, 1025u, 2048u, 4096u, 8192u}) {
+TEST_CASE("paged pools: a slab is the smallest page run that holds four buffers, a page at least") {
+  // {buffer size, buffers in a slab}: 100 rounds to a stride of 128, a page of 32; 320 does
+  // not divide a page (12 of them); 1000 rounds to 1024, four to a page; 1025 to 1088, whose
+  // four take 8 KiB (7 of them); 3072's four take 16 KiB (5).
+  constexpr std::uint32_t cases[][2] = {{64, 64},  {100, 32}, {320, 12}, {1000, 4}, {1025, 7},
+                                        {2048, 4}, {3072, 5}, {4096, 4}, {8192, 4}, {8193, 1}};
+  for (const auto& [size, count] : cases) {
+    CHECK_EQ(counted_pool::slab_count(size), count);
     const std::size_t stride = (size + 63) / 64 * 64;
     ledger book;
     counted_pool pool(size, counting{&book});
     const std::uint32_t n = pool.buffers_per_slab();
-    CHECK_EQ(n, counted_pool::slab_bytes / stride);
+    CHECK_EQ(n, count);
     auto held = take(pool, n);
-    REQUIRE(book.sizes.size() == 2u); // the record page, then the slab
-    CHECK_EQ(book.sizes[1], stride * n);
+    REQUIRE(book.sizes.size() == 1u); // the slab: its buffers and nothing else
+    CHECK_EQ(book.sizes[0], stride * n);
     std::byte* lowest = held[0].storage();
     std::byte* highest = held[0].storage();
     for (auto& lent : held) {
@@ -132,7 +136,7 @@ TEST_CASE("paged pools: a slab's run holds its buffers and nothing else, below 1
       lowest = lent.storage() < lowest ? lent.storage() : lowest;
       highest = lent.storage() > highest ? lent.storage() : highest;
     }
-    CHECK(static_cast<void*>(lowest) == book.runs[1]);
+    CHECK(static_cast<void*>(lowest) == book.runs[0]);
     CHECK_EQ(static_cast<std::size_t>(highest - lowest), stride * (n - 1));
   }
 }
@@ -141,18 +145,29 @@ TEST_CASE("paged pools: buffers up to large_stride share a slab; larger ones are
   ledger book;
   counted_pool shared(counted_pool::large_stride, counting{&book});
   counted_pool alone(counted_pool::large_stride + 1, counting{&book});
-  CHECK_EQ(shared.buffers_per_slab(), 8u);
+  CHECK_EQ(shared.buffers_per_slab(), counted_pool::slab_buffers);
   CHECK_EQ(alone.buffers_per_slab(), 1u);
   auto s = shared.try_acquire();
   auto a = alone.try_acquire();
   REQUIRE(s && a);
-  // Each pool's record page, then its run: the whole slab for the shared size, exactly the
-  // stride for the large one.
-  REQUIRE(book.sizes.size() == 4u);
-  CHECK_EQ(book.sizes[0], counted_pool::record_page_bytes);
-  CHECK_EQ(book.sizes[1], counted_pool::slab_bytes);
-  CHECK_EQ(book.sizes[2], counted_pool::record_page_bytes);
-  CHECK_EQ(book.sizes[3], counted_pool::large_stride + 64);
+  // Each pool's run: slab_buffers of the shared size, exactly the stride for the large one.
+  REQUIRE(book.sizes.size() == 2u);
+  CHECK_EQ(book.sizes[0], counted_pool::large_stride * counted_pool::slab_buffers);
+  CHECK_EQ(book.sizes[1], counted_pool::large_stride + 64);
+}
+
+TEST_CASE("paged pools: a small pool used and emptied holds one slab of a page or a few") {
+  // The UEFI web host's small pools: the NTP service's 128-byte buffers (8 used at most),
+  // DHCPv6's 2 KiB (4) and the mDNS responder's 2 KiB (16). Each is used to its peak and
+  // emptied; what it keeps is its current slab: a page for 128 bytes, 8 KiB for 2 KiB.
+  constexpr std::uint32_t cases[][3] = {{128, 8, 4096}, {2048, 4, 8192}, {2048, 16, 8192}};
+  for (const auto& [size, peak, kept] : cases) {
+    ledger book;
+    counted_pool pool(size, counting{&book});
+    take(pool, peak); // taken and released
+    CHECK_EQ(book.live_bytes, std::size_t{kept});
+    CHECK_EQ(pool.slabs().slabs, 1u);
+  }
 }
 
 TEST_CASE("paged pools: the records of a pool's slabs do not overlap their state bytes") {
@@ -167,7 +182,7 @@ TEST_CASE("paged pools: the records of a pool's slabs do not overlap their state
     auto second = take(pool, n);
     auto third = take(pool, n);
     CHECK_EQ(pool.slabs().slabs, 3u);
-    CHECK_EQ(book.live, 4u); // three slabs and one record page
+    CHECK_EQ(book.live, 3u); // three slabs; their records from the default pool
     for (auto* group : {&second, &first, &third}) {
       for (auto& lent : *group)
         std::memset(lent.storage(), 0x5a, 64);
@@ -185,9 +200,9 @@ TEST_CASE("paged pools: the pool grows past its first slab and gives the slab ba
     counted_pool pool(2048, counting{&book});
     const std::uint32_t n = pool.buffers_per_slab();
     auto first = take(pool, n);
-    CHECK_EQ(book.takes, 2u);    // the record page and the slab
+    CHECK_EQ(book.takes, 1u);    // the slab
     auto second = take(pool, 1); // the first slab is full: a second is taken
-    CHECK_EQ(book.takes, 3u);
+    CHECK_EQ(book.takes, 2u);
     CHECK_EQ(pool.count(), 2 * n);
     CHECK_EQ(pool.slabs().slabs, 2u);
     CHECK_EQ(pool.stats().reserved_bytes, std::size_t{2048} * 2 * n);
@@ -195,7 +210,7 @@ TEST_CASE("paged pools: the pool grows past its first slab and gives the slab ba
     CHECK_EQ(book.gives, 0u);
     first.clear(); // the first slab empties; the second's free buffers fill a slab
     CHECK_EQ(book.gives, 1u);
-    CHECK_EQ(book.live, 2u); // the second slab and the record page
+    CHECK_EQ(book.live, 1u); // the second slab
     CHECK_EQ(pool.count(), n);
     CHECK_EQ(pool.slabs().given_back, 1u);
     CHECK_EQ(pool.stats().live_bytes, 0u);
@@ -210,8 +225,8 @@ TEST_CASE("paged pools: an emptied slab is kept as the one spare when the others
   const std::uint32_t n = pool.buffers_per_slab();
   auto first = take(pool, n);
   auto second = take(pool, n); // two full slabs; the second is current
-  CHECK_EQ(book.takes, 3u);    // and the record page
-  first.clear();               // the second slab has no free buffer: the first stays, as the spare
+  CHECK_EQ(book.takes, 2u);
+  first.clear(); // the second slab has no free buffer: the first stays, as the spare
   CHECK_EQ(book.gives, 0u);
   CHECK_EQ(pool.count(), 2 * n);
   second.pop_back(); // a release into the current slab: still short of a slab's worth
@@ -254,9 +269,9 @@ TEST_CASE("paged pools: an acquire takes a slab with free buffers before a new o
   first[3].reset();           // the first slab has one free buffer again
   auto third = take(pool, 1); // the second slab is full: the first serves
   CHECK(third[0].storage() == back);
-  CHECK_EQ(book.takes, 3u);    // two slabs and the record page
+  CHECK_EQ(book.takes, 2u);    // two slabs
   auto fourth = take(pool, 1); // both full now
-  CHECK_EQ(book.takes, 4u);
+  CHECK_EQ(book.takes, 3u);
 }
 
 TEST_CASE("paged pools: a refusing allocator is an empty lease, counted, then recovery") {
@@ -278,28 +293,27 @@ TEST_CASE("paged pools: a refusing allocator is an empty lease, counted, then re
   book.refuse = false;
   auto grown = pool.try_acquire();
   CHECK(grown);
-  CHECK_EQ(book.takes, 3u); // two slabs and the record page
+  CHECK_EQ(book.takes, 2u); // two slabs
 }
 
-TEST_CASE("paged pools: a refused record page or large run is an empty lease and leaks nothing") {
+TEST_CASE("paged pools: a refused large run is an empty lease and leaks nothing") {
   ledger book;
   constexpr std::uint32_t size = 16 * 1024;
   {
     counted_pool pool(size, counting{&book});
-    book.refuse = true; // the record page is refused
+    book.refuse = true;
     CHECK(!pool.try_acquire());
     CHECK_EQ(pool.slabs().refusals, 1u);
     book.refuse = false;
-    auto a = pool.try_acquire(); // a record page, then a run
+    auto a = pool.try_acquire();
     REQUIRE(a);
-    CHECK_EQ(book.live, 2u);
+    CHECK_EQ(book.live, 1u);
   }
   CHECK_EQ(book.live, 0u);
 }
 
 namespace {
-// An allocator over the hosted pages that refuses every run of `refused` bytes: the record
-// page is granted and the large run refused.
+// An allocator over the hosted pages that refuses every run of `refused` bytes.
 struct refuses_size {
   std::size_t refused;
   ledger* book;
@@ -317,9 +331,12 @@ TEST_CASE("paged pools: a refused large run gives its record back") {
   constexpr std::uint32_t size = 16 * 1024;
   {
     vtr::paged_buffer_pool<refuses_size> pool(size, refuses_size{size, &book});
+    const auto before = vtr::alloc::default_pool::stats();
     CHECK(!pool.try_acquire());
+    const auto after = vtr::alloc::default_pool::stats();
     CHECK_EQ(pool.slabs().refusals, 1u);
-    CHECK_EQ(book.takes, 1u); // the record page, given back with its only record
+    CHECK_EQ(after.allocations, before.allocations + 1); // the record, taken
+    CHECK_EQ(after.frees, before.frees + 1);             // and given back
     CHECK_EQ(book.live, 0u);
   }
   CHECK_EQ(book.live, 0u);
@@ -331,36 +348,37 @@ TEST_CASE("paged pools: large buffers cost their stride and go back with one spa
   counted_pool pool(size, counting{&book});
   auto held = take(pool, 4);
   CHECK_EQ(pool.slabs().slabs, 4u);
-  CHECK_EQ(book.live, 5u); // four runs and one record page
-  CHECK_EQ(book.live_bytes, std::size_t{4} * size + counted_pool::record_page_bytes);
+  CHECK_EQ(book.live, 4u); // four runs
+  CHECK_EQ(book.live_bytes, std::size_t{4} * size);
   held.clear();
   // The last slab taken is current; of the other three the first emptied is kept while no
   // other buffer is free, then given back with the rest.
   CHECK_EQ(pool.slabs().slabs, 1u);
-  CHECK_EQ(book.live, 2u);
+  CHECK_EQ(book.live, 1u);
   CHECK_EQ(pool.count(), 1u);
 }
 
-TEST_CASE("paged pools: records span several record pages and their pages go back") {
+TEST_CASE("paged pools: a slab given back on another thread returns its record to its owner") {
+  // The default pool is per CPU (per thread, hosted): a record freed on a thread that did
+  // not take it goes to its owner's inbox, and the owner takes it back.
   ledger book;
-  constexpr std::uint32_t size = counted_pool::large_stride + 64;
-  {
-    counted_pool pool(size, counting{&book});
-    // Two record pages' worth of large buffers: both pages full.
-    auto held = take(pool, 144);
-    CHECK_EQ(book.live, 146u);
-    held[0].reset(); // kept as the spare
-    held[1].reset(); // given back: its record returns to the first page, open again
-    CHECK_EQ(book.live, 145u);
-    const std::size_t takes = book.takes;
-    held[0] = pool.try_acquire(); // the spare
-    held[1] = pool.try_acquire(); // a new run, its record from the first page
-    REQUIRE(held[0] && held[1]);
-    CHECK_EQ(book.takes, takes + 1);
-    held.clear();
-    CHECK_EQ(book.live, 2u); // one run and its record page
-  }
+  auto pool = std::make_unique<counted_pool>(2048, counting{&book});
+  auto held = take(*pool, 2 * pool->buffers_per_slab()); // two slabs, two records here
+  const auto owner_before = vtr::alloc::default_pool::stats();
+  std::uint64_t remote = 0;
+  std::thread other([&] {
+    // A state of this thread's own, so its counters count.
+    vtr::alloc::default_pool::deallocate(vtr::alloc::default_pool::allocate(16), 16);
+    const std::uint64_t before = vtr::alloc::default_pool::stats().remote_frees;
+    held.clear(); // one slab goes back, its record from the first thread
+    pool.reset(); // the destructor gives back the other
+    remote = vtr::alloc::default_pool::stats().remote_frees - before;
+  });
+  other.join();
   CHECK_EQ(book.live, 0u);
+  CHECK_EQ(remote, 2u);
+  CHECK_EQ(vtr::alloc::default_pool::collect(), 2u); // both records home again
+  CHECK_EQ(vtr::alloc::default_pool::stats().collected, owner_before.collected + 2);
 }
 
 TEST_CASE("paged pools: over the hosted pages, growth and give-back") {
@@ -389,15 +407,14 @@ TEST_CASE("paged pools: over a span provider, growth and give-back") {
     auto first = take(pool, n);
     auto second = take(pool, n);
     auto third = take(pool, 1);
-    constexpr std::size_t slab = vtr::paged_buffer_pool<over_provider>::slab_bytes;
-    constexpr std::size_t records = vtr::paged_buffer_pool<over_provider>::record_page_bytes;
-    CHECK_EQ(provider.used(), 3 * slab + records);
+    const std::size_t slab = std::size_t{2048} * n;
+    CHECK_EQ(provider.used(), 3 * slab);
     first.clear();  // kept as the spare: the third slab is short of a slab's worth
     second.clear(); // given back
-    CHECK_EQ(provider.used(), 2 * slab + records);
+    CHECK_EQ(provider.used(), 2 * slab);
     vtr::paged_buffer_pool<over_provider> large(128 * 1024, over_provider{&provider});
-    auto big = take(large, 2); // two runs of exactly 128 KiB and a record page
-    CHECK_EQ(provider.used(), 2 * slab + std::size_t{2} * 128 * 1024 + 2 * records);
+    auto big = take(large, 2); // two runs of exactly 128 KiB
+    CHECK_EQ(provider.used(), 2 * slab + std::size_t{2} * 128 * 1024);
     big.clear();
   }
   CHECK_EQ(provider.used(), 0u);
@@ -415,11 +432,11 @@ TEST_CASE("paged pools: leases taken through buffer_pool& detach and release as 
     CHECK_EQ(base.buffer_size(), 4096u);
     raws.push_back(lent.detach());
   }
-  CHECK_EQ(book.takes, 3u); // two slabs and the record page
+  CHECK_EQ(book.takes, 2u); // two slabs
   for (auto& r : raws)
     r.release(r.ctx, r.storage);
   CHECK_EQ(base.stats().live_bytes, 0u);
-  CHECK_EQ(book.live, 2u); // one slab and the record page
+  CHECK_EQ(book.live, 1u); // one slab
 }
 
 TEST_CASE("paged pools: owns() is true for the pool's buffers in every slab only") {
@@ -487,14 +504,14 @@ TEST_CASE("paged pools: a release past the slab's last buffer panics") {
     std::vector<vtr::lease> first;
     for (std::uint32_t i = 0; i < n; ++i)
       first.push_back(pool.try_acquire());
-    auto second = pool.try_acquire(); // the second slab's first buffer, leased
     auto r = first[0].detach();
-    // The second slab's record follows the first's in their record page (a 48-byte header
-    // and n state bytes, rounded to 8), so the state byte counted from the first slab's past
-    // its last buffer by that many is the second slab's leased one: only the range check
-    // refuses the pointer.
-    const std::size_t next_record = (48 + n + 7) / 8 * 8;
-    r.release(r.ctx, r.storage + std::size_t{2048} * next_record);
+    // The record (the 48-byte header, then n state bytes) is a 64-byte block of the default
+    // pool: the byte after its state bytes is the block's padding. Made to read "leased", the
+    // pointer just past the slab's last buffer passes the state check: only the range check
+    // refuses it.
+    REQUIRE(48 + n < 64);
+    static_cast<std::uint8_t*>(r.ctx)[48 + n] = 0x1e; // buffer_pool's leased_state
+    r.release(r.ctx, first[n - 1].storage() + 2048);
     survived();
   }));
 }

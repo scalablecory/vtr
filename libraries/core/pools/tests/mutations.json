@@ -105,43 +105,36 @@
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "    if (fresh != nullptr)\n      give_record(fresh);",
-  "to": "    if (false)\n      give_record(fresh);",
+  "from": "    detail::give_slab_record(record, record_bytes()); // nothing for null",
+  "to": "    (void)0;",
   "test": "pools_paged_test",
   "filter": "a refused large run gives its record back",
-  "why": "a refused large run leaks its record and its record page"
+  "why": "a refused large run leaks its record in the default pool"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "      give_record(fresh);\n    ++slabs_.refusals;",
-  "to": "      give_record(fresh);",
+  "from": "    ++slabs_.refusals;\n    return nullptr;",
+  "to": "    return nullptr;",
   "test": "pools_paged_test",
-  "filter": "a refused record page or large run is an empty lease and leaks nothing",
-  "why": "a refused record page is not counted in slab_stats::refusals"
+  "filter": "a refused large run is an empty lease and leaks nothing",
+  "why": "a refused run is not counted in slab_stats::refusals"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "  if (--page->used == 0) {",
-  "to": "  if (--page->used == 0 && false) {",
+  "from": "  void* run = record != nullptr ? source_.allocate(run_bytes(), alignment) : nullptr;",
+  "to": "  void* run = source_.allocate(run_bytes(), alignment);",
   "test": "pools_paged_test",
-  "filter": "records span several record pages and their pages go back",
-  "why": "a record page with no record in use is never given back"
+  "filter": "a refused large run is an empty lease and leaks nothing",
+  "expect": "survives",
+  "why": "a refused record: the default pool refuses only when the page heap is out of pages, which no hosted test can arrange without starving the process"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "  if (page->free == nullptr)\n    unlink(open_records_, page);",
-  "to": "  if (false)\n    unlink(open_records_, page);",
+  "from": "  detail::give_slab_record(s, record_bytes());",
+  "to": "  (void)0;",
   "test": "pools_paged_test",
-  "filter": "records span several record pages and their pages go back",
-  "why": "a full record page stays open: the next record is taken from its empty free list"
- },
- {
-  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "  if (was_full)\n    link(open_records_, page);",
-  "to": "  if (false)\n    link(open_records_, page);",
-  "test": "pools_paged_test",
-  "filter": "records span several record pages and their pages go back",
-  "why": "a full record page whose record came back is not open again: a new page is taken"
+  "filter": "a slab given back on another thread returns its record to its owner",
+  "why": "a slab given back keeps its record in the default pool"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
@@ -184,25 +177,41 @@
   "why": "owns misses the full slabs"
  },
  {
-  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "      per_slab_(stride_ > large_stride ? 1 : static_cast<std::uint32_t>(slab_bytes / stride_)) {}",
-  "to": "      per_slab_(stride_ >= large_stride ? 1 : static_cast<std::uint32_t>(slab_bytes / stride_)) {}",
+  "file": "libraries/core/pools/include/vtr/pools/paged_buffer_pool.hpp",
+  "from": "    if (stride > large_stride)",
+  "to": "    if (stride >= large_stride)",
   "test": "pools_paged_test",
   "filter": "buffers up to large_stride share a slab; larger ones are alone",
   "why": "a buffer of exactly large_stride gets a slab of its own"
  },
  {
-  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "      per_slab_(stride_ > large_stride ? 1 : static_cast<std::uint32_t>(slab_bytes / stride_)) {}",
-  "to": "      per_slab_(stride_ > large_stride ? 1 : static_cast<std::uint32_t>(slab_bytes / stride_ - 1)) {}",
+  "file": "libraries/core/pools/include/vtr/pools/paged_buffer_pool.hpp",
+  "from": "        std::bit_ceil(least > alloc::page_bytes ? least : alloc::page_bytes) / stride);",
+  "to": "        std::bit_ceil(least > alloc::page_bytes ? least : alloc::page_bytes) / stride - 1);",
   "test": "pools_paged_test",
-  "filter": "a slab's run holds its buffers and nothing else, below 1 KiB and above",
-  "why": "a slab holds one buffer fewer than its run fits, as when its header took the run's start"
+  "filter": "a slab is the smallest page run that holds four buffers, a page at least",
+  "why": "a slab holds one buffer fewer than its run fits"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/paged_buffer_pool.hpp",
-  "from": "    return (sizeof(slab) + per_slab_ + alignof(slab) - 1) / alignof(slab) * alignof(slab);",
-  "to": "    return (sizeof(slab) + 1 + alignof(slab) - 1) / alignof(slab) * alignof(slab);",
+  "from": "        std::bit_ceil(least > alloc::page_bytes ? least : alloc::page_bytes) / stride);",
+  "to": "        std::bit_ceil(least) / stride);",
+  "test": "pools_paged_test",
+  "filter": "a slab is the smallest page run that holds four buffers, a page at least",
+  "why": "a small stride's slab is less than a page: four 128-byte buffers"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/paged_buffer_pool.hpp",
+  "from": "        std::bit_ceil(least > alloc::page_bytes ? least : alloc::page_bytes) / stride);",
+  "to": "        std::bit_ceil(std::size_t{64} * 1024) / stride);",
+  "test": "pools_paged_test",
+  "filter": "a small pool used and emptied holds one slab of a page or a few",
+  "why": "every shared slab is 64 KiB, as before slabs were sized to the stride: a used NTP pool keeps 64 KiB"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/paged_buffer_pool.hpp",
+  "from": "  [[nodiscard]] std::size_t record_bytes() const noexcept { return sizeof(slab) + per_slab_; }",
+  "to": "  [[nodiscard]] std::size_t record_bytes() const noexcept { return sizeof(slab) + 1; }",
   "test": "pools_paged_test",
   "filter": "the records of a pool's slabs do not overlap their state bytes",
   "why": "a record holds one state byte, so a slab's state bytes run into the next record"
@@ -212,7 +221,7 @@
   "from": "{ return std::size_t{stride_} * per_slab_; }",
   "to": "{ return std::size_t{stride_} * per_slab_ + alignment; }",
   "test": "pools_paged_test",
-  "filter": "a slab's run holds its buffers and nothing else, below 1 KiB and above",
+  "filter": "a slab is the smallest page run that holds four buffers, a page at least",
   "why": "a slab's run is longer than its buffers"
  }
 ]
