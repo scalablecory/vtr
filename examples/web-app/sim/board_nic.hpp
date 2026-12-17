@@ -137,7 +137,7 @@ struct app_host {
   device_dma dma;
   std::vector<std::byte> dma_mem;
   nic_type nic;
-  std::vector<std::byte> tcp_mem;
+  native_tcp_buffers tcp_buffers;
   std::optional<native_stack> st;
   std::optional<net::legacy::tcp_listener> listener;
   std::optional<net::legacy::udp_socket> mdns, dhcp_sock;

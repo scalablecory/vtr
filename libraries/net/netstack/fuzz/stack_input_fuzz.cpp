@@ -14,6 +14,7 @@
 #include <vtr/ip/ipv4.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/udp/udp.hpp>
 
@@ -185,10 +186,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   cfg.ip = {addr(2), 24, addr(1)};
   cfg.tcp_rx_buffer = 4096;
   cfg.tcp_tx_buffer = 4096;
-  static std::vector<std::byte> mem(net::stack::tcp_memory_needed({}, cfg));
+  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
   wire w;
   {
-    net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, mem);
+    net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx});
     io::packet_capabilities caps;
     caps.tx_checksum_offload = (in.u8() & 1) != 0;
     st.attach(&wire::transmit, &w, caps);

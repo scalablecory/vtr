@@ -78,11 +78,10 @@ slot_chunk_source stack_run<A>::chunks() noexcept {
 template <stack_protocols P, alloc::allocator A>
 protocol_stack<P, A>::protocol_stack(const stack_config& cfg, const stack_limits& limits,
                                      const ipv6_config& v6cfg, time::clock_ref clock,
-                                     buffer_pool& tx_pool, std::span<std::byte> tcp_memory,
-                                     A source)
+                                     buffer_pool& tx_pool, tcp_pools tcp, A source)
   requires(P.ipv6)
     : detail::stack_run<A>(stack::table_bytes<P>(limits), source),
-      stack(cfg, clock, tx_pool, tcp_memory,
+      stack(cfg, clock, tx_pool, tcp,
             stack::build_tables<P>(this->run_, limits, this->template chunks<P.tcp>()),
             stack::hooks_for<P>()) {
   set_ipv6(this->run_, v6cfg);

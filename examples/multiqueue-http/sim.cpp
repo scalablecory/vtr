@@ -69,7 +69,7 @@ struct guest_core {
   fixed_buffer_pool<16384, http_connections> conn_pool;
   fixed_buffer_pool<4096, mq_http::response_buffers> resp_pool;
   fixed_buffer_pool<2048, 4> misc;
-  std::vector<std::byte> tcp_mem;
+  paged_buffer_pool<> tcp_rx{16384}, tcp_tx{16384}; // the connections' buffers
   std::unique_ptr<exec::executor> ex;
   std::unique_ptr<net::protocol_stack<>> st;
   std::optional<net::legacy::tcp_listener> listener;
@@ -215,10 +215,10 @@ outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
         net::testing::sim_host::config(guest_mac, {addr(2), 24, {}}, seed * 16 + i, 16384, 16384);
     cfg.flow_share = static_cast<std::uint8_t>(i);
     cfg.flow_shares = static_cast<std::uint8_t>(cores);
-    c.tcp_mem.resize(net::stack::tcp_memory_needed({}, cfg));
     c.ex = std::make_unique<exec::executor>(time::clock_ref(n.clock));
-    c.st = std::make_unique<net::protocol_stack<>>(cfg, net::stack_limits{},
-                                                   time::clock_ref(n.clock), c.tx, c.tcp_mem);
+    c.st =
+        std::make_unique<net::protocol_stack<>>(cfg, net::stack_limits{}, time::clock_ref(n.clock),
+                                                c.tx, net::tcp_pools(c.tcp_rx, c.tcp_tx));
     net::attach_device(*c.st, nic);
     auto l = net::legacy::tcp_listen(*c.st, mq_http::http_port);
     REQUIRE(l.has_value());

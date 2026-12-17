@@ -71,6 +71,20 @@ struct stack_config {
   time::duration tcp_orphan_drain_limit = time::duration::max();
 };
 
+// The pools a stack with TCP leases each connection's buffers from (decision 0113 item 8):
+// a receive buffer of stack_config::tcp_rx_buffer bytes from `rx` and a send buffer of
+// tcp_tx_buffer from `tx` when the connection's slot is taken, returned when it is freed
+// (`paged_buffer_pool`s over the page source, so memory follows the connections). A pool
+// that runs dry refuses the connection, as a full table does: a SYN dropped or answered
+// with a cookie, an open's no_buffer_space. Both pools must outlive the stack, and their
+// buffers be at least those sizes (asserted). None (`{}`) for a stack without TCP.
+struct tcp_pools {
+  tcp_pools() noexcept = default;
+  tcp_pools(buffer_pool& receive, buffer_pool& send) noexcept : rx(&receive), tx(&send) {}
+  buffer_pool* rx = nullptr;
+  buffer_pool* tx = nullptr;
+};
+
 // The protocols a stack links, chosen at compile time (`protocol_stack<P>`; decision 0113
 // item 15). The stack reaches TCP, IPv4 reassembly and IPv6 only through hooks the
 // protocol_stack picks from these, so a composition without one links none of its code

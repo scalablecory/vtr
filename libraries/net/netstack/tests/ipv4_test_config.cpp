@@ -10,8 +10,8 @@ struct direct_stack {
   fixed_clock clock;
   fixed_buffer_pool<2048, 8> tx, rx;
   net::stack_config cfg = make_config();
-  std::vector<std::byte> mem = std::vector<std::byte>(net::stack::tcp_memory_needed({}, cfg));
-  net::protocol_stack<> st{cfg, {}, time::clock_ref(clock), tx, mem};
+  paged_buffer_pool<> tcp_rx{cfg.tcp_rx_buffer}, tcp_tx{cfg.tcp_tx_buffer};
+  net::protocol_stack<> st{cfg, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx}};
   capture_sink out;
   direct_stack() { st.attach(&capture_sink::transmit, &out, {}); }
   static net::stack_config make_config() {
@@ -51,8 +51,8 @@ TEST_CASE("netstack-ipv4: a stack configured with TTL 0 is refused (RFC 1122 3.2
     fixed_buffer_pool<2048, 8> tx;
     net::stack_config c = direct_stack::make_config();
     c.ttl = 0;
-    std::vector<std::byte> mem(net::stack::tcp_memory_needed({}, c));
-    net::protocol_stack<> st{c, {}, time::clock_ref(clock), tx, mem};
+    paged_buffer_pool<> tcp_rx{c.tcp_rx_buffer}, tcp_tx{c.tcp_tx_buffer};
+    net::protocol_stack<> st{c, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx}};
     vtr::testing::exit_child(2); // constructed: not refused
   }
   int status = 0;
@@ -147,10 +147,9 @@ TEST_CASE("netstack: table sizes are the composition's choice") {
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
   cfg.tcp_rx_buffer = cfg.tcp_tx_buffer = 1024;
-  std::vector<std::byte> mem(net::stack::tcp_memory_needed(limits, cfg));
-  CHECK_EQ(mem.size(), 200u * 2048);
+  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
   net::protocol_stack<net::stack_protocols{.reassembly = false}> st(
-      cfg, limits, time::clock_ref(clock), tx, mem);
+      cfg, limits, time::clock_ref(clock), tx, {tcp_rx, tcp_tx});
   CHECK_EQ(st.limits().connections, 200u);
   capture_sink out;
   st.attach(&capture_sink::transmit, &out, {});
@@ -180,6 +179,8 @@ TEST_CASE("netstack: table sizes are the composition's choice") {
   for (std::uint16_t i = 0; i < 200; ++i)
     feed(syn_frame(cfg.mac, addr(2), static_cast<std::uint16_t>(4000 + i), 1000u * i));
   CHECK_EQ(st.connections_in_use(), 200u);
+  CHECK_EQ(tcp_rx.stats().live_bytes, 200u * 1024); // a receive and a send buffer for each
+  CHECK_EQ(tcp_tx.stats().live_bytes, 200u * 1024);
   // Every one is found again through the index (slot numbers past 127 included): a
   // repeated SYN is answered by its connection (an ACK of what it already received),
   // not given a new slot.

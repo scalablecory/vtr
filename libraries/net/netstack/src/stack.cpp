@@ -14,8 +14,8 @@ namespace vtr::net {
 using namespace detail;
 using namespace internal;
 
-stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
-             std::span<std::byte> tcp_memory, const tables& t, const protocol_hooks& hooks) noexcept
+stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool, tcp_pools tcp,
+             const tables& t, const protocol_hooks& hooks) noexcept
     : cfg_(cfg), hooks_(&hooks), isn_key_(random::derive(cfg.secret, purpose_isn)),
       port_key_(random::derive(cfg.secret, purpose_port)),
       index_key_(random::derive(cfg.secret, purpose_index)),
@@ -23,7 +23,7 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
       pending_(t.pending), conns_(t.conns), conn_index_(t.conn_index), timer_heap_(t.timer_heap),
       due_(t.due), lists_(t.lists), listeners_(t.listeners), udps_(t.udps), groups_(t.groups),
       igmp_(t.igmp), rng_(random::derive(cfg.secret, purpose_rng)), reasm_(t.reasm),
-      tcp_memory_(tcp_memory), path_mtus_(t.path_mtus), routes_(t.routes) {
+      tcp_pools_(tcp), path_mtus_(t.path_mtus), routes_(t.routes) {
   VTR_ASSERT(cfg.ttl != 0); // RFC 1122 3.2.1.7: MUST NOT send a datagram with TTL 0
   // A share past the count would leave the stack no ephemeral port (review P9D-7).
   VTR_ASSERT(cfg.flow_shares >= 1 && cfg.flow_share < cfg.flow_shares);
@@ -38,8 +38,10 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
   challenge_.per_window = cfg_.challenge_acks_per_window;
   arp_ = ethernet::neighbor_cache<16>(cfg_.neighbors);
   challenge_.window = cfg_.challenge_ack_window;
-  VTR_ASSERT(tcp_memory.size() >=
-             tcp_memory_needed(conns_.limit(), cfg.tcp_rx_buffer, cfg.tcp_tx_buffer));
+  // Connections lease their buffers from the pools, which must hold buffers of the sizes.
+  VTR_ASSERT(conns_.limit() == 0 || (tcp.rx != nullptr && tcp.tx != nullptr &&
+                                     tcp.rx->buffer_size() >= cfg.tcp_rx_buffer &&
+                                     tcp.tx->buffer_size() >= cfg.tcp_tx_buffer));
   if (cfg_.tcp.mss > 1460)
     cfg_.tcp.mss = 1460;
 }

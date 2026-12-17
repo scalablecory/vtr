@@ -39,6 +39,14 @@ that outlive a chunk given back, the extra bytes after a chunk's slots, and a ta
 chunks taken, counted, trimmed and refilled through its bitmaps' summary levels.
 `bit_tree` alone, at sizes from 1 to 300,001 bits: the lowest and next clear bit, the
 padding past the size never returned, and a tree made full that finds a cleared bit.
+`tests/netstack_buffers_test.cpp` covers the connections' buffers (decision 0113 item 8)
+over paged pools whose source refuses on demand: a receive and a send buffer leased per
+connection and both returned when its slot is freed, an idle stack holding none; a
+refused receive buffer dropping the SYN (counted, no SYN-ACK, its slot free, nothing asked
+of the send pool) and the retransmission served once the pool gives; a refused send
+buffer returning the receive buffer; with SYN cookies a cookie sent, its ACK dropped while
+refused and accepted once not; an open's `no_buffer_space` for either refusal; and a stack
+whose pools are missing or too small refused at construction.
 
 ## netstack_ipv6_test
 

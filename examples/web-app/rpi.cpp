@@ -73,7 +73,7 @@ struct platform_counters {
 using composition = web_app::rpi::composition<host_t, platform_counters>;
 using app_type = web_app::app<composition::env>;
 
-alignas(64) std::byte tcp_memory[native_tcp_memory];
+native_tcp_buffers tcp_buffers;
 constexpr unsigned usb_line = 0;
 random::generator root_rng(random::key{0, 0});
 
@@ -319,7 +319,7 @@ int vtr::platform::app_main() noexcept {
   static composition c(hc, ex, root_rng, &platform::print);
   io::cancel_source stop;
   exec::run(ex, bring_up(ex, irq, c, stop.token()), idle, irq, hc);
-  if (!c.usb_up || !c.build_stack(time::clock_ref(clock), tcp_memory))
+  if (!c.usb_up || !c.build_stack(time::clock_ref(clock), tcp_buffers.pools()))
     return 1;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
   if (start_sd(time::clock_ref(clock))) {
