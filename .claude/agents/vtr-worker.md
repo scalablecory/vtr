@@ -67,7 +67,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   image), and rerun after every refactor of such code, not only at the end. A plan's
   estimate states what it is based on (lines, instantiations, runtime pieces it pulls in)
   and is checked against the first diff. Find the touched types with grep, not a
-  whole-tree build.
+  whole-tree build. The component's own footprint gates and its standalone build also
+  run at the first build; a table's element type counts as its protocol's code.
 - **QEMU items:** after a baseline run of the test you will change, boot a probe image
   on every architecture before writing the feature (the new platform call alone, printed
   from an existing image such as `boot_smoke`).
