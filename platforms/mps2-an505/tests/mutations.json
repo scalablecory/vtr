@@ -1,0 +1,6 @@
+[
+ {"file": "platforms/mps2-an505/link.ld", "from": "  __pages_start = __bss_end;", "to": "  __pages_start = __bss_end + 4096;", "test": "cm_constrained_qemu", "preset": "qemu-cortex-m", "why": "the system pages start at the end of .bss, leaving no free RAM below them"},
+ {"file": "platforms/mps2-an505/link.ld", "from": "  __pages_end = __stack_bottom;", "to": "  __pages_end = __stack_bottom - 4096;", "test": "cm_constrained_qemu", "preset": "qemu-cortex-m", "why": "the system pages reach the bottom of the main stack"},
+ {"file": "platforms/mps2-an505/link.ld", "from": "  __pages_end = __stack_bottom;", "to": "  __pages_end = __stack_top;", "test": "cm_constrained_qemu", "preset": "qemu-cortex-m", "why": "the system pages stop at the main stack, not over it"},
+ {"file": "platforms/mps2-an505/src/runtime.cpp", "from": "alloc::install_system_pages({__pages_start, frame_pool_bytes()});", "to": "alloc::install_system_pages({__pages_start, frame_pool_bytes() / 2});", "test": "cm_constrained_qemu", "preset": "qemu-cortex-m", "why": "the page heap is given the whole region: the demo takes back all of it but the overhead"}
+]
