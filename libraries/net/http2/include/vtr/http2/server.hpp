@@ -322,17 +322,37 @@ private:
   struct stream_ctx : slot_state {
     alloc::arena arena;
     explicit stream_ctx(alloc::arena_memory& memory) noexcept : arena(memory) {}
-    // Frees the slot: the arena's blocks go back, the state is emptied.
-    void clear() noexcept {
+    // Frees the slot: the arena's blocks go back, the state is emptied. Out of line: the
+    // loops over every slot would otherwise unroll a copy per slot.
+    [[gnu::noinline]] void clear() noexcept {
       arena.release();
       static_cast<slot_state&>(*this) = {};
     }
   };
-  template <std::size_t... I>
-  static std::array<stream_ctx, sizeof...(I)> make_contexts(alloc::arena_memory& memory,
-                                                            std::index_sequence<I...>) noexcept {
-    return {((void)I, stream_ctx(memory))...};
-  }
+  // The connection's stream slots, each built over the same memory in a loop (an arena
+  // takes its memory when built and never moves, so a std::array of them would be built
+  // element by element in code). Iterated as a range.
+  struct slots {
+    static constexpr std::size_t count = Storage::max_streams;
+    explicit slots(alloc::arena_memory& memory) noexcept {
+      for (std::size_t i = 0; i < count; ++i)
+        ::new (static_cast<void*>(raw + i * sizeof(stream_ctx))) stream_ctx(memory);
+    }
+    slots(const slots&) = delete;
+    slots& operator=(const slots&) = delete;
+    ~slots() {
+      for (stream_ctx& c : *this)
+        c.~stream_ctx();
+    }
+    stream_ctx* begin() noexcept { return std::launder(reinterpret_cast<stream_ctx*>(raw)); }
+    stream_ctx* end() noexcept { return begin() + count; }
+    const stream_ctx* begin() const noexcept {
+      return std::launder(reinterpret_cast<const stream_ctx*>(raw));
+    }
+    const stream_ctx* end() const noexcept { return begin() + count; }
+
+    alignas(stream_ctx) std::byte raw[count * sizeof(stream_ctx)];
+  };
 
   stream_ctx* ctx(std::uint32_t id) noexcept;
   stream_ctx* new_ctx(std::uint32_t id) noexcept;
@@ -458,7 +478,7 @@ private:
   connection* c_ = nullptr;
   vtr::lease in_, out_;           // out_ is empty while a read waits
   std::uint32_t body_wanted_ = 0; // a request whose body found conn_pool dry (on_request)
-  std::array<stream_ctx, Storage::max_streams> ctx_;
+  slots ctx_;
   // The awaited kind's wake-up: the read to cancel when a handler ends, the loop to resume
   // when it waits for the last handlers, and whether one ended since the loop last looked.
   struct waking {

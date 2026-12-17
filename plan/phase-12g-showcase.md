@@ -1746,6 +1746,14 @@ line), each part's absence still proven by a footprint gate.
               binders over `alloc::arena&`) removes it; the web README names the hazard.
         - [ ] The UEFI host's arena page size is the default alone (a static
               `fixed_buffer_pool`); no option sets it there.
+        - [ ] The hosts' arena pages are a fixed pool (`2 * max_connections` pages:
+              static on UEFI, 256 KiB of hello_web's .bss on kvm-x86_64; a start-up
+              allocation on Linux and the twin), not pages taken on demand as the owner's
+              direction on pools asks; `buffer_pool` cannot grow. A request past the
+              pool's pages takes heap runs instead (counted in `arena_stats`).
+        - [ ] MEASURE: http_bench's round trips in wall time against the merge base, on a
+              quiet machine: `tools/perf/lock.py run --wait 300 -- tools/bench/collect.py
+              --runs 5 --ab http_bench` (linux-clang, base 033c1dc0).
         - [ ] `return_arena` is removed rather than changed to take `alloc::arena&`
               (0114 item 9.2 names it): its only caller, web's handler_task, adopts the
               request's pages instead. 0114's text still names it.

@@ -35,8 +35,7 @@ server_connection<Stream, Timers, Handler, Storage>::server_connection(
     Handler& handler, const server_config& cfg, server_stats& stats,
     alloc::arena_memory& memory) noexcept
     : s_(&stream), t_(&timers), conn_pool_(&conn_pool), resp_pool_(&resp_pool), h_(&handler),
-      cfg_(&cfg), stats_(&stats), pcfg_(cfg.protocol),
-      ctx_(make_contexts(memory, std::make_index_sequence<Storage::max_streams>{})) {
+      cfg_(&cfg), stats_(&stats), pcfg_(cfg.protocol), ctx_(memory) {
   pcfg_.side = role::server;
 }
 
