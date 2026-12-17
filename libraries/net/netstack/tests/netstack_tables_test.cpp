@@ -483,6 +483,11 @@ TEST_CASE("netstack: slot chunks give the lowest free slot of a held chunk, and 
     CHECK_EQ(t.slots.chunks_held(), 2u);
     CHECK_EQ(counted_slot::live, 64);
     CHECK_EQ(t.walked(), 64u); // the walk covers the held chunks' slots
+    // Past the first bitmap word, a slot released below it is still the lowest free one.
+    CHECK(t.take(33, 32));
+    CHECK_EQ(t.slots.chunks_held(), 3u);
+    t.slots.release(5);
+    CHECK(t.slots.acquire() == std::optional<std::uint32_t>(5));
   }
   CHECK_EQ(counted_slot::live, 0);
 }

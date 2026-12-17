@@ -545,7 +545,8 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   the connection chunks grown, given back and refused, through the stack and alone
   (`tests/netstack_tables_test.cpp`).
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
-  SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4.
+  SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4, with each connection's addresses.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
-  `tests/mutations.json`, two of whose entries survive as expected (the tables' entries
-  destroyed with the stack, which no test can observe once its sockets are closed).
+  `tests/mutations.json`, two of whose entries survive as expected (the IPv6 tables
+  destroyed with the stack, which no test can observe once its sockets are closed, and the
+  stack's generation check on a handle, which no path reaches with a stale one).

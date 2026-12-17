@@ -531,7 +531,19 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     and listeners up to 2^31 - 1 (signed: -1 is none), UDP sockets up to 2^32 - 2, routes
     unbounded. The per-connection run is 19 to 27 bytes (index entries 8 to 16, heap and
     scratch 8, generation 2, a bit, a 32nd of a 16-byte directory entry), not 12: the
-    estimate counted 16-bit entries. Measured: STEP_I2_NUMBERS.
+    estimate counted 16-bit entries. Measured against main (`footprint.py diff
+    --symbols`): hello_web .text +3,440 on kvm-x86_64 and +2,048 on qemu-aarch64
+    (symbols +3,512 and +3,404), hello_minimal +3,152 and +4,096 (symbols +3,278 and
+    +3,348), .bss +0 on all four (the `stack` object grew 112 bytes inside its section's
+    rounding). Over the estimate's +1,000 to +1,500: the chunk's slots built and destroyed
+    in `hold` and `give_back` (about 900 bytes, where the run's one constructor call stood),
+    the sized-once parts' layout (+554) and the walks (an iterator step and an
+    out-of-line next chunk at each of 15 sites, +50 to +100 each; inlined in full it was
+    +6,464). The receive path (`insn.py` on `netstack_bench`, linux-clang): a pure ACK on
+    1 connection 1,582.1 instructions against 1,572.1 (+10: `find_conn` +4, the timer
+    heap's slot lookups +6), on 32 connections 1,846.1 against 1,792.1 (+54, of which
+    `find_conn` +48: about +4 a probe of the 4-tuple index, whose chains in that bench
+    are long).
 - **16. The heap is a base feature** (the owner, 2026-12-16, answering the fourth open
   question): the system page heap and its growth are part of every UEFI, kernel-board
   and hosted image, beside the specific pools, so item 14's cost in hello_minimal is

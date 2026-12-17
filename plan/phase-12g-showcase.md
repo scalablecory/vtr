@@ -1655,20 +1655,40 @@ line), each part's absence still proven by a footprint gate.
       - [ ] IGMP is not a `stack_protocols` member (its code is linked by `join_group`,
             not a hook; recorded in 0113 item 15): the owner to confirm the deviation from
             the design's list.
-      - [ ] Slot numbers are still 16-bit: the constructor refuses more than 16,384
-            connections, 32,767 listeners and 65,535 UDP sockets or routes until (i3)
-            makes them 32-bit.
+      - [x] Slot numbers and handles are 32-bit (done in (i2)): connections and listeners
+            up to 2^31 - 1, UDP sockets up to 2^32 - 2, routes unbounded.
       - [ ] The UEFI host's `start<>` still takes its limits as a template argument, and
             its TCP buffer memory is a static array sized from them, until (e) and (i4).
-    - [ ] (i2) Connection slots in chunks: a directory sized to the limit, chunks of up
-          to 32 slots and their IPv6 addresses in a 64 KiB run, the lowest free slot
-          from a bitmap, generations outside the slots, a wholly free chunk given back
-          when another is held; a refused chunk is a full table (a SYN dropped or a
-          cookie, `no_buffer_space` for an open). Tests that grow past the first chunk,
-          give it back, refuse a chunk (`sim::faulty_allocator` or a refusing `A`) and
-          show a stale handle failing after a chunk came back; `insn.py` on
-          `netstack_bench`'s receive path before and after (estimate +2 to +4
-          instructions a segment).
+    - [x] (i2) Connection slots in chunks: `detail::slot_chunks` (`slot_chunks.hpp`), a
+          directory sized to the limit in the run, chunks of up to 32 slots and their
+          IPv6 addresses one page run each from the stack's page source, the lowest free
+          slot of a held chunk from a bitmap (a chunk taken only when the held ones are
+          full), generations in the run, the wholly free chunks but the lowest given back
+          at the next poll (a release only marks the trim due, so no walk loses its
+          chunk); a refused chunk is a full table (a cookie, a dropped SYN, an eviction
+          from a full chunk, `no_buffer_space` for an open). Slot numbers and handles
+          32-bit. Tests in `netstack_tables_test.cpp`: through the stack (growth past the
+          first chunk, give-back with a spare at the next poll, refusals) and through
+          `slot_chunks` alone (the lowest free slot, the limit, refusal, trim, a stale
+          generation after a chunk came back, the extra bytes); mutation entries in
+          `libraries/net/netstack/tests/mutations.json`. `insn.py` on `netstack_bench`
+          (linux-clang), a pure ACK in: 1 connection 1,582.1 against 1,572.1 (+10), 32
+          connections 1,846.1 against 1,792.1 (+54: about +4 a probe of the 4-tuple
+          index, and the timer heap's slot lookups). `footprint.py diff --symbols`:
+          hello_web .text +3,440 (kvm-x86_64) and +2,048 (qemu-aarch64), hello_minimal
+          +3,152 and +4,096, .bss +0 (0113 item 15, "Step (i2) as built", says why .text
+          is over the +1,000 to +1,500 estimate). `netstack_udp_only` and
+          `netstack_all_protocols` pass unchanged.
+      - [ ] A stale handle is shown failing at `slot_chunks` (its generation after its
+            chunk came back) and by `stack::conn`'s generation check against
+            `netstack_test`, not through the stack after a chunk came back: no public
+            handle outlives its slot's release (a handle keeps its slot attached).
+      - [ ] Taking a chunk scans the directory from the lowest chunk not known held, and
+            trim scans the whole directory: linear in the limit over 32, at a chunk's
+            take and at a poll after a second chunk empties; for (i3)'s 1,000,000-slot
+            benchmark.
+      - [ ] The owner to answer 0113's open question (chunks given back with one spare,
+            or kept at their peak): built with one spare, as recommended.
     - [ ] (i3) The scans that run per SYN or per open at thousands of slots
           (`alloc_conn`'s reclaim passes, `ephemeral_port`, `refill_backlog`,
           `retry_blocked_output`) become lists or indexes; a benchmark of SYNs and opens

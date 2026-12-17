@@ -49,5 +49,5 @@ IPv6 host from a raw peer:
   one), delivery both ways, mapped IPv4, slot reuse across families, bad datagrams, port
   unreachable and the error rate limit, the multicast hop limit, and refusals.
 - TCP: the stream contract between two IPv6 hosts (also over loss, duplication and
-  jitter), endpoints, IPv4 clients of a dual-stack listener, connecting to a mapped
-  address, early refusals and resets.
+  jitter), endpoints (each connection's own, with two peers), IPv4 clients of a dual-stack
+  listener, connecting to a mapped address, early refusals and resets.
