@@ -25,15 +25,17 @@
 //
 // Lifetimes: captures and queries are taken by value (a compile error otherwise), so they
 // live in the frame; state objects, the request, the response and the request's arena
-// outlive the task. Text a handler returns must outlive the frame: a view of state, of the request
-// or of the arena, never of a local. A handler that binds the request may take its arena
-// (take_arena) into an arena of its own, a local or one in state: its frame is then in an
-// arena apart, over the same memory, given back when the frame ends
+// outlive the task. Text a handler returns must outlive the frame: a view of state, of
+// the request or of the arena, never of a local. A handler that binds the request may
+// take its arena (take_arena) into an arena of its own, a local or one in state: its
+// frame is then in an arena apart, over the same memory, given back when the frame ends
 // (detail::frame_arena), so what the handler does with the request's arena never frees
-// the frame it runs in. A coroutine the handler
-// awaits takes its frame as coro's rules say: a vtr::task awaited at once is elided into
-// the handler's frame under Clang and comes from the default pool under GCC, unless it
-// takes an allocator argument (the request's arena, say).
+// the frame it runs in. The server reads nothing of the head after a take (on_failure
+// gets an empty head); after a take into a local, text it returns views neither the
+// request nor that local, both gone when it returns. A coroutine the handler awaits takes
+// its frame as coro's rules say: a vtr::task awaited at once is elided into the handler's
+// frame under Clang and comes from the default pool under GCC, unless it takes an
+// allocator argument (the request's arena, say).
 #pragma once
 
 #include <coroutine>

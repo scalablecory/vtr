@@ -118,7 +118,10 @@ undefined (the page heap asserts its range).
   It holds its current chunk and at most one wholly free spare; 64-bit targets only.
 - The default pool's buckets end at 32 KiB, or below half the per-CPU chunk
   (`VTR_ALLOC_CPU_CHUNK_BYTES`, 256 KiB by default, 16 KiB on Cortex-M); larger requests
-  go to tracked pages. A CPU's state takes one page and its arena chunks.
+  go to tracked pages. A CPU's state takes one page (never given back) and its arena
+  chunks, runs of tracked pages: each chunk's header counts its blocks out, and an empty
+  chunk is kept as the CPU's one spare or goes back to the pages (decision 0113). A CPU
+  whose blocks are all back holds its current chunk and at most one spare.
 - No coroutines, no frames (the frames are `coro`'s).
 
 ## Known hazards
@@ -132,12 +135,17 @@ undefined (the page heap asserts its range).
   CPU's state is unsynchronized: an interrupt handler that allocates or frees from it
   (a coroutine frame included) while the code it interrupted is inside the pool on the
   same CPU corrupts the free lists. Nothing allocates in an interrupt handler today.
-- **Pool memory is never returned to pages.** A CPU's free lists keep what they held at
-  their peak, and a hosted thread's state outlives the thread (it is adopted by the
-  next). Blocks freed to an exited thread's state after it exited wait in its inbox until
-  another thread adopts it: in a process whose thread count shrinks and never grows
-  again, they are held to the end. Bound the peak, or use an arena (`alloc::arena`) whose
-  release returns everything.
+- **A pool chunk goes back only when every block in it is back.** One long-lived block
+  holds its whole chunk (256 KiB by default), whatever else in it is free, and a block
+  freed on another CPU counts as out until its owner merges its inbox (on allocating from
+  an empty list, or `collect()`). A hosted thread's state outlives the thread (it is
+  adopted by the next): blocks freed to an exited thread's state wait in its inbox until
+  another thread adopts it, and in a process whose thread count shrinks and never grows
+  again, they and their chunks are held to the end.
+- **Giving a pool chunk back walks the CPU's free lists** to take the chunk's blocks off
+  them (it stops once all are found): its cost grows with the free blocks the CPU holds.
+  It runs only when a second chunk empties while the spare is empty too, and once per
+  chunk given back.
 - **A provider's multi-chunk run goes back as single chunks** (decision 0113 item 2): a
   `span_provider`'s free list serves only requests of one chunk, so a later run takes a
   fresh bump, and many runs freed and asked for again can exhaust a span whose free
@@ -167,7 +175,7 @@ undefined (the page heap asserts its range).
   where the type is known.
 
 ## Not supported
-- Returning pool memory to pages, coalescing page runs within a chunk.
+- Returning part of a pool chunk to pages, coalescing page runs within a chunk.
 - A system page heap that grows on a build with no MMU (decision 0113 item 6): there it is
   one region.
 - Growth of a heap beyond its region.
@@ -188,6 +196,11 @@ undefined (the page heap asserts its range).
   and taken again, runs above half a chunk from the source, a refusing source, chunks
   below the first and outside the index window, a pop racing a give-back (deterministic,
   and under four threads), and the gauge (its own heap's and the system pages').
+- `allocators_giveback_test` (7 cases; also under linux-asan and linux-tsan): the default
+  pool's chunks given back: the counted carver's spare and give-back, the current chunk
+  never empty until the bump moves on, a pool grown, emptied and given back (with the
+  system pages' gauge), a chunk freed on another thread held until its owner merges, and
+  two threads trading blocks while chunks go back.
 
 Per-test evidence is in `tests/README.md`.
 

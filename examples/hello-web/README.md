@@ -317,7 +317,8 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed twice.
 - `hello_web_report_qemu` (kvm-x86_64 17 s, qemu-aarch64 22 s): `hello_web_qemu`'s run
   on `hello_web_report` without a display, then its memory report after 3 s idle: the
-  page heap's gauge with pages held, and a line for each host and service pool.
+  page heap's gauge with pages held, the default pool's chunks held and given back, and a
+  line for each host and service pool.
 - `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the same lab with a lease that names no DNS
   server, so the image finds pool.ntp.org through DHCPv6's alone: the routes, then `/now`
   NTP's time from the IPv6 source.

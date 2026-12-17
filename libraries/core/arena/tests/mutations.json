@@ -193,8 +193,8 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "      fresh = ::new (got) B{next, nullptr, heap_page, page, 0};",
-  "to": "      fresh = ::new (got) B{next, nullptr, nullptr, page, 0};",
+  "from": "      fresh = ::new (got) B{next, nullptr, heap_page, page, 0, serial};",
+  "to": "      fresh = ::new (got) B{next, nullptr, nullptr, page, 0, serial};",
   "test": "arena_test",
   "filter": "with no pool, pages of page_bytes come from the heap",
   "why": "a heap page is taken for a run: never current, counted as a run"
@@ -217,11 +217,107 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  if (to.current == current_)\n    VTR_ASSERT(to.cur <= cur_);",
-  "to": "  if (false)\n    VTR_ASSERT(to.cur <= cur_);",
+  "from": "  std::byte* const cur = to.current == current_ && to.cur > cur_ ? cur_ : to.cur;",
+  "to": "  std::byte* const cur = to.cur;",
   "test": "arena_test",
-  "filter": "rewinding to a position already rewound past panics",
-  "why": "a rewind forward in the current page hands out bytes twice"
+  "filter": "a rewind to a position in the current page past where the page is keeps the page where it is",
+  "why": "a rewind to a position the page has gone back past re-takes the room between"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  std::byte* const cur = to.current == current_ && to.cur > cur_ ? cur_ : to.cur;",
+  "to": "  std::byte* const cur = to.cur;",
+  "test": "arena_test",
+  "filter": "shrinking an allocation made before a mark leaves the mark usable",
+  "why": "a rewind to a mark a shrink went below re-takes the shrunk tail"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (b != nullptr && b->serial != to.serial)",
+  "to": "  if (b != nullptr && b->serial != to.serial && false)",
+  "test": "arena_test",
+  "filter": "a position whose newest block went back panics even when a later block has its address",
+  "why": "a position whose newest block's address a later block reuses is rewound to, restoring a page already given back"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  const std::size_t serial = ++memory.serial;",
+  "to": "  const std::size_t serial = memory.serial;",
+  "test": "arena_test",
+  "filter": "a position whose newest block went back panics even when a later block has its address",
+  "why": "blocks taken from the pool or the heap share a number, so a reused address passes"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "      ::new (page) block{nullptr, nullptr, heap_page, bytes, bytes, ++memory.serial};",
+  "to": "      ::new (page) block{nullptr, nullptr, heap_page, bytes, bytes, memory.serial};",
+  "test": "arena_test",
+  "filter": "a position whose newest block went back panics even when a later block has its address",
+  "why": "a spare taken again keeps the number it had, so a position from before the release passes"
+ },
+ {
+  "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
+  "from": "    return {blocks_, current_, cur_, retired_, blocks_ != nullptr ? blocks_->serial : 0};",
+  "to": "    return {blocks_, current_, cur_, retired_, 0};",
+  "test": "arena_test",
+  "filter": "rewind gives back the pages and runs taken after the mark",
+  "why": "a position does not record its newest block's number: every rewind to a valid one panics"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (memory.spare.page != nullptr && (memory.pages != nullptr || page <= header))",
+  "to": "  if (memory.spare.page != nullptr && (page <= header))",
+  "test": "arena_test",
+  "filter": "a spare kept before a pool was set goes back at the next take",
+  "why": "a heap spare is held for the memory's life once a pool is set"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (memory.spare.page != nullptr && (memory.pages != nullptr || page <= header))",
+  "to": "  if (memory.spare.page != nullptr && (memory.pages != nullptr))",
+  "test": "arena_test",
+  "filter": "a spare kept before pages became too small goes back at the next take",
+  "why": "a heap spare is held for the memory's life once page_bytes leaves no room"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (blocks_ == nullptr && memory_ != nullptr && align - 1 < fast_align &&\n      ((small_pow2 >> align) & 1U) != 0)",
+  "to": "  if (blocks_ == nullptr && memory_ != nullptr && align != 0)",
+  "test": "arena_test",
+  "filter": "an empty arena's first allocation above sixteen from the spare is aligned",
+  "why": "the spare's room starts on 16 only: a larger alignment must not take the short path"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "      bytes != align_down(memory.page_bytes, fast_align) || n > bytes - header_bytes ||",
+  "to": "      bytes != align_down(memory.page_bytes, fast_align) ||",
+  "test": "arena_test",
+  "filter": "an empty arena's first request larger than the spare's room is a run",
+  "why": "a request larger than the spare's room must not be served from it"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "      spare.give != memory.give || spare.ctx != memory.ctx)",
+  "to": "      spare.ctx != memory.ctx)",
+  "test": "arena_test",
+  "filter": "a spare kept under another give goes back through it, from either take",
+  "why": "first_from_spare must refuse a spare kept under another give"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "    if (spare.bytes == bytes && spare.give == memory.give && spare.ctx == memory.ctx) {",
+  "to": "    if (spare.bytes == bytes && spare.ctx == memory.ctx) {",
+  "test": "arena_test",
+  "filter": "a spare kept under another give goes back through it, from either take",
+  "why": "take_page must drain, not take, a spare kept under another give"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  if (page == nullptr || memory.pages != nullptr ||",
+  "to": "  if (page == nullptr ||",
+  "test": "arena_test",
+  "filter": "a spare kept before a pool was set goes back at the next take",
+  "why": "an empty arena over a pool takes the heap spare kept before the pool was set"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
@@ -337,8 +433,8 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  spare.page = nullptr;\n  blocks_ = current_ = ::new (page)",
-  "to": "  blocks_ = current_ = ::new (page)",
+  "from": "  spare.page = nullptr;\n  blocks_ = current_ =\n      ::new (page)",
+  "to": "  blocks_ = current_ =\n      ::new (page)",
   "test": "arena_test",
   "filter": "a heap page given back is the memory's spare, and the next arena takes it",
   "why": "the spare stays kept while an arena holds it"

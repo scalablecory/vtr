@@ -131,7 +131,11 @@ from the input and the decode buffer until the next `receive()`. The server copi
 request's head out of the event into its stream's arena when its HEADERS arrive (with a
 body or without), and the trailers when they arrive, taking pages from the arena memory as
 they need them; the pages go back once the response's HEADERS are written, unless the
-handler took them (`http::request::take_arena(into)`). No arena has a ceiling:
+handler took them (`http::request::take_arena(into)`). The server reads whether a request
+is HEAD when its HEADERS arrive and nothing of the head after a take, which may be into a
+local the handler lets go: a handler that throws after one gives `on_failure` and
+`failure_response` an empty head, and a pulling handler that takes before its body's end
+gets no trailers (they would go into the head it freed). No arena has a ceiling:
 `max_header_list_size` bounds a head (a list is counted with 32 octets per field, an
 entry's size), and a refusal of the memory is a 503 (`server_stats::arena_refusals`). The
 client copies each response's fields and trailers into the caller's arena
@@ -270,8 +274,10 @@ Every limit is a template argument or a config value; the defaults:
   an HTTP/1.1 request answered with GOAWAY(PROTOCOL_ERROR); the server and client configs'
   `valid()` and their refusals (the accept loop, a connection, `exchange`); the arenas
   (pages taken and given back, taken past the connection, a memory refusing everything,
-  refusing at each allocation site of a request (503) and of a response), with request and
-  response trailers sent by a peer driven frame by frame.
+  refusing at each allocation site of a request (503) and of a response, a handler that
+  frees the arena it took: a HEAD answered without content, in a forked child; a throw
+  giving `on_failure` an empty head; a pulling handler's trailers after an early take),
+  with request and response trailers sent by a peer driven frame by frame.
 - `http2_awaited_test`: the awaited kind (handlers running at once, capped at the
   streams setting, past `read_timeout`, stopped by a reset, a close and the server's
   stop, a reset stream's slot refusing the next), both kinds' failure boundary, and
@@ -281,8 +287,10 @@ Every limit is a template argument or a config value; the defaults:
   reader's window held closed while other streams on the connection complete (their
   completion order pinned), 413 mid-body, a reset and a close mid-body, 408, DATA parked
   before our SETTINGS were acknowledged (stored once the reader takes room, or its
-  stream reset), a response longer than a response buffer, and a throw before and after
-  the head.
+  stream reset), a response longer than a response buffer, a throw before and after
+  the head, and a handler that took the arena into a local and freed it (a HEAD's writes
+  dropped; a throw, after a take at once or at the body's end, giving `on_failure` an
+  empty head).
 - `http2_pieces_test`: frames longer than a full input (`receive`'s `in_full`), each type
   taken in pieces with a whole frame's checks.
 - `http2_pool_test`: connection buffers smaller than a frame; what an idle and a busy

@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `on_failure` and `failure_response` got the real head, whose bytes the unwinding
+  had freed, when a handler took the request's arena and then allocated from it again:
+  the connection now records the take (`request::take_arena` sets a flag the server
+  passes, the new last argument of `request`'s constructor; the streaming
+  `body_reader::take_arena` when it takes effect) instead of reading what the arena
+  holds.
+- Fixed: `serve()` given no `arena_memory` kept one in its own frame, which went when the
+  listener closed while the connections it had spawned still drew from it (a
+  use-after-free); each connection now has one of its own. A connection with an awaited
+  handler holds a request one pointer larger: `respond_awaited`'s Clang frame budget in
+  `tests/frames_awaited.json` is 1152 bytes (measured 1032).
 - Breaking: the parser and both clients take `alloc::arena&` (decision 0114 item 9.5) in
   place of `alloc::arena_ref`: `head_parser::feed` and `parse`, `response_parser`'s
   feeds, `parse_trailers`, `parse_response_trailers` (and `_unfolding`), `copy_into`,

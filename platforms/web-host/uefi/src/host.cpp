@@ -5,6 +5,7 @@
 // (virtio_nic.cpp, intel_nic.hpp), and the run loop a template in the header, so this file
 // names no NIC driver.
 #include <string_view>
+#include <vtr/allocators/pool.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/io/timer.hpp>
@@ -231,6 +232,11 @@ void print_memory_report() noexcept {
   platform::print("memory: page heap: %llu KiB taken, %llu KiB held, %llu KiB free\n",
                   kib(pages.taken * alloc::page_bytes), kib(pages.held * alloc::page_bytes),
                   kib(pages.free * alloc::page_bytes));
+  // The default pool's arena chunks of the core printing (the executor's: every frame).
+  const alloc::default_pool::chunk_counts chunks = alloc::default_pool::chunks();
+  platform::print("memory: default pool: %llu chunks held, %llu given back\n",
+                  static_cast<unsigned long long>(chunks.held),
+                  static_cast<unsigned long long>(chunks.given_back));
   const unsigned listed = web_host::reported_count < web_host::max_reported_pools
                               ? web_host::reported_count
                               : web_host::max_reported_pools;

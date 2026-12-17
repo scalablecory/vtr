@@ -360,8 +360,8 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/server.hpp",
-  "from": "  void take_arena(alloc::arena& into) const noexcept { into.adopt(*arena_); }",
-  "to": "  void take_arena(alloc::arena& into) const noexcept { (void)into; }",
+  "from": "    into.adopt(*arena_);\n    if (taken_ != nullptr)",
+  "to": "    (void)into;\n    if (taken_ != nullptr)",
   "test": "http2_adapter_test",
   "why": "an HTTP/2 handler's take leaves the head's pages with the stream, which gives them back when its response's HEADERS are written",
   "filter": "a handler that takes the request's arena keeps its fields"
@@ -440,7 +440,7 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
-  "from": "      handler_failed(*c->head, &e, rs, rb);",
+  "from": "      handler_failed(failed_head(*c), &e, rs, rb);",
   "to": "      (void)e;",
   "test": "http2_awaited_test",
   "why": "a buffered handler's throw is not answered 500",
@@ -549,5 +549,13 @@
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "      http::detail::call_handler(*h_, rq, rs, *s_);", "to": "      (*h_)(rq, rs);", "test": "http2_peer_test", "filter": "a buffered handler that asks for the peer", "why": "a buffered handler that asks is called with the peer"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_tasks.hpp", "from": "    co_await http::detail::call_handler(*self.h_, rq, rs, *self.s_);", "to": "    co_await (*self.h_)(rq, rs);", "test": "http2_peer_test", "filter": "an awaited handler that asks for the peer", "why": "an awaited handler that asks is called with the peer"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    co_await http::detail::call_handler(*self.h_, rq, rs, *self.s_);", "to": "    co_await (*self.h_)(rq, rs);", "test": "http2_peer_test", "expect": "survives", "why": "a pulling handler that asks is called with the peer; no test serves a pulling handler that asks (an open item in phase 12g)"},
- {"file": "libraries/net/http2/include/vtr/http2/client.hpp", "from": "    return ev.fields.empty();", "to": "    return true;", "test": "http2_adapter_test", "filter": "a response with fields and no arena", "why": "a response with fields and no arena completes with no fields"}
+ {"file": "libraries/net/http2/include/vtr/http2/client.hpp", "from": "    return ev.fields.empty();", "to": "    return true;", "test": "http2_adapter_test", "filter": "a response with fields and no arena", "why": "a response with fields and no arena completes with no fields"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  c.head_request = ev.method == \"HEAD\";", "to": "  c.head_request = false;", "test": "http2_adapter_test", "filter": "a HEAD request whose handler frees the arena it took", "why": "a HEAD request's response carries content"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  answer(id, rs.status, &c, c.head_request, &rs, &rb);", "to": "  answer(id, rs.status, &c, c.head->method == \"HEAD\", &rs, &rb);", "test": "http2_adapter_test", "filter": "a HEAD request whose handler frees the arena it took", "why": "the response reads the method from the head the handler's take freed"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "  [[nodiscard]] bool dropped() const noexcept { return c_->head_request || without_content(); }", "to": "  [[nodiscard]] bool dropped() const noexcept { return c_->head->method == \"HEAD\" || without_content(); }", "test": "http2_streaming_test", "filter": "a HEAD request whose handler took the arena into a local", "why": "a streaming response reads the method from the head the handler's take freed"},
+ {"file": "libraries/net/http2/include/vtr/http2/server.hpp", "from": "    return c.taken ? taken : *c.head;", "to": "    return c.taken && false ? taken : *c.head;", "test": "http2_adapter_test", "filter": "a handler that took the arena into a local and threw gives on_failure", "why": "on_failure reads the head the unwinding freed"},
+ {"file": "libraries/net/http2/include/vtr/http2/server.hpp", "from": "    return c.taken ? taken : *c.head;", "to": "    return c.taken && false ? taken : *c.head;", "test": "http2_streaming_test", "filter": "a handler that took the arena into a local and threw gives on_failure", "why": "a streaming handler's on_failure reads the head the unwinding freed"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "      into.adopt(c_->arena);\n      c_->taken = true;", "to": "      into.adopt(c_->arena);\n      (void)0;", "test": "http2_streaming_test", "filter": "a handler that took the arena into a local and threw gives on_failure", "why": "a streaming take at once is not recorded: on_failure reads the head the unwinding freed"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "      take_into_->adopt(c_->arena);\n      c_->taken = true;", "to": "      take_into_->adopt(c_->arena);\n      (void)0;", "test": "http2_streaming_test", "filter": "a handler that took the arena into a local and threw gives on_failure", "why": "a streaming take at the body's end is not recorded: on_failure reads the head the unwinding freed"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (entry->taken) {", "to": "    if (entry->taken && false) {", "test": "http2_adapter_test", "filter": "a pulling handler that took the arena before its body's end", "preset": "linux-asan", "why": "the trailers are written into the head the handler's take freed (a use-after-free only ASan sees)"}
 ]
