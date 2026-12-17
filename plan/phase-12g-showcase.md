@@ -1732,7 +1732,8 @@ line), each part's absence still proven by a footprint gate.
             longer has its 2,097,152 entries set to -1 one by one); the open, abandon and
             SYN from 408,120.6 to 10,278.3. The quiet MEASURE run above still records the
             nanoseconds.
-      - [ ] The `kvm-x86_64-1core` set was not run on (i3).
+      - [x] `kvm-x86_64-1core` after (i3): `hello_web_qemu` passed (28.2 s), `m1_uefi`
+            ready after 42.48 s (53.6 s).
       - [ ] Still linear in their own limits: `ephemeral_port`'s UDP-socket and listener
             scans; closing a listener (a walk of the table, once per listener); and, not
             per SYN or open, `stats()` (it sums every connection's counters), the path
