@@ -1,5 +1,5 @@
 // Memory with fault injection, to test exhaustion paths deterministically:
-//   - faulty_provider wraps a memory provider (decision 0014's concept) and fails its
+//   - faulty_provider wraps a memory provider (alloc::memory_provider) and fails its
 //     allocations with a given probability or after a given count: the provider contract's
 //     tests.
 //   - faulty_allocator wraps an allocator of the family (alloc::allocator, a page source
