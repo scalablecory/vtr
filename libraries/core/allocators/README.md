@@ -196,11 +196,11 @@ undefined (the page heap asserts its range).
   and taken again, runs above half a chunk from the source, a refusing source, chunks
   below the first and outside the index window, a pop racing a give-back (deterministic,
   and under four threads), and the gauge (its own heap's and the system pages').
-- `allocators_giveback_test` (7 cases; also under linux-asan and linux-tsan): the default
+- `allocators_giveback_test` (8 cases; also under linux-asan and linux-tsan): the default
   pool's chunks given back: the counted carver's spare and give-back, the current chunk
   never empty until the bump moves on, a pool grown, emptied and given back (with the
-  system pages' gauge), a chunk freed on another thread held until its owner merges, and
-  two threads trading blocks while chunks go back.
+  system pages' gauge), a chunk freed on another thread held until its owner merges, two
+  threads trading blocks while chunks go back, and the carved and largest-carved counts.
 
 Per-test evidence is in `tests/README.md`.
 

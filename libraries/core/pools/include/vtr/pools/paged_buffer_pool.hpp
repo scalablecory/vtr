@@ -108,7 +108,7 @@ private:
   struct slab {
     paged_buffer_pool* pool;
     std::byte* first;     // the first buffer
-    slab* prev;           // on partial_ or full_; neither while current
+    slab** pprev;         // on partial_ or full_: the link that points here; neither while current
     slab* next;           // the same
     node* free;           // its free buffers, while not current (the base list while it is)
     std::uint32_t count;  // its buffers
@@ -124,10 +124,10 @@ private:
   static void release(void* ctx, std::byte* storage) noexcept;
   static void put(slab* home, std::byte* storage, std::uint8_t* state) noexcept;
   slab* take_slab() noexcept;
-  // Out of line: release and the destructor both call it.
+  // Out of line: release and the destructor both call it. Unlinks a slab on a list.
   [[gnu::noinline]] void give_slab(slab* s) noexcept;
   static void link(slab*& head, slab* item) noexcept;
-  static void unlink(slab*& head, slab* item) noexcept;
+  static void unlink(slab* item) noexcept;
 
   [[no_unique_address]] A source_;
   slab* current_ = nullptr; // the slab whose free buffers are the base's list

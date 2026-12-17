@@ -333,7 +333,8 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   467 and 396, `take_slab` 287 and 284), still above item 14's 600. A slab's fixed cost
   fell (about 290 instructions against 321 in `pools_bench`), but a churn loop that takes
   and gives back a slab per four buffers pays it more often: 186.6 instructions a buffer
-  against 132.4 with 64 KiB slabs.
+  against 132.4 with 64 KiB slabs. With doubly linked slab lists and a 32-bit index
+  division, `release` is 327 bytes on kvm-x86_64 (the destructor 93, `give_slab` 146).
 - **8. TCP buffers are leases** (E2): the stack takes a receive pool and a send pool
   (`buffer_pool&`, of the configured `tcp_rx_buffer` and `tcp_tx_buffer` sizes) instead of
   `tcp_memory`; `alloc_conn` leases both and the slot's release returns them;
@@ -414,6 +415,8 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   two counts), the concurrent carver's 59.4 unchanged. With allocation's fast path inlined
   into each caller the first fell to 30.7, but hello_web's .text grew 12,064 bytes on
   kvm-x86_64 (coroutine ramps no longer inlined), so `pool_allocate` stays out of line.
+  Made a leaf with its cold paths out of line (no registers saved), the three fell to
+  34.7, 82.6 and 29.4.
   hello_web (`footprint.py diff --symbols` against main): .text +1,888 on kvm-x86_64 and
   +4,096 on qemu-aarch64 (symbols +1,708 and +2,364: the give-back's `chunk_emptied`,
   `keep`, `unlink_within` and `give_back`, 463 and 532 bytes; the carver's allocate +183

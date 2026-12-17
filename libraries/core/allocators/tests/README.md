@@ -63,6 +63,9 @@ other case in the binary uses, so its free lists start empty of it.
   spare held, it goes back and its blocks leave the free list.
 - Two threads, one allocating and stamping blocks, the other freeing them, while the first
   merges and gives chunks back: no stamp overwritten, at least one chunk given back.
+- The pool's stats on a thread of its own at `default_pool::max_bucketed`: a block carved
+  counts one `carved` and sets `largest` to the size; the same block taken again from the
+  free list counts an allocation and no carve.
 
 Mutations: `mutations.json` (the `giveback` entries).
 
