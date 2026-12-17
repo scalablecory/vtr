@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
-#include <vtr/allocators/arena.hpp>
 #include <vtr/arena/arena.hpp>
 #include <vtr/bench/bench.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -91,21 +90,6 @@ struct rewind_adapter : arena_adapter { // the rewind alone: subtracted from the
   void* allocate_field() noexcept { return region; }
   void* allocate_text(std::size_t n) noexcept { return region + n; }
 };
-struct span_adapter {
-  vtr::alloc::span_arena span{region};
-  void start() noexcept {}
-  void* allocate_field() noexcept { return span.allocate(sizeof(field), alignof(field)); }
-  void* allocate_text(std::size_t n) noexcept { return span.allocate(n, 1); }
-  void reset() noexcept { span.reset(); }
-};
-struct ref_adapter {
-  vtr::alloc::span_arena span{region};
-  vtr::alloc::arena_ref ref{span};
-  void start() noexcept {}
-  void* allocate_field() noexcept { return ref.allocate(sizeof(field), alignof(field)); }
-  void* allocate_text(std::size_t n) noexcept { return ref.allocate(n, 1); }
-  void reset() noexcept { span.reset(); }
-};
 struct none_adapter { // the loop alone: subtracted from the others
   void start() noexcept {}
   void* allocate_field() noexcept { return region; }
@@ -133,8 +117,6 @@ BENCHMARK("arena: rewind alone", iters) { run<rewind_adapter>(iters); }
 BENCHMARK("arena: bare offset bump", iters) { run<bare_adapter>(iters); }
 BENCHMARK("arena: alloc::arena allocate", iters) { run<arena_adapter>(iters); }
 BENCHMARK("arena: alloc::arena make<field>", iters) { run<make_adapter>(iters); }
-BENCHMARK("arena: span_arena inlined", iters) { run<span_adapter>(iters); }
-BENCHMARK("arena: span_arena through arena_ref", iters) { run<ref_adapter>(iters); }
 
 // The slow path: a fresh arena's first allocation takes a page from the pool, its release
 // gives it back.

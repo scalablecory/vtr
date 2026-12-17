@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking: the parser and both clients take `alloc::arena&` (decision 0114 item 9.5) in
+  place of `alloc::arena_ref`: `head_parser::feed` and `parse`, `response_parser`'s
+  feeds, `parse_trailers`, `parse_response_trailers` (and `_unfolding`), `copy_into`,
+  `copy_fields`, `client::receive`, and the pipelined `receive` and `wait_continue`. An
+  allocation is the arena's inline bump, with no erased call. A drained pipelined
+  response's head and the server's look ahead at a pipelined request use an
+  `alloc::arena` over a room (a pool buffer's, 16 entries on the stack).
+  `testing::entries` holds an `alloc::arena` over its storage, released at each
+  conversion to `alloc::arena&`.
 - Breaking: a request's arena is an `alloc::arena` (decision 0114). `connection`,
   `serve` and `serve_connection` take an `alloc::arena_memory&` after the frame
   allocator in place of an `Arenas` source (without one, `serve` and `serve_connection`

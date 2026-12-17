@@ -10,7 +10,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/http/parser.hpp>
 
 extern "C" {
@@ -69,16 +69,21 @@ int main(int argc, char** argv) {
   for (const auto& rq : corpus()) {
     // vtr
     vtr::http::limits lim;
-    alignas(vtr::http::field) static std::byte room[8192];
+    // The field entries, in an arena over a room rewound after each parse, as a
+    // connection's arena is released after each request.
+    using vtr::alloc::arena;
+    alignas(arena::fast_align) static std::byte room[arena::header_bytes + 8192];
+    arena entries(room);
+    const arena::position start = entries.mark();
     int vtr_fields = 0;
     const double v = ns_per(
         [&] {
           vtr::http::head_parser p;
           vtr::http::request_head h;
-          vtr::alloc::span_arena entries(room); // the field entries, as a connection does
           if (p.feed({rq.text.data(), rq.text.size()}, lim, h, entries) !=
               vtr::http::head_state::complete)
             std::abort();
+          entries.rewind(start);
           vtr_fields = h.field_count;
           sink = sink + h.field_count;
         },

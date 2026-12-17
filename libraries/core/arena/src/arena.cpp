@@ -285,6 +285,15 @@ void arena::release() noexcept {
     retired_ = 0;
     return;
   }
+  // A caller's room alone (a scratch arena's common end): emptied in place. It is current
+  // and nothing was retired, as no other block was ever taken.
+  if (only != nullptr && only->next == nullptr && only->release == &keep_room) {
+    peak_ = peak();
+    if (memory != nullptr && peak_ > memory->stats.peak_used)
+      memory->stats.peak_used = peak_;
+    cur_ = room_of(only, header_bytes);
+    return;
+  }
   release_more();
 }
 

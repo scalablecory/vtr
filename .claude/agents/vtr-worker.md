@@ -54,8 +54,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   (`plan/rules.md`, "Library obligations"). A Python test helper other tests import is an
   interface: grep its importers. To remove an overload, delete it and let
   `tools/check.py build -k` list its callers. When you remove or rename an API, grep the
-  tree for the old name (agent, skill and rule files and every `mutations.json` included:
-  an entry quoting the old line goes stale), and again after each merge
+  tree for the old name (agent, skill and rule files, READMEs, `research/` matrices and
+  every `mutations.json` included: `check_release` and docs-check refuse a removed name,
+  and an entry quoting the old line goes stale), before the first gate and again after
+  each merge
   of main.
 - Before changing what a library outputs (an error's pointer, a line, a body), grep the
   compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output; the

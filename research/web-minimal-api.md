@@ -49,7 +49,8 @@ bootable VM image. Written for phase 12d's `web` item
     `linux_sockets.cpp`, `native.hpp`), `cmake/vtr-native.cmake` (`vtr_uefi_image`,
     `vtr_image`, `vtr_qemu_test`), `tools/image-builder/`,
     `tools/test-runner/qemu_run.py`, `platforms/x86_64-uefi/README.md`,
-    `libraries/core/allocators/include/vtr/allocators/arena.hpp`, `plan/rules.md`
+    allocators' arena.hpp (now `libraries/core/arena/include/vtr/arena/arena.hpp`,
+    decision 0114), `plan/rules.md`
     ("Coroutine frames"), `.claude/rules/code.md` (one call site per awaited callee),
     phase 13h's "Caller-specified arenas" sub-item, phases 12d, 13g, 13i and 13j.
 - **Reproduced:** in part.

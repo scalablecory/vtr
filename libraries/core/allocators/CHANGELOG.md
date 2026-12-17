@@ -8,6 +8,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `system_pages_gauge()` (`pages.hpp`, where the system heap is chunked): the chunks'
   pages taken, held by callers and free, read on demand by a walk of the free stacks, so
   nothing is counted on allocate or free.
+- Breaking (decision 0114 item 9.6): the arena handles are removed, with their tests
+  (`allocators_arena_test`, `allocators_make_refused_0` to `_2`) and mutations:
+  `arena.hpp` (`span_arena`, `arena_operations`), `arena_ref.hpp` (`arena_allocator`,
+  `arena_mark`, `arena_ref`) and `testing/arenas.hpp` (`failing_arena`). Their users take
+  `alloc::arena` (`vtr::arena`), the one per-request arena; a test's caller-sized arena
+  is an `alloc::arena` over a room, its failures `alloc::testing::test_memory`. The
+  example no longer shows an arena. Code that included `arena.hpp` for the family's
+  other headers includes `allocator.hpp` or `provider.hpp`. The hazard "A concurrent
+  arena's install race can retire a chunk" is now "A concurrent chunk carver's install
+  race can retire a chunk".
 - Breaking (decision 0114 item 9.3): `arena_handle` is removed: `web::arena` is
   `alloc::arena` itself, its one user. `arena_ref`, `arena_mark` and
   `testing::failing_arena` stay until the parser and clients take `alloc::arena&`.
@@ -81,7 +91,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   - Page runs are never split or merged.
   - A pop racing a give-back.
   - `platform::memory()` and the system page heap share the platform's provider.
-  - A concurrent arena's install race can retire a chunk.
+  - A concurrent chunk carver's install race can retire a chunk.
   - A single-instance pool held while its block is live.
   - `cpu_arena` never frees.
   - Natural alignment pads.
