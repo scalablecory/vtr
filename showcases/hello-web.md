@@ -398,7 +398,7 @@ A request's memory comes from three places:
 
 Counted by `hello_web_memory` (`examples/hello-web/sim/memory_test.cpp`): hello.cpp's
 route table served as the hosts serve it, over simulated streams, linux-clang (Clang 20,
-`-O2`), 2026-12-16. Per request:
+`-O2`), 2026-12-17. Per request:
 
 | Request | Arena pages | Heap runs | The router's frame | The connection's frames | Arena used (bytes) |
 |---|---|---|---|---|---|
@@ -409,12 +409,12 @@ route table served as the hosts serve it, over simulated streams, linux-clang (C
 | `GET /ntp` | 1 | 1 | 1 | 1 | 4,160 |
 | `GET /cert` | 1 | 0 | 1 | 1 | 85 |
 | `GET /fail/plain` | 1 | 0 | 1 | 1 | 72 |
-| `GET /fail` (a coroutine) | 1 | 0 | 1 | 1 | 224 |
+| `GET /fail` (a coroutine) | 1 | 0 | 1 | 1 | 208 |
 
 Every page and allocation is given back when the connection ends, and nothing else is
 taken: the greeting is a constant, and `find`'s JSON goes straight into the response's
 buffer. `/ntp`'s page text is larger than a page, so it is a run of its own from the heap
-beside the request's page. `/fail`'s frame is in its arena, the 152 bytes it uses beyond
+beside the request's page. `/fail`'s frame is in its arena, the 136 bytes it uses beyond
 `/fail/plain`'s, in the same page: the request takes from the pool what `/fail/plain`
 takes. The router's frame is its body-pulling coroutine (`router::pull_body`), which every
 request of a table with a body route goes through. GCC 14 at `-Og` (linux-gcc) elides

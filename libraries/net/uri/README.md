@@ -143,3 +143,12 @@ uri_bench`, fastest median of five:
 | parse a 69-byte absolute URI with every component | 111.8 |
 | normalize a 69-byte absolute URI | 343.4 |
 | resolve `../../g` against RFC 3986's base | 159.4 |
+
+Over `alloc::arena&` (decision 0114) in place of `arena_ref`, by instruction count
+(`tools/perf/insn.py uri_bench --filter CASE --base`, linux-clang, 10,000 iterations,
+2026-12-17): decoding 3 segments, 2 escaped, 1,092.1 (from 1,055.1), normalize 3,409.2
+(from 3,312.3), resolve 1,515.2 (from 1,453.2). The allocation is now inline in `decode`
+(746 instructions with it, against 745 plus 54 through `arena_ref`'s erased call); each
+case also makes and releases an `alloc::arena` over its room per operation (its
+constructor 32, `release` 60), where `span_arena`'s was three stores. The ns/op above
+were taken over `span_arena`.

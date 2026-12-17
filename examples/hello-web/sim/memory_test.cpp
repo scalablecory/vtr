@@ -308,8 +308,8 @@ TEST_CASE("hello-web memory: a coroutine handler's frame is in its arena, not fr
   if (elides) {
     CHECK_EQ(coro.other, plain.other);
     CHECK_EQ(coro.frames, plain.frames);
-    // The showcase's figure: fail's frame, with ship's elided into it, and the handle.
-    CHECK_EQ(coro.peak, 224u);
+    // The showcase's figure: fail's frame, with ship's elided into it.
+    CHECK_EQ(coro.peak, 208u);
   } else {
     CHECK(coro.other <= plain.other + 1);
   }
