@@ -325,7 +325,7 @@ grouped by role, then its data, its tables and its headers:
 | Data | initialized variables | 14.5 KB |
 | Function names (stack traces) | the name table elf2efi.py appends (`.vtrn`) | 53.3 KB |
 | Relocations | the ELF's and the PE's (`.rela.dyn`, `.reloc`) | 23.7 KB |
-| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.9 KB |
+| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.8 KB |
 | **Total** | | **1,288.2 KB** |
 
 The same greeting and items with no option, `hello_minimal.efi` (tests/hello-minimal),
