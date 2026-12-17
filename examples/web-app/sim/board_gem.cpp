@@ -40,8 +40,7 @@ app_host::app_host(network& n, std::uint64_t seed)
   net::stack_config cfg{.secret = random::key{rng.next(), rng.next()}};
   cfg.mac = nic.mac();
   apply_native_config(cfg);
-  tcp_mem.resize(net::stack::tcp_memory_needed(native_limits, cfg));
-  st.emplace(cfg, native_limits, time::clock_ref(n.clock), tx_pool, tcp_mem);
+  st.emplace(cfg, native_limits, time::clock_ref(n.clock), tx_pool, tcp_buffers.pools());
   net::attach_device(*st, nic);
   st->enable_reassembly(reasm_pool);
   listener.emplace(*net::legacy::tcp_listen(*st, 80));

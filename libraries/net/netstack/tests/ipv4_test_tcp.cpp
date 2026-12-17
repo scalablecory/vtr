@@ -43,8 +43,8 @@ TEST_CASE("netstack-ipv4: checksum offload in both directions") {
   net::stack_config cfg{.secret = random::key{3, 4}};
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
-  std::vector<std::byte> mem(net::stack::tcp_memory_needed({}, cfg));
-  net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, mem);
+  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx});
   capture_sink out;
   io::packet_capabilities caps;
   caps.tx_checksum_offload = true;
@@ -103,8 +103,8 @@ TEST_CASE("netstack-ipv4: a fragmented datagram short of frames fails whole; fra
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
   cfg.tos = 0x20;
-  std::vector<std::byte> mem(net::stack::tcp_memory_needed({}, cfg));
-  net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, mem);
+  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx});
   holding_sink out;
   io::packet_capabilities caps;
   caps.tx_checksum_offload = true; // a device cannot complete a fragmented datagram's sum
@@ -925,8 +925,8 @@ TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released
   net::stack_config cfg{.secret = random::key{5, 6}};
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
-  std::vector<std::byte> mem(net::stack::tcp_memory_needed({}, cfg));
-  net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, mem);
+  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx});
   capture_sink out;
   st.attach(&capture_sink::transmit, &out, {});
   // Echo requests from 40 addresses nobody answers ARP for: each reply is parked, and the

@@ -60,8 +60,7 @@ task<void> app_host::bring_up() {
 #endif
 
 void app_host::build_stack(network& n) {
-  tcp_mem.resize(native_tcp_memory);
-  VTR_ASSERT(c.build_stack(time::clock_ref(n.clock), tcp_mem));
+  VTR_ASSERT(c.build_stack(time::clock_ref(n.clock), tcp_buffers.pools()));
 }
 
 bool app_host::step() {

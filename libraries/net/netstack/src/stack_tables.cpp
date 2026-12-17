@@ -130,6 +130,9 @@ std::size_t stack::lay_out_v6(std::byte* run, const stack_limits& n) noexcept {
 std::size_t stack::lay_out_tcp(std::byte* run, std::size_t used, const stack_limits& n,
                                tables* out) noexcept {
   using chunks = detail::slot_chunks<conn_slot>;
+  // A full chunk and its IPv6 addresses fit the 64 KiB run the page heap rounds it to: a
+  // byte over would double it (the slots hold their buffers as held_buffer, not lease).
+  static_assert(detail::chunk_max * (sizeof(conn_slot) + sizeof(v6::conn_addrs)) <= 65536);
   carver c(run, used);
   // The sized-once parts (the slots come in chunks, from the page source): the chunk
   // directory, the free-slot bitmap, the generations, the 4-tuple index (twice the limit at

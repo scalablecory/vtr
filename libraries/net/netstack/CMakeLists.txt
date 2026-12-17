@@ -12,7 +12,8 @@ vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools 
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 set(netstack_ipv4_test_sources tests/ipv4_test_udp.cpp tests/ipv4_test_icmp.cpp
   tests/ipv4_test_pmtu.cpp tests/ipv4_test_tcp.cpp tests/ipv4_test_config.cpp
-  tests/netstack_arp_test.cpp tests/netstack_igmp_test.cpp tests/netstack_tables_test.cpp)
+  tests/netstack_arp_test.cpp tests/netstack_igmp_test.cpp tests/netstack_tables_test.cpp
+  tests/netstack_buffers_test.cpp)
 set(netstack_ipv6_test_sources tests/ipv6_test_nd.cpp tests/ipv6_test_slaac.cpp
   tests/ipv6_test_mld.cpp tests/ipv6_test_udp.cpp tests/ipv6_test_tcp.cpp
   tests/ipv6_test_icmp.cpp tests/ipv6_test_groups.cpp)

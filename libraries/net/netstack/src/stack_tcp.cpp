@@ -44,7 +44,20 @@ std::optional<std::uint32_t> stack::alloc_conn(bool for_syn, const tcp::config& 
   // full; none when every slot of the limit is taken or the page source refused the chunk.
   if (const auto taken = conns_.acquire()) {
     const std::uint32_t i = *taken;
+    // Its buffers, leased from the pools. A refusal is exhaustion (decision 0113 item 8):
+    // the slot goes back and nothing is reclaimed or evicted for it, so a SYN is dropped or
+    // answered with a cookie and an open ends with no_buffer_space, as at a full table.
+    lease rx = tcp_pools_.rx->try_acquire();
+    lease tx = rx ? tcp_pools_.tx->try_acquire() : lease{};
+    if (!tx) {
+      // No trim to arrange: the chunk is as it was, or the new one taken for this slot, a
+      // spare, is the only chunk this leaves wholly free.
+      conns_.release(i);
+      return std::nullopt;
+    }
     auto& c = conns_[i];
+    c.rx_buffer.take(std::move(rx));
+    c.tx_buffer.take(std::move(tx));
     c.index = i;
     c.in_use = true;
     c.attached = false;
@@ -54,9 +67,8 @@ std::optional<std::uint32_t> stack::alloc_conn(bool for_syn, const tcp::config& 
     c.ttl = 0;
     c.v6 = false;
     c.listener = -1;
-    const std::size_t per = std::size_t{cfg_.tcp_rx_buffer} + cfg_.tcp_tx_buffer;
-    auto mem = tcp_memory_.subspan(i * per, per);
-    c.c.reset(mem.first(cfg_.tcp_rx_buffer), mem.subspan(cfg_.tcp_rx_buffer), tc, &challenge_);
+    c.c.reset({c.rx_buffer.storage, cfg_.tcp_rx_buffer}, {c.tx_buffer.storage, cfg_.tcp_tx_buffer},
+              tc, &challenge_);
     c.opened = clock_.now();
     return i;
   }
@@ -541,6 +553,8 @@ void stack::release_conn(conn_slot& c) noexcept {
   }
   for (auto& l : c.lent)
     l.reset();
+  c.rx_buffer.reset(); // back to the pools: a slot not in use reads neither
+  c.tx_buffer.reset();
   add_tcp(closed_tcp_, c.c.stats());
   ++stats_.tcp_closed;
   if (const auto e = c.c.error()) {

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A simulated host's stack leases its connections' buffers from two `paged_buffer_pool`s
+  (`basic_sim_host::tcp_rx`, `tcp_tx`) of its configured sizes, where it held a
+  `tcp_memory` vector (netstack's `tcp_pools`, decision 0113 item 8).
 - `vtr/net/testing/sim_network.hpp` (simulated hosts on the native stack) moves here from
   netstack's tests, so tests and twins of other components include it; simulation now
   depends on netstack and executor.

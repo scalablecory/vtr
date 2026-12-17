@@ -53,8 +53,16 @@ defaults 32, 8, 16, 16, 4, 8, 4, 4) and pass it on as `stack&`. Its tables are o
 `stack::table_bytes<P>(limits)` bytes from a page source (`alloc::pages`, the system's, by
 default; given back when the stack is destroyed), so a zero leaves a table out. The
 constructor throws `invalid_argument` for limits its protocols cannot use and
-`out_of_space` when the source refuses the run. `stack::tcp_memory_needed(limits, cfg)`
-sizes the TCP buffer memory.
+`out_of_space` when the source refuses the run.
+
+Each TCP connection's receive and send buffers (`stack_config::tcp_rx_buffer` and
+`tcp_tx_buffer` bytes) are leases from two pools the composition passes as `tcp_pools`
+(decision 0113 item 8), taken when its slot is and returned when it is freed; a
+`paged_buffer_pool` over the page source holds only what open connections lease. A pool
+that refuses is exhaustion, as a full table is: a SYN is dropped (`tcp_syn_dropped`) or,
+with SYN cookies, answered with a cookie, and an open ends with `no_buffer_space`; nothing
+is reclaimed or evicted for it. The pools must outlive the stack and hold buffers of at
+least those sizes (asserted); a stack without TCP takes `{}`.
 
 Pay-for-use per protocol: `stack_protocols P` (`tcp`, `reassembly`, `ipv6`) says at
 compile time which protocols' code the stack links (`protocols_of(limits)` derives it
@@ -221,8 +229,10 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/stack.hpp`: `stack` for one interface, the sockets (`tcp_stream`,
   `tcp_listener`, `udp_socket` and their IPv6 forms) and `protocol_stack`, which takes
   the run its limits ask for from a page source.
-- `include/vtr/net/stack_config.hpp`: `stack_config`, `stack_limits`, `stack_protocols`
-  and `ipv6_config`.
+- `include/vtr/net/stack_config.hpp`: `stack_config`, `tcp_pools`, `stack_limits`,
+  `stack_protocols` and `ipv6_config`.
+- `include/vtr/net/detail/held_buffer.hpp`: `held_buffer`, a connection's leased buffer
+  kept as a lease's parts.
 - `include/vtr/net/detail/igmp_tables.hpp`: the IGMP group table, its timers and the
   state the first join installs (`igmp::state`, `igmp::stats`).
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
@@ -336,35 +346,38 @@ Under callgrind (`tools/perf/insn.py`) a pure ACK costs 1,506.1 instructions at 
 connection and at 32 (1,572.1 and 1,792.1 before the connection chunks).
 
 ## Ownership and lifetime
-The stack owns connection, listener and socket slots (fixed counts) and the TCP ring
-memory passed at construction. Handles are (index, generation) pairs; operations on a
-handle whose slot was reused fail with `error::closed` (a TCP stream's throw it as
-`state_conflict`, below). A closed stream finishes its
+The stack owns connection, listener and socket slots (fixed counts) and, while a
+connection's slot is taken, the receive and send buffers it leased from the `tcp_pools`
+(which outlive it; the stack's destructor returns those still held). Handles are (index,
+generation) pairs; operations on a handle whose slot was reused fail with `error::closed`
+(a TCP stream's throw it as `state_conflict`, below). A closed stream finishes its
 connection in the background (FIN, TIME-WAIT); when every slot is busy, TIME-WAIT slots
 are reused, then closed ones waiting only on FINs, then a closed one whose peer has
 stopped answering (its data or FIN timed out at least once, or a zero-window probe went
 unanswered) is reset and its slot reused (`stack_stats::tcp_orphans_reset`, decision
 0064): a peer that vanishes after our FIN cannot hold the table for the minutes its
-retransmissions take. A closed one whose peer still answers, however slowly, is reset
-only once it has been closed longer than the application's
+retransmissions take. A closed one whose peer still answers, however slowly, is reset only
+once it has been closed longer than the application's
 `stack_config::tcp_orphan_drain_limit` (decision 0065; none by default, so a zero window
-the peer answers may stay as long as it likes, RFC 9293 MUST-37). With SYN cookies, a
-SYN on a full table gets a cookie and resets nothing; the cookie's ACK may. Received UDP datagrams keep their receive frame lease until read (8 per
-socket). A TCP read that waits lends its lease's spare region to the connection, so
-in-order data arriving meanwhile skips the receive ring (`stack_stats::tcp_direct_bytes`);
-on the TAP composition this took bulk receive from 220 to 251 MB/s (best of six) and the
-app's median user CPU per 256 MiB from 0.62 to 0.50 s (2026-12-07, i7-4810MQ, shared
-machine). Destroying a read that already took data loses that data with its lease, as
-for any abandoned read. `write_gather(lease)` (`io::gather_write_stream`) copies a gather
-table's ranges into the send ring in order, as far as it has room. `write_owned(lease)` (`io::owned_write_stream`) keeps the lease
-in the connection and builds frames from it, retransmissions included, until the peer
-acknowledged it; at most eight leases or copied-write ranges are outstanding per connection
-(the writer waits beyond that), and closing or resetting the connection releases them. On
-the image this took chargen from 62-142 to 283-410 MB/s (2026-12-07, same machine).
-Write options (decision 0027): `flush` sends what Nagle's algorithm holds at once
-(`tcp::connection::push`); `flush_and_shutdown_write` queues the FIN before the data goes
-out, so a response and its FIN leave in one segment when the peer's window has room
-(`netstack_test` counts the frames: one, against two for a write then `shutdown_write()`).
+the peer answers may stay as long as it likes, RFC 9293 MUST-37). With SYN cookies, a SYN
+on a full table gets a cookie and resets nothing; the cookie's ACK may. Received UDP
+datagrams keep their receive frame lease until read (8 per socket). A TCP read that waits
+lends its lease's spare region to the connection, so in-order data arriving meanwhile
+skips the receive ring (`stack_stats::tcp_direct_bytes`); on the TAP composition this took
+bulk receive from 220 to 251 MB/s (best of six) and the app's median user CPU per 256 MiB
+from 0.62 to 0.50 s (2026-12-07, i7-4810MQ, shared machine). Destroying a read that
+already took data loses that data with its lease, as for any abandoned read.
+`write_gather(lease)` (`io::gather_write_stream`) copies a gather table's ranges into the
+send ring in order, as far as it has room. `write_owned(lease)` (`io::owned_write_stream`)
+keeps the lease in the connection and builds frames from it, retransmissions included,
+until the peer acknowledged it; at most eight leases or copied-write ranges are
+outstanding per connection (the writer waits beyond that), and closing or resetting the
+connection releases them. On the image this took chargen from 62-142 to 283-410 MB/s
+(2026-12-07, same machine). Write options (decision 0027): `flush` sends what Nagle's
+algorithm holds at once (`tcp::connection::push`); `flush_and_shutdown_write` queues the
+FIN before the data goes out, so a response and its FIN leave in one segment when the
+peer's window has room (`netstack_test` counts the frames: one, against two for a write
+then `shutdown_write()`).
 
 ### Errors
 
@@ -498,23 +511,27 @@ the estimate.
 ## Allocation
 One run at construction, the tables', from the `protocol_stack`'s page source (given back
 by its destructor). With TCP the connection slots come from the same source in chunks of
-up to 32 slots (with an IPv6 stack's addresses for them), one page run each (62,080 bytes
-for 32 IPv6 slots of hello_web's): a chunk is taken when no held chunk has a free slot,
-and the next poll gives back every wholly free chunk but the lowest, so an idle stack
-holds its run and at most one chunk. A chunk the source refuses is a full table: a SYN
-gets a cookie or is dropped (`tcp_syn_dropped`), or evicts as at a full table; an open
-fails with `no_buffer_space` (decision 0113 item 15). The run holds per connection of
-the limit its 4-tuple index entries (two or four of 8 bytes: a slot number and a tag),
-timer heap and scratch entries (12 bytes), its generation, a bitmap bit and a share of the
-chunk directory and its bitmaps (31 to 47 bytes); the generations outlive the chunks, so
-a handle never matches a slot of a chunk given back and taken again. Nothing per SYN, open
-or packet walks the table: free slots and chunks are found through hierarchical bitmaps,
-a full table's reclaim and eviction candidates, the connections waiting for a backlog
-and those whose output is blocked are in intrusive lists, and an open's port is checked
-against the 4-tuple index.
-Transmit frames come from a caller-supplied pool;
-reassembly buffers from another (optional) one, held until the datagram completes, is
-read, or times out (30 s). When TCP output finds the transmit pool empty or the device
+up to 32 slots (with an IPv6 stack's addresses for them), one page run each (65,408 bytes
+for 32 IPv6 slots of hello_web's, which `stack_tables.cpp` asserts stay within 64 KiB: a
+slot holds its two buffers as a lease's parts, 24 bytes each, not as 40-byte leases): a
+chunk is taken when no held chunk has a free slot, and the next poll gives back every
+wholly free chunk but the lowest, so an idle stack holds its run and at most one chunk. A
+chunk the source refuses is a full table: a SYN gets a cookie or is dropped
+(`tcp_syn_dropped`), or evicts as at a full table; an open fails with `no_buffer_space`
+(decision 0113 item 15). The run holds per connection of the limit its 4-tuple index
+entries (two or four of 8 bytes: a slot number and a tag), timer heap and scratch entries
+(12 bytes), its generation, a bitmap bit and a share of the chunk directory and its
+bitmaps (31 to 47 bytes); the generations outlive the chunks, so a handle never matches a
+slot of a chunk given back and taken again. Nothing per SYN, open or packet walks the
+table: free slots and chunks are found through hierarchical bitmaps, a full table's
+reclaim and eviction candidates, the connections waiting for a backlog and those whose
+output is blocked are in intrusive lists, and an open's port is checked against the
+4-tuple index. Each connection leases a receive and a send buffer from the `tcp_pools`
+when its slot is taken and returns them when the slot is freed; a refused lease drops the
+SYN (or answers it with a cookie) or fails the open with `no_buffer_space`, and reclaims
+or evicts nothing (decision 0113 item 8). Transmit frames come from a caller-supplied
+pool; reassembly buffers from another (optional) one, held until the datagram completes,
+is read, or times out (30 s). When TCP output finds the transmit pool empty or the device
 refusing frames, every connection's output waits for one retry (local backpressure, not
 loss): after 1 ms, doubling after each retry that is blocked again up to 64 ms, back to 1
 ms once output flows (`detail::tx_retry_delay`, `tx_retry_max_delay`; counted in
@@ -571,7 +588,8 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   discovery through a simulated router, IGMPv3 and its compatibility modes
   (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits, and
   the connection chunks grown, given back and refused, through the stack and alone, and
-  the chunks' bitmaps (`tests/netstack_tables_test.cpp`).
+  the chunks' bitmaps (`tests/netstack_tables_test.cpp`), and the connections' buffers
+  leased, returned and refused (`tests/netstack_buffers_test.cpp`).
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
   SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4, with each connection's addresses.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
