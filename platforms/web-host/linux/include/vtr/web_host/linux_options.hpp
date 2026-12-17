@@ -24,4 +24,19 @@ inline std::uint16_t parse_port(std::string_view option, std::string_view text) 
   return *value;
 }
 
+// An arena page size's value (`--arena-page`, web_host::arena_pages): decimal digits alone,
+// 256 to 1048576 bytes. Anything else exits the process (status 2) with a message naming
+// `option`.
+inline std::uint32_t parse_page_bytes(std::string_view option, std::string_view text) {
+  constexpr std::uint32_t least = 256, most = 1024 * 1024;
+  const auto value = charconv::to_integer<std::uint32_t>(text);
+  if (text.size() > 7 || !value.has_value() || *value < least || *value > most) {
+    std::fprintf(stderr, "%.*s: not a page size (256 to 1048576 bytes): %.*s\n",
+                 static_cast<int>(option.size()), option.data(), static_cast<int>(text.size()),
+                 text.data());
+    std::exit(2);
+  }
+  return *value;
+}
+
 } // namespace vtr::web::linux_host

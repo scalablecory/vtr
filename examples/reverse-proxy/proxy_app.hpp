@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vtr/arena/arena.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/http/server.hpp>
@@ -139,8 +140,8 @@ struct proxy_handler {
       co_return;
     }
     // The upstream response's head and trailers: an arena of its own, alive until we return.
-    vtr::alloc::block_arenas<vtr::alloc::default_pool> arenas(16 * 1024);
-    vtr::alloc::owned_arena arena(arenas, arenas.acquire());
+    vtr::alloc::arena_memory heap{}; // its pages from the heap
+    vtr::alloc::arena arena(heap);
     auto head = co_await c.receive(arena);
     if (!head) {
       co_await bad_gateway(out, "bad upstream response\n");
@@ -258,8 +259,8 @@ vtr::task<bool> request(Connector connect, Timers& ex, vtr::buffer_pool& pool,
     co_return false;
   if (!co_await c.finish())
     co_return false;
-  vtr::alloc::block_arenas<vtr::alloc::default_pool> arenas(16 * 1024);
-  vtr::alloc::owned_arena arena(arenas, arenas.acquire()); // the response's head
+  vtr::alloc::arena_memory heap{};
+  vtr::alloc::arena arena(heap); // the response's head, over heap pages
   auto head = co_await c.receive(arena);
   if (!head)
     co_return false;

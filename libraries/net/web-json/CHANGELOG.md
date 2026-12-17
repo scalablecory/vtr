@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Its tests, fuzz target, benchmark and example hand the router requests over an
+  `alloc::arena` (decision 0114).
 - The status's `system` says `synchronized`, `stratum` and `leap` as the text page does,
   the clock's view (`web::clock_system`): synchronized from the first step, before the
   discipline's first update too (decision 0108 amendment A5).

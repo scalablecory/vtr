@@ -10,9 +10,8 @@ namespace vtr::http {
 // One deadline for every read of a phase (the idle wait, a request head, a body, the
 // lingering close): armed at the first read that needs it, so a head that arrives whole
 // arms none, and one that arrives in many pieces arms one, not one per read.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-class connection<Stream, Timers, Handler, Frames, Arenas>::read_phase {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+class connection<Stream, Timers, Handler, Frames>::read_phase {
 public:
   read_phase(Timers& t, time::instant at, io::cancel_token stop) noexcept
       : t_(&t), at_(at), stop_(stop) {}
@@ -48,10 +47,10 @@ private:
 // connection buffer until the next read(); an empty piece means the body ended (then
 // trailers() holds a chunked body's trailer fields). An error ends the body for good:
 // timed_out (408 is answered if the response has not started), invalid_argument
-// (malformed framing, 400/413/431), connection_reset (the peer went away).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-class connection<Stream, Timers, Handler, Frames, Arenas>::body_reader {
+// (malformed framing, 400/413/431), no_buffer_space (the arena's memory refused the
+// trailers: 503), connection_reset (the peer went away).
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+class connection<Stream, Timers, Handler, Frames>::body_reader {
 public:
   vtr::task<io::result<std::span<const std::byte>>> read() {
     if (error_)
@@ -89,7 +88,8 @@ public:
         // trailers go into the request's arena, as the head did.
         parse_error e;
         if (!c_->parse_trailers_into({reinterpret_cast<const char*>(base) + h_, kept_}, *head_, e))
-          co_return fail(io::error::invalid_argument, e.status, e.reason);
+          co_return fail(e.status == 503 ? io::error::no_buffer_space : io::error::invalid_argument,
+                         e.status, e.reason);
         finish();
         co_return std::span<const std::byte>{};
       } else if (in_->size() > s) {
@@ -146,20 +146,22 @@ public:
   [[nodiscard]] std::span<const field> trailers() const noexcept { return head_->trailers(); }
   // The request's arena (as http::request::arena()), for what the handler allocates for
   // this request: it lives, with the head, until the request ends, unless taken.
-  [[nodiscard]] alloc::arena_ref arena() const noexcept { return c_->arena_; }
-  // Takes the request's arena, with the head and the handler's allocations in it, into
-  // `out` when the body ends: after a chunked body's trailers were parsed into it, by the
-  // read() that returns the empty piece (at once when the body has already ended or there
-  // is none). `out` must outlive the handler call. A body that fails, and a handler that
-  // returns or throws before its end, take nothing: the arena goes back when the request
-  // ends (decision 0100 item 7). Once taken, arena() allocates nothing: allocate through
-  // `out`. An arena taken into a local of the handler is given back while an exception
-  // unwinds the handler, before the catch: an exception thrown then must not point into it.
-  void take_arena(alloc::owned_arena& out) noexcept {
+  [[nodiscard]] alloc::arena& arena() const noexcept { return c_->arena_; }
+  // Makes `into` adopt the request's arena (as http::request::take_arena), with the head
+  // and the handler's allocations in it, when the body ends: after a chunked body's
+  // trailers were parsed into it, by the read() that returns the empty piece (at once when
+  // the body has already ended or there is none). `into` draws from the request's memory,
+  // holds no block until then, and must outlive the handler call. A body that fails, and a
+  // handler that returns or throws before its end, take nothing: the arena goes back when
+  // the request ends (decision 0100 item 7). What arena() allocates after the take goes
+  // back when the request ends. An arena taken into a local of the handler is released
+  // while an exception unwinds the handler, before the catch: an exception thrown then must
+  // not point into it.
+  void take_arena(alloc::arena& into) noexcept {
     if (finished_ && !error_)
-      out = std::move(c_->arena_);
+      into.adopt(c_->arena_);
     else
-      take_into_ = &out;
+      take_into_ = &into;
   }
 
 private:
@@ -174,7 +176,7 @@ private:
   void finish() noexcept {
     finished_ = true;
     if (take_into_) {
-      *take_into_ = std::move(c_->arena_);
+      take_into_->adopt(c_->arena_);
       take_into_ = nullptr;
     }
   }
@@ -223,8 +225,8 @@ private:
   chunked_decoder dec_;
   std::optional<io::error> error_;
   // Where take_arena() asked the arena to go at the body's end; cleared by the connection
-  // once the handler call ends, since `out` may not outlive it.
-  alloc::owned_arena* take_into_ = nullptr;
+  // once the handler call ends, since `into` may not outlive it.
+  alloc::arena* take_into_ = nullptr;
   std::uint16_t status_ = 0;
   const char* why_ = "";
   bool finished_, ended_ = false, continued_ = false;

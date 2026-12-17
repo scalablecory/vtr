@@ -6,7 +6,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/bench/bench.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/web/json.hpp>
@@ -39,23 +39,14 @@ web::created_with<item> add(store& db, item posted) {
 
 struct api : web::routes<web::get<"/item", find>, web::post<"/items", add>> {};
 
-struct one_arena {
-  using arena_type = vtr::alloc::span_arena;
-  arena_type* acquire() noexcept {
-    arena.reset();
-    return &arena;
-  }
-  void release(arena_type*) noexcept {}
-  alignas(16) std::array<std::byte, 1024> room{};
-  arena_type arena{room};
-};
-
 struct state {
   store db;
   web::router<api, store> app{db};
   alignas(64) std::array<std::byte, vtr::buffer_pool::memory_required(2048, 1)> memory{};
   vtr::buffer_pool pool{memory, 2048, 1};
-  one_arena arenas;
+  // One arena over a room of its own, released for each request.
+  alignas(16) std::array<std::byte, 1024> room{};
+  vtr::alloc::arena arena{room};
   vtr::http::field type{"Content-Type", "application/json"};
 
   std::uint16_t send(std::string_view method, std::string_view target, std::string_view body) {
@@ -64,9 +55,9 @@ struct state {
     head.target = target;
     head.fields = &type;
     head.field_count = 1;
-    vtr::alloc::owned_arena arena(arenas, arenas.acquire());
+    arena.release();
     const vtr::http::request rq(
-        head, std::as_bytes(std::span<const char>(body.data(), body.size())), nullptr, &arena);
+        head, std::as_bytes(std::span<const char>(body.data(), body.size())), nullptr, arena);
     vtr::lease out = pool.try_acquire(vtr::http::response::header_room);
     vtr::http::response rs(out);
     app(rq, rs);

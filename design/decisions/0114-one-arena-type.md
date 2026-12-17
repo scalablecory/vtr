@@ -7,7 +7,7 @@
 - Governs: `libraries/core/arena/`, `libraries/core/allocators/`, `libraries/core/pools/`,
   `libraries/net/http/`,
   `libraries/net/http2/`, `libraries/net/uri/`, `libraries/net/web/`,
-  `libraries/net/web-json/`, `platforms/web-host/`, `examples/`
+  `libraries/net/web-json/`, `platforms/web-host/`, `examples/`, `showcases/hello-web.md`
 
 ## Context
 
@@ -75,7 +75,9 @@ parser's entries in batches paid under every arena form.
   owner's (a page, else the heap), so this design keeps them and drops the templates.
 - **Pages from the page heap directly** (`alloc::pages`), no buffer pool: the owner names
   the buffer pool; a pool also gives a composition a count to watch and the 0113 growth
-  and give-back without a second policy.
+  and give-back without a second policy. The arena keeps taking pages from a buffer pool
+  it is given; the hosts give it none, as a buffer pool cannot grow (the owner's answer
+  under "Open questions" says how their pages come from the heap instead).
 - **Allocation failure as a throw** inside `allocate`: callers would lose the null
   check, but the parser and the server's head path are `noexcept` line-rate code that
   answers exhaustion with a status, and decision 0096 item 4 keeps exhaustion that can be
@@ -155,7 +157,9 @@ parser's entries in batches paid under every arena form.
     void (*give)(void* ctx, void* p, std::size_t bytes, std::size_t align) noexcept =
         default_give;
     void* ctx = nullptr;
+    bool keep_spare = true;            // keep one heap page given back for the next take
     arena_stats stats{};               // item 5
+    spare_page spare{};                // that page; given back when this is destroyed
   };
   ```
 
@@ -177,7 +181,11 @@ parser's entries in batches paid under every arena form.
   - A larger request, or a page the pool refuses, is a run from the heap of exactly
     header plus request plus the padding its alignment needs: `take(ctx, bytes, align)`,
     `default_pool` by default (its buckets up to 32 KiB, tracked pages above). A run never
-    becomes current. With no pool, pages are runs of `page_bytes` from the heap.
+    becomes current. With no pool, pages are runs of `page_bytes` from the heap; with
+    `keep_spare`, the first heap page an arena gives back while the memory keeps none is
+    kept as its spare, and the next arena's first page is that spare (0113's one spare,
+    so a request takes and gives its page without the heap and an idle connection holds
+    none). A spare kept under other hooks or another page size goes back, not out.
   - Both refusing is `nullptr`, counted in `stats.refusals`. A value, not a throw
     (decision 0096 item 4: exhaustion the caller can wait out, since memory comes back as
     other requests end; `buffer_pool::try_acquire` is the same). The arena has no
@@ -225,9 +233,10 @@ parser's entries in batches paid under every arena form.
     and the `arena_source` they carry are removed from `connection`, `serve` and
     `server`. `http::request::arena()` returns `alloc::arena&`;
     `take_arena(alloc::arena& into)` makes `into` adopt the request's memory (the
-    handler's object, which may outlive the request); `return_arena(alloc::arena&
-    from)` gives it back to the request, which then releases it at its end;
-    `with_arena(alloc::arena& holder)` is the request with its arena in `holder`.
+    handler's object, which may outlive the request), and the holder releases what it
+    took; `with_arena(alloc::arena& holder)` is the request with its arena in `holder`.
+    `return_arena` is removed rather than changed: its one caller, web's `handler_task`,
+    adopts the request's pages into its frame arena and never gives them back.
   - `http2`: each stream context (`stream_ctx`, in the connection's fixed `ctx_` array,
     which never moves) holds one `alloc::arena` in place of its `owned_arena`, released
     when the stream ends.
@@ -323,17 +332,17 @@ parser's entries in batches paid under every arena form.
      gate. No user changes.
   2. The servers, with their users: `http::connection`, `serve` and `server` (the `Arenas`
      parameter, `default_arenas`, `held_arenas` removed; an `arena_memory&` given, or the
-     server's own), `http::request` (`arena()` returns `alloc::arena&`; `take_arena`,
-     `with_arena`, `return_arena` take `alloc::arena&`), `http2`'s server and stream
-     contexts, `web`'s `frame_arena` and `handler_task`, the 503 for a refusal; every
-     composition that passed a source (hello-web's hosts, sims and tests, `https`,
-     `multicore-http`, `reverse-proxy`) passes an `arena_memory`, the hosts' over a new
-     `arena_pages` buffer pool whose buffer size is a host option (4 KiB by default);
-     `test_arenas` users move to `test_memory`. `arena_ref` still compiles from
-     `alloc::arena&` here (item 1's `allocation_source`), so the parser, uri and web's
-     binders are unchanged in this commit. `owned_arena`, `arena_source`, `block_arenas`
-     and `test_arenas` lose their last users and are removed. `hello_web_memory`'s table
-     and the showcase are retaken.
+     server's own), `http::request` (`arena()` returns `alloc::arena&`; `take_arena` and
+     `with_arena` take `alloc::arena&`; `return_arena` is removed), `http2`'s server and
+     stream contexts, `web`'s `frame_arena` and `handler_task`, the 503 for a refusal;
+     every composition that passed a source (hello-web's hosts, sims and tests, `https`,
+     `multicore-http`, `reverse-proxy`) passes an `arena_memory`, the hosts' a new
+     `arena_pages` of heap pages whose size is a host option (4 KiB by default), taken on
+     demand with one spare kept (below); `test_arenas` users move to `test_memory`.
+     `arena_ref` still compiles from `alloc::arena&` here (item 1's `allocation_source`),
+     so the parser, uri and web's binders are unchanged in this commit. `owned_arena`,
+     `arena_source`, `block_arenas` and `test_arenas` lose their last users and are
+     removed. `hello_web_memory`'s table and the showcase are retaken.
   3. `web`, `web-json`, `web-host`: `web::arena` is `alloc::arena`; the binders,
      `router::grow`, `fetch`, `respond.cpp`, `json.hpp` and `self_signed` take
      `alloc::arena&` (they pass it on to `uri` and the parser, which still take
@@ -387,10 +396,20 @@ parser's entries in batches paid under every arena form.
   Claude under the delegation (2026-12-16): folded into `default_pool` as a detail
   (step 6).
 - Answered (the owner, 2026-12-16): "Arena pages can come from a configurable pool
-  size." The hosts give arena pages a pool of their own (`arena_pages`) whose buffer size
+  size." The hosts give arena pages a memory of their own (`arena_pages`) whose page size
   is a host configuration value; 4 KiB is the hosts' documented default (every route of
   hello_web fits one page but `/ntp`, whose 4,160 bytes take two blocks). The arena
-  reads its page size from the pool it is given, never a constant.
+  reads its page size from the pool or memory it is given, never a constant. The hosts'
+  pages are not a `buffer_pool`: a buffer pool has a fixed count over memory given at
+  its start, which the owner's direction that pools take pages on demand (0113) rules
+  out for the hosts. Rather than make `buffer_pool` grow, `arena_memory` keeps one heap
+  page an arena gave back as its spare (`keep_spare`, `spare_page`), 0113's one spare
+  at the arena's level, and gives the others back to the heap at once; the heap takes
+  chunks from the page source on demand and gives them back by 0113's policy. That is
+  the smaller change (two fields and two short paths in `src/arena.cpp`, no new pool
+  type), and the spare makes a request's page take and give a few tens of instructions
+  (`first_from_spare` and `release()`'s short path). The arena still takes pages from a
+  `buffer_pool` when a composition gives it one.
 
 ## Evidence
 

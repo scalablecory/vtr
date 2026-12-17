@@ -23,33 +23,10 @@ class wall_clock; // <vtr/web/wall_clock.hpp>
 
 namespace vtr::web_host {
 
-// Each request's arena room for its handler: a coroutine handler's frame, which holds the
-// fetcher's and the client's coroutines where Clang elides them into it (16 KB measured
-// in web_serve_test), plus what a get keeps in the arena (its body up to
-// fetch_config::max_body, the Date and Host fields).
-inline constexpr std::uint32_t handler_room = 16 * 1024 + web::fetch_config{}.max_body + 512;
-
-// The server's settings on every host: http's defaults, with handler_room.
-inline http::server_config server_config() noexcept {
-  http::server_config c;
-  c.limits.handler_room = handler_room;
-  return c;
-}
-
-// server_config() for a server of `Handler`: with room for a whole body (limits.max_body)
-// in each request's arena when `Handler` pulls one there (a web::router with a body route:
-// http::pulling_handler); server_config() itself otherwise, so a host without one compiles
-// as before.
-template <class Handler>
-http::server_config server_config_for() noexcept {
-  if constexpr (http::pulling_handler<Handler>) {
-    http::server_config c = server_config();
-    c.limits.handler_room += static_cast<std::uint32_t>(c.limits.max_body);
-    return c;
-  } else {
-    return server_config();
-  }
-}
+// The server's settings on every host: http's defaults. A request's arena has no ceiling
+// (decision 0114): it takes pages from the host's arena_pages pool as its head, its
+// handler's coroutine frame and a pulled body need them, bounded by the limits.
+inline http::server_config server_config() noexcept { return http::server_config{}; }
 
 // No host clock (the `Clock` of an application without web::ntp).
 struct no_clock {};

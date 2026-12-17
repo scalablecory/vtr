@@ -5,6 +5,8 @@ ports and its /etc/resolv.conf are its own. The namespace has a real NTP peer (c
 serving its local clock on 127.0.0.1, ntp_peer.py) and dnsmasq on 127.0.0.1 naming it
 pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
 
+0. --arena-page refuses a page size out of range (exit 2), and the runs below take pages
+   of 8192 bytes;
 1. the process prints its serving line(s) on --port 8080 (and --https-port 8443);
 2. GET /now is 503 with Retry-After (or already the time) until web::ntp's clock is set,
    then 200 with the time (JSON, "synchronized") within 2 s of the system's; GET /ntp
@@ -486,6 +488,19 @@ def check_terminal_log(args):
     return None
 
 
+def check_page_option(binary):
+    """--arena-page: a size outside 256 to 1048576 bytes, or not a number, exits 2 naming
+    the option before anything is served; why not, or None."""
+    for bad in ('255', '1048577', '4k'):
+        run = subprocess.run([binary, '--port', '8081', '--arena-page', bad],
+                             capture_output=True, text=True, timeout=10, check=False)
+        if run.returncode != 2 or '--arena-page: not a page size' not in run.stderr:
+            return '--arena-page %s: exit %d, stderr %r; wanted 2 and the refusal' % (
+                bad, run.returncode, run.stderr[-300:])
+    print('hello_linux: --arena-page refuses a size out of range')
+    return None
+
+
 def main():
     binary = sys.argv[1]
     secure = '--https' in sys.argv
@@ -500,7 +515,11 @@ def main():
     tmp = tempfile.mkdtemp(prefix='vtr-hello-linux-')
     dns = own_resolver(tmp)
     peer = ntp_peer.Chronyd('127.0.0.1', '127.0.0.1')
-    args = [binary, '--port', '8080']
+    page_problem = check_page_option(binary)
+    if page_problem:
+        sys.exit('hello_linux FAILED: ' + page_problem)
+    # Pages twice the default size (the twin measures what a page size changes).
+    args = [binary, '--port', '8080', '--arena-page', '8192']
     if secure:
         args += ['--https-port', '8443']
     event_log = '--event-log' in sys.argv

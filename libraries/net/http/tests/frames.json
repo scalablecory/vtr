@@ -1,6 +1,6 @@
 {
  "why": "Per-coroutine frame budgets of the server's connection (http_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. A frame over its budget fails: a buffer, table or extra call site of a coroutine that HALO places inline (Clang) grew it. Raise a budget only with the reason in the commit; keys are the compiler and build type of linux-gcc and linux-clang. Under Clang every task awaited at once is elided into its caller (coro's VTR_CORO_AWAIT_ELIDABLE), the test's handlers too: 'exclude' leaves those (the anonymous namespace's coroutines) out of the server's frames, at any depth.",
- "pattern": "^vtr::http::connection<.*frame_set, vtr::http::default_arenas>::",
+ "pattern": "^vtr::http::connection<.*frame_set>::",
  "exclude": "^\\(anonymous namespace\\)::",
  "budgets": {
   "GNU-Debug": {

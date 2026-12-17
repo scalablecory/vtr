@@ -1639,6 +1639,15 @@ line), each part's absence still proven by a footprint gate.
   - [ ] (f) The web hosts' and examples' static pools become paged pools (0113 item 13's
         list): an idle hello_web's .bss holds no pool; hello_web's and hello_minimal's
         .bss before and after in `examples/hello-web/README.md` and the showcase.
+    - [ ] The hosts' request-arena pages (`web_host::arena_pages`: heap pages of the
+          host's page size, the `arena_memory`'s one spare, nothing in .bss) move onto
+          `paged_buffer_pool` (landed with (d)) if `http_bench` and `hello_web_memory`
+          measure it better than heap pages plus the spare.
+    - [ ] From (d)'s self-review: a slab of 2 KiB buffers holds 31 of 32 and one of 4 KiB
+          buffers 15 of 16 (the header takes the first 64 bytes); give page-multiple
+          strides a record header too, and measure hello_web's committed memory before and
+          after. Move the record path out of line before measuring the paged code in an
+          image. Each host pool's idle cost is its current slab and one spare.
   - [ ] (g) Object and frame pools (0113 item 9): `object_pool<T>` grows by slabs; the web
         app's mDNS `frame_pool_set` replaced; `fixed_frame_pool` and `frame_pool_set`
         removed if nothing needs them.
@@ -1798,7 +1807,7 @@ line), each part's absence still proven by a footprint gate.
     - [ ] The code, in 0114 item 9's six steps: the libraries/core/arena component
           (`alloc::arena`, `arena_memory`, src/arena.cpp, testing/memory.hpp); the servers
           without their `Arenas` parameter, each composition giving an `arena_memory` (the
-          hosts' over an `arena_pages` pool, its buffer size a host option), a refused
+          hosts' over `arena_pages`, heap pages of a host option's size), a refused
           allocation answered 503 in `http` and `http2` (431 stays for a head over
           `max_head`); `web`, `uri`, then the parser and clients taking `alloc::arena&`;
           the old types removed. `http_bench`'s heads and `hello_web_memory`'s peaks
@@ -1813,11 +1822,67 @@ line), each part's absence still proven by a footprint gate.
             the probe's cases (numbers in the README), `arena_footprint`. The family's
             `arena<Source, Sync>` folded into `default_pool` first, as
             `pool_detail::chunk_carver` (`detail/chunk_carver.hpp`, step 6's part).
-        - [ ] `cpu_arena`, default_pool's public per-CPU bump (pool.hpp), still has
-              "arena" in its name. Decided by Claude under the delegation (2026-12-16): it
-              becomes a `pool_detail` type if nothing outside the pool names it, otherwise
-              it is renamed without "arena"; done in 0114 step 2 or 6.
+        - [x] `cpu_arena`, default_pool's public per-CPU bump (pool.hpp), renamed
+              `cpu_bump` (decided by Claude under the delegation, 2026-12-16: the coro
+              test names it, so it stays public, without "arena" in its name).
         - [ ] An adversarial review of libraries/core/arena (`adversarial-review`).
+      - [x] Step 2: the servers and their users. `http::connection`, `serve` and
+            `server` take an `alloc::arena_memory&` (overloads without one make their
+            own, heap pages); `default_arenas`, `held_arenas`, `limits::handler_room`
+            and `return_arena` removed; `request::arena()` is `alloc::arena&`,
+            `take_arena` and `with_arena` adopt into a handler's `alloc::arena&`;
+            http2's stream contexts hold an `alloc::arena`; a refused allocation is 503
+            in both (`server_stats::arena_refusals`), 431 only over `max_head`; web's
+            `frame_arena` and `handler_task` over `alloc::arena`. The hosts run over
+            `web_host::arena_pages` (`arena_pages.hpp`: heap pages taken on demand, 4
+            KiB by default, one spare kept by the `arena_memory`; the Linux host's
+            `--arena-page BYTES`, the twin's `arena_page_bytes`); every
+            composition passes an `arena_memory`. `arena_source`, `owned_arena`,
+            `block_arenas` and `test_arenas` removed from allocators. `hello_web_memory`
+            and the showcase's table gain pages and runs.
+        - [ ] `web::arena&` (an `arena_handle`) and `arena_ref` over `alloc::arena` mark
+              and rewind nothing (its mark does not fit a `size_t`): a router's rejected
+              route keeps its decoding until the request ends. Step 3 (`uri`, the
+              binders over `alloc::arena&`) removes it; the web README names the hazard.
+        - [ ] The UEFI host's arena page size is `default_arena_page_bytes` alone: the
+              UEFI hosts read no load options or other start-up configuration, so an
+              option there needs that mechanism first.
+        - [ ] hello_minimal grows by .text +2,224 and .bss +29 on kvm-x86_64:
+              `allocate_more` (785), `default_give` (595) and `default_take` (462) now
+              link there; shrink the page paths (one take and give per memory, not per
+              hook pair), or show what hello_minimal uses them for.
+        - [ ] `hello_web_qemu` on kvm-x86_64 failed 2 of 4 runs at load 10–11 on the
+              step-2 branch ("ready lines by [], wanted one, by vtr": `output()` in
+              examples/hello-web/tests/hello_qemu_test.py read '' while the serial log
+              had content), and once "no mDNS address line reports the ULA SLAAC
+              address"; main passed 4 of 4 then. Read the log by position (with
+              `\r\n` normalized) and rerun 10 times under load.
+        - [ ] Not rerun after the last merge of main into step 2: the http and http2
+              gates and the linux-gcc set (qemu-aarch64's `hello_web_qemu` and `m1_uefi`
+              passed on main after the merge, 21.2 s and 27.7 s).
+        - [x] The hosts' arena pages are taken on demand: no `buffer_pool`, heap pages
+              of the host's size, the one spare kept in `arena_memory` (`keep_spare`,
+              `spare_page`; 0114's answer on pool sizes), the rest given back at once.
+              The UEFI host's static 256 KiB pool is gone. Tests: arena_test's spare
+              cases and "arenas over the default memory take pages past the heap's
+              first chunk on demand, and give all but the spare back"; the twin's "a
+              page source that refuses is a 503, and the next request after it gives
+              way is served".
+        - [ ] MEASURE: http_bench's round trips in wall time against the merge base, on a
+              quiet machine: build http_bench on linux-clang at 033c1dc0 (a detached
+              worktree, `tools/check.py build -p linux-clang http_bench`) and here, then
+              `tools/perf/lock.py run --wait 300 -- tools/bench/collect.py --runs 5 --ab
+              BASE/build/linux-clang/vtr/http/http_bench
+              build/linux-clang/vtr/http/http_bench`. The instruction counts are in the
+              http README's Benchmarks.
+        - [x] The round trips cost what they did over the block arenas (`insn.py`, http
+              README: -0.4% to +0.0%, and +0.9% for four fields added, a `memset` Clang
+              now calls in the connection): the memory's spare page makes a request's
+              page take 51 instructions and its give 42, and a run-time alignment up to
+              16 is inline, with no page held per idle connection.
+        - [x] `return_arena` is removed rather than changed to take `alloc::arena&`: its
+              only caller, web's handler_task, adopts the request's pages instead. 0114's
+              `http` users item and item 9.2 (the migration's step 2) say so.
         - [ ] MEASURE: `tools/perf/lock.py run --wait 300 -- tools/bench/collect.py --runs
               5 arena_bench` (linux-clang), its nanoseconds per operation into the
               README's Benchmarks; the instruction counts are recorded there.

@@ -29,26 +29,18 @@ inline bool split_lines(std::string_view lines, http::field* out, std::size_t& c
 }
 } // namespace detail
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-server_connection<Stream, Timers, Handler, Storage, Arenas>::server_connection(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+server_connection<Stream, Timers, Handler, Storage>::server_connection(
     Stream& stream, Timers& timers, buffer_pool& conn_pool, buffer_pool& resp_pool,
-    Handler& handler, const server_config& cfg, server_stats& stats, Arenas& arenas) noexcept
-    : server_connection(stream, timers, conn_pool, resp_pool, handler, cfg, stats, held(arenas)) {}
-
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-server_connection<Stream, Timers, Handler, Storage, Arenas>::server_connection(
-    Stream& stream, Timers& timers, buffer_pool& conn_pool, buffer_pool& resp_pool,
-    Handler& handler, const server_config& cfg, server_stats& stats, held arenas) noexcept
+    Handler& handler, const server_config& cfg, server_stats& stats,
+    alloc::arena_memory& memory) noexcept
     : s_(&stream), t_(&timers), conn_pool_(&conn_pool), resp_pool_(&resp_pool), h_(&handler),
-      cfg_(&cfg), stats_(&stats), pcfg_(cfg.protocol), arenas_(arenas) {
+      cfg_(&cfg), stats_(&stats), pcfg_(cfg.protocol), ctx_(memory) {
   pcfg_.side = role::server;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-auto server_connection<Stream, Timers, Handler, Storage, Arenas>::ctx(std::uint32_t id) noexcept
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+auto server_connection<Stream, Timers, Handler, Storage>::ctx(std::uint32_t id) noexcept
     -> stream_ctx* {
   for (auto& c : ctx_)
     if (c.id == id)
@@ -56,38 +48,31 @@ auto server_connection<Stream, Timers, Handler, Storage, Arenas>::ctx(std::uint3
   return nullptr;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-auto server_connection<Stream, Timers, Handler, Storage, Arenas>::new_ctx(std::uint32_t id) noexcept
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+auto server_connection<Stream, Timers, Handler, Storage>::new_ctx(std::uint32_t id) noexcept
     -> stream_ctx* {
   for (auto& c : ctx_)
     if (c.id == 0) {
-      c = {};
+      c.clear();
       c.id = id;
       return &c;
     }
   return nullptr;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::release(
-    std::uint32_t id) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::release(std::uint32_t id) noexcept {
   if (stream_ctx* c = ctx(id))
-    *c = {};
+    c->clear();
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-bool server_connection<Stream, Timers, Handler, Storage, Arenas>::needs_room(
-    const event& ev) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::needs_room(const event& ev) noexcept {
   return (ev.kind == event_kind::headers || ev.kind == event_kind::data) && ev.end_stream;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-vtr::task<void>
-server_connection<Stream, Timers, Handler, Storage, Arenas>::run(io::cancel_token stop) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::cancel_token stop) {
   ++stats_->connections;
   if (!cfg_->valid() || !http::handler_fields_ok(*h_)) {
     ++stats_->invalid_config;
@@ -215,15 +200,13 @@ server_connection<Stream, Timers, Handler, Storage, Arenas>::run(io::cancel_toke
     if constexpr (tasked)
       if (x.run.task)
         x.run.task.destroy(); // ended: its frame holds the response, the arena outlives it
-    x = {};
+    x.clear();
   }
   c_ = nullptr;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-bool server_connection<Stream, Timers, Handler, Storage, Arenas>::on_event(
-    const event& ev) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::on_event(const event& ev) noexcept {
   switch (ev.kind) {
   case event_kind::headers:
     if (ev.trailers)
@@ -262,10 +245,8 @@ bool server_connection<Stream, Timers, Handler, Storage, Arenas>::on_event(
   return true;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::on_request(
-    const event& ev) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::on_request(const event& ev) noexcept {
   ++stats_->requests;
   stream_ctx* entry = new_ctx(ev.stream);
   if (!entry) { // only while reset streams' awaited handlers still hold slots
@@ -307,9 +288,8 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::on_request(
   }
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::note_buffers() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::note_buffers() noexcept {
   std::uint64_t buffers = (in_.empty() ? 0 : 1) + (out_.empty() ? 0 : 1);
   for (const auto& x : ctx_) {
     buffers += x.req.empty() ? 0 : 1;
@@ -319,10 +299,9 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::note_buffers()
   stats_->buffers_peak = std::max(stats_->buffers_peak, buffers);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 vtr::task<bool>
-server_connection<Stream, Timers, Handler, Storage, Arenas>::take_output(io::cancel_token stop) {
+server_connection<Stream, Timers, Handler, Storage>::take_output(io::cancel_token stop) {
   const time::instant give_up = t_->now() + cfg_->read_timeout;
   for (;;) {
     out_ = conn_pool_->try_acquire();
@@ -338,18 +317,16 @@ server_connection<Stream, Timers, Handler, Storage, Arenas>::take_output(io::can
   }
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-time::instant server_connection<Stream, Timers, Handler, Storage, Arenas>::next_try(
-    time::instant give_up) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+time::instant
+server_connection<Stream, Timers, Handler, Storage>::next_try(time::instant give_up) noexcept {
   ++stats_->buffer_waits;
   return std::min(t_->now() + cfg_->accept_backoff, give_up);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-vtr::task<bool> server_connection<Stream, Timers, Handler, Storage, Arenas>::take_body_buffer(
-    io::cancel_token stop) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+vtr::task<bool>
+server_connection<Stream, Timers, Handler, Storage>::take_body_buffer(io::cancel_token stop) {
   if (out_.size() > 0 && !co_await flush()) // the peer gets what is owed while this waits
     co_return false;
   // No event runs while this waits, so the stream keeps its slot.
@@ -373,18 +350,14 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage, Arenas>::tak
   }
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 std::uint16_t
-server_connection<Stream, Timers, Handler, Storage, Arenas>::store_head(stream_ctx& c,
-                                                                        const event& ev) noexcept {
+server_connection<Stream, Timers, Handler, Storage>::store_head(stream_ctx& c,
+                                                                const event& ev) noexcept {
   static_assert(std::is_trivially_destructible_v<http::request_head>); // never destroyed
-  c.arena = alloc::owned_arena(arenas_.get(), arenas_.get().acquire());
-  if (!c.arena) {
-    ++stats_->no_arena;
-    return 503;
-  }
-  const alloc::arena_ref arena(c.arena);
+  // The arena has no ceiling (the decoder bounded the fields): a failed allocation is its
+  // memory refusing, answered 503.
+  alloc::arena& arena = c.arena;
   void* at = arena.allocate(sizeof(http::request_head), alignof(http::request_head));
   const auto copy = [&](std::string_view s) {
     const std::span<char> out = http::copy_into(arena, {s.data(), s.size()});
@@ -392,8 +365,8 @@ server_connection<Stream, Timers, Handler, Storage, Arenas>::store_head(stream_c
   };
   std::span<const http::field> fields;
   if (at == nullptr || !http::copy_fields(arena, ev.fields, fields)) {
-    ++stats_->too_large;
-    return 431;
+    ++stats_->arena_refusals;
+    return 503;
   }
   auto* head = ::new (at) http::request_head;
   head->version_major = 2;
@@ -402,8 +375,8 @@ server_connection<Stream, Timers, Handler, Storage, Arenas>::store_head(stream_c
   head->host = copy(ev.authority);
   if (head->method.size() != ev.method.size() || head->target.size() != ev.path.size() ||
       head->host.size() != ev.authority.size()) {
-    ++stats_->too_large;
-    return 431;
+    ++stats_->arena_refusals;
+    return 503;
   }
   head->fields = fields.data();
   head->field_count = static_cast<std::uint16_t>(fields.size()); // at most UINT16_MAX
@@ -413,20 +386,17 @@ server_connection<Stream, Timers, Handler, Storage, Arenas>::store_head(stream_c
 
 // Answers `status` without calling the handler; the request's arena and body go back now
 // (the rest of the request, if it is still arriving, is discarded).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::refuse(
-    stream_ctx& sc, std::uint16_t status) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::refuse(stream_ctx& sc,
+                                                                 std::uint16_t status) noexcept {
   sc.head = nullptr;
   sc.arena.release();
   sc.req.reset();
   answer(sc.id, status, &sc);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::on_data(
-    const event& ev) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::on_data(const event& ev) noexcept {
   c_->consume(ev.stream, ev.data.size());
   stream_ctx* c = ctx(ev.stream);
   if (!c || c->answered || c->req.empty())
@@ -447,24 +417,26 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::on_data(
   complete(*c); // no trailers
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::on_trailers(
-    const event& ev) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::on_trailers(const event& ev) noexcept {
   stream_ctx* entry = ctx(ev.stream);
   if constexpr (pulled) {
-    // The body's end: its trailers in the request's arena for the reader to see (431, the
-    // body failed, when they do not fit).
+    // The body's end: its trailers in the request's arena for the reader to see (the body
+    // failed: 431 when they are over the limits, 503 when the arena's memory refuses).
     if (!entry)
       return;
     entry->request_done = true;
     std::span<const http::field> trailers;
     if (entry->body.failed || entry->head == nullptr)
       return;
-    if (ev.too_large || ev.fields.size() > UINT16_MAX ||
-        !http::copy_fields(entry->arena, ev.fields, trailers)) {
+    if (ev.too_large || ev.fields.size() > UINT16_MAX) {
       ++stats_->too_large;
       fail_body(*entry, io::error::invalid_argument, 431);
+      return;
+    }
+    if (!http::copy_fields(entry->arena, ev.fields, trailers)) {
+      ++stats_->arena_refusals;
+      fail_body(*entry, io::error::no_buffer_space, 503);
       return;
     }
     entry->head->trailer_fields = trailers.data();
@@ -475,10 +447,14 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::on_trailers(
       return;
     entry->request_done = true;
     std::span<const http::field> trailers;
-    if (ev.too_large || ev.fields.size() > UINT16_MAX ||
-        !http::copy_fields(entry->arena, ev.fields, trailers)) {
+    if (ev.too_large || ev.fields.size() > UINT16_MAX) {
       ++stats_->too_large;
       refuse(*entry, 431);
+      return;
+    }
+    if (!http::copy_fields(entry->arena, ev.fields, trailers)) {
+      ++stats_->arena_refusals;
+      refuse(*entry, 503);
       return;
     }
     entry->head->trailer_fields = trailers.data();
@@ -489,10 +465,8 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::on_trailers(
 
 // The request's END_STREAM after a body: the handler is called with the head from the
 // request's arena and the body from its buffer.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::complete(
-    stream_ctx& sc) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::complete(stream_ctx& sc) noexcept {
   const auto body = sc.req.bytes();
   sc.head->body = http::framing::length;
   sc.head->content_length = body.size();
@@ -509,9 +483,8 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::complete(
 // Calls the handler and answers with its response; the request's arena goes back after
 // that, unless the handler took it (http::request::take_arena). An awaited handler's task
 // is started instead, and answer_ended answers for it once it ends.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::call_handler(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::call_handler(
     std::uint32_t id, std::span<const std::byte> body, stream_ctx* c) noexcept {
   vtr::lease rb = resp_pool_->try_acquire();
   if (rb.empty()) {
@@ -532,7 +505,7 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::call_handler(
   } else {
     response rs(rb);
     try {
-      const http::request rq(*c->head, body, nullptr, &c->arena);
+      const http::request rq(*c->head, body, nullptr, c->arena);
       // An http::response& parameter binds to rs; a generic one sees response.
       http::detail::call_handler(*h_, rq, rs, *s_);
     } catch (const std::exception& e) {
@@ -546,12 +519,10 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::call_handler(
 
 // Answers with a handler's response: its HEADERS, and its body queued. The request's arena
 // goes back after that (the response's fields may be in it), unless the handler took it.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::respond(std::uint32_t id,
-                                                                          stream_ctx& c,
-                                                                          response& rs,
-                                                                          vtr::lease& rb) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::respond(std::uint32_t id, stream_ctx& c,
+                                                                  response& rs,
+                                                                  vtr::lease& rb) noexcept {
   if (!rs.valid_status()) {
     ++stats_->invalid_status;
     refuse(c, 500);
@@ -562,9 +533,8 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::respond(std::u
   c.arena.release();
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::handler_failed(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::handler_failed(
     const http::request_head& head, const std::exception* what, response& rs,
     vtr::lease& rb) noexcept {
   // Mirrored in libraries/net/http/include/vtr/http/detail/server_head.hpp's
@@ -578,9 +548,8 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::handler_failed
   }
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::handler_failed(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::handler_failed(
     const http::request_head& head, const std::exception* what) noexcept {
   ++stats_->handler_failures;
   if constexpr (requires { h_->on_failure(head, what); }) {
@@ -592,11 +561,12 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::handler_failed
 
 // Writes a response's HEADERS and, when it has content, queues its body. Without `rs` it
 // is an error answer: no content.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::answer(
-    std::uint32_t id, std::uint16_t status, stream_ctx* c, bool head_request, response* rs,
-    vtr::lease* body) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::answer(std::uint32_t id,
+                                                                 std::uint16_t status,
+                                                                 stream_ctx* c, bool head_request,
+                                                                 response* rs,
+                                                                 vtr::lease* body) noexcept {
   c->answered = true;
   http::retained fwd;
   std::span<const std::byte> content;
@@ -621,10 +591,9 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::answer(
   c_->set_pending(id, content.size(), true);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 template <class R>
-bool server_connection<Stream, Timers, Handler, Storage, Arenas>::write_head(
+bool server_connection<Stream, Timers, Handler, Storage>::write_head(
     std::uint32_t id, std::uint16_t status, stream_ctx* c, const R* rs,
     const std::uint64_t* content_length, bool end) noexcept {
   const bool no_content = status < 200 || status == 204 || status == 304;
@@ -722,10 +691,8 @@ bool server_connection<Stream, Timers, Handler, Storage, Arenas>::write_head(
 }
 
 // The response ended: a request still sending is told to stop (RFC 9113 8.1).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::response_done(
-    stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::response_done(stream_ctx& c) noexcept {
   const std::uint32_t id = c.id;
   if (!c.request_done && c_->find(id))
     c_->reset(id, error_code::no_error);
@@ -739,9 +706,8 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::response_done(
   release(id);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::fill_output() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept {
   out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
   for (;;) {
     const std::uint32_t id = c_->next_stream();
@@ -768,9 +734,8 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::fill_output() 
   out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-vtr::task<bool> server_connection<Stream, Timers, Handler, Storage, Arenas>::flush() {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush() {
   if (out_.size() == 0)
     co_return true;
   io::cancel_source src;
@@ -781,10 +746,9 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage, Arenas>::flu
   co_return c.status.has_value();
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-auto server_connection<Stream, Timers, Handler, Storage, Arenas>::read_more(io::cancel_token stop,
-                                                                            bool stopping)
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_token stop,
+                                                                    bool stopping)
     -> vtr::task<read_result> {
   // The unread bytes move to the front, so a whole frame always fits.
   if (in_.size() == 0) {
@@ -824,9 +788,8 @@ auto server_connection<Stream, Timers, Handler, Storage, Arenas>::read_more(io::
 
 // GOAWAY (when the connection is still sound and has not sent one), then a graceful close:
 // shut down writing, drain input briefly, close.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-vtr::task<void> server_connection<Stream, Timers, Handler, Storage, Arenas>::finish(bool goaway) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::finish(bool goaway) {
   if (goaway)
     c_->shutdown();
   if (out_.empty())
@@ -855,35 +818,35 @@ namespace vtr::http2 {
 
 namespace detail {
 
-template <class Arenas>
-http::held_arenas<Arenas, default_arenas>
-hold_arenas(Arenas* arenas, [[maybe_unused]] const server_config& cfg) noexcept {
-  using held = http::held_arenas<Arenas, default_arenas>;
-  if constexpr (std::same_as<Arenas, default_arenas>)
-    return arenas ? held(*arenas) : held(cfg);
-  else
-    return held(*arenas);
-}
-
-template <class Storage, io::byte_stream Stream, io::timer_service Timers, class Handler,
-          alloc::arena_source Arenas>
+template <class Storage, io::byte_stream Stream, io::timer_service Timers, class Handler>
 vtr::task<void> serve_counted(Stream stream, Timers& timers, buffer_pool& conn_pool,
                               buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
-                              server_stats& stats, io::cancel_token stop, Arenas* arenas) {
+                              server_stats& stats, io::cancel_token stop,
+                              alloc::arena_memory& memory) {
   {
-    server_connection<Stream, Timers, Handler, Storage, Arenas> c(
-        stream, timers, conn_pool, resp_pool, handler, cfg, stats, hold_arenas(arenas, cfg));
+    server_connection<Stream, Timers, Handler, Storage> c(stream, timers, conn_pool, resp_pool,
+                                                          handler, cfg, stats, memory);
     co_await c.run(stop);
   }
   --stats.active;
 }
 
+template <class Storage, io::byte_stream Stream, io::timer_service Timers, class Handler>
+vtr::task<void> serve_counted_own(Stream stream, Timers& timers, buffer_pool& conn_pool,
+                                  buffer_pool& resp_pool, Handler& handler,
+                                  const server_config& cfg, server_stats& stats,
+                                  io::cancel_token stop) {
+  alloc::arena_memory memory{};
+  co_await serve_counted<Storage>(std::move(stream), timers, conn_pool, resp_pool, handler, cfg,
+                                  stats, stop, memory);
+}
+
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
-          http::spawner Spawner, alloc::arena_source Arenas>
+          http::spawner Spawner>
 vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                            buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                            server_stats& stats, unsigned max_connections, io::cancel_token stop,
-                           Arenas* arenas) {
+                           alloc::arena_memory& memory) {
   if (!cfg.valid()) // nothing accepted: every connection would be closed at once
     co_return;
   while (!stop.requested()) {
@@ -906,8 +869,18 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
       s->set_nodelay(true);
     ++stats.active;
     sp.spawn(serve_counted<Storage>(std::move(*s), timers, conn_pool, resp_pool, handler, cfg,
-                                    stats, stop, arenas));
+                                    stats, stop, memory));
   }
+}
+
+template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
+          http::spawner Spawner>
+vtr::task<void> serve_own(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
+                          buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
+                          server_stats& stats, unsigned max_connections, io::cancel_token stop) {
+  alloc::arena_memory memory{};
+  co_await serve_with<Storage>(listener, timers, sp, conn_pool, resp_pool, handler, cfg, stats,
+                               max_connections, stop, memory);
 }
 
 } // namespace detail
@@ -916,14 +889,14 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
 
 namespace vtr::http2 {
 
-template <class Storage, io::byte_stream Stream, io::timer_service Timers, class Handler,
-          alloc::arena_source Arenas>
+template <class Storage, io::byte_stream Stream, io::timer_service Timers, class Handler>
 vtr::task<void> serve_connection(Stream stream, Timers& timers, buffer_pool& conn_pool,
                                  buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
-                                 server_stats& stats, io::cancel_token stop, Arenas& arenas) {
+                                 server_stats& stats, io::cancel_token stop,
+                                 alloc::arena_memory& memory) {
   ++stats.active;
   return detail::serve_counted<Storage>(std::move(stream), timers, conn_pool, resp_pool, handler,
-                                        cfg, stats, stop, &arenas);
+                                        cfg, stats, stop, memory);
 }
 
 template <class Storage, io::byte_stream Stream, io::timer_service Timers, class Handler>
@@ -931,18 +904,18 @@ vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
                                  buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                                  server_stats& stats, io::cancel_token stop) {
   ++stats.active;
-  return detail::serve_counted<Storage>(std::move(s), t, conn_pool, resp_pool, h, cfg, stats, stop,
-                                        static_cast<default_arenas*>(nullptr));
+  return detail::serve_counted_own<Storage>(std::move(s), t, conn_pool, resp_pool, h, cfg, stats,
+                                            stop);
 }
 
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
-          http::spawner Spawner, alloc::arena_source Arenas>
+          http::spawner Spawner>
 vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop,
-                      Arenas& arenas) {
+                      alloc::arena_memory& memory) {
   return detail::serve_with<Storage>(listener, timers, sp, conn_pool, resp_pool, handler, cfg,
-                                     stats, max_connections, stop, &arenas);
+                                     stats, max_connections, stop, memory);
 }
 
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
@@ -950,8 +923,8 @@ template <class Storage, io::stream_listener Listener, io::timer_service Timers,
 vtr::task<void> serve(Listener& listener, Timers& t, Spawner& sp, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop) {
-  return detail::serve_with<Storage>(listener, t, sp, conn_pool, resp_pool, h, cfg, stats,
-                                     max_connections, stop, static_cast<default_arenas*>(nullptr));
+  return detail::serve_own<Storage>(listener, t, sp, conn_pool, resp_pool, h, cfg, stats,
+                                    max_connections, stop);
 }
 
 } // namespace vtr::http2

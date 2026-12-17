@@ -12,5 +12,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `shrink` of the newest allocation, a caller's room kept across releases, `used`,
   `held`, `peak` and per-memory `arena_stats`. `testing::test_memory`: a counting,
   failing, poisoning heap for tests.
+- `arena_memory` keeps one heap page an arena gives back as its spare (`keep_spare`,
+  `spare_page`), and an empty arena takes it first: a request's page take and give on
+  the slow path's short paths (`first_from_spare`, `release()`'s). A run-time alignment
+  of at most 16 is served inline.
 - Known hazards (README): a page that leaves less room holds its request alone; the
   inline path needs the inliner; adopting an arena over a caller's room takes the room.

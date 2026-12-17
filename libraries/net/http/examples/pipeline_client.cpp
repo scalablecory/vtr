@@ -11,8 +11,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
-#include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/pool.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/http/pipeline.hpp>
@@ -24,9 +24,9 @@ using client_t = http::pipelined_client<uring::legacy::tcp_stream, exec::executo
 
 namespace {
 fixed_buffer_pool<16384, 8> pool;
-// Each response's head and trailers go into an arena of its own, lent from here and given
-// back when the response has been printed.
-alloc::block_arenas<alloc::default_pool> arenas(16 * 1024);
+// Each response's head and trailers go into an arena of its own over this memory (pages
+// from the default pool), released when the response has been printed.
+alloc::arena_memory arena_pages;
 
 task<void> worker(client_t& c, unsigned* next, unsigned count, unsigned* failures) {
   while (*next < count) {
@@ -45,7 +45,7 @@ task<void> worker(client_t& c, unsigned* next, unsigned count, unsigned* failure
       ++*failures;
       continue;
     }
-    alloc::owned_arena arena(arenas, arenas.acquire());
+    alloc::arena arena(arena_pages);
     auto h = co_await r->receive(arena);
     if (!h) {
       std::printf("%u error receive %s\n", i, io::to_string(h.error()).data());

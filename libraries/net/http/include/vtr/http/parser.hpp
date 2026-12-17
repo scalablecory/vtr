@@ -47,11 +47,6 @@ struct limits {
   // The trailer section's budget, counted as max_head is: its bytes plus
   // field_entry_bytes per trailer field.
   std::uint32_t max_trailer = 4096;
-  // Bytes of each request's arena kept for the handler beyond the head and trailer
-  // budgets, when the server sizes its own arenas (http::default_arenas,
-  // http2::default_arenas; decision 0100 item 6). Not a bound on the peer: a composition
-  // that lends its own arenas sizes them itself.
-  std::uint32_t handler_room = 1024;
 };
 
 // A field: name and value borrowed from the message bytes.

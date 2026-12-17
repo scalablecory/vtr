@@ -70,13 +70,13 @@ parser (the footprint gates below).
   (decision 0096 item 19). A handler's `always_fields()` (`http::fielded_handler`) adds
   the host's fields (Alt-Svc) to every response (decision 0108 item 17). The handler's
   response is an `http2::response`, which also takes an HPACK prepared set. Each request's
-  head (method, path, authority, fields) and trailers are copied into an arena from the
-  composition's `alloc::arena_source` (as `http`'s server: a `default_arenas` per
-  connection when none is given), which the handler allocates from and may take. Requests
-  are answered 413 (body over `limits.max_body`), 431 (fields over `max_header_list_size`,
-  or an arena too full for the head or the trailers), 500 (an invalid status, or response
-  fields over 4096 octets) or 503 (no response buffer, or no arena) without ending the
-  connection.
+  head (method, path, authority, fields) and trailers are copied into its stream's
+  `alloc::arena` over the composition's `alloc::arena_memory` (as `http`'s server: one of
+  the connection's own, pages from the heap, when none is given), which the handler
+  allocates from and may take. Requests are answered 413 (body over `limits.max_body`),
+  431 (fields over `max_header_list_size`), 500 (an invalid status, or response fields
+  over 4096 octets) or 503 (no response buffer, or the arena's memory refused the head or
+  the trailers) without ending the connection.
 - `vtr/http2/client.hpp`: `http2::client`, one connection, `exchange()` sending a batch of
   requests multiplexed (as many at once as the server's SETTINGS_MAX_CONCURRENT_STREAMS
   allows) and collecting the responses into caller storage: each body into its storage,
@@ -128,37 +128,36 @@ The connection core allocates nothing. It works in its `connection_storage` (in 
 connection object: in the server's per-connection coroutine frame, in the client object)
 and on the caller's buffers: DATA payloads and decoded fields in an event are borrowed
 from the input and the decode buffer until the next `receive()`. The server copies each
-request's head out of the event into an arena from its arena source when its HEADERS
-arrive (with a body or without), and the trailers when they arrive; the arena goes back
-once the response's HEADERS are written, unless the handler took it
-(`http::request::take_arena()`). Given no source, each connection holds a
-`default_arenas`: one block of twice `max_header_list_size`, plus the server limits'
-`handler_room` for the handler, plus 256 octets, from the default pool per request (a
-list is counted with 32 octets per field, an entry's size).
-The client copies each response's fields and trailers into the caller's arena
-(`client_response::arena`); one too full fails the response as `too_large` and resets
-the stream, never truncating. The server takes its buffers from `conn_pool`, which it
-may share with HTTP/1.1: an input buffer for the connection's life, an output buffer
-while it has something to write (given back before a read that finds nothing to send),
-and one per request with a body, for the body, until its handler returns (at most
+request's head out of the event into its stream's arena when its HEADERS arrive (with a
+body or without), and the trailers when they arrive, taking pages from the arena memory as
+they need them; the pages go back once the response's HEADERS are written, unless the
+handler took them (`http::request::take_arena(into)`). No arena has a ceiling:
+`max_header_list_size` bounds a head (a list is counted with 32 octets per field, an
+entry's size), and a refusal of the memory is a 503 (`server_stats::arena_refusals`). The
+client copies each response's fields and trailers into the caller's arena
+(`client_response::arena`); one too full fails the response as `too_large` and resets the
+stream, never truncating. The server takes its buffers from `conn_pool`, which it may
+share with HTTP/1.1: an input buffer for the connection's life, an output buffer while it
+has something to write (given back before a read that finds nothing to send), and one per
+request with a body, for the body, until its handler returns (at most
 `max_request_buffers` per connection, 4 by default; more are refused with REFUSED_STREAM
 and counted in `refused_no_buffer`); the most one connection held is
 `server_stats::buffers_peak`. A buffer need not hold a frame: the input takes
 `connection::min_full_input` octets (64), the output `response_room` plus 64, and a frame
-longer than the input buffer is taken in pieces (`connection::receive`'s `in_full`);
-one too small closes the connection, counted in `no_buffer`. A dry pool is
-back-pressure, every wait paused by `accept_backoff` and counted in `buffer_waits`: a new
-connection waits for its pair, holding neither, until `idle_timeout` or the server stops,
-then closes (`no_buffer`); a request waits for its output buffer until `read_timeout`,
-then the connection closes (`no_buffer`), and for its body's until `read_timeout`, then
-the stream is refused with REFUSED_STREAM (`refused_no_buffer`). Nothing more is read
-from the connection while it waits. It takes one `resp_pool` buffer per response until
-its last DATA frame is written. A handler's `forward()`ed body is sent from the retained
-buffer and released after. Every read and write has a deadline (`read_timeout` while
-streams are open, `idle_timeout` otherwise, `write_timeout`), always armed (decision
-0093), except that a read has no deadline while an awaited handler runs (the peer is
-waiting for its answer, not idle). Stopping the server sends GOAWAY(NO_ERROR):
-open streams finish, new ones are refused, and the connection closes when none is left.
+longer than the input buffer is taken in pieces (`connection::receive`'s `in_full`); one
+too small closes the connection, counted in `no_buffer`. A dry pool is back-pressure,
+every wait paused by `accept_backoff` and counted in `buffer_waits`: a new connection
+waits for its pair, holding neither, until `idle_timeout` or the server stops, then closes
+(`no_buffer`); a request waits for its output buffer until `read_timeout`, then the
+connection closes (`no_buffer`), and for its body's until `read_timeout`, then the stream
+is refused with REFUSED_STREAM (`refused_no_buffer`). Nothing more is read from the
+connection while it waits. It takes one `resp_pool` buffer per response until its last
+DATA frame is written. A handler's `forward()`ed body is sent from the retained buffer and
+released after. Every read and write has a deadline (`read_timeout` while streams are
+open, `idle_timeout` otherwise, `write_timeout`), always armed (decision 0093), except
+that a read has no deadline while an awaited handler runs (the peer is waiting for its
+answer, not idle). Stopping the server sends GOAWAY(NO_ERROR): open streams finish, new
+ones are refused, and the connection closes when none is left.
 
 ### Pulled bodies
 A streaming or pulling handler's body goes through at most `body_buffers` (4) `conn_pool`
@@ -265,13 +264,13 @@ Every limit is a template argument or a config value; the defaults:
   decode to the fields the run-time head has, in order; without an encoder table the image
   is the run-time block byte for byte.
 - `http2_adapter_test` (the simulated twin): server and client over simulated streams,
-  with chunked delivery, partial writes and three seeds; concurrent streams, bodies past the
-  windows, 413, 431, 500, 503, refused streams retried, graceful stop, idle timeout, an
-  HTTP/1.1 request answered with GOAWAY(PROTOCOL_ERROR); the server and client configs'
+  with chunked delivery, partial writes and three seeds; concurrent streams, bodies past
+  the windows, 413, 431, 500, 503, refused streams retried, graceful stop, idle timeout,
+  an HTTP/1.1 request answered with GOAWAY(PROTOCOL_ERROR); the server and client configs'
   `valid()` and their refusals (the accept loop, a connection, `exchange`); the arenas
-  (lent and given back, taken past the connection, none to lend, exhausted at each
-  allocation site of a request and of a response), with request and response trailers
-  sent by a peer driven frame by frame.
+  (pages taken and given back, taken past the connection, a memory refusing everything,
+  refusing at each allocation site of a request (503) and of a response), with request and
+  response trailers sent by a peer driven frame by frame.
 - `http2_awaited_test`: the awaited kind (handlers running at once, capped at the
   streams setting, past `read_timeout`, stopped by a reset, a close and the server's
   stop, a reset stream's slot refusing the next), both kinds' failure boundary, and
@@ -298,15 +297,16 @@ Every limit is a template argument or a config value; the defaults:
 - Fuzz targets `http2_connection_fuzz` (either role, with an adapter's actions between
   pieces) and `http2_hpack_fuzz` (blocks sharing a table, round trip through the encoder).
 - Mutations (`tools/mutate.py --spec tests/mutations.json`, each killed): the awaited
-  kind's wake, stop, drop and refusal, the failure boundary, `always_fields`; a
-  request's fields and trailers reaching the handler, each arena check (none to lend, a
-  full one at each site of a request and a response, given back once the HEADERS are
-  written), the configs' `valid()` and where each is refused, the rapid-reset budget, the CONTINUATION bound, the block storage bound, block contiguity,
+  kind's wake, stop, drop and refusal, the failure boundary, `always_fields`; a request's
+  fields and trailers reaching the handler, each arena check (a refusal of the memory at
+  each site of a request, a full client arena at each site of a response, given back once
+  the HEADERS are written), the configs' `valid()` and where each is refused, the
+  rapid-reset budget, the CONTINUATION bound, the block storage bound, block contiguity,
   the connection and stream window overflow checks, the stream receive window, the
   SETTINGS flood bound, DATA padding at its boundary, the SETTINGS_MAX_FRAME_SIZE range,
   streams above our GOAWAY, a later GOAWAY's last stream, the RFC 9218 alternation,
-  STREAM_CLOSED after a reset, whitespace in values we send, Huffman padding and EOS,
-  size updates over the setting, eviction, `max_request_buffers`, and 413.
+  STREAM_CLOSED after a reset, whitespace in values we send, Huffman padding and EOS, size
+  updates over the setting, eviction, `max_request_buffers`, and 413.
 - Compliance: `research/protocols/compliance/rfc9113.md`, `rfc7541.md`.
 
 ## Benchmarks

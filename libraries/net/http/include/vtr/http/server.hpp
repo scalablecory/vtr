@@ -43,7 +43,8 @@
 // The server catches it where it calls or awaits the handler, counts it
 // (server_stats::handler_failures), calls the handler's
 // `void on_failure(const request_head&, const std::exception*) noexcept` if it has one
-// (nullptr for a type not derived from std::exception), and after the catch: before the
+// (nullptr for a type not derived from std::exception; an empty head when the handler took
+// the request's arena, whose bytes the head's views name), and after the catch: before the
 // response head went out, discards the response and answers `500` with an empty body
 // (what() never reaches the client), the connection kept by the usual rules; after it,
 // aborts the stream (io::abortable_stream; closed otherwise), so the client never takes
@@ -71,9 +72,9 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
-#include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/allocators/single_instance.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/charconv/integer.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/parser.hpp>
@@ -188,7 +189,7 @@ public:
   }
 
 private:
-  template <io::byte_stream, io::timer_service, class, class, alloc::arena_source>
+  template <io::byte_stream, io::timer_service, class, class>
   friend class connection;
   friend class request;
   vtr::lease l_;
@@ -247,11 +248,11 @@ struct detach_state {
 // duration of the handler call. To keep them longer, take_arena() and detach().
 class request {
 public:
-  // `arena` holds the request's arena (nullptr: none, and arena() allocates nothing);
-  // `stop` is the connection's (stop()).
-  request(const request_head& h, std::span<const std::byte> b, detail::detach_state* d = nullptr,
-          alloc::owned_arena* arena = nullptr, io::cancel_token stop = {}) noexcept
-      : head(h), body(b), d_(d), arena_(arena), stop_(stop) {}
+  // `arena` is the request's arena (decision 0114 item 4: the connection's, or an HTTP/2
+  // stream's), which must outlive the request; `stop` is the connection's (stop()).
+  request(const request_head& h, std::span<const std::byte> b, detail::detach_state* d,
+          alloc::arena& arena, io::cancel_token stop = {}) noexcept
+      : head(h), body(b), d_(d), arena_(&arena), stop_(stop) {}
   const request_head& head;
   std::span<const std::byte> body;
   [[nodiscard]] std::string_view method() const noexcept { return head.method; }
@@ -268,33 +269,22 @@ public:
     return d_ ? d_->stream : nullptr;
   }
 
-  // The request's arena (the composition's arena source lent it), for what the handler
-  // allocates for this request: it lives as long as the head, until the request ends
-  // unless the handler takes it. allocate() returns nullptr when it is full or taken.
-  [[nodiscard]] alloc::arena_ref arena() const noexcept {
-    return arena_ ? alloc::arena_ref(*arena_) : alloc::arena_ref();
-  }
-  // Takes the request's arena, and with it the head's bytes, its fields and trailers and
-  // what was allocated from it: they live until the returned holder gives it back to its
-  // source (destroyed or released), which may be before or after the response. The body
-  // stays in the connection buffer (detach() keeps it). Empty when already taken.
-  [[nodiscard]] alloc::owned_arena take_arena() const noexcept {
-    return arena_ ? std::move(*arena_) : alloc::owned_arena();
-  }
-  // For a router that runs its handler after its call returns, from a frame in the arena
-  // (web's coroutine routes, decision 0102): this request with its arena held by `holder`
-  // instead, which must outlive the returned request. Its take_arena() takes from `holder`.
-  [[nodiscard]] request with_arena(alloc::owned_arena& holder) const noexcept {
-    return request(head, body, d_, &holder, stop_);
-  }
-  // Puts back an arena taken from this request (take_arena()), which then goes back to its
-  // source when the request ends, as if never taken. The request holds none when this is
-  // called (asserted); a request without an arena (nullptr) drops `taken`.
-  void return_arena(alloc::owned_arena&& taken) const noexcept {
-    if (arena_ == nullptr)
-      return;
-    VTR_ASSERT(!*arena_);
-    *arena_ = std::move(taken);
+  // The request's arena, for what the handler allocates for this request: its pages come
+  // from the composition's alloc::arena_memory and go back when the request ends, with the
+  // head's, unless the handler takes them. allocate() returns nullptr only when that memory
+  // refuses (the arena has no ceiling of its own).
+  [[nodiscard]] alloc::arena& arena() const noexcept { return *arena_; }
+  // Makes `into` adopt the request's arena (alloc::arena::adopt): the head's bytes, its
+  // fields and trailers and what was allocated from it then live until `into` is released
+  // or destroyed, which may be before or after the response. `into` holds no block and
+  // draws from the request's memory (`*arena().memory()`; both asserted). The body stays
+  // in the connection buffer (detach() keeps it). The request's arena is left empty, and
+  // what is allocated from it afterwards goes back when the request ends.
+  void take_arena(alloc::arena& into) const noexcept { into.adopt(*arena_); }
+  // This request with its arena in `holder` instead, which must outlive the returned
+  // request: its arena() is `holder`, and its take_arena() takes from it.
+  [[nodiscard]] request with_arena(alloc::arena& holder) const noexcept {
+    return request(head, body, d_, holder, stop_);
   }
   // The server's stop for this connection: requested when the server stops, and for an
   // awaited handler's request without a body also when the peer drops while the handler
@@ -345,7 +335,7 @@ public:
 
 private:
   detail::detach_state* d_;
-  alloc::owned_arena* arena_;
+  alloc::arena* arena_; // never null
   io::cancel_token stop_;
 };
 
@@ -413,7 +403,7 @@ protected:
         return false;
     return true;
   }
-  template <io::byte_stream, io::timer_service, class, class, alloc::arena_source>
+  template <io::byte_stream, io::timer_service, class, class>
   friend class connection;
   field extra_[max_extra]{};
   unsigned extra_count_ = 0;
@@ -460,7 +450,7 @@ public:
   retained take_forwarded() noexcept { return std::move(forwarded_); }
 
 private:
-  template <io::byte_stream, io::timer_service, class, class, alloc::arena_source>
+  template <io::byte_stream, io::timer_service, class, class>
   friend class connection;
   vtr::lease* buf_;
   retained forwarded_;
@@ -480,7 +470,7 @@ struct server_stats {
                 rejected_connections = 0, pipelined = 0, streamed = 0,
                 oversized_heads = 0, // responses whose head did not fit: answered with 500
       no_buffer = 0,                 // connections with no connection buffer: answered with 503
-      no_arena = 0,                  // requests the arena source had no arena for: 503, closed
+      arena_refusals = 0,            // requests whose arena's memory refused: 503, closed
       accept_errors = 0,             // accepts that failed (not by stop or a peer's abort)
       invalid_status = 0, // handler statuses outside 200 to 599: answered with 500, closed
       batched = 0;        // responses held to leave with the next one (decision 0052)
@@ -491,62 +481,17 @@ struct server_stats {
   std::uint64_t rejecting = 0; // rejected connections closing gracefully now
 };
 
-// The arena source of a server whose composition gives none: each request's arena a block
-// of max_head + max_trailer + handler_room + arena_slack bytes from the default pool,
-// given back when the request ends. A connection given a source of its own instantiates
-// none of it.
-struct default_arenas : alloc::block_arenas<alloc::default_pool> {
-  // Room for the alignment padding of the head's entries and the trailers' copy and entries.
-  static constexpr std::size_t arena_slack = 64;
-  explicit default_arenas(const limits& lim) noexcept
-      : block_arenas(std::size_t{lim.max_head} + lim.max_trailer + lim.handler_room + arena_slack) {
-  }
-};
-
-// How a server connection holds the arena source it takes each request's arena from: the
-// composition's (`Arenas`) by reference, which must outlive the connection; or, when
-// `Arenas` is the protocol's default source `Default`, a copy of its own, built from the
-// config. (HTTP/2's server holds its source the same way.)
-template <class Arenas, class Default>
-struct held_arenas {
-  explicit held_arenas(Arenas& arenas) noexcept : source(&arenas) {}
-  Arenas& get() const noexcept { return *source; }
-  Arenas* source;
-};
-// The default source, held by value.
-template <class Default>
-struct held_arenas<Default, Default> {
-  explicit held_arenas(const Default& arenas) noexcept : source(arenas) {}
-  // A default source sized from `cfg` (http::limits, http2::config).
-  template <class Config>
-  explicit held_arenas(const Config& cfg) noexcept : source(cfg) {}
-  Default& get() const noexcept { return source; }
-  mutable Default source;
-};
-
-namespace detail {
-// The holder of `arenas`, or of a default_arenas sized from `lim` when it is null (only
-// for default_arenas).
-template <class Arenas>
-held_arenas<Arenas, default_arenas> hold_arenas(Arenas* arenas,
-                                                [[maybe_unused]] const limits& lim) noexcept {
-  using held = held_arenas<Arenas, default_arenas>;
-  if constexpr (std::same_as<Arenas, default_arenas>)
-    return arenas ? held(*arenas) : held(lim);
-  else
-    return held(*arenas);
-}
-} // namespace detail
-
 // `Frames` is where the connection's coroutine frames come from (its own, not a streaming
 // handler's): any allocator of the family (decision 0040), the default pool by default. A
 // stateful one is referenced and must outlive the connection; a frame_pool_set sized for
 // the connections makes them bounded and O(1) (see the README for frames per request).
-// `Arenas` lends each request its arena (alloc::arena_source): the head's bytes and field
-// entries, its trailers and what the handler allocates live there. A given source is
-// referenced and must outlive the connection; without one, default_arenas.
+// Each request's arena (decision 0114 item 4) is the connection's one alloc::arena, over
+// the composition's alloc::arena_memory (one per core; serve() makes one of its own when
+// given none): the head's bytes and field entries, its trailers and what the handler
+// allocates live there, and it is released when the request ends. A refusal of that
+// memory is answered 503 (server_stats::arena_refusals); a head over limits.max_head, 431.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler,
-          class Frames = vtr::alloc::default_pool, alloc::arena_source Arenas = default_arenas>
+          class Frames = vtr::alloc::default_pool>
 class connection {
   static_assert(vtr::frame_allocator_source<Frames>);
   // How a response body is delimited.
@@ -554,27 +499,16 @@ class connection {
 
 public:
   // `conn_pool` buffers hold one request head plus (buffered) body; `resp_pool` buffers
-  // hold one response (buffered) or one piece of it (streaming).
-  // Every argument is referenced and must outlive the connection.
+  // hold one response (buffered) or one piece of it (streaming); `memory` is what each
+  // request's arena draws from. Every argument is referenced and must outlive the
+  // connection, which is neither copied nor moved (its arena is not).
   connection(Stream& stream, Timers& timers, buffer_pool& conn_pool, buffer_pool& resp_pool,
              Handler& handler, const server_config& cfg, server_stats& stats, Frames& frames,
-             Arenas& arenas) noexcept
-      : connection(stream, timers, conn_pool, resp_pool, handler, cfg, stats, frames,
-                   held(arenas)) {}
-  // With the default arena source, sized from cfg.limits.
-  connection(Stream& stream, Timers& timers, buffer_pool& conn_pool, buffer_pool& resp_pool,
-             Handler& handler, const server_config& cfg, server_stats& stats,
-             Frames& frames) noexcept
-    requires std::same_as<Arenas, default_arenas>
-      : connection(stream, timers, conn_pool, resp_pool, handler, cfg, stats, frames,
-                   held(cfg.limits)) {}
-  // For serve(): the source as held (detail::hold_arenas).
-  using held = held_arenas<Arenas, default_arenas>;
-  connection(Stream& stream, Timers& timers, buffer_pool& conn_pool, buffer_pool& resp_pool,
-             Handler& handler, const server_config& cfg, server_stats& stats, Frames& frames,
-             held arenas) noexcept
+             alloc::arena_memory& memory) noexcept
       : s_(&stream), t_(&timers), conn_pool_(&conn_pool), resp_pool_(&resp_pool), h_(&handler),
-        cfg_(&cfg), stats_(&stats), frames_(frames), arenas_(arenas) {}
+        cfg_(&cfg), stats_(&stats), frames_(frames), arena_(memory) {}
+  connection(const connection&) = delete;
+  connection& operator=(const connection&) = delete;
 
   // Member coroutines take their frames from `Frames`.
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
@@ -686,14 +620,18 @@ private:
   enum class chunk_step : std::uint8_t { more, done, failed };
   // Reads more input into `in` (appending, up to its capacity).
   auto read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
-  // Takes the request's arena (arena_) from the source and parses the located head in `in`
-  // into it: the head's bytes are copied there and parsed, so the head and its field
-  // entries live with the arena. The failure to answer (503 without an arena, the parser's
-  // status for a bad head), or {} when parsed.
+  // Parses the located head in `in` into the request's arena (arena_): the head's bytes are
+  // copied there and parsed, so the head and its field entries live with the arena. The
+  // failure to answer (503 when the arena's memory refused, the parser's status for a bad
+  // head), or {} when parsed.
   failure parse_head(const vtr::lease& in, head_parser& parser, request_head& head) noexcept;
   // Parses the trailer section `text` into the request's arena (a copy of the bytes, then
-  // their entries), as parse_trailers.
+  // their entries), as parse_trailers; a refusal of the arena's memory is 503.
   bool parse_trailers_into(std::string_view text, request_head& head, parse_error& err) noexcept;
+  // The arena's memory's refusals so far: a parse that fails with more than it began with
+  // failed for want of memory (the parser answers that 431, as a full arena), not for the
+  // head's size. Read on either side of a call that does not suspend.
+  [[nodiscard]] std::size_t refusals() const noexcept { return arena_.memory()->stats.refusals; }
   using request_frames = vtr::alloc::single_instance_over<Frames>;
   vtr::task<bool> one_request(std::allocator_arg_t, request_frames&, vtr::lease& in,
                               io::cancel_token stop);
@@ -730,16 +668,22 @@ private:
     void await_resume() { started.handle().promise().rethrow_failure(); }
   };
   // After the handler (either kind): the 500 that replaces what a handler that threw left,
-  // the head, and what goes out (respond's second half).
+  // the head, and what goes out (respond's second half). `is_head` and `keep_alive` are
+  // the request head's, read before the handler ran: a handler may take the arena the head
+  // lives in and free it.
   reply finish_reply(vtr::lease& in, vtr::lease& out, response& rs, const detail::detach_state& ds,
-                     bool threw, const request_head& head, const body_read& b,
+                     bool threw, bool is_head, bool keep_alive, const body_read& b,
                      io::cancel_token stop) noexcept;
   vtr::task<bool> stream_request(vtr::lease& in, std::size_t head_size, request_head& head,
                                  io::cancel_token stop);
   // The handler threw (decision 0096 item 19); called inside the catch, so it never
   // suspends: counts it and calls the handler's on_failure, when it has one, with the
-  // exception (nullptr for one not derived from std::exception).
+  // exception (nullptr for one not derived from std::exception). on_failure and
+  // failure_response get failed_head(head).
   void handler_failed(const request_head& head, const std::exception* what) noexcept;
+  // `head`, or an empty head when the handler took the request's arena: the head's bytes
+  // went with it, and may be gone.
+  const request_head& failed_head(const request_head& head) const noexcept;
   // The same for the buffered and awaited kinds, whose response no byte of has gone out:
   // when the handler has a failure_response, the response is discarded and handed to it,
   // and false is returned (the response stands); else true (finish_reply's bare 500).
@@ -784,10 +728,9 @@ private:
   const server_config* cfg_;
   server_stats* stats_;
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
-  held arenas_; // lends each request its arena
-  // The arena of the request being served: taken from arenas_ once its head is located,
-  // given back when the request ends (empty between requests, or once the handler took it).
-  alloc::owned_arena arena_;
+  // The arena of the request being served: its head and what is allocated for it, released
+  // when the request ends (empty between requests, and once the handler took it).
+  alloc::arena arena_;
   bool last_ = false;       // the request being served is the connection's last
   bool abort_ = false;      // a streaming handler threw after its head: finish() resets
   io::cancel_token stop_{}; // run()'s, for the sends
@@ -804,16 +747,16 @@ namespace vtr::http {
 
 // Serves one accepted stream to completion, the connection's frames from `frames` (any
 // allocator of the family, the default pool if not given; a stateful one must outlive it)
-// and each request's arena from `arenas` (default_arenas if not given; one given must
-// outlive it).
+// and each request's arena from `memory` (which must outlive it; when not given, one of
+// the connection's own, its pages from the default pool).
 template <io::byte_stream Stream, io::timer_service Timers, class Handler,
-          vtr::frame_allocator_source Frames, alloc::arena_source Arenas>
+          vtr::frame_allocator_source Frames>
 vtr::task<void> serve_connection(Stream stream, Timers& timers, buffer_pool& conn_pool,
                                  buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                                  server_stats& stats, io::cancel_token stop, Frames& frames,
-                                 Arenas& arenas) {
-  connection<Stream, Timers, Handler, Frames, Arenas> c(stream, timers, conn_pool, resp_pool,
-                                                        handler, cfg, stats, frames, arenas);
+                                 alloc::arena_memory& memory) {
+  connection<Stream, Timers, Handler, Frames> c(stream, timers, conn_pool, resp_pool, handler, cfg,
+                                                stats, frames, memory);
   co_await c.run(stop);
 }
 template <io::byte_stream Stream, io::timer_service Timers, class Handler,
@@ -821,7 +764,9 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler,
 vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
                                  buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                                  server_stats& stats, io::cancel_token stop, Frames& frames) {
-  connection<Stream, Timers, Handler, Frames> c(s, t, conn_pool, resp_pool, h, cfg, stats, frames);
+  alloc::arena_memory memory{};
+  connection<Stream, Timers, Handler, Frames> c(s, t, conn_pool, resp_pool, h, cfg, stats, frames,
+                                                memory);
   co_await c.run(stop);
 }
 template <io::byte_stream Stream, io::timer_service Timers, class Handler>
@@ -837,23 +782,22 @@ template <class Spawner>
 concept spawner = requires(Spawner& s, vtr::task<void> t) { s.spawn(std::move(t)); };
 
 namespace detail {
-// serve(), with every connection's arenas from `arenas`, or from a default_arenas of its
-// own when that is null (only for default_arenas).
+// serve(), with every request's arena over `memory`.
 template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner,
-          vtr::frame_allocator_source Frames, alloc::arena_source Arenas>
+          vtr::frame_allocator_source Frames>
 vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                            buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                            server_stats& stats, unsigned max_connections, io::cancel_token stop,
-                           Frames& frames, Arenas* arenas) {
+                           Frames& frames, alloc::arena_memory& memory) {
   struct counted {
     // The connection lives in this frame, which comes from `frames` like the rest.
     static vtr::task<void> run(std::allocator_arg_t, Frames& f, typename Listener::stream_type s,
                                Timers& t, buffer_pool& cp, buffer_pool& rp, Handler& h,
-                               const server_config& cfg, server_stats& st, Arenas* a,
+                               const server_config& cfg, server_stats& st, alloc::arena_memory& m,
                                io::cancel_token stop) {
       {
-        connection<typename Listener::stream_type, Timers, Handler, Frames, Arenas> c(
-            s, t, cp, rp, h, cfg, st, f, hold_arenas(a, cfg.limits));
+        connection<typename Listener::stream_type, Timers, Handler, Frames> c(s, t, cp, rp, h, cfg,
+                                                                              st, f, m);
         co_await c.run(stop);
       }
       --st.active;
@@ -932,8 +876,19 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
       s->set_nodelay(true);
     ++stats.active;
     sp.spawn(counted::run(std::allocator_arg, frames, std::move(*s), timers, conn_pool, resp_pool,
-                          handler, cfg, stats, arenas, stop));
+                          handler, cfg, stats, memory, stop));
   }
+}
+// serve() given no memory: one of its own, in this frame, its pages from the default pool.
+template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner,
+          vtr::frame_allocator_source Frames>
+vtr::task<void> serve_own(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
+                          buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
+                          server_stats& stats, unsigned max_connections, io::cancel_token stop,
+                          Frames& frames) {
+  alloc::arena_memory memory{};
+  co_await serve_with(listener, timers, sp, conn_pool, resp_pool, handler, cfg, stats,
+                      max_connections, stop, frames, memory);
 }
 } // namespace detail
 
@@ -943,16 +898,17 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
 // them).
 // Every connection's frames (and the frame holding it) come from `frames`: any allocator of
 // the family, the default pool if not given. A stateful one must outlive every connection.
-// Every request's arena comes from `arenas` (an alloc::arena_source; default_arenas, one per
-// connection, if not given). One given must outlive every connection.
+// Every request's arena draws from `memory` (alloc::arena_memory: the composition's, one
+// per core, which must outlive every connection; when not given, one of the server's own
+// whose pages come from the default pool).
 template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner,
-          vtr::frame_allocator_source Frames, alloc::arena_source Arenas>
+          vtr::frame_allocator_source Frames>
 vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop,
-                      Frames& frames, Arenas& arenas) {
+                      Frames& frames, alloc::arena_memory& memory) {
   return detail::serve_with(listener, timers, sp, conn_pool, resp_pool, handler, cfg, stats,
-                            max_connections, stop, frames, &arenas);
+                            max_connections, stop, frames, memory);
 }
 template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner,
           vtr::frame_allocator_source Frames>
@@ -960,8 +916,8 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
                       buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop,
                       Frames& frames) {
-  return detail::serve_with(l, t, sp, conn_pool, resp_pool, h, cfg, stats, max_connections, stop,
-                            frames, static_cast<default_arenas*>(nullptr));
+  return detail::serve_own(l, t, sp, conn_pool, resp_pool, h, cfg, stats, max_connections, stop,
+                           frames);
 }
 template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner>
 vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_pool,

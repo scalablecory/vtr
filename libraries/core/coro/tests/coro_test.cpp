@@ -312,7 +312,7 @@ template <class A>
 [[gnu::noinline]] vtr::task<int> default_child(int x) { co_return x - 1; }
 
 vtr::task<void> run_typed(counting_alloc& c, bump_arena& ar, int* out) {
-  vtr::alloc::cpu_arena per_cpu;
+  vtr::alloc::cpu_bump per_cpu;
   vtr::alloc::default_pool pool;
   *out = co_await typed_child(std::allocator_arg, c, 1);        // 3: two-word trailer
   *out += co_await typed_child(std::allocator_arg, ar, 2);      // 6: deallocate is a no-op
@@ -406,7 +406,7 @@ TEST_CASE("coro: frames are aligned naturally, from every source") {
   // The allocators first: they must outlive the frames (destroyed with `held`).
   bump_arena ar;
   vtr::fixed_frame_pool<512, 4> pool;
-  vtr::alloc::cpu_arena per_cpu;
+  vtr::alloc::cpu_bump per_cpu;
   std::vector<vtr::task<int>> held; // live at once, so each is a separate block
   for (int i = 0; i < 8; ++i)
     held.push_back(wide(i));

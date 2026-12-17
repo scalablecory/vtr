@@ -1453,6 +1453,14 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 0114 step 2 self-review (2026-12-17):
+      - [ ] `readme_image.py resolve`: settle a merge conflict in the generated image
+            numbers by remeasuring and staging.
+      - [ ] `mutate.py stale SPEC`: list entries whose `from` text no longer occurs.
+- [ ] From the 12g (d) paged pool self-review (2026-12-16):
+      - [ ] `probe.py -p PRESET`: compile the experiment with a cross preset's toolchain.
+      - [ ] `footprint.py diff` over several targets in one call, with the `--summary`
+            table below.
 - [ ] From the 12g (i3) lists and bitmaps self-review (2026-12-16):
       - [ ] `insn.py --by-function --base OTHER`: a per-function diff against the base.
       - [ ] `check.py includers HEADER`: how many targets and build steps a header

@@ -385,15 +385,17 @@ struct app {
     if constexpr (has_https<Env>)
       co_await env->https().serve(env->http_listener(), env->https_listener(), env->timers(),
                                   env->spawner(), env->conn_pool(), env->resp_pool(), handler,
-                                  http_cfg, http_stats, stop, frame_storage);
+                                  http_cfg, http_stats, stop, frame_storage, arena_pages);
     else
       co_await http::serve(env->http_listener(), env->timers(), env->spawner(), env->conn_pool(),
                            env->resp_pool(), handler, http_cfg, http_stats, max_http_connections,
-                           stop, frame_storage);
+                           stop, frame_storage, arena_pages);
   }
 
   Env* env;
   frame_pools frame_storage; // before the users below
+  // The request arenas' memory: pages of its default size from the heap, on demand.
+  alloc::arena_memory arena_pages{};
   static constexpr std::byte http_txt[] = {std::byte{6},   std::byte{'p'}, std::byte{'a'},
                                            std::byte{'t'}, std::byte{'h'}, std::byte{'='},
                                            std::byte{'/'}};

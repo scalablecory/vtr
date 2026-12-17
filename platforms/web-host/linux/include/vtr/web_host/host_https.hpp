@@ -111,12 +111,12 @@ public:
   }
   template <class Router>
   vtr::task<void> serve(uring::ring& ring, exec::executor& ex, listener_type<V6>& listener,
-                        Router& router, io::cancel_source& stop) {
-    const http::server_config cfg = web_host::server_config_for<Router>();
+                        Router& router, alloc::arena_memory& memory, io::cancel_source& stop) {
+    const http::server_config cfg = web_host::server_config();
     http::server_stats stats;
     ex.spawn(watch_signals(ring, stop));
     co_await server_->serve(listener, *listener_, ex, ex, conn_pool, resp_pool, router, cfg, stats,
-                            stop.token(), vtr::default_frames);
+                            stop.token(), vtr::default_frames, memory);
     // With HTTP/2, the connections it served, the most connection buffers one of them
     // held at once, and what the shared pool held at most.
     if constexpr (!std::is_same_v<Versions, web_host::h1_only>) {

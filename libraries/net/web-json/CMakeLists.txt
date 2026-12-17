@@ -18,7 +18,7 @@ vtr_example(NAME web_json_example SOURCES examples/web_json_example.cpp DEPS web
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   set(web_json_refused_includes "")
   foreach(d net/web-json net/web formats/json net/http net/uri net/dns core/core core/allocators
-          core/coro core/time core/pools core/buffer core/throw-trace io/async-io core/charconv)
+          core/arena core/coro core/time core/pools core/buffer core/throw-trace io/async-io core/charconv)
     list(APPEND web_json_refused_includes -I${VTR_ROOT}/libraries/${d}/include)
   endforeach()
   set(web_json_refused_expect "compiles" "for a POST, PUT or PATCH route"
