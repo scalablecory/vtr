@@ -225,7 +225,11 @@ hardware is last.
 - **Per-request arenas** (the owner, 2026-12-13): every request or response has an
   arena, specified by the caller, for any allocation made for it, so the caller controls
   the lifetime of what it holds. `http` first (13h's caller-specified arenas item), then
-  every protocol and application library that allocates per request or response.
+  every protocol and application library that allocates per request or response. Arenas
+  are not type-erased (the owner, 2026-12-16): "bumping a pointer is too cheap to
+  introduce extra overhead. the inlining potential is too great to miss out on." Code
+  that allocates from one takes its type as a template parameter; a boundary that must
+  stay non-template fixes the concrete arena type rather than erasing it.
 - **Coroutine frames** (the owner, 2026-12-13): a frame carries no byte buffers or large
   tables; those come from the buffer pool or an arena. Large frames are not encouraged.
 - **Pools do not limit; protocol limits do** (the owner, 2026-12-15): object pools,
