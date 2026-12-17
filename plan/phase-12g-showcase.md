@@ -1826,10 +1826,11 @@ line), each part's absence still proven by a footprint gate.
             composition passes an `arena_memory`. `arena_source`, `owned_arena`,
             `block_arenas` and `test_arenas` removed from allocators. `hello_web_memory`
             and the showcase's table gain pages and runs.
-        - [ ] `web::arena&` (an `arena_handle`) and `arena_ref` over `alloc::arena` mark
-              and rewind nothing (its mark does not fit a `size_t`): a router's rejected
-              route keeps its decoding until the request ends. Step 3 (`uri`, the
-              binders over `alloc::arena&`) removes it; the web README names the hazard.
+        - [x] A router's rejected route gives its decoding back: `web::arena&` is
+              `alloc::arena&`, whose marks the router takes and rewinds (step 3). Tests:
+              web_bind_test's "a rejected route's decoding goes back to the arena's
+              memory before the request ends" and "a handler's web::arena& rewinds to a
+              mark it took", each with a mutation entry.
         - [ ] The UEFI host's arena page size is `default_arena_page_bytes` alone: the
               UEFI hosts read no load options or other start-up configuration, so an
               option there needs that mechanism first.
@@ -1871,6 +1872,24 @@ line), each part's absence still proven by a footprint gate.
         - [ ] MEASURE: `tools/perf/lock.py run --wait 300 -- tools/bench/collect.py --runs
               5 arena_bench` (linux-clang), its nanoseconds per operation into the
               README's Benchmarks; the instruction counts are recorded there.
+      - [x] Steps 3 and 4: `web::arena` is `alloc::arena`; web's binders, `router::grow`,
+            `fetch`, `write_allow`, web-json's `read` and web-host's
+            `tls_identity_page` take `alloc::arena&`; a coroutine handler's frame comes
+            from the arena among its arguments (the request's first); `arena_handle` is
+            removed from allocators. `uri`'s `decode`, `resolve` and `normalize` take
+            `alloc::arena&` (uri depends on `vtr::arena`, not allocators), with its
+            tests, fuzz, benchmark and example. hello_web on kvm-x86_64: .text +16,
+            symbols -30 bytes; qemu-aarch64: .text +0, symbols -40 bytes
+            (`footprint.py diff --symbols` against ea6105c0). `hello_web_memory`'s
+            /fail peak is 208 bytes (was 224: no handle in the frame).
+        - [ ] uri_bench costs more over a per-operation `alloc::arena` than over the
+              erased `arena_ref` (`insn.py`, linux-clang, against ea6105c0): decode
+              1055.1 to 1092.1 (+3.5%), normalize 3312.3 to 3409.2 (+2.9%), resolve
+              1453.2 to 1515.2 (+4.3%). The decoding itself is one instruction more;
+              the rest is the benchmark's arena made and released per operation
+              (constructor 32, `release_more` 52, `release` 8). Make the benchmark's
+              arena once and rewind it per operation, or shrink the constructor and
+              release over a caller's room.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.
