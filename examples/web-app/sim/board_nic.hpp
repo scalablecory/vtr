@@ -36,8 +36,9 @@ using nic_type = virtio::net_device<device_model, device_dma>;
 #endif
 
 // The app's machine: the device model, the driver, the stack, the DHCP client and the app,
-// with the same pool sizes as the bootable image except on the receive side, which is split
-// in two here (posted and spare; see rx_pool below) where the image has one pool.
+// with growing pools of the bootable image's buffer sizes over the host's refusing pages
+// (host.hpp), except on the receive side, which is split in two here (posted and swapped;
+// see rx_pool below) where the image has one pool.
 struct app_host {
 #ifdef VTR_WEB_APP_SIM_INTEL
 #ifdef VTR_WEB_APP_SIM_E1000E
@@ -47,12 +48,15 @@ struct app_host {
 #endif
   static constexpr bool device_segments = false;
   static constexpr std::size_t ring_align = 128;
-  static constexpr const char* stats_keys[] = {"\npool.tso.count 8 gauge\n", ".interrupt_rearms "};
+  // The large frames' pool never grew: the driver offers no segmentation offload.
+  static constexpr const char* stats_keys[] = {"\npool.tso.count 0 gauge\n", ".interrupt_rearms "};
 #else
   static constexpr const char* nic_group = "virtio";
   static constexpr bool device_segments = true;
   static constexpr std::size_t ring_align = 64;
-  static constexpr const char* stats_keys[] = {"\npool.tso.count 8 gauge\n",
+  // The large frames' pool grew for /stats (a slab a buffer: the one this response holds
+  // and the spare its predecessor gave back).
+  static constexpr const char* stats_keys[] = {"\npool.tso.count 2 gauge\n",
                                                "\nvirtio.needs_reset 0\n"};
 #endif
   static constexpr bool brings_up = false;
@@ -73,6 +77,9 @@ struct app_host {
   bool step();
   instant next_deadline() { return st->next_deadline(); }
   buffer_pool* pool(resource r) noexcept;
+  // Whether `p` (one of pool()'s) may take slabs: a starved pool may not, so it stays
+  // empty once the twin holds its buffers.
+  void refuse_growth(const buffer_pool* p, bool refuse) noexcept;
   unsigned link_changes() const noexcept { return link_events; }
 
   void set_link(bool up) {
@@ -111,22 +118,28 @@ struct app_host {
 #endif
 
   const io::mac_address mac{{0x02, 0x76, 0x74, 0x72, 0x00, 0x02}};
+  // The pages every pool below takes its slabs from (host.hpp), and the request arenas'
+  // heap; before the pools, which give their slabs back when destroyed, and the app, whose
+  // arena memory gives its spare page back.
+  host_pages pages{1};
+  host_heap heap{2};
   // Pools first: the driver, the stack and the sockets declared below hold their leases
-  // until they are destroyed, so the pools must outlive them.
-  fixed_buffer_pool<16384, 40> conn_pool;
-  fixed_buffer_pool<4096, 40> resp_pool;
-  fixed_buffer_pool<2048, 16> mdns_pool;
-  fixed_buffer_pool<2048, 8> dhcp_pool;
-  fixed_buffer_pool<2048, 256> tx_pool;
-  fixed_buffer_pool<2048, 160> nic_rx_pool; // posted to the device (128, MRG_RXBUF)
-  // Swapped in by the receive loop: the ring ends up holding 128 of these, so 128 more
-  // are spare, as in the image (384, 256 posted).
-  fixed_buffer_pool<2048, 256> rx_pool;
-  fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
+  // until they are destroyed, so the pools must outlive them. They grow as the image's do
+  // (paged_buffer_pool, decision 0113 item 7), with the image's buffer sizes.
+  twin_pool conn_pool{16384, {&pages}};
+  twin_pool resp_pool{4096, {&pages}};
+  twin_pool mdns_pool{2048, {&pages}};
+  twin_pool dhcp_pool{2048, {&pages}};
+  twin_pool tx_pool{2048, {&pages}};
+  twin_pool nic_rx_pool{2048, {&pages}}; // posted to the device (128, MRG_RXBUF)
+  // Swapped in by the receive loop for the frames the stack keeps (the image has one pool
+  // for both).
+  twin_pool rx_pool{2048, {&pages}};
+  twin_pool reasm_pool{9216, {&pages}};
   // Segmentation offload, as the image (review P9R-5): the device model offers HOST_TSO4/6
   // and cuts each large frame; a response longer than one segment (/stats) uses it.
-  fixed_buffer_pool<65536, 8> tso_pool;
-  fixed_buffer_pool<2048, 64> bridge_pool;
+  twin_pool tso_pool{65536, {&pages}};
+  fixed_buffer_pool<2048, 64> bridge_pool; // the segment's side, not the image's
   sim::packet_port port;
   random::generator rng;
   // The app's own executor: its tasks and timers only (the simulated hosts run on the
@@ -137,7 +150,7 @@ struct app_host {
   device_dma dma;
   std::vector<std::byte> dma_mem;
   nic_type nic;
-  net::tcp_buffer_pools<> tcp_buffers{native_tcp_rx, native_tcp_tx};
+  net::tcp_buffer_pools<twin_pages> tcp_buffers{native_tcp_rx, native_tcp_tx, {&pages}};
   std::optional<native_stack> st;
   std::optional<net::legacy::tcp_listener> listener;
   std::optional<net::legacy::udp_socket> mdns, dhcp_sock;

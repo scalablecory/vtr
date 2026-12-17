@@ -15,6 +15,8 @@
 //     from the segment), vouch_all (checksum vouching where the device offers it)
 //   link_changes(): the link changes the board's link path passed to DHCP and mDNS
 //   pool(resource): the pool of that name, or nullptr where the board has none
+//   pages (host_pages: every pool's slabs, the TCP pools' included), heap (host_heap: the
+//     request arenas'), refuse_growth(pool, refuse): one of pool()'s refused slabs
 //   device_step(): the device model's own progress (none where it works inside the
 //     driver's register accesses)
 //   step(): one pass of the driver (the image's interrupt work) and the board's polled
@@ -54,6 +56,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -61,6 +64,8 @@
 #include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/sim/memory.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/udp/udp.hpp>
@@ -98,8 +103,10 @@ constexpr bool sanitized = false;
 constexpr std::uint8_t server_octet = 1, resolver_octet = 9, first_client_octet = 10;
 
 // What a scenario can exhaust: the app's pools, the driver's (where the board has them),
-// and the device's transmit ring. (Not the timer heap: it has no capacity, decision 0093;
-// nor the coroutine frames: they come from the default pool, decision 0113 item 9.)
+// the device's transmit ring, every page of the app host (app_pages: each pool may keep
+// what it holds, none may grow) and the request arenas' heap (request_arenas). (Not the
+// timer heap: it has no capacity, decision 0093; nor the coroutine frames: they come from
+// the default pool, and a refused frame panics, decision 0113 item 9.)
 enum class resource : std::uint8_t {
   conn_pool,
   resp_pool,
@@ -111,7 +118,9 @@ enum class resource : std::uint8_t {
   reasm_pool,
   tso_pool,
   usb_pool, // the USB requests' scratch (the Pi boards)
-  tx_ring
+  tx_ring,
+  app_pages,
+  request_arenas
 };
 constexpr resource pool_resources[] = {
     resource::conn_pool, resource::resp_pool,   resource::mdns_pool, resource::dhcp_pool,
@@ -200,6 +209,50 @@ bool pump_frames(Queue& sent, buffer_pool& bridge, sim::packet_port& port, port_
     moved = true;
   }
   return moved;
+}
+
+// The app host's pages (decision 0113 item 11): every pool of a board takes its slabs from
+// one sim::faulty_allocator, the host's `pages`, so a scenario refuses the whole host at
+// once (its page_limit, then recover()). twin_pages is one pool's view of it, which can
+// also refuse that pool alone: a starved pool (sim_world::starve) is refused growth, so it
+// stays empty once the twin holds its buffers. One allocator does both because a pool's
+// refusal needs to know the pool, which the shared allocator is not told.
+using host_pages = sim::faulty_allocator<>;
+struct twin_pages {
+  host_pages* host = nullptr; // the app host's pages; outlive the pool
+  bool refuse = false;        // this pool's slabs refused (sim_world::starve)
+  void* allocate(std::size_t bytes, std::size_t align) noexcept {
+    return refuse ? nullptr : host->allocate(bytes, align);
+  }
+  void deallocate(void* run, std::size_t bytes, std::size_t align) noexcept {
+    host->deallocate(run, bytes, align);
+  }
+};
+static_assert(alloc::allocator<twin_pages>);
+using twin_pool = paged_buffer_pool<twin_pages>;
+
+// The request arenas' heap through a refusing allocator: arena_memory's take and give over
+// a host_heap, which must outlive the memory (it gives its spare page back when destroyed).
+using host_heap = sim::faulty_allocator<alloc::default_pool>;
+inline void* heap_take(void* ctx, std::size_t bytes, std::size_t align) noexcept {
+  return static_cast<host_heap*>(ctx)->allocate(bytes, align);
+}
+inline void heap_give(void* ctx, void* block, std::size_t bytes, std::size_t align) noexcept {
+  static_cast<host_heap*>(ctx)->deallocate(block, bytes, align);
+}
+// Routes `memory`'s heap through `heap`, before any arena over it takes a block.
+inline void route_arenas(alloc::arena_memory& memory, host_heap& heap) noexcept {
+  memory.take = heap_take;
+  memory.give = heap_give;
+  memory.ctx = &heap;
+}
+
+// Each of `pools` (the board's, as twin_pools) refused growth when it is `p`.
+inline void refuse_growth_of(std::initializer_list<twin_pool*> pools, const buffer_pool* p,
+                             bool refuse) noexcept {
+  for (twin_pool* q : pools)
+    if (q == p)
+      q->source().refuse = refuse;
 }
 } // namespace m1_sim
 

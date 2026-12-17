@@ -67,6 +67,7 @@ struct shared_state {
   unsigned browsed = 0, browse_failures = 0;
   // HTTP clients.
   std::uint64_t attempts = 0, ok = 0, failed = 0, gave_up = 0, refused = 0, local_busy = 0;
+  std::uint64_t unavailable = 0; // sessions answered 503 (the server had no memory for them)
   std::vector<bool> client_succeeded;
   std::uint64_t active_sessions = 0;
 #ifdef VTR_WEB_APP_SIM_HTTPS
@@ -90,7 +91,7 @@ task<void> resolver(network& n, net::stack& st, app_host& app, shared_state& sh,
 
 // --- HTTP clients ------------------------------------------------------------------------
 
-enum class outcome : std::uint8_t { ok, failed, refused, local_busy };
+enum class outcome : std::uint8_t { ok, failed, refused, local_busy, unavailable };
 
 // One GET of `path` on a new connection; the whole response (head and body) into `out`.
 task<void> fetch(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address server,
@@ -189,16 +190,6 @@ struct world_cfg {
 
 constexpr std::uint8_t first_attacker_octet = 100;
 constexpr unsigned slow_per_attacker = 25;
-
-// Whether the board's pools grow (the Pi boards', rpi_app.hpp's paged pools): the twin
-// refuses them slabs to hold them empty (board_rpi.hpp's refuse_growth).
-template <class Host>
-constexpr bool grows_pools = requires(Host& h, const buffer_pool* p) { h.refuse_growth(p, true); };
-template <class Host>
-void refuse_growth(Host& h, const buffer_pool* p, bool refuse) {
-  if constexpr (grows_pools<Host>)
-    h.refuse_growth(p, refuse);
-}
 
 // Each pool's buffers leased, and the other counts a quiet app returns to.
 struct snapshot {
@@ -338,10 +329,10 @@ struct sim_world {
   // While starved, every lease the pool has free (now or once released) is taken and
   // held. release() gives everything back. (The timer heap has no capacity to exhaust:
   // decision 0093.)
-  // `p`'s buffers held by the harness; a pool that grows (the Pi boards') is first refused
+  // `p`'s buffers held by the harness; the pool (every board's grows) is first refused
   // slabs, so it stays empty rather than growing as the harness takes from it.
   void starve(buffer_pool& p) {
-    refuse_growth(*app, &p, true);
+    app->refuse_growth(&p, true);
     starved.push_back(&p);
   }
   void starve_all_pools() {
@@ -351,14 +342,20 @@ struct sim_world {
   }
   void release() {
     for (buffer_pool* p : starved)
-      refuse_growth(*app, p, false);
+      app->refuse_growth(p, false);
     starved.clear();
     held.clear();
   }
+  // A starved pool runs dry; the most buffers every pool of a board holds together is a few
+  // hundred, so one that still gives past this many grew though refused (a panic, not a
+  // loop that takes pages until memory is gone).
+  static constexpr std::size_t max_held = 4096;
   void hold_resources() {
     for (buffer_pool* p : starved)
-      for (lease l = p->try_acquire(); !l.empty(); l = p->try_acquire())
+      for (lease l = p->try_acquire(); !l.empty(); l = p->try_acquire()) {
+        VTR_ASSERT(held.size() < max_held);
         held.push_back(std::move(l));
+      }
   }
 
   bool pass() {
@@ -423,8 +420,8 @@ struct sim_world {
 #endif
     run_for(minutes(10));
     snapshot s{};
-    // Buffers leased, not buffers free: a pool that grows (the Pi boards') holds as many
-    // free as its slabs have, which is not the same before and after a run.
+    // Buffers leased, not buffers free: a pool that grows holds as many free as its slabs
+    // have, which is not the same before and after a run.
     auto avail = [&](resource r) -> std::uint32_t {
       const buffer_pool* p = app->pool(r);
       return p ? p->count() - p->available() : 0;

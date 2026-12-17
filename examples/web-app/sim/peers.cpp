@@ -225,6 +225,8 @@ task<outcome> session(network& n, net::stack& st, buffer_pool& pool, io::ipv4_ad
   const std::string_view text(got, have);
   if (have == 0)
     co_return outcome::refused; // the server's connection cap closed it unanswered
+  if (text.starts_with("HTTP/1.1 503 "))
+    co_return outcome::unavailable; // a request arena the server's memory refused
   if (!text.starts_with("HTTP/1.1 200 OK\r\n") || text.find("Hello from vtr!") == text.npos)
     co_return outcome::failed;
   co_return outcome::ok;
@@ -287,7 +289,10 @@ task<void> client(network& n, net::stack& st, buffer_pool& pool, shared_state& s
         sh.client_succeeded[id] = true;
         break;
       }
-      (o == outcome::refused ? sh.refused : o == outcome::local_busy ? sh.local_busy : sh.failed)++;
+      ++(o == outcome::refused       ? sh.refused
+         : o == outcome::local_busy  ? sh.local_busy
+         : o == outcome::unavailable ? sh.unavailable
+                                     : sh.failed);
       if (attempt == 4 || stop.requested()) {
         ++sh.gave_up;
         break;

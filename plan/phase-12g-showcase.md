@@ -1777,15 +1777,38 @@ line), each part's absence still proven by a footprint gate.
           pool never does (25 GB resident before the kill); it refuses the host pages
           first. The simulation README names the hazard.
     - [ ] Since (g) the twins' frame shortage case ("coroutine frame classes empty") is
-          gone with `frame_pool_set`: a refused frame is now a refused `default_pool`
-          page, which no web-app twin case drives. Restore it under the refusing
-          allocator with the case below.
-    - [ ] The web-app twins (`m1_sim*`) are not run under the refusing allocator: their
-          application pools are the boards' (`board_nic.hpp`, `board_gem.hpp` hold
-          `fixed_buffer_pool`s; the Pi boards' `twin_pages` refuses a starved pool only),
-          and only their clients' hosts take `faulty_allocator` pages. A case would give
-          each board's pools the host's `faulty_allocator` and run the shortage scenario
-          with refusals in place of held buffers.
+          gone with `frame_pool_set`, and it cannot come back as it was: a refused frame
+          panics (`frame_allocate`, libraries/core/coro/include/vtr/coro/frame.hpp:119),
+          and `default_pool`'s page source is not per twin (its carver takes chunks from
+          `alloc::pages`, whose system heap's `take_system_chunks` is defined once per
+          program; under linux-asan `pages` is `::operator new`). The fix, decided by
+          Claude under the delegation (2026-12-17): the owner's direction makes a refused
+          page back-pressure, not a failure, and decision 0096 lets a failure throw, so
+          `frame_allocate` throws `std::bad_alloc`, and every spawn site the app's frames
+          cross (the accept loops, mDNS, DHCP, the web host) catches it, counts it and
+          backs off. The case then drives the frames dry through a per-program refusing
+          page hook on linux-gcc and linux-clang (skipped on linux-asan), shows
+          connections refused and the recovery, and joins `m1_shortages`. A separate item,
+          after the allocators and coro cost-recovery work merges.
+    - [x] The web-app twins (`m1_sim*`) run under the refusing allocator: every board's
+          pools, the TCP pools included, are `paged_buffer_pool`s over one
+          `sim::faulty_allocator` per app host (`examples/web-app/sim/host.hpp`'s
+          `host_pages`; `twin_pages` is one pool's view of it, kept because the twin's
+          per-pool starve needs a refusal that knows its pool, which the shared allocator
+          is not told), and the request arenas' heap goes through a second (`host_heap`).
+          Two shortages join `exhaust()` (scenarios.cpp): "application pages refused"
+          (`_exhausted_application_pages` on every twin: the host held to its quiet
+          point's pages, so SYNs are dropped or answered with a cookie and the TCP pool's
+          slabs refused) and "request arena refused" (`m1_sim_exhausted_request_arena`,
+          `m1_sim_https_...`: every request answered 503, counted by the clients as
+          `unavailable`); after each, every client is served again and the host holds its
+          earlier quiet point's pages (now checked after every shortage). Mutation entries
+          in `examples/web-app/tests/mutations.json`.
+      - [ ] The page shortage shows no unposted receive buffer on the web-app twins: at a
+            quiet point the receive pools already hold their posted buffers and swaps, so
+            no receive meets a refusal (`receive buffers refused 0` in the case's log).
+            `hello_web_pages_twin`'s host with no page shows it, and the boards'
+            `_receive_swap` and `_device_receive` starves.
   - [ ] (i) The stack's tables sized at run time (0113 item 15; the owner, 2026-12-16:
         "TCP connection tables must be at runtime. A raspberry pi image is expected to
         discover the RAM available and fill it"): the TCP connection table and the stack's
