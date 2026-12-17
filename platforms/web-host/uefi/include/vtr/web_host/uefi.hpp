@@ -59,6 +59,7 @@
 #include <vtr/net/legacy.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/platform/platform.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/web_host/arena_pages.hpp>
 
@@ -274,8 +275,8 @@ vtr::task<void> main_task(nic_machine<Nic, Host>& m, vtr::task<void> serving,
 // Brings the machine up on `Nic` with a stack of `Limits` and a DHCP client over `Host` (see
 // the header comment); null, with the reason on the console, when it cannot start. Called
 // once per image. The stack links the protocols `Limits` has entries for and is built with
-// `Limits` at run time, its tables from the system pages; `Limits` is a template argument
-// only while it sizes the static TCP memory.
+// `Limits` at run time, its tables and its connections' buffers from the system pages;
+// `Limits` is a template argument because the protocols linked are derived from it.
 template <class Nic, net::stack_limits Limits = default_limits, class Host = console_dhcp_host>
 nic_machine<Nic, Host>* start() noexcept {
   using stack_type = net::protocol_stack<net::protocols_of(Limits)>;
@@ -287,19 +288,20 @@ nic_machine<Nic, Host>* start() noexcept {
   const started_nic<typename Nic::device> nic = Nic::start(*wiring);
   if (nic.device == nullptr)
     return nullptr;
-  alignas(64) static std::byte
-      tcp_memory[net::stack::tcp_memory_needed(Limits.connections, tcp_rx, tcp_tx)];
+  // The connections' buffers, leased from the pages as connections open (decision 0113).
+  static paged_buffer_pool<> tcp_rx_pool(tcp_rx), tcp_tx_pool(tcp_tx);
+  const net::tcp_pools tcp_buffers(tcp_rx_pool, tcp_tx_pool);
   alignas(stack_type) static std::byte stack_place[sizeof(stack_type)];
   stack_type* built = nullptr;
   try {
     if constexpr (net::protocols_of(Limits).ipv6)
       built = ::new (stack_place)
           stack_type(detail::stack_config(nic.device->mac()), Limits, detail::ipv6_config(),
-                     detail::stack_clock(), detail::tx_buffers(), tcp_memory);
+                     detail::stack_clock(), detail::tx_buffers(), tcp_buffers);
     else
       built =
           ::new (stack_place) stack_type(detail::stack_config(nic.device->mac()), Limits,
-                                         detail::stack_clock(), detail::tx_buffers(), tcp_memory);
+                                         detail::stack_clock(), detail::tx_buffers(), tcp_buffers);
   } catch (const vtr::failure&) {
     detail::print_no_stack();
     return nullptr;

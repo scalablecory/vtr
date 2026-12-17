@@ -201,6 +201,7 @@ struct app_host {
 #endif
 #endif
   host_t hc;
+  native_tcp_buffers tcp_buffers; // before the composition, whose stack leases from it
   composition c;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
   // The SD slot: the card model (an SDSC card of 8192 blocks, as the QEMU test's) on the
@@ -216,7 +217,6 @@ struct app_host {
   sd_host_t sdhc;
   sd_reader_t sd{sdhc, own_ex};
 #endif
-  std::vector<std::byte> tcp_mem;
   // The composition's, under the names the twin's world uses.
   std::optional<native_stack>& st = c.st;
   std::optional<composition::dhcp_client>& dhcp = c.dhcp;

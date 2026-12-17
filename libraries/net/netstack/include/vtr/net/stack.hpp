@@ -38,6 +38,7 @@
 #include <vtr/ip/ipv4.hpp>
 #include <vtr/ip/ipv6.hpp>
 #include <vtr/ip/reassembly.hpp>
+#include <vtr/net/detail/held_buffer.hpp>
 #include <vtr/net/detail/igmp_tables.hpp>
 #include <vtr/net/detail/ipv6_tables.hpp>
 #include <vtr/net/detail/slot_chunks.hpp>
@@ -515,14 +516,6 @@ public:
   // code that uses one takes `stack&`.
   stack(const stack&) = delete;
   ~stack();
-  static constexpr std::size_t tcp_memory_needed(std::size_t connections, std::uint32_t rx,
-                                                 std::uint32_t tx) noexcept {
-    return connections * (std::size_t{rx} + tx);
-  }
-  static constexpr std::size_t tcp_memory_needed(const stack_limits& limits,
-                                                 const stack_config& cfg) noexcept {
-    return tcp_memory_needed(limits.connections, cfg.tcp_rx_buffer, cfg.tcp_tx_buffer);
-  }
   // The limits the stack was built with, a count of a protocol it does not link as 0.
   [[nodiscard]] stack_limits limits() const noexcept;
   // The bytes of the tables' run for `limits` over the protocols `P`, and the alignment the
@@ -795,6 +788,8 @@ private:
     bool writer_owned = false; // the writer waits for a send range, not ring space
     // Leases lent to the send buffer, indexed by token.
     vtr::lease lent[tcp::send_buffer::max_ranges];
+    // Its receive and send buffers, from tcp_pools while it is taken (alloc_conn).
+    detail::held_buffer rx_buffer, tx_buffer;
     wait_node* connector = nullptr;
     // Its places in the stack's lists (classify, slot_list.hpp): `kind` and `silent` (none:
     // silent_lists) name its links' lists; `draining`: counted in slot_lists::draining.
@@ -921,11 +916,11 @@ private:
   };
 
 protected:
-  // `tcp_memory` must hold tcp_memory_needed(limits, cfg) bytes; `tx_pool` supplies
-  // transmit frames (at least 1514 bytes each); `t` from build_tables, in a run that
+  // `tx_pool` supplies transmit frames (at least 1514 bytes each); `tcp` the connections'
+  // buffers (tcp_pools; none without connections); `t` from build_tables, in a run that
   // outlives the stack; `hooks` from hooks_for<P>().
-  stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
-        std::span<std::byte> tcp_memory, const tables& t, const protocol_hooks& hooks) noexcept;
+  stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool, tcp_pools tcp,
+        const tables& t, const protocol_hooks& hooks) noexcept;
   // The hooks for a stack linking `P`: only those protocols.
   template <stack_protocols P>
   static const protocol_hooks& hooks_for() noexcept;
@@ -1448,7 +1443,7 @@ private:
   void (*lost_hook_)(void*) noexcept = nullptr;
   void* lost_ctx_ = nullptr;
   intrusive_list<wait_node, wake_hook> wake_list_;
-  std::span<std::byte> tcp_memory_;
+  tcp_pools tcp_pools_; // the connections' buffers (alloc_conn leases, release_conn returns)
   time::instant next_deadline_ = time::instant::max();
   // While set, TCP output waits for this retry instead of taking segments it may not be
   // able to send (no frame, or the device queue full).
@@ -1500,22 +1495,21 @@ template <stack_protocols P = stack_protocols{}, alloc::allocator A = alloc::pag
 class protocol_stack : private detail::stack_run<A>, public stack {
 public:
   static constexpr stack_protocols protocols = P;
-  // `tcp_memory` must hold stack::tcp_memory_needed(limits, cfg) bytes, and outlive the
-  // stack, as `clock` and `tx_pool` must.
+  // `tcp`: the pools each connection's buffers are leased from (tcp_pools; `{}` without
+  // TCP). They, `clock` and `tx_pool` must outlive the stack.
   // Throws: invalid_argument (io::error::invalid_argument) for limits `P` cannot use
   // (stack::table_bytes); out_of_space (io::error::no_space) when `A` refuses the run.
   protocol_stack(const stack_config& cfg, const stack_limits& limits, time::clock_ref clock,
-                 buffer_pool& tx_pool, std::span<std::byte> tcp_memory, A source = A{})
+                 buffer_pool& tx_pool, tcp_pools tcp, A source = A{})
     requires(!P.ipv6)
       : detail::stack_run<A>(stack::table_bytes<P>(limits), source),
-        stack(cfg, clock, tx_pool, tcp_memory,
+        stack(cfg, clock, tx_pool, tcp,
               stack::build_tables<P>(this->run_, limits, this->template chunks<P.tcp>()),
               stack::hooks_for<P>()) {}
   // A stack with IPv6 takes its IPv6 configuration too (the stable secret and the
   // reassembly pool have no default). Throws as the other.
   protocol_stack(const stack_config& cfg, const stack_limits& limits, const ipv6_config& v6cfg,
-                 time::clock_ref clock, buffer_pool& tx_pool, std::span<std::byte> tcp_memory,
-                 A source = A{})
+                 time::clock_ref clock, buffer_pool& tx_pool, tcp_pools tcp, A source = A{})
     requires(P.ipv6);
   ~protocol_stack();
 };

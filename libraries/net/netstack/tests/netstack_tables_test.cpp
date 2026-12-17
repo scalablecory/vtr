@@ -58,9 +58,9 @@ void build_logged(page_log* log, const net::stack_limits* limits) {
   fixed_clock clock;
   fixed_buffer_pool<2048, 4> tx;
   const net::stack_config cfg = tables_config();
-  std::vector<std::byte> mem(net::stack::tcp_memory_needed(*limits, cfg));
-  net::protocol_stack<net::stack_protocols{}, logged_pages> st(cfg, *limits, time::clock_ref(clock),
-                                                               tx, mem, logged_pages{log});
+  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  net::protocol_stack<net::stack_protocols{}, logged_pages> st(
+      cfg, *limits, time::clock_ref(clock), tx, {tcp_rx, tcp_tx}, logged_pages{log});
 }
 void (*volatile build_logged_ptr)(page_log*, const net::stack_limits*) = &build_logged;
 
@@ -87,15 +87,15 @@ struct logged_stack {
   fixed_clock clock;
   fixed_buffer_pool<2048, 16> tx, rx;
   net::stack_config cfg = tables_config();
-  std::vector<std::byte> mem;
+  paged_buffer_pool<> tcp_rx{cfg.tcp_rx_buffer}, tcp_tx{cfg.tcp_tx_buffer};
   capture_sink out;
   std::optional<net::protocol_stack<net::stack_protocols{}, logged_pages>> st;
   std::optional<net::tcp_listener> listener;
 
   explicit logged_stack(const net::stack_limits& limits, bool syn_cookies = true) {
     cfg.syn_cookies = syn_cookies;
-    mem.resize(net::stack::tcp_memory_needed(limits, cfg));
-    st.emplace(cfg, limits, time::clock_ref(clock), tx, mem, logged_pages{&log});
+    st.emplace(cfg, limits, time::clock_ref(clock), tx, net::tcp_pools(tcp_rx, tcp_tx),
+               logged_pages{&log});
     st->attach(&capture_sink::transmit, &out, {});
     feed(arp_reply_to(cfg.mac, addr(2)));
     listener.emplace(st->tcp_listen(80));
@@ -127,9 +127,9 @@ TEST_CASE("netstack: a stack's tables are one run from its page source, given ba
     fixed_clock clock;
     fixed_buffer_pool<2048, 16> tx, rx;
     const net::stack_config cfg = tables_config();
-    std::vector<std::byte> mem(net::stack::tcp_memory_needed(limits, cfg));
+    paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
     net::protocol_stack<net::stack_protocols{}, logged_pages> st(
-        cfg, limits, time::clock_ref(clock), tx, mem, logged_pages{&log});
+        cfg, limits, time::clock_ref(clock), tx, {tcp_rx, tcp_tx}, logged_pages{&log});
     CHECK_EQ(log.taken, 1u); // the run, and no connection chunk yet
     CHECK_EQ(log.bytes, net::stack::table_bytes<net::stack_protocols{}>(limits));
     CHECK_EQ(log.align, net::stack::table_align);
@@ -355,11 +355,11 @@ TEST_CASE("netstack: limits() is what the stack was built with, a protocol not l
                                  .ipv6_routers = 3,
                                  .ipv6_prefixes = 4,
                                  .ipv6_destinations = 7};
-  std::vector<std::byte> mem(net::stack::tcp_memory_needed(limits, cfg));
+  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
   {
     net::protocol_stack<net::testing::with_ipv6> st(
         cfg, limits, net::ipv6_config{.stable_secret = random::key{1, 2}, .reassembly = reasm},
-        time::clock_ref(clock), tx, mem);
+        time::clock_ref(clock), tx, {tcp_rx, tcp_tx});
     const net::stack_limits got = st.limits();
     CHECK_EQ(got.connections, 5u);
     CHECK_EQ(got.listeners, 3u);

@@ -105,7 +105,11 @@ against the current base.
   on main after the ones other running workers hold. A drafted record's plan item is
   ticked citing the number, without its status (`plan/rules.md`), with an unticked
   sub-item for the owner's acceptance. A design brief that adds migration steps says the
-  worker also updates the record's migration-order item. A brief that names an open owner
+  worker also updates the record's migration-order item. A brief that asks for an
+  `insn.py` number names a benchmark case that exists (`--filter` it first), or asks for
+  the case to be written. A brief for a step of a record
+  quotes the owner directions that govern it (pages on demand, one spare, ...) where the
+  record's text predates them. A brief that names an open owner
   question says to act on neither answer yet. While a design question is with
   the owner, the brief says: measure the options as variants, convert no callers until
   the answer.

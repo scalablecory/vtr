@@ -22,6 +22,7 @@
 #include <vtr/exec/scope.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/platform/platform.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/virtio/net.hpp>
 #include <vtr/virtio/pci_transport.hpp>
@@ -63,8 +64,8 @@ struct per_core {
   fixed_buffer_pool<16384, http_connections> conn_pool;
   fixed_buffer_pool<4096, mq_http::response_buffers> resp_pool;
   fixed_buffer_pool<2048, 4> misc; // report_in, the stop socket
-  alignas(64) std::byte
-      tcp_memory[net::stack::tcp_memory_needed(limits.connections, tcp_buffer, tcp_buffer)];
+  // Its connections' buffers, leased from the system pages as they open (decision 0113).
+  paged_buffer_pool<> tcp_rx{tcp_buffer}, tcp_tx{tcp_buffer};
   alignas(core_stack) std::byte stack_storage[sizeof(core_stack)];
   net::stack_config cfg{.secret = random::key{0, 0}}; // keyed on the boot core
   core_state state;
@@ -150,8 +151,8 @@ void run_core(unsigned core) noexcept {
     platform::print("core %u: no MSI-X entry\n", core);
   // Its tables come from the system pages; a machine without room for them panics here
   // (run_core is noexcept), as a core without its stack cannot serve.
-  auto* st =
-      ::new (c.stack_storage) core_stack(c.cfg, limits, time::clock_ref(clock), c.tx, c.tcp_memory);
+  auto* st = ::new (c.stack_storage)
+      core_stack(c.cfg, limits, time::clock_ref(clock), c.tx, net::tcp_pools(c.tcp_rx, c.tcp_tx));
   net::attach_device(*st, q);
   auto l = net::legacy::tcp_listen(*st, mq_http::http_port);
   auto u = net::legacy::udp_bind(*st, mq_http::stop_port);

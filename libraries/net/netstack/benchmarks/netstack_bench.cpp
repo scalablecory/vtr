@@ -11,6 +11,7 @@
 #include <vtr/net/segmentation.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/net/steering.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 
 using namespace vtr;
 
@@ -72,7 +73,8 @@ struct fixture {
   fixed_clock clock;
   sink out;
   fixed_buffer_pool<2048, 64> tx, rx;
-  std::vector<std::byte> mem;
+  net::stack_config cfg = config();
+  paged_buffer_pool<> tcp_rx{cfg.tcp_rx_buffer}, tcp_tx{cfg.tcp_tx_buffer};
   alignas(net::protocol_stack<>) std::byte storage[sizeof(net::protocol_stack<>)];
   net::protocol_stack<>* st;
   std::optional<net::tcp_listener> listener;
@@ -80,12 +82,14 @@ struct fixture {
   io::cancel_source stop;
   std::vector<std::byte> ack;
 
+  static net::stack_config config() {
+    net::stack_config c{.secret = random::key{1, 2}};
+    c.mac = host_mac;
+    c.ip = {host_ip, 24, {}};
+    return c;
+  }
   explicit fixture(unsigned n) {
-    net::stack_config cfg{.secret = random::key{1, 2}};
-    cfg.mac = host_mac;
-    cfg.ip = {host_ip, 24, {}};
-    mem.resize(net::stack::tcp_memory_needed({}, cfg));
-    st = new (storage) net::protocol_stack<>(cfg, {}, time::clock_ref(clock), tx, mem);
+    st = new (storage) net::protocol_stack<>(cfg, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx});
     st->attach(&sink::transmit, &out, {});
     // Teach the stack the peer's MAC so replies leave at once.
     std::vector<std::byte> arp(60);
@@ -251,13 +255,14 @@ BENCHMARK("netstack: SYN to a full stack, SYN cookie sent", n) {
 // of distinct peers behind the gateway (SYN cookies off, so a SYN at a full table evicts the
 // oldest half-open one): what a SYN and an open cost at a full table of a large limit
 // against an empty one (decision 0113 item 15: nothing per SYN or per open is linear in the
-// limit). The TCP buffers are 2 KiB each and never touched, so a million connections
-// reserve 4 GiB of address space but commit only their slots (about 2 KB each).
+// limit). The TCP buffers are leases of the smallest size a pool takes (a free buffer holds
+// its pool's list node), so a million connections hold their slots (about 2 KB each) and
+// 128 MB of buffers.
 struct big_table {
   fixed_clock clock;
   sink out;
   fixed_buffer_pool<2048, 64> tx, rx;
-  std::unique_ptr<std::byte[]> mem;
+  paged_buffer_pool<> tcp_rx{buffer_pool::alignment}, tcp_tx{buffer_pool::alignment};
   std::unique_ptr<net::protocol_stack<>> st;
   std::optional<net::tcp_listener> listener;
   std::uint32_t next_peer = 0; // the next SYN's peer: a fresh four-tuple each time
@@ -266,13 +271,11 @@ struct big_table {
     net::stack_config cfg{.secret = random::key{1, 2}};
     cfg.mac = host_mac;
     cfg.ip = {host_ip, 24, peer_ip}; // the peers are off the link, through 10.0.0.2
-    cfg.tcp_rx_buffer = cfg.tcp_tx_buffer = 2048;
+    cfg.tcp_rx_buffer = cfg.tcp_tx_buffer = buffer_pool::alignment;
     cfg.syn_cookies = false;
     const net::stack_limits limits{.connections = limit};
-    mem.reset(new std::byte[net::stack::tcp_memory_needed(limits, cfg)]);
-    st = std::make_unique<net::protocol_stack<>>(
-        cfg, limits, time::clock_ref(clock), tx,
-        std::span(mem.get(), net::stack::tcp_memory_needed(limits, cfg)));
+    st = std::make_unique<net::protocol_stack<>>(cfg, limits, time::clock_ref(clock), tx,
+                                                 net::tcp_pools(tcp_rx, tcp_tx));
     st->attach(&sink::transmit, &out, {});
     std::vector<std::byte> arp(60);
     ethernet::write(arp, {host_mac, peer_mac, ethernet::type_arp});

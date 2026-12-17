@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking (decision 0113 item 8): TCP buffers are leases. `protocol_stack` takes
+  `tcp_pools` (a receive and a send `buffer_pool&`) where it took the `tcp_memory` span,
+  and `stack::tcp_memory_needed` is removed. Each connection leases its two buffers when
+  its slot is taken and returns them when it is freed, so with `paged_buffer_pool`s an
+  idle stack holds none. A refused lease is exhaustion: the SYN is dropped
+  (`tcp_syn_dropped`) or answered with a cookie, an open ends with `no_buffer_space`, and
+  nothing is reclaimed or evicted for it. A stack without TCP passes `{}`.
 - No work per SYN, open or packet linear in the connection limit (decision 0113 item 15,
   step (i3)): the 4-tuple index holds a tag beside each slot number (a probe reads a slot
   only on a match) and hashes with SipHash-1-3; the timer heap holds slot pointers; free

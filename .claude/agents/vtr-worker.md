@@ -43,6 +43,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 ## Designing the change
 
+- An owner direction quoted in `plan/rules.md` or the plan outranks a decision record's
+  text: a record step that conflicts with a later direction goes to the lead before it
+  is built.
 - When a decision the brief states cannot be built as stated, message the lead with the
   reason and your alternative before building the alternative, then carry on with work
   the answer does not change.
@@ -81,6 +84,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 ## Building on a shared machine
 
+- A component's footprint tests (`*_footprint*`) build the images they measure: leave
+  them to `check.py gate`, never in a `check.py test` list with unit tests.
 - At most two build-heavy agents share the 8 cores. Build and test only what you touch
   (`tools/check.py test ...`, `tools/ci.sh inner <component>`, `tools/check.py gate
   <name>`), one target at a time, never the tree: a first build on a preset names its

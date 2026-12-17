@@ -13,6 +13,7 @@
 #include <vtr/net/segmentation.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
 
@@ -127,8 +128,10 @@ struct basic_sim_host {
                  bool syn_cookies = true, void (*configure)(stack_config&) = nullptr,
                  const stack_limits& limits = sim_limits(P))
       : port(seg, mac),
-        tcp_mem(stack::tcp_memory_needed(
-            limits, config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure))),
+        tcp_rx(config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure)
+                   .tcp_rx_buffer),
+        tcp_tx(config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure)
+                   .tcp_tx_buffer),
         net(std::make_from_tuple<protocol_stack<P>>(stack_args(
             config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure), limits,
             mac, seed, clk))) {
@@ -144,11 +147,12 @@ struct basic_sim_host {
       random::key k{0, 0};
       (void)random::make_key(entropy, k);
       return std::tuple<stack_config, stack_limits, ipv6_config, time::clock_ref, buffer_pool&,
-                        std::span<std::byte>>(
-          cfg, limits, ipv6_config{.stable_secret = k, .reassembly = reasm}, clk, tx, tcp_mem);
+                        tcp_pools>(cfg, limits,
+                                   ipv6_config{.stable_secret = k, .reassembly = reasm}, clk, tx,
+                                   tcp_pools(tcp_rx, tcp_tx));
     } else {
-      return std::tuple<stack_config, stack_limits, time::clock_ref, buffer_pool&,
-                        std::span<std::byte>>(cfg, limits, clk, tx, tcp_mem);
+      return std::tuple<stack_config, stack_limits, time::clock_ref, buffer_pool&, tcp_pools>(
+          cfg, limits, clk, tx, tcp_pools(tcp_rx, tcp_tx));
     }
   }
   // `configure`, when given, changes the configuration last (a test's own settings).
@@ -181,7 +185,8 @@ struct basic_sim_host {
   sim::packet_port port;
   fixed_buffer_pool<2048, 256> tx, rx;
   fixed_buffer_pool<2048, 4> reasm; // an IPv6 stack's reassembly (ipv6_config::reassembly)
-  std::vector<std::byte> tcp_mem;
+  // The connections' buffers (stack_config::tcp_rx_buffer and tcp_tx_buffer), from pages.
+  paged_buffer_pool<> tcp_rx, tcp_tx;
   std::optional<offload_port> nic; // after enable_offload
   protocol_stack<P> net;
   io::cancel_source stop;

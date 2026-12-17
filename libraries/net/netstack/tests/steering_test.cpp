@@ -449,7 +449,8 @@ struct guest_core {
   sim::ethernet_segment seg;
   sim::packet_port feed, queue;
   fixed_buffer_pool<2048, 256> tx, rx;
-  std::vector<std::byte> tcp_mem;
+  // The connections' buffers, of sim_host::config's default sizes.
+  paged_buffer_pool<> tcp_rx{8192}, tcp_tx{8192};
   std::unique_ptr<net::protocol_stack<>> st;
   std::optional<net::tcp_listener> listener;
   net::steering_stats steering;
@@ -579,9 +580,9 @@ outcome run_guest(std::uint64_t seed, bool spread, int connections, sim::link_co
         net::testing::sim_host::config({{2, 0, 0, 0, 0, 2}}, {addr(2), 24, {}}, seed * 16 + i);
     cfg.flow_share = static_cast<std::uint8_t>(i);
     cfg.flow_shares = cores;
-    c.tcp_mem.resize(net::stack::tcp_memory_needed({}, cfg));
-    c.st = std::make_unique<net::protocol_stack<>>(cfg, net::stack_limits{},
-                                                   time::clock_ref(n.clock), c.tx, c.tcp_mem);
+    c.st =
+        std::make_unique<net::protocol_stack<>>(cfg, net::stack_limits{}, time::clock_ref(n.clock),
+                                                c.tx, net::tcp_pools(c.tcp_rx, c.tcp_tx));
     net::attach_device(*c.st, nic); // every core transmits through the one device
     c.listener.emplace(c.st->tcp_listen(http_port));
   }

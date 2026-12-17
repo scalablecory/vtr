@@ -55,7 +55,7 @@ fixed_buffer_pool<2048, 256> tx_pool;
 fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
 // 256 posted to the device (one per receive descriptor), the rest for swaps.
 fixed_buffer_pool<2048, 384> rx_pool;
-alignas(64) std::byte tcp_memory[native_tcp_memory];
+native_tcp_buffers tcp_buffers;
 constexpr unsigned nic_line = 0;
 constexpr std::uint16_t ring = 256;
 // Keyed from the platform's entropy in app_main before anything draws from it.
@@ -249,7 +249,7 @@ int vtr::platform::app_main() noexcept {
   net::stack_config scfg{.secret = new_key()};
   scfg.mac = mac;
   apply_native_config(scfg);
-  static native_stack st(scfg, native_limits, time::clock_ref(clock), tx_pool, tcp_memory);
+  static native_stack st(scfg, native_limits, time::clock_ref(clock), tx_pool, tcp_buffers.pools());
   net::attach_device(st, nic);
   st.enable_reassembly(reasm_pool);
   auto listener = net::legacy::tcp_listen(st, 80);

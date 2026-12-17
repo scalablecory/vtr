@@ -170,8 +170,9 @@ public:
 #endif
 
   // The stack with the function's MAC address, its sockets, the DHCP client and the app;
-  // false if a socket cannot be had. `tcp_memory`: native_tcp_memory bytes.
-  bool build_stack(time::clock_ref clock, std::span<std::byte> tcp_memory) {
+  // false if a socket cannot be had. `tcp_buffers`: the connections' pools
+  // (native_tcp_buffers), which outlive the stack.
+  bool build_stack(time::clock_ref clock, net::tcp_pools tcp_buffers) {
     const auto mac = nic.mac();
     print("%s: %s %02x:%02x:%02x:%02x:%02x:%02x over DWC2, MTU %u, at %lld ms since "
           "power-on\n",
@@ -180,7 +181,7 @@ public:
     net::stack_config scfg{.secret = random::key{rng->next(), rng->next()}};
     scfg.mac = mac;
     apply_native_config(scfg);
-    st.emplace(scfg, native_limits, clock, tx_pool, tcp_memory);
+    st.emplace(scfg, native_limits, clock, tx_pool, tcp_buffers);
     net::attach_device(*st, nic);
     st->enable_reassembly(reasm_pool);
     auto l = net::legacy::tcp_listen(*st, 80);
