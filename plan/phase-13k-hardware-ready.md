@@ -3,7 +3,12 @@
 The owner's direction for M6 (2026-12-13): hardware bring-up starts when "the code is as
 done as it can possibly be"; then the subsystems are turned on one by one on real
 hardware until all are tested. This phase holds the code that phase 15 used to write. It
-is part of M5 and runs after 13j's runtime, so it is written exception-first.
+is part of M8, with 13f, and runs after 13j's rest and 13i, so it is written
+exception-first (`plan/milestones.md`, "The milestones after M4"). On 2026-12-17, when
+the phases were aligned with the milestones, its x86-64 item (7, NUMA) moved to phase 15
+(M10, x86-64 bare metal), and its open quiet-machine benchmark items on hello-web's path
+(`tcp_bench`, `sync_bench`, the HTTP round trips) to 12h (M6). Each board's bring-up is
+its own phase now (15 to 15h); "phase 15" below means them.
 
 How a part with no emulation and no public register specification is written here:
 - Build a register or protocol model from the best references available: device-tree
@@ -73,11 +78,6 @@ the `measure` skill, not their phase's code.
         bursts and SACK/RACK repair), on a quiet machine (P9R-14, P9D-13): `tcp_bench`
         and `netstack_bench` under the lock at load 0.99 to 1.65 (2026-12-16), in their
         READMEs.
-    - [ ] `try_push_with` (`vtr/sync/rings.hpp`) has no benchmark case: `sync_bench`
-          times push and drain, not it.
-    - [ ] `tcp_bench`'s segment rows are 12 to 23% slower than the quiet run of
-          2026-12-10 (747 against 605 ns end to end) while its congestion-control rows
-          are unchanged: find what grew on the segment path.
 - From phase 12, `exfat`:
   - [x] The benchmark's first numbers: under the lock at load 0.77 to 1.08 (2026-12-16),
         in the README.
@@ -121,13 +121,6 @@ its old parent:
           +2.8% over the build before both), 622.6 and 2,407 ns under the lock at load
           1.12 to 1.98, in the http README with the method. hello_web +380 bytes on
           kvm-x86_64, +124 on qemu-aarch64.
-      - [ ] The round trips are still 5 to 29% slower than before both arenas (a
-            minimal GET 3,352 instructions against 2,748, 477 ns against 383): the
-            request's arena acquired, the head copied into it and the arena given back,
-            238 instructions at d5389ca0, and 295 more from the commits after it (the
-            handler boundary, awaited and pulling handlers, prepared heads). Find which
-            of the later commits cost what, and recover what a request that uses none of
-            them pays.
 - From phase 12d, `uri` ("URI parsing and normalization as a public API"):
   - [x] The benchmark's numbers on a quiet machine: under the lock at load 0.77 to 1.08
         (2026-12-16), in the README.
@@ -162,9 +155,8 @@ its old parent:
 
 ## x86-64
 
-- [ ] 7. NUMA: topology from ACPI SRAT and SLIT, per-node memory, and executors placed by
-      node. Tested on QEMU with `-numa` topologies. Tuning on a large server stays in
-      phase 15.
+- Item 7 (NUMA) moved to phase 15 on 2026-12-17: M10, x86-64 bare metal, takes its
+  target's 13k preparation.
 
 ## Raspberry Pi
 
@@ -303,7 +295,8 @@ its old parent:
         - P-256 group arithmetic moved out of `detail/`.
   - [ ] The hostapd peer test: an unprivileged test creates its radios in its own
         namespace and skips, not fails, while `mac80211_hwsim` is not loaded. Loading it
-        needs root, so that part is the owner's and is in phase 15 (M6). The test's
+        needs root, so that part is the owner's and is in phase 15d's "The owner's
+        part" (M13). The test's
         hostapd config sets no country code, because the regulatory commands need root.
         hostapd is built (2026-12-13, Claude, without root):
         - hostapd 2.11 from w1.fi, its signature checked against the release key
@@ -367,8 +360,8 @@ its old parent:
   - [ ] `abort()` on those platforms exercised: no TLS build on them yet.
 
 Exit criteria:
-- every Raspberry Pi board, ESP32 and x86-64 item above runs on QEMU or against its
-  model, with its contract suite;
+- every Raspberry Pi board and ESP32 item above runs on QEMU or against its model, with
+  its contract suite;
 - every model's uncertain points are listed in its component's README;
 - each board's bring-up image runs to its last step on QEMU or in its twin.
 

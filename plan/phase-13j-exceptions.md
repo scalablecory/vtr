@@ -5,9 +5,11 @@ RTTI, in every build: hosted, freestanding and simulated. Exceptions are not an 
 designed around them, and error values remain only where this phase's taxonomy says an
 error value is the right design. The owner's direction (2026-12-13): the whole library
 uses exceptions, appropriately, and the phase is done before any hardware work (phase
-15). It is part of M5; E1 to E8 run in the priority lane right after 13h, before 12d's
-`web` (`PLAN.md`, the owner's priority for the minimal API), so that 13i, 12d and later work
-is written exception-first rather than converted.
+15). It is part of M8, first, so that the Raspberry Pi drivers are written
+exception-first (`plan/milestones.md`, "The milestones after M4"); the traces hello-web's
+error page needs (T1, T2, T3, T6 and T9) moved to 12g (M5) on 2026-12-17. E1 to E8 ran
+in the priority lane right after 13h, before 12d's `web`, so that 13i, 12d and later
+work is written exception-first rather than converted.
 
 Background:
 - [research/cxx-exceptions-hot-paths.md](../research/cxx-exceptions-hot-paths.md):
@@ -267,77 +269,6 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       frame records, propagation without a rethrow per frame) are therefore out of
       scope, and decision 0096 item 5's rethrow per frame stays, its cost measured in
       E11.
-      - [ ] T1. The async frame header and the boundary chain (0107 items 1 to 3):
-            `coro`'s `async_frame`, the first base of every promise (`task`'s,
-            `when_all`'s children, the detached starters', the executor's spawn wrappers',
-            `web::handler_task`'s), its first member the continuation; `static_assert`s
-            that a promise is at most 16-aligned and that a task's awaiter is an async
-            frame (`sync_test`'s `manual` and `executor_test`'s promise converted); the
-            frame named by its destroy pointer; the stored exception the header's second
-            member, so the out-of-line function every `unhandled_exception` already calls
-            with its address becomes an `extern "C"` function in `coro`'s library (`coro`
-            is header-only today: it gains one source file) that
-            `vtr::throw-trace-capture` wraps, and the wrap reaches the header by the
-            member's offset and attaches the chain (up to `max_frames`) to the
-            exception's record. Done when: `throw_trace_test` shows
-            the chain through three awaits, a `when_all` and a `task_scope` on linux-gcc
-            and linux-clang (elided there: `coro_elide_test`'s frame count is unchanged);
-            `coro_exceptions_qemu` prints it on the five no-OS presets; a footprint
-            check shows `coro`'s await and frame code identical to before for a program
-            without the capture; the mutations killed (`coro`'s and throw-trace's
-            `tests/mutations.json`).
-            - [x] The header (`vtr/coro/async_frame.hpp`) as the first base of `task`'s,
-                  `when_all`'s children's, the detached starter's, `web::handler_task`'s
-                  and http2's stream run's promises; `task` and `when_all` refuse at
-                  compile time an awaiter whose promise is not one
-                  (`web::awaited_response` cannot: web_host's request log wraps it and
-                  passes the handle type-erased) (`sync_test`'s and `executor_test`'s promises await
-                  no task, so stay as they are); `vtr_coro_keep_exception` in coro's
-                  first source file; throw-trace's `src/awaited.cpp` wraps it and writes
-                  the record's awaited part (`awaited`, `awaiters`,
-                  `awaited_truncated`). `throw_trace_awaited_test` on linux-gcc and
-                  linux-clang: three awaits deep, a `when_all` child, a throw caught
-                  where thrown, sixteen kept whole and a longer chain cut.
-            - [ ] A `task_scope` case in `throw_trace_awaited_test` (exec's).
-            - [ ] `coro_exceptions_qemu` prints the chain on the five no-OS presets: the
-                  panic for an exception that leaves a detached task prints no record.
-            - [ ] The footprint check that a program without the capture has `coro`'s
-                  await and frame code as before (measured by hand with `footprint.py
-                  diff`, not gated).
-      - [ ] T2. Records live as long as their exception (0107 item 6): in an image one
-            record per exception slot per core, indexed by the slot `cxxabi` names for a
-            thrown object (a dependent exception names its primary's); on Linux a bounded
-            table whose entry a destructor trampoline, installed by the wrapped
-            `__cxa_throw`, frees, overflowing to a counted "trace dropped". Done when a
-            test holds four exceptions across eight more throws and each finds its own
-            trace, on Linux and on the five no-OS presets, and 0105's "a record older
-            than four throws is gone" is retired (its consequence and the throw-trace
-            README).
-      - [ ] T3. The full tier, `VTR_ASYNC_FRAMES` (0107 items 4 and 5): a build-wide
-            option in `vtr_profile`; a per-core current frame (a global on single-core
-            images, `thread_local` on Linux, `vtr_cpu_index()` on multicore images until
-            T5); enter and leave per frame in the promise's `await_transform` and in
-            `coro`'s own awaiters, the task passed through as
-            `coro_await_elidable_argument`; each frame's `co_await` site from a noinline
-            `await_suspend`; the capture at `__cxa_throw`, the panic handler and the
-            terminate handler walk from the current frame. Done when: tests cover a
-            throw caught where it was thrown, a coroutine resumed inline by another
-            (an event's `set`), a panic's message, and an elided chain; off, a
-            footprint gate shows `coro` and an M1 image byte-identical to a build
-            without the option; on, `coro_bench`, `http_pipeline_bench` and
-            `frames.py`'s budgets are recorded both ways. On in the Linux development
-            presets (linux-gcc, linux-clang, the sanitizer presets), the simulated twins
-            and the no-OS VM image presets (kvm-x86_64, kvm-x86_64-1core, qemu-aarch64,
-            qemu-aarch64-kernel and the boards' images on them): the owner (2026-12-14)
-            wants no-OS VM images to get the full exception experience. The
-            microcontroller presets (qemu-cortex-m, qemu-riscv32) keep it off by default
-            and may opt in per image, their flash and RAM measured both ways. The
-            option stays selectable, so a build that turns it off pays nothing (the
-            footprint gate above). On multicore VM images it needs T5's per-core base
-            register to stay within its measured cost; until T5 it uses
-            `vtr_cpu_index()`. Done also requires: `hello_web_qemu`'s page shows the
-            full chain on kvm-x86_64 and qemu-aarch64, and a trace for an exception
-            caught where it was thrown, printed by a QEMU test.
       - [x] T4. Linux capture by interposition (0107 item 7): the capture target links
             an object defining `__cxa_throw` and `__cxa_allocate_exception` that call
             the library's through `dlsym(RTLD_NEXT)`, and drops `--wrap` and
@@ -372,25 +303,6 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             to `cxxabi`'s and the pool's per-core state. Done when T3's cost on
             kvm-x86_64 (multicore) is within one instruction per await of
             kvm-x86_64-1core's, measured.
-      - [x] T6. Causes (0107 item 8): `std::nested_exception` in `cxxabi` for images
-            (`src/nested.cpp`), so `std::throw_with_nested` works there; throw-trace's
-            `cause_of` walks the nest and `made_around` names a nest by the class it was
-            made around; the error page prints each cause with its own machine and async
-            trace under "caused by", the frames it shares with the trace above as one
-            line; `.claude/rules/errors.md` says who may wrap (an application) and that
-            library code does not (a nest holds a pool slot per level), and that a failure
-            kind, being final, drops its cause. Landed with `throw_trace_causes_test`
-            (linux-gcc, linux-clang) and `throw_causes_qemu` (two wraps, three traces
-            printed, on the five no-OS presets); hello-web's `/fail` wraps its failure,
-            its page checked in `hello_web_qemu` and the twin.
-        - [ ] The panic prints no exception's trace, so it walks no causes: an exception
-              escaping a detached task panics with its type alone (`escaped_detached`
-              in `vtr/coro/detached.hpp`), and the platform's panic walks only its own
-              stack. Suggested fix: make `escaped_detached` an out-of-line function in
-              coro's library that throw-trace's capture wraps (as it wraps
-              `vtr_coro_keep_exception`), printing the trace and each cause; a program
-              without the capture keeps its call as it is, and `hello_minimal` must stay
-              +0 (`footprint.py diff --symbols`).
       - [ ] T7. Joins keep what they drop (0107 item 11): `when_all`, `exec::when_all`
             and `task_scope` keep each failure they drop (type name, code, domain, and
             its trace copied out of its record) as values in a bounded list the first
@@ -403,27 +315,6 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             links it as a cause, printed while the remote record lives and as "gone"
             after. Done when a multicore kvm-x86_64 test shows a failure on core 1
             named in the trace of the exception core 0 raised for it.
-      - [ ] T9. Names in images (0107 item 10): a build id in every image; an offline
-            symbolizer in `tools/` (function and line from the image's ELF, from a
-            page, a serial log or a panic); an embedded front-coded function table for
-            an image that opts in (`TRACE_NAMES`), with a footprint gate on its size
-            and on its absence where a build turns it off. 12d's (c) is its first user:
-            hello_web's image embeds the table, so its QEMU error page names functions
-            (the owner, 2026-12-14). Every no-OS VM image (x86-64 and AArch64) embeds it
-            by default, so its panics, error pages and serial traces name functions with
-            no tool (the owner: the full exception experience on VM images); the
-            microcontroller images rely on the build id and the offline symbolizer unless
-            one opts in. Done also requires a panic on kvm-x86_64 and qemu-aarch64 that
-            names its frames, and each VM image's table size in its README.
-            - [x] The build id in every image, the offline symbolizer
-                  (`tools/symbolize/symbolize.py`, tested on
-                  `coro_exceptions_detached_qemu`'s panic), the table and its reader,
-                  embedded in an image whose error page names `__trace_names`
-                  (hello_web), its size gated: 12g's (c).
-            - [ ] By default in every VM image (today only an image whose application
-                  passes `web::error_page` has one), so a panic names its frames with no
-                  tool (it prints addresses and the image line); the aarch64-kernel
-                  image's `.img` has no append step for it.
       - [ ] T10. Debugger commands (0107 item 9): `vtr-bt` for gdb and lldb, printing
             the async chain from the current frame (T3) or from a coroutine handle,
             reading only the header layout of T1. Done when a scripted gdb session
@@ -968,4 +859,5 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       on and off and with and without the capture (so the model's whole price is in one
       place, 2026-12-14).
 
-D23 (`noexcept` checks; moved here from 13h on 2026-12-14) lands before M5 and is this phase's first boundary.
+D23 (`noexcept` checks; moved here from 13h on 2026-12-14) lands first and is this phase's
+first boundary.

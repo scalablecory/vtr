@@ -1,9 +1,12 @@
 # Phase 12d: Application libraries
 
-Split from phase 12 (the owner, 2026-12-13). It is part of M5. `web`'s routing, up to
-and including coroutine handlers, has priority (the owner, 2026-12-13): it runs right
-after 13h and 13j's E1 to E8, ahead of `compress` and `json` (`PLAN.md`). `web`'s static files
-are the first application that uses phase 12's storage.
+Split from phase 12 (the owner, 2026-12-13). Since 2026-12-17, when the phases were
+aligned with the milestones, it is part of M18, the rest of the libraries
+(`plan/milestones.md`, "The milestones after M4"): what hello-web (M5) takes from it,
+server-sent events and the UEFI host's lease-resolver test, moved to 12g, and its
+routing-speed, prepared-head and frame-cost items moved to 12h (M6). `web`'s routing, up
+to and including coroutine handlers, had priority (the owner, 2026-12-13) and has
+landed. `web`'s static files are the first application that uses phase 12's storage.
 
 - [ ] `compress`: inflate first (a client must accept what servers send), deflate
       after, Zstandard later. It is streaming, bounded and freestanding, fuzzed, and
@@ -205,27 +208,6 @@ are the first application that uses phase 12's storage.
       awaits an `awaited_response` (`http2_awaited_test`).
     - [x] WEB-7: a target or host the... (done: plan/done/phase-12d-application-libraries.md)
     - [x] WEB-8: no test kills `find_unquoted`'s... (done: plan/done/phase-12d-application-libraries.md)
-    - [ ] The generated dispatcher is not yet equivalent to the hand-written one in
-      `web_bench`: 1.25 times its time on both compilers (provisional, load 9), 1.16
-      times its instructions, and 1.9 (Clang) to 2.8 (GCC) times its code. The README
-      says where it goes: the generic field pass with repeat tracking, split-Accept
-      reading, the '%' scan, `Allow` built in the arena (a quarter of the gap), the
-      counters, one function per node. Next, in this order (the router self-review):
-      `Allow` strings for each trie leaf's method set as constants (about a quarter of
-      the instruction gap, and no arena on a 405), a `switch` on field-name length with
-      repeats tracked only for Accept, then one `take` per handler signature (the most
-      bytes, but it may add an indirect call: measure it last); or give the twin the
-      same duties and compare again. Instruction counts by callgrind give ratios a busy
-      machine cannot spoil.
-      - [x] `Allow` strings for each trie leaf's method set as constants
-            (`detail/allow.hpp`); a table where one path can reach two leaves still builds
-            their union in the arena. Callgrind: Clang 953 to 928 instructions per request
-            (1.25 to 1.22 times the twin's), GCC 967 to 944; hello_minimal on kvm-x86_64
-            415 bytes smaller (`write_allow` no longer linked).
-      - [x] Its wall time on a quiet machine (`web_bench`, both dispatchers, before and
-            after), for the README's provisional table. Measured by the lead in a quiet
-            window (load 0.96): generated 121.8 to 117.8 ns per request, hand-written 92.6
-            to 91.1 (ratio 1.32 to 1.29); the README's Benchmarks.
     - [x] A second fuzz table covering Accept negotiation: `web_accept_fuzz` (three
       negotiated groups, one within a Content-Type) against a reference negotiator,
       `fuzz/accept_reference.hpp`, which `web_accept_reference_test` checks.
@@ -243,9 +225,6 @@ are the first application that uses phase 12's storage.
       mutation killed.
       - [ ] A body parameter by reference has no case: it needs a body adapter
             (`web-json`), so its test belongs in `web-json`'s refused tests.
-    - [ ] A coroutine handler's awaited `vtr::task` callees take coro's default pool
-      under GCC (elided into the handler's arena frame under Clang); a way to give them
-      the request's arena without an allocator argument on each is open.
     - [x] An adversarial review of the... (done: plan/done/phase-12d-application-libraries.md)
   - [x] the host compositions and `vtr_app` (L). (done: plan/done/phase-12d-application-libraries.md)
     - [x] hello-web gains a route whose... (done: plan/done/phase-12d-application-libraries.md)
@@ -298,11 +277,6 @@ are the first application that uses phase 12's storage.
           `.claude/rules/compositions.md` beside it.
       - [x] `libraries/net/web`'s `fetch.hpp`... (done: plan/done/phase-12d-application-libraries.md)
       - [ ] the GEM, Raspberry Pi and kernel boards, later, as add-board work per board.
-    - [ ] The UEFI host's `lease_resolver` before a lease (`no_servers` at once) has no
-      test; `hello_web_qemu` exercises it after the lease only.
-    - [ ] Whether `alloc::arena` (which replaced the removed `arena_ref`, decision 0114) is
-      a `frame_allocator_source` (the client's frames from the request's arena under
-      GCC): not checked.
     - [x] The Linux host sends no `Date`... (done: plan/done/phase-12d-application-libraries.md)
     - [x] From the web-app router self-review (2026-12-14), one `web` item (S to M). (done: plan/done/phase-12d-application-libraries.md)
       - [x] `OPTIONS *` answers 200 with... (done: plan/done/phase-12d-application-libraries.md)
@@ -321,148 +295,19 @@ are the first application that uses phase 12's storage.
     - [ ] `--host uefi-aarch64` is not booted by a test (its command line is unit-tested):
       add `run_serve_uefi` to the `qemu-aarch64` preset once a TCG boot fits its minute.
     - [x] The hello-web example's entry... (done: plan/done/phase-12d-application-libraries.md)
-  - [ ] Responses use prepared heads (the owner, 2026-12-15; decisions 0028 and 0048). Today
-        neither `web` nor the web-host sets a prepared set, so every head is built per
-        request (status digits by a `% 10` loop, the reason phrase looked up, `Server` and
-        `Content-Type` written field by field), on HTTP/1.1 and HTTP/2 alike. The route
-        table is a type and each handler's result type lists every outcome, so the heads
-        are known at compile time:
-    - [x] per (handler, outcome), a `constexpr` `http::prepare_response` image (status
-          line, `Content-Type`, `Server` when the name is a constant, the host's always
-          fields) and its `http2::prepare_response` HPACK image, one shared image per
-          distinct (status, content type, fields) across the table: the router prepares
-          one text head (status line and the default `Content-Type`) per status its
-          routes declare (`web/detail/heads.hpp`), lists them as `prepared_heads`, and
-          HTTP/2 sends a listed head as its HPACK image (`http2::head_pairs`);
-          `web_heads_test`, `web_serve_test`, `web_h2_test`, `http_heads_test`,
-          `http2_heads_test`.
-      - [ ] `Server` and the host's always fields stay run-time fields: the server name
-            is a run-time config string and always_fields a run-time view; a head with
-            them needs the name as a type (a host template parameter).
-      - [ ] a body type's own `Content-Type` (web-json's `application/json`, a
-            `body_writer` specialization) and a handler that binds the response get no
-            prepared head: their heads would come from the body type (web-json is
-            another worker's component).
-      - [ ] hello_minimal grows by 677 bytes on kvm-x86_64 (`.rodata` +448: six
-            HTTP/1.1 images; `.data` +144: the head table; `.text` +96 net:
-            `use_text_head`), which the brief asked not to happen: a program without
-            HTTP/2 still pays for the HTTP/1.1 images it now sends. Smaller: drop the
-            refusal heads, or keep the images and not the table.
-    - [x] at run time only what varies: `Date` (formatted once a second and shared),
-          `Content-Length` (through `charconv`), per-request fields such as
-          `Retry-After`, and the body; the built-in refusals (400, 404, 405 with `Allow`
-          for the path's routes, 406, 415, 501) prepared the same way: the router's
-          400, 404, 405, 413, 415, 500 and 501, each predicate's failure status (406
-          for `accepts`) and its OPTIONS 200 use their heads; `Allow` and `Retry-After`
-          stay added fields; http's run-time head now writes `Content-Type` before
-          `Server`, so a prepared head is the same bytes.
-      - [ ] `Date` is still formatted per response (`http::date_field`), not once a
-            second and shared.
-    - [ ] evidence: `http_bench`/`web` benchmark requests per second and bytes written
-          per head before and after, on a quiet machine; `footprint.py diff --symbols` on
-          hello_web and hello_web_https (the read-only images against the head-building
-          code removed); the twin and curl tests unchanged byte for byte on the wire;
-      - [x] `footprint.py diff --symbols --base main` on kvm-x86_64: hello_web (which is
-            the HTTPS and HTTP/2 image) +2951 bytes (`.rodata` +3168: ten HTTP/1.1 and
-            ten HPACK images and the pair table; `.text` +1408: the router's `invoke`
-            inlined twice, +842, and HTTP/2's lookup in `write_head`, +329), no
-            head-building code removed (the run-time path stays for the heads not
-            prepared); hello_minimal +677 (the gap above). The twin (60 cases) and
-            `hello_web_linux` pass unchanged; the HTTP/1.1 wire order of `Server` and
-            `Content-Type` changed (`Content-Type` first), which neither checks.
-      - [x] prepared heads: http_bench before/after on a quiet machine, under the lock
-            (`http_bench` "minimal GET, keep-alive, prepared head" against "minimal GET,
-            keep-alive"; the lock did not grant at load about 11 while two workers
-            built, and the run was stopped). Measured by the lead in a quiet window (load
-            0.97 to 1.34, `collect.py --ab`, Clang 20): minimal GET keep-alive 471.9 ns
-            before the change and 474.9 after with a run-time head, 445.5 with the
-            prepared head (6.2% less per request); the other rows within 2%. In the http
-            README's Benchmarks.
-    - [x] after HTTPS and HTTP/2 are in hello.cpp (12g (f)), since it changes the same
-          server paths.
   - [ ] filters on routes and groups, as a compile-time chain (S to M);
   - [ ] an OpenAPI document generated at compile time from the route types (M, optional);
   - [ ] static files on `fat`, with conditional (RFC 9110 13) and range (RFC 9110 14)
     requests. These are the first application that uses storage. Each is a catch-all
     route;
-  - [ ] server-sent events;
   - [ ] multipart form data (RFC 7578);
   - [ ] in the client, redirects and cookies (RFC 6265);
   - [ ] HTTP caching (RFC 9111), last.
   - [ ] Health endpoints in `web` (liveness and readiness) that Aspire's health checks
         can probe.
-- [x] `web`'s routing as fast as hand-written dispatch (the owner, 2026-12-16): the
-      generated router takes 1.035 (Clang 20) and 1.026 (GCC 14) of the instructions of a
-      hand-written dispatcher of the same 14 routes with the same duties (README
-      "Benchmarks"; it took 1.07 and 1.08, and 1.25 against the bare twin), and an
-      `accepts` group rates the Accept field once per request; hello_web's images shrank.
-  - [x] The analysis: `plan/reviews/2026-12-16-web-routing-perf.md`, where the time goes
-        per request (callgrind, both compilers) and the changes ranked, each prototyped
-        in a scratch copy and measured; the items measured and not proposed are WRP-7.
-        Given the router's duties, the twin is already 1.03 (Clang) and 1.09 (GCC) of the
-        router in instructions; WRP-1 to 5 together take the router from 931 to 689
-        instructions a request (Clang) and 927 to 715 (GCC).
-    - [ ] Not measured (WRP-8):
-      - [x] hello_web's kvm-x86_64 and qemu-aarch64 images: with WRP-1 to 4, -655 B
-            (`.text` -752) and -396 B against main (`footprint.py diff --symbols`);
-            hello_minimal, which routes with no predicate, unchanged on both;
-      - [x] the query pass: `web_bench`'s `/search` requests (a `query_is` taking and
-            refusing), 1,180 and 929 instructions generated against 1,084 and 848 for the
-            twin with duties (Clang; GCC 1,126 / 888 against 1,061 / 869);
-      - [x] the Host predicate: `/admin` with a Host taking and refusing, 980 and 667
-            against 872 and 571 (Clang; GCC 912 / 651 against 807 / 579);
-      - [x] wall time on a quiet machine: Clang, under the lock at load 0.97 to 1.00
-            (2026-12-16), generated 107.8 ns a request against 98.9 for the twin with
-            duties (1.09) and 84.6 bare (1.27), in the README.
-        - [ ] GCC's wall time: linux-gcc is a debug preset, and the README's GCC
-              instruction counts come from a one-file `-O2` build that has no target;
-              an optimized GCC `web_bench` is needed first.
-  - [x] The changes the owner picks from it, with `web_bench` instruction numbers.
-        Picked (the owner, 2026-12-16): WRP-1 to WRP-4 and WRP-6, the goal being
-        compile-time routing that comes close to hand-written routing. Done when, against
-        WRP-6's twin with the same duties, the router is within a few percent of its
-        instructions on both compilers and hello_web's images do not grow.
-    - [x] WRP-1: an Accept value rates a negotiated group's types in one pass, once per
-          request (`match_accepts`; `match_accept` its one-type case, the error page's two
-          types one call, tchar a bit table). Instructions per request: Clang 1,064 to 922
-          (the twin with duties 994 to 853), GCC 1,032 to 934 (955 to 855); the Accept
-          requests 2,728 to 1,866 and 5,316 to 3,231 (Clang). hello_web -264 B on
-          kvm-x86_64 and -116 on qemu-aarch64; hello_minimal unchanged. Equal to main's
-          `match_accept` on two million random values (a scratch run), and to the
-          reference on 20,000 in `web_accept_reference_test`.
-    - [x] WRP-2: the router compares field names, a Content-Type's media type and a Host
-          against its constants a word at a time (`equals_lower`: the constant's words and
-          letter mask built while compiling; the predicates already refuse a capital in a
-          constant, and `lower_text` makes one a compile error). Instructions per request:
-          Clang 922 to 873 (the twin, given the same compare, 853 to 801), GCC 934 to 881
-          (855 to 803); a JSON POST 717 (Clang). With WRP-1, hello_web -400 B on
-          kvm-x86_64 and -228 on qemu-aarch64 against main; hello_minimal unchanged.
-    - [x] WRP-3: the matcher's and binder's fold lambdas are inlined where called
-          (`VTR_WEB_FOLD`, always_inline). Instructions per request: Clang 873 to 845, GCC
-          881 to 841 (the twin unchanged, 801 / 803). `compile_time.py` at 200 routes,
-          before and after (load 2 to 4): GCC 12.5 to 12.2 s, `.text` 104,884 to 98,338
-          B; Clang 14.5 to 13.7 s, 91,974 to 89,586 B. hello_web against main with WRP-1
-          and 2: -655 B on kvm-x86_64, -396 on qemu-aarch64; hello_minimal unchanged.
-    - [x] WRP-4: the prepared heads list the handlers' statuses first (`head_code_set`),
-          so `use_text_head` finds a 200 first. Instructions per request: Clang 845 to
-          829, GCC 841 to 824 (the twin 801 / 803: 1.035 and 1.026); `GET /` 423 against
-          387 (Clang). hello_web and hello_minimal unchanged by it on both images.
-      - [x] The order is guarded: `web_heads_test`'s "a plain table lists its handlers'
-            200 before the router's refusals" checks the first prepared head (a
-            constexpr value checked at run time, so the mutant builds), and the
-            reordering mutant is killed (`libraries/net/web/tests/mutations.json`).
-      - [ ] The forced-inline folds are guarded by nothing a behaviour test sees (an
-            instruction-count ratchet, `plan/tools.md`, would).
-    - [ ] WRP-5: a single-pass Accept scanner on top of `match_accepts`: -11 / -14 a
-          request, +555 / +198 bytes; for Accept-heavy tables only. Not picked (the owner,
-          2026-12-16): left open, to be reconsidered if a table where Accept negotiation
-          is the common path shows it in a measurement.
-    - [x] WRP-6: `web_bench` has a second hand-written twin with the router's duties (the
-          501, the '%' scan, a counter per refusal checked against the router's, a
-          prepared head for every status), and routes and requests for a `query_is`, a
-          `host` and a repeated Accept field (14 routes, 38 requests). Instructions per
-          request: Clang 1,064 against 994 (1.07; the bare twin 859, 1.24), GCC 1,032
-          against 955 (1.08; bare 824, 1.25).
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37): JSONTestSuite for
       `json`; the Canterbury and Silesia corpora for `compress`; a headless-browser
       harness, which GAP-4's discovery and the Bluetooth page need.
+- From phase 13g (2026-12-17), which had it from phase 10's "M4 itself" (the web-app's
+  AArch64 TLS image, beside the web-app rewrite above):
+  - [ ] The AArch64 TLS image tested (no test runs it).

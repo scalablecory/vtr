@@ -22,8 +22,8 @@ structure the invariants below protect: the core concepts, the layers, the build
   gate work on the inner and outer tiers. M5 is now the hello-web showcase, then M6 to
   M19 as `plan/milestones.md` orders them (the owner, 2026-12-17).
 - The owner's directions: Claude declares milestones; open review findings go back into
-  the next phase's plan (2026-12-08). Physical hardware (phase 15) is brought up one
-  target per milestone (M10 to M17), each after the drivers it needs are done on QEMU
+  the next phase's plan (2026-12-08). Physical hardware (phases 15 to 15h) is brought up
+  one target per milestone (M10 to M17), each after the drivers it needs are done on QEMU
   or against register models (2026-12-09, reordered 2026-12-17).
 
 ## The map

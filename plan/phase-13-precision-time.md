@@ -1,4 +1,4 @@
-# Phase 13: Precision time
+# Phase 13: Precision time: the network time protocols (M18)
 
 Goal: an NTP implementation that serves and disciplines time to the limits of the hardware,
 built on the SNTP client and server from phase 7.
@@ -7,6 +7,13 @@ Libraries: `ntp` (full), `pps`, `gnss` (NMEA, UBX), `oscillator` (models, discip
 statistics). Everything portable runs against simulated oscillators, PPS sources and
 receivers with fixed seeds; hardware drivers for PPS capture and timestamping sit behind the
 HAL (phase 7) and are verified on real boards in phase 15.
+
+Since 2026-12-17, when the phases were aligned with the milestones, this phase holds the
+network time protocols (the full client's gaps, interleaved mode, NTPv5, NTS, PTP), which
+are M18's. The items the GPSDO HAT needs (PPS input, the GNSS receiver protocols, the
+disciplining twin, the stability statistics' open items) moved to 13e (M17), and the
+precision time on real boards with them. The stability statistics hello-web's dashboard
+shows (M5) have landed.
 
 - [x] A full NTP client: several sources at once, converging as well as chrony or better... (done: plan/done/phase-13-precision-time.md)
       - [ ] Kernel receive timestamps (SO_TIMESTAMPNS or the io_uring equivalent) in the
@@ -39,8 +46,6 @@ HAL (phase 7) and are verified on real boards in phase 15.
       - [x] The protocol (RFC 9769 client/server)... (done: plan/done/phase-13-precision-time.md)
       - [ ] Driver or NIC transmit timestamps behind the HAL (with the timestamp-source
             decision below).
-- [ ] PPS input: capture of pulse edges with their timestamps (RFC 2783 semantics), pulse
-      validation, and association with a coarse time source (GNSS or NTP) to number them.
 - [x] Oscillator support: a model per... (done: plan/done/phase-13-precision-time.md)
 - [x] Statistics against PPS for each... (done: plan/done/phase-13-precision-time.md)
 - [ ] NTPv5 (draft-ietf-ntp-ntpv5), alongside NTPv4, with version negotiation.
@@ -77,12 +82,6 @@ HAL (phase 7) and are verified on real boards in phase 15.
 - [ ] External test evidence (`plan/rules.md`): chrony (already used) and ntpd as peers in
       both roles, an NTS peer, and a survey of the tests of chrony (with its simulator),
       ntpd and ntpd-rs.
-- [ ] GNSS receiver protocols: NMEA 0183 sentences (RMC, GGA, ZDA, GSA) and u-blox UBX
-      (NAV-PVT, TIM-TP, TIM-TM2, configuration), parsers fuzzed, as time and PPS-numbering
-      sources.
-- [ ] Simulated twin: oscillators with configurable noise (white and flicker phase and
-      frequency, random walk), PPS with jitter and dropouts, network delay asymmetry; tests
-      assert lock, holdover and source selection with fixed seeds.
 - [ ] Benchmarks: packet processing and timestamp path latency; footprint gates so a
       composition with SNTP only carries none of the disciplining or statistics code.
       - [x] `ntp_sntp_footprint`... (done: plan/done/phase-13-precision-time.md)
@@ -93,10 +92,6 @@ HAL (phase 7) and are verified on real boards in phase 15.
       - [ ] The server's answer reads 616.7 ns where the run of 2026-12-09 (load 1.0 to
             1.2) gave 516.5: find what changed.
 - [x] Carried from phase 8 (Claude, under the 2026-12-09 delegation): `stability` EDF for... (done: plan/done/phase-13-precision-time.md)
-      - [ ] TheoBR has no EDF.
-      - [ ] Theo1 for PM noise past m = 512.
-      - [ ] A full `gate gpsdo`, `gate servo` and `gate estimation` rerun after the last
-            commits.
 - [x] Carried from phase 9 (Claude, under the delegation, 2026-12-10)... (done: plan/done/phase-13-precision-time.md)
 - [x] Carried from phase 8's `ntp-math`... (done: plan/done/phase-13-precision-time.md)
 

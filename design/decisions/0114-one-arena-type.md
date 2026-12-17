@@ -2,8 +2,8 @@
 
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-16
-- Phase: 12g, item (j) ("One arena type"); replaces 0100 items 4, 5, 8 and 9 and 0113
-  item 10 once built
+- Phase: 12h (12g until 2026-12-17), item (j) ("One arena type"); replaces 0100 items 4,
+  5, 8 and 9 and 0113 item 10 once built
 - Governs: `libraries/core/arena/`, `libraries/core/allocators/`, `libraries/core/pools/`,
   `libraries/net/http/`,
   `libraries/net/http2/`, `libraries/net/uri/`, `libraries/net/web/`,

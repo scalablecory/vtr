@@ -8,6 +8,23 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phases reorganized to follow the milestones (2026-12-17)
+
+- Each open phase now belongs to one milestone, so `tools/plan.py left --milestone MN`
+  lists that milestone's work (the owner's request to review the plan for cohesion).
+  M5 is 12g, 11 and 11b (12d's server-sent events and 13j's T1, T2, T3, T6 and T9 moved
+  into 12g); M6 is the new 12h (hello-web performance: the pool, arena, I/O-path,
+  routing and benchmark items from 12g, 12d, 11, 11b and 13k); M7 is the new 11d
+  (encrypted DNS, from 11); M8 is 13j, 13i, 13f and 13k (13h's A5 driver questions
+  moved to 13f, 13k's NUMA item to 15); M9 is 13g, now Hyper-V and Windows (11c's
+  Windows backends in, its clouds section and VM targets out to 14); M10 to M16 are
+  phase 15 (its method and x86-64) and the new 15b to 15g, one per target; M17 is 13e
+  (phase 13's PPS, GNSS and disciplining twin, and the HAT's bench bring-up, moved in);
+  M18 is 11c (epoll), the new 11e (pool, WebSockets, BBR, from 11), 12b to 12f, 13, 13c,
+  13d, 13h and the new 15h (ZynqMP, which no hardware milestone names); M19 is 14.
+  Phase 15's "The owner's items" went to the milestone phases that need them (13g, 13d,
+  13h, 15d). Item text, ids and ticks are unchanged.
+
 ## Milestones M5 to M7 replaced by M5 to M19 (2026-12-17)
 
 - The owner replaced M5 (everything but hardware and clouds), M6 (hardware) and M7

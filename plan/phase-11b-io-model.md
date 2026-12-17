@@ -1,8 +1,14 @@
-# Phase 11b: One I/O model
+# Phase 11b: One I/O model, its prototype and verdict (M5)
+
+Since 2026-12-17, when the phases were aligned with the milestones, this phase holds what
+hello-web (M5) takes from it: the prototype and its verdict (before phase 11's HTTP/3)
+and IPv6 on the hosted sockets. The contract's adoption across the backends, buffer
+rings and multishot receive, and "Later" moved to 12h (M6), as M6's definition names
+them.
 
 From the gap review (`plan/reviews/2026-12-11-gaps/`, files 03 to 08). Placed by Claude
-under the delegation, 2026-12-11. Split on 2026-12-13 (the owner): the epoll and Windows
-backends are [phase 11c](phase-11c-io-backends.md).
+under the delegation, 2026-12-11. Split on 2026-12-13 (the owner): the epoll backend is
+[phase 11c](phase-11c-io-backends.md), the Windows backends 13g (since 2026-12-17).
 
 The owner's direction (2026-12-11):
 - buffer rings in the io_uring backend are required;
@@ -62,23 +68,8 @@ machine. The steps are file 08's, "The I/O prototype".
       noise of the hand-written parser. Otherwise 0053 stands alone, and the parsing
       design is judged separately.
 
-## After the verdict
+## IPv6 on the hosted sockets
 
-- [ ] The contract as accepted, across the simulator, `uring` and the native stack
-      (GAP-28, GAP-30).
-- [ ] io_uring provided buffer rings and multishot receive (GAP-26):
-  - `IORING_REGISTER_PBUF_RING` over the pool's memory, with headroom;
-  - single-shot `IOSQE_BUFFER_SELECT` first, then multishot with a bounded queue that
-    re-arms on `ENOBUFS`;
-  - abandoned receives return their buffer;
-  - exhaustion suspends rather than spinning;
-  - leases are released on the owning core (checked in debug builds).
-
-  With it, GAP-27's companion items:
-  - multishot accept (1);
-  - registered buffers for zero-copy sends and `block_file` (2);
-  - one enter instead of two when a loop pass both submits and waits (4);
-  - a registered ring descriptor (6).
 - [x] IPv6 on the hosted sockets: `uring`'s TCP and UDP over `sockaddr_in6`. The Linux
       composition lags the no-OS one there, and the three-implementations rule is unmet
       for IPv6 streams and datagrams (GAP-29). `vtr/uring/net6.hpp`: `tcp6_stream`,
@@ -92,16 +83,10 @@ machine. The steps are file 08's, "The I/O prototype".
         mDNS or DHCPv6 part.
   - [ ] IPv6 socket and stream sources for a resolver (`udp6_socket_source`,
         `tcp6_stream_source`), and a scope id for link-local peers.
-- [ ] Later, below the items above, each measured first:
-  - direct descriptors and `IORING_OP_CLOSE` (GAP-27 item 5);
-  - slot payloads per operation kind (item 8).
-
-  Not recommended by the review, and not planned: SQPOLL and `MSG_RING` wakeups.
 
 Decisions to close: buffer sources (0053), the stream contract (0054).
 
-Exit criteria: the verdict is recorded, and every upper layer (http, http2, tls, quic,
-dns, ntp) runs on the accepted contract over the simulator, `uring` and the native stack,
-passing one contract suite on each. Buffer rings are on by default in the Linux
-compositions, with their numbers in the `uring` README. The other backends (epoll, IOCP,
-Registered I/O, I/O rings) are [phase 11c](phase-11c-io-backends.md).
+Exit criteria: the verdict is recorded, and IPv6 on the hosted sockets is implemented.
+The contract's adoption across the simulator, `uring` and the native stack, and buffer
+rings on by default, are 12h's (M6); the other backends are
+[phase 11c](phase-11c-io-backends.md) (epoll) and 13g (the Windows backends).

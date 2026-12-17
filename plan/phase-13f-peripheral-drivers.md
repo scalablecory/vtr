@@ -1,11 +1,15 @@
-# Phase 13f: The drivers no composition needs, on QEMU and register models (M5)
+# Phase 13f: The drivers no composition needs, on QEMU and register models (M8)
 
-Split from phase 13b (the owner, 2026-12-13). [Phase 13b](done/phase-13b-emulated-devices.md)
-keeps the boot path, the devices the board compositions use and the compositions
-themselves. This phase holds every other driver that can be stood up before hardware.
-Nothing in 13b waits on an item here, and most items are independent of each other
-(the order below names the exceptions), so they run in parallel, at most two build-heavy
-agents at once.
+Part of M8, the Raspberry Pi drivers on QEMU and register models (`plan/milestones.md`,
+"The milestones after M4"), after 13j's rest and 13i. On 2026-12-17, when the phases were
+aligned with the milestones, 13h's two open correctness questions on driver barriers and
+the ECM deadline (A5) moved here, since they touch these drivers and must land before
+them. Split from phase 13b (the owner, 2026-12-13). [Phase
+13b](done/phase-13b-emulated-devices.md) keeps the boot path, the devices the board
+compositions use and the compositions themselves. This phase holds every other driver that
+can be stood up before hardware. Nothing in 13b waits on an item here, and most items are
+independent of each other (the order below names the exceptions), so they run in parallel,
+at most two build-heavy agents at once.
 
 13b's goal, inputs and rules apply unchanged: how each driver is tested before hardware
 (a QEMU device model first, a simulated register model from a public specification
@@ -78,6 +82,26 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
       pass (the image's on its interrupt), DMA through `host_dma` (no cache maintenance,
       no dma-ranges window), the power domain, tree and frame-allocator counters not
       modelled; the SD twin does not cover the GPIO routing or interrupt binding.
+- From phase 13h, Correctness questions (A5):
+  - [x] The AArch64 DMA-barrier idiom: gem against xhci, nvme, e1000 and virtio. (done:
+        plan/done/phase-13h-workability.md)
+        - [ ] A missing `dma_rmb` (consume or return) is caught by no test, only by the
+              source scan and review: a model cannot see the CPU's loads.
+        - [ ] `hal/bcm2835`'s legacy DMA (control blocks before CONBLK_AD) and
+              `hal/lan95xx` were left alone (their workers); the BCM DMA has no barrier
+              over a coherent domain.
+  - [x] The missing ECM transmit deadline in `lan95xx`. (done: plan/done/phase-13h-workability.md)
+        - [ ] A send canceled at its deadline after some packets moved leaves the device
+              inside a frame; whether it resynchronizes at the next short packet or
+              misframes until a restart is undocumented and unmodelled (README, Known
+              hazards). Decided (the lead, 2026-12-13): assume it misframes. A timeout
+              after any bytes of the transfer moved stops the device, so the supervisor
+              runs detach and start (Lite Reset). One with nothing moved only frees the
+              slot. Phase 15 may relax this once a board shows the device resynchronizes.
+              Implement it with a model case and a mutation.
+        - [ ] The slot kept until a controller that ignores the cancel lets go is tested
+              for `ecm_device` over the DWC2 model (`dwc2_test`), not for `lan95xx`: the
+              code path is the same, and D9 shares it.
 
 ## BCM2837 on QEMU `raspi3b`
 
@@ -303,6 +327,6 @@ RP1's peripheral specification is public, so its blocks get models.
       profiles have no TRNG under QEMU (the AN505 has none; Hazard3 has no Zkr), so
       until this lands their compositions have no hardware entropy source.
 
-Exit criteria (M5, with phase 13b's): every driver in this phase and in 13b passes its
-contract suite against QEMU or its model, and phase 15's remaining items are only those
-that need a board.
+Exit criteria (M8, with phase 13b's): every driver in this phase and in 13b passes its
+contract suite against QEMU or its model, and the bring-up phases' (15 to 15h) remaining
+items are only those that need a board.

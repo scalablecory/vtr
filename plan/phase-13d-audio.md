@@ -13,13 +13,14 @@ artifact tooling in `tools/audio-artifacts/`. None is called implemented: quiet-
 performance baselines, the extreme-modulation alias gap, and listening validation are
 open (rows below).
 
-This phase is part of M5. Nothing in it needs a board; items that need a DigiZoid
-ZO unit or calibrated captures say so, and obtaining hardware is not a prerequisite for
-the software work (phase 15 holds physical hardware). Items that need the owner's
-listening say so: listening selects a sound, measurements bound the artifacts, and
-neither stands in for the other. The owner's listening and sound choices are in phase 15
-(M6, "The owner's items"; the owner, 2026-12-13): each item here is done when its
-measurements and a candidate are ready for that listening.
+This phase is part of M18 (the rest of the libraries; `plan/milestones.md`, "The
+milestones after M4"). Nothing in it needs a board; items that need a DigiZoid ZO unit or
+calibrated captures say so, and obtaining hardware is not a prerequisite for the software
+work. Items that need the owner's listening say so: listening selects a sound,
+measurements bound the artifacts, and neither stands in for the other. The owner's
+listening and sound choices are in "The owner's part" at the end (moved back from phase
+15 on 2026-12-17): each item here is done when its measurements and a candidate are
+ready for that listening.
 
 The order is the close-out's ("Limitations and recommended order of further work"):
 
@@ -171,3 +172,21 @@ The order is the close-out's ("Limitations and recommended order of further work
 - [ ] F0 and F3: the target's identity and calibration (SF-05, HZ-01, HZ-04, HZ-05).
       Needs a ZO unit's behaviour or bill of materials, or calibrated captures. Exact
       hardware fidelity is unproven.
+
+## The owner's part (from phase 15)
+
+Moved back from phase 15's "The owner's items" on 2026-12-17, when the phases were
+aligned with the milestones: the owner's listening and sound choices, each stopped above
+at a candidate with its measurements ready. They are M18's, like the rest of this phase.
+
+- From phase 15, The owner's items:
+  - [ ] Listening (phase 13d): the owner's listening and sound choices, each item stopped
+        in 13d at a candidate with its measurements ready:
+        - comparative listening of the feedforward dynamic band and onset relief against
+          static cuts and sustain reduction without onset relief;
+        - the control model's strength endpoints, settled on example configurations;
+        - the cause of the desired "more analogy" character, and the selected character's
+          perceptual thresholds;
+        - default changes, made on the artifacts and the owner's preference;
+        - the first EQ profile's sound choice;
+        - F2 and F4: the owner's listening before the two-control default is frozen.

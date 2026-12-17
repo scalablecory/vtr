@@ -42,6 +42,27 @@ definition below names what it takes. Work no milestone names belongs to M18, ah
 the clouds; an item a milestone needs moves into that milestone (by dependency, the owner,
 2026-12-17).
 
+The phase files follow these definitions (2026-12-17, at the owner's request to review
+the phases for cohesion): each open phase belongs to one milestone, and `PLAN.md`'s
+milestone table names its phases, so `tools/plan.py left --milestone MN` lists exactly
+that milestone's work. The definitions below say where the items came from; the table
+says where they are now. Where the two differ:
+- M5's items from 12d (server-sent events) and 13j (T1, T2, T3, T6 and T9) are in 12g,
+  in "What hello-web needs from other phases"; the stability statistics the dashboard
+  shows have landed, so M5 takes no open item of phase 13.
+- M6 is phase 12h, which holds the cost, pool and benchmark items named below, and the
+  showcase's numbers.
+- M7 is phase 11d.
+- M8 keeps 13k whole but its x86-64 item (NUMA), which went to M10.
+- M9 is 13g (Hyper-V, and since 2026-12-17 the Windows backends and the owner's Windows
+  machine); 13g's clouds section went to phase 14.
+- M10 to M16 are phases 15 to 15g, one per target; M17 is 13e, which took the HAT's
+  bring-up from phase 15 and the precision-time items it needs from phase 13 (PPS, GNSS,
+  the disciplining twin, the stability statistics' open items).
+- M18 also holds 11e (phase 11's pool, WebSockets and BBR) and 15h, a ZynqMP board's
+  bring-up, which no hardware milestone names.
+- M19 is phase 14, in two parts: on QEMU, then on instances.
+
 - **M5: the hello-web showcase.** Phase 12g's hello-web item, every part, closed by
   part (i), the live dashboard page; its error-page items; the Linux host's ctest; and
   what those need from other phases: 11's HTTP/3 and the QUIC it rests on, 11b's
