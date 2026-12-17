@@ -23,9 +23,9 @@ namespace web_app {
 using tls_provider = vtr::web_host::tls_provider;
 using tls_signer = vtr::web_host::tls_signer;
 
-// The host's server over the app's frame pools.
+// The host's server, its frames from the app's frame source.
 template <class Listener>
-using https_server = vtr::web_host::https_server<Listener, frame_pools>;
+using https_server = vtr::web_host::https_server<Listener, frame_source>;
 
 // The budget is the host's (default_connection_limit over both listeners); the app's
 // plaintext builds serve the same number on one.

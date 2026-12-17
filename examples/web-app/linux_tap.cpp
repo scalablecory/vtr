@@ -213,7 +213,7 @@ int main(int argc, char** argv) {
   net::report_address_loss(st, dhcp);
 #ifdef VTR_WEB_APP_TLS
   auto& tls =
-      tls_files::https_server_for<net::legacy::tcp_listener, web_app::frame_pools>(material);
+      tls_files::https_server_for<net::legacy::tcp_listener, web_app::frame_source>(material);
   auto secure = net::legacy::tcp_listen(st, topt.port);
   if (!secure)
     return 1;

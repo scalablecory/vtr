@@ -301,8 +301,7 @@ struct router {
 };
 
 // --- the setup --------------------------------------------------------------------------------
-using frame_set =
-    frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>;
+using frame_set = vtr::testing::counting_frames;
 struct test_frames {
   frame_set* set = nullptr;
   void* allocate(std::size_t n, std::size_t a = alloc::natural) noexcept {
@@ -1104,7 +1103,6 @@ TEST_CASE("dhcp6: the client's coroutine frames all come from its Frames allocat
   // Under an optimizing Clang the client's run is awaited at once, so it and every state
   // it awaits are elided into the test's frame (coro's VTR_CORO_AWAIT_ELIDABLE): none
   // is allocated at all.
-  CHECK(frames.allocations() > 0 || vtr::testing::elides_awaited_frames);
-  CHECK_EQ(frames.fallbacks(), 0u);
+  CHECK(frames.allocations > 0 || vtr::testing::elides_awaited_frames);
   CHECK_EQ(frames.in_use(), 0u);
 }

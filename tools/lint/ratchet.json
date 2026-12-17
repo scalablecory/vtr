@@ -839,7 +839,7 @@
   "libraries/core/core/include/vtr/core/printf.hpp": ["parameter `f` of `vprintf_to`", "parameter `s` of `vprintf_to`"],
   "libraries/core/core/tests/core_test.cpp": ["member `v` of `item`", "name `l` in `TEST_CASE(\"core: intrusive list order and erase\")`"],
   "libraries/core/coro/include/vtr/coro/detached.hpp": ["member `h` of `detached_starter`", "parameter `t` of `make_detached`", "parameter `t` of `start_detached`"],
-  "libraries/core/coro/include/vtr/coro/frame.hpp": ["parameter `a` of `frame_allocate`", "parameter `n` of `fixed_frame_pool::allocate`", "parameter `n` of `frame_allocate`", "parameter `n` of `frame_deallocate`", "parameter `n` of `frame_offset`", "parameter `n` of `frame_pool_set::allocate`", "parameter `n` of `frame_pool_set::deallocate`", "parameter `p` of `fixed_frame_pool::deallocate`", "parameter `p` of `fixed_frame_pool::owns`", "parameter `p` of `frame_deallocate`", "parameter `p` of `frame_pool_set::deallocate`"],
+  "libraries/core/coro/include/vtr/coro/frame.hpp": ["parameter `a` of `frame_allocate`", "parameter `n` of `frame_allocate`", "parameter `n` of `frame_deallocate`", "parameter `n` of `frame_offset`", "parameter `p` of `frame_deallocate`"],
   "libraries/core/coro/include/vtr/coro/task.hpp": ["member `h` of `task::awaiter`", "parameter `h` of `task::task`", "parameter `o` of `task::task`"],
   "libraries/core/coro/include/vtr/coro/when_all.hpp": ["member `h` of `when_all_child`"],
   "libraries/core/coro/tests/coro_test.cpp": ["member `p` of `keeps_default`"],

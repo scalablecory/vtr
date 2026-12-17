@@ -56,7 +56,6 @@ void https_fault_matrix(fault f) {
   CHECK_EQ(w.sh.tls_gave_up, 0u);
   CHECK(w.app->tls->server.stats().handshakes >= w.sh.tls_ok);
   CHECK(b.peak[0] + b.peak[1] > 0u);
-  CHECK_EQ(w.app->a->frame_storage.fallbacks(), 0u);
   CHECK_EQ(w.app->link_events, 2u);
 }
 } // namespace
@@ -150,7 +149,6 @@ TEST_CASE("m1-sim https: a flood on either port does not starve the other") {
   CHECK_EQ(w.sh.gave_up, 0u);
   CHECK_EQ(w.sh.tls_gave_up, 0u);
   CHECK_EQ(w.spins, 0u);
-  CHECK_EQ(w.app->a->frame_storage.fallbacks(), 0u);
   CHECK_EQ(w.app->tls->server.slots_in_use(), 0u);
   for (const char* key : {"\nhttps.handshakes ", "\nhttps.tls_peak 24 peak\n",
                           "\nhttps.plain_refused ", "\nhttps.slots_in_use "})
@@ -639,20 +637,8 @@ TEST_CASE("m1-sim https: clients that request KeyUpdates and never read do not h
                "  key update flood: %u connected, %u KeyUpdates asked, %u slots held at 10 s, %u "
                "(slots %u) at 70 s; https ok %llu after\n",
                connected, sent, held, after, slots_after, static_cast<unsigned long long>(tls_ok));
-  // Review M4RR-6 (M4R-10): the frame pools with every TLS connection past its handshake
-  // at once, each with an HTTP connection whose read waits for room in the TLS `out`,
-  // beside the plain clients: every frame found a block of its class.
-  const auto& fr = w.app->a->frame_storage;
-  std::fprintf(stderr,
-               "  key update flood frames: %zu allocated, largest %zu B, high water 512 B "
-               "%zu/%zu, 1 KiB %zu/%zu, 4 KiB %zu/%zu, 16 KiB %zu/%zu, fallbacks %zu\n",
-               fr.allocations(), fr.largest(), fr.pool<0>().high_water(), fr.pool<0>().block_count,
-               fr.pool<1>().high_water(), fr.pool<1>().block_count, fr.pool<2>().high_water(),
-               fr.pool<2>().block_count, fr.pool<3>().high_water(), fr.pool<3>().block_count,
-               fr.fallbacks());
   flood.request_cancel();
   w.run_for(seconds(5));
-  CHECK_EQ(fr.fallbacks(), 0u);
   CHECK_EQ(connected, c.attacker_hosts);
   CHECK_EQ(held, c.attacker_hosts);
   CHECK_EQ(after, 0u);

@@ -119,12 +119,6 @@ void env::report_counters(Emit&& emit) const {
   web_app::report::pool(emit, "pool.tx", ::tx_pool);
   web_app::report::pool(emit, "pool.rx", ::rx_pool);
   web_app::report::pool(emit, "pool.reasm", ::reasm_pool);
-  const auto fr = platform::default_frames();
-  const telemetry::counter f[] = {{"allocated", fr.allocations},
-                                  {"fallbacks", fr.fallbacks},
-                                  telemetry::gauge("in_use", fr.in_use),
-                                  {"largest", fr.largest}};
-  emit("platform_frames", std::span<const telemetry::counter>(f));
 }
 
 void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s.size()); }

@@ -203,7 +203,7 @@ void refuse_growth(Host& h, const buffer_pool* p, bool refuse) {
 // Each pool's buffers leased, and the other counts a quiet app returns to.
 struct snapshot {
   std::uint32_t conn, resp, mdns, dhcp, tx, nic_rx, rx, reasm, tso, usb, bridge;
-  std::size_t app_conns, client_conns, timers, tasks, frames;
+  std::size_t app_conns, client_conns, timers, tasks;
   // The TLS builds' twin: TLS slots busy, and each listener's share of the budget.
   unsigned tls_slots, plain_active, tls_active;
   bool operator==(const snapshot&) const = default;
@@ -349,33 +349,13 @@ struct sim_world {
       if (buffer_pool* p = app->pool(r))
         starve(*p);
   }
-  // Every block of the app's frame classes taken: its frames go to the fallback (counted).
-  void starve_frames() { starving_frames = true; }
   void release() {
     for (buffer_pool* p : starved)
       refuse_growth(*app, p, false);
     starved.clear();
     held.clear();
-    starving_frames = false;
-    auto& fs = app->a->frame_storage;
-    for (void* p : frame_blocks)
-      fs.deallocate(p, 512);
-    frame_blocks.clear();
   }
   void hold_resources() {
-    if (starving_frames) {
-      auto& fs = app->a->frame_storage;
-      for (;;) {
-        const auto before = fs.fallbacks();
-        void* p = fs.allocate(512);
-        if (fs.fallbacks() != before) { // every class empty: give the fallback block back
-          fs.deallocate(p, 512);
-          ++harness_fallbacks;
-          break;
-        }
-        frame_blocks.push_back(p);
-      }
-    }
     for (buffer_pool* p : starved)
       for (lease l = p->try_acquire(); !l.empty(); l = p->try_acquire())
         held.push_back(std::move(l));
@@ -461,7 +441,6 @@ struct sim_world {
     s.usb = avail(resource::usb_pool);
     s.bridge = app->bridge_pool.available();
     s.app_conns = app->st->connections_in_use();
-    s.frames = app->a->frame_storage.in_use();
     for (unsigned h = 0; h < client_hosts; ++h)
       s.client_conns += n->hosts[2 + h]->net.connections_in_use();
     s.timers = n->ex.armed_timers() + app->own_ex.armed_timers();
@@ -543,9 +522,6 @@ struct sim_world {
   dhcp_server_stats server_stats;
   io::cancel_source stop;
   std::vector<buffer_pool*> starved;
-  bool starving_frames = false;
-  std::vector<void*> frame_blocks;
-  std::uint64_t harness_fallbacks = 0;
   std::vector<lease> held;
   std::uint64_t passes = 0, app_passes = 0, spins = 0, app_wakeups = 0;
   // The images' counter dump every 30 s (report.hpp's every()): dumps made and the lines

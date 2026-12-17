@@ -98,8 +98,8 @@ constexpr bool sanitized = false;
 constexpr std::uint8_t server_octet = 1, resolver_octet = 9, first_client_octet = 10;
 
 // What a scenario can exhaust: the app's pools, the driver's (where the board has them),
-// the coroutine frame classes and the device's transmit ring. (Not the timer heap: it
-// has no capacity, decision 0093.)
+// and the device's transmit ring. (Not the timer heap: it has no capacity, decision 0093;
+// nor the coroutine frames: they come from the default pool, decision 0113 item 9.)
 enum class resource : std::uint8_t {
   conn_pool,
   resp_pool,
@@ -111,7 +111,6 @@ enum class resource : std::uint8_t {
   reasm_pool,
   tso_pool,
   usb_pool, // the USB requests' scratch (the Pi boards)
-  frame_pools,
   tx_ring
 };
 constexpr resource pool_resources[] = {

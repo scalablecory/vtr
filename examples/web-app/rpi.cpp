@@ -53,21 +53,14 @@ const sd_reader_t* sd_card = nullptr; // for the counters, once the controller i
 constexpr unsigned sd_line = 1;
 #endif
 
-// The platform's frame allocator (and on the 3B the SD card), beside the composition's
-// groups.
+// The board's own counters (on the 3B the SD card), beside the composition's groups.
 struct platform_counters {
   template <class Emit>
-  void operator()(Emit& emit) const {
+  void operator()([[maybe_unused]] Emit& emit) const {
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
     if (sd_card != nullptr)
       sd_card->report(emit);
 #endif
-    const auto fr = platform::default_frames();
-    const telemetry::counter f[] = {{"allocated", fr.allocations},
-                                    {"fallbacks", fr.fallbacks},
-                                    telemetry::gauge("in_use", fr.in_use),
-                                    {"largest", fr.largest}};
-    emit("platform_frames", std::span<const telemetry::counter>(f));
   }
 };
 using composition = web_app::rpi::composition<host_t, platform_counters>;

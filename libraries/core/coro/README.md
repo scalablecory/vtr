@@ -25,19 +25,19 @@ Footprint gate: `coro_footprint`
 - `src/async_frame.cpp`: `vtr_coro_keep_exception`, the boundary every promise's
   `unhandled_exception` calls, out of line so throw-trace's capture can wrap it.
 - `include/vtr/coro/frame.hpp`: the frame allocation policy: `frame_allocator_source`,
-  `frame_allocator_owner`, `default_frames`, `fixed_frame_pool`, `frame_pool_set`, the
-  frame trailer.
+  `frame_allocator_owner`, `default_frames`, the frame trailer.
 - `include/vtr/coro/when_all.hpp`: `when_all`, separate so code that does not use it
   carries none of it.
 - `include/vtr/coro/detached.hpp`: `start_detached`, `make_detached`, `detached_hook`,
   and the panic for an exception that leaves a detached task.
 - `include/vtr/coro/testing/counting_frames.hpp`: a frame allocator for tests that
-  counts its calls, and whether the build elides awaited frames.
+  counts its calls (the frames in use, the most at once, the largest), and whether the
+  build elides awaited frames.
 
 API (decisions 0013, 0040): `vtr/coro/task.hpp` (`task<T>`: awaited once, as an rvalue;
 what destroying it does in each state), `vtr/coro/frame.hpp` (where a frame comes from,
 in order: an `std::allocator_arg` parameter, the object's `coroutine_frame_allocator()`,
-the default pool; the frame trailer; `fixed_frame_pool`, `frame_pool_set`),
+the default pool; the frame trailer),
 `vtr/coro/when_all.hpp`, `vtr/coro/detached.hpp` and `vtr/coro/async_frame.hpp`. Each
 header's comments are the reference.
 
@@ -53,7 +53,7 @@ header's comments are the reference.
   over it (`alloc::single_instance_over<A>`) to a child called in a loop.
 - Frame sizes are the compiler's: an optimizing Clang elides callee frames into the
   caller's (HALO), so a chain of awaited coroutines can be one large frame where GCC
-  makes several small ones; size a `frame_pool_set` for both. `task` is
+  makes several small ones (the default pool's buckets serve both). `task` is
   `VTR_CORO_AWAIT_ELIDABLE` (`[[clang::coro_await_elidable]]`): a call awaited at once,
   `co_await f(...)` or `co_await when_all(f(), g())`, is elided whatever the promise's
   `unhandled_exception` does; a task stored and awaited later is elided only where
@@ -105,12 +105,13 @@ more each. Example: `examples/coro_example.cpp`.
 - Moving a suspended task, or its stored exception, to another core.
 
 ## Limits and frames
-- Fixed limits: a `fixed_frame_pool<Size, Count>` holds Count blocks of Size bytes; a
-  `frame_pool_set` tries its classes in order and sends a frame that fits none, or finds
-  them all full, to the default pool, counted in `fallbacks()`. Each frame carries a trailer
-  of one word (two for a stateful allocator that frees).
+- Fixed limits: none. Each frame carries a trailer of one word (two for a stateful
+  allocator that frees).
 - Allocation: frames only, from the allocator given, else the default pool (hosted and
-  freestanding alike; freestanding, its pages are the region the platform installs).
+  freestanding alike; freestanding, its pages are the platform's, taken as the pool
+  grows). There is no frame pool of fixed size classes (decision 0113 item 9): the
+  default pool's per-CPU buckets serve frames as they serve every other small block, and
+  give their chunks back as frames are freed.
 - Frames: a task is one frame; `when_all` adds one wrapper frame per child. Under an
   optimizing Clang a task awaited at once, and `when_all`'s children, take no frame of
   their own: they live in the awaiting frame (`coro_elide_test` counts them). Each
@@ -125,9 +126,8 @@ more each. Example: `examples/coro_example.cpp`.
 
 ## Known hazards
 - **Frame sizes depend on the compiler.** Clang at -O2 merges callee frames into their
-  caller (HALO), giving fewer and larger frames than GCC: a size class measured with one
-  compiler can be too small with the other. Size classes from `largest()` under the
-  compiler that ships, and check `fallbacks()` is 0 (the M1 twin does).
+  caller (HALO), giving fewer and larger frames than GCC: a frame count or size measured
+  with one compiler does not hold for the other (`counting_frames` measures either).
 - **Elision depends on the attribute.** Clang's own analysis does not elide into a
   caller whose `unhandled_exception` returns, which is every `task`
   (`research/cxx-exceptions-rtti-noos/halo_probe.cpp`); `[[clang::coro_await_elidable]]`
@@ -140,9 +140,10 @@ more each. Example: `examples/coro_example.cpp`.
   large even while it runs something else: an `http` connection's `run` holds its
   handler's frame between requests. Keep buffers out of frames, and check a
   component's frames with `tools/frames/frames.py` (`http`'s `tests/frames.json`).
-- **Fallback hides exhaustion.** A set's fallback is the default pool, which panics only
-  when the pages run out. Watch `fallbacks()`: a composition
-  sized right sees none.
+- **A frame the pages cannot hold panics.** Frame allocation has no failure path: the
+  default pool refusing (its pages exhausted) or a caller's allocator returning null
+  panics. Protocol limits (connections, request heads) bound how many frames a
+  composition holds.
 - **A stateful allocator must outlive its frames**: the frame's trailer holds its
   address, as does a class that keeps it (`held_allocator`).
 - **Held exceptions fill a small pool.** On no-OS, a task that catches a failure and
@@ -152,14 +153,13 @@ more each. Example: `examples/coro_example.cpp`.
 ## Verification
 
 - `tests/coro_test.cpp`: nested tasks with symmetric transfer, lazy start and external
-  resumption, destroying an unstarted task, the fixed frame pool bounding frame storage,
-  member coroutines of a frame_allocator_owner (and, at compile time, which owners are
-  refused: a stateful allocator by value), a pool set's class choice and fallback,
-  `when_all`; frames from a stateful allocator (freed through the two-word trailer, with
-  the allocated size and the natural alignment), an arena, the per-CPU arena and the
-  default pool; an allocator passed by type through nested calls and a single-instance
-  pool serving ten calls with one block; frames 64-byte aligned from every source; a
-  kept stateless allocator costs no space.
+  resumption, destroying an unstarted task, a frame from an allocator passed by argument
+  freed to it, member coroutines of a frame_allocator_owner (and, at compile time, which
+  owners are refused: a stateful allocator by value), `when_all`; frames from a stateful
+  allocator (freed through the two-word trailer, with the allocated size and the natural
+  alignment), an arena, the per-CPU arena and the default pool; an allocator passed by
+  type through nested calls and a single-instance pool serving ten calls with one block;
+  frames 64-byte aligned from every source; a kept stateless allocator costs no space.
 - `tests/coro_exception_test.cpp`: a throw crossing eight awaits to the caller's catch
   (every frame unwound, the exception released), a destroyed task releasing its stored
   exception, `when_all` waiting for every child and rethrowing the first, a detached
@@ -180,7 +180,9 @@ more each. Example: `examples/coro_example.cpp`.
 
 2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
 optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
-machine is shared). Reproduce with `tools/bench/collect.py coro_bench`.
+machine is shared). Reproduce with `tools/bench/collect.py coro_bench`. The fixed pool
+rows below measured `fixed_frame_pool`, removed with its benchmark (decision 0113 item
+9): the default pool cost the same.
 
 | Benchmark | ns/op |
 |---|---|

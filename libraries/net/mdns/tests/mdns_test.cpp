@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/legacy.hpp> // host_adapters.hpp, and sockets in the old form for the responder
@@ -26,8 +27,7 @@ using udp_socket = net::legacy::udp_socket;
 namespace {
 // The responder's frames: from `set` when a test gives one, else from the default pool. One
 // allocator type for every test, so the responder's type does not depend on it.
-using frame_set =
-    frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>;
+using frame_set = vtr::testing::counting_frames;
 // Requests with an explicit alignment, every responder's: a coroutine frame asks for
 // `natural`, the run loop's single-instance pool for its block's alignment.
 std::size_t aligned_requests = 0;
@@ -273,15 +273,12 @@ TEST_CASE("mdns: a QU question gets a unicast answer to the querier (RFC 6762 5.
 
 TEST_CASE("mdns: the responder's coroutine frames all come from its Frames allocator") {
   // All of them, none left behind.
-  frame_set frames; // the large class for Clang -O2, which merges callee frames (HALO)
+  frame_set frames;
   CHECK(basic_rule_holds(rule_qu, &frames));
-  // The README's figure: at most 5 frames live at once (the sum of each class's peak; 5
-  // with GCC 14, 2 with Clang 20 -O2).
-  CHECK(frames.pool<0>().high_water() + frames.pool<1>().high_water() +
-            frames.pool<2>().high_water() <=
-        5u);
-  CHECK(frames.allocations() > 0);
-  CHECK_EQ(frames.fallbacks(), 0u);
+  // The README's figure: at most 5 frames live at once (5 with GCC 14, 2 with Clang 20
+  // -O2, which merges callee frames, HALO).
+  CHECK(frames.high_water <= 5u);
+  CHECK(frames.allocations > 0);
   CHECK_EQ(frames.in_use(), 0u);
 }
 

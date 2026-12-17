@@ -63,32 +63,16 @@ inline constexpr std::size_t accept_loops = 3;
 // Timers need no sizing: the executor's timer heap is intrusive (decision 0093), each
 // timer in the frame or operation that waits on it, so arming one cannot fail.
 
-// Coroutine frames of the HTTP connections (and lingering rejections), the bulk sessions
-// and the mDNS responder (in the TLS builds also a TLS connection's own: run_tls, and
-// tls-stream's handshake, fill_input, and a read or write with wait_for_pump, at most four
-// at once beside its HTTP connection's; the stream's pump takes its starter frame from the
-// platform default):
-// fixed blocks in three size classes, O(1), sized for every connection at its deepest
-// (README: frames per request). The DHCP client, built by the composition before the app,
-// and the app's own few long-lived tasks use the platform default.
-// A frame that fits no free block comes from the default allocator and is counted
-// (frames.fallbacks in /stats); the composition tests require none. Frame sizes depend on
-// the compiler: GCC 14 (m1_sim_exhaustion, every connection busy) keeps each coroutine
-// separate, 105 small blocks, 2 medium and 33 of 4 KiB at once, the largest 2448 B (a
-// connection's outermost frame, holding its state); Clang 20 -O2 (the UEFI image) elides
-// the callees' frames into the caller's (HALO), so a connection is one frame of 14.5 KiB.
-// A class that is full hands its frames up to the next, so both fit. The TLS frames are not
-// counted separately: a TLS connection is one of max_http_connections, and its own frames
-// share the headroom of the 512-byte class (4 per user). Measured in the TLS twin
-// (m1_sim_https, m1_sim_https_budget, m1_sim_https_vanishing): no fallback; with all 24
-// TLS connections in their HTTP phase at once (m1_sim_https_keyupdate, clang 20 -O2) the
-// 16 KiB class peaked at 25 of 40, the 4 KiB at 25, the 512-byte at 73 of 160, the
-// largest frame 16,320 B (review M4RR-6).
-inline constexpr std::size_t frame_users =
-    max_http_connections + lingering_rejections + 2 * max_bulk_sessions + 2;
-using frame_pools =
-    frame_pool_set<fixed_frame_pool<512, 4 * frame_users>, fixed_frame_pool<1024, frame_users>,
-                   fixed_frame_pool<4096, frame_users>, fixed_frame_pool<16384, frame_users>>;
+// Coroutine frames, every one of the app's: the HTTP connections (and lingering
+// rejections), the bulk sessions, the mDNS responder and, in the TLS builds, a TLS
+// connection's own. They come from the default pool (decision 0113 item 9), whose per-CPU
+// buckets grow from the pages as connections come and give empty chunks back as they go,
+// like the DHCP client's and the platform's; there is no pool of fixed frame classes to
+// size. A frame is at most a connection's outermost one (Clang 20 -O2 elides a
+// connection's callees into it, HALO: about 16 KiB with TLS), inside the pool's buckets.
+// The connection limits bound how many are live. `frames.*` in /stats is the pool's
+// counters on the running core (report_frames).
+using frame_source = alloc::default_pool;
 
 template <class Env>
 struct app;
@@ -211,18 +195,18 @@ using owner_router =
                        web::router<stats_api<Timers, Owner>, greeting<Timers>, stats_page<Owner>>,
                        web::router<greeting_api<Timers>, greeting<Timers>>>;
 
-// The frame pools' counters, as `frames.*`.
+// The frames' source's counters, as `frames.*`: the default pool's on the running core
+// (every block it serves, frames and the rest): blocks allocated, those above its largest
+// bucket (sent to the pages), blocks in use now, and the largest asked for.
 template <class Emit>
-void report_frames(Emit&& emit, frame_pools& frames) {
+void report_frames(Emit&& emit) {
+  const alloc::pool_stats s = frame_source::stats();
+  const std::uint64_t allocated = s.allocations + s.large, freed = s.frees + s.large_frees;
   const report::counter f[] = {
-      {"allocated", frames.allocations()},
-      {"fallbacks", frames.fallbacks()},
-      vtr::telemetry::gauge("in_use", frames.in_use()),
-      vtr::telemetry::peak("largest", frames.largest()),
-      vtr::telemetry::peak("high_water_512", frames.pool<0>().high_water()),
-      vtr::telemetry::peak("high_water_1k", frames.pool<1>().high_water()),
-      vtr::telemetry::peak("high_water_4k", frames.pool<2>().high_water()),
-      vtr::telemetry::peak("high_water_16k", frames.pool<3>().high_water())};
+      {"allocated", allocated},
+      {"large", s.large},
+      vtr::telemetry::gauge("in_use", allocated > freed ? allocated - freed : 0),
+      vtr::telemetry::peak("largest", s.largest)};
   emit("frames", std::span<const report::counter>(f));
 }
 
@@ -357,7 +341,7 @@ struct app {
   void counters(Emit&& emit) {
     report::http(emit, http_stats);
     report::mdns(emit, responder.stats());
-    report_frames(emit, frame_storage);
+    report_frames(emit);
     if constexpr (has_bulk)
       report_bulk(emit, discard_stats, chargen_stats);
     if constexpr (has_https<Env>)
@@ -393,7 +377,9 @@ struct app {
   }
 
   Env* env;
-  frame_pools frame_storage; // before the users below
+  // The frames' source, passed to the services below: empty (the default pool is a
+  // singleton), so it takes no space.
+  [[no_unique_address]] frame_source frame_storage;
   // The request arenas' memory: pages of its default size from the heap, on demand.
   alloc::arena_memory arena_pages{};
   static constexpr std::byte http_txt[] = {std::byte{6},   std::byte{'p'}, std::byte{'a'},
@@ -408,7 +394,7 @@ struct app {
     else
       return {mdns::service{nullptr, "_http._tcp", 0, http_txt}};
   }
-  mdns::responder<socket_type, timers_type, mdns_observer<Env>, frame_pools, service_count>
+  mdns::responder<socket_type, timers_type, mdns_observer<Env>, frame_source, service_count>
       responder;
   const char* label = nullptr;
   greeting<timers_type> hello; // "/" and the request count

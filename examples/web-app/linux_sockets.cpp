@@ -110,7 +110,7 @@ int main(int argc, char** argv) {
   }
 #ifdef VTR_WEB_APP_TLS
   auto& tls =
-      tls_files::https_server_for<uring::legacy::tcp_listener, web_app::frame_pools>(material);
+      tls_files::https_server_for<uring::legacy::tcp_listener, web_app::frame_source>(material);
   auto secure = uring::legacy::listen(ring, {io::ipv4_address::any(), topt.port});
   if (!secure) {
     std::fprintf(stderr, "cannot open the HTTPS socket\n");

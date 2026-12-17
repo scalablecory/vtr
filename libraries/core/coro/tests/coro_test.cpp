@@ -4,6 +4,7 @@
 #include <vtr/allocators/single_instance.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace {
@@ -100,13 +101,13 @@ TEST_CASE("coro: destroying an unstarted task frees it") {
   CHECK_EQ(stage, 0);
 }
 
-TEST_CASE("coro: fixed frame pool provides bounded frame storage") {
-  vtr::fixed_frame_pool<256, 2> pool;
+TEST_CASE("coro: a frame from an allocator passed by argument is freed to it") {
+  vtr::testing::counting_frames pool;
   int out = 0;
   vtr::start_detached(uses_pool(pool, &out));
   CHECK_EQ(out, 42);
   CHECK_EQ(pool.in_use(), 0u);
-  CHECK_EQ(pool.high_water(), 1u);
+  CHECK_EQ(pool.high_water, 1u);
 }
 
 namespace {
@@ -125,7 +126,7 @@ struct owner {
     *out = v + std::to_integer<int>(big[static_cast<std::size_t>(v) % sizeof big]);
   }
 };
-static_assert(vtr::frame_allocator_owner<owner<vtr::fixed_frame_pool<64, 1>>>);
+static_assert(vtr::frame_allocator_owner<owner<vtr::testing::counting_frames>>);
 // A stateless allocator may be named by value; a stateful one only by reference (its
 // frames keep its address).
 struct default_owner {
@@ -147,68 +148,18 @@ struct keeps_default {
   [[no_unique_address]] vtr::alloc::held_allocator<vtr::alloc::default_pool> frames;
 };
 static_assert(sizeof(keeps_default) == sizeof(void*));
-static_assert(sizeof(vtr::alloc::held_allocator<vtr::fixed_frame_pool<64, 1>>) == sizeof(void*));
-// Blocks aligned naturally for their size, not to 64: no size has to be a multiple of 64.
-static_assert(vtr::fixed_frame_pool<24, 1>::block_align == 32);
-static_assert(vtr::fixed_frame_pool<200, 1>::block_align == 64);
-static_assert(sizeof(vtr::fixed_frame_pool<24, 4>) <= 4 * 32 + 32); // not 4 * 64
+static_assert(sizeof(vtr::alloc::held_allocator<vtr::testing::counting_frames>) == sizeof(void*));
 } // namespace
 
-TEST_CASE("coro: fixed frame pool blocks of a size not a multiple of 64") {
-  vtr::fixed_frame_pool<48, 3> pool;
-  void* a = pool.allocate(48);
-  void* b = pool.allocate(40);
-  REQUIRE(a);
-  REQUIRE(b);
-  CHECK(reinterpret_cast<std::uintptr_t>(a) % 64 == 0);
-  CHECK(reinterpret_cast<std::uintptr_t>(b) % 64 == 0);
-  CHECK(pool.allocate(16, 128) == nullptr); // aligned beyond its blocks
-  pool.deallocate(a, 48);
-  pool.deallocate(b, 40);
-}
-
 TEST_CASE("coro: member coroutines of a frame_allocator_owner use its frames") {
-  vtr::fixed_frame_pool<2048, 2> pool;
+  vtr::testing::counting_frames pool;
   owner<decltype(pool)> o{&pool, 40};
   int out = 0;
   vtr::start_detached(o.outer(&out));
   CHECK_EQ(out, 42);
-  CHECK_EQ(pool.high_water(), 2u); // outer and inner, both from the pool
+  CHECK_EQ(pool.high_water, 2u); // outer and inner, both from the pool
+  CHECK(pool.largest > 600);     // outer's array is in its frame
   CHECK_EQ(pool.in_use(), 0u);
-}
-
-TEST_CASE("coro: a frame pool set picks the smallest class that fits, then the fallback") {
-  using set_t = vtr::frame_pool_set<vtr::fixed_frame_pool<256, 1>, vtr::fixed_frame_pool<2048, 1>>;
-  set_t set;
-  owner<set_t> o{&set, 1};
-  int out = 0;
-  vtr::start_detached(o.outer(&out)); // outer (> 600 bytes) in 2048; inner in 256
-  CHECK_EQ(out, 3);
-  CHECK_EQ(set.fallbacks(), 0u);
-  CHECK_EQ(set.pool<0>().high_water(), 1u);
-  CHECK_EQ(set.pool<1>().high_water(), 1u);
-  CHECK(set.largest() > 600);
-  // Two at once at the large size: the second has no class left and falls back.
-  manual_event e1, e2;
-  int stage = 0;
-  struct waiter_owner {
-    set_t* frames;
-    set_t& coroutine_frame_allocator() const noexcept { return *frames; }
-    vtr::task<void> wait(manual_event& ev, int& st) {
-      std::byte pad[600];
-      std::memset(pad, 2, sizeof pad);
-      co_await ev; // the whole array is live here: the index below is only known later
-      st += std::to_integer<int>(pad[static_cast<std::size_t>(st) % sizeof pad]);
-    }
-  } w{&set};
-  vtr::start_detached(w.wait(e1, stage));
-  vtr::start_detached(w.wait(e2, stage));
-  CHECK_EQ(set.fallbacks(), 1u);
-  CHECK_EQ(set.in_use(), 1u);
-  e1.fire();
-  e2.fire();
-  CHECK_EQ(stage, 4);
-  CHECK_EQ(set.in_use(), 0u);
 }
 
 #include <vtr/coro/when_all.hpp>
@@ -244,7 +195,7 @@ TEST_CASE("coro: when_all resumes parent after the last child") {
 
 TEST_CASE("coro: a when_all never awaited frees its children") {
   // The children's frames (and the tasks they hold) leaked: nothing ever destroyed them.
-  vtr::fixed_frame_pool<2048, 4> pool;
+  vtr::testing::counting_frames pool;
   owner<decltype(pool)> o{&pool, 1};
   int out = 0;
   {
@@ -374,9 +325,9 @@ TEST_CASE("coro: an allocator passed by type carries through nested calls") {
   vtr::start_detached(loop(std::allocator_arg, d, 5, &sum, &acquisitions));
   CHECK_EQ(sum, 55 + 15);
   CHECK_EQ(acquisitions, 1u);
-  vtr::fixed_frame_pool<2048, 4> pool;
+  vtr::testing::counting_frames pool;
   vtr::start_detached(loop(std::allocator_arg, pool, 3, &sum, &acquisitions));
-  CHECK_EQ(pool.high_water(), 2u);
+  CHECK_EQ(pool.high_water, 2u);
   CHECK_EQ(pool.in_use(), 0u);
 }
 
@@ -405,7 +356,7 @@ TEST_CASE("coro: frames are aligned naturally, from every source") {
   bool ok = true;
   // The allocators first: they must outlive the frames (destroyed with `held`).
   bump_arena ar;
-  vtr::fixed_frame_pool<512, 4> pool;
+  vtr::testing::counting_frames pool;
   vtr::alloc::cpu_bump per_cpu;
   std::vector<vtr::task<int>> held; // live at once, so each is a separate block
   for (int i = 0; i < 8; ++i)
