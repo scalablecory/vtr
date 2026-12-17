@@ -144,18 +144,18 @@ uri_bench`, fastest median of five:
 | normalize a 69-byte absolute URI | 343.4 |
 | resolve `../../g` against RFC 3986's base | 159.4 |
 
-Over `alloc::arena&` (decision 0114) in place of `arena_ref`, by instruction count
-(`tools/perf/insn.py uri_bench --filter CASE --base`, linux-clang, 10,000 iterations,
-2026-12-17): decoding 3 segments, 2 escaped, 1,092.1 (from 1,055.1), normalize 3,409.2
-(from 3,312.3), resolve 1,515.2 (from 1,453.2). The allocation is now inline in `decode`
-(746 instructions with it, against 745 plus 54 through `arena_ref`'s erased call); each
-case also made and released an `alloc::arena` over its room per operation (its
-constructor 32, `release` 60), where `span_arena`'s was three stores. The cases now make
-one arena over the room and rewind it after each operation (`rewind`, 53), as a router
-rewinds a rejected route (2026-12-17, against 98ffd4cf, the per-operation arena): decoding
-5 segments 544.1 (from 583.1), 3 segments, 2 escaped, 1,053.1 (from 1,092.1; 1,055.1
-through `arena_ref`), normalize 3,342.2 (from 3,409.2; 3,312.3), resolve 1,464.2 (from
-1,515.2; 1,453.2). An arena made and released per operation costs about 57 with
-`release()`'s short path for a room held alone (constructor 28, release about 29, from
-`http_bench`'s pipelined case), against 53 for the rewind. The ns/op above were taken
-over `span_arena`.
+Over `alloc::arena&` (decision 0114) in place of allocators' erased arena reference, by
+instruction count (`tools/perf/insn.py uri_bench --filter CASE --base`, linux-clang,
+10,000 iterations, 2026-12-17): decoding 3 segments, 2 escaped, 1,092.1 (from 1,055.1),
+normalize 3,409.2 (from 3,312.3), resolve 1,515.2 (from 1,453.2). The allocation is now
+inline in `decode` (746 instructions with it, against 745 plus 54 through the reference's
+erased call); each case also made and released an `alloc::arena` over its room per
+operation (its constructor 32, `release` 60), where the span arena's was three stores. The
+cases now make one arena over the room and rewind it after each operation (`rewind`, 53),
+as a router rewinds a rejected route (2026-12-17, against 98ffd4cf, the per-operation
+arena): decoding 5 segments 544.1 (from 583.1), 3 segments, 2 escaped, 1,053.1 (from
+1,092.1; 1,055.1 through the reference), normalize 3,342.2 (from 3,409.2; 3,312.3),
+resolve 1,464.2 (from 1,515.2; 1,453.2). An arena made and released per operation costs
+about 57 with `release()`'s short path for a room held alone (constructor 28, release
+about 29, from `http_bench`'s pipelined case), against 53 for the rewind. The ns/op above
+were taken over a span arena (allocators', since removed).

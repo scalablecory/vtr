@@ -588,16 +588,16 @@ taken yet.
 | request round trip in memory, 480-byte browser GET, keep-alive | 8,026.2 | 8,025.2 (-0.0%) |
 
 The parser and clients over `alloc::arena&` (decision 0114 item 9.5, 2026-12-17), the same
-method against 98ffd4cf (where the parser took an `arena_ref` the server's `alloc::arena`
-converted to). The erased call (27 instructions a parse, 19 to 24 per round trip) is
-gone: the entries' allocation is the inline bump. The parse cases now take one arena over
-a room, rewound after each parse (`rewind`, 53), where they made a `span_arena` per parse
-(three stores) and called through `arena_ref` (27). Less the benchmark's own loop and
-arena handling, the browser head's parse is 5,635 against 5,628 (+7) and the 4 KiB head's
-24,023 against 23,913 (+110): `parse_head` itself is 3,086 against 3,081 and 13,085
-against 12,977. The 4 KiB head's +108 is about two instructions a field in the field
-loop, two more stack spills an iteration in Clang's register allocation of
-`parse_head` once the bump and its slow-path call are inlined there (an open item in
+method against 98ffd4cf (where the parser took allocators' erased arena reference, which
+the server's `alloc::arena` converted to). The erased call (27 instructions a parse, 19 to
+24 per round trip) is gone: the entries' allocation is the inline bump. The parse cases
+now take one arena over a room, rewound after each parse (`rewind`, 53), where they made a
+span arena per parse (three stores) and called through the reference (27). Less the
+benchmark's own loop and arena handling, the browser head's parse is 5,635 against 5,628
+(+7) and the 4 KiB head's 24,023 against 23,913 (+110): `parse_head` itself is 3,086
+against 3,081 and 13,085 against 12,977. The 4 KiB head's +108 is about two instructions a
+field in the field loop, two more stack spills an iteration in Clang's register allocation
+of `parse_head` once the bump and its slow-path call are inlined there (an open item in
 phase 12g); taking the entries out of line (`take_entries` not inlined, 13,184) or the
 field loop out of line (13,305) cost more. The pipelined case's look ahead at the next
 request parses into an arena over 16 entries on the stack (its constructor 28, its release
