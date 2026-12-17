@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking (decision 0114 item 9.6): the family's chunk bump `arena<Source, Sync>` and
+  `arena_options` are no longer public. They are the default pool's detail,
+  `pool_detail::chunk_carver<Source, Sync>` and `chunk_carver_options` in
+  `detail/chunk_carver.hpp`, so that `alloc::arena` names the one per-request arena
+  (`vtr::arena`). Behaviour is unchanged; the example no longer shows a request-scoped
+  chunk arena.
 - The system page heap grows by chunks and gives wholly free ones back with one spare
   (decision 0113 items 3 to 5): `chunk_page_heap<Sync, Source, ChunkBytes>`
   (`chunk_heap.hpp`), `chunk_source`, `provider_chunks<P>`, `chunk_heap_stats`. Where

@@ -1,4 +1,5 @@
 #include <vtr/allocators/arena.hpp>
+#include <vtr/allocators/detail/chunk_carver.hpp>
 #include <vtr/allocators/heap.hpp>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/allocators/pool.hpp>
@@ -83,16 +84,18 @@ BENCHMARK("allocators: default_pool free on another thread, merged and reused, p
   }
 }
 
-BENCHMARK("allocators: arena (local) allocate 64 B", n) {
-  auto a = std::make_unique<vtr::alloc::arena<vtr::alloc::pages, vtr::alloc::local>>(
-      vtr::alloc::pages{}, vtr::alloc::arena_options{.chunk_bytes = 1 << 20});
+// The default pool's chunk carver (detail/chunk_carver.hpp), measured directly.
+BENCHMARK("allocators: chunk carver (local) allocate 64 B", n) {
+  using carver = vtr::alloc::pool_detail::chunk_carver<vtr::alloc::pages, vtr::alloc::local>;
+  auto a = std::make_unique<carver>(
+      vtr::alloc::pages{}, vtr::alloc::pool_detail::chunk_carver_options{.chunk_bytes = 1 << 20});
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(a->allocate(64));
 }
 
-BENCHMARK("allocators: arena (concurrent, one thread) allocate 64 B", n) {
-  auto a = std::make_unique<vtr::alloc::arena<>>(vtr::alloc::pages{},
-                                                 vtr::alloc::arena_options{.chunk_bytes = 1 << 20});
+BENCHMARK("allocators: chunk carver (concurrent, one thread) allocate 64 B", n) {
+  auto a = std::make_unique<vtr::alloc::pool_detail::chunk_carver<>>(
+      vtr::alloc::pages{}, vtr::alloc::pool_detail::chunk_carver_options{.chunk_bytes = 1 << 20});
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(a->allocate(64));
 }

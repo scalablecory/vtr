@@ -145,6 +145,9 @@ under a line naming its old parent; `tools/lint/backlog.py` counts them.
 - From phase 13h, D7's "The header rule says how a split is checked":
   - [ ] Building the images at main as well is by hand (a `git switch` or a
         second worktree); a script that builds both and compares is open.
+- From the 12g arena self-review:
+  - [ ] The allocators README says `vtr::alloc::detail` is taken by `pool.hpp`'s inline
+        namespace, so other detail headers use their own (`pool_detail`, `arena_detail`).
 - From the 12g page-heap chunks self-review:
   - [ ] `chunk_page_heap::take_all`'s comment gives the wrong reason for its tag bump
         (the bump is not what makes a stale pop fail; mutant #39 survives as

@@ -42,7 +42,7 @@
 #include <new>
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/allocators/detail/chunk_carver.hpp>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/core/panic.hpp>
 
@@ -273,7 +273,7 @@ struct inbox_node {
   std::size_t bucket;
 };
 
-using cpu_arena_type = arena<untracked_pages, local>;
+using cpu_carver = pool_detail::chunk_carver<untracked_pages, local>;
 
 // The inbox of a build with one CPU: no block is ever freed on another, so it is empty,
 // takes no space and has no atomic instruction (review CA-4). The paths that would use it
@@ -289,10 +289,10 @@ struct no_inbox {
 
 struct cpu_state {
   cpu_state() noexcept
-      : arena_({}, {.chunk_bytes = cpu_chunk_bytes, .aligned_chunks = true, .owner = this}),
-        pool(arena_) {}
-  cpu_arena_type arena_;
-  bucket_pool<allocator_ref<cpu_arena_type>> pool;
+      : carver({}, {.chunk_bytes = cpu_chunk_bytes, .aligned_chunks = true, .owner = this}),
+        pool(carver) {}
+  cpu_carver carver;
+  bucket_pool<allocator_ref<cpu_carver>> pool;
   [[no_unique_address]] std::conditional_t<cross_cpu, concurrent::atomic<inbox_node*>, no_inbox>
       inbox{};
 #if __STDC_HOSTED__
@@ -310,7 +310,7 @@ constexpr std::size_t largest_bucket_within(std::size_t limit) noexcept {
   return best;
 }
 inline constexpr std::size_t pool_max_bytes = largest_bucket_within(
-    (cpu_chunk_bytes - cpu_arena_type::header_bytes) / 2 - (buckets::max_align - alignment));
+    (cpu_chunk_bytes - cpu_carver::header_bytes) / 2 - (buckets::max_align - alignment));
 static_assert(pool_max_bytes >= 256, "VTR_ALLOC_CPU_CHUNK_BYTES is too small");
 static_assert(buckets::block_align(buckets::index(pool_max_bytes)) == buckets::max_align,
               "every request up to pool_max_bytes must find a bucket at or below it");
@@ -473,7 +473,7 @@ inline void pool_deallocate(void* p, std::size_t b) noexcept {
   cpu_state* me = current_state();
   if constexpr (cross_cpu) {
     auto* owner =
-        static_cast<cpu_state*>(const_cast<void*>(cpu_arena_type::chunk_owner(p, cpu_chunk_bytes)));
+        static_cast<cpu_state*>(const_cast<void*>(cpu_carver::chunk_owner(p, cpu_chunk_bytes)));
     if (owner != me) [[unlikely]] {
       if (me) {
         ++me->pool.mutable_stats().frees;
@@ -596,13 +596,13 @@ struct cpu_arena {
   static constexpr bool deallocate_is_noop = true;
   static void* allocate(std::size_t n, std::size_t align = natural) noexcept {
     return detail::with_state([n, align](detail::cpu_state* s) noexcept -> void* {
-      return s ? s->arena_.allocate(n, align) : nullptr;
+      return s ? s->carver.allocate(n, align) : nullptr;
     });
   }
   template <std::size_t N, std::size_t A = natural>
   static void* allocate() noexcept {
     return detail::with_state([](detail::cpu_state* s) noexcept -> void* {
-      return s ? s->arena_.template allocate<N, A>() : nullptr;
+      return s ? s->carver.template allocate<N, A>() : nullptr;
     });
   }
   static void deallocate(void*, std::size_t, std::size_t = natural) noexcept {}

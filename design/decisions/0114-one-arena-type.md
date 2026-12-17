@@ -4,7 +4,8 @@
 - Date: 2026-12-16
 - Phase: 12g, item (j) ("One arena type"); replaces 0100 items 4, 5, 8 and 9 and 0113
   item 10 once built
-- Governs: `libraries/core/allocators/`, `libraries/core/pools/`, `libraries/net/http/`,
+- Governs: `libraries/core/arena/`, `libraries/core/allocators/`, `libraries/core/pools/`,
+  `libraries/net/http/`,
   `libraries/net/http2/`, `libraries/net/uri/`, `libraries/net/web/`,
   `libraries/net/web-json/`, `platforms/web-host/`, `examples/`
 
@@ -163,7 +164,10 @@ parser's entries in batches paid under every arena form.
   page or a heap run) starts with a header, rounded up to `fast_align` (48 bytes on
   64-bit targets, 32 on 32-bit): the block before it in `blocks_`, how to give it back
   (the lease's `release_fn` and context for a page, from `lease::detach()`; the memory's
-  `give` for a run), its size, and the `retired_` at its creation.
+  `give` for a run), its size, and the bytes held by it and every older block, so that
+  `held()` is the newest header's and needs no field of the arena. The page size is the
+  pool's `buffer_size()`, read at run time (the owner, 2026-12-16: "Arena pages can come
+  from a configurable pool size"); nothing in the arena assumes 4 KiB.
   - A request that fits an empty page's room (`page_bytes` less the header, at its
     alignment) takes a page: `pages->try_acquire()`, detached into the header. The new
     page becomes current only when its room left after the request is more than the
@@ -192,7 +196,9 @@ parser's entries in batches paid under every arena form.
     hands (item 4).
   - An arena over a caller's room: `arena(std::span<std::byte> room, arena_memory*
     more = nullptr)` makes the room its first block, with a header whose give-back does
-    nothing, and draws from `more` after it (none: a refusal). This replaces `span_arena`
+    nothing, and draws from `more` after it (none: a refusal; the arena's memory is then
+    null, the one case it is). `release()` keeps the room, empty, so the arena can be
+    used again over it. This replaces `span_arena`
     where a caller has scratch (the server's stack scratch for a held response's head,
     the pipeline's lease, the examples' 1 KiB rooms); `arena::header_bytes` is the
     header to add to such a room.
@@ -247,8 +253,8 @@ parser's entries in batches paid under every arena form.
 - **5. Peak and usage**: `used()` is `retired_` plus the current page's bytes handed out
   (`cur_` less the page's start), computed when asked; `held()` is the bytes of the
   blocks held, headers included, kept by the slow path and rewind. `peak()` is the
-  largest `used()` the arena has had, exact: `used()` only falls at a rewind, reset or
-  release, each of which folds it into `peak_` first, and `peak()` folds the present
+  largest `used()` the arena has had, exact: `used()` only falls at a rewind, reset,
+  release or `shrink`, each of which folds it into `peak_` first, and `peak()` folds the present
   one. The memory's `arena_stats` (pages and runs taken and given, refusals, the
   largest `used()` and `held()` any arena reached, arenas released) are written only by
   the slow path, rewind and release, never by the bump. `hello_web_memory` reads a
@@ -287,7 +293,11 @@ parser's entries in batches paid under every arena form.
   starts the next block twice as large when it fills, and links or copies the blocks;
   `arena::extend(p, old_bytes, new_bytes)` grows the newest allocation in place when
   nothing was allocated after it and the page has room (inline: one compare and a store),
-  so the copy is rarely needed. This is in addition to the bump and needs no second type.
+  so the copy is rarely needed. `arena::shrink(p, old_bytes, new_bytes)` is its converse:
+  it gives back the newest allocation's tail in place under the same condition (else
+  returns false and changes nothing), so a builder may reserve entries generously and
+  return the rest when it finishes. This is in addition to the bump and needs no second
+  type.
 
 - **8. Freestanding and pay-for-use**: `arena.hpp` and `arena.cpp` name no OS, device or
   hypervisor: the page comes through `buffer_pool` and the heap through `default_pool`
@@ -337,10 +347,13 @@ parser's entries in batches paid under every arena form.
      `hosted-http-client` and `https` examples, `twin_https.cpp`.
   6. `allocators`: `arena_ref`, `arena_mark`, `arena_allocator`, `arena_operations`,
      `span_arena` and `testing/arenas.hpp` removed with their tests and mutations;
-     `arena.hpp` keeps only the family's chunk bump, renamed `chunk_bump<Source, Sync>`
-     (decision 0040; `cpu_arena`, the coro test, the example and the benchmark follow),
-     so `alloc::arena` names one type. The io-prototype branch's `spill_arena` is not
-     brought to main; that branch takes this arena when it merges main.
+     `arena.hpp` goes. The family's chunk bump (decision 0040) is already folded into
+     `default_pool` as a detail with no public type,
+     `pool_detail::chunk_carver<Source, Sync>` in `detail/chunk_carver.hpp` (done with
+     step 1: `cpu_arena`'s state carves from it, the family's tests and benchmark reach it
+     directly, the coro test and the example use public allocators), so `alloc::arena`
+     names one type. The io-prototype branch's `spill_arena` is not brought to main; that
+     branch takes this arena when it merges main.
   Each step greps the tree (agent, skill and rule files included) for the names it
   removes.
 
@@ -348,7 +361,7 @@ parser's entries in batches paid under every arena form.
 
 - Every allocation from an arena is an inlined bump with no erasure, in templates and
   `.cpp` files alike, and every user names one type.
-- A request's memory follows its use (pages of 4 KiB, more as it asks) and has no
+- A request's memory follows its use (pages of its pool's buffer size, more as it asks) and has no
   ceiling of its own; the limits that bound a request bound its arena. A refusal is
   memory exhaustion, answered 503.
 - The server templates lose a parameter; a composition gives an `arena_memory` (one per
@@ -369,10 +382,10 @@ parser's entries in batches paid under every arena form.
 
 - The allocator family's `arena<Source, Sync>` is not a per-request arena: it carves the
   per-CPU chunks `default_pool` allocates coroutine frames from, concurrent and with an
-  owner in each chunk header, which this class cannot be. Step 6 renames it
-  `chunk_bump<Source, Sync>` and keeps it, so that `alloc::arena` is one type. Is the
-  rename what "a single type" asks, or should the family's chunk carving be folded into
-  `default_pool` as a detail with no arena name at all?
+  owner in each chunk header, which this class cannot be. Should it be renamed and kept
+  public, or folded into `default_pool` as a detail with no arena name at all? Decided by
+  Claude under the delegation (2026-12-16): folded into `default_pool` as a detail
+  (step 6).
 - Answered (the owner, 2026-12-16): "Arena pages can come from a configurable pool
   size." The hosts give arena pages a pool of their own (`arena_pages`) whose buffer size
   is a host configuration value; 4 KiB is the hosts' documented default (every route of

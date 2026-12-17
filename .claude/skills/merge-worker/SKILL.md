@@ -105,7 +105,8 @@ against the current base.
   on main after the ones other running workers hold. A drafted record's plan item is
   ticked citing the number, without its status (`plan/rules.md`), with an unticked
   sub-item for the owner's acceptance. A design brief that adds migration steps says the
-  worker also updates the record's migration-order item. While a design question is with
+  worker also updates the record's migration-order item. A brief that names an open owner
+  question says to act on neither answer yet. While a design question is with
   the owner, the brief says: measure the options as variants, convert no callers until
   the answer.
 
@@ -246,7 +247,9 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
     2>&1 && git push ...`. Then read the job's `rc=` line itself (`grep '^rc=' OUTPUT`)
     before anything else: a chain whose push was skipped leaves main ahead, and the next
     small commit's push would carry the unchecked merge out. When `git status -sb` says
-    `ahead` before a new chain, find out why first.
+    `ahead` before a new chain, find out why first, and do not start another push chain
+    until the failed check passes: the next chain must repeat every check the failed one
+    ran (`readme_image.py measure --build --check` included), not only `deps`.
   - Lessons drafted while a push is pending are stashed for the self-review's merge, then
     popped; never chain a commit after `git stash pop`. Check `git status` for `UU` after
     the pop, and run `git diff --check` before the commit.

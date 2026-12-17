@@ -1652,9 +1652,10 @@ line), each part's absence still proven by a footprint gate.
           `netstack_udp_only` and `netstack_all_protocols` pass unchanged; tests in
           `netstack_tables_test.cpp`; mutation entries in
           `libraries/net/netstack/tests/mutations.json`.
-      - [ ] IGMP is not a `stack_protocols` member (its code is linked by `join_group`,
-            not a hook; recorded in 0113 item 15): the owner to confirm the deviation from
-            the design's list.
+      - [x] IGMP is not a `stack_protocols` member (its code is linked by `join_group`,
+            not a hook; recorded in 0113 item 15). Kept: it is pay-for-use as built (no
+            join, no code; no groups, no state); decided by Claude under the delegation
+            (2026-12-16).
       - [x] Slot numbers and handles are 32-bit (done in (i2)): connections and listeners
             up to 2^31 - 1, UDP sockets up to 2^32 - 2, routes unbounded.
       - [ ] The UEFI host's `start<>` still takes its limits as a template argument, and
@@ -1680,9 +1681,13 @@ line), each part's absence still proven by a footprint gate.
           is over the +1,000 to +1,500 estimate). `netstack_udp_only` and
           `netstack_all_protocols` pass unchanged.
       - [ ] A stale handle is shown failing at `slot_chunks` (its generation after its
-            chunk came back) and by `stack::conn`'s generation check against
-            `netstack_test`, not through the stack after a chunk came back: no public
-            handle outlives its slot's release (a handle keeps its slot attached).
+            chunk came back), not through the stack: no public handle outlives its
+            slot's release (a handle keeps its slot attached), so `stack::conn`'s
+            generation check is a defensive survivor in the mutation spec. A test hook
+            that presents a stale handle to the stack would prove it.
+      - [ ] No test checks that every table lies inside the run (the layout and the
+            counting pass share each `lay_out_*` function); one layout descriptor per
+            protocol, which would make that check a loop, is left to (i3).
       - [ ] Taking a chunk scans the directory from the lowest chunk not known held, and
             trim scans the whole directory: linear in the limit over 32, at a chunk's
             take and at a poll after a second chunk empties; for (i3)'s 1,000,000-slot
@@ -1720,19 +1725,36 @@ line), each part's absence still proven by a footprint gate.
           across pages and runs; release and `adopt`; test exhaustion through
           `arena_memory`'s heap hooks with no pages, so every allocation is a take; the
           peak folded at rewind and release; a six-step migration.
-      - [ ] The owner's answer to 0114's open question (the family's `arena<Source, Sync>`
-            renamed `chunk_bump`, or folded into `default_pool`). Answered: arena pages
-            come from a pool whose buffer size is configured (the owner, 2026-12-16:
-            "Arena pages can come from a configurable pool size").
+      - [x] 0114's open questions answered: the first decided by Claude under the
+            delegation (2026-12-16), the family's chunk bump folded into `default_pool`
+            as a detail; the second by the owner (2026-12-16): "Arena pages can come from
+            a configurable pool size".
     - [ ] The code, in 0114 item 9's six steps: the libraries/core/arena component
           (`alloc::arena`, `arena_memory`, src/arena.cpp, testing/memory.hpp); the servers
           without their `Arenas` parameter, each composition giving an `arena_memory` (the
           hosts' over an `arena_pages` pool, its buffer size a host option), a refused
           allocation answered 503 in `http` and `http2` (431 stays for a head over
           `max_head`); `web`, `uri`, then the parser and clients taking `alloc::arena&`;
-          the old types removed and the family's arena renamed. `http_bench`'s heads and
-          `hello_web_memory`'s peaks retaken (its table gains pages and runs);
-          `footprint.py diff --symbols` on hello_web, both arches.
+          the old types removed. `http_bench`'s heads and `hello_web_memory`'s peaks
+          retaken (its table gains pages and runs); `footprint.py diff --symbols` on
+          hello_web, both arches.
+      - [x] Step 1: libraries/core/arena (`vtr::arena`): `alloc::arena` with its inline
+            bump, pages from `arena_memory`'s pool at the pool's buffer size, runs from
+            the heap, marks and rewind across both, release from inside its own block,
+            `adopt`, a caller's room, `extend` and `shrink`, `used`, `held`, `peak` and
+            `arena_stats`; `testing::test_memory`. `arena_test` (29 cases),
+            `arena_make_refused_0` to `_2`, `tests/mutations.json`, `arena_bench` with
+            the probe's cases (numbers in the README), `arena_footprint`. The family's
+            `arena<Source, Sync>` folded into `default_pool` first, as
+            `pool_detail::chunk_carver` (`detail/chunk_carver.hpp`, step 6's part).
+        - [ ] `cpu_arena`, default_pool's public per-CPU bump (pool.hpp), still has
+              "arena" in its name. Decided by Claude under the delegation (2026-12-16): it
+              becomes a `pool_detail` type if nothing outside the pool names it, otherwise
+              it is renamed without "arena"; done in 0114 step 2 or 6.
+        - [ ] An adversarial review of libraries/core/arena (`adversarial-review`).
+        - [ ] MEASURE: `tools/perf/lock.py run --wait 300 -- tools/bench/collect.py --runs
+              5 arena_bench` (linux-clang), its nanoseconds per operation into the
+              README's Benchmarks; the instruction counts are recorded there.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.
