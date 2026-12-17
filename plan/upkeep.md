@@ -145,6 +145,10 @@ under a line naming its old parent; `tools/lint/backlog.py` counts them.
 - From phase 13h, D7's "The header rule says how a split is checked":
   - [ ] Building the images at main as well is by hand (a `git switch` or a
         second worktree); a script that builds both and compares is open.
+- From the 12g (f) self-review:
+  - [ ] Label the tests `tools/check-deps/unlabelled-tests.json` still holds
+        (`build_target_labels.py linux-gcc --check` counts them): each builds the whole
+        tree when named.
 - From the 0114 step 2 self-review:
   - [ ] One serial-log reader shared by the QEMU tests (by position, `\r\n` normalized).
   - [ ] Move the arena's spare tests out of `arena_test.cpp` into a file of their own.

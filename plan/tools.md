@@ -1454,10 +1454,8 @@ spaces). Ticked items stay as the record.
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
 - [ ] From the 12g (f) paged pools self-review (2026-12-17):
-      - [ ] `ci.sh deps` fails a script `add_test` with neither a `build-target:` nor a
-            `build-nothing` label (the m1_linux and interop_linux tests had neither and
-            built the whole tree; fixed by hand), and `check.py test` warns when a named
-            test plans the whole tree.
+      - [ ] `check.py test` warns when a named test plans the whole tree (the m1_linux
+            tests did, held in `unlabelled-tests.json`'s ratchet; labelled and pruned).
 - [ ] From the 0114 step 3 self-review (2026-12-17):
       - [ ] `tools/repeat.py N -- CMD`: rerun a flaky test, recording each run's load,
             time and result.
