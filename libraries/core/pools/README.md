@@ -46,19 +46,22 @@ component, `core-cache` (`libraries/core/core-cache`).
 fixed. Exhaustion is reported, never fatal.
 
 `paged_buffer_pool<A>`: nothing at construction. A slab is a run from `A` holding buffers
-and nothing else. A buffer whose stride (its size rounded to 64 bytes) is at most
-`large_stride` (8 KiB) shares a run of `slab_bytes` (64 KiB) with others, `slab_bytes /
-stride` of them (32 of 2 KiB, 16 of 4 KiB, 8 of 8 KiB; 204 of 320 bytes in a run of
-65,280). A larger buffer is a slab of its own, a run of exactly its stride (a 128 KiB
-buffer costs 128 KiB of the page heap). Every slab's header (48 bytes on a 64-bit target)
-and its state bytes, one a buffer, are a record in a record page (4 KiB from `A`: 50
-records for 2 KiB buffers, 72 for large ones, 3 for 64-byte ones), so the pool's first
-slab also takes a record page. An empty pool takes a slab on `try_acquire`; `A` refusing
-the record page or the run is an empty lease, counted in `acquire_failures` and
+and nothing else, sized to the stride (the buffer's size rounded to 64 bytes): a stride of
+at most `large_stride` (8 KiB) shares the smallest power-of-two run of pages that holds
+`slab_buffers` (4) of them, a page at least (`slab_count`: 32 buffers of 128 bytes in a
+page, 12 of 320 bytes, 4 of 2 KiB in 8 KiB, 4 of 4 KiB in 16 KiB, 4 of 8 KiB in 32 KiB).
+A larger buffer is a slab of its own, a run of exactly its stride (a 128 KiB buffer costs
+128 KiB of the page heap). Every slab's header (48 bytes on a 64-bit target) and its state
+bytes, one a buffer, are a record of `detail::slab_record_bytes` (112 on a 64-bit target)
+from `alloc::default_pool`, the program's bucketed pool, shared with everything else that
+allocates there; a record freed on another CPU goes back through that pool's cross-CPU
+inbox. An empty pool takes a slab on `try_acquire`; the default pool refusing the record or
+`A` refusing the run is an empty lease, counted in `acquire_failures` and
 `slab_stats::refusals`. A slab with no buffer leased goes back to `A` once the pool's other
 free buffers fill a slab; otherwise it is kept as the one spare, which a later release
 gives back under the same rule. An idle pool holds its current slab, at most that spare,
-and their record page. A record page goes back with its last record.
+and their records: a used pool of 128-byte buffers keeps a page, one of 2 KiB buffers
+8 KiB.
 
 Fixed limits: the count and buffer size given at construction (`fixed_buffer_pool<Size,
 Count>`, `object_pool<T, N>`); a paged pool has no count, only its buffer size; blocks
@@ -86,16 +89,17 @@ was not leased, or destroying a pool with leases outstanding.
 
 - `tests/pools_test.cpp` (19 cases): exhaustion, reuse and accounting; leases moving
   without double release; the object pool's bound and handles.
-- `tests/pools_paged_test.cpp` (24 cases): a pool with static storage constant-initialized;
-  growth past the first slab and give-back with
-  one spare (a spare taken again as the current slab, a spare the destructor gives back)
-  over the hosted pages, a span provider and a counting allocator; a slab's run holding
-  exactly its buffers at strides below and above 1 KiB, and records that do not overlap;
-  large buffers as slabs of their own with records over several record pages; a refusing
-  allocator (slab, record page, large run) and recovery; leases through `buffer_pool&`
-  detached and released as the arena does; double, foreign, misaligned and out-of-range
-  releases panic.
-- Mutations: `tests/mutations.json`.
+- `tests/pools_paged_test.cpp` (25 cases): a pool with static storage constant-initialized;
+  growth past the first slab and give-back with one spare (a spare taken again as the
+  current slab, a spare the destructor gives back) over the hosted pages, a span provider
+  and a counting allocator; each stride's slab size, a run holding exactly its buffers, and
+  records that do not overlap; the web host's small pools used and emptied keep one slab;
+  large buffers as slabs of their own; a record given back on another thread; a refusing
+  allocator (slab, large run) and recovery; leases through `buffer_pool&` detached and
+  released as the arena does; double, foreign, misaligned and out-of-range releases panic.
+- Mutations: `tests/mutations.json`. One entry survives by design: a refused record (the
+  default pool refuses only when the page heap is out of pages, which no hosted test
+  arranges).
 - The web app's exhaustion test (`m1_sim_exhaustion`) empties pools under load and checks
   recovery.
 

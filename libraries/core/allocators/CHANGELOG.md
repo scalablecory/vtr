@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `chunk_page_heap::gauge()` and `page_gauge` (`chunk_heap.hpp`), and
+  `system_pages_gauge()` (`pages.hpp`, where the system heap is chunked): the chunks'
+  pages taken, held by callers and free, read on demand by a walk of the free stacks, so
+  nothing is counted on allocate or free.
 - Breaking (decision 0114 item 9.3): `arena_handle` is removed: `web::arena` is
   `alloc::arena` itself, its one user. `arena_ref`, `arena_mark` and
   `testing::failing_arena` stay until the parser and clients take `alloc::arena&`.

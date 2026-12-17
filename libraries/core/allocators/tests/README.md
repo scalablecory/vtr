@@ -28,6 +28,10 @@ address of its choosing; also under linux-tsan.
 - Runs above half a chunk taken from the source and given back to it, aligned; untracked
   runs; a refusing source answered with a null pointer and counted, the heap serving
   freed pages after it.
+- The gauge: taken, held and free page by page as single pages, a two-page run and
+  untracked pages are taken and freed, past a second chunk, with a run above half a chunk
+  left out; the system pages' gauge sees a four-page run held (not under the sanitizers,
+  whose pages are `::operator new`).
 - Indexes: a chunk below the first is served (the base is set below it); a chunk past the
   32-bit index is given back unread and counted as a refusal.
 - Races: a pop whose compare-and-swap runs after a give-back of the chunk its head named

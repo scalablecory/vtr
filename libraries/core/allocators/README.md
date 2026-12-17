@@ -58,7 +58,9 @@ Each header opens with its contract; these lines say only what lives where.
   and the sanitizer switch (`VTR_ALLOC_SANITIZERS_TAKE_NEW`).
 - `include/vtr/allocators/chunk_heap.hpp`: `chunk_page_heap<Sync, Source, ChunkBytes>`
   (decision 0113 items 3 and 4), `chunk_source`, `provider_chunks<P>`,
-  `chunk_heap_stats`; its members' bodies in `detail/chunk_heap_impl.hpp`.
+  `chunk_heap_stats`, `page_gauge` (`gauge()`: the chunks' pages taken, held and free,
+  read on demand; `system_pages_gauge()` in `pages.hpp`); its members' bodies in
+  `detail/chunk_heap_impl.hpp`.
 - `include/vtr/allocators/arena.hpp`: `arena_operations` (typed allocation) and
   `span_arena` (one span, mark and rewind).
 - `include/vtr/allocators/arena_ref.hpp` (included by arena.hpp): arenas by reference:
@@ -197,11 +199,12 @@ undefined (the page heap asserts its range).
   family, its buckets, exhaustion and failure, four-thread runs (no block handed out
   twice), cross-thread frees and thread exit, the adapters, and every allocator against
   sizes 1 to 40000 at every alignment up to 64 KiB.
-- `allocators_chunk_heap_test` (11 cases; also under linux-tsan): the chunk page heap's
-  growth, give-back with one spare (a spare used again is replaced, a current chunk wholly
-  free when it retires goes back), a chunk given back and taken again, runs above half a
-  chunk from the source, a refusing source, chunks below the first and outside the index
-  window, and a pop racing a give-back (deterministic, and under four threads).
+- `allocators_chunk_heap_test` (13 cases, 12 under the sanitizers; also under
+  linux-tsan): the chunk page heap's growth, give-back with one spare (a spare used again
+  is replaced, a current chunk wholly free when it retires goes back), a chunk given back
+  and taken again, runs above half a chunk from the source, a refusing source, chunks
+  below the first and outside the index window, a pop racing a give-back (deterministic,
+  and under four threads), and the gauge (its own heap's and the system pages').
 
 Per-test evidence is in `tests/README.md`.
 

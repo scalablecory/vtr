@@ -90,6 +90,16 @@ struct chunk_heap_stats {
   std::size_t refusals = 0;   // takes Source refused (or answered outside the index window)
 };
 
+// Where the pages of the chunks a chunk_page_heap holds are now (chunk_page_heap::gauge), in
+// pages: taken = held + free + one header page a chunk. The runs above half a chunk, taken
+// from Source directly and given back on free, are in none of them (a count of those would
+// cost every heap a field and an add).
+struct page_gauge {
+  std::size_t taken = 0; // the pages of the chunks held: chunks * chunk_pages
+  std::size_t held = 0;  // of those, held by callers (tracked runs and untracked pages)
+  std::size_t free = 0;  // of those, free: on the free stacks or past the current chunk's bump
+};
+
 // The page heap over chunks taken from Source as it grows (this header's comment).
 template <class Sync, chunk_source Source, std::size_t ChunkBytes>
 class chunk_page_heap {
@@ -152,6 +162,11 @@ public:
     return {chunks_.load(std::memory_order_relaxed), given_back_.load(std::memory_order_relaxed),
             refusals_.load(std::memory_order_relaxed)};
   }
+  // The pages taken, held and free now, read on demand: a walk of the free stacks (a page
+  // count, bounded by the pages held in chunks), nothing counted on allocate or free. Exact
+  // while no other thread or CPU allocates or frees; otherwise a snapshot that may be off by
+  // the runs moved during the walk.
+  [[nodiscard]] page_gauge gauge() const noexcept;
 
 private:
   using counter = typename Sync::template atomic<std::uint32_t>;

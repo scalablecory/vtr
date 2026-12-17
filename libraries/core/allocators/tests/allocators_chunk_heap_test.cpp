@@ -3,6 +3,7 @@
 // a refusing source, indexes from a base below the first chunk, and a give-back racing
 // pops (deterministically, and under four threads; TSan runs the threaded case).
 #include <vtr/allocators/chunk_heap.hpp>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <atomic>
@@ -418,3 +419,56 @@ TEST_CASE("chunk heap: four threads racing pops and give-backs hand out no page 
   CHECK(h.stats().chunks <= 2u);
   CHECK_EQ(h.stats().refusals, 0u);
 }
+
+TEST_CASE("chunk heap: the gauge counts the chunks' pages taken, held and free") {
+  region mem(8);
+  span_provider sp(mem.span(), page_bytes, chunk);
+  recorder rec(&sp);
+  heap_of<> h(recording{&rec});
+  constexpr std::size_t pages = chunk / page_bytes; // 16: a header page and 15 for runs
+  const auto is = [&](std::size_t taken, std::size_t held, std::size_t free) {
+    const page_gauge g = h.gauge();
+    CHECK_EQ(g.taken, taken);
+    CHECK_EQ(g.held, held);
+    CHECK_EQ(g.free, free);
+  };
+  is(0, 0, 0);
+  void* one = h.allocate(page_bytes);
+  is(pages, 1, pages - 2); // the rest of the chunk past the bump
+  void* two = h.allocate(2 * page_bytes);
+  is(pages, 3, pages - 4);
+  h.deallocate(one, page_bytes); // on order 0's stack
+  is(pages, 2, pages - 3);
+  std::vector<void*> singles;
+  for (std::size_t i = 0; i < pages - 3; ++i) // the stacked page, then the bump's to the end
+    singles.push_back(h.allocate(page_bytes));
+  is(pages, pages - 1, 0);
+  singles.push_back(h.allocate(page_bytes)); // a second chunk
+  is(2 * pages, pages, pages - 2);
+  h.allocate_untracked(page_bytes); // untracked pages are held too
+  is(2 * pages, pages + 1, pages - 3);
+  void* big = h.allocate(9 * page_bytes); // above half a chunk: from the source, not counted
+  REQUIRE(big);
+  is(2 * pages, pages + 1, pages - 3);
+  h.deallocate(big, 9 * page_bytes);
+  h.deallocate(two, 2 * page_bytes);
+  is(2 * pages, pages - 1, pages - 1);
+  h.deallocate(singles[0], page_bytes); // two runs on order 0's stack: each walked
+  h.deallocate(singles[1], page_bytes);
+  is(2 * pages, pages - 3, pages + 1);
+}
+
+#if VTR_ALLOC_PAGE_CHUNK_BYTES > 0 && !VTR_ALLOC_PAGES_FROM_NEW
+TEST_CASE("chunk heap: the system pages' gauge sees a run taken and given back") {
+  void* warm = pages::allocate(page_bytes); // the system heap has a chunk
+  REQUIRE(warm);
+  const page_gauge before = system_pages_gauge();
+  CHECK_EQ(before.taken, before.held + before.free + system_page_heap().stats().chunks);
+  void* run = pages::allocate(4 * page_bytes);
+  REQUIRE(run);
+  const page_gauge during = system_pages_gauge();
+  pages::deallocate(run, 4 * page_bytes);
+  pages::deallocate(warm, page_bytes);
+  CHECK_EQ(during.held, before.held + 4);
+}
+#endif

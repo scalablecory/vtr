@@ -235,6 +235,24 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::give_back(word chunk) noexcept {
 }
 
 template <class Sync, chunk_source Source, std::size_t ChunkBytes>
+page_gauge chunk_page_heap<Sync, Source, ChunkBytes>::gauge() const noexcept {
+  const std::size_t chunks = chunks_.load(std::memory_order_relaxed);
+  const std::size_t taken = chunks * chunk_pages;
+  std::size_t free = 0;
+  for (unsigned o = 0; o < chunk_orders; ++o) {
+    // A walk racing pops and pushes may read a stale link: the bound ends it.
+    std::size_t runs = 0;
+    for (word t = heads_[o].load(std::memory_order_acquire) & index_mask; t != 0 && runs < taken;
+         t = load_link(t - 1), ++runs)
+      free += std::size_t{1} << o;
+  }
+  if (const word cur = bump_.load(std::memory_order_acquire); cur != 0)
+    free += chunk_of(cur - 1) + chunk_pages - cur; // the current chunk's pages past the bump
+  const std::size_t unheld = free + chunks;        // the free pages and the header pages
+  return {taken, taken > unheld ? taken - unheld : 0, free < taken ? free : taken};
+}
+
+template <class Sync, chunk_source Source, std::size_t ChunkBytes>
 void* chunk_page_heap<Sync, Source, ChunkBytes>::take_direct(std::size_t bytes,
                                                              std::size_t align) noexcept {
   guard g(lock_);
