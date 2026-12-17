@@ -1610,7 +1610,10 @@ line), each part's absence still proven by a footprint gate.
       - [ ] No image run shows a chunk given back: `hello_web_report_qemu`'s report at
             idle (kvm-x86_64, 2026-12-17) reads "default pool: 1 chunks held, 0 given
             back", the run's frames fitting the executor core's first chunk. A load past
-            two chunks (512 KiB of frames on one core) would show it.
+            two chunks (512 KiB of frames on one core) would show it: a burst case in
+            `hello_web_report_qemu` that reads the report before and after.
+      - [ ] Giving a chunk back walks all of the CPU's free lists; a per-chunk mask of
+            the buckets it served would bound the walk to those.
       - [ ] `default_pool::prepare_cpu` counts its probe block (a block left counted
             would pin the CPU's first chunk); only the no-OS SMP platforms call it and no
             test checks the count it leaves.
