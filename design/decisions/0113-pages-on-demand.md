@@ -420,19 +420,24 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   and +156 with the counts and tracked pages; a free site a few bytes more).
 - **11. The simulator injects refusals at the pool**: `sim::faulty_allocator<A>` (an
   allocator of the family that refuses with a probability or after a count, as
-  `faulty_provider` does for providers) is the `A` of the twin's pools; the twin runs
-  with it refusing and shows back-pressure (dropped SYNs, fewer receive buffers posted,
-  retries), not a failure. `faulty_provider` stays for the provider contract.
-  Built (step (h)): `sim::faulty_allocator<A = alloc::pages>` (simulation's `memory.hpp`)
-  refuses with a seeded probability, after a count of runs, or beyond a number of pages
-  held (which recovers by itself as runs come back), until `recover()`, and counts its
-  refusals and the runs and pages it holds. It is not copied: pools take it as
-  `allocator_ref`. Every simulated host (`sim_network.hpp`) has one, the source of its
-  frame and receive pools (now `paged_buffer_pool`s, where they were fixed pools of 256)
-  and its TCP pools; the hello-web twin's `hello_web_pages_twin` shows the back-pressure
-  and the recovery to a never-refused twin's holdings. The request arenas' heap is
-  refused through `arena_memory`'s take and give over a `faulty_allocator<default_pool>`.
-  The Pi twins keep their per-pool `twin_pages` (`starve` refuses one pool, not all).
+  `faulty_provider` does for providers) is the `A` of the twin's pools; the twin runs with
+  it refusing and shows back-pressure (dropped SYNs, fewer receive buffers posted,
+  retries), not a failure. `faulty_provider` stays for the provider contract. Built (step
+  (h)): `sim::faulty_allocator<A = alloc::pages>` (simulation's `memory.hpp`) refuses with
+  a seeded probability, after a count of runs, or beyond a number of pages held (which
+  recovers by itself as runs come back), until `recover()`, and counts its refusals and
+  the runs and pages it holds. It is not copied: pools take it as `allocator_ref`. Every
+  simulated host (`sim_network.hpp`) has one, the source of its frame and receive pools
+  (now `paged_buffer_pool`s, where they were fixed pools of 256) and its TCP pools; the
+  hello-web twin's `hello_web_pages_twin` shows the back-pressure and the recovery to a
+  never-refused twin's holdings. The request arenas' heap is refused through
+  `arena_memory`'s take and give over a `faulty_allocator<default_pool>`. The web-app
+  twins' boards (`m1_sim*`) take every pool's slabs, the TCP pools' included, from one
+  `faulty_allocator` per app host (`examples/web-app/sim/host.hpp`'s `host_pages`), each
+  pool through a `twin_pages` view that can also refuse that pool alone (the twin's
+  `starve`, which a shared allocator cannot tell from another pool's take); the arenas'
+  heap through another. Their `_application_pages` and `_request_arena` shortages show the
+  dropped SYNs and the 503s, and the host back at its quiet point's pages after.
 - **12. What stays static, and why**: the page tables (`table_pool`, built before any
   provider exists and needed to map what the provider gives), the main stack and its
   guard, the IST stacks, the IDT, the GDT and TSS (the CPU needs them before memory
