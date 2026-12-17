@@ -947,7 +947,8 @@ protected:
 private:
   // Throws invalid_argument for limits `protocols` cannot use (table_bytes).
   static void check_limits(const stack_limits& limits, stack_protocols protocols);
-  // `limits` with the counts of the protocols not linked set to 0.
+  // `limits` with the TCP and IPv4 reassembly counts set to 0 when not linked (IPv6's
+  // tables and checks are reached only with IPv6).
   static stack_limits effective_limits(const stack_limits& limits,
                                        stack_protocols protocols) noexcept;
   // The run's layout for (effective) `limits`, IPv6's tables from its start, TCP's and

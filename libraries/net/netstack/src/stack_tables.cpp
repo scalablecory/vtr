@@ -77,11 +77,7 @@ stack_limits stack::effective_limits(const stack_limits& limits,
     counts.connections = 0;
   if (!protocols.reassembly)
     counts.reassembly = 0;
-  if (!protocols.ipv6) {
-    counts.ipv6_addresses = counts.ipv6_neighbors = counts.ipv6_groups = 0;
-    counts.ipv6_reassembly = counts.ipv6_routers = counts.ipv6_prefixes = 0;
-    counts.ipv6_destinations = 0;
-  }
+  // IPv6's counts stay: only an IPv6 stack lays its tables out or checks them.
   return counts;
 }
 

@@ -3,6 +3,7 @@
 // given back at destruction, a refused run thrown as out_of_space (see ipv4_test.hpp).
 #include "ipv4_test.hpp"
 
+#include <limits>
 #include <vtr/io/testing/thrown.hpp>
 
 namespace {
@@ -132,6 +133,16 @@ TEST_CASE("netstack: a page source that refuses the tables' run makes the constr
   CHECK_EQ(log.given, 1u);
 }
 
+TEST_CASE("netstack: a run too large to count saturates, so no page source can give it") {
+  // The neighbor count has no bound of its own; its bytes overflow std::size_t.
+  net::stack_limits huge;
+  huge.ipv6_addresses = 1;
+  huge.ipv6_neighbors = std::numeric_limits<std::size_t>::max() / 4;
+  std::size_t (*volatile table_bytes)(const net::stack_limits&) =
+      &net::stack::table_bytes<net::testing::with_ipv6>;
+  CHECK_EQ(table_bytes(huge), std::numeric_limits<std::size_t>::max());
+}
+
 TEST_CASE("netstack: limits a stack's protocols cannot use are refused with invalid_argument, "
           "before a run is taken") {
   using io::testing::thrown;
@@ -248,4 +259,10 @@ TEST_CASE("netstack: limits() is what the stack was built with, a protocol not l
   CHECK_EQ(got.ipv6_neighbors, 0u);
   CHECK_EQ(got.udp_sockets, 7u);
   CHECK_EQ(got.routes, 11u);
+  // An IPv6 stack without TCP keeps no IPv6 addresses for connections either.
+  constexpr net::stack_protocols v6_no_tcp{.tcp = false, .ipv6 = true};
+  net::stack_limits more_connections = limits;
+  more_connections.connections = 500;
+  CHECK_EQ(net::stack::table_bytes<v6_no_tcp>(more_connections),
+           net::stack::table_bytes<v6_no_tcp>(limits));
 }

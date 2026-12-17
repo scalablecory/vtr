@@ -520,13 +520,16 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   (`join_group6` counts `groups_full`; `join_group` returns false) and must be retried.
 
 ## Verification
-- `netstack_test`: two or three simulated hosts on a shared segment
-  (`simulation`'s `vtr/net/testing/sim_network.hpp`) pass the stream and datagram contract suites, also over loss,
-  duplication, jitter and corruption; ARP, ICMP, hostile frames, slot recycling.
+- `netstack_test`: two or three simulated hosts on a shared segment (`simulation`'s
+  `vtr/net/testing/sim_network.hpp`) pass the stream and datagram contract suites, also
+  over loss, duplication, jitter and corruption; ARP, ICMP, hostile frames, slot
+  recycling.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
   discovery through a simulated router, IGMPv3 and its compatibility modes
-  (`tests/netstack_igmp_test.cpp`), address defense.
+  (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits
+  (`tests/netstack_tables_test.cpp`).
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
   SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
-  `tests/mutations.json`.
+  `tests/mutations.json`, two of whose entries survive as expected (the tables' entries
+  destroyed with the stack, which no test can observe once its sockets are closed).
