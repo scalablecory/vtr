@@ -30,7 +30,9 @@ public:
   template <class T>
   T* place(std::size_t count) noexcept {
     static_assert(alignof(T) <= stack::table_align);
-    T* first = static_cast<T*>(take(count, sizeof(T), alignof(T)));
+    // T may be a pointer (the timer heap's entries): its own size is the one meant.
+    T* first =
+        static_cast<T*>(take(count, sizeof(T), alignof(T))); // NOLINT(bugprone-sizeof-expression)
     if (first != nullptr)
       for (std::size_t i = 0; i < count; ++i)
         build_entry(first + i);
