@@ -1452,6 +1452,12 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the core/arena adversarial review's self-review (2026-12-17):
+      - [ ] `probe.py --link` resolves a component's link dependencies (it failed on
+            `default_pool`'s), or lists the ones missing.
+      - [ ] A `--rebase` mode for review repro patches: reapply onto main, regenerate.
+      - [ ] `check.py test`'s help says how its case filter is matched, and a filter
+            that matches no case is an error.
 - [ ] From the 0114 steps 5–6 self-review (2026-12-17):
       - [ ] `mutate.py --spec SPEC --only changed`: the entries in files the branch
             changed.

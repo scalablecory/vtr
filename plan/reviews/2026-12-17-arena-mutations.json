@@ -1,0 +1,57 @@
+[
+  {
+    "file": "libraries/core/arena/src/arena.cpp",
+    "from": "  if (blocks_ == nullptr && memory_ != nullptr && n != 0 && align - 1 < fast_align &&",
+    "to": "  if (blocks_ == nullptr && memory_ != nullptr && align - 1 < fast_align &&",
+    "test": "arena_test",
+    "filter": "an empty arena's first request larger than the spare's room is a run",
+    "why": "unreachable (finding ARR-7): allocate() serves every zero-byte request at an alignment of at most fast_align inline (at <= end_), so allocate_slow never sees n == 0 with a small alignment",
+    "expect": "survives",
+    "needs_patch": true
+  },
+  {
+    "file": "libraries/core/arena/src/arena.cpp",
+    "from": "  if (blocks_ == nullptr && memory_ != nullptr && n != 0 && align - 1 < fast_align &&\n      ((small_pow2 >> align) & 1U) != 0)",
+    "to": "  if (blocks_ == nullptr && memory_ != nullptr && n != 0 && align != 0)",
+    "test": "arena_test",
+    "filter": "an empty arena's first allocation above sixteen from the spare is aligned",
+    "why": "the spare's room starts on 16 only: a larger alignment must not take the short path",
+    "needs_patch": true
+  },
+  {
+    "file": "libraries/core/arena/src/arena.cpp",
+    "from": "      bytes != align_down(memory.page_bytes, fast_align) || n > bytes - header_bytes ||",
+    "to": "      bytes != align_down(memory.page_bytes, fast_align) ||",
+    "test": "arena_test",
+    "filter": "an empty arena's first request larger than the spare's room is a run",
+    "why": "a request larger than the spare's room must not be served from it",
+    "needs_patch": true
+  },
+  {
+    "file": "libraries/core/arena/src/arena.cpp",
+    "from": "      spare.give != memory.give || spare.ctx != memory.ctx)",
+    "to": "      spare.ctx != memory.ctx)",
+    "test": "arena_test",
+    "filter": "a spare kept under another give goes back through it, from either take",
+    "why": "first_from_spare must refuse a spare kept under another give",
+    "needs_patch": true
+  },
+  {
+    "file": "libraries/core/arena/src/arena.cpp",
+    "from": "    if (spare.bytes == bytes && spare.give == memory.give && spare.ctx == memory.ctx) {",
+    "to": "    if (spare.bytes == bytes && spare.ctx == memory.ctx) {",
+    "test": "arena_test",
+    "filter": "a spare kept under another give goes back through it, from either take",
+    "why": "take_page must drain, not take, a spare kept under another give",
+    "needs_patch": true
+  },
+  {
+    "file": "libraries/core/arena/src/arena.cpp",
+    "from": "  if (page == nullptr || memory.pages != nullptr ||",
+    "to": "  if (page == nullptr ||",
+    "test": "arena_test",
+    "filter": "a heap page given back is the memory's spare",
+    "why": "test gap (finding ARR-6): no test keeps a spare and then gives the memory a pool, so whether an empty arena over a pool takes the heap spare is unobserved",
+    "expect": "survives"
+  }
+]
