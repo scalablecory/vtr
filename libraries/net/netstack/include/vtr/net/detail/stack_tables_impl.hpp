@@ -1,7 +1,7 @@
 // The template bodies of the stack's construction (stack.hpp, included at its end): the
 // protocol hooks a stack linking `P` installs, and its tables' run, sized and built. Each
 // protocol's layout is reached only from a stack whose `P` links it, so a stack without
-// TCP or IPv6 links none of that layout (decision 0113 item 15).
+// TCP, reassembly or IPv6 links none of that layout (decision 0113 item 15).
 #pragma once
 
 #include <vtr/net/stack.hpp>
@@ -57,6 +57,8 @@ std::size_t stack::table_bytes(const stack_limits& limits) {
     used = lay_out_v6(nullptr, counts);
   if constexpr (P.tcp)
     used = lay_out_tcp(nullptr, used, counts, nullptr);
+  if constexpr (P.reassembly)
+    used = lay_out_reasm(nullptr, used, counts, nullptr);
   used = lay_out_v4(nullptr, used, counts, nullptr);
   return used == 0 ? 1 : used;
 }
@@ -70,6 +72,8 @@ stack::tables stack::build_tables(std::byte* run, const stack_limits& limits) no
   tables built{};
   if constexpr (P.tcp)
     used = lay_out_tcp(run, used, counts, &built);
+  if constexpr (P.reassembly)
+    used = lay_out_reasm(run, used, counts, &built);
   (void)lay_out_v4(run, used, counts, &built);
   return built;
 }

@@ -75,9 +75,8 @@ stack_limits stack::effective_limits(const stack_limits& limits,
   stack_limits counts = limits;
   if (!protocols.tcp)
     counts.connections = 0;
-  if (!protocols.reassembly)
-    counts.reassembly = 0;
-  // IPv6's counts stay: only an IPv6 stack lays its tables out or checks them.
+  // The other protocols' counts stay: only a stack linking one lays its tables out or
+  // checks them.
   return counts;
 }
 
@@ -136,6 +135,15 @@ std::size_t stack::lay_out_tcp(std::byte* run, std::size_t used, const stack_lim
   return c.used();
 }
 
+std::size_t stack::lay_out_reasm(std::byte* run, std::size_t used, const stack_limits& n,
+                                 tables* out) noexcept {
+  carver c(run, used);
+  auto reasm = c.table<reasm_slot>(n.reassembly);
+  if (out != nullptr)
+    out->reasm = reasm;
+  return c.used();
+}
+
 std::size_t stack::lay_out_v4(std::byte* run, std::size_t used, const stack_limits& n,
                               tables* out) noexcept {
   carver c(run, used);
@@ -143,7 +151,6 @@ std::size_t stack::lay_out_v4(std::byte* run, std::size_t used, const stack_limi
   t.listeners = c.table<listener_slot>(n.listeners);
   t.udps = c.table<udp_slot>(n.udp_sockets);
   t.pending = c.table<pending_frame>(n.arp_pending);
-  t.reasm = c.table<reasm_slot>(n.reassembly);
   t.path_mtus = c.table<path_mtu_entry>(n.path_mtus);
   t.groups = c.table<igmp::group>(n.groups);
   t.routes = c.table<ip::route>(n.routes);
@@ -160,11 +167,12 @@ void stack::destroy_tcp_tables() noexcept {
   destroy(due_);
 }
 
+void stack::destroy_reasm_table() noexcept { destroy(reasm_); }
+
 void stack::destroy_tables() noexcept {
   destroy(listeners_);
   destroy(udps_);
   destroy(pending_);
-  destroy(reasm_);
   destroy(path_mtus_);
   destroy(groups_);
   destroy(routes_);

@@ -936,8 +936,10 @@ protected:
   // finds them there), the IPv4 ones returned.
   template <stack_protocols P>
   static tables build_tables(std::byte* run, const stack_limits& limits) noexcept;
-  // The TCP tables destroyed (protocol_stack's destructor, before the stack's own).
+  // The TCP and IPv4 reassembly tables destroyed (protocol_stack's destructor, before the
+  // stack's own).
   void destroy_tcp_tables() noexcept;
+  void destroy_reasm_table() noexcept;
   // An IPv6 stack's tables, at the start of `run`, and its own configuration
   // (protocol_stack's constructor); its tables destroyed (protocol_stack's destructor,
   // before the stack's own).
@@ -947,16 +949,18 @@ protected:
 private:
   // Throws invalid_argument for limits `protocols` cannot use (table_bytes).
   static void check_limits(const stack_limits& limits, stack_protocols protocols);
-  // `limits` with the TCP and IPv4 reassembly counts set to 0 when not linked (IPv6's
-  // tables and checks are reached only with IPv6).
+  // `limits` with the connection count set to 0 without TCP (IPv6 keeps addresses per
+  // connection; the other protocols' tables and checks are reached only when linked).
   static stack_limits effective_limits(const stack_limits& limits,
                                        stack_protocols protocols) noexcept;
-  // The run's layout for (effective) `limits`, IPv6's tables from its start, TCP's and
-  // then the other IPv4 ones from `used`: the bytes used after them; with `run`, the
-  // tables built in it (`out` given TCP's, then the others).
+  // The run's layout for (effective) `limits`, IPv6's tables from its start, TCP's,
+  // reassembly's and then the other IPv4 ones from `used`: the bytes used after them; with
+  // `run`, the tables built in it (`out` given each protocol's in turn).
   static std::size_t lay_out_v6(std::byte* run, const stack_limits& limits) noexcept;
   static std::size_t lay_out_tcp(std::byte* run, std::size_t used, const stack_limits& limits,
                                  tables* out) noexcept;
+  static std::size_t lay_out_reasm(std::byte* run, std::size_t used, const stack_limits& limits,
+                                   tables* out) noexcept;
   static std::size_t lay_out_v4(std::byte* run, std::size_t used, const stack_limits& limits,
                                 tables* out) noexcept;
   void destroy_tables() noexcept;
@@ -1510,6 +1514,8 @@ public:
       destroy_v6_tables();
     if constexpr (P.tcp)
       destroy_tcp_tables();
+    if constexpr (P.reassembly)
+      destroy_reasm_table();
   }
 };
 
