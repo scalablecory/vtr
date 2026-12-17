@@ -5,12 +5,14 @@
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/testing/entropy_contract.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/memory.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <array>
+#include <bit>
 #include <coroutine>
 #include <cstdio>
 #include <cstring>
@@ -525,6 +527,102 @@ TEST_CASE("sim: faulty provider passes the contract and injects failures") {
   p.fail_after = 0;
   CHECK(!p.allocate(64, 8).has_value());
   CHECK_EQ(p.injected_failures(), 1u);
+}
+
+TEST_CASE("sim: faulty allocator refuses after a count, then recovers") {
+  sim::faulty_allocator<> pages(1);
+  void* a = pages.allocate(4096, 4096);
+  void* b = pages.allocate(4096, 4096);
+  REQUIRE(a != nullptr);
+  REQUIRE(b != nullptr);
+  pages.fail_after = 2;
+  CHECK(pages.allocate(4096, 4096) == nullptr);
+  CHECK(pages.allocate(4096, 4096) == nullptr);
+  CHECK_EQ(pages.refusals(), 2u);
+  CHECK_EQ(pages.runs_held(), 2u);
+  pages.recover();
+  void* c = pages.allocate(8192, 4096);
+  REQUIRE(c != nullptr);
+  CHECK_EQ(pages.pages_held(), 4u);
+  pages.fail_after = 2; // counted from the recovery: one run (c) granted already
+  void* d = pages.allocate(4096, 4096);
+  CHECK(d != nullptr);
+  CHECK(pages.allocate(4096, 4096) == nullptr);
+  pages.deallocate(d, 4096, 4096);
+  pages.deallocate(a, 4096, 4096);
+  pages.deallocate(b, 4096, 4096);
+  pages.deallocate(c, 8192, 4096);
+  CHECK_EQ(pages.runs_held(), 0u);
+  CHECK_EQ(pages.pages_held(), 0u);
+  CHECK_EQ(pages.refusals(), 3u);
+}
+
+TEST_CASE("sim: faulty allocator holds at most its page limit, freeing room as runs return") {
+  sim::faulty_allocator<> pages(1);
+  pages.page_limit = 3;
+  void* a = pages.allocate(8192, 4096); // 2 pages
+  REQUIRE(a != nullptr);
+  CHECK(pages.allocate(8192, 4096) == nullptr); // 4 > 3
+  void* b = pages.allocate(100, 16);            // a part of a page counts as one
+  REQUIRE(b != nullptr);
+  CHECK_EQ(pages.pages_held(), 3u);
+  CHECK(pages.allocate(1, 16) == nullptr);
+  pages.deallocate(a, 8192, 4096);
+  void* c = pages.allocate(8192, 4096); // room again, with no recover()
+  CHECK(c != nullptr);
+  pages.deallocate(b, 100, 16);
+  pages.deallocate(c, 8192, 4096);
+  CHECK_EQ(pages.pages_held(), 0u);
+  CHECK_EQ(pages.refusals(), 2u);
+}
+
+TEST_CASE("sim: faulty allocator's refusals by probability follow its seed") {
+  // The refused indices of 64 page runs at probability p, freeing each granted one.
+  const auto schedule = [](std::uint64_t seed, double p) {
+    sim::faulty_allocator<> pages(seed);
+    pages.failure_probability = p;
+    std::uint64_t refused = 0;
+    for (int i = 0; i < 64; ++i) {
+      void* run = pages.allocate(4096, 4096);
+      if (run == nullptr)
+        refused |= std::uint64_t{1} << i;
+      else
+        pages.deallocate(run, 4096, 4096);
+    }
+    CHECK_EQ(pages.refusals(), static_cast<std::size_t>(std::popcount(refused)));
+    CHECK_EQ(pages.runs_held(), 0u);
+    return refused;
+  };
+  const std::uint64_t one = schedule(7, 0.5);
+  CHECK(one != 0);
+  CHECK(one != ~std::uint64_t{0});
+  CHECK_EQ(schedule(7, 0.5), one);
+  CHECK(schedule(8, 0.5) != one);
+  CHECK_EQ(schedule(7, 0.0), 0u);
+  CHECK_EQ(schedule(7, 1.0), ~std::uint64_t{0});
+  sim::faulty_allocator<> pages(7);
+  pages.failure_probability = 1.0;
+  CHECK(pages.allocate(4096, 4096) == nullptr);
+  pages.recover(); // the probability too
+  void* run = pages.allocate(4096, 4096);
+  CHECK(run != nullptr);
+  pages.deallocate(run, 4096, 4096);
+}
+
+TEST_CASE("sim: a paged pool over a faulty allocator is refused slabs, then grows") {
+  sim::faulty_allocator<> pages(1);
+  {
+    paged_buffer_pool<alloc::allocator_ref<sim::faulty_allocator<>>> pool(2048, pages);
+    pages.fail_after = 0;
+    CHECK(pool.try_acquire().empty()); // a refusal is an empty lease, as exhaustion is
+    CHECK_EQ(pool.stats().acquire_failures, 1u);
+    CHECK_EQ(pool.slabs().refusals, 1u);
+    pages.recover();
+    lease held = pool.try_acquire();
+    CHECK(!held.empty());
+    CHECK_EQ(pages.runs_held(), 1u);
+  }
+  CHECK_EQ(pages.runs_held(), 0u); // the pool gave its slab back
 }
 
 TEST_CASE("sim: entropy contract and replay") {

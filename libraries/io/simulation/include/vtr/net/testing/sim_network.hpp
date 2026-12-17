@@ -14,7 +14,9 @@
 #include <vtr/net/stack.hpp>
 #include <vtr/net/tcp_buffer_pools.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
+#include <vtr/sim/memory.hpp>
 #include <vtr/sim/world.hpp>
 
 namespace vtr::net::testing {
@@ -127,8 +129,10 @@ struct basic_sim_host {
                  std::uint32_t tx_buffer = 8192, const tcp::config& tcp_cfg = {},
                  bool syn_cookies = true, void (*configure)(stack_config&) = nullptr,
                  const stack_limits& limits = sim_limits(P))
-      : port(seg, mac),
-        tcp(config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure)),
+      : port(seg, mac), pages(seed * 7919 + mac.bytes[5]), tx(2048, page_ref(pages)),
+        rx(2048, page_ref(pages)),
+        tcp(config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure),
+            page_ref(pages)),
         net(std::make_from_tuple<protocol_stack<P>>(stack_args(
             config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure), limits,
             mac, seed, clk))) {
@@ -178,11 +182,17 @@ struct basic_sim_host {
     attach_device(net, *nic);
     net.use_segmentation(large);
   }
+  using page_ref = alloc::allocator_ref<sim::faulty_allocator<>>;
   sim::packet_port port;
-  fixed_buffer_pool<2048, 256> tx, rx;
-  fixed_buffer_pool<2048, 4> reasm; // an IPv6 stack's reassembly (ipv6_config::reassembly)
+  // The host's page source, as an image's pools take the system pages (decision 0113
+  // item 11): refusing nothing until a test sets a refusal on it, then the frames' and the
+  // connections' pools below are refused slabs (back-pressure: a receive buffer not posted,
+  // a frame not sent, a SYN dropped). Its pages_held() is what those pools hold.
+  sim::faulty_allocator<> pages;
+  paged_buffer_pool<page_ref> tx, rx; // the stack's frames and the receive loop's buffers
+  fixed_buffer_pool<2048, 4> reasm;   // an IPv6 stack's reassembly (ipv6_config::reassembly)
   // The connections' buffers (stack_config::tcp_rx_buffer and tcp_tx_buffer), from pages.
-  tcp_buffer_pools<> tcp;
+  tcp_buffer_pools<page_ref> tcp;
   std::optional<offload_port> nic; // after enable_offload
   protocol_stack<P> net;
   io::cancel_source stop;
@@ -229,6 +239,7 @@ public:
     hosts.push_back(new host_type(seg, time::clock_ref(clock), mac, ipc, last_octet, tcp_rx_buffer,
                                   tcp_tx_buffer, tcp_config, syn_cookies, configure, limits));
     auto& h = *hosts.back();
+    h.pages.page_limit = page_limit; // before the receive loop takes its first buffer
     h.loop_running = true;
     h.loop_hook.host = &h;
     h.loop_hook.on_done = [](detached_hook* hk) noexcept {
@@ -297,6 +308,9 @@ public:
   bool syn_cookies = true;                                  // likewise
   void (*configure)(stack_config&) = nullptr; // likewise: any other setting, applied last
   stack_limits limits;                        // likewise: the stack's tables
+  // Likewise: the page_limit of each new host's page source (basic_sim_host::pages), set
+  // before its receive loop starts; 0 starts a host with no page to post a receive buffer.
+  std::size_t page_limit = sim::faulty_allocator<>::unlimited;
 };
 using sim_network = basic_sim_network<>;
 

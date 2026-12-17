@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A SYN cookie's returning ACK that finds no slot, no buffer or a full accept backlog is
+  counted in `tcp_syn_dropped` (IPv4 and IPv6); it was dropped uncounted.
 - `stack::bytes_at_limit<P>(limits, held)`: the tables' run and every connection chunk
   at the limit, each run as a page source holds it, for a composition's report of the
   memory its limits imply at worst (decision 0113 item 15, step (i4)).

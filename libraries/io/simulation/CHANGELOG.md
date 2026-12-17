@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `sim::faulty_allocator<A>` (decision 0113 item 11): an allocator of the family over `A`
+  that refuses runs with a seeded probability, after a count or beyond a page limit until
+  `recover()`, and counts the runs and pages it holds. A simulated host's frame and
+  receive pools are `paged_buffer_pool`s (they were `fixed_buffer_pool<2048, 256>`s) and,
+  with its TCP pools, take slabs from the host's own `faulty_allocator`
+  (`basic_sim_host::pages`); `basic_sim_network::page_limit` sets each new host's limit.
+  New hazard: a simulated host's pools grow until memory runs out.
+
 - A simulated host's stack leases its connections' buffers from two `paged_buffer_pool`s
   (`basic_sim_host::tcp_rx`, `tcp_tx`) of its configured sizes, where it held a
   `tcp_memory` vector (netstack's `tcp_pools`, decision 0113 item 8).

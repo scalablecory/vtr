@@ -1710,10 +1710,32 @@ line), each part's absence still proven by a footprint gate.
   - [ ] (g) Object and frame pools (0113 item 9): `object_pool<T>` grows by slabs; the web
         app's mDNS `frame_pool_set` replaced; `fixed_frame_pool` and `frame_pool_set`
         removed if nothing needs them.
-  - [ ] (h) The twin under a refusing allocator (0113 item 11, `sim::faulty_allocator`):
-        dropped SYNs and fewer posted receive buffers, then recovery, as back-pressure,
-        not a failure; a lint refusing `fixed_buffer_pool` under `platforms/` and
-        `examples/` outside simulations and tests.
+  - [x] (h) The twin under a refusing allocator (0113 item 11, `sim::faulty_allocator`):
+        `sim::faulty_allocator<A>` (simulation's `memory.hpp`: refusals by a seeded
+        probability, after a count or beyond a page limit, until `recover()`; the runs and
+        pages it holds counted) is the page source of every simulated host's frame,
+        receive and TCP pools (`basic_sim_host::pages`, `basic_sim_network::page_limit`).
+        `hello_web_pages_twin` (examples/hello-web/sim/twin_pages.cpp, 4 cases): a SYN
+        that finds no buffer dropped with no reset, with SYN cookies the cookie's ACK
+        dropped, a host with no page posting no receive buffer (its loop backing off to
+        64 ms), a refused request arena answered 503; each served once pages return, the
+        refused work bounded, and the host then holding the pages, arena runs and TCP slabs
+        of a twin never refused. The lint is `check.py lint`'s `fixed-pool` (no finding in
+        the tree, so no ratchet). Mutation entries in the simulation, hello-web, netstack
+        and source_lint specs, all killed.
+    - [x] A defect the refusals found: a SYN cookie's ACK that found no slot, no buffer or
+          a full accept backlog was dropped uncounted; counted in `tcp_syn_dropped` now
+          (IPv4 and IPv6, netstack tests and mutation entries).
+    - [x] A test the growing pools broke: netstack_test's "TCP output waits for a frame"
+          took a simulated host's frames until the pool came back empty, which a growing
+          pool never does (25 GB resident before the kill); it refuses the host pages
+          first. The simulation README names the hazard.
+    - [ ] The web-app twins (`m1_sim*`) are not run under the refusing allocator: their
+          application pools are the boards' (`board_nic.hpp`, `board_gem.hpp` hold
+          `fixed_buffer_pool`s; the Pi boards' `twin_pages` refuses a starved pool only),
+          and only their clients' hosts take `faulty_allocator` pages. A case would give
+          each board's pools the host's `faulty_allocator` and run the shortage scenario
+          with refusals in place of held buffers.
   - [ ] (i) The stack's tables sized at run time (0113 item 15; the owner, 2026-12-16:
         "TCP connection tables must be at runtime. A raspberry pi image is expected to
         discover the RAM available and fill it"): the TCP connection table and the stack's

@@ -247,7 +247,8 @@ class TypeComment(unittest.TestCase):
         self.assertEqual(self.check(text), ['`outer::inner` has no comment'])
 
     def test_an_attribute_macro_before_the_name_is_skipped(self):
-        text = '// x\nclass [[nodiscard]] VTR_ELIDABLE outer {\npublic:\n  struct inner {\n    int a;\n  };\n};\n'
+        text = ('// x\nclass [[nodiscard]] VTR_ELIDABLE outer {\npublic:\n  struct inner {\n'
+                '    int a;\n  };\n};\n')
         self.assertEqual(self.check(text), ['`outer::inner` has no comment'])
 
     def test_private_and_detail_types_and_empty_tags_are_exempt(self):
@@ -545,6 +546,46 @@ class NoreturnNothrow(unittest.TestCase):
         for path in (SOURCE, HEADER, 'hal/cortex_m/src/machine.cpp',
                      'libraries/core/cxxabi/tests/cxxabi_runtime_test.cpp'):
             self.assertEqual(self.check('[[noreturn]] void f() noexcept;\n', path), [], path)
+
+
+class FixedPool(unittest.TestCase):
+    """No fixed_buffer_pool in a composition's code: its pools take pages on demand
+    (decision 0113 items 7 and 13); simulations and tests may keep one."""
+
+    HOST = 'platforms/web-host/uefi/src/host.cpp'
+
+    def check(self, text, path=HOST):
+        return fails(path, text, ('fixed-pool',))
+
+    def test_a_composition_naming_one_fails_with_its_line(self):
+        self.assertEqual(self.check('int a;\nfixed_buffer_pool<2048, 8> pool;\n'),
+                         [(2, 'fixed-pool', 'a fixed_buffer_pool in a composition: its buffers '
+                           'are static, not paged')])
+        for path in ('examples/web-app/kernel.cpp', 'examples/web-app/app.hpp',
+                     'platforms/web-host/linux/include/vtr/web/app.hpp',
+                     'examples/simple/simulate.cpp', 'examples/x/tested.hpp'):
+            self.assertEqual(len(self.check('vtr::fixed_buffer_pool<64, 2> p;\n', path)), 1,
+                             path)
+
+    def test_a_comment_or_another_name_passes(self):
+        self.assertEqual(self.check('// not a fixed_buffer_pool here\n'
+                                    'paged_buffer_pool<> pool{2048};\n'
+                                    'my_fixed_buffer_pool_t q;\n'), [])
+
+    def test_simulations_tests_and_libraries_pass(self):
+        for path in ('examples/web-app/sim/twin.hpp', 'examples/https/sim.cpp',
+                     'platforms/rpi-3b/sim_sd.cpp', 'examples/hello-web/tests/x_test.cpp',
+                     'platforms/web-host/sim/include/vtr/web/app.hpp',
+                     'libraries/io/simulation/include/vtr/net/testing/sim_network.hpp',
+                     'hal/virtio/src/net.cpp', SOURCE):
+            self.assertEqual(self.check('fixed_buffer_pool<2048, 8> pool;\n', path), [], path)
+
+    def test_a_held_one_passes_until_it_is_removed(self):
+        ratchet = {'fixed-pool': {self.HOST: ['fixed_buffer_pool']}}
+        self.assertEqual(fails(self.HOST, 'fixed_buffer_pool<2048, 8> a;\n', ('fixed-pool',),
+                               ratchet), [])
+        self.assertEqual(len(fails(self.HOST, 'paged_buffer_pool<> a{2048};\n', ('fixed-pool',),
+                                   ratchet)), 1)
 
 
 class AwaitOperand(unittest.TestCase):
