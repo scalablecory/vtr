@@ -132,8 +132,14 @@ count the load does not change):
 |---|---|
 | acquire, fill 1460 B, prepend 54 B of headers, release | 172.2 (223.2 before the free nodes carried their state byte) |
 | acquire and release, `fixed_buffer_pool` | 61.1 (acquire 25, release 36) |
-| acquire and release, `paged_buffer_pool` (the current slab has room) | 65.4 (acquire 25, release 40) |
-| `paged_buffer_pool` takes a slab and gives one back (32 acquires and releases) | 4,191.8 |
+| acquire and release, `paged_buffer_pool` (the current slab has room) | 65.7 (2026-12-17) |
+| `paged_buffer_pool` takes a slab and gives one back (5 acquires and releases of 2 KiB, 2026-12-17) | 932.9 |
+
+A slab's own cost (taking it with its record, threading its buffers, giving both back) is
+about 290 instructions in the slab benchmark's profile; at 2 KiB a slab holds four
+buffers, so a loop that takes and gives back a slab per slab's worth pays 186.6
+instructions a buffer, against 132.4 when a slab held 32 (4,367.9 for 33 acquires and
+releases).
 
 The acquire is the same inline code for both pools; a paged release checks the pointer
 against its slab and decides on the spare.

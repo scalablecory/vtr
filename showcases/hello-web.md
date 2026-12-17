@@ -359,7 +359,11 @@ Part by part:
   to 548,901 bytes on x86-64 (`hello_minimal.efi`'s from 2,699,329 to 516,161; both
   measured on 2026-12-17, [examples/hello-web/README.md](../examples/hello-web/README.md)
   has the AArch64 figures); what it still holds is the boot CPU's stacks, its page
-  tables, the exception slots and the driver objects.
+  tables, the exception slots and the driver objects. Idle after the tests' requests, the
+  page heap's gauge reads 2,048 KiB taken from the firmware, 1,192 KiB of it held, the
+  NIC's 260 posted receive buffers the most of it (520 KiB); the NTP service's 128-byte
+  pool holds one 4 KiB page, DHCPv6's and mDNS's 8 KiB each (the README's table, from a
+  test build of the image that reports them).
 
 ## Prepared responses
 
