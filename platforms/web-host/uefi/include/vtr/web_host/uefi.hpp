@@ -63,6 +63,7 @@
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/web_host/arena_pages.hpp>
+#include <vtr/web_host/memory_report.hpp>
 
 namespace vtr::web::uefi_host {
 
@@ -245,6 +246,15 @@ exec::interrupt_source& interrupts() noexcept;
 // Installs the running service set's hooks (run_loop), and tells it of a carrier change.
 void use_hooks(const service_hooks& hooks) noexcept;
 void tell_link(bool up) noexcept;
+#if VTR_WEB_HOST_MEMORY_REPORT
+// The TCP port whose connection asks for the memory report: 11, systat (RFC 866).
+inline constexpr std::uint16_t memory_report_port = 11;
+// Until `stop`: each connection accepted on memory_report_port is closed and the memory
+// report printed on the console, "memory: " lines ending with "memory: end": the system
+// pages' gauge, then each pool web_host::report_pool entered (memory_report.hpp).
+// Defined in src/host.cpp.
+vtr::task<void> report_memory(net::stack& st, exec::executor& ex, io::cancel_token stop);
+#endif
 
 // Link-state changes arrive on link_line; carrier loss and return reach DHCP, which
 // confirms the lease on return, and then the services.
@@ -269,6 +279,9 @@ vtr::task<void> main_task(nic_machine<Nic, Host>& m, vtr::task<void> serving,
   m.ex.spawn(m.dhcp.run(stop.token()));
   if (m.link_irq)
     m.ex.spawn(watch_link(m.nic, m.dhcp, stop.token()));
+#if VTR_WEB_HOST_MEMORY_REPORT
+  m.ex.spawn(report_memory(m.stack, m.ex, stop.token()));
+#endif
   co_await std::move(serving);
 }
 } // namespace detail
@@ -292,6 +305,8 @@ nic_machine<Nic, Host>* start() noexcept {
   // The connections' buffers, leased from the pages as connections open (decision 0113).
   static net::tcp_buffer_pools<> tcp_pools(tcp_rx, tcp_tx);
   const net::tcp_pools tcp_buffers = tcp_pools.pools();
+  web_host::report_pool("tcp rx", *tcp_buffers.rx);
+  web_host::report_pool("tcp tx", *tcp_buffers.tx);
   alignas(stack_type) static std::byte stack_place[sizeof(stack_type)];
   stack_type* built = nullptr;
   try {

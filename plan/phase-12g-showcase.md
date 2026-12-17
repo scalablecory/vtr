@@ -1615,13 +1615,25 @@ line), each part's absence still proven by a footprint gate.
           fit loop gone, the constructor `constexpr`); in hello_web on kvm-x86_64
           `take_slab` 1,011 to 583, the constructor 222 to 0, `take_record` +524
           (`footprint.py diff --symbols` against main, 2026-12-17).
-      - [ ] The paged pool's own members in hello_web are still 2,152 bytes on kvm-x86_64
-            and 1,656 on qemu-aarch64 (`take_slab` 583, `take_record` 524, `release` 467,
-            `give_slab` 257, `grow` 178, the destructor 143 on x86-64) against 0113 item
-            14's estimate of about 600.
-      - [ ] A slab taken and given back costs 4,367.9 instructions against 4,188.8 before
-            the record became every slab's header (+4.3%, `pools_bench`, `insn.py`,
-            linux-clang); acquire and release are 65.5 against 65.4.
+      - [x] The paged pool's members in hello_web shrunk from 2,152 to 1,355 bytes on
+            kvm-x86_64 (`nm`: `release` 467, `take_slab` 287, `grow` 178) and 1,656 to
+            1,428 on qemu-aarch64: one record size from `alloc::default_pool`
+            (`take_record` gone), `give_slab` out of line, the buffer-threading loop not
+            unrolled; hello_web .text -864 on kvm-x86_64 and +0 on qemu-aarch64,
+            hello_minimal -800 and +0 (`footprint.py diff --symbols` against main,
+            2026-12-17).
+        - [ ] Still above 0113 item 14's estimate of about 600 bytes: `release` (467 and
+              396) and `take_slab` (287 and 284) are most of it.
+      - [x] A slab taken and given back, looked at after the shrink (`insn.py
+            --by-function`, linux-clang, 2026-12-17): acquire and release 65.7 against
+            65.5; a slab's own cost (its record, its run, threading its buffers, giving
+            both back) about 290 instructions against 321.
+        - [ ] With four-buffer slabs a loop that takes and gives back a slab per slab's
+              worth pays that cost eight times as often: 186.6 instructions a 2 KiB
+              buffer against 132.4 with 32-buffer slabs (`pools_bench`'s slab benchmark,
+              now 932.9 for 5 acquires and releases, 4,367.9 for 33 before). The
+              spare keeps a steady pool from paying it; a burst pattern that crosses a
+              slab boundary on every cycle does.
     - [ ] A second release after the buffer's slab went back reads freed memory; it is
           caught only while the slab is held (a named hazard in the pools CHANGELOG).
   - [x] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a send
@@ -1675,13 +1687,24 @@ line), each part's absence still proven by a footprint gate.
     - [x] From (d)'s self-review: every slab's header is a record, so a slab of 2 KiB
           buffers holds 32 and one of 4 KiB 16 (0113 item 7, "Built (step (f))"); the
           record path is out of line (`take_record`).
-      - [ ] A small pool that has been used keeps a 64 KiB slab and its 4 KiB record page:
-            in the UEFI host the NTP service's 128-byte pool goes from 1 KiB to 68 KiB,
-            DHCPv6's from 8 KiB, DHCP's from 16 KiB and mDNS's from 32 KiB to 68 KiB
-            each (computed from the strides, not measured in an image). A slab sized to
-            the stride (a page for small strides) would cut it.
-      - [ ] hello_web's committed memory at idle was computed per pool, not measured in a
-            running image: the image has no gauge of the page heap's chunks in use.
+      - [x] A used small pool keeps a page or two: a slab is the smallest power-of-two
+            page run holding four buffers (`slab_count`), its 112-byte record from
+            `alloc::default_pool` (freed on another CPU through its inbox, tested); both
+            options measured apart and together in 0113 item 7. Idle in
+            `hello_web_report_qemu` on both arches: NTP's pool 4,096 bytes, DHCP's,
+            DHCPv6's and mDNS's 8,192 each (`pools_paged_test`, 25 cases; mutation
+            entries in libraries/core/pools/tests/mutations.json).
+      - [x] hello_web's committed memory measured in the running image:
+            `chunk_page_heap::gauge()` and `system_pages_gauge()` (pages taken, held and
+            free, read on demand; `allocators_chunk_heap_test`, five mutation entries,
+            all killed); the test image `hello_web_report` (`VTR_WEB_HOST_MEMORY_REPORT`,
+            the shipped hello_web +0 bytes on both arches) prints the gauge and each
+            pool on a connection to TCP port 11, and `hello_web_report_qemu` reads it:
+            2,048 KiB taken, 1,192 KiB held on kvm-x86_64 (1,176 on qemu-aarch64); the
+            table in examples/hello-web/README.md and the showcase.
+        - [ ] The gauge leaves out runs above half a chunk (taken from the source
+              directly; counting them costs every heap a field), and a slab's record in
+              `default_pool` is in the gauge's held pages but in no pool's line.
   - [ ] (g) Object and frame pools (0113 item 9): `object_pool<T>` grows by slabs; the web
         app's mDNS `frame_pool_set` replaced; `fixed_frame_pool` and `frame_pool_set`
         removed if nothing needs them.

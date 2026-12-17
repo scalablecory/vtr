@@ -10,7 +10,11 @@ namespace vtr {
 template <alloc::allocator A>
 constexpr paged_buffer_pool<A>::paged_buffer_pool(std::uint32_t buffer_size, A source) noexcept
     : buffer_pool(buffer_size, &grow, &release), source_(source),
-      per_slab_(stride_ > large_stride ? 1 : static_cast<std::uint32_t>(slab_bytes / stride_)) {}
+      per_slab_(slab_count(buffer_size)) {
+  // The largest slab's state bytes fit a record: at most a page of the smallest stride.
+  static_assert(slab_count(1) <= alloc::page_bytes / alignment);
+  static_assert(sizeof(slab) + alloc::page_bytes / alignment <= detail::slab_record_bytes);
+}
 
 template <alloc::allocator A>
 paged_buffer_pool<A>::~paged_buffer_pool() {
@@ -73,9 +77,10 @@ void paged_buffer_pool<A>::release(void* ctx, std::byte* storage) noexcept {
   const auto at = reinterpret_cast<std::uintptr_t>(storage);
   const auto first = reinterpret_cast<std::uintptr_t>(home->first);
   const std::size_t off = at - first; // below the first buffer: wraps past every buffer
-  if (off % self.stride_ != 0 || off / self.stride_ >= home->count)
+  const std::size_t index = off / self.stride_;
+  if (off % self.stride_ != 0 || index >= home->count)
     vtr::panic("paged_buffer_pool: release of a pointer that is not one of its buffers");
-  std::uint8_t* state = home->state() + off / self.stride_;
+  std::uint8_t* state = home->state() + index;
   if (*state != leased_state)
     vtr::panic("paged_buffer_pool: release of a buffer that is not leased");
   *state = free_state;
@@ -116,24 +121,29 @@ void paged_buffer_pool<A>::put(slab* home, std::byte* storage, std::uint8_t* sta
   home->free = n;
 }
 
-// A new slab with every buffer free on its own list, or null when A refuses its record
-// page or its run.
+// A new slab with every buffer free on its own list, or null when default_pool refuses its
+// record or A its run.
 template <alloc::allocator A>
 auto paged_buffer_pool<A>::take_slab() noexcept -> slab* {
-  slab* fresh = take_record();
-  void* run = fresh != nullptr ? source_.allocate(run_bytes(), alignment) : nullptr;
+  void* record = detail::take_slab_record();
+  void* run = record != nullptr ? source_.allocate(run_bytes(), alignment) : nullptr;
   if (run == nullptr) {
-    if (fresh != nullptr)
-      give_record(fresh);
+    detail::give_slab_record(record); // nothing for null
     ++slabs_.refusals;
     return nullptr;
   }
+  auto* fresh = ::new (record) slab;
   fresh->first = static_cast<std::byte*>(run);
   fresh->pool = this;
   fresh->prev = fresh->next = nullptr;
   fresh->count = fresh->unused = per_slab_;
   fresh->free = nullptr;
-  for (std::uint32_t i = per_slab_; i-- > 0;) { // the lowest buffer first
+  // The lowest buffer first. Not unrolled: it runs once a slab, and a copy is bytes in every
+  // image.
+#ifdef __clang__
+#pragma clang loop unroll(disable)
+#endif
+  for (std::uint32_t i = per_slab_; i-- > 0;) {
     fresh->state()[i] = free_state;
     put(fresh, fresh->first + std::size_t{stride_} * i, fresh->state() + i);
   }
@@ -154,55 +164,12 @@ void paged_buffer_pool<A>::give_slab(slab* s) noexcept {
   --slabs_.slabs;
   ++slabs_.given_back;
   source_.deallocate(s->first, run_bytes(), alignment);
-  give_record(s);
-}
-
-// A record for a slab's header, or null when A refuses a record page.
-template <alloc::allocator A>
-auto paged_buffer_pool<A>::take_record() noexcept -> slab* {
-  record_page* page = open_records_;
-  if (page == nullptr) {
-    void* run = source_.allocate(record_page_bytes, record_page_bytes);
-    if (run == nullptr)
-      return nullptr;
-    page = ::new (run) record_page{};
-    const std::size_t each = record_bytes();
-    for (std::size_t k = (record_page_bytes - records_offset) / each; k-- > 0;) {
-      auto* r = ::new (static_cast<std::byte*>(run) + records_offset + k * each) slab{};
-      r->next = page->free;
-      page->free = r;
-    }
-    link(open_records_, page);
-  }
-  slab* r = page->free;
-  page->free = r->next;
-  ++page->used;
-  if (page->free == nullptr)
-    unlink(open_records_, page);
-  return r;
+  s->~slab();
+  detail::give_slab_record(s);
 }
 
 template <alloc::allocator A>
-void paged_buffer_pool<A>::give_record(slab* r) noexcept {
-  auto* page = reinterpret_cast<record_page*>(reinterpret_cast<std::uintptr_t>(r) &
-                                              ~std::uintptr_t{record_page_bytes - 1});
-  const bool was_full = page->free == nullptr;
-  r->next = page->free;
-  page->free = r;
-  if (--page->used == 0) {
-    if (!was_full)
-      unlink(open_records_, page);
-    page->~record_page();
-    source_.deallocate(page, record_page_bytes, record_page_bytes);
-    return;
-  }
-  if (was_full)
-    link(open_records_, page);
-}
-
-template <alloc::allocator A>
-template <class T>
-void paged_buffer_pool<A>::link(T*& head, T* item) noexcept {
+void paged_buffer_pool<A>::link(slab*& head, slab* item) noexcept {
   item->prev = nullptr;
   item->next = head;
   if (head != nullptr)
@@ -211,8 +178,7 @@ void paged_buffer_pool<A>::link(T*& head, T* item) noexcept {
 }
 
 template <alloc::allocator A>
-template <class T>
-void paged_buffer_pool<A>::unlink(T*& head, T* item) noexcept {
+void paged_buffer_pool<A>::unlink(slab*& head, slab* item) noexcept {
   if (item->prev != nullptr)
     item->prev->next = item->next;
   else

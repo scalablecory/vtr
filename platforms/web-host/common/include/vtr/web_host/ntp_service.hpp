@@ -25,6 +25,7 @@
 #include <vtr/random/generator.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web/wall_clock.hpp>
+#include <vtr/web_host/memory_report.hpp>
 #include <vtr/web_host/ntp_option.hpp>
 #include <vtr/web_host/reports.hpp>
 
@@ -73,6 +74,7 @@ public:
         name_(resolver, option.name, ntp::port),
         pool_keeper_(client_, name_, timers, pool_config(option), pool_stats_) {
     clock_.set_service(&hooks, this);
+    report_pool("ntp", pool_);
   }
   ntp_service(const ntp_service&) = delete;
   ntp_service& operator=(const ntp_service&) = delete;
