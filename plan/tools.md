@@ -1452,6 +1452,11 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 12g (h) self-review (2026-12-17):
+      - [ ] `footprint.py diff` and `insn.py --base` default to the merge base, or warn
+            when main is ahead of it.
+      - [ ] `check.py test` reports a test killed for memory and each test's peak
+            resident size.
 - [ ] From the 12g (i4) self-review (2026-12-17):
       - [ ] `readme_image.py resolve`: settle a merge conflict in the image numbers by
             taking either side and measuring.
