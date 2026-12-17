@@ -24,8 +24,8 @@
 //
 // The singletons:
 //   pages            tracked; deallocate returns the memory to the system
-//   untracked_pages  allocation only; for the per-CPU allocators, whose memory lives as
-//                    long as the program
+//   untracked_pages  allocation only; for the default pool's per-CPU states, which live
+//                    as long as the program
 //   pages_provider   the tracked pages as a memory_provider (a DMA ring, a display's cells)
 // "The system" is `system_page_heap()` (decision 0113 item 5):
 //   - VTR_ALLOC_PAGE_CHUNK_BYTES above 0 (the UEFI, kernel-board and hosted builds): a
