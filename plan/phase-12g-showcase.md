@@ -1991,6 +1991,9 @@ line), each part's absence still proven by a footprint gate.
             leaves its copies in the arena), shown near by web_pull_test's "a chunked body
             copied at every growth holds under four times its size in the arena". The
             boot line gains "bodies N KiB" (hello_web: 32 connections, 8,192 KiB).
+      - [ ] A pulled body's bound is four times `max_body` because `read_whole` leaves
+            each abandoned copy in the arena as the span doubles; reusing or giving back
+            the abandoned copy would halve it to twice `max_body`.
       - [ ] Not counted, and not boundable by a constant: a handler's coroutine frames
             and what it allocates from the request's arena (their sizes are the
             compiler's and the handler's: no constant expression gives a frame's size),

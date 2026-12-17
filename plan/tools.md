@@ -1452,6 +1452,12 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 12g (i) table limits self-review (2026-12-17):
+      - [ ] `mutate.py --append-to` writes `preset` when `-p` is given.
+      - [ ] `check.py test --component-set` leaves out footprint tests and prints its
+            step count before building.
+      - [ ] `check.py test --from-log LOG -p PRESET` reruns another run's passed tests on
+            a new preset.
 - [ ] From the 12g (c) no-MMU region self-review (2026-12-17):
       - [ ] `check.py list NAME -p PRESET` prints a ready test list for a cross-preset
             component.
