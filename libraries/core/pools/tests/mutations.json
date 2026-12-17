@@ -1,0 +1,210 @@
+[
+ {
+  "file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp",
+  "from": "    if (grow_ != nullptr && grow_(*this))",
+  "to": "    if (grow_ != nullptr && false)",
+  "test": "pools_paged_test",
+  "filter": "a new pool holds nothing until the first acquire",
+  "why": "an empty growing pool never grows: the first acquire is refused"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp",
+  "from": "    ++stats_.acquire_failures;\n    return false;",
+  "to": "    return false;",
+  "test": "pools_paged_test",
+  "filter": "a refusing allocator is an empty lease, counted, then recovery",
+  "why": "a refused growth is not counted in acquire_failures"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp",
+  "from": "    self->push(storage, &self->state_[i], self);",
+  "to": "    self->push(storage, &self->state_[0], self);",
+  "test": "pools_test",
+  "filter": "the most recently released buffer is reused first",
+  "why": "a released buffer's node names another buffer's state byte: the next acquire of it trips the free-state assertion"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  slab* s = self.partial_;",
+  "to": "  slab* s = nullptr;",
+  "test": "pools_paged_test",
+  "filter": "an acquire takes a slab with free buffers before a new one",
+  "why": "growth takes a new slab while a held one has free buffers"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "    if (s == self.spare_)\n      self.spare_ = nullptr;",
+  "to": "    if (s == self.spare_)\n      (void)0;",
+  "test": "pools_paged_test",
+  "filter": "a spare that becomes current again is not given back as the spare",
+  "why": "the spare taken as the current slab is still the spare, and a release into it gives the current slab back"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "    link(self.full_, full);",
+  "to": "    (void)0;",
+  "test": "pools_paged_test",
+  "filter": "owns() is true for the pool's buffers in every slab only",
+  "why": "a full slab is on no list: lost to owns, the destructor and a later release's move to the partial list"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  if (*state != leased_state)\n    vtr::panic(\"paged_buffer_pool: release of a buffer that is not leased\");",
+  "to": "  if (false)\n    vtr::panic(\"paged_buffer_pool: release of a buffer that is not leased\");",
+  "test": "pools_paged_test",
+  "filter": "releasing a buffer twice panics, small or large",
+  "why": "a second release of a buffer goes on the free list twice instead of panicking"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  if (off % self.stride_ != 0 || off",
+  "to": "  if (false || off",
+  "test": "pools_paged_test",
+  "filter": "releasing a foreign or misaligned pointer panics",
+  "why": "a pointer inside a buffer but not at its start releases that buffer"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "|| off / self.stride_ >= home->count)",
+  "to": "|| false)",
+  "test": "pools_paged_test",
+  "filter": "a release past the slab's last buffer panics",
+  "why": "a stride-aligned pointer past the slab's buffers reads a state byte beyond the header and is taken back"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "self.stats_.cached_bytes >= 2 * slab_worth) {\n      self.spare_ = nullptr;",
+  "to": "self.stats_.cached_bytes > 2 * slab_worth) {\n      self.spare_ = nullptr;",
+  "test": "pools_paged_test",
+  "filter": "an emptied slab is kept as the one spare when the others are short",
+  "why": "the spare stays when the current slab's free buffers exactly fill a slab"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  if (self.stats_.cached_bytes >= 2 * slab_worth) { // the others",
+  "to": "  if (self.stats_.cached_bytes > 2 * slab_worth) { // the others",
+  "test": "pools_paged_test",
+  "filter": "the pool grows past its first slab and gives the slab back",
+  "why": "an emptied slab is kept when the other free buffers exactly fill a slab"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "    self.spare_ = home;",
+  "to": "    (void)0;",
+  "test": "pools_paged_test",
+  "filter": "an emptied slab is kept as the one spare when the others are short",
+  "why": "a kept slab is not the spare: no later release gives it back"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  if (++home->unused == 1) {",
+  "to": "  if (++home->unused == 2) {",
+  "test": "pools_paged_test",
+  "filter": "an acquire takes a slab with free buffers before a new one",
+  "why": "a full slab with one buffer back is not on the partial list"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "      if (fresh != nullptr)\n        give_record(fresh);",
+  "to": "      if (false)\n        give_record(fresh);",
+  "test": "pools_paged_test",
+  "filter": "a refused large run gives its record back",
+  "why": "a refused large run leaks its record and its record page"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "        give_record(fresh);\n      ++slabs_.refusals;",
+  "to": "        give_record(fresh);",
+  "test": "pools_paged_test",
+  "filter": "a refused record page or large run is an empty lease and leaks nothing",
+  "why": "a refused record page is not counted in slab_stats::refusals"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  if (--page->used == 0) {",
+  "to": "  if (--page->used == 0 && false) {",
+  "test": "pools_paged_test",
+  "filter": "records span several record pages and their pages go back",
+  "why": "a record page with no record in use is never given back"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  if (page->free == nullptr)\n    unlink(open_records_, page);",
+  "to": "  if (false)\n    unlink(open_records_, page);",
+  "test": "pools_paged_test",
+  "filter": "records span several record pages and their pages go back",
+  "why": "a full record page stays open: the next record is taken from its empty free list"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  if (was_full)\n    link(open_records_, page);",
+  "to": "  if (false)\n    link(open_records_, page);",
+  "test": "pools_paged_test",
+  "filter": "records span several record pages and their pages go back",
+  "why": "a full record page whose record came back is not open again: a new page is taken"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  while (partial_ != nullptr) {",
+  "to": "  while (false && partial_ != nullptr) {",
+  "test": "pools_paged_test",
+  "filter": "the destructor gives back the spare when no slab is current",
+  "why": "the destructor keeps the partial slabs and the spare"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  if (current_ != nullptr)\n    give_slab(current_);",
+  "to": "  if (false)\n    give_slab(current_);",
+  "test": "pools_paged_test",
+  "filter": "the pool grows past its first slab and gives the slab back",
+  "why": "the destructor keeps the current slab"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  count_ -= s->count;",
+  "to": "  count_ -= 0;",
+  "test": "pools_paged_test",
+  "filter": "the pool grows past its first slab and gives the slab back",
+  "why": "count() keeps a slab given back"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  stats_.reserved_bytes += std::size_t{size_} * per_slab_;",
+  "to": "  stats_.reserved_bytes += 0;",
+  "test": "pools_paged_test",
+  "filter": "the pool grows past its first slab and gives the slab back",
+  "why": "reserved_bytes leaves out a slab taken"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  while (fits(stride, n + 1))\n    ++n;",
+  "to": "  while (false)\n    ++n;",
+  "test": "pools_paged_test",
+  "filter": "a slab's buffers are aligned, spaced by the stride and inside it",
+  "why": "a slab of 320-byte strides holds 203 buffers where 204 fit"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "  for (const slab* list : {partial_, full_})",
+  "to": "  for (const slab* list : {partial_})",
+  "test": "pools_paged_test",
+  "filter": "owns() is true for the pool's buffers in every slab only",
+  "why": "owns misses the full slabs"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "      per_slab_(stride_ > large_stride ? 1 : small_count(stride_)) {}",
+  "to": "      per_slab_(stride_ >= large_stride ? 1 : small_count(stride_)) {}",
+  "test": "pools_paged_test",
+  "filter": "buffers up to large_stride share a slab; larger ones are alone",
+  "why": "a buffer of exactly large_stride gets a slab of its own"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/paged_buffer_pool.hpp",
+  "from": "  [[nodiscard]] bool large() const noexcept { return stride_ > large_stride; }",
+  "to": "  [[nodiscard]] bool large() const noexcept { return stride_ >= large_stride; }",
+  "test": "pools_paged_test",
+  "filter": "buffers up to large_stride share a slab; larger ones are alone",
+  "why": "a buffer of exactly large_stride is carved as a large one: a run of its stride with a record"
+ }
+]

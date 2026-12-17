@@ -1601,13 +1601,15 @@ line), each part's absence still proven by a footprint gate.
         `platforms/mps2-an505/src/runtime.cpp` and
         `platforms/riscv32-virt/src/runtime.cpp` removed; their footprint gates show +0
         .text.
-  - [ ] (d) `paged_buffer_pool<A>` (0113 item 7): slabs from `A`, a large buffer's state
-        byte in the page heap's chunk header, double release and foreign pointers still
-        panic, an empty slab given back with one spare; tests that grow past the first
-        slab and give it back over the hosted pages, a span provider and a refusing `A`;
-        mutation entries in a new libraries/core/pools/tests/mutations.json. Its author
-        suggests a small per-run tag API in the page heap instead of tying the pool to
-        the chunk header's layout: decide when (b) and (d) are briefed.
+  - [x] (d) `paged_buffer_pool<A>` (0113 item 7): slabs of 64 KiB from `A`, a buffer
+        above 8 KiB a slab of its own with its header and state byte in a record (decided
+        by Claude under the delegation, 2026-12-16, over the page heap's chunk header or a
+        tag API there, which no-MMU, sanitizer and direct runs lack: 0113 item 7, "Built");
+        double, foreign, misaligned and out-of-range releases panic; an empty slab given
+        back with one spare; `pools_paged_test` grows past the first slab and gives it back
+        over the hosted pages, a span provider and a refusing `A`; mutation entries in
+        libraries/core/pools/tests/mutations.json; `pools_bench` acquire and release 65.4
+        instructions against `fixed_buffer_pool`'s 61.1 (`insn.py`, linux-clang).
   - [ ] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a
         send pool instead of `tcp_memory`; `tcp_memory_needed` removed; a refused lease
         drops the SYN (`tcp_syn_dropped`) or ends an active open with `no_buffer_space`;
