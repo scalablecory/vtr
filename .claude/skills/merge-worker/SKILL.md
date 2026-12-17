@@ -77,14 +77,16 @@ another anchor.
   vocabulary, `HEADINGS`) wins over prose.
 
 **Checked facts.** Every path the brief names is checked with `ls` before it is sent; an
-example path is marked as a guess when a record names the real one. An example output
-line is measured against the width rule the brief states. A test named to check new
-output is confirmed to produce that output. A requested log or status line names the
-getter whose value fills it, and for a line with a width budget the worker reports its
-worst case in columns before the design. Plan items are anchored by their quoted first
-line (with its parent when it repeats), never a line number, and destinations by the
-receiving phase's section heading; a brief that cites plan line numbers tells the worker
-to merge main first.
+example path is marked as a guess when a record names the real one. An example output line
+is measured against the width rule the brief states. A test named to check new output is
+confirmed to produce that output. A requested log or status line names the getter whose
+value fills it, and for a line with a width budget the worker reports its worst case in
+columns before the design. Plan items are anchored by their quoted first line (with its
+parent when it repeats), never a line number, and destinations by the receiving phase's
+section heading; a brief that cites plan line numbers tells the worker to merge main
+first. A brief that deletes a public API asks for its caller count and a stop point before
+the deletion. A brief resting on an owner decision made on numbers asks for them retaken
+against the current base.
 
 **Other workers.**
 - The busy list: every other running worker's item and the components, files and types
@@ -103,7 +105,9 @@ to merge main first.
   on main after the ones other running workers hold. A drafted record's plan item is
   ticked citing the number, without its status (`plan/rules.md`), with an unticked
   sub-item for the owner's acceptance. A design brief that adds migration steps says the
-  worker also updates the record's migration-order item.
+  worker also updates the record's migration-order item. While a design question is with
+  the owner, the brief says: measure the options as variants, convert no callers until
+  the answer.
 
 **Size and time.**
 - A size comparison against main at the merge base, with its measure named (`.text` from
@@ -132,7 +136,8 @@ to merge main first.
   does not read that code again. A fork brief for a library change ends with
   `check_release.py COMPONENT` and `check.py lint` on its files.
 - A design-record brief lists the facts to establish (a name clash, whether a handler
-  kind exists), not a reading list of whole documents.
+  kind exists), not a reading list of whole documents. One that names a type's users
+  asks for its internal scratch uses too.
 - Visual work asks for a zoomed preview (scale 4, chosen text) beside the overview.
 - A proposal's text fixes go in its move table, not a separate paragraph. A mechanical
   pass over the plan lists, at its top, the moves already approved but not applied.

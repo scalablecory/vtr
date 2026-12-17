@@ -1682,6 +1682,36 @@ line), each part's absence still proven by a footprint gate.
           memory they imply at worst; whether an overcommitted configuration is refused
           or only reported, decided and recorded in 0113; the twin passes a small limit;
           the README and the showcase say how an image sets its connections.
+  - [ ] (j) One arena type (the owner, 2026-12-16: "an arena should be a single type. an
+        arena itself does not need a template parameter. and similarly, whatever uses an
+        arena should really only use the single arena type ... the arena should pull from
+        the buffer pool when it can allocate pages of a specific length, otherwise it
+        should allocate from the general-purpose heap allocator if it needs something
+        even larger. ... its fast path is 100% inlinable while its slow path (allocating
+        a new page) is in a .cpp, ideally"): one concrete `alloc::arena` replaces
+        `span_arena`, `block_arenas`, `owned_arena`, `arena_ref`, `arena_handle`,
+        `test_arenas` and the io-prototype's `spill_arena`, in every user (http, http2,
+        uri, web, web-json, web-host, tests, fuzz, benchmarks).
+    - [x] The design, recorded as a decision before the code: decision 0114 (proposed).
+          The inline fast path is 12.0 instructions per allocation on clang (12.7 on gcc)
+          against the bare bump's 15.3 (13.7) and `arena_ref`'s 35.4 (33.8)
+          (`research/arena-fast-path/arena_probe.cpp`); pages from a buffer pool, larger
+          requests from `default_pool`, both behind `arena_memory`; marks and rewind
+          across pages and runs; release and `adopt`; test exhaustion through
+          `arena_memory`'s heap hooks with no pages, so every allocation is a take; the
+          peak folded at rewind and release; a six-step migration.
+      - [ ] The owner's answers to 0114's two open questions (the family's
+            `arena<Source, Sync>` renamed `chunk_bump`, or folded into `default_pool`;
+            a pool of 4 KiB arena pages per host, or the connection buffers).
+    - [ ] The code, in 0114 item 9's six steps: the libraries/core/arena component
+          (`alloc::arena`, `arena_memory`, src/arena.cpp, testing/memory.hpp); the
+          servers without their `Arenas` parameter, each composition giving an
+          `arena_memory` (the hosts' over an `arena_pages` pool), a refused allocation
+          answered 503 in `http` and `http2` (431 stays for a head over `max_head`);
+          `web`, `uri`, then the parser and clients taking `alloc::arena&`; the old types
+          removed and the family's arena renamed. `http_bench`'s heads and
+          `hello_web_memory`'s peaks retaken (its table gains pages and runs);
+          `footprint.py diff --symbols` on hello_web, both arches.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.

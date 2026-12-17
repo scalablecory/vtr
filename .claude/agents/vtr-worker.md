@@ -15,10 +15,11 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - A scratch plan, when the brief asks for one first, is `plan/adhoc/scratch-<slug>.md`:
   your plan in a few lines, committed before costly work so a successor can resume, and
   removed in a commit before you report.
-- Read `plan/rules.md` ("What implemented means", "Standing quality bar") and the full
-  text of your plan item in its phase file; for an item from a self-review, that
-  self-review's section too. When the brief says another worker is moving plan files,
-  merge main before you read the plan, and again before you cite an item.
+- Read `plan/rules.md` ("Standing quality bar", "Library obligations", "What implemented
+  means") and the full text of your plan item in its phase file; for an item from a
+  self-review, that self-review's section too. When the brief says another worker is
+  moving plan files, merge main before you read the plan, and again before you cite an
+  item. An item the brief cites that you cannot find: merge main and look again.
 - Bound the rest of your reading: the README and main header of the component you
   change, and one existing component of the same kind, whose build and tests you match.
   For a library you only call, its README and its public header's comments, not its
@@ -43,13 +44,16 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 ## Designing the change
 
 - Before changing what an interface returns or throws, list every caller outside the
-  component (demos, examples, sims and tests included) and convert or file each in the
-  same branch. A Python test helper other tests import is an interface: grep its
-  importers. To remove an overload, delete it and let `tools/check.py build -k` list its
-  callers. When you remove or rename an API, grep the tree for the old name (agent, skill
-  and rule files included), and again after each merge of main.
+  component (demos, examples, sims and tests included) and convert each in the same commit
+  (`plan/rules.md`, "Library obligations"). A Python test helper other tests import is an
+  interface: grep its importers. To remove an overload, delete it and let
+  `tools/check.py build -k` list its callers. When you remove or rename an API, grep the
+  tree for the old name (agent, skill and rule files included), and again after each merge
+  of main.
 - Before changing what a library outputs (an error's pointer, a line, a body), grep the
-  compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output.
+  compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output; the
+  same before changing how a library allocates from an arena (tests that assert arena
+  peaks or allocation sites).
 - Before rewriting a demo feature whose output a host renders (a page, a trace, a log
   line), probe that output on every host first, type names included: an image's name
   table shortens template arguments, so hosted output does not predict the image's.
@@ -58,6 +62,7 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   includes runs `tools/footprint/footprint.py diff --symbols` at its first build, before
   tests or mutation entries: on a program that does not opt in (strict pay-for-use means
   zero there; a design that cannot reach zero is the wrong design) and on one that does.
+  It is due even when the change is a speed-up measured with `insn.py`.
   Measure every preset the change compiles into (kvm-x86_64 and qemu-aarch64 for an
   image), and rerun after every refactor of such code, not only at the end. A plan's
   estimate states what it is based on (lines, instantiations, runtime pieces it pulls in)
@@ -75,9 +80,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   targets. Compile and test the first unit before writing the second. Never run
   `tools/ci.sh outer` or `last-line`: the lead runs them on main.
 - Build a changed header template on linux-gcc and linux-clang both at its first build:
-  their warnings differ. Before the first gate, run every test `tools/check.py list
-  --exact <component>` names on both (a hyphenated component's tests use underscores and
-  are not found: read its `CMakeLists.txt`).
+  their warnings differ. A header every build includes is also built on a 32-bit preset
+  (`cortex-m`, `rv32`) at its first build. Before the first gate, run every test
+  `tools/check.py list --exact <component>` names on both (a hyphenated component's tests
+  use underscores and are not found: read its `CMakeLists.txt`).
 - Run `tools/lint/source_lint.py` on every new or moved header, source and test file at
   its first build, before you write mutation entries.
 - A change to comments or README text only: `tools/check.py lint --fix --format-only` on
@@ -131,8 +137,6 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   `why`, and Verification says so.
 - When you change a library's behaviour, also rerun the composition twins and host tests
   that observe it.
-- The work removes what it made obsolete: README lines, comments, index rows, a replaced
-  helper.
 - A small old defect in a file you touch (an overlong line, an unclosed file, a stale
   comment) is fixed in its own commit, or in yours when it shares a hunk, named in the
   message. When the brief asks you to keep the change confined, it wins: leave the defect

@@ -1422,3 +1422,28 @@ spaces). Ticked items stay as the record.
             local's only use: the `(void)name;` rule in tests.md is broken in nearly every
             batch (six rebuilds in the flake fix, two INVALID in the https and NTP
             status work), so a check pays where a rule has not.
+- [ ] From the 12g page-heap chunks self-review (2026-12-16):
+      - [ ] `footprint.py diff --fold-renames`: pair symbols that differ only in a
+            config-namespace suffix, so a config macro change does not fill the diff.
+      - [ ] `qemu_run.py --silent-timeout S`: fail when the image prints nothing within
+            S seconds of the firmware handing over.
+      - [ ] `check.py affected-tests HEADER -p PRESET`: the tests a header change
+            reaches.
+- [ ] From the io-prototype step 4 self-review (2026-12-16):
+      - [ ] `insn.py` warns when its filter selects more than one benchmark (a split case
+            whose name held the whole case's name read as +116%); `insn.py --base REV`
+            builds the base revision itself (with `at_commit.py` above).
+      - [ ] `tools/mutate.py --move-entries SPEC_FROM SPEC_TO --match RE`: move entries
+            between components' specs, refiltering their tests.
+- [ ] From the one-arena design self-review (2026-12-16):
+      - [ ] `insn.py --each --minus BASE --per N`: a probe's per-variant table without
+            hand arithmetic.
+      - [ ] `probe.py` puts `tools/bench/include` on its include path, and `probe.py
+            --insn FILTER` builds and counts in one step (a failed compile let `insn.py`
+            measure the previous binary).
+- [ ] From the io-prototype step 4 second self-review (2026-12-16):
+      - [ ] `insn.py --target NAME -p PRESET --filter A --filter B`: builds the target,
+            finds its binary, refuses a filter matching two cases.
+      - [ ] A tools/perf/variants.py: instructions per case for each compile-time
+            variant of a benchmark, as one table.
+      - [ ] `check_release.py` prints its usage when run without a build directory.
