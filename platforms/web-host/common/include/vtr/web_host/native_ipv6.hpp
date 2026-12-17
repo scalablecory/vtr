@@ -29,6 +29,7 @@
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
+#include <vtr/web_host/memory_report.hpp>
 #include <vtr/web_host/reports.hpp>
 
 namespace vtr::web_host {
@@ -61,6 +62,7 @@ public:
         client_(socket_, ex, host_, st.mac(), pool_, dhcp6::config{.seed = seed}, frames),
         observer_(observer) {
     net::report_router_flags(st, client_);
+    report_pool("dhcp6", pool_);
   }
   native_ipv6(const native_ipv6&) = delete;
   native_ipv6& operator=(const native_ipv6&) = delete;
