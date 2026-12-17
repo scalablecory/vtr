@@ -772,42 +772,56 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     the longest closed when its drain limit has passed, else the first whose probe went
     unanswered: keeping "longest closed" would need each silent list sorted by close time,
     an insertion walk where a count's list is now appended (decided by Claude under the
-    owner's standing delegation; the reset's conditions are unchanged). Left linear: the
-    UDP-socket and listener scans in `ephemeral_port` (in their own limits) and closing a
-    listener (a walk of the table, once per listener). Measured: a pure ACK 1,506.1
-    instructions at 1 connection and at 32 (`insn.py`, linux-clang; 1,582.1 and 1,846.1
-    before, 1,572.1 and 1,792.1 before (i2)); `netstack_bench` at 1,000,000 slots, a SYN
-    at a full table 2,539 ns against 6,260 at an empty one and an open, abandon and SYN
-    4,494 against 8,878 (328,041,678 and 475,372,743 ns at the full table before; not
-    quiet, load 10). The per-connection run grows to 31 to 47 bytes (8-byte index entries,
-    an 8-byte heap entry) and each slot by its three list links (48 bytes) and three bytes
-    of list state. Code, against main (`footprint.py diff --symbols`): hello_web .text
-    +3,024 on kvm-x86_64 and +4,096 on qemu-aarch64 (symbols +3,478 and +3,552),
-    hello_minimal +2,288 and +2,048 (symbols +2,773 and +2,876), .data and .bss +0 on all
-    four: chiefly `classify` (+1,162), `bit_tree` (its constructor 772, out of line in
-    `src/bit_tree.cpp` so an image holds one copy: with its bodies inlined, and the IPv6
-    index hashing bytes, hello_web was +4,912 on kvm-x86_64), `lay_out_tcp` (+879) and the
-    two SipHash-1-3 word forms (+944), against `alloc_conn` -801 and the timer heap's
-    lookups gone.
+    owner's standing delegation; the reset's conditions are unchanged). The ports of the
+    UDP sockets and listeners in use are an index in the run (`detail::port_index`, open
+    addressing at twice their count with backward-shift removal), which `ephemeral_port`,
+    a bind's and a listen's conflict checks, a datagram's socket and a SYN's listener
+    read, and closing a listener walks its waiting list and the half-open list, not the
+    table (a SYN answered with a cookie +1.0% and a SYN at an empty table +0.3% in
+    instructions: a hash where one or two listeners were read). Left linear, each off the
+    per-packet path: `stats()` (the held chunks), the path MTU hook (the held chunks, on a
+    lowered MTU), the address-loss hooks (every connection they end), taking a free socket
+    or listener slot (per bind), and a datagram's walk of the sockets sharing its port.
+    Measured: a pure ACK 1,506.1 instructions at 1 connection and at 32 (`insn.py`,
+    linux-clang; 1,582.1 and 1,846.1 before, 1,572.1 and 1,792.1 before (i2));
+    `netstack_bench` at 1,000,000 slots, a SYN at a full table 2,539 ns against 6,260 at
+    an empty one and an open, abandon and SYN 4,494 against 8,878 (328,041,678 and
+    475,372,743 ns at the full table before; not quiet, load 10). The per-connection run
+    grows to 31 to 47 bytes (8-byte index entries, an 8-byte heap entry) and each slot by
+    its three list links (48 bytes) and three bytes of list state. Code, against main
+    (`footprint.py diff --symbols`): hello_web .text +3,024 on kvm-x86_64 and +4,096 on
+    qemu-aarch64 (symbols +3,478 and +3,552), hello_minimal +2,288 and +2,048 (symbols
+    +2,773 and +2,876), .data and .bss +0 on all four: chiefly `classify` (+1,162),
+    `bit_tree` (its constructor 772, out of line in `src/bit_tree.cpp` so an image holds
+    one copy: with its bodies inlined, and the IPv6 index hashing bytes, hello_web was
+    +4,912 on kvm-x86_64), `lay_out_tcp` (+879) and the two SipHash-1-3 word forms (+944),
+    against `alloc_conn` -801 and the timer heap's lookups gone.
   - *Step (i4) as built.* `web::connection_limit{N}` (`web_host/options.hpp`) is a host
     option on every host, read by `web_host::connection_limit_of`
     (`default_connection_limit`, 32, without it; 0 panics): the connections served at once
     over HTTP and HTTPS, the HTTPS budget's total with each port's reserve
-    `reserve_for(N)` (8, or a quarter of a smaller limit). The UEFI host's `start<Nic, P,
-    Host>(limits)` takes the stack's limits at run time; a service set gives its protocols
-    as a constant (`stack_protocols`) and its limits from its arguments
-    (`stack_limits(args...)`; `option_services`': N plus each option's own connections,
-    `stack_limits_for`). The image reads no start-up configuration (no load options), so an
-    image sets its limit in its `run` call; the twin passes one through
+    `reserve_for(N)` (8, or a quarter of a smaller limit). The UEFI host's
+    `start<Nic, P, Host>(limits)` takes the stack's limits at run time; a service set
+    gives its protocols as a constant (`stack_protocols`) and its limits from its
+    arguments (`stack_limits(args...)`; `option_services`': N plus each option's own
+    connections, `stack_limits_for`). The image reads no start-up configuration (no load
+    options), so an image sets its limit in its `run` call; the twin passes one through
     `environment::connections`. At boot `option_services` prints the limits and their
     worst case (`print_limits` over `web_host::report_limits`): the stack's tables with
     every connection chunk held (`stack::bytes_at_limit`, each run as the page heap holds
     it, a power of two pages), every TCP connection's receive and send buffers, every HTTP
     connection's input and response buffers and its head limit, and every TLS slot the
     budget admits, beside the RAM the firmware's map gave, with a second line when the
-    worst case is past it. The request head's limit is http's `max_head`, as the
-    application's server settings give it; the UEFI host's arena page size stays
-    `default_arena_page_bytes` (no start-up options).
+    worst case is past it. With a body route (`router::pulls_body`) each connection's body
+    pulled whole counts four times http's `max_body` (`pulled_body_bytes`: a chunked
+    body's span doubles past its room and leaves its copies in the arena); a handler's
+    coroutine frames and its own arena allocations are not counted, as no constant gives
+    their size. A parser of the UEFI load options would be small, but the image has no
+    path to them yet (both entry points would copy them before `ExitBootServices`, and the
+    tests' removable-media boot passes none), so the limit stays in the `run` call. The
+    request head's limit is http's `max_head`, as the application's server settings give
+    it; the UEFI host's arena page size stays `default_arena_page_bytes` (no start-up
+    options).
 - **16. The heap is a base feature** (the owner, 2026-12-16, answering the fourth open
   question): the system page heap and its growth are part of every UEFI, kernel-board
   and hosted image, beside the specific pools, so item 14's cost in hello_minimal is

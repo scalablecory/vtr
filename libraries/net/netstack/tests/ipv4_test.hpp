@@ -355,10 +355,11 @@ inline task<void> push(net::tcp_stream& client, net::tcp_stream& server, std::si
 }
 
 inline std::vector<std::byte> syn_frame(io::mac_address to_mac, io::ipv4_address to,
-                                        std::uint16_t sport, std::uint32_t seq) {
+                                        std::uint16_t sport, std::uint32_t seq,
+                                        std::uint16_t dport = 80) {
   tcp::segment s;
   s.source_port = sport;
-  s.destination_port = 80;
+  s.destination_port = dport;
   s.sequence = tcp::seq{seq};
   s.flags = tcp::flag::syn;
   s.window = 8192;

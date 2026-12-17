@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The ports of the UDP sockets and listeners in use are an index in the tables' run
+  (`detail::port_index`, twice their count in buckets): an ephemeral port's search, a
+  bind's or a listen's conflict check, a datagram's socket and a SYN's listener look a
+  port up instead of scanning both tables, and closing a listener walks its waiting list
+  and the half-open list instead of the connection table (decision 0113 item 15).
 - A SYN cookie's returning ACK that finds no slot, no buffer or a full accept backlog is
   counted in `tcp_syn_dropped` (IPv4 and IPv6); it was dropped uncounted.
 - `stack::bytes_at_limit<P>(limits, held)`: the tables' run and every connection chunk

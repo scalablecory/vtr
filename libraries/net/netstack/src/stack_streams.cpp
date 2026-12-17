@@ -16,9 +16,10 @@ udp_socket stack::udp_connect(io::ipv4_endpoint peer, std::uint16_t port) {
     port = ephemeral_port(peer);
   if (port == 0)
     vtr::raise<vtr::state_conflict>(io::error::address_in_use);
-  for (auto& u : udps_)
-    if (u.in_use && u.port == port && u.peer == peer)
-      vtr::raise<vtr::state_conflict>(io::error::address_in_use);
+  if (ports_.find(port, [&](port_kind kind, std::uint32_t slot) noexcept {
+        return kind == port_kind::udp && udps_[slot].peer == peer;
+      }))
+    vtr::raise<vtr::state_conflict>(io::error::address_in_use);
   for (std::size_t i = 0; i < udps_.size(); ++i) {
     auto& u = udps_[i];
     if (u.in_use)
@@ -33,6 +34,7 @@ udp_socket stack::udp_connect(io::ipv4_endpoint peer, std::uint16_t port) {
     u.refused = false;
     u.ttl = 0;
     ++u.generation;
+    ports_.insert(port, port_kind::udp, static_cast<std::uint32_t>(i));
     return udp_socket(this, {static_cast<std::uint32_t>(i), u.generation});
   }
   // Every slot taken: a configuration limit (stack_limits::udp_sockets), not a wait.
@@ -40,16 +42,30 @@ udp_socket stack::udp_connect(io::ipv4_endpoint peer, std::uint16_t port) {
 }
 
 stack::udp_slot* stack::find_udp(std::uint16_t port, io::ipv4_endpoint remote) noexcept {
+  // At most one unconnected socket a port (udp_connect refuses a second with the same peer).
   udp_slot* any = nullptr;
-  for (auto& u : udps_) {
-    if (!u.in_use || u.port != port)
-      continue;
+  udp_slot* connected = nullptr;
+  ports_.find(port, [&](port_kind kind, std::uint32_t slot) noexcept {
+    if (kind != port_kind::udp)
+      return false;
+    udp_slot& u = udps_[slot];
     if (u.peer == remote)
-      return &u;
-    if (u.peer == io::ipv4_endpoint{} && !any)
+      connected = &u;
+    else if (u.peer == io::ipv4_endpoint{})
       any = &u;
-  }
-  return any;
+    return connected != nullptr;
+  });
+  return connected != nullptr ? connected : any;
+}
+
+std::int32_t stack::listener_on(std::uint16_t port) const noexcept {
+  std::int32_t found = -1;
+  ports_.find(port, [&](port_kind kind, std::uint32_t slot) noexcept {
+    if (kind == port_kind::listener)
+      found = static_cast<std::int32_t>(slot);
+    return found >= 0;
+  });
+  return found;
 }
 
 stack::udp_slot* stack::udp(handle_id id) noexcept {
@@ -60,9 +76,8 @@ stack::udp_slot* stack::udp(handle_id id) noexcept {
 }
 
 tcp_listener stack::tcp_listen(std::uint16_t port) {
-  for (auto& l : listeners_)
-    if (l.in_use && l.port == port)
-      vtr::raise<vtr::state_conflict>(io::error::address_in_use);
+  if (listener_on(port) >= 0)
+    vtr::raise<vtr::state_conflict>(io::error::address_in_use);
   for (std::size_t i = 0; i < listeners_.size(); ++i) {
     auto& l = listeners_[i];
     if (l.in_use)
@@ -71,6 +86,7 @@ tcp_listener stack::tcp_listen(std::uint16_t port) {
     l.port = port;
     l.v6 = false;
     l.head = l.count = 0;
+    ports_.insert(port, port_kind::listener, static_cast<std::uint32_t>(i));
     return tcp_listener(this, static_cast<std::uint32_t>(i));
   }
   // Every slot taken: a configuration limit (stack_limits::listeners), not a wait.
@@ -313,17 +329,27 @@ void tcp_listener::close() noexcept {
     s_->flush_conn(c);
     s_->after_change(c);
   }
-  // So are half-open ones: completing later, they would belong to no one and never be
-  // reclaimed.
-  for (auto& c : s_->conns_) {
-    if (c.in_use && c.listener == static_cast<std::int32_t>(index_)) {
-      s_->unlist(c); // out of the listener's waiting list before it forgets the listener
-      c.listener = -1;
-      c.c.abort();
-      s_->flush_conn(c);
-      s_->after_change(c);
-    }
+  // So are those that completed while the backlog was full, and the half-open ones:
+  // completing later, they would belong to no one and never be reclaimed. Every other
+  // connection of the listener's is one of the two (stack::classify's waiting and
+  // half-open kinds), so the walk takes the two lists, not the table.
+  const auto reset = [this](stack::conn_slot& c) noexcept {
+    s_->unlist(c); // out of its list before it forgets the listener
+    c.listener = -1;
+    c.c.abort();
+    s_->flush_conn(c);
+    s_->after_change(c);
+  };
+  while (stack::conn_slot* c = l.waiting.front())
+    reset(*c);
+  for (stack::conn_slot* c = s_->lists_ != nullptr ? s_->lists_->half_open.front() : nullptr;
+       c != nullptr;) {
+    stack::conn_slot* next = decltype(s_->lists_->half_open)::next(*c);
+    if (c->listener == static_cast<std::int32_t>(index_))
+      reset(*c);
+    c = next;
   }
+  s_->ports_.erase(l.port, port_kind::listener, index_);
   l.in_use = false;
   s_ = nullptr;
 }

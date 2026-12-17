@@ -9,13 +9,16 @@ at ::1, then at 127.0.0.1; an HTTP server here plays upstream.test on port 80.
 1. the process prints its serving lines on --port 8080 and --https-port 8443;
 2. GET / is the greeting over HTTP and over HTTPS (TLS 1.3, the chain verified to the root
    in CA for vtr.local), each with a Date field within a minute of the system's time;
-3. GET /fetch (the host's fetcher, by name) is 200 with upstream.test's Date: without
+3. web::connection_limit{LIMIT} reaches the HTTPS server's budget: with the plain port's
+   share held (the limit less the HTTPS port's reserve), the next plain GET is 503 and
+   an HTTPS GET is still 200;
+4. GET /fetch (the host's fetcher, by name) is 200 with upstream.test's Date: without
    web::ipv6 over IPv4 though upstream.test listens on both families and has an AAAA
    record, which is not asked (dnsmasq's query log), the IPv4 name server alone asked;
-4. SIGTERM: the process exits 0, and stderr (the event log) has a line for each request,
+5. SIGTERM: the process exits 0, and stderr (the event log) has a line for each request,
    the TLS handshake and the fetch's lookup.
 
-With --ipv6 (hello_web_events6: HELLO_EVENTS_IPV6, web::ipv6), step 3 instead: the fetch
+With --ipv6 (hello_web_events6: HELLO_EVENTS_IPV6, web::ipv6), step 4 instead: the fetch
 asks AAAA and connects to ::1, resolving through ::1, resolv.conf's first server (decision
 0108 item 33); then, with upstream.test listening on 127.0.0.1 alone, ::1 refuses and the
 fetch connects to the A record's address.
@@ -41,6 +44,7 @@ sys.path.insert(0, HERE)
 import netns  # noqa: E402
 from hello_linux_test import date_problem, get  # noqa: E402
 
+LIMIT = 8  # events_app.cpp's web::connection_limit: change both
 # The event log's lines on stderr (plain: a pipe), as hello_linux_test.py's PLAIN_LINES.
 LOG_LINES = [
     r'^\+\d+\.\d{3} I http 127\.0\.0\.1 GET / HTTP/1\.1 200 ',
@@ -122,7 +126,7 @@ def check_fetch(upstream, peer):
 
 
 def check_fetches(ipv6, dns_log):
-    """Step 3 (the docstring): the fetch's family and the queries it asked."""
+    """Step 4 (the docstring): the fetch's family and the queries it asked."""
     upstream = Upstream(dual=True)
     try:
         check_fetch(upstream, '::1' if ipv6 else '::ffff:127.0.0.1')
@@ -141,6 +145,28 @@ def check_fetches(ipv6, dns_log):
             check_fetch(upstream, '127.0.0.1')
         finally:
             upstream.stop()
+
+
+def check_limit(tls):
+    """Step 3 (the docstring): with LIMIT connections over both ports and a quarter kept
+    for each (web_host::reserve_for), the plain port holds LIMIT - LIMIT // 4 and answers
+    the next 503, while HTTPS still serves."""
+    plain = LIMIT - LIMIT // 4
+    held = [socket.create_connection(('127.0.0.1', 8080), timeout=5) for _ in range(plain)]
+    try:
+        status, body, _ = get(8080, '/')
+        if status != 503:
+            raise RuntimeError('with %d plain connections held: %r, wanted 503' %
+                               (plain, (status, body)))
+        status, body, _ = get(8443, '/', tls)
+        if status != 200:
+            raise RuntimeError('HTTPS with %d plain connections held: %r, wanted 200' %
+                               (plain, (status, body)))
+    finally:
+        for s in held:
+            s.close()
+    print('events_linux: %d plain connections held, the next answered 503, HTTPS served' %
+          plain)
 
 
 def main():
@@ -172,6 +198,7 @@ def main():
             if dated:
                 raise RuntimeError('GET / (%s): %s' % (name, dated))
             print('events_linux: GET / 200 (%s), Date %s' % (name, date))
+        check_limit(tls)
         check_fetches(ipv6, dns_log)
         proc.send_signal(signal.SIGTERM)
         code = proc.wait(timeout=10)

@@ -10,14 +10,16 @@ order:
 2. discard (port 9) takes DISCARDED bytes and sends none back, closing at the client's end;
 3. chargen (port 19) sends RFC 864's lines (72 printable characters each, every line one
    character on from the one before, CRLF), CHARGEN_LINES of them checked;
-4. SIGTERM: the process exits 0;
-5. with --interface nosuch0, the notice names that interface instead, and it serves;
-6. with --interface eth0, vtr.local is announced with ADDR, and dig asking the responder by
+4. web::connection_limit{LIMIT} on the plain server: with LIMIT idle connections to 8080
+   held, the next is answered 503; once one closes, a request is served;
+5. SIGTERM: the process exits 0;
+6. with --interface nosuch0, the notice names that interface instead, and it serves;
+7. with --interface eth0, vtr.local is announced with ADDR, and dig asking the responder by
    unicast from ADDR (on its subnet: RFC 6762 5.5, 11) gets ADDR; eth0 goes down for
    DOWN_FOR seconds and up again
    (its address kept), and the name is probed and announced again within ANNOUNCED_WITHIN
    seconds of the link's return (RFC 6762 13);
-7. without CAP_NET_BIND_SERVICE (setpriv drops it from the bounding set), the process
+8. without CAP_NET_BIND_SERVICE (setpriv drops it from the bounding set), the process
    refuses to start: exit status 1, the refusal line for port 9 on stderr, no serving line.
 
 usage: services_linux_test.py BINARY
@@ -41,6 +43,7 @@ OTHER = '192.168.101.1'  # eth1's, where the namespace's 224.0.0.0/4 route goes
 ANNOUNCED_WITHIN = 5.0
 DOWN_FOR = 3.0  # how long eth0 stays down
 DISCARDED = 1 << 20
+LIMIT = 2  # services_app.cpp's web::connection_limit: change both
 CHARGEN_LINES = 200
 SERVING = 'serving on http://127.0.0.1:8080/'
 # The host's lines (host_mdns.hpp's refresh, host_test_services.hpp's listen: change both).
@@ -109,6 +112,43 @@ def check_chargen():
     print('services_linux: chargen sent RFC 864\'s first %d lines' % CHARGEN_LINES)
 
 
+def http_get(timeout=5):
+    """GET / on port 8080 over a fresh connection: the response's status line."""
+    with socket.create_connection(('127.0.0.1', 8080), timeout=timeout) as s:
+        s.sendall(b'GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
+        got = b''
+        while b'\r\n' not in got:
+            data = s.recv(4096)
+            if not data:
+                break
+            got += data
+    return got.split(b'\r\n', 1)[0].decode('latin-1')
+
+
+def check_limit():
+    """Step 4: web::connection_limit{LIMIT}: LIMIT idle connections held, the next is answered
+    503; once one of them closes, a request is served again."""
+    held = [socket.create_connection(('127.0.0.1', 8080), timeout=5) for _ in range(LIMIT)]
+    try:
+        status = http_get()
+        if status != 'HTTP/1.1 503 Service Unavailable':
+            raise RuntimeError('with %d connections held: %r, wanted 503' % (LIMIT, status))
+        held.pop().close()
+        deadline = time.monotonic() + 5
+        while True:
+            status = http_get()
+            if status == 'HTTP/1.1 200 OK':
+                break
+            if time.monotonic() > deadline:
+                raise RuntimeError('after a held connection closed: %r, wanted 200' % status)
+            time.sleep(0.1)
+    finally:
+        for s in held:
+            s.close()
+    print('services_linux: %d connections held, the next answered 503, then served once one '
+          'closed' % LIMIT)
+
+
 def check_relink(binary):
     """Step 6: raises unless the name is announced again after eth0 goes down and up."""
     listener = netns.MdnsListener('eth0', 'vtr')
@@ -169,6 +209,7 @@ def main():
         proc = start([binary, '--port', '8080'])
         check_discard()
         check_chargen()
+        check_limit()
         stop(proc, NO_ROUTE)
         proc = start([binary, '--port', '8080', '--interface', 'nosuch0'])
         stop(proc, NO_INTERFACE)

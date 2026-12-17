@@ -362,11 +362,9 @@ std::uint16_t stack::ephemeral_port(io::ipv4_endpoint to, port_check taken,
     // A TCP open needs a four-tuple no connection holds; the index answers that in one
     // lookup, and the same port may serve opens to other destinations (as algorithm 3
     // intends).
-    bool used = taken != nullptr && taken(*this, p, ctx);
-    for (auto& u : udps_)
-      used |= u.in_use && u.port == p;
-    for (auto& l : listeners_) // a listening port is a service's (RFC 6056 2.2)
-      used |= l.in_use && l.port == p;
+    // A port a UDP socket or a listener is bound to is not offered either (a listening port
+    // is a service's, RFC 6056 2.2): the port index answers in a probe or two.
+    const bool used = (taken != nullptr && taken(*this, p, ctx)) || ports_.bound(p);
     if (!used)
       return p;
   }

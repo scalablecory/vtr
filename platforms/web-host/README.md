@@ -178,16 +178,21 @@ native stack (UEFI, the twin) the TCP connection table holds N and each option's
 connections (`stack_limits_for`), its slots and the pools taken as connections come.
 Where it is set:
 
-- UEFI: in the application's `run` call (`web::run<api>(store{},
-  web::connection_limit{256})`); the image reads no start-up options, so the call is the
-  configuration. At boot the image prints its limits and the memory they imply at worst,
-  beside the RAM the firmware's map gave: `limits: 32 connections, request head 8192
-  bytes; at worst ... KiB (tables of 48 TCP connections ... KiB, TCP buffers ... KiB, HTTP
-  ... KiB, TLS ... KiB) of ... MiB of RAM`, and a second line when the worst case is past
-  the RAM. Such a configuration is reported, not refused: memory is taken as connections
-  come, and past what it holds a connection is refused as back-pressure (a SYN dropped or
-  answered with a cookie, a 503).
-- Linux: the same option; the kernel owns the TCP tables.
+- UEFI: in the application's `run` call
+  (`web::run<api>(store{}, web::connection_limit{256})`); the image reads no start-up
+  options, so the call is the configuration. At boot the image prints its limits and the
+  memory they imply at worst, beside the RAM the firmware's map gave:
+  `limits: 32 connections, request head 8192 bytes; at worst ... KiB (tables of 48 TCP connections ... KiB, TCP buffers ... KiB, HTTP ... KiB, bodies ... KiB, TLS ... KiB) of ... MiB of RAM`,
+  and a second line when the worst case is past the RAM. Such a configuration is reported,
+  not refused: memory is taken as connections come, and past what it holds a connection is
+  refused as back-pressure (a SYN dropped or answered with a cookie, a 503). "bodies" is
+  each connection's body pulled whole at http's `max_body` (an application whose router
+  has a body route), four times over (`pulled_body_bytes`: a chunked body's span doubles
+  and leaves its copies in the arena). Not counted, since no constant bounds them: a
+  handler's coroutine frames and what it allocates from the request's arena.
+- Linux: the same option; the kernel owns the TCP tables. `hello_web_services_linux` (the
+  plain server) and `hello_web_events_linux` (the HTTPS budget) hold a limit's connections
+  and see the next answered 503.
 - The twin: `environment::connections` replaces the application's.
 
 ### HTTPS
@@ -589,7 +594,8 @@ the image's life.
   vtr.local's AAAA, no DHCPv6 server, link faults); on Linux `hello_web_mdns_linux` (a
   dummy eth0 beside avahi-daemon: the ready lines, A and AAAA, avahi-resolve, GET /, a
   moved address announced in about a second) and `hello_web_services_linux` (discard,
-  chargen, the refusal without CAP_NET_BIND_SERVICE, the no-interface notices);
+  chargen, the refusal without CAP_NET_BIND_SERVICE, the no-interface notices, a
+  connection limit's 503);
   `hello_web_footprint_mdns_ipv6` requires the responder, DHCPv6 and the stack's IPv6 in
   the UEFI `hello_web`, and in the Linux one the responder and `mdns_part` and none of the
   rest; `hello_minimal_footprint_no_mdns`, `_no_ipv6` and `_no_test_services` forbid each
@@ -601,11 +607,11 @@ the image's life.
   `examples/hello-web/tests/mutations.json`.
 - The event log: `hello_web_twin` (levels, a throw, DNS answers and failures, the NTP
   pool, kisses, step and selection, the status line before and after synchronizing, the
-  RTC seed and its failures),
-  `hello_web_events_twin` (an awaited answer and throw, the fetcher's lookups, a TLS
-  handshake and its failure), `hello_web_linux` (stderr plain on a pipe, coloured on a
-  pty, plain with `NO_COLOR`, the NTP lines), `hello_web_events_linux` (the realtime
-  Date without `web::ntp`, the TLS line), `hello_web_qemu` (the console's lines, and the
-  screendump equal to them pixel for pixel with the status line read back, on q35's VGA
-  and AArch64's ramfb). The report calls' cost without the log: none, by
-  `footprint.py diff --symbols` (`examples/hello-web/README.md`).
+  RTC seed and its failures), `hello_web_events_twin` (an awaited answer and throw, the
+  fetcher's lookups, a TLS handshake and its failure), `hello_web_linux` (stderr plain on
+  a pipe, coloured on a pty, plain with `NO_COLOR`, the NTP lines),
+  `hello_web_events_linux` (the realtime Date without `web::ntp`, the TLS line, the HTTPS
+  budget under a limit of 8), `hello_web_qemu` (the console's lines, and the screendump
+  equal to them pixel for pixel with the status line read back, on q35's VGA and AArch64's
+  ramfb). The report calls' cost without the log: none, by `footprint.py diff --symbols`
+  (`examples/hello-web/README.md`).

@@ -1637,6 +1637,11 @@ line), each part's absence still proven by a footprint gate.
           `init` no longer folds over a constant size), `frame_pool_bytes` +2 there and
           +6 on `rv_constrained_demo` (the absolute symbol's load); the demos' own check
           adds +124 to `app_main` on each.
+    - [ ] The demos' drain check allows 64 KiB of slack, so an install short by under
+          about 36 KiB passes; a `page_heap` capacity accessor would make it exact.
+    - [ ] `main_stack_bytes` in each `platform.hpp` and the 16K in its `link.ld` are kept
+          equal by a comment only; a link-time ASSERT (or the size from one symbol)
+          would check it.
   - [x] (d) `paged_buffer_pool<A>` (0113 item 7): slabs of 64 KiB from `A`, a buffer
         above 8 KiB a slab of its own with its header and state byte in a record (decided
         by Claude under the delegation, 2026-12-16, over the page heap's chunk header or a
@@ -1865,16 +1870,18 @@ line), each part's absence still proven by a footprint gate.
           +3,152 and +4,096, .bss +0 (0113 item 15, "Step (i2) as built", says why .text
           is over the +1,000 to +1,500 estimate). `netstack_udp_only` and
           `netstack_all_protocols` pass unchanged.
-      - [ ] A stale handle is shown failing at `slot_chunks` (its generation after its
-            chunk came back), not through the stack: no public handle outlives its
-            slot's release (a handle keeps its slot attached), so `stack::conn`'s
-            generation check is a defensive survivor in the mutation spec. A test hook
-            that presents a stale handle to the stack would prove it.
-      - [ ] No test checks that every table lies inside the run (the layout and the
-            counting pass share each `lay_out_*` function); one layout descriptor per
-            protocol, which would make that check a loop, was not done in (i3) either
-            (its lists and bitmaps took the item; `lay_out_tcp` now places a
-            `slot_lists` too).
+      - [x] A stale handle resolves to nothing through the stack: the tests' hook
+            `net::testing::stack_access` (befriended by `stack`, defined in
+            `netstack_tables_test.cpp`) presents one whose slot was taken again and one
+            whose chunk went back ("a stale connection handle resolves to nothing");
+            `stack::conn`'s generation and null checks are killed mutants, no longer a
+            survivor.
+      - [x] Every table lies inside the run: an IPv4 and an IPv6 stack with every count
+            nonzero over a page source that puts guard bytes around each run, two chunks
+            filled and a table of each kind used, find every guard untouched ("every
+            table lies inside the run"; mutants that leave a protocol's tables or a
+            chunk's last slot out of the count are killed). A check by layout
+            descriptor was not needed: the guards see what the layout writes.
       - [x] Taking a chunk and trim find the lowest free slot, the lowest chunk not held
             and each wholly free chunk past the spare through three hierarchical bitmaps
             (`detail::bit_tree`, done in (i3)): a few words a search at any limit.
@@ -1915,12 +1922,48 @@ line), each part's absence still proven by a footprint gate.
             nanoseconds.
       - [x] `kvm-x86_64-1core` after (i3): `hello_web_qemu` passed (28.2 s), `m1_uefi`
             ready after 42.48 s (53.6 s).
-      - [ ] Still linear in their own limits: `ephemeral_port`'s UDP-socket and listener
-            scans; closing a listener (a walk of the table, once per listener); and, not
-            per SYN or open, `stats()` (it sums every connection's counters), the path
-            MTU and address-loss hooks.
-      - [ ] An IPv6 open's four-tuple check (`tcp6_connect`'s callback through
-            `find_conn6`) has no test of its own: the IPv4 one is tested and mutated.
+      - [x] The ports of the UDP sockets and listeners in use are an index
+            (`detail::port_index`, open addressing with backward-shift removal, twice
+            their count in buckets, in the run): `ephemeral_port`, a UDP bind's and a
+            listen's conflict checks, a datagram's socket (IPv4 and IPv6) and a SYN's or a
+            cookie ACK's listener look a port up instead of scanning both tables; closing
+            a listener resets its waiting list and walks the half-open list (where
+            `stack::classify` keeps every other connection still naming a listener), not
+            the table.
+            Tests: "a port index finds each port's entries through inserts and removals
+            in any order, at half its buckets" (32,000 lookups against a model), "an open
+            skips a port a UDP socket or a listener is bound to, and takes it once that
+            closes", "closing a listener resets its own half-open connections, not
+            another's, and a SYN to its port is then reset", and the connected-UDP case
+            with the unconnected socket bound first; 14 mutation entries. Code, against
+            the merge base (`footprint.py diff --symbols`, hello_web, with (i4)'s report
+            change): kvm-x86_64 .text -112, .rodata +320, .data +48, .bss +0 (symbols
+            -107: `ephemeral_port` -1,189, `port_index` +425); qemu-aarch64 .text +0,
+            .rodata +320, .data +48, .bss +0 (symbols +580).
+      - [ ] The index's cost on the SYN path (`insn.py --by-function`, linux-clang,
+            against the merge base's `netstack_bench`): a SYN at a full stack answered
+            with a cookie 2,348.2 instructions against 2,324.1 (+1.0%), a SYN at an empty
+            1,000,000-slot table 6,545.8 against 6,528.2 (+0.3%): a hash and a probe
+            where the old scan read one or two listeners. A pure ACK is unchanged
+            (1,439.1 at 1 and 32 connections); a segment to no connection 1,501.1 against
+            1,541.1 (-2.6%), an open, abandon and SYN 10,251.8 against 10,422.1 (-1.6%).
+      - [x] Still linear, and left so (decided by Claude under the delegation,
+            2026-12-17: (i3) covers the scans per SYN or per open; none of these runs
+            per segment or per SYN, each is in proportion to the load or its own limit,
+            and a datagram must reach every socket bound to its port): `stats()` sums the
+            counters of the connections in the chunks held (a diagnostic, in proportion to
+            the load, not the limit; live totals would add work to every segment); the
+            path MTU hook walks the held chunks for the connections to a destination
+            (only on a lowered MTU, floored at 576 and quoting a segment a connection
+            sent, so at most once per destination per `path_mtu_age`); the address-loss
+            hooks (`abort_all`, an IPv6 address removed) must reach every connection they
+            end. Taking a free UDP-socket or listener slot at a bind or listen scans its
+            table (per bind, in its own limit), and a datagram's lookup visits each socket
+            bound to its port (connected ones to many peers share it).
+      - [x] An IPv6 open's four-tuple check (`tcp6_connect`'s callback through
+            `find_conn6`) has its own test, "an IPv6 open skips a port only where a
+            connection holds its four-tuple" (the port skipped for the same destination,
+            shared with another destination port), and a killed mutant.
       - [x] The stuck-orphan tie-break (decision 0064 as amended): among equal timeouts,
             the first to reach the count, then the longest closed past its limit, then the
             first whose probe went unanswered (was the longest closed), so each silent
@@ -1949,12 +1992,36 @@ line), each part's absence still proven by a footprint gate.
       - [ ] A UEFI image reads no start-up configuration (load options), so its limit is
             set when it is built, in the application's `run` call (as its arena page size,
             (j)); the Linux host has no command-line flag for it either.
-      - [ ] No test passes `web::connection_limit` to the Linux host: its plain and HTTPS
-            servers read the option (`plain_server`, `secure_server`) but only the default
-            is exercised (`hello_web_linux`).
-      - [ ] The worst case counts each connection's request head at its limit in the
-            arena, not a handler's frames or a body it pulls (those grow with the
-            handler, not the configuration).
+        - [ ] Not built in (i4): a parser of the LoadOptions string is small, but the
+              image has no path to the string. Both entry points (`x86_64-uefi` and
+              `aarch64-uefi`'s `efi_main`) would read the loaded image protocol through
+              `boot_services::handle_protocol` and copy the options before
+              `ExitBootServices`, a platform call would hand them to the host, the parser
+              (input from outside the image) needs a fuzz target, and an image booted as
+              the tests boot it (the ESP's removable-media path, `BOOTX64.EFI`) is given
+              no options: a test needs a boot that passes some (QEMU's `-kernel` with
+              `-append`, or a shell `startup.nsh`) on both architectures. With that path
+              in place the arena page size ((j)) takes an option too.
+      - [x] Tests pass `web::connection_limit` to the Linux host's two servers:
+            `hello_web_services_linux` (the plain server, a limit of 2: two idle
+            connections held, the third answered 503, served again once one closes) and
+            `hello_web_events_linux` and `hello_web_events6_linux` (the HTTPS host's
+            budget, a limit of 8: six plain connections held, the seventh answered 503
+            while an HTTPS GET is still 200).
+      - [x] The worst case counts a pulled body when the application's router pulls one
+            (`router::pulls_body`): four times http's `max_body` per connection
+            (`web_host::pulled_body_bytes`: a chunked body's span doubles past its room and
+            leaves its copies in the arena), shown near by web_pull_test's "a chunked body
+            copied at every growth holds under four times its size in the arena". The
+            boot line gains "bodies N KiB" (hello_web: 32 connections, 8,192 KiB).
+      - [ ] A pulled body's bound is four times `max_body` because `read_whole` leaves
+            each abandoned copy in the arena as the span doubles; reusing or giving back
+            the abandoned copy would halve it to twice `max_body`.
+      - [ ] Not counted, and not boundable by a constant: a handler's coroutine frames
+            and what it allocates from the request's arena (their sizes are the
+            compiler's and the handler's: no constant expression gives a frame's size),
+            and a route's `json_limit`, which lowers the body's bound but which the router
+            does not expose as one number (the count uses `max_body`, an upper bound).
   - [ ] (j) One arena type (the owner, 2026-12-16: "an arena should be a single type. an
         arena itself does not need a template parameter. and similarly, whatever uses an
         arena should really only use the single arena type ... the arena should pull from
@@ -2084,7 +2151,8 @@ line), each part's absence still proven by a footprint gate.
         - [ ] The UEFI host's arena page size is `default_arena_page_bytes` alone: the
               UEFI hosts read no load options or other start-up configuration, so an
               option there needs that mechanism first ((i4) found none either: its
-              connection limit is set in the application's `run` call).
+              connection limit is set in the application's `run` call; what the
+              mechanism needs is under (i4)'s load-options sub-item).
         - [x] hello_minimal's growth of .text +2,224 and .bss +29 on kvm-x86_64
               (`allocate_more` 828, `default_give` 595, `default_take` 462 at step 5) is
               the request arena's pages: the UEFI host's `arena_pages` memory takes heap
