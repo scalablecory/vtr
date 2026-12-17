@@ -43,7 +43,8 @@
 // The server catches it where it calls or awaits the handler, counts it
 // (server_stats::handler_failures), calls the handler's
 // `void on_failure(const request_head&, const std::exception*) noexcept` if it has one
-// (nullptr for a type not derived from std::exception), and after the catch: before the
+// (nullptr for a type not derived from std::exception; an empty head when the handler took
+// the request's arena, whose bytes the head's views name), and after the catch: before the
 // response head went out, discards the response and answers `500` with an empty body
 // (what() never reaches the client), the connection kept by the usual rules; after it,
 // aborts the stream (io::abortable_stream; closed otherwise), so the client never takes
@@ -667,16 +668,22 @@ private:
     void await_resume() { started.handle().promise().rethrow_failure(); }
   };
   // After the handler (either kind): the 500 that replaces what a handler that threw left,
-  // the head, and what goes out (respond's second half).
+  // the head, and what goes out (respond's second half). `is_head` and `keep_alive` are
+  // the request head's, read before the handler ran: a handler may take the arena the head
+  // lives in and free it.
   reply finish_reply(vtr::lease& in, vtr::lease& out, response& rs, const detail::detach_state& ds,
-                     bool threw, const request_head& head, const body_read& b,
+                     bool threw, bool is_head, bool keep_alive, const body_read& b,
                      io::cancel_token stop) noexcept;
   vtr::task<bool> stream_request(vtr::lease& in, std::size_t head_size, request_head& head,
                                  io::cancel_token stop);
   // The handler threw (decision 0096 item 19); called inside the catch, so it never
   // suspends: counts it and calls the handler's on_failure, when it has one, with the
-  // exception (nullptr for one not derived from std::exception).
+  // exception (nullptr for one not derived from std::exception). on_failure and
+  // failure_response get failed_head(head).
   void handler_failed(const request_head& head, const std::exception* what) noexcept;
+  // `head`, or an empty head when the handler took the request's arena: the head's bytes
+  // went with it, and may be gone.
+  const request_head& failed_head(const request_head& head) const noexcept;
   // The same for the buffered and awaited kinds, whose response no byte of has gone out:
   // when the handler has a failure_response, the response is discarded and handed to it,
   // and false is returned (the response stands); else true (finish_reply's bare 500).

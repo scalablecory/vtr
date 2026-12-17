@@ -65,7 +65,7 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "    h_->failure_response(head, what, rs);\n    return false;",
+  "from": "    h_->failure_response(failed_head(head), what, rs);\n    return false;",
   "to": "    (void)0;\n    return false;",
   "test": "http_failure_test",
   "filter": "failure_response answers its throw",
@@ -81,8 +81,8 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "    discard_failed(rs, out);\n    h_->failure_response(head, what, rs);",
-  "to": "    h_->failure_response(head, what, rs);",
+  "from": "    discard_failed(rs, out);\n    h_->failure_response(failed_head(head), what, rs);",
+  "to": "    h_->failure_response(failed_head(head), what, rs);",
   "test": "http_failure_test",
   "filter": "failure_response answers its throw",
   "why": "failure_response is given the response as the handler left it, not an emptied 500"
@@ -129,7 +129,7 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "    h_->on_failure(head, what);\n  }",
+  "from": "    h_->on_failure(failed_head(head), what);\n  }",
   "to": "    (void)what;\n  }",
   "test": "http_failure_test",
   "filter": "http boundary: a buffered handler throwing a type",
@@ -464,5 +464,7 @@
  {"file": "libraries/net/http/include/vtr/http/peer.hpp", "from": "  if constexpr (peer_handler<H, Response> && peer_stream<Stream>)", "to": "  if constexpr (peer_handler<H, Response> && peer_stream<Stream> && false)", "test": "http_peer_test", "filter": "gets an IPv4 peer's address mapped", "why": "a handler that asks for the peer is called with it"},
  {"file": "libraries/net/http/include/vtr/http/peer.hpp", "from": "  return io::ipv6_endpoint(stream.peer_endpoint()).address();", "to": "  (void)stream;\n  return io::ipv6_address{};", "test": "http_peer_test", "filter": "gets an IPv6 peer's address", "why": "the peer is the stream's remote address"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    detail::call_handler(*h_, rq, rs, *s_);", "to": "    (*h_)(rq, rs);", "test": "http_peer_test", "filter": "gets an IPv4 peer's address mapped", "why": "the buffered request path calls a handler that asks with the peer"},
- {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    auto&& answer = detail::call_handler(*h_, rq, rs, *s_);", "to": "    auto&& answer = (*h_)(rq, rs);", "test": "http_peer_test", "filter": "an awaited handler that asks for the peer gets it", "why": "the awaited request path calls a handler that asks with the peer"}
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    auto&& answer = detail::call_handler(*h_, rq, rs, *s_);", "to": "    auto&& answer = (*h_)(rq, rs);", "test": "http_peer_test", "filter": "an awaited handler that asks for the peer gets it", "why": "the awaited request path calls a handler that asks with the peer"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  return finish_reply(in, out, rs, ds, threw, is_head, keep_alive, b, stop);", "to": "  return finish_reply(in, out, rs, ds, threw, ((void)is_head, head.method == \"HEAD\"), keep_alive, b, stop);", "test": "http_entries_test", "filter": "a HEAD request whose handler frees the arena it took", "why": "the method is read after the handler freed the head with the arena it took: a HEAD gets a body"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  return arena_.held() == 0 ? taken : head;", "to": "  return arena_.held() == 0 && false ? taken : head;", "test": "http_entries_test", "filter": "a handler that took the arena and threw gives on_failure", "why": "on_failure reads the head out of the arena the handler took and freed"}
 ]

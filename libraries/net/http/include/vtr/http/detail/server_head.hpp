@@ -289,6 +289,7 @@ auto connection<Stream, Timers, Handler, Frames>::respond(vtr::lease& in, std::s
   }
   response rs(out);
   detail::detach_state ds{&in, conn_pool_, head_size, b.body_size, b.consumed};
+  const bool is_head = head.method == "HEAD", keep_alive = head.keep_alive;
   bool threw = false;
   try {
     const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, arena_, stop};
@@ -298,7 +299,7 @@ auto connection<Stream, Timers, Handler, Frames>::respond(vtr::lease& in, std::s
   } catch (...) {
     threw = handler_failed(head, nullptr, rs, out);
   }
-  return finish_reply(in, out, rs, ds, threw, head, b, stop);
+  return finish_reply(in, out, rs, ds, threw, is_head, keep_alive, b, stop);
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
@@ -320,6 +321,7 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
     ds.stream = b.pulled.stream;
     ds.detached = unread(b); // the body's reader works in `in`: it cannot be given away
   }
+  const bool is_head = head.method == "HEAD", keep_alive = head.keep_alive;
   bool threw = false;
   // The handler's stop: the server's, or the peer's drop while the handler waits. A request
   // without a body is watched (watch_peer reads into `in` meanwhile, so the handler holds
@@ -379,7 +381,7 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
       ds.detached = false;
     }
   }
-  co_return finish_reply(in, out, rs, ds, threw, head, b, stop);
+  co_return finish_reply(in, out, rs, ds, threw, is_head, keep_alive, b, stop);
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
@@ -444,10 +446,9 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::watch_peer(vtr::lea
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 auto connection<Stream, Timers, Handler, Frames>::finish_reply(
     vtr::lease& in, vtr::lease& out, response& rs, const detail::detach_state& ds, bool threw,
-    const request_head& head, const body_read& b, io::cancel_token stop) noexcept -> reply {
+    bool is_head, bool keep_alive, const body_read& b, io::cancel_token stop) noexcept -> reply {
   reply r;
-  const bool is_head = head.method == "HEAD";
-  const bool keep_alive = head.keep_alive && !last_;
+  keep_alive = keep_alive && !last_;
   if (threw)
     discard_failed(rs, out); // decision 0096 item 19: 500, no body
   r.keep = keep_alive && !rs.close;
@@ -570,8 +571,17 @@ void connection<Stream, Timers, Handler, Frames>::handler_failed(
   if constexpr (requires { h_->on_failure(head, what); }) {
     static_assert(noexcept(h_->on_failure(head, what)),
                   "a handler's on_failure is noexcept (decision 0096 item 19)");
-    h_->on_failure(head, what);
+    h_->on_failure(failed_head(head), what);
   }
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+const request_head&
+connection<Stream, Timers, Handler, Frames>::failed_head(const request_head& head) const noexcept {
+  // A handler that took the arena (it holds no block now) took the head's bytes with it,
+  // perhaps into a local its unwinding freed.
+  static constexpr request_head taken{};
+  return arena_.held() == 0 ? taken : head;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
@@ -584,7 +594,7 @@ bool connection<Stream, Timers, Handler, Frames>::handler_failed(const request_h
     static_assert(noexcept(h_->failure_response(head, what, rs)),
                   "a handler's failure_response is noexcept (decision 0105)");
     discard_failed(rs, out);
-    h_->failure_response(head, what, rs);
+    h_->failure_response(failed_head(head), what, rs);
     return false; // the response is the handler's answer to its failure
   } else {
     (void)rs;

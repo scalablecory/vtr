@@ -390,7 +390,8 @@ pooling or name resolution (the composition connects the stream).
   a connection refuses.
 - `tests/http_entries_test.cpp` (`http_entries_test`): the head and trailer budgets with
   their entries, and the arenas: pages taken and given back per request, taken past the
-  connection, given back early, the memory refusing at each allocation site (503; the
+  connection, given back early (a HEAD's method read before the handler; on_failure
+  given an empty head after a take), the memory refusing at each allocation site (503; the
   client and pipelined client fail their receive), a memory that refuses everything (503),
   a head over `max_head` still 431, given back only after a handler's catch, a streaming
   handler's take at the body's end (none when the body fails or the handler leaves first);

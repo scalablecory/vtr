@@ -14,6 +14,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   caller, no longer gives an arena back. A refusal of the arena's memory is
   answered 503 (`server_stats::arena_refusals`, replacing `no_arena`); a head over
   `max_head` stays 431.
+- Fixed: a buffered or awaited handler that took the request's arena and freed it left
+  the connection reading the head's method from freed memory (a HEAD could get a body),
+  and on_failure and failure_response reading the freed head. The method and keep-alive
+  are read before the handler; after a take, on_failure and failure_response get an empty
+  head.
 - The head parser counts a section's lines for its entry run with a SIMD scan
   (`detail::count_lf`, SSE2 and NEON, portable otherwise) instead of a byte loop, and
   keeps the SSE2 field-value scan out of line: a 4 KiB head parses in 24,201 instructions

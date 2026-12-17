@@ -224,6 +224,20 @@ TEST_CASE("http: an arena the handler takes and releases early goes back once, a
   CHECK_EQ(memory.live, 0u);
 }
 
+TEST_CASE("http: a HEAD request whose handler frees the arena it took is answered without a "
+          "body") {
+  // The method is read before the handler runs: after it, the head's bytes are gone (the
+  // test memory overwrites a block given back).
+  fixture_t<arena_handler> f;
+  test_memory memory;
+  std::string reply;
+  REQUIRE(f.run(exchange_with(
+      f, memory, "HEAD /early HTTP/1.1\r\nHost: a\r\n\r\n" + std::string(next_request), &reply)));
+  CHECK_EQ(count(reply, "HTTP/1.1 200 OK"), 2u);
+  CHECK_EQ(count(reply, "allocated ok"), 0u); // the HEAD's body, not sent
+  CHECK_EQ(count(reply, "ok"), 1u);           // the next request's
+}
+
 namespace {
 // An application exception that points into the request's arena; its destructor records
 // how many blocks had gone back when it ran.
@@ -239,24 +253,42 @@ struct arena_failure : std::exception {
 };
 
 // Copies a message into the request's arena and throws an arena_failure pointing at it;
-// on_failure reads the message there.
+// on_failure reads the message there, and the head's target. /taken takes the arena into
+// a local, which the throw's unwinding frees, head and all.
 struct arena_thrower {
   test_memory* memory = nullptr;
   int released_at_destroy = -1, released_at_failure = -1;
-  std::string seen;
+  std::string seen, target;
   void operator()(const http::request& rq, http::response& rs) {
     (void)rs;
+    if (rq.path() == "/taken") {
+      alloc::arena local(*rq.arena().memory());
+      rq.take_arena(local);
+      throw std::runtime_error("taken");
+    }
     auto* text = static_cast<char*>(rq.arena().allocate(16, 1));
     std::memcpy(text, "in the arena", 13);
     throw arena_failure(text, memory, &released_at_destroy);
   }
   void on_failure(const http::request_head& head, const std::exception* what) noexcept {
-    (void)head;
     released_at_failure = static_cast<int>(memory->gives);
     seen = what ? what->what() : "";
+    target = head.target;
   }
 };
 } // namespace
+
+TEST_CASE("http: a handler that took the arena and threw gives on_failure an empty head") {
+  fixture_t<arena_thrower> f;
+  test_memory memory;
+  f.h.memory = &memory;
+  std::string reply;
+  REQUIRE(f.run(exchange_with(f, memory, "GET /taken HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK_EQ(count(reply, "HTTP/1.1 500 Internal Server Error"), 1u);
+  CHECK(f.h.seen == "taken");
+  CHECK(f.h.target.empty()); // the head's bytes went with the arena the unwinding freed
+  CHECK_EQ(memory.gives, memory.takes);
+}
 
 TEST_CASE("http: a request's arena goes back only after the catch: on_failure reads the "
           "arena and the exception is destroyed before it is released") {
