@@ -62,7 +62,9 @@ Each TCP connection's receive and send buffers (`stack_config::tcp_rx_buffer` an
 `tcp_buffer_pools<A>` is the two of them, sized from the configuration. A pool
 that refuses is exhaustion, as a full table is: a SYN is dropped (`tcp_syn_dropped`) or,
 with SYN cookies, answered with a cookie, and an open ends with `no_buffer_space`; nothing
-is reclaimed or evicted for it. The pools must outlive the stack and hold buffers of at
+is reclaimed or evicted for it. A cookie's returning ACK that still finds no slot, buffer
+or room in the accept backlog is dropped and counted in `tcp_syn_dropped` too; the cookie
+stays valid for the client's retransmission. The pools must outlive the stack and hold buffers of at
 least those sizes (asserted); a stack without TCP takes `{}`.
 
 Pay-for-use per protocol: `stack_protocols P` (`tcp`, `reassembly`, `ipv6`) says at

@@ -238,11 +238,17 @@ bool stack::accept_cookie6(const ip::v6::parsed& pk, const tcp::segment& ack, st
                    mss_index, cookie.v >> cookie_period_shift) != cookie)
     return false;
   auto& l = listeners_[li];
-  if (l.count >= accept_backlog) // as a SYN would be: the client retransmits
+  // Dropped and counted as a SYN would be: the cookie stays valid for the client's
+  // retransmission.
+  if (l.count >= accept_backlog) {
+    ++stats_.tcp_syn_dropped;
     return true;
+  }
   auto idx = alloc_conn(true, tcp_config_for6(remote));
-  if (!idx)
-    return true; // dropped: the cookie stays valid for the client's retransmission
+  if (!idx) {
+    ++stats_.tcp_syn_dropped;
+    return true;
+  }
   ++stats_.tcp_syn_cookies_accepted;
   auto& c = setup_conn6(*idx, local, ack.destination_port, remote, ack.source_port);
   c.listener = static_cast<std::int32_t>(li);

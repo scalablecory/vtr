@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A SYN cookie's returning ACK that finds no slot, no buffer or a full accept backlog is
+  counted in `tcp_syn_dropped` (IPv4 and IPv6); it was dropped uncounted.
+
 - `tcp_buffer_pools<A = alloc::pages>` (`tcp_buffer_pools.hpp`): the receive and send
   `paged_buffer_pool`s a composition passes as `tcp_pools`, from two sizes or a
   `stack_config`; the web hosts, the web app's native compositions and twins, the

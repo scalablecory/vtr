@@ -193,9 +193,12 @@ TEST_CASE("hello-web pages twin: with SYN cookies a refused connection is made f
   const std::uint64_t timers = t.sim.ex.stats().timers_fired;
   t.start("/");
   CHECK(!t.sim.run_until([&] { return t.out.done; }, seconds(5)));
-  // Answered without state; the returning ACK and the request find no buffer either.
+  // Answered without state; the returning ACK and the request find no buffer either, each
+  // dropped and counted (no reset: the client's retransmission tries again).
   CHECK(t.app_stats().tcp_syn_cookies_sent >= 1u);
   CHECK_EQ(t.app_stats().tcp_syn_cookies_accepted, 0u);
+  CHECK(t.app_stats().tcp_syn_dropped >= 1u);
+  CHECK_EQ(t.app_stats().tcp_resets_sent, 0u);
   CHECK_EQ(t.app().net.connections_in_use(), 0u);
   CHECK(pages.refusals() >= 2u);
   CHECK(t.sim.ex.stats().timers_fired - timers < 100u);

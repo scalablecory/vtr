@@ -344,11 +344,17 @@ bool stack::accept_cookie(const tcp::segment& ack, std::size_t li, io::ipv4_endp
   if (!mss_index)
     return false;
   auto& l = listeners_[li];
-  if (l.count >= accept_backlog) // as a SYN would be: the client retransmits
+  // Dropped and counted as a SYN would be: the cookie stays valid for the client's
+  // retransmission.
+  if (l.count >= accept_backlog) {
+    ++stats_.tcp_syn_dropped;
     return true;
+  }
   auto idx = alloc_conn(true, remote.address());
-  if (!idx)
-    return true; // dropped: the cookie stays valid for the client's retransmission
+  if (!idx) {
+    ++stats_.tcp_syn_dropped;
+    return true;
+  }
   ++stats_.tcp_syn_cookies_accepted;
   auto& c = conns_[*idx];
   c.local = local;

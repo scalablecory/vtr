@@ -44,8 +44,8 @@ over paged pools whose source refuses on demand: a receive and a send buffer lea
 connection and both returned when its slot is freed, an idle stack holding none; a
 refused receive buffer dropping the SYN (counted, no SYN-ACK, its slot free, nothing asked
 of the send pool) and the retransmission served once the pool gives; a refused send
-buffer returning the receive buffer; with SYN cookies a cookie sent, its ACK dropped while
-refused and accepted once not; an open's `no_buffer_space` for either refusal; and a stack
+buffer returning the receive buffer; with SYN cookies a cookie sent, its ACK dropped
+(counted in `tcp_syn_dropped`) while refused and accepted once not, over IPv6 too; an open's `no_buffer_space` for either refusal; and a stack
 whose pools are missing or too small refused at construction.
 
 ## netstack_ipv6_test
