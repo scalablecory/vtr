@@ -1924,7 +1924,10 @@ line), each part's absence still proven by a footprint gate.
             where the old scan read one or two listeners. A pure ACK is unchanged
             (1,439.1 at 1 and 32 connections); a segment to no connection 1,501.1 against
             1,541.1 (-2.6%), an open, abandon and SYN 10,251.8 against 10,422.1 (-1.6%).
-      - [ ] Still linear, and left so (each needs the owner's word): `stats()` sums the
+      - [x] Still linear, and left so (decided by Claude under the delegation,
+            2026-12-17: (i3) covers the scans per SYN or per open; none of these runs
+            per segment or per SYN, each is in proportion to the load or its own limit,
+            and a datagram must reach every socket bound to its port): `stats()` sums the
             counters of the connections in the chunks held (a diagnostic, in proportion to
             the load, not the limit; live totals would add work to every segment); the
             path MTU hook walks the held chunks for the connections to a destination
