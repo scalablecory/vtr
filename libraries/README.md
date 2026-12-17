@@ -14,7 +14,7 @@ what each library is for, how they depend on each other and what conventions the
 
 | Area | Libraries |
 |---|---|
-| [`core/`](core/README.md) | core, wide, fmath, linalg, charconv, buffer, pools, allocators, core-cache, coro, sync, time, telemetry, log, random, unwind, throw-trace, cxxabi |
+| [`core/`](core/README.md) | core, wide, fmath, linalg, charconv, buffer, pools, allocators, arena, core-cache, coro, sync, time, telemetry, log, random, unwind, throw-trace, cxxabi |
 | [`io/`](io/README.md) | async-io, executor, simulation |
 | [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, linklocal, dns, mdns, uri, http, http2, web, web-json, quic, ntp, phy |
 | [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus, gpio, spi, i2c, i2s, pwm, adc |
@@ -64,6 +64,7 @@ unavoidable.
 | `libraries/io/simulation` | `vtr::simulation` | `<vtr/sim/...>` | `vtr::sim` |
 | `libraries/net/netstack` | `vtr::netstack` | `<vtr/net/...>` | `vtr::net` |
 | `libraries/core/allocators` | `vtr::allocators` | `<vtr/allocators/...>` | `vtr::alloc` |
+| `libraries/core/arena` | `vtr::arena` | `<vtr/arena/...>` | `vtr::alloc` (decision 0114: `alloc::arena`) |
 | `libraries/core/buffer` | `vtr::buffer` | `<vtr/buffer/...>` | `vtr` |
 | `libraries/core/core` | `vtr::core` | `<vtr/core/...>` | `vtr` |
 | `libraries/core/coro` | `vtr::coro` | `<vtr/coro/...>` | `vtr` |

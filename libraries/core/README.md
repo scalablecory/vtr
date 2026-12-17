@@ -12,6 +12,7 @@ decision records behind it.
 | [`buffer`](buffer/README.md) | `vtr::lease` (one owned buffer with headroom and tailroom), slices shared from it, bounded chains |
 | [`pools`](pools/README.md) | `buffer_pool` and `object_pool`: fixed-size pools over caller memory that hand out leases and handles |
 | [`allocators`](allocators/README.md) | The allocator family: pages, arenas, size-class pools, providers, the `std` adapter |
+| [`arena`](arena/README.md) | The one per-request arena: an inline bump, pages from a buffer pool, larger runs from the heap |
 | [`core-cache`](core-cache/README.md) | Per-core allocation caches; a block freed on another core goes back in batches through `sync`'s rings |
 | [`coro`](coro/README.md) | `vtr::task<T>` and where its frames come from; `when_all`; no scheduler |
 | [`sync`](sync/README.md) | One core's `event`, `semaphore`, `mutex` and `channel`; across cores, the rings and `wake_flag` |
@@ -36,6 +37,7 @@ core       <- buffer, pools, allocators, core-cache, coro, time, random, telemet
               charconv
 buffer     <- pools
 allocators <- coro
+allocators, buffer, pools <- arena
 sync       <- core-cache
 wide       <- fmath <- linalg
 ```

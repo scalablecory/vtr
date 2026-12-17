@@ -1701,19 +1701,34 @@ line), each part's absence still proven by a footprint gate.
           across pages and runs; release and `adopt`; test exhaustion through
           `arena_memory`'s heap hooks with no pages, so every allocation is a take; the
           peak folded at rewind and release; a six-step migration.
-      - [ ] The owner's answer to 0114's open question (the family's `arena<Source, Sync>`
-            renamed `chunk_bump`, or folded into `default_pool`). Answered: arena pages
-            come from a pool whose buffer size is configured (the owner, 2026-12-16:
-            "Arena pages can come from a configurable pool size").
+      - [x] 0114's open questions answered: the first decided by Claude under the
+            delegation (2026-12-16), the family's chunk bump folded into `default_pool`
+            as a detail; the second by the owner (2026-12-16): "Arena pages can come from
+            a configurable pool size".
     - [ ] The code, in 0114 item 9's six steps: the libraries/core/arena component
           (`alloc::arena`, `arena_memory`, src/arena.cpp, testing/memory.hpp); the servers
           without their `Arenas` parameter, each composition giving an `arena_memory` (the
           hosts' over an `arena_pages` pool, its buffer size a host option), a refused
           allocation answered 503 in `http` and `http2` (431 stays for a head over
           `max_head`); `web`, `uri`, then the parser and clients taking `alloc::arena&`;
-          the old types removed and the family's arena renamed. `http_bench`'s heads and
-          `hello_web_memory`'s peaks retaken (its table gains pages and runs);
-          `footprint.py diff --symbols` on hello_web, both arches.
+          the old types removed. `http_bench`'s heads and `hello_web_memory`'s peaks
+          retaken (its table gains pages and runs); `footprint.py diff --symbols` on
+          hello_web, both arches.
+      - [x] Step 1: libraries/core/arena (`vtr::arena`): `alloc::arena` with its inline
+            bump, pages from `arena_memory`'s pool at the pool's buffer size, runs from
+            the heap, marks and rewind across both, release from inside its own block,
+            `adopt`, a caller's room, `extend` and `shrink`, `used`, `held`, `peak` and
+            `arena_stats`; `testing::test_memory`. `arena_test` (29 cases),
+            `arena_make_refused_0` to `_2`, `tests/mutations.json`, `arena_bench` with
+            the probe's cases (numbers in the README), `arena_footprint`. The family's
+            `arena<Source, Sync>` folded into `default_pool` first, as
+            `pool_detail::chunk_carver` (`detail/chunk_carver.hpp`, step 6's part).
+        - [ ] `cpu_arena`, default_pool's public per-CPU bump (pool.hpp), still has
+              "arena" in its name; whether it stays public under that name is open.
+        - [ ] An adversarial review of libraries/core/arena (`adversarial-review`).
+        - [ ] MEASURE: `tools/perf/lock.py run --wait 300 -- tools/bench/collect.py --runs
+              5 arena_bench` (linux-clang), its nanoseconds per operation into the
+              README's Benchmarks; the instruction counts are recorded there.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.

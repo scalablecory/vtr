@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include <vtr/allocators/arena.hpp>
+#include <vtr/allocators/detail/chunk_carver.hpp>
 #include <vtr/allocators/testing/arenas.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -121,7 +122,7 @@ TEST_CASE("allocators: an arena_ref marks and rewinds the arena it refers to") {
 }
 
 TEST_CASE("allocators: an arena that cannot rewind gives marks that rewind nothing") {
-  arena<pages, local> chunks;
+  pool_detail::chunk_carver<pages, local> chunks;
   arena_ref ref(chunks);
   const arena_mark m = ref.mark();
   CHECK(!m.rewindable);

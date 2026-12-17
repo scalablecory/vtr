@@ -1,8 +1,8 @@
 // allocators: memory comes from a provider (here a span; on bare metal the firmware's
 // memory map), is carved by an arena for long-lived objects with mark/rewind, and by a
 // free-list heap for the rare variable-sized allocation. Then the allocator family
-// (decision 0040): the per-CPU default pool, a request-scoped arena, objects built with
-// their type's size and alignment, and a single-instance pool reusing one block.
+// (decision 0040): the per-CPU default pool, objects built with their type's size and
+// alignment, and a single-instance pool reusing one block.
 #include <cstdint>
 #include <cstdio>
 #include <vtr/allocators/arena.hpp>
@@ -54,15 +54,6 @@ int main() {
               reinterpret_cast<std::uintptr_t>(c) % 64 == 0 ? "yes" : "no");
   vtr::alloc::destroy(pool, c);
   default_pool::deallocate<200>(again);
-
-  // A request-scoped arena over tracked pages: everything goes back when it ends.
-  {
-    vtr::alloc::arena<vtr::alloc::pages, vtr::alloc::local> request;
-    for (int i = 0; i < 100; ++i)
-      (void)request.allocate(48);
-    std::printf("request arena: %zu chunk(s), %zu bytes reserved\n", request.chunks(),
-                request.reserved_bytes());
-  }
 
   // A single-instance pool: one block for a call repeated in a loop. Its deallocate does
   // nothing; one allocation may be live at a time.
