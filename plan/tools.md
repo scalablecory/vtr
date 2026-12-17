@@ -1452,6 +1452,13 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the arena review fixes' self-review (2026-12-17):
+      - [ ] `check.py test --component NAME -p PRESET` skips the tests the preset does
+            not register (linux-asan lacks `http_frames`) instead of aborting.
+      - [ ] A `mutate.py` selector for the functions a branch changed (`--since main`
+            picked about four hours of entries).
+      - [ ] `mutate.py --check-spec` covers `plan/reviews/*-mutations.json` and reports
+            an entry whose `from` line no longer exists as stale.
 - [ ] From the 12g (h) self-review (2026-12-17):
       - [ ] `footprint.py diff` and `insn.py --base` default to the merge base, or warn
             when main is ahead of it.

@@ -95,6 +95,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   cases.
 - Footprint and `insn` diffs take the merge base (`git merge-base HEAD main`) when main
   has moved, not `main`.
+- After the first fix commit, run every changed component's full test list on both
+  compilers, not only the cases you touched: budgets (frames, footprint) and other
+  cases fail on the other compiler.
 - Before writing a check meant to kill mutants, list the mutants it must kill; then
   write the check to kill each.
 

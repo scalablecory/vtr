@@ -1990,7 +1990,10 @@ line), each part's absence still proven by a footprint gate.
                 allocation unchanged (allocate 294.1 against 287.1 per operation, all of
                 it the rewind). `http_bench` parse of a 480-byte head 5731.8 (5722.8,
                 +0.2%), the minimal GET round trip 6450.7 (6440.7, +0.2%), the round trip
-                over heap pages with a spare 3337.9 (3332.9, +0.1%).
+                over heap pages with a spare 3337.9 (3332.9, +0.1%). To try: check the
+                serial only where a block goes back, not on every rewind; hold
+                `{arena, taken}` as one pair per request, so `respond_awaited`'s frame
+                budget returns to 1024 bytes (it is 1152 since the taken flag).
       - [x] Step 2: the servers and their users. `http::connection`, `serve` and
             `server` take an `alloc::arena_memory&` (overloads without one make their
             own, heap pages); `default_arenas`, `held_arenas`, `limits::handler_room`

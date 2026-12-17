@@ -89,21 +89,24 @@ Answer each before writing the report; each answer goes in it, "none" included.
 A finding is `confirmed` only with a repro: a failing test case, or a small program in the
 scratch directory built against the library (`tools/probe.py repro.cpp`, which adds every
 include directory and the project's flags; `--link tcp,netstack` for compiled libraries).
-Otherwise it is `plausible`, with the reasoning. Don't report what you could not explain
-from the code. A search harness written for the review (a worst-case argument search, a
-fuzz driver) is kept: it goes in the patch beside the report, named `tests/<component>_*`
-so the release check accepts it when the fixes land, or in `tools/`. Repro test cases go
-in a `.patch` beside the report (make the edits with Edit and Write, then
-`tools/review_patch.py REPORT.md PATH...` writes the changes under each PATH, new files
-included, as the report's `.patch` and restores the files), and a repro of a bug that must
-pass once fixed is written so it fails now and passes then (a concept check, not a call
-that stops compiling). Mutants killed only with the patch belong in the review's spec,
-each marked `"needs_patch": true` when its filter names a case the patch adds
-(`mutate.py --check-spec SPEC` then reads that case from the `.patch` beside the spec).
-Surviving mutants go in a `-mutations.json` beside it; `mutate.py --check-spec` does not
-scan `plan/`, so the fix moves them into the component's spec. A hosted library or program
-is also run as shipped with its outputs blocked or closed (stderr unread, a reader that
-exits). A review brief gives each fork its own preset, so their builds don't collide.
+Otherwise it is `plausible`, with the reasoning. A repro that may crash its binary (a
+use-after-free) runs in a child through `vtr::testing::holds_in_child`
+(`vtr/testing/panics.hpp`), and a repro's own handler must not commit the misuse it
+reports. Don't report what you could not explain from the code. A search harness written
+for the review (a worst-case argument search, a fuzz driver) is kept: it goes in the patch
+beside the report, named `tests/<component>_*` so the release check accepts it when the
+fixes land, or in `tools/`. Repro test cases go in a `.patch` beside the report (make the
+edits with Edit and Write, then `tools/review_patch.py REPORT.md PATH...` writes the
+changes under each PATH, new files included, as the report's `.patch` and restores the
+files), and a repro of a bug that must pass once fixed is written so it fails now and
+passes then (a concept check, not a call that stops compiling). Mutants killed only with
+the patch belong in the review's spec, each marked `"needs_patch": true` when its filter
+names a case the patch adds (`mutate.py --check-spec SPEC` then reads that case from the
+`.patch` beside the spec). Surviving mutants go in a `-mutations.json` beside it;
+`mutate.py --check-spec` does not scan `plan/`, so the fix moves them into the component's
+spec. A hosted library or program is also run as shipped with its outputs blocked or
+closed (stderr unread, a reader that exits). A review brief gives each fork its own
+preset, so their builds don't collide.
 
 Start the component's mutation spec (`mutate.py --spec ... --quiet`, output to a file)
 in the background right after the first read, and wait on it with the completion notice:
