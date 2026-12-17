@@ -1453,6 +1453,13 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 0114 step 3 self-review (2026-12-17):
+      - [ ] `tools/repeat.py N -- CMD`: rerun a flaky test, recording each run's load,
+            time and result.
+      - [ ] `mutate.py --grep-from OLD`: every spec entry whose `from` quotes OLD (with
+            `mutate.py stale` below).
+      - [ ] `plan.py add-sub "PARENT LINE" TEXT`: add a sibling sub-item at the right
+            depth.
 - [ ] From the 12g (e) TCP leases self-review (2026-12-17):
       - [ ] `readme_image.py measure --diff`: separate drift already on main from the
             branch's change.
