@@ -114,6 +114,14 @@ whole path (`std::filesystem::path`'s `operator/`) replaces the root.
   any bytes (item 10) receives it. A query value's '\' stays data: it is not a path.
   Refused, not normalized, for item 10's reasons.
 
+## Replaced in part by decision 0114
+Decision 0114 (one arena type) replaces items 4, 5, 8 and 9. Typed allocation, marks and
+rewind are members of the one concrete `alloc::arena` (`libraries/core/arena`); the
+handles item 4 names, `arena_ref` (item 5), `arena_handle` (item 8, `web::arena` is
+`alloc::arena`) and `testing/arenas.hpp` (item 9; tests use the arena's
+`testing::test_memory`) are removed. Item 1's `arena_ref` parameters are
+`alloc::arena&`.
+
 ## Consequences
 - A router decodes into the request's arena and rewinds a rejected route's decoding; a
   handler keeps typed objects there without casts, and a streaming handler can keep its
