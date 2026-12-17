@@ -1,9 +1,14 @@
-// Bounded pool of fixed-size buffers carved from caller-provided memory.
+// Pool of fixed-size buffers: carved from caller-provided memory, or grown by slabs
+// (paged_buffer_pool.hpp, decision 0113 item 7).
 //
 // try_acquire() hands out an exclusive lease; destroying the lease returns the buffer.
 // Every buffer has a state byte so double releases and foreign pointers are caught
 // (checked ownership transitions). Accounting separates live (leased), cached (free in the
 // pool) and reserved (total) bytes. Single-core: no synchronization.
+//
+// Growth: a pool constructed by a derived class has two function pointers, one called by
+// try_acquire when the free list is empty (it may refill the list) and one the leases call
+// to give a buffer back. A pool over caller memory has neither and never grows.
 //
 // Ownership: the caller's memory must outlive the pool, and every lease must be released
 // before the pool is destroyed (the destructor asserts no live bytes). A release of a buffer
@@ -44,7 +49,8 @@ public:
   // Carves `count` buffers of `buffer_size` bytes out of `memory`, which must hold at least
   // memory_required(buffer_size, count) bytes (asserted) and outlive the pool.
   buffer_pool(std::span<std::byte> memory, std::uint32_t buffer_size, std::uint32_t count) noexcept
-      : stride_(static_cast<std::uint32_t>(round(buffer_size))), size_(buffer_size), count_(count) {
+      : stride_(static_cast<std::uint32_t>(round(buffer_size))), size_(buffer_size), count_(count),
+        release_(&release_thunk) {
     VTR_ASSERT(memory.size() >= memory_required(buffer_size, count));
     auto base = reinterpret_cast<std::uintptr_t>(memory.data());
     auto aligned = (base + alignment - 1) & ~std::uintptr_t{alignment - 1};
@@ -52,7 +58,7 @@ public:
     state_ = reinterpret_cast<std::uint8_t*>(buffers_ + std::size_t{stride_} * count);
     for (std::uint32_t i = count; i-- > 0;) {
       state_[i] = free_state;
-      push(buffer(i));
+      push(buffer(i), &state_[i], this);
     }
     stats_.reserved_bytes = stats_.cached_bytes = std::size_t{size_} * count;
   }
@@ -61,62 +67,100 @@ public:
   ~buffer_pool() { VTR_ASSERT(stats_.live_bytes == 0); }
 
   // A lease on one free buffer with its active region empty and placed `headroom` bytes
-  // into it; destroying the lease returns the buffer. An empty lease when exhausted (counted
-  // in acquire_failures); the caller suspends before retrying.
+  // into it; destroying the lease returns the buffer. An empty lease when exhausted, or
+  // when a growing pool's source refuses (counted in acquire_failures); the caller suspends
+  // before retrying.
   [[nodiscard]] lease try_acquire(std::uint32_t headroom = 0) noexcept {
-    if (!free_) {
-      ++stats_.acquire_failures;
+    if (free_ == nullptr && !refill()) [[unlikely]]
       return {};
-    }
-    std::byte* b = pop();
-    std::uint32_t i = index_of(b);
-    VTR_ASSERT(state_[i] == free_state);
-    state_[i] = leased_state;
+    node* n = free_;
+    free_ = n->next;
+    std::uint8_t* state = n->state;
+    VTR_ASSERT(*state == free_state);
+    *state = leased_state;
     stats_.live_bytes += size_;
     stats_.cached_bytes -= size_;
     if (stats_.live_bytes > stats_.high_water_live)
       stats_.high_water_live = stats_.live_bytes;
-    lease l(b, size_, &release_thunk, this);
+    lease l(reinterpret_cast<std::byte*>(n), size_, release_, n->ctx);
     l.clear(headroom);
     return l;
   }
 
   [[nodiscard]] std::uint32_t buffer_size() const noexcept { return size_; }
+  // Buffers the pool holds now, leased or free (a growing pool's changes as it grows and
+  // gives slabs back).
   [[nodiscard]] std::uint32_t count() const noexcept { return count_; }
   [[nodiscard]] std::uint32_t available() const noexcept {
     return static_cast<std::uint32_t>(stats_.cached_bytes / size_);
   }
   [[nodiscard]] const pool_stats& stats() const noexcept { return stats_; }
-  // Whether `p` points into the pool's buffer area (any byte of any buffer, leased or free).
+  // Whether `p` points into the buffer area of a pool over caller memory (any byte of any
+  // buffer, leased or free). False for a growing pool, whose buffers are in slabs
+  // (paged_buffer_pool::owns).
   [[nodiscard]] bool owns(const std::byte* p) const noexcept {
-    return p >= buffers_ && p < buffers_ + std::size_t{stride_} * count_;
+    return buffers_ != nullptr && p >= buffers_ && p < buffers_ + std::size_t{stride_} * count_;
   }
 
-private:
+protected:
   static constexpr std::uint8_t free_state = 0xf0;
   static constexpr std::uint8_t leased_state = 0x1e;
+  // Called by try_acquire with the free list empty: true when it put buffers on it, false
+  // (the list still empty) when it could not.
+  using grow_fn = bool (*)(buffer_pool& pool) noexcept;
+
+  // A free buffer's first bytes: the next free buffer, the buffer's state byte, and the
+  // context its lease passes to the release function. Every buffer is at least `alignment`
+  // bytes, so a node fits.
+  struct node {
+    node* next;
+    std::uint8_t* state;
+    void* ctx;
+  };
+  static_assert(sizeof(node) <= alignment);
+
+  // An empty growing pool, for a derived class: `grow` fills the free list on demand, and
+  // the leases call `release` with the context each node names.
+  buffer_pool(std::uint32_t buffer_size, grow_fn grow, release_fn release) noexcept
+      : stride_(static_cast<std::uint32_t>(round(buffer_size))), size_(buffer_size), count_(0),
+        release_(release), grow_(grow) {
+    VTR_ASSERT(buffer_size > 0);
+  }
+
   static constexpr std::size_t round(std::size_t n) noexcept {
     return (n + alignment - 1) / alignment * alignment;
   }
-  struct node {
-    node* next;
-  };
+  // Puts the free buffer `b`, whose state byte is `state`, on the free list.
+  void push(std::byte* b, std::uint8_t* state, void* ctx) noexcept {
+    auto* n = reinterpret_cast<node*>(b);
+    n->next = free_;
+    n->state = state;
+    n->ctx = ctx;
+    free_ = n;
+  }
+
+  // The free list, threaded through the free buffers themselves. A growing pool's is its
+  // current slab's (paged_buffer_pool.hpp).
+  node* free_ = nullptr;
+  std::uint32_t stride_; // bytes from one buffer to the next: size_ rounded to alignment
+  std::uint32_t size_;   // usable bytes per buffer
+  std::uint32_t count_;  // buffers held; a growing pool changes it as it grows and shrinks
+  pool_stats stats_{};   // updated on every acquire and release
+
+private:
+  // The slow path of try_acquire: grows, or counts a failure.
+  [[gnu::noinline]] bool refill() noexcept {
+    if (grow_ != nullptr && grow_(*this))
+      return true;
+    ++stats_.acquire_failures;
+    return false;
+  }
   std::byte* buffer(std::uint32_t i) const noexcept { return buffers_ + std::size_t{stride_} * i; }
   std::uint32_t index_of(const std::byte* p) const noexcept {
     VTR_ASSERT(owns(p));
     auto off = static_cast<std::size_t>(p - buffers_);
     VTR_ASSERT(off % stride_ == 0);
     return static_cast<std::uint32_t>(off / stride_);
-  }
-  void push(std::byte* b) noexcept {
-    auto* n = reinterpret_cast<node*>(b);
-    n->next = free_;
-    free_ = n;
-  }
-  std::byte* pop() noexcept {
-    node* n = free_;
-    free_ = n->next;
-    return reinterpret_cast<std::byte*>(n);
   }
   static void release_thunk(void* ctx, std::byte* storage) noexcept {
     auto* self = static_cast<buffer_pool*>(ctx);
@@ -126,18 +170,15 @@ private:
     self->state_[i] = free_state;
     self->stats_.live_bytes -= self->size_;
     self->stats_.cached_bytes += self->size_;
-    self->push(storage);
+    self->push(storage, &self->state_[i], self);
   }
 
-  std::byte* buffers_ = nullptr; // the first buffer, aligned; set by the constructor
+  release_fn release_;           // what the leases call: release_thunk, or the derived pool's
+  grow_fn grow_ = nullptr;       // null: a pool over caller memory, which never grows
+  std::byte* buffers_ = nullptr; // the first buffer, aligned; null in a growing pool
   // One byte per buffer after the buffers: free_state or leased_state, changed by
   // try_acquire and release_thunk.
   std::uint8_t* state_ = nullptr;
-  node* free_ = nullptr; // the free list, threaded through the free buffers themselves
-  std::uint32_t stride_; // bytes from one buffer to the next: size_ rounded to alignment
-  std::uint32_t size_;   // usable bytes per buffer
-  std::uint32_t count_;
-  pool_stats stats_{}; // updated on every acquire and release
 };
 
 // A buffer pool with inline storage: Count buffers of Size bytes inside the object.
