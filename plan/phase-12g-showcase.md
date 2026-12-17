@@ -1647,6 +1647,8 @@ line), each part's absence still proven by a footprint gate.
           host's page size, the `arena_memory`'s one spare, nothing in .bss) move onto
           `paged_buffer_pool` (landed with (d)) if `http_bench` and `hello_web_memory`
           measure it better than heap pages plus the spare.
+    - [ ] From (e)'s self-review: five hosts build their two TCP pools the same way; one
+          shared helper.
     - [ ] From (d)'s self-review: a slab of 2 KiB buffers holds 31 of 32 and one of 4 KiB
           buffers 15 of 16 (the header takes the first 64 bytes); give page-multiple
           strides a record header too, and measure hello_web's committed memory before and
