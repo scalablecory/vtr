@@ -17,7 +17,7 @@
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/platform/platform.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/usb/cdc_ecm.hpp>
 #include <vtr/usb/enumerate.hpp>
 #ifdef VTR_USB_DEMO_HUB
@@ -33,8 +33,9 @@ using ecm_t = usb::cdc::ecm_device<host_t, exec::executor, 8>;
 
 constexpr unsigned usb_line = 3;
 // The pool's slots are 2048 bytes from 64-byte aligned memory, so cache-line aligned: a
-// non-coherent domain's maintenance shares no line with other data.
-fixed_buffer_pool<2048, 24> pool;
+// non-coherent domain's maintenance shares no line with other data. From the system pages
+// on first use (decision 0113 item 7).
+paged_buffer_pool<> pool{2048};
 host_t hc;
 bool arp_ok = false;
 

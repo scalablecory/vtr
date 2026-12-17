@@ -9,6 +9,8 @@ Status: preview (0.4.0). Freestanding, header-only.
   `buffer_pool` that takes nothing until used, grows by slabs from an allocator of the
   family and gives empty slabs back with one spare (decision 0113 item 7). Code that takes
   `buffer_pool&` (the stack, the drivers, `alloc::arena_memory::pages`) takes it unchanged.
+  Its constructor is `constexpr`, so a pool with static storage needs no initializer;
+  `source()` reaches a stateful allocator (a twin makes one refuse).
 - `vtr/pools/object_pool.hpp`: `object_pool<T, N>` with `create`/`destroy` or move-only
   `pool_ptr<T>` handles.
 - Example: `examples/pools_example.cpp`.
@@ -43,17 +45,20 @@ component, `core-cache` (`libraries/core/core-cache`).
 `buffer_pool`, `fixed_buffer_pool` and `object_pool`: none after construction; capacity is
 fixed. Exhaustion is reported, never fatal.
 
-`paged_buffer_pool<A>`: nothing at construction. A buffer whose stride (its size rounded
-to 64 bytes) is at most `large_stride` (8 KiB) lives in a slab of `slab_bytes` (64 KiB)
-from `A`, whose first bytes hold the slab's header and a state byte per buffer (31 buffers
-of 2 KiB, 15 of 4 KiB, 7 of 8 KiB). A larger buffer is a slab of its own, a run of exactly
-its stride from `A` (a 128 KiB buffer costs 128 KiB of the page heap), with its header in
-a 56-byte record in a record page (4 KiB from `A`, 72 records). An empty pool takes a slab
-on `try_acquire`; `A` refusing is an empty lease, counted in `acquire_failures` and
+`paged_buffer_pool<A>`: nothing at construction. A slab is a run from `A` holding buffers
+and nothing else. A buffer whose stride (its size rounded to 64 bytes) is at most
+`large_stride` (8 KiB) shares a run of `slab_bytes` (64 KiB) with others, `slab_bytes /
+stride` of them (32 of 2 KiB, 16 of 4 KiB, 8 of 8 KiB; 204 of 320 bytes in a run of
+65,280). A larger buffer is a slab of its own, a run of exactly its stride (a 128 KiB
+buffer costs 128 KiB of the page heap). Every slab's header (48 bytes on a 64-bit target)
+and its state bytes, one a buffer, are a record in a record page (4 KiB from `A`: 50
+records for 2 KiB buffers, 72 for large ones, 3 for 64-byte ones), so the pool's first
+slab also takes a record page. An empty pool takes a slab on `try_acquire`; `A` refusing
+the record page or the run is an empty lease, counted in `acquire_failures` and
 `slab_stats::refusals`. A slab with no buffer leased goes back to `A` once the pool's other
 free buffers fill a slab; otherwise it is kept as the one spare, which a later release
-gives back under the same rule. An idle pool holds its current slab and at most that
-spare. A record page goes back with its last record.
+gives back under the same rule. An idle pool holds its current slab, at most that spare,
+and their record page. A record page goes back with its last record.
 
 Fixed limits: the count and buffer size given at construction (`fixed_buffer_pool<Size,
 Count>`, `object_pool<T, N>`); a paged pool has no count, only its buffer size; blocks
@@ -81,11 +86,12 @@ was not leased, or destroying a pool with leases outstanding.
 
 - `tests/pools_test.cpp` (19 cases): exhaustion, reuse and accounting; leases moving
   without double release; the object pool's bound and handles.
-- `tests/pools_paged_test.cpp` (22 cases): growth past the first slab and give-back with
+- `tests/pools_paged_test.cpp` (24 cases): a pool with static storage constant-initialized;
+  growth past the first slab and give-back with
   one spare (a spare taken again as the current slab, a spare the destructor gives back)
-  over the hosted pages, a span provider and a counting allocator; the most buffers that
-  fit a slab; large
-  buffers as slabs of their own with records over several record pages; a refusing
+  over the hosted pages, a span provider and a counting allocator; a slab's run holding
+  exactly its buffers at strides below and above 1 KiB, and records that do not overlap;
+  large buffers as slabs of their own with records over several record pages; a refusing
   allocator (slab, record page, large run) and recovery; leases through `buffer_pool&`
   detached and released as the arena does; double, foreign, misaligned and out-of-range
   releases panic.

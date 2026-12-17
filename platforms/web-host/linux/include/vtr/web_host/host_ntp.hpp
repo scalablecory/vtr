@@ -14,6 +14,7 @@
 #include <tuple>
 #include <type_traits>
 #include <vtr/dns/resolver.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/uring/legacy.hpp>
 #include <vtr/uring/net.hpp>
 #include <vtr/uring/net6.hpp>
@@ -97,7 +98,7 @@ private:
       return sockets_type(uring::udp_socket_source{&ring});
   }
 
-  fixed_buffer_pool<2048, 4> resolver_pool_;
+  paged_buffer_pool<> resolver_pool_{2048}; // from the system pages on first use
   sockets_type sockets_;
   base_type resolver_;
   [[no_unique_address]] web_host::reporter_t<base_type, Reports> reporter_;

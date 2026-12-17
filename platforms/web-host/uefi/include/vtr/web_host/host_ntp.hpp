@@ -20,7 +20,7 @@
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/platform/platform.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web_host/hook_signal.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
@@ -151,7 +151,7 @@ private:
   struct no_view {};
 
   machine* running_;
-  fixed_buffer_pool<2048, 4> resolver_pool_;
+  paged_buffer_pool<> resolver_pool_{2048}; // from the system pages on first use
   sockets_type sockets_;
   base_type base_;
   lookup_type following_;

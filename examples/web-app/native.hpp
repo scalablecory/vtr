@@ -7,7 +7,7 @@
 
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/stack.hpp>
-#include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/net/tcp_buffer_pools.hpp>
 
 // Connection slots: every HTTP connection and bulk session at once share the default 32
 // (HTTP limits itself to max_http_connections; a connection over the table's capacity is
@@ -37,16 +37,11 @@ inline constexpr vtr::net::stack_limits native_limits{.connections = native_conn
 using native_stack = vtr::net::protocol_stack<vtr::net::protocols_of(native_limits)>;
 
 // A receive buffer over 64 KiB, so connections advertise a window scale (RFC 7323) and the
-// scaling code runs in every composition, not only in the unit tests.
+// scaling code runs in every composition, not only in the unit tests. Each composition's
+// connections lease buffers of these sizes from a net::tcp_buffer_pools over the system
+// pages (decision 0113 item 8).
 inline constexpr std::uint32_t native_tcp_rx = 128 * 1024;
 inline constexpr std::uint32_t native_tcp_tx = vtr::net::default_tcp_buffer;
-
-// The connections' buffers, of those sizes, leased from the system pages as connections
-// open and returned as they close (decision 0113 item 8). Must outlive the stack.
-struct native_tcp_buffers {
-  vtr::paged_buffer_pool<> rx{native_tcp_rx}, tx{native_tcp_tx};
-  vtr::net::tcp_pools pools() noexcept { return {rx, tx}; }
-};
 
 // How long a connection the app has closed may take to deliver the rest of its response
 // and its FIN before the app's ABORT may take its slot on a full table (decision 0065).

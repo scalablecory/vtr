@@ -58,7 +58,8 @@ constructor throws `invalid_argument` for limits its protocols cannot use and
 Each TCP connection's receive and send buffers (`stack_config::tcp_rx_buffer` and
 `tcp_tx_buffer` bytes) are leases from two pools the composition passes as `tcp_pools`
 (decision 0113 item 8), taken when its slot is and returned when it is freed; a
-`paged_buffer_pool` over the page source holds only what open connections lease. A pool
+`paged_buffer_pool` over the page source holds only what open connections lease, and
+`tcp_buffer_pools<A>` is the two of them, sized from the configuration. A pool
 that refuses is exhaustion, as a full table is: a SYN is dropped (`tcp_syn_dropped`) or,
 with SYN cookies, answered with a cookie, and an open ends with `no_buffer_space`; nothing
 is reclaimed or evicted for it. The pools must outlive the stack and hold buffers of at
@@ -231,6 +232,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   the run its limits ask for from a page source.
 - `include/vtr/net/stack_config.hpp`: `stack_config`, `tcp_pools`, `stack_limits`,
   `stack_protocols` and `ipv6_config`.
+- `include/vtr/net/tcp_buffer_pools.hpp`: `tcp_buffer_pools<A>`, a stack's receive and
+  send `paged_buffer_pool`s over a page source, which every composition hands its stack.
 - `include/vtr/net/detail/held_buffer.hpp`: `held_buffer`, a connection's leased buffer
   kept as a lease's parts.
 - `include/vtr/net/detail/igmp_tables.hpp`: the IGMP group table, its timers and the

@@ -17,7 +17,7 @@
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/platform/platform.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sd/card.hpp>
 #include <vtr/sdhci/sdhci.hpp>
 
@@ -28,8 +28,9 @@ using host_t = sdhci::host<bus>;
 using card_t = sd::card<host_t, exec::executor>;
 
 constexpr unsigned sd_line = 4;
-// 64 KiB leases: up to 128 blocks per request (the card driver's limit).
-alignas(64) fixed_buffer_pool<65536, 2> pool;
+// 64 KiB leases: up to 128 blocks per request (the card driver's limit); each a run of the
+// system pages on first use (decision 0113 item 7).
+paged_buffer_pool<> pool{65536};
 host_t hc;
 bool all_ok = false;
 int exit_status = 1;

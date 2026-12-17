@@ -8,6 +8,7 @@
 // page over many connections and listens for the cores' reports.
 #include "mq_http.hpp"
 
+#include <vtr/net/tcp_buffer_pools.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 
 #include <coroutine>
@@ -69,7 +70,7 @@ struct guest_core {
   fixed_buffer_pool<16384, http_connections> conn_pool;
   fixed_buffer_pool<4096, mq_http::response_buffers> resp_pool;
   fixed_buffer_pool<2048, 4> misc;
-  paged_buffer_pool<> tcp_rx{16384}, tcp_tx{16384}; // the connections' buffers
+  net::tcp_buffer_pools<> tcp{16384, 16384}; // the connections' buffers
   std::unique_ptr<exec::executor> ex;
   std::unique_ptr<net::protocol_stack<>> st;
   std::optional<net::legacy::tcp_listener> listener;
@@ -216,9 +217,8 @@ outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
     cfg.flow_share = static_cast<std::uint8_t>(i);
     cfg.flow_shares = static_cast<std::uint8_t>(cores);
     c.ex = std::make_unique<exec::executor>(time::clock_ref(n.clock));
-    c.st =
-        std::make_unique<net::protocol_stack<>>(cfg, net::stack_limits{}, time::clock_ref(n.clock),
-                                                c.tx, net::tcp_pools(c.tcp_rx, c.tcp_tx));
+    c.st = std::make_unique<net::protocol_stack<>>(cfg, net::stack_limits{},
+                                                   time::clock_ref(n.clock), c.tx, c.tcp.pools());
     net::attach_device(*c.st, nic);
     auto l = net::legacy::tcp_listen(*c.st, mq_http::http_port);
     REQUIRE(l.has_value());

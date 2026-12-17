@@ -29,8 +29,9 @@ int signal_fd = -1;
   return s;
 }
 
-// The signalfd read's buffer: owned by the operation while it is in flight.
-fixed_buffer_pool<sizeof(::signalfd_siginfo), 1> signal_pool;
+// The signalfd read's buffer: owned by the operation while it is in flight; from the system
+// pages on the first read (decision 0113 item 7).
+paged_buffer_pool<> signal_pool{sizeof(::signalfd_siginfo)};
 
 } // namespace
 

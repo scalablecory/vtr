@@ -152,8 +152,13 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions>::accept_tls(
       s->close();
       continue;
     }
-    slot_type* sl = take_slot(); // there is one: the budget allows no more than the slots
-    VTR_ASSERT(sl != nullptr);
+    slot_type* sl = take_slot();
+    if (sl == nullptr) { // the heap refused: exhaustion, so the connection is closed
+      budget_.release(connection_budget::secure);
+      ++st.rejected_connections;
+      s->close();
+      continue;
+    }
     if constexpr (requires { s->set_nodelay(true); })
       s->set_nodelay(true);
     ++st.active;
@@ -216,7 +221,7 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions>::run_tls(
     sl.state.reset();
     sl.conn.reset();
   }
-  sl.busy = false;
+  self.give_slot(&sl);
   --st.active;
   self.budget_.release(connection_budget::secure);
 }

@@ -21,7 +21,7 @@
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/phy/phy.hpp>
 #include <vtr/platform/platform.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 
 using namespace vtr;
 
@@ -31,10 +31,11 @@ using nic_type = cadence::gem_device<bus, platform::identity_dma>;
 constexpr unsigned gem_line = 0;
 constexpr std::uint16_t ring = 32;
 
-fixed_buffer_pool<2048, 48> rx_pool;
+// Both pools from the system pages as they are used (decision 0113 item 7).
+paged_buffer_pool<> rx_pool{2048};
 // Frames sent, and the leases given to receive: each receive leaves its lease on the ring
 // (the one returned is the ring's), so up to a ring's worth stays posted.
-fixed_buffer_pool<2048, 64> pool;
+paged_buffer_pool<> pool{2048};
 alignas(64) std::byte rings[nic_type::memory_needed(ring, ring)];
 nic_type nic;
 

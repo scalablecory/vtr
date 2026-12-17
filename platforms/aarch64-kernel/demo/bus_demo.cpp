@@ -17,7 +17,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/platform/platform.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 
 using namespace vtr;
 using namespace vtr::platform;
@@ -30,8 +30,8 @@ using dma_t = machine::linear_dma_domain<aarch64::noncoherent_memory>;
 using chan_t = bcm2835::dma_channel<bus, dma_t, platform::clock>;
 
 // 64-byte aligned slots: the non-coherent domain's maintenance shares no line with other
-// data.
-fixed_buffer_pool<4096, 8> pool;
+// data. From the system pages on first use (decision 0113 item 7).
+paged_buffer_pool<> pool{4096};
 bcm2835::dma_cb blocks[4];
 bool ok = true;
 

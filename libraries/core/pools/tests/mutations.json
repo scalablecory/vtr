@@ -105,16 +105,16 @@
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "      if (fresh != nullptr)\n        give_record(fresh);",
-  "to": "      if (false)\n        give_record(fresh);",
+  "from": "    if (fresh != nullptr)\n      give_record(fresh);",
+  "to": "    if (false)\n      give_record(fresh);",
   "test": "pools_paged_test",
   "filter": "a refused large run gives its record back",
   "why": "a refused large run leaks its record and its record page"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "        give_record(fresh);\n      ++slabs_.refusals;",
-  "to": "        give_record(fresh);",
+  "from": "      give_record(fresh);\n    ++slabs_.refusals;",
+  "to": "      give_record(fresh);",
   "test": "pools_paged_test",
   "filter": "a refused record page or large run is an empty lease and leaks nothing",
   "why": "a refused record page is not counted in slab_stats::refusals"
@@ -177,14 +177,6 @@
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "  while (fits(stride, n + 1))\n    ++n;",
-  "to": "  while (false)\n    ++n;",
-  "test": "pools_paged_test",
-  "filter": "a slab's buffers are aligned, spaced by the stride and inside it",
-  "why": "a slab of 320-byte strides holds 203 buffers where 204 fit"
- },
- {
-  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
   "from": "  for (const slab* list : {partial_, full_})",
   "to": "  for (const slab* list : {partial_})",
   "test": "pools_paged_test",
@@ -193,18 +185,34 @@
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "      per_slab_(stride_ > large_stride ? 1 : small_count(stride_)) {}",
-  "to": "      per_slab_(stride_ >= large_stride ? 1 : small_count(stride_)) {}",
+  "from": "      per_slab_(stride_ > large_stride ? 1 : static_cast<std::uint32_t>(slab_bytes / stride_)) {}",
+  "to": "      per_slab_(stride_ >= large_stride ? 1 : static_cast<std::uint32_t>(slab_bytes / stride_)) {}",
   "test": "pools_paged_test",
   "filter": "buffers up to large_stride share a slab; larger ones are alone",
   "why": "a buffer of exactly large_stride gets a slab of its own"
  },
  {
-  "file": "libraries/core/pools/include/vtr/pools/paged_buffer_pool.hpp",
-  "from": "  [[nodiscard]] bool large() const noexcept { return stride_ > large_stride; }",
-  "to": "  [[nodiscard]] bool large() const noexcept { return stride_ >= large_stride; }",
+  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
+  "from": "      per_slab_(stride_ > large_stride ? 1 : static_cast<std::uint32_t>(slab_bytes / stride_)) {}",
+  "to": "      per_slab_(stride_ > large_stride ? 1 : static_cast<std::uint32_t>(slab_bytes / stride_ - 1)) {}",
   "test": "pools_paged_test",
-  "filter": "buffers up to large_stride share a slab; larger ones are alone",
-  "why": "a buffer of exactly large_stride is carved as a large one: a run of its stride with a record"
+  "filter": "a slab's run holds its buffers and nothing else, below 1 KiB and above",
+  "why": "a slab holds one buffer fewer than its run fits, as when its header took the run's start"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/paged_buffer_pool.hpp",
+  "from": "    return (sizeof(slab) + per_slab_ + alignof(slab) - 1) / alignof(slab) * alignof(slab);",
+  "to": "    return (sizeof(slab) + 1 + alignof(slab) - 1) / alignof(slab) * alignof(slab);",
+  "test": "pools_paged_test",
+  "filter": "the records of a pool's slabs do not overlap their state bytes",
+  "why": "a record holds one state byte, so a slab's state bytes run into the next record"
+ },
+ {
+  "file": "libraries/core/pools/include/vtr/pools/paged_buffer_pool.hpp",
+  "from": "{ return std::size_t{stride_} * per_slab_; }",
+  "to": "{ return std::size_t{stride_} * per_slab_ + alignment; }",
+  "test": "pools_paged_test",
+  "filter": "a slab's run holds its buffers and nothing else, below 1 KiB and above",
+  "why": "a slab's run is longer than its buffers"
  }
 ]

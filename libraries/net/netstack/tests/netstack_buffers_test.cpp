@@ -186,3 +186,18 @@ TEST_CASE("netstack: a stack with TCP whose pools are missing or hold smaller bu
   CHECK(vtr::testing::panics([&] { build(1024, 2048, false); }));
   CHECK(!vtr::testing::panics([&] { build(1024, 2048, true); }));
 }
+
+TEST_CASE("netstack: tcp_buffer_pools sizes its receive and send pools from the configuration "
+          "and a stack accepts them") {
+  const net::stack_config cfg = pooled_stack::config(false); // 1024 and 2048 bytes
+  net::tcp_buffer_pools<> pools(cfg);
+  CHECK_EQ(pools.rx.buffer_size(), cfg.tcp_rx_buffer);
+  CHECK_EQ(pools.tx.buffer_size(), cfg.tcp_tx_buffer);
+  const net::tcp_pools p = pools.pools();
+  CHECK(p.rx == &pools.rx);
+  CHECK(p.tx == &pools.tx);
+  fixed_clock clock;
+  fixed_buffer_pool<2048, 4> tx;
+  CHECK(!vtr::testing::panics(
+      [&] { net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, pools.pools()); }));
+}

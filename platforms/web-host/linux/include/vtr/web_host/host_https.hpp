@@ -118,15 +118,15 @@ public:
     co_await server_->serve(listener, *listener_, ex, ex, conn_pool, resp_pool, router, cfg, stats,
                             stop.token(), vtr::default_frames, memory);
     // With HTTP/2, the connections it served, the most connection buffers one of them
-    // held at once, and what the shared pool held at most.
+    // held at once, and the most the shared pool had leased at once (it grows as used: no
+    // total to give).
     if constexpr (!std::is_same_v<Versions, web_host::h1_only>) {
       std::printf("h2 connections: %llu\n",
                   static_cast<unsigned long long>(server_->versions().stats.connections));
-      std::printf("h2 buffers: at most %llu per connection, %llu of %llu in the pool\n",
+      std::printf("h2 buffers: at most %llu per connection, %llu leased from the pool\n",
                   static_cast<unsigned long long>(server_->versions().stats.buffers_peak),
                   static_cast<unsigned long long>(conn_pool.stats().high_water_live /
-                                                  conn_pool.buffer_size()),
-                  static_cast<unsigned long long>(conn_pool.count()));
+                                                  conn_pool.buffer_size()));
       std::fflush(stdout);
     }
   }

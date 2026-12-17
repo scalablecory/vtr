@@ -58,6 +58,7 @@
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/net/stack.hpp>
+#include <vtr/net/tcp_buffer_pools.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
@@ -289,8 +290,8 @@ nic_machine<Nic, Host>* start() noexcept {
   if (nic.device == nullptr)
     return nullptr;
   // The connections' buffers, leased from the pages as connections open (decision 0113).
-  static paged_buffer_pool<> tcp_rx_pool(tcp_rx), tcp_tx_pool(tcp_tx);
-  const net::tcp_pools tcp_buffers(tcp_rx_pool, tcp_tx_pool);
+  static net::tcp_buffer_pools<> tcp_pools(tcp_rx, tcp_tx);
+  const net::tcp_pools tcp_buffers = tcp_pools.pools();
   alignas(stack_type) static std::byte stack_place[sizeof(stack_type)];
   stack_type* built = nullptr;
   try {

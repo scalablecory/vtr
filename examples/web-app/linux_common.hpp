@@ -12,7 +12,7 @@
 #include <vtr/charconv/integer.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/mdns/names.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/random/getrandom.hpp>
 #include <vtr/telemetry/counters.hpp>
@@ -96,8 +96,9 @@ inline void install_signals() {
     std::exit(1);
   }
 }
-// The read's buffer: owned by the operation while it is in flight, so not in the frame.
-inline vtr::fixed_buffer_pool<sizeof(::signalfd_siginfo), 1> signal_pool;
+// The read's buffer: owned by the operation while it is in flight, so not in the frame;
+// from the system pages on the first read (decision 0113 item 7).
+inline vtr::paged_buffer_pool<> signal_pool{sizeof(::signalfd_siginfo)};
 // Cancels `stop` when SIGINT or SIGTERM arrives. If the read fails, the signals are
 // unblocked again, so they end the process the default way rather than being lost.
 inline vtr::task<void> watch_signals(vtr::uring::ring& r, vtr::io::cancel_source& stop) {
