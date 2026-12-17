@@ -47,15 +47,18 @@ using mdio_type = cadence::gem_mdio<bus>;
 using phy_type = phy::c22_phy<mdio_type>;
 using dhcp_client = dhcp::client<net::legacy::udp_socket, exec::executor, notifying_dhcp_host>;
 
-fixed_buffer_pool<16384, 40> conn_pool;
-fixed_buffer_pool<4096, 40> resp_pool;
-fixed_buffer_pool<2048, 16> mdns_pool;
-fixed_buffer_pool<2048, 8> dhcp_pool;
-fixed_buffer_pool<2048, 256> tx_pool;
-fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
-// 256 posted to the device (one per receive descriptor), the rest for swaps.
-fixed_buffer_pool<2048, 384> rx_pool;
-native_tcp_buffers tcp_buffers;
+// The pools take slabs from the system pages as they are used and give them back with one
+// spare (decision 0113 item 7); the counts that bound them are the stack's and the server's
+// limits, not the pools'.
+paged_buffer_pool<> conn_pool{16384};
+paged_buffer_pool<> resp_pool{4096};
+paged_buffer_pool<> mdns_pool{2048};
+paged_buffer_pool<> dhcp_pool{2048};
+paged_buffer_pool<> tx_pool{2048};
+paged_buffer_pool<> reasm_pool{9216};
+// 256 posted to the device (one per receive descriptor), more for swaps.
+paged_buffer_pool<> rx_pool{2048};
+net::tcp_buffer_pools<> tcp_buffers{native_tcp_rx, native_tcp_tx};
 constexpr unsigned nic_line = 0;
 constexpr std::uint16_t ring = 256;
 // Keyed from the platform's entropy in app_main before anything draws from it.

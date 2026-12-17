@@ -27,7 +27,7 @@
 #include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 
 namespace web_app::rpi {
 
@@ -45,7 +45,7 @@ struct no_extra_counters {
 template <class Host, class Extra = no_extra_counters>
 class composition {
 public:
-  using usb_pool_type = vtr::fixed_buffer_pool<2048, 4>;
+  using usb_pool_type = vtr::paged_buffer_pool<>;
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
   using nic_type = vtr::lan95xx::device<Host, exec::executor, 16>;
   using path_type = lan_path<Host>;
@@ -171,7 +171,7 @@ public:
 
   // The stack with the function's MAC address, its sockets, the DHCP client and the app;
   // false if a socket cannot be had. `tcp_buffers`: the connections' pools
-  // (native_tcp_buffers), which outlive the stack.
+  // (a net::tcp_buffer_pools), which outlive the stack.
   bool build_stack(time::clock_ref clock, net::tcp_pools tcp_buffers) {
     const auto mac = nic.mac();
     print("%s: %s %02x:%02x:%02x:%02x:%02x:%02x over DWC2, MTU %u, at %lld ms since "
@@ -226,19 +226,21 @@ public:
   random::generator* rng;
   print_fn print;
   [[no_unique_address]] Extra extra;
-  // Pools first: everything below holds leases from them.
-  vtr::fixed_buffer_pool<16384, 40> conn_pool;
+  // Pools first: everything below holds leases from them. Each takes slabs from the system
+  // pages as it is used and gives them back with one spare (decision 0113 item 7); the
+  // stack's and the server's limits bound them.
+  vtr::paged_buffer_pool<> conn_pool{16384};
   // 8 KiB: /stats of the LAN9514 build (its device's, the supervisor's, the controller's and
   // the card's groups) passed the 3.5 KiB of body a 4 KiB buffer holds.
-  vtr::fixed_buffer_pool<8192, 40> resp_pool;
-  vtr::fixed_buffer_pool<2048, 16> mdns_pool;
-  vtr::fixed_buffer_pool<2048, 8> dhcp_pool;
-  vtr::fixed_buffer_pool<2048, 64> tx_pool;
-  vtr::fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
+  vtr::paged_buffer_pool<> resp_pool{8192};
+  vtr::paged_buffer_pool<> mdns_pool{2048};
+  vtr::paged_buffer_pool<> dhcp_pool{2048};
+  vtr::paged_buffer_pool<> tx_pool{2048};
+  vtr::paged_buffer_pool<> reasm_pool{9216};
   // One receive in flight on the bulk IN endpoint at a time (receive_loop), the rest for
   // the stack's swaps; and the USB requests' scratch.
-  vtr::fixed_buffer_pool<2048, 32> rx_pool;
-  usb_pool_type usb_pool;
+  vtr::paged_buffer_pool<> rx_pool{2048};
+  usb_pool_type usb_pool{2048};
   nic_type nic;
   path_type path;      // the hub's port or the root port (rpi_usb.hpp)
   supervisor_type sup; // the bring-up (CDC-ECM), and recovery after a loss

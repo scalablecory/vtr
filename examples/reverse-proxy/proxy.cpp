@@ -13,14 +13,16 @@
 #include <cstring>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/uring/legacy.hpp>
 
 using namespace vtr;
 
 namespace {
-fixed_buffer_pool<16384, 32> conn_pool;   // the proxy's and origin's request buffers
-fixed_buffer_pool<4096, 32> resp_pool;    // their response buffers
-fixed_buffer_pool<16384, 32> client_pool; // the proxy's (and test's) client buffers
+// From the system pages as they are used (decision 0113 item 7).
+paged_buffer_pool<> conn_pool{16384};   // the proxy's and origin's request buffers
+paged_buffer_pool<> resp_pool{4096};    // their response buffers
+paged_buffer_pool<> client_pool{16384}; // the proxy's (and test's) client buffers
 
 struct uring_connector {
   using stream_type = uring::legacy::tcp_stream;

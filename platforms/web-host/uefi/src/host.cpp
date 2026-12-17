@@ -14,16 +14,19 @@ using namespace vtr;
 namespace vtr::web::uefi_host {
 namespace {
 
-fixed_buffer_pool<16384, web_host::max_connections + 8> conn_buffers;
-fixed_buffer_pool<4096, web_host::max_connections + 8> resp_buffers;
+// Every pool takes slabs from the system pages as it is used and gives them back with one
+// spare (decision 0113 item 7), so an idle machine holds what it uses; the connection limit
+// and the stack's tables bound them, not the pools.
+paged_buffer_pool<> conn_buffers{16384};
+paged_buffer_pool<> resp_buffers{4096};
 // The request arenas' memory (web_host::arena_pages' policy): pages of the default size
 // from the heap, which takes them from the chunked page heap on demand, one spare kept.
 alloc::arena_memory arena_pages{.page_bytes = web_host::default_arena_page_bytes};
-fixed_buffer_pool<2048, 8> dhcp_pool;
-fixed_buffer_pool<2048, 256> tx_pool;
-fixed_buffer_pool<9216, default_limits.reassembly> reasm_pool;
-// 256 posted to the device (a ring or queue of 256 descriptors), the rest for swaps.
-fixed_buffer_pool<2048, 384> rx_pool;
+paged_buffer_pool<> dhcp_pool{2048};
+paged_buffer_pool<> tx_pool{2048};
+paged_buffer_pool<> reasm_pool{9216};
+// 256 posted to the device (a ring or queue of 256 descriptors), more for swaps.
+paged_buffer_pool<> rx_pool{2048};
 
 // Keyed from the platform's entropy in start_platform() before anything draws from it.
 random::generator root_rng(random::key{0, 0});
@@ -168,8 +171,8 @@ void print_ready(const char* hostname, bool https) noexcept {
 }
 
 fetcher& fetcher_for(machine& m, web_host::dns_hook reports) noexcept {
-  static fixed_buffer_pool<2048, 8> resolver_pool;
-  static fixed_buffer_pool<8192, 16> client_pool; // two per get: request and response
+  static paged_buffer_pool<> resolver_pool{2048};
+  static paged_buffer_pool<> client_pool{8192}; // two per get: request and response
   static net::legacy::udp_socket_source sockets(net::udp_socket_source{&m.stack});
   static net::legacy::tcp_stream_source streams(net::tcp_stream_source{&m.stack});
   static base_resolver resolver(sockets, m.ex, resolver_pool, dns::config{.seed = new_key()});

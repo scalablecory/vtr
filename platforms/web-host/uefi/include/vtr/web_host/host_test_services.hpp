@@ -15,11 +15,12 @@ namespace vtr::web::uefi_host {
 
 // Gives `st` frames for segmentation offload (HOST_TSO4/6): up to 64 KiB of segments each,
 // cut by the device, used when it negotiated segmentation. Only an image whose NIC `Nic`
-// segments and that serves the bulk services pays for the pool.
+// segments and that serves the bulk services pays for the pool's code; its frames come from
+// the system pages as the sends take them (decision 0113 item 7).
 template <class Nic>
 void use_segmentation(net::stack& st) noexcept {
   if constexpr (io::segmenting_packet_device<typename Nic::device>) {
-    static fixed_buffer_pool<65536, 8> tso_pool;
+    static paged_buffer_pool<> tso_pool{65536};
     st.use_segmentation(tso_pool);
   } else {
     (void)st;

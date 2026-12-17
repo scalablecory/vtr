@@ -350,10 +350,12 @@ Part by part:
   an image without `web::error_page` has none (`hello_minimal_footprint_no_trace`).
 - **The event log and screen** carry a font and the text grid that draws it; an image
   without `web::event_log` has neither (`hello_minimal_footprint_no_log`, `_no_display`).
-- **Buffers and pools** take no space in the file. HTTP/2 adds a frame pool of 16 buffers
-  of 16,393 bytes (262 KB, in the HTTPS server's buffers): four connections' worth, each
-  holding its two frames and two request bodies. curl's load held at most 3 of them, and
-  the twin's 2. A further connection waits for buffers rather than being refused.
+- **Buffers and pools** take no space in the file, and since decision 0113 no space in the
+  loaded image either: every pool (the NIC's receive and transmit buffers, the
+  connections' and responses' buffers, TCP's, the services') and every TLS connection's
+  memory comes from the page heap as it is used and goes back with one spare, so an idle
+  image holds what it uses, not its peak. What `.bss` still holds is the boot CPU's
+  stacks, its page tables, the exception slots and the driver objects (BSS_TABLE).
 
 ## Prepared responses
 

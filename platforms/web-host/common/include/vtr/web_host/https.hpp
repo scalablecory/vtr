@@ -16,9 +16,13 @@
 //
 // Per TLS connection: a slot of TLS memory (tls_slot: received records, records to send,
 // plaintext held while the transport is busy, the handshake's reassembly storage, the
-// tls::server and the stream state), from a fixed set of max_https_connections in the
-// server; no heap. The handshake runs under a deadline, then http's connection over the TLS
-// stream; the slot is freed once the stream's last send has completed (quiesce()). Without
+// tls::server and the stream state), taken from the heap of the server's arena memory
+// (`arena_memory::take`; a slot is larger than the heap's buckets, so a run of the page
+// source) when the connection is admitted and given back when it ends, so an idle server
+// holds none (decision 0113); the budget bounds how many are held. A refused slot is
+// exhaustion: the connection is closed, counted in https_stats::slot_refusals. The
+// handshake runs under a deadline, then http's connection over the TLS stream; the slot is
+// given back once the stream's last send has completed (quiesce()). Without
 // web::h2 no ALPN is offered and every connection is HTTP/1.1; with it (`Versions`,
 // <vtr/web_host/https_h2.hpp>) the server offers "h2" then "http/1.1" (RFC 7301), serves a
 // connection that chose "h2" with http2's server and any other (no ALPN from the client
@@ -31,6 +35,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <new>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -165,7 +170,7 @@ using tls_signer = crypto::ecdsa_p256_sha256::signer;
 // The share of max_connections each listener is guaranteed.
 inline constexpr unsigned listener_reserve = 8;
 static_assert(2 * listener_reserve <= max_connections);
-// The most TLS connections at once, so the number of TLS slots.
+// The most TLS connections the default budget admits at once (so TLS slots held at once).
 inline constexpr unsigned max_https_connections = max_connections - listener_reserve;
 
 // The connection budget shared by the plain (0) and TLS (1) listeners (the header comment).
@@ -265,18 +270,19 @@ struct converted_of<io::legacy_stream<S>> {
   using type = S;
 };
 
-// One TLS connection's memory; its frames from `Frames`.
+// One TLS connection's memory, taken by the accept loop and given back by the connection's
+// task; its frames from `Frames`. The buffers are not cleared: the TLS stream writes each
+// before it reads it.
 template <class Stream, class Frames>
 struct tls_slot {
   using conn_type = tls::server<tls_provider, tls_signer>;
   using state_type = tls::stream_state<conn_type, typename converted_of<Stream>::type, Frames>;
-  std::array<std::byte, tls::max_record> in{};
-  std::array<std::byte, tls_out_size> out{};
-  std::array<std::byte, tls_plain_size> plain{};
-  std::array<std::byte, tls_storage_size> storage{};
+  std::array<std::byte, tls::max_record> in;
+  std::array<std::byte, tls_out_size> out;
+  std::array<std::byte, tls_plain_size> plain;
+  std::array<std::byte, tls_storage_size> storage;
   std::optional<conn_type> conn;
   std::optional<state_type> state;
-  bool busy = false; // taken by the accept loop, given back by the connection's task
 };
 
 // The time since `timers` started, in milliseconds, standing in for a wall clock where a
@@ -293,6 +299,7 @@ struct uptime_clock {
 // The server's handshake counters.
 struct https_stats {
   std::uint64_t handshakes = 0, handshake_failures = 0;
+  std::uint64_t slot_refusals = 0; // admitted TLS connections closed: the heap refused a slot
 };
 
 // The DRBG instantiated from `entropy`, or a panic (the host cannot serve HTTPS without it).
@@ -304,8 +311,8 @@ tls_signer signer_or_panic(const web::tls_credentials& credentials) noexcept;
 // frame source its connections' coroutines take (the composition's, or the platform
 // default); each handshake's end is reported to `Reports` (reports.hpp: a host's event log,
 // or nothing); `Versions` is the HTTP versions over TLS (tls_versions). Built once and never
-// moved: the TLS memory is inside it, so a host makes it static (an image's .bss) or owns
-// it.
+// moved (its connections point at it); the TLS slots come from the heap as connections are
+// admitted (the header comment), so the object itself is small.
 template <io::stream_listener Listener, class Frames = alloc::default_pool,
           class Reports = no_reports, class Versions = h1_only>
 class https_server {
@@ -330,12 +337,8 @@ public:
 
   [[nodiscard]] const connection_budget& budget() const noexcept { return budget_; }
   [[nodiscard]] const https_stats& stats() const noexcept { return stats_; }
-  [[nodiscard]] unsigned slots_in_use() const noexcept {
-    unsigned n = 0;
-    for (const auto& s : slots_)
-      n += s.busy ? 1u : 0u;
-    return n;
-  }
+  // TLS slots held now, one per TLS connection being served.
+  [[nodiscard]] unsigned slots_in_use() const noexcept { return slots_in_use_; }
 
   // Both accept loops until `stop`; every connection's coroutine frames from `frames`, its
   // requests' arenas over `memory` (which must outlive the loops).
@@ -363,6 +366,7 @@ public:
                                     telemetry::peak("tls_peak", budget_.peak[1]),
                                     {"plain_refused", budget_.refused[0]},
                                     {"tls_refused", budget_.refused[1]},
+                                    {"slot_refusals", stats_.slot_refusals},
                                     telemetry::gauge("slots_in_use", slots_in_use())};
     emit("https", std::span<const telemetry::counter>(c));
     if constexpr (!std::is_same_v<Versions, h1_only>)
@@ -372,13 +376,21 @@ public:
   [[nodiscard]] const Versions& versions() const noexcept { return versions_; }
 
 private:
+  // A TLS slot from the heap of the arena memory serve() was given, or null when it refuses
+  // (counted); give_slot returns one.
   slot_type* take_slot() noexcept {
-    for (auto& s : slots_)
-      if (!s.busy) {
-        s.busy = true;
-        return &s;
-      }
-    return nullptr;
+    void* place = memory_->take(memory_->ctx, sizeof(slot_type), alignof(slot_type));
+    if (place == nullptr) {
+      ++stats_.slot_refusals;
+      return nullptr;
+    }
+    ++slots_in_use_;
+    return ::new (place) slot_type;
+  }
+  void give_slot(slot_type* sl) noexcept {
+    sl->~slot_type();
+    memory_->give(memory_->ctx, sl, sizeof(slot_type), alignof(slot_type));
+    --slots_in_use_;
   }
 
   template <io::stream_listener Plain, class Timers, class Spawner, class Handler>
@@ -410,10 +422,11 @@ private:
   time::duration timeout_;
   connection_budget budget_{};
   https_stats stats_{};
-  [[no_unique_address]] Reports reports_{}; // set by report_to
-  std::array<slot_type, max_https_connections> slots_{};
+  [[no_unique_address]] Reports reports_{};   // set by report_to
+  unsigned slots_in_use_ = 0;                 // TLS slots taken and not given back
   [[no_unique_address]] Versions versions_{}; // their configs and counters
-  alloc::arena_memory* memory_ = nullptr;     // the request arenas' memory: serve()'s
+  // The request arenas' memory, serve()'s; its heap (`take`, `give`) holds the TLS slots.
+  alloc::arena_memory* memory_ = nullptr;
 };
 
 } // namespace vtr::web_host

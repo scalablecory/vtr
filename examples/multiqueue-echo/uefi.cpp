@@ -19,7 +19,7 @@
 #include <vtr/exec/scope.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/platform/platform.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/virtio/net.hpp>
 #include <vtr/virtio/pci_transport.hpp>
 
@@ -34,9 +34,10 @@ constexpr unsigned rx_line = 0;   // each core's own line 0
 constexpr unsigned stop_line = 1; // the stop doorbell, rung by interrupt_core
 
 // Per core: its receive pool (256 posted to the device, one per descriptor with
-// MRG_RXBUF, and 128 to swap in), its counts.
+// MRG_RXBUF, and more to swap in; slabs from the system pages as the core uses them,
+// decision 0113 item 7), its counts.
 struct per_core : mq_echo::counts {
-  fixed_buffer_pool<2048, 384> pool;
+  paged_buffer_pool<> pool{2048};
   std::uint64_t device_irqs = 0;
   bool started = false;
 };

@@ -8,7 +8,7 @@
 namespace vtr {
 
 template <alloc::allocator A>
-paged_buffer_pool<A>::paged_buffer_pool(std::uint32_t buffer_size, A source) noexcept
+constexpr paged_buffer_pool<A>::paged_buffer_pool(std::uint32_t buffer_size, A source) noexcept
     : buffer_pool(buffer_size, &grow, &release), source_(source),
       per_slab_(stride_ > large_stride ? 1 : static_cast<std::uint32_t>(slab_bytes / stride_)) {}
 

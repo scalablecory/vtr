@@ -8,10 +8,5 @@
   "from": "constexpr std::size_t spare_buffers = 8;",
   "to": "constexpr std::size_t spare_buffers = 3;",
   "test": "https_h2_sim", "filter": "holding request bodies",
-  "why": "the twin's spare buffers leave a new connection its buffers while another holds max_request_buffers bodies"},
- {"file": "examples/https/https.cpp",
-  "from": "constexpr std::size_t spare_buffers = 8, response_buffers = 128;",
-  "to": "constexpr std::size_t spare_buffers = 0, response_buffers = 128;",
-  "test": "https_h2_runs", "expect": "survives",
-  "why": "a dry pool is back-pressure (a wait), not a failure, and the self test's one HTTP/2 connection finds the slots' buffers free; the sizing claim is held by https_h2_sim's uploader case"}
+  "why": "the twin's spare buffers leave a new connection its buffers while another holds max_request_buffers bodies"}
 ]

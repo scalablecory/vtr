@@ -40,14 +40,15 @@ under `platforms/`), and the twins `m1_sim_*` (namespace `m1_sim`).
 | `web_app_rpi_zero_2w` | `rpi.cpp` | `platforms/rpi-zero-2w` | `qemu-aarch64-kernel` | `BOARD_RPI_ZERO_2W` | CDC-ECM on the DWC2 root port, no hub | `m1_sim_rpi_zero_2w` | `m1_rpi_zero_2w(_shipped)`, `rpi_zero_2w_*_qemu` |
 
 Every shipped build has a footprint gate (`tools/check.py list footprint` lists them).
-What differs below the table is in the entry file: the pool sizes are its
-`fixed_buffer_pool` definitions (`rpi_app.hpp` for the Pi; on UEFI the
-machine's are `platforms/web-host/uefi/src/host.cpp`'s), and its comments say where
-entropy and link changes come from. In short: entropy from `getrandom` on Linux,
-RDSEED/RDRAND or RNDR in the UEFI image, the platform's `entropy` in the kernel images
-(FEAT_RNG, the BCM2835 RNG or `/chosen/rng-seed`), the seed in a twin; link
-changes by an MSI-X vector in the UEFI image, a PHY poll once a second on the GEM, the
-USB function's notifications on the Pi, none on TAP.
+What differs below the table is in the entry file: the pools' buffer sizes are its
+`paged_buffer_pool` definitions, which take pages as they are used (decision 0113;
+`rpi_app.hpp` for the Pi; on UEFI the machine's are
+`platforms/web-host/uefi/src/host.cpp`'s), and its comments say where entropy and link
+changes come from. In short: entropy from `getrandom` on Linux, RDSEED/RDRAND or RNDR in
+the UEFI image, the platform's `entropy` in the kernel images (FEAT_RNG, the BCM2835 RNG
+or `/chosen/rng-seed`), the seed in a twin; link changes by an MSI-X vector in the UEFI
+image, a PHY poll once a second on the GEM, the USB function's notifications on the Pi,
+none on TAP.
 
 ### Variant macros
 

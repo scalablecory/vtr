@@ -30,6 +30,7 @@
 #include <vtr/exec/scope.hpp>
 #include <vtr/ntp/full_client.hpp>
 #include <vtr/ntp/ntp.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/getrandom.hpp>
 #include <vtr/uring/legacy.hpp>
 #include <vtr/uring/net.hpp>
@@ -38,7 +39,7 @@ using namespace vtr;
 
 namespace {
 const ntp::leap_table leaps = ntp::leap_table::builtin();
-fixed_buffer_pool<2048, 16> pool;
+paged_buffer_pool<> pool{2048}; // from the system pages as used (decision 0113 item 7)
 
 random::key fresh_key();
 task<void> stop_after(exec::executor& ex, io::cancel_source& stop, time::duration d);

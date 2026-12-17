@@ -25,6 +25,7 @@
 #include <type_traits>
 #include <unistd.h>
 #include <vtr/mdns/responder.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/uring/legacy.hpp>
 #include <vtr/uring/ring.hpp>
 #include <vtr/web/app.hpp>
@@ -260,11 +261,12 @@ private:
                                            std::byte{'/'}};
 
   const mdns* option_;
-  uring::ring* ring_ = nullptr;      // open's
-  fixed_buffer_pool<2048, 16> pool_; // queries in, answers out
+  uring::ring* ring_ = nullptr; // open's
+  // Both pools take their slabs from the system pages on first use (decision 0113 item 7).
+  paged_buffer_pool<> pool_{2048}; // queries in, answers out
   // The rtnetlink read's: a page holds a link message whole (one per datagram; a longer
   // datagram is cut, and only its first messages are seen).
-  fixed_buffer_pool<4096, 1> events_pool_;
+  paged_buffer_pool<> events_pool_{4096};
   std::optional<socket_type> socket_; // port 5353, from open
   int events_ = -1;                   // the rtnetlink socket, from open
   detail::interface_state now_{};     // refresh's last read

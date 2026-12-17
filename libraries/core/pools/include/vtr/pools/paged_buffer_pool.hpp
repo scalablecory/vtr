@@ -61,8 +61,9 @@ public:
   static constexpr std::size_t record_page_bytes = 4096;
 
   // An empty pool of `buffer_size`-byte buffers (above 0) over `source`, which must
-  // outlive it. Takes nothing until the first try_acquire.
-  explicit paged_buffer_pool(std::uint32_t buffer_size, A source = A{}) noexcept;
+  // outlive it. Takes nothing until the first try_acquire. Constant: a pool with static
+  // storage needs no initializer code.
+  constexpr explicit paged_buffer_pool(std::uint32_t buffer_size, A source = A{}) noexcept;
   ~paged_buffer_pool();
 
   // Buffers in one slab (1 for a buffer above large_stride).

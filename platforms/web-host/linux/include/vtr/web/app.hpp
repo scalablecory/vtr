@@ -34,7 +34,7 @@
 #include <vtr/dns/resolver.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/uring/legacy.hpp>
 #include <vtr/uring/net.hpp>
@@ -179,8 +179,9 @@ struct fetch_parts {
       std::fprintf(stderr, "no %sname server in /etc/resolv.conf: fetches fail\n",
                    v6 ? "" : "IPv4 ");
   }
-  fixed_buffer_pool<2048, 16> resolver_pool;
-  fixed_buffer_pool<8192, 32> client_pool; // two per get: request and response
+  // From the system pages as they are used (decision 0113 item 7).
+  paged_buffer_pool<> resolver_pool{2048};
+  paged_buffer_pool<> client_pool{8192}; // two per get: request and response
   uring::legacy::udp6_socket_source sockets;
   uring::legacy::tcp6_stream_source streams;
   resolver6_type resolver;
@@ -193,9 +194,11 @@ struct no_fetch_parts {
   no_fetch_parts(uring::ring&, exec::executor&, bool /*v6*/) noexcept {}
 };
 
-// Every connection's input and response buffers.
-inline fixed_buffer_pool<16384, web_host::max_connections + 8> conn_pool;
-inline fixed_buffer_pool<4096, web_host::max_connections + 8> resp_pool;
+// Every connection's input and response buffers, from the system pages as connections take
+// them and given back with one spare (decision 0113 item 7); the connection limit bounds
+// them.
+inline paged_buffer_pool<> conn_pool{16384};
+inline paged_buffer_pool<> resp_pool{4096};
 
 // The HTTP and HTTPS listeners' type: with web::ipv6 (`V6`) one dual-stack socket per port
 // (decision 0108 item 14: IPv4 clients seen mapped, IPV6_V6ONLY off), else an IPv4 one.

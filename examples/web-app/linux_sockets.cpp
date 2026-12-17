@@ -21,9 +21,11 @@ using namespace vtr;
 namespace lh = web_app::linux_host;
 
 namespace {
-fixed_buffer_pool<16384, 40> conn_pool;
-fixed_buffer_pool<4096, 40> resp_pool;
-fixed_buffer_pool<2048, 16> mdns_pool;
+// Slabs from the system pages as they are used, given back with one spare (decision 0113
+// item 7); the server's limits bound them.
+paged_buffer_pool<> conn_pool{16384};
+paged_buffer_pool<> resp_pool{4096};
+paged_buffer_pool<> mdns_pool{2048};
 
 struct env {
   exec::executor& ex;

@@ -26,7 +26,7 @@
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/net/stack.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/reports.hpp>
@@ -147,10 +147,11 @@ private:
 
   net::stack* stack_;
   exec::executor* ex_;
-  fixed_buffer_pool<2048, 4> pool_; // DHCPv6's messages, one send or receive at a time each
-  socket_type socket_;              // port 546
-  net::dhcp6_host_adapter host_;    // the RA's flags, the lease, the DNS servers
-  client_type client_;              // after the socket, pool and adapter it refers to
+  // DHCPv6's messages, one send or receive at a time each; from the system pages on first use.
+  paged_buffer_pool<> pool_{2048};
+  socket_type socket_;           // port 546
+  net::dhcp6_host_adapter host_; // the RA's flags, the lease, the DNS servers
+  client_type client_;           // after the socket, pool and adapter it refers to
   [[no_unique_address]] Observer observer_;
   [[no_unique_address]] Reports reports_{};           // set by report_to
   ipv6_view seen_{};                                  // the last read; look() changes it

@@ -122,8 +122,9 @@ protected:
   static_assert(sizeof(node) <= alignment);
 
   // An empty growing pool, for a derived class: `grow` fills the free list on demand, and
-  // the leases call `release` with the context each node names.
-  buffer_pool(std::uint32_t buffer_size, grow_fn grow, release_fn release) noexcept
+  // the leases call `release` with the context each node names. Constant: a pool with static
+  // storage needs no initializer code.
+  constexpr buffer_pool(std::uint32_t buffer_size, grow_fn grow, release_fn release) noexcept
       : stride_(static_cast<std::uint32_t>(round(buffer_size))), size_(buffer_size), count_(0),
         release_(release), grow_(grow) {
     VTR_ASSERT(buffer_size > 0);

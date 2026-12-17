@@ -24,7 +24,7 @@
 #include <vtr/exec/scope.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/platform/platform.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 
 namespace {
 using namespace vtr;
@@ -51,7 +51,7 @@ constexpr unsigned uart_line = 3;
 constexpr int rounds = 64;
 constexpr std::size_t chunk = 16;
 
-fixed_buffer_pool<512, 8> pool;
+paged_buffer_pool<> pool{512}; // from the system pages on first use (decision 0113 item 7)
 bool done = false;
 int bad = 0, round_trips = 0;
 std::size_t received = 0;

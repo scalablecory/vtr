@@ -201,7 +201,8 @@ struct app_host {
 #endif
 #endif
   host_t hc;
-  native_tcp_buffers tcp_buffers; // before the composition, whose stack leases from it
+  net::tcp_buffer_pools<> tcp_buffers{
+      native_tcp_rx, native_tcp_tx}; // before the composition, whose stack leases from it
   composition c;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
   // The SD slot: the card model (an SDSC card of 8192 blocks, as the QEMU test's) on the

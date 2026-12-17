@@ -83,7 +83,18 @@ std::vector<vtr::lease> take(Pool& pool, std::size_t n) {
   return out;
 }
 
+// A pool with static storage is constant-initialized: no initializer code runs for it.
+constinit vtr::paged_buffer_pool<> constant_pool(2048);
+
 } // namespace
+
+TEST_CASE("paged pools: a pool with static storage is constant-initialized and grows") {
+  CHECK_EQ(constant_pool.count(), 0u);
+  auto a = constant_pool.try_acquire();
+  REQUIRE(a);
+  CHECK_EQ(constant_pool.slabs().slabs, 1u);
+  a.reset();
+}
 
 TEST_CASE("paged pools: a new pool holds nothing until the first acquire") {
   ledger book;

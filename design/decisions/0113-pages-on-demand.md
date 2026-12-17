@@ -286,6 +286,19 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   own members total about 2.4 KB in `pools_bench` (linux-clang; `take_slab` 1,011 with
   the record page inlined, `release` 446), against item 14's estimate of 600 bytes for
   slab growth and give-back.
+  Built (step (f), the slab's header): every slab's header is a record, whatever the
+  stride (decided by Claude under the delegation, 2026-12-17, over a header in the slab
+  below a stride of 1 KiB and a record from 1 KiB up). With the header at the slab's start,
+  a run of a power-of-two size held one buffer fewer than it fits when the stride divides
+  it (31 of 32 at 2 KiB, 15 of 16 at 4 KiB: the receive and transmit pools and the response
+  buffers, 3 to 6% of each slab). A record holds the 48-byte header and one state byte a
+  buffer (up to 1,024 at a 64-byte stride, three such records a page), so a slab's run is
+  exactly `slab_bytes / stride` buffers at any stride; one form deletes the in-slab
+  header's fit loop (the 302-byte constructor) and its branch in taking and giving back a
+  slab. Its cost: a pool's first slab also takes a 4 KiB record page, which a pool of small
+  strides (the NTP service's 128-byte buffers) did not need before; the threshold would
+  have kept that page and both code paths. In `pools_bench` (linux-clang) the members fell
+  from 2,271 to 2,123 bytes.
 - **8. TCP buffers are leases** (E2): the stack takes a receive pool and a send pool
   (`buffer_pool&`, of the configured `tcp_rx_buffer` and `tcp_tx_buffer` sizes) instead of
   `tcp_memory`; `alloc_conn` leases both and the slot's release returns them;
