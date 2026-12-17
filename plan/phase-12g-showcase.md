@@ -1633,7 +1633,9 @@ line), each part's absence still proven by a footprint gate.
               buffer against 132.4 with 32-buffer slabs (`pools_bench`'s slab benchmark,
               now 932.9 for 5 acquires and releases, 4,367.9 for 33 before). The
               spare keeps a steady pool from paying it; a burst pattern that crosses a
-              slab boundary on every cycle does.
+              slab boundary on every cycle does. To measure: a slab that grows with
+              its pool (the first a page, each next doubling up to 64 KiB), which keeps
+              the small pools' idle cost and gives rx 9 slabs, not 65.
     - [ ] A second release after the buffer's slab went back reads freed memory; it is
           caught only while the slab is held (a named hazard in the pools CHANGELOG).
   - [x] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a send

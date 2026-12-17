@@ -59,7 +59,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   and an entry quoting the old line goes stale), before the first gate and again after
   each merge
   of main.
-- Before changing what a library outputs (an error's pointer, a line, a body), grep the
+- Before changing what a library outputs (an error's pointer, a line, a body, a pool's
+  counts, a gauge or a `/stats` key's value), grep the
   compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output; the
   same before changing how a library allocates from an arena (tests that assert arena
   peaks or allocation sites).
