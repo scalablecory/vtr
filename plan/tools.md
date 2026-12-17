@@ -1452,6 +1452,11 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 12g (g) object and frame pools self-review (2026-12-17):
+      - [ ] A `mutate.py` mode selecting only entries whose oracle lost an assertion or
+            was removed (`--since` picked all 95 http and 30 web-app entries for a type
+            rename in the tests).
+      - [ ] `tools/perf/insn.py` is executable.
 - [ ] From the `default_pool` give-back self-review (2026-12-17):
       - [ ] `insn.py` table mode over several benchmarks, and `--base-rev REV` that
             builds the baseline itself.
