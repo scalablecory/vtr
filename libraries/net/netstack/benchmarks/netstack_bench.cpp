@@ -320,10 +320,18 @@ struct big_table {
 };
 
 // The full table, built once (a million SYNs take seconds) and kept full by each
-// benchmark that uses it.
+// benchmark that uses it. A SYN at it evicts the oldest half-open connection, checked once
+// here: stats() walks every connection, so a check in the measured loop would time it.
 big_table& full_table() {
   static big_table t(bench::size<std::size_t>(10'000, 1'000'000),
                      bench::size<std::size_t>(10'000, 1'000'000));
+  static const bool evicts = [] {
+    const auto before = t.st->stats().tcp_syn_evicted;
+    t.syn();
+    return t.st->stats().tcp_syn_evicted == before + 1;
+  }();
+  if (!evicts)
+    __builtin_trap(); // not the eviction path
   return t;
 }
 
@@ -337,11 +345,10 @@ BENCHMARK("netstack: SYN at an empty table of 1,000,000 slots", n) {
 
 BENCHMARK("netstack: SYN at a full table of 1,000,000 slots (the oldest evicted)", n) {
   big_table& t = full_table();
-  const auto before = t.st->stats().tcp_syn_evicted;
   for (std::uint64_t i = 0; i < n; ++i)
     t.syn();
-  if (t.st->stats().tcp_syn_evicted - before != n)
-    __builtin_trap(); // not the eviction path
+  if (t.st->connections_in_use() != t.st->limits().connections)
+    __builtin_trap(); // the table stays full
 }
 
 // An open and its abandonment, then a SYN; at a full table the open evicts the oldest
@@ -358,13 +365,12 @@ BENCHMARK("netstack: open, abandon and a SYN at an empty table of 1,000,000 slot
 
 BENCHMARK("netstack: open, abandon and a SYN at a full table of 1,000,000 slots", n) {
   big_table& t = full_table();
-  const auto before = t.st->stats().tcp_syn_evicted;
   for (std::uint64_t i = 0; i < n; ++i) {
     t.open_and_abandon();
     t.syn();
   }
-  if (t.st->stats().tcp_syn_evicted - before != n)
-    __builtin_trap();
+  if (t.st->connections_in_use() != t.st->limits().connections)
+    __builtin_trap(); // the table stays full
 }
 
 BENCHMARK("netstack: ACK with a forged SYN cookie, checked and reset", n) {

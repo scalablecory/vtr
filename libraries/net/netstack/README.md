@@ -272,6 +272,7 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   TCP segments and resets.
 - `src/stack_igmp.cpp`: IGMPv3 group membership with the IGMPv2 and IGMPv1 compatibility
   modes, linked only by a call of `join_group`.
+- `src/bit_tree.cpp`: `bit_tree`'s bodies, one copy an image.
 - `src/stack_tcp.cpp`: TCP connection slots: allocation and reclaim, ISNs, ephemeral
   ports, output, the connection index and the timer heap.
 - `src/stack_streams.cpp`: binding and listening, `tcp_stream`, `tcp_listener` and
@@ -317,6 +318,22 @@ optimized (linux-clang), under the measurement lock on a quiet machine (1-minute
 The ACK input path covers the keyed index lookup, checksum and state machine, with TCP
 timestamps, SACK and RACK; poll is the same for 1 or 32 idle connections (timer heap,
 decision 0022 per-poll work).
+
+A table of 1,000,000 connection slots (decision 0113 item 15), 2026-12-16, same machine
+and build but not quiet (1-minute load 10.1 at the start and 10.2 at the end, other
+builds running), `netstack_bench --filter "1,000,000"`, median of five; a full table
+costs no more than an empty one (before the lists and bitmaps, 328,041,678 and
+475,372,743 ns at the full table):
+
+| Benchmark | ns/op |
+|---|---|
+| SYN at an empty table | 6,259.89 |
+| SYN at a full table (the oldest half-open evicted; one SYN a run) | 2,539.00 |
+| open, abandon and a SYN at an empty table | 8,878.03 |
+| open, abandon and a SYN at a full table | 4,493.89 |
+
+Under callgrind (`tools/perf/insn.py`) a pure ACK costs 1,506.1 instructions at 1
+connection and at 32 (1,572.1 and 1,792.1 before the connection chunks).
 
 ## Ownership and lifetime
 The stack owns connection, listener and socket slots (fixed counts) and the TCP ring
