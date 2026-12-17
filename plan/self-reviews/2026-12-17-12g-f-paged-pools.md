@@ -94,12 +94,13 @@
 - **`insn.py --by-function K --base OTHER` with a per-function delta**: print, for each
   function in either binary's top K, base, now and the change, sorted by the change. It
   would have replaced two runs and an inline script.
-- **`check.py test --plan` warning**: when a named test plans the whole tree, say so before
-  building ("m1_linux_sockets: no build-target label, the whole tree"), or refuse without
-  `--whole-tree`. Saved 12 minutes on clang and 7 on gcc here.
-- **`ci.sh deps` check**: a script test (`add_test` whose command is Python) with neither a
-  `build-target:` nor a `build-nothing` label fails. The rule in `.claude/rules/cmake.md`
-  ("Test labels") is advice for such tests today; only `build-nothing` is checked.
+- **`check.py test --plan` warning**: when a named test plans the whole tree, say so
+  before building ("m1_linux_sockets: no build-target label, the whole tree"), or refuse
+  without `--whole-tree`. Saved 12 minutes on clang and 7 on gcc here.
+- **`ci.sh deps` check**: a script test (`add_test` whose command is Python) with neither
+  a `build-target:` nor a `build-nothing` label fails. The rule in
+  `.claude/rules/cmake.md` ("Test labels") is advice for such tests today; only
+  `build-nothing` is checked.
 - **`check.py test NAME`** where NAME is also the prefix of other registered tests: print
   "also registered: NAME_loss, NAME_budget, ... (--like NAME runs them)".
 - **A page-heap gauge in the images** (chunks and pages in use), printed in `/stats`:
