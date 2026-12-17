@@ -1,8 +1,13 @@
 // The native IPv4 and IPv6 stack for one interface (decisions 0019, 0043): Ethernet/ARP,
-// IPv4 with ICMP echo and IGMP, IPv6 with neighbor discovery and MLD when the stack_limits
-// give it addresses, UDP and TCP sockets over both that satisfy the async-io datagram_socket,
+// IPv4 with ICMP echo and IGMP, IPv6 with neighbor discovery and MLD when its protocols
+// include it, UDP and TCP sockets over both that satisfy the async-io datagram_socket,
 // stream_listener and byte_stream concepts, so consumers cannot tell them from io_uring
 // sockets.
+//
+// A composition builds a protocol_stack<P, A>: the protocols `P` it links (stack_protocols,
+// compile time), its table sizes (stack_limits, run time) and the page source `A` its
+// tables come from, one run taken at construction and given back at destruction (decision
+// 0113 item 15). Code that uses a stack takes `stack&`.
 //
 // The stack is an io::event_source with no dependency on the executor: socket operations
 // suspend on intrusive waiters, protocol processing (which runs inside device completions)
@@ -19,7 +24,9 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/ethernet/ethernet.hpp>
 #include <vtr/io/cancel.hpp>
@@ -516,17 +523,28 @@ public:
   using transmit_fn = io::result<void> (*)(void* ctx, vtr::lease frame,
                                            std::uint32_t segment_size) noexcept;
 
-  // A stack is constructed as a sized_stack<limits>, which holds its tables; code that
-  // uses one takes `stack&`.
-  template <stack_limits L>
-  struct storage;
+  // A stack is constructed as a protocol_stack<P, A>, which takes its tables' run from `A`;
+  // code that uses one takes `stack&`.
   stack(const stack&) = delete;
   ~stack();
   static constexpr std::size_t tcp_memory_needed(std::size_t connections, std::uint32_t rx,
                                                  std::uint32_t tx) noexcept {
     return connections * (std::size_t{rx} + tx);
   }
+  static constexpr std::size_t tcp_memory_needed(const stack_limits& limits,
+                                                 const stack_config& cfg) noexcept {
+    return tcp_memory_needed(limits.connections, cfg.tcp_rx_buffer, cfg.tcp_tx_buffer);
+  }
+  // The limits the stack was built with, a count of a protocol it does not link as 0.
   [[nodiscard]] stack_limits limits() const noexcept;
+  // The bytes of the tables' run for `limits` over the protocols `P`, and the alignment the
+  // run is taken at. For protocol_stack, and for a composition reporting its memory.
+  // Throws: invalid_argument (io::error::invalid_argument) for limits `P` cannot use
+  // (stack_limits' comments: a linked protocol with no entries, a count past its slot
+  // numbers).
+  template <stack_protocols P>
+  static std::size_t table_bytes(const stack_limits& limits);
+  static constexpr std::size_t table_align = 64;
 
   void attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noexcept;
   // TCP segmentation offload (TSO): with a device that has it (tso_max_frame, and transmit
@@ -850,7 +868,7 @@ private:
     std::uint16_t mtu = 0; // 0: unused
     time::instant expires = time::instant::max();
   };
-  // The tables, in storage the sized_stack owns.
+  // The tables, carved from the run the protocol_stack takes (stack_tables.cpp).
   struct tables {
     std::span<conn_slot> conns;
     std::span<std::int16_t> conn_index;  // a power of two, at least twice conns
@@ -881,8 +899,8 @@ private:
     void (*tcp_stats)(const stack&, stack_stats&) noexcept = nullptr; // live connections
     void (*reasm_input)(stack&, const ip::parsed&) noexcept = nullptr;
     void (*reasm_expire)(stack&, time::instant) noexcept = nullptr;
-    // IPv6: its tables (in the sized_stack), a frame of ethertype 0x86dd, its timers and
-    // their next deadline, and the start once a device is attached.
+    // IPv6: its tables (in the run), a frame of ethertype 0x86dd, its timers and their next
+    // deadline, and the start once a device is attached.
     v6::view (*v6_tables)(stack&) noexcept = nullptr;
     void (*v6_input)(stack&, vtr::lease&, std::span<const std::byte>, bool) noexcept = nullptr;
     void (*v6_service)(stack&, time::instant) noexcept = nullptr;
@@ -905,13 +923,47 @@ private:
   };
 
 protected:
-  // `tcp_memory` must hold tcp_memory_needed(connections, tcp_rx_buffer, tcp_tx_buffer)
-  // bytes; `tx_pool` supplies transmit frames (at least 1514 bytes each).
+  // `tcp_memory` must hold tcp_memory_needed(limits, cfg) bytes; `tx_pool` supplies
+  // transmit frames (at least 1514 bytes each); `t` from build_tables, in a run that
+  // outlives the stack; `hooks` from hooks_for<P>().
   stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
         std::span<std::byte> tcp_memory, const tables& t, const protocol_hooks& hooks) noexcept;
-  // The hooks for a stack sized by `L`: only the protocols it has slots for.
-  template <stack_limits L>
+  // The hooks for a stack linking `P`: only those protocols.
+  template <stack_protocols P>
   static const protocol_hooks& hooks_for() noexcept;
+  // The tables of a stack linking `P`, built in `run` (table_bytes<P>(limits) bytes aligned
+  // to table_align, `limits` checked by table_bytes): IPv6's at the run's start (set_ipv6
+  // finds them there), the IPv4 ones returned.
+  template <stack_protocols P>
+  static tables build_tables(std::byte* run, const stack_limits& limits) noexcept;
+  // The TCP and IPv4 reassembly tables destroyed (protocol_stack's destructor, before the
+  // stack's own).
+  void destroy_tcp_tables() noexcept;
+  void destroy_reasm_table() noexcept;
+  // An IPv6 stack's tables, at the start of `run`, and its own configuration
+  // (protocol_stack's constructor); its tables destroyed (protocol_stack's destructor,
+  // before the stack's own).
+  void set_ipv6(std::byte* run, const ipv6_config& v6cfg) noexcept;
+  void destroy_v6_tables() noexcept;
+
+private:
+  // Throws invalid_argument for limits `protocols` cannot use (table_bytes).
+  static void check_limits(const stack_limits& limits, stack_protocols protocols);
+  // `limits` with the connection count set to 0 without TCP (IPv6 keeps addresses per
+  // connection; the other protocols' tables and checks are reached only when linked).
+  static stack_limits effective_limits(const stack_limits& limits,
+                                       stack_protocols protocols) noexcept;
+  // The run's layout for (effective) `limits`, IPv6's tables from its start, TCP's,
+  // reassembly's and then the other IPv4 ones from `used`: the bytes used after them; with
+  // `run`, the tables built in it (`out` given each protocol's in turn).
+  static std::size_t lay_out_v6(std::byte* run, const stack_limits& limits) noexcept;
+  static std::size_t lay_out_tcp(std::byte* run, std::size_t used, const stack_limits& limits,
+                                 tables* out) noexcept;
+  static std::size_t lay_out_reasm(std::byte* run, std::size_t used, const stack_limits& limits,
+                                   tables* out) noexcept;
+  static std::size_t lay_out_v4(std::byte* run, std::size_t used, const stack_limits& limits,
+                                tables* out) noexcept;
+  void destroy_tables() noexcept;
 
 public:
   class connect_awaiter {
@@ -1241,8 +1293,7 @@ private:
   static void hook_igmp_input(stack& s, const ip::parsed& pk) noexcept;
   static void hook_igmp_service(stack& s, time::instant now) noexcept;
   static void hook_igmp_readdress(stack& s) noexcept;
-  template <stack_limits L>
-  static v6::view hook_v6_tables(stack& s) noexcept;
+  static v6::view hook_v6_tables(stack& s) noexcept { return *s.v6_; }
   static void hook_v6_input(stack& s, vtr::lease& frame, std::span<const std::byte> p,
                             bool l2_multicast) noexcept;
   static void hook_v6_service(stack& s, time::instant now) noexcept;
@@ -1368,7 +1419,8 @@ private:
   std::span<listener_slot> listeners_;
   std::span<udp_slot> udps_;
   std::span<igmp::group> groups_;
-  igmp::state* igmp_; // null without groups
+  igmp::state* igmp_;      // null without groups
+  v6::view* v6_ = nullptr; // IPv6's tables, at the run's start; null without IPv6
   random::generator rng_;
   tcp::challenge_limiter challenge_{};
   buffer_pool* reasm_pool_ = nullptr;
@@ -1407,121 +1459,66 @@ private:
 };
 static_assert(io::event_source<stack>);
 
-template <stack_limits L>
-struct stack::storage {
-  static_assert(L.connections <= 16384, "slot numbers are 16-bit");
-  static_assert(L.listeners < 0x7fff && L.udp_sockets < 0xffff);
-  static constexpr std::size_t index_size = L.connections ? std::bit_ceil(2 * L.connections) : 0;
-  std::array<conn_slot, L.connections> conns{};
-  std::array<std::int16_t, index_size> conn_index{};
-  std::array<std::uint16_t, L.connections> timer_heap{};
-  std::array<std::uint16_t, L.connections> due{};
-  std::array<listener_slot, L.listeners> listeners{};
-  std::array<udp_slot, L.udp_sockets> udps{};
-  std::array<pending_frame, L.arp_pending> pending{};
-  std::array<reasm_slot, L.reassembly> reasm{};
-  std::array<path_mtu_entry, L.path_mtus> path_mtus{};
-  std::array<igmp::group, L.groups> groups{};
-  std::array<ip::route, L.routes> routes{};
-  [[no_unique_address]] std::conditional_t<(L.groups > 0), igmp::state, igmp::no_state> igmp{};
-  [[no_unique_address]] std::conditional_t<
-      (L.ipv6_addresses > 0),
-      v6::storage<v6::sizes{L.ipv6_addresses, L.ipv6_neighbors, L.ipv6_groups, L.connections,
-                            L.udp_sockets, L.ipv6_reassembly, L.ipv6_routers, L.ipv6_prefixes,
-                            L.ipv6_destinations}>,
-      v6::no_storage> v6{};
-  tables view() noexcept {
-    igmp::state* s = nullptr;
-    if constexpr (L.groups > 0)
-      s = &igmp;
-    return {conns,   conn_index, timer_heap, due,    listeners, udps,
-            pending, reasm,      path_mtus,  groups, routes,    s};
+namespace detail {
+// The tables' run: taken from `A` before the stack is built, given back after it is
+// destroyed (a base of protocol_stack, before `stack`). For protocol_stack only.
+template <alloc::allocator A>
+class stack_run {
+protected:
+  // Throws: out_of_space (io::error::no_space) when `A` refuses the run.
+  stack_run(std::size_t bytes, A source)
+      : source_(source), bytes_(bytes),
+        run_(static_cast<std::byte*>(source_.allocate(bytes, stack::table_align))) {
+    if (run_ == nullptr)
+      vtr::raise<vtr::out_of_space>(io::error::no_space);
   }
+  ~stack_run() { source_.deallocate(run_, bytes_, stack::table_align); }
+  stack_run(const stack_run&) = delete;
+  stack_run& operator=(const stack_run&) = delete;
+  [[no_unique_address]] A source_;
+  std::size_t bytes_;
+  std::byte* run_;
 };
+} // namespace detail
 
-template <stack_limits L>
-const stack::protocol_hooks& stack::hooks_for() noexcept {
-  static constexpr protocol_hooks h = [] {
-    protocol_hooks p{};
-    if constexpr (L.connections > 0) {
-      p.tcp_input = &hook_tcp_input;
-      p.tcp_timers = &hook_tcp_timers;
-      p.tcp_retry_output = &hook_tcp_retry_output;
-      p.tcp_abort_all = &hook_tcp_abort_all;
-      p.tcp_icmp_error = &hook_tcp_icmp_error;
-      p.tcp_path_mtu = &hook_tcp_path_mtu;
-      p.tcp_stats = &hook_tcp_stats;
-    }
-    if constexpr (L.reassembly > 0) {
-      p.reasm_input = &hook_reasm_input;
-      p.reasm_expire = &hook_reasm_expire;
-    }
-    if constexpr (L.ipv6_addresses > 0) {
-      static_assert(L.ipv6_neighbors > 0 && L.ipv6_addresses <= 16 && L.ipv6_groups <= 64);
-      static_assert(L.ipv6_routers > 0 && L.ipv6_routers <= 255 && L.ipv6_prefixes > 0 &&
-                    L.ipv6_destinations > 0);
-      // RFC 8200 5: an IPv6 node MUST reassemble (1500 octets at least; ipv6_config).
-      static_assert(L.ipv6_reassembly > 0, "an IPv6 stack reassembles (RFC 8200 5)");
-      p.v6_tables = &hook_v6_tables<L>;
-      p.v6_input = &hook_v6_input;
-      p.v6_service = &hook_v6_service;
-      p.v6_deadline = &hook_v6_deadline;
-      p.v6_start = &hook_v6_start;
-      if constexpr (L.connections > 0) {
-        p.v6_tcp_input = &hook_v6_tcp_input;
-        p.v6_tcp_flush = &hook_v6_tcp_flush;
-        p.v6_tcp_icmp_error = &hook_v6_tcp_icmp_error;
-        p.v6_tcp_path_mtu = &hook_v6_tcp_path_mtu;
-        p.v6_tcp_address_removed = &hook_v6_tcp_address_removed;
-        p.v6_tcp_path_advice = &hook_v6_tcp_path_advice;
-      }
-      if constexpr (L.ipv6_reassembly > 0) {
-        p.v6_fragment = &hook_v6_fragment;
-        p.v6_reasm_expire = &hook_v6_reasm_expire;
-      }
-    }
-    return p;
-  }();
-  return h;
-}
-
-// A stack with its tables, sized by `L`. Construct this; pass it on as `stack&`.
-template <stack_limits L = stack_limits{}>
-class sized_stack : private stack::storage<L>, public stack {
+// A stack linking the protocols `P`, its tables one run of stack::table_bytes<P>(limits)
+// bytes from the page source `A` (decision 0113 item 15). Construct this; pass it on as
+// `stack&`. `source` must outlive the stack when `A` holds a reference.
+template <stack_protocols P = stack_protocols{}, alloc::allocator A = alloc::pages>
+class protocol_stack : private detail::stack_run<A>, public stack {
 public:
-  static constexpr stack_limits limits_v = L;
-  // `tcp_memory` must hold tcp_memory_needed(cfg) bytes.
-  sized_stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
-              std::span<std::byte> tcp_memory) noexcept
-    requires(L.ipv6_addresses == 0)
-      : stack::storage<L>{},
-        stack(cfg, clock, tx_pool, tcp_memory, this->view(), stack::hooks_for<L>()) {}
+  static constexpr stack_protocols protocols = P;
+  // `tcp_memory` must hold stack::tcp_memory_needed(limits, cfg) bytes, and outlive the
+  // stack, as `clock` and `tx_pool` must.
+  // Throws: invalid_argument (io::error::invalid_argument) for limits `P` cannot use
+  // (stack::table_bytes); out_of_space (io::error::no_space) when `A` refuses the run.
+  protocol_stack(const stack_config& cfg, const stack_limits& limits, time::clock_ref clock,
+                 buffer_pool& tx_pool, std::span<std::byte> tcp_memory, A source = A{})
+    requires(!P.ipv6)
+      : detail::stack_run<A>(stack::table_bytes<P>(limits), source),
+        stack(cfg, clock, tx_pool, tcp_memory, stack::build_tables<P>(this->run_, limits),
+              stack::hooks_for<P>()) {}
   // A stack with IPv6 takes its IPv6 configuration too (the stable secret and the
-  // reassembly pool have no default).
-  sized_stack(const stack_config& cfg, const ipv6_config& v6cfg, time::clock_ref clock,
-              buffer_pool& tx_pool, std::span<std::byte> tcp_memory) noexcept
-    requires(L.ipv6_addresses > 0)
-      : stack::storage<L>{},
-        stack(cfg, clock, tx_pool, tcp_memory, this->view(), stack::hooks_for<L>()) {
-    VTR_ASSERT(v6cfg.reassembly.buffer_size() >= ipv6_min_reassembly_lease);
-    this->v6.s.iid_key = v6cfg.stable_secret;
-    enable_reassembly(v6cfg.reassembly);
+  // reassembly pool have no default). Throws as the other.
+  protocol_stack(const stack_config& cfg, const stack_limits& limits, const ipv6_config& v6cfg,
+                 time::clock_ref clock, buffer_pool& tx_pool, std::span<std::byte> tcp_memory,
+                 A source = A{})
+    requires(P.ipv6)
+      : detail::stack_run<A>(stack::table_bytes<P>(limits), source),
+        stack(cfg, clock, tx_pool, tcp_memory, stack::build_tables<P>(this->run_, limits),
+              stack::hooks_for<P>()) {
+    set_ipv6(this->run_, v6cfg);
   }
-  static constexpr std::size_t tcp_memory_needed(std::uint32_t rx = default_tcp_buffer,
-                                                 std::uint32_t tx = default_tcp_buffer) noexcept {
-    return stack::tcp_memory_needed(L.connections, rx, tx);
+  ~protocol_stack() {
+    if constexpr (P.ipv6)
+      destroy_v6_tables();
+    if constexpr (P.tcp)
+      destroy_tcp_tables();
+    if constexpr (P.reassembly)
+      destroy_reasm_table();
   }
-  static constexpr std::size_t tcp_memory_needed(const stack_config& c) noexcept {
-    return tcp_memory_needed(c.tcp_rx_buffer, c.tcp_tx_buffer);
-  }
-
-private:
-  friend class stack; // hook_v6_tables reaches the storage
 };
-
-template <stack_limits L>
-v6::view stack::hook_v6_tables(stack& s) noexcept {
-  return static_cast<stack::storage<L>&>(static_cast<sized_stack<L>&>(s)).v6.get();
-}
 
 } // namespace vtr::net
+
+#include <vtr/net/detail/stack_tables_impl.hpp>

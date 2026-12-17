@@ -104,36 +104,51 @@ private:
 };
 static_assert(io::segmenting_packet_device<offload_port>);
 
-// A host whose stack has limits `L` (IPv6 tests give it IPv6 addresses).
-template <stack_limits L = stack_limits{}>
+// IPv6 among a stack's protocols, with TCP and IPv4 reassembly: the IPv6 tests' hosts.
+inline constexpr stack_protocols with_ipv6{.ipv6 = true};
+
+// The limits a simulated host's stack takes when its test names none: the defaults, and
+// with IPv6 four addresses and four neighbor entries.
+constexpr stack_limits sim_limits(stack_protocols protocols) noexcept {
+  stack_limits limits;
+  if (protocols.ipv6) {
+    limits.ipv6_addresses = 4;
+    limits.ipv6_neighbors = 4;
+  }
+  return limits;
+}
+
+// A host whose stack links the protocols `P` (IPv6 tests give it IPv6), with `limits`.
+template <stack_protocols P = stack_protocols{}>
 struct basic_sim_host {
   basic_sim_host(sim::ethernet_segment& seg, time::clock_ref clk, io::mac_address mac,
                  ip::interface_config ipc, std::uint64_t seed, std::uint32_t rx_buffer = 8192,
                  std::uint32_t tx_buffer = 8192, const tcp::config& tcp_cfg = {},
-                 bool syn_cookies = true, void (*configure)(stack_config&) = nullptr)
+                 bool syn_cookies = true, void (*configure)(stack_config&) = nullptr,
+                 const stack_limits& limits = sim_limits(P))
       : port(seg, mac),
-        tcp_mem(sized_stack<L>::tcp_memory_needed(
-            config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure))),
-        net(std::make_from_tuple<sized_stack<L>>(stack_args(
-            config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure), mac,
-            seed, clk))) {
+        tcp_mem(stack::tcp_memory_needed(
+            limits, config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure))),
+        net(std::make_from_tuple<protocol_stack<P>>(stack_args(
+            config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure), limits,
+            mac, seed, clk))) {
     attach_device(net, port);
   }
   // The constructor's arguments: an IPv6 stack takes its stable secret too, drawn per host
   // from the seed and the MAC (the same host gets the same one in every run), and its
   // reassembly pool.
-  auto stack_args(const stack_config& cfg, io::mac_address mac, std::uint64_t seed,
-                  time::clock_ref clk) {
-    if constexpr (L.ipv6_addresses > 0) {
+  auto stack_args(const stack_config& cfg, const stack_limits& limits, io::mac_address mac,
+                  std::uint64_t seed, time::clock_ref clk) {
+    if constexpr (P.ipv6) {
       random::seeded_source entropy(seed * 977 + mac.bytes[5] + 0x5eed);
       random::key k{0, 0};
       (void)random::make_key(entropy, k);
-      return std::tuple<stack_config, ipv6_config, time::clock_ref, buffer_pool&,
+      return std::tuple<stack_config, stack_limits, ipv6_config, time::clock_ref, buffer_pool&,
                         std::span<std::byte>>(
-          cfg, ipv6_config{.stable_secret = k, .reassembly = reasm}, clk, tx, tcp_mem);
+          cfg, limits, ipv6_config{.stable_secret = k, .reassembly = reasm}, clk, tx, tcp_mem);
     } else {
-      return std::tuple<stack_config, time::clock_ref, buffer_pool&, std::span<std::byte>>(
-          cfg, clk, tx, tcp_mem);
+      return std::tuple<stack_config, stack_limits, time::clock_ref, buffer_pool&,
+                        std::span<std::byte>>(cfg, limits, clk, tx, tcp_mem);
     }
   }
   // `configure`, when given, changes the configuration last (a test's own settings).
@@ -168,7 +183,7 @@ struct basic_sim_host {
   fixed_buffer_pool<2048, 4> reasm; // an IPv6 stack's reassembly (ipv6_config::reassembly)
   std::vector<std::byte> tcp_mem;
   std::optional<offload_port> nic; // after enable_offload
-  sized_stack<L> net;
+  protocol_stack<P> net;
   io::cancel_source stop;
   // Tells the network when this host's receive loop has ended.
   struct hook_t : detached_hook {
@@ -178,14 +193,15 @@ struct basic_sim_host {
 };
 using sim_host = basic_sim_host<>;
 
-// `L`: the limits of every host's stack. (The executor's timers need no capacity:
-// decision 0093.)
-template <stack_limits L = stack_limits{}>
+// `P`: the protocols of every host's stack; `limits` its tables. (The executor's timers
+// need no capacity: decision 0093.)
+template <stack_protocols P = stack_protocols{}>
 class basic_sim_network {
 public:
-  using host_type = basic_sim_host<L>;
-  explicit basic_sim_network(std::uint64_t seed = 1, sim::link_config link = {})
-      : w(seed), b(w), clock(w), seg(b, link), ex(time::clock_ref(clock)) {}
+  using host_type = basic_sim_host<P>;
+  explicit basic_sim_network(std::uint64_t seed = 1, sim::link_config link = {},
+                             const stack_limits& host_limits = sim_limits(P))
+      : w(seed), b(w), clock(w), seg(b, link), ex(time::clock_ref(clock)), limits(host_limits) {}
   basic_sim_network(const basic_sim_network&) = delete;
   ~basic_sim_network() {
     for (auto& h : hosts)
@@ -210,7 +226,7 @@ public:
     io::mac_address mac{{0x02, 0, 0, 0, 0, last_octet}};
     hosts.reserve(hosts.size() + 1); // so that the push below cannot leak the new host
     hosts.push_back(new host_type(seg, time::clock_ref(clock), mac, ipc, last_octet, tcp_rx_buffer,
-                                  tcp_tx_buffer, tcp_config, syn_cookies, configure));
+                                  tcp_tx_buffer, tcp_config, syn_cookies, configure, limits));
     auto& h = *hosts.back();
     h.loop_running = true;
     h.loop_hook.host = &h;
@@ -279,7 +295,17 @@ public:
   tcp::config tcp_config{};                                 // likewise
   bool syn_cookies = true;                                  // likewise
   void (*configure)(stack_config&) = nullptr; // likewise: any other setting, applied last
+  stack_limits limits;                        // likewise: the stack's tables
 };
 using sim_network = basic_sim_network<>;
+
+// A network whose hosts' stacks have the limits `L`, built from a seed and a link alone (a
+// test fixture that constructs its network so).
+template <stack_protocols P, stack_limits L>
+class limited_sim_network : public basic_sim_network<P> {
+public:
+  explicit limited_sim_network(std::uint64_t seed = 1, sim::link_config link = {})
+      : basic_sim_network<P>(seed, link, L) {}
+};
 
 } // namespace vtr::net::testing

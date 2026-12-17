@@ -12,14 +12,18 @@ refused and timed-out connects, slot recycling, keyed ISNs and ports.
 
 ## netstack_ipv4_test
 
-`tests/ipv4_test_*.cpp` (`tests/ipv4_test.hpp` maps its sections to files) drives one
-host from a raw peer: reassembly in reverse order, overlap rejection, timeouts with ICMP
-time exceeded, slot eviction, fragments without reassembly, option handling, port
-unreachable delivered to the sender's socket, the ICMP token bucket, forged ICMP errors
-outside the TCP window, path MTU discovery through a simulated router (fragmentation
-needed with and without the next-hop MTU, a black hole, forged errors, UDP, ageing back
-up), IGMP timers, suppression and Leave, address defense, and two probe series on one
-stack (`probe_series`: neither reads nor ends the other's).
+`tests/ipv4_test_*.cpp` (`tests/ipv4_test.hpp` maps its sections to files) drives one host
+from a raw peer: reassembly in reverse order, overlap rejection, timeouts with ICMP time
+exceeded, slot eviction, fragments without reassembly, option handling, port unreachable
+delivered to the sender's socket, the ICMP token bucket, forged ICMP errors outside the
+TCP window, path MTU discovery through a simulated router (fragmentation needed with and
+without the next-hop MTU, a black hole, forged errors, UDP, ageing back up), IGMP timers,
+suppression and Leave, address defense, and two probe series on one stack (`probe_series`:
+neither reads nor ends the other's). `tests/netstack_tables_test.cpp` covers the tables
+(decision 0113 item 15): one run from the page source, given back at destruction; a
+refused run thrown as `out_of_space`; each limit refused past its bound with
+`invalid_argument` before a run is taken, and taken at it; a run too large to count
+saturating; `limits()` as built.
 
 ## netstack_ipv6_test
 

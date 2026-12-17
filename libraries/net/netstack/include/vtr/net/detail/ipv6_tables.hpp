@@ -1,7 +1,7 @@
 // The native stack's IPv6 state (decision 0043): addresses, the neighbor cache, routers,
-// on-link prefixes, frames waiting for resolution, MLD groups and path MTUs. A
-// sized_stack holds it only when its limits ask for IPv6 (stack_limits::ipv6_addresses);
-// the stack reaches it through a hook, so an IPv4-only stack has none of these fields.
+// on-link prefixes, frames waiting for resolution, MLD groups and path MTUs. A stack's
+// table run holds it only when its protocols include IPv6 (stack_protocols::ipv6); the
+// stack reaches it through a hook, so an IPv4-only stack has none of it.
 #pragma once
 
 #include <array>
@@ -205,7 +205,6 @@ struct state {
   stats st;
 };
 
-// What the stack sees of it: the tables and the state, from the sized_stack's storage.
 // The IPv6 addresses of a TCP connection, indexed like the stack's connection slots (the
 // slot keeps only the ports; decision 0043).
 struct conn_addrs {
@@ -213,6 +212,11 @@ struct conn_addrs {
   std::uint32_t flow_label = 0; // its packets' (RFC 6437 3), fixed when it is set up
 };
 
+// What the stack sees of it: the tables and the state, in the stack's table run, sized by
+// stack_limits (stack_tables.cpp): `pending` has a place for each neighbor entry
+// that may be resolving (RFC 4861 7.2.2: at least one packet each) and never fewer than
+// four; `groups` an entry for each address's solicited-node group and `ipv6_groups` for
+// the application's; `conns` and `udp_errors` as many as the stack's TCP and UDP slots.
 struct view {
   std::span<address_slot> addresses;
   std::span<neighbor> neighbors;
@@ -226,34 +230,5 @@ struct view {
   std::span<reasm_slot> reasm;
   state* s = nullptr;
 };
-
-// The table sizes (stack_limits' ipv6_* fields).
-struct sizes {
-  std::size_t addresses, neighbors, groups, connections, udps, reassembly, routers, prefixes,
-      destinations;
-};
-
-template <sizes Z>
-struct storage {
-  address_slot addresses[Z.addresses]{};
-  neighbor neighbors[Z.neighbors]{};
-  router routers[Z.routers]{};
-  prefix prefixes[Z.prefixes]{};
-  // A place for each neighbor entry that may be resolving (RFC 4861 7.2.2: at least one
-  // packet each), and never fewer than four.
-  pending_frame pending[Z.neighbors < 4 ? 4 : Z.neighbors]{};
-  // An entry for each address's solicited-node group, and `groups` for the application's.
-  group groups[Z.addresses + Z.groups]{};
-  destination destinations[Z.destinations]{};
-  std::array<conn_addrs, Z.connections> conns{};
-  std::array<udp_error_addrs, Z.udps> udp_errors{};
-  std::array<reasm_slot, Z.reassembly> reasm{};
-  state s{};
-  view get() noexcept {
-    return {addresses,    neighbors, routers,    prefixes, pending, groups,
-            destinations, conns,     udp_errors, reasm,    &s};
-  }
-};
-struct no_storage {};
 
 } // namespace vtr::net::v6

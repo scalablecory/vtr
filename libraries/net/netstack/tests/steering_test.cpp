@@ -450,7 +450,7 @@ struct guest_core {
   sim::packet_port feed, queue;
   fixed_buffer_pool<2048, 256> tx, rx;
   std::vector<std::byte> tcp_mem;
-  std::unique_ptr<net::sized_stack<>> st;
+  std::unique_ptr<net::protocol_stack<>> st;
   std::optional<net::tcp_listener> listener;
   net::steering_stats steering;
   unsigned served = 0, opened = 0, forward_drops = 0;
@@ -567,7 +567,7 @@ outcome run_guest(std::uint64_t seed, bool spread, int connections, sim::link_co
   fixed_buffer_pool<2048, 64> client_pool, dist_pool;
   fixed_buffer_pool<2048, 64> core_pool;
   // The client holds every fetch and the cores' sixteen connections at once.
-  net::testing::basic_sim_network<net::stack_limits{.connections = 64}> n(seed, link);
+  net::testing::basic_sim_network<> n(seed, link, {.connections = 64});
   auto& client = n.add_host(1);
   sim::packet_port nic(n.seg, {{2, 0, 0, 0, 0, 2}});
   guest g({.key = random::key{seed, seed * 7 + 1}, .cores = cores});
@@ -579,8 +579,9 @@ outcome run_guest(std::uint64_t seed, bool spread, int connections, sim::link_co
         net::testing::sim_host::config({{2, 0, 0, 0, 0, 2}}, {addr(2), 24, {}}, seed * 16 + i);
     cfg.flow_share = static_cast<std::uint8_t>(i);
     cfg.flow_shares = cores;
-    c.tcp_mem.resize(net::sized_stack<>::tcp_memory_needed(cfg));
-    c.st = std::make_unique<net::sized_stack<>>(cfg, time::clock_ref(n.clock), c.tx, c.tcp_mem);
+    c.tcp_mem.resize(net::stack::tcp_memory_needed({}, cfg));
+    c.st = std::make_unique<net::protocol_stack<>>(cfg, net::stack_limits{},
+                                                   time::clock_ref(n.clock), c.tx, c.tcp_mem);
     net::attach_device(*c.st, nic); // every core transmits through the one device
     c.listener.emplace(c.st->tcp_listen(http_port));
   }

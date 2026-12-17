@@ -40,11 +40,11 @@ TEST_CASE("netstack-ipv4: a SYN flood evicts the oldest half-open connection") {
 TEST_CASE("netstack-ipv4: checksum offload in both directions") {
   fixed_clock clock;
   fixed_buffer_pool<2048, 8> tx, rx;
-  std::vector<std::byte> mem(net::sized_stack<>::tcp_memory_needed());
   net::stack_config cfg{.secret = random::key{3, 4}};
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
-  net::sized_stack<> st(cfg, time::clock_ref(clock), tx, mem);
+  std::vector<std::byte> mem(net::stack::tcp_memory_needed({}, cfg));
+  net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, mem);
   capture_sink out;
   io::packet_capabilities caps;
   caps.tx_checksum_offload = true;
@@ -99,12 +99,12 @@ TEST_CASE("netstack-ipv4: a fragmented datagram short of frames fails whole; fra
   fixed_clock clock;
   fixed_buffer_pool<2048, 3> tx;
   fixed_buffer_pool<4096, 2> app;
-  std::vector<std::byte> mem(net::sized_stack<>::tcp_memory_needed());
   net::stack_config cfg{.secret = random::key{3, 4}};
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
   cfg.tos = 0x20;
-  net::sized_stack<> st(cfg, time::clock_ref(clock), tx, mem);
+  std::vector<std::byte> mem(net::stack::tcp_memory_needed({}, cfg));
+  net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, mem);
   holding_sink out;
   io::packet_capabilities caps;
   caps.tx_checksum_offload = true; // a device cannot complete a fragmented datagram's sum
@@ -851,11 +851,11 @@ TEST_CASE("netstack-ipv4: a forged, altered or stale SYN cookie is reset, not ac
 TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released") {
   manual_clock clock;
   fixed_buffer_pool<2048, 64> tx, rx;
-  std::vector<std::byte> mem(net::sized_stack<>::tcp_memory_needed());
   net::stack_config cfg{.secret = random::key{5, 6}};
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
-  net::sized_stack<> st(cfg, time::clock_ref(clock), tx, mem);
+  std::vector<std::byte> mem(net::stack::tcp_memory_needed({}, cfg));
+  net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, mem);
   capture_sink out;
   st.attach(&capture_sink::transmit, &out, {});
   // Echo requests from 40 addresses nobody answers ARP for: each reply is parked, and the

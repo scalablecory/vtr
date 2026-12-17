@@ -197,11 +197,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   cfg.mac = our_mac;
   cfg.tcp_rx_buffer = 4096;
   cfg.tcp_tx_buffer = 4096;
-  static std::vector<std::byte> mem(net::sized_stack<limits>::tcp_memory_needed(4096, 4096));
+  static std::vector<std::byte> mem(net::stack::tcp_memory_needed(limits, cfg));
   wire w;
   {
-    net::sized_stack<limits> st(
-        cfg, net::ipv6_config{.stable_secret = random::key{3, 4}, .reassembly = reasm},
+    net::protocol_stack<net::protocols_of(limits)> st(
+        cfg, limits, net::ipv6_config{.stable_secret = random::key{3, 4}, .reassembly = reasm},
         time::clock_ref(clock), tx, mem);
     io::packet_capabilities caps;
     caps.tx_checksum_offload = (in.u8() & 1) != 0;

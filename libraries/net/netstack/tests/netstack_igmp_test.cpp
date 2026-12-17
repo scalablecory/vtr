@@ -242,7 +242,7 @@ TEST_CASE("netstack-ipv4: the all-systems group is never reported (RFC 3376 5)")
 
 TEST_CASE("netstack-ipv4: records that do not fit one report go in as many as needed "
           "(RFC 3376 4.2.16)") {
-  igmp_lab<net::testing::basic_sim_network<many_groups_limits>> t;
+  igmp_lab<net::testing::limited_sim_network<net::stack_protocols{}, many_groups_limits>> t;
   for (std::uint8_t i = 0; i < 36; ++i)
     REQUIRE(t.host.net.join_group(io::ipv4_address::from_octets(239, 2, 0, i)));
   wait_for(t.sim, milliseconds(1)); // the first of each join's two reports

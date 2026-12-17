@@ -186,7 +186,7 @@ int main(int argc, char** argv) {
   net::stack_config cfg{.secret = lh::new_key()};
   cfg.mac = mac;
   apply_native_config(cfg);
-  native_stack st(cfg, time::clock_ref(clock), tx_pool, tcp_memory);
+  native_stack st(cfg, native_limits, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, *tap);
   st.enable_reassembly(reasm_pool);
   auto listener = net::legacy::tcp_listen(st, opt.port);

@@ -22,13 +22,6 @@ using net::testing::addr;
 
 namespace {
 
-constexpr net::stack_limits v6_limits = [] {
-  net::stack_limits l;
-  l.ipv6_addresses = 4;
-  l.ipv6_neighbors = 4;
-  return l;
-}();
-
 using resolver_type = dns::resolver<net::legacy::udp6_socket_source, exec::executor, 4>;
 using connector_type =
     dns::connector<resolver_type, net::legacy::tcp6_stream_source, exec::executor>;
@@ -72,7 +65,7 @@ struct lab {
     *out = co_await self.connector.connect(host, 80, token);
   }
 
-  net::testing::basic_sim_network<v6_limits> sim;
+  net::testing::basic_sim_network<net::testing::with_ipv6> sim;
   fixed_buffer_pool<2048, 4> dns_pool;
   fixed_buffer_pool<2048, 8> resolver_pool;
   std::optional<net::udp_socket> dns_socket;

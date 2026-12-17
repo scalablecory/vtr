@@ -5,13 +5,14 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 set(netstack_sources src/stack.cpp src/stack_frames.cpp src/stack_input.cpp
   src/stack_protocols.cpp src/stack_igmp.cpp src/stack_tcp.cpp src/stack_streams.cpp src/stack_udp.cpp
   src/stack_ipv6.cpp src/stack_nd6.cpp src/stack_mld6.cpp src/stack_output6.cpp
-  src/stack_udp6.cpp src/stack_tcp6.cpp src/stack_reasm6.cpp src/stack_echo.cpp)
-vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools async-io ethernet ip udp tcp
+  src/stack_udp6.cpp src/stack_tcp6.cpp src/stack_reasm6.cpp src/stack_echo.cpp
+  src/stack_tables.cpp)
+vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools allocators async-io ethernet ip udp tcp
   SOURCES ${netstack_sources})
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 set(netstack_ipv4_test_sources tests/ipv4_test_udp.cpp tests/ipv4_test_icmp.cpp
   tests/ipv4_test_pmtu.cpp tests/ipv4_test_tcp.cpp tests/ipv4_test_config.cpp
-  tests/netstack_arp_test.cpp tests/netstack_igmp_test.cpp)
+  tests/netstack_arp_test.cpp tests/netstack_igmp_test.cpp tests/netstack_tables_test.cpp)
 set(netstack_ipv6_test_sources tests/ipv6_test_nd.cpp tests/ipv6_test_slaac.cpp
   tests/ipv6_test_mld.cpp tests/ipv6_test_udp.cpp tests/ipv6_test_tcp.cpp
   tests/ipv6_test_icmp.cpp tests/ipv6_test_groups.cpp)
@@ -27,7 +28,7 @@ foreach(t IN ITEMS ipv4 ipv6)
     ${VTR_ROOT}/libraries/net/tcp/src/tcp.cpp ${VTR_ROOT}/libraries/net/tcp/src/tcp_input.cpp
     ${VTR_ROOT}/libraries/net/tcp/src/tcp_output.cpp ${VTR_ROOT}/libraries/net/tcp/src/tcp_timers.cpp
     ${VTR_ROOT}/libraries/net/tcp/src/tcp_recovery.cpp
-    DEPS core random coro time buffer pools async-io ethernet ip udp executor simulation TIMEOUT 300)
+    DEPS core random coro time buffer pools allocators async-io ethernet ip udp executor simulation TIMEOUT 300)
   if(TARGET netstack_${t}_test_minimal_cubic)
     target_include_directories(netstack_${t}_test_minimal_cubic PRIVATE include
       ${VTR_ROOT}/libraries/net/tcp/include)
@@ -68,7 +69,7 @@ set(netstack_echo_symbols "stack::send_echo" "stack::deliver_echo" "stack::ping_
 # netstack_ipv6_test's has (netstack_ipv6_linked shows the patterns match).
 set(netstack_ipv6_symbols "stack::on_ipv6" "stack::on_icmp6" "stack::v6_service"
   "stack::send_ipv6" "stack::on_ra" "stack::on_udp6" "stack::on_tcp6" "stack::v6_on_fragment"
-  "stack::send_ipv6_fragments")
+  "stack::send_ipv6_fragments" "stack::lay_out_v6")
 # Compositions gate on the same list (examples/web-app's M1 images: IPv4 with TCP, P9R-12),
 # with the TCP-over-IPv6 and ICMPv6 names an IPv4 stack with TCP must not link either
 # (each one linked out of line in an optimized build too: netstack_ipv6_linked requires

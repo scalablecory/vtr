@@ -48,6 +48,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <new>
 #include <utility>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -214,6 +215,9 @@ buffer_pool& tx_buffers() noexcept;
 // generator at each boot (the image keeps nothing across restarts, so its stable addresses
 // are stable for one boot), and the reassembly pool, IPv4's too.
 net::ipv6_config ipv6_config() noexcept;
+// Says on the console that the stack could not be built (the system pages refused its
+// tables' run), for start's null.
+void print_no_stack() noexcept;
 // What finish_start built: the machine and its DHCP client (both null when it failed).
 template <class Host>
 struct started_machine {
@@ -265,10 +269,12 @@ vtr::task<void> main_task(nic_machine<Nic, Host>& m, vtr::task<void> serving,
 
 // Brings the machine up on `Nic` with a stack of `Limits` and a DHCP client over `Host` (see
 // the header comment); null, with the reason on the console, when it cannot start. Called
-// once per image.
+// once per image. The stack links the protocols `Limits` has entries for and is built with
+// `Limits` at run time, its tables from the system pages; `Limits` is a template argument
+// only while it sizes the static TCP memory.
 template <class Nic, net::stack_limits Limits = default_limits, class Host = console_dhcp_host>
 nic_machine<Nic, Host>* start() noexcept {
-  using stack_type = net::sized_stack<Limits>;
+  using stack_type = net::protocol_stack<net::protocols_of(Limits)>;
   static_assert(Limits.reassembly <= default_limits.reassembly,
                 "web host: the reassembly pool holds default_limits.reassembly datagrams");
   const nic_wiring* wiring = detail::start_platform();
@@ -277,15 +283,24 @@ nic_machine<Nic, Host>* start() noexcept {
   const started_nic<typename Nic::device> nic = Nic::start(*wiring);
   if (nic.device == nullptr)
     return nullptr;
-  alignas(64) static std::byte tcp_memory[stack_type::tcp_memory_needed(tcp_rx, tcp_tx)];
-  static stack_type st = [&] {
-    if constexpr (Limits.ipv6_addresses > 0)
-      return stack_type(detail::stack_config(nic.device->mac()), detail::ipv6_config(),
-                        detail::stack_clock(), detail::tx_buffers(), tcp_memory);
+  alignas(64) static std::byte
+      tcp_memory[net::stack::tcp_memory_needed(Limits.connections, tcp_rx, tcp_tx)];
+  alignas(stack_type) static std::byte stack_place[sizeof(stack_type)];
+  stack_type* built = nullptr;
+  try {
+    if constexpr (net::protocols_of(Limits).ipv6)
+      built = ::new (stack_place)
+          stack_type(detail::stack_config(nic.device->mac()), Limits, detail::ipv6_config(),
+                     detail::stack_clock(), detail::tx_buffers(), tcp_memory);
     else
-      return stack_type(detail::stack_config(nic.device->mac()), detail::stack_clock(),
-                        detail::tx_buffers(), tcp_memory);
-  }();
+      built =
+          ::new (stack_place) stack_type(detail::stack_config(nic.device->mac()), Limits,
+                                         detail::stack_clock(), detail::tx_buffers(), tcp_memory);
+  } catch (const vtr::failure&) {
+    detail::print_no_stack();
+    return nullptr;
+  }
+  stack_type& st = *built; // lives as the image: never destroyed
   net::attach_device(st, *nic.device);
   const detail::started_machine<Host> base = detail::finish_start<Host>(st, nic.device->mac());
   if (base.base == nullptr)

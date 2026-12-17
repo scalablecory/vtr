@@ -499,6 +499,24 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     report of the configured limits and their worst-case memory, after steps (b) and
     (e) (the page heap reaching all of RAM, and TCP buffers as leases: until then a
     run-time limit would size a static `tcp_memory`).
+  - *Step (i1) as built.* `stack_protocols` is `{tcp, reassembly, ipv6}`: IGMP is not in
+    it, because its code is linked by a call of `join_group` (its entry points installed
+    at the first join), not by a hook, so a stack with groups and no join links none of
+    it; its state is in the run when `groups` is nonzero. `protocols_of(limits)` derives
+    the protocols from constant limits, as zero limits chose the hooks before. The tables'
+    layout is two functions, IPv4's and IPv6's, the IPv6 one reached only from the
+    templates an IPv6 stack instantiates (`stack::table_bytes<P>`, `build_tables<P>`), so
+    an IPv4-only image links no IPv6 layout. Until step (i3) the slot numbers stay 16-bit,
+    and the constructor refuses with `invalid_argument` the counts they cannot hold
+    (connections above 16,384, 32,767 listeners, 65,535 UDP sockets or routes). Measured
+    against main (`footprint.py diff --symbols`), hello_web on kvm-x86_64: .bss -102,400
+    (the 105,664-byte static stack replaced by the 2,664-byte `protocol_stack` object;
+    sections round to pages), .text -576; on qemu-aarch64 .bss -102,400, .text +0 (section
+    rounding; symbols -104,088 in all). hello_minimal: kvm-x86_64 .bss -65,536, .text
+    -336; qemu-aarch64 .bss -61,440, .text -2,048. The .text estimate held only in sign:
+    the template constructor's 4,930 bytes went, but laying the tables out at run time
+    (the `lay_out_*` functions, `check_limits`, the entries' constructors) costs about
+    4,300 on x86-64, which the estimate did not count.
 - **16. The heap is a base feature** (the owner, 2026-12-16, answering the fourth open
   question): the system page heap and its growth are part of every UEFI, kernel-board
   and hosted image, beside the specific pools, so item 14's cost in hello_minimal is
