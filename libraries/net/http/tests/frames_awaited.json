@@ -21,7 +21,7 @@
    "vtr::http::connection<>::one_request": 5248,
    "vtr::http::connection<>::buffered_request": 3968,
    "vtr::http::connection<>::read_body": 1408,
-   "vtr::http::connection<>::respond_awaited": 1024,
+   "vtr::http::connection<>::respond_awaited": 1152,
    "vtr::http::connection<>::watch_peer": 256,
    "vtr::http::connection<>::send_raw": 768,
    "vtr::http::connection<>::send_error": 768,

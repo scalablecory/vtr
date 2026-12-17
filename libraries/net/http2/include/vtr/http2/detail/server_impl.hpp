@@ -851,11 +851,11 @@ vtr::task<void> serve_counted_own(Stream stream, Timers& timers, buffer_pool& co
 }
 
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
-          http::spawner Spawner>
+          http::spawner Spawner, class Memory>
 vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                            buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                            server_stats& stats, unsigned max_connections, io::cancel_token stop,
-                           alloc::arena_memory& memory) {
+                           Memory memory) {
   if (!cfg.valid()) // nothing accepted: every connection would be closed at once
     co_return;
   while (!stop.requested()) {
@@ -877,19 +877,15 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
     if constexpr (requires { s->set_nodelay(true); })
       s->set_nodelay(true);
     ++stats.active;
-    sp.spawn(serve_counted<Storage>(std::move(*s), timers, conn_pool, resp_pool, handler, cfg,
-                                    stats, stop, memory));
+    if constexpr (std::is_same_v<Memory, own_memory>) {
+      (void)memory;
+      sp.spawn(serve_counted_own<Storage>(std::move(*s), timers, conn_pool, resp_pool, handler, cfg,
+                                          stats, stop));
+    } else {
+      sp.spawn(serve_counted<Storage>(std::move(*s), timers, conn_pool, resp_pool, handler, cfg,
+                                      stats, stop, *memory));
+    }
   }
-}
-
-template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
-          http::spawner Spawner>
-vtr::task<void> serve_own(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
-                          buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
-                          server_stats& stats, unsigned max_connections, io::cancel_token stop) {
-  alloc::arena_memory memory{};
-  co_await serve_with<Storage>(listener, timers, sp, conn_pool, resp_pool, handler, cfg, stats,
-                               max_connections, stop, memory);
 }
 
 } // namespace detail
@@ -924,7 +920,7 @@ vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_po
                       server_stats& stats, unsigned max_connections, io::cancel_token stop,
                       alloc::arena_memory& memory) {
   return detail::serve_with<Storage>(listener, timers, sp, conn_pool, resp_pool, handler, cfg,
-                                     stats, max_connections, stop, memory);
+                                     stats, max_connections, stop, &memory);
 }
 
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
@@ -932,8 +928,8 @@ template <class Storage, io::stream_listener Listener, io::timer_service Timers,
 vtr::task<void> serve(Listener& listener, Timers& t, Spawner& sp, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop) {
-  return detail::serve_own<Storage>(listener, t, sp, conn_pool, resp_pool, h, cfg, stats,
-                                    max_connections, stop);
+  return detail::serve_with<Storage>(listener, t, sp, conn_pool, resp_pool, h, cfg, stats,
+                                     max_connections, stop, detail::own_memory{});
 }
 
 } // namespace vtr::http2

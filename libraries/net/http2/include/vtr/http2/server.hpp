@@ -528,19 +528,19 @@ vtr::task<void> serve_counted_own(Stream stream, Timers& timers, buffer_pool& co
                                   const server_config& cfg, server_stats& stats,
                                   io::cancel_token stop);
 
-// serve(), every connection's request arenas over `memory`.
+// serve_with's `memory` when serve() is given none: each connection has an arena_memory of
+// its own (serve_counted_own). One in serve()'s frame would go when serve() returns (the
+// listener closed), while the connections it spawned still run.
+struct own_memory {};
+
+// serve(), every connection's request arenas over `*memory` (alloc::arena_memory*), or over
+// its own (own_memory).
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
-          http::spawner Spawner>
+          http::spawner Spawner, class Memory>
 vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                            buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                            server_stats& stats, unsigned max_connections, io::cancel_token stop,
-                           alloc::arena_memory& memory);
-// serve_with over an arena_memory of its own (pages from the default pool).
-template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
-          http::spawner Spawner>
-vtr::task<void> serve_own(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
-                          buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
-                          server_stats& stats, unsigned max_connections, io::cancel_token stop);
+                           Memory memory);
 } // namespace detail
 
 // Serves one accepted stream to completion, each request's arena over `memory` (which must
@@ -561,7 +561,7 @@ vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
 // Accept loop (as http::serve): at most `max_connections` at once, a further one closed at
 // once (counted); a failed accept is retried, backed off or ends the loop, never spun. Each
 // request's arena draws from `memory`, which must outlive every connection, or from an
-// arena_memory of the loop's own (pages from the default pool) when not given.
+// arena_memory of its connection's own (pages from the default pool) when not given.
 template <class Storage = connection_storage<>, io::stream_listener Listener,
           io::timer_service Timers, class Handler, http::spawner Spawner>
 vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,

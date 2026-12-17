@@ -798,13 +798,19 @@ template <class Spawner>
 concept spawner = requires(Spawner& s, vtr::task<void> t) { s.spawn(std::move(t)); };
 
 namespace detail {
-// serve(), with every request's arena over `memory`.
+// serve_with's `memory` when serve() is given none: each connection has an arena_memory of
+// its own, in its frame. One in serve()'s frame would go when serve() returns (the listener
+// closed), while the connections it spawned still run.
+struct own_memory {};
+
+// serve(), with every request's arena over `*memory` (alloc::arena_memory*), or over its
+// connection's own (own_memory).
 template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner,
-          vtr::frame_allocator_source Frames>
+          vtr::frame_allocator_source Frames, class Memory>
 vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                            buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                            server_stats& stats, unsigned max_connections, io::cancel_token stop,
-                           Frames& frames, alloc::arena_memory& memory) {
+                           Frames& frames, Memory memory) {
   struct counted {
     // The connection lives in this frame, which comes from `frames` like the rest.
     static vtr::task<void> run(std::allocator_arg_t, Frames& f, typename Listener::stream_type s,
@@ -812,6 +818,19 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
                                const server_config& cfg, server_stats& st, alloc::arena_memory& m,
                                io::cancel_token stop) {
       {
+        connection<typename Listener::stream_type, Timers, Handler, Frames> c(s, t, cp, rp, h, cfg,
+                                                                              st, f, m);
+        co_await c.run(stop);
+      }
+      --st.active;
+    }
+    // run(), over an arena_memory of the connection's own (pages from the default pool).
+    static vtr::task<void> run_own(std::allocator_arg_t, Frames& f,
+                                   typename Listener::stream_type s, Timers& t, buffer_pool& cp,
+                                   buffer_pool& rp, Handler& h, const server_config& cfg,
+                                   server_stats& st, io::cancel_token stop) {
+      {
+        alloc::arena_memory m{};
         connection<typename Listener::stream_type, Timers, Handler, Frames> c(s, t, cp, rp, h, cfg,
                                                                               st, f, m);
         co_await c.run(stop);
@@ -891,20 +910,15 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
     if constexpr (requires { s->set_nodelay(true); })
       s->set_nodelay(true);
     ++stats.active;
-    sp.spawn(counted::run(std::allocator_arg, frames, std::move(*s), timers, conn_pool, resp_pool,
-                          handler, cfg, stats, memory, stop));
+    if constexpr (std::is_same_v<Memory, own_memory>) {
+      (void)memory;
+      sp.spawn(counted::run_own(std::allocator_arg, frames, std::move(*s), timers, conn_pool,
+                                resp_pool, handler, cfg, stats, stop));
+    } else {
+      sp.spawn(counted::run(std::allocator_arg, frames, std::move(*s), timers, conn_pool, resp_pool,
+                            handler, cfg, stats, *memory, stop));
+    }
   }
-}
-// serve() given no memory: one of its own, in this frame, its pages from the default pool.
-template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner,
-          vtr::frame_allocator_source Frames>
-vtr::task<void> serve_own(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
-                          buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
-                          server_stats& stats, unsigned max_connections, io::cancel_token stop,
-                          Frames& frames) {
-  alloc::arena_memory memory{};
-  co_await serve_with(listener, timers, sp, conn_pool, resp_pool, handler, cfg, stats,
-                      max_connections, stop, frames, memory);
 }
 } // namespace detail
 
@@ -915,8 +929,8 @@ vtr::task<void> serve_own(Listener& listener, Timers& timers, Spawner& sp, buffe
 // Every connection's frames (and the frame holding it) come from `frames`: any allocator of
 // the family, the default pool if not given. A stateful one must outlive every connection.
 // Every request's arena draws from `memory` (alloc::arena_memory: the composition's, one
-// per core, which must outlive every connection; when not given, one of the server's own
-// whose pages come from the default pool).
+// per core, which must outlive every connection; when not given, each connection has one
+// of its own whose pages come from the default pool).
 template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner,
           vtr::frame_allocator_source Frames>
 vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
@@ -924,7 +938,7 @@ vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_po
                       server_stats& stats, unsigned max_connections, io::cancel_token stop,
                       Frames& frames, alloc::arena_memory& memory) {
   return detail::serve_with(listener, timers, sp, conn_pool, resp_pool, handler, cfg, stats,
-                            max_connections, stop, frames, memory);
+                            max_connections, stop, frames, &memory);
 }
 template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner,
           vtr::frame_allocator_source Frames>
@@ -932,8 +946,8 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
                       buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop,
                       Frames& frames) {
-  return detail::serve_own(l, t, sp, conn_pool, resp_pool, h, cfg, stats, max_connections, stop,
-                           frames);
+  return detail::serve_with(l, t, sp, conn_pool, resp_pool, h, cfg, stats, max_connections, stop,
+                            frames, detail::own_memory{});
 }
 template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner>
 vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_pool,

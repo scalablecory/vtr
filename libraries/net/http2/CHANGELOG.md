@@ -10,6 +10,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (`http::request::take_arena`, `body_reader::take_arena`), and after one `on_failure`
   and `failure_response` get an empty head and a pulling handler's trailers are not
   written into the head.
+- Fixed: `serve()` given no `arena_memory` kept one in its own frame, which went when the
+  listener closed while its connections still ran; each connection now has one of its
+  own, as `serve_connection` without one already had.
 - Breaking: `client_response::arena` is an `alloc::arena*` (decision 0114 item 9.5), in
   place of an `alloc::arena_ref`: a response's fields go into the caller's arena through
   its inline bump. With none (nullptr) a response with fields fails as `too_large`.
