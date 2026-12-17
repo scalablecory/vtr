@@ -1646,8 +1646,8 @@ line), each part's absence still proven by a footprint gate.
           `examples/multiqueue-http`, the hello-web twin, `basic_sim_network`,
           `tests/interoperability/tcp_differential.cpp`, the netstack, dns, mdns and dhcp6
           tests, fuzz targets and benchmark). `footprint.py diff --symbols` against main:
-          hello_web .bss -102,400 on both arches, .text -592 (kvm-x86_64) and +0
-          (qemu-aarch64); hello_minimal .bss -65,536 and -61,440, .text -352 and -2,048
+          hello_web .bss -102,400 on both arches, .text -576 (kvm-x86_64) and +0
+          (qemu-aarch64); hello_minimal .bss -65,536 and -61,440, .text -336 and -2,048
           (0113 item 15, "Step (i1) as built", says why .text is not -3.5 KB).
           `netstack_udp_only` and `netstack_all_protocols` pass unchanged; tests in
           `netstack_tables_test.cpp`; mutation entries in
