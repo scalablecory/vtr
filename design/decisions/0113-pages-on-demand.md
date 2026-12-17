@@ -3,8 +3,8 @@
 - Status: proposed
 - Date: 2026-12-16
 - Phase: 12g ("Pools draw pages on demand"); extends 0014 and 0040
-- Governs: `libraries/core/allocators/`, `libraries/core/pools/`, `libraries/core/coro/`,
-  `libraries/net/netstack/`, `libraries/io/simulation/`, `hal/linux/allocators-hosted/`,
+- Governs: `libraries/core/allocators/`, `libraries/core/arena/`, `libraries/core/pools/`,
+  `libraries/core/coro/`, `libraries/net/netstack/`, `libraries/io/simulation/`, `hal/linux/allocators-hosted/`,
   `platforms/`, `examples/`, `cmake/`
 
 ## Context
