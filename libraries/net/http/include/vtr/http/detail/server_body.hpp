@@ -158,10 +158,12 @@ public:
   // while an exception unwinds the handler, before the catch: an exception thrown then must
   // not point into it.
   void take_arena(alloc::arena& into) noexcept {
-    if (finished_ && !error_)
+    if (finished_ && !error_) {
       into.adopt(c_->arena_);
-    else
+      c_->arena_taken_ = true;
+    } else {
       take_into_ = &into;
+    }
   }
 
 private:
@@ -177,6 +179,7 @@ private:
     finished_ = true;
     if (take_into_) {
       take_into_->adopt(c_->arena_);
+      c_->arena_taken_ = true;
       take_into_ = nullptr;
     }
   }

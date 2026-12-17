@@ -378,16 +378,64 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/server.hpp",
-  "from": "  void take_arena(alloc::arena& into) const noexcept { into.adopt(*arena_); }",
-  "to": "  void take_arena(alloc::arena& into) const noexcept { (void)into; }",
+  "from": "    into.adopt(*arena_);\n    if (taken_ != nullptr)",
+  "to": "    (void)into;\n    if (taken_ != nullptr)",
   "test": "http_entries_test",
   "filter": "an arena the handler takes outlives its connection",
   "why": "a handler's take leaves the head's pages in the request's arena, which gives them back when the request ends"
  },
  {
+  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "from": "    if (taken_ != nullptr)\n      *taken_ = true;",
+  "to": "    if (taken_ != nullptr && false)\n      *taken_ = true;",
+  "test": "http_entries_test",
+  "filter": "a handler that took the arena and threw gives on_failure an empty head",
+  "why": "a take the server is not told of: failed_head hands on_failure the head the unwinding freed"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "from": "    if (taken_ != nullptr)\n      *taken_ = true;",
+  "to": "    if (taken_ != nullptr && false)\n      *taken_ = true;",
+  "test": "http2_adapter_test",
+  "filter": "h2 twin: a handler that took the arena into a local and threw gives on_failure an empty head",
+  "why": "an HTTP/2 stream is not told of the take: on_failure reads the head the unwinding freed"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "  return arena_taken_ ? taken : head;",
+  "to": "  return arena_.held() == 0 ? taken : head;",
+  "test": "http_entries_test",
+  "filter": "a handler that took the arena, allocated from the request's again and threw",
+  "why": "a taken arena told by what the request's arena holds: an allocation after the take hides it"
+ },
+ {
   "file": "libraries/net/http/include/vtr/http/detail/server_body.hpp",
-  "from": "    if (finished_ && !error_)\n      into.adopt(c_->arena_);",
-  "to": "    if (finished_ && !error_ && false)\n      into.adopt(c_->arena_);",
+  "from": "      into.adopt(c_->arena_);\n      c_->arena_taken_ = true;",
+  "to": "      into.adopt(c_->arena_);\n      (void)0;",
+  "test": "http_entries_test",
+  "filter": "a streaming handler that took the arena into a local, allocated again and threw",
+  "why": "a streaming take at once is not recorded: on_failure reads the head the unwinding freed"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_body.hpp",
+  "from": "      take_into_->adopt(c_->arena_);\n      c_->arena_taken_ = true;",
+  "to": "      take_into_->adopt(c_->arena_);\n      (void)0;",
+  "test": "http_entries_test",
+  "filter": "a streaming handler that took the arena into a local, allocated again and threw",
+  "why": "a streaming take at the body's end is not recorded: on_failure reads the head the unwinding freed"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "  arena_.release(); // the request ended: its arena goes back (unless the handler took it)\n  arena_taken_ = false;",
+  "to": "  arena_.release(); // the request ended: its arena goes back (unless the handler took it)\n  (void)0;",
+  "test": "http_entries_test",
+  "filter": "a take is the request's own",
+  "why": "a take stays recorded for the connection's next request"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_body.hpp",
+  "from": "    if (finished_ && !error_) {\n      into.adopt(c_->arena_);",
+  "to": "    if (finished_ && !error_ && false) {\n      into.adopt(c_->arena_);",
   "test": "http_entries_test",
   "filter": "a streaming take_arena of a request without a body",
   "why": "a take asked for after the body ended (or of no body) never takes effect"
@@ -466,5 +514,5 @@
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    detail::call_handler(*h_, rq, rs, *s_);", "to": "    (*h_)(rq, rs);", "test": "http_peer_test", "filter": "gets an IPv4 peer's address mapped", "why": "the buffered request path calls a handler that asks with the peer"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    auto&& answer = detail::call_handler(*h_, rq, rs, *s_);", "to": "    auto&& answer = (*h_)(rq, rs);", "test": "http_peer_test", "filter": "an awaited handler that asks for the peer gets it", "why": "the awaited request path calls a handler that asks with the peer"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  return finish_reply(in, out, rs, ds, threw, is_head, keep_alive, b, stop);", "to": "  return finish_reply(in, out, rs, ds, threw, ((void)is_head, head.method == \"HEAD\"), keep_alive, b, stop);", "test": "http_entries_test", "filter": "a HEAD request whose handler frees the arena it took", "why": "the method is read after the handler freed the head with the arena it took: a HEAD gets a body"},
- {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  return arena_.held() == 0 ? taken : head;", "to": "  return arena_.held() == 0 && false ? taken : head;", "test": "http_entries_test", "filter": "a handler that took the arena and threw gives on_failure", "why": "on_failure reads the head out of the arena the handler took and freed"}
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  return arena_taken_ ? taken : head;", "to": "  return arena_taken_ && false ? taken : head;", "test": "http_entries_test", "filter": "a handler that took the arena and threw gives on_failure", "why": "on_failure reads the head out of the arena the handler took and freed"}
 ]

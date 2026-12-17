@@ -18,7 +18,12 @@
 // Positions: mark() records where the arena is; rewind(position) gives back every block
 // taken after it and drops what the current page handed out after it. A position is valid
 // until a rewind to an earlier one, release(), reset() or adopt(); rewinding to one the
-// arena has already gone back past is a contract violation (asserted where it can be seen).
+// arena has already gone back past is a contract violation. It panics when a block the
+// position names has gone back, even when a later block has its address (each block
+// carries a serial number); within the current page it cannot be seen, and the rewind
+// keeps the page's position where it is. A shrink below a position does not end it: a
+// rewind to it gives back the blocks taken after it and leaves the page where the shrink
+// left it.
 #pragma once
 
 #include <cstddef>
@@ -82,7 +87,12 @@ struct spare_page {
 // kept for the next take (decision 0113's one spare), so a request after a request takes
 // its page without the heap; the others go back at once, and the kept one when the memory
 // is destroyed (or `spare.drain()`). A spare kept under other hooks or another page size is
-// given back, not taken.
+// given back, not taken; one that can no longer be taken (a pool set, or page_bytes too
+// small for a page) is given back at the next block an arena takes.
+//
+// The hooks (take, give, ctx) and `pages` change only while no arena over the memory holds
+// a block: a block goes back through the hooks and pool as they are when it is given back,
+// and records neither. The spare records its own hooks and may outlive a change.
 struct arena_memory {
   vtr::buffer_pool* pages = nullptr; // pages; null: pages of page_bytes from the heap
   std::size_t page_bytes = 4096;     // with no pool (0: no page; every request is a run)
@@ -94,6 +104,9 @@ struct arena_memory {
   bool keep_spare = true; // keep one heap page given back for the next take
   arena_stats stats{};
   spare_page spare{}; // the page kept; written by the arenas' slow path
+  // The serial number the newest block an arena over this memory took was given (each
+  // block's header keeps its own, which rewind checks); written by the slow path only.
+  std::size_t serial = 0;
 };
 
 // The per-request arena (see the top of this file).
@@ -119,7 +132,10 @@ public:
   // `bytes` aligned to `align` (a power of two), or nullptr when the memory refuses. An alignment
   // of at most fast_align is the inline bump (a run-time one checked inline); a larger one, and a
   // request the current page cannot hold, goes to the slow path. A zero-byte allocation never fails
-  // and takes no room.
+  // and takes no bytes, but one at an alignment of at most fast_align moves the page's position
+  // up to that alignment, as any allocation does (the padding counts in used(), and the
+  // allocation before it is no longer the newest); a larger alignment leaves the position as it
+  // is.
   [[nodiscard]] VTR_ALLOC_FORCE_INLINE void*
   allocate(std::size_t bytes, std::size_t align = alignof(std::max_align_t)) noexcept {
     if (__builtin_constant_p(align)) {
@@ -208,8 +224,11 @@ public:
     block* current;
     std::byte* cur;
     std::size_t retired;
+    std::size_t serial; // the newest block's serial number (0: no block)
   };
-  [[nodiscard]] position mark() const noexcept { return {blocks_, current_, cur_, retired_}; }
+  [[nodiscard]] position mark() const noexcept {
+    return {blocks_, current_, cur_, retired_, blocks_ != nullptr ? blocks_->serial : 0};
+  }
   // Gives back every block taken after `to` and restores the current page's position.
   void rewind(position to) noexcept;
 
@@ -250,6 +269,7 @@ private:
     void* ctx;
     std::size_t bytes;
     std::size_t held;
+    std::size_t serial;
   };
 
 public:

@@ -8,10 +8,12 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include <vtr/arena/testing/memory.hpp>
 #include <vtr/io/testing/failing.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace http2_twin;
@@ -516,25 +518,62 @@ struct arena_probe {
     in_arena = mine != nullptr && memory->live > 0 && rq.arena().held() == memory->live_bytes;
     if (!rq.trailers().empty())
       trailer = rq.trailers()[0].value;
-    if (rq.path() == "/take") {
+    const std::string path(rq.path()); // the head may go with a take below
+    if (path == "/take") {
       rq.take_arena(kept);
       kept_head = rq.head;
     }
-    if (rq.path() == "/big") {
+    if (path == "/early" || path == "/early-throw") {
+      // Takes the request's arena into a local, released when the block ends or the throw
+      // unwinds it: the head (in that arena) is gone after.
+      alloc::arena local(*rq.arena().memory());
+      rq.take_arena(local);
+      if (path == "/early-throw")
+        throw std::runtime_error("taken");
+    }
+    if (path == "/big") {
       static const std::string big(60000, 'z');
       rs.write(big);
       return;
     }
     rs.write("ok");
   }
+  // The size of the target on_failure saw (only its size: its bytes may be gone).
+  std::size_t failed_target_size = SIZE_MAX;
+  void on_failure(const http::request_head& head, const std::exception* what) noexcept {
+    (void)what;
+    failed_target_size = head.target.size();
+  }
 };
 
-sim::legacy::stream serve_with(fixture& f, arena_probe& h, test_memory& memory) {
+template <class H>
+sim::legacy::stream serve_with(fixture& f, H& h, test_memory& memory) {
   auto [client, server] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
   f.ex.spawn(http2::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, h, f.scfg,
                                      f.sstats, f.stop.token(), memory.memory()));
   return std::move(client);
 }
+
+// A pulling handler that takes the request's arena into a local before the body's end and
+// lets it go at once, the head with it; then reads the body whole and answers its length.
+struct early_taker {
+  static constexpr bool pulls_body = true;
+  std::uint64_t read = 0;
+  vtr::task<void> operator()(const http::request& rq, http::response& rs) {
+    http::body_stream* b = rq.streamed_body();
+    {
+      alloc::arena local(*rq.arena().memory());
+      rq.take_arena(local);
+    }
+    while (b != nullptr) {
+      auto piece = co_await b->read();
+      if (!piece || piece->empty())
+        break;
+      read += piece->size();
+    }
+    (void)rs.write(std::to_string(read));
+  }
+};
 
 // A raw client: POST /t with a field, a 3-octet body and a trailer; records the response's
 // status (0: none, or the stream reset) and body.
@@ -681,6 +720,62 @@ TEST_CASE("h2 twin: a handler that takes the request's arena keeps its fields af
   CHECK_EQ(h.kept_head.target, std::string_view("/take"));
   h.kept.release();
   CHECK_EQ(memory.live, 0u);
+}
+
+TEST_CASE("h2 twin: a HEAD request whose handler frees the arena it took is answered without "
+          "content") {
+  // The head is in the arena the handler took and freed (the test memory overwrites a block
+  // given back): the server knows the request is HEAD without it. A server that reads the
+  // method after the handler crashes, so the exchange runs in a child.
+  CHECK(vtr::testing::holds_in_child([] {
+    fixture f;
+    test_memory memory;
+    arena_probe h{memory};
+    auto s = serve_with(f, h, memory);
+    client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+    const http2::client_request rq[] = {{.method = "HEAD", .authority = "h", .path = "/early"}};
+    slot sl;
+    http2::client_response rs[] = {sl.r};
+    bool ok = false;
+    return f.run(exchange(c, rq, rs, &ok)) && rs[0].status == 200 &&
+           rs[0].body_size == 0 && // HEAD: no content
+           f.run(close(c));
+  }));
+}
+
+TEST_CASE("h2 twin: a handler that took the arena into a local and threw gives on_failure an "
+          "empty head") {
+  // As http/1's failed_head: the head went with the arena the unwinding freed.
+  fixture f;
+  test_memory memory;
+  arena_probe h{memory};
+  auto s = serve_with(f, h, memory);
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  const http2::client_request rq[] = {{.authority = "h", .path = "/early-throw"}};
+  slot sl;
+  http2::client_response rs[] = {sl.r};
+  bool ok = false;
+  REQUIRE(f.run(exchange(c, rq, rs, &ok)));
+  CHECK_EQ(rs[0].status, 500);
+  CHECK_EQ(h.failed_target_size, 0u);
+  REQUIRE(f.run(close(c)));
+}
+
+TEST_CASE("h2 twin: a pulling handler that took the arena before its body's end reads the body "
+          "and its trailers are not stored in the head it freed") {
+  // The trailers arrive after the take: writing them into the head (in the freed arena)
+  // is a use-after-free, which linux-asan reports.
+  fixture f;
+  test_memory memory;
+  early_taker h;
+  auto s = serve_with(f, h, memory);
+  raw_peer p(s, http2::role::client);
+  std::uint16_t status = 0;
+  std::string body;
+  REQUIRE(f.run(post_with_trailer(p, f.stop.token(), &status, &body)));
+  CHECK_EQ(status, 200);
+  CHECK_EQ(body, "3");
+  CHECK_EQ(h.read, 3u);
 }
 
 TEST_CASE("h2 twin: a request's arena is given back while its response's body is still "

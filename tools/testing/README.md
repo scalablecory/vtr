@@ -9,8 +9,9 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
 - `include/vtr/testing/testing.hpp`: the macros, the test registry (`register_test`,
   `run_all`), failure reporting and `exit_status`. No hosted dependency, so a
   freestanding image can run the same tests with its own output.
-- `include/vtr/testing/panics.hpp`: `panics(f)`, whether a call aborts, run in a forked
-  child without a core dump (hosted only).
+- `include/vtr/testing/panics.hpp`: `panics(f)`, whether a call aborts, and
+  `holds_in_child(f)`, whether a call that may crash (a use-after-free repro) returns
+  true, each run in a forked child without a core dump (hosted only).
 - `src/testing.cpp`: the registry, output, failure counting, filtering and sharding of
   `run_all`, and the exit status (all skipped maps to ctest's skip code).
 - `src/main.cpp`: the hosted `main`: line-buffered stdout, then a case-name filter,

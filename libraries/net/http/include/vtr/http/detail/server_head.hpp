@@ -87,6 +87,7 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
   else
     keep = co_await buffered_request(in, parser.head_size(), head, stop);
   arena_.release(); // the request ended: its arena goes back (unless the handler took it)
+  arena_taken_ = false;
   co_return keep;
 }
 
@@ -292,7 +293,8 @@ auto connection<Stream, Timers, Handler, Frames>::respond(vtr::lease& in, std::s
   const bool is_head = head.method == "HEAD", keep_alive = head.keep_alive;
   bool threw = false;
   try {
-    const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, arena_, stop};
+    const request rq{head,         in.bytes().subspan(head_size, b.body_size), &ds, arena_, stop,
+                     &arena_taken_};
     detail::call_handler(*h_, rq, rs, *s_);
   } catch (const std::exception& e) {
     threw = handler_failed(head, &e, rs, out);
@@ -333,8 +335,9 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
   // The one place the handler is awaited, so the one catch (decision 0096 item 19). The
   // request and the response stay in this frame until the awaitable completes.
   try {
-    const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, arena_,
-                     handler_stop.token()};
+    const request rq{
+        head,         in.bytes().subspan(head_size, b.body_size), &ds, arena_, handler_stop.token(),
+        &arena_taken_};
     auto&& answer = detail::call_handler(*h_, rq, rs, *s_);
     bool at_once = false; // an awaiter that is ready needs no watch (a router's plain route)
     if constexpr (requires { answer.await_ready(); })
@@ -578,10 +581,11 @@ void connection<Stream, Timers, Handler, Frames>::handler_failed(
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 const request_head&
 connection<Stream, Timers, Handler, Frames>::failed_head(const request_head& head) const noexcept {
-  // A handler that took the arena (it holds no block now) took the head's bytes with it,
-  // perhaps into a local its unwinding freed.
+  // A handler that took the arena took the head's bytes with it, perhaps into a local its
+  // unwinding freed; what it allocated from the request's arena after the take is not the
+  // head.
   static constexpr request_head taken{};
-  return arena_.held() == 0 ? taken : head;
+  return arena_taken_ ? taken : head;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>

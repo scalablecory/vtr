@@ -80,7 +80,14 @@ header) or a heap block from `arena_memory::take` (`default_pool` by default), o
 memory's spare page; none on the inline path. With `keep_spare` (the default; not in
 `test_memory`), the memory holds at most one heap page between arenas, given back through
 the `give` it came with when the memory is destroyed or `spare.drain()` runs, or when the
-next take finds it kept under other hooks or another page size.
+next take finds it kept under other hooks or another page size, or no longer takeable (a
+pool set, or `page_bytes` too small for a page). The hooks and the pool change only while
+no arena over the memory holds a block: a block goes back through them as they are then.
+
+Positions: a position names its newest block by address and serial number (from
+`arena_memory::serial`), so a rewind to one whose block went back panics even when a
+later block has the address. A shrink below a position leaves it usable; a rewind to a
+position in the current page past where the page is keeps the page where it is.
 
 ### Errors
 Nothing throws. A refusal (the pool and the heap both said no, or a size or alignment
@@ -94,8 +101,10 @@ block or draws from other memory are contract violations: they panic.
 ## Limits and frames
 - No ceiling of its own: the limits that bound a request (head size, body size, streams)
   bound its arena.
-- `header_bytes` (48 on 64-bit targets, 32 on 32-bit) at the start of every block; a
-  page's room is its size rounded down to 16, less the header.
+- `header_bytes` (six words rounded up to 16: 48 on 64-bit targets, 32 on 32-bit) at the
+  start of every block; a page's room is its size rounded down to 16, less the header.
+- A zero-byte allocation takes no bytes, but at an alignment of at most 16 it moves the
+  page's position to that alignment, as any allocation does.
 - A size or alignment above `alloc::max_request` is refused.
 - Seven words per arena (56 bytes on 64-bit targets, 28 on 32-bit), checked by a test.
 - No coroutine frames.
@@ -110,6 +119,10 @@ block or draws from other memory are contract violations: they panic.
   path. The results are the same; only the cost differs.
 - **Adopting an arena over a caller's room takes the room**, which must then outlive the
   adopter.
+- **Changing an arena_memory's hooks or pool while an arena holds a block** sends that
+  block to the new ones when it goes back: change them only between arenas.
+- **The 32-bit sizes are checked by reading only**: no hosted 32-bit preset runs
+  `arena_test` (the freestanding ones skip `vtr_test`).
 
 ## Not supported
 - Use from more than one core, or from an interrupt handler: an arena has one owner.
@@ -119,14 +132,16 @@ block or draws from other memory are contract violations: they panic.
   nothing).
 
 ## Verification
-`arena_test` (36 cases): the inline path's layout and alignment, zero-byte allocations,
+`arena_test` (45 cases): the inline path's layout and alignment, zero-byte allocations,
 pages kept current or not, runs of the request's size, the page size read from the pool
 (256 B, 1000 B, 4 KiB and 64 KiB buffers), a pool that refuses, heap pages, `default_pool`
-as the heap, the spare page (kept, taken, one only, given back on another size or heap,
-off, at the memory's end), pages past `default_pool`'s first chunk on demand, refusals and
-what follows them, alignments above 16 and at run time, rewind across pages and runs and
-from before the first page, contract violations (alignment, stale positions, `adopt`) in
-forked children, release and the destructor, `adopt`, an arena released from inside its
+as the heap, the spare page (kept, taken, one only, given back on another size, give or
+heap, off, at the memory's end, after a pool is set or pages become too small; an empty
+arena's first request above 16 or above the spare's room), pages past `default_pool`'s
+first chunk on demand, refusals and what follows them, alignments above 16 and at run
+time, rewind across pages and runs and from before the first page, a shrink below a mark,
+contract violations (alignment, stale positions, also at a reused block address, `adopt`)
+in forked children, release and the destructor, `adopt`, an arena released from inside its
 own newest block, peaks through rewind, shrink and release, a caller's room (alone, with
 memory, emptied in place, unaligned, too small), `extend`, `shrink`, typed allocation
 (alignment, zeroing reused memory, an overflowing count), and `test_memory`'s failures.
@@ -142,8 +157,9 @@ it on the no-OS presets.
 then goes back to where it began. Instructions per allocation, counted under callgrind
 (`tools/perf/insn.py build/<preset>/vtr/arena/arena_bench --iterations 20000`: valgrind
 3.22, 2026-12-16, Intel Core i7-4810MQ; a count the load does not change). The arena's
-cases subtract "rewind alone" (the loop with the arena's mark and rewind, 100.1
-instructions an operation on clang), the others "loop alone" (37.1), each over 16:
+cases subtract "rewind alone" (the loop with the arena's mark and rewind, 107.1
+instructions an operation on clang, 2026-12-17), the others "loop alone" (37.1), each
+over 16:
 
 | Case | linux-clang (-O2) | linux-gcc (-Og) | the probe, clang-20 -O2 |
 |---|---|---|---|
