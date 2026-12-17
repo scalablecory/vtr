@@ -1806,7 +1806,8 @@ line), each part's absence still proven by a footprint gate.
           in `examples/web-app/tests/mutations.json`.
       - [ ] The page shortage shows no unposted receive buffer on the web-app twins: at a
             quiet point the receive pools already hold their posted buffers and swaps, so
-            no receive meets a refusal (`receive buffers refused 0` in the case's log).
+            no receive meets a refusal (`receive buffers refused 0` in the case's log); a
+            case refusing the host's pages before the device posts its ring would show it.
             `hello_web_pages_twin`'s host with no page shows it, and the boards'
             `_receive_swap` and `_device_receive` starves.
   - [ ] (i) The stack's tables sized at run time (0113 item 15; the owner, 2026-12-16:

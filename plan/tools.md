@@ -1500,7 +1500,9 @@ spaces). Ticked items stay as the record.
             built 1,771 steps for netstack's set).
       - [ ] `mutate.py` stops before running oracles when mutants do not compile, unless
             `--keep-going`.
-      - [ ] `check.py test --show-output PATTERN` prints a test's measurement lines.
+      - [ ] `check.py test --show-output PATTERN` prints a test's measurement lines
+            (asked again by the (h) web-app twins and (c) self-reviews: per-case refusal
+            counts, QEMU tests' matched lines).
 - [ ] From the core/arena adversarial review's self-review (2026-12-17):
       - [ ] `probe.py --link` resolves a component's link dependencies (it failed on
             `default_pool`'s), or lists the ones missing.
