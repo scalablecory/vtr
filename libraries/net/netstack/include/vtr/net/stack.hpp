@@ -230,21 +230,6 @@ private:
   std::size_t written_ = 0;
 };
 
-inline tcp_stream::read_awaiter tcp_stream::read(vtr::lease l, io::cancel_token t) noexcept {
-  return {s_, id_, std::move(l), t};
-}
-inline tcp_stream::write_awaiter tcp_stream::write(vtr::lease l, io::cancel_token t,
-                                                   io::write_option o) noexcept {
-  return {s_, id_, std::move(l), t, false, o};
-}
-inline tcp_stream::write_awaiter tcp_stream::write_owned(vtr::lease l, io::cancel_token t,
-                                                         io::write_option o) noexcept {
-  return {s_, id_, std::move(l), t, true, o};
-}
-inline tcp_stream::write_awaiter tcp_stream::write_gather(vtr::lease l, io::cancel_token t,
-                                                          io::write_option o) noexcept {
-  return {s_, id_, std::move(l), t, false, o, true};
-}
 static_assert(io::owned_write_stream<tcp_stream>);
 static_assert(io::gather_write_stream<tcp_stream> && io::abortable_stream<tcp_stream>);
 
@@ -762,11 +747,7 @@ public:
   // Calls fn(const tcp::connection&, local, remote) for every connection slot in use
   // (diagnostics and telemetry; does not change anything).
   template <class F>
-  void for_each_connection(F&& fn) const {
-    for (const auto& c : conns_)
-      if (c.in_use)
-        fn(c.c, c.local, c.remote);
-  }
+  void for_each_connection(F&& fn) const;
   // Diagnostics for tests.
   [[nodiscard]] const tcp::connection* connection_for(const tcp_stream& s) const noexcept;
   [[nodiscard]] tcp::seq isn_for(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept {
@@ -1466,12 +1447,7 @@ template <alloc::allocator A>
 class stack_run {
 protected:
   // Throws: out_of_space (io::error::no_space) when `A` refuses the run.
-  stack_run(std::size_t bytes, A source)
-      : source_(source), bytes_(bytes),
-        run_(static_cast<std::byte*>(source_.allocate(bytes, stack::table_align))) {
-    if (run_ == nullptr)
-      vtr::raise<vtr::out_of_space>(io::error::no_space);
-  }
+  stack_run(std::size_t bytes, A source);
   ~stack_run() { source_.deallocate(run_, bytes_, stack::table_align); }
   stack_run(const stack_run&) = delete;
   stack_run& operator=(const stack_run&) = delete;
@@ -1503,22 +1479,12 @@ public:
   protocol_stack(const stack_config& cfg, const stack_limits& limits, const ipv6_config& v6cfg,
                  time::clock_ref clock, buffer_pool& tx_pool, std::span<std::byte> tcp_memory,
                  A source = A{})
-    requires(P.ipv6)
-      : detail::stack_run<A>(stack::table_bytes<P>(limits), source),
-        stack(cfg, clock, tx_pool, tcp_memory, stack::build_tables<P>(this->run_, limits),
-              stack::hooks_for<P>()) {
-    set_ipv6(this->run_, v6cfg);
-  }
-  ~protocol_stack() {
-    if constexpr (P.ipv6)
-      destroy_v6_tables();
-    if constexpr (P.tcp)
-      destroy_tcp_tables();
-    if constexpr (P.reassembly)
-      destroy_reasm_table();
-  }
+    requires(P.ipv6);
+  ~protocol_stack();
 };
 
 } // namespace vtr::net
 
 #include <vtr/net/detail/stack_tables_impl.hpp>
+
+#include <vtr/net/detail/stack_impl.hpp> // IWYU pragma: export
