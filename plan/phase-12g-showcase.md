@@ -1833,6 +1833,18 @@ line), each part's absence still proven by a footprint gate.
         - [ ] The UEFI host's arena page size is `default_arena_page_bytes` alone: the
               UEFI hosts read no load options or other start-up configuration, so an
               option there needs that mechanism first.
+        - [ ] hello_minimal grows by .text +2,224 and .bss +29 on kvm-x86_64:
+              `allocate_more` (785), `default_give` (595) and `default_take` (462) now
+              link there; shrink the page paths (one take and give per memory, not per
+              hook pair), or show what hello_minimal uses them for.
+        - [ ] `hello_web_qemu` on kvm-x86_64 failed 2 of 4 runs at load 10–11 on the
+              step-2 branch ("ready lines by [], wanted one, by vtr": `output()` in
+              examples/hello-web/tests/hello_qemu_test.py read '' while the serial log
+              had content), and once "no mDNS address line reports the ULA SLAAC
+              address"; main passed 4 of 4 then. Read the log by position (with
+              `\r\n` normalized) and rerun 10 times under load.
+        - [ ] Not rerun after the last merge of main into step 2: the http and http2
+              gates, the linux-gcc set, qemu-aarch64's QEMU runs.
         - [x] The hosts' arena pages are taken on demand: no `buffer_pool`, heap pages
               of the host's size, the one spare kept in `arena_memory` (`keep_spare`,
               `spare_page`; 0114's answer on pool sizes), the rest given back at once.
