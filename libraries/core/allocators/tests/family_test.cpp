@@ -1,8 +1,8 @@
-// The allocator family (decision 0040): size classes, page heap, arenas, the bucketed pools
-// and the per-CPU default pool with its remote-free inbox, the single-instance pool and the
-// standard adapters. The threaded cases run under TSan and ASan in their presets. The
-// default pool's chunk carver (detail/chunk_carver.hpp) is tested here directly.
-#include <vtr/allocators/arena.hpp>
+// The allocator family (decision 0040): size classes, page heap, the bucketed pools and the per-CPU
+// default pool with its remote-free inbox, the single-instance pool and the standard adapters. The
+// threaded cases run under TSan and ASan in their presets. The default pool's chunk carver
+// (detail/chunk_carver.hpp) is tested here directly.
+#include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/detail/chunk_carver.hpp>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/allocators/pool.hpp>

@@ -30,10 +30,11 @@ one allocation at a time, and it runs no destructor.
 - `used()`, `held()` and an exact `peak()`; per-memory `arena_stats` written only off the
   fast path.
 - `testing/memory.hpp`: a counting, failing, poisoning heap for tests of code that takes
-  an arena.
+  an arena; `testing/room.hpp`: a caller's room of a given size, header included.
 
 API: `vtr/arena/arena.hpp` (`arena`, `arena_memory`, `arena_stats`),
-`vtr/arena/testing/memory.hpp` (`testing::test_memory`).
+`vtr/arena/testing/memory.hpp` (`testing::test_memory`), `vtr/arena/testing/room.hpp`
+(`testing::room_for`).
 
 ```cpp
 static vtr::fixed_buffer_pool<4096, 64> pages;        // per core, made by the composition
@@ -55,6 +56,7 @@ Footprint gate: `arena_footprint`
   `shrink`, `mark`, accessors), `arena_memory`, `arena_stats`, `default_take` and
   `default_give`.
 - `include/vtr/arena/testing/memory.hpp`: `testing::test_memory`.
+- `include/vtr/arena/testing/room.hpp`: `testing::room_for`.
 - `src/arena.cpp`: the slow path (blocks taken and given back), the room constructor,
   `rewind`, `release`, `adopt`, `held`, and the default heap over `default_pool`.
 
@@ -117,7 +119,7 @@ block or draws from other memory are contract violations: they panic.
   nothing).
 
 ## Verification
-`arena_test` (35 cases): the inline path's layout and alignment, zero-byte allocations,
+`arena_test` (36 cases): the inline path's layout and alignment, zero-byte allocations,
 pages kept current or not, runs of the request's size, the page size read from the pool
 (256 B, 1000 B, 4 KiB and 64 KiB buffers), a pool that refuses, heap pages, `default_pool`
 as the heap, the spare page (kept, taken, one only, given back on another size or heap,
@@ -126,11 +128,12 @@ what follows them, alignments above 16 and at run time, rewind across pages and 
 from before the first page, contract violations (alignment, stale positions, `adopt`) in
 forked children, release and the destructor, `adopt`, an arena released from inside its
 own newest block, peaks through rewind, shrink and release, a caller's room (alone, with
-memory, unaligned, too small), `extend`, `shrink`, typed allocation (alignment, zeroing
-reused memory, an overflowing count), and `test_memory`'s failures. `arena_make_refused_0`
-to `_2` check that `make` and `make_array` refuse a type with a destructor. The mutation
-spec is `tests/mutations.json`. `arena_footprint` checks the example links nothing outside
-the arena's dependencies; the freestanding link probe links it on the no-OS presets.
+memory, emptied in place, unaligned, too small), `extend`, `shrink`, typed allocation
+(alignment, zeroing reused memory, an overflowing count), and `test_memory`'s failures.
+`arena_make_refused_0` to `_2` check that `make` and `make_array` refuse a type with a
+destructor. The mutation spec is `tests/mutations.json`. `arena_footprint` checks the
+example links nothing outside the arena's dependencies; the freestanding link probe links
+it on the no-OS presets.
 
 ## Benchmarks
 `arena_bench` runs decision 0114's probe cases
@@ -147,12 +150,12 @@ instructions an operation on clang), the others "loop alone" (37.1), each over 1
 | `alloc::arena` allocate | 11.69 | 13.94 | 12.00 |
 | `alloc::arena` make<field> (zeroes the entry) | 14.25 | 17.94 | 15.06 |
 | bare offset bump | 15.25 | 16.38 | 15.25 |
-| `span_arena` inlined | 18.75 | 34.50 | 18.75 |
-| `span_arena` through `arena_ref` | 35.44 | 40.50 | 35.44 |
 
-The bare bump, `span_arena` and `arena_ref` match the probe exactly on clang. The arena's
-own cases count 0.3 and 0.8 fewer: the probe's stand-in reset its bump with one store
-each operation and was subtracted against the loop alone, where the class rewinds through
+The bare bump matches the probe exactly on clang. The probe's other two forms, an arena
+over a span inlined (18.75) and the same through an erased reference (35.44), were removed
+with the types (decision 0114 item 9.6; the CHANGELOG's 0.1.0 entry). The arena's own
+cases count 0.3 and 0.8 fewer: the probe's stand-in reset its bump with one store each
+operation and was subtracted against the loop alone, where the class rewinds through
 `rewind` (out of line) and is subtracted against that rewind. The linux-gcc preset builds
 at -Og, not the probe's -O2: the adapters are not inlined into the loop there, which adds
 calls to every case; the arena's allocate is still inlined into them and its constant

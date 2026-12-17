@@ -30,7 +30,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/detail/request_head.hpp>
 #include <vtr/http/detail/scan.hpp>
@@ -311,11 +311,11 @@ public:
 
   // The response head, interim (1xx) responses skipped (but 101, which ends HTTP here).
   // Its bytes and field entries, and later its trailers, are copied into `arena` (the
-  // caller's: any alloc::arena_allocator, which must outlive the response's reads): they
-  // stay valid for as long as the caller keeps the arena; the response_head itself until
-  // the next begin(). Interim heads take arena room too. A head that does not fit the
-  // arena fails as one over max_head. Defined in detail/client_read.hpp.
-  vtr::task<io::result<const response_head*>> receive(alloc::arena_ref arena);
+  // caller's, which must outlive the response's reads): they stay valid for as long as the
+  // caller keeps the arena's memory; the response_head itself until the next begin().
+  // Interim heads take arena room too. A head the arena's memory refuses fails as one over
+  // max_head. Defined in detail/client_read.hpp.
+  vtr::task<io::result<const response_head*>> receive(alloc::arena& arena);
 
   // The next piece of the body, borrowed from the connection buffer until the next call;
   // empty at the end (then the head's trailers() are filled for a chunked body, in the
@@ -504,7 +504,7 @@ private:
   }
   // Parses the located head in in_ into the caller's arena: a copy of its bytes (obs-folds
   // unfolded in the copy, RFC 9112 5.2), then its field entries. False when it failed (a
-  // full arena counts as a head over its budget). In detail/client_read.hpp.
+  // refused allocation counts as a head over its budget). In detail/client_read.hpp.
   bool parse_head() noexcept;
   void drop_front(std::size_t n) noexcept {
     const std::size_t rest = in_.size() - n;
@@ -555,8 +555,8 @@ private:
   vtr::lease pending_;
   // the response
   vtr::lease in_;
-  vtr::lease trailers_;    // a chunked body's trailer section, once it starts
-  alloc::arena_ref arena_; // the caller's, from receive(): the response's head and trailers
+  vtr::lease trailers_;           // a chunked body's trailer section, once it starts
+  alloc::arena* arena_ = nullptr; // the caller's, from receive(): the head and trailers
   response_parser parser_;
   response_head head_;
   chunked_decoder dec_;

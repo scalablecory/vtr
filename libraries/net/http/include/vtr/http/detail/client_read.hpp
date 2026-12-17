@@ -11,17 +11,17 @@ namespace vtr::http {
 
 template <io::byte_stream Stream, io::timer_service Timers, class Frames>
 bool client<Stream, Timers, Frames>::parse_head() noexcept {
-  const std::span<char> copy = copy_into(arena_, chars().first(parser_.head_size()));
-  return !copy.empty() && parser_.parse_unfolding(copy, cfg_->lim, head_request_, head_, arena_) ==
+  const std::span<char> copy = copy_into(*arena_, chars().first(parser_.head_size()));
+  return !copy.empty() && parser_.parse_unfolding(copy, cfg_->lim, head_request_, head_, *arena_) ==
                               head_state::complete;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Frames>
 vtr::task<io::result<const response_head*>>
-client<Stream, Timers, Frames>::receive(alloc::arena_ref arena) {
+client<Stream, Timers, Frames>::receive(alloc::arena& arena) {
   if (phase_ != phase::response)
     co_return std::unexpected(io::error::invalid_argument);
-  arena_ = arena;
+  arena_ = &arena;
   in_ = pool_->try_acquire();
   if (in_.empty()) {
     fail();
@@ -119,11 +119,11 @@ vtr::task<io::result<std::span<const std::byte>>> client<Stream, Timers, Frames>
           // Copied into the caller's arena, as the head was (obs-folds unfolded in the
           // copy, RFC 9112 5.2), then their entries.
           const std::span<char> tr =
-              copy_into(arena_, {reinterpret_cast<const char*>(trailers_.bytes().data()),
-                                 trailers_.empty() ? 0 : trailers_.size()});
+              copy_into(*arena_, {reinterpret_cast<const char*>(trailers_.bytes().data()),
+                                  trailers_.empty() ? 0 : trailers_.size()});
           const bool copied = !tr.empty() || trailers_.empty();
           trailers_ = {};
-          if (!copied || !parse_response_trailers_unfolding(tr, cfg_->lim, head_, arena_, err)) {
+          if (!copied || !parse_response_trailers_unfolding(tr, cfg_->lim, head_, *arena_, err)) {
             ++stats_->bad_responses;
             fail();
             co_return std::unexpected(io::error::io_failure);

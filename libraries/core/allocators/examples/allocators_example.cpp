@@ -1,11 +1,10 @@
 // allocators: memory comes from a provider (here a span; on bare metal the firmware's
-// memory map), is carved by an arena for long-lived objects with mark/rewind, and by a
-// free-list heap for the rare variable-sized allocation. Then the allocator family
-// (decision 0040): the per-CPU default pool, objects built with their type's size and
-// alignment, and a single-instance pool reusing one block.
+// memory map) and is carved by a free-list heap for the rare variable-sized allocation.
+// Then the allocator family (decision 0040): the per-CPU default pool, objects built with
+// their type's size and alignment, and a single-instance pool reusing one block. Arenas
+// are libraries/core/arena's `alloc::arena`.
 #include <cstdint>
 #include <cstdio>
-#include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/heap.hpp>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/allocators/provider.hpp>
@@ -20,18 +19,9 @@ struct alignas(64) counters { // a cache line of its own
 int main() {
   alignas(64) static std::byte memory[64 * 1024];
   vtr::alloc::span_provider provider(memory);
-  auto arena_mem = provider.allocate(16 * 1024, 64);
   auto heap_mem = provider.allocate(32 * 1024, 64);
-  if (!arena_mem || !heap_mem)
+  if (!heap_mem)
     return 1;
-
-  vtr::alloc::span_arena arena(*arena_mem);
-  void* config = arena.allocate(256, 16);
-  const auto mark = arena.mark();
-  (void)arena.allocate(4096, 64); // scratch
-  arena.rewind(mark);             // scratch gone, config kept
-  std::printf("arena: %zu of %zu bytes used, high water %zu\n", arena.used(), arena.capacity(),
-              arena.high_water());
 
   vtr::alloc::free_list_heap heap(*heap_mem);
   void* a = heap.allocate(1000, 16);
@@ -63,5 +53,5 @@ int main() {
     once.deallocate(p, 300);
   }
   std::printf("single instance: 10 allocations served by %zu block(s)\n", once.acquisitions());
-  return config && a && b && once.acquisitions() == 1 ? 0 : 1;
+  return a && b && once.acquisitions() == 1 ? 0 : 1;
 }

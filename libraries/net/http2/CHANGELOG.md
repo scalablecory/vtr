@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking: `client_response::arena` is an `alloc::arena*` (decision 0114 item 9.5), in
+  place of an `alloc::arena_ref`: a response's fields go into the caller's arena through
+  its inline bump. With none (nullptr) a response with fields fails as `too_large`.
 - Breaking: each stream's request arena is an `alloc::arena` over the composition's
   `alloc::arena_memory` (decision 0114): `server_connection`, `serve` and
   `serve_connection` take an `alloc::arena_memory&` in place of an `Arenas` source (or

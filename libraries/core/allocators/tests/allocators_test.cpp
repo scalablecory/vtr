@@ -1,5 +1,5 @@
-#include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/heap.hpp>
+#include <vtr/allocators/provider.hpp>
 #include <vtr/allocators/testing/provider_contract.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -222,37 +222,6 @@ TEST_CASE("allocators: span provider panics on memory it did not hand out") {
     auto a = p.allocate(2 * 4096, 4096);
     p.deallocate(a->subspan(4096, 4096), 4096);
   }));
-}
-
-TEST_CASE("allocators: span arena mark and rewind") {
-  alignas(64) static std::byte mem[1024];
-  span_arena a(mem);
-  void* x = a.allocate(100, 8);
-  auto m = a.mark();
-  void* y = a.allocate(200, 64);
-  CHECK(x && y);
-  CHECK_EQ(reinterpret_cast<std::uintptr_t>(y) % 64, 0u);
-  a.rewind(m);
-  CHECK(a.allocate(200, 64) == y);
-  CHECK(a.allocate(2000) == nullptr);
-  a.reset();
-  CHECK_EQ(a.used(), 0u);
-}
-
-static_assert(arena_allocator<span_arena> && arena_allocator<arena_ref>);
-
-TEST_CASE("allocators: arena_ref allocates from the arena it refers to") {
-  alignas(16) static std::byte mem[64];
-  span_arena a(mem);
-  arena_ref r = a;
-  CHECK(r.refers_to(&a));
-  void* p = r.allocate(40, 8);
-  CHECK(p == mem);
-  CHECK_EQ(a.used(), 40u);
-  CHECK(r.allocate(40, 8) == nullptr); // full
-  arena_ref none;
-  CHECK(!none.refers_to(&a));
-  CHECK(none.allocate(1, 1) == nullptr); // no arena
 }
 
 TEST_CASE("allocators: free list heap random workload coalesces fully") {

@@ -3,12 +3,13 @@
 // answered 500 with the connection kept, the server's stop reaching what a handler awaits, and a
 // body over a route's json_limit answered 413 and reset. The same table's HTTP/1.1 serving is
 // web_serve_test's.
+#include <deque>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/arena/testing/memory.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
@@ -160,14 +161,13 @@ struct fixture {
 struct batch {
   explicit batch(std::vector<std::string> p) : paths(std::move(p)) {
     bodies.resize(paths.size(), std::vector<std::byte>(1024));
-    rooms.resize(paths.size(), std::vector<std::byte>(2048));
-    arenas.reserve(paths.size());
+    rooms.resize(paths.size(), std::vector<std::byte>(vtr::alloc::arena::header_bytes + 2048));
     for (std::size_t i = 0; i < paths.size(); ++i) {
       rq.push_back({.authority = "a", .path = paths[i]});
       arenas.emplace_back(rooms[i]);
       rs.push_back({});
       rs[i].body_storage = bodies[i];
-      rs[i].arena = arenas[i];
+      rs[i].arena = &arenas[i];
     }
   }
   [[nodiscard]] std::string body(std::size_t i) const {
@@ -182,7 +182,7 @@ struct batch {
   }
   std::vector<std::string> paths;
   std::vector<std::vector<std::byte>> bodies, rooms;
-  std::vector<vtr::alloc::span_arena> arenas;
+  std::deque<vtr::alloc::arena> arenas; // each over its room alone; never moved
   std::vector<http2::client_request> rq;
   std::vector<http2::client_response> rs;
   bool ok = false;

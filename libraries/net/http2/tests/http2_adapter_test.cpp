@@ -10,7 +10,6 @@
 #include <optional>
 #include <string>
 #include <vector>
-#include <vtr/allocators/testing/arenas.hpp>
 #include <vtr/arena/testing/memory.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/testing/testing.hpp>
@@ -618,9 +617,6 @@ task<void> answer_with_trailer(raw_peer& p, io::cancel_token stop) {
     }
   }
 }
-
-// An arena of 1 KiB whose k-th allocation fails (0: none).
-using failing_arena = alloc::testing::failing_arena<1024>;
 } // namespace
 
 TEST_CASE("h2 twin: each request's head, trailers and handler allocations live in an arena "
@@ -783,7 +779,7 @@ TEST_CASE("h2 client: a response's fields and trailers are copied into the calle
   REQUIRE(f.run(close(c)));
 }
 
-TEST_CASE("h2 client: an arena too small for a response's fields or trailers fails it as "
+TEST_CASE("h2 client: an arena whose memory refuses a response's fields or trailers fails it as "
           "too_large, never truncated") {
   // The allocations: the fields' text and entries, then the trailers' text and entries.
   for (unsigned k = 1; k <= 4; ++k) {
@@ -794,8 +790,10 @@ TEST_CASE("h2 client: an arena too small for a response's fields or trailers fai
     client_t c(client_end, f.ex, f.client_pool, f.ccfg, f.cstats);
     const http2::client_request rq[] = {{.authority = "h", .path = "/"}};
     slot sl;
-    failing_arena arena(k);
-    sl.r.arena = arena;
+    test_memory memory; // every allocation a run of its own: the k-th take is the k-th site
+    memory.fail_at = k;
+    alloc::arena arena(memory);
+    sl.r.arena = &arena;
     http2::client_response rs[] = {sl.r};
     bool ok = false;
     REQUIRE(f.run(exchange(c, rq, rs, &ok)));
@@ -803,4 +801,22 @@ TEST_CASE("h2 client: an arena too small for a response's fields or trailers fai
     CHECK_EQ(f.cstats.responses, 0u);
     REQUIRE(f.run(close(c)));
   }
+}
+
+TEST_CASE("h2 client: a response with fields and no arena fails as too_large") {
+  fixture f;
+  auto [client_end, server_end] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
+  raw_peer p(server_end, http2::role::server);
+  f.ex.spawn(answer_with_trailer(p, f.stop.token()));
+  client_t c(client_end, f.ex, f.client_pool, f.ccfg, f.cstats);
+  const http2::client_request rq[] = {{.authority = "h", .path = "/"}};
+  slot sl;
+  sl.r.arena = nullptr;
+  http2::client_response rs[] = {sl.r};
+  bool ok = false;
+  REQUIRE(f.run(exchange(c, rq, rs, &ok)));
+  CHECK(rs[0].result == http2::outcome::too_large);
+  CHECK(rs[0].fields.empty());
+  CHECK_EQ(f.cstats.responses, 0u);
+  REQUIRE(f.run(close(c)));
 }

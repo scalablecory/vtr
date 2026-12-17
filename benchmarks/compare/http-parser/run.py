@@ -53,13 +53,19 @@ def main():
         o = os.path.join(OUT, os.path.basename(src) + '.o')
         subprocess.run([CC, '-O2', '-march=native', '-c', src, '-I', inc, '-o', o], check=True)
         objs.append(o)
-    vtr_inc = os.path.join(ROOT, 'libraries', 'net', 'http', 'include')
-    subprocess.run([CXX, '-std=c++23', '-O2', '-march=native',
-                    os.path.join(HERE, 'compare.cpp'),
-                    os.path.join(ROOT, 'libraries', 'net', 'http', 'src', 'parser.cpp'),
-                    '-I', vtr_inc,
-                    '-I', os.path.join(ROOT, 'libraries', 'core', 'allocators', 'include'),
-                    '-I', os.path.join(ROOT, 'libraries', 'core', 'core', 'include'), '-I', pico, '-I', os.path.join(ll, 'include')] + objs +
+    # The parser, the arena its entries come from (whose slow path reaches the hosted heap),
+    # and the headers they include.
+    components = ['libraries/net/http', 'libraries/core/arena', 'libraries/core/allocators',
+                  'libraries/core/core', 'libraries/core/charconv', 'libraries/core/buffer',
+                  'libraries/core/pools', 'hal/linux/allocators-hosted']
+    includes = []
+    for c in components:
+        includes += ['-I', os.path.join(ROOT, c, 'include')]
+    sources = [os.path.join(ROOT, s) for s in (
+        'libraries/net/http/src/parser.cpp', 'libraries/core/arena/src/arena.cpp',
+        'hal/linux/allocators-hosted/src/system_chunks.cpp')]
+    subprocess.run([CXX, '-std=c++23', '-O2', '-march=native', os.path.join(HERE, 'compare.cpp')]
+                   + sources + includes + ['-I', pico, '-I', os.path.join(ll, 'include')] + objs +
                    ['-o', exe], check=True)
     with open(os.path.join(OUT, 'http-parser.txt'), 'w') as log:
         for name, (url, rev) in PINS.items():

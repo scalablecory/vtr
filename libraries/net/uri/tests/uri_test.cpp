@@ -5,21 +5,16 @@
 #include <utility>
 #include <vector>
 #include <vtr/arena/arena.hpp>
+#include <vtr/arena/testing/room.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uri/percent.hpp>
 #include <vtr/uri/uri.hpp>
 
 using namespace vtr;
 using std::string_view_literals::operator""sv;
+using vtr::alloc::testing::room_for;
 
 namespace {
-// Room on the stack for an arena's header and `Bytes` bytes after it.
-template <std::size_t Bytes>
-struct room_for {
-  alignas(
-      alloc::arena::fast_align) std::array<std::byte, alloc::arena::header_bytes + Bytes> bytes{};
-};
-
 // The recomposition of what parse() returned, which must be the text parsed.
 std::string recompose(const uri::reference& r) {
   std::string s(r.size(), '\0');

@@ -79,17 +79,19 @@ struct fixture_t {
   }
 };
 
-// A response's storage: its body, and the arena its fields and trailers go into. Not moved
-// once built (the response refers to both).
+// A response's storage: its body, and the arena its fields and trailers go into (over a
+// room of `arena_bytes` past its header, drawing on no memory beyond it). Not moved once
+// built (the response refers to both).
 struct slot {
-  explicit slot(std::size_t arena_bytes = 4096) : room(arena_bytes), arena(room) {
+  explicit slot(std::size_t arena_bytes = 4096)
+      : room(alloc::arena::header_bytes + arena_bytes), arena(room) {
     r.body_storage = body;
-    r.arena = arena;
+    r.arena = &arena;
   }
   slot(const slot&) = delete;
   std::vector<std::byte> body = std::vector<std::byte>(250000);
   std::vector<std::byte> room;
-  alloc::span_arena arena;
+  alloc::arena arena;
   http2::client_response r;
   [[nodiscard]] std::string text() const {
     return {reinterpret_cast<const char*>(body.data()), r.body_size};

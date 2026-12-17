@@ -607,6 +607,21 @@ TEST_CASE("arena: a caller's room serves first, refuses when full alone, and is 
   CHECK_EQ(bytes(a.allocate(16, 8)), room + header); // the room again
 }
 
+TEST_CASE("arena: release empties a room held alone in place, its peak in its memory's stats") {
+  test_memory mem;
+  alignas(16) std::byte room[256];
+  arena a(std::span<std::byte>(room), &mem.memory());
+  CHECK(a.allocate(40, 8) != nullptr);
+  a.release();
+  CHECK_EQ(a.used(), 0u);
+  CHECK_EQ(a.peak(), 40u);
+  CHECK_EQ(mem.memory().stats.peak_used, 40u);
+  CHECK_EQ(mem.memory().stats.arenas, 0u); // nothing was given back
+  CHECK_EQ(mem.takes, 0u);
+  CHECK_EQ(bytes(a.allocate(16, 8)), room + header); // the room again, from its start
+  CHECK_EQ(bytes(a.allocate(16, 8)), room + header + 16);
+}
+
 TEST_CASE("arena: a full room draws from its memory, which release gives back") {
   vtr::fixed_buffer_pool<1024, 2> pool;
   test_memory mem(&pool);

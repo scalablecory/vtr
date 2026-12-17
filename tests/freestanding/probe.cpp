@@ -20,8 +20,9 @@
 #include <type_traits>
 #include <utility>
 
-#include <vtr/allocators/arena.hpp>
+#include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/heap.hpp>
+#include <vtr/allocators/provider.hpp>
 #include <vtr/buffer/chain.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/buffer/shared.hpp>
