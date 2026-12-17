@@ -247,7 +247,9 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
     2>&1 && git push ...`. Then read the job's `rc=` line itself (`grep '^rc=' OUTPUT`)
     before anything else: a chain whose push was skipped leaves main ahead, and the next
     small commit's push would carry the unchecked merge out. When `git status -sb` says
-    `ahead` before a new chain, find out why first.
+    `ahead` before a new chain, find out why first, and do not start another push chain
+    until the failed check passes: the next chain must repeat every check the failed one
+    ran (`readme_image.py measure --build --check` included), not only `deps`.
   - Lessons drafted while a push is pending are stashed for the self-review's merge, then
     popped; never chain a commit after `git stash pop`. Check `git status` for `UU` after
     the pop, and run `git diff --check` before the commit.
