@@ -596,9 +596,10 @@ LIMITS_LINE = re.compile(
     r'of (\d+) MiB of RAM$', re.M)
 
 
-def check_limits_line(console):
+def check_limits_line(console, secure):
     """Why CONSOLE's limits line is not the default limit's (32 connections, an 8192-byte
-    head) with a worst case that is its parts' sum, within the RAM present, or None."""
+    head) with a worst case that is its parts' sum, within the RAM present, and TLS slots
+    counted exactly when SECURE (HTTPS served), or None."""
     lines = LIMITS_LINE.findall(console)
     if len(lines) != 1:
         return 'limits lines: %d, wanted one' % len(lines)
@@ -618,6 +619,8 @@ def check_limits_line(console):
     if tcp_buffers != tcp_connections * 144 or http != connections * 28:
         problems.append('TCP buffers %d KiB and HTTP %d KiB, wanted %d and %d' %
                         (tcp_buffers, http, tcp_connections * 144, connections * 28))
+    if (tls > 0) != bool(secure):
+        problems.append('TLS %d KiB with HTTPS %s' % (tls, 'on' if secure else 'off'))
     if ram_mib == 0 or total > ram_mib * 1024:
         problems.append('%d KiB at worst of %d MiB of RAM, reported as within it' %
                         (total, ram_mib))
@@ -842,7 +845,7 @@ def main():
             addr, boot_ms = ready.group(1), int(ready.group(2))
         print('hello_qemu: ready at %s, %d ms since power-on (%.1f s after QEMU started)' %
               (addr, boot_ms, time.monotonic() - started))
-        limits_problem = check_limits_line(output(out))
+        limits_problem = check_limits_line(output(out), secure)
         if limits_problem:
             raise RuntimeError(limits_problem)
         if conflict:

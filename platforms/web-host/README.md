@@ -531,6 +531,9 @@ the image's life.
   from `app_main`.
 - aarch64-kernel, the Raspberry Pi boards and the constrained profiles: `vtr_app` builds
   nothing there.
+- Start-up configuration of a UEFI image (load options): its connection limit and arena
+  page size are set when it is built (the `run` call, `default_arena_page_bytes`); on
+  Linux the limit has no command-line flag.
 - In the event log: the name the TLS client asked for (the hosts' servers accept any
   name and keep none), the Linux host's address, and a log level chosen at run time.
 
@@ -539,7 +542,10 @@ the image's life.
 - `hello_web_twin` (`examples/hello-web`): the sim host on a simulated segment with DNS,
   simulated NTP servers as a rotating pool (DENY, RSTR, unreachable and falseticker
   sources replaced, 503 before the clock is set, step then slews; an RTC's time before
-  NTP's, with no Date, and past the holdover) and link faults.
+  NTP's, with no Date, and past the holdover) and link faults; under a connection limit
+  of 4 (`sim/twin_limits.cpp`) a fourth plain connection answered 503 and the held ones
+  served, the limit's arithmetic and the boot report's. `hello_web_qemu` checks the
+  image's limits line (the default limit, its worst case the sum of its parts).
 - `hello_web_qemu`: the UEFI host in a network namespace with dnsmasq (DHCP, DNS, RAs and
   stateless DHCPv6) and chronyd named pool.ntp.org on both families, the routes, `/now`
   and `/ntp` (the source over IPv6), the holdover, the boot time, vtr.local's A and AAAA

@@ -1811,12 +1811,35 @@ line), each part's absence still proven by a footprint gate.
             first whose probe went unanswered (was the longest closed), so each silent
             list is appended, not sorted; decided by Claude under the delegation
             (2026-12-16), recorded in 0113 and noted in 0064.
-    - [ ] (i4) The configured limit, after (b) and (e): `web::connection_limit` among
-          `web::run`'s host options (absent: the host's documented default); the image
-          prints its configured connection and request-head limits at boot and the
-          memory they imply at worst; whether an overcommitted configuration is refused
-          or only reported, decided and recorded in 0113; the twin passes a small limit;
-          the README and the showcase say how an image sets its connections.
+    - [x] (i4) The configured limit: `web::connection_limit{N}` among `web::run`'s host
+          options on every host (`web_host::connection_limit_of`; absent,
+          `default_connection_limit`, 32; 0 panics), the HTTP server's and the HTTPS
+          budget's total (each port's reserve `reserve_for(N)`); the UEFI host's
+          `start<Nic, P, Host>(limits)` takes the stack's limits at run time (N plus each
+          option's connections, `stack_limits_for`). At boot the image prints `limits: 32
+          connections, request head 8192 bytes; at worst 8914 KiB (...) of 215 MiB of
+          RAM` (hello_web on kvm-x86_64; `stack::bytes_at_limit` for the tables,
+          `web_host::report_limits`), and a second line past the RAM present: an
+          overcommitted configuration is reported, not refused (decided by Claude under
+          the delegation, 2026-12-16, recorded in 0113 item 15, "Step (i4) as built").
+          The twin passes a limit of 4 (`environment::connections`): a fourth plain
+          connection is answered 503 and closed, then served once one ends
+          (`sim/twin_limits.cpp`, 5 cases; `hello_web_qemu` checks the boot line). The
+          web-host README ("The connection limit"), hello-web's and the showcase say how
+          an image sets it. `footprint.py diff --symbols` against main, hello_web:
+          kvm-x86_64 .text +1,312, .rodata +384, .bss +0 (symbols +1,263); qemu-aarch64
+          .text +0, .rodata +432, .data +8, .bss +0 (symbols +940). Mutation entries in
+          `examples/hello-web/tests/mutations.json` and
+          `libraries/net/netstack/tests/mutations.json`.
+      - [ ] A UEFI image reads no start-up configuration (load options), so its limit is
+            set when it is built, in the application's `run` call (as its arena page size,
+            (j)); the Linux host has no command-line flag for it either.
+      - [ ] No test passes `web::connection_limit` to the Linux host: its plain and HTTPS
+            servers read the option (`plain_server`, `secure_server`) but only the default
+            is exercised (`hello_web_linux`).
+      - [ ] The worst case counts each connection's request head at its limit in the
+            arena, not a handler's frames or a body it pulls (those grow with the
+            handler, not the configuration).
   - [ ] (j) One arena type (the owner, 2026-12-16: "an arena should be a single type. an
         arena itself does not need a template parameter. and similarly, whatever uses an
         arena should really only use the single arena type ... the arena should pull from

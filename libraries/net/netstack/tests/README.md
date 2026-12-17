@@ -27,7 +27,10 @@ neither reads nor ends the other's). `tests/netstack_tables_test.cpp` covers the
 (decision 0113 item 15): one run from the page source, given back at destruction; a
 refused run thrown as `out_of_space`; each limit refused past its bound with
 `invalid_argument` before a run is taken, and taken at it; a run too large to count
-saturating; `limits()` as built. The connection slots in chunks: through the stack, an
+saturating; `limits()` as built; `bytes_at_limit` equal to the runs a full table took (70
+connections: the run and three chunks; 5: one chunk of five), each as a rounding page
+source holds it, an IPv6 stack's addresses in each slot, the run alone without TCP. The
+connection slots in chunks: through the stack, an
 idle stack holding no chunk, the 33rd connection taking a second chunk, a burst's free
 chunks given back at the next poll and not inside a release, one kept as a spare that
 serves the next connection; a refused chunk answered as a full table (a cookie, a dropped
