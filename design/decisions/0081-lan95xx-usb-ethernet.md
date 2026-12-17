@@ -1,6 +1,6 @@
 # 0081: The LAN95xx USB Ethernet driver: a vendor-protocol packet device in `hal/`, one frame per transfer
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-12
 - Phase: 13b
 - Governs: `hal/lan95xx/`

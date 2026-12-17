@@ -70,69 +70,69 @@ record needs only its file; the record holds the full status.
 | [0038](0038-freestanding-standard-library-and-constrained-profile.md) | Standard-library use in freestanding profiles, and the constrained profile | accepted |
 | [0039](0039-typed-addresses-and-dma-domains.md) | Typed addresses and per-device DMA domains | accepted |
 | [0040](0040-allocator-family-and-frame-allocation.md) | The allocator family and coroutine frame allocation | accepted |
-| [0041](0041-riscv32-constrained-profile.md) | The RV32 constrained profile (the RP2350's Hazard3 cores) | proposed |
-| [0042](0042-tcp-timestamps-per-build.md) | TCP timestamps and PAWS, SACK, ECN, RACK-TLP, CUBIC and pacing, chosen per build | proposed |
-| [0043](0043-ipv6-in-the-native-stack.md) | IPv6 in the native stack | proposed |
-| [0044](0044-mdns-ipv6-and-dns-sd.md) | mDNS over IPv6, AAAA records and DNS-SD | proposed |
-| [0045](0045-crypto-provider-contracts.md) | Crypto provider contracts, algorithm set and the security area | proposed |
-| [0046](0046-x509-validation-profile.md) | The X.509 certificate and path-validation profile | proposed |
-| [0047](0047-tls-record-layer-and-codec-policy.md) | TLS 1.3 record limits, key schedule shape and codec policy | proposed |
-| [0048](0048-http2.md) | HTTP/2: library split, sans-I/O core, fixed limits, abuse budgets and priorities | proposed |
-| [0049](0049-board-emulation-environment.md) | QEMU from source, the board test harness and the device-tree compiler | proposed |
-| [0050](0050-kernel-image-boot-platform.md) | The AArch64 kernel-image platform | proposed |
-| [0051](0051-block-devices-and-storage-model.md) | Block devices and the storage model | proposed |
-| [0052](0052-http1-pipelining-and-gather-writes.md) | HTTP/1.1 pipelining, the shared send path and gather writes | proposed |
+| [0041](0041-riscv32-constrained-profile.md) | The RV32 constrained profile (the RP2350's Hazard3 cores) | auto-accepted |
+| [0042](0042-tcp-timestamps-per-build.md) | TCP timestamps and PAWS, SACK, ECN, RACK-TLP, CUBIC and pacing, chosen per build | auto-accepted |
+| [0043](0043-ipv6-in-the-native-stack.md) | IPv6 in the native stack | auto-accepted |
+| [0044](0044-mdns-ipv6-and-dns-sd.md) | mDNS over IPv6, AAAA records and DNS-SD | auto-accepted |
+| [0045](0045-crypto-provider-contracts.md) | Crypto provider contracts, algorithm set and the security area | auto-accepted |
+| [0046](0046-x509-validation-profile.md) | The X.509 certificate and path-validation profile | auto-accepted |
+| [0047](0047-tls-record-layer-and-codec-policy.md) | TLS 1.3 record limits, key schedule shape and codec policy | auto-accepted |
+| [0048](0048-http2.md) | HTTP/2: library split, sans-I/O core, fixed limits, abuse budgets and priorities | auto-accepted |
+| [0049](0049-board-emulation-environment.md) | QEMU from source, the board test harness and the device-tree compiler | auto-accepted |
+| [0050](0050-kernel-image-boot-platform.md) | The AArch64 kernel-image platform | auto-accepted |
+| [0051](0051-block-devices-and-storage-model.md) | Block devices and the storage model | auto-accepted |
+| [0052](0052-http1-pipelining-and-gather-writes.md) | HTTP/1.1 pipelining, the shared send path and gather writes | auto-accepted |
 | [0053](0053-io-buffer-sources.md) | Buffer sources in the I/O contracts | proposed |
 | [0054](0054-stream-contract-buffer-exchange.md) | The stream contract: stream-owned operations, buffers given on receive, bytes lent on send | proposed |
-| [0055](0055-temperature-and-gain-in-the-gpsdo-loop.md) | Temperature and EFC gain in the running GPSDO loop | proposed |
-| [0056](0056-full-ntp-client.md) | The full NTP client: filter, selection, discipline and its convergence bounds | proposed |
-| [0057](0057-total-and-theo-edf.md) | EDF of the Total and Theo estimators, and the MTOT and HTOT bias factors | proposed |
-| [0058](0058-oscillator-loop-and-selection.md) | Oscillator support: the PPS loop, the oscillator model and the selection policy | proposed |
-| [0059](0059-arm-ip-blocks-smp-and-the-pl011-stream.md) | Shared Arm IP blocks, every core on the kernel-image boards, and the PL011 stream | proposed |
-| [0060](0060-first-physical-nics.md) | The first physical NICs: the Intel 82574L and 82576 as one driver with a chip each | proposed |
-| [0061](0061-wav-and-file-audio-composition.md) | Reusable WAV and caller-backed file audio processing | proposed |
-| [0062](0062-component-names-kept.md) | Directory, include-path and namespace mismatches kept, with a mapping table | proposed |
-| [0063](0063-quic-transport.md) | QUIC: sans-I/O transport, the TLS handshake interface, fixed pools and recovery | proposed |
-| [0064](0064-orphans-under-table-pressure.md) | Orphaned connections that stop acknowledging are reset when the TCP table is full | proposed |
-| [0065](0065-orphan-drain-limit.md) | The application bounds how long a connection it closed may drain | proposed |
-| [0066](0066-cadence-gem-mdio-phy-and-zcu102-entropy.md) | The Cadence GEM, MDIO and PHY drivers, and entropy on xlnx-zcu102 | proposed |
-| [0070](0070-usb-host-stack.md) | The USB host stack: a portable core with a callback transfer, DWC2 in `hal/`, CDC-ECM as a packet device | proposed |
-| [0075](0075-tls-quic-mode.md) | The TLS state machines in QUIC mode, and QUIC's TLS adapter | proposed |
-| [0080](0080-sd-cards-and-sdhci.md) | SD cards: a portable card driver over a host-controller concept, the SDHCI first | proposed |
-| [0081](0081-lan95xx-usb-ethernet.md) | The LAN95xx USB Ethernet driver: a vendor-protocol packet device in `hal/`, one frame per transfer | proposed |
+| [0055](0055-temperature-and-gain-in-the-gpsdo-loop.md) | Temperature and EFC gain in the running GPSDO loop | auto-accepted |
+| [0056](0056-full-ntp-client.md) | The full NTP client: filter, selection, discipline and its convergence bounds | auto-accepted |
+| [0057](0057-total-and-theo-edf.md) | EDF of the Total and Theo estimators, and the MTOT and HTOT bias factors | auto-accepted |
+| [0058](0058-oscillator-loop-and-selection.md) | Oscillator support: the PPS loop, the oscillator model and the selection policy | auto-accepted |
+| [0059](0059-arm-ip-blocks-smp-and-the-pl011-stream.md) | Shared Arm IP blocks, every core on the kernel-image boards, and the PL011 stream | auto-accepted |
+| [0060](0060-first-physical-nics.md) | The first physical NICs: the Intel 82574L and 82576 as one driver with a chip each | auto-accepted |
+| [0061](0061-wav-and-file-audio-composition.md) | Reusable WAV and caller-backed file audio processing | auto-accepted |
+| [0062](0062-component-names-kept.md) | Directory, include-path and namespace mismatches kept, with a mapping table | auto-accepted |
+| [0063](0063-quic-transport.md) | QUIC: sans-I/O transport, the TLS handshake interface, fixed pools and recovery | auto-accepted |
+| [0064](0064-orphans-under-table-pressure.md) | Orphaned connections that stop acknowledging are reset when the TCP table is full | auto-accepted |
+| [0065](0065-orphan-drain-limit.md) | The application bounds how long a connection it closed may drain | auto-accepted |
+| [0066](0066-cadence-gem-mdio-phy-and-zcu102-entropy.md) | The Cadence GEM, MDIO and PHY drivers, and entropy on xlnx-zcu102 | auto-accepted |
+| [0070](0070-usb-host-stack.md) | The USB host stack: a portable core with a callback transfer, DWC2 in `hal/`, CDC-ECM as a packet device | auto-accepted |
+| [0075](0075-tls-quic-mode.md) | The TLS state machines in QUIC mode, and QUIC's TLS adapter | auto-accepted |
+| [0080](0080-sd-cards-and-sdhci.md) | SD cards: a portable card driver over a host-controller concept, the SDHCI first | auto-accepted |
+| [0081](0081-lan95xx-usb-ethernet.md) | The LAN95xx USB Ethernet driver: a vendor-protocol packet device in `hal/`, one frame per transfer | auto-accepted |
 | [0082](0082-connectable-streaming-filters.md) | Connectable streaming filters with caller-owned storage | proposed |
-| [0083](0083-parametric-eq-reference-profile.md) | First parametric EQ reference profile | proposed |
-| [0084](0084-section-kernels-and-control-transitions.md) | Section kernels and explicit coefficient transitions | proposed |
-| [0085](0085-bass-dynamics-and-wet-frame-stages.md) | Caller-backed bass dynamics and optional wet frame stages | proposed |
-| [0086](0086-gpsdo-hat-architecture.md) | The GPSDO HAT's architecture: three tiers, the measurement core, the control voltage and the boot clock | proposed |
-| [0087](0087-board-tools-kicad-and-freerouting.md) | Board design tools: KiCad 10, boards generated from Python, Freerouting | proposed |
-| [0088](0088-peripheral-bus-concepts.md) | Portable peripheral concepts: GPIO, SPI, I²C, I²S and PWM | proposed |
-| [0089](0089-tls-external-test-tools.md) | TLS external test tools: tlsfuzzer, testssl.sh, OpenSSL as a peer | proposed |
-| [0090](0090-pcie-enumeration-and-assignment.md) | PCIe enumeration and resource assignment, and what PCI functions attach to | proposed |
-| [0091](0091-xhci-host-controller.md) | The xHCI host controller under the USB core | proposed |
-| [0092](0092-bcm2837-soc-blocks.md) | The BCM2837's GPIO, clocks, thermal sensor, board detection and framebuffer | proposed |
-| [0093](0093-intrusive-timer-heap.md) | An intrusive timer heap; arming a timer cannot fail | proposed |
-| [0094](0094-bcm2837-buses-and-dma.md) | The BCM2837's SPI, AUX SPI and BSC I²C drivers and the legacy DMA engine | proposed |
-| [0095](0095-dma-ordering-barriers.md) | DMA ordering barriers: outer-shareable DMB, one header | proposed |
-| [0096](0096-exceptions-and-rtti.md) | Exceptions and RTTI in every build, and the error conventions | proposed |
-| [0097](0097-rp1-endpoint-layer.md) | The RP1 endpoint layer: blocks claimed once, one vector per source, polled fallback | proposed |
-| [0098](0098-designware-bus-blocks.md) | DesignWare I²C and SPI blocks: one shared component, bounds in time, refusals before the bus | proposed |
-| [0099](0099-adc-concept.md) | Portable ADC concept: one conversion or a paced capture | proposed |
-| [0100](0100-uri-and-request-arena-api.md) | The URI library and the request arena's typed API | proposed |
-| [0101](0101-web-routing-core.md) | The web router's routing core: tables as types, precedence and refusals | proposed |
-| [0102](0102-web-coroutine-handlers.md) | Coroutine handlers: http's awaited kind, web's handler_task in the request arena | proposed |
-| [0103](0103-https-for-a-route-table.md) | HTTPS for a route table: an argument to `web::run`, served by the host | proposed |
-| [0104](0104-host-options-for-web-run.md) | Host options for `web::run`: typed arguments, a part per host, summed limits | proposed |
-| [0105](0105-error-handlers-and-throw-traces.md) | Error handlers and the stack trace of a raise | proposed |
+| [0083](0083-parametric-eq-reference-profile.md) | First parametric EQ reference profile | auto-accepted |
+| [0084](0084-section-kernels-and-control-transitions.md) | Section kernels and explicit coefficient transitions | auto-accepted |
+| [0085](0085-bass-dynamics-and-wet-frame-stages.md) | Caller-backed bass dynamics and optional wet frame stages | auto-accepted |
+| [0086](0086-gpsdo-hat-architecture.md) | The GPSDO HAT's architecture: three tiers, the measurement core, the control voltage and the boot clock | auto-accepted |
+| [0087](0087-board-tools-kicad-and-freerouting.md) | Board design tools: KiCad 10, boards generated from Python, Freerouting | auto-accepted |
+| [0088](0088-peripheral-bus-concepts.md) | Portable peripheral concepts: GPIO, SPI, I²C, I²S and PWM | auto-accepted |
+| [0089](0089-tls-external-test-tools.md) | TLS external test tools: tlsfuzzer, testssl.sh, OpenSSL as a peer | auto-accepted |
+| [0090](0090-pcie-enumeration-and-assignment.md) | PCIe enumeration and resource assignment, and what PCI functions attach to | auto-accepted |
+| [0091](0091-xhci-host-controller.md) | The xHCI host controller under the USB core | auto-accepted |
+| [0092](0092-bcm2837-soc-blocks.md) | The BCM2837's GPIO, clocks, thermal sensor, board detection and framebuffer | auto-accepted |
+| [0093](0093-intrusive-timer-heap.md) | An intrusive timer heap; arming a timer cannot fail | auto-accepted |
+| [0094](0094-bcm2837-buses-and-dma.md) | The BCM2837's SPI, AUX SPI and BSC I²C drivers and the legacy DMA engine | auto-accepted |
+| [0095](0095-dma-ordering-barriers.md) | DMA ordering barriers: outer-shareable DMB, one header | auto-accepted |
+| [0096](0096-exceptions-and-rtti.md) | Exceptions and RTTI in every build, and the error conventions | auto-accepted |
+| [0097](0097-rp1-endpoint-layer.md) | The RP1 endpoint layer: blocks claimed once, one vector per source, polled fallback | auto-accepted |
+| [0098](0098-designware-bus-blocks.md) | DesignWare I²C and SPI blocks: one shared component, bounds in time, refusals before the bus | auto-accepted |
+| [0099](0099-adc-concept.md) | Portable ADC concept: one conversion or a paced capture | auto-accepted |
+| [0100](0100-uri-and-request-arena-api.md) | The URI library and the request arena's typed API | auto-accepted |
+| [0101](0101-web-routing-core.md) | The web router's routing core: tables as types, precedence and refusals | auto-accepted |
+| [0102](0102-web-coroutine-handlers.md) | Coroutine handlers: http's awaited kind, web's handler_task in the request arena | auto-accepted |
+| [0103](0103-https-for-a-route-table.md) | HTTPS for a route table: an argument to `web::run`, served by the host | auto-accepted |
+| [0104](0104-host-options-for-web-run.md) | Host options for `web::run`: typed arguments, a part per host, summed limits | auto-accepted |
+| [0105](0105-error-handlers-and-throw-traces.md) | Error handlers and the stack trace of a raise | auto-accepted |
 | [0106](0106-connection-factories.md) | Connection factories: one concept for direct, by-name and proxied connects | accepted |
 | [0107](0107-logical-stack-traces.md) | Logical stack traces: async frames, a trace for every throw, causes | accepted |
 | [0108](0108-hello-web-full-demo.md) | The hello-web showcase: JSON, NTP time, every HTTP version, the event log, IPv6 | accepted |
 | [0109](0109-json-reader-and-writer.md) | JSON: a pull reader, a streaming writer, exact numbers, the formats area | accepted |
-| [0110](0110-json-type-descriptions.md) | How a type describes its JSON mapping | proposed |
-| [0111](0111-png-optimizer-and-headless-browser.md) | oxipng, a headless browser and an in-tree GIF writer for the README screenshots | proposed |
-| [0112](0112-ipv4-link-local-addresses.md) | IPv4 link-local addresses: an opt-in host option over a sans-I/O core | proposed |
-| [0113](0113-pages-on-demand.md) | Pools take pages on demand | proposed |
-| [0114](0114-one-arena-type.md) | One arena type | proposed |
+| [0110](0110-json-type-descriptions.md) | How a type describes its JSON mapping | auto-accepted |
+| [0111](0111-png-optimizer-and-headless-browser.md) | oxipng, a headless browser and an in-tree GIF writer for the README screenshots | auto-accepted |
+| [0112](0112-ipv4-link-local-addresses.md) | IPv4 link-local addresses: an opt-in host option over a sans-I/O core | auto-accepted |
+| [0113](0113-pages-on-demand.md) | Pools take pages on demand | auto-accepted |
+| [0114](0114-one-arena-type.md) | One arena type | auto-accepted |
 
-Proposed, waiting on the owner (59): [0041](0041-riscv32-constrained-profile.md), [0042](0042-tcp-timestamps-per-build.md), [0043](0043-ipv6-in-the-native-stack.md), [0044](0044-mdns-ipv6-and-dns-sd.md), [0045](0045-crypto-provider-contracts.md), [0046](0046-x509-validation-profile.md), [0047](0047-tls-record-layer-and-codec-policy.md), [0048](0048-http2.md), [0049](0049-board-emulation-environment.md), [0050](0050-kernel-image-boot-platform.md), [0051](0051-block-devices-and-storage-model.md), [0052](0052-http1-pipelining-and-gather-writes.md), [0053](0053-io-buffer-sources.md), [0054](0054-stream-contract-buffer-exchange.md), [0055](0055-temperature-and-gain-in-the-gpsdo-loop.md), [0056](0056-full-ntp-client.md), [0057](0057-total-and-theo-edf.md), [0058](0058-oscillator-loop-and-selection.md), [0059](0059-arm-ip-blocks-smp-and-the-pl011-stream.md), [0060](0060-first-physical-nics.md), [0061](0061-wav-and-file-audio-composition.md), [0062](0062-component-names-kept.md), [0063](0063-quic-transport.md), [0064](0064-orphans-under-table-pressure.md), [0065](0065-orphan-drain-limit.md), [0066](0066-cadence-gem-mdio-phy-and-zcu102-entropy.md), [0070](0070-usb-host-stack.md), [0075](0075-tls-quic-mode.md), [0080](0080-sd-cards-and-sdhci.md), [0081](0081-lan95xx-usb-ethernet.md), [0082](0082-connectable-streaming-filters.md), [0083](0083-parametric-eq-reference-profile.md), [0084](0084-section-kernels-and-control-transitions.md), [0085](0085-bass-dynamics-and-wet-frame-stages.md), [0086](0086-gpsdo-hat-architecture.md), [0087](0087-board-tools-kicad-and-freerouting.md), [0088](0088-peripheral-bus-concepts.md), [0089](0089-tls-external-test-tools.md), [0090](0090-pcie-enumeration-and-assignment.md), [0091](0091-xhci-host-controller.md), [0092](0092-bcm2837-soc-blocks.md), [0093](0093-intrusive-timer-heap.md), [0094](0094-bcm2837-buses-and-dma.md), [0095](0095-dma-ordering-barriers.md), [0096](0096-exceptions-and-rtti.md), [0097](0097-rp1-endpoint-layer.md), [0098](0098-designware-bus-blocks.md), [0099](0099-adc-concept.md), [0100](0100-uri-and-request-arena-api.md), [0101](0101-web-routing-core.md), [0102](0102-web-coroutine-handlers.md), [0103](0103-https-for-a-route-table.md), [0104](0104-host-options-for-web-run.md), [0105](0105-error-handlers-and-throw-traces.md), [0110](0110-json-type-descriptions.md), [0111](0111-png-optimizer-and-headless-browser.md), [0112](0112-ipv4-link-local-addresses.md), [0113](0113-pages-on-demand.md), [0114](0114-one-arena-type.md).
+Proposed, waiting on the owner (3): [0053](0053-io-buffer-sources.md), [0054](0054-stream-contract-buffer-exchange.md), [0082](0082-connectable-streaming-filters.md).
 <!-- end generated -->

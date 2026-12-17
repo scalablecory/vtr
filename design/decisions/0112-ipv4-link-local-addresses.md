@@ -1,6 +1,6 @@
 # 0112: IPv4 link-local addresses: an opt-in host option over a sans-I/O core
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-16
 - Phase: 12c
 - Governs: `libraries/net/linklocal/`, `libraries/net/netstack/`, `libraries/net/dhcp/`,

@@ -1,6 +1,6 @@
 # 0101: The web router's routing core: tables as types, precedence and refusals
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-14
 - Phase: 12d
 - Governs: `libraries/net/web/`, `examples/web-app/`, `platforms/web-host/`

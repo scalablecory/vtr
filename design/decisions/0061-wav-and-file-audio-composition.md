@@ -1,6 +1,6 @@
 # 0061: Reusable WAV and caller-backed file audio processing
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-11
 - Phase: none; ad-hoc SmartVektor branch
 - Governs: `examples/contour-wav/`, `libraries/media/audio-process/`,

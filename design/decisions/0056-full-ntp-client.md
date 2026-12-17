@@ -1,6 +1,6 @@
 # 0056: The full NTP client: filter, selection, discipline and its convergence bounds
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-11
 - Phase: 13
 - Governs: `examples/sntp-tool/`, `libraries/net/ntp/`, `platforms/web-host/`

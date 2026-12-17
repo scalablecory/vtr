@@ -1,7 +1,7 @@
 # 0065: The application bounds how long a connection it closed may drain
 
-- Status: proposed (decided by Claude under the owner's 2026-12-12 delegation for the M4
-  re-review's findings; a record Claude writes stays proposed until the owner accepts it)
+- Status: auto-accepted (decided by Claude under the owner's 2026-12-12 delegation for the M4
+  re-review's findings; implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-12
 - Phase: 10
 - Amends: decision 0064 (which closed connections a full table may take)

@@ -1,6 +1,6 @@
 # 0111: oxipng, a headless browser and an in-tree GIF writer for the README screenshots
 
-- Status: proposed (decided by Claude under the owner's directions of 2026-12-14 and
+- Status: auto-accepted (decided by Claude under the owner's directions of 2026-12-14 and
   2026-12-15; the number may change when the branch merges)
 - Date: 2026-12-15
 - Phase: 12g

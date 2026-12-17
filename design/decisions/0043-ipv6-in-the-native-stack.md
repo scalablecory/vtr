@@ -1,6 +1,6 @@
 # 0043: IPv6 in the native stack
 
-- Status: proposed (decided by Claude under the owner's delegation, 2026-12-10)
+- Status: auto-accepted (decided by Claude under the owner's delegation, 2026-12-10)
 - Date: 2026-12-10
 - Phase: 9
 - Governs: `examples/web-app/`, `libraries/net/dhcp6/`, `libraries/net/dns/`,

@@ -1,6 +1,6 @@
 # 0055: Temperature and EFC gain in the running GPSDO loop
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-11
 - Phase: 13
 - Governs: `libraries/time/clocksim/`, `libraries/time/gpsdo/`, `libraries/time/servo/`,

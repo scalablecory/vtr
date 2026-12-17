@@ -1,6 +1,6 @@
 # 0052: HTTP/1.1 pipelining, the shared send path and gather writes
 
-- Status: proposed (decided by Claude under the owner's 2026-12-09 delegation; a record Claude writes stays proposed until the owner accepts it)
+- Status: auto-accepted (decided by Claude under the owner's 2026-12-09 delegation; implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-11
 - Phase: 11
 - Governs: `libraries/core/sync/`, `libraries/io/async-io/`, `libraries/net/http/`

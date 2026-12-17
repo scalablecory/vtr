@@ -1,6 +1,6 @@
 # 0062: Directory, include-path and namespace mismatches kept, with a mapping table
 
-- Status: proposed (decided by Claude under the owner's delegation, 2026-12-11; in force
+- Status: auto-accepted (decided by Claude under the owner's delegation, 2026-12-11; in force
   until the owner says otherwise)
 - Date: 2026-12-11
 - Phase: 12

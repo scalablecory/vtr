@@ -1,6 +1,6 @@
 # 0080: SD cards: a portable card driver over a host-controller concept, the SDHCI first
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-12
 - Phase: 13b
 - Governs: `examples/web-app/`, `hal/sdhci/`, `libraries/storage/sd/`,

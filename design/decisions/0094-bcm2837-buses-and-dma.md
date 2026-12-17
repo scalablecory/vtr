@@ -1,6 +1,6 @@
 # 0094: The BCM2837's SPI, AUX SPI and BSC I²C drivers and the legacy DMA engine
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-13
 - Phase: 13f
 - Governs: `hal/bcm2835/`, `libraries/platform/i2c/`, `libraries/platform/spi/`

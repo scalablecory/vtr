@@ -1,6 +1,6 @@
 # 0047: TLS 1.3 record limits, key schedule shape and codec policy
 
-- Status: proposed (decided by Claude under the owner's delegation, 2026-12-11; the owner
+- Status: auto-accepted (decided by Claude under the owner's delegation, 2026-12-11; the owner
   has not reviewed it)
 - Date: 2026-12-11
 - Phase: 10

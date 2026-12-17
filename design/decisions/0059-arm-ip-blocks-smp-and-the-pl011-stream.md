@@ -1,6 +1,6 @@
 # 0059: Shared Arm IP blocks, every core on the kernel-image boards, and the PL011 stream
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-11
 - Phase: 13b
 - Governs: `hal/aarch64/`, `hal/arm/`, `platforms/aarch64-kernel/`

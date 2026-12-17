@@ -1,6 +1,6 @@
 # 0049: QEMU from source, the board test harness and the device-tree compiler
 
-- Status: proposed (decided under the owner's delegation for phase 13b, 2026-12-11)
+- Status: auto-accepted (decided under the owner's delegation for phase 13b, 2026-12-11)
 - Date: 2026-12-11
 - Phase: 13b
 - Governs: `.github/workflows/scheduled.yml`, `platforms/aarch64-kernel/`,

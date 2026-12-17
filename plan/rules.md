@@ -55,7 +55,7 @@ phase delivers:
   layer (a deprecated alias, a forwarding header, a shim) unless a consumer outside the
   tree needs it, which the README names;
 - records every decision it forced under `design/decisions/`. A decision's status
-  (proposed, accepted, superseded) lives only in its record and the index
+  (proposed, accepted, auto-accepted, superseded) lives only in its record and the index
   (`design/decisions/README.md`); READMEs and the plan cite the number without it;
 - keeps files and functions small enough to read whole: no source file over 1,000
   lines, test file over 1,500 or function over 150. The check and its ratchet are in

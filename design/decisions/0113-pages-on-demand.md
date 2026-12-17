@@ -1,6 +1,6 @@
 # 0113: Pools take pages on demand
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-16
 - Phase: 12g ("Pools draw pages on demand"); extends 0014 and 0040
 - Governs: `libraries/core/allocators/`, `libraries/core/arena/`, `libraries/core/pools/`,

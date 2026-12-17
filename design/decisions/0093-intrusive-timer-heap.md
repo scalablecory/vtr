@@ -1,6 +1,6 @@
 # 0093: An intrusive timer heap; arming a timer cannot fail
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-13
 - Phase: 13f
 - Amends: [0015](0015-timer-architecture.md) (the heap) and

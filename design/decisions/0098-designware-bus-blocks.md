@@ -1,6 +1,6 @@
 # 0098: DesignWare I²C and SPI blocks: one shared component, bounds in time, refusals before the bus
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-13
 - Phase: 13f
 - Governs: `hal/designware/`, `hal/rp1/`, `hal/rp2350/`

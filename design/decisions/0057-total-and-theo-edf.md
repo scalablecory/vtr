@@ -1,6 +1,6 @@
 # 0057: EDF of the Total and Theo estimators, and the MTOT and HTOT bias factors
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-11
 - Phase: 13
 - Governs: `libraries/time/stability/`

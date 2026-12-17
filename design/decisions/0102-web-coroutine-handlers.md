@@ -1,6 +1,6 @@
 # 0102: Coroutine handlers: http's awaited kind, web's handler_task in the request arena
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-14
 - Phase: 12d
 - Governs: `libraries/net/web/`, `libraries/net/http/`, `libraries/net/http2/`

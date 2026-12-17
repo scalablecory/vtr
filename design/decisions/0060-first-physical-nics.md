@@ -1,6 +1,6 @@
 # 0060: The first physical NICs: the Intel 82574L and 82576 as one driver with a chip each
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-11
 - Phase: 13b
 - Governs: `examples/web-app/`, `hal/e1000/`, `platforms/web-host/`

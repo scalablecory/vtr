@@ -1,6 +1,6 @@
 # 0103: HTTPS for a route table: an argument to `web::run`, served by the host
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-14
 - Phase: 12d
 - Governs: `platforms/web-host/`, `examples/web-app/`, `examples/hello-web/`,

@@ -163,7 +163,8 @@ split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its b
 - **Scope belongs to the owner:** moving plan items, closing a phase with items open, or
   accepting a deferral or deviation needs the owner's approval. Ask; don't decide, unless
   a delegation in `plan/rules.md` ("The owner's standing directions") covers it. A
-  decision record you wrote is a proposal until the owner accepts it.
+  decision record you wrote is a proposal until the owner accepts it, or `auto-accepted`
+  once implemented before the owner could accept it (`plan/rules.md`, item 6).
 - **Standing directions** go to memory in the same turn, and into `plan/rules.md` when
   they bind every session. **Instructions can be wrong:** fix one that fails in practice
   in the same commit as the work.

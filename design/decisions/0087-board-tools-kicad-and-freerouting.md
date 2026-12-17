@@ -1,6 +1,6 @@
 # 0087: Board design tools: KiCad 10, boards generated from Python, Freerouting
 
-- Status: proposed (decided on the ad-hoc branch `gpsdo-hat` under the owner's
+- Status: auto-accepted (decided on the ad-hoc branch `gpsdo-hat` under the owner's
   delegation, 2026-12-12: "the agent will need to find the correct BOM and then draw
   the PCB")
 - Date: 2026-12-12

@@ -1,7 +1,7 @@
 # 0064: Orphaned connections that stop acknowledging are reset when the TCP table is full
 
-- Status: proposed (decided by Claude under the owner's 2026-12-12 delegation for the M4
-  review's findings; a record Claude writes stays proposed until the owner accepts it)
+- Status: auto-accepted (decided by Claude under the owner's 2026-12-12 delegation for the M4
+  review's findings; implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-12
 - Phase: 10
 - Amends: decision 0022's "SYN backlog" policy (reclaim, drop while draining, evict)

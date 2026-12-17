@@ -1,6 +1,6 @@
 # 0096: Exceptions and RTTI in every build, and the error conventions
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-13
 - Phase: 13j
 - Supersedes: [0004](0004-error-handling.md).

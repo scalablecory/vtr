@@ -1,6 +1,6 @@
 # 0100: The URI library and the request arena's typed API
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-14
 - Phase: 12d
 - Governs: `libraries/net/uri/`, `libraries/core/allocators/`, `libraries/net/http/`,

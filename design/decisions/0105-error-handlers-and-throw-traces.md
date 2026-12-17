@@ -1,6 +1,6 @@
 # 0105: Error handlers and the stack trace of a raise
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Amended by: decision 0107 item 7 (2026-12-14, accepted): on Linux the capture is ELF
   interposition (`hal/linux/throw-trace-linux`), not `--wrap` with `-static-libstdc++`;
   item 5's hosted half and the "+225 KB" consequence are superseded. Images keep the wrap.

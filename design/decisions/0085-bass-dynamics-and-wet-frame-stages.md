@@ -1,6 +1,6 @@
 # 0085: Caller-backed bass dynamics and optional wet frame stages
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-12
 - Phase: none; Contour ad-hoc branch
 - Governs: `libraries/media/audio-dynamics/`, `libraries/media/gain-curve/`,

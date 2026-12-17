@@ -1,6 +1,6 @@
 # 0110: How a type describes its JSON mapping
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-15
 - Phase: 12g
 - Governs: `libraries/formats/json/`, `libraries/net/web-json/`, `examples/hello-web/`,

@@ -1,6 +1,6 @@
 # 0095: DMA ordering barriers: outer-shareable DMB, one header
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-13
 - Phase: 13h (A5)
 - Governs: `hal/barrier/`, `hal/cadence/`, `hal/designware/`, `hal/dwc2/`, `hal/e1000/`,

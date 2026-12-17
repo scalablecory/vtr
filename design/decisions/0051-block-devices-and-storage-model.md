@@ -1,6 +1,6 @@
 # 0051: Block devices and the storage model
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-11
 - Phase: 12
 - Governs: `examples/storage-demo/`, `examples/web-app/`, `hal/linux/uring/`, `hal/nvme/`,

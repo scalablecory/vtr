@@ -1,6 +1,6 @@
 # 0041: The RV32 constrained profile (the RP2350's Hazard3 cores)
 
-- Status: proposed (decided on the ad-hoc branch `rp2350-riscv` under the owner's
+- Status: auto-accepted (decided on the ad-hoc branch `rp2350-riscv` under the owner's
   delegation, 2026-12-10: "add to supported hardware: the RP2350's RISCV cores")
 - Date: 2026-12-10
 - Phase: ad hoc (overlaps phase 15's RP2350 item)

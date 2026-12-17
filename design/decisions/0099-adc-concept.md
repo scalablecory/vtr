@@ -1,6 +1,6 @@
 # 0099: Portable ADC concept: one conversion or a paced capture
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-13
 - Phase: 13f
 - Governs: `libraries/platform/adc/`, `hal/rp1/`

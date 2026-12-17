@@ -1,6 +1,6 @@
 # 0046: The X.509 certificate and path-validation profile
 
-- Status: proposed (decided by Claude under the owner's delegation, 2026-12-11; the owner
+- Status: auto-accepted (decided by Claude under the owner's delegation, 2026-12-11; the owner
   has not reviewed it)
 - Date: 2026-12-11
 - Phase: 10

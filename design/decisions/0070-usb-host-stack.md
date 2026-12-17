@@ -1,6 +1,6 @@
 # 0070: The USB host stack: a portable core with a callback transfer, DWC2 in `hal/`, CDC-ECM as a packet device
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-12
 - Phase: 13b
 - Governs: `examples/web-app/`, `hal/dwc2/`, `hal/lan95xx/`, `hal/xhci/`,

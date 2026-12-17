@@ -1,6 +1,6 @@
 # 0086: The GPSDO HAT's architecture: three tiers, the measurement core, the control voltage and the boot clock
 
-- Status: proposed (decided on the ad-hoc branch `gpsdo-hat` under the owner's
+- Status: auto-accepted (decided on the ad-hoc branch `gpsdo-hat` under the owner's
   delegation, 2026-12-12; the tiers, the measurement core, the Pi models, the outline
   and the TCXO were the owner's choices that day)
 - Date: 2026-12-12

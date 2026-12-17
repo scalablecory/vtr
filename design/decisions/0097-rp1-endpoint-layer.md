@@ -1,6 +1,6 @@
 # 0097: The RP1 endpoint layer: blocks claimed once, one vector per source, polled fallback
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-13
 - Phase: 13f
 - Governs: `hal/rp1/`

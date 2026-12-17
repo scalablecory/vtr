@@ -1,6 +1,6 @@
 # 0058: Oscillator support: the PPS loop, the oscillator model and the selection policy
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-11
 - Phase: 13
 - Governs: `libraries/time/oscillator/`

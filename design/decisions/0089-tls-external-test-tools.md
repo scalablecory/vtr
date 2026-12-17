@@ -1,6 +1,6 @@
 # 0089: TLS external test tools: tlsfuzzer, testssl.sh, OpenSSL as a peer
 
-- Status: proposed (decided by Claude under the owner's delegation, 2026-12-13; the owner
+- Status: auto-accepted (decided by Claude under the owner's delegation, 2026-12-13; the owner
   has not reviewed it; the number may change when the branch merges)
 - Date: 2026-12-13
 - Phase: 10

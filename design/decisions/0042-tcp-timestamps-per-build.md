@@ -1,6 +1,6 @@
 # 0042: TCP timestamps and PAWS, SACK, ECN, RACK-TLP, CUBIC and pacing, chosen per build
 
-- Status: proposed (decided by Claude under the owner's delegation, 2026-12-10; amended
+- Status: auto-accepted (decided by Claude under the owner's delegation, 2026-12-10; amended
   2026-12-11 for pacing, the counters, the CMake options and the netstack's runtime
   choices, review `plan/reviews/2026-12-11-p9-rules.md`)
 - Date: 2026-12-10

@@ -1,6 +1,6 @@
 # 0088: Portable peripheral concepts: GPIO, SPI, I²C, I²S and PWM
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-13
 - Phase: 13f
 - Governs: `hal/bcm2835/`, `hal/designware/`, `hal/rp1/`, `libraries/platform/adc/`, `libraries/platform/gpio/`, `libraries/platform/i2c/`,

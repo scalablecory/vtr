@@ -1,6 +1,6 @@
 # 0114: One arena type
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-16
 - Phase: 12g, item (j) ("One arena type"); replaces 0100 items 4, 5, 8 and 9 and 0113
   item 10 once built
