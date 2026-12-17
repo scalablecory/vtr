@@ -1588,11 +1588,35 @@ line), each part's absence still proven by a footprint gate.
     - [x] 0113 F3: the sanitizer presets keep `::operator new`
           (`VTR_ALLOC_SANITIZERS_TAKE_NEW` 1), decided by Claude under the delegation
           (2026-12-16).
-    - [ ] `default_pool` gives its per-CPU chunks back (0113's question, decided by
+    - [x] `default_pool` gives its per-CPU chunks back (0113's question, decided by
           Claude under the delegation, 2026-12-16: no exception to memory following
-          load): a per-chunk live count, a wholly free chunk given back with one spare
-          per CPU; tests that grow, empty and give back, and `allocators_bench`'s
-          allocate and free retaken.
+          load; 0113 item 10, "Built"): the chunks are tracked pages, each chunk's header
+          counts its blocks out (the current chunk one more, a remote free until its
+          owner merges), an empty chunk kept as the one spare or, with an empty spare
+          held, unlinked from the free lists and given back; `default_pool::chunks()`
+          and the UEFI host's memory report line; `allocators_giveback_test` grows,
+          empties and gives back (the system pages' gauge), holds a chunk freed on
+          another thread until the merge, and trades blocks across threads (linux-gcc,
+          linux-clang, linux-asan, linux-tsan); 14 mutation entries in
+          libraries/core/allocators/tests/mutations.json. `allocators_bench` retaken.
+      - [ ] The fast path rose (`insn.py --by-function`, linux-clang, against main,
+            2026-12-17): allocate and free of 256 bytes 36.7 to 40.7 instructions at
+            either bucket path (the count's mask and increment on allocate, 18 to 20;
+            its decrement and test on free, 18 to 20), a block freed on another thread,
+            merged and reused 100.6 to 113.2, the local carver's allocate 53.4 to 57.4.
+      - [ ] hello_web grew (`footprint.py diff --symbols` against main, 2026-12-17):
+            .text +1,888 on kvm-x86_64 and +4,096 on qemu-aarch64 (symbols +1,708 and
+            +2,364), the give-back's four functions 463 and 532 bytes of it.
+      - [ ] No image run shows a chunk given back: `hello_web_report_qemu`'s report at
+            idle (kvm-x86_64, 2026-12-17) reads "default pool: 1 chunks held, 0 given
+            back", the run's frames fitting the executor core's first chunk. A load past
+            two chunks (512 KiB of frames on one core) would show it.
+      - [ ] `default_pool::prepare_cpu` counts its probe block (a block left counted
+            would pin the CPU's first chunk); only the no-OS SMP platforms call it and no
+            test checks the count it leaves.
+      - [ ] `hello_web_qemu` on kvm-x86_64 failed once in five runs (2026-12-17): "no
+            mDNS address line reports the ULA SLAAC address added (2 added in all, 0
+            unnamed; the image has 3)"; the four reruns passed. The cause is not known.
     - [ ] `storage_demo_uefi` on qemu-aarch64 hung once in the firmware (no line from
           the image in 340 s, exit status None) and passed in 13 s on the rerun; the
           cause is not known (AAVMF's boot order over the test's disks is a guess).

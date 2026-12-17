@@ -18,8 +18,9 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
 
 With --memory-report (hello_web_report_qemu, on hello_web_report: hello.cpp with the UEFI
 host's memory report), after step 3 and 3 s idle a connection to TCP port 11 asks for the
-report: the console's "memory:" lines, the page heap's gauge and each pool's buffers held,
-are checked for every host and service pool and printed.
+report: the console's "memory:" lines, the page heap's gauge, the default pool's chunks
+held and given back, and each pool's buffers held, are checked for every host and service
+pool and printed.
 
 With --https (hello_web_qemu: hello.cpp passes web::https{} without credentials and web::h2{}), step
 1 first checks the certificate the image made (self_signed_check.py): the one whose fingerprint the
@@ -775,6 +776,8 @@ def check_self_signed(addr, out, tmp, checks):
 MEMORY_PORT = 11  # uefi.hpp's memory_report_port (systat, RFC 866)
 MEMORY_GAUGE = re.compile(r'^memory: page heap: (\d+) KiB taken, (\d+) KiB held, (\d+) KiB free$',
                           re.M)
+MEMORY_DEFAULT_POOL = re.compile(r'^memory: default pool: (\d+) chunks held, (\d+) given back$',
+                                 re.M)
 MEMORY_POOL = re.compile(r'^memory: pool ([a-z0-9 ]+): stride (\d+), (\d+) buffers held '
                          r'\((\d+) bytes\), (\d+) leased$', re.M)
 # The pools hello_web_report enters (host.cpp, uefi.hpp and the services' parts).
@@ -803,6 +806,11 @@ def check_memory_report(addr, out):
     pools = {m.group(1): m for m in MEMORY_POOL.finditer(report)}
     if not gauge or int(gauge.group(2)) == 0:
         return 'memory report: no page heap line, or nothing held: %r' % report
+    # At idle the executor's core holds its current chunk and at most one spare, plus a
+    # chunk for each block a long-lived object keeps.
+    default_pool = MEMORY_DEFAULT_POOL.search(report)
+    if not default_pool or int(default_pool.group(1)) == 0:
+        return 'memory report: no default pool line, or no chunk held: %r' % report
     if not MEMORY_POOLS <= set(pools):
         return 'memory report: pools %r, wanted at least %r' % (sorted(pools),
                                                                  sorted(MEMORY_POOLS))

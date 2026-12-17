@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `default_pool` gives its per-CPU chunks back (decision 0113): its chunks are tracked
+  pages, each chunk's header counts its blocks out (the current chunk one more), and an
+  empty chunk is kept as the CPU's one spare or, when the spare is empty too, taken off
+  the free lists and given back. `default_pool::chunks()` (`chunk_counts`: held, given
+  back) reads them. The chunk carver's `chunks()` is now the chunks held. The hazard
+  "Pool memory is never returned to pages" is now
+  "A pool chunk goes back only when every block in it is back"; new hazard:
+  "Giving a pool chunk back walks the CPU's free lists". `default_pool::prepare_cpu`
+  counts its probe block like any other.
 - `chunk_page_heap::gauge()` and `page_gauge` (`chunk_heap.hpp`), and
   `system_pages_gauge()` (`pages.hpp`, where the system heap is chunked): the chunks'
   pages taken, held by callers and free, read on demand by a walk of the free stacks, so

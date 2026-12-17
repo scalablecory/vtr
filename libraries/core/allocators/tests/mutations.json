@@ -281,5 +281,117 @@
   "test": "allocators_chunk_heap_test",
   "filter": "the system pages' gauge sees a run taken and given back",
   "why": "the system pages' gauge reads nothing"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "  if (cpu_carver::count_freed<cpu_chunk_bytes>(p)) [[unlikely]]",
+  "to": "  if (cpu_carver::count_freed<cpu_chunk_bytes>(p) && false) [[unlikely]]",
+  "test": "allocators_giveback_test",
+  "filter": "the default pool grows, empties and gives its chunks back",
+  "why": "an emptied chunk is never handled: the pool holds its peak"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "  if (s.carver.keep<cpu_chunk_bytes>(block))\n    return;",
+  "to": "  if (s.carver.keep<cpu_chunk_bytes>(block) || true)\n    return;",
+  "test": "allocators_giveback_test",
+  "filter": "the default pool grows, empties and gives its chunks back",
+  "why": "every empty chunk is kept: none goes back to the pages"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "    cpu_carver::count_taken<cpu_chunk_bytes>(p);\n    ++s.pool.mutable_stats().allocations;\n    return p;\n  }\n  return allocate_slow(s, b);",
+  "to": "    ++s.pool.mutable_stats().allocations;\n    return p;\n  }\n  return allocate_slow(s, b);",
+  "test": "allocators_giveback_test",
+  "filter": "the default pool grows, empties and gives its chunks back",
+  "why": "a block taken from a free list is not counted out: its chunk reads empty while it is live"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "        cpu_carver::count_taken<cpu_chunk_bytes>(p);",
+  "to": "        (void)0;",
+  "test": "allocators_giveback_test",
+  "filter": "threads trading blocks while chunks go back hand out no byte twice",
+  "why": "a block taken after merging the inbox is not counted out: its chunk reads empty while it is live"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "    free_own(s, n, n->bucket);",
+  "to": "    s.pool.push(n->bucket, n);",
+  "test": "allocators_giveback_test",
+  "filter": "a chunk freed on another thread goes back only after its owner merges",
+  "why": "a block merged from the inbox is not counted back: a chunk freed on another CPU never goes back"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "      send(*owner, p, b);",
+  "to": "      if (cpu_carver::count_freed<cpu_chunk_bytes>(p))\n        chunk_emptied(*owner, p);\n      send(*owner, p, b);",
+  "test": "allocators_giveback_test",
+  "filter": "a chunk freed on another thread goes back only after its owner merges",
+  "why": "a remote free counted when sent: the chunk goes back while its blocks are in the inbox"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "cpu_carver::live_blocks<cpu_chunk_bytes>(was) == 0)",
+  "to": "cpu_carver::live_blocks<cpu_chunk_bytes>(was) == 0 && false)",
+  "test": "allocators_giveback_test",
+  "filter": "a current chunk left empty is recycled when the carver moves on",
+  "why": "a chunk empty when the bump leaves it is never handled"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "      for (void** link = &free_[b]; *link && found < blocks;) {",
+  "to": "      for (void** link = &free_[b]; *link && found < blocks && false;) {",
+  "test": "allocators_giveback_test",
+  "filter": "the default pool grows, empties and gives its chunks back",
+  "why": "a chunk would go back with its blocks still on the free lists (the count check panics)"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
+  "from": "    if (kept_ && kept_ != c && kept_->live == 0)",
+  "to": "    if (kept_ && kept_ != c)",
+  "test": "allocators_giveback_test",
+  "filter": "an emptied chunk becomes the spare, the next goes back to the source",
+  "why": "a spare with a block out again is not replaced: an empty chunk goes back while the spare is in use"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
+  "from": "    if (kept_ && kept_ != c && kept_->live == 0)",
+  "to": "    if (kept_ && kept_->live == 0)",
+  "test": "allocators_giveback_test",
+  "filter": "an emptied chunk becomes the spare, the next goes back to the source",
+  "why": "the spare emptying again is given back instead of staying the spare"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
+  "from": "          ++fresh->live; // current",
+  "to": "          (void)fresh; // current",
+  "test": "allocators_giveback_test",
+  "filter": "the current chunk counts one more, until the bump moves on",
+  "why": "the current chunk reads empty while the bump carves from it"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
+  "from": "            --c->live;",
+  "to": "            (void)c;",
+  "test": "allocators_giveback_test",
+  "filter": "the current chunk counts one more, until the bump moves on",
+  "why": "a chunk the bump left keeps its current count and never empties"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
+  "from": "        ++c->carved;",
+  "to": "        (void)0;",
+  "test": "allocators_giveback_test",
+  "filter": "an emptied chunk becomes the spare, the next goes back to the source",
+  "why": "the carved count, which bounds the walk of the free lists, is not kept"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
+  "from": "    given_back_.fetch_add(1, std::memory_order_relaxed);",
+  "to": "    (void)0;",
+  "test": "allocators_giveback_test",
+  "filter": "an emptied chunk becomes the spare, the next goes back to the source",
+  "why": "a chunk given back is not counted"
  }
 ]

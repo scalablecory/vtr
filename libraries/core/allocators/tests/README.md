@@ -41,6 +41,31 @@ address of its choosing; also under linux-tsan.
 Mutations: `mutations.json` (the `chunk_heap` entries; two kept as `survives`, each with
 its reason).
 
+## allocators_giveback_test
+
+`tests/allocators_giveback_test.cpp` (decision 0113: the default pool's chunks given
+back); also under linux-asan (where the pages are `::operator new`, so a chunk given back
+too early is a use after free) and linux-tsan. Each `default_pool` case uses a bucket no
+other case in the binary uses, so its free lists start empty of it.
+
+- The counted carver over 8 KiB aligned chunks: an empty chunk kept as the spare, the next
+  given back while the spare is empty, a spare with a block out again replaced, then
+  given back itself; a chunk with a block out never reads empty; the current chunk counts
+  one more until the bump moves on.
+- The default pool grown over six chunks and emptied: at most the current chunk and a
+  spare more than before, every chunk dropped counted as given back, and the system pages'
+  gauge's held pages lower by exactly the chunks given back (not under the sanitizers);
+  the pool serves again after.
+- Remote frees in flight: a thread's blocks freed on another thread wait in its inbox,
+  counted out: no chunk goes back and the held count is unchanged until `collect()`, which
+  merges them all and gives chunks back.
+- A current chunk emptied while current is kept; when the bump moves on, with an empty
+  spare held, it goes back and its blocks leave the free list.
+- Two threads, one allocating and stamping blocks, the other freeing them, while the first
+  merges and gives chunks back: no stamp overwritten, at least one chunk given back.
+
+Mutations: `mutations.json` (the `giveback` entries).
+
 ## allocator_family_test
 
 `tests/family_test.cpp`, also under linux-asan and linux-tsan.
