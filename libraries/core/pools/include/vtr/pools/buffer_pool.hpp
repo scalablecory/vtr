@@ -84,9 +84,9 @@ public:
     stats_.cached_bytes -= size_;
     if (stats_.live_bytes > stats_.high_water_live)
       stats_.high_water_live = stats_.live_bytes;
-    lease l(reinterpret_cast<std::byte*>(n), size_, release_, n->ctx);
-    l.clear(headroom);
-    return l;
+    lease lent(reinterpret_cast<std::byte*>(n), size_, release_, n->ctx);
+    lent.clear(headroom);
+    return lent;
   }
 
   [[nodiscard]] std::uint32_t buffer_size() const noexcept { return size_; }

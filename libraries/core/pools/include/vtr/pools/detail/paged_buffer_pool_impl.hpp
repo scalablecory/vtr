@@ -42,16 +42,25 @@ bool paged_buffer_pool<A>::owns(const std::byte* address) const noexcept {
 }
 
 // The most buffers of `stride` bytes that fit a slab_bytes run after the header and their
-// state bytes (the buffers start on the alignment).
+// state bytes (the buffers start on the alignment). The first estimate (each buffer costs
+// its stride and a state byte) fits for every stride a slab takes, as the static_assert
+// checks; it is at most one short (a stride of 320: 203 of 204).
 template <alloc::allocator A>
 std::uint32_t paged_buffer_pool<A>::small_count(std::size_t stride) noexcept {
-  const auto fits = [stride](std::size_t n) {
-    return round(sizeof(slab) + n) + n * stride <= slab_bytes;
+  constexpr auto fits = [](std::size_t each, std::size_t n) {
+    return round(sizeof(slab) + n) + n * each <= slab_bytes;
   };
-  std::size_t n = (slab_bytes - round(sizeof(slab))) / (stride + 1);
-  while (n > 0 && !fits(n))
-    --n;
-  while (fits(n + 1))
+  constexpr auto estimate = [](std::size_t each) {
+    return (slab_bytes - round(sizeof(slab))) / (each + 1);
+  };
+  static_assert([fits, estimate] {
+    for (std::size_t each = alignment; each <= large_stride; each += alignment)
+      if (!fits(each, estimate(each)))
+        return false;
+    return true;
+  }());
+  std::size_t n = estimate(stride);
+  while (fits(stride, n + 1))
     ++n;
   return static_cast<std::uint32_t>(n);
 }

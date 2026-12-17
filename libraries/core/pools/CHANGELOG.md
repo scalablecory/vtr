@@ -13,7 +13,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `try_acquire` does no division (fewer instructions per acquire and release); a derived
   pool sets a grow and a release function (two pointers more in every pool object).
   `count()` is the buffers held now; `owns()` is false for a paged pool's buffers.
-- Known hazards (README): a second release after a paged pool gave its slab back.
+- Known hazards (README): a second release after the slab went back; a paged pool's count
+  and owns.
 
 ## 0.4.0 (2026-12-09, milestone M2)
 

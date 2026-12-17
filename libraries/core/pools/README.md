@@ -60,11 +60,13 @@ Count>`, `object_pool<T, N>`); a paged pool has no count, only its buffer size; 
 aligned to 64 bytes. No coroutines, no frames.
 
 ## Known hazards
-- A paged pool checks a release against the slab its lease names. A second release of a
-  buffer whose slab was given back in between reads memory the pool no longer holds: it
-  is detected only while the slab is held (a pool over caller memory detects it always).
-- `count()` of a paged pool changes as it grows and gives slabs back, and `owns()` through
-  a `buffer_pool&` is false for its buffers (`paged_buffer_pool::owns` walks its slabs).
+- **A second release after the slab went back.** A paged pool checks a release against
+  the slab its lease names. A second release of a buffer whose slab was given back in
+  between reads memory the pool no longer holds: it is detected only while the slab is
+  held (a pool over caller memory detects it always).
+- **A paged pool's count and owns.** Its `count()` changes as it grows and gives slabs
+  back, and `owns()` through a `buffer_pool&` is false for its buffers
+  (`paged_buffer_pool::owns` walks its slabs).
 
 Exhaustion is reported (an empty lease, a null pointer), and misuse panics: releasing what
 was not leased, or destroying a pool with leases outstanding.
@@ -79,8 +81,10 @@ was not leased, or destroying a pool with leases outstanding.
 
 - `tests/pools_test.cpp` (19 cases): exhaustion, reuse and accounting; leases moving
   without double release; the object pool's bound and handles.
-- `tests/pools_paged_test.cpp` (20 cases): growth past the first slab and give-back with
-  one spare over the hosted pages, a span provider and a counting allocator; large
+- `tests/pools_paged_test.cpp` (22 cases): growth past the first slab and give-back with
+  one spare (a spare taken again as the current slab, a spare the destructor gives back)
+  over the hosted pages, a span provider and a counting allocator; the most buffers that
+  fit a slab; large
   buffers as slabs of their own with records over several record pages; a refusing
   allocator (slab, record page, large run) and recovery; leases through `buffer_pool&`
   detached and released as the arena does; double, foreign, misaligned and out-of-range
@@ -110,3 +114,16 @@ about 2; `pools_bench --cpu 2`):
 
 Each move of a lease through a call costs about 5 ns (the moved-from lease is destroyed
 too).
+
+Instructions per operation (2026-12-16, `tools/perf/insn.py`, callgrind, linux-clang; a
+count the load does not change):
+
+| Benchmark | instructions |
+|---|---|
+| acquire, fill 1460 B, prepend 54 B of headers, release | 172.2 (223.2 before the free nodes carried their state byte) |
+| acquire and release, `fixed_buffer_pool` | 61.1 (acquire 25, release 36) |
+| acquire and release, `paged_buffer_pool` (the current slab has room) | 65.4 (acquire 25, release 40) |
+| `paged_buffer_pool` takes a slab and gives one back (32 acquires and releases) | 4,191.8 |
+
+The acquire is the same inline code for both pools; a paged release checks the pointer
+against its slab and decides on the spare.

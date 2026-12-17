@@ -66,6 +66,10 @@ static_assert(vtr::alloc::allocator<over_provider>);
 
 using counted_pool = vtr::paged_buffer_pool<counting>;
 
+// Ends a panics() child right after the step that should have panicked, so a later failure
+// (the pool's destructor seeing a lease out) cannot stand in for it.
+[[noreturn]] void survived() { vtr::testing::exit_child(0); }
+
 // Takes `n` leases from `pool`, each REQUIRE'd.
 template <class Pool>
 std::vector<vtr::lease> take(Pool& pool, std::size_t n) {
@@ -94,24 +98,30 @@ TEST_CASE("paged pools: a new pool holds nothing until the first acquire") {
 }
 
 TEST_CASE("paged pools: a slab's buffers are aligned, spaced by the stride and inside it") {
-  ledger book;
-  counted_pool pool(100, counting{&book});
-  const std::uint32_t n = pool.buffers_per_slab();
-  auto held = take(pool, n);
-  CHECK_EQ(book.takes, 1u);
-  std::byte* lowest = held[0].storage();
-  std::byte* highest = held[0].storage();
-  for (auto& l : held) {
-    CHECK_EQ(reinterpret_cast<std::uintptr_t>(l.storage()) % 64, 0u);
-    lowest = l.storage() < lowest ? l.storage() : lowest;
-    highest = l.storage() > highest ? l.storage() : highest;
+  // 100 rounds to a stride of 128; for a stride of 320 the first estimate of the count is
+  // one short of what fits.
+  for (const std::uint32_t size : {100u, 320u}) {
+    const std::size_t stride = (size + 63) / 64 * 64;
+    ledger book;
+    counted_pool pool(size, counting{&book});
+    const std::uint32_t n = pool.buffers_per_slab();
+    auto held = take(pool, n);
+    CHECK_EQ(book.takes, 1u);
+    std::byte* lowest = held[0].storage();
+    std::byte* highest = held[0].storage();
+    for (auto& lent : held) {
+      CHECK_EQ(reinterpret_cast<std::uintptr_t>(lent.storage()) % 64, 0u);
+      lowest = lent.storage() < lowest ? lent.storage() : lowest;
+      highest = lent.storage() > highest ? lent.storage() : highest;
+    }
+    CHECK_EQ(static_cast<std::size_t>(highest - lowest), stride * (n - 1));
+    // The slab is the run of slab_bytes holding them all: the header before, nothing past.
+    const auto run = reinterpret_cast<std::uintptr_t>(lowest) & ~std::uintptr_t{0xffff};
+    const std::uintptr_t end = run + counted_pool::slab_bytes;
+    CHECK(reinterpret_cast<std::uintptr_t>(highest) + stride <= end);
+    // One buffer more would not fit: the count is the most that do.
+    CHECK(reinterpret_cast<std::uintptr_t>(highest) + 2 * stride > end);
   }
-  CHECK_EQ(static_cast<std::size_t>(highest - lowest), std::size_t{128} * (n - 1));
-  // The slab is the run of slab_bytes holding them all: the header before, nothing past.
-  const auto run = reinterpret_cast<std::uintptr_t>(lowest) & ~std::uintptr_t{0xffff};
-  CHECK(reinterpret_cast<std::uintptr_t>(highest) + 128 <= run + counted_pool::slab_bytes);
-  // One buffer more would not fit: the count is the most that do.
-  CHECK(reinterpret_cast<std::uintptr_t>(highest) + 2 * 128 > run + counted_pool::slab_bytes);
 }
 
 TEST_CASE("paged pools: buffers up to large_stride share a slab; larger ones are alone") {
@@ -120,12 +130,15 @@ TEST_CASE("paged pools: buffers up to large_stride share a slab; larger ones are
   counted_pool alone(counted_pool::large_stride + 1, counting{&book});
   CHECK_EQ(shared.buffers_per_slab(), 7u); // 8 would leave no room for the header
   CHECK_EQ(alone.buffers_per_slab(), 1u);
+  auto s = shared.try_acquire();
   auto a = alone.try_acquire();
-  REQUIRE(a);
-  // A record page for the header, then the buffer's run of exactly its stride.
-  REQUIRE(book.sizes.size() == 2u);
-  CHECK_EQ(book.sizes[0], counted_pool::record_page_bytes);
-  CHECK_EQ(book.sizes[1], counted_pool::large_stride + 64);
+  REQUIRE(s && a);
+  // A slab for the shared size; a record page for the large one's header, then its run of
+  // exactly its stride.
+  REQUIRE(book.sizes.size() == 3u);
+  CHECK_EQ(book.sizes[0], counted_pool::slab_bytes);
+  CHECK_EQ(book.sizes[1], counted_pool::record_page_bytes);
+  CHECK_EQ(book.sizes[2], counted_pool::large_stride + 64);
 }
 
 TEST_CASE("paged pools: the pool grows past its first slab and gives the slab back") {
@@ -397,6 +410,7 @@ TEST_CASE("paged pools: releasing a buffer twice panics, small or large") {
       auto r = pool.try_acquire().detach();
       r.release(r.ctx, r.storage);
       r.release(r.ctx, r.storage); // panics
+      survived();
     }));
   }
 }
@@ -408,11 +422,13 @@ TEST_CASE("paged pools: releasing a foreign or misaligned pointer panics") {
       auto r = pool.try_acquire().detach();
       std::byte local[64];
       r.release(r.ctx, local); // below or above the slab's buffers
+      survived();
     }));
     CHECK(vtr::testing::panics([size] {
       vtr::paged_buffer_pool<> pool(size);
       auto r = pool.try_acquire().detach();
       r.release(r.ctx, r.storage + 64);
+      survived();
     }));
     CHECK(vtr::testing::panics([size] {
       vtr::paged_buffer_pool<> pool(size);
@@ -420,6 +436,7 @@ TEST_CASE("paged pools: releasing a foreign or misaligned pointer panics") {
       auto r = pool.try_acquire().detach();
       auto o = other.try_acquire().detach();
       r.release(r.ctx, o.storage); // another pool's buffer, with this one's slab
+      survived();
     }));
   }
 }
@@ -429,11 +446,12 @@ TEST_CASE("paged pools: a release past the slab's last buffer panics") {
     vtr::paged_buffer_pool<> pool(2048);
     auto r = pool.try_acquire().detach();
     // A pointer aligned to the stride, far past the slab's last buffer, whose state byte
-    // (counted from the slab's first) would land in the leased first buffer: filled with
-    // anything, the range check alone must refuse it.
+    // (counted from the slab's first) would land in the leased first buffer: filled with the
+    // leased state's value, only the range check refuses it.
     for (std::size_t i = 0; i < 2048; ++i)
       r.storage[i] = std::byte{0x1e};
     r.release(r.ctx, r.storage + std::size_t{2048} * 200);
+    survived();
   }));
 }
 
@@ -443,9 +461,27 @@ TEST_CASE("paged pools: destroying a pool with leases out panics") {
     auto r = pool->try_acquire().detach();
     (void)r;
     pool.reset(); // panics
+    survived();
   }));
 }
 
 TEST_CASE("paged pools: a buffer size of zero panics") {
-  CHECK(vtr::testing::panics([] { vtr::paged_buffer_pool<> pool(0); }));
+  CHECK(vtr::testing::panics([] {
+    vtr::paged_buffer_pool<> pool(0);
+    survived();
+  }));
+}
+
+TEST_CASE("paged pools: the destructor gives back the spare when no slab is current") {
+  ledger book;
+  {
+    counted_pool pool(2048, counting{&book});
+    auto held = take(pool, pool.buffers_per_slab());
+    book.refuse = true;
+    CHECK(!pool.try_acquire()); // the full slab leaves current; no other is taken
+    held.clear();               // the slab empties with nothing else free: the spare
+    CHECK_EQ(book.gives, 0u);
+    CHECK_EQ(pool.slabs().slabs, 1u);
+  }
+  CHECK_EQ(book.live, 0u);
 }

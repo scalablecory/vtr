@@ -276,6 +276,14 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   that empties goes back when the pool's other free buffers fill a slab, else it is kept,
   and a release into the current slab gives the kept one back under the same rule; the
   current slab is never given back, so an idle pool holds it and at most one spare.
+  Measured against main (`footprint.py diff --symbols`), with no composition naming the
+  paged pool yet (step (f)): on kvm-x86_64 hello_web .text -6,352 (symbols -6,338) and
+  hello_minimal .text -1,024 (symbols -1,061), .data +128 on both (two function pointers
+  in each pool object), .bss +0: the base pool's acquire is shorter, and its span
+  constructor is out of line, one copy for every static initializer. The paged pool's
+  own members total about 2.4 KB in `pools_bench` (linux-clang; `take_slab` 1,011 with
+  the record page inlined, `release` 446), against item 14's estimate of 600 bytes for
+  slab growth and give-back.
 - **8. TCP buffers are leases** (E2): the stack takes a receive pool and a send pool
   (`buffer_pool&`, of the configured `tcp_rx_buffer` and `tcp_tx_buffer` sizes) instead of
   `tcp_memory`; `alloc_conn` leases both and the slot's release returns them;
