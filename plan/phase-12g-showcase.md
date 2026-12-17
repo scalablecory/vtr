@@ -1652,9 +1652,10 @@ line), each part's absence still proven by a footprint gate.
           `netstack_udp_only` and `netstack_all_protocols` pass unchanged; tests in
           `netstack_tables_test.cpp`; mutation entries in
           `libraries/net/netstack/tests/mutations.json`.
-      - [ ] IGMP is not a `stack_protocols` member (its code is linked by `join_group`,
-            not a hook; recorded in 0113 item 15): the owner to confirm the deviation from
-            the design's list.
+      - [x] IGMP is not a `stack_protocols` member (its code is linked by `join_group`,
+            not a hook; recorded in 0113 item 15). Kept: it is pay-for-use as built (no
+            join, no code; no groups, no state); decided by Claude under the delegation
+            (2026-12-16).
       - [ ] Slot numbers are still 16-bit: the constructor refuses more than 16,384
             connections, 32,767 listeners and 65,535 UDP sockets or routes until (i3)
             makes them 32-bit.
