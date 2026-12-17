@@ -47,8 +47,10 @@ public:
   }
 
   // Carves `count` buffers of `buffer_size` bytes out of `memory`, which must hold at least
-  // memory_required(buffer_size, count) bytes (asserted) and outlive the pool.
-  buffer_pool(std::span<std::byte> memory, std::uint32_t buffer_size, std::uint32_t count) noexcept
+  // memory_required(buffer_size, count) bytes (asserted) and outlive the pool. Out of line:
+  // one copy serves every pool, not one in each static initializer.
+  [[gnu::noinline]] buffer_pool(std::span<std::byte> memory, std::uint32_t buffer_size,
+                                std::uint32_t count) noexcept
       : stride_(static_cast<std::uint32_t>(round(buffer_size))), size_(buffer_size), count_(count),
         release_(&release_thunk) {
     VTR_ASSERT(memory.size() >= memory_required(buffer_size, count));
