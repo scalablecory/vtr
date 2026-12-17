@@ -1453,6 +1453,11 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 12g (i2) connection chunks self-review (2026-12-16):
+      - [ ] `mutate.py --rerun-failed LOG`: rerun the entries a log marked SURVIVED or
+            INVALID.
+      - [ ] `check.py test` warns before a build of more than about 300 steps, naming
+            what pulled the tree in; `check.py standalone NAME` outside the gate.
 - [ ] From the 12g arena self-review (2026-12-16):
       - [ ] An inline_count.py in tools/perf: the instructions in one function's body
             as compiled, for fast-path claims (with `linkers.py` above for choosing the

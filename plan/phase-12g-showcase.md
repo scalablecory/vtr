@@ -1700,11 +1700,15 @@ line), each part's absence still proven by a footprint gate.
             peak): one spare, decided by Claude under the delegation (2026-12-16), in the
             spirit of "pools grow on demand" and "never a share of memory": memory
             follows load, and one spare damps a burst's churn.
-      - [ ] The receive path grew past the estimate (+2 to +4 a segment): a pure ACK
-            costs +10 instructions at 1 connection and +54 at 32 (`find_conn` +4 a
-            probe through the directory and chunk). Recover it in (i3): a flat slot
-            pointer index, or the 4-tuple index holding slot pointers, with `insn.py`
-            before and after.
+      - [ ] The receive path grew past the estimate (+2 to +4 a segment): a pure ACK costs
+            +10 instructions at 1 connection and +54 at 32 (`find_conn` +4 a probe through
+            the directory and chunk, about 12 probes a lookup at 32 connections from one
+            peer; `set_timer` +6 through `conns_[timer_heap_[k]]`). Recover it in (i3): a
+            hash fingerprint beside each 4-tuple index entry, so a probe touches the slot
+            only on a match; the chain length on sequential ports measured before and
+            after a stronger `index_hash` mix; the timer heap sifting without a directory
+            lookup per entry; a free-chunk bitmap for take and trim; `insn.py` before and
+            after.
     - [ ] (i3) The scans that run per SYN or per open at thousands of slots
           (`alloc_conn`'s reclaim passes, `ephemeral_port`, `refill_backlog`,
           `retry_blocked_output`) become lists or indexes; a benchmark of SYNs and opens

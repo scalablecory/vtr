@@ -75,7 +75,8 @@ not depend on the machine's load. `tools/perf/insn.py BENCH [--filter T] [--by-f
 [--base OTHER]` gives callgrind instructions per operation (start-up subtracted), per
 function, and against another build. Wall time then confirms it under the lock. For a
 gap against a hand-written baseline, first give the baseline the same duties, or the gap
-measures the duties it skips.
+measures the duties it skips. An estimate for a lookup path names how many lookups and
+probes per operation it assumes; a per-probe cost times a chain length is the number.
 
 End to end, over the web-app compositions:
 
