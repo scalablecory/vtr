@@ -1710,9 +1710,9 @@ line), each part's absence still proven by a footprint gate.
             the probe's cases (numbers in the README), `arena_footprint`. The family's
             `arena<Source, Sync>` renamed `chunk_bump` first (step 6's rename).
         - [ ] An adversarial review of libraries/core/arena (`adversarial-review`).
-        - [ ] `arena_bench`'s nanoseconds per operation in the README, taken in a quiet
-              window (`tools/bench/collect.py --runs 5 arena_bench`, linux-clang); the
-              instruction counts are recorded.
+        - [ ] MEASURE: `tools/perf/lock.py run --wait 300 -- tools/bench/collect.py --runs
+              5 arena_bench` (linux-clang), its nanoseconds per operation into the
+              README's Benchmarks; the instruction counts are recorded there.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.
