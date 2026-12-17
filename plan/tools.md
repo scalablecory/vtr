@@ -1452,6 +1452,14 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 0114 steps 5–6 self-review (2026-12-17):
+      - [ ] `mutate.py --spec SPEC --only changed`: the entries in files the branch
+            changed.
+      - [ ] `check.py list --tests REGEX`: ctest names matching a pattern.
+      - [ ] A removed-names sweep: given names, every file outside history that still
+            names them, run before the first gate.
+      - [ ] `ci.sh deps`'s ratchet failure says when main has already pruned the
+            entries (merge main).
 - [ ] From the 12g (f) paged pools self-review (2026-12-17):
       - [ ] `check.py test` warns when a named test plans the whole tree (the m1_linux
             tests did, held in `unlabelled-tests.json`'s ratchet; labelled and pruned).
