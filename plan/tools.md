@@ -1429,3 +1429,9 @@ spaces). Ticked items stay as the record.
             S seconds of the firmware handing over.
       - [ ] `check.py affected-tests HEADER -p PRESET`: the tests a header change
             reaches.
+- [ ] From the io-prototype step 4 self-review (2026-12-16):
+      - [ ] `insn.py` warns when its filter selects more than one benchmark (a split case
+            whose name held the whole case's name read as +116%); `insn.py --base REV`
+            builds the base revision itself (with `at_commit.py` above).
+      - [ ] `tools/mutate.py --move-entries SPEC_FROM SPEC_TO --match RE`: move entries
+            between components' specs, refiltering their tests.

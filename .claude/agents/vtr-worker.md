@@ -51,7 +51,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   tree for the old name (agent, skill and rule files included), and again after each merge
   of main.
 - Before changing what a library outputs (an error's pointer, a line, a body), grep the
-  compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output.
+  compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output; the
+  same before changing how a library allocates from an arena (tests that assert arena
+  peaks or allocation sites).
 - Before rewriting a demo feature whose output a host renders (a page, a trace, a log
   line), probe that output on every host first, type names included: an image's name
   table shortens template arguments, so hosted output does not predict the image's.
