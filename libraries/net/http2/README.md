@@ -135,10 +135,11 @@ handler took them (`http::request::take_arena(into)`). No arena has a ceiling:
 `max_header_list_size` bounds a head (a list is counted with 32 octets per field, an
 entry's size), and a refusal of the memory is a 503 (`server_stats::arena_refusals`). The
 client copies each response's fields and trailers into the caller's arena
-(`client_response::arena`); one too full fails the response as `too_large` and resets the
-stream, never truncating. The server takes its buffers from `conn_pool`, which it may
-share with HTTP/1.1: an input buffer for the connection's life, an output buffer while it
-has something to write (given back before a read that finds nothing to send), and one per
+(`client_response::arena`, an `alloc::arena*`); one whose memory refuses them, or none for
+a response with fields, fails the response as `too_large` and resets the stream, never
+truncating. The server takes its buffers from `conn_pool`, which it may share with
+HTTP/1.1: an input buffer for the connection's life, an output buffer while it has
+something to write (given back before a read that finds nothing to send), and one per
 request with a body, for the body, until its handler returns (at most
 `max_request_buffers` per connection, 4 by default; more are refused with REFUSED_STREAM
 and counted in `refused_no_buffer`); the most one connection held is

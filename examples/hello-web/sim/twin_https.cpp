@@ -11,10 +11,13 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+#include <vtr/arena/arena.hpp>
+#include <vtr/arena/testing/room.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/crypto/sha2.hpp>
 #include <vtr/dns/resolver.hpp>
@@ -246,14 +249,14 @@ task<void> get_h2(net::stack& client, buffer_pool& pool, exec::executor& ex, cli
       }
     }
     std::vector<std::array<std::byte, 1024>> bodies(paths.size());
-    std::vector<std::array<std::byte, 1024>> rooms(paths.size());
-    std::vector<alloc::span_arena> arenas;
-    arenas.reserve(paths.size());
+    // Each response's fields in an arena over a room of its own, drawing on nothing past it.
+    std::vector<alloc::testing::room_for<1024>> rooms(paths.size());
+    std::deque<alloc::arena> arenas; // never moved: the responses point at them
     std::vector<http2::client_response> rs(paths.size());
     for (std::size_t i = 0; i < paths.size(); ++i) {
-      arenas.emplace_back(rooms[i]);
+      arenas.emplace_back(rooms[i].bytes);
       rs[i].body_storage = bodies[i];
-      rs[i].arena = arenas[i];
+      rs[i].arena = &arenas[i];
     }
     (void)co_await c.exchange(rq, rs);
     for (std::size_t i = 0; i < paths.size(); ++i) {

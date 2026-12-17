@@ -13,9 +13,9 @@
 #include <typeinfo>
 
 #include <vtr/acpi/acpi.hpp>
-#include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/heap.hpp>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/audio_meter/meter.hpp>
 #include <vtr/audio_process/serial.hpp>
 #include <vtr/audio_transition/processor.hpp>

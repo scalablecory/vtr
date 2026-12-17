@@ -78,7 +78,9 @@ to 4). This file is how tests are written here.
 Show that a test fails without the behaviour with
 `tools/mutate.py FILE --from OLD --to NEW TEST [FILTER]` (or `--spec` for several); it
 restores the file whatever happens. Each mutation must be `[killed]`; a `[SURVIVED]` test
-does not test the behaviour. Don't break code by editing, running and editing back.
+does not test the behaviour. Don't break code by editing, running and editing back. A
+new fast or short path in a function reroutes its existing tests: rerun that function's
+spec entries, whose oracles may no longer reach the mutated line.
 
 **Choosing the oracle.** Trace the path the test's input takes to the mutated line: a
 test that an earlier check rejects passes for the wrong reason. A mutant of a repeated

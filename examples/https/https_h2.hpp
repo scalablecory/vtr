@@ -9,6 +9,7 @@
 
 #include <string>
 #include <string_view>
+#include <vtr/arena/arena.hpp>
 #include <vtr/http2/client.hpp>
 #include <vtr/http2/server.hpp>
 
@@ -62,12 +63,14 @@ vtr::task<void> exchange_h2(Transport t, slot& sl, Timers& timers, vtr::buffer_p
            .path = "/second",
            .body = std::as_bytes(std::span(body.data(), body.size()))}};
       std::array<std::array<std::byte, 256>, 2> bodies{};
-      std::array<std::byte, 1024> room{}; // both responses' fields
-      vtr::alloc::span_arena fields(room);
+      // Both responses' fields, in an arena over a room of the frame's (nothing past it).
+      using vtr::alloc::arena;
+      alignas(arena::fast_align) std::array<std::byte, arena::header_bytes + 1024> room{};
+      arena fields(room);
       vtr::http2::client_response rs[2];
       for (std::size_t i = 0; i < 2; ++i) {
         rs[i].body_storage = bodies[i];
-        rs[i].arena = fields;
+        rs[i].arena = &fields;
       }
       out->ok = co_await c.exchange(rq, rs);
       const auto text = [](const vtr::http2::client_response& r) {

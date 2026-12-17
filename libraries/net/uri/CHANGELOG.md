@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `uri_bench` makes one arena per case and rewinds it after each operation, so a case
+  counts the decoding, not an arena made and released. The tests' rooms are
+  `alloc::testing::room_for` (`vtr/arena/testing/room.hpp`).
 - `decode`, `resolve` and `normalize` take `alloc::arena&` (`vtr::arena`, decision 0114
   item 4), the one arena type, in place of `alloc::arena_ref`: the allocation is the
   arena's inline bump, with no erased call. `uri` depends on `arena` in place of

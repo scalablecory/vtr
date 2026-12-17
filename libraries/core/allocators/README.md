@@ -13,27 +13,21 @@ the allocator it picks.
 - independent heaps (a first-fit free list);
 - lock-free page runs, the first level of the family, over chunks taken from the system
   as they are needed and given back when wholly free (decision 0113);
-- arenas: bump allocation, freed wholesale; arena sources that lend one per request;
 - bucketed pools with per-CPU state, the default for coroutine frames;
 - a single-instance pool for a coroutine called in a loop;
 - adapters to and from standard and pmr allocators.
 
 Coroutine frames take any of these (`coro`), the allocator's type a template argument, the
 default pool by default. Allocators are passed by type, never erased: the family's only
-type erasures are the pmr adapter and the arena handles below. `held_allocator<A>` keeps
-one in a class (a pointer, or nothing for a stateless A), and `single_instance_over<A>` is
-a single-instance pool over a stateless A held as itself or a stateful one by reference
-(`allocator_ref`). The standard and pmr adapters store their A by value: pass a stateful
-allocator to them as `allocator_ref<A>`.
+type erasure is the pmr adapter. `held_allocator<A>` keeps one in a class (a pointer, or
+nothing for a stateless A), and `single_instance_over<A>` is a single-instance pool over a
+stateless A held as itself or a stateful one by reference (`allocator_ref`). The standard
+and pmr adapters store their A by value: pass a stateful allocator to them as
+`allocator_ref<A>`.
 
-Arenas by reference, which a caller supplies and whose lifetime the caller controls (a
-server's requests are over `alloc::arena`, the `arena` component, decision 0114): any type
-with `allocate(n, align)` is an `arena_allocator`; `arena_ref` refers to one, type-erased,
-for code that is not a template. Every handle makes typed objects (`make<T>`,
-`make_array<T>`, `copy`), of trivially destructible types only, since an arena runs no
-destructor (a compile error otherwise), and marks and rewinds (`mark`, `rewind`): an arena
-with no `mark` and `rewind` of its own gives marks that rewind nothing, and `rewind` says
-so by returning false.
+The per-request arena, a bump allocator freed wholesale, is not here: it is
+`alloc::arena`, the `arena` component (decision 0114), which takes its pages from a buffer
+pool and its larger runs from this family's `default_pool`.
 
 Examples: `examples/allocators_example.cpp`. Hosted provider: `allocators-hosted`
 (`mmap_provider`). Native provider: the UEFI platforms. Simulated provider with fault
@@ -59,10 +53,6 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/chunk_heap.hpp`: `chunk_page_heap<Sync, Source, ChunkBytes>`
   (decision 0113 items 3 and 4), `chunk_source`, `provider_chunks<P>`,
   `chunk_heap_stats`; its members' bodies in `detail/chunk_heap_impl.hpp`.
-- `include/vtr/allocators/arena.hpp`: `arena_operations` (typed allocation) and
-  `span_arena` (one span, mark and rewind).
-- `include/vtr/allocators/arena_ref.hpp` (included by arena.hpp): arenas by reference:
-  `arena_allocator`, `arena_mark`, `arena_ref`.
 - `include/vtr/allocators/pool.hpp`: `buckets`, `bucket_pool<Source>`, `default_pool`
   and `cpu_bump`.
 - `include/vtr/allocators/detail/chunk_carver.hpp`: the default pool's chunk carver
@@ -73,8 +63,6 @@ Each header opens with its contract; these lines say only what lives where.
   `memory_resource_adapter<A>`, `from_std<Alloc>`, `from_pmr`.
 - `include/vtr/allocators/testing/provider_contract.hpp`: the contract suite for
   providers.
-- `include/vtr/allocators/testing/arenas.hpp`: `failing_arena` (its k-th allocation
-  fails), for tests of code that takes a caller's arena (`http2`'s client).
 
 ## Ownership
 Providers and heaps never track ownership beyond their own bookkeeping; freeing memory the
@@ -107,9 +95,9 @@ undefined (the page heap asserts its range).
   symbol with `VTR_ALLOC_DEFINE_CONFIG`, so a translation unit built with other values
   fails to link. Hosted, a thread's state is abandoned at its exit and adopted by the next
   thread, with whatever was freed to it meanwhile.
-- `bucket_pool`, `single_instance_pool`, `span_arena`, the chunk carver with `local` and
-  the heaps have one owner. Per-core caches with batched remote frees and a fixed span per
-  core are also `core-cache` (decision 0029).
+- `bucket_pool`, `single_instance_pool`, the chunk carver with `local` and the heaps have
+  one owner. Per-core caches with batched remote frees and a fixed span per core are also
+  `core-cache` (decision 0029).
 
 ## Limits and frames
 - Fixed limits: a `region_provider<N>` holds up to N spans (an allocation never spans
@@ -136,8 +124,8 @@ undefined (the page heap asserts its range).
   leave a request failing with enough memory free in pieces. Request paths take no heap
   memory (phase 6c section 5 showed it); the heap is for setup and long-lived objects.
 - **Single-owner types are not thread-safe**: a heap, a `bucket_pool`, a
-  `single_instance_pool` or a local arena used from two threads, or from an interrupt
-  handler, corrupts it.
+  `single_instance_pool` or a local chunk carver used from two threads, or from an
+  interrupt handler, corrupts it.
 - **The default pool is not interrupt-safe.** It is thread-safe across CPUs, but each
   CPU's state is unsynchronized: an interrupt handler that allocates or frees from it
   (a coroutine frame included) while the code it interrupted is inside the pool on the
@@ -146,8 +134,8 @@ undefined (the page heap asserts its range).
   their peak, and a hosted thread's state outlives the thread (it is adopted by the
   next). Blocks freed to an exited thread's state after it exited wait in its inbox until
   another thread adopts it: in a process whose thread count shrinks and never grows
-  again, they are held to the end. Bound the peak, or use an arena whose destructor
-  returns everything.
+  again, they are held to the end. Bound the peak, or use an arena (`alloc::arena`) whose
+  release returns everything.
 - **A provider's multi-chunk run goes back as single chunks** (decision 0113 item 2): a
   `span_provider`'s free list serves only requests of one chunk, so a later run takes a
   fresh bump, and many runs freed and asked for again can exhaust a span whose free
@@ -164,7 +152,7 @@ undefined (the page heap asserts its range).
   platform's memory is always mapped).
 - **`platform::memory()` and the system page heap share the platform's provider**, which
   is not synchronized: once other cores run, only the heap (under its lock) may call it.
-- **A concurrent arena's install race can retire a chunk** with its tail unused
+- **A concurrent chunk carver's install race can retire a chunk** with its tail unused
   (counted in `retired()`).
 - **A single-instance pool held while its block is live** hands the same block out
   again: one live allocation at a time (a child awaited in a loop, its frame gone before
@@ -180,19 +168,14 @@ undefined (the page heap asserts its range).
 - Returning pool memory to pages, coalescing page runs within a chunk.
 - A system page heap that grows on a build with no MMU (decision 0113 item 6): there it is
   one region.
-- Growth of a `span_arena` or a heap beyond its region.
+- Growth of a heap beyond its region.
 
 ## Verification
 - `allocators_test`: the span and region providers against the provider contract
   (`vtr/allocators/testing/provider_contract.hpp`, also run by `allocators-hosted` and the
   simulated faulty provider; it frees out of order and returns a run chunk by chunk),
-  their free list, bump and trimming, span arenas, `arena_ref`, a randomized heap
-  workload, over-aligned requests refused. Mutations: `tests/mutations.json`.
-- `allocators_arena_test`: typed allocation through every handle (alignment, a full
-  arena, an overflowing count, empty text), mark and rewind through `arena_ref`, an
-  arena that cannot rewind, and the testing arena.
-  `allocators_make_refused_1` and `_2`: `make` and `make_array` of a type with a
-  destructor fail to compile with make's diagnostic (`_0`, a trivial type, compiles).
+  their free list, bump and trimming, a randomized heap workload, over-aligned requests
+  refused. Mutations: `tests/mutations.json`.
 - `allocator_family_test` (also under linux-asan and linux-tsan): every member of the
   family, its buckets, exhaustion and failure, four-thread runs (no block handed out
   twice), cross-thread frees and thread exit, the adapters, and every allocator against

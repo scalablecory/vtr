@@ -15,7 +15,16 @@ constexpr std::string_view target = "/api/v1/users/12345/orders?limit=20&sort=da
 constexpr std::string_view escaped = "/files/caf%C3%A9/menu%20du%20jour.pdf";
 constexpr std::string_view absolute =
     "https://user@www.example.com:8443/static/app/main.css?v=20261207#top";
-alignas(alloc::arena::fast_align) std::array<std::byte, 4096> room; // each case's arena
+alignas(alloc::arena::fast_align) std::array<std::byte, 4096> room;
+
+// The arena each case decodes into: one over `room`, made once, rewound to its start after
+// each operation, as a router rewinds a rejected route's decoding: the case measures the
+// decoding, not the arena's construction and release.
+struct rewound {
+  alloc::arena arena{room};
+  alloc::arena::position start = arena.mark();
+  void next() noexcept { arena.rewind(start); }
+};
 } // namespace
 
 BENCHMARK("uri: parse a 53-byte origin-form target", n) {
@@ -25,18 +34,20 @@ BENCHMARK("uri: parse a 53-byte origin-form target", n) {
 
 BENCHMARK("uri: iterate and decode a target's 5 segments, no escapes", n) {
   const std::string_view path = target.substr(0, target.find('?'));
+  rewound r;
   for (std::uint64_t i = 0; i < n; ++i) {
-    alloc::arena arena(room);
     for (const std::string_view seg : uri::path_segments(path))
-      bench::do_not_optimize(uri::decode(seg, arena));
+      bench::do_not_optimize(uri::decode(seg, r.arena));
+    r.next();
   }
 }
 
 BENCHMARK("uri: iterate and decode 3 segments, 2 escaped", n) {
+  rewound r;
   for (std::uint64_t i = 0; i < n; ++i) {
-    alloc::arena arena(room);
     for (const std::string_view seg : uri::path_segments(escaped))
-      bench::do_not_optimize(uri::decode(seg, arena));
+      bench::do_not_optimize(uri::decode(seg, r.arena));
+    r.next();
   }
 }
 
@@ -52,16 +63,18 @@ BENCHMARK("uri: parse a 69-byte absolute URI with every component", n) {
 }
 
 BENCHMARK("uri: normalize a 69-byte absolute URI", n) {
+  rewound r;
   for (std::uint64_t i = 0; i < n; ++i) {
-    alloc::arena arena(room);
-    bench::do_not_optimize(uri::normalize(absolute, arena));
+    bench::do_not_optimize(uri::normalize(absolute, r.arena));
+    r.next();
   }
 }
 
 BENCHMARK("uri: resolve ../../g against RFC 3986's base", n) {
+  rewound r;
   for (std::uint64_t i = 0; i < n; ++i) {
-    alloc::arena arena(room);
-    bench::do_not_optimize(uri::resolve("http://a/b/c/d;p?q", "../../g", arena));
+    bench::do_not_optimize(uri::resolve("http://a/b/c/d;p?q", "../../g", r.arena));
+    r.next();
   }
 }
 

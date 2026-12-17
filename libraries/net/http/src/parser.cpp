@@ -1,7 +1,7 @@
 #include <cstdint>
 #include <cstring>
 #include <new>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/charconv/integer.hpp>
 #include <vtr/http/detail/scan.hpp>
 #include <vtr/http/parser.hpp>
@@ -58,8 +58,8 @@ bool parse_decimal(std::string_view v, std::uint64_t& out) noexcept {
 
 // One run of `lines` field entries from `arena`, in `out` (null for none). False when the
 // message's `text_bytes` plus the entries would pass `budget`, the count its type, or the
-// arena is full: the message is refused, never truncated.
-bool take_entries(alloc::arena_ref arena, std::size_t lines, std::size_t text_bytes,
+// arena's memory refuses: the message is refused, never truncated.
+bool take_entries(alloc::arena& arena, std::size_t lines, std::size_t text_bytes,
                   std::size_t budget, field*& out) noexcept {
   out = nullptr;
   if (lines > UINT16_MAX || text_bytes > budget ||
@@ -79,7 +79,7 @@ void add_entry(field* run, std::uint16_t& count, field f) noexcept {
 
 } // namespace
 
-bool copy_fields(alloc::arena_ref arena, std::span<const field> fields,
+bool copy_fields(alloc::arena& arena, std::span<const field> fields,
                  std::span<const field>& out) noexcept {
   out = {};
   if (fields.empty())
@@ -116,13 +116,13 @@ std::string_view request_head::find(std::string_view name) const noexcept {
 }
 
 head_state head_parser::feed(std::span<const char> data, const limits& lim, request_head& out,
-                             alloc::arena_ref entries) noexcept {
+                             alloc::arena& entries) noexcept {
   const head_state s = locate(data, lim);
   return s == head_state::complete ? parse(data, lim, out, entries) : s;
 }
 
 head_state head_parser::parse(std::span<const char> data, const limits& lim, request_head& out,
-                              alloc::arena_ref entries) noexcept {
+                              alloc::arena& entries) noexcept {
   return parse_head({data.data() + start_, end_ - start_}, lim, out, entries);
 }
 
@@ -245,7 +245,7 @@ head_state head_parser::check_target(request_head& out) noexcept {
 }
 
 head_state head_parser::parse_head(std::string_view head, const limits& lim, request_head& out,
-                                   alloc::arena_ref entries) noexcept {
+                                   alloc::arena& entries) noexcept {
   out.clear();
   // Every line must end in CR LF; a CR or LF anywhere else is an error.
   const auto line_end = detail::find_crlf(head, 0);
@@ -492,7 +492,7 @@ chunked_decoder::result chunked_decoder::feed(std::span<char> buf, const limits&
 }
 
 bool parse_trailers(std::string_view text, const limits& lim, request_head& head,
-                    alloc::arena_ref entries, parse_error& err) noexcept {
+                    alloc::arena& entries, parse_error& err) noexcept {
   head.trailer_count = 0;
   field* run = nullptr;
   if (!take_entries(entries, field_lines(text), text.size(), lim.max_trailer, run)) {
@@ -573,7 +573,7 @@ head_state response_parser::locate(std::span<const char> data, const limits& lim
 }
 
 head_state response_parser::feed(std::span<const char> data, const limits& lim, bool head_request,
-                                 response_head& out, alloc::arena_ref entries) noexcept {
+                                 response_head& out, alloc::arena& entries) noexcept {
   if (const head_state s = locate(data, lim); s != head_state::complete)
     return s;
   return parse({data.data(), end_}, lim, head_request, out, entries);
@@ -612,7 +612,7 @@ void unfold(std::span<char> head) noexcept {
 
 head_state response_parser::feed_unfolding(std::span<char> data, const limits& lim,
                                            bool head_request, response_head& out,
-                                           alloc::arena_ref entries) noexcept {
+                                           alloc::arena& entries) noexcept {
   if (const head_state s = locate(data, lim); s != head_state::complete)
     return s;
   return parse_unfolding(data, lim, head_request, out, entries);
@@ -620,13 +620,13 @@ head_state response_parser::feed_unfolding(std::span<char> data, const limits& l
 
 head_state response_parser::parse_unfolding(std::span<char> data, const limits& lim,
                                             bool head_request, response_head& out,
-                                            alloc::arena_ref entries) noexcept {
+                                            alloc::arena& entries) noexcept {
   unfold(data.first(end_));
   return parse({data.data(), end_}, lim, head_request, out, entries);
 }
 
 head_state response_parser::parse(std::string_view head, const limits& lim, bool head_request,
-                                  response_head& out, alloc::arena_ref entries) noexcept {
+                                  response_head& out, alloc::arena& entries) noexcept {
   out.clear();
   const auto line_end = detail::find_crlf(head, 0);
   const std::string_view line = head.substr(0, line_end);
@@ -735,7 +735,7 @@ head_state response_parser::parse(std::string_view head, const limits& lim, bool
 }
 
 bool parse_response_trailers(std::string_view text, const limits& lim, response_head& head,
-                             alloc::arena_ref entries, parse_error& err) noexcept {
+                             alloc::arena& entries, parse_error& err) noexcept {
   head.trailer_count = 0;
   field* run = nullptr;
   if (!take_entries(entries, field_lines(text), text.size(), lim.max_trailer, run)) {
@@ -778,7 +778,7 @@ bool parse_response_trailers(std::string_view text, const limits& lim, response_
 }
 
 bool parse_response_trailers_unfolding(std::span<char> text, const limits& lim, response_head& head,
-                                       alloc::arena_ref entries, parse_error& err) noexcept {
+                                       alloc::arena& entries, parse_error& err) noexcept {
   unfold_from(text, 0);
   return parse_response_trailers({text.data(), text.size()}, lim, head, entries, err);
 }

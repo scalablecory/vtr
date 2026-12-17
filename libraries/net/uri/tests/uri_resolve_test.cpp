@@ -2,26 +2,20 @@
 // RFC 3986's own examples (5.2.4, 5.4.1, 5.4.2, 6.2.2) and the resolution table of Go's
 // net/url package (src/net/url/url_test.go, resolveReferenceTests, BSD-licensed; its
 // entries are reproduced as test data: base, reference, expected).
-#include <array>
 #include <string>
 #include <vtr/arena/arena.hpp>
+#include <vtr/arena/testing/room.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uri/normalize.hpp>
 #include <vtr/uri/uri.hpp>
 
 using namespace vtr;
 using std::string_view_literals::operator""sv;
+using vtr::alloc::testing::room_for;
 
 namespace {
 struct example {
   std::string_view base, ref, expected;
-};
-
-// Room on the stack for an arena's header and `Bytes` bytes after it.
-template <std::size_t Bytes>
-struct room_for {
-  alignas(
-      alloc::arena::fast_align) std::array<std::byte, alloc::arena::header_bytes + Bytes> bytes{};
 };
 
 // Resolves `ref` against `base` into a fresh arena; "<error>" when it fails.
