@@ -1625,6 +1625,11 @@ line), each part's absence still proven by a footprint gate.
   - [ ] (f) The web hosts' and examples' static pools become paged pools (0113 item 13's
         list): an idle hello_web's .bss holds no pool; hello_web's and hello_minimal's
         .bss before and after in `examples/hello-web/README.md` and the showcase.
+    - [ ] From (d)'s self-review: a slab of 2 KiB buffers holds 31 of 32 and one of 4 KiB
+          buffers 15 of 16 (the header takes the first 64 bytes); give page-multiple
+          strides a record header too, and measure hello_web's committed memory before and
+          after. Move the record path out of line before measuring the paged code in an
+          image. Each host pool's idle cost is its current slab and one spare.
   - [ ] (g) Object and frame pools (0113 item 9): `object_pool<T>` grows by slabs; the web
         app's mDNS `frame_pool_set` replaced; `fixed_frame_pool` and `frame_pool_set`
         removed if nothing needs them.

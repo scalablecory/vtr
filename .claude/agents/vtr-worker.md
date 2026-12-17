@@ -43,6 +43,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 ## Designing the change
 
+- When a decision the brief states cannot be built as stated, message the lead with the
+  reason and your alternative before building the alternative, then carry on with work
+  the answer does not change.
 - Before changing what an interface returns or throws, list every caller outside the
   component (demos, examples, sims and tests included) and convert each in the same commit
   (`plan/rules.md`, "Library obligations"). A Python test helper other tests import is an
@@ -85,7 +88,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   `tools/ci.sh outer` or `last-line`: the lead runs them on main.
 - Build a changed header template on linux-gcc and linux-clang both at its first build:
   their warnings differ. A header every build includes is also built on a 32-bit preset
-  (`cortex-m`, `rv32`) at its first build. Before the first gate, run every test
+  (`qemu-cortex-m`, `qemu-riscv32`, through `vtr_freestanding_probe`) at its first
+  build. A test that takes memory from `alloc::pages` also runs on linux-asan at its
+  first build (there the pages are `::operator new`, with no chunk alignment). A panic
+  test returns right after the call that must panic. Before the first gate, run every test
   `tools/check.py list --exact <component>` names on both (a hyphenated component's tests
   use underscores and are not found: read its `CMakeLists.txt`).
 - Run `tools/lint/source_lint.py` on every new or moved header, source and test file at
