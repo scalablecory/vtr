@@ -1435,3 +1435,9 @@ spaces). Ticked items stay as the record.
             builds the base revision itself (with `at_commit.py` above).
       - [ ] `tools/mutate.py --move-entries SPEC_FROM SPEC_TO --match RE`: move entries
             between components' specs, refiltering their tests.
+- [ ] From the one-arena design self-review (2026-12-16):
+      - [ ] `insn.py --each --minus BASE --per N`: a probe's per-variant table without
+            hand arithmetic.
+      - [ ] `probe.py` puts `tools/bench/include` on its include path, and `probe.py
+            --insn FILTER` builds and counts in one step (a failed compile let `insn.py`
+            measure the previous binary).

@@ -3,7 +3,8 @@
 - Status: proposed | accepted | superseded by NNNN
 - Date: YYYY-MM-DD
 - Phase: N
-- Governs: `libraries/<area>/<name>/`, `path/to/file`
+- Governs: `libraries/<area>/<name>/`, `path/to/file` (a path that does not exist yet is
+  plain text, not backticks: docs-check verifies backticked paths)
 
 ## Context
 What forces the decision. Link research records and requirements.

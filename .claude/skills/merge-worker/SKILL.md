@@ -134,7 +134,8 @@ against the current base.
   does not read that code again. A fork brief for a library change ends with
   `check_release.py COMPONENT` and `check.py lint` on its files.
 - A design-record brief lists the facts to establish (a name clash, whether a handler
-  kind exists), not a reading list of whole documents.
+  kind exists), not a reading list of whole documents. One that names a type's users
+  asks for its internal scratch uses too.
 - Visual work asks for a zoomed preview (scale 4, chosen text) beside the overview.
 - A proposal's text fixes go in its move table, not a separate paragraph. A mechanical
   pass over the plan lists, at its top, the moves already approved but not applied.
