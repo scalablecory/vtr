@@ -222,13 +222,19 @@ hardware is last.
     measurement that needs no board is 13k's; anything that needs a board, a unit or the
     owner is 15's. A README's "To verify on hardware" list is walked by phase 15, not
     filed as an item in 13f.
-- **Per-request arenas** (the owner, 2026-12-13): every request or response has an
-  arena, specified by the caller, for any allocation made for it, so the caller controls
-  the lifetime of what it holds. `http` first (13h's caller-specified arenas item), then
-  every protocol and application library that allocates per request or response. Arenas
-  are not type-erased (the owner, 2026-12-16): "bumping a pointer is too cheap to
-  introduce extra overhead. the inlining potential is too great to miss out on." Code
-  that allocates from one calls the concrete arena type, so the bump inlines.
+- **Per-request arenas** (the owner, 2026-12-13): every request or response has an arena,
+  specified by the caller, for any allocation made for it, so the caller controls the
+  lifetime of what it holds. `http` first (13h's caller-specified arenas item), then every
+  protocol and application library that allocates per request or response. Arenas are not
+  type-erased (the owner, 2026-12-16): "bumping a pointer is too cheap to introduce extra
+  overhead. the inlining potential is too great to miss out on." And there is one: "an
+  arena should be a single type. an arena itself does not need a template parameter. and
+  similarly, whatever uses an arena should really only use the single arena type. there
+  doesn't need to be more than one. the arena should pull from the buffer pool when it can
+  allocate pages of a specific length, otherwise it should allocate from the
+  general-purpose heap allocator if it needs something even larger. ... the arena should
+  be designed so its fast path is 100% inlinable while its slow path (allocating a new
+  page) is in a .cpp, ideally."
 - **Coroutine frames** (the owner, 2026-12-13): a frame carries no byte buffers or large
   tables; those come from the buffer pool or an arena. Large frames are not encouraged.
 - **Pools do not limit; protocol limits do** (the owner, 2026-12-15): object pools,

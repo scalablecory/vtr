@@ -1670,6 +1670,23 @@ line), each part's absence still proven by a footprint gate.
           memory they imply at worst; whether an overcommitted configuration is refused
           or only reported, decided and recorded in 0113; the twin passes a small limit;
           the README and the showcase say how an image sets its connections.
+  - [ ] (j) One arena type (the owner, 2026-12-16: "an arena should be a single type. an
+        arena itself does not need a template parameter. and similarly, whatever uses an
+        arena should really only use the single arena type ... the arena should pull from
+        the buffer pool when it can allocate pages of a specific length, otherwise it
+        should allocate from the general-purpose heap allocator if it needs something
+        even larger. ... its fast path is 100% inlinable while its slow path (allocating
+        a new page) is in a .cpp, ideally"): one concrete `alloc::arena` replaces
+        `span_arena`, `block_arenas`, `owned_arena`, `arena_ref`, `arena_handle`,
+        `test_arenas` and the io-prototype's `spill_arena`, in every user (http, http2,
+        uri, web, web-json, web-host, tests, fuzz, benchmarks).
+    - [ ] The design, recorded as a decision before the code: the inline fast path (its
+          instruction count measured, against the bare bump's), the out-of-line page and
+          heap paths, marks and rewind, release, where test exhaustion is injected (what
+          the slow path draws from, not a second type), how the peak is read off the
+          fast path, and the migration order.
+    - [ ] The code, the users converted, `http_bench`'s heads and `hello_web_memory`'s
+          peaks retaken; `footprint.py diff --symbols` on hello_web, both arches.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.
