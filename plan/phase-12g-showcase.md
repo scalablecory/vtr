@@ -1601,13 +1601,21 @@ line), each part's absence still proven by a footprint gate.
         `platforms/mps2-an505/src/runtime.cpp` and
         `platforms/riscv32-virt/src/runtime.cpp` removed; their footprint gates show +0
         .text.
-  - [ ] (d) `paged_buffer_pool<A>` (0113 item 7): slabs from `A`, a large buffer's state
-        byte in the page heap's chunk header, double release and foreign pointers still
-        panic, an empty slab given back with one spare; tests that grow past the first
-        slab and give it back over the hosted pages, a span provider and a refusing `A`;
-        mutation entries in a new libraries/core/pools/tests/mutations.json. Its author
-        suggests a small per-run tag API in the page heap instead of tying the pool to
-        the chunk header's layout: decide when (b) and (d) are briefed.
+  - [x] (d) `paged_buffer_pool<A>` (0113 item 7): slabs of 64 KiB from `A`, a buffer
+        above 8 KiB a slab of its own with its header and state byte in a record (decided
+        by Claude under the delegation, 2026-12-16, over the page heap's chunk header or a
+        tag API there, which no-MMU, sanitizer and direct runs lack: 0113 item 7, "Built");
+        double, foreign, misaligned and out-of-range releases panic; an empty slab given
+        back with one spare; `pools_paged_test` grows past the first slab and gives it back
+        over the hosted pages, a span provider and a refusing `A`; mutation entries in
+        libraries/core/pools/tests/mutations.json; `pools_bench` acquire and release 65.4
+        instructions against `fixed_buffer_pool`'s 61.1 (`insn.py`, linux-clang).
+    - [ ] The paged pool's own code is about 2.35 KB in `pools_bench` against 0113 item
+          14's estimate of about 600 bytes (`take_slab` 1,011 with the record page
+          inlined, `release` 446, the constructor 302): measure it in the first image
+          (f) instantiates, and shrink it there (the record page's path out of line).
+    - [ ] A second release after the buffer's slab went back reads freed memory; it is
+          caught only while the slab is held (a named hazard in the pools CHANGELOG).
   - [ ] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a
         send pool instead of `tcp_memory`; `tcp_memory_needed` removed; a refused lease
         drops the SYN (`tcp_syn_dropped`) or ends an active open with `no_buffer_space`;
@@ -1617,10 +1625,15 @@ line), each part's absence still proven by a footprint gate.
   - [ ] (f) The web hosts' and examples' static pools become paged pools (0113 item 13's
         list): an idle hello_web's .bss holds no pool; hello_web's and hello_minimal's
         .bss before and after in `examples/hello-web/README.md` and the showcase.
-      - [ ] The hosts' request-arena pages (`web_host::arena_pages`: heap pages of the
-            host's page size, the `arena_memory`'s one spare, nothing in .bss) move onto
-            `paged_buffer_pool` once (d) lands, if `http_bench` and `hello_web_memory`
-            measure it better than heap pages plus the spare.
+    - [ ] The hosts' request-arena pages (`web_host::arena_pages`: heap pages of the
+          host's page size, the `arena_memory`'s one spare, nothing in .bss) move onto
+          `paged_buffer_pool` (landed with (d)) if `http_bench` and `hello_web_memory`
+          measure it better than heap pages plus the spare.
+    - [ ] From (d)'s self-review: a slab of 2 KiB buffers holds 31 of 32 and one of 4 KiB
+          buffers 15 of 16 (the header takes the first 64 bytes); give page-multiple
+          strides a record header too, and measure hello_web's committed memory before and
+          after. Move the record path out of line before measuring the paged code in an
+          image. Each host pool's idle cost is its current slab and one spare.
   - [ ] (g) Object and frame pools (0113 item 9): `object_pool<T>` grows by slabs; the web
         app's mDNS `frame_pool_set` replaced; `fixed_frame_pool` and `frame_pool_set`
         removed if nothing needs them.

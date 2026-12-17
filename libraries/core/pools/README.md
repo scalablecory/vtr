@@ -5,6 +5,10 @@ Status: preview (0.4.0). Freestanding, header-only.
 - `vtr/pools/buffer_pool.hpp`: `buffer_pool` over caller memory (or `fixed_buffer_pool<Size,
   Count>` with inline storage). `try_acquire(headroom)` returns a lease or an empty lease
   when exhausted. Statistics: reserved, live, cached bytes, high water, failures.
+- `vtr/pools/paged_buffer_pool.hpp`: `paged_buffer_pool<A = alloc::pages>`, a
+  `buffer_pool` that takes nothing until used, grows by slabs from an allocator of the
+  family and gives empty slabs back with one spare (decision 0113 item 7). Code that takes
+  `buffer_pool&` (the stack, the drivers, `alloc::arena_memory::pages`) takes it unchanged.
 - `vtr/pools/object_pool.hpp`: `object_pool<T, N>` with `create`/`destroy` or move-only
   `pool_ptr<T>` handles.
 - Example: `examples/pools_example.cpp`.
@@ -12,35 +16,80 @@ Status: preview (0.4.0). Freestanding, header-only.
 Untrusted input: none
 Footprint gate: `pools_footprint`
 
+## Files
+- `include/vtr/pools/buffer_pool.hpp`: `buffer_pool` (the acquire fast path, the release
+  over caller memory, the growth hooks a derived pool sets), `pool_stats`,
+  `fixed_buffer_pool`.
+- `include/vtr/pools/paged_buffer_pool.hpp`: `paged_buffer_pool<A>` and `slab_stats`.
+- `include/vtr/pools/detail/paged_buffer_pool_impl.hpp`: its members: growth, release,
+  slabs and records taken and given back.
+- `include/vtr/pools/object_pool.hpp`: `object_pool<T, N>`, `pool_ptr<T>`.
+
 ## Ownership
 A lease or `pool_ptr` returns its slot on destruction. Releasing a buffer that is not
 leased, or a pointer the pool does not own, panics (checked ownership transitions). The
 pool must outlive every lease it issued (asserted on destruction).
+
+A paged pool's lease carries its buffer's slab, so a release checks the pointer against
+that slab's buffers (a pointer that is not one of them panics) and the buffer's state byte
+(a second release panics). A paged pool's allocator outlives it; the pool's destructor
+gives every slab back.
 
 ## Locality and concurrency
 Single core, no synchronization. Per-core caches with remote frees are a separate
 component, `core-cache` (`libraries/core/core-cache`).
 
 ## Allocation
-None after construction; capacity is fixed. Exhaustion is reported, never fatal.
+`buffer_pool`, `fixed_buffer_pool` and `object_pool`: none after construction; capacity is
+fixed. Exhaustion is reported, never fatal.
+
+`paged_buffer_pool<A>`: nothing at construction. A buffer whose stride (its size rounded
+to 64 bytes) is at most `large_stride` (8 KiB) lives in a slab of `slab_bytes` (64 KiB)
+from `A`, whose first bytes hold the slab's header and a state byte per buffer (31 buffers
+of 2 KiB, 15 of 4 KiB, 7 of 8 KiB). A larger buffer is a slab of its own, a run of exactly
+its stride from `A` (a 128 KiB buffer costs 128 KiB of the page heap), with its header in
+a 56-byte record in a record page (4 KiB from `A`, 72 records). An empty pool takes a slab
+on `try_acquire`; `A` refusing is an empty lease, counted in `acquire_failures` and
+`slab_stats::refusals`. A slab with no buffer leased goes back to `A` once the pool's other
+free buffers fill a slab; otherwise it is kept as the one spare, which a later release
+gives back under the same rule. An idle pool holds its current slab and at most that
+spare. A record page goes back with its last record.
 
 Fixed limits: the count and buffer size given at construction (`fixed_buffer_pool<Size,
-Count>`, `object_pool<T, N>`); blocks aligned to 64 bytes. No coroutines, no frames.
+Count>`, `object_pool<T, N>`); a paged pool has no count, only its buffer size; blocks
+aligned to 64 bytes. No coroutines, no frames.
 
 ## Known hazards
-None known. Exhaustion is reported (an empty lease, a null pointer), and misuse panics:
-releasing what was not leased, or destroying a pool with leases outstanding.
+- **A second release after the slab went back.** A paged pool checks a release against
+  the slab its lease names. A second release of a buffer whose slab was given back in
+  between reads memory the pool no longer holds: it is detected only while the slab is
+  held (a pool over caller memory detects it always).
+- **A paged pool's count and owns.** Its `count()` changes as it grows and gives slabs
+  back, and `owns()` through a `buffer_pool&` is false for its buffers
+  (`paged_buffer_pool::owns` walks its slabs).
+
+Exhaustion is reported (an empty lease, a null pointer), and misuse panics: releasing what
+was not leased, or destroying a pool with leases outstanding.
 
 ## Not supported
 
 - Per-core caches and remote frees: use `core-cache`.
-- Growing a pool after construction; variable-sized buffers within one pool (use pools of
-  different sizes).
+- Variable-sized buffers within one pool (use pools of different sizes).
+- Growing `object_pool` (decision 0113 item 9).
 
 ## Verification
 
-- `tests/pools_test.cpp`: exhaustion, reuse and accounting; leases moving without double
-  release; the object pool's bound and handles.
+- `tests/pools_test.cpp` (19 cases): exhaustion, reuse and accounting; leases moving
+  without double release; the object pool's bound and handles.
+- `tests/pools_paged_test.cpp` (22 cases): growth past the first slab and give-back with
+  one spare (a spare taken again as the current slab, a spare the destructor gives back)
+  over the hosted pages, a span provider and a counting allocator; the most buffers that
+  fit a slab; large
+  buffers as slabs of their own with records over several record pages; a refusing
+  allocator (slab, record page, large run) and recovery; leases through `buffer_pool&`
+  detached and released as the arena does; double, foreign, misaligned and out-of-range
+  releases panic.
+- Mutations: `tests/mutations.json`.
 - The web app's exhaustion test (`m1_sim_exhaustion`) empties pools under load and checks
   recovery.
 
@@ -65,3 +114,16 @@ about 2; `pools_bench --cpu 2`):
 
 Each move of a lease through a call costs about 5 ns (the moved-from lease is destroyed
 too).
+
+Instructions per operation (2026-12-16, `tools/perf/insn.py`, callgrind, linux-clang; a
+count the load does not change):
+
+| Benchmark | instructions |
+|---|---|
+| acquire, fill 1460 B, prepend 54 B of headers, release | 172.2 (223.2 before the free nodes carried their state byte) |
+| acquire and release, `fixed_buffer_pool` | 61.1 (acquire 25, release 36) |
+| acquire and release, `paged_buffer_pool` (the current slab has room) | 65.4 (acquire 25, release 40) |
+| `paged_buffer_pool` takes a slab and gives one back (32 acquires and releases) | 4,191.8 |
+
+The acquire is the same inline code for both pools; a paged release checks the pointer
+against its slab and decides on the spare.

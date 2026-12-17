@@ -38,6 +38,7 @@
 #include <vtr/io/stream_util.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/object_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/time/timer_heap.hpp>
 
@@ -63,5 +64,8 @@ extern "C" int vtr_freestanding_probe() {
   timers.erase(n); // n lives on this frame
   int out = 0;
   vtr::start_detached(parent(&out));
-  return static_cast<int>(s.size()) + out + static_cast<int>(frames.in_use());
+  static vtr::paged_buffer_pool<> paged(512);
+  auto from_slab = paged.try_acquire();
+  return static_cast<int>(s.size()) + out + static_cast<int>(frames.in_use()) +
+         static_cast<int>(from_slab.capacity());
 }
