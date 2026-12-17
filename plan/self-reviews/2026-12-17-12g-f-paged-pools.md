@@ -2,12 +2,12 @@
 
 - Date: 2026-12-17
 - Task: plan/phase-12g-showcase.md, "Pools draw pages on demand", item (f) and the open
-  sub-items of (d) and (e); decision 0113 items 7, 13 and 14; mid-task: the shared TCP pool
-  helper, the single record form, the TLS slots from the heap
+  sub-items of (d) and (e); decision 0113 items 7, 13 and 14; mid-task: the shared TCP
+  pool helper, the single record form, the TLS slots from the heap
 - Branch: worktree-agent-a606cff5c0a0430ef, final commit af03f55d; merged on main as
   150e71d9
-- Lead's merge notes: merged clean, pushing after the checks; asked which named test pulled
-  in the whole linux-clang tree (answer under Inefficiency).
+- Lead's merge notes: merged clean, pushing after the checks; asked which named test
+  pulled in the whole linux-clang tree (answer under Inefficiency).
 
 ## Process
 
@@ -35,9 +35,9 @@
   `examples/web-app/cmake/linux.cmake` with no `build-target:` label (the
   `_vtr_build_target` helper in `cmake/vtr.cmake`); `interop_linux_*` there have the same
   gap. Every other test in the batch named its target (2 to 33 steps).
-- **`m1_sim_https` read as "1 test(s)".** `check.py test m1_sim_https` runs the ctest entry
-  of that exact name, one of ten the twin registers; I took it for the whole suite, ran
-  the binary directly to check (80 s), and got a failure from a Pi-only case that the
+- **`m1_sim_https` read as "1 test(s)".** `check.py test m1_sim_https` runs the ctest
+  entry of that exact name, one of ten the twin registers; I took it for the whole suite,
+  ran the binary directly to check (80 s), and got a failure from a Pi-only case that the
   virtio twin's ctest list leaves out. `check.py test --like m1_sim_https` was the
   command.
 - **`insn.py --by-function --base`** prints the current binary's top functions, not the
