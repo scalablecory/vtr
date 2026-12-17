@@ -251,7 +251,9 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   template functions (`tcp_stream`'s, `protocol_stack`'s, the run's chunk source).
 - `include/vtr/net/detail/slot_chunks.hpp`: `slot_chunks`, the connection slots in chunks
   of up to 32 from the page source, with their directory, free-slot bitmap and
-  generations; `slot_chunks_impl.hpp`: its taking, giving back and trim.
+  generations.
+- `include/vtr/net/detail/slot_chunks_impl.hpp`: `slot_chunks`' taking, giving back and
+  trim.
 - `include/vtr/net/detail/stack_internal.hpp`: constants shared by the stack's source
   files.
 - `src/stack_tables.cpp`: the limits checked against the protocols, the tables' run laid
