@@ -88,7 +88,7 @@ web::handler_task<std::string_view> leaves(state& s, const http::request& rq) {
   co_return rq.head.method;
 }
 // Binds the request and the arena, holds the taken arena across its suspension, gives it
-// back, then allocates through its arena handle.
+// back, then allocates through its web::arena& (the request's arena, empty after the take).
 web::handler_task<std::string_view> takes_both(state& s, const http::request& rq,
                                                web::arena& handle) {
   (void)rq.arena().allocate(64, 8);
@@ -159,7 +159,8 @@ TEST_CASE("web: a coroutine handler's local arena that took the request's does n
   CHECK(blocks.freed >= 2u); // the frame's block and the request's
 }
 
-TEST_CASE("web: a coroutine handler's arena handle outlives the request's arena it took") {
+TEST_CASE("web: a coroutine handler's web::arena& stays usable after it took the request's "
+          "arena") {
   malloc_blocks blocks;
   vtr::alloc::arena_memory memory = memory_over(blocks);
   state s(memory);

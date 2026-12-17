@@ -1,4 +1,4 @@
-// Arenas by reference (arena_allocator, arena_ref, arena_handle), for libraries that let
+// Arenas by reference (arena_allocator, arena_ref), for libraries that let
 // their caller choose the memory. Part of arena.hpp, which includes it at its end; included
 // first, it includes arena.hpp.
 //
@@ -47,7 +47,7 @@ concept rewinds_natively =
       { a.rewind(c.mark()) } noexcept;
     } && std::is_trivially_copyable_v<decltype(std::declval<const A&>().mark())> &&
     sizeof(decltype(std::declval<const A&>().mark())) <= sizeof(std::size_t);
-// A handle that already speaks arena_mark (arena_ref, arena_handle).
+// A handle that already speaks arena_mark (arena_ref).
 template <class A>
 concept rewinds_by_mark = requires(A& a, arena_mark m) {
   { a.mark() } noexcept -> std::same_as<arena_mark>;
@@ -133,30 +133,6 @@ public:
 private:
   void* arena_;
   const ops* ops_;
-};
-
-// An arena as an object of its own, for code that binds the arena by reference (decision
-// 0100 item 8: `web::arena` is this): neither copied nor moved, so a reference to it stays
-// valid where it was made, the router's frame for a request. It refers to the arena behind
-// `ref`, which must outlive it, and allocates, marks and rewinds as arena_ref does.
-class arena_handle : public arena_operations {
-public:
-  explicit arena_handle(arena_ref ref) noexcept : ref_(ref) {}
-  arena_handle(const arena_handle&) = delete;
-  arena_handle& operator=(const arena_handle&) = delete;
-
-  // `bytes` bytes aligned to `align` (a power of two), or nullptr when the arena is full.
-  [[nodiscard]] void* allocate(std::size_t bytes, std::size_t align) const noexcept {
-    return ref_.allocate(bytes, align);
-  }
-  [[nodiscard]] arena_mark mark() const noexcept { return ref_.mark(); }
-  // As arena_ref::rewind.
-  bool rewind(arena_mark to) const noexcept { return ref_.rewind(to); }
-  // The arena, for code that takes an arena_ref.
-  [[nodiscard]] arena_ref ref() const noexcept { return ref_; }
-
-private:
-  arena_ref ref_;
 };
 
 } // namespace vtr::alloc

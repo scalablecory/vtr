@@ -6,7 +6,7 @@
 // (decision 0100 item 4). An arena runs no destructor, so it makes only trivially
 // destructible types: rewinding or releasing it then skips nothing.
 //
-// arena_allocator, arena_ref, arena_handle: arenas by reference, for libraries that let
+// arena_allocator, arena_ref: arenas by reference, for libraries that let
 // their caller choose the memory (arena_ref.hpp, included at the end).
 #pragma once
 
@@ -25,7 +25,7 @@
 namespace vtr::alloc {
 
 // Typed allocation over an arena handle's allocate(n, align), as a base of each handle
-// (span_arena, arena_ref, arena_handle). Each gives nullptr, an empty span or
+// (span_arena, arena_ref). Each gives nullptr, an empty span or
 // std::nullopt when the arena is full, never a throw: a full arena is the caller's sizing,
 // answered as a value (a server's 500). What is made lives as long as the arena, or until a
 // rewind to a mark taken before it.
@@ -115,5 +115,5 @@ private:
 
 } // namespace vtr::alloc
 
-// Arenas by reference (arena_ref, arena_handle).
+// Arenas by reference (arena_ref).
 #include <vtr/allocators/arena_ref.hpp>

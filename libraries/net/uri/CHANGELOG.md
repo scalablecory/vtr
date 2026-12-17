@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `decode`, `resolve` and `normalize` take `alloc::arena&` (`vtr::arena`, decision 0114
+  item 4), the one arena type, in place of `alloc::arena_ref`: the allocation is the
+  arena's inline bump, with no erased call. `uri` depends on `arena` in place of
+  `allocators`. `uri_fuzz` gives each allocation a heap run of its exact size.
 - First version: RFC 3986 parsing of URI references into their five components, the
   authority's parts with every host kind (IPv4, IPv6 by the ABNF, IPvFuture, reg-name),
   HTTP's request-target forms (RFC 9112 3.2), recomposition; percent-decoding that

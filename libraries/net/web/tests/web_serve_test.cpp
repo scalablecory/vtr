@@ -123,7 +123,7 @@ fetch(app& a, web::arena& arena, std::string_view path) {
   if (!c.begin("GET", path.starts_with('b') ? "/broken" : "/time", "time.test") ||
       !co_await c.finish())
     co_return web::status_of<502>{};
-  const auto head = co_await c.receive(arena.ref());
+  const auto head = co_await c.receive(arena);
   if (!head.has_value() || (*head)->status != 200)
     co_return web::status_of<502>{};
   std::string text;

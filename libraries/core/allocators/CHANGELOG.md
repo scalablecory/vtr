@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking (decision 0114 item 9.3): `arena_handle` is removed: `web::arena` is
+  `alloc::arena` itself, its one user. `arena_ref`, `arena_mark` and
+  `testing::failing_arena` stay until the parser and clients take `alloc::arena&`.
 - Breaking (decision 0114 item 9.2): `arena_source`, `owned_arena`, `block_arenas<A>` and
   `testing::test_arenas` are removed: the servers' requests are over `alloc::arena` and
   an `arena_memory` (`vtr::arena`), and tests use `alloc::testing::test_memory`.

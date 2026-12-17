@@ -4,7 +4,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uri/percent.hpp>
 #include <vtr/uri/uri.hpp>
@@ -13,6 +13,13 @@ using namespace vtr;
 using std::string_view_literals::operator""sv;
 
 namespace {
+// Room on the stack for an arena's header and `Bytes` bytes after it.
+template <std::size_t Bytes>
+struct room_for {
+  alignas(
+      alloc::arena::fast_align) std::array<std::byte, alloc::arena::header_bytes + Bytes> bytes{};
+};
+
 // The recomposition of what parse() returned, which must be the text parsed.
 std::string recompose(const uri::reference& r) {
   std::string s(r.size(), '\0');
@@ -214,8 +221,8 @@ TEST_CASE("uri: request targets take the form their method allows (RFC 9112 3.2)
 }
 
 TEST_CASE("uri: decoding borrows text without escapes and decodes the rest into the arena") {
-  alignas(16) std::array<std::byte, 64> room{};
-  alloc::span_arena arena(room);
+  room_for<64> room;
+  alloc::arena arena(room.bytes);
   const std::string_view plain = "hello";
   const auto same = uri::decode(plain, arena);
   REQUIRE(same.has_value());
@@ -231,8 +238,8 @@ TEST_CASE("uri: decoding borrows text without escapes and decodes the rest into 
 }
 
 TEST_CASE("uri: an invalid escape is refused, never passed through, and allocates nothing") {
-  alignas(16) std::array<std::byte, 64> room{};
-  alloc::span_arena arena(room);
+  room_for<64> room;
+  alloc::arena arena(room.bytes);
   for (const std::string_view s : {"%"sv, "%4"sv, "%4g"sv, "%g4"sv, "a%"sv, "%%41"sv, "%-1"sv}) {
     const auto r = uri::decode(s, arena);
     REQUIRE(!r.has_value());
@@ -248,13 +255,18 @@ TEST_CASE("uri: an invalid escape is refused, never passed through, and allocate
 }
 
 TEST_CASE("uri: decoding into a full arena is no_room, not truncated") {
-  alignas(16) std::array<std::byte, 4> room{};
-  alloc::span_arena arena(room);
-  const auto r = uri::decode("%41%42%43%44%45", arena);
+  // A room of 16 bytes (an arena's rooms come in steps of alloc::arena::fast_align) and no
+  // memory after it.
+  room_for<16> room;
+  alloc::arena arena(room.bytes);
+  const auto r = uri::decode("%41%42%43%44%45%46%47%48%49%4A%4B%4C%4D%4E%4F%50%51", arena);
   REQUIRE(!r.has_value());
   CHECK(r.error() == uri::outcome::no_room);
-  CHECK(uri::decode("%41%42%43%44", arena).has_value()); // exactly fits
-  const auto none = uri::decode("%41", alloc::arena_ref{});
+  CHECK_EQ(arena.used(), 0u);
+  const auto fits = uri::decode("%41%42%43%44%45%46%47%48%49%4A%4B%4C%4D%4E%4F%50", arena);
+  CHECK_EQ(fits.value_or(""), "ABCDEFGHIJKLMNOP"sv); // exactly fits
+  alloc::arena no_memory(std::span<std::byte>{});
+  const auto none = uri::decode("%41", no_memory);
   CHECK(!none.has_value());
 }
 

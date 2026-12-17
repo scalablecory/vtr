@@ -121,7 +121,7 @@ struct body_parameter<T> {
       json_detail::write_coded(rs);
       return 415 | body_answered;
     }
-    const alloc::arena_ref strings = rq.arena();
+    alloc::arena& strings = rq.arena();
     const std::string_view text(reinterpret_cast<const char*>(rq.body.data()), rq.body.size());
     auto got = vtr::json::read<T>(text, strings);
     if (got.has_value()) {

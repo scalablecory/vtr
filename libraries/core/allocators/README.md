@@ -29,12 +29,11 @@ allocator to them as `allocator_ref<A>`.
 Arenas by reference, which a caller supplies and whose lifetime the caller controls (a
 server's requests are over `alloc::arena`, the `arena` component, decision 0114): any type
 with `allocate(n, align)` is an `arena_allocator`; `arena_ref` refers to one, type-erased,
-for code that is not a template; `arena_handle` is an arena as an object that is neither
-copied nor moved, for code that binds it by reference (decision 0100). Every handle makes typed objects (`make<T>`, `make_array<T>`, `copy`),
-of trivially destructible types only, since an arena runs no destructor (a compile error
-otherwise), and marks and rewinds (`mark`, `rewind`): an arena with no `mark` and
-`rewind` of its own gives marks that rewind nothing, and `rewind` says so by returning
-false.
+for code that is not a template. Every handle makes typed objects (`make<T>`,
+`make_array<T>`, `copy`), of trivially destructible types only, since an arena runs no
+destructor (a compile error otherwise), and marks and rewinds (`mark`, `rewind`): an arena
+with no `mark` and `rewind` of its own gives marks that rewind nothing, and `rewind` says
+so by returning false.
 
 Examples: `examples/allocators_example.cpp`. Hosted provider: `allocators-hosted`
 (`mmap_provider`). Native provider: the UEFI platforms. Simulated provider with fault
@@ -63,7 +62,7 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/arena.hpp`: `arena_operations` (typed allocation) and
   `span_arena` (one span, mark and rewind).
 - `include/vtr/allocators/arena_ref.hpp` (included by arena.hpp): arenas by reference:
-  `arena_allocator`, `arena_mark`, `arena_ref`, `arena_handle`.
+  `arena_allocator`, `arena_mark`, `arena_ref`.
 - `include/vtr/allocators/pool.hpp`: `buckets`, `bucket_pool<Source>`, `default_pool`
   and `cpu_bump`.
 - `include/vtr/allocators/detail/chunk_carver.hpp`: the default pool's chunk carver
@@ -190,8 +189,8 @@ undefined (the page heap asserts its range).
   their free list, bump and trimming, span arenas, `arena_ref`, a randomized heap
   workload, over-aligned requests refused. Mutations: `tests/mutations.json`.
 - `allocators_arena_test`: typed allocation through every handle (alignment, a full
-  arena, an overflowing count, empty text), mark and rewind through `arena_ref` and
-  `arena_handle`, an arena that cannot rewind, and the testing arena.
+  arena, an overflowing count, empty text), mark and rewind through `arena_ref`, an
+  arena that cannot rewind, and the testing arena.
   `allocators_make_refused_1` and `_2`: `make` and `make_array` of a type with a
   destructor fail to compile with make's diagnostic (`_0`, a trivial type, compiles).
 - `allocator_family_test` (also under linux-asan and linux-tsan): every member of the

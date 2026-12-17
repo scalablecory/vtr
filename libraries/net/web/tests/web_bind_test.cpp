@@ -236,6 +236,53 @@ TEST_CASE("web: a binding that fails rewinds what earlier bindings decoded") {
   CHECK_EQ(f.used, 0u);
 }
 
+TEST_CASE("web: a rejected route's decoding goes back to the arena's memory before the request "
+          "ends") {
+  fixture f;
+  using t = web::routes<
+      web::get<"/x/{s}", [](std::string_view s, web::required_query<"n", std::uint8_t>) {
+        return s.size() == 3000 ? "decoded"sv : "short"sv;
+      }>>;
+  web::router<t> r;
+  // 3,000 decoded bytes: more than a 2 KiB page holds, so a run of their own.
+  std::string target = "/x/";
+  for (int i = 0; i < 3000; ++i)
+    target += "%41";
+  CHECK_EQ(f.send(r, "GET", target + "?n=1").body, "decoded"sv);
+  CHECK_EQ(f.blocks, 1u); // the run, held while the request lasts
+  CHECK_EQ(f.send(r, "GET", target + "?n=x").status, 400);
+  CHECK_EQ(f.blocks, 0u); // given back by the rewind, not at the request's end
+  CHECK_EQ(f.held, 0u);
+  CHECK_EQ(f.used, 0u);
+}
+
+namespace {
+// What the arena held around a handler's own mark and rewind.
+struct marks {
+  std::size_t before = 0, taken = 0, after = 0;
+};
+std::string_view rewinds(web::arena& arena, marks& m) {
+  m.before = arena.held();
+  const web::arena::position at = arena.mark();
+  if (arena.allocate(3000, 1) == nullptr) // a run: more than a page
+    return "no room";
+  m.taken = arena.held();
+  arena.rewind(at);
+  m.after = arena.held();
+  return "rewound";
+}
+} // namespace
+
+TEST_CASE("web: a handler's web::arena& rewinds to a mark it took, giving back what came after") {
+  fixture f;
+  marks m;
+  web::router<web::routes<web::get<"/r", rewinds>>, marks> r(m);
+  CHECK_EQ(f.send(r, "GET", "/r").body, "rewound"sv);
+  CHECK(m.taken > m.before + 3000);
+  CHECK_EQ(m.after, m.before);
+  CHECK_EQ(f.blocks, 0u);
+}
+
 TEST_CASE("web: a from_text capture converts, and its refusal is 400") {
   fixture f;
   app a;
