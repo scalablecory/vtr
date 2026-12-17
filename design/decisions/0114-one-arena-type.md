@@ -321,19 +321,19 @@ parser's entries in batches paid under every arena form.
      refusals, rewind across pages and runs, adopt, a self-held release, peaks, a
      caller's room), its mutation spec, a benchmark with the probe's cases, a footprint
      gate. No user changes.
-  2. The servers, with their users: `http::connection`, `serve` and `server` (the
-     `Arenas` parameter, `default_arenas`, `held_arenas` removed; an `arena_memory&`
-     given, or the server's own), `http::request` (`arena()` returns `alloc::arena&`;
-     `take_arena`, `with_arena`, `return_arena` take `alloc::arena&`), `http2`'s server
-     and stream contexts, `web`'s `frame_arena` and `handler_task`, the 503 for a refusal;
-     every composition that passed a source (hello-web's hosts, sims and tests, `https`,
+  2. The servers, with their users: `http::connection`, `serve` and `server` (the `Arenas`
+     parameter, `default_arenas`, `held_arenas` removed; an `arena_memory&` given, or the
+     server's own), `http::request` (`arena()` returns `alloc::arena&`; `take_arena`,
+     `with_arena`, `return_arena` take `alloc::arena&`), `http2`'s server and stream
+     contexts, `web`'s `frame_arena` and `handler_task`, the 503 for a refusal; every
+     composition that passed a source (hello-web's hosts, sims and tests, `https`,
      `multicore-http`, `reverse-proxy`) passes an `arena_memory`, the hosts' over a new
-     4 KiB `arena_pages` buffer pool; `test_arenas` users move to `test_memory`.
-     `arena_ref` still compiles from `alloc::arena&` here (item 1's
-     `allocation_source`), so the parser, uri and web's binders are unchanged in this
-     commit. `owned_arena`, `arena_source`, `block_arenas` and `test_arenas` lose their
-     last users and are removed. `hello_web_memory`'s table and the showcase are
-     retaken.
+     `arena_pages` buffer pool whose buffer size is a host option (4 KiB by default);
+     `test_arenas` users move to `test_memory`. `arena_ref` still compiles from
+     `alloc::arena&` here (item 1's `allocation_source`), so the parser, uri and web's
+     binders are unchanged in this commit. `owned_arena`, `arena_source`, `block_arenas`
+     and `test_arenas` lose their last users and are removed. `hello_web_memory`'s table
+     and the showcase are retaken.
   3. `web`, `web-json`, `web-host`: `web::arena` is `alloc::arena`; the binders,
      `router::grow`, `fetch`, `respond.cpp`, `json.hpp` and `self_signed` take
      `alloc::arena&` (they pass it on to `uri` and the parser, which still take
@@ -361,7 +361,7 @@ parser's entries in batches paid under every arena form.
 
 - Every allocation from an arena is an inlined bump with no erasure, in templates and
   `.cpp` files alike, and every user names one type.
-- A request's memory follows its use (pages of 4 KiB, more as it asks) and has no
+- A request's memory follows its use (pages of its pool's buffer size, more as it asks) and has no
   ceiling of its own; the limits that bound a request bound its arena. A refusal is
   memory exhaustion, answered 503.
 - The server templates lose a parameter; a composition gives an `arena_memory` (one per
@@ -386,13 +386,11 @@ parser's entries in batches paid under every arena form.
   public, or folded into `default_pool` as a detail with no arena name at all? Decided by
   Claude under the delegation (2026-12-16): folded into `default_pool` as a detail
   (step 6).
-- Which buffer pool: the design gives the hosts a pool of their own for arena pages
-  (`arena_pages`, 4 KiB buffers: every route of hello_web fits one page but `/ntp`, whose
-  4,160 bytes take two blocks). The alternative is to take pages from a pool the host
-  already has (the connection buffers, 16 KiB and larger), one pool fewer but four times
-  the memory per request. Answered in part (the owner, 2026-12-16): "Arena pages can come
-  from a configurable pool size"; the arena reads the page size from its pool at run
-  time (item 2), and which pool a host gives it is step 2's.
+- Answered (the owner, 2026-12-16): "Arena pages can come from a configurable pool
+  size." The hosts give arena pages a pool of their own (`arena_pages`) whose buffer size
+  is a host configuration value; 4 KiB is the hosts' documented default (every route of
+  hello_web fits one page but `/ntp`, whose 4,160 bytes take two blocks). The arena
+  reads its page size from the pool it is given, never a constant.
 
 ## Evidence
 

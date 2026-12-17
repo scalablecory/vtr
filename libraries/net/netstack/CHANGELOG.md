@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking (decision 0113 item 15): `sized_stack<L>` is replaced by
+  `protocol_stack<P, A = alloc::pages>`. The limits are a constructor argument, checked at
+  run time; `stack_protocols P` selects the protocols linked (`protocols_of(limits)`
+  derives it from constant limits); the tables are one run of `stack::table_bytes<P>(limits)`
+  bytes from the page source `A`, given back by the destructor. The constructor throws
+  `invalid_argument` for limits the protocols cannot use and `out_of_space` when the run
+  is refused. `tcp_memory_needed(limits, cfg)` moves to `stack`; `stack::limits()` reports
+  the IPv6 counts too. IGMP stays outside `stack_protocols`: its code is linked by
+  `join_group`, its state in the run when `groups` is nonzero.
 - `probe_series` (`host_adapters.hpp`) and `stack::probing()`: two probers (a DHCP client
   and the link-local agent) share the stack's one RFC 5227 probe series, neither reading
   nor ending the other's; `link_local_host_adapter` probes through one and has

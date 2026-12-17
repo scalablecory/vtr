@@ -300,7 +300,7 @@ constexpr net::stack_limits one_conn = [] {
   l.connections = 1;
   return l;
 }();
-using small_network = net::testing::basic_sim_network<one_conn>;
+using small_network = net::testing::limited_sim_network<net::testing::with_ipv6, one_conn>;
 
 task<void> serve_bytes(net::stack& st, std::uint16_t port, buffer_pool& pool, std::size_t total) {
   auto l = st.tcp6_listen(port);

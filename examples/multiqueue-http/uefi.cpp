@@ -42,7 +42,7 @@ constexpr net::stack_limits limits{.connections =
                                        http_connections + mq_http::lingering_rejections + 16,
                                    .listeners = 2,
                                    .udp_sockets = 2};
-using core_stack = net::sized_stack<limits>;
+using core_stack = net::protocol_stack<net::protocols_of(limits)>;
 constexpr std::uint32_t tcp_buffer = 16 * 1024;
 
 // The inbox doorbell: an inter-processor interrupt on the owner's inbox line.
@@ -63,7 +63,8 @@ struct per_core {
   fixed_buffer_pool<16384, http_connections> conn_pool;
   fixed_buffer_pool<4096, mq_http::response_buffers> resp_pool;
   fixed_buffer_pool<2048, 4> misc; // report_in, the stop socket
-  alignas(64) std::byte tcp_memory[core_stack::tcp_memory_needed(tcp_buffer, tcp_buffer)];
+  alignas(64) std::byte
+      tcp_memory[net::stack::tcp_memory_needed(limits.connections, tcp_buffer, tcp_buffer)];
   alignas(core_stack) std::byte stack_storage[sizeof(core_stack)];
   net::stack_config cfg{.secret = random::key{0, 0}}; // keyed on the boot core
   core_state state;
@@ -147,7 +148,10 @@ void run_core(unsigned core) noexcept {
     platform::print("core %u: queue start failed\n", core);
   if (!transport.set_msix(core, lines.message_for(rx_line)))
     platform::print("core %u: no MSI-X entry\n", core);
-  auto* st = ::new (c.stack_storage) core_stack(c.cfg, time::clock_ref(clock), c.tx, c.tcp_memory);
+  // Its tables come from the system pages; a machine without room for them panics here
+  // (run_core is noexcept), as a core without its stack cannot serve.
+  auto* st =
+      ::new (c.stack_storage) core_stack(c.cfg, limits, time::clock_ref(clock), c.tx, c.tcp_memory);
   net::attach_device(*st, q);
   auto l = net::legacy::tcp_listen(*st, mq_http::http_port);
   auto u = net::legacy::udp_bind(*st, mq_http::stop_port);

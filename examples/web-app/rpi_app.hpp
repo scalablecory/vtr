@@ -180,7 +180,7 @@ public:
     net::stack_config scfg{.secret = random::key{rng->next(), rng->next()}};
     scfg.mac = mac;
     apply_native_config(scfg);
-    st.emplace(scfg, clock, tx_pool, tcp_memory);
+    st.emplace(scfg, native_limits, clock, tx_pool, tcp_memory);
     net::attach_device(*st, nic);
     st->enable_reassembly(reasm_pool);
     auto l = net::legacy::tcp_listen(*st, 80);

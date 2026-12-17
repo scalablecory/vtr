@@ -1,6 +1,6 @@
 // The native stack's configuration (stack.hpp): the run-time settings (`stack_config`), the
-// table sizes a composition chooses at compile time (`stack_limits`) and IPv6's own
-// configuration (`ipv6_config`).
+// protocols a composition links (`stack_protocols`, compile time), its table sizes
+// (`stack_limits`, run time) and IPv6's own configuration (`ipv6_config`).
 #pragma once
 
 #include <cstddef>
@@ -71,26 +71,36 @@ struct stack_config {
   time::duration tcp_orphan_drain_limit = time::duration::max();
 };
 
-// Table sizes of a stack, chosen by the composition (`sized_stack<limits>`): the tables
-// are arrays in the sized_stack, so a composition pays for the slots it asks for. A zero
-// leaves that table out (no listeners in a client, no reassembly). Zero connections or
-// reassembly slots also leave out that protocol's code: the stack reaches TCP and
-// reassembly only through hooks the sized_stack picks at compile time, so a composition
-// without them links none of their code (with section GC, as every vtr build links:
-// footprint-gated by `netstack_udp_only`). IGMP's code is linked by a call of join_group,
-// whatever the limits.
+// The protocols a stack links, chosen at compile time (`protocol_stack<P>`; decision 0113
+// item 15). The stack reaches TCP, IPv4 reassembly and IPv6 only through hooks the
+// protocol_stack picks from these, so a composition without one links none of its code
+// (with section GC, as every vtr build links: footprint-gated by `netstack_udp_only`).
+// IGMP's code is linked by a call of join_group, whatever these say.
+struct stack_protocols {
+  bool tcp = true;
+  bool reassembly = true; // IPv4 reassembly
+  bool ipv6 = false;      // IPv6 (decision 0043): its tables, code and its own reassembly
+};
+
+// Table sizes of a stack, run-time values given to its constructor (decision 0113 item 15):
+// the tables are one run the stack takes from its page source when it is built, so a
+// composition pays for the entries it asks for. A count of a protocol the stack does not
+// link (stack_protocols) is taken as 0; a protocol it links needs entries (the
+// constructor's invalid_argument names the checks). A zero `listeners`, `udp_sockets`,
+// `arp_pending`, `path_mtus`, `groups` or `routes` leaves that table out (no listeners in
+// a client; no groups: join_group refuses).
 struct stack_limits {
-  std::size_t connections = 32; // TCP connection slots (at most 16384); 0: no TCP
-  std::size_t listeners = 8;    // TCP listening ports
-  std::size_t udp_sockets = 16;
+  std::size_t connections = 32; // TCP connection slots, 1 to 16384 with TCP
+  std::size_t listeners = 8;    // TCP listening ports (fewer than 32767)
+  std::size_t udp_sockets = 16; // fewer than 65535
   std::size_t arp_pending = 16; // frames waiting for address resolution
-  std::size_t reassembly = 4;   // IPv4 datagrams being reassembled at once; 0: none
+  std::size_t reassembly = 4;   // IPv4 datagrams being reassembled at once; 1 or more with it
   std::size_t path_mtus = 8;    // destinations with a path MTU estimate (RFC 1191)
-  std::size_t groups = 4;       // multicast groups joined at once; 0: no IGMP
+  std::size_t groups = 4;       // multicast groups joined at once
   std::size_t routes = 4;       // static routes besides the gateway (DHCP option 121)
-  // IPv6 (decision 0043): interface addresses, the link-local one among them; 0: no IPv6
-  // (none of its tables or code). Neighbor cache entries, and IPv6 groups the application
-  // may join at once (join_group6 refuses more); the addresses' solicited-node groups have
+  // IPv6 (decision 0043): interface addresses, the link-local one among them (1 to 16).
+  // Neighbor cache entries (1 or more), and IPv6 groups the application may join at once
+  // (join_group6 refuses more; at most 64); the addresses' solicited-node groups have
   // entries of their own.
   std::size_t ipv6_addresses = 0;
   std::size_t ipv6_neighbors = 8;
@@ -98,16 +108,25 @@ struct stack_limits {
   // IPv6 packets being reassembled at once (leases from ipv6_config::reassembly, which
   // serves IPv4 too); at least 1 with IPv6 (RFC 8200 5: a node MUST reassemble).
   std::size_t ipv6_reassembly = 2;
-  // The default router list, the on-link prefix list (RFC 4861 5.1; more are counted in
-  // `prefixes_ignored`) and the destination cache entries kept: path MTU estimates and
-  // redirects (the oldest is evicted, counted in `destinations_evicted`).
+  // The default router list (1 to 255), the on-link prefix list (RFC 4861 5.1; more are
+  // counted in `prefixes_ignored`) and the destination cache entries kept: path MTU
+  // estimates and redirects (the oldest is evicted, counted in `destinations_evicted`);
+  // 1 or more each.
   std::size_t ipv6_routers = 2;
   std::size_t ipv6_prefixes = 4;
   std::size_t ipv6_destinations = 8;
 };
 
-// IPv6's own configuration (decision 0043), given to the constructor of a sized_stack whose
-// limits ask for IPv6, and only to that one.
+// The protocols a composition whose limits are constants links: TCP with connections,
+// IPv4 reassembly with reassembly slots, IPv6 with IPv6 addresses.
+constexpr stack_protocols protocols_of(const stack_limits& limits) noexcept {
+  return {.tcp = limits.connections > 0,
+          .reassembly = limits.reassembly > 0,
+          .ipv6 = limits.ipv6_addresses > 0};
+}
+
+// IPv6's own configuration (decision 0043), given to the constructor of a protocol_stack
+// that links IPv6, and only to that one.
 struct ipv6_config {
   // RFC 7217 5's secret_key: keys the stable interface identifiers, so the link-local and
   // SLAAC addresses are the same after a restart only if this is. Generate it once from the

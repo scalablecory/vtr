@@ -1,7 +1,7 @@
 // IPv6 reassembly (RFC 8200 4.5; overlaps RFC 5722, the first fragment's header chain RFC
-// 7112, fragmented neighbor discovery RFC 6980). Reached only through the hooks a sized_stack
-// with `ipv6_reassembly` slots sets, so a stack without them links none of it; leases come
-// from the pool enable_reassembly gave, shared with IPv4.
+// 7112, fragmented neighbor discovery RFC 6980). Reached only through the hooks a
+// protocol_stack with IPv6 sets, so a stack without it links none of it; leases come from
+// the pool enable_reassembly gave, shared with IPv4.
 #include <vtr/net/detail/stack_internal.hpp>
 #include <vtr/udp/udp.hpp>
 

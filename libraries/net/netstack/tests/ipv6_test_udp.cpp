@@ -45,8 +45,15 @@ TEST_CASE("netstack-ipv6: a stack without IPv6 limits has none of it") {
     CHECK(!decode(f).has_value());
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
-  // No IPv6 storage in the stack: the IPv4-only composition is as large as before.
-  static_assert(sizeof(net::sized_stack<>) < sizeof(net::sized_stack<v6_limits>));
+  // No IPv6 storage in an IPv4-only stack: its object is the IPv6 one's size, and its tables'
+  // run has none of IPv6's, whatever the limits' IPv6 counts say.
+  static_assert(sizeof(net::protocol_stack<>) ==
+                sizeof(net::protocol_stack<net::testing::with_ipv6>));
+  using net::stack;
+  CHECK_EQ(stack::table_bytes<net::stack_protocols{}>(v6_limits),
+           stack::table_bytes<net::stack_protocols{}>({}));
+  CHECK(stack::table_bytes<net::stack_protocols{}>(v6_limits) <
+        stack::table_bytes<net::testing::with_ipv6>(v6_limits));
 }
 
 // --- UDP over IPv6 ---------------------------------------------------------------------------

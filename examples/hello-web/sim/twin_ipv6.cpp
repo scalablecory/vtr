@@ -441,9 +441,9 @@ TEST_CASE("hello-web IPv6 twin: with no DHCPv6 server on an IPv6-only link the h
 // IPv6 address table (none without it) and DHCPv6's socket.
 TEST_CASE("hello-web IPv6 twin: a native host's stack limits add web::ipv6's address table and "
           "socket") {
-  constexpr net::stack_limits base{};
+  const net::stack_limits base{}; // at run time, as a stack's limits are
   constexpr auto needs = web_host::needs_of<web::ipv6, web::mdns>;
-  constexpr net::stack_limits sized = web_host::with_needs(base, needs);
+  const net::stack_limits sized = web_host::with_needs(base, needs);
   CHECK_EQ(needs.ipv6_addresses, web::ipv6::addresses);
   CHECK_EQ(needs.udp_sockets, 2u);
   CHECK_EQ(sized.ipv6_addresses, base.ipv6_addresses + web::ipv6::addresses);

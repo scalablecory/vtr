@@ -283,13 +283,6 @@ task<void> serve(Listener& l, exec::executor& ex, frame_pool& pool, bool greet,
   }
 }
 
-constexpr net::stack_limits v6_limits = [] {
-  net::stack_limits l;
-  l.ipv6_addresses = 4;
-  l.ipv6_neighbors = 4;
-  return l;
-}();
-
 // Over IPv6 (`Six`), fd00::1 is a static address (its DAD done before the scenario).
 template <bool Six>
 class native_target final : public target {
@@ -359,7 +352,7 @@ private:
     else
       return st.tcp_listen(port);
   }
-  std::conditional_t<Six, nt::basic_sim_network<v6_limits>, nt::sim_network> n_{1};
+  std::conditional_t<Six, nt::basic_sim_network<nt::with_ipv6>, nt::sim_network> n_{1};
   sim::packet_port port_;
   frame_pool pool_, app_pool_;
   std::vector<frame> got_;

@@ -1636,18 +1636,31 @@ line), each part's absence still proven by a footprint gate.
           sized-once arrays; the limit configured (the owner replaced the proposed
           share-of-memory default the same day); its open question on giving chunks
           back waits on the owner.
-    - [ ] (i1) Run-time limits, tables sized once: `stack_limits` a constructor argument,
-          `stack_protocols` the template parameter that selects the protocol hooks,
-          `sized_stack<L>` replaced by a stack over a page source `A` whose tables are
-          one run from `A` (refused: `out_of_space` from the constructor); every caller
-          converted (`platforms/web-host/uefi`'s `start<>` and `with_needs`,
-          `examples/web-app/native.hpp`, `examples/multiqueue-http`, the hello-web
-          twin, `basic_sim_network`, `tests/interoperability/tcp_differential.cpp`, the
-          netstack, dns, mdns and dhcp6 tests, fuzz targets and benchmark).
-          `footprint.py diff --symbols` on hello_web and hello_minimal, kvm-x86_64 and
-          qemu-aarch64, at the first build (estimate: .bss -103,024, .text about
-          -3.5 KB); `netstack_udp_only` and `netstack_all_protocols` unchanged; mutation
-          entries in `libraries/net/netstack/tests/mutations.json`.
+    - [x] (i1) Run-time limits, tables sized once: `stack_limits` a constructor argument
+          checked at run time (`invalid_argument`), `stack_protocols` (`tcp`,
+          `reassembly`, `ipv6`) the template parameter that selects the protocol hooks,
+          `sized_stack<L>` replaced by `protocol_stack<P, A = alloc::pages>` whose tables
+          are one run from `A` (refused: `out_of_space` from the constructor); every
+          caller converted (`platforms/web-host/uefi`'s `start<>`, which prints and
+          returns no machine on a refusal, `examples/web-app/native.hpp`,
+          `examples/multiqueue-http`, the hello-web twin, `basic_sim_network`,
+          `tests/interoperability/tcp_differential.cpp`, the netstack, dns, mdns and dhcp6
+          tests, fuzz targets and benchmark). `footprint.py diff --symbols` against main:
+          hello_web .bss -102,400 on both arches, .text -576 (kvm-x86_64) and +0
+          (qemu-aarch64); hello_minimal .bss -65,536 and -61,440, .text -336 and -2,048
+          (0113 item 15, "Step (i1) as built", says why .text is not -3.5 KB).
+          `netstack_udp_only` and `netstack_all_protocols` pass unchanged; tests in
+          `netstack_tables_test.cpp`; mutation entries in
+          `libraries/net/netstack/tests/mutations.json`.
+      - [x] IGMP is not a `stack_protocols` member (its code is linked by `join_group`,
+            not a hook; recorded in 0113 item 15). Kept: it is pay-for-use as built (no
+            join, no code; no groups, no state); decided by Claude under the delegation
+            (2026-12-16).
+      - [ ] Slot numbers are still 16-bit: the constructor refuses more than 16,384
+            connections, 32,767 listeners and 65,535 UDP sockets or routes until (i3)
+            makes them 32-bit.
+      - [ ] The UEFI host's `start<>` still takes its limits as a template argument, and
+            its TCP buffer memory is a static array sized from them, until (e) and (i4).
     - [ ] (i2) Connection slots in chunks: a directory sized to the limit, chunks of up
           to 32 slots and their IPv6 addresses in a 64 KiB run, the lowest free slot
           from a bitmap, generations outside the slots, a wholly free chunk given back
@@ -1695,11 +1708,12 @@ line), each part's absence still proven by a footprint gate.
     - [ ] The code, in 0114 item 9's six steps: the libraries/core/arena component
           (`alloc::arena`, `arena_memory`, src/arena.cpp, testing/memory.hpp); the servers
           without their `Arenas` parameter, each composition giving an `arena_memory` (the
-          hosts' over an `arena_pages` pool), a refused allocation answered 503 in `http`
-          and `http2` (431 stays for a head over `max_head`); `web`, `uri`, then the
-          parser and clients taking `alloc::arena&`; the old types removed. `http_bench`'s
-          heads and `hello_web_memory`'s peaks retaken (its table gains pages and runs);
-          `footprint.py diff --symbols` on hello_web, both arches.
+          hosts' over an `arena_pages` pool, its buffer size a host option), a refused
+          allocation answered 503 in `http` and `http2` (431 stays for a head over
+          `max_head`); `web`, `uri`, then the parser and clients taking `alloc::arena&`;
+          the old types removed. `http_bench`'s heads and `hello_web_memory`'s peaks
+          retaken (its table gains pages and runs); `footprint.py diff --symbols` on
+          hello_web, both arches.
       - [x] Step 1: libraries/core/arena (`vtr::arena`): `alloc::arena` with its inline
             bump, pages from `arena_memory`'s pool at the pool's buffer size, runs from
             the heap, marks and rewind across both, release from inside its own block,
