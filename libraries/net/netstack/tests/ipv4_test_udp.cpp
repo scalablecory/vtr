@@ -6,35 +6,45 @@
 TEST_CASE("netstack-ipv4: a connected UDP socket takes its peer's datagrams ahead of an "
           "unconnected one on the port; others go to that one, or draw port unreachable") {
   sim_network n(14);
-  auto& h = n.add_host(2);
+  auto& host = n.add_host(2);
+  const io::mac_address mac = host.port.mac();
+  net::stack& st = host.net;
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
-  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  peer.send(arp_reply_to(mac, addr(2)));
   advance(n, milliseconds(1));
-  auto conn = h.net.udp_connect({addr(99), 4000}, 5000);
+  auto conn = st.udp_connect({addr(99), 4000}, 5000);
   CHECK(conn.remote_endpoint() == io::ipv4_endpoint{addr(99), 4000});
   CHECK(conn.local_endpoint() == io::ipv4_endpoint{addr(2), 5000});
   // Alone on the port, it refuses another source: port unreachable.
-  peer.send(
-      ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, udp_datagram(addr(2), 5000, 10, 1, 4001)));
+  peer.send(ipv4_frame(mac, addr(2), ip::proto::udp, udp_datagram(addr(2), 5000, 10, 1, 4001)));
   advance(n, milliseconds(1));
-  CHECK_EQ(h.net.stats().udp_no_port, 1u);
+  CHECK_EQ(st.stats().udp_no_port, 1u);
   CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::dest_unreachable), 1u);
   // Beside an unconnected socket: each gets its own.
-  auto any = h.net.udp_bind(5000);
+  auto any = st.udp_bind(5000);
   CHECK(any.remote_endpoint() == io::ipv4_endpoint{});
   fixed_buffer_pool<2048, 4> rx;
   std::vector<std::byte> got_conn, got_any;
   n.ex.spawn(receive_one(conn, rx, &got_conn));
   n.ex.spawn(receive_one(any, rx, &got_any));
-  peer.send(
-      ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, udp_datagram(addr(2), 5000, 20, 2, 4001)));
-  peer.send(
-      ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, udp_datagram(addr(2), 5000, 30, 3, 4000)));
+  peer.send(ipv4_frame(mac, addr(2), ip::proto::udp, udp_datagram(addr(2), 5000, 20, 2, 4001)));
+  peer.send(ipv4_frame(mac, addr(2), ip::proto::udp, udp_datagram(addr(2), 5000, 30, 3, 4000)));
   advance(n, milliseconds(1));
   CHECK_EQ(got_conn.size(), 30u);
   CHECK_EQ(got_any.size(), 20u);
-  CHECK_EQ(h.net.stats().udp_no_port, 1u);
+  CHECK_EQ(st.stats().udp_no_port, 1u);
+  // The same with the unconnected socket bound first, so a lookup meets it first.
+  auto any_first = st.udp_bind(5001);
+  auto conn_second = st.udp_connect({addr(99), 4000}, 5001);
+  std::vector<std::byte> got_second, got_first;
+  n.ex.spawn(receive_one(conn_second, rx, &got_second));
+  n.ex.spawn(receive_one(any_first, rx, &got_first));
+  peer.send(ipv4_frame(mac, addr(2), ip::proto::udp, udp_datagram(addr(2), 5001, 40, 4, 4000)));
+  peer.send(ipv4_frame(mac, addr(2), ip::proto::udp, udp_datagram(addr(2), 5001, 50, 5, 4001)));
+  advance(n, milliseconds(1));
+  CHECK_EQ(got_second.size(), 40u);
+  CHECK_EQ(got_first.size(), 50u);
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }

@@ -179,6 +179,7 @@ TEST_CASE("hello-web limits twin: the memory a host's limits imply at worst is e
                                    .tcp_tx = 16384,
                                    .input_buffer = 16384,
                                    .response_buffer = 4096,
+                                   .body_bytes = web_host::pulled_body_bytes(65536),
                                    .tls_connections = 24,
                                    .tls_slot = 30000,
                                    .present = 256u << 20};
@@ -189,8 +190,9 @@ TEST_CASE("hello-web limits twin: the memory a host's limits imply at worst is e
   CHECK_EQ(r.tables, net::stack::bytes_at_limit<v4>(in.stack));
   CHECK_EQ(r.tcp_buffers, 48u * (131072u + 16384u));
   CHECK_EQ(r.http, 32u * (16384u + 4096u + 8192u));
+  CHECK_EQ(r.bodies, 32u * 4u * 65536u);
   CHECK_EQ(r.tls, 24u * 30000u);
-  CHECK_EQ(r.total(), r.tables + r.tcp_buffers + r.http + r.tls);
+  CHECK_EQ(r.total(), r.tables + r.tcp_buffers + r.http + r.bodies + r.tls);
   CHECK(!r.overcommitted());
   // A page source that holds each run in whole pages.
   std::size_t (*pages)(std::size_t) = [](std::size_t bytes) -> std::size_t {

@@ -1452,6 +1452,18 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 12g (i) table limits self-review (2026-12-17):
+      - [ ] `mutate.py --append-to` writes `preset` when `-p` is given.
+      - [ ] `check.py test --component-set` leaves out footprint tests and prints its
+            step count before building.
+      - [ ] `check.py test --from-log LOG -p PRESET` reruns another run's passed tests on
+            a new preset.
+- [ ] From the 12g (c) no-MMU region self-review (2026-12-17):
+      - [ ] `check.py list NAME -p PRESET` prints a ready test list for a cross-preset
+            component.
+      - [ ] `rewrap.py` stops at a `// ---` divider line.
+      - [ ] `check.py build` warns when a source changes while it builds (a baseline
+            built under an edit is not a baseline).
 - [ ] From the 12g (g) object and frame pools self-review (2026-12-17):
       - [ ] A `mutate.py` mode selecting only entries whose oracle lost an assertion or
             was removed (`--since` picked all 95 http and 30 web-app entries for a type

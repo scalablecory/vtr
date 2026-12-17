@@ -195,11 +195,11 @@ void print_limits(web_host::limits_report report) noexcept {
   };
   // hello_qemu_test.py reads this line: change both.
   platform::print("limits: %u connections, request head %u bytes; at worst %llu KiB (tables of "
-                  "%llu TCP connections %llu KiB, TCP buffers %llu KiB, HTTP %llu KiB, TLS %llu "
-                  "KiB) of %llu MiB of RAM\n",
+                  "%llu TCP connections %llu KiB, TCP buffers %llu KiB, HTTP %llu KiB, bodies "
+                  "%llu KiB, TLS %llu KiB) of %llu MiB of RAM\n",
                   report.connections, static_cast<unsigned>(report.head_bytes), kib(report.total()),
                   static_cast<unsigned long long>(report.tcp_connections), kib(report.tables),
-                  kib(report.tcp_buffers), kib(report.http), kib(report.tls),
+                  kib(report.tcp_buffers), kib(report.http), kib(report.bodies), kib(report.tls),
                   static_cast<unsigned long long>(report.present >> 20));
   if (report.overcommitted())
     platform::print("limits: at worst more than the RAM present: a connection past what memory "

@@ -13,7 +13,8 @@
 // over IPv4 though the name has an AAAA record (hello_web_events_linux). Built with
 // HELLO_EVENTS_IPV6 (hello_web_events6, Linux only) it passes web::ipv6 too: its fetch asks
 // AAAA and A and connects over IPv6, or over IPv4 when IPv6 refuses
-// (hello_web_events6_linux).
+// (hello_web_events6_linux). It passes web::connection_limit, which the HTTPS server's
+// connection budget reads.
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -57,11 +58,15 @@ int vtr::platform::app_main() noexcept {
       std::as_bytes(std::span(credentials::intermediate))};
   const std::span<const std::byte, 32> key =
       std::as_bytes(std::span<const std::uint8_t, 32>(credentials::key));
+  // Eight connections over both ports, two kept for each (web_host::reserve_for): the
+  // Linux test holds six plain ones and sees the seventh answered 503 while HTTPS still
+  // serves (events_linux_test.py's LIMIT: change both).
+  const web::connection_limit limit{8};
 #ifdef HELLO_EVENTS_IPV6
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
-                       web::event_log{}, web::ipv6{});
+                       web::event_log{}, web::ipv6{}, limit);
 #else
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
-                       web::event_log{});
+                       web::event_log{}, limit);
 #endif
 }

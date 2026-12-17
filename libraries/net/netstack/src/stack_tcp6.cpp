@@ -293,10 +293,9 @@ void stack::on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) no
     return;
   }
   if (s->has(tcp::flag::syn) && !s->has(tcp::flag::ack) && !s->has(tcp::flag::rst)) {
-    for (std::size_t li = 0; li < listeners_.size(); ++li) {
-      auto& l = listeners_[li];
-      if (!l.in_use || !l.v6 || l.port != s->destination_port)
-        continue;
+    const std::int32_t li = listener_on(s->destination_port);
+    if (li >= 0 && listeners_[static_cast<std::size_t>(li)].v6) {
+      auto& l = listeners_[static_cast<std::size_t>(li)];
       if (l.count >= accept_backlog) {
         ++stats_.tcp_syn_dropped;
         return;
@@ -313,7 +312,7 @@ void stack::on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) no
       }
       auto& c =
           setup_conn6(*idx, pk.h.destination, s->destination_port, pk.h.source, s->source_port);
-      c.listener = static_cast<std::int32_t>(li);
+      c.listener = li;
       const std::uint64_t h =
           isn_hash6(pk.h.destination, s->destination_port, pk.h.source, s->source_port);
       c.c.open_passive(
@@ -327,10 +326,10 @@ void stack::on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) no
   // An ACK to a listener with no connection: perhaps the return of a SYN cookie.
   if (cfg_.syn_cookies && s->has(tcp::flag::ack) && !s->has(tcp::flag::syn) &&
       !s->has(tcp::flag::rst))
-    for (std::size_t li = 0; li < listeners_.size(); ++li)
-      if (listeners_[li].in_use && listeners_[li].v6 &&
-          listeners_[li].port == s->destination_port && accept_cookie6(pk, *s, li, now))
-        return;
+    if (const std::int32_t li = listener_on(s->destination_port);
+        li >= 0 && listeners_[static_cast<std::size_t>(li)].v6 &&
+        accept_cookie6(pk, *s, static_cast<std::size_t>(li), now))
+      return;
   send_reset6(pk, *s);
 }
 

@@ -305,6 +305,54 @@ TEST_CASE("netstack-ipv4: closing a listener resets its half-open connections") 
   advance(n, milliseconds(1));
 }
 
+TEST_CASE("netstack-ipv4: closing a listener resets its own half-open connections, not "
+          "another's, and a SYN to its port is then reset") {
+  sim_network n(24);
+  auto& host = n.add_host(2);
+  const io::mac_address mac = host.port.mac();
+  net::stack& st = host.net;
+  auto web = st.tcp_listen(80);
+  auto other = st.tcp_listen(81);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(mac, addr(2)));
+  advance(n, milliseconds(1));
+  // Interleaved, so neither listener's connections are together in the half-open list.
+  for (std::uint16_t i = 0; i < 3; ++i) {
+    peer.send(syn_frame(mac, addr(2), static_cast<std::uint16_t>(41000 + i), 1000));
+    peer.send(syn_frame(mac, addr(2), static_cast<std::uint16_t>(42000 + i), 1000, 81));
+  }
+  advance(n, milliseconds(1));
+  REQUIRE(st.connections_in_use() == 6u);
+  peer.captured.clear();
+  web.close();
+  advance(n, milliseconds(1));
+  CHECK_EQ(st.connections_in_use(), 3u); // port 81's stay
+  // The reset each closed one sent, by the peer's port.
+  const auto resets_to = [&](std::uint16_t first) {
+    std::size_t resets = 0;
+    for (auto& f : peer.captured)
+      if (f.size() >= 54 && std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp &&
+          load_be16(f.data() + 36) >= first && load_be16(f.data() + 36) < first + 3 &&
+          (std::to_integer<std::uint8_t>(f[34 + 13]) & tcp::flag::rst))
+        ++resets;
+    return resets;
+  };
+  CHECK_EQ(resets_to(41000), 3u);
+  CHECK_EQ(resets_to(42000), 0u);
+  // The port is no longer listened on: a new SYN to it takes no slot and is reset.
+  peer.captured.clear();
+  peer.send(syn_frame(mac, addr(2), 41005, 5000));
+  advance(n, milliseconds(1));
+  CHECK_EQ(st.connections_in_use(), 3u);
+  CHECK_EQ(resets_to(41004), 1u);
+  other.close();
+  advance(n, milliseconds(1));
+  CHECK_EQ(st.connections_in_use(), 0u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
 namespace {
 // Writes 1500-byte leases until one fails, or `last` is set when a write completes;
 // records every result.

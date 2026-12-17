@@ -21,9 +21,9 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
       index_key_(random::derive(cfg.secret, purpose_index)),
       cookie_key_(random::derive(cfg.secret, purpose_cookie)), clock_(clock), pool_(&tx_pool),
       pending_(t.pending), conns_(t.conns), conn_index_(t.conn_index), timer_heap_(t.timer_heap),
-      due_(t.due), lists_(t.lists), listeners_(t.listeners), udps_(t.udps), groups_(t.groups),
-      igmp_(t.igmp), rng_(random::derive(cfg.secret, purpose_rng)), reasm_(t.reasm),
-      tcp_pools_(tcp), path_mtus_(t.path_mtus), routes_(t.routes) {
+      due_(t.due), lists_(t.lists), listeners_(t.listeners), udps_(t.udps), ports_(t.ports),
+      groups_(t.groups), igmp_(t.igmp), rng_(random::derive(cfg.secret, purpose_rng)),
+      reasm_(t.reasm), tcp_pools_(tcp), path_mtus_(t.path_mtus), routes_(t.routes) {
   VTR_ASSERT(cfg.ttl != 0); // RFC 1122 3.2.1.7: MUST NOT send a datagram with TTL 0
   // A share past the count would leave the stack no ephemeral port (review P9D-7).
   VTR_ASSERT(cfg.flow_shares >= 1 && cfg.flow_share < cfg.flow_shares);

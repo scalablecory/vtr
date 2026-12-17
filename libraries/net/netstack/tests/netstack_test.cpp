@@ -1049,6 +1049,38 @@ TEST_CASE("netstack: an open skips a port only where a connection holds its four
   CHECK(shared);
 }
 
+TEST_CASE("netstack: an open skips a port a UDP socket or a listener is bound to, and takes "
+          "it once that closes") {
+  sim_network n(4);
+  auto& a = n.add_host(1).net;
+  const io::ipv4_endpoint d{addr(9), 80};
+  const auto after = [](std::uint16_t p, int steps) {
+    for (int i = 0; i < steps; ++i)
+      p = static_cast<std::uint16_t>(p == 65535 ? 49152 : p + 1);
+    return p;
+  };
+  // Each call tries the port after the one before (RFC 6056 algorithm 3's counter).
+  const std::uint16_t first = a.next_ephemeral_port(d);
+  auto socket = a.udp_bind(after(first, 1));
+  CHECK_EQ(a.next_ephemeral_port(d), after(first, 2));
+  auto listener = a.tcp_listen(after(first, 3));
+  CHECK_EQ(a.next_ephemeral_port(d), after(first, 4));
+  { // UDP's ports and TCP's are apart: each binds where the other is bound
+    auto tcp_too = a.tcp_listen(after(first, 1));
+    auto udp_too = a.udp_bind(after(first, 3));
+  }
+  socket.close();
+  listener.close();
+  bool udp_free = false, listen_free = false;
+  for (int i = 0; i < 16384; ++i) {
+    const std::uint16_t p = a.next_ephemeral_port(d);
+    udp_free |= p == after(first, 1);
+    listen_free |= p == after(first, 3);
+  }
+  CHECK(udp_free);
+  CHECK(listen_free);
+}
+
 namespace {
 // A device whose receive fails at once with `err`, thrown as a converted device throws it
 // (decision 0096): a stopped device's state_conflict (closed), a failed one's io_failure.

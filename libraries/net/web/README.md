@@ -372,11 +372,11 @@ conversion boundary in this component.
   integer conversion, `binds_state` (22 cases).
 - `web_pull_test`: a body route makes the router a pulling handler; a body in pieces read
   whole into the arena (one block for a declared length, grown in place or copied when
-  chunked), 413 when the arena's memory refuses it, a failed body left to the server, a
-  route without a body answered unread, a body route chosen by Accept saying Vary once
-  though matched twice, and a `json_limit`: a declared length over it refused before a
-  byte is read, a chunked body as soon as it passes it, a body given whole, exactly the
-  limit taken (11 cases).
+  chunked; copied at every growth, under four times its size), 413 when the arena's memory
+  refuses it, a failed body left to the server, a route without a body answered unread, a
+  body route chosen by Accept saying Vary once though matched twice, and a `json_limit`: a
+  declared length over it refused before a byte is read, a chunked body as soon as it
+  passes it, a body given whole, exactly the limit taken (11 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
   field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and
   its timeout decided per get, a stop, no arena room, a refused target, an empty pool

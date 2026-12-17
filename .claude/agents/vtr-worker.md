@@ -93,8 +93,12 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - Before writing twin cases that inject a failure, read the failure path in every
   library the case crosses: a defect there belongs in the first build, not after the
   cases.
-- Footprint and `insn` diffs take the merge base (`git merge-base HEAD main`) when main
-  has moved, not `main`.
+- Footprint and `insn` diffs compare against the merge base (`git merge-base HEAD main`)
+  when main has moved, not `main`: `footprint.py diff --base REV` takes the revision;
+  `insn.py --base` takes a binary, built at the merge base in a scratch worktree.
+- When main has moved, merge it before the first full two-compiler run, not after.
+- After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the
+  spec at once: a moved line makes its entry stale.
 - After the first fix commit, run every changed component's full test list on both
   compilers, not only the cases you touched: budgets (frames, footprint) and other
   cases fail on the other compiler.
@@ -104,7 +108,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 ## Building on a shared machine
 
 - A component's footprint tests (`*_footprint*`) build the images they measure: leave
-  them to `check.py gate`, never in a `check.py test` list with unit tests.
+  them to `check.py gate`, never in a `check.py test` list with unit tests; that
+  includes `--component-set` and `--like`, which select them too.
 - At most two build-heavy agents share the 8 cores. Build and test only what you touch
   (`tools/check.py test ...`, `tools/ci.sh inner <component>`, `tools/check.py gate
   <name>`), one target at a time, never the tree: a first build on a preset names its

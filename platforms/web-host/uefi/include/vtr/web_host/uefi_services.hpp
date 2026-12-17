@@ -263,6 +263,8 @@ public:
                                .tcp_tx = tcp_tx,
                                .input_buffer = conn_buffer_bytes,
                                .response_buffer = resp_buffer_bytes};
+    if constexpr (requires { requires handler_type::pulls_body; }) // a body route's body
+      in.body_bytes = web_host::pulled_body_bytes(cfg_.limits.max_body);
     if constexpr (secure) {
       in.tls_connections = connections_ - web_host::reserve_for(connections_);
       in.tls_slot = part_type<typename context_type::https_type>::server_type::slot_bytes;

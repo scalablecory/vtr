@@ -1,0 +1,95 @@
+// The stack's awaiters for opening a connection and for an echo request (stack.hpp, included
+// at its end): stack::tcp_connect's, tcp6_connect's and ping's, declared in the class and
+// defined here. Their bodies are in src/ (stack_streams.cpp, stack_tcp6.cpp, stack_echo.cpp).
+#pragma once
+
+#include <vtr/net/stack.hpp>
+
+namespace vtr::net {
+
+class stack::connect_awaiter {
+public:
+  connect_awaiter(stack* s, io::ipv4_endpoint to, io::cancel_token t) noexcept
+      : s_(s), to_(to), t_(t) {}
+  connect_awaiter(const connect_awaiter&) = delete;
+  ~connect_awaiter();
+  bool await_ready() noexcept;
+  bool await_suspend(std::coroutine_handle<> h) noexcept;
+  // Values: canceled, no_buffer_space (no free connection slot or port). Throws:
+  // connection_failure (refused, timed out, unreachable), invalid_argument (the address).
+  io::outcome<tcp_stream> await_resume();
+
+private:
+  stack* s_;
+  io::ipv4_endpoint to_;
+  io::cancel_token t_;
+  detail::handle_id id_{};
+  io::error early_{};
+  bool started_ = false;
+  wait_node w_{};
+};
+
+// tcp6_connect: to an IPv6 address, or over IPv4 to a mapped one.
+class stack::connect6_awaiter {
+public:
+  connect6_awaiter(stack* s, io::ipv6_endpoint to, io::cancel_token t) noexcept
+      : s_(s), to_(to), t_(t), v4_(s, to.is_v4() ? to.v4() : io::ipv4_endpoint{}, t) {}
+  connect6_awaiter(const connect6_awaiter&) = delete;
+  ~connect6_awaiter();
+  bool await_ready() noexcept;
+  bool await_suspend(std::coroutine_handle<> h) noexcept;
+  io::outcome<tcp6_stream> await_resume(); // as connect_awaiter's
+
+private:
+  stack* s_;
+  io::ipv6_endpoint to_;
+  io::cancel_token t_;
+  connect_awaiter v4_;
+  detail::handle_id id_{};
+  io::error early_{};
+  bool started_ = false;
+  wait_node w_{};
+};
+
+// stack::ping: sends in await_ready, then waits in the stack's list of echo waiters
+// until the reply comes (deliver_echo) or the token is canceled.
+class stack::ping_awaiter {
+public:
+  ping_awaiter(stack* s, io::ipv6_address to, std::uint16_t id, std::uint16_t seq, vtr::lease data,
+               io::cancel_token t) noexcept
+      : s_(s), to_(to), t_(t), l_(std::move(data)), id_(id), seq_(seq) {}
+  ping_awaiter(const ping_awaiter&) = delete;
+  ~ping_awaiter();
+  bool await_ready() noexcept;
+  bool await_suspend(std::coroutine_handle<> h) noexcept;
+  io::completion<echo_reply> await_resume() noexcept;
+
+private:
+  friend class stack;
+  stack* s_;
+  io::ipv6_address to_;
+  io::cancel_token t_;
+  vtr::lease l_;
+  std::uint16_t id_, seq_;
+  bool done_ = false;
+  io::error error_{}; // when not done_ and failed before waiting
+  bool failed_ = false;
+  time::instant sent_{};
+  echo_reply reply_{};
+  wait_node w_{};
+  wait_node* slot_ = nullptr; // points at w_ while it waits
+  // The stack's waiters, singly linked from stack::echo_waiters_ (few wait at once), and
+  // the reply input, held here so that the stack names deliver_echo only through a ping.
+  ping_awaiter* next_ = nullptr;
+  bool listed_ = false;
+  void (*input_)(stack&, const io::ipv6_address&, std::span<const std::byte>) noexcept = nullptr;
+  void unlist() noexcept;
+};
+
+inline void stack::echo_input(const io::ipv6_address& from,
+                              std::span<const std::byte> msg) noexcept {
+  if (echo_waiters_)
+    echo_waiters_->input_(*this, from, msg);
+}
+
+} // namespace vtr::net

@@ -34,7 +34,11 @@ connection slots in chunks: through the stack, an
 idle stack holding no chunk, the 33rd connection taking a second chunk, a burst's free
 chunks given back at the next poll and not inside a release, one kept as a spare that
 serves the next connection; a refused chunk answered as a full table (a cookie, a dropped
-SYN, an eviction from a full chunk, `no_buffer_space` for an open). Through `slot_chunks`
+SYN, an eviction from a full chunk, `no_buffer_space` for an open); a stale handle
+(presented through the tests' `net::testing::stack_access`) resolving to nothing once its
+slot is taken again or its chunk has gone back; every table of an IPv4 and an IPv6 stack
+with every count nonzero, and every slot of two chunks, inside its run (a page source
+that puts guard bytes around each run finds them untouched). Through `slot_chunks`
 alone: the lowest free slot, a chunk only when the held ones are full, no slot past the
 limit (a last chunk partly past it, a chunk under 32 slots), a refused chunk while free
 slots of held chunks are still served, trim keeping the lowest free chunk, generations
@@ -42,6 +46,15 @@ that outlive a chunk given back, the extra bytes after a chunk's slots, and a ta
 chunks taken, counted, trimmed and refilled through its bitmaps' summary levels.
 `bit_tree` alone, at sizes from 1 to 300,001 bits: the lowest and next clear bit, the
 padding past the size never returned, and a tree made full that finds a cleared bit.
+`port_index` alone: six entries of eight ports in 16 buckets inserted and removed in a
+seeded random order, each port's entries (a socket and a listener sharing slot numbers)
+found and no other, 32,000 lookups against a model, the buckets empty at the end.
+Through the stack (`ipv4_test_tcp.cpp`, `netstack_test.cpp`): an open skipping the ports a
+UDP socket and a listener hold and taking them once they close, UDP and TCP binding the
+same port, and closing one of two listeners resetting its own interleaved half-open
+connections and not the other's, a SYN to its port then reset; a connected UDP socket
+taking its peer's datagrams whichever of it and the port's unconnected socket was bound
+first.
 `tests/netstack_buffers_test.cpp` covers the connections' buffers (decision 0113 item 8)
 over paged pools whose source refuses on demand: a receive and a send buffer leased per
 connection and both returned when its slot is freed, an idle stack holding none; a
@@ -68,4 +81,6 @@ IPv6 host from a raw peer:
   unreachable and the error rate limit, the multicast hop limit, and refusals.
 - TCP: the stream contract between two IPv6 hosts (also over loss, duplication and
   jitter), endpoints (each connection's own, with two peers), IPv4 clients of a dual-stack
-  listener, connecting to a mapped address, early refusals and resets.
+  listener, connecting to a mapped address, early refusals and resets, and an open
+  skipping only a port whose IPv6 four-tuple a connection holds (the port shared with
+  another destination port).

@@ -271,12 +271,16 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   generations.
 - `include/vtr/net/detail/bit_tree.hpp`: `bit_tree`, a hierarchical bitmap whose lowest
   and next clear bits are found in a few words at any size.
+- `include/vtr/net/detail/port_index.hpp`: `port_index`, the ports of the UDP sockets and
+  listeners in use, an open-addressed table in the stack's run.
 - `include/vtr/net/detail/slot_list.hpp`: `slot_list`, an intrusive list of slots, and
   `slot_lists`, the connection lists a full table and the output retry take from.
 - `include/vtr/net/detail/slot_chunks_impl.hpp`: `slot_chunks`' taking, giving back and
   trim.
 - `include/vtr/net/detail/stack_internal.hpp`: constants shared by the stack's source
   files.
+- `include/vtr/net/detail/stack_awaiters.hpp`: the awaiters of `tcp_connect`,
+  `tcp6_connect` and `ping`, declared in `stack` and defined there.
 - `src/stack_tables.cpp`: the limits checked against the protocols, the tables' run laid
   out and built, and destroyed.
 - `src/stack.cpp`: construction, device attachment, wakeups, polling, timers and the
@@ -290,6 +294,7 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `src/stack_igmp.cpp`: IGMPv3 group membership with the IGMPv2 and IGMPv1 compatibility
   modes, linked only by a call of `join_group`.
 - `src/bit_tree.cpp`: `bit_tree`'s bodies, one copy an image.
+- `src/port_index.cpp`: `port_index`'s sizing, insertion and backward-shift removal.
 - `src/stack_tcp.cpp`: TCP connection slots: allocation and reclaim, ISNs, ephemeral
   ports, output, the connection index and the timer heap.
 - `src/stack_streams.cpp`: binding and listening, `tcp_stream`, `tcp_listener` and
@@ -593,13 +598,13 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   recycling.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
   discovery through a simulated router, IGMPv3 and its compatibility modes
-  (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits, and
-  the connection chunks grown, given back and refused, through the stack and alone, and
-  the chunks' bitmaps (`tests/netstack_tables_test.cpp`), and the connections' buffers
-  leased, returned and refused (`tests/netstack_buffers_test.cpp`).
+  (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits (every
+  table and slot inside its run, between guard bytes), and the connection chunks grown,
+  given back and refused, through the stack and alone, a stale handle resolving to
+  nothing, and the chunks' bitmaps (`tests/netstack_tables_test.cpp`), and the
+  connections' buffers leased, returned and refused (`tests/netstack_buffers_test.cpp`).
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
   SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4, with each connection's addresses.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
-  `tests/mutations.json`, two of whose entries survive as expected (the IPv6 tables
-  destroyed with the stack, which no test can observe once its sockets are closed, and the
-  stack's generation check on a handle, which no path reaches with a stale one).
+  `tests/mutations.json`, one of whose entries survives as expected (the IPv6 tables
+  destroyed with the stack, which no test can observe once its sockets are closed).
