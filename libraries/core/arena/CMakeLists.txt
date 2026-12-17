@@ -1,0 +1,28 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-arena VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+vtr_library(NAME arena KIND portable DEPS core allocators buffer pools SOURCES src/arena.cpp)
+vtr_test(NAME arena_test SOURCES tests/arena_test.cpp DEPS arena)
+# make<T> and make_array<T> of a type with a destructor must not compile, failing with their
+# own diagnostic (tests/arena_make_refused.cpp; case 0, a trivially destructible type, must
+# compile). The include directories and definitions are the test's, in a response file.
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND TARGET arena_test)
+  set(refused_flags ${CMAKE_CURRENT_BINARY_DIR}/arena_make_refused_flags.rsp)
+  set(refused_includes "$<TARGET_PROPERTY:arena_test,INCLUDE_DIRECTORIES>")
+  set(refused_definitions "$<TARGET_PROPERTY:arena_test,COMPILE_DEFINITIONS>")
+  file(GENERATE OUTPUT ${refused_flags} CONTENT
+    "-I$<JOIN:${refused_includes},\n-I>\n$<$<BOOL:${refused_definitions}>:-D$<JOIN:${refused_definitions},\n-D>>\n")
+  foreach(n 0 1 2)
+    add_test(NAME arena_make_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} @${refused_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/arena_make_refused.cpp)
+    set_tests_properties(arena_make_refused_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    if(NOT n EQUAL 0)
+      set_tests_properties(arena_make_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "an arena runs no destructor")
+    endif()
+  endforeach()
+endif()
+vtr_benchmark(NAME arena_bench SOURCES benchmarks/arena_bench.cpp DEPS arena)
+vtr_example(NAME arena_example SOURCES examples/arena_example.cpp DEPS arena RUN FOOTPRINT arena)
