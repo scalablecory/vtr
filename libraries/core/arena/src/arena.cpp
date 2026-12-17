@@ -71,11 +71,87 @@ std::byte* end_of(B* b, std::size_t align) noexcept {
       align_down(reinterpret_cast<std::uintptr_t>(b) + b->bytes, align));
 }
 
+// A heap page of `bytes`: the memory's spare, else one from its heap (nullptr when it
+// refuses). A spare kept under other hooks or of another size goes back first.
+void* take_page(arena_memory& memory, std::size_t bytes) noexcept {
+  spare_page& spare = memory.spare;
+  if (void* const page = spare.page) {
+    if (spare.bytes == bytes && spare.give == memory.give && spare.ctx == memory.ctx) {
+      spare.page = nullptr;
+      return page;
+    }
+    spare.drain();
+  }
+  return memory.take(memory.ctx, bytes, arena::fast_align);
+}
+
+// A block for `n` bytes at `align`, linked before `next`: a page when the request fits a
+// page's room and a page is to be had (from the pool, else the heap), else a run of the
+// request's size from the heap; nullptr when the heap refuses. Counted in `memory`'s stats.
+template <class B>
+B* take_block(arena_memory& memory, B* next, std::size_t n, std::size_t align) noexcept {
+  constexpr std::size_t header = arena::header_bytes;
+  // Every room starts on fast_align, so this much padding aligns any request in a block.
+  const std::size_t need = n + (align > arena::fast_align ? align - arena::fast_align : 0);
+  std::size_t page = memory.pages != nullptr ? memory.pages->buffer_size() : memory.page_bytes;
+  page = align_down(page, arena::fast_align);
+  if (page > header && need <= page - header) {
+    B* fresh = nullptr;
+    if (memory.pages != nullptr) {
+      if (vtr::lease lent = memory.pages->try_acquire()) {
+        const vtr::lease::raw raw = lent.detach();
+        fresh =
+            ::new (static_cast<void*>(raw.storage)) B{next, raw.release, raw.ctx, raw.capacity, 0};
+      }
+    } else if (void* got = take_page(memory, page)) {
+      fresh = ::new (got) B{next, nullptr, heap_page, page, 0};
+    }
+    if (fresh != nullptr) {
+      ++memory.stats.pages_taken;
+      return fresh;
+    }
+  }
+  void* got = memory.take(memory.ctx, header + need, arena::fast_align);
+  if (got == nullptr)
+    return nullptr;
+  ++memory.stats.runs_taken;
+  return ::new (got) B{next, nullptr, nullptr, header + need, 0};
+}
+
 } // namespace
 
 std::size_t arena::held() const noexcept { return blocks_ == nullptr ? 0 : blocks_->held; }
 
+void* arena::first_from_spare(arena_memory& memory, std::size_t n) noexcept {
+  spare_page& spare = memory.spare;
+  void* const page = spare.page;
+  const std::size_t bytes = spare.bytes; // a page that held a block: above header_bytes
+  if (page == nullptr || memory.pages != nullptr ||
+      bytes != align_down(memory.page_bytes, fast_align) || n > bytes - header_bytes ||
+      spare.give != memory.give || spare.ctx != memory.ctx)
+    return nullptr; // take_block's general path decides
+  spare.page = nullptr;
+  blocks_ = current_ = ::new (page) block{nullptr, nullptr, heap_page, bytes, bytes};
+  ++memory.stats.pages_taken;
+  if (bytes > memory.stats.peak_held)
+    memory.stats.peak_held = bytes;
+  std::byte* const room = room_of(current_, header_bytes);
+  cur_ = room + n;
+  end_ = static_cast<std::byte*>(page) + bytes;
+  return room;
+}
+
 void* arena::allocate_slow(std::size_t n, std::size_t align) noexcept {
+  // An empty arena's first block, most often the memory's spare page: a request's first
+  // allocation, checked before allocate_more so that it saves no registers.
+  if (blocks_ == nullptr && memory_ != nullptr && n != 0 && align - 1 < fast_align &&
+      ((small_pow2 >> align) & 1U) != 0)
+    if (void* got = first_from_spare(*memory_, n)) // a room starts on fast_align
+      return got;
+  return allocate_more(n, align);
+}
+
+void* arena::allocate_more(std::size_t n, std::size_t align) noexcept {
   VTR_ASSERT(is_pow2(align));
   if (n == 0) // takes no room, at any alignment
     return reinterpret_cast<void*>(align_to(reinterpret_cast<std::uintptr_t>(cur_), align));
@@ -94,7 +170,7 @@ void* arena::allocate_slow(std::size_t n, std::size_t align) noexcept {
   }
   if (memory == nullptr)
     return nullptr; // a room alone: nothing to draw from
-  block* const taken = take_block(*memory, n, align);
+  block* const taken = take_block(*memory, blocks_, n, align);
   if (taken == nullptr) {
     ++memory->stats.refusals;
     return nullptr;
@@ -124,38 +200,10 @@ void* arena::allocate_slow(std::size_t n, std::size_t align) noexcept {
   return reinterpret_cast<void*>(at);
 }
 
-arena::block* arena::take_block(arena_memory& memory, std::size_t n, std::size_t align) noexcept {
-  // Every room starts on fast_align, so this much padding aligns any request in a block.
-  const std::size_t need = n + (align > fast_align ? align - fast_align : 0);
-  std::size_t page = memory.pages != nullptr ? memory.pages->buffer_size() : memory.page_bytes;
-  page = align_down(page, fast_align);
-  if (page > header_bytes && need <= page - header_bytes) {
-    block* fresh = nullptr;
-    if (memory.pages != nullptr) {
-      if (vtr::lease lent = memory.pages->try_acquire()) {
-        const vtr::lease::raw raw = lent.detach();
-        fresh = ::new (static_cast<void*>(raw.storage))
-            block{blocks_, raw.release, raw.ctx, raw.capacity, 0};
-      }
-    } else if (void* got = memory.take(memory.ctx, page, fast_align)) {
-      fresh = ::new (got) block{blocks_, nullptr, heap_page, page, 0};
-    }
-    if (fresh != nullptr) {
-      ++memory.stats.pages_taken;
-      return fresh;
-    }
-  }
-  // Larger than a page's room, or no page to be had: a run of the request's size.
-  void* got = memory.take(memory.ctx, header_bytes + need, fast_align);
-  if (got == nullptr)
-    return nullptr;
-  ++memory.stats.runs_taken;
-  return ::new (got) block{blocks_, nullptr, nullptr, header_bytes + need, 0};
-}
-
 namespace {
 
-// Gives one block back to where it came from, counting it in `m`'s stats.
+// Gives one block back to where it came from, counting it in `m`'s stats: a heap page is
+// kept as the memory's spare when it keeps one and has none.
 template <class B>
 void give_back(B* b, arena_memory* m) noexcept {
   if (b->release != nullptr) { // a pool page (a room never reaches here)
@@ -163,12 +211,32 @@ void give_back(B* b, arena_memory* m) noexcept {
     ++m->stats.pages_given;
     return;
   }
-  const bool page = b->ctx == heap_page;
+  if (b->ctx != heap_page) {
+    m->give(m->ctx, b, b->bytes, arena::fast_align);
+    ++m->stats.runs_given;
+    return;
+  }
+  ++m->stats.pages_given;
+  spare_page& spare = m->spare;
+  if (m->keep_spare && spare.page == nullptr) {
+    spare.page = b;
+    spare.bytes = b->bytes;
+    spare.give = m->give;
+    spare.ctx = m->ctx;
+    return;
+  }
   m->give(m->ctx, b, b->bytes, arena::fast_align);
-  ++(page ? m->stats.pages_given : m->stats.runs_given);
 }
 
 } // namespace
+
+void spare_page::drain() noexcept {
+  if (page == nullptr)
+    return;
+  void* const kept = page;
+  page = nullptr;
+  give(ctx, kept, bytes, arena::fast_align);
+}
 
 void arena::rewind(position to) noexcept {
   // `to` must still be in the list: reading headers only, before anything goes back.
@@ -195,6 +263,32 @@ void arena::rewind(position to) noexcept {
 }
 
 void arena::release() noexcept {
+  // One heap page and no spare kept: the page becomes the spare (a request's common end),
+  // checked before release_more so that it saves no registers.
+  block* const only = blocks_;
+  arena_memory* const memory = memory_;
+  if (only != nullptr && only->next == nullptr && only->ctx == heap_page && memory->keep_spare &&
+      memory->spare.page == nullptr) {
+    peak_ = peak();
+    arena_stats& stats = memory->stats;
+    if (peak_ > stats.peak_used)
+      stats.peak_used = peak_;
+    ++stats.arenas;
+    ++stats.pages_given;
+    spare_page& spare = memory->spare;
+    spare.page = only;
+    spare.bytes = only->bytes;
+    spare.give = memory->give;
+    spare.ctx = memory->ctx;
+    blocks_ = current_ = nullptr;
+    cur_ = end_ = empty_;
+    retired_ = 0;
+    return;
+  }
+  release_more();
+}
+
+void arena::release_more() noexcept {
   block* const list = blocks_;
   arena_memory* const m = memory_;
   peak_ = peak();

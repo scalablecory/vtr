@@ -21,10 +21,13 @@ namespace vtr::alloc::testing {
 class test_memory {
 public:
   // Pages from `pages` when given (taken from the pool, not counted here), else every
-  // request a run (page_bytes 0); `page_bytes` above 0 makes heap pages of that size.
+  // request a run (page_bytes 0); `page_bytes` above 0 makes heap pages of that size. No
+  // spare page is kept (memory().keep_spare false), so every heap page taken is a take
+  // here; a test of the spare sets memory().keep_spare.
   explicit test_memory(vtr::buffer_pool* pages = nullptr, std::size_t page_bytes = 0) noexcept {
     memory_.pages = pages;
     memory_.page_bytes = page_bytes;
+    memory_.keep_spare = false;
     memory_.take = &take;
     memory_.give = &give;
     memory_.ctx = this;

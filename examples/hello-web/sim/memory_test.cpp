@@ -5,8 +5,10 @@
 // of its arena it uses. The numbers are the hello-web showcase's (showcases/hello-web.md,
 // "Where a request's memory comes from"), from linux-clang.
 //
-// A request takes, from the arena pages: its arena's page, and a heap run (from the default
-// pool) for an allocation larger than a page. From the default pool: the router's body-pulling
+// A request takes, from the arena memory: its arena's page (the spare the request before
+// gave back, else one from the default pool), and a heap run (from the default pool) for an
+// allocation larger than a page; the spare goes back before the count, so the pool's
+// numbers are the requests' alone. From the default pool: the router's body-pulling
 // coroutine (web::router::pull_body: hello.cpp's table has a body route, so every request
 // goes through it) and the connection's own frames (one under optimized Clang, two for a
 // POST, whose body is read; more where the compiler elides fewer). Everything else a
@@ -87,7 +89,7 @@ struct served {
   std::uint64_t frames = 0;       // the connection's coroutine frames
   vtr::alloc::arena_stats arenas; // the arena pages' memory: pages, runs, the highest use
   std::size_t answers = 0;        // responses with the expected status line
-  bool pages_back = false;        // every page back in the pool by the connection's end
+  bool pages_back = false;        // every page and run back by the connection's end, one page kept
 };
 
 // The raw monotonic clock of a wall clock that is never set: /now answers 503.
@@ -136,7 +138,8 @@ struct fixture {
   http::server_config cfg = vtr::web_host::server_config();
   http::server_stats stats;
   vtr::io::cancel_source stop;
-  vtr::web_host::arena_pages pages; // the hosts' default page size and count
+  vtr::web_host::arena_pages pages; // the hosts' default page size
+  std::size_t spares_kept = 0;      // the pages the memory kept when the connection ended
   counted_frames frames;
   store db;
   web::tls_identity identity;
@@ -168,6 +171,10 @@ vtr::task<void> exchange(fixture& f, std::string text, std::string* reply, pool_
   // The connection's task ends after its last response: wait for it, then count.
   while (f.stats.active != 0)
     (void)co_await f.ex.sleep_for(milliseconds(1));
+  // The page the arena memory keeps as its spare is the host's, not the request's: it
+  // goes back before the count.
+  f.spares_kept = f.pages.memory().spare.page != nullptr ? 1 : 0;
+  f.pages.memory().spare.drain();
   *after = pool_now();
 }
 
@@ -193,7 +200,7 @@ served serve(std::string_view request, std::size_t count, std::string_view statu
       arenas,
       count_of(reply, status_line),
       arenas.pages_given == arenas.pages_taken && arenas.runs_given == arenas.runs_taken &&
-          f.pages.pool().stats().live_bytes == 0};
+          f.spares_kept <= 1};
 }
 
 // What one request of the route takes: the difference between a connection carrying one

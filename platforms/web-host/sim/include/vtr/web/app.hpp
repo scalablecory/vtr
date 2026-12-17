@@ -114,8 +114,9 @@ struct environment {
   io::cancel_token stop;         // ends the server and every request
   // The request arenas' page size (web_host::arena_pages), the Linux host's --arena-page.
   std::uint32_t arena_page_bytes = web_host::default_arena_page_bytes;
-  // Set by run: the request arenas' memory, its counters (pages and runs taken, refusals).
-  const alloc::arena_memory* arenas = nullptr;
+  // Set by run: the request arenas' memory, its counters (pages and runs taken, refusals)
+  // and its spare; a test may swap its heap hooks (a page source that refuses).
+  alloc::arena_memory* arenas = nullptr;
   // The simulated firmware's real-time clock, as the UEFI hosts read theirs: what the NTP
   // part's clock is seeded from when it starts (UTC seconds since 1970, or why it gives
   // nothing). Empty: no RTC, an unseeded clock and nothing logged (the Linux host's case).

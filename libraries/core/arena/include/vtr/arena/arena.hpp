@@ -56,10 +56,33 @@ struct arena_stats {
 void* default_take(void* ctx, std::size_t bytes, std::size_t align) noexcept;
 void default_give(void* ctx, void* block, std::size_t bytes, std::size_t align) noexcept;
 
+// The heap page an arena_memory keeps for its next take (arena_memory::keep_spare):
+// decision 0113's one spare. Written only by the arenas' slow path; the page goes back
+// through the `give` it was taken with when this is drained or destroyed. Neither copied nor
+// moved: a page goes back once.
+struct spare_page {
+  void* page = nullptr;  // the page kept; nullptr: none
+  std::size_t bytes = 0; // its size
+  // How it goes back: the memory's give and ctx when it was kept.
+  void (*give)(void* ctx, void* p, std::size_t bytes, std::size_t align) noexcept = nullptr;
+  void* ctx = nullptr;
+
+  constexpr spare_page() noexcept = default;
+  spare_page(const spare_page&) = delete;
+  spare_page& operator=(const spare_page&) = delete;
+  ~spare_page() { drain(); }
+  // Gives the page back, when one is kept.
+  void drain() noexcept;
+};
+
 // What arenas draw from (see the top of this file): pages from a buffer pool, else from the
 // heap, and runs from the heap. One concrete struct, made by the composition and outliving
 // every arena over it; the arenas write `stats`. The two function pointers are called only
-// on the slow path, once per block.
+// on the slow path, once per block. With `keep_spare`, one heap page an arena gives back is
+// kept for the next take (decision 0113's one spare), so a request after a request takes
+// its page without the heap; the others go back at once, and the kept one when the memory
+// is destroyed (or `spare.drain()`). A spare kept under other hooks or another page size is
+// given back, not taken.
 struct arena_memory {
   vtr::buffer_pool* pages = nullptr; // pages; null: pages of page_bytes from the heap
   std::size_t page_bytes = 4096;     // with no pool (0: no page; every request is a run)
@@ -67,8 +90,10 @@ struct arena_memory {
   // refuses), and their return with the same size and alignment.
   void* (*take)(void* ctx, std::size_t bytes, std::size_t align) noexcept = default_take;
   void (*give)(void* ctx, void* p, std::size_t bytes, std::size_t align) noexcept = default_give;
-  void* ctx = nullptr; // passed to take and give
+  void* ctx = nullptr;    // passed to take and give
+  bool keep_spare = true; // keep one heap page given back for the next take
   arena_stats stats{};
+  spare_page spare{}; // the page kept; written by the arenas' slow path
 };
 
 // The per-request arena (see the top of this file).
@@ -91,16 +116,20 @@ public:
   arena& operator=(const arena&) = delete;
   ~arena() { release(); }
 
-  // `bytes` aligned to `align` (a power of two), or nullptr when the memory refuses. A
-  // constant alignment of at most fast_align is the inline bump; any other alignment, and a
-  // request the current page cannot hold, goes to the slow path. A zero-byte allocation
-  // never fails and takes no room.
+  // `bytes` aligned to `align` (a power of two), or nullptr when the memory refuses. An
+  // alignment of at most fast_align is the inline bump (a run-time one checked inline, as
+  // arena_ref passes it); a larger one, and a request the current page cannot hold, goes to
+  // the slow path. A zero-byte allocation never fails and takes no room.
   [[nodiscard]] VTR_ALLOC_FORCE_INLINE void*
   allocate(std::size_t bytes, std::size_t align = alignof(std::max_align_t)) noexcept {
-    if (!__builtin_constant_p(align) || align > fast_align)
-      return allocate_slow(bytes, align); // a run-time alignment is checked there
-    if (!is_pow2(align))                  // a constant: folds away, or always panics
-      vtr::panic("arena: alignment is not a power of two");
+    if (__builtin_constant_p(align)) {
+      if (align > fast_align)
+        return allocate_slow(bytes, align);
+      if (!is_pow2(align)) // a constant: folds away, or always panics
+        vtr::panic("arena: alignment is not a power of two");
+    } else if (align - 1 >= fast_align || ((small_pow2 >> align) & 1U) == 0) {
+      return allocate_slow(bytes, align); // 0, not a power of two, or large: checked there
+    }
     const auto c = reinterpret_cast<std::uintptr_t>(cur_);
     const std::uintptr_t at = (c + (align - 1)) & ~(align - 1);
     // end_ is aligned to fast_align and cur_ <= end_, so at <= end_: no wrap.
@@ -230,9 +259,20 @@ public:
       (sizeof(block) + fast_align - 1) / fast_align * fast_align;
 
 private:
-  // src/arena.cpp: a request the inline path does not serve, and the block it may need.
+  // The powers of two from 1 to fast_align as a bit set: a run-time alignment's test, which
+  // compilers do not turn into a population count as they do `(a & (a - 1)) == 0`.
+  static constexpr std::uint32_t small_pow2 =
+      (1U << 1) | (1U << 2) | (1U << 4) | (1U << 8) | (1U << 16);
+  static_assert(fast_align == 16, "small_pow2 lists the powers of two up to fast_align");
+
+  // src/arena.cpp: a request the inline path does not serve; its short path for an empty
+  // arena's first block from the memory's spare page, at an alignment of at most fast_align
+  // (nullptr: not that case), and the rest.
   void* allocate_slow(std::size_t n, std::size_t align) noexcept;
-  block* take_block(arena_memory& memory, std::size_t n, std::size_t align) noexcept;
+  void* first_from_spare(arena_memory& memory, std::size_t n) noexcept;
+  [[gnu::noinline]] void* allocate_more(std::size_t n, std::size_t align) noexcept;
+  // release() past its short path (one heap page becoming the spare).
+  [[gnu::noinline]] void release_more() noexcept;
 
   // Where an empty arena's cur_ and end_ point: a zero-byte allocation returns it, any
   // other reaches the slow path.

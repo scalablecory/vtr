@@ -16,10 +16,9 @@ namespace {
 
 fixed_buffer_pool<16384, web_host::max_connections + 8> conn_buffers;
 fixed_buffer_pool<4096, web_host::max_connections + 8> resp_buffers;
-// The request arenas' pages (web_host::arena_pages' size and count; static here, as the
-// other pools, rather than from the heap at start-up), runs past them from the heap.
-fixed_buffer_pool<web_host::default_arena_page_bytes, web_host::arena_page_count> arena_page_pool;
-alloc::arena_memory arena_pages{.pages = &arena_page_pool};
+// The request arenas' memory (web_host::arena_pages' policy): pages of the default size
+// from the heap, which takes them from the chunked page heap on demand, one spare kept.
+alloc::arena_memory arena_pages{.page_bytes = web_host::default_arena_page_bytes};
 fixed_buffer_pool<2048, 8> dhcp_pool;
 fixed_buffer_pool<2048, 256> tx_pool;
 fixed_buffer_pool<9216, default_limits.reassembly> reasm_pool;

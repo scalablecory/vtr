@@ -1,12 +1,16 @@
 // The one arena (decision 0114): the inline bump, pages kept current or not, runs,
-// refusals, alignment, rewind across pages and runs, release, adopt, a self-held release,
-// peaks, a caller's room, extend and shrink, typed allocation and the test memory.
+// the spare heap page, refusals, alignment, rewind across pages and runs, release, adopt, a
+// self-held release, peaks, a caller's room, extend and shrink, typed allocation and the test
+// memory.
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vtr/allocators/allocator.hpp>
+#include <vtr/allocators/pool.hpp>
 #include <vtr/arena/arena.hpp>
 #include <vtr/arena/testing/memory.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -205,6 +209,145 @@ TEST_CASE("arena: the default memory takes pages and runs from default_pool") {
   CHECK_EQ(mem.stats.runs_taken, 1u);
   CHECK_EQ(mem.stats.runs_given, 1u);
   CHECK_EQ(mem.stats.arenas, 1u);
+}
+
+// ---------------------------------------------------------------- the spare page
+
+TEST_CASE("arena: a heap page given back is the memory's spare, and the next arena takes it") {
+  test_memory mem(nullptr, 2048);
+  mem.memory().keep_spare = true;
+  void* first = nullptr;
+  {
+    arena a(mem);
+    first = a.allocate(10, 8);
+    REQUIRE(first != nullptr);
+  }
+  CHECK_EQ(mem.takes, 1u);
+  CHECK_EQ(mem.gives, 0u); // kept, not given
+  CHECK(mem.memory().spare.page != nullptr);
+  {
+    arena b(mem);
+    void* again = b.allocate(100, 16);
+    CHECK(again == first); // the same page, its room from the start
+    CHECK_EQ(b.held(), 2048u);
+    CHECK(mem.memory().spare.page == nullptr);
+    void* more = b.allocate(10, 8); // the same page, after it
+    CHECK_EQ(bytes(more), bytes(again) + 104);
+  }
+  CHECK_EQ(mem.takes, 1u);
+  const vtr::alloc::arena_stats& s = mem.memory().stats;
+  CHECK_EQ(s.pages_taken, 2u); // counted per arena, wherever the page came from
+  CHECK_EQ(s.pages_given, 2u);
+  CHECK_EQ(s.arenas, 2u);
+  mem.memory().spare.drain();
+  CHECK_EQ(mem.gives, 1u);
+  CHECK_EQ(mem.live, 0u);
+}
+
+TEST_CASE("arena: past the one spare, heap pages go back at once") {
+  test_memory mem(nullptr, 2048);
+  mem.memory().keep_spare = true;
+  {
+    arena a(mem), b(mem), c(mem);
+    REQUIRE(a.allocate(10, 8) != nullptr);
+    REQUIRE(b.allocate(10, 8) != nullptr);
+    REQUIRE(c.allocate(10, 8) != nullptr);
+    // A page that held more than one block and a run: the run goes back, the pages too
+    // when a spare is kept.
+    REQUIRE(c.allocate(4000, 8) != nullptr);
+    CHECK_EQ(mem.live, 4u);
+  }
+  CHECK_EQ(mem.live, 1u); // the spare
+  CHECK_EQ(mem.gives, 3u);
+  CHECK(mem.memory().spare.page != nullptr);
+}
+
+TEST_CASE("arena: a spare of another page size, or under other hooks, goes back and is not "
+          "taken") {
+  test_memory mem(nullptr, 2048);
+  mem.memory().keep_spare = true;
+  {
+    arena a(mem);
+    REQUIRE(a.allocate(10, 8) != nullptr);
+  }
+  mem.memory().page_bytes = 4096;
+  {
+    arena b(mem);
+    REQUIRE(b.allocate(10, 8) != nullptr);
+    CHECK_EQ(b.held(), 4096u); // a page of the new size
+  }
+  CHECK_EQ(mem.takes, 2u);
+  CHECK_EQ(mem.gives, 1u); // the 2048-byte spare
+  CHECK_EQ(mem.memory().spare.bytes, 4096u);
+  test_memory other(nullptr, 4096);
+  mem.memory().ctx = &other; // the same functions over another heap
+  {
+    arena c(mem);
+    REQUIRE(c.allocate(10, 8) != nullptr);
+  }
+  CHECK_EQ(mem.gives, 2u); // the spare went back to the heap it came from
+  CHECK_EQ(mem.live, 0u);
+  CHECK_EQ(other.takes, 1u);
+  mem.memory().spare.drain();
+  CHECK_EQ(other.live, 0u);
+}
+
+TEST_CASE("arena: with keep_spare false every heap page goes back") {
+  test_memory mem(nullptr, 2048);
+  {
+    arena a(mem);
+    REQUIRE(a.allocate(10, 8) != nullptr);
+  }
+  CHECK_EQ(mem.gives, 1u);
+  CHECK(mem.memory().spare.page == nullptr);
+}
+
+TEST_CASE("arena: the memory's destruction gives its spare back") {
+  test_memory heap(nullptr, 0);
+  {
+    arena_memory memory{
+        .page_bytes = 1024, .take = heap.memory().take, .give = heap.memory().give, .ctx = &heap};
+    {
+      arena a(memory);
+      REQUIRE(a.allocate(10, 8) != nullptr);
+    }
+    CHECK_EQ(heap.live, 1u);
+  }
+  CHECK_EQ(heap.live, 0u);
+  CHECK_EQ(heap.gives, 1u);
+}
+
+TEST_CASE("arena: arenas over the default memory take pages past the heap's first chunk on "
+          "demand, and give all but the spare back") {
+  // More pages at once than one of default_pool's chunks holds: the heap takes further
+  // chunks from the page source as the arenas ask, nothing reserved up front.
+  constexpr std::size_t chunk = VTR_ALLOC_CPU_CHUNK_BYTES; // default_pool's chunk
+  constexpr std::size_t count = 2 * chunk / 4096 + 8;
+  const vtr::alloc::pool_stats before = vtr::alloc::default_pool::stats();
+  arena_memory memory;
+  {
+    std::optional<arena> arenas[count];
+    std::uintptr_t low = UINTPTR_MAX, high = 0;
+    for (std::optional<arena>& a : arenas) {
+      a.emplace(memory);
+      void* p = a->allocate(100, 8);
+      REQUIRE(p != nullptr);
+      std::memset(p, 1, 100);
+      low = std::min(low, reinterpret_cast<std::uintptr_t>(p));
+      high = std::max(high, reinterpret_cast<std::uintptr_t>(p));
+    }
+    CHECK(high - low > chunk); // past the first chunk
+    CHECK_EQ(memory.stats.pages_taken, count);
+    CHECK_EQ(memory.stats.refusals, 0u);
+  }
+  CHECK_EQ(memory.stats.pages_given, count);
+  CHECK(memory.spare.page != nullptr);
+  const vtr::alloc::pool_stats kept = vtr::alloc::default_pool::stats();
+  CHECK_EQ((kept.allocations + kept.large) - (before.allocations + before.large), count);
+  CHECK_EQ((kept.frees + kept.large_frees) - (before.frees + before.large_frees), count - 1);
+  memory.spare.drain();
+  const vtr::alloc::pool_stats after = vtr::alloc::default_pool::stats();
+  CHECK_EQ((after.frees + after.large_frees) - (before.frees + before.large_frees), count);
 }
 
 // ---------------------------------------------------------------- refusals and alignment

@@ -314,8 +314,8 @@ an image on this host for a file that calls `run_services` itself.
 ## Files
 
 - `common/include/vtr/web_host/application.hpp`: `application`, `server_config()`.
-- `common/include/vtr/web_host/arena_pages.hpp`: `arena_pages` (the request arenas' page
-  pool and their `alloc::arena_memory`), `default_arena_page_bytes`, `arena_page_count`.
+- `common/include/vtr/web_host/arena_pages.hpp`: `arena_pages` (the request arenas'
+  `alloc::arena_memory`: heap pages on demand, one spare), `default_arena_page_bytes`.
 - `common/include/vtr/web_host/limits.hpp`: `max_connections`.
 - `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names and
   classes by the program's appended name table, else by dladdr and the demangler (Linux
@@ -432,12 +432,14 @@ The application's state objects are moved into the host's application object, wh
 as long as the server: the process (linux), the image (uefi, a function-local static) or
 the environment (sim, which owns it on the heap and destroys it after the test's stacks).
 Each request's arena is an `alloc::arena` (decision 0114) over the host's `arena_pages`
-(`arena_pages.hpp`): a buffer pool of `arena_page_count` pages of
-`default_arena_page_bytes` (4 KiB) unless the host is given another size (Linux:
-`--arena-page BYTES`; the twin: its environment's `arena_page_bytes`; the UEFI images keep
-the default, their pool static as the other pools are). A request takes pages as it needs
-them and gives them back whole when its response has gone; an allocation larger than a
-page, or a page past the pool's count, is a run from the heap. No arena has a ceiling: the
+(`arena_pages.hpp`): heap pages of `default_arena_page_bytes` (4 KiB) unless the host is
+given another size (Linux: `--arena-page BYTES`; the twin: its environment's
+`arena_page_bytes`; the UEFI images keep the default, as they read no start-up options),
+taken on demand. A request takes pages as it needs them and gives them back whole when its
+response has gone; the memory keeps one page given back as its spare for the next request
+and gives the others to the heap at once, so nothing is reserved at start-up and an idle
+connection holds no page. An allocation larger than a page is a run from the heap. A
+refused page is a run too, and a refused run a refusal. No arena has a ceiling: the
 server's limits bound what a request takes (a head over `max_head` is 431, a body over
 `max_body` 413), and a refusal of the memory itself is answered 503. A coroutine handler's
 frame and what a fetch keeps go in the request's arena too (a handler that binds the

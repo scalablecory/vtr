@@ -135,14 +135,14 @@ std::string run(state& s, std::string_view path, vtr::alloc::arena_memory& memor
 }
 
 // An arena_memory over `blocks`: pages of 1 KiB, so the frame and the handler's
-// allocation take blocks of their own.
+// allocation take blocks of their own; no spare kept, so every block is back in `blocks`
+// when its arena ends.
 vtr::alloc::arena_memory memory_over(malloc_blocks& blocks) {
-  vtr::alloc::arena_memory m;
-  m.page_bytes = 1024;
-  m.take = &malloc_blocks::take;
-  m.give = &malloc_blocks::give;
-  m.ctx = &blocks;
-  return m;
+  return {.page_bytes = 1024,
+          .take = &malloc_blocks::take,
+          .give = &malloc_blocks::give,
+          .ctx = &blocks,
+          .keep_spare = false};
 }
 
 } // namespace

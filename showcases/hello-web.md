@@ -382,14 +382,15 @@ of the same two cases at a load of 0.93 to 1.00 gave 475.5 and 445.9 ns.
 A request's memory comes from three places:
 
 - **The request's arena** (`alloc::arena`, decision 0114), which takes pages as the
-  request needs them from the host's arena pages, a pool of 4 KiB pages by default (the
-  page size is a host option: `--arena-page BYTES` on Linux), and gives them back whole
-  when the response has gone. An allocation larger than a page is a run of its own size
-  from the heap. The head's bytes and its fields, a body the router reads for `add`, the
-  text `now` formats and a coroutine handler's frame all go there. Nothing in it is freed
-  one object at a time, so nothing fragments, and a handler cannot leak: the pages go back
-  when the request ends, whatever the handler did. There is no ceiling on an arena; the
-  server's limits (head size, body size) bound what a request can take.
+  request needs them from the heap, 4 KiB pages by default (the page size is a host
+  option: `--arena-page BYTES` on Linux), and gives them back whole when the response has
+  gone; the host keeps one page as a spare for the next request, so a request after a
+  request takes its page without the heap. An allocation larger than a page is a run of
+  its own size from the heap. The head's bytes and its fields, a body the router reads for
+  `add`, the text `now` formats and a coroutine handler's frame all go there. Nothing in
+  it is freed one object at a time, so nothing fragments, and a handler cannot leak: the
+  pages go back when the request ends, whatever the handler did. There is no ceiling on an
+  arena; the server's limits (head size, body size) bound what a request can take.
 - **Coroutine frames** for the connection's own work and the router's, from the default
   pool's size classes; where the compiler can, it places a callee's frame inside its
   caller's (`fail`'s await of `ship` takes no frame of its own).
