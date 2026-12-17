@@ -1623,11 +1623,20 @@ line), each part's absence still proven by a footprint gate.
     - [ ] `storage_demo_uefi` on qemu-aarch64 hung once in the firmware (no line from
           the image in 340 s, exit status None) and passed in 13 s on the rerun; the
           cause is not known (AAVMF's boot order over the test's disks is a guess).
-  - [ ] (c) No-MMU builds keep one region, all free RAM between `.bss` and the stack, from
-        the linker scripts' symbols (0113 item 6): the `page_region` arrays in
+  - [x] (c) No-MMU builds keep one region, all free RAM between `.bss` and the stack, from
+        the linker scripts' symbols (0113 item 6, "Built"): both `link.ld` put the main
+        stack (and RV32's guard) at the top of RAM and define `__pages_start`,
+        `__pages_end` and `__pages_bytes`; the `page_region` arrays in
         `platforms/mps2-an505/src/runtime.cpp` and
-        `platforms/riscv32-virt/src/runtime.cpp` removed; their footprint gates show +0
-        .text.
+        `platforms/riscv32-virt/src/runtime.cpp` removed (.bss -81,808 on each demo);
+        `cm_constrained_qemu` and `rv_constrained_qemu` check the region against the
+        sections' symbols and drain the page heap; 8 mutation entries in the two
+        boards' `tests/mutations.json`.
+    - [ ] The runtime's .text is not +0 (`footprint.py diff --symbols` against the merge
+          base, 2026-12-17): `setup_pages` +12 on `cm_constrained_demo` (the page heap's
+          `init` no longer folds over a constant size), `frame_pool_bytes` +2 there and
+          +6 on `rv_constrained_demo` (the absolute symbol's load); the demos' own check
+          adds +124 to `app_main` on each.
   - [x] (d) `paged_buffer_pool<A>` (0113 item 7): slabs of 64 KiB from `A`, a buffer
         above 8 KiB a slab of its own with its header and state byte in a record (decided
         by Claude under the delegation, 2026-12-16, over the page heap's chunk header or a

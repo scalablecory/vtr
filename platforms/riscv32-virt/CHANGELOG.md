@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- The system pages are all the free RAM (decision 0113 item 6): `link.ld` puts the stack
+  guard and the 16 KiB main stack at the top of RAM and defines the region from the end
+  of .bss to the guard; the 64 KiB `page_region` array is gone. `frame_pool_bytes()`
+  returns the region's size. The demo checks the region against the sections' symbols
+  and takes the pages back from the page heap; the frames demo sizes its chain from the
+  region. Known hazard renamed: "The system pages never grow past the free RAM" (was
+  "The page region is sized for the demo").
+
 - Review 2026-12-10: harts other than 0 park in `_start` (RV-8); tests for the guard's
   extent and load faults, the idle wait's mask order, halting without semihosting, the
   held PLIC claim, the threshold, a stray source and the setup panics.

@@ -239,6 +239,21 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   array. The macro is part of the allocators' configuration symbol
   (`VTR_ALLOC_DEFINE_CONFIG`), so translation units built with different values do not
   link.
+  Built (step (c)): both scripts kept the main stack directly after .bss, so neither had
+  free RAM between the two. `platforms/mps2-an505/link.ld` now places the 16 KiB main
+  stack at the top of RAM (MSPLIM at its bottom) and `platforms/riscv32-virt/link.ld`
+  the 512-byte PMP guard and the stack there; each defines `__pages_start` (the end of
+  .bss), `__pages_end` (the stack's bottom, or the guard on RV32) and `__pages_bytes`, an
+  absolute symbol whose address is the size, with a link-time assert that .bss does not
+  reach the stack. `runtime.cpp` installs that region; the 64 KiB `page_region` arrays
+  are gone. The constrained demos check the region against the sections' own symbols and
+  drain the page heap after the run (2,076,944 bytes on `mps2-an505`, 503,808 on
+  `riscv32-virt`, all but 24,848 and 28,672 handed out); the frames demos size their
+  chain from the region. Cost (`footprint.py diff --symbols` against the merge base):
+  .bss -81,808 on both images (the array and its alignment padding); .text +136 on
+  `cm_constrained_demo` and +144 on `rv_constrained_demo`, of which the demos' own check
+  is +124, `setup_pages` +12 on Cortex-M (the page heap's `init` no longer folds over a
+  constant size) and `frame_pool_bytes` +2 and +6 (the absolute symbol's load).
 - **7. Buffer pools grow by slabs** (D2): `buffer_pool` keeps its interface
   (`try_acquire`, leases, `pool_stats`) and gains growth through two function pointers;
   `paged_buffer_pool<A = alloc::pages>` supplies them. A slab is a run of pages from `A`:
