@@ -189,9 +189,9 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 - `include/vtr/http/detail/pipeline_read.hpp`: `pipelined_client::read_head` and
   `next_piece`, the head slot's response head, then its body piece by piece (part of
   `pipeline.hpp`).
-- `include/vtr/http/testing/entries.hpp`: an arena with storage of its own, for a head
-  parsed outside a connection or a response received by a test (tests, fuzz targets,
-  benchmarks).
+- `include/vtr/http/testing/entries.hpp`: an `alloc::arena` with storage of its own, for
+  a head parsed outside a connection or a response received by a test (tests, fuzz
+  targets, benchmarks).
 - `include/vtr/http/detail/request_head.hpp`: the request head and chunk framing both
   clients write, so their output is the same.
 - `include/vtr/http/detail/scan.hpp`: the head parser's byte scans, portable, SSE2 and
@@ -246,13 +246,19 @@ there: a copy of the head's bytes, its field entries, the trailers and their ent
   pool and the heap both said no), the request is answered 503
   (`server_stats::arena_refusals`) and the connection closes; a head over `max_head`
   stays 431.
-- **Clients.** `client::receive(arena)` and the pipelined `request::receive(arena)` copy
-  the response head and later its trailers into the caller's arena, valid for as long as
-  the caller keeps it (the `response_head` itself until the next `begin()`). Interim
-  (1xx) heads take room in it too. A pipelined `wait_continue(arena)` that meets the final
-  response parses it into its arena: give `receive` the same one. A drained (abandoned)
-  response's head goes into a scratch buffer from the pool: with none free, the
-  connection is retired.
+- **Clients.** `client::receive(arena)` and the pipelined `request::receive(arena)` (an
+  `alloc::arena&` each, which must outlive the response's reads) copy the response head
+  and later its trailers into the caller's arena, valid for as long as the caller keeps
+  its memory (the `response_head` itself until the next `begin()`). Interim (1xx) heads
+  take room in it too. A pipelined `wait_continue(arena)` that meets the final response
+  parses it into its arena: give `receive` the same one. A drained (abandoned) response's
+  head goes into an arena over the room of a scratch buffer from the pool, drawing on
+  nothing past it: with none free, or a head it cannot hold, the connection is retired.
+- **Parsing outside a connection.** The parser takes any `alloc::arena&`: one over the
+  caller's room (`alloc::arena(room)`, the room `arena::header_bytes` larger than what it
+  holds) refuses past it, as the server's look ahead at a pipelined request does with 16
+  entries on its stack; `testing/entries.hpp` is such an arena with storage for the
+  default limits, released at each use.
 
 ### Handler failures
 A handler may throw anything (decision 0096 item 19). The server catches where it calls
@@ -288,18 +294,20 @@ third row of item 19, their own stream failing, has no throw to catch yet).
 KiB, 256 bytes of chunk extensions per chunk line, a trailer budget of 4096 bytes; each
 also bounded by the connection buffer.
 
-`max_head` is the head's budget, not a bound on its raw bytes alone: the head's bytes
-plus one field entry (`field_entry_bytes`, the size of `http::field`) per field. There is
-no field count; many small fields reach the budget sooner than few long ones. A head over
-it gets 431 (a response over it fails the client's receive, 502), never truncated.
+`max_head` is the head's budget, not a bound on its raw bytes alone: the head's bytes plus
+one field entry (`field_entry_bytes`, the size of `http::field`) per field. There is no
+field count; many small fields reach the budget sooner than few long ones. A head over it
+gets 431 (a response over it fails the client's receive, 502), never truncated.
 `max_trailer` is the same budget for a trailer section. The entries are not in a table of
-the head's own: the parser takes the message's arena (an `alloc::arena_ref`) and puts
-them there in one run, counted before it allocates. An arena too full for the copy of
-the head or its entries counts the same as a head over its budget (431; the client's
-receive fails), and one too full for the trailers the same as a trailer section over
-`max_trailer` (431; the client fails): never a truncation. The read buffer holds bytes
-only, so reads fill it to its end: a head may take the whole connection buffer (and
-`max_head` bounds it), and a buffered chunked body may fill what its head leaves.
+the head's own: the parser takes the message's arena (an `alloc::arena&`, whose allocation
+inlines to its bump) and puts them there in one run, counted before it allocates. To the
+parser and the clients an arena whose memory refuses the copy of the head or its entries
+counts the same as a head over its budget (the client's receive fails), and one that
+refuses the trailers the same as a trailer section over `max_trailer`: never a truncation.
+The server tells a refusal from a head over its budget by the memory's
+`arena_stats::refusals` and answers it 503, not 431. The read buffer holds bytes only, so
+reads fill it to its end: a head may take the whole connection buffer (and `max_head`
+bounds it), and a buffered chunked body may fill what its head leaves.
 
 A response head is built in the
 first 512 bytes of a response buffer (`response::header_room`: a longer one gets 500 and
@@ -577,6 +585,35 @@ taken yet.
 | request round trip in memory, minimal GET, keep-alive | 6,475.3 | 6,469.4 (-0.1%) |
 | request round trip in memory, minimal GET, keep-alive, prepared head | 3,124.2 | 3,121.2 (-0.1%) |
 | request round trip in memory, 480-byte browser GET, keep-alive | 8,026.2 | 8,025.2 (-0.0%) |
+
+The parser and clients over `alloc::arena&` (decision 0114 item 9.5, 2026-12-17), the same
+method against 98ffd4cf (where the parser took an `arena_ref` the server's `alloc::arena`
+converted to). The erased call (27 instructions a parse, 19 to 24 per round trip) is
+gone: the entries' allocation is the inline bump. The parse cases now take one arena over
+a room, rewound after each parse (`rewind`, 53), where they made a `span_arena` per parse
+(three stores) and called through `arena_ref` (27). Less the benchmark's own loop and
+arena handling, the browser head's parse is 5,635 against 5,628 (+7) and the 4 KiB head's
+24,023 against 23,913 (+110): `parse_head` itself is 3,086 against 3,081 and 13,085
+against 12,977. The 4 KiB head's +108 is about two instructions a field in the field
+loop, two more stack spills an iteration in Clang's register allocation of
+`parse_head` once the bump and its slow-path call are inlined there (an open item in
+phase 12g); taking the entries out of line (`take_entries` not inlined, 13,184) or the
+field loop out of line (13,305) cost more. The pipelined case's look ahead at the next
+request parses into an arena over 16 entries on the stack (its constructor 28, its release
+about 29 on `release()`'s short path for a room held alone).
+
+| Case | Before | After |
+|---|---|---|
+| parse a 480-byte browser request head | 5,688.1 | 5,722.2 (+0.6%) |
+| parse a 4 KiB request head | 23,972.2 | 24,109.2 (+0.6%) |
+| round trip, four fields added per response | 3,691.2 | 3,658.2 (-0.9%) |
+| round trip, four fields from a prepared response | 3,194.2 | 3,161.2 (-1.0%) |
+| round trip, owned body with the head in its headroom (1 send) | 3,729.2 | 3,696.2 (-0.9%) |
+| round trip, owned body without room for the head (2 sends) | 5,028.2 | 4,995.2 (-0.7%) |
+| round trip, eight pipelined GETs per read (per response) | 3,891.9 | 3,888.7 (-0.1%) |
+| request round trip in memory, minimal GET, keep-alive | 6,505.3 | 6,439.3 (-1.0%) |
+| request round trip in memory, minimal GET, keep-alive, prepared head | 3,139.2 | 3,106.2 (-1.1%) |
+| request round trip in memory, 480-byte browser GET, keep-alive | 8,043.2 | 8,018.2 (-0.3%) |
 
 The NEON scans (2026-12-09) have no numbers yet: qemu-user emulates them, which says
 nothing about an Arm core; the phase-14 Arm hosts measure them (`http_bench` on AArch64).

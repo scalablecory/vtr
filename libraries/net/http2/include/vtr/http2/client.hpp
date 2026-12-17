@@ -12,7 +12,7 @@
 #pragma once
 
 #include <cstring>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http2/connection.hpp>
@@ -62,11 +62,12 @@ struct client_response {
   std::uint16_t status = 0;
   std::span<std::byte> body_storage; // the caller's; a longer body sets `truncated`
   std::size_t body_size = 0;
-  // The caller's arena (any alloc::arena_allocator, which must outlive the exchange): the
-  // response's fields and trailers are copied there, names, values and entries, and stay
-  // valid for as long as the caller keeps it. One that cannot hold them fails the response
-  // (too_large, the stream reset): nothing is truncated.
-  alloc::arena_ref arena;
+  // The caller's arena, which must outlive the exchange: the response's fields and
+  // trailers are copied there, names, values and entries, and stay valid for as long as the
+  // caller keeps its memory. One whose memory refuses them fails the response (too_large,
+  // the stream reset), as does none (nullptr) for a response with fields: nothing is
+  // truncated.
+  alloc::arena* arena = nullptr;
   std::span<const http::field> fields, trailers;
   bool truncated = false; // the body was longer than body_storage
   outcome result = outcome::pending;
@@ -167,7 +168,12 @@ bool client<Stream, Timers, Storage>::start(const client_request& r,
 
 template <io::byte_stream Stream, io::timer_service Timers, class Storage>
 bool client<Stream, Timers, Storage>::put_fields(client_response& r, const event& ev) noexcept {
-  return http::copy_fields(r.arena, ev.fields, ev.trailers ? r.trailers : r.fields);
+  std::span<const http::field>& out = ev.trailers ? r.trailers : r.fields;
+  if (r.arena == nullptr) { // no arena: only an empty list fits
+    out = {};
+    return ev.fields.empty();
+  }
+  return http::copy_fields(*r.arena, ev.fields, out);
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Storage>

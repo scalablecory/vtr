@@ -32,9 +32,9 @@ auto pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::rea
 template <io::byte_stream Stream, io::timer_service Timers, wait_queue Waits,
           std::size_t MaxOutstanding, class Clock, class Frames>
 auto pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::read_head(
-    bool until_continue, time::instant cap, alloc::arena_ref arena) -> vtr::task<head_result> {
+    bool until_continue, time::instant cap, alloc::arena& arena) -> vtr::task<head_result> {
   slot& s = slots_[first_];
-  arena_ = arena;
+  arena_ = &arena;
   if (next_from_) {
     drop_front(next_from_);
     next_from_ = 0;
@@ -170,11 +170,11 @@ pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::next_pie
           parse_error err;
           // Copied into the response's arena, as the head was, then their entries.
           const std::span<char> tr =
-              copy_into(arena_, {reinterpret_cast<const char*>(trailers_.bytes().data()),
-                                 trailers_.empty() ? 0 : trailers_.size()});
+              copy_into(*arena_, {reinterpret_cast<const char*>(trailers_.bytes().data()),
+                                  trailers_.empty() ? 0 : trailers_.size()});
           const bool copied = !tr.empty() || trailers_.empty();
           trailers_ = {};
-          if (!copied || !parse_response_trailers_unfolding(tr, cfg_->lim, head_, arena_, err)) {
+          if (!copied || !parse_response_trailers_unfolding(tr, cfg_->lim, head_, *arena_, err)) {
             ++stats_->bad_responses;
             retire(io::error::io_failure);
             co_return std::unexpected(io::error::io_failure);

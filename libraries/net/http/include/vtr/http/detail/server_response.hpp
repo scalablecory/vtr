@@ -581,9 +581,11 @@ bool connection<Stream, Timers, Handler, Frames>::next_request_complete(
   if (rest.empty())
     return false;
   // Room for the entries of a typical head on this (plain) function's stack; a head with
-  // more fields is not looked into, and its response is not held.
-  alignas(field) std::byte scratch[16 * field_entry_bytes];
-  alloc::span_arena entries(scratch);
+  // more fields is not looked into, and its response is not held. The arena draws on no
+  // memory past the room.
+  alignas(alloc::arena::fast_align)
+      std::byte scratch[alloc::arena::header_bytes + 16 * field_entry_bytes];
+  alloc::arena entries(scratch);
   head_parser p;
   request_head h;
   if (p.feed(rest, cfg_->limits, h, entries) != head_state::complete)

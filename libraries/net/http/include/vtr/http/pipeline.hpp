@@ -287,11 +287,11 @@ public:
     vtr::task<bool> finish() { return c_->finish(*this); }
     vtr::task<bool> wait_for_sent() { return c_->wait_for_sent(*this); }
     // A final response that arrives here is parsed into `arena`; give receive() the same.
-    vtr::task<io::result<continue_result>> wait_continue(alloc::arena_ref arena) {
+    vtr::task<io::result<continue_result>> wait_continue(alloc::arena& arena) {
       return c_->wait_continue(*this, arena);
     }
     // The head and its trailers go into `arena` (the caller's), as http::client::receive.
-    vtr::task<io::result<const response_head*>> receive(alloc::arena_ref arena) {
+    vtr::task<io::result<const response_head*>> receive(alloc::arena& arena) {
       return c_->receive(*this, arena);
     }
     vtr::task<io::result<std::span<const std::byte>>> read() { return c_->read(*this); }
@@ -1030,7 +1030,7 @@ private:
 
   enum class head_result : std::uint8_t { final, continued, timed_out, failed };
 
-  vtr::task<io::result<const response_head*>> receive(request& r, alloc::arena_ref arena) {
+  vtr::task<io::result<const response_head*>> receive(request& r, alloc::arena& arena) {
     if (!live(r) || slots_[r.idx_].taken)
       co_return std::unexpected(io::error::invalid_argument);
     {
@@ -1093,7 +1093,7 @@ private:
   // Reads the head slot's response head into head_, its bytes and entries (and later its
   // trailers) in `arena`. `until_continue`: return at a 100 (wait_continue). `cap`: an
   // earlier deadline for each read (the continue wait's). In detail/pipeline_read.hpp.
-  vtr::task<head_result> read_head(bool until_continue, time::instant cap, alloc::arena_ref arena);
+  vtr::task<head_result> read_head(bool until_continue, time::instant cap, alloc::arena& arena);
 
   // The next piece of the head slot's body; empty at its end, which releases the receive
   // order to the next request.
@@ -1126,11 +1126,11 @@ private:
       co_return; // someone else took it meanwhile
     receiving_ = true;
     const time::instant until = t_->now() + cfg_->drain_timeout;
-    // Its owner's arena may be gone: the head and trailers go into a pool buffer (an
-    // empty one fails the parse: the connection is retired).
+    // Its owner's arena may be gone: the head and trailers go into an arena over a pool
+    // buffer's room alone (no buffer, or no room, fails the parse: the connection retires).
     vtr::lease scratch = pool_->try_acquire();
-    alloc::span_arena arena(scratch.spare());
-    arena_ = arena;
+    alloc::arena arena(scratch.spare());
+    arena_ = &arena;
     if (rstate_ == rstate::none && !head_ready_) {
       if (co_await read_head(false, until, arena) != head_result::final) {
         if (!broken_)
@@ -1158,7 +1158,7 @@ private:
     ++stats_->drained;
   }
 
-  vtr::task<io::result<continue_result>> wait_continue(request& r, alloc::arena_ref arena) {
+  vtr::task<io::result<continue_result>> wait_continue(request& r, alloc::arena& arena) {
     if (!owner(r) || !expect_)
       co_return std::unexpected(io::error::invalid_argument);
     if (!co_await emit_head(false))
@@ -1224,12 +1224,12 @@ private:
     return in_.bytes().subspan(body_from_, n);
   }
   // Parses the located head in in_ into arena_ (a copy, obs-folds unfolded in it: RFC
-  // 9112 5.2); false when it failed (a full arena counts as a head over its budget).
+  // 9112 5.2); false when it failed (a refused allocation counts as a head over its budget).
   bool parse_head(bool head_request) noexcept {
-    const std::span<char> copy =
-        copy_into(arena_, {reinterpret_cast<const char*>(in_.bytes().data()), parser_.head_size()});
-    return !copy.empty() && parser_.parse_unfolding(copy, cfg_->lim, head_request, head_, arena_) ==
-                                head_state::complete;
+    const std::span<char> copy = copy_into(
+        *arena_, {reinterpret_cast<const char*>(in_.bytes().data()), parser_.head_size()});
+    return !copy.empty() && parser_.parse_unfolding(copy, cfg_->lim, head_request, head_,
+                                                    *arena_) == head_state::complete;
   }
   void drop_front(std::size_t n) noexcept {
     const std::size_t rest = in_.size() - n;
@@ -1279,7 +1279,7 @@ private:
   // The response being read (the head slot's).
   rstate rstate_ = rstate::none;
   vtr::lease in_, trailers_;
-  alloc::arena_ref arena_; // the response's head and trailers (read_head's arena)
+  alloc::arena* arena_ = nullptr; // the response's head and trailers (read_head's arena)
   response_parser parser_;
   response_head head_;
   chunked_decoder dec_;

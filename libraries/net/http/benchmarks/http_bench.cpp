@@ -4,7 +4,8 @@
 // body, write) on an in-memory stream whose operations complete at once.
 #include <cstring>
 #include <string>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
+#include <vtr/arena/testing/room.hpp>
 #include <vtr/bench/bench.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/http/detail/scan.hpp>
@@ -41,28 +42,32 @@ const std::string four_k = big_head();
 const std::string long_value(4096, 'v'); // one field value: the scan runs to the end
 } // namespace
 
-// The field entries go into a span arena made for each parse, as a connection makes one
-// for each request (over its buffer's room behind the head).
+// The field entries go into one arena over a room, rewound to its start after each parse,
+// as a connection's arena is released after each request: the parse alone is measured.
 BENCHMARK("http: parse a 480-byte browser request head", n) {
   http::limits lim;
-  alignas(http::field) static std::byte room[8192];
+  static alloc::testing::room_for<8192> room;
+  alloc::arena entries(room.bytes);
+  const alloc::arena::position start = entries.mark();
   for (std::uint64_t i = 0; i < n; ++i) {
     http::head_parser p;
     http::request_head h;
-    alloc::span_arena entries(room);
     bench::do_not_optimize(p.feed({browser_get.data(), browser_get.size()}, lim, h, entries));
     bench::do_not_optimize(h.field_count);
+    entries.rewind(start);
   }
 }
 
 BENCHMARK("http: parse a 4 KiB request head", n) {
   http::limits lim;
-  alignas(http::field) static std::byte room[8192];
+  static alloc::testing::room_for<8192> room;
+  alloc::arena entries(room.bytes);
+  const alloc::arena::position start = entries.mark();
   for (std::uint64_t i = 0; i < n; ++i) {
     http::head_parser p;
     http::request_head h;
-    alloc::span_arena entries(room);
     bench::do_not_optimize(p.feed({four_k.data(), four_k.size()}, lim, h, entries));
+    entries.rewind(start);
   }
 }
 

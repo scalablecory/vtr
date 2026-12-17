@@ -1909,14 +1909,38 @@ line), each part's absence still proven by a footprint gate.
             symbols -30 bytes; qemu-aarch64: .text +0, symbols -40 bytes
             (`footprint.py diff --symbols` against ea6105c0). `hello_web_memory`'s
             /fail peak is 208 bytes (was 224: no handle in the frame).
-        - [ ] uri_bench costs more over a per-operation `alloc::arena` than over the
-              erased `arena_ref` (`insn.py`, linux-clang, against ea6105c0): decode
-              1055.1 to 1092.1 (+3.5%), normalize 3312.3 to 3409.2 (+2.9%), resolve
-              1453.2 to 1515.2 (+4.3%). The decoding itself is one instruction more;
-              the rest is the benchmark's arena made and released per operation
-              (constructor 32, `release_more` 52, `release` 8). Make the benchmark's
-              arena once and rewind it per operation, or shrink the constructor and
-              release over a caller's room.
+        - [x] uri_bench's cases make one arena over their room and rewind it after each
+              operation (`rewind`, 53 instructions), and `release()` empties a room
+              held alone on a short path (an arena made and released per operation
+              costs about 57: constructor 28, release about 29). Against 98ffd4cf
+              (`insn.py`, linux-clang): decoding 3 segments, 2 escaped, 1,053.1 (from
+              1,092.1; 1,055.1 over `arena_ref`), normalize 3,342.2 (from 3,409.2;
+              3,312.3), resolve 1,464.2 (from 1,515.2; 1,453.2). Test: arena_test's
+              "release empties a room held alone in place, its peak in its memory's
+              stats".
+          - [ ] normalize and resolve stay 30 and 11 instructions over the numbers
+                through `arena_ref` (whose cases made a `span_arena` per operation, three
+                stores, where these rewind, 53); not broken down by function.
+      - [x] Step 5: the parser (`head_parser`, `response_parser`, `parse_trailers`,
+            `parse_response_trailers`, `copy_into`, `copy_fields`), `client::receive`
+            and the pipeline's `receive` and `wait_continue` take `alloc::arena&`; the
+            pipeline's drained head and the server's look ahead parse into an
+            `alloc::arena` over a room; `http2::client_response::arena` is an
+            `alloc::arena*` (none fails a response with fields as `too_large`);
+            `testing::entries`, `http_bench` (one arena rewound per parse),
+            `parser_fuzz`, `benchmarks/compare/http-parser` (its `run.py` now
+            compiles the arena and the hosted page source too), the `https` example,
+            `twin_https.cpp` and web_h2_test converted; `room_for` moved to
+            `vtr/arena/testing/room.hpp`. Round trips -0.1% to -1.1% (`insn.py`
+            against 98ffd4cf, the http README's Benchmarks). Test: http2_adapter_test's
+            "a response with fields and no arena fails as too_large".
+        - [ ] The 4 KiB head's `parse_head` is 13,085 instructions against 12,977 over
+              `arena_ref` (+108, about two a field: two more stack spills an iteration
+              in Clang's register allocation of the field loop once the bump and its
+              slow-path call are inlined; the browser head's is +5). Taking the
+              entries out of line (13,184) or the field loop out of line (13,305) cost
+              more. Find the spill's cause (the slow path's call inside the function)
+              and bring the loop back to 12,977 or below.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.

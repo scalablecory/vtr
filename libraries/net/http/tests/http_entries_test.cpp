@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <vtr/arena/testing/memory.hpp>
+#include <vtr/arena/testing/room.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/pipeline.hpp>
@@ -29,7 +30,7 @@ constexpr std::string_view two_fields = "GET / HTTP/1.1\r\nHost: a\r\nX: 1\r\n\r
 constexpr std::size_t two_fields_budget = two_fields.size() + 2 * http::field_entry_bytes;
 
 head_state parse_request(std::string_view text, std::uint32_t max_head, http::request_head& out,
-                         alloc::arena_ref arena, std::uint16_t* out_status = nullptr) {
+                         alloc::arena& arena, std::uint16_t* out_status = nullptr) {
   http::head_parser p;
   const head_state st = p.feed({text.data(), text.size()}, {.max_head = max_head}, out, arena);
   if (out_status)
@@ -73,24 +74,26 @@ TEST_CASE("http: the head budget counts the head's bytes and an entry per field"
 }
 
 TEST_CASE("http: a head whose entries the arena cannot hold is refused, not truncated") {
-  alignas(http::field) std::byte room[2 * sizeof(http::field)];
+  // Arenas over a room alone: they draw on no memory past it.
+  alloc::testing::room_for<2 * sizeof(http::field)> room;
   http::request_head h;
   std::uint16_t status = 0;
-  alloc::span_arena one({room, sizeof(http::field)});
+  alloc::arena one({room.bytes.data(), alloc::arena::header_bytes + sizeof(http::field)});
   CHECK(parse_request(two_fields, 8192, h, one, &status) == head_state::failed);
   CHECK_EQ(status, 431u);
-  alloc::span_arena two(room);
+  alloc::arena two(room.bytes);
   REQUIRE(parse_request(two_fields, 8192, h, two, &status) == head_state::complete);
   CHECK_EQ(h.field_count, 2u);
-  CHECK(h.fields == reinterpret_cast<const http::field*>(room));
+  CHECK(h.fields ==
+        reinterpret_cast<const http::field*>(room.bytes.data() + alloc::arena::header_bytes));
   // The trailers' entries come from the arena too.
-  alignas(http::field) std::byte trailer_room[sizeof(http::field)];
-  alloc::span_arena trailers(trailer_room);
+  alloc::testing::room_for<sizeof(http::field)> trailer_room;
+  alloc::arena trailers(trailer_room.bytes);
   http::parse_error e;
   CHECK(!http::parse_trailers("T: 1\r\nU: 2\r\n\r\n", {}, h, trailers, e));
   CHECK_EQ(e.status, 431u);
   http::response_head rh;
-  alloc::span_arena response_trailers(trailer_room);
+  alloc::arena response_trailers(trailer_room.bytes);
   CHECK(!http::parse_response_trailers("T: 1\r\nU: 2\r\n\r\n", {}, rh, response_trailers, e));
   CHECK_EQ(e.status, 502u);
 }
@@ -610,7 +613,7 @@ struct client_outcome {
 // receives into `arena` and reads to the end. The client and its buffers are gone when
 // this returns.
 template <class F>
-task<void> client_exchange(F& f, std::string reply, alloc::arena_ref arena, client_outcome* out) {
+task<void> client_exchange(F& f, std::string reply, alloc::arena& arena, client_outcome* out) {
   auto [cs, ss] = sim::legacy::make_stream_pair(f.b);
   {
     http::client_config cfg;
@@ -694,7 +697,7 @@ struct pipelined_run {
   std::string body, trailer;
 };
 
-task<void> pipelined_get(pipeline_t& c, alloc::arena_ref arena, pipelined_run* out) {
+task<void> pipelined_get(pipeline_t& c, alloc::arena& arena, pipelined_run* out) {
   auto r = co_await c.begin("GET", "/", "h");
   if (!r || !co_await r->finish())
     co_return;
@@ -714,7 +717,7 @@ task<void> pipelined_get(pipeline_t& c, alloc::arena_ref arena, pipelined_run* o
   out->trailer = std::string((*h)->find_trailer("x-sum"));
 }
 // Runs one pipelined GET answered by `reply`, all of it there at once.
-pipelined_run run_pipelined(std::string reply, alloc::arena_ref arena) {
+pipelined_run run_pipelined(std::string reply, alloc::arena& arena) {
   sim::world w;
   sim::virtual_clock clock(w);
   exec::executor ex{clock_ref(clock)};

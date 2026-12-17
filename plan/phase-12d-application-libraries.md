@@ -300,8 +300,9 @@ are the first application that uses phase 12's storage.
       - [ ] the GEM, Raspberry Pi and kernel boards, later, as add-board work per board.
     - [ ] The UEFI host's `lease_resolver` before a lease (`no_servers` at once) has no
       test; `hello_web_qemu` exercises it after the lease only.
-    - [ ] Whether `alloc::arena_ref` is a `frame_allocator_source` (the client's frames
-      from the request's arena under GCC): not checked.
+    - [ ] Whether `alloc::arena` (which replaced the removed `arena_ref`, decision 0114) is
+      a `frame_allocator_source` (the client's frames from the request's arena under
+      GCC): not checked.
     - [x] The Linux host sends no `Date`... (done: plan/done/phase-12d-application-libraries.md)
     - [x] From the web-app router self-review (2026-12-14), one `web` item (S to M). (done: plan/done/phase-12d-application-libraries.md)
       - [x] `OPTIONS *` answers 200 with... (done: plan/done/phase-12d-application-libraries.md)

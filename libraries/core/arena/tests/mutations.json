@@ -422,5 +422,8 @@
   "test": "arena_test",
   "filter": "with keep_spare false every heap page goes back",
   "why": "test_memory keeps a spare, so its take counts are not the sites'"
- }
+ },
+ {"file": "libraries/core/arena/src/arena.cpp", "from": "    cur_ = room_of(only, header_bytes);\n    return;", "to": "    return;", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "release of a room held alone keeps what the room handed out"},
+ {"file": "libraries/core/arena/src/arena.cpp", "from": "    if (memory != nullptr && peak_ > memory->stats.peak_used)", "to": "    if (memory != nullptr && peak_ > memory->stats.peak_used && false)", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "release of a room held alone does not fold its peak into the memory's stats"},
+ {"file": "libraries/core/arena/src/arena.cpp", "from": "  if (only != nullptr && only->next == nullptr && only->release == &keep_room) {", "to": "  if (only != nullptr && only->next == nullptr && only->release == &keep_room && false) {", "test": "arena_test", "filter": "release empties a room held alone in place", "expect": "survives", "why": "release's short path for a room held alone is release_more's room case without its walk: the same state either way, only fewer instructions (uri_bench, http_bench's pipelined case)"}
 ]

@@ -16,5 +16,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `spare_page`), and an empty arena takes it first: a request's page take and give on
   the slow path's short paths (`first_from_spare`, `release()`'s). A run-time alignment
   of at most 16 is served inline.
+- `release()` of an arena holding only a caller's room empties it in place (a short
+  path before `release_more`), so a scratch arena over a room costs its constructor and
+  a few instructions to give back. `testing::room_for<Bytes>` (`testing/room.hpp`): a
+  room with space for the block header and `Bytes` bytes.
 - Known hazards (README): a page that leaves less room holds its request alone; the
   inline path needs the inliner; adopting an arena over a caller's room takes the room.

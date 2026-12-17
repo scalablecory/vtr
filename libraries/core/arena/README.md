@@ -30,10 +30,11 @@ one allocation at a time, and it runs no destructor.
 - `used()`, `held()` and an exact `peak()`; per-memory `arena_stats` written only off the
   fast path.
 - `testing/memory.hpp`: a counting, failing, poisoning heap for tests of code that takes
-  an arena.
+  an arena; `testing/room.hpp`: a caller's room of a given size, header included.
 
 API: `vtr/arena/arena.hpp` (`arena`, `arena_memory`, `arena_stats`),
-`vtr/arena/testing/memory.hpp` (`testing::test_memory`).
+`vtr/arena/testing/memory.hpp` (`testing::test_memory`), `vtr/arena/testing/room.hpp`
+(`testing::room_for`).
 
 ```cpp
 static vtr::fixed_buffer_pool<4096, 64> pages;        // per core, made by the composition
@@ -55,6 +56,7 @@ Footprint gate: `arena_footprint`
   `shrink`, `mark`, accessors), `arena_memory`, `arena_stats`, `default_take` and
   `default_give`.
 - `include/vtr/arena/testing/memory.hpp`: `testing::test_memory`.
+- `include/vtr/arena/testing/room.hpp`: `testing::room_for`.
 - `src/arena.cpp`: the slow path (blocks taken and given back), the room constructor,
   `rewind`, `release`, `adopt`, `held`, and the default heap over `default_pool`.
 
@@ -117,7 +119,7 @@ block or draws from other memory are contract violations: they panic.
   nothing).
 
 ## Verification
-`arena_test` (35 cases): the inline path's layout and alignment, zero-byte allocations,
+`arena_test` (36 cases): the inline path's layout and alignment, zero-byte allocations,
 pages kept current or not, runs of the request's size, the page size read from the pool
 (256 B, 1000 B, 4 KiB and 64 KiB buffers), a pool that refuses, heap pages, `default_pool`
 as the heap, the spare page (kept, taken, one only, given back on another size or heap,
@@ -126,11 +128,12 @@ what follows them, alignments above 16 and at run time, rewind across pages and 
 from before the first page, contract violations (alignment, stale positions, `adopt`) in
 forked children, release and the destructor, `adopt`, an arena released from inside its
 own newest block, peaks through rewind, shrink and release, a caller's room (alone, with
-memory, unaligned, too small), `extend`, `shrink`, typed allocation (alignment, zeroing
-reused memory, an overflowing count), and `test_memory`'s failures. `arena_make_refused_0`
-to `_2` check that `make` and `make_array` refuse a type with a destructor. The mutation
-spec is `tests/mutations.json`. `arena_footprint` checks the example links nothing outside
-the arena's dependencies; the freestanding link probe links it on the no-OS presets.
+memory, emptied in place, unaligned, too small), `extend`, `shrink`, typed allocation
+(alignment, zeroing reused memory, an overflowing count), and `test_memory`'s failures.
+`arena_make_refused_0` to `_2` check that `make` and `make_array` refuse a type with a
+destructor. The mutation spec is `tests/mutations.json`. `arena_footprint` checks the
+example links nothing outside the arena's dependencies; the freestanding link probe links
+it on the no-OS presets.
 
 ## Benchmarks
 `arena_bench` runs decision 0114's probe cases
