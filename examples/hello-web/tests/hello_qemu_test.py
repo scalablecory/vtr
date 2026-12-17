@@ -597,20 +597,21 @@ def check_ready_lines(console, name):
 # change both): hello.cpp passes no web::connection_limit, so the host's default.
 LIMITS_LINE = re.compile(
     r'^limits: (\d+) connections, request head (\d+) bytes; at worst (\d+) KiB \(tables of '
-    r'(\d+) TCP connections (\d+) KiB, TCP buffers (\d+) KiB, HTTP (\d+) KiB, TLS (\d+) KiB\) '
-    r'of (\d+) MiB of RAM$', re.M)
+    r'(\d+) TCP connections (\d+) KiB, TCP buffers (\d+) KiB, HTTP (\d+) KiB, bodies (\d+) KiB, '
+    r'TLS (\d+) KiB\) of (\d+) MiB of RAM$', re.M)
 
 
 def check_limits_line(console, secure):
     """Why CONSOLE's limits line is not the default limit's (32 connections, an 8192-byte
-    head) with a worst case that is its parts' sum, within the RAM present, and TLS slots
-    counted exactly when SECURE (HTTPS served), or None."""
+    head) with a worst case that is its parts' sum, within the RAM present, each connection's
+    pulled body counted (hello.cpp's POST /items) and TLS slots exactly when SECURE (HTTPS
+    served), or None."""
     lines = LIMITS_LINE.findall(console)
     if len(lines) != 1:
         return 'limits lines: %d, wanted one' % len(lines)
-    (connections, head, total, tcp_connections, tables, tcp_buffers, http, tls,
+    (connections, head, total, tcp_connections, tables, tcp_buffers, http, bodies, tls,
      ram_mib) = (int(v) for v in lines[0])
-    parts = tables + tcp_buffers + http + tls
+    parts = tables + tcp_buffers + http + bodies + tls
     problems = []
     if (connections, head) != (32, 8192):
         problems.append('%d connections and a %d-byte head, wanted 32 and 8192' %
@@ -618,12 +619,15 @@ def check_limits_line(console, secure):
     if tcp_connections < connections:
         problems.append('%d TCP connections, under the limit' % tcp_connections)
     # Each part rounds up to a KiB on its own; so does the total.
-    if not parts - 4 <= total <= parts:
+    if not parts - 5 <= total <= parts:
         problems.append('a worst case of %d KiB from parts of %d KiB' % (total, parts))
     # Each connection's TCP buffers (128 KiB and 16 KiB), its HTTP buffers and head (28 KiB).
     if tcp_buffers != tcp_connections * 144 or http != connections * 28:
         problems.append('TCP buffers %d KiB and HTTP %d KiB, wanted %d and %d' %
                         (tcp_buffers, http, tcp_connections * 144, connections * 28))
+    # A body at http's max_body (64 KiB), four times over (web_host::pulled_body_bytes).
+    if bodies != connections * 256:
+        problems.append('bodies %d KiB, wanted %d' % (bodies, connections * 256))
     if (tls > 0) != bool(secure):
         problems.append('TLS %d KiB with HTTPS %s' % (tls, 'on' if secure else 'off'))
     if ram_mib == 0 or total > ram_mib * 1024:

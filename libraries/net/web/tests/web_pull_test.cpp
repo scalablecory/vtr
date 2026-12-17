@@ -5,6 +5,7 @@
 // body that fails is left to the server, and a route that binds no body is answered
 // without reading it. The pieces come from a scripted reader, as a server's body_reader
 // would give them.
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -217,6 +218,33 @@ TEST_CASE("web pull: a chunked body is copied to a larger block when the arena m
   CHECK(s.body == whole);
   CHECK_EQ(reader.squatted.size(), 4u);
   CHECK(f.squat_intact); // the body moved rather than run over what others took
+}
+
+TEST_CASE("web pull: a chunked body copied at every growth holds under four times its size "
+          "in the arena") {
+  // Pieces that fill the span's room, then a byte past it, each read after something else
+  // took arena bytes: every growth doubles the room and copies, the worst case
+  // web_host::pulled_body_bytes counts (the copies left behind, under the final room, which
+  // is under twice the body).
+  pull_fixture<64 * 1024> f;
+  seen s;
+  web::router<api, seen> r(s);
+  constexpr std::size_t squat = 16;
+  scripted_reader reader{.pieces = {}, .squat = squat};
+  std::size_t size = 0, room = 0;
+  while (size <= 4096) {
+    const std::size_t piece = room > size ? room - size : 1;
+    reader.pieces.push_back(pattern(piece, 'a'));
+    size += piece;
+    room = room > size - piece ? room : std::max(size, 2 * room);
+  }
+  const auto [status, body] = f.send(r, "POST", reader, 0);
+  CHECK_EQ(status, 200);
+  CHECK_EQ(s.body.size(), size);
+  CHECK_EQ(reader.squatted.size(), std::size_t{reader.reads});
+  const std::size_t held = f.used - squat * reader.reads; // the body's blocks alone
+  CHECK(held <= 4 * size);
+  CHECK(held > 3 * size); // the bound is near: four, not two
 }
 
 TEST_CASE("web pull: a body route chosen by Accept says Vary once, though matched twice") {
