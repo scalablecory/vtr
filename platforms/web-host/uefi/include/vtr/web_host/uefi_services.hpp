@@ -255,7 +255,7 @@ private:
     if constexpr (requires { app.server_config(); })
       return app.server_config();
     else
-      return web_host::server_config_for<handler_type>();
+      return web_host::server_config();
   }
   template <class Part>
   static void tell_address(Part& part) noexcept {
@@ -303,7 +303,8 @@ private:
           listener_, served_.get(), cfg_, stats_, stop);
     else
       return http::serve(listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
-                         served_.get(), cfg_, stats_, web_host::max_connections, stop, frames());
+                         served_.get(), cfg_, stats_, web_host::max_connections, stop, frames(),
+                         arena_memory());
   }
 
   machine_type* machine_;

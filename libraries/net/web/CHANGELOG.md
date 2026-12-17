@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Requests' arenas are `alloc::arena`s (decision 0114). A coroutine handler that binds
+  the request has its frame and the router's arena handle in an arena apart over the
+  request arena's memory (`detail::frame_arena`, which holds itself in its first page and
+  gives its pages back when the frame ends), so `take_arena(into)` never takes the frame.
+  The router marks and rewinds the request's `alloc::arena` itself. New hazard:
+  `web::arena&`'s marks rewind nothing.
 - A router's prepared heads list its handlers' statuses first, so the common answer (a
   200) is found first. The matcher's and binder's fold lambdas are inlined where called
   (Clang built a closure per request for an outlined one). With the two entries below,

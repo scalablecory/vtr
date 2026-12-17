@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking: a request's arena is an `alloc::arena` (decision 0114). `connection`,
+  `serve` and `serve_connection` take an `alloc::arena_memory&` after the frame
+  allocator in place of an `Arenas` source (without one, `serve` and `serve_connection`
+  make one over heap pages); `default_arenas`, `held_arenas` and `limits::handler_room`
+  are gone, as the arena takes pages on demand. `request::arena()` returns
+  `alloc::arena&`; `take_arena(into)` and `with_arena` take `alloc::arena&`, the take
+  moving the arena's pages. `return_arena` is removed: web's frame arena, its one
+  caller, no longer gives an arena back. A refusal of the arena's memory is
+  answered 503 (`server_stats::arena_refusals`, replacing `no_arena`); a head over
+  `max_head` stays 431.
 - The head parser counts a section's lines for its entry run with a SIMD scan
   (`detail::count_lf`, SSE2 and NEON, portable otherwise) instead of a byte loop, and
   keeps the SSE2 field-value scan out of line: a 4 KiB head parses in 24,201 instructions

@@ -379,15 +379,17 @@ of the same two cases at a load of 0.93 to 1.00 gave 475.5 and 445.9 ns.
 
 ## Where a request's memory comes from
 
-There is no general-purpose heap to allocate from. A request's memory comes from three
-places, all sized when the program is built:
+A request's memory comes from three places:
 
-- **The request's arena**, one block lent by the server when the request's head arrives
-  and taken back whole when the response has gone. The head's bytes and its fields, a
-  body the router reads for `add`, the text `now` formats and a coroutine handler's frame
-  all go there. Nothing in it is freed one object at a time, so nothing fragments, and a
-  handler cannot leak: the block goes back when the request ends, whatever the handler
-  did.
+- **The request's arena** (`alloc::arena`, decision 0114), which takes pages as the
+  request needs them from the host's arena pages, a pool of 4 KiB pages by default (the
+  page size is a host option: `--arena-page BYTES` on Linux), and gives them back whole
+  when the response has gone. An allocation larger than a page is a run of its own size
+  from the heap. The head's bytes and its fields, a body the router reads for `add`, the
+  text `now` formats and a coroutine handler's frame all go there. Nothing in it is freed
+  one object at a time, so nothing fragments, and a handler cannot leak: the pages go back
+  when the request ends, whatever the handler did. There is no ceiling on an arena; the
+  server's limits (head size, body size) bound what a request can take.
 - **Coroutine frames** for the connection's own work and the router's, from the default
   pool's size classes; where the compiler can, it places a callee's frame inside its
   caller's (`fail`'s await of `ship` takes no frame of its own).
@@ -395,29 +397,25 @@ places, all sized when the program is built:
 
 Counted by `hello_web_memory` (`examples/hello-web/sim/memory_test.cpp`): hello.cpp's
 route table served as the hosts serve it, over simulated streams, linux-clang (Clang 20,
-`-O2`), 2026-12-15 (`/fail` 2026-12-16). Per request, from the default pool:
+`-O2`), 2026-12-16. Per request:
 
-| Request | Arena blocks | The router's frame | The connection's frames | Arena used (bytes) |
-|---|---|---|---|---|
-| `GET /` | 1 | 1 | 1 | 64 |
-| `GET /items/1` | 1 | 1 | 1 | 72 |
-| `POST /items` | 1 | 1 | 2 (its body is read) | 199 |
-| `GET /now` (503: no time yet) | 1 | 1 | 1 | 64 |
-| `GET /ntp` | 1 | 1 | 1 | 4,160 |
-| `GET /cert` | 1 | 1 | 1 | 85 |
-| `GET /fail/plain` | 1 | 1 | 1 | 72 |
-| `GET /fail` (a coroutine) | 1 | 1 | 1 | 224 |
+| Request | Arena pages | Heap runs | The router's frame | The connection's frames | Arena used (bytes) |
+|---|---|---|---|---|---|
+| `GET /` | 1 | 0 | 1 | 1 | 64 |
+| `GET /items/1` | 1 | 0 | 1 | 1 | 72 |
+| `POST /items` | 1 | 0 | 1 | 2 (its body is read) | 199 |
+| `GET /now` (503: no time yet) | 1 | 0 | 1 | 1 | 64 |
+| `GET /ntp` | 1 | 1 | 1 | 1 | 4,160 |
+| `GET /cert` | 1 | 0 | 1 | 1 | 85 |
+| `GET /fail/plain` | 1 | 0 | 1 | 1 | 72 |
+| `GET /fail` (a coroutine) | 1 | 0 | 1 | 1 | 224 |
 
-Every allocation is freed when the connection ends, and nothing else is taken: the
-greeting is a constant, and `find`'s JSON goes straight into the response's buffer.
-`/fail`'s frame is in its arena, the 152 bytes it uses beyond `/fail/plain`'s: the request
-takes from the pool what `/fail/plain` takes. The router's frame is its body-pulling
-coroutine (`router::pull_body`), which every request of a table with a body route goes
-through. GCC 14 at `-Og` (linux-gcc) elides fewer frames: three of the connection's per
-request, five for the POST, and `ship`'s frame from the pool.
-
-Each arena is 98,880 bytes: the head and trailer budgets, a coroutine handler's frame and
-a fetch's body, and, since the table has a body route, a 64 KiB body. The largest use
-above is 4,160 bytes, for `/ntp`'s page. The block is the worst case any route could
-need, reserved per request; it is too large for the pool's size classes and comes from
-its page allocator.
+Every page and allocation is given back when the connection ends, and nothing else is
+taken: the greeting is a constant, and `find`'s JSON goes straight into the response's
+buffer. `/ntp`'s page text is larger than a page, so it is a run of its own from the heap
+beside the request's page. `/fail`'s frame is in its arena, the 152 bytes it uses beyond
+`/fail/plain`'s, in the same page: the request takes from the pool what `/fail/plain`
+takes. The router's frame is its body-pulling coroutine (`router::pull_body`), which every
+request of a table with a body route goes through. GCC 14 at `-Og` (linux-gcc) elides
+fewer frames: three of the connection's per request, five for the POST, and `ship`'s
+frame from the pool.

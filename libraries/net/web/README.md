@@ -218,10 +218,11 @@ error); state objects, the request and the response are referenced and outlive i
 destroying it (a connection torn down while the handler waits) destroys the frame, the
 handler's locals with it, abandoning what it awaited as a `vtr::task` does. Text a handler
 returns must outlive its frame (state, the request or the arena). A handler that binds the
-request may take its arena (`take_arena()`): the router keeps the arena for the frame
-(`detail::frame_arena`, decision 0102 item 7), so a holder given back while the frame
-lives (a local of the handler) leaves the arena with the request until the request ends,
-and one kept past it (moved into state) gives it back when it releases. Cancellation: the
+request may take its arena (`take_arena(into)`, into an `alloc::arena` of its own over the
+same memory): its frame is then in an arena apart (`detail::frame_arena`, decision 0102
+item 7), over the request arena's memory, which holds the frame and the router's arena
+handle and gives its pages back when the frame ends, so what the handler takes never
+holds its own frame and taking it never frees the frame. Cancellation: the
 `io::cancel_token` parameter (`http::request::stop()`) is the server's stop joined with
 the peer's drop: while a coroutine handler's request without a body waits, `http` reads
 the connection for the peer's end of stream or reset (decision 0102 item 8), so what the
@@ -270,17 +271,16 @@ through what its connector throws. There is no conversion boundary in this compo
 - Per request, on the stack: one view per trie level, the fields and query parameters
   the predicates read, and a few words of bookkeeping.
 - Coroutine frames: one per coroutine handler call, in the request's arena (with a
-  `web::arena&` handle beside it, and the kept arena, a few words, when the handler binds
-  the request), none of the router's own; size the arena source for
-  the largest handler's frame. The connection's frames do not grow with the handlers:
-  `web_serve_test` measures the same frames with a handler holding 4 KB as with one
-  holding nothing (GCC 14 `-Og`: 12 frames, 5,224 B in all, the largest 1,032 B; Clang 20
-  `-O2`: 1 frame of 6,656 B, every connection coroutine elided into it), the 4 KB in the
-  arena. A `vtr::task` a handler awaits at once is elided into the handler's frame under
-  Clang and comes from coro's default pool under GCC.
+  `web::arena&` handle beside it; when the handler binds the request, both in an arena
+  apart over the same memory, with the `frame_arena` itself), none of the router's own; a
+  frame larger than a page is a run of its own size. The connection's frames do not grow
+  with the handlers: `web_serve_test` measures the same frames with a handler holding 4 KB
+  as with one holding nothing (GCC 14 `-Og`: 12 frames, 5,224 B in all, the largest 1,032
+  B; Clang 20 `-O2`: 1 frame of 6,656 B, every connection coroutine elided into it), the 4
+  KB in the arena. A `vtr::task` a handler awaits at once is elided into the handler's
+  frame under Clang and comes from coro's default pool under GCC.
 - A fetch: the connector's and the client's coroutines, awaited from the handler (elided
-  into its frame under Clang, so the web hosts give each request 16 KB of handler room
-  plus the fetched body: `platforms/web-host/README.md`); two pool buffers; the body's
+  into its frame under Clang: `platforms/web-host/README.md`); two pool buffers; the body's
   `max_body` bytes in the arena (default 4096).
 - Compile time grows with the table: 11 to 14 s for 200 routes ("Benchmarks").
 
@@ -307,8 +307,11 @@ through what its connector throws. There is no conversion boundary in this compo
   is written; a client that half-closes after its request is taken for gone (its
   handler's stop requested; the answer still goes out); a pipelined request ends the
   watch. While the connection buffer is watched, `request::detach()` is refused.
-- A coroutine handler that keeps the taken arena past its frame holds one of the arena
-  source's arenas until it releases it: the source lends one fewer meanwhile.
+- A coroutine handler that keeps the taken arena past its frame holds its pages until it
+  releases it.
+- `web::arena&`'s marks (`alloc::arena_handle` over an `alloc::arena`) rewind nothing: a
+  handler that marks and rewinds its arena keeps what it allocated until the request
+  ends. The router's own rewinds use the arena's marks.
 - The router routes an origin-form target as its caller checked it (`router.hpp`): its
   bytes are visible ASCII, which `http` and `http2` check; the rest of RFC 9112's
   grammar is not checked again ('#' in a path is data).
@@ -363,9 +366,9 @@ through what its connector throws. There is no conversion boundary in this compo
   `takes_any_bytes`, the arena's rewind, results, response overflow, lambdas,
   controllers, nested groups, derived tables, a handler's throw and `on_failure`,
   integer conversion, `binds_state` (20 cases).
-- `web_pull_test`: a body route makes the router a pulling handler; a body in pieces
-  read whole into the arena (one block for a declared length, grown in place or copied
-  when chunked), 413 when the arena cannot hold it, a failed body left to the server, a
+- `web_pull_test`: a body route makes the router a pulling handler; a body in pieces read
+  whole into the arena (one block for a declared length, grown in place or copied when
+  chunked), 413 when the arena's memory refuses it, a failed body left to the server, a
   route without a body answered unread, a body route chosen by Accept saying Vary once
   though matched twice, and a `json_limit`: a declared length over it refused before a
   byte is read, a chunked body as soon as it passes it, a body given whole, exactly the
@@ -380,11 +383,12 @@ through what its connector throws. There is no conversion boundary in this compo
   case-blind compare against every one-byte change of constants across word boundaries, an
   IP-literal host, no field loop without field predicates (20 cases).
 - `web_coro_test`: coroutine handlers at the router: lazy start, the frame in the arena,
-  plain routes and refusals ready at once, an arena without room for the frame or the
-  handle, bindings by value, a throw naming its route, a destroyed answer, the stop, a
-  taken arena kept past the frame (11 cases).
+  plain routes and refusals ready at once, a memory refusing the frame or the handle at
+  each allocation (500), a frame larger than a page in a run of its own, bindings by
+  value, a throw naming its route, a destroyed answer, the stop, a taken arena kept past
+  the frame (12 cases).
 - `web_arena_test`: a taken arena over heap blocks, given back at once, dropped or kept:
-  the frame's block is freed only after the frame (3 cases; ASan on linux-asan).
+  the frame's arena is given back only after the frame (4 cases; ASan on linux-asan).
 - `web_serve_test`: coroutine handlers through `http`'s connection: the connection's
   frames with a 4 KB and an empty handler on both compilers, a throw's 500, a server stop,
   a dropped or half-closed peer stopping its handler, a request pipelined behind one, an

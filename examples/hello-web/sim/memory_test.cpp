@@ -1,17 +1,17 @@
 // hello.cpp's memory per request: its route table, served by http's connection over
-// simulated streams as the hosts serve it (web_host::server_config_for's limits, the
-// default pool for the connection's frames, http::default_arenas for each request's
-// arena), counts what each request takes from the default pool and how much of its arena
-// it uses. The numbers are the hello-web showcase's (showcases/hello-web.md, "Where a
-// request's memory comes from"), from linux-clang.
+// simulated streams as the hosts serve it (web_host::server_config's limits, the default
+// pool for the connection's frames, web_host::arena_pages for the request arenas' pages),
+// counts what each request takes from the default pool and the arena pages, and how much
+// of its arena it uses. The numbers are the hello-web showcase's (showcases/hello-web.md,
+// "Where a request's memory comes from"), from linux-clang.
 //
-// A request takes, from the default pool: its arena (one block, too large for the pool's
-// buckets); the router's body-pulling coroutine (web::router::pull_body: hello.cpp's table
-// has a body route, so every request goes through it); and the connection's own frames
-// (one under optimized Clang, two for a POST, whose body is read; more where the compiler
-// elides fewer). Everything else a request needs is in its arena: the head and its fields,
-// the response's text, a coroutine handler's frame and, where Clang elides it, the frame of
-// the task the handler awaits.
+// A request takes, from the arena pages: its arena's page, and a heap run (from the default
+// pool) for an allocation larger than a page. From the default pool: the router's body-pulling
+// coroutine (web::router::pull_body: hello.cpp's table has a body route, so every request
+// goes through it) and the connection's own frames (one under optimized Clang, two for a
+// POST, whose body is read; more where the compiler elides fewer). Everything else a
+// request needs is in its arena: the head and its fields, the response's text, a coroutine
+// handler's frame and, where Clang elides it, the frame of the task the handler awaits.
 //
 // The file includes hello.cpp itself, so the table, the handlers and the store are the
 // application's own; its app_main is compiled and never called. The test links
@@ -30,8 +30,8 @@
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/pool.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/server.hpp>
@@ -40,6 +40,7 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/timebase/timescale.hpp>
 #include <vtr/web_host/application.hpp>
+#include <vtr/web_host/arena_pages.hpp>
 
 namespace http = vtr::http;
 using namespace vtr::time;
@@ -56,26 +57,8 @@ constexpr bool elides = true;
 constexpr bool elides = false;
 #endif
 
-// http::default_arenas, the source the hosts give every connection, recording each
-// arena's high water when it goes back.
-struct peak_arenas {
-  using arena_type = vtr::alloc::span_arena;
-  explicit peak_arenas(const http::limits& lim) noexcept : inner(lim) {}
-  [[nodiscard]] arena_type* acquire() noexcept {
-    ++lent;
-    return inner.acquire();
-  }
-  void release(arena_type* arena) noexcept {
-    ++returned;
-    peak = std::max(peak, arena->high_water());
-    inner.release(arena);
-  }
-  http::default_arenas inner;
-  std::size_t lent = 0, returned = 0, peak = 0; // arenas lent, given back; the highest use
-};
-
 // The default pool's counters on this thread: blocks from its buckets, blocks too large
-// for them (an arena is one), and the frees of each.
+// for them (an arena's heap run is one), and the frees of each.
 struct pool_count {
   std::uint64_t bucketed = 0, large = 0, frees = 0;
 };
@@ -100,11 +83,11 @@ struct counted_frames {
 
 // What one connection carrying `count` copies of a request took.
 struct served {
-  pool_count pool;                  // from the default pool, the connection's frames included
-  std::uint64_t frames = 0;         // the connection's coroutine frames
-  std::size_t arenas = 0, peak = 0; // arenas lent; the highest use of one (bytes)
-  std::size_t answers = 0;          // responses with the expected status line
-  std::size_t arena_bytes = 0;      // the bytes each arena holds
+  pool_count pool;                // from the default pool, the connection's frames included
+  std::uint64_t frames = 0;       // the connection's coroutine frames
+  vtr::alloc::arena_stats arenas; // the arena pages' memory: pages, runs, the highest use
+  std::size_t answers = 0;        // responses with the expected status line
+  bool pages_back = false;        // every page back in the pool by the connection's end
 };
 
 // The raw monotonic clock of a wall clock that is never set: /now answers 503.
@@ -150,10 +133,10 @@ struct fixture {
   vtr::fixed_buffer_pool<16384, 8> conn_pool;
   vtr::fixed_buffer_pool<16384, 8> resp_pool;
   vtr::fixed_buffer_pool<16384, 8> client_pool;
-  http::server_config cfg = vtr::web_host::server_config_for<router_t>();
+  http::server_config cfg = vtr::web_host::server_config();
   http::server_stats stats;
   vtr::io::cancel_source stop;
-  peak_arenas arenas{cfg.limits};
+  vtr::web_host::arena_pages pages; // the hosts' default page size and count
   counted_frames frames;
   store db;
   web::tls_identity identity;
@@ -170,7 +153,7 @@ vtr::task<void> exchange(fixture& f, std::string text, std::string* reply, pool_
   auto [client, server] = vtr::sim::legacy::make_stream_pair(f.backend);
   *before = pool_now();
   f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.router,
-                                    f.cfg, f.stats, f.stop.token(), f.frames, f.arenas));
+                                    f.cfg, f.stats, f.stop.token(), f.frames, f.pages.memory()));
   vtr::lease buffer = f.client_pool.try_acquire();
   std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
               text.size());
@@ -203,24 +186,26 @@ served serve(std::string_view request, std::size_t count, std::string_view statu
     text += request;
   pool_count before, after;
   VTR_ASSERT(f.run(exchange(f, text, &reply, &before, &after)));
+  const vtr::alloc::arena_stats& arenas = f.pages.memory().stats;
   return {
       {after.bucketed - before.bucketed, after.large - before.large, after.frees - before.frees},
       f.frames.allocations,
-      f.arenas.lent,
-      f.arenas.peak,
+      arenas,
       count_of(reply, status_line),
-      f.arenas.inner.bytes()};
+      arenas.pages_given == arenas.pages_taken && arenas.runs_given == arenas.runs_taken &&
+          f.pages.pool().stats().live_bytes == 0};
 }
 
 // What one request of the route takes: the difference between a connection carrying one
 // copy and one carrying five, divided by four, so the connection's own costs drop out.
 struct per_request {
-  std::uint64_t large = 0;  // blocks too large for the pool's buckets: the arena
+  std::uint64_t pages = 0;  // arena pages
+  std::uint64_t runs = 0;   // heap runs (an allocation larger than a page)
   std::uint64_t frames = 0; // the connection's coroutine frames
   std::uint64_t other = 0;  // the rest from the pool's buckets
-  bool balanced = false;    // every allocation freed by the connection's end
+  bool balanced = false;    // every allocation and page given back by the connection's end
   bool exact = false;       // the differences divide evenly
-  std::size_t peak = 0, arena_bytes = 0;
+  std::size_t peak = 0;     // the most one arena used (bytes)
   bool answered = false;
 };
 
@@ -228,24 +213,30 @@ per_request measure(std::string_view name, std::string_view request, std::string
   constexpr std::size_t more = 4;
   const served one = serve(request, 1, status_line);
   const served many = serve(request, 1 + more, status_line);
-  const std::uint64_t large = many.pool.large - one.pool.large;
+  const std::uint64_t pages = many.arenas.pages_taken - one.arenas.pages_taken;
+  const std::uint64_t runs = many.arenas.runs_taken - one.arenas.runs_taken;
   const std::uint64_t frames = many.frames - one.frames;
-  const std::uint64_t other = many.pool.bucketed - one.pool.bucketed - frames;
+  // The pool's blocks, bucketed or large, less the connection's frames and the arena's runs
+  // (from the default pool too, in a bucket when one is large enough): the router's.
+  const std::uint64_t blocks =
+      many.pool.bucketed + many.pool.large - one.pool.bucketed - one.pool.large;
+  const std::uint64_t other = blocks - frames - runs;
   per_request r;
-  r.large = large / more;
+  r.pages = pages / more;
+  r.runs = runs / more;
   r.frames = frames / more;
   r.other = other / more;
-  r.exact = large % more == 0 && frames % more == 0 && other % more == 0;
+  r.exact = pages % more == 0 && runs % more == 0 && frames % more == 0 && other % more == 0;
   r.balanced = one.pool.bucketed + one.pool.large == one.pool.frees &&
-               many.pool.bucketed + many.pool.large == many.pool.frees;
-  r.peak = std::max(one.peak, many.peak);
-  r.arena_bytes = one.arena_bytes;
-  r.answered = one.answers == 1 && many.answers == 1 + more && many.arenas == 1 + more;
-  std::printf("%-16s per request: %llu arena, %llu connection frame(s), %llu other; arena peak "
-              "%zu of %zu bytes\n",
-              std::string(name).c_str(), static_cast<unsigned long long>(r.large),
-              static_cast<unsigned long long>(r.frames), static_cast<unsigned long long>(r.other),
-              r.peak, r.arena_bytes);
+               many.pool.bucketed + many.pool.large == many.pool.frees && one.pages_back &&
+               many.pages_back;
+  r.peak = std::max(one.arenas.peak_used, many.arenas.peak_used);
+  r.answered = one.answers == 1 && many.answers == 1 + more;
+  std::printf("%-16s per request: %llu page(s), %llu run(s), %llu connection frame(s), %llu "
+              "other; arena peak %zu bytes\n",
+              std::string(name).c_str(), static_cast<unsigned long long>(r.pages),
+              static_cast<unsigned long long>(r.runs), static_cast<unsigned long long>(r.frames),
+              static_cast<unsigned long long>(r.other), r.peak);
   return r;
 }
 
@@ -255,28 +246,32 @@ constexpr std::string_view item_post = "POST /items HTTP/1.1\r\nHost: vtr\r\n"
 
 } // namespace
 
-TEST_CASE("hello-web memory: a plain handler's request takes its arena, the router's frame and "
-          "the connection's") {
-  // One arena block, the router's pull_body frame (with its body reader's elided into it),
-  // and the connection's frames (one, two for the POST's body), under optimized Clang; the
-  // head, its field entries and what the handler writes are in the arena: each route's
-  // peak, in bytes, is the last column (the same on every 64-bit build).
-  for (const auto& [name, request, status, peak] :
-       {std::tuple{"GET /", "GET / HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 200 ", 64u},
+TEST_CASE("hello-web memory: a plain handler's request takes its arena's pages, the router's "
+          "frame and the connection's") {
+  // The arena's pages and runs, the router's pull_body frame (with its body reader's elided
+  // into it), and the connection's frames (one, two for the POST's body), under optimized
+  // Clang; the head, its field entries and what the handler writes are in the arena: each
+  // route's peak, in bytes, is the last column (the same on every 64-bit build).
+  for (const auto& [name, request, status, pages, runs, peak] :
+       {std::tuple{"GET /", "GET / HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 200 ", 1u, 0u, 64u},
         std::tuple{"GET /items/1", "GET /items/1 HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 200 ",
-                   72u},
-        std::tuple{"POST /items", item_post.data(), "HTTP/1.1 201 ", 199u},
-        std::tuple{"GET /now", "GET /now HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 503 ", 64u},
-        std::tuple{"GET /ntp", "GET /ntp HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 200 ", 4160u},
-        std::tuple{"GET /cert", "GET /cert HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 200 ", 85u},
+                   1u, 0u, 72u},
+        std::tuple{"POST /items", item_post.data(), "HTTP/1.1 201 ", 1u, 0u, 199u},
+        std::tuple{"GET /now", "GET /now HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 503 ", 1u, 0u,
+                   64u},
+        std::tuple{"GET /ntp", "GET /ntp HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 200 ", 1u, 1u,
+                   4160u},
+        std::tuple{"GET /cert", "GET /cert HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 200 ", 1u, 0u,
+                   85u},
         std::tuple{"GET /fail/plain", "GET /fail/plain HTTP/1.1\r\nHost: vtr\r\n\r\n",
-                   "HTTP/1.1 500 ", 72u}}) {
+                   "HTTP/1.1 500 ", 1u, 0u, 72u}}) {
     const per_request r = measure(name, request, status);
     const bool post = std::string_view(name).starts_with("POST");
     CHECK(r.answered);
     CHECK(r.exact);
     CHECK(r.balanced);
-    CHECK_EQ(r.large, 1u);
+    CHECK_EQ(r.pages, std::uint64_t{pages});
+    CHECK_EQ(r.runs, std::uint64_t{runs});
     if (elides) {
       CHECK_EQ(r.other, 1u);
       CHECK_EQ(r.frames, post ? 2u : 1u);
@@ -285,17 +280,15 @@ TEST_CASE("hello-web memory: a plain handler's request takes its arena, the rout
       CHECK(r.frames >= (post ? 2u : 1u));
     }
     CHECK_EQ(r.peak, std::size_t{peak});
-    // The block: the head and trailer budgets, handler_room (a coroutine handler's frame
-    // and a fetch's body) and, for a table with a body route, the body limit.
-    CHECK_EQ(r.arena_bytes, 98880u);
   }
 }
 
 TEST_CASE("hello-web memory: a coroutine handler's frame is in its arena, not from the pool") {
-  // /fail is a coroutine: its frame is in the request's arena (handler_task's promise
-  // allocates there), so its arena holds more than /fail/plain's, a plain handler that
-  // fails the same way; under optimized Clang the frame of the vtr::task it awaits is
-  // elided into it, so the request takes from the pool what the plain one takes.
+  // /fail is a coroutine that does not bind the request: its frame is in the request's
+  // arena (handler_task's promise allocates there), so its arena holds more than
+  // /fail/plain's, a plain handler that fails the same way, in the same page; under
+  // optimized Clang the frame of the vtr::task it awaits is elided into it, so the request
+  // takes from the default pool what the plain one takes.
   const per_request plain =
       measure("GET /fail/plain", "GET /fail/plain HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 500 ");
   const per_request coro =
@@ -303,7 +296,8 @@ TEST_CASE("hello-web memory: a coroutine handler's frame is in its arena, not fr
   CHECK(coro.answered);
   CHECK(coro.exact);
   CHECK(coro.balanced);
-  CHECK_EQ(coro.large, 1u);
+  CHECK_EQ(coro.pages, plain.pages);
+  CHECK_EQ(coro.runs, 0u);
   if (elides) {
     CHECK_EQ(coro.other, plain.other);
     CHECK_EQ(coro.frames, plain.frames);
@@ -316,5 +310,5 @@ TEST_CASE("hello-web memory: a coroutine handler's frame is in its arena, not fr
   // more than a frame's resume and destroy pointers. Without the frame, only the handle.
   const std::size_t handle_only = sizeof(vtr::alloc::arena_handle) + alignof(std::max_align_t);
   CHECK(coro.peak > plain.peak + handle_only + 2 * sizeof(void*));
-  CHECK(coro.peak < coro.arena_bytes);
+  CHECK(coro.peak < vtr::web_host::default_arena_page_bytes);
 }

@@ -81,9 +81,10 @@ public:
   // close when the server stops.
   template <class Router>
   vtr::task<void> serve(listener_type plain, buffer_pool& conn_pool, buffer_pool& resp_pool,
-                        Router& router, const http::server_config& cfg, http::server_stats& stats) {
+                        Router& router, const http::server_config& cfg, http::server_stats& stats,
+                        alloc::arena_memory& memory) {
     co_await server_.serve(plain, *listener_, *env_->ex, *env_->ex, conn_pool, resp_pool, router,
-                           cfg, stats, env_->stop, vtr::default_frames);
+                           cfg, stats, env_->stop, vtr::default_frames, memory);
     listener_.reset(); // closed while the stack is there: the environment goes after it
   }
 

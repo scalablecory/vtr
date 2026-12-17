@@ -117,7 +117,7 @@ public:
   vtr::task<void> serve(listener_type& plain, Handler& handler, const http::server_config& cfg,
                         http::server_stats& stats, io::cancel_token stop) {
     return server_->serve(plain, listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
-                          handler, cfg, stats, stop, *frames_);
+                          handler, cfg, stats, stop, *frames_, arena_memory());
   }
 
   // The host's hook after a lease is bound or given up (and with web::ipv6 after each

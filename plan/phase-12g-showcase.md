@@ -1727,6 +1727,28 @@ line), each part's absence still proven by a footprint gate.
               `cpu_bump` (decided by Claude under the delegation: the coro test names it,
               so it stays public, without "arena" in its name).
         - [ ] An adversarial review of libraries/core/arena (`adversarial-review`).
+      - [x] Step 2: the servers and their users. `http::connection`, `serve` and
+            `server` take an `alloc::arena_memory&` (overloads without one make their
+            own, heap pages); `default_arenas`, `held_arenas`, `limits::handler_room`
+            and `return_arena` removed; `request::arena()` is `alloc::arena&`,
+            `take_arena` and `with_arena` adopt into a handler's `alloc::arena&`;
+            http2's stream contexts hold an `alloc::arena`; a refused allocation is 503
+            in both (`server_stats::arena_refusals`), 431 only over `max_head`; web's
+            `frame_arena` and `handler_task` over `alloc::arena`. The hosts run over
+            `web_host::arena_pages` (`arena_pages.hpp`, 4 KiB pages by default; the
+            Linux host's `--arena-page BYTES`, the twin's `arena_page_bytes`); every
+            composition passes an `arena_memory`. `arena_source`, `owned_arena`,
+            `block_arenas` and `test_arenas` removed from allocators. `hello_web_memory`
+            and the showcase's table gain pages and runs.
+        - [ ] `web::arena&` (an `arena_handle`) and `arena_ref` over `alloc::arena` mark
+              and rewind nothing (its mark does not fit a `size_t`): a router's rejected
+              route keeps its decoding until the request ends. Step 3 (`uri`, the
+              binders over `alloc::arena&`) removes it; the web README names the hazard.
+        - [ ] The UEFI host's arena page size is the default alone (a static
+              `fixed_buffer_pool`); no option sets it there.
+        - [ ] `return_arena` is removed rather than changed to take `alloc::arena&`
+              (0114 item 9.2 names it): its only caller, web's handler_task, adopts the
+              request's pages instead. 0114's text still names it.
         - [ ] MEASURE: `tools/perf/lock.py run --wait 300 -- tools/bench/collect.py --runs
               5 arena_bench` (linux-clang), its nanoseconds per operation into the
               README's Benchmarks; the instruction counts are recorded there.

@@ -36,6 +36,7 @@
 #include <string_view>
 #include <type_traits>
 #include <vtr/allocators/arena_ref.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/crypto/ecdsa.hpp>
@@ -336,13 +337,15 @@ public:
     return n;
   }
 
-  // Both accept loops until `stop`; every connection's coroutine frames from `frames`.
+  // Both accept loops until `stop`; every connection's coroutine frames from `frames`, its
+  // requests' arenas over `memory` (which must outlive the loops).
   template <io::stream_listener Plain, io::timer_service Timers, http::spawner Spawner,
             class Handler>
   vtr::task<void> serve(Plain& plain, Listener& secure, Timers& timers, Spawner& sp,
                         buffer_pool& cp, buffer_pool& rp, Handler& handler,
                         const http::server_config& cfg, http::server_stats& st,
-                        io::cancel_token stop, Frames& frames) {
+                        io::cancel_token stop, Frames& frames, alloc::arena_memory& memory) {
+    memory_ = &memory;
     if constexpr (!std::is_same_v<Versions, h1_only>)
       versions_.configure(cfg);
     co_await when_all(accept_plain(plain, timers, sp, cp, rp, handler, cfg, st, stop, frames),
@@ -387,10 +390,10 @@ private:
                                       vtr::lease reply, const http::server_config& cfg,
                                       http::server_stats& st, io::cancel_token stop);
   template <class Stream, class Timers, class Handler>
-  static vtr::task<void> run_plain(std::allocator_arg_t, Frames& f, Stream s, Timers& t,
-                                   buffer_pool& cp, buffer_pool& rp, Handler& h,
-                                   const http::server_config& cfg, http::server_stats& st,
-                                   connection_budget& b, io::cancel_token stop);
+  static vtr::task<void>
+  run_plain(std::allocator_arg_t, Frames& f, Stream s, Timers& t, buffer_pool& cp, buffer_pool& rp,
+            Handler& h, const http::server_config& cfg, http::server_stats& st,
+            connection_budget& b, alloc::arena_memory& memory, io::cancel_token stop);
   template <class Timers, class Spawner, class Handler>
   vtr::task<void> accept_tls(Listener& listener, Timers& t, Spawner& sp, buffer_pool& cp,
                              buffer_pool& rp, Handler& h, const http::server_config& cfg,
@@ -410,6 +413,7 @@ private:
   [[no_unique_address]] Reports reports_{}; // set by report_to
   std::array<slot_type, max_https_connections> slots_{};
   [[no_unique_address]] Versions versions_{}; // their configs and counters
+  alloc::arena_memory* memory_ = nullptr;     // the request arenas' memory: serve()'s
 };
 
 } // namespace vtr::web_host

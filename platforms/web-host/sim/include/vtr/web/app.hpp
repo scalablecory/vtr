@@ -41,6 +41,7 @@
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/web/errors.hpp>
 #include <vtr/web_host/application.hpp>
+#include <vtr/web_host/arena_pages.hpp>
 #include <vtr/web_host/hosted_symbols.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/reported_resolver.hpp>
@@ -111,6 +112,10 @@ struct environment {
   random::key seed;              // the resolver's, the TLS DRBG's, mDNS's
   std::uint16_t port = 80;       // the HTTP listener's
   io::cancel_token stop;         // ends the server and every request
+  // The request arenas' page size (web_host::arena_pages), the Linux host's --arena-page.
+  std::uint32_t arena_page_bytes = web_host::default_arena_page_bytes;
+  // Set by run: the request arenas' memory, its counters (pages and runs taken, refusals).
+  const alloc::arena_memory* arenas = nullptr;
   // The simulated firmware's real-time clock, as the UEFI hosts read theirs: what the NTP
   // part's clock is seeded from when it starts (UTC seconds since 1970, or why it gives
   // nothing). Empty: no RTC, an unseeded clock and nothing logged (the Linux host's case).
@@ -292,7 +297,8 @@ struct bundle<Api, std::tuple<Options...>, State...> {
 
   template <class... Args>
   bundle(environment& env, std::tuple<const Options&...> options, Args&&... args)
-      : home(&env), parts(env), options_parts(context_of<Options>(env, options)...),
+      : home(&env), pages(env.arena_page_bytes), parts(env),
+        options_parts(context_of<Options>(env, options)...),
         app(pointer(parts), clock(), std::forward<Args>(args)...), served(app.handler(), events()) {
     (void)options; // unused when there is no option
     if constexpr (!std::is_void_v<log_option>) {
@@ -379,11 +385,12 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   environment* home; // the one run built this on, which owns it
   fixed_buffer_pool<16384, 8> conn_pool;
   fixed_buffer_pool<4096, 8> resp_pool;
+  web_host::arena_pages pages; // the request arenas' memory, pages of env.arena_page_bytes
   parts_type parts;
   // Before the application, whose router may refer to the NTP part's clock.
   std::tuple<option_part<Options, context_type>...> options_parts;
   application_type app;
-  http::server_config cfg = web_host::server_config_for<typename application_type::router_type>();
+  http::server_config cfg = web_host::server_config();
   http::server_stats stats;
   served_type served; // the router, or the router with each request logged
 };
@@ -392,9 +399,10 @@ struct bundle<Api, std::tuple<Options...>, State...> {
 template <class Listener, class Router>
 vtr::task<void> serve(Listener listener, exec::executor& ex, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Router& router, const http::server_config& cfg,
-                      http::server_stats& stats, io::cancel_token stop) {
+                      http::server_stats& stats, alloc::arena_memory& memory,
+                      io::cancel_token stop) {
   co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats,
-                       web_host::max_connections, stop);
+                       web_host::max_connections, stop, vtr::default_frames, memory);
 }
 
 // Spawns `part`'s own task, when it has one.
@@ -410,6 +418,7 @@ template <class Bundle>
 int start(Bundle& built, environment& env) {
   env.server = &built.stats;
   env.router = &built.app.stats();
+  env.arenas = &built.pages.memory();
   if constexpr (Bundle::application_type::fetches)
     env.fetches = &built.parts.fetch.stats();
   auto listener = Bundle::context_type::listen(*env.stack, env.port);
@@ -422,10 +431,11 @@ int start(Bundle& built, environment& env) {
       return 1;
     secure.connect(built.app);
     env.ex->spawn(secure.serve(std::move(*listener), built.conn_pool, built.resp_pool,
-                               built.served.get(), built.cfg, built.stats));
+                               built.served.get(), built.cfg, built.stats, built.pages.memory()));
   } else {
     env.ex->spawn(serve(std::move(*listener), *env.ex, built.conn_pool, built.resp_pool,
-                        built.served.get(), built.cfg, built.stats, env.stop));
+                        built.served.get(), built.cfg, built.stats, built.pages.memory(),
+                        env.stop));
   }
   return 0;
 }

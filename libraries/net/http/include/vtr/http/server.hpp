@@ -285,10 +285,6 @@ public:
   [[nodiscard]] request with_arena(alloc::arena& holder) const noexcept {
     return request(head, body, d_, holder, stop_);
   }
-  // Gives back what take_arena() took: the request's arena adopts `from` (left empty), so
-  // it goes back when the request ends, as if never taken. The request's arena holds no
-  // block when this is called (asserted): nothing was allocated from it since the take.
-  void return_arena(alloc::arena& from) const noexcept { arena_->adopt(from); }
   // The server's stop for this connection: requested when the server stops, and for an
   // awaited handler's request without a body also when the peer drops while the handler
   // runs (its end of stream or a reset; connection::watch_peer). An awaited handler passes

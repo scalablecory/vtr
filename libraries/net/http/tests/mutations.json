@@ -298,27 +298,35 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "  if (!arena_) {\n    ++stats_->no_arena;",
-  "to": "  if (false) {\n    ++stats_->no_arena;",
+  "from": "    if (refusals() != before) { // the arena's memory said no: not the client's fault",
+  "to": "    if (false) {",
   "test": "http_entries_test",
-  "filter": "no arena for is answered 503",
-  "why": "a request with no arena is not answered 503"
+  "filter": "a request whose arena's memory refuses everything is answered 503",
+  "why": "a head the arena's memory refused is answered as the client's fault (431), not 503"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    if (refusals() != before) { // the arena's memory said no: counted here, not as bad",
+  "to": "    if (false) {",
+  "test": "http_entries_test",
+  "filter": "a refusal of the arena's memory at each allocation site of a request",
+  "why": "trailers the arena's memory refused are answered as malformed, not 503"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
   "from": "  if (copy.empty() || parser.parse(copy, cfg_->limits, head, arena_) != head_state::complete) {",
   "to": "  if (parser.parse(copy, cfg_->limits, head, arena_) != head_state::complete) {",
   "test": "http_entries_test",
-  "filter": "a full arena at each allocation site of a request",
-  "why": "a head the arena cannot hold a copy of is parsed from nothing"
+  "filter": "a refusal of the arena's memory at each allocation site of a request",
+  "why": "a head the arena's memory refused a copy of is parsed from nothing"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "  if (copy.empty() && !text.empty()) {",
-  "to": "  if (false) {",
+  "from": "  if ((copy.empty() && !text.empty()) ||",
+  "to": "  if (false ||",
   "test": "http_entries_test",
-  "filter": "a full arena at each allocation site of a request",
-  "why": "trailers the arena cannot hold a copy of are parsed from nothing"
+  "filter": "a refusal of the arena's memory at each allocation site of a request",
+  "why": "trailers the arena's memory refused a copy of are parsed from nothing"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
@@ -370,23 +378,23 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/server.hpp",
-  "from": "lim.max_trailer + lim.handler_room + arena_slack",
-  "to": "lim.max_trailer + arena_slack",
+  "from": "  void take_arena(alloc::arena& into) const noexcept { into.adopt(*arena_); }",
+  "to": "  void take_arena(alloc::arena& into) const noexcept { (void)into; }",
   "test": "http_entries_test",
-  "filter": "the default arenas keep handler_room",
-  "why": "the default arenas leave the handler no room beyond the head and trailers"
+  "filter": "an arena the handler takes outlives its connection",
+  "why": "a handler's take leaves the head's pages in the request's arena, which gives them back when the request ends"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_body.hpp",
-  "from": "    if (finished_ && !error_)\n      out = std::move(c_->arena_);",
-  "to": "    if (finished_ && !error_ && false)\n      out = std::move(c_->arena_);",
+  "from": "    if (finished_ && !error_)\n      into.adopt(c_->arena_);",
+  "to": "    if (finished_ && !error_ && false)\n      into.adopt(c_->arena_);",
   "test": "http_entries_test",
   "filter": "a streaming take_arena of a request without a body",
   "why": "a take asked for after the body ended (or of no body) never takes effect"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_body.hpp",
-  "from": "      *take_into_ = std::move(c_->arena_);",
+  "from": "      take_into_->adopt(c_->arena_);",
   "to": "      (void)0;",
   "test": "http_entries_test",
   "filter": "take_arena takes effect at the body's end",
@@ -402,18 +410,18 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_body.hpp",
-  "from": "          co_return fail(io::error::invalid_argument, e.status, e.reason);\n        finish();",
-  "to": "          co_return fail(io::error::invalid_argument, e.status, e.reason);\n        finished_ = true;",
+  "from": "                         e.status, e.reason);\n        finish();",
+  "to": "                         e.status, e.reason);\n        finished_ = true;",
   "test": "http_entries_test",
   "filter": "take_arena takes effect at the body's end",
   "why": "a chunked body's end does not take the arena"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_body.hpp",
-  "from": "        if (!c_->parse_trailers_into({reinterpret_cast<const char*>(base) + h_, kept_}, *head_, e))\n          co_return fail(io::error::invalid_argument, e.status, e.reason);\n        finish();",
-  "to": "        finish();\n        if (!c_->parse_trailers_into({reinterpret_cast<const char*>(base) + h_, kept_}, *head_, e))\n          co_return fail(io::error::invalid_argument, e.status, e.reason);",
+  "from": "        if (!c_->parse_trailers_into({reinterpret_cast<const char*>(base) + h_, kept_}, *head_, e))\n          co_return fail(e.status == 503 ? io::error::no_buffer_space : io::error::invalid_argument,\n                         e.status, e.reason);\n        finish();",
+  "to": "        finish();\n        if (!c_->parse_trailers_into({reinterpret_cast<const char*>(base) + h_, kept_}, *head_, e))\n          co_return fail(e.status == 503 ? io::error::no_buffer_space : io::error::invalid_argument,\n                         e.status, e.reason);",
   "test": "http_entries_test",
-  "filter": "a full arena at each allocation site of a request",
+  "filter": "a refusal of the arena's memory at each allocation site of a request",
   "why": "the arena is taken before the trailers are parsed: they go into nothing, and a failing trailer section still takes"
  },
  {

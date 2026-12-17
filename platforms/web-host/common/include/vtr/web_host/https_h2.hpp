@@ -61,12 +61,14 @@ struct h1_h2 {
   }
 
   // Serves one TLS stream whose ALPN is "h2" until it ends or `stop`, its buffers from
-  // `conn_pool` and its responses' from `resp_pool` (the host's, which HTTP/1.1 shares).
+  // `conn_pool` and its responses' from `resp_pool` (the host's, which HTTP/1.1 shares),
+  // its requests' arenas over `memory`.
   template <class Stream, class Timers, class Handler>
   vtr::task<void> serve(Stream& stream, Timers& timers, buffer_pool& conn_pool,
-                        buffer_pool& resp_pool, Handler& handler, io::cancel_token stop) {
+                        buffer_pool& resp_pool, Handler& handler, alloc::arena_memory& memory,
+                        io::cancel_token stop) {
     return http2::serve_connection<h2_storage>(std::move(stream), timers, conn_pool, resp_pool,
-                                               handler, cfg, stats, stop);
+                                               handler, cfg, stats, stop, memory);
   }
 
   // The counters, as `h2.*`; buffers_peak is the most connection buffers one HTTP/2

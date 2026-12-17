@@ -7,7 +7,7 @@
 - Governs: `libraries/core/arena/`, `libraries/core/allocators/`, `libraries/core/pools/`,
   `libraries/net/http/`,
   `libraries/net/http2/`, `libraries/net/uri/`, `libraries/net/web/`,
-  `libraries/net/web-json/`, `platforms/web-host/`, `examples/`
+  `libraries/net/web-json/`, `platforms/web-host/`, `examples/`, `showcases/hello-web.md`
 
 ## Context
 

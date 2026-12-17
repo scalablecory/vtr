@@ -216,10 +216,10 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   whole; 507 once the eight slots are full; nothing kept after a refusal; three seeds of
   link faults.
 - `hello_web_memory` (`sim/memory_test.cpp`): hello.cpp's table served as the hosts
-  serve it, over simulated streams; per request from the default pool one arena block,
-  the router's `pull_body` frame and the connection's frames (exact under optimized
-  Clang), each route's arena peak in bytes and the block's size; `/fail`'s frame in its
-  arena. Its output is the showcase's memory table.
+  serve it, over simulated streams; per request the arena's pages and heap runs, from the
+  default pool the router's `pull_body` frame and the connection's frames (exact under
+  optimized Clang), each route's arena peak in bytes, every page given back; `/fail`'s
+  frame in its arena. Its output is the showcase's memory table.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
   (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged once,
   the fetcher's lookup, a TLS handshake and a refused one in the log, the status line's

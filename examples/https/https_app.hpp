@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <vtr/arena/arena.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/http/server.hpp>
@@ -209,9 +210,10 @@ vtr::task<bool> fetch(Client& c, std::string_view method, std::string_view path,
     co_return false;
   if (!co_await c.finish())
     co_return false;
-  // The response's head and trailers: an arena of its own, given back once it is read.
-  vtr::alloc::block_arenas<vtr::alloc::default_pool> arenas(16 * 1024);
-  vtr::alloc::owned_arena arena(arenas, arenas.acquire());
+  // The response's head and trailers: an arena of its own over heap pages, given back once
+  // it is read.
+  vtr::alloc::arena_memory heap{};
+  vtr::alloc::arena arena(heap);
   auto head = co_await c.receive(arena);
   if (!head)
     co_return false;

@@ -7,8 +7,9 @@
 // families) over dual-stack sockets, and connects over IPv4, or with web::ipv6 to the AAAA and A
 // records' addresses interleaved, IPv6 first (decision 0108 item 33). Every secret and seed comes
 // from getrandom(2); responses, plain and secure, carry Date from the realtime clock, or with
-// web::ntp from the NTP clock once it is set. Hosted: the pools are static, the rest lives in run's
-// frame for the process's life. Of the host options (decision 0104, <vtr/web_host/options.hpp>),
+// web::ntp from the NTP clock once it is set. Hosted: the pools are static but the request arenas'
+// pages (web_host::arena_pages, their size `--arena-page BYTES`), which live in run's frame with
+// the rest for the process's life. Of the host options (decision 0104, <vtr/web_host/options.hpp>),
 // passed among the state, this host serves web::https (<vtr/web/https.hpp>, decision 0103;
 // `--https-port N` then replaces its port), web::ntp (<vtr/web/ntp.hpp>: the service on kernel UDP
 // sockets, its name resolved through resolv.conf's servers; it sets no system clock) and
@@ -41,6 +42,7 @@
 #include <vtr/uring/ring.hpp>
 #include <vtr/web/errors.hpp>
 #include <vtr/web_host/application.hpp>
+#include <vtr/web_host/arena_pages.hpp>
 #include <vtr/web_host/hosted_symbols.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/reported_resolver.hpp>
@@ -105,6 +107,8 @@ struct options {
   std::uint16_t port = 8080;
   std::uint16_t https_port = 0;    // 0: the application's web::https::port
   const char* interface = nullptr; // web::mdns's interface; nullptr: the default route's
+  // The request arenas' page size (web_host::arena_pages; --arena-page).
+  std::uint32_t arena_page_bytes = web_host::default_arena_page_bytes;
 };
 inline options settings;
 
@@ -228,12 +232,12 @@ struct plain_server {
   void report_to(const Reports& /*reports*/) noexcept {}
   template <class Listener, class Router>
   vtr::task<void> serve(uring::ring& ring, exec::executor& ex, Listener& listener, Router& router,
-                        io::cancel_source& stop) {
-    const http::server_config cfg = web_host::server_config_for<Router>();
+                        alloc::arena_memory& memory, io::cancel_source& stop) {
+    const http::server_config cfg = web_host::server_config();
     http::server_stats stats;
     ex.spawn(watch_signals(ring, stop));
     co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats,
-                         web_host::max_connections, stop.token());
+                         web_host::max_connections, stop.token(), vtr::default_frames, memory);
   }
 };
 
@@ -350,6 +354,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
     return 1;
   }
   uring::monotonic_clock clock;
+  web_host::arena_pages pages(settings.arena_page_bytes); // outlives every connection
   exec::executor ex{time::clock_ref(clock)};
   log_type log{time::clock_ref(clock)};
   auto listener = listen_on<V6>(ring, settings.port);
@@ -401,7 +406,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
   time.start(ex, stop.token());
   services.start(ex, stop.token());
   names.start(ex, stop.token());
-  exec::run(ex, server.serve(ring, ex, *listener, served.get(), stop), ring);
+  exec::run(ex, server.serve(ring, ex, *listener, served.get(), pages.memory(), stop), ring);
   // The connections end on the stop; the ring must not resume them after the executor.
   stop.request_cancel();
   exec::drain(ex, ring);
