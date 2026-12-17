@@ -163,7 +163,7 @@ std::uint32_t stack::index_hash6(const io::ipv6_address& local, std::uint16_t lp
   std::memcpy(m + 16, remote.bytes.data(), 16);
   store_be16(m + 32, lport);
   store_be16(m + 34, rport);
-  return static_cast<std::uint32_t>(random::siphash24(index_key_, m));
+  return static_cast<std::uint32_t>(random::siphash13(index_key_, m)); // as index_hash's
 }
 
 stack::conn_slot* stack::find_conn6(const io::ipv6_address& local, std::uint16_t lport,
@@ -179,8 +179,8 @@ stack::conn_slot* stack::find_conn6(const io::ipv6_address& local, std::uint16_t
     if (conn_index_[i].tag != tag)
       continue; // another four-tuple: its slot is not read
     auto& c = conns_[static_cast<std::uint32_t>(conn_index_[i].slot)];
-    if (c.v6 && c.local.port() == lport && c.remote.port() == rport &&
-        addrs6(c).remote == remote && addrs6(c).local == local && (finished_too || !c.c.finished()))
+    if (c.v6 && c.local.port() == lport && c.remote.port() == rport && addrs6(c).remote == remote &&
+        addrs6(c).local == local && (finished_too || !c.c.finished()))
       return &c;
   }
   return nullptr;
@@ -374,7 +374,7 @@ void stack::flush_conn6(conn_slot& c) noexcept {
   }
   for (;;) {
     if (tx_retry_at_ != time::instant::max()) {
-      c.output_blocked = true;
+      mark_blocked(c);
       break;
     }
     // Several segments in one frame when the device cuts them and the next hop's link
@@ -497,7 +497,16 @@ bool stack::connect6_awaiter::await_ready() noexcept {
   std::uint32_t folded = 0;
   for (int i = 0; i < 16; i += 4)
     folded ^= load_be32(reinterpret_cast<const std::byte*>(dst.bytes.data() + i));
-  const std::uint16_t port = s_->ephemeral_port({io::ipv4_address{folded}, to_.port()});
+  // Taken: a connection on the IPv6 four-tuple the port would make.
+  struct tuple {
+    io::ipv6_address src, dst;
+    std::uint16_t dport;
+  } const t{src, dst, to_.port()};
+  const port_check taken = [](stack& s, std::uint16_t p, const void* ctx) noexcept {
+    const auto& u = *static_cast<const tuple*>(ctx);
+    return s.find_conn6(u.src, p, u.dst, u.dport, true) != nullptr;
+  };
+  const std::uint16_t port = s_->ephemeral_port({io::ipv4_address{folded}, to_.port()}, taken, &t);
   if (!idx || port == 0) {
     if (idx)
       s_->release_conn(s_->conns_[*idx]);
@@ -538,6 +547,7 @@ io::outcome<tcp6_stream> stack::connect6_awaiter::await_resume() {
     c->connecting = false;
     if (c->c.established_once() && !c->c.error()) {
       c->attached = true;
+      s_->classify(*c); // as connect_awaiter's
       return tcp6_stream(tcp_stream(s_, id_));
     }
     if (!c->c.finished())

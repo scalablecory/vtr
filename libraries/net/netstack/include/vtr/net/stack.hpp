@@ -41,6 +41,7 @@
 #include <vtr/net/detail/igmp_tables.hpp>
 #include <vtr/net/detail/ipv6_tables.hpp>
 #include <vtr/net/detail/slot_chunks.hpp>
+#include <vtr/net/detail/slot_list.hpp>
 #include <vtr/net/stack_config.hpp>
 #include <vtr/net/stack_stats.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -752,18 +753,13 @@ public:
   void for_each_connection(F&& fn) const;
   // Diagnostics for tests.
   [[nodiscard]] const tcp::connection* connection_for(const tcp_stream& s) const noexcept;
-  [[nodiscard]] tcp::seq isn_for(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept {
-    return make_isn(local, remote);
-  }
-  [[nodiscard]] std::uint16_t next_ephemeral_port(io::ipv4_endpoint to) noexcept {
-    return ephemeral_port(to);
-  }
+  [[nodiscard]] tcp::seq isn_for(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
+  // The port a tcp_connect to `to` would take now.
+  [[nodiscard]] std::uint16_t next_ephemeral_port(io::ipv4_endpoint to) noexcept;
   // The flow label this stack gives an IPv6 flow (0 without IPv6).
   [[nodiscard]] std::uint32_t ipv6_flow_label(const io::ipv6_address& src,
                                               const io::ipv6_address& dst, std::uint8_t protocol,
-                                              std::uint16_t sport, std::uint16_t dport) noexcept {
-    return has_ipv6() ? flow_label6(src, dst, protocol, sport, dport) : 0;
-  }
+                                              std::uint16_t sport, std::uint16_t dport) noexcept;
 
 private:
   friend class tcp_stream;
@@ -800,6 +796,12 @@ private:
     // Leases lent to the send buffer, indexed by token.
     vtr::lease lent[tcp::send_buffer::max_ranges];
     wait_node* connector = nullptr;
+    // Its places in the stack's lists (classify, slot_list.hpp): `kind` and `silent` (none:
+    // silent_lists) name its links' lists; `draining`: counted in slot_lists::draining.
+    detail::slot_link<conn_slot> kind_link, silent_link, blocked_link;
+    detail::slot_kind kind = detail::slot_kind::none;
+    std::uint8_t silent = detail::silent_lists;
+    bool draining = false;
   };
   struct listener_slot {
     std::uint16_t port = 0;
@@ -808,6 +810,7 @@ private:
     std::uint32_t backlog[detail::accept_backlog]{}; // connection slot numbers
     std::uint8_t head = 0, count = 0;
     wait_node* acceptor = nullptr;
+    detail::slot_list<conn_slot, &conn_slot::kind_link> waiting; // done while backlog full
   };
   struct datagram {
     vtr::lease frame; // active region is the payload
@@ -868,6 +871,7 @@ private:
     std::span<index_entry> conn_index;    // a power of two, at least twice the limit
     std::span<conn_slot*> timer_heap;     // as many as the limit
     std::span<std::uint32_t> due;         // as many as the limit (scratch for service_timers)
+    detail::slot_lists<conn_slot>* lists = nullptr; // null without TCP
     std::span<listener_slot> listeners;
     std::span<udp_slot> udps;
     std::span<pending_frame> pending;
@@ -1231,6 +1235,12 @@ private:
   std::size_t write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_option o,
                         bool gather = false) noexcept;
   void release_conn(conn_slot& c) noexcept;
+  // `c` moved to the lists it belongs in now, after anything that may change them
+  // (after_change, an accept, a connect's end); unlist: out of all but `blocked`.
+  void classify(conn_slot& c) noexcept;
+  void unlist(conn_slot& c) noexcept;
+  conn_slot* stuck_orphan(time::instant now) const noexcept; // a full table resets it, or null
+  void mark_blocked(conn_slot& c) noexcept; // its output waits for retry_blocked_output
   // Queues connections of listener `li` that completed their handshake while its backlog
   // was full (called when accept() makes room).
   void refill_backlog(std::size_t li) noexcept;
@@ -1238,8 +1248,12 @@ private:
   tcp::seq make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
   std::uint32_t make_ts_offset(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
   // RFC 6056 algorithm 3: a keyed hash of the destination picks where the search starts, a
-  // counter moves it on. `to` is any() for UDP binds without a peer.
-  std::uint16_t ephemeral_port(io::ipv4_endpoint to) noexcept;
+  // counter moves it on. `to` is any() for UDP binds without a peer. Taken: a port a UDP
+  // socket or listener has, or for which `taken(*this, port, ctx)` (a TCP open's) is true.
+  using port_check = bool (*)(stack&, std::uint16_t port, const void* ctx) noexcept;
+  std::uint16_t ephemeral_port(io::ipv4_endpoint to, port_check taken = nullptr,
+                               const void* ctx = nullptr) noexcept;
+  static bool tcp_taken(stack& s, std::uint16_t port, const void* to) noexcept; // to: endpoint
   // An ephemeral port of another stack's share (flow_shares > 1): a socket there may hold
   // it, so a datagram for it that reached this stack draws no port unreachable.
   [[nodiscard]] bool other_share(std::uint16_t port) const noexcept;
@@ -1413,6 +1427,7 @@ private:
   std::span<index_entry> conn_index_;    // set in the constructor
   std::span<conn_slot*> timer_heap_;     // in use: every slot is in a held chunk
   std::span<std::uint32_t> due_;
+  detail::slot_lists<conn_slot>* lists_; // in the run; null without TCP
   std::uint32_t heap_size_ = 0;
   std::span<listener_slot> listeners_;
   std::span<udp_slot> udps_;

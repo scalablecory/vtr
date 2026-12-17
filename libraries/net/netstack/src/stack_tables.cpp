@@ -141,11 +141,13 @@ std::size_t stack::lay_out_tcp(std::byte* run, std::size_t used, const stack_lim
   auto conn_index = c.table<index_entry>(buckets);
   auto timer_heap = c.table<conn_slot*>(n.connections);
   auto due = c.table<std::uint32_t>(n.connections);
+  auto* lists = c.place<detail::slot_lists<conn_slot>>(1);
   if (out != nullptr) {
     out->conns = chunks(directory, bits, generations, out->conn_extra, out->chunk_source);
     out->conn_index = conn_index;
     out->timer_heap = timer_heap;
     out->due = due;
+    out->lists = lists;
   }
   return c.used();
 }

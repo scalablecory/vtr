@@ -25,8 +25,9 @@ Footprint gate: `random_footprint`
   fill(std::span<std::byte>)`), `entropy_ref`, `make_key()`, and `seeded_source`
   (deterministic; the simulator's source).
 - `include/vtr/random/siphash.hpp`: SipHash-2-4 (`siphash24`, `siphash24_words`),
-  `random::key` (no default constructor, so config fields of that type cannot be
-  forgotten) and `derive()` for domain-separated subkeys.
+  SipHash-1-3 for keying hash tables (`siphash13`, `siphash13_words`), `random::key` (no
+  default constructor, so config fields of that type cannot be forgotten) and `derive()`
+  for domain-separated subkeys.
 - `include/vtr/random/generator.hpp`: `random::generator`, SipHash-2-4 in counter mode
   with fast key erasure every 2^16 outputs; `below()` is unbiased (Lemire), `between()`,
   `fill()`, `fork()`; `seed_from(entropy, generator)`.
@@ -52,11 +53,11 @@ A vetted DRBG for long-term keys (phase 10 crypto); entropy estimation; reseedin
 generator from the source during operation (compositions key once at start-up).
 
 ## Verification
-`tests/random_test.cpp`: SipHash reference vectors, generator uniformity and rekeying,
-hardware-source fallback, retries and health failures (scripted fake), the contract on
-the seeded source and rejection of a stuck source. The contract also runs against
-getrandom (`random_linux_test`), the simulator (`simulation_contracts_test`) and
-RDRAND under KVM (`entropy_contract_qemu`).
+`tests/random_test.cpp`: SipHash-2-4 and SipHash-1-3 reference vectors, generator
+uniformity and rekeying, hardware-source fallback, retries and health failures (scripted
+fake), the contract on the seeded source and rejection of a stuck source. The contract
+also runs against getrandom (`random_linux_test`), the simulator
+(`simulation_contracts_test`) and RDRAND under KVM (`entropy_contract_qemu`).
 
 ## Benchmarks
 

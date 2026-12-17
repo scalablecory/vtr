@@ -250,8 +250,12 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/detail/stack_impl.hpp`: the other bodies of `stack.hpp`'s inline and
   template functions (`tcp_stream`'s, `protocol_stack`'s, the run's chunk source).
 - `include/vtr/net/detail/slot_chunks.hpp`: `slot_chunks`, the connection slots in chunks
-  of up to 32 from the page source, with their directory, free-slot bitmap and
+  of up to 32 from the page source, with their directory, free-slot and chunk bitmaps and
   generations.
+- `include/vtr/net/detail/bit_tree.hpp`: `bit_tree`, a hierarchical bitmap whose lowest
+  and next clear bits are found in a few words at any size.
+- `include/vtr/net/detail/slot_list.hpp`: `slot_list`, an intrusive list of slots, and
+  `slot_lists`, the connection lists a full table and the output retry take from.
 - `include/vtr/net/detail/slot_chunks_impl.hpp`: `slot_chunks`' taking, giving back and
   trim.
 - `include/vtr/net/detail/stack_internal.hpp`: constants shared by the stack's source
@@ -483,9 +487,14 @@ and the next poll gives back every wholly free chunk but the lowest, so an idle 
 holds its run and at most one chunk. A chunk the source refuses is a full table: a SYN
 gets a cookie or is dropped (`tcp_syn_dropped`), or evicts as at a full table; an open
 fails with `no_buffer_space` (decision 0113 item 15). The run holds per connection of
-the limit its 4-tuple index entries, timer heap and scratch entries, its generation, a
-bitmap bit and a share of the chunk directory (19 to 27 bytes); the generations outlive
-the chunks, so a handle never matches a slot of a chunk given back and taken again.
+the limit its 4-tuple index entries (two or four of 8 bytes: a slot number and a tag),
+timer heap and scratch entries (12 bytes), its generation, a bitmap bit and a share of the
+chunk directory and its bitmaps (31 to 47 bytes); the generations outlive the chunks, so
+a handle never matches a slot of a chunk given back and taken again. Nothing per SYN, open
+or packet walks the table: free slots and chunks are found through hierarchical bitmaps,
+a full table's reclaim and eviction candidates, the connections waiting for a backlog
+and those whose output is blocked are in intrusive lists, and an open's port is checked
+against the 4-tuple index.
 Transmit frames come from a caller-supplied pool;
 reassembly buffers from another (optional) one, held until the datagram completes, is
 read, or times out (30 s). When TCP output finds the transmit pool empty or the device

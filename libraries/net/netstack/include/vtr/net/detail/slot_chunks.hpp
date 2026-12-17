@@ -1,12 +1,15 @@
 // The stack's connection slots, grown in chunks (decision 0113 item 15). The parts sized once at
-// construction come from the stack's table run: a directory of one entry a chunk of the limit, a
-// bitmap of one bit a slot and a generation a slot. The slots themselves come in chunks of up to
+// construction come from the stack's table run: a directory of one entry a chunk of the limit,
+// bitmaps with summary levels (bit_tree.hpp) of the free slots, the chunks held and the wholly
+// free chunks, and a generation a slot. The slots themselves come in chunks of up to
 // chunk_max (fewer when the limit is smaller), each one page run from the stack's page source with
 // every slot's extra bytes (an IPv6 stack's addresses) after its slots, taken when no held chunk
 // has a free slot and given back when it is wholly free and another wholly free chunk is held (one
 // spare; at trim(), a point where no slot is referenced, so a release inside a walk frees nothing
 // under it). A slot never moves while its chunk is held (waiters and lent leases point into it). A
 // refused chunk is a full table: acquire's nullopt, as when every slot of the limit is taken.
+// Taking and releasing a slot, and finding the chunk to take, read a few words whatever the
+// limit; trim reads a few words a chunk it gives back.
 //
 // Slot numbers are 32-bit, the limit under 2^31. A slot number reaches its slot through one
 // load from the directory (`directory[i >> chunk_shift].slots[i & chunk_mask]`). The
@@ -21,6 +24,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <vtr/net/detail/bit_tree.hpp>
 
 namespace vtr::net::detail {
 
@@ -53,12 +57,13 @@ struct slot_chunk {
 template <class Slot>
 class slot_chunks {
 public:
-  // The sized-once parts for `limit` slots: directory entries and bitmap words.
+  // The sized-once parts for `limit` slots: directory entries and bitmap words (the free
+  // slots', the held chunks' and the wholly free chunks' trees).
   static constexpr std::size_t directory_size(std::size_t limit) noexcept {
     return (limit + chunk_max - 1) >> chunk_shift;
   }
   static constexpr std::size_t bitmap_words(std::size_t limit) noexcept {
-    return (limit + 63) / 64;
+    return bit_tree::words_for(limit) + 2 * bit_tree::words_for(directory_size(limit));
   }
 
   slot_chunks() noexcept = default;
@@ -112,6 +117,7 @@ public:
   void give_back_all() noexcept;
 
   [[nodiscard]] std::size_t chunks_held() const noexcept { return held_; }
+  [[nodiscard]] std::size_t taken() const noexcept { return taken_; } // slots taken
 
   // The slots of the held chunks, in slot order (taken or not; past the limit too, in the
   // last chunk: never taken): the walks of the rare paths and of the scans. A walk may
@@ -160,8 +166,8 @@ private:
   [[nodiscard]] std::uint32_t chunk_count() const noexcept {
     return static_cast<std::uint32_t>(directory_.size());
   }
-  // Chunk `c`'s bits in its bitmap word (two chunks a word at most), and those of its slots
-  // under the limit.
+  // Chunk `c`'s slots under the limit, as bits of its word of the free slots' tree (two
+  // chunks a word at most).
   [[nodiscard]] std::uint64_t chunk_bits(std::uint32_t c) const noexcept;
   bool hold(std::uint32_t c) noexcept; // false: the page source refused it
   void give_back(std::uint32_t c) noexcept;
@@ -169,15 +175,16 @@ private:
   std::span<slot_chunk<Slot>> directory_;
   // One bit a slot: set while it is taken, past the limit, or in a chunk not held, so the
   // lowest clear bit is the lowest free slot of a held chunk.
-  std::span<std::uint64_t> bits_;
+  bit_tree slots_;
+  bit_tree held_chunks_; // one bit a chunk: set while held
+  bit_tree free_chunks_; // one bit a chunk: clear while held and wholly free
   std::span<std::uint16_t> generations_;
   std::size_t extra_bytes_ = 0;
   slot_chunk_source source_{};
-  std::uint32_t per_chunk_ = 0;    // slots a chunk: chunk_max, or the limit when smaller
-  std::size_t free_word_ = 0;      // no clear bit below this bitmap word
-  std::uint32_t free_chunk_ = 0;   // every chunk below this one is held
-  std::uint32_t spare_ = no_chunk; // the wholly free chunk held, if any
+  std::uint32_t per_chunk_ = 0; // slots a chunk: chunk_max, or the limit when smaller
   std::size_t held_ = 0;
+  std::size_t free_ = 0; // wholly free chunks held
+  std::size_t taken_ = 0;
   bool trim_due_ = false; // a second wholly free chunk is held
 };
 

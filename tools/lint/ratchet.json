@@ -1012,7 +1012,7 @@
   "libraries/net/netstack/src/stack_protocols.cpp": ["local `d` in `stack::on_icmp`", "local `s` in `stack::on_tcp`", "name `l` in `stack::accept_cookie`", "name `l` in `stack::on_tcp`"],
   "libraries/net/netstack/src/stack_reasm6.cpp": ["local `f` in `stack::v6_on_fragment`", "local `v` in `stack::v6_on_fragment`"],
   "libraries/net/netstack/src/stack_streams.cpp": ["name `l` in `stack::tcp_listen`", "name `l` in `stack::write_now`", "name `l` in `tcp_listener::close`"],
-  "libraries/net/netstack/src/stack_tcp.cpp": ["local `c` in `stack::alloc_conn`", "name `l` in `stack::after_change`", "name `l` in `stack::heap_down`", "name `l` in `stack::refill_backlog`"],
+  "libraries/net/netstack/src/stack_tcp.cpp": ["name `l` in `stack::after_change`", "name `l` in `stack::heap_down`", "name `l` in `stack::refill_backlog`"],
   "libraries/net/netstack/src/stack_tcp6.cpp": ["local `a` in `stack::flush_conn6`", "local `c` in `stack::hook_v6_tcp_icmp_error`", "local `s` in `stack::on_tcp6`", "name `l` in `stack::accept_cookie6`", "name `l` in `stack::on_tcp6`"],
   "libraries/net/netstack/src/stack_udp.cpp": ["name `l` in `udp_socket::send_to`"],
   "libraries/net/netstack/src/stack_udp6.cpp": ["local `n` in `udp6_socket::send_to`", "local `s` in `udp6_socket::send_to`", "local `u` in `udp6_socket::send_to`", "name `l` in `udp6_socket::send_to`"],
