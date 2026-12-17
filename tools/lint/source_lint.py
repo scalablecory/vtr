@@ -56,6 +56,10 @@ Checks (the name is the key in ratchet.json and in --checks):
                     so a project type's own `value()` accessor matches too: such a line says
                     so with `// NOLINT(value-call)` (or `NOLINTNEXTLINE(value-call)` above).
                     The item is the receiver (`value() on `i_``).
+  fixed-pool        `fixed_buffer_pool` named in a composition's code (`platforms/` and
+                    `examples/`, outside a `sim/` or `tests/` directory and a simulation's
+                    `sim.cpp` or `sim_*.cpp`): its pools are paged_buffer_pools that take
+                    pages as the load asks (decision 0113 items 7 and 13).
   await-operand     A `co_await` followed, in one full-expression, by a `&&`, `||`, `?:`
                     or comma-operator operand, or a `co_await` beside `&&` or `||` in a
                     loop condition (`while`, `for`, `do`): GCC 13 and 14 build the later
@@ -89,10 +93,10 @@ SOURCE_DIRS = size_check.SOURCE_DIRS
 CXX_SUFFIXES = ('.cpp', '.hpp', '.h', '.c')
 CHECKS = ('size', 'history', 'header-comment', 'type-comment', 'header-bodies',
           'stranded-comment', 'short-name', 'out-name', 'heavy-include', 'find-python',
-          'value-call', 'noreturn-nothrow', 'await-operand')
+          'value-call', 'noreturn-nothrow', 'fixed-pool', 'await-operand')
 # The checks an edit hook runs on one file (B13): fast and local to the file.
 EDIT_CHECKS = ('size', 'history', 'header-bodies', 'stranded-comment', 'heavy-include',
-               'find-python', 'value-call', 'noreturn-nothrow', 'await-operand')
+               'find-python', 'value-call', 'noreturn-nothrow', 'fixed-pool', 'await-operand')
 
 HEADER_LINES, HEADER_BODY_SHARE = 400, 0.5
 LOCAL_REACH = 30
@@ -143,6 +147,9 @@ REMEDY = {
                         '`// NOLINT(noreturn-nothrow)` on its line. Example: `[[noreturn]] '
                         'void __cxa_rethrow();` in libraries/core/cxxabi/include/vtr/cxxabi/'
                         'abi.hpp',
+    'fixed-pool': 'take the pool\'s buffers from the page source: `paged_buffer_pool<> '
+                  'pool{2048};` in place of `fixed_buffer_pool<2048, 64> pool;` (decision 0113 '
+                  'item 7). Example: platforms/web-host/uefi/src/host.cpp',
     'await-operand': 'await into a local first, then combine it (.claude/rules/code.md); in a '
                      'loop, await in the body. Example: `const bool shaken = co_await '
                      'handshake_ended(ts); if (shaken && conn.alpn() == "h2")` in '
@@ -522,6 +529,35 @@ def check_noreturn_nothrow(path, src, decls):
     return out
 
 
+# ---- fixed-pool --------------------------------------------------------------------------
+
+# A composition takes its pools' memory from the page source as its load asks (decision
+# 0113 item 7): a fixed_buffer_pool there holds its peak in .bss from boot. Simulations
+# and tests may keep one (item 13).
+COMPOSITION_DIRS = ('platforms/', 'examples/')
+NOT_COMPOSITION = ('sim', 'tests')
+_FIXED_POOL = re.compile(r'\bfixed_buffer_pool\b')
+
+
+def is_composition_code(path):
+    """Whether `path` is a composition's own code: under platforms/ or examples/, in no
+    `sim` or `tests` directory, and not a simulation's file (`sim.cpp`, `sim_*.cpp`)."""
+    if not path.startswith(COMPOSITION_DIRS):
+        return False
+    parts = path.split('/')
+    stem = os.path.splitext(parts[-1])[0]
+    return not any(p in NOT_COMPOSITION for p in parts[:-1]) and \
+        stem != 'sim' and not stem.startswith('sim_')
+
+
+def check_fixed_pool(path, src, decls):
+    if not is_composition_code(path):
+        return []
+    return [(src.line_of(m.start()), 'fixed_buffer_pool',
+             'a fixed_buffer_pool in a composition: its buffers are static, not paged')
+            for m in _FIXED_POOL.finditer(src.code)]
+
+
 # ---- await-operand -----------------------------------------------------------------------
 
 # GCC 13 and 14 build a class-type object of an operand sequenced after a co_await before
@@ -765,6 +801,7 @@ DECL_CHECKS = {'header-comment': check_header_comment, 'type-comment': check_typ
                'out-name': check_out_name, 'heavy-include': check_heavy_include,
                'value-call': check_value_call,
                'noreturn-nothrow': check_noreturn_nothrow,
+               'fixed-pool': check_fixed_pool,
                'await-operand': check_await_operand}
 PUBLIC_HEADER_ONLY = ('header-comment', 'type-comment')
 INCLUDE_HEADER_ONLY = ('heavy-include',)

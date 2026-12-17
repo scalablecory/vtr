@@ -19,6 +19,11 @@ the same sink, before the next line that goes out ("log: N lines dropped: ..."),
 sink that cannot be made non-blocking says so once at start-up rather than silently
 blocking (`log-linux`'s `fd_out::never_blocking`).
 
+A composition's pools take pages as their load asks (`paged_buffer_pool`, decision 0113
+item 7); a `fixed_buffer_pool` holds its peak from boot, so only simulations and tests
+(a `sim/` or `tests/` directory, `sim.cpp`, `sim_*.cpp`) name one. Checked: `check.py
+lint`'s `fixed-pool`.
+
 ## The twin
 
 - A composition's image and its simulated twin share one composition class; the twin
