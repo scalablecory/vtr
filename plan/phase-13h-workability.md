@@ -7,9 +7,12 @@ AW-1 to AW-44), as work items. The item ids are those of the review's backlog
 there names its findings and its size; the details are there, not repeated here.
 
 Added on 2026-12-13 at the owner's request ("update the plan to address all of its
-findings as the next items"). Since 2026-12-14 its backlog shares the M5
-lane with 13f (`PLAN.md`, "Ordering"). It is part of M5 (every phase but 14 and 15); item A5's correctness questions come before the
-boards work, because they touch its drivers.
+findings as the next items"). It is part of M18, the rest of the libraries
+(`plan/milestones.md`, "The milestones after M4"; until 2026-12-17 it shared M5's second
+lane with 13f). Item A5's open correctness questions on driver barriers and the ECM
+deadline moved to 13f (M8) on 2026-12-17, because they touch its drivers and come before
+the boards work; the `fat_test` finding stays here. Item E5's "at M5" meant the M5 of
+2026-12-13, everything but hardware and clouds, which is now M18's close.
 
 ## Approvals
 
@@ -17,8 +20,17 @@ The owner's request schedules every item, including the instruction restructure
 (C1, C2) and the header changes to preview libraries (D3 to D9), which the review left
 for the owner to approve. Three things stay the owner's own (A4, settling the proposed
 decision records; E4, deleting merged branches and stale worktrees; C10's part on the
-owner's machine). They moved to phase 15's "The owner's items" (M6) at the owner's
-direction, 2026-12-13.
+owner's machine). They moved to phase 15's "The owner's items" (the old M6) at the owner's
+direction, 2026-12-13, and came back here on 2026-12-17, when each item that needs the
+owner went to its milestone's phase (`plan/rules.md`, "Phases follow the milestones").
+
+- From phase 15, The owner's items:
+  - [ ] Approvals (from 13h's "Approvals"):
+        - [ ] A4: settle the `proposed` decision records: accept them in bulk, or name the
+              ones in doubt.
+        - [ ] E4: delete the merged branches and stale worktrees (deletion needs the
+              owner's go-ahead).
+        - [ ] C10's part on the owner's machine: memory files outside the repository.
 
 ## How it fans out
 
@@ -285,6 +297,15 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
   - [x] Finding: `exfat_fuzz` traps within 2... (done: plan/done/phase-13h-workability.md)
   - [x] Finding: an unrecognized critical... (done: plan/done/phase-13h-workability.md)
   - [x] Finding: exfat's mutation "a growing... (done: plan/done/phase-13h-workability.md)
+- From phase 15, The owner's items (from 13f's "QEMU 11 in CI"):
+  - [ ] The workflows run on GitHub (they need the owner's push).
+- From phase 15, The owner's items (from phase 10, "Fit the test tiers"):
+  - [ ] The GitHub workflows run: not pushed (pushing is the owner's), so neither
+        has run.
+- Overlap (the cohesion review, 2026-12-17): the two items above are one, and no longer
+  the owner's. Since 2026-12-15 the lead pushes `main` after each merge, so the
+  workflows run on every push; `ci` failed on each of the five latest runs (`gh run
+  list`, 2026-12-17). What is left is Claude's: make `ci` pass, then tick both.
 
 ### Wave 4: structural code work (the two build slots, in turn)
 
@@ -379,24 +400,6 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
 These go to the M5 path as review findings, by the standing rule. Each is closed with a
 test or a decision record. Builds are needed.
 
-- [x] The AArch64 DMA-barrier idiom: gem against xhci, nvme, e1000 and virtio. (done: plan/done/phase-13h-workability.md)
-      - [ ] A missing `dma_rmb` (consume or return) is caught by no test, only by the
-            source scan and review: a model cannot see the CPU's loads.
-      - [ ] `hal/bcm2835`'s legacy DMA (control blocks before CONBLK_AD) and
-            `hal/lan95xx` were left alone (their workers); the BCM DMA has no barrier
-            over a coherent domain.
-- [x] The missing ECM transmit deadline in `lan95xx`. (done: plan/done/phase-13h-workability.md)
-      - [ ] A send canceled at its deadline after some packets moved leaves the device
-            inside a frame; whether it resynchronizes at the next short packet or
-            misframes until a restart is undocumented and unmodelled (README, Known
-            hazards). Decided (the lead, 2026-12-13): assume it misframes. A timeout
-            after any bytes of the transfer moved stops the device, so the supervisor
-            runs detach and start (Lite Reset). One with nothing moved only frees the
-            slot. Phase 15 may relax this once a board shows the device resynchronizes.
-            Implement it with a model case and a mutation.
-      - [ ] The slot kept until a controller that ignores the cancel lets go is tested
-            for `ecm_device` over the DWC2 model (`dwc2_test`), not for `lan95xx`: the
-            code path is the same, and D9 shares it.
 - [x] exfat's bounds check, absent from fat.... (done: plan/done/phase-13h-workability.md)
 - [x] Any code finding that A2's workers... (done: plan/done/phase-13h-workability.md)
 - [ ] Finding: `fat_test` fails under ASan, at `-O0` and `-O1`, on main's source as

@@ -10,8 +10,9 @@ the source file as processed, in one transaction that commits or does not.
 `vtr::reduce` (a new libraries/core/reduce/, accelerated in `hal/`). Added on 2026-12-13 from
 a discussion with the owner. The owner's terms: performance and flexibility are the
 goals, the design choices are Claude's, and it is done before hardware bring-up (phase
-15). It is part of M5 (criterion 2); it runs after phase 13j, so it is written exception-first, and
-on phase 12's block and SD work. No code exists yet; the first item is the decision
+15). It is part of M18, the rest of the libraries (`plan/milestones.md`, "The milestones
+after M4"); it runs after phase 13j, so it is written exception-first, and on phase 12's
+block and SD work. No code exists yet; the first item is the decision
 record.
 
 The design (the owner's numbered decisions, Claude's, the API, the storage engine,

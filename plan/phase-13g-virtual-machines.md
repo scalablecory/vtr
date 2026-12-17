@@ -1,40 +1,22 @@
-# Phase 13g: Virtual-machine targets on QEMU
+# Phase 13g: Hyper-V and Windows (M9)
 
-Split from phase 13b (the owner, 2026-12-13). These items are about virtual machines,
-not boards: they are not in M5's definition, and they prepare phase 14, whose hosts are
-virtual machines. Everything here runs on QEMU on the development machine.
+M9 (the owner, 2026-12-17; `plan/milestones.md`, "The milestones after M4"): 13g's
+Hyper-V section on QEMU, 11c's Windows toolchain, IOCP, Registered I/O and I/O rings,
+then the `hyperv-x86_64` composition on the owner's Windows machine and the Windows VM
+runs. Split from phase 13b (the owner, 2026-12-13) as the virtual-machine targets; on
+2026-12-17, when the phases were aligned with the milestones, its clouds section and
+the VM targets the cloud images need (decision 0036's Arm items, virtio-console,
+microvm) moved to phase 14 (M19), the Windows items came from 11c, and the owner's
+Windows-machine items from phase 15. The minimal DHCPv4 server moved to phase 12c
+(2026-12-14).
 
-- [ ] Open items of decision 0036, carried from phase 8 (the Arm cloud hosts of phase 14
-      need the first two):
-      - GICv3 with the ITS on `virt` (`gic-version=3`), beside GICv2 and v2m;
-      - ACPI on Arm (`virt` with `acpi=on`: MADT, GTDT, MCFG, SPCR) through `acpi`;
-      - an entropy fallback for cores without FEAT_RNG (virtio-rng, or EFI_RNG_PROTOCOL
-        before ExitBootServices);
-      - [x] `pl011` and `gicv2` moved... (done: plan/done/phase-13g-virtual-machines.md)
-      - The entropy fallback is also needed on `xlnx-zcu102` (A53, no FEAT_RNG, no
-        BCM2835 RNG). Done there (decision 0066, proposed): `board_entropy` falls back to
-        `/chosen/rng-seed`, which QEMU fills with random bytes when it loads the tree
-        (`qemu_fdt_randomize_seeds`, at every reset; P13BG-2: the harness writes nothing)
-        (`kernel_validate_zcu102_qemu` expects `entropy: rng-seed, 32 bytes`, which also
-        shows QEMU replaced the placeholder; `aarch64_kernel_board_test` refuses a short
-        seed, the placeholder, one byte repeated and a tree without one, and checks the
-        wipe).
-- [ ] virtio-console: an out-of-band channel on VMs that is not the UART, because
-      debugging the network must not need the network (GAP-18).
-- [ ] MicroVM targets on QEMU's `microvm` machine: the virtio-mmio transport, direct
-      kernel boot (PVH on x86-64; the arm64 Image path already exists), and vsock as the
-      channel to the host. Together these are what a Firecracker or Cloud Hypervisor
-      guest needs (GAP-20).
-      - [ ] Measure the x86-64 image's boot to its first HTTP response with PVH direct
-            boot against OVMF. OVMF took 4 to 6 s of the 10 to 12 s measured at load 15
-            to 18 (`research/web-minimal-api.md`, section 2). If PVH wins, it becomes
-            the default for 12d's run command and the hello-world image.
-- The minimal DHCPv4 server moved to phase 12c (2026-12-14).
+Order: the Hyper-V code and the Windows backends on this machine (QEMU/KVM, the
+simulated host, Wine), then the owner's Windows machine, which needs both.
 
 ## Hyper-V, ahead of the real host (moved from phase 15, 2026-12-13)
 
-Everything about Hyper-V that a development machine can build and test is here, in
-M5, so phase 15 only verifies it on the owner's Windows machine. The pinned QEMU
+Everything about Hyper-V that a development machine can build and test is here, so the
+owner's Windows machine (the last section) only verifies it. The pinned QEMU
 (11.1.4, decision 0049; 13h's Q1 makes it the one every test uses) with KVM provides:
 - Hyper-V's enlightenments, through the `hv-*` CPU properties: the hypercall page, VP
   index, the reference TSC page, SynIC and synthetic timers;
@@ -88,69 +70,40 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
     and link faults;
   - its footprint gate.
 
-## Clouds, ahead of the real instances (moved from phase 14, 2026-12-13)
+## Windows I/O backends (from phase 11c)
 
-Phase 14 (M7) only runs on real instances. Its code is written here, against models and
-simulated services, under 13k's method for parts without a public specification
-(models from the best references, the uncertain points in the README under "To verify
-on hardware").
+Moved from phase 11c on 2026-12-17, when the phases were aligned with the milestones: M9
+is Hyper-V and Windows together. The owner's direction (2026-12-11): Windows is built
+with clang and the Microsoft ABI, and tested in a Windows VM the owner provides, with
+Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08).
 
-- [ ] ENA (AWS): the admin and I/O queues and LLQ, against a model built from AWS's
-      published ENA documentation. It passes the packet-device contract suite, and the
-      device's completions are fuzzed.
-- [ ] Hyper-V vPCI (`hv_pci`): Azure's accelerated-networking VF arrives over VMBus vPCI,
-      not native PCI. It is undocumented, so it is built under 13k's method, against a
-      simulated vPCI host. A prerequisite of MANA.
-- [ ] MANA (Azure accelerated networking), against a model, on vPCI.
-      - Whether the Mellanox ConnectX VFs some Azure sizes still present are in scope is
-        decided in the record.
-      - NetVSC is the fallback whenever the VF is absent or withdrawn. The switch uses
-        NVSP's SET_DATAPATH and VF association, and is tested.
-      - SYN, broadcast and multicast still arrive on the synthetic path while the VF is
-        active, and a test shows it.
-- [ ] Images:
-      - the formats each provider imports: raw for AWS, through `import-snapshot` and
-        then `register-image --boot-mode uefi`, because VM Import checks the OS and
-        refuses ARM64; fixed-size VHD for Azure;
-      - writers in the image tooling, checked by booting the image on QEMU, by
-        `qemu-img check` for VHDX, and for VHD by `qemu-img info -f vpc` and
-        `compare -f raw -F vpc` (`check` does not support VHD).
-- [ ] Metadata and network configuration: an AWS IMDSv2 client (session token) and an
-      Azure IMDS client, on the HTTP client, with the network configuration they return
-      applied. The Azure client reads leaves with `format=text`, so no JSON reader is
-      needed. Tested against simulated metadata servers in ctest. The responses are
-      untrusted input and get a fuzz target.
-- [ ] Azure's WireServer report-ready. An image with no agent must GET the goal state
-      from 168.63.129.16 and POST its health, or Azure reboots it. This needs a bounded
-      XML extractor, which is fuzzed. Tested against a simulated WireServer.
-- [ ] `uring` busy polling (`IORING_REGISTER_NAPI`), receive hints, zero-copy sends
-      (`set_zero_copy`) and registered buffers. Implemented and tested for correctness
-      on this machine (loopback and veth). Phase 14 measures them on real NICs. The
-      constants are defined in-tree with a run-time probe, because the 6.8 libc headers
-      `uring` includes lack `IORING_REGISTER_NAPI` (6.9).
-- [ ] Graviton prerequisites, with decision 0036's items:
-      - GICv3 with the ITS, and ACPI;
-      - an entropy source where FEAT_RNG and virtio-rng are absent (EFI_RNG_PROTOCOL,
-        if the firmware has it);
-      - the SPCR console, which may be an SBSA Generic UART. `hal/arm`'s PL011 writes
-        IBRD, FBRD and LCR_H, which that subset does not define, so the SBSA subset
-        becomes a mode of the driver.
-- From phase 12, `nvme` (moved at its close, 2026-12-14):
-  - [ ] Interrupts, more than one I/O queue pair, and Abort (README "Not
-        supported").
+- From phase 11c (2026-12-17):
+  - [ ] The Windows toolchain: clang with the Microsoft ABI, the second standard library,
+        Wine for development and testing here; the owner's VM, the authority, in phase
+        15. It needs a decision record. Then IOCP (GAP-32; moved here from phase 14).
+  - [ ] Registered I/O (GAP-33), then Windows I/O rings (GAP-34), starting with the probe
+        in file 06, "a socket into a file".
 
-## Carried over from phase 10
+## On the owner's Windows machine (from phase 15)
 
-Moved word for word at phase 10's close (the owner, 2026-12-14;
-`plan/reviews/2026-12-14-phase-closures.md`).
+Moved from phase 15 on 2026-12-17: the Hyper-V bring-up and the Windows VM runs, which
+need the owner's Windows machine. Like the hardware phases, they write no new drivers or
+features; what the machine shows is fixed with a test that fails without the fix.
 
-- From phase 10, "M4 itself":
-  - [ ] The AArch64 TLS image tested (no test runs it).
+- From phase 15, Hyper-V and x86-64:
+  - [ ] Hyper-V, on the owner's Windows machine: the `hyperv-x86_64` composition (13g)
+        on a Generation 2 VM, verifying the enlightenments, VMBus, NetVSC, StorVSC and the
+        out-of-band channel. Correct the simulated host where it was wrong. The KVM
+        counterpart already runs in CI.
+- From phase 15, The owner's items:
+  - [ ] Windows (phase 11c): the IOCP, Registered I/O and I/O-ring backends, developed and
+        tested under Wine in 11c, run their contract suites in the owner's Windows VM, the
+        authority for Windows behaviour. What the VM shows is fixed with a test that fails
+        without the fix. The owner's Windows machine also hosts the Hyper-V items above.
 
 Exit criteria:
-- the application runs on `virt` with GICv3 and ACPI, and on `microvm`, in ctest, with
-  an out-of-band channel on each;
 - the `hyperv-x86_64` composition runs on QEMU/KVM with the enlightenments, and its twin
   passes over NetVSC;
-- ENA and MANA pass their contract suites against their models;
-- the cloud images boot on QEMU.
+- every upper layer (http, http2, tls, quic, dns, ntp) runs unchanged on IOCP, and the
+  Windows backends pass the contract suites under Wine and in the owner's Windows VM;
+- the composition runs on a Generation 2 VM on the owner's Windows machine.

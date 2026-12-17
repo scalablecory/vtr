@@ -4,7 +4,8 @@ Added on 2026-12-14 by the owner: HTTP proxies and SOCKS proxies that implement 
 and one connection factory concept, so that a direct TCP connect and a connect through a
 SOCKS proxy (which itself connects to the proxy with the TCP factory) are used through
 the same interface. The `http` client is then updated to take a factory. It is part of
-M5 (M5 is every phase but 14 and 15).
+M18, the rest of the libraries (`plan/milestones.md`, "The milestones after M4"), and
+comes before 11e's connection pool, which is written on its factory concept.
 
 ## Where it starts
 

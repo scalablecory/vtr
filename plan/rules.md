@@ -159,7 +159,7 @@ One policy each, so that components do not choose locally.
 
 Directions that bind every session. Those in `CLAUDE.md`'s "State" are not repeated: the
 last line waits for M5, Claude declares milestones, open findings go into the next phase,
-hardware is last.
+hardware is brought up one target per milestone (M10 to M17).
 
 - **Protocol deviations** (2026-12-13): item 6 above. A decision record is not the
   owner's acceptance of a deviation.
@@ -207,6 +207,16 @@ hardware is last.
   cloud images. A milestone takes items from any phase; work it needs moves ahead with
   it. The rules below for hardware and cloud bring-up still hold, with "M5" read as
   "the milestone before the bring-up".
+- **Phases follow the milestones** (2026-12-17, at the owner's request to review the
+  phases for cohesion): each open phase belongs to one milestone, which PLAN.md's
+  milestone table names, so `tools/plan.py left --milestone MN` lists that milestone's
+  work and nothing else. An item a milestone needs moves into one of that milestone's
+  phases (`tools/plan.py move`), not only the milestone's text. Hardware bring-up is one
+  phase per target: 15 (x86-64 bare metal, with the method every target follows) and 15b
+  to 15h; "phase 15" in a README or comment means these phases together. The parts
+  that need the owner stay in the phase of the milestone that needs them, in a section
+  of their own ("The owner's part", 13h's "Approvals"), replacing phase 15's "The owner's
+  items" below.
 - **M5, M6 and M7 as defined on 2026-12-13** (replaced, kept for their bring-up rules):
   - M6 is hardware bring-up: phase 15, Hyper-V included.
   - M7 is the clouds that need the owner's accounts: phase 14.
@@ -215,21 +225,25 @@ hardware is last.
   - Bring-up only. M6 is "the code is as done as it can possibly be; now turn subsystems
     on one by one on real hardware until they're all tested". Phases 14 and 15 write no
     new drivers or features.
-  - Any code they need is written in M5 (13g, 13k) against QEMU or a model built from
+  - Any code they need is written before the bring-up (13f, 13k, 13g's Hyper-V and
+    phase 14's "On QEMU" part) against QEMU or a model built from
     the best references, with the model's unconfirmed points in the README under "To
     verify on hardware".
-  - Only the part of an item that needs a board moves to phase 15, and only the part
-    that needs a cloud instance moves to phase 14.
+  - Only the part of an item that needs a board moves to that board's bring-up phase
+    (15 to 15h), and only the part that needs a cloud instance moves to phase 14's "On
+    instances".
   - The part of an item that needs the owner (an approval, the Windows VM, listening,
-    root on the development machine) moves to phase 15's "The owner's items", so M5
-    waits on nothing the owner must do. Anything Claude can do without root (a per-user
-    build, unpacked -dev packages) is done, not moved.
+    root on the development machine) is split out into its own item, so the software
+    around it is done without waiting; since 2026-12-17 it sits in the owner's section
+    of its milestone's phase (above), no longer in phase 15. Anything Claude can do
+    without root (a per-user build, unpacked -dev packages) is done, not moved.
   - The 13f, 13k and 15 boundary (the owner, 2026-12-14): a driver whose device QEMU
     models or whose registers are public is 13f's; a part known only from references
     (device trees, other systems' drivers), a board composition, a bring-up image, or a
-    measurement that needs no board is 13k's; anything that needs a board, a unit or the
-    owner is 15's. A README's "To verify on hardware" list is walked by phase 15, not
-    filed as an item in 13f.
+    measurement that needs no board is 13k's; anything that needs a board or a unit is
+    15's (the board's phase, 15 to 15h; what needs the owner, the owner's section
+    above). A README's "To verify on hardware"
+    list is walked by the board's bring-up phase, not filed as an item in 13f.
 - **Per-request arenas** (the owner, 2026-12-13): every request or response has an arena,
   specified by the caller, for any allocation made for it, so the caller controls the
   lifetime of what it holds. `http` first (13h's caller-specified arenas item), then every

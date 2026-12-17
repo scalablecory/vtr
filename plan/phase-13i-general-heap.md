@@ -5,7 +5,9 @@ A high-performance, multi-threaded, general-purpose heap (working name `vtr::ghe
 [research/general-purpose-allocator.md](../research/general-purpose-allocator.md).
 Added on 2026-12-13 at the owner's request. The owner's terms: huge pages are used where
 the CPU supports them (section 5.3a), the design choices are Claude's, and it is
-implemented before any hardware work (phase 15). It is part of M5; it runs after 13j's E1 to E8 and `web`'s routing.
+implemented before any hardware work (phase 15). It is part of M8, before the Raspberry
+Pi drivers so that none is written twice (`plan/milestones.md`, "The milestones after
+M4"); it runs after 13j's E1 to E8 and `web`'s routing.
 12d's `json` does not wait for its `pmr` resource: `json` allocates nothing, and the
 binding reads into the request's arena (the owner, 2026-12-14;
 `plan/reviews/2026-12-14-plan-reorganization.md`, question 2).

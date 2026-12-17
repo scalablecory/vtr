@@ -1,0 +1,29 @@
+# Phase 11d: Encrypted DNS in hello-web (M7)
+
+M7 (the owner, 2026-12-17; `plan/milestones.md`, "The milestones after M4"): EDNS(0),
+DNS over TLS, DNS over HTTPS and DNS over QUIC, used by hello-web's resolver (NTP server
+names among them) and shown on its dashboard. Split from phase 11 on 2026-12-17, when
+the phases were aligned with the milestones: the protocol items moved here word for
+word; the integration item is new.
+
+It follows M5 and M6. DNS over TLS runs on `tls`'s client stream, DNS over HTTPS on
+phase 11's HTTP/2 client, and DNS over QUIC on phase 11's `quic`; all three are M5's.
+
+Exit criteria: hello-web resolves its NTP servers over each encrypted transport on
+every host it builds for, its dashboard shows it, and each protocol library meets
+`plan/rules.md` ("What implemented means").
+
+## Items
+
+- [ ] hello-web's resolver on encrypted DNS: the hosts resolve the NTP server names, and
+      any other name hello-web looks up, over DNS over TLS, HTTPS or QUIC, the transport
+      and the upstream servers chosen by configuration. Each transport is an argument to
+      `web::run`, so `hello_web`'s footprint gates price it and hello.cpp stays one
+      screen. The dashboard (12g's (i)) shows the transport in use, the upstream
+      servers, and each query's answer or failure. Tested on the QEMU test and in the
+      twin, against a simulated upstream for each transport.
+- From phase 11 (2026-12-17):
+  - [ ] EDNS(0) (RFC 6891) in `dns`, beside the TCP fallback, followed by DNS over TLS
+        (RFC 7858) on `tls`'s client stream (GAP-5; moved from phase 10 on 2026-12-13).
+  - [ ] DNS over HTTPS (RFC 8484) on the HTTP/2 client, and DNS over QUIC (RFC 9250) on
+        `quic` (GAP-5).

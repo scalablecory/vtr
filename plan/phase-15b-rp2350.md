@@ -1,0 +1,23 @@
+# Phase 15b: RP2350 bring-up (M11)
+
+Hardware bring-up on the RP2350, both core types, by phase 15's method (its
+introduction: the bring-up image turns the subsystems on in order, the contract suites
+run on the part as the third backend, each README's "To verify on hardware" list is
+walked, and what the part shows is fixed in the model first, then the driver). It writes
+no new drivers or features: the code is 13f's and 13k's (M8). It needs the owner's
+hardware. Split from phase 15 on 2026-12-17, one phase per hardware target; the items
+moved word for word, and the every-board items became one item each per target.
+
+## Items
+
+- [ ] The bring-up image on the RP2350, to its last step. The results go in
+      `design/hardware/`, with each difference from the emulated machine explained.
+- [ ] The compositions and contract suites on the RP2350, and the DMA, cache-coherency,
+      interrupt and reset tests (13k item 3) run on it.
+- [ ] Cycle and latency costs on the RP2350, with 13k item 4's harness (phase 15's list).
+- [ ] SPI NOR flash on a real part (13f's driver). (Split from phase 15's "SPI NOR flash
+      on a real part (13f's driver), and SD on real cards"; SD on real cards is 15d's.)
+- From phase 15, Microcontrollers:
+  - [ ] RP2350: the constrained profile and `hal/rp2350` on the real chip, on both the
+        Cortex-M33 cores (decision 0038) and the Hazard3 RISC-V cores (decision 0041).
+        Verify the assumptions in `hal/riscv/README.md` (Xh3irq, the SIO's `mtime`).

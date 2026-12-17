@@ -1,4 +1,4 @@
-# Phase 13e: The GPSDO HAT, from the ad-hoc branch to an orderable board
+# Phase 13e: The GPSDO HAT, from the ad-hoc branch to a working board (M17)
 
 From the owner's ad-hoc branch `gpsdo-hat` (paused and merged incomplete, 2026-12-12,
 03e39a1a; plan document [`plan/adhoc/gpsdo-hat.md`](adhoc/gpsdo-hat.md), whose "Resume
@@ -19,10 +19,12 @@ and `hal/rp2350`, the composition `platforms/rp2350-gpsdo-hat` with its twin, an
 generated KiCad project in `hardware/gpsdo-hat/` (schematic done; placement done;
 routing not done).
 
-This phase is part of M5. Nothing in it needs a built board. Ordering, building and
-measuring a board are phase 15, and sending fabrication files out needs the owner's
-go-ahead. It overlaps phase 13 (precision time): the gpsdo, servo and clocksim work
-here serves both.
+This phase is M17, the GPSDO HAT (`plan/milestones.md`, "The milestones after M4"):
+since 2026-12-17 it holds the HAT's board and firmware, the precision-time items of
+phase 13 the HAT needs, and the HAT's bring-up on the bench, which moved from phase 15
+(the last two sections). Only that last section needs a built board; sending
+fabrication files out needs the owner's go-ahead. The gpsdo, servo and clocksim work
+here also serves phase 13's protocols.
 
 ## Carried first
 
@@ -144,4 +146,54 @@ and quiet-machine benchmark (above); the extra gaps are listed.
       over SWD, update the LC99T). It refuses an image for the wrong board.
 - [ ] U9. A UF2 file beside the A/B slot image. A vtr USB device stack is not in v1.
 
-The bench questions moved to phase 15's GPSDO HAT item (2026-12-14).
+## The precision time the HAT needs (from phase 13)
+
+Moved from phase 13 on 2026-12-17, when the phases were aligned with the milestones:
+M17 is the HAT "with phase 13's precision time before it", and these are the items of
+phase 13 the HAT and its Pi side use (PPS, GNSS, the disciplining twin, the stability
+statistics). Phase 13 keeps the network time protocols (M18).
+
+- From phase 13 (2026-12-17):
+  - [ ] PPS input: capture of pulse edges with their timestamps (RFC 2783 semantics), pulse
+        validation, and association with a coarse time source (GNSS or NTP) to number them.
+  - [ ] GNSS receiver protocols: NMEA 0183 sentences (RMC, GGA, ZDA, GSA) and u-blox UBX
+        (NAV-PVT, TIM-TP, TIM-TM2, configuration), parsers fuzzed, as time and PPS-numbering
+        sources.
+    - Overlap (the cohesion review, 2026-12-17): L1 above, `nmea`, already parses RMC,
+      GGA, ZDA and GSA (its README, "Standard sentences"), fuzzed, so this item's NMEA
+      half is L1's work; what is left here is UBX, for u-blox receivers, which the HAT
+      does not carry (whether UBX stays in M17 or goes to M18 is a question for the
+      owner).
+  - [ ] Simulated twin: oscillators with configurable noise (white and flicker phase and
+        frequency, random walk), PPS with jitter and dropouts, network delay asymmetry; tests
+        assert lock, holdover and source selection with fixed seeds.
+- From phase 13, Carried from phase 8 (Claude, under the 2026-12-09 delegation):
+  - [ ] TheoBR has no EDF.
+  - [ ] Theo1 for PM noise past m = 512.
+  - [ ] A full `gate gpsdo`, `gate servo` and `gate estimation` rerun after the last
+        commits.
+
+## Bring-up on the bench (from phase 15)
+
+Moved from phase 15 on 2026-12-17, one phase per hardware target: the HAT's own
+bring-up. It follows phase 15's method (its introduction), and needs the owner's
+go-ahead to send the files out and a Raspberry Pi to host the board (the Pi phases come
+first, M13 to M16). The bench questions moved to phase 15's GPSDO HAT item on
+2026-12-14 and came back with it.
+
+- From phase 15, Microcontrollers:
+  - [ ] The GPSDO HAT (phase 13e): order the board (sending the files needs the owner's
+        go-ahead), populate it, and bring up its firmware. Answer the datasheet questions
+        in its components' READMEs: AS6500, Si534x, the PIO timing, the LC99T's qErr sign
+        and pulse, and the salvage OCXO's output and control range. Measure its stability
+        against the twin's predictions.
+        - From 13e's "For phase 15 (the bench)" (moved 2026-12-14): The datasheet
+          questions in each component's README (AS6500, Si534x, the RP2350's PIO
+          timing, the LC99T's qErr sign and pulse) stay open until the bench or the
+          vendors answer. So do the OCXO's output type and control range on real
+          salvage units.
+- From phase 15, Precision time:
+  - [ ] Precision time on real boards (phases 13 and 13k item 6):
+        - PPS from a GNSS receiver over GPIO, and NIC timestamps;
+        - real oscillators (crystal, TCXO, OCXO) measured and disciplined;
+        - NMEA and UBX from a real receiver.

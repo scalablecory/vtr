@@ -1,4 +1,11 @@
-# Phase 11: HTTP/2, QUIC, HTTP/3
+# Phase 11: HTTP/2, QUIC, HTTP/3 (M5)
+
+What hello-web (M5) needs of HTTP/2, QUIC and HTTP/3: HTTP/2's remainder, QUIC to
+implemented, and HTTP/3 with QPACK after phase 11b's verdict. On 2026-12-17, when the
+phases were aligned with the milestones, the rest moved: encrypted DNS to 11d (M7), the
+benchmarks, single-protocol footprint checks, UDP offload and the gather-write gaps to
+12h (M6), and the pool, WebSockets and BBR to 11e (M18). The HTTP/1.1 pipelining
+section below keeps its analysis; its items are ticked, and its benchmark moved to 12h.
 
 - [ ] HTTP/2 with HPACK, flow control, stream limits and prioritization. It reuses the
       HTTP/1.1 client's request API, timing and send path (section below), but not its
@@ -86,46 +93,16 @@
     - [x] P11T-20: the client's refusing... (done: plan/done/phase-11-http2-http3.md)
   - [x] Adversarial review (fresh session)... (done: plan/done/phase-11-http2-http3.md)
   - [x] Fixes for that review, each with the... (done: plan/done/phase-11-http2-http3.md)
-- [ ] HTTP/3 with QPACK. It and the pool below start after
+- [ ] HTTP/3 with QPACK. It and the pool (phase 11e since 2026-12-17) start after
       [phase 11b](phase-11b-io-model.md)'s prototype has its verdict (the owner,
       2026-12-13), so that they are written once, on the stream contract that stands.
-- [ ] Protocol negotiation and pooled connections across versions, with per-core shards.
-  - [ ] Finding HTTP/3: `Alt-Svc` (RFC 7838) in both roles, and HTTPS/SVCB resource
-        records (RFC 9460) in `dns`. Without one of these, negotiation stops at ALPN,
-        which covers only HTTP/1.1 and HTTP/2 (gap review GAP-4). The server half is
-        12g's fixed host field (decision 0108 item 17: `server_settings::always_fields`,
-        no parser); the client half stays here.
-        - [ ] 0108 A3: the client parses ALTSVC frames (stream 0 with origin, and per
-              stream) into the same alternative-service cache as the header, and
-              upgrades by them; fuzzed.
-  - [ ] Happy Eyeballs (RFC 8305) as the pool's policy for establishing connections
-        (GAP-16).
-- [ ] BBR-family congestion control, WebSockets; WebTransport as standards mature.
-  - [ ] The three carriers WebSockets run on (GAP-3):
-    - the `101` upgrade and the `CONNECT` tunnel in the HTTP/1.1 server and client;
-    - extended CONNECT (RFC 8441) in `http2`;
-    - RFC 9220 over HTTP/3.
-
-    permessage-deflate (RFC 7692) follows phase 12d's `compress`.
-- [ ] EDNS(0) (RFC 6891) in `dns`, beside the TCP fallback, followed by DNS over TLS
-      (RFC 7858) on `tls`'s client stream (GAP-5; moved from phase 10 on 2026-12-13).
-- [ ] DNS over HTTPS (RFC 8484) on the HTTP/2 client, and DNS over QUIC (RFC 9250) on
-      `quic` (GAP-5).
-- [ ] UDP segmentation and receive offload (`UDP_SEGMENT`, `UDP_GRO`) and multishot
-      `recvmsg` in `uring::udp_socket`, measured with QUIC (GAP-27 item 3).
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), each landing with its
       library:
   - the QUIC interop runner and h3spec;
   - the shared HPACK test cases (hpack-test-case is used already) and the QPACK
     interop files;
-  - the Autobahn suite for WebSockets in both roles;
   - surveys of the tests of quiche, quinn, ngtcp2/nghttp3, msquic, quic-go, nghttp2 and
     h2o.
-- [ ] Verification that single-protocol builds carry none of the other protocols.
-  - [x] HTTP/1.1 and HTTP/2: `http2_only_footprint`... (done: plan/done/phase-11-http2-http3.md)
-  - [ ] HTTP/3 and QUIC, when they exist. QUIC's half: `http_hello_no_quic_footprint` and
-        `http2_hello_no_quic_footprint`; check-deps forbids `http` and `http2` from
-        depending on `quic`.
 
 ## HTTP/1.1 pipelining and the shared send path
 
@@ -158,34 +135,11 @@ Adopted from the note, with what the code changes about it:
 
 - [x] **Decision record first**... (done: plan/done/phase-11-http2-http3.md)
 - [x] **Gather writes in the stream contract** (`io::byte_stream` writes one lease at a... (done: plan/done/phase-11-http2-http3.md)
-      - [ ] TLS (phase 10) frames a gather into records without joining it first: its
-            stream adapter does not exist yet.
-      - [ ] The server's head (and buffered prefix) with a borrowed body still goes as its
-            own send before the body's gather: putting it in the gather needs the gather
-            table without a second response buffer while the prefix is held (M3 review
-            M3N-11).
 - [x] **Pipelined client**... (done: plan/done/phase-11-http2-http3.md)
 - [x] **Flush reservation**... (done: plan/done/phase-11-http2-http3.md)
 - [x] **`Expect: 100-continue` and early final responses** in the pipelined client... (done: plan/done/phase-11-http2-http3.md)
 - [x] **Optional per-request timing**... (done: plan/done/phase-11-http2-http3.md)
 - [x] **Tests**... (done: plan/done/phase-11-http2-http3.md)
-- [ ] **Benchmark.** `http_pipeline_bench` (sequential; pipelined with one and with
-      eight coroutines; sends per request checked) and `http_bench` (server sends per
-      eight pipelined responses) landed (their numbers moved to 13k, 2026-12-14); open:
-      - [ ] contention, mixed streaming, bytes copied, executor hops and latency
-            percentiles are not yet benchmarked; a single-buffer configuration needs a
-            build option the client does not have (it always has two).
-
-      Sequential, single-buffer pipelined and double-buffer pipelined
-      configurations, measured at low load, under contention, and with mixed streaming:
-      - requests per second;
-      - sends per request;
-      - bytes copied;
-      - suspensions and executor hops;
-      - latency percentiles.
-
-      Numbers go in the `http` README. The note's "up to 2×" overlap is a bound to test,
-      not a claim.
 - [x] **Server: pipelined responses batched by the same rule**... (done: plan/done/phase-11-http2-http3.md)
 
 Not adopted, by the note's own conditions:
