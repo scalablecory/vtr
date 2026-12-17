@@ -295,6 +295,22 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   existing no-slot outcome (`no_buffer_space`), as when every slot is taken. The
   connection limit stays the bound, as the rule before this one says; by item 15 it is a
   run-time value.
+  Built (step (e)): the two pools are `net::tcp_pools` (a receive and a send
+  `buffer_pool*`, `{}` for a stack without TCP; the constructor asserts their buffer sizes),
+  passed where the span was. `alloc_conn` takes the slot, then the receive lease, then the
+  send lease; a refusal gives the slot back and returns no slot at once, with no reclaim
+  or eviction: when a full table evicts or reclaims first, the buffers that frees go back
+  to the same pools, so the lease after it is served. A slot holds each buffer as a
+  lease's parts (`detail::held_buffer`, 24 bytes) rather than a 40-byte lease: two leases
+  would make an IPv6 slot 2,076 bytes and 32 of them 66,432, which the page heap rounds to
+  128 KiB; as built 32 are 65,408 (asserted in `stack_tables.cpp`). Every composition's
+  pools are `paged_buffer_pool`s over the system pages (the twins' and tests' too).
+  Measured against main (`footprint.py diff --symbols`): hello_web .bss -7,077,888 on
+  kvm-x86_64 and qemu-aarch64, .text +3,456 and +2,048 (symbols +3,760 and +3,028 besides
+  `tcp_memory`); hello_minimal .bss -4,718,592, .text +3,440 and +2,048. Over item 14's
+  200 bytes for the leases: `paged_buffer_pool<>`'s members (about 2.3 KB on x86-64:
+  `take_slab` 1,011, `release` 467, `give_slab` 279, its constructor 222, `grow` 178, its
+  destructor 143), which no image linked before, and `alloc_conn` +628.
 - **9. Object pools and frame pools**: `object_pool<T, N>` becomes a pool of `T` with no
   `N`, slabs from `A` as in item 7. Compositions stop using `fixed_frame_pool` and
   `frame_pool_set` (the web app's mDNS frames take `bucket_pool<alloc::pages>` or the

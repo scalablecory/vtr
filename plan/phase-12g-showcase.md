@@ -1616,12 +1616,26 @@ line), each part's absence still proven by a footprint gate.
           (f) instantiates, and shrink it there (the record page's path out of line).
     - [ ] A second release after the buffer's slab went back reads freed memory; it is
           caught only while the slab is held (a named hazard in the pools CHANGELOG).
-  - [ ] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a
-        send pool instead of `tcp_memory`; `tcp_memory_needed` removed; a refused lease
-        drops the SYN (`tcp_syn_dropped`) or ends an active open with `no_buffer_space`;
+  - [x] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a
+        send pool (`net::tcp_pools`) instead of `tcp_memory`; `tcp_memory_needed` removed;
+        a refused lease drops the SYN (`tcp_syn_dropped`, or a cookie) or ends an active
+        open with `no_buffer_space`, reclaiming and evicting nothing;
         `tcp_memory` gone from every composition (the UEFI web host,
-        `examples/web-app/kernel.cpp`, `linux_tap.cpp`, `rpi.cpp`,
-        `examples/multiqueue-http/uefi.cpp`) and the fuzz targets.
+        `examples/web-app/kernel.cpp`, `linux_tap.cpp`, `rpi.cpp`, the board twins,
+        `examples/multiqueue-http/uefi.cpp` and its twin), the simulator's hosts and the
+        fuzz targets, each composition's pools `paged_buffer_pool`s over the system pages.
+        A slot keeps its buffers as a lease's parts (`detail::held_buffer`, 24 bytes each),
+        so 32 IPv6 slots stay in one 64 KiB chunk (65,408 bytes, asserted). Tests:
+        `netstack_ipv4_test`'s `tests/netstack_buffers_test.cpp`; 8 mutation entries, all
+        killed. Measured against main (`footprint.py diff --symbols`): hello_web .bss
+        -7,077,888 on kvm-x86_64 and qemu-aarch64, .text +3,456 and +2,048 (symbols
+        +3,760 and +3,028 without `tcp_memory`: `paged_buffer_pool<>`'s members, about
+        2.3 KB, are new to these images, and `alloc_conn` +628); hello_minimal .bss
+        -4,718,592 on both, .text +3,440 and +2,048. `insn.py` (linux-clang): a pure ACK
+        1,439.1 instructions before and after; a SYN at an empty table of 1,000,000 slots
+        6,456.5 against 6,249.3 (+3.3%, the two leases taken and returned).
+    - [ ] `netstack_bench` has no benchmark of a data segment, so the brief's
+          before-and-after of one was not taken.
   - [ ] (f) The web hosts' and examples' static pools become paged pools (0113 item 13's
         list): an idle hello_web's .bss holds no pool; hello_web's and hello_minimal's
         .bss before and after in `examples/hello-web/README.md` and the showcase.
