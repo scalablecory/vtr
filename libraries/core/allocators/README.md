@@ -69,7 +69,7 @@ Each header opens with its contract; these lines say only what lives where.
   request: `arena_allocator`, `arena_mark`, `arena_ref`, `arena_source`, `owned_arena`,
   `arena_handle`, `block_arenas<A>`.
 - `include/vtr/allocators/pool.hpp`: `buckets`, `bucket_pool<Source>`, `default_pool`
-  and `cpu_arena`.
+  and `cpu_bump`.
 - `include/vtr/allocators/detail/chunk_carver.hpp`: the default pool's chunk carver
   (`pool_detail::chunk_carver<Source, Sync>`: chunks from a source, handed out by a bump
   pointer), no public type; the family's tests and benchmark reach it directly.
@@ -178,7 +178,7 @@ undefined (the page heap asserts its range).
   the next call). Recursion, `when_all` children sharing one pool, or a task kept past
   its iteration overlap their frames. Its free does nothing, by design, so nothing can
   tell.
-- **`cpu_arena` never frees**: memory taken from it in a loop grows without bound.
+- **`cpu_bump` never frees**: memory taken from it in a loop grows without bound.
 - **Natural alignment pads**: with no alignment given, 65 to 128 bytes take the 128-byte
   class (and below 256 a request skips the classes not 64-aligned). Pass `alignof(T)`
   where the type is known.

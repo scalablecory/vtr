@@ -522,7 +522,7 @@ struct allocates_at_exit {
     // Destroyed after the pool's thread-exit hook, which was constructed later.
     *after_hook = vtr::alloc::detail::tls_exited;
     void* p = default_pool::allocate(64);
-    void* q = cpu_arena::allocate(64);
+    void* q = cpu_bump::allocate(64);
     *ok = p && q && got;
     default_pool::deallocate(p, 64);
     default_pool::deallocate(got, 64);
@@ -606,13 +606,13 @@ TEST_CASE("family: default pool under four threads trading blocks hands out no b
   CHECK(!bad);
 }
 
-TEST_CASE("family: the per-CPU arena hands out aligned, distinct memory") {
-  void* a = cpu_arena::allocate(10);
-  void* b = cpu_arena::allocate(10);
+TEST_CASE("family: the per-CPU bump hands out aligned, distinct memory") {
+  void* a = cpu_bump::allocate(10);
+  void* b = cpu_bump::allocate(10);
   REQUIRE(a && b);
   CHECK(aligned16(a) && aligned16(b) && a != b);
-  cpu_arena::deallocate(a, 10); // nothing
-  CHECK(cpu_arena::allocate(10) != a);
+  cpu_bump::deallocate(a, 10); // nothing
+  CHECK(cpu_bump::allocate(10) != a);
 }
 
 // ---------------------------------------------------------------- single-instance pool
@@ -900,7 +900,7 @@ TEST_CASE("family: every allocator aligns to what is asked, and naturally by def
     CHECK(single_ok);
     pages pg;
     CHECK(aligned_sweep(pg, sweep_sizes, sweep_aligns));
-    cpu_arena ca;
+    cpu_bump ca;
     CHECK(aligned_sweep(ca, sweep_sizes, sweep_aligns));
     region r(8 << 20);
     page_heap<> h(r.span());

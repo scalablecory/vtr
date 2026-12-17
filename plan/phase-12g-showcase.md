@@ -1723,8 +1723,9 @@ line), each part's absence still proven by a footprint gate.
             the probe's cases (numbers in the README), `arena_footprint`. The family's
             `arena<Source, Sync>` folded into `default_pool` first, as
             `pool_detail::chunk_carver` (`detail/chunk_carver.hpp`, step 6's part).
-        - [ ] `cpu_arena`, default_pool's public per-CPU bump (pool.hpp), still has
-              "arena" in its name; whether it stays public under that name is open.
+        - [x] `cpu_arena`, default_pool's public per-CPU bump (pool.hpp), renamed
+              `cpu_bump` (decided by Claude under the delegation: the coro test names it,
+              so it stays public, without "arena" in its name).
         - [ ] An adversarial review of libraries/core/arena (`adversarial-review`).
         - [ ] MEASURE: `tools/perf/lock.py run --wait 300 -- tools/bench/collect.py --runs
               5 arena_bench` (linux-clang), its nanoseconds per operation into the
