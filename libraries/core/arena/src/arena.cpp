@@ -8,7 +8,10 @@
 //            for a block from the heap, given back through arena_memory::give, with `ctx`
 //            telling a heap page (heap_page) from a run (nullptr);
 //   bytes    its size, header included;
-//   held     its bytes plus every older block's (held() is the newest block's).
+//   held     its bytes plus every older block's (held() is the newest block's);
+//   serial   its number from arena_memory::serial (0 for a caller's room): a position
+//            names its newest block by address and number, so a block taken later at the
+//            same address is not taken for it.
 // Every block's room starts header_bytes after its header and ends on fast_align.
 #include <vtr/allocators/pool.hpp>
 #include <vtr/arena/arena.hpp>
@@ -53,7 +56,7 @@ arena::arena(std::span<std::byte> room, arena_memory* more) noexcept : memory_(m
     return; // no room
   const std::size_t bytes = stop - start;
   blocks_ = current_ =
-      ::new (reinterpret_cast<void*>(start)) block{nullptr, &keep_room, nullptr, bytes, bytes};
+      ::new (reinterpret_cast<void*>(start)) block{nullptr, &keep_room, nullptr, bytes, bytes, 0};
   cur_ = reinterpret_cast<std::byte*>(start) + header_bytes;
   end_ = reinterpret_cast<std::byte*>(stop);
 }
@@ -87,7 +90,9 @@ void* take_page(arena_memory& memory, std::size_t bytes) noexcept {
 
 // A block for `n` bytes at `align`, linked before `next`: a page when the request fits a
 // page's room and a page is to be had (from the pool, else the heap), else a run of the
-// request's size from the heap; nullptr when the heap refuses. Counted in `memory`'s stats.
+// request's size from the heap; nullptr when the heap refuses. Counted in `memory`'s stats,
+// numbered from its serial. A spare that can no longer be taken (a pool set, or pages too
+// small) goes back first.
 template <class B>
 B* take_block(arena_memory& memory, B* next, std::size_t n, std::size_t align) noexcept {
   constexpr std::size_t header = arena::header_bytes;
@@ -95,16 +100,19 @@ B* take_block(arena_memory& memory, B* next, std::size_t n, std::size_t align) n
   const std::size_t need = n + (align > arena::fast_align ? align - arena::fast_align : 0);
   std::size_t page = memory.pages != nullptr ? memory.pages->buffer_size() : memory.page_bytes;
   page = align_down(page, arena::fast_align);
+  if (memory.spare.page != nullptr && (memory.pages != nullptr || page <= header))
+    memory.spare.drain();
+  const std::size_t serial = ++memory.serial;
   if (page > header && need <= page - header) {
     B* fresh = nullptr;
     if (memory.pages != nullptr) {
       if (vtr::lease lent = memory.pages->try_acquire()) {
         const vtr::lease::raw raw = lent.detach();
-        fresh =
-            ::new (static_cast<void*>(raw.storage)) B{next, raw.release, raw.ctx, raw.capacity, 0};
+        fresh = ::new (static_cast<void*>(raw.storage))
+            B{next, raw.release, raw.ctx, raw.capacity, 0, serial};
       }
     } else if (void* got = take_page(memory, page)) {
-      fresh = ::new (got) B{next, nullptr, heap_page, page, 0};
+      fresh = ::new (got) B{next, nullptr, heap_page, page, 0, serial};
     }
     if (fresh != nullptr) {
       ++memory.stats.pages_taken;
@@ -115,7 +123,7 @@ B* take_block(arena_memory& memory, B* next, std::size_t n, std::size_t align) n
   if (got == nullptr)
     return nullptr;
   ++memory.stats.runs_taken;
-  return ::new (got) B{next, nullptr, nullptr, header + need, 0};
+  return ::new (got) B{next, nullptr, nullptr, header + need, 0, serial};
 }
 
 } // namespace
@@ -131,7 +139,8 @@ void* arena::first_from_spare(arena_memory& memory, std::size_t n) noexcept {
       spare.give != memory.give || spare.ctx != memory.ctx)
     return nullptr; // take_block's general path decides
   spare.page = nullptr;
-  blocks_ = current_ = ::new (page) block{nullptr, nullptr, heap_page, bytes, bytes};
+  blocks_ = current_ =
+      ::new (page) block{nullptr, nullptr, heap_page, bytes, bytes, ++memory.serial};
   ++memory.stats.pages_taken;
   if (bytes > memory.stats.peak_held)
     memory.stats.peak_held = bytes;
@@ -143,8 +152,9 @@ void* arena::first_from_spare(arena_memory& memory, std::size_t n) noexcept {
 
 void* arena::allocate_slow(std::size_t n, std::size_t align) noexcept {
   // An empty arena's first block, most often the memory's spare page: a request's first
-  // allocation, checked before allocate_more so that it saves no registers.
-  if (blocks_ == nullptr && memory_ != nullptr && n != 0 && align - 1 < fast_align &&
+  // allocation, checked before allocate_more so that it saves no registers. A zero-byte
+  // request never comes here at such an alignment: the inline path serves it.
+  if (blocks_ == nullptr && memory_ != nullptr && align - 1 < fast_align &&
       ((small_pow2 >> align) & 1U) != 0)
     if (void* got = first_from_spare(*memory_, n)) // a room starts on fast_align
       return got;
@@ -239,12 +249,17 @@ void spare_page::drain() noexcept {
 }
 
 void arena::rewind(position to) noexcept {
-  // `to` must still be in the list: reading headers only, before anything goes back.
-  for (block* b = blocks_; b != to.blocks; b = b->next)
+  // `to` must still be in the list, by address and number: reading headers only, before
+  // anything goes back.
+  block* b = blocks_;
+  for (; b != to.blocks; b = b->next)
     if (b == nullptr)
       vtr::panic("arena: rewind to a position already rewound past");
-  if (to.current == current_)
-    VTR_ASSERT(to.cur <= cur_);
+  if (b != nullptr && b->serial != to.serial)
+    vtr::panic("arena: rewind to a position already rewound past");
+  // In the same current page, a position past where the page is (a shrink below it) keeps
+  // the page where it is.
+  std::byte* const cur = to.current == current_ && to.cur > cur_ ? cur_ : to.cur;
   peak_ = peak();
   arena_memory* const m = memory_;
   if (m != nullptr && peak_ > m->stats.peak_used)
@@ -252,7 +267,7 @@ void arena::rewind(position to) noexcept {
   block* newer = blocks_;
   blocks_ = to.blocks;
   current_ = to.current;
-  cur_ = to.cur;
+  cur_ = cur;
   end_ = current_ != nullptr ? end_of(current_, fast_align) : empty_;
   retired_ = to.retired;
   while (newer != to.blocks) { // no field of the arena is touched from here

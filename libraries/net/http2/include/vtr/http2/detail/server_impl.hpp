@@ -381,6 +381,7 @@ server_connection<Stream, Timers, Handler, Storage>::store_head(stream_ctx& c,
   head->fields = fields.data();
   head->field_count = static_cast<std::uint16_t>(fields.size()); // at most UINT16_MAX
   c.head = head;
+  c.head_request = ev.method == "HEAD";
   return 0;
 }
 
@@ -432,6 +433,13 @@ void server_connection<Stream, Timers, Handler, Storage>::on_trailers(const even
     if (ev.too_large || ev.fields.size() > UINT16_MAX) {
       ++stats_->too_large;
       fail_body(*entry, io::error::invalid_argument, 431);
+      return;
+    }
+    if (entry->taken) {
+      // A handler that took the arena before the body's end (http::request::take_arena)
+      // took the head with it: the trailers are not stored (body_reader::take_arena waits
+      // for them).
+      wake_reader(*entry);
       return;
     }
     if (!http::copy_fields(entry->arena, ev.fields, trailers)) {
@@ -505,13 +513,13 @@ void server_connection<Stream, Timers, Handler, Storage>::call_handler(
   } else {
     response rs(rb);
     try {
-      const http::request rq(*c->head, body, nullptr, c->arena);
+      const http::request rq(*c->head, body, nullptr, c->arena, {}, &c->taken);
       // An http::response& parameter binds to rs; a generic one sees response.
       http::detail::call_handler(*h_, rq, rs, *s_);
     } catch (const std::exception& e) {
-      handler_failed(*c->head, &e, rs, rb);
+      handler_failed(failed_head(*c), &e, rs, rb);
     } catch (...) {
-      handler_failed(*c->head, nullptr, rs, rb);
+      handler_failed(failed_head(*c), nullptr, rs, rb);
     }
     respond(id, *c, rs, rb);
   }
@@ -519,6 +527,7 @@ void server_connection<Stream, Timers, Handler, Storage>::call_handler(
 
 // Answers with a handler's response: its HEADERS, and its body queued. The request's arena
 // goes back after that (the response's fields may be in it), unless the handler took it.
+// Reads nothing of the head, which a handler that took the arena may have freed.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::respond(std::uint32_t id, stream_ctx& c,
                                                                   response& rs,
@@ -528,7 +537,7 @@ void server_connection<Stream, Timers, Handler, Storage>::respond(std::uint32_t 
     refuse(c, 500);
     return;
   }
-  answer(id, rs.status, &c, c.head->method == "HEAD", &rs, &rb);
+  answer(id, rs.status, &c, c.head_request, &rs, &rb);
   c.head = nullptr;
   c.arena.release();
 }
@@ -842,11 +851,11 @@ vtr::task<void> serve_counted_own(Stream stream, Timers& timers, buffer_pool& co
 }
 
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
-          http::spawner Spawner>
+          http::spawner Spawner, class Memory>
 vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                            buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                            server_stats& stats, unsigned max_connections, io::cancel_token stop,
-                           alloc::arena_memory& memory) {
+                           Memory memory) {
   if (!cfg.valid()) // nothing accepted: every connection would be closed at once
     co_return;
   while (!stop.requested()) {
@@ -868,19 +877,15 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
     if constexpr (requires { s->set_nodelay(true); })
       s->set_nodelay(true);
     ++stats.active;
-    sp.spawn(serve_counted<Storage>(std::move(*s), timers, conn_pool, resp_pool, handler, cfg,
-                                    stats, stop, memory));
+    if constexpr (std::is_same_v<Memory, own_memory>) {
+      (void)memory;
+      sp.spawn(serve_counted_own<Storage>(std::move(*s), timers, conn_pool, resp_pool, handler, cfg,
+                                          stats, stop));
+    } else {
+      sp.spawn(serve_counted<Storage>(std::move(*s), timers, conn_pool, resp_pool, handler, cfg,
+                                      stats, stop, *memory));
+    }
   }
-}
-
-template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
-          http::spawner Spawner>
-vtr::task<void> serve_own(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
-                          buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
-                          server_stats& stats, unsigned max_connections, io::cancel_token stop) {
-  alloc::arena_memory memory{};
-  co_await serve_with<Storage>(listener, timers, sp, conn_pool, resp_pool, handler, cfg, stats,
-                               max_connections, stop, memory);
 }
 
 } // namespace detail
@@ -915,7 +920,7 @@ vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_po
                       server_stats& stats, unsigned max_connections, io::cancel_token stop,
                       alloc::arena_memory& memory) {
   return detail::serve_with<Storage>(listener, timers, sp, conn_pool, resp_pool, handler, cfg,
-                                     stats, max_connections, stop, memory);
+                                     stats, max_connections, stop, &memory);
 }
 
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
@@ -923,8 +928,8 @@ template <class Storage, io::stream_listener Listener, io::timer_service Timers,
 vtr::task<void> serve(Listener& listener, Timers& t, Spawner& sp, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop) {
-  return detail::serve_own<Storage>(listener, t, sp, conn_pool, resp_pool, h, cfg, stats,
-                                    max_connections, stop);
+  return detail::serve_with<Storage>(listener, t, sp, conn_pool, resp_pool, h, cfg, stats,
+                                     max_connections, stop, detail::own_memory{});
 }
 
 } // namespace vtr::http2

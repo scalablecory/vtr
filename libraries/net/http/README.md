@@ -231,19 +231,21 @@ there: a copy of the head's bytes, its field entries, the trailers and their ent
 - **Server.** A request's arena is an `alloc::arena` (`libraries/core/arena`, decision
   0114) over the composition's `alloc::arena_memory`, given to `serve`,
   `serve_connection` or `connection` after the frame allocator; it must outlive every
-  connection. Given none, `serve` and `serve_connection` make one of their own, its
-  pages from the heap. Each connection holds one arena; a request's head, fields and
-  what its handler allocates take pages from the memory as they need them, and the
-  arena gives them all back when the request ends. There is no ceiling: the limits bound
-  what a peer can make a request take. A handler allocates from `request::arena()` (an
-  `alloc::arena&`; a streaming one from `body.arena()`), and keeps what it holds, the
-  head with it, past the call with `request::take_arena(into)`, which moves the arena's
-  pages into the handler's own `alloc::arena` over the same memory (the body stays in the
-  connection buffer, see `detach`). A streaming handler asks with `body.take_arena(into)`,
-  which takes effect when the body ends, after its trailers went into the arena (at once
-  when there is no body); a body that fails, or a handler that returns or throws before
-  the end, takes nothing (decision 0100 item 7). When the memory refuses a page (the
-  pool and the heap both said no), the request is answered 503
+  connection. Given none, `serve` and `serve_connection` make one of their own, its pages
+  from the heap. Each connection holds one arena; a request's head, fields and what its
+  handler allocates take pages from the memory as they need them, and the arena gives them
+  all back when the request ends. There is no ceiling: the limits bound what a peer can
+  make a request take. A handler allocates from `request::arena()` (an `alloc::arena&`; a
+  streaming one from `body.arena()`), and keeps what it holds, the head with it, past the
+  call with `request::take_arena(into)`, which moves the arena's pages into the handler's
+  own `alloc::arena` over the same memory (the body stays in the connection buffer, see
+  `detach`). A streaming handler asks with `body.take_arena(into)`, which takes effect
+  when the body ends, after its trailers went into the arena (at once when there is no
+  body); a body that fails, or a handler that returns or throws before the end, takes
+  nothing (decision 0100 item 7). The connection records a take that took effect and reads
+  nothing of the head after it: `into` may be a local, and a handler that throws after a
+  take gives `on_failure` and `failure_response` an empty head. When the memory refuses a
+  page (the pool and the heap both said no), the request is answered 503
   (`server_stats::arena_refusals`) and the connection closes; a head over `max_head`
   stays 431.
 - **Clients.** `client::receive(arena)` and the pipelined `request::receive(arena)` (an
@@ -398,12 +400,14 @@ pooling or name resolution (the composition connects the stream).
   a connection refuses.
 - `tests/http_entries_test.cpp` (`http_entries_test`): the head and trailer budgets with
   their entries, and the arenas: pages taken and given back per request, taken past the
-  connection, given back early (a HEAD's method read before the handler; on_failure
-  given an empty head after a take), the memory refusing at each allocation site (503; the
-  client and pipelined client fail their receive), a memory that refuses everything (503),
-  a head over `max_head` still 431, given back only after a handler's catch, a streaming
-  handler's take at the body's end (none when the body fails or the handler leaves first);
-  reads to the buffer's end and a chunked body that fills it.
+  connection, given back early (a HEAD's method read before the handler; on_failure given
+  an empty head after a take, also when the handler allocated from the request's arena
+  again, by a streaming take at once or at the body's end, and only for the request that
+  took), the memory refusing at each allocation site (503; the client and pipelined client
+  fail their receive), a memory that refuses everything (503), a head over `max_head`
+  still 431, given back only after a handler's catch, a streaming handler's take at the
+  body's end (none when the body fails or the handler leaves first); reads to the buffer's
+  end and a chunked body that fills it.
 - `tests/http_failure_test.cpp` (`http_failure_test`): the handler-failure table above
   over simulated streams, with and without `abort()`; the native stack and io_uring in
   `tests/integration/http_failure_test.cpp`, the in-tree runtime on QEMU (five

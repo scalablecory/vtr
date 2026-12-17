@@ -87,6 +87,17 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   from an existing image such as `boot_smoke`).
 - A change to a host or a shared host header builds the images (with and without HTTPS)
   before the host tests: an image's variant macros select code the hosted builds skip.
+- Before making a fixed pool grow, grep its users' tests for loops that take until the
+  pool is empty: under a growing pool they run until memory is gone. Refuse pages first
+  (`faulty_allocator`'s `fail_after = 0`).
+- Before writing twin cases that inject a failure, read the failure path in every
+  library the case crosses: a defect there belongs in the first build, not after the
+  cases.
+- Footprint and `insn` diffs take the merge base (`git merge-base HEAD main`) when main
+  has moved, not `main`.
+- After the first fix commit, run every changed component's full test list on both
+  compilers, not only the cases you touched: budgets (frames, footprint) and other
+  cases fail on the other compiler.
 - Before writing a check meant to kill mutants, list the mutants it must kill; then
   write the check to kill each.
 

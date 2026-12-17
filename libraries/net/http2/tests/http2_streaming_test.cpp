@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <vtr/arena/testing/memory.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace http2_twin;
@@ -54,6 +55,29 @@ struct streaming_h {
     }
     if (path == "/throw")
       throw std::runtime_error("early");
+    if (path == "/take-early" || path == "/take-throw" || path == "/take-late-throw") {
+      // A take into a local released when the block ends or the throw unwinds it, the head
+      // (in that arena) with it: at once for a request without a body, else at the body's
+      // end (/take-late-throw reads it first).
+      const bool late = path == "/take-late-throw";
+      const bool throws = late || path == "/take-throw";
+      {
+        alloc::arena local(*body.arena().memory());
+        body.take_arena(local);
+        while (late) {
+          auto piece = co_await body.read();
+          if (!piece || piece->empty())
+            break;
+        }
+        if (throws)
+          throw std::runtime_error("taken");
+      }
+      out.content_type = "text/plain";
+      (void)co_await out.write(std::string_view("abc"));
+      (void)co_await out.finish();
+      done.push_back(mine.path);
+      co_return;
+    }
     if (path == "/throw-late" || path == "/abort") {
       out.content_type = "text/plain";
       (void)co_await out.write(std::string_view("partial"));
@@ -95,7 +119,12 @@ struct streaming_h {
     (void)co_await out.finish();
     done.push_back(mine.path);
   }
-  void on_failure(const http::request_head&, const std::exception*) noexcept { ++failures; }
+  // The size of the target on_failure saw last (only its size: its bytes may be gone).
+  std::size_t failed_target_size = SIZE_MAX;
+  void on_failure(const http::request_head& head, const std::exception*) noexcept {
+    ++failures;
+    failed_target_size = head.target.size();
+  }
 };
 
 // A pulling awaited handler (http::pulling_handler): reads request::streamed_body() whole
@@ -276,9 +305,19 @@ struct stream_fixture : fixture_t<H, ConnBuffer> {
   std::optional<raw_peer> peer;
   pump_state st;
   io::cancel_source pump_stop;
+  // The connection's arena memory when set before connect() (else the server's own).
+  alloc::arena_memory* memory = nullptr;
   // Serves a connection (with scfg as the test set it) and puts the raw client on it.
   raw_peer& connect() {
-    client.emplace(this->serve());
+    if (memory != nullptr) {
+      auto [ours, server] = sim::legacy::make_stream_pair(this->b, this->stream_cfg);
+      this->ex.spawn(http2::serve_connection(std::move(server), this->ex, this->conn_pool,
+                                             this->resp_pool, this->h, this->scfg, this->sstats,
+                                             this->stop.token(), *memory));
+      client.emplace(std::move(ours));
+    } else {
+      client.emplace(this->serve());
+    }
     peer.emplace(*client, http2::role::client);
     st.peer = &*peer;
     return *peer;
@@ -509,6 +548,43 @@ TEST_CASE("h2 streaming: a handler that throws before its head is answered 500; 
   CHECK(aborted.code == http2::error_code::internal_error);
   CHECK_EQ(f.h.failures, 2);
   CHECK_EQ(f.sstats.handler_failures, 2u);
+}
+
+TEST_CASE("h2 streaming: a HEAD request whose handler took the arena into a local and freed "
+          "it is answered without content") {
+  // The head is in the arena the handler freed (the test memory overwrites a block given
+  // back): whether writes are dropped is known without it.
+  alloc::testing::test_memory memory;
+  stream_fixture<streaming_h> f;
+  f.memory = &memory.memory();
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& head = open(st, "HEAD", "/take-early", 0);
+  peer_stream& get = open(st, "GET", "/take-early", 0);
+  REQUIRE(f.until([&] { return head.ended && get.ended; }));
+  CHECK_EQ(head.status, 200);
+  CHECK_EQ(head.got, "");
+  CHECK_EQ(get.got, "abc");
+}
+
+TEST_CASE("h2 streaming: a handler that took the arena into a local and threw gives "
+          "on_failure an empty head") {
+  alloc::testing::test_memory memory;
+  stream_fixture<streaming_h> f;
+  f.memory = &memory.memory();
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& thrower = open(st, "GET", "/take-throw", 0);
+  REQUIRE(f.until([&] { return thrower.ended; }));
+  CHECK_EQ(thrower.status, 500);
+  CHECK_EQ(f.h.failures, 1);
+  CHECK_EQ(f.h.failed_target_size, 0u);
+  f.h.failed_target_size = SIZE_MAX;
+  peer_stream& late = open(st, "POST", "/take-late-throw", 1000); // taken at the body's end
+  REQUIRE(f.until([&] { return late.ended; }));
+  CHECK_EQ(late.status, 500);
+  CHECK_EQ(f.h.failures, 2);
+  CHECK_EQ(f.h.failed_target_size, 0u);
 }
 
 TEST_CASE("h2 pulling: an awaited handler that pulls the body reads one many times the "

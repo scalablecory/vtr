@@ -264,9 +264,11 @@ struct arena_thrower {
   std::string seen, target;
   void operator()(const http::request& rq, http::response& rs) {
     (void)rs;
-    if (rq.path() == "/taken") {
+    if (rq.path() == "/taken" || rq.path() == "/taken-then-allocated") {
       alloc::arena local(*rq.arena().memory());
       rq.take_arena(local);
+      if (rq.path() == "/taken-then-allocated") // the request's arena holds a block again
+        (void)rq.arena().allocate(8, 8);
       throw std::runtime_error("taken");
     }
     auto* text = static_cast<char*>(rq.arena().allocate(16, 1));
@@ -293,6 +295,34 @@ TEST_CASE("http: a handler that took the arena and threw gives on_failure an emp
   CHECK_EQ(memory.gives, memory.takes);
 }
 
+TEST_CASE("http: a handler that took the arena, allocated from the request's again and threw "
+          "gives on_failure an empty head") {
+  // The allocation after the take leaves the request's arena holding a block: the take, not
+  // what the arena holds, tells failed_head the head's bytes are gone.
+  fixture_t<arena_thrower> f;
+  test_memory memory;
+  f.h.memory = &memory;
+  std::string reply;
+  REQUIRE(f.run(
+      exchange_with(f, memory, "GET /taken-then-allocated HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK_EQ(count(reply, "HTTP/1.1 500 Internal Server Error"), 1u);
+  CHECK(f.h.seen == "taken");
+  CHECK(f.h.target.empty());
+  CHECK_EQ(memory.gives, memory.takes);
+}
+
+TEST_CASE("http: a take is the request's own: the next request's failure gives on_failure its "
+          "head") {
+  fixture_t<arena_thrower> f;
+  test_memory memory;
+  f.h.memory = &memory;
+  std::string reply;
+  REQUIRE(f.run(exchange_with(
+      f, memory, "GET /taken HTTP/1.1\r\nHost: a\r\n\r\n" + std::string(next_request), &reply)));
+  CHECK_EQ(count(reply, "HTTP/1.1 500 Internal Server Error"), 2u);
+  CHECK(f.h.target == "/next");
+}
+
 TEST_CASE("http: a request's arena goes back only after the catch: on_failure reads the "
           "arena and the exception is destroyed before it is released") {
   fixture_t<arena_thrower> f;
@@ -312,14 +342,28 @@ namespace {
 // Reads the whole body (trailers included), then answers "ok", or nothing when the body
 // failed (the connection answers it). /alloc allocates from body.arena(). /keep asks
 // for the arena into `keep` before reading, and keeps the head once the body ended;
-// /early asks and returns without reading; /throw asks and throws.
+// /early asks and returns without reading; /throw asks and throws. /local-throw and
+// /local-late-throw take the arena into a local (at once, and at the body's end), allocate
+// from body.arena() again and throw: the unwinding frees the head.
 struct streaming_arena_handler {
   test_memory* memory = nullptr;
   kept* keep = nullptr;
   bool taken_at_end = false;    // /keep: `keep` held the arena once the body ended
   bool apart_after_end = false; // /keep: body.arena() allocated, outside `keep`, after the end
+  std::string failed_target = "none"; // the target on_failure saw
   template <class Body, class Out>
   task<void> stream(const http::request_head& h, Body& body, Out& out) {
+    if (h.target == "/local-throw" || h.target == "/local-late-throw") {
+      alloc::arena local(*body.arena().memory());
+      body.take_arena(local);
+      for (;;) { // a body of none takes at once; else at its end
+        auto piece = co_await body.read();
+        if (!piece || piece->empty())
+          break;
+      }
+      (void)body.arena().allocate(8, 8); // the request's arena holds a block again
+      throw std::runtime_error("taken");
+    }
     if (h.target == "/alloc") {
       const std::size_t before = memory->takes;
       void* p = body.arena().allocate(64, 8);
@@ -346,6 +390,9 @@ struct streaming_arena_handler {
       keep->head = h;
     }
     (void)co_await out.write(body.trailers().size() == 1 ? "ok" : "no trailer");
+  }
+  void on_failure(const http::request_head& head, const std::exception*) noexcept {
+    failed_target = head.target;
   }
 };
 
@@ -471,6 +518,23 @@ TEST_CASE("http: a streaming handler that returns or throws before the body's en
     CHECK_EQ(count(reply, "HTTP/1.1 200 OK"), threw ? 1u : 2u);
     CHECK_EQ(memory.live, 0u);
     CHECK_EQ(memory.gives, memory.takes);
+  }
+}
+
+TEST_CASE("http: a streaming handler that took the arena into a local, allocated again and "
+          "threw gives on_failure an empty head") {
+  // Taken at once (no body) and at the body's end: either way the unwinding freed the head.
+  for (const char* request : {"GET /local-throw HTTP/1.1\r\nHost: a\r\n\r\n",
+                              "POST /local-late-throw HTTP/1.1\r\nHost: a\r\n"
+                              "Content-Length: 3\r\n\r\nabc"}) {
+    fixture_t<streaming_arena_handler> f;
+    test_memory memory;
+    f.h.memory = &memory;
+    std::string reply;
+    REQUIRE(f.run(exchange_with(f, memory, request, &reply)));
+    CHECK_EQ(count(reply, "HTTP/1.1 500"), 1u);
+    CHECK_EQ(f.h.failed_target, "");
+    CHECK_EQ(memory.live, 0u);
   }
 }
 

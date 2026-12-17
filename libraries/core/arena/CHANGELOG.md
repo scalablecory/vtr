@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Each block's header carries a serial number from `arena_memory::serial`, and a position
+  records its newest block's: a rewind to a position whose block went back panics even
+  when a later block reuses its address. A rewind to a position in the current page past
+  where the page is (a shrink below it) keeps the page where it is, so a shrink no longer
+  ends a mark. A spare that can no longer be taken (a pool set, pages too small) goes back
+  at the next block taken. The header states that a zero-byte allocation at an alignment
+  up to 16 moves the position to it, and that the hooks and pool change only while no
+  arena over the memory holds a block. `allocate_slow` drops a zero-size test no request
+  reaches. Known hazards gain "Changing an arena_memory's hooks or pool while an arena
+  holds a block" and "The 32-bit sizes are checked by reading only".
+
 - Experimental. The one per-request arena (decision 0114): `alloc::arena`, a concrete
   class whose allocation inlines to a pointer bump; its slow path in `src/arena.cpp`
   takes pages from an `arena_memory`'s buffer pool (or heap pages) and larger runs from

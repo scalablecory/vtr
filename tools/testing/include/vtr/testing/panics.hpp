@@ -28,4 +28,20 @@ bool panics(F call) {
   return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
 }
 
+// True when `call()` returns true in a forked child: for a repro that may crash its binary
+// (a use-after-free), so the binary's other cases still run. A crash, a panic or a false
+// reads false; the child's own CHECKs are not counted, so `call` returns what it saw.
+template <class F>
+bool holds_in_child(F call) {
+  const pid_t pid = fork();
+  if (pid == 0) {
+    const rlimit no_core{0, 0};
+    setrlimit(RLIMIT_CORE, &no_core);
+    exit_child(call() ? 0 : 1);
+  }
+  int status = 0;
+  waitpid(pid, &status, 0);
+  return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 } // namespace vtr::testing
