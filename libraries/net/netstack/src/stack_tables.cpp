@@ -2,7 +2,8 @@
 // checked against its protocols; the one run that holds every table, laid out and built
 // in place by the constructor; and the tables destroyed before the protocol_stack gives
 // the run back. A table of a protocol not linked has no entries, and IPv6's layout is
-// reached only from an IPv6 stack's templates (stack::table_bytes, build_tables).
+// reached only from an IPv6 stack's templates (stack::table_bytes, build_tables). The
+// connection slots are not in the run: it holds their chunk directory (slot_chunks.hpp).
 #include <vtr/net/detail/stack_internal.hpp>
 
 #include <limits>
@@ -64,6 +65,10 @@ void destroy(std::span<T> table) noexcept {
   std::destroy(table.begin(), table.end());
 }
 
+// A count past a 32-bit bound (a function, so a 32-bit std::size_t's comparison is not one
+// its compiler calls always false).
+constexpr bool over(std::size_t count, std::uint64_t bound) noexcept { return count > bound; }
+
 [[noreturn]] void refuse_limits() {
   vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
 }
@@ -82,10 +87,12 @@ stack_limits stack::effective_limits(const stack_limits& limits,
 
 void stack::check_limits(const stack_limits& limits, stack_protocols protocols) {
   const stack_limits n = effective_limits(limits, protocols);
-  // Slot numbers are 16-bit: connections, listeners (the slot's `listener`, -1 for none)
-  // and UDP sockets (a handle's index, 0xffff for none); the route count too.
-  if ((protocols.tcp && (n.connections == 0 || n.connections > 16384)) || n.listeners >= 0x7fff ||
-      n.udp_sockets >= 0xffff || n.routes > 0xffff || (protocols.reassembly && n.reassembly == 0))
+  // Slot numbers are 32-bit: connections and listeners signed (the 4-tuple index, the timer
+  // heap's positions and a connection's `listener`, -1 for none), UDP sockets unsigned (a
+  // handle's index, 0xffffffff for none).
+  if ((protocols.tcp && (n.connections == 0 || over(n.connections, detail::max_slots))) ||
+      over(n.listeners, 0x7fffffff) || over(n.udp_sockets, 0xfffffffe) ||
+      (protocols.reassembly && n.reassembly == 0))
     refuse_limits();
   // IPv6: an address at least (the link-local one) and at most 16, a neighbor entry, at
   // most 64 application groups, 1 to 255 routers (the round robin's index is 8-bit), a
@@ -110,24 +117,32 @@ std::size_t stack::lay_out_v6(std::byte* run, const stack_limits& n) noexcept {
   auto pending = c.table<v6::pending_frame>(n.ipv6_neighbors < 4 ? 4 : n.ipv6_neighbors);
   auto groups = c.table<v6::group>(n.ipv6_addresses + n.ipv6_groups);
   auto destinations = c.table<v6::destination>(n.ipv6_destinations);
-  auto conns = c.table<v6::conn_addrs>(n.connections);
   auto udp_errors = c.table<v6::udp_error_addrs>(n.udp_sockets);
   auto reasm = c.table<v6::reasm_slot>(n.ipv6_reassembly);
   if (v != nullptr)
-    *v = {addresses,    neighbors, routers,    prefixes, pending, groups,
-          destinations, conns,     udp_errors, reasm,    s};
+    *v = {addresses, neighbors,    routers,    prefixes, pending,
+          groups,    destinations, udp_errors, reasm,    s};
   return c.used();
 }
 
 std::size_t stack::lay_out_tcp(std::byte* run, std::size_t used, const stack_limits& n,
                                tables* out) noexcept {
+  using chunks = detail::slot_chunks<conn_slot>;
   carver c(run, used);
-  auto conns = c.table<conn_slot>(n.connections);
-  auto conn_index = c.table<std::int16_t>(std::bit_ceil(2 * n.connections));
-  auto timer_heap = c.table<std::uint16_t>(n.connections);
-  auto due = c.table<std::uint16_t>(n.connections);
+  // The sized-once parts (the slots come in chunks, from the page source): the chunk
+  // directory, the free-slot bitmap, the generations, the 4-tuple index (twice the limit at
+  // least, a power of two; past std::size_t it saturates) and the timer heap.
+  auto directory = c.table<detail::slot_chunk<conn_slot>>(chunks::directory_size(n.connections));
+  auto bits = c.table<std::uint64_t>(chunks::bitmap_words(n.connections));
+  auto generations = c.table<std::uint16_t>(n.connections);
+  const std::size_t buckets = n.connections > std::numeric_limits<std::size_t>::max() / 4
+                                  ? std::numeric_limits<std::size_t>::max()
+                                  : std::bit_ceil(2 * n.connections);
+  auto conn_index = c.table<std::int32_t>(buckets);
+  auto timer_heap = c.table<std::uint32_t>(n.connections);
+  auto due = c.table<std::uint32_t>(n.connections);
   if (out != nullptr) {
-    out->conns = conns;
+    out->conns = chunks(directory, bits, generations, out->conn_extra, out->chunk_source);
     out->conn_index = conn_index;
     out->timer_heap = timer_heap;
     out->due = due;
@@ -161,7 +176,7 @@ std::size_t stack::lay_out_v4(std::byte* run, std::size_t used, const stack_limi
 }
 
 void stack::destroy_tcp_tables() noexcept {
-  destroy(conns_);
+  conns_.give_back_all(); // its directory, bitmap and generations are trivially destroyed
   destroy(conn_index_);
   destroy(timer_heap_);
   destroy(due_);
@@ -196,7 +211,6 @@ void stack::destroy_v6_tables() noexcept {
   destroy(v.pending);
   destroy(v.groups);
   destroy(v.destinations);
-  destroy(v.conns);
   destroy(v.udp_errors);
   destroy(v.reasm);
   std::destroy_at(v.s);
@@ -205,7 +219,7 @@ void stack::destroy_v6_tables() noexcept {
 }
 
 stack_limits stack::limits() const noexcept {
-  stack_limits built{.connections = conns_.size(),
+  stack_limits built{.connections = conns_.limit(),
                      .listeners = listeners_.size(),
                      .udp_sockets = udps_.size(),
                      .arp_pending = pending_.size(),

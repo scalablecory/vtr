@@ -247,6 +247,11 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   protocols include IPv6.
 - `include/vtr/net/detail/stack_tables_impl.hpp`: the template bodies of construction: the
   protocol hooks a `protocol_stack<P>` installs and its tables' run, sized and built.
+- `include/vtr/net/detail/stack_impl.hpp`: the other bodies of `stack.hpp`'s inline and
+  template functions (`tcp_stream`'s, `protocol_stack`'s, the run's chunk source).
+- `include/vtr/net/detail/slot_chunks.hpp`: `slot_chunks`, the connection slots in chunks
+  of up to 32 from the page source, with their directory, free-slot bitmap and
+  generations; `slot_chunks_impl.hpp`: its taking, giving back and trim.
 - `include/vtr/net/detail/stack_internal.hpp`: constants shared by the stack's source
   files.
 - `src/stack_tables.cpp`: the limits checked against the protocols, the tables' run laid
@@ -345,8 +350,8 @@ The TCP handles and UDP sockets are converted to decision 0096 (`io::byte_stream
 
 - `protocol_stack`'s constructor (and `stack::table_bytes`): throws `invalid_argument`
   (`invalid_argument`) for limits its protocols cannot use (a linked protocol with no
-  entries; more connections, listeners, UDP sockets or routes than the 16-bit slot
-  numbers hold; IPv6 outside its bounds in `stack_config.hpp`), before taking any memory;
+  entries; more connections, listeners or UDP sockets than the 32-bit slot numbers hold;
+  IPv6 outside its bounds in `stack_config.hpp`), before taking any memory;
   `out_of_space` (`no_space`) when the page source refuses the tables' run. Nothing is
   left behind.
 - `tcp_listen`, `tcp6_listen`: throw `state_conflict` (`address_in_use`) for a port
@@ -469,7 +474,17 @@ the estimate.
 
 ## Allocation
 One run at construction, the tables', from the `protocol_stack`'s page source (given back
-by its destructor); none after it. Transmit frames come from a caller-supplied pool;
+by its destructor). With TCP the connection slots come from the same source in chunks of
+up to 32 slots (with an IPv6 stack's addresses for them), one page run each (62,080 bytes
+for 32 IPv6 slots of hello_web's): a chunk is taken when no held chunk has a free slot,
+and the next poll gives back every wholly free chunk but the lowest, so an idle stack
+holds its run and at most one chunk. A chunk the source refuses is a full table: a SYN
+gets a cookie or is dropped (`tcp_syn_dropped`), or evicts as at a full table; an open
+fails with `no_buffer_space` (decision 0113 item 15). The run holds per connection of
+the limit its 4-tuple index entries, timer heap and scratch entries, its generation, a
+bitmap bit and a share of the chunk directory (19 to 27 bytes); the generations outlive
+the chunks, so a handle never matches a slot of a chunk given back and taken again.
+Transmit frames come from a caller-supplied pool;
 reassembly buffers from another (optional) one, held until the datagram completes, is
 read, or times out (30 s). When TCP output finds the transmit pool empty or the device
 refusing frames, every connection's output waits for one retry (local backpressure, not
@@ -526,7 +541,8 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   recycling.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
   discovery through a simulated router, IGMPv3 and its compatibility modes
-  (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits
+  (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits, and
+  the connection chunks grown, given back and refused, through the stack and alone
   (`tests/netstack_tables_test.cpp`).
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
   SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4.

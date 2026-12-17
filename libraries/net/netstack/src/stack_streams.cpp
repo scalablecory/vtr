@@ -33,7 +33,7 @@ udp_socket stack::udp_connect(io::ipv4_endpoint peer, std::uint16_t port) {
     u.refused = false;
     u.ttl = 0;
     ++u.generation;
-    return udp_socket(this, {static_cast<std::uint16_t>(i), u.generation});
+    return udp_socket(this, {static_cast<std::uint32_t>(i), u.generation});
   }
   // Every slot taken: a configuration limit (stack_limits::udp_sockets), not a wait.
   vtr::raise<vtr::out_of_space>(io::error::no_space);
@@ -71,7 +71,7 @@ tcp_listener stack::tcp_listen(std::uint16_t port) {
     l.port = port;
     l.v6 = false;
     l.head = l.count = 0;
-    return tcp_listener(this, static_cast<std::uint16_t>(i));
+    return tcp_listener(this, static_cast<std::uint32_t>(i));
   }
   // Every slot taken: a configuration limit (stack_limits::listeners), not a wait.
   vtr::raise<vtr::out_of_space>(io::error::no_space);
@@ -316,7 +316,7 @@ void tcp_listener::close() noexcept {
   // So are half-open ones: completing later, they would belong to no one and never be
   // reclaimed.
   for (auto& c : s_->conns_) {
-    if (c.in_use && c.listener == static_cast<std::int16_t>(index_)) {
+    if (c.in_use && c.listener == static_cast<std::int32_t>(index_)) {
       c.listener = -1;
       c.c.abort();
       s_->flush_conn(c);
@@ -362,7 +362,7 @@ io::outcome<tcp_stream> tcp_listener::accept_awaiter::accepted() noexcept {
     // Room in the backlog: connections that completed while it was full take it, so a
     // client waiting for the server to speak first is not left unaccepted.
     s_->refill_backlog(index_);
-    return tcp_stream(s_, {i, c.generation});
+    return tcp_stream(s_, {i, s_->conns_.generation(i)});
   }
   // Woken, but every queued connection was reset before it could be accepted: that is
   // ECONNABORTED (try again), not a cancellation. Reporting canceled here made accept loops
@@ -409,7 +409,7 @@ bool stack::connect_awaiter::await_ready() noexcept {
     return true;
   }
   auto& c = s_->conns_[*idx];
-  id_ = {*idx, c.generation};
+  id_ = {*idx, s_->conns_.generation(*idx)};
   c.local = {s_->cfg_.ip.address, port};
   c.remote = to_;
   s_->index_insert(c);

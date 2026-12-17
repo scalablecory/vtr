@@ -25,7 +25,7 @@ tcp::config stack::tcp_config_for(io::ipv4_address peer) const noexcept {
   return tc;
 }
 
-std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address peer,
+std::optional<std::uint32_t> stack::alloc_conn(bool for_syn, io::ipv4_address peer,
                                                bool evict) noexcept {
   auto idx = alloc_conn(for_syn, tcp_config_for(peer), evict);
   if (idx) // the interface's limit, above any floor of TCP's (its 64 bytes with timestamps)
@@ -33,12 +33,14 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address pe
   return idx;
 }
 
-std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, const tcp::config& tc,
+std::optional<std::uint32_t> stack::alloc_conn(bool for_syn, const tcp::config& tc,
                                                bool evict) noexcept {
-  for (std::size_t i = 0; i < conns_.size(); ++i) {
+  // The lowest free slot (its generation advanced), from a new chunk when the held ones are
+  // full; none when every slot of the limit is taken or the page source refused the chunk.
+  if (const auto taken = conns_.acquire()) {
+    const std::uint32_t i = *taken;
     auto& c = conns_[i];
-    if (c.in_use)
-      continue;
+    c.index = i;
     c.in_use = true;
     c.attached = false;
     c.queued = false;
@@ -47,12 +49,11 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, const tcp::config& 
     c.ttl = 0;
     c.v6 = false;
     c.listener = -1;
-    ++c.generation;
     const std::size_t per = std::size_t{cfg_.tcp_rx_buffer} + cfg_.tcp_tx_buffer;
     auto mem = tcp_memory_.subspan(i * per, per);
     c.c.reset(mem.first(cfg_.tcp_rx_buffer), mem.subspan(cfg_.tcp_rx_buffer), tc, &challenge_);
     c.opened = clock_.now();
-    return static_cast<std::uint16_t>(i);
+    return i;
   }
   // Every slot is taken. First reclaim a closed-by-the-application connection that has
   // nothing left to deliver: TIME-WAIT, then one whose data the peer has all acknowledged
@@ -168,10 +169,10 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, const tcp::config& 
 }
 
 stack::conn_slot* stack::conn(handle_id id) noexcept {
-  if (!id.valid() || id.index >= conns_.size())
-    return nullptr;
-  auto& c = conns_[id.index];
-  return c.in_use && c.generation == id.generation ? &c : nullptr;
+  // A stale handle's slot may be in a chunk given back (find: null, as for no handle) or
+  // taken again: the generations outlive the chunks, so its generation has moved on.
+  conn_slot* c = conns_.find(id.index);
+  return c != nullptr && conns_.generation(id.index) == id.generation && c->in_use ? c : nullptr;
 }
 
 tcp::seq stack::make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept {
@@ -356,8 +357,7 @@ void stack::after_change(conn_slot& c) noexcept {
   if (c.listener >= 0 && !c.queued && !c.attached && k.established_once() && !dead) {
     auto& l = listeners_[c.listener];
     if (l.in_use && l.count < accept_backlog) {
-      l.backlog[(l.head + l.count) % accept_backlog] =
-          static_cast<std::uint16_t>(&c - conns_.data());
+      l.backlog[(l.head + l.count) % accept_backlog] = c.index;
       ++l.count;
       c.queued = true;
       wake(l.acceptor);
@@ -372,10 +372,9 @@ void stack::refill_backlog(std::size_t li) noexcept {
   for (auto& c : conns_) {
     if (l.count >= accept_backlog)
       return;
-    if (c.in_use && c.listener == static_cast<std::int16_t>(li) && !c.queued && !c.attached &&
+    if (c.in_use && c.listener == static_cast<std::int32_t>(li) && !c.queued && !c.attached &&
         c.c.established_once() && !c.c.finished()) {
-      l.backlog[(l.head + l.count) % accept_backlog] =
-          static_cast<std::uint16_t>(&c - conns_.data());
+      l.backlog[(l.head + l.count) % accept_backlog] = c.index;
       ++l.count;
       c.queued = true;
     }
@@ -422,6 +421,7 @@ void stack::hook_tcp_stats(const stack& st, stack_stats& s) noexcept {
 }
 
 void stack::release_conn(conn_slot& c) noexcept {
+  VTR_ASSERT(c.in_use); // released once: its chunk counts its taken slots
   for (auto& l : c.lent)
     l.reset();
   add_tcp(closed_tcp_, c.c.stats());
@@ -438,6 +438,11 @@ void stack::release_conn(conn_slot& c) noexcept {
   set_timer(c, time::instant::max());
   c.in_use = false;
   c.listener = -1;
+  // The slot stays where it is until trim, which the next poll runs when this left a
+  // second chunk wholly free: callers walking the slots may go on past it.
+  conns_.release(c.index);
+  if (conns_.trim_due())
+    note_deadline(time::instant{});
 }
 
 std::size_t stack::index_hash(io::ipv4_endpoint local, io::ipv4_endpoint remote) const noexcept {
@@ -455,11 +460,11 @@ void stack::index_insert(conn_slot& c) noexcept {
 void stack::index_insert_at(conn_slot& c, std::size_t home) noexcept {
   if (c.indexed)
     return;
-  c.index_home = static_cast<std::uint16_t>(home);
+  c.index_home = static_cast<std::uint32_t>(home);
   std::size_t i = home;
   while (conn_index_[i] >= 0)
     i = (i + 1) & (conn_index_.size() - 1); // never full: twice as many buckets as slots
-  conn_index_[i] = static_cast<std::int16_t>(&c - conns_.data());
+  conn_index_[i] = static_cast<std::int32_t>(c.index);
   c.indexed = true;
 }
 
@@ -467,7 +472,7 @@ void stack::index_erase(conn_slot& c) noexcept {
   if (!c.indexed)
     return;
   c.indexed = false;
-  const auto me = static_cast<std::int16_t>(&c - conns_.data());
+  const auto me = static_cast<std::int32_t>(c.index);
   std::size_t i = c.index_home;
   while (conn_index_[i] != me)
     i = (i + 1) & (conn_index_.size() - 1);
@@ -477,7 +482,7 @@ void stack::index_erase(conn_slot& c) noexcept {
        j = (j + 1) & (conn_index_.size() - 1)) {
     if (conn_index_[j] < 0)
       break;
-    const std::size_t home = conns_[conn_index_[j]].index_home;
+    const std::size_t home = conns_[static_cast<std::uint32_t>(conn_index_[j])].index_home;
     // Movable if home is not in the cyclic range (i, j].
     const bool in_range = i <= j ? (home > i && home <= j) : (home > i || home <= j);
     if (!in_range) {
@@ -494,7 +499,7 @@ stack::conn_slot* stack::find_conn(io::ipv4_endpoint local, io::ipv4_endpoint re
     return nullptr; // a stack without TCP connection slots
   for (std::size_t i = index_hash(local, remote); conn_index_[i] >= 0;
        i = (i + 1) & (conn_index_.size() - 1)) {
-    auto& c = conns_[conn_index_[i]];
+    auto& c = conns_[static_cast<std::uint32_t>(conn_index_[i])];
     if (c.in_use && !c.v6 && c.local == local && c.remote == remote &&
         (finished_too || !c.c.finished()))
       return &c;
@@ -512,8 +517,8 @@ void stack::set_timer(conn_slot& c, time::instant t) noexcept {
   if (c.heap_pos < 0) {
     if (t == time::instant::max())
       return;
-    c.heap_pos = static_cast<std::int16_t>(heap_size_);
-    timer_heap_[heap_size_++] = static_cast<std::uint16_t>(&c - conns_.data());
+    c.heap_pos = static_cast<std::int32_t>(heap_size_);
+    timer_heap_[heap_size_++] = c.index;
     heap_up(static_cast<std::size_t>(c.heap_pos));
     return;
   }
@@ -523,7 +528,7 @@ void stack::set_timer(conn_slot& c, time::instant t) noexcept {
     c.heap_pos = -1;
     if (pos != last) {
       timer_heap_[pos] = timer_heap_[last];
-      conns_[timer_heap_[pos]].heap_pos = static_cast<std::int16_t>(pos);
+      conns_[timer_heap_[pos]].heap_pos = static_cast<std::int32_t>(pos);
       heap_up(pos);
       heap_down(static_cast<std::size_t>(conns_[timer_heap_[pos]].heap_pos));
     }
@@ -535,8 +540,8 @@ void stack::set_timer(conn_slot& c, time::instant t) noexcept {
 
 void stack::heap_swap(std::size_t a, std::size_t b) noexcept {
   std::swap(timer_heap_[a], timer_heap_[b]);
-  conns_[timer_heap_[a]].heap_pos = static_cast<std::int16_t>(a);
-  conns_[timer_heap_[b]].heap_pos = static_cast<std::int16_t>(b);
+  conns_[timer_heap_[a]].heap_pos = static_cast<std::int32_t>(a);
+  conns_[timer_heap_[b]].heap_pos = static_cast<std::int32_t>(b);
 }
 
 void stack::heap_up(std::size_t i) noexcept {

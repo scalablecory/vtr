@@ -43,6 +43,22 @@ stack_run<A>::stack_run(std::size_t bytes, A source)
     vtr::raise<vtr::out_of_space>(io::error::no_space);
 }
 
+template <alloc::allocator A>
+template <bool Tcp>
+slot_chunk_source stack_run<A>::chunks() noexcept {
+  if constexpr (Tcp) {
+    return {this,
+            [](void* run, std::size_t bytes) noexcept {
+              return static_cast<stack_run*>(run)->source_.allocate(bytes, stack::table_align);
+            },
+            [](void* run, void* chunk, std::size_t bytes) noexcept {
+              static_cast<stack_run*>(run)->source_.deallocate(chunk, bytes, stack::table_align);
+            }};
+  } else {
+    return {};
+  }
+}
+
 } // namespace detail
 
 template <stack_protocols P, alloc::allocator A>
@@ -52,7 +68,8 @@ protocol_stack<P, A>::protocol_stack(const stack_config& cfg, const stack_limits
                                      A source)
   requires(P.ipv6)
     : detail::stack_run<A>(stack::table_bytes<P>(limits), source),
-      stack(cfg, clock, tx_pool, tcp_memory, stack::build_tables<P>(this->run_, limits),
+      stack(cfg, clock, tx_pool, tcp_memory,
+            stack::build_tables<P>(this->run_, limits, this->template chunks<P.tcp>()),
             stack::hooks_for<P>()) {
   set_ipv6(this->run_, v6cfg);
 }

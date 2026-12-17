@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vtr/net/detail/slot_chunks_impl.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/net/steering.hpp>
 
