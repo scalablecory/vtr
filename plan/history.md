@@ -8,6 +8,15 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Milestones M5 to M7 replaced by M5 to M19 (2026-12-17)
+
+- The owner replaced M5 (everything but hardware and clouds), M6 (hardware) and M7
+  (clouds) with M5 the hello-web showcase (closed by its dashboard page), M6 its
+  performance, M7 encrypted DNS in hello-web, M8 the Raspberry Pi drivers on QEMU, M9
+  Hyper-V and Windows, M10 to M17 one per hardware target, M18 the rest of the
+  libraries (placed by dependency) and M19 the cloud images. The phase files are
+  unchanged; `plan/milestones.md` names what each milestone takes.
+
 ## Phase 12c started (2026-12-16)
 
 - Phase 12c, in progress: IGMPv3 on the host side (RFC 3376) and IPv4 link-local

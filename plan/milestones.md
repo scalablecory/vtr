@@ -33,7 +33,63 @@ Out of scope for M1: IPv6, TLS, DNS-SD service advertisement, multicore, a secon
 architecture, HTTP client, storage, advanced io_uring features beyond what the three
 compositions need.
 
-## M5 definition
+## The milestones after M4 (the owner, 2026-12-17)
+
+The owner replaced M5 to M7 (everything but hardware and clouds, then hardware, then the
+clouds) with milestones in this order; the earlier definitions follow, kept for the
+record. A milestone takes items from any phase: the phase files keep the work, and each
+definition below names what it takes. Work no milestone names belongs to M18, ahead of
+the clouds; an item a milestone needs moves into that milestone (by dependency, the owner,
+2026-12-17).
+
+- **M5: the hello-web showcase.** Phase 12g's hello-web item, every part, closed by
+  part (i), the live dashboard page; its error-page items; the Linux host's ctest; and
+  what those need from other phases: 11's HTTP/3 and the QUIC it rests on, 11b's
+  prototype and verdict (before HTTP/3) and its IPv6 on the hosted sockets, 12d's
+  server-sent events and the `web` items hello.cpp uses, 13j's T1, T2, T3, T6 and T9,
+  and the clock-stability statistics (13, `libraries/time/stability/`) the dashboard
+  shows. Reached when hello-web serves the dashboard on every host it builds for, its
+  tests pass on the outer tier, and `tools/ci.sh status last-line` passes (that run also
+  stands for M4's).
+- **M6: hello-web performance.** hello-web and every library on its path made as fast
+  and as small as the design allows, measured: 12g's open cost and pool items (the
+  frame-refusal fix included), 12d's routing speed, 11b's stream contract, buffer rings
+  and multishot receive, 11's benchmarks and single-protocol footprint checks, and the
+  showcase's numbers (requests per second per HTTP version, latency, image size, memory
+  at idle and under load) recorded on each host. Reached when every open cost item on
+  the path is closed or its gap is accepted by the owner.
+- **M7: encrypted DNS in hello-web.** 11's EDNS(0), DNS over TLS, DNS over HTTPS and DNS
+  over QUIC, used by hello-web's resolver (NTP server names among them) and shown on its
+  dashboard.
+- **M8: the Raspberry Pi drivers, on QEMU and register models.** 13f (BCM2837 on
+  `raspi3b`, the portable buses, PCIe, xHCI, SDIO, RP1, RP2350) and 13k's Raspberry Pi,
+  every-board and microcontroller sections, as far as QEMU and models reach; each
+  model's unconfirmed points listed under "To verify on hardware". First, so no driver
+  is written twice: 13j's remaining items (the tree exception-first) and 13i, the heap.
+- **M9: Hyper-V and Windows.** 13g's Hyper-V section on QEMU, 11c's Windows toolchain,
+  IOCP, Registered I/O and I/O rings, then the `hyperv-x86_64` composition on the
+  owner's Windows machine and the Windows VM runs (phase 15's items for them).
+- **M10 to M17: one milestone per hardware target**, each that target's bring-up from
+  phase 15 (its image to the last step, its contract suites on the part, its "To verify
+  on hardware" lists walked) with that target's 13k preparation:
+  - M10: x86-64 bare metal (a real Intel NIC, the 6c platform checks, NUMA on a large
+    server);
+  - M11: the RP2350 (both core types);
+  - M12: the ESP32;
+  - M13: the Raspberry Pi 3B; M14: the Zero 2 W; M15: the 4B; M16: the 5 (each with its
+    firmware entry, Wi-Fi and Bluetooth, and multimedia last);
+  - M17: the GPSDO HAT, with phase 13's precision time and 13e's board and firmware
+    before it.
+  The order of M10 to M17 is the owner's to change; each needs the owner's hardware.
+- **M18: the rest of the libraries**, ahead of the clouds: what no earlier milestone
+  takes (11's other items, 11c's epoll, 12b, 12c, 12d's rest, 12e, 12f, 13's rest, 13c,
+  13d, 13h), each placed by what depends on it.
+- **M19: cloud VM service images.** 13g's clouds section on QEMU, then phase 14 on AWS
+  and Azure with the owner's accounts: the images, their metadata and network
+  configuration, the two-NIC instance, and the measurements that need a cloud host's
+  NIC.
+
+## M5 definition (replaced 2026-12-17)
 
 Everything but hardware and clouds: every phase except 14 and 15, so that hardware
 bring-up (M6) and the clouds (M7) are milestones of their own and start from a finished
@@ -73,7 +129,7 @@ emulation (13b and 13f) alone. M5 is reached when all of these hold:
    `tools/ci.sh status last-line` shows everything passed on the tree that closes the
    last phase. That run also stands for M4's (the owner, 2026-12-13).
 
-## M6 definition
+## M6 definition (replaced 2026-12-17)
 
 Hardware bring-up ([phase 15](phase-15-hardware.md)). The owner's definition
 (2026-12-13): "the code is as done as it can possibly be. Now we're turning subsystems on
@@ -96,7 +152,7 @@ It covers:
 M6 is reached when every item in phase 15 is checked. Phase 15 starts only after M5 is
 declared, and does not wait for M7.
 
-## M7 definition
+## M7 definition (replaced 2026-12-17)
 
 Cloud bring-up ([phase 14](phase-14-clouds.md)), with the owner's cloud accounts. It
 follows M6's rule: the code is written and tested in 13g, and M7 turns it on and tests it

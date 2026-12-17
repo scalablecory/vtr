@@ -185,6 +185,13 @@ earlier phase records the assumption and moves on; phase 15 verifies it.
 
 ## Ordering
 
+The milestones' order (the owner, 2026-12-17) replaces what follows where they
+disagree: M5 the hello-web showcase, M6 its performance, M7 encrypted DNS, M8 the
+Raspberry Pi drivers on QEMU, M9 Hyper-V and Windows, M10 to M17 one per hardware
+target, M18 the rest of the libraries, M19 the cloud images
+([plan/milestones.md](plan/milestones.md#the-milestones-after-m4-the-owner-2026-12-17)).
+The lanes below still say how the showcase is built.
+
 The owner's priority (2026-12-14): first the hello-web showcase (12g), complete; then
 everything else before hardware, M5's criteria first; then hardware and the clouds.
 
@@ -260,6 +267,11 @@ How the finished phases were ordered (phase 3 beside 4 and 5, 6b and 6c before 7
 | **M2: Scale and standalone releases** (declared 2026-12-09) | Executors run one per core with bounded cross-core messaging; the HTTP/1.1 client exists, with prepared headers and buffered requests and responses; an SNTP client and server exist; the M1-path libraries are released standalone with published benchmarks against tuned alternatives. See [M2 definition](plan/milestones.md#m2-definition). | 7 |
 | **M3: Portable and constrained** (declared 2026-12-09) | The M1 application runs on a second architecture under QEMU, and a no-heap, no-OS coroutine application with bounded frame storage runs on an emulated microcontroller. | 8 |
 | **M4: HTTPS** (declared 2026-12-13) | The M1 application serves HTTPS (TLS 1.3, the project's own stack) and plain HTTP at the same time, and a plaintext-only build contains no TLS code. See [M4 definition](plan/milestones.md#m4-definition). | 10 |
-| M5: Everything but hardware and clouds | Every phase except 14 and 15 is done (M5b folded in, the owner, 2026-12-13). The M1 application runs in CI on QEMU `raspi3b` (as the Pi 3B and Zero 2 W compositions), on `xlnx-zcu102` over GIC-400 and Cadence GEM, and on `q35` over `e1000e` and `igb`; every Raspberry Pi driver QEMU does not model passes its contract suite against a register model. The tree is exception-first, with RTTI and the no-OS heap. Nothing left waits on hardware or a cloud account. Declared after `tools/ci.sh status last-line` shows everything passed on the tree that closes the last phase, a run that also stands for M4's. See [M5 definition](plan/milestones.md#m5-definition). | 10–13k (all but 14, 15) |
-| M6: Hardware bring-up | Hyper-V, x86-64 bare metal, the Raspberry Pi boards and the GPSDO HAT run the application with native networking and out-of-band diagnostics. Phase 15, started after M5. Open-ended; reached item by item. See [M6 definition](plan/milestones.md#m6-definition). | 15 |
-| M7: Clouds | AWS and Azure instances run the application, and the measurements that need a cloud host's NIC are taken. Phase 14, started after M5 with the owner's cloud accounts, independently of M6. See [M7 definition](plan/milestones.md#m7-definition). | 14 |
+| M5: The hello-web showcase | hello-web complete, closed by its live dashboard page; with what it needs from 11 (HTTP/3), 11b, 12d and 13j. Declared after the last-line run, which also stands for M4's. See [the milestones after M4](plan/milestones.md#the-milestones-after-m4-the-owner-2026-12-17) (the owner, 2026-12-17). | 12g, 11, 11b, 12d, 13j |
+| M6: hello-web performance | hello-web and every library on its path as fast and small as the design allows, measured on each host. | 12g, 12d, 11b, 11 |
+| M7: Encrypted DNS in hello-web | EDNS(0), DNS over TLS, HTTPS and QUIC, used and shown by hello-web. | 11 |
+| M8: Raspberry Pi drivers on QEMU and models | 13f and 13k's board preparation, after 13j's rest and 13i. | 13j, 13i, 13f, 13k |
+| M9: Hyper-V and Windows | 13g's Hyper-V, 11c's Windows backends, then the owner's Windows machine. | 13g, 11c, 15 |
+| M10–M17: One per hardware target | x86-64 bare metal, RP2350, ESP32, Pi 3B, Zero 2 W, 4B, 5, the GPSDO HAT (with 13 and 13e). | 15, 13k, 13, 13e |
+| M18: The rest of the libraries | What no earlier milestone takes, placed by dependency, ahead of the clouds. | 11, 11c, 12b, 12c, 12d, 12e, 12f, 13, 13c, 13d, 13h |
+| M19: Cloud VM service images | 13g's clouds on QEMU, then AWS and Azure with the owner's accounts. | 13g, 14 |

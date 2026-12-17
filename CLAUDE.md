@@ -19,11 +19,12 @@ structure the invariants below protect: the core concepts, the layers, the build
 - What's left in the plan: `tools/plan.py left [PHASE...] [--milestone M5] [--depth 2]`.
 - M4 is declared (2026-12-13). The owner moved the last-line validation to once M5 is
   done, and that one run stands for both milestones: until then don't run the last line;
-  gate work on the inner and outer tiers.
+  gate work on the inner and outer tiers. M5 is now the hello-web showcase, then M6 to
+  M19 as `plan/milestones.md` orders them (the owner, 2026-12-17).
 - The owner's directions: Claude declares milestones; open review findings go back into
-  the next phase's plan (2026-12-08). Physical hardware is the last phase (15), started
-  only when everything else is complete; until then devices and boards are stood up on
-  QEMU or against register models (2026-12-09).
+  the next phase's plan (2026-12-08). Physical hardware (phase 15) is brought up one
+  target per milestone (M10 to M17), each after the drivers it needs are done on QEMU
+  or against register models (2026-12-09, reordered 2026-12-17).
 
 ## The map
 

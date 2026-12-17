@@ -200,7 +200,14 @@ hardware is last.
   the tree uses. A design that needs a compiler change is out of scope.
 - **The heap on no-OS** (the owner, 2026-12-13): no-OS code may use 13i's heap where a
   heap fits; pools and arenas stay preferred where performance calls for them.
-- **M5, M6 and M7** (the owner, 2026-12-13):
+- **The milestones after M4** (the owner, 2026-12-17; `plan/milestones.md`): M5 the
+  hello-web showcase (closed by its dashboard page), M6 its performance, M7 encrypted
+  DNS in hello-web, M8 the Raspberry Pi drivers on QEMU and models, M9 Hyper-V and
+  Windows, M10 to M17 one per hardware target, M18 the rest of the libraries, M19 the
+  cloud images. A milestone takes items from any phase; work it needs moves ahead with
+  it. The rules below for hardware and cloud bring-up still hold, with "M5" read as
+  "the milestone before the bring-up".
+- **M5, M6 and M7 as defined on 2026-12-13** (replaced, kept for their bring-up rules):
   - M6 is hardware bring-up: phase 15, Hyper-V included.
   - M7 is the clouds that need the owner's accounts: phase 14.
   - Every other phase belongs to M5 (the owner folded M5b into M5).
