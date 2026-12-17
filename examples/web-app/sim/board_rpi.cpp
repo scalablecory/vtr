@@ -21,9 +21,9 @@ app_host::app_host(network& n, std::uint64_t seed)
     : port(n.seg, mac), rng(random::key{seed, 0x727069}), own_ex(time::clock_ref(n.clock)),
       dev(dma), fn(function_options()),
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
-      c(hc, own_ex, rng, &print, sd_counters{&sd}) {
+      c(hc, own_ex, rng, &print, sd_counters{&sd}, twin_pages{&pages}) {
 #else
-      c(hc, own_ex, rng, &print) {
+      c(hc, own_ex, rng, &print, {}, twin_pages{&pages}) {
 #endif
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
   hub_fn.plug(1, &fn); // the LAN9514's own Ethernet, as on the board
@@ -61,6 +61,7 @@ task<void> app_host::bring_up() {
 
 void app_host::build_stack(network& n) {
   VTR_ASSERT(c.build_stack(time::clock_ref(n.clock), tcp_buffers.pools()));
+  route_arenas(c.a->arena_pages, heap);
 }
 
 bool app_host::step() {
@@ -97,10 +98,9 @@ buffer_pool* app_host::pool(resource r) noexcept {
 }
 
 void app_host::refuse_growth(const buffer_pool* p, bool refuse) noexcept {
-  for (composition::pool_type* q : {&c.conn_pool, &c.resp_pool, &c.mdns_pool, &c.dhcp_pool,
-                                    &c.tx_pool, &c.rx_pool, &c.reasm_pool, &c.usb_pool})
-    if (q == p)
-      q->source().refuse = refuse;
+  refuse_growth_of({&c.conn_pool, &c.resp_pool, &c.mdns_pool, &c.dhcp_pool, &c.tx_pool, &c.rx_pool,
+                    &c.reasm_pool, &c.usb_pool},
+                   p, refuse);
 }
 
 bool app_host::device_clean() const {

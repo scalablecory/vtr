@@ -391,8 +391,14 @@ devices, firmware or KVM.
   response, mDNS, DHCP, transmit, device receive, receive swap, reassembly and
   segmentation (large frame) pools empty (without large frames /stats still arrives
   whole, in ordinary frames), the device's transmit ring full (the device model stops
-  consuming it). Coroutine frames have no case: they come from the default pool, which
-  refuses only when the pages run out, and a frame refused panics.
+  consuming it), every page of the app host refused (`_application_pages`: each pool held
+  to the slabs it has, so SYNs are dropped or answered with a cookie and receive buffers
+  go unposted) and the request arenas' heap refused (`_request_arena`: every request read
+  is answered 503, and the clients count the 503s). Every board's pools grow, as the
+  images' do, over one `sim::faulty_allocator` per app host (`sim/host.hpp`'s
+  `host_pages`; `twin_pages` is one pool's view, which a starved pool refuses alone).
+  Coroutine frames have no case: they come from the default pool, which refuses only when
+  the pages run out, and a frame refused panics.
   The app's work while exhausted must follow its traffic (a loop that retries without
   waiting fails it; one that never lets virtual time advance is stopped and counted),
   DHCP renews at most twice across the shortage (a refused timer once made its wait for
@@ -446,7 +452,8 @@ devices, firmware or KVM.
   fault matrix (with the link flap through the board's link path: an interrupt, the
   PHY poll, ECM's notification; no vouched row where the device vouches for no
   checksum), `/stats` with the board's own groups, `_idle`, `_port`, the shortages of what the
-  driver touches (`_exhausted_transmit_buffer`, `_receive_swap`, `_device_transmit_ring`;
+  driver touches (`_exhausted_transmit_buffer`, `_receive_swap`, `_device_transmit_ring`,
+  `_application_pages`;
   `_device_receive` on the Intel NICs, `_usb_request_pool` on the Pi
   boards with CDC-ECM; the LAN9514 build has neither that nor `_device_transmit_ring`),
   each followed by a link flap that must reach DHCP and mDNS (a DHCP reboot and an mDNS

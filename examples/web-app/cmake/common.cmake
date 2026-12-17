@@ -54,10 +54,12 @@ if(NOT VTR_FREESTANDING)
   # resource): each names one TEST_CASE in sim/scenarios.cpp ("m1-sim exhausted: <what>").
   set(m1_shortages "connection buffer" "response buffer" "mDNS buffer" "DHCP buffer"
     "transmit buffer" "device receive" "receive swap" "reassembly pool"
-    "device transmit ring" "segmentation frame pool")
+    "device transmit ring" "segmentation frame pool" "application pages" "request arena")
   # The driver-path shortages: the transmit pool (the driver's transmit path), the receive
-  # pools (the ring's refill) and the transmit ring (the device's).
-  set(m1_board_shortages "transmit buffer" "receive swap" "device transmit ring")
+  # pools (the ring's refill), the transmit ring (the device's), and every page of the app
+  # host refused (each of the board's pools held to the slabs it has).
+  set(m1_board_shortages "transmit buffer" "receive swap" "device transmit ring"
+    "application pages")
   # A board's twin runs what depends on its device path (README "The twins"): the fault
   # matrix (its rows given to m1_sim_fault_rows), /stats with the board's own groups, the
   # shortages of the resources its driver touches (ARGN: the TEST_CASE names' "<what>"), the

@@ -49,18 +49,7 @@ struct sd_counters {
   }
 };
 #endif
-// The pools' page source: the system pages, or none while `refuse` is set, so the twin
-// can hold a pool empty (twin.hpp's starve) where the image's pool would take a slab.
-struct twin_pages {
-  bool refuse = false;
-  void* allocate(std::size_t bytes, std::size_t align) noexcept {
-    return refuse ? nullptr : alloc::pages::allocate(bytes, align);
-  }
-  void deallocate(void* run, std::size_t bytes, std::size_t align) noexcept {
-    alloc::pages::deallocate(run, bytes, align);
-  }
-};
-static_assert(alloc::allocator<twin_pages>);
+// The pools take their slabs from the host's refusing pages (host.hpp's twin_pages).
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
 using composition = web_app::rpi::composition<host_t, sd_counters, twin_pages>;
 #else
@@ -220,8 +209,13 @@ struct app_host {
 #endif
 #endif
   host_t hc;
-  net::tcp_buffer_pools<> tcp_buffers{
-      native_tcp_rx, native_tcp_tx}; // before the composition, whose stack leases from it
+  // The pages every pool takes its slabs from (host.hpp), and the request arenas' heap:
+  // before the pools, which give their slabs back when destroyed, and the app, whose arena
+  // memory gives its spare page back.
+  host_pages pages{1};
+  host_heap heap{2};
+  net::tcp_buffer_pools<twin_pages> tcp_buffers{
+      native_tcp_rx, native_tcp_tx, {&pages}}; // before the composition, whose stack leases
   composition c;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
   // The SD slot: the card model (an SDSC card of 8192 blocks, as the QEMU test's) on the

@@ -42,8 +42,8 @@ struct no_extra_counters {
   void operator()(Emit&) const {}
 };
 
-// `Pages` is what the pools take slabs from: the system pages, or a twin's that it can make
-// refuse (sim/board_rpi.hpp).
+// `Pages` is what the pools take slabs from: the system pages, or the twin's refusing ones
+// (sim/host.hpp's twin_pages).
 template <class Host, class Extra = no_extra_counters, alloc::allocator Pages = alloc::pages>
 class composition {
 public:
@@ -134,9 +134,12 @@ public:
     }
   };
 
+  // `source`: what every pool takes its slabs from (the system pages; a twin's refusing
+  // ones), copied into each pool.
   composition(Host& host, exec::executor& executor, random::generator& generator, print_fn out,
-              Extra more = {}) noexcept
-      : hc(host), ex(executor), rng(&generator), print(out), extra(more), nic(host, executor),
+              Extra more = {}, Pages source = {}) noexcept
+      : hc(host), ex(executor), rng(&generator), print(out), extra(more), pages(source),
+        nic(host, executor),
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
         path(host, executor, usb_pool.try_acquire()),
 #else
@@ -229,21 +232,22 @@ public:
   random::generator* rng;
   print_fn print;
   [[no_unique_address]] Extra extra;
+  [[no_unique_address]] Pages pages; // the pools' source, given to each below
   // Pools first: everything below holds leases from them. Each takes slabs from `Pages` as
   // it is used and gives them back with one spare (decision 0113 item 7); the stack's and
   // the server's limits bound them.
-  pool_type conn_pool{16384};
+  pool_type conn_pool{16384, pages};
   // 8 KiB: /stats of the LAN9514 build (its device's, the supervisor's, the controller's and
   // the card's groups) passed the 3.5 KiB of body a 4 KiB buffer holds.
-  pool_type resp_pool{8192};
-  pool_type mdns_pool{2048};
-  pool_type dhcp_pool{2048};
-  pool_type tx_pool{2048};
-  pool_type reasm_pool{9216};
+  pool_type resp_pool{8192, pages};
+  pool_type mdns_pool{2048, pages};
+  pool_type dhcp_pool{2048, pages};
+  pool_type tx_pool{2048, pages};
+  pool_type reasm_pool{9216, pages};
   // One receive in flight on the bulk IN endpoint at a time (receive_loop), the rest for
   // the stack's swaps; and the USB requests' scratch.
-  pool_type rx_pool{2048};
-  usb_pool_type usb_pool{2048};
+  pool_type rx_pool{2048, pages};
+  usb_pool_type usb_pool{2048, pages};
   nic_type nic;
   path_type path;      // the hub's port or the root port (rpi_usb.hpp)
   supervisor_type sup; // the bring-up (CDC-ECM), and recovery after a loss
