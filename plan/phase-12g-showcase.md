@@ -1862,36 +1862,64 @@ line), each part's absence still proven by a footprint gate.
         - [x] An adversarial review of libraries/core/arena (`adversarial-review`):
               `plan/reviews/2026-12-17-arena.md`, ten findings; repros in its `.patch`
               and `-mutations.json`. The open ones:
-          - [ ] ARR-1: http2 reads the request's head (the struct, in the stream's
-                arena) after the handler: `respond`'s HEAD check, `handler_failed` after
-                a throw, `dropped()`; a handler that took the arena into a local frees
-                it first (a HEAD request crashes the twin). Read what the connection
-                needs before the call and give `on_failure` an empty head after a take,
-                as http/1 does; fix the comments the report lists (http2 `server.hpp`,
-                `server_stream.hpp`, http `request::take_arena`, web `handler_task.hpp`).
-          - [ ] ARR-2: http/1's `failed_head` tells a taken arena by `held() == 0`; an
-                allocation from the request's arena after the take defeats it and
-                `on_failure` reads freed head bytes.
-          - [ ] ARR-3: `rewind`'s stale-position check is keyed by block address: a
-                position from before `release()` passes when the heap reuses its newest
-                block's address, and rewind restores a page already back in its pool.
-          - [ ] ARR-4: a zero-byte allocation on the inline path moves the position to
-                its alignment, though the header says it takes no room (the comment or
-                the code).
-          - [ ] ARR-5: `shrink` below a mark makes a rewind to it panic; the header does
-                not list shrink among what ends a position (rewind or the header).
-          - [ ] ARR-6: arena branches no test kills (the spare's alignment guard, its
-                size check, both `give` comparisons; `first_from_spare`'s pool check
-                survives even with the patch): move the patch's cases and entries into
-                the component.
-          - [ ] ARR-7: `allocate_slow`'s `n != 0` cannot be reached: drop it, or keep
-                its mutant as `"expect": "survives"` in the component's spec.
-          - [ ] ARR-8: blocks go back through the memory's current hooks; the header
-                should say the hooks change only while no arena holds a block.
+          - [x] ARR-1: http2 reads nothing of the request's head after a take: whether
+                it is HEAD is read when its HEADERS arrive (`slot_state::head_request`,
+                for `respond` and `dropped()`), a take is recorded (`slot_state::taken`,
+                set by `http::request::take_arena` through the request's new `taken`
+                pointer and by `body_reader::take_arena`), `failed_head(c)` gives
+                `on_failure` and `failure_response` an empty head after one, and a
+                pulling handler's trailers are not written into a taken head. The
+                comments corrected (http2 `server.hpp`, `server_stream.hpp`, http
+                `request::take_arena`, web `handler_task.hpp`). Tests: the HEAD repro in a
+                forked child (`vtr/testing/panics.hpp`'s new `holds_in_child`), the
+                throw repro, `dropped()` and both streaming takes in
+                `http2_streaming_test`, the pulling trailers case (its mutant killed on
+                linux-asan only).
+            - [ ] A pulling handler that takes the arena before its body's end
+                  (`http::request::take_arena`) gets no trailers: the head struct is in
+                  the arena it took. Moving the head struct into the stream slot (a
+                  `request_head` per slot, about 100 bytes) or deferring that take as
+                  `body_reader::take_arena` does would keep them.
+          - [x] ARR-2: http/1's `failed_head` reads a flag the take sets
+                (`connection::arena_taken_`, from `request::take_arena` and the streaming
+                `body_reader`'s, cleared when the request ends), not `held() == 0`.
+                Tests: the repro, a streaming take at once and at the body's end, and a
+                take not carried to the next request.
+          - [x] ARR-3: each block's header carries a serial number
+                (`arena_memory::serial`) and a position records its newest block's;
+                `rewind` panics when the block at the position's address has another.
+                Test: a reused address after a release, after a rewind, and the spare
+                taken again (a heap of one block makes the reuse certain).
+          - [x] ARR-4: the header and README say a zero-byte allocation at an alignment
+                up to 16 moves the page's position to it (no instruction on the fast
+                path); the repro now checks that and the slow path's larger alignment.
+          - [x] ARR-5: a rewind to a position in the current page past where the page
+                is (a shrink below it) keeps the page where it is, so the mark stays
+                usable; the in-page stale case (a rewind to a later mark after an
+                earlier one) no longer panics and gives back nothing it should not.
+          - [x] ARR-6: the patch's cases and entries moved into the component; the pool
+                check in `first_from_spare` is killed by "a spare kept before a pool was
+                set goes back at the next take, and the pool serves".
+          - [x] ARR-7: `allocate_slow`'s `n != 0` removed, with a comment saying why no
+                zero-byte request reaches the short path.
+          - [x] ARR-8: the `arena_memory` comment and the README say the hooks and the
+                pool change only while no arena over the memory holds a block (a Known
+                hazard).
           - [ ] ARR-9: `arena_test` runs on no 32-bit target (`vtr_test` skips
-                freestanding presets); the 32-bit sizes are checked by reading only.
-          - [ ] ARR-10: a spare that stops matching (a pool set later, or `page_bytes`
-                at most the header) is held until the memory ends.
+                freestanding presets, and this machine has no 32-bit hosted libraries for
+                `g++-14 -m32`); the 32-bit sizes are checked by reading only (a Known
+                hazard in the README).
+          - [x] ARR-10: a spare that can no longer be taken (a pool set, or `page_bytes`
+                at most the header) goes back at the next block taken (`take_block`).
+          - [ ] The fixes' cost (`insn.py --by-function --base` against main, linux-clang,
+                valgrind 3.22): `arena_bench` "rewind alone" 107.1 instructions an
+                operation (base 100.1, +7.0%: `rewind` 60.0 against 55.0, the position's
+                fifth word in the caller); "a page taken and given back" 273.1 (261.1,
+                +4.6%), "a run taken and given back" 318.7 (307.7, +3.6%); per
+                allocation unchanged (allocate 294.1 against 287.1 per operation, all of
+                it the rewind). `http_bench` parse of a 480-byte head 5731.8 (5722.8,
+                +0.2%), the minimal GET round trip 6450.7 (6440.7, +0.2%), the round trip
+                over heap pages with a spare 3337.9 (3332.9, +0.1%).
       - [x] Step 2: the servers and their users. `http::connection`, `serve` and
             `server` take an `alloc::arena_memory&` (overloads without one make their
             own, heap pages); `default_arenas`, `held_arenas`, `limits::handler_room`

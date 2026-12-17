@@ -381,6 +381,7 @@ server_connection<Stream, Timers, Handler, Storage>::store_head(stream_ctx& c,
   head->fields = fields.data();
   head->field_count = static_cast<std::uint16_t>(fields.size()); // at most UINT16_MAX
   c.head = head;
+  c.head_request = ev.method == "HEAD";
   return 0;
 }
 
@@ -432,6 +433,13 @@ void server_connection<Stream, Timers, Handler, Storage>::on_trailers(const even
     if (ev.too_large || ev.fields.size() > UINT16_MAX) {
       ++stats_->too_large;
       fail_body(*entry, io::error::invalid_argument, 431);
+      return;
+    }
+    if (entry->taken) {
+      // A handler that took the arena before the body's end (http::request::take_arena)
+      // took the head with it: the trailers are not stored (body_reader::take_arena waits
+      // for them).
+      wake_reader(*entry);
       return;
     }
     if (!http::copy_fields(entry->arena, ev.fields, trailers)) {
@@ -505,13 +513,13 @@ void server_connection<Stream, Timers, Handler, Storage>::call_handler(
   } else {
     response rs(rb);
     try {
-      const http::request rq(*c->head, body, nullptr, c->arena);
+      const http::request rq(*c->head, body, nullptr, c->arena, {}, &c->taken);
       // An http::response& parameter binds to rs; a generic one sees response.
       http::detail::call_handler(*h_, rq, rs, *s_);
     } catch (const std::exception& e) {
-      handler_failed(*c->head, &e, rs, rb);
+      handler_failed(failed_head(*c), &e, rs, rb);
     } catch (...) {
-      handler_failed(*c->head, nullptr, rs, rb);
+      handler_failed(failed_head(*c), nullptr, rs, rb);
     }
     respond(id, *c, rs, rb);
   }
@@ -519,6 +527,7 @@ void server_connection<Stream, Timers, Handler, Storage>::call_handler(
 
 // Answers with a handler's response: its HEADERS, and its body queued. The request's arena
 // goes back after that (the response's fields may be in it), unless the handler took it.
+// Reads nothing of the head, which a handler that took the arena may have freed.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::respond(std::uint32_t id, stream_ctx& c,
                                                                   response& rs,
@@ -528,7 +537,7 @@ void server_connection<Stream, Timers, Handler, Storage>::respond(std::uint32_t 
     refuse(c, 500);
     return;
   }
-  answer(id, rs.status, &c, c.head->method == "HEAD", &rs, &rb);
+  answer(id, rs.status, &c, c.head_request, &rs, &rb);
   c.head = nullptr;
   c.arena.release();
 }

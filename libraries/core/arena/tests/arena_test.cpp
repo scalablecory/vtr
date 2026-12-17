@@ -63,7 +63,7 @@ bool pages_sized_by_the_pool() {
 
 // ---------------------------------------------------------------- the inline path
 
-TEST_CASE("arena: seven words, a header of five rounded to sixteen, an allocation source") {
+TEST_CASE("arena: seven words, a header of six rounded to sixteen, an allocation source") {
   CHECK_EQ(sizeof(arena), 7 * sizeof(void*));
   CHECK_EQ(arena::header_bytes, sizeof(void*) == 8 ? 48u : 32u);
   CHECK(vtr::alloc::allocation_source<arena>);
@@ -464,17 +464,23 @@ TEST_CASE("arena: rewinding to a position already rewound past panics") {
     a.rewind(early);
     a.rewind(late); // its blocks are gone
   }));
-  CHECK(panics([] {
-    vtr::fixed_buffer_pool<1024, 4> pool;
-    test_memory mem(&pool);
-    arena a(mem);
-    (void)a.allocate(8, 8);
-    const arena::position early = a.mark();
-    (void)a.allocate(8, 8);
-    const arena::position late = a.mark();
-    a.rewind(early);
-    a.rewind(late); // the same page, further on
-  }));
+}
+
+TEST_CASE("arena: a rewind to a position in the current page past where the page is keeps the "
+          "page where it is") {
+  vtr::fixed_buffer_pool<1024, 4> pool;
+  test_memory mem(&pool);
+  arena a(mem);
+  (void)a.allocate(8, 8);
+  const arena::position early = a.mark();
+  (void)a.allocate(8, 8);
+  const arena::position late = a.mark();
+  a.rewind(early);
+  (void)a.allocate(1000, 8); // a run after early, at what late names
+  CHECK_EQ(mem.live, 1u);
+  a.rewind(late); // the same page, further on: the run goes, the page stays at early
+  CHECK_EQ(mem.live, 0u);
+  CHECK_EQ(a.used(), 8u);
 }
 
 // ---------------------------------------------------------------- release and adopt
@@ -742,4 +748,213 @@ TEST_CASE("arena: test_memory fails its k-th take, every take, or past max_live"
   CHECK_EQ(mem.live, 0u);
   CHECK_EQ(mem.live_bytes, 0u);
   CHECK_EQ(mem.memory().stats.refusals, 2u);
+}
+
+// ---------------------------------------------------------------- the spare's edges
+
+namespace {
+// A give that forwards to test_memory's and counts: other hooks over the same heap.
+void (*forwarded_give)(void*, void*, std::size_t, std::size_t) noexcept = nullptr;
+int other_gives = 0;
+void counting_give(void* ctx, void* p, std::size_t bytes, std::size_t align) noexcept {
+  ++other_gives;
+  forwarded_give(ctx, p, bytes, align);
+}
+} // namespace
+
+TEST_CASE("arena: an empty arena's first allocation above sixteen from the spare is aligned") {
+  test_memory mem(nullptr, 2048);
+  mem.memory().keep_spare = true;
+  {
+    arena a(mem);
+    REQUIRE(a.allocate(10, 8) != nullptr);
+  }
+  {
+    arena b(mem);
+    for (int i = 0; i < 4; ++i) { // the spare's room starts on 16, so some start misses 64
+      void* p = b.allocate(10, 64);
+      REQUIRE(p != nullptr);
+      CHECK(aligned_to(p, 64));
+      b.release();
+    }
+  }
+  mem.memory().spare.drain();
+}
+
+TEST_CASE("arena: an empty arena's first request larger than the spare's room is a run") {
+  test_memory mem(nullptr, 2048);
+  mem.memory().keep_spare = true;
+  {
+    arena a(mem);
+    REQUIRE(a.allocate(10, 8) != nullptr);
+  }
+  {
+    arena b(mem);
+    REQUIRE(b.allocate(4000, 8) != nullptr);
+    CHECK_EQ(b.held(), header + 4000);
+    CHECK(mem.memory().spare.page != nullptr); // still kept
+  }
+  mem.memory().spare.drain();
+  CHECK_EQ(mem.live, 0u);
+}
+
+TEST_CASE("arena: a spare kept under another give goes back through it, from either take") {
+  test_memory mem(nullptr, 2048);
+  mem.memory().keep_spare = true;
+  forwarded_give = mem.memory().give;
+  other_gives = 0;
+  {
+    arena a(mem);
+    REQUIRE(a.allocate(10, 8) != nullptr);
+  }
+  mem.memory().give = &counting_give;
+  { // an empty arena's first take
+    arena b(mem);
+    REQUIRE(b.allocate(10, 8) != nullptr);
+    CHECK_EQ(mem.takes, 2u); // not the spare
+    CHECK_EQ(other_gives, 0);
+    CHECK_EQ(mem.gives, 1u); // the spare, through the give it was kept with
+  }
+  mem.memory().give = forwarded_give;
+  { // a page after a run: take_page's check
+    arena c(mem);
+    REQUIRE(c.allocate(5000, 8) != nullptr);
+    REQUIRE(c.allocate(10, 8) != nullptr);
+    CHECK_EQ(mem.takes, 4u); // the run and a fresh page
+  }
+  mem.memory().spare.drain();
+  CHECK_EQ(mem.live, 0u);
+}
+
+TEST_CASE("arena: a spare kept before a pool was set goes back at the next take, and the pool "
+          "serves") {
+  test_memory mem(nullptr, 2048);
+  mem.memory().keep_spare = true;
+  {
+    arena a(mem);
+    REQUIRE(a.allocate(10, 8) != nullptr);
+  }
+  REQUIRE(mem.memory().spare.page != nullptr);
+  vtr::fixed_buffer_pool<1024, 2> pool;
+  mem.memory().pages = &pool;
+  {
+    arena b(mem); // empty: its first take must not be the heap spare
+    REQUIRE(b.allocate(10, 8) != nullptr);
+    CHECK_EQ(pool.available(), 1u);
+    CHECK(mem.memory().spare.page == nullptr);
+    CHECK_EQ(mem.gives, 1u); // the spare, at once
+  }
+  CHECK_EQ(mem.live, 0u);
+  mem.memory().pages = nullptr;
+}
+
+TEST_CASE("arena: a spare kept before pages became too small goes back at the next take") {
+  test_memory mem(nullptr, 2048);
+  mem.memory().keep_spare = true;
+  {
+    arena a(mem);
+    REQUIRE(a.allocate(10, 8) != nullptr);
+  }
+  mem.memory().page_bytes = header; // no room: every request is a run
+  {
+    arena b(mem);
+    REQUIRE(b.allocate(10, 8) != nullptr);
+    CHECK(mem.memory().spare.page == nullptr);
+    CHECK_EQ(mem.gives, 1u);
+  }
+  CHECK_EQ(mem.live, 0u);
+}
+
+// ---------------------------------------------------------------- zero bytes, marks
+
+TEST_CASE("arena: a zero-byte allocation moves the page's position to its alignment up to "
+          "sixteen, and leaves it above") {
+  vtr::fixed_buffer_pool<1024, 1> pool;
+  test_memory mem(&pool);
+  arena a(mem);
+  void* p = a.allocate(1, 1);
+  REQUIRE(p != nullptr);
+  void* z = a.allocate(0, 16);
+  CHECK(z != nullptr && aligned_to(z, 16));
+  CHECK_EQ(a.used(), 16u);   // the padding, as any allocation at 16
+  CHECK(!a.extend(p, 1, 2)); // p is no longer the newest allocation
+  void* wide = a.allocate(0, 64);
+  CHECK(wide != nullptr && aligned_to(wide, 64));
+  CHECK_EQ(a.used(), 16u); // above fast_align: the position stays
+  CHECK(a.extend(z, 0, 4));
+}
+
+TEST_CASE("arena: shrinking an allocation made before a mark leaves the mark usable") {
+  vtr::fixed_buffer_pool<1024, 2> pool;
+  test_memory mem(&pool);
+  arena a(mem);
+  void* p = a.allocate(100, 8);
+  const arena::position m = a.mark();
+  CHECK(a.shrink(p, 100, 10));
+  (void)a.allocate(2000, 8); // a run after the mark
+  CHECK_EQ(mem.live, 1u);
+  a.rewind(m);
+  CHECK_EQ(mem.live, 0u);
+  CHECK_EQ(a.used(), 10u); // where the shrink left the page
+  void* next = a.allocate(8, 8);
+  CHECK_EQ(bytes(next), bytes(p) + 16); // 10 rounded up to 8
+}
+
+namespace {
+// A heap of one block, handed out at the same address each time it is free: a block taken
+// after another went back has its address, as a real heap's reuse gives.
+struct one_block_heap {
+  alignas(16) std::byte storage[8192];
+  bool out = false;
+  static void* take(void* ctx, std::size_t bytes, std::size_t) noexcept {
+    auto* self = static_cast<one_block_heap*>(ctx);
+    if (self->out || bytes > sizeof(self->storage))
+      return nullptr;
+    self->out = true;
+    return self->storage;
+  }
+  static void give(void* ctx, void*, std::size_t, std::size_t) noexcept {
+    static_cast<one_block_heap*>(ctx)->out = false;
+  }
+};
+
+// Rewinds to a position whose newest block, a run, went back (by release or by a rewind to
+// an earlier position) and was taken again at its address; the rewind must panic.
+void rewind_past_reused_run(bool by_release) {
+  vtr::fixed_buffer_pool<1024, 2> pool;
+  one_block_heap heap;
+  arena_memory memory{
+      .pages = &pool, .take = &one_block_heap::take, .give = &one_block_heap::give, .ctx = &heap};
+  arena a(memory);
+  (void)a.allocate(8, 8); // a page
+  const arena::position early = a.mark();
+  (void)a.allocate(5000, 8); // a run, the newest block
+  const arena::position late = a.mark();
+  if (by_release)
+    a.release(); // the page to the pool, the run to the heap
+  else
+    a.rewind(early);
+  (void)a.allocate(5000, 8); // the same address again
+  if (a.mark().blocks != late.blocks)
+    return; // not reused: no panic, and the case fails
+  a.rewind(late);
+}
+} // namespace
+
+TEST_CASE("arena: a position whose newest block went back panics even when a later block has "
+          "its address") {
+  CHECK(panics([] { rewind_past_reused_run(true); }));
+  CHECK(panics([] { rewind_past_reused_run(false); }));
+  CHECK(panics([] { // a heap page kept as the spare and taken again by the same arena
+    test_memory mem(nullptr, 2048);
+    mem.memory().keep_spare = true;
+    arena a(mem);
+    (void)a.allocate(10, 8);
+    const arena::position m = a.mark();
+    a.release(); // the page becomes the spare
+    (void)a.allocate(10, 8);
+    if (a.mark().blocks != m.blocks)
+      return; // not the spare: no panic, and the case fails
+    a.rewind(m);
+  }));
 }

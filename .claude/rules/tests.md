@@ -163,8 +163,9 @@ Search this list before writing a fake, a run loop or an RNG:
   `vtr/random/testing/`, and `vtr/<bus>/testing/contract.hpp` for gpio, i2c, i2s, pwm and
   spi.
 - A contract violation's panic, checked in a forked child: `vtr/testing/panics.hpp`. A
-  repro that may crash its binary (a use-after-free) runs the same way, so the rest of
-  the binary's cases still run until it is fixed.
+  repro that may crash its binary (a use-after-free) runs in a child too, through the same
+  header's `holds_in_child` (the call returns what it saw), so the rest of the binary's
+  cases still run until it is fixed.
 - Simulated devices: `vtr/pci/testing/sim_config.hpp`, `vtr/rp1/testing/rp1_model.hpp`
   (an RP1 block's model attaches to it), `vtr/sd/testing/sim_card.hpp`,
   `vtr/usb/testing/sim_host.hpp`, `hal/virtio/tests/sim_device.hpp`.

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: the server read a request's head after a handler that took the stream's arena
+  had freed it (a use-after-free): whether the request is HEAD is read when its HEADERS
+  arrive (for the answer and a streaming response's dropped writes), a take is recorded
+  (`http::request::take_arena`, `body_reader::take_arena`), and after one `on_failure`
+  and `failure_response` get an empty head and a pulling handler's trailers are not
+  written into the head.
 - Breaking: `client_response::arena` is an `alloc::arena*` (decision 0114 item 9.5), in
   place of an `alloc::arena_ref`: a response's fields go into the caller's arena through
   its inline bump. With none (nullptr) a response with fields fails as `too_large`.

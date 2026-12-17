@@ -78,13 +78,18 @@ public:
   // this request: it lives, with the head, until the stream ends, unless taken.
   [[nodiscard]] alloc::arena& arena() const noexcept { return c_->arena; }
   // Takes the request's arena's blocks into `into` (an empty arena over the same memory)
-  // when the body ends (at once if it has), as http::connection::body_reader::take_arena;
-  // `into` must outlive the handler call.
+  // when the body ends (at once if it has), as http::connection::body_reader::take_arena.
+  // A take that has not taken effect lapses when the handler returns or throws. After one
+  // that has, the connection reads nothing of the head (a throw gives on_failure an empty
+  // head), so `into` may be a local released before the handler's end; trailers() then
+  // reads the head in `into`.
   void take_arena(alloc::arena& into) noexcept {
-    if (finished_ && !c_->body.failed)
+    if (finished_ && !c_->body.failed) {
       into.adopt(c_->arena);
-    else
+      c_->taken = true;
+    } else {
       take_into_ = &into;
+    }
   }
 
 private:
@@ -102,6 +107,7 @@ private:
     finished_ = true;
     if (take_into_) {
       take_into_->adopt(c_->arena);
+      c_->taken = true;
       take_into_ = nullptr;
     }
   }
@@ -223,9 +229,7 @@ public:
   [[nodiscard]] const prepared_view& h2_prepared() const noexcept { return h2_; }
   // Whether the response carries no content (HEAD, or 1xx, 204, 304): the head ends the
   // stream and writes are dropped.
-  [[nodiscard]] bool dropped() const noexcept {
-    return c_->head->method == "HEAD" || without_content();
-  }
+  [[nodiscard]] bool dropped() const noexcept { return c_->head_request || without_content(); }
 
 private:
   friend class server_connection;
@@ -470,12 +474,12 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_pull
       &none, nullptr, 0, 0, 0, true, c.head->body == http::framing::none ? nullptr : &source};
   // The one place the handler is awaited, so the one catch (decision 0096 item 19).
   try {
-    const http::request rq(*c.head, {}, &lent, c.arena, handler_stop.token());
+    const http::request rq(*c.head, {}, &lent, c.arena, handler_stop.token(), &c.taken);
     co_await http::detail::call_handler(*self.h_, rq, rs, *self.s_);
   } catch (const std::exception& e) {
-    self.handler_failed(*c.head, &e, rs, rb);
+    self.handler_failed(failed_head(c), &e, rs, rb);
   } catch (...) {
-    self.handler_failed(*c.head, nullptr, rs, rb);
+    self.handler_failed(failed_head(c), nullptr, rs, rb);
   }
   co_await end_of_run{&self, &c};
 }
@@ -496,10 +500,10 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_stre
     co_await self.h_->stream(*c.head, reader, out);
   } catch (const std::exception& e) {
     threw = true;
-    self.handler_failed(*c.head, &e);
+    self.handler_failed(failed_head(c), &e);
   } catch (...) {
     threw = true;
-    self.handler_failed(*c.head, nullptr);
+    self.handler_failed(failed_head(c), nullptr);
   }
   reader.take_into_ = nullptr;
   pulled_state& q = c.body;

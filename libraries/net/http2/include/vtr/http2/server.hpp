@@ -13,12 +13,13 @@
 //     SETTINGS_MAX_CONCURRENT_STREAMS (`protocol.max_concurrent_streams`) at once. The
 //     task's frame comes from the default pool (alloc::default_pool), not the request's
 //     arena: a handler may give that arena back (take_arena, then release) while the task
-//     still runs. No frame: 503 (no_frame). The handler's request carries a stop
-//     (http::request::stop()) requested when the server stops, the connection ends, or the
-//     peer resets the stream (RST_STREAM); a reset stream's response is dropped when the
-//     handler ends, and its slot is held until then (a new stream past the slots is
-//     refused, REFUSED_STREAM). A pulling one (http::pulling_handler) is called at the
-//     request's HEADERS instead and pulls the body through request::streamed_body();
+//     still runs (see Memory below). No frame: 503 (no_frame). The handler's request
+//     carries a stop (http::request::stop()) requested when the server stops, the
+//     connection ends, or the peer resets the stream (RST_STREAM); a reset stream's
+//     response is dropped when the handler ends, and its slot is held until then (a new
+//     stream past the slots is refused, REFUSED_STREAM). A pulling one
+//     (http::pulling_handler) is called at the request's HEADERS instead and pulls the
+//     body through request::streamed_body();
 //   - streaming: `vtr::task<void> stream(const http::request_head&, body_reader&,
 //     response_stream&)`, its task started at the request's HEADERS, as an awaited one's.
 //     The body comes as its DATA arrives (detail/server_stream.hpp has the readers'
@@ -56,20 +57,23 @@
 // which it may share with HTTP/1.1's connections, an input buffer for the connection's
 // life, an output buffer while it has something to write (given back before each read
 // that finds nothing to send, taken again after it), and one per buffered request with a
-// body (the body, up to limits.max_body and the buffer's size); one from `resp_pool` per response
-// until it is sent; and an arena per stream slot (alloc::arena) over the composition's
-// alloc::arena_memory (as http::connection's; decision 0114): the head (method, path,
-// authority and fields, copied out of the decoded list when the HEADERS arrive) and the
-// trailers live there, with what the handler allocates, until the stream ends unless the
-// handler takes it. A refusal of that memory is answered 503 (arena_refusals). A conn_pool
-// buffer needs
-// connection::min_full_input octets for input and response_room + 64 for output, not a
-// whole frame: a frame longer than the input buffer is taken in pieces (connection.hpp,
-// "Input"), and frames are written to fit the output buffer. A pool that runs dry is
-// back-pressure: the connection waits for a buffer (every accept_backoff, counted in
-// buffer_waits): for its first two up to idle_timeout, for its output again or a body's up
-// to read_timeout. Then it closes (no_buffer), or refuses the stream (refused_no_buffer,
-// REFUSED_STREAM: retryable).
+// body (the body, up to limits.max_body and the buffer's size); one from `resp_pool` per
+// response until it is sent; and an arena per stream slot (alloc::arena) over the
+// composition's alloc::arena_memory (as http::connection's; decision 0114): the head
+// (method, path, authority and fields, copied out of the decoded list when the HEADERS
+// arrive) and the trailers live there, with what the handler allocates, until the stream
+// ends unless the handler takes it. The connection reads what it needs of the head
+// (whether it is a HEAD request) when the HEADERS arrive, and nothing of it after a take,
+// which may be into a local the handler's return or unwinding releases: on_failure and
+// failure_response then get an empty head, and a pulling handler that takes before its
+// body's end gets no trailers. A refusal of that memory is answered 503 (arena_refusals).
+// A conn_pool buffer needs connection::min_full_input octets for input and
+// response_room + 64 for output, not a whole frame: a frame longer than the input buffer
+// is taken in pieces (connection.hpp, "Input"), and frames are written to fit the output
+// buffer. A pool that runs dry is back-pressure: the connection waits for a buffer (every
+// accept_backoff, counted in buffer_waits): for its first two up to idle_timeout, for its
+// output again or a body's up to read_timeout. Then it closes (no_buffer), or refuses the
+// stream (refused_no_buffer, REFUSED_STREAM: retryable).
 #pragma once
 
 #include <algorithm>
@@ -314,6 +318,12 @@ private:
     bool request_done = false; // END_STREAM received
     bool answered = false;     // a response went out (an error answer, the rest dropped)
     bool sent = false;         // its response ended while its task still ran (tasked kinds)
+    // The request's method is HEAD: read when its head is stored, since the head is in the
+    // arena the handler may take.
+    bool head_request = false;
+    // The handler took the arena (http::request::take_arena, or body_reader::take_arena
+    // when it took effect): the connection reads and writes nothing of the head after.
+    bool taken = false;
     [[no_unique_address]] std::conditional_t<tasked, running, not_running> run{};
     [[no_unique_address]] std::conditional_t<pulled, pulled_state, not_running> body{};
   };
@@ -377,8 +387,16 @@ private:
 
   // A handler threw (decision 0096 item 19), inside the catch: counts it, calls its
   // on_failure and failure_response when it has them, else leaves a bare 500 in `rs`.
+  // `head` is failed_head(c).
   void handler_failed(const http::request_head& head, const std::exception* what, response& rs,
                       vtr::lease& rb) noexcept;
+  // The stream's head, or an empty one when the handler took the arena (c.taken): the head
+  // went with it, perhaps into a local its unwinding freed. Mirrored in
+  // libraries/net/http/include/vtr/http/detail/server_head.hpp's failed_head: change both.
+  static const http::request_head& failed_head(const stream_ctx& c) noexcept {
+    static constexpr http::request_head taken{};
+    return c.taken ? taken : *c.head;
+  }
   // The same for a streaming handler: counted, on_failure called (it answers a bare 500
   // before its head, a reset after: run_streaming).
   void handler_failed(const http::request_head& head, const std::exception* what) noexcept;

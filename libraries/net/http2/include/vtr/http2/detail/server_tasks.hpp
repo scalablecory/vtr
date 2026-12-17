@@ -46,12 +46,12 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_hand
   // The one place the handler is awaited, so the one catch (decision 0096 item 19). The
   // request and the response stay in this frame until the connection has answered.
   try {
-    const http::request rq(*c.head, body, nullptr, c.arena, handler_stop.token());
+    const http::request rq(*c.head, body, nullptr, c.arena, handler_stop.token(), &c.taken);
     co_await http::detail::call_handler(*self.h_, rq, rs, *self.s_);
   } catch (const std::exception& e) {
-    self.handler_failed(*c.head, &e, rs, rb);
+    self.handler_failed(failed_head(c), &e, rs, rb);
   } catch (...) {
-    self.handler_failed(*c.head, nullptr, rs, rb);
+    self.handler_failed(failed_head(c), nullptr, rs, rb);
   }
   co_await end_of_run{&self, &c};
 }
