@@ -12,10 +12,9 @@
 namespace vtr::http {
 
 // Reads more input into `in` (appending, up to its capacity) until the phase's deadline.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-auto connection<Stream, Timers, Handler, Frames, Arenas>::read_more(vtr::lease& in, read_phase& ph,
-                                                                    io::cancel_token stop)
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::read_more(vtr::lease& in, read_phase& ph,
+                                                            io::cancel_token stop)
     -> vtr::task<read_result> {
   if (in.tailroom() == 0)
     co_return read_result::failed;
@@ -32,10 +31,10 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::read_more(vtr::lease& 
 
 // Serves one request from `in` (which may already hold pipelined bytes). Returns whether
 // the connection stays open. Its frame comes from run()'s single-instance pool.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::one_request(
-    std::allocator_arg_t, request_frames&, vtr::lease& in, io::cancel_token stop) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<bool>
+connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, request_frames&,
+                                                         vtr::lease& in, io::cancel_token stop) {
   head_parser parser;
   request_head head;
   failure error{};
@@ -91,50 +90,49 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::one_request
   co_return keep;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-auto connection<Stream, Timers, Handler, Frames, Arenas>::parse_head(const vtr::lease& in,
-                                                                     head_parser& parser,
-                                                                     request_head& head) noexcept
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::parse_head(const vtr::lease& in,
+                                                             head_parser& parser,
+                                                             request_head& head) noexcept
     -> failure {
-  Arenas& source = arenas_.get();
-  arena_ = alloc::owned_arena(source, source.acquire());
-  if (!arena_) {
-    ++stats_->no_arena;
-    return {503, "no request arena"};
-  }
+  const std::size_t before = refusals();
   const std::span<char> copy = copy_into(arena_, chars(in).first(parser.head_size()));
   if (copy.empty() || parser.parse(copy, cfg_->limits, head, arena_) != head_state::complete) {
+    if (refusals() != before) { // the arena's memory said no: not the client's fault
+      ++stats_->arena_refusals;
+      return {503, "no memory for the request"};
+    }
     ++stats_->bad_requests;
-    if (copy.empty())
-      return {431, "request head too large"};
     return {parser.error().status, parser.error().reason};
   }
   return {};
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-bool connection<Stream, Timers, Handler, Frames, Arenas>::parse_trailers_into(
-    std::string_view text, request_head& head, parse_error& err) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::parse_trailers_into(std::string_view text,
+                                                                      request_head& head,
+                                                                      parse_error& err) noexcept {
+  const std::size_t before = refusals();
   const std::span<char> copy = copy_into(arena_, {text.data(), text.size()});
-  if (copy.empty() && !text.empty()) {
+  if ((copy.empty() && !text.empty()) ||
+      !parse_trailers({copy.data(), copy.size()}, cfg_->limits, head, arena_, err)) {
     head.trailer_count = 0;
-    err = {431, "trailer section too large"};
+    if (refusals() != before) { // the arena's memory said no: counted here, not as bad
+      ++stats_->arena_refusals;
+      err = {503, "no memory for the request"};
+    }
     return false;
   }
-  return parse_trailers({copy.data(), copy.size()}, cfg_->limits, head, arena_, err);
+  return true;
 }
 
 // Reads a buffered request's body behind its head in `in` (Content-Length, or chunked
 // decoded in place with the trailer section after it), answering 100 Continue first when
 // the client waits for it. Under the body timeout, from the end of the head.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-auto connection<Stream, Timers, Handler, Frames, Arenas>::read_body(vtr::lease& in,
-                                                                    std::size_t head_size,
-                                                                    request_head& head,
-                                                                    io::cancel_token stop)
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::read_body(vtr::lease& in, std::size_t head_size,
+                                                            request_head& head,
+                                                            io::cancel_token stop)
     -> vtr::task<body_read> {
   const limits& lim = cfg_->limits;
   body_read b;
@@ -190,7 +188,8 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::read_body(vtr::lease& 
             {reinterpret_cast<const char*>(in.bytes().data()) + head_size + b.body_size,
              ck.trailer},
             head, e)) {
-      ++stats_->bad_requests;
+      if (e.status != 503) // 503: counted in arena_refusals
+        ++stats_->bad_requests;
       b.error = {e.status, e.reason};
       co_return b;
     }
@@ -203,13 +202,12 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::read_body(vtr::lease& 
 // Decodes what `in` holds of a chunked body: decoded bytes move down to follow the
 // previous ones behind the head, trailer bytes behind them (trailers only follow the last
 // data), and the consumed raw bytes are dropped from `in`.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-auto connection<Stream, Timers, Handler, Frames, Arenas>::decode_chunks(vtr::lease& in,
-                                                                        std::size_t head_size,
-                                                                        std::size_t& body_size,
-                                                                        chunk_state& ck,
-                                                                        const limits& lim) noexcept
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::decode_chunks(vtr::lease& in,
+                                                                std::size_t head_size,
+                                                                std::size_t& body_size,
+                                                                chunk_state& ck,
+                                                                const limits& lim) noexcept
     -> chunk_step {
   auto* base = reinterpret_cast<char*>(in.bytes().data());
   const auto res = ck.dec.feed({base + ck.raw, in.size() - ck.raw}, lim);
@@ -231,9 +229,8 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::decode_chunks(vtr::lea
   return res.done ? chunk_step::done : chunk_step::more;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::buffered_request(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
     vtr::lease& in, std::size_t head_size, request_head& head, io::cancel_token stop) {
   failure error{};
   {
@@ -279,14 +276,11 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::buffered_re
 // Calls the buffered handler and builds what goes out: the head in front of the body, or
 // a forwarded body. What the connection needs from the head is read first: a detached
 // buffer takes the head with it.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-auto connection<Stream, Timers, Handler, Frames, Arenas>::respond(vtr::lease& in,
-                                                                  std::size_t head_size,
-                                                                  const request_head& head,
-                                                                  const body_read& b,
-                                                                  io::cancel_token stop) noexcept
-    -> reply {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::respond(vtr::lease& in, std::size_t head_size,
+                                                          const request_head& head,
+                                                          const body_read& b,
+                                                          io::cancel_token stop) noexcept -> reply {
   vtr::lease out = resp_pool_->try_acquire(response::header_room);
   if (out.empty()) {
     reply r;
@@ -297,7 +291,7 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond(vtr::lease& in
   detail::detach_state ds{&in, conn_pool_, head_size, b.body_size, b.consumed};
   bool threw = false;
   try {
-    const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, &arena_, stop};
+    const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, arena_, stop};
     detail::call_handler(*h_, rq, rs, *s_);
   } catch (const std::exception& e) {
     threw = handler_failed(head, &e, rs, out);
@@ -307,13 +301,12 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond(vtr::lease& in
   return finish_reply(in, out, rs, ds, threw, head, b, stop);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(vtr::lease& in,
-                                                                          std::size_t head_size,
-                                                                          const request_head& head,
-                                                                          body_read& b,
-                                                                          io::cancel_token stop)
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in,
+                                                                  std::size_t head_size,
+                                                                  const request_head& head,
+                                                                  body_read& b,
+                                                                  io::cancel_token stop)
     -> vtr::task<reply> {
   vtr::lease out = resp_pool_->try_acquire(response::header_room);
   if (out.empty()) {
@@ -338,7 +331,7 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(vtr::l
   // The one place the handler is awaited, so the one catch (decision 0096 item 19). The
   // request and the response stay in this frame until the awaitable completes.
   try {
-    const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, &arena_,
+    const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, arena_,
                      handler_stop.token()};
     auto&& answer = detail::call_handler(*h_, rq, rs, *s_);
     bool at_once = false; // an awaiter that is ready needs no watch (a router's plain route)
@@ -373,7 +366,8 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(vtr::l
         // that closes the connection.
         reply failed;
         if (body.status_ != 0) {
-          ++stats_->bad_requests;
+          if (body.status_ != 503) // 503: counted in arena_refusals
+            ++stats_->bad_requests;
           failed.error = {body.status_, body.why_};
         }
         co_return failed;
@@ -388,10 +382,11 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(vtr::l
   co_return finish_reply(in, out, rs, ds, threw, head, b, stop);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::pulled_request(
-    vtr::lease& in, std::size_t head_size, request_head& head, io::cancel_token stop) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<bool> connection<Stream, Timers, Handler, Frames>::pulled_request(vtr::lease& in,
+                                                                            std::size_t head_size,
+                                                                            request_head& head,
+                                                                            io::cancel_token stop) {
   ++stats_->requests;
   body_reader body(this, &in, head_size, &head, t_->now() + cfg_->body_timeout, stop);
   body_stream source(body);
@@ -430,10 +425,10 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::pulled_requ
   co_return false;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-vtr::task<void> connection<Stream, Timers, Handler, Frames, Arenas>::watch_peer(
-    vtr::lease& in, io::cancel_source& dropped, io::cancel_token quit) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<void> connection<Stream, Timers, Handler, Frames>::watch_peer(vtr::lease& in,
+                                                                        io::cancel_source& dropped,
+                                                                        io::cancel_token quit) {
   bool lost = false;
   try {
     auto c = co_await s_->read(std::move(in), quit);
@@ -446,9 +441,8 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames, Arenas>::watch_peer(
     dropped.request_cancel();
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-auto connection<Stream, Timers, Handler, Frames, Arenas>::finish_reply(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::finish_reply(
     vtr::lease& in, vtr::lease& out, response& rs, const detail::detach_state& ds, bool threw,
     const request_head& head, const body_read& b, io::cancel_token stop) noexcept -> reply {
   reply r;
@@ -495,10 +489,11 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::finish_reply(
   return r;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::stream_request(
-    vtr::lease& in, std::size_t head_size, request_head& head, io::cancel_token stop) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr::lease& in,
+                                                                            std::size_t head_size,
+                                                                            request_head& head,
+                                                                            io::cancel_token stop) {
   ++stats_->requests;
   ++stats_->streamed;
   body_reader body(this, &in, head_size, &head, t_->now() + cfg_->body_timeout, stop);
@@ -538,7 +533,8 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::stream_requ
     // unless the handler threw: then the 500 stands).
     keep = false;
     if (body.status_ && !out.started() && !threw) {
-      ++stats_->bad_requests;
+      if (body.status_ != 503) // 503: counted in arena_refusals
+        ++stats_->bad_requests;
       error = {body.status_, body.why_};
     }
   } else if (!body.done()) {
@@ -567,9 +563,8 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::stream_requ
   co_return true;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-void connection<Stream, Timers, Handler, Frames, Arenas>::handler_failed(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+void connection<Stream, Timers, Handler, Frames>::handler_failed(
     const request_head& head, const std::exception* what) noexcept {
   ++stats_->handler_failures;
   if constexpr (requires { h_->on_failure(head, what); }) {
@@ -579,12 +574,11 @@ void connection<Stream, Timers, Handler, Frames, Arenas>::handler_failed(
   }
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-bool connection<Stream, Timers, Handler, Frames, Arenas>::handler_failed(const request_head& head,
-                                                                         const std::exception* what,
-                                                                         response& rs,
-                                                                         vtr::lease& out) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::handler_failed(const request_head& head,
+                                                                 const std::exception* what,
+                                                                 response& rs,
+                                                                 vtr::lease& out) noexcept {
   handler_failed(head, what);
   if constexpr (requires { h_->failure_response(head, what, rs); }) {
     static_assert(noexcept(h_->failure_response(head, what, rs)),
@@ -599,10 +593,9 @@ bool connection<Stream, Timers, Handler, Frames, Arenas>::handler_failed(const r
   }
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
-          alloc::arena_source Arenas>
-void connection<Stream, Timers, Handler, Frames, Arenas>::discard_failed(response& rs,
-                                                                         vtr::lease& out) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+void connection<Stream, Timers, Handler, Frames>::discard_failed(response& rs,
+                                                                 vtr::lease& out) noexcept {
   static_cast<response_fields&>(rs) = response_fields{};
   rs.status = 500;
   rs.forwarded_ = {};

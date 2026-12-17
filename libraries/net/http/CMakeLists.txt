@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-http VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME http KIND portable DEPS core allocators coro time async-io pools buffer charconv
+vtr_library(NAME http KIND portable DEPS core allocators arena coro time async-io pools buffer charconv
   SOURCES src/parser.cpp)
 vtr_test(NAME http_test SOURCES tests/http_test.cpp DEPS http executor simulation)
 # Each server coroutine's frame against its budget (tests/frames.json), read from
@@ -50,6 +50,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     add_test(NAME http_prepared_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
       -I${VTR_ROOT}/libraries/core/allocators/include -I${VTR_ROOT}/libraries/core/core/include
+      -I${VTR_ROOT}/libraries/core/arena/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/http_prepared_refused.cpp)
     if(NOT n EQUAL 0)
       set_tests_properties(http_prepared_refused_${n} PROPERTIES

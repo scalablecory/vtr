@@ -11,9 +11,8 @@ namespace vtr::http2 {
 // The awaiter a handler's task ends in: it marks the stream's handler ended and wakes the
 // connection, which then answers for it and destroys the task (its frame, this awaiter's
 // storage, may be gone as soon as handler_ended has been called).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-struct server_connection<Stream, Timers, Handler, Storage, Arenas>::end_of_run {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+struct server_connection<Stream, Timers, Handler, Storage>::end_of_run {
   server_connection* self;
   stream_ctx* stream;
   [[nodiscard]] bool await_ready() const noexcept { return false; }
@@ -26,18 +25,16 @@ struct server_connection<Stream, Timers, Handler, Storage, Arenas>::end_of_run {
 };
 
 // What run() awaits at the connection's end until every handler has ended.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-struct server_connection<Stream, Timers, Handler, Storage, Arenas>::handlers_done {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+struct server_connection<Stream, Timers, Handler, Storage>::handlers_done {
   server_connection* self;
   [[nodiscard]] bool await_ready() const noexcept { return self->wake_.running == 0; }
   void await_suspend(std::coroutine_handle<> loop) const noexcept { self->wake_.waiter = loop; }
   void await_resume() const noexcept {}
 };
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-detail::stream_run server_connection<Stream, Timers, Handler, Storage, Arenas>::run_handler(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_handler(
     server_connection& self, stream_ctx& c, std::span<const std::byte> body, vtr::lease rb,
     io::cancel_token stop) {
   response rs(rb);
@@ -49,7 +46,7 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage, Arenas>::
   // The one place the handler is awaited, so the one catch (decision 0096 item 19). The
   // request and the response stay in this frame until the connection has answered.
   try {
-    const http::request rq(*c.head, body, nullptr, &c.arena, handler_stop.token());
+    const http::request rq(*c.head, body, nullptr, c.arena, handler_stop.token());
     co_await http::detail::call_handler(*self.h_, rq, rs, *self.s_);
   } catch (const std::exception& e) {
     self.handler_failed(*c.head, &e, rs, rb);
@@ -59,10 +56,9 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage, Arenas>::
   co_await end_of_run{&self, &c};
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 std::coroutine_handle<>
-server_connection<Stream, Timers, Handler, Storage, Arenas>::handler_ended() noexcept {
+server_connection<Stream, Timers, Handler, Storage>::handler_ended() noexcept {
   --wake_.running;
   if (wake_.waiter) {
     wake_.woken = true;
@@ -72,9 +68,8 @@ server_connection<Stream, Timers, Handler, Storage, Arenas>::handler_ended() noe
   return std::noop_coroutine();
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::wake() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::wake() noexcept {
   wake_.woken = true;
   // Its completion comes from the stream's poll (or the timer's), never from inside
   // request_cancel (io/concepts.hpp), so a task calling this is not destroyed under it.
@@ -82,15 +77,14 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::wake() noexcep
     wake_.reading->request_cancel();
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::answer_ended() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcept {
   for (auto& c : ctx_) {
     if (!c.run.task || !c.run.ended)
       continue;
     if (c.run.orphaned) { // reset while it ran: nothing to answer
       c.run.task.destroy();
-      c = {};
+      c.clear();
       continue;
     }
     if constexpr (streaming) {
@@ -124,9 +118,8 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::answer_ended()
   }
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage,
-          alloc::arena_source Arenas>
-void server_connection<Stream, Timers, Handler, Storage, Arenas>::stop_handlers() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::stop_handlers() noexcept {
   for (auto& c : ctx_)
     if (c.run.task && !c.run.ended)
       c.run.stop->request_cancel();
