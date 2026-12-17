@@ -128,9 +128,9 @@ struct fixture {
     st->~protocol_stack();
   }
   void feed(std::span<const std::byte> f) {
-    auto l = rx.try_acquire();
-    std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
-    st->input(std::move(l));
+    auto frame = rx.try_acquire();
+    std::memcpy(frame.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    st->input(std::move(frame));
   }
 };
 
@@ -286,9 +286,9 @@ struct big_table {
       __builtin_trap();
   }
   void feed(std::span<const std::byte> f) {
-    auto l = rx.try_acquire();
-    std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
-    st->input(std::move(l));
+    auto frame = rx.try_acquire();
+    std::memcpy(frame.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    st->input(std::move(frame));
   }
   // A SYN to port 80 from a peer not seen before (172.16.0.0/12, 50,000 ports an address).
   void syn() {
