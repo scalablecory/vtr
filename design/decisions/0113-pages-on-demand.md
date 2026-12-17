@@ -5,8 +5,8 @@
 - Phase: 12g ("Pools draw pages on demand"); extends 0014 and 0040
 - Governs: `libraries/core/allocators/`, `libraries/core/arena/`, `libraries/core/pools/`,
   `libraries/core/coro/`, `libraries/core/random/`, `libraries/net/netstack/`,
-  `libraries/io/simulation/`, `hal/linux/allocators-hosted/`,
-  `platforms/`, `examples/`, `cmake/`
+  `libraries/io/simulation/`, `libraries/net/http/`, `hal/linux/allocators-hosted/`,
+  `platforms/`, `examples/`, `showcases/`, `cmake/`
 
 ## Context
 
@@ -286,6 +286,19 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   own members total about 2.4 KB in `pools_bench` (linux-clang; `take_slab` 1,011 with
   the record page inlined, `release` 446), against item 14's estimate of 600 bytes for
   slab growth and give-back.
+  Built (step (f), the slab's header): every slab's header is a record, whatever the
+  stride (decided by Claude under the delegation, 2026-12-17, over a header in the slab
+  below a stride of 1 KiB and a record from 1 KiB up). With the header at the slab's start,
+  a run of a power-of-two size held one buffer fewer than it fits when the stride divides
+  it (31 of 32 at 2 KiB, 15 of 16 at 4 KiB: the receive and transmit pools and the response
+  buffers, 3 to 6% of each slab). A record holds the 48-byte header and one state byte a
+  buffer (up to 1,024 at a 64-byte stride, three such records a page), so a slab's run is
+  exactly `slab_bytes / stride` buffers at any stride; one form deletes the in-slab
+  header's fit loop (the 302-byte constructor) and its branch in taking and giving back a
+  slab. Its cost: a pool's first slab also takes a 4 KiB record page, which a pool of small
+  strides (the NTP service's 128-byte buffers) did not need before; the threshold would
+  have kept that page and both code paths. In `pools_bench` (linux-clang) the members fell
+  from 2,271 to 2,123 bytes.
 - **8. TCP buffers are leases** (E2): the stack takes a receive pool and a send pool
   (`buffer_pool&`, of the configured `tcp_rx_buffer` and `tcp_tx_buffer` sizes) instead of
   `tcp_memory`; `alloc_conn` leases both and the slot's release returns them;
@@ -368,6 +381,27 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     `platforms/uefi-common/demo/memory_demo.cpp`, moved there at step (b), whose check of
     `heap_bytes` becomes a check of growth).
   Simulations and tests (`examples/*/sim*.cpp`, `tests/`) may keep span-backed pools.
+  Built (step (f)): every pool in the list, and those of `examples/multicore-http`,
+  `multiqueue-http`, `multiqueue-echo`, `https`, `sntp-tool` and the AArch64 kernel
+  platform's demos, is a `paged_buffer_pool` over the system pages; the hosts' two TCP
+  pools come from one helper (`net::tcp_buffer_pools<A>`). `https_server`'s TLS slots, a
+  member array of `max_https_connections` (985,456 bytes of hello_web's .bss) not in the
+  list, are taken from the request arenas' heap per admitted connection and given back
+  when it ends (the lead's direction, 2026-12-17): the budget bounds them; a refused one
+  closes the connection (`https_stats::slot_refusals`). The paged pools' constructors are
+  `constexpr`, so a static pool is constant-initialized (176 bytes of .data each, no
+  initializer code). The Pi twins run the image's pools (`rpi_app.hpp`), so their page
+  source is the composition's parameter and the twin's refuses while it starves a pool:
+  item 11's refusing allocator for those boards only. Measured against main
+  (`footprint.py diff --symbols`, 2026-12-17): hello_web .bss 3,768,357 to 548,901 on
+  kvm-x86_64 and 3,850,400 to 626,848 on qemu-aarch64, .text -1,184 and -2,048;
+  hello_minimal .bss 2,699,329 to 516,161 and 2,781,361 to 594,097, .text -1,024 and
+  -2,048. The paged pool's own members in hello_web are 2,152 bytes on kvm-x86_64 and
+  1,656 on qemu-aarch64, against item 14's 600. A small pool that has been used keeps a
+  64 KiB slab and its record page (the NTP service's 128-byte pool: 1 KiB fixed, 68 KiB
+  once used). The request arenas keep heap pages with a spare: `http_bench`'s round trip
+  is 3,365.2 instructions with them and 3,516.3 over a 4 KiB `paged_buffer_pool`, whose
+  idle cost is a slab, not a page.
 - **14. Pay-for-use**: a program that names no `paged_buffer_pool` or growing object
   pool links none of item 7's or 9's code (templates, instantiated on use). A no-MMU
   build (item 6) links none of items 3 and 4: +0 bytes of .text, measured by the

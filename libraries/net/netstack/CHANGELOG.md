@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `tcp_buffer_pools<A = alloc::pages>` (`tcp_buffer_pools.hpp`): the receive and send
+  `paged_buffer_pool`s a composition passes as `tcp_pools`, from two sizes or a
+  `stack_config`; the web hosts, the web app's native compositions and twins, the
+  multiqueue example and `sim_network` use it.
 - Breaking (decision 0113 item 8): TCP buffers are leases. `protocol_stack` takes
   `tcp_pools` (a receive and a send `buffer_pool&`) where it took the `tcp_memory` span,
   and `stack::tcp_memory_needed` is removed. Each connection leases its two buffers when

@@ -29,15 +29,18 @@ using namespace vtr;
 namespace lh = web_app::linux_host;
 
 namespace {
-fixed_buffer_pool<16384, 40> conn_pool;
-fixed_buffer_pool<4096, 40> resp_pool;
-fixed_buffer_pool<2048, 16> mdns_pool;
-fixed_buffer_pool<2048, 8> dhcp_pool;
-fixed_buffer_pool<2048, 256> tx_pool;
-fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
-fixed_buffer_pool<2048, 128> rx_pool;
+// The pools take slabs from the system pages as they are used and give them back with one
+// spare (decision 0113 item 7); the counts that bound them are the stack's and the server's
+// limits, not the pools'.
+paged_buffer_pool<> conn_pool{16384};
+paged_buffer_pool<> resp_pool{4096};
+paged_buffer_pool<> mdns_pool{2048};
+paged_buffer_pool<> dhcp_pool{2048};
+paged_buffer_pool<> tx_pool{2048};
+paged_buffer_pool<> reasm_pool{9216};
+paged_buffer_pool<> rx_pool{2048};
 constexpr int rx_reads = 4; // receive loops, each with one read in flight
-native_tcp_buffers tcp_buffers;
+net::tcp_buffer_pools<> tcp_buffers{native_tcp_rx, native_tcp_tx};
 
 // The lease (address and server) in a small file, so a restart confirms it with
 // INIT-REBOOT instead of discovering again. Without --lease-file nothing is stored.

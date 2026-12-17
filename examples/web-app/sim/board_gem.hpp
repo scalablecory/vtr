@@ -90,7 +90,7 @@ struct app_host {
   nic_type nic;
   std::optional<mdio_type> mdio;
   std::optional<phy_type> phy_dev;
-  native_tcp_buffers tcp_buffers;
+  net::tcp_buffer_pools<> tcp_buffers{native_tcp_rx, native_tcp_tx};
   std::optional<native_stack> st;
   std::optional<net::legacy::tcp_listener> listener;
   std::optional<net::legacy::udp_socket> mdns, dhcp_sock;

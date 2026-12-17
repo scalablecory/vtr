@@ -20,6 +20,7 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/exec/scope.hpp>
+#include <vtr/net/tcp_buffer_pools.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -57,15 +58,17 @@ struct ipi_bell {
 using core_state = mq_http::core_state<ipi_bell>;
 
 // Per core: its pools, its stack's memory and storage (the stack is built on its core),
-// its server state, its cross-core state.
+// its server state, its cross-core state. Each pool takes slabs from the system pages as
+// its core uses it and gives them back with one spare (decision 0113 item 7); only that
+// core touches it.
 struct per_core {
-  fixed_buffer_pool<2048, 384> rx; // 256 posted (MRG_RXBUF), the rest for swaps and inbox
-  fixed_buffer_pool<2048, 128> tx;
-  fixed_buffer_pool<16384, http_connections> conn_pool;
-  fixed_buffer_pool<4096, mq_http::response_buffers> resp_pool;
-  fixed_buffer_pool<2048, 4> misc; // report_in, the stop socket
+  paged_buffer_pool<> rx{2048}; // 256 posted (MRG_RXBUF), more for swaps and the inbox
+  paged_buffer_pool<> tx{2048};
+  paged_buffer_pool<> conn_pool{16384};
+  paged_buffer_pool<> resp_pool{4096};
+  paged_buffer_pool<> misc{2048}; // report_in, the stop socket
   // Its connections' buffers, leased from the system pages as they open (decision 0113).
-  paged_buffer_pool<> tcp_rx{tcp_buffer}, tcp_tx{tcp_buffer};
+  net::tcp_buffer_pools<> tcp{tcp_buffer, tcp_buffer};
   alignas(core_stack) std::byte stack_storage[sizeof(core_stack)];
   net::stack_config cfg{.secret = random::key{0, 0}}; // keyed on the boot core
   core_state state;
@@ -152,7 +155,7 @@ void run_core(unsigned core) noexcept {
   // Its tables come from the system pages; a machine without room for them panics here
   // (run_core is noexcept), as a core without its stack cannot serve.
   auto* st = ::new (c.stack_storage)
-      core_stack(c.cfg, limits, time::clock_ref(clock), c.tx, net::tcp_pools(c.tcp_rx, c.tcp_tx));
+      core_stack(c.cfg, limits, time::clock_ref(clock), c.tx, c.tcp.pools());
   net::attach_device(*st, q);
   auto l = net::legacy::tcp_listen(*st, mq_http::http_port);
   auto u = net::legacy::udp_bind(*st, mq_http::stop_port);

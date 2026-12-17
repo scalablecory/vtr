@@ -175,18 +175,19 @@ return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}
 
 The one route table is then served on the host's HTTP port and on `https::port` (443; the
 Linux host's `--https-port N`), from one router under one connection budget (decision
-0103).
-`web::tls_credentials` (the chain, DER, leaf first, and the leaf's P-256 scalar) has no
-default; the host builds the signer, refuses a key that is not the leaf's (a panic), and
-instantiates the server's HMAC-DRBG from its entropy: getrandom(2), RDSEED/RDRAND or
-RNDR, the environment's seed in the twin. The server is
+0103). `web::tls_credentials` (the chain, DER, leaf first, and the leaf's P-256 scalar)
+has no default; the host builds the signer, refuses a key that is not the leaf's (a
+panic), and instantiates the server's HMAC-DRBG from its entropy: getrandom(2),
+RDSEED/RDRAND or RNDR, the environment's seed in the twin. The server is
 `web_host::https_server` (`common/include/vtr/web_host/https.hpp`): two accept loops, the
-budget (`max_connections` over both ports, `listener_reserve` guaranteed to each), a
-fixed set of TLS slots (no heap), the handshake deadline, HTTP/1.1 without `web::h2` (no
-ALPN offered). An application that does not include `<vtr/web/https.hpp>` has no TLS code.
-A composition that serves more than a route table uses the server through the UEFI host's
-set (below) or itself (`examples/web-app`'s other compositions), and on Linux the file
-credentials of `linux_tls.hpp`.
+budget (`max_connections` over both ports, `listener_reserve` guaranteed to each), a TLS
+slot per connection taken from the request arenas' heap when it is admitted and given back
+when it ends (a refused one closes the connection, counted in `slot_refusals`; decision
+0113), the handshake deadline, HTTP/1.1 without `web::h2` (no ALPN offered). An
+application that does not include `<vtr/web/https.hpp>` has no TLS code. A composition
+that serves more than a route table uses the server through the UEFI host's set (below) or
+itself (`examples/web-app`'s other compositions), and on Linux the file credentials of
+`linux_tls.hpp`.
 
 ```cpp
 return web::run<api>(web::https{}, web::h2{}, store{}, web::tls_identity{});

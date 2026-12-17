@@ -502,6 +502,49 @@ TEST_CASE("m1-sim https: a silent TLS connection is closed at the handshake dead
 }
 
 namespace {
+// A heap that refuses every block: the TLS slot an admitted connection asks for.
+void* refuse_take(void*, std::size_t, std::size_t) noexcept { return nullptr; }
+} // namespace
+
+// A TLS slot is taken from the heap when a connection is admitted and given back when it
+// ends (decision 0113): a refused slot closes the connection at once, its share of the
+// budget back and nothing held, and once the heap serves again a connection holds a slot
+// and gives it back when it closes.
+TEST_CASE("m1-sim https: a refused TLS slot closes the connection and leaks nothing") {
+  world_cfg c;
+  c.seed = 73;
+  c.attacker_hosts = 1;
+  c.resolve_every = seconds(30);
+  c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
+  c.clients_per_host = 10;
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(2));
+  w.sh.paused = true;
+  w.sh.tls_paused = true;
+  w.run_for(minutes(1)); // the clients' sessions end
+  const auto& srv = w.app->tls->server;
+  REQUIRE(srv.budget().active[1] == 0u);
+  CHECK_EQ(srv.slots_in_use(), 0u); // every slot the sessions held came back
+  const auto refusals0 = srv.stats().slot_refusals;
+  auto& heap = w.app->a->arena_pages;
+  const auto take = heap.take;
+  heap.take = &refuse_take;
+  w.start_hogs(443, 1);
+  w.run_for(seconds(1)); // each connection is closed as it is admitted; the hog reconnects
+  heap.take = take;
+  CHECK(srv.stats().slot_refusals > refusals0);
+  CHECK_EQ(srv.slots_in_use(), 0u);
+  w.run_for(seconds(1)); // the hog's next connection holds a slot
+  CHECK_EQ(srv.slots_in_use(), 1u);
+  CHECK_EQ(srv.budget().active[1], 1u);
+  w.stop_hogs();
+  w.run_for(seconds(1));
+  CHECK_EQ(srv.slots_in_use(), 0u);
+  CHECK_EQ(srv.budget().active[1], 0u);
+}
+
+namespace {
 // Review M4R-9 (P10T-1 at M4's level): a client that completes the handshake, then asks
 // for KeyUpdates (update_requested) and never reads, so the server's answers fill the
 // client's receive window, the server's send ring and its TLS `out`; the server's read

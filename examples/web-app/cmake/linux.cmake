@@ -24,6 +24,9 @@ if(VTR_URING_RUNS)
     linux-tap $<TARGET_FILE:web_app_tap> --shipped)
   set_tests_properties(m1_linux_sockets m1_linux_tap m1_linux_tap_shipped PROPERTIES
     LABELS "netns;m1" TIMEOUT 120)
+  _vtr_build_target(m1_linux_sockets web_app_linux)
+  _vtr_build_target(m1_linux_tap web_app_tap_test)
+  _vtr_build_target(m1_linux_tap_shipped web_app_tap)
   add_test(NAME interop_linux_sockets COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-sockets $<TARGET_FILE:web_app_linux>)
   add_test(NAME interop_linux_tap COMMAND ${Python3_EXECUTABLE}
@@ -38,6 +41,10 @@ if(VTR_URING_RUNS)
   set_tests_properties(interop_linux_sockets interop_linux_tap interop_linux_tap_netem_1
     interop_linux_tap_netem_2 PROPERTIES
     LABELS "netns;m1;interop" TIMEOUT 600)
+  _vtr_build_target(interop_linux_sockets web_app_linux)
+  foreach(t interop_linux_tap interop_linux_tap_netem_1 interop_linux_tap_netem_2)
+    _vtr_build_target(${t} web_app_tap_test)
+  endforeach()
 endif()
 # M1 footprint gate: the Linux sockets build carries no native stack, driver, DHCP or
 # platform code; the TAP build carries no virtio or platform code.

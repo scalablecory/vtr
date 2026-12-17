@@ -18,7 +18,7 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/error.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sync/rings.hpp>
 #include <vtr/time/time.hpp>
 
@@ -117,12 +117,13 @@ vtr::task<void> pump(Group& g, Core& c, Executor& ex, vtr::io::cancel_source& lo
 }
 
 // The core's server state, in the core's frame: it outlives the drain of its connections.
-// Each connection holds a connection and, while it answers, a response buffer, so the
-// pools match the connection limit.
+// Each connection holds a connection buffer and, while it answers, a response buffer, so
+// the connection limit bounds the pools, which take slabs from the system pages as the core
+// uses them (decision 0113 item 7).
 template <unsigned Connections>
 struct core_server {
-  vtr::fixed_buffer_pool<16384, Connections> conn_pool;
-  vtr::fixed_buffer_pool<4096, Connections> resp_pool;
+  vtr::paged_buffer_pool<> conn_pool{16384};
+  vtr::paged_buffer_pool<> resp_pool{4096};
   hello h;
   vtr::http::server_config cfg;
   vtr::http::server_stats stats;
@@ -150,7 +151,7 @@ vtr::task<void> core_main(Group& g, Core& c, Executor& ex, Listener& l,
 template <class Connector, class Timers>
 vtr::task<void> load(Connector connect, Timers& ex, vtr::io::ipv4_endpoint to, int connections,
                      int per_connection, int* ok) {
-  vtr::fixed_buffer_pool<16384, 4> pool; // this client's (the frame outlives every use)
+  vtr::paged_buffer_pool<> pool{16384}; // this client's (the frame outlives every use)
   vtr::http::client_config cfg;
   vtr::http::client_stats stats;
   vtr::alloc::arena_memory heap{}; // the responses' arenas: pages from the heap

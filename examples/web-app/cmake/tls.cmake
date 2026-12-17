@@ -126,12 +126,17 @@ elseif(NOT VTR_FREESTANDING)
         --https --shipped)
       set_tests_properties(m1_linux_sockets_https m1_linux_tap_https m1_linux_tap_https_shipped
         PROPERTIES LABELS "netns;m1" TIMEOUT 240)
+      _vtr_build_target(m1_linux_sockets_https web_app_linux_tls)
+      _vtr_build_target(m1_linux_tap_https web_app_tap_tls_test)
+      _vtr_build_target(m1_linux_tap_https_shipped web_app_tap_tls)
       # A key that is not the leaf's, malformed key and chain files and port options that are
       # not ports are refused at startup, before anything is opened.
       add_test(NAME m1_tls_startup_refused COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_refused.py $<TARGET_FILE:web_app_linux_tls>
         $<TARGET_FILE:web_app_tap_tls>)
       set_tests_properties(m1_tls_startup_refused PROPERTIES LABELS "m1" TIMEOUT 120)
+      _vtr_build_target(m1_tls_startup_refused web_app_linux_tls)
+      _vtr_build_target(m1_tls_startup_refused web_app_tap_tls)
     endif()
     # Positive controls: the TLS builds carry TLS's server side and the DRBG.
     add_test(NAME m1_footprint_linux_tls COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check

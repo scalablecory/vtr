@@ -17,15 +17,17 @@
 #include <string>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/uring/legacy.hpp>
 
 using namespace vtr;
 using client_t = http::client<uring::legacy::tcp_stream, exec::executor>;
 
 namespace {
-fixed_buffer_pool<16384, 8> client_pool;
-fixed_buffer_pool<16384, 8> conn_pool;
-fixed_buffer_pool<4096, 8> resp_pool;
+// From the system pages as they are used (decision 0113 item 7).
+paged_buffer_pool<> client_pool{16384};
+paged_buffer_pool<> conn_pool{16384};
+paged_buffer_pool<> resp_pool{4096};
 
 task<void> self_test(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint server,
                      const client_app::origin& o, int* result) {

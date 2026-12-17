@@ -17,7 +17,7 @@
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/net/stack.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/web_host/mdns_option.hpp>
 #include <vtr/web_host/mdns_reports.hpp>
 #include <vtr/web_host/reports.hpp>
@@ -163,8 +163,9 @@ private:
                                            std::byte{'t'}, std::byte{'h'}, std::byte{'='},
                                            std::byte{'/'}};
 
-  fixed_buffer_pool<2048, 16> pool_; // queries in, answers out; the largest message fits
-  socket_type socket_;               // port 5353
+  // Queries in, answers out; the largest message fits. From the system pages on first use.
+  paged_buffer_pool<> pool_{2048};
+  socket_type socket_; // port 5353
   std::array<vtr::mdns::service, max_services> services_{};
   [[no_unique_address]] Reports reports_{}; // set by report_to; the observer points here
   struct no_watch {};

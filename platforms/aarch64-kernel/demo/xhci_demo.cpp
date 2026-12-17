@@ -23,7 +23,7 @@
 #include <vtr/pci/pcie.hpp>
 #include <vtr/pci/topology.hpp>
 #include <vtr/platform/platform.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/usb/cdc_ecm.hpp>
 #include <vtr/usb/enumerate.hpp>
 #include <vtr/usb/recovery.hpp>
@@ -46,8 +46,9 @@ using cfg = platform::config_access;
 
 constexpr unsigned usb_line = 4;
 // 4 KiB slots: an ECM receive at high speed needs 2.5 KiB (receive_room: the segment in
-// whole 512-byte packets and one more).
-fixed_buffer_pool<4096, 16> pool;
+// whole 512-byte packets and one more). From the system pages on first use (decision 0113
+// item 7).
+paged_buffer_pool<> pool{4096};
 pci::topology<16> topo;
 host_t hc;
 bool level = false; // INTx: rearm after each service

@@ -11,6 +11,7 @@
 #include <vtr/http/detail/scan.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 
 using namespace vtr;
 
@@ -322,6 +323,36 @@ BENCHMARK("http: request round trip in memory, minimal GET, keep-alive, prepared
 }
 BENCHMARK("http: request round trip in memory, 480-byte browser GET, keep-alive", n) {
   round_trips(n, browser_get);
+}
+
+// The request arenas' pages from the heap with one spare kept (arena_memory's default, as
+// web_host::arena_pages has it) or from a paged_buffer_pool of 4 KiB buffers (decision
+// 0113): the two page sources a host can give its arenas.
+void arena_round_trips(std::uint64_t n, bool from_pool) {
+  fixed_buffer_pool<16384, 2> conn_pool;
+  fixed_buffer_pool<4096, 2> resp_pool;
+  paged_buffer_pool<> pages(4096);
+  alloc::arena_memory memory{};
+  if (from_pool)
+    memory.pages = &pages;
+  still_timers t;
+  http::server_config cfg;
+  cfg.max_requests_per_connection = ~std::uint32_t{0};
+  http::server_stats stats;
+  std::uint64_t left = n, written = 0;
+  mem_stream s{"GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n", &left, &written};
+  hello h;
+  start_detached(http::serve_connection(s, t, conn_pool, resp_pool, h, cfg, stats,
+                                        io::cancel_token{}, vtr::default_frames, memory));
+  bench::do_not_optimize(written);
+  if (stats.requests != n || memory.stats.pages_taken < (n ? 1u : 0u))
+    __builtin_trap();
+}
+BENCHMARK("http: request round trip, arena pages from the heap with a spare", n) {
+  arena_round_trips(n, false);
+}
+BENCHMARK("http: request round trip, arena pages from a paged_buffer_pool", n) {
+  arena_round_trips(n, true);
 }
 
 VTR_BENCH_MAIN

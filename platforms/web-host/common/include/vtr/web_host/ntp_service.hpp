@@ -21,7 +21,7 @@
 #include <vtr/ntp/full_client.hpp>
 #include <vtr/ntp/pool.hpp>
 #include <vtr/ntp/snapshot.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web/wall_clock.hpp>
@@ -230,7 +230,8 @@ private:
   timebase::leap_table leaps_ = timebase::leap_table::builtin();
   web::wall_clock clock_;
   clock_ref ref_{&clock_};
-  fixed_buffer_pool<128, 8> pool_; // a request out, replies in (48 bytes each)
+  // A request out, replies in (48 bytes each); from the system pages on first use.
+  paged_buffer_pool<> pool_{128};
   socket_type socket_;
   ntp::full_client_stats client_stats_{};
   ntp::pool_stats pool_stats_{};

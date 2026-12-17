@@ -73,7 +73,7 @@ struct platform_counters {
 using composition = web_app::rpi::composition<host_t, platform_counters>;
 using app_type = web_app::app<composition::env>;
 
-native_tcp_buffers tcp_buffers;
+net::tcp_buffer_pools<> tcp_buffers{native_tcp_rx, native_tcp_tx};
 constexpr unsigned usb_line = 0;
 random::generator root_rng(random::key{0, 0});
 
