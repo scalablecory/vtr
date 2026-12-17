@@ -573,20 +573,18 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
 - Revisit reserve-and-commit (A1) if a host needs memory that is not identity mapped
   (an IOMMU, guard pages around pools, a hosted reserve for address-stable growth).
 
-### Open questions for the owner
+### Open questions, decided
 
-- F3: the sanitizer presets keep `::operator new` per run (ASan and LSan see each run)
-  while the other Linux presets use the chunked heap over `mmap`; or one source
-  everywhere. Built (step (b)) as the lead recommended, pending the owner: one switch,
-  `VTR_ALLOC_SANITIZERS_TAKE_NEW` in `libraries/core/allocators/include/vtr/allocators/
-  pages.hpp`, 1 today: a hosted build under AddressSanitizer (linux-asan, linux-fuzz) or
-  ThreadSanitizer (linux-tsan) takes `::operator new`; 0 would give them the chunked
-  heap too. The answer is that one line.
-- `default_pool` (item 10) keeping its per-CPU chunks: accepted as the one exception,
-  or a per-chunk count added in this item.
-- Item 15's connection chunks given back with one spare (recommended: a burst's slots
-  are not held while idle), or kept at their peak,
-  which needs no free-slot bitmap or chunk counts.
+Decided by Claude under the delegation (2026-12-16), the owner having asked for these to
+be settled "according to the spirit of my instructions":
+- F3: the sanitizer presets keep `::operator new` per run
+  (`VTR_ALLOC_SANITIZERS_TAKE_NEW` 1 in `libraries/core/allocators/include/vtr/allocators/
+  pages.hpp`), so ASan and LSan see each run; the chunked heap is tested by its own
+  tests on every other Linux preset and on QEMU.
+- `default_pool` (item 10) gives its per-CPU chunks back too, with a per-chunk live
+  count: memory follows load everywhere, with no exception (12g's item for it).
+- Item 15's connection chunks are given back with one spare: a burst's slots are not
+  held while idle, and the spare damps the churn.
 - Answered (the owner, 2026-12-16): the stack's tables are sized at run time (item 15),
   and the heap's growth is a base feature of every image (item 16); no fixed ceiling on
   connections, 32-bit slot numbers and a run-time limit (item 15, replacing the

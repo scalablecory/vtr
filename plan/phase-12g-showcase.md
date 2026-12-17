@@ -1585,10 +1585,14 @@ line), each part's absence still proven by a footprint gate.
         `heap_bytes` and its weak definitions removed;
         `platforms/uefi-common/demo/memory_demo.cpp` checks growth and give-back on
         both UEFI platforms (`memory_qemu`, `a64_memory_qemu`).
-    - [ ] 0113 F3 waits on the owner: the sanitizer presets take `::operator new` today
-          (`VTR_ALLOC_SANITIZERS_TAKE_NEW` 1 in
-          `libraries/core/allocators/include/vtr/allocators/pages.hpp`); the answer is
-          that one line.
+    - [x] 0113 F3: the sanitizer presets keep `::operator new`
+          (`VTR_ALLOC_SANITIZERS_TAKE_NEW` 1), decided by Claude under the delegation
+          (2026-12-16).
+    - [ ] `default_pool` gives its per-CPU chunks back (0113's question, decided by
+          Claude under the delegation, 2026-12-16: no exception to memory following
+          load): a per-chunk live count, a wholly free chunk given back with one spare
+          per CPU; tests that grow, empty and give back, and `allocators_bench`'s
+          allocate and free retaken.
     - [ ] `storage_demo_uefi` on qemu-aarch64 hung once in the firmware (no line from
           the image in 340 s, exit status None) and passed in 13 s on the rerun; the
           cause is not known (AAVMF's boot order over the test's disks is a guess).
@@ -1692,15 +1696,22 @@ line), each part's absence still proven by a footprint gate.
             trim scans the whole directory: linear in the limit over 32, at a chunk's
             take and at a poll after a second chunk empties; for (i3)'s 1,000,000-slot
             benchmark.
-      - [ ] The owner to answer 0113's open question (chunks given back with one spare,
-            or kept at their peak): built with one spare, as recommended.
+      - [x] 0113's open question (chunks given back with one spare, or kept at their
+            peak): one spare, decided by Claude under the delegation (2026-12-16), in the
+            spirit of "pools grow on demand" and "never a share of memory": memory
+            follows load, and one spare damps a burst's churn.
+      - [ ] The receive path grew past the estimate (+2 to +4 a segment): a pure ACK
+            costs +10 instructions at 1 connection and +54 at 32 (`find_conn` +4 a
+            probe through the directory and chunk). Recover it in (i3): a flat slot
+            pointer index, or the 4-tuple index holding slot pointers, with `insn.py`
+            before and after.
     - [ ] (i3) The scans that run per SYN or per open at thousands of slots
           (`alloc_conn`'s reclaim passes, `ephemeral_port`, `refill_backlog`,
           `retry_blocked_output`) become lists or indexes; a benchmark of SYNs and opens
           at a full table of 1,000,000 slots costs what it does at an empty one, before
           and after. No fixed ceiling on connections (the owner, 2026-12-16: "We must
-          support any number of connections with a runtime configured limit"): slot
-          numbers and handles are 32-bit, the limit a run-time value only.
+          support any number of connections with a runtime configured limit"); slot
+          numbers and handles became 32-bit in (i2).
     - [ ] (i4) The configured limit, after (b) and (e): `web::connection_limit` among
           `web::run`'s host options (absent: the host's documented default); the image
           prints its configured connection and request-head limits at boot and the
