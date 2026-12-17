@@ -257,6 +257,13 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   default pool the router's `pull_body` frame and the connection's frames (exact under
   optimized Clang), each route's arena peak in bytes, every page given back; `/fail`'s
   frame in its arena. Its output is the showcase's memory table.
+- `hello_web_pages_twin` (`sim/twin_pages.cpp`, 4 cases): the twin under a refusing page
+  source (`sim::faulty_allocator`, decision 0113 item 11). A SYN that finds no buffer is
+  dropped with no reset (and with SYN cookies answered by one, the returning ACK dropped
+  too), a host with no page posts no receive buffer and backs off to 64 ms, a refused
+  request arena is answered 503; in each the client is served once pages return, the work
+  while refused is bounded (no spin), and the host then holds the pages, arena runs and
+  TCP slabs of a twin never refused.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
   (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged once,
   the fetcher's lookup, a TLS handshake and a refused one in the log, the status line's

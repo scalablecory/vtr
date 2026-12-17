@@ -43,6 +43,13 @@ if(TARGET hello_web_sim)
     set_target_properties(hello_web_twin PROPERTIES ENABLE_EXPORTS ON)
     vtr_trace_names(TARGET hello_web_twin APP_SOURCES hello.cpp)
   endif()
+  # The twin under a refusing page source (decision 0113 item 11): SYNs dropped or answered
+  # with cookies, no receive buffer posted, a refused arena answered 503, then recovery.
+  vtr_test(NAME hello_web_pages_twin SOURCES sim/twin_pages.cpp LABELS "sim"
+    DEPS web netstack simulation executor pools)
+  if(TARGET hello_web_pages_twin)
+    target_link_libraries(hello_web_pages_twin PRIVATE hello_web_sim)
+  endif()
   # hello.cpp's memory per request (the showcase's numbers): its route table served over
   # simulated streams as the hosts serve it, the default pool's allocations and the arena's
   # peak per request. The file includes hello.cpp; hello_web_sim gives it hello.cpp's
