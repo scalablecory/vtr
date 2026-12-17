@@ -13,7 +13,7 @@
 #include <expected>
 #include <span>
 #include <string_view>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/uri/uri.hpp>
 
 namespace vtr::uri {
@@ -30,7 +30,7 @@ std::size_t remove_dot_segments(std::string_view path, std::span<char> out) noex
 // bytes of `arena`. outcome::malformed when either does not parse or the base has no
 // scheme; outcome::no_room when the arena is full.
 [[nodiscard]] std::expected<std::string_view, outcome>
-resolve(std::string_view base, std::string_view ref, alloc::arena_ref arena) noexcept;
+resolve(std::string_view base, std::string_view ref, alloc::arena& arena) noexcept;
 
 // `text` (a URI-reference) in normal form, so that two equivalent references compare
 // equal as strings (RFC 3986 6.2.2):
@@ -45,6 +45,6 @@ resolve(std::string_view base, std::string_view ref, alloc::arena_ref arena) noe
 // The result takes at most text.size() + 3 bytes of `arena`. outcome::malformed when
 // `text` does not parse, outcome::no_room when the arena is full.
 [[nodiscard]] std::expected<std::string_view, outcome> normalize(std::string_view text,
-                                                                 alloc::arena_ref arena) noexcept;
+                                                                 alloc::arena& arena) noexcept;
 
 } // namespace vtr::uri

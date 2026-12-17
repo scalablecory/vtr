@@ -23,7 +23,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/uri/detail/chars.hpp>
 #include <vtr/uri/uri.hpp>
 
@@ -47,7 +47,7 @@ enum class plus : std::uint8_t { literal, space };
 // outcome::invalid_escape for an invalid escape (nothing allocated), outcome::no_room when
 // the arena cannot hold the decoded copy.
 [[nodiscard]] std::expected<std::string_view, outcome>
-decode(std::string_view text, alloc::arena_ref arena, plus mode = plus::literal) noexcept;
+decode(std::string_view text, alloc::arena& arena, plus mode = plus::literal) noexcept;
 
 // Which escapes decodes_to compares as the byte they stand for. `all`: every one (a query
 // name, which form-encoding decodes whole). `unreserved`: only an escape of an unreserved

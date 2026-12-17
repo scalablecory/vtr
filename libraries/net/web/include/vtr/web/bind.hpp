@@ -45,14 +45,17 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
-#include <vtr/allocators/arena_ref.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/web/detail/pattern.hpp>
 
 namespace vtr::web {
 
-// The request's arena as a handler binds it (by reference): it allocates, marks and
-// rewinds (decision 0100); what it holds lives until the request ends.
-using arena = alloc::arena_handle;
+// The request's arena as a handler binds it (`web::arena&`): the request's alloc::arena
+// itself (decision 0114 item 4). A handler allocates from it, and may mark() and rewind()
+// to a position it took; what it holds lives until the request ends. A handler does not
+// release(), reset() or adopt() it: the request's decoded parameters, and a coroutine
+// handler's frame, are in it.
+using arena = alloc::arena;
 
 // A type a capture or query parameter converts to through `T::from_text(text)`: the
 // decoded text, or std::nullopt (400) when it is not a T. Its matching syntax is a text

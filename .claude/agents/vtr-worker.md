@@ -54,7 +54,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   (`plan/rules.md`, "Library obligations"). A Python test helper other tests import is an
   interface: grep its importers. To remove an overload, delete it and let
   `tools/check.py build -k` list its callers. When you remove or rename an API, grep the
-  tree for the old name (agent, skill and rule files included), and again after each merge
+  tree for the old name (agent, skill and rule files and every `mutations.json` included:
+  an entry quoting the old line goes stale), and again after each merge
   of main.
 - Before changing what a library outputs (an error's pointer, a line, a body), grep the
   compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output; the
@@ -84,6 +85,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 ## Building on a shared machine
 
+- A component's footprint tests (`*_footprint*`) build the images they measure: leave
+  them to `check.py gate`, never in a `check.py test` list with unit tests.
 - At most two build-heavy agents share the 8 cores. Build and test only what you touch
   (`tools/check.py test ...`, `tools/ci.sh inner <component>`, `tools/check.py gate
   <name>`), one target at a time, never the tree: a first build on a preset names its

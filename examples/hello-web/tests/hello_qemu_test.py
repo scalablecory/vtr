@@ -563,8 +563,19 @@ def check_dns_sd(addr, name, secure):
 
 
 def output(out):
-    out.seek(0)
-    return out.read()
+    """What the guest has written to OUT so far, read by position (os.pread) rather than
+    through the file offset the guest shares (qemu_run.output_file): the guest's O_APPEND
+    write between a seek(0) and a read moves that offset to the end, and the read gave ''.
+    Line ends as text mode gave them: '\\r\\n' and a lone '\\r' are '\\n'."""
+    fd = out.fileno()
+    data = bytearray()
+    while True:
+        chunk = os.pread(fd, 1 << 16, len(data))
+        if not chunk:
+            break
+        data += chunk
+    text = data.decode('utf-8', errors='replace')
+    return text.replace('\r\n', '\n').replace('\r', '\n')
 
 
 def check_ready_lines(console, name):

@@ -24,7 +24,7 @@
 #include <cstring>
 #include <string_view>
 #include <utility>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/charconv/integer.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/dns/connect.hpp>
@@ -105,7 +105,7 @@ public:
   // ends the get at any point: the connection is closed and the get ends canceled.
   // Throws: what the connector throws (none of this tree's; `std::bad_alloc` for a frame).
   vtr::task<fetched> get(const char* host, std::uint16_t port, std::string_view target,
-                         alloc::arena_ref into, io::cancel_token stop) {
+                         alloc::arena& into, io::cancel_token stop) {
     ++stats_.gets;
     fetched out = co_await exchange(host, port, target, into, stop);
     ++(out.status == fetch_status::ok ? stats_.ok : stats_.failed);
@@ -142,7 +142,7 @@ private:
 
   // The Host field: `host`, or `host:port`, in `into`. Empty when it does not fit.
   static std::string_view host_field(const char* host, std::uint16_t port,
-                                     alloc::arena_ref into) noexcept {
+                                     alloc::arena& into) noexcept {
     const std::string_view name(host);
     if (port == 80)
       return name;
@@ -185,7 +185,7 @@ private:
   };
 
   vtr::task<fetched> exchange(const char* host, std::uint16_t port, std::string_view target,
-                              alloc::arena_ref into, io::cancel_token stop) {
+                              alloc::arena& into, io::cancel_token stop) {
     fetched out;
     if (!cfg_.valid()) {
       out.status = fetch_status::invalid_request;
@@ -210,8 +210,7 @@ private:
   }
 
   vtr::task<fetched> request(stream_type& stream, const char* host, std::uint16_t port,
-                             std::string_view target, alloc::arena_ref into,
-                             io::cancel_token stop) {
+                             std::string_view target, alloc::arena& into, io::cancel_token stop) {
     fetched out;
     get_stats counted(stats_.client);
     const std::string_view host_name = host_field(host, port, into);

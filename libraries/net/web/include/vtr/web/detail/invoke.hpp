@@ -10,7 +10,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <vtr/allocators/arena_ref.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/charconv/integer.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/uri/percent.hpp>
@@ -43,7 +43,7 @@ consteval param_kind classify() noexcept {
     return param_kind::capture;
   else if constexpr (web_query<U> && !mutable_ref)
     return param_kind::query;
-  else if constexpr (std::same_as<U, alloc::arena_handle> && mutable_ref)
+  else if constexpr (std::same_as<U, alloc::arena> && mutable_ref)
     return param_kind::arena;
   else if constexpr (std::same_as<A, const http::request&>)
     return param_kind::request;
@@ -91,7 +91,7 @@ using bind_status = std::uint16_t;
 inline constexpr bind_status bound = 0, bad_input = 400, no_room = 500;
 
 // The decoded text of `raw`: borrowed when it has no escape, else in the arena.
-inline bind_status decode_text(std::string_view raw, alloc::arena_ref arena, uri::plus mode,
+inline bind_status decode_text(std::string_view raw, alloc::arena& arena, uri::plus mode,
                                std::string_view& out) noexcept {
   const auto d = uri::decode(raw, arena, mode);
   if (d.has_value()) {
@@ -174,8 +174,7 @@ inline constexpr bool checks_text = !takes_any_bytes<U>;
 // and is refused (400) when it is "." or "..", holds a '\' (raw or decoded), or decoded to
 // hold a '/' or a control byte.
 template <class U>
-bind_status bind_capture(std::string_view raw, bool escaped, alloc::arena_ref arena,
-                         U& out) noexcept {
+bind_status bind_capture(std::string_view raw, bool escaped, alloc::arena& arena, U& out) noexcept {
   if constexpr (std::is_integral_v<U>) {
     return convert(raw, out);
   } else {
@@ -196,7 +195,7 @@ bind_status bind_capture(std::string_view raw, bool escaped, alloc::arena_ref ar
 // text that could leave a directory it is joined onto (leaves_directory: a dot segment,
 // raw or decoded from "%2E", an empty segment before a '/', a '\' raw or from "%5C"); a
 // decoded control byte.
-inline bind_status bind_rest(std::string_view raw, bool escaped, alloc::arena_ref arena,
+inline bind_status bind_rest(std::string_view raw, bool escaped, alloc::arena& arena,
                              std::string_view& out) noexcept {
   if (!escaped) {
     out = raw;
@@ -212,7 +211,7 @@ inline bind_status bind_rest(std::string_view raw, bool escaped, alloc::arena_re
 
 // A web::query or web::required_query from the query string.
 template <class Q>
-bind_status bind_query(std::string_view query, alloc::arena_ref arena, Q& out) noexcept {
+bind_status bind_query(std::string_view query, alloc::arena& arena, Q& out) noexcept {
   using U = typename Q::value_type;
   const auto found = uri::query_params(query).find(Q::name);
   if (!found.has_value() || !found->has_value)
@@ -309,11 +308,6 @@ void write_result(http::response& rs, const R& r) noexcept {
   }
 }
 
-// An arena_handle where the handler binds one, nothing otherwise.
-struct no_arena {
-  explicit no_arena(alloc::arena_ref) noexcept {}
-};
-
 // Where a table without coroutine routes would put a started handler: never used.
 struct no_pending {};
 
@@ -364,7 +358,7 @@ consteval bool takes_body() {
 // the decoded values) and given to `started`, not run: the server awaits it. Returns the
 // binding's status: 0 when the handler was called or its task built, else 400 or 500
 // (the handler not called, the arena rewound to before the binding; 500 too when the
-// arena cannot hold the task's frame or arena handle), or a body_parameter's status (415,
+// arena cannot hold the task's frame), or a body_parameter's status (415,
 // 413, or 400 with `body_answered` when it wrote its own response). `Heads`: the statuses
 // whose prepared heads the router has (heads.hpp's codes).
 template <class Placed, class Heads, class Out, class State, class... S>
@@ -380,7 +374,6 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
     using arg_t = std::tuple<std::tuple_element_t<J, args>...>;
     static constexpr param_kind kinds[] = {classify<std::tuple_element_t<J, args>, S...>()...,
                                            param_kind::state};
-    static constexpr bool binds_arena = ((kinds[J] == param_kind::arena) || ...);
     using heads = std::conditional_t<binds_response_v<arg_t>, codes<>, Heads>;
     static constexpr bool decodes_query = ((kinds[J] == param_kind::query) || ...);
     static constexpr bool decodes_path =
@@ -400,12 +393,8 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
                   "web: a coroutine handler takes its captures, queries and body by value");
     // Whether this request may decode into the arena: a path capture only with an escape.
     const bool marks = decodes_query || reads_body || (decodes_path && m.escaped);
+    // What the binders decode into, and what a handler's web::arena& binds.
     alloc::arena& request_arena = rq.arena();
-    const alloc::arena_ref arena = request_arena; // what the binders decode into
-    // A plain handler's arena handle lives here; a coroutine's in the arena (`kept`), so
-    // that it outlives this call.
-    std::conditional_t<binds_arena && !coroutine, alloc::arena_handle, no_arena> handle(arena);
-    alloc::arena_handle* kept = nullptr;
     // The request the handler binds: `rq`, or a coroutine's over the arena kept for it.
     const http::request* handler_rq = &rq;
     // The converted captures and queries and the body read; the other parameters bind by
@@ -427,12 +416,12 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
                      return n;
                    }();
                    if constexpr (pat.segs[depth_of.at[k]].kind == seg_kind::rest)
-                     st = bind_rest(m.rest, m.escaped, arena, std::get<J>(values));
+                     st = bind_rest(m.rest, m.escaped, request_arena, std::get<J>(values));
                    else
-                     st = bind_capture(m.caps[depth_of.at[k]], m.escaped, arena,
+                     st = bind_capture(m.caps[depth_of.at[k]], m.escaped, request_arena,
                                        std::get<J>(values));
                  } else if constexpr (kinds[J] == param_kind::query) {
-                   st = bind_query(query, arena, std::get<J>(values));
+                   st = bind_query(query, request_arena, std::get<J>(values));
                  } else if constexpr (kinds[J] == param_kind::body) {
                    using U = std::remove_cvref_t<std::tuple_element_t<J, arg_t>>;
                    st = body_parameter<U>::read(rq, rs, std::get<J>(values));
@@ -452,10 +441,8 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
       if constexpr (kinds[K] == param_kind::capture || kinds[K] == param_kind::query ||
                     kinds[K] == param_kind::body)
         return static_cast<const U&>(std::get<K>(values));
-      else if constexpr (kinds[K] == param_kind::arena && coroutine)
-        return static_cast<alloc::arena_handle&>(*kept);
       else if constexpr (kinds[K] == param_kind::arena)
-        return (handle); // an arena_handle here: only a handler that binds it reaches this
+        return static_cast<alloc::arena&>(request_arena);
       else if constexpr (kinds[K] == param_kind::stop)
         return rq.stop();
       else if constexpr (kinds[K] == param_kind::request)
@@ -475,12 +462,11 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
       }
     };
     if constexpr (coroutine) {
-      // Bound: now the frame's arena (frame_arena: the request is bound), the arena handle
-      // (when bound) and the frame. Both are over the frame's arena for the call, then the
-      // request's. A failure gives the frame's arena back and rewinds the request's.
+      // Bound: now the frame's arena (frame_arena: the request is bound) and the frame, from
+      // the frame's arena when there is one (handler_task's frame_arena_among), else from
+      // the request's. A failure gives the frame's arena back and rewinds the request's.
       static constexpr bool binds_request = ((kinds[J] == param_kind::request) || ...);
       frame_arena* keep = nullptr;
-      alloc::arena* live = &request_arena;
       const auto undo = [&]() noexcept {
         if (keep != nullptr)
           keep->frame_ended();
@@ -492,22 +478,12 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
         if (keep == nullptr)
           return undo();
         handler_rq = &keep->inner();
-        live = &keep->frame();
-      }
-      if constexpr (binds_arena) {
-        void* at = live->allocate(sizeof(alloc::arena_handle), alignof(alloc::arena_handle));
-        if (at == nullptr)
-          return undo();
-        kept = ::new (at) alloc::arena_handle(*live); // trivially destroyed: the arena frees it
       }
       R task = call();
       if (!task.valid()) // the arena could not hold the frame: the handler never ran
         return undo();
-      if constexpr (binds_request) {
+      if constexpr (binds_request)
         keep->handler_called(); // the frame's request is now over the request's arena
-        if constexpr (binds_arena)
-          ::new (static_cast<void*>(kept)) alloc::arena_handle(request_arena);
-      }
       auto frame = task.release();
       started.hold(frame, frame.promise(), &finish_route<typename R::value_type, heads>, rs, keep);
     } else if constexpr (std::is_void_v<R>) {

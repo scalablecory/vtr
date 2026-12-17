@@ -4,7 +4,7 @@
 // answer.
 #include <array>
 #include <cstdio>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/uri/normalize.hpp>
 #include <vtr/uri/percent.hpp>
 #include <vtr/uri/uri.hpp>
@@ -12,8 +12,10 @@
 using namespace vtr;
 
 int main() {
-  alignas(16) std::array<std::byte, 256> room{};
-  alloc::span_arena arena(room); // the request's arena, in a server
+  // The request's arena, in a server (over the composition's arena_memory there); here
+  // over a room of the caller's.
+  alignas(alloc::arena::fast_align) std::array<std::byte, 256> room{};
+  alloc::arena arena(room);
 
   const auto target = uri::parse_target("/hello/caf%C3%A9/./menu?lang=fr&q=a+b", "GET");
   if (!target)

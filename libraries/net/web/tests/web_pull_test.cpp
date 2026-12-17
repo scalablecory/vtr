@@ -74,7 +74,7 @@ struct scripted_reader {
   std::size_t next = 0;
   bool fails = false;
   std::size_t squat = 0;
-  vtr::alloc::arena_ref arena{};
+  vtr::alloc::arena* arena = nullptr; // the request's, set by the fixture
   unsigned reads = 0;
   std::vector<unsigned char*> squatted{};
 
@@ -90,7 +90,7 @@ struct scripted_reader {
   vtr::task<http::body_stream::piece> read() {
     ++reads;
     if (squat != 0) {
-      auto* at = static_cast<unsigned char*>(arena.allocate(squat, 1));
+      auto* at = static_cast<unsigned char*>(arena->allocate(squat, 1));
       if (at != nullptr) {
         std::memset(at, mark, squat);
         squatted.push_back(at);
@@ -130,7 +130,7 @@ struct pull_fixture {
     http::body_stream stream(reader);
     vtr::http::detail::detach_state lent{nullptr, nullptr, 0, 0, 0, true, &stream};
     vtr::alloc::arena arena(*source);
-    reader.arena = arena;
+    reader.arena = &arena;
     http::request rq(head, {}, &lent, arena);
     vtr::lease out = pool.try_acquire(http::response::header_room);
     std::pair<std::uint16_t, std::string> answer;

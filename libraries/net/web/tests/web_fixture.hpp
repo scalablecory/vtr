@@ -79,6 +79,8 @@ struct fixture {
           a.has_vary = true;
         }
       used = arena.used();
+      held = arena.held();
+      blocks = source->live;
     }
     return a;
   }
@@ -87,6 +89,8 @@ struct fixture {
   vtr::buffer_pool pool;
   std::unique_ptr<memory_t> source; // the arenas' memory
   std::size_t used = 0;             // bytes the last request left allocated in its arena
+  std::size_t held = 0;             // bytes of the blocks its arena held then
+  std::size_t blocks = 0;           // the memory's blocks out then (runs and heap pages)
 
 private:
   // The fields a handler added: response_fields keeps them for the connection, so they

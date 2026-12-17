@@ -1647,6 +1647,8 @@ line), each part's absence still proven by a footprint gate.
           host's page size, the `arena_memory`'s one spare, nothing in .bss) move onto
           `paged_buffer_pool` (landed with (d)) if `http_bench` and `hello_web_memory`
           measure it better than heap pages plus the spare.
+    - [ ] From (e)'s self-review: five hosts build their two TCP pools the same way; one
+          shared helper.
     - [ ] From (d)'s self-review: a slab of 2 KiB buffers holds 31 of 32 and one of 4 KiB
           buffers 15 of 16 (the header takes the first 64 bytes); give page-multiple
           strides a record header too, and measure hello_web's committed memory before and
@@ -1844,10 +1846,11 @@ line), each part's absence still proven by a footprint gate.
             composition passes an `arena_memory`. `arena_source`, `owned_arena`,
             `block_arenas` and `test_arenas` removed from allocators. `hello_web_memory`
             and the showcase's table gain pages and runs.
-        - [ ] `web::arena&` (an `arena_handle`) and `arena_ref` over `alloc::arena` mark
-              and rewind nothing (its mark does not fit a `size_t`): a router's rejected
-              route keeps its decoding until the request ends. Step 3 (`uri`, the
-              binders over `alloc::arena&`) removes it; the web README names the hazard.
+        - [x] A router's rejected route gives its decoding back: `web::arena&` is
+              `alloc::arena&`, whose marks the router takes and rewinds (step 3). Tests:
+              web_bind_test's "a rejected route's decoding goes back to the arena's
+              memory before the request ends" and "a handler's web::arena& rewinds to a
+              mark it took", each with a mutation entry.
         - [ ] The UEFI host's arena page size is `default_arena_page_bytes` alone: the
               UEFI hosts read no load options or other start-up configuration, so an
               option there needs that mechanism first.
@@ -1855,12 +1858,18 @@ line), each part's absence still proven by a footprint gate.
               `allocate_more` (785), `default_give` (595) and `default_take` (462) now
               link there; shrink the page paths (one take and give per memory, not per
               hook pair), or show what hello_minimal uses them for.
-        - [ ] `hello_web_qemu` on kvm-x86_64 failed 2 of 4 runs at load 10–11 on the
-              step-2 branch ("ready lines by [], wanted one, by vtr": `output()` in
-              examples/hello-web/tests/hello_qemu_test.py read '' while the serial log
-              had content), and once "no mDNS address line reports the ULA SLAAC
-              address"; main passed 4 of 4 then. Read the log by position (with
-              `\r\n` normalized) and rerun 10 times under load.
+        - [x] `hello_web_qemu` reads the serial log by position: `output()` in
+              examples/hello-web/tests/hello_qemu_test.py reads with `os.pread` from
+              offset 0 (QEMU's appends moved the shared file offset, so a seek and
+              read could return '' while the log had content), with `\r\n` and a lone
+              `\r` normalized. On kvm-x86_64 on the step-3 branch it passed 9 of 10
+              runs (16.2 to 18.3 s, load 0.4 to 1.5); no run read '' or missed a
+              ready or mDNS line.
+          - [ ] Run 7 of those 10 failed "GET /now (http): not NTP's time after 30 s"
+                (44.4 s): the image added both pool servers (fd00:76:74::1 and
+                192.168.100.1) at 08:58:46 and logged no NTP line after, quality
+                stayed "rtc". Find whether the lab's chronyd answered (capture the
+                lab's port 123) or the client stopped polling.
         - [ ] Not rerun after the last merge of main into step 2: the http and http2
               gates and the linux-gcc set (qemu-aarch64's `hello_web_qemu` and `m1_uefi`
               passed on main after the merge, 21.2 s and 27.7 s).
@@ -1890,6 +1899,24 @@ line), each part's absence still proven by a footprint gate.
         - [ ] MEASURE: `tools/perf/lock.py run --wait 300 -- tools/bench/collect.py --runs
               5 arena_bench` (linux-clang), its nanoseconds per operation into the
               README's Benchmarks; the instruction counts are recorded there.
+      - [x] Steps 3 and 4: `web::arena` is `alloc::arena`; web's binders, `router::grow`,
+            `fetch`, `write_allow`, web-json's `read` and web-host's
+            `tls_identity_page` take `alloc::arena&`; a coroutine handler's frame comes
+            from the arena among its arguments (the request's first); `arena_handle` is
+            removed from allocators. `uri`'s `decode`, `resolve` and `normalize` take
+            `alloc::arena&` (uri depends on `vtr::arena`, not allocators), with its
+            tests, fuzz, benchmark and example. hello_web on kvm-x86_64: .text +16,
+            symbols -30 bytes; qemu-aarch64: .text +0, symbols -40 bytes
+            (`footprint.py diff --symbols` against ea6105c0). `hello_web_memory`'s
+            /fail peak is 208 bytes (was 224: no handle in the frame).
+        - [ ] uri_bench costs more over a per-operation `alloc::arena` than over the
+              erased `arena_ref` (`insn.py`, linux-clang, against ea6105c0): decode
+              1055.1 to 1092.1 (+3.5%), normalize 3312.3 to 3409.2 (+2.9%), resolve
+              1453.2 to 1515.2 (+4.3%). The decoding itself is one instruction more;
+              the rest is the benchmark's arena made and released per operation
+              (constructor 32, `release_more` 52, `release` 8). Make the benchmark's
+              arena once and rewind it per operation, or shrink the constructor and
+              release over a caller's room.
 - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
   routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
   TLS item; `/now` through a resolver is not tested on Linux.

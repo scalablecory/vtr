@@ -44,7 +44,7 @@ std::optional<std::size_t> decode_into(std::string_view text, std::span<char> ou
   return n;
 }
 
-std::expected<std::string_view, outcome> decode(std::string_view text, alloc::arena_ref arena,
+std::expected<std::string_view, outcome> decode(std::string_view text, alloc::arena& arena,
                                                 plus mode) noexcept {
   const bool plus_decodes = mode == plus::space && text.find('+') != std::string_view::npos;
   if (text.find('%') == std::string_view::npos && !plus_decodes)

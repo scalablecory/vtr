@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::arena` is `alloc::arena` (decision 0114 item 4): a handler's `web::arena&` is the
+  request's arena itself, and its marks rewind (the `arena_handle` it was, and the copy of
+  it the router made in the arena for a coroutine handler, are gone). The binders,
+  `router::grow`, `basic_fetcher::get`'s `into` and `write_allow` take `alloc::arena&`;
+  a pulled body grows in place through `alloc::arena::extend`. The hazard "`web::arena&`'s
+  marks rewind nothing" is closed; new hazard: `web::arena&` is the request's arena, which
+  a handler must not release, reset or adopt from.
 - Requests' arenas are `alloc::arena`s (decision 0114). A coroutine handler that binds
   the request has its frame and the router's arena handle in an arena apart over the
   request arena's memory (`detail::frame_arena`, which holds itself in its first page and

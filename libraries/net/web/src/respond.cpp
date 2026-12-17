@@ -103,7 +103,7 @@ void write_location(http::response& rs, std::string_view location) noexcept {
 }
 
 bool write_allow(http::response& rs, std::uint32_t bits, std::span<const std::string_view> methods,
-                 alloc::arena_ref arena) noexcept {
+                 alloc::arena& arena) noexcept {
   std::size_t size = 0;
   for (std::size_t i = 0; i < methods.size(); ++i)
     if (bits & (std::uint32_t{1} << i))

@@ -4,7 +4,7 @@
 // entries are reproduced as test data: base, reference, expected).
 #include <array>
 #include <string>
-#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uri/normalize.hpp>
 #include <vtr/uri/uri.hpp>
@@ -17,17 +17,24 @@ struct example {
   std::string_view base, ref, expected;
 };
 
+// Room on the stack for an arena's header and `Bytes` bytes after it.
+template <std::size_t Bytes>
+struct room_for {
+  alignas(
+      alloc::arena::fast_align) std::array<std::byte, alloc::arena::header_bytes + Bytes> bytes{};
+};
+
 // Resolves `ref` against `base` into a fresh arena; "<error>" when it fails.
 std::string resolved(std::string_view base, std::string_view ref) {
-  std::array<std::byte, 512> room{};
-  alloc::span_arena arena(room);
+  room_for<512> room;
+  alloc::arena arena(room.bytes);
   const auto r = uri::resolve(base, ref, arena);
   return r ? std::string(*r) : std::string("<error>");
 }
 
 std::string normalized(std::string_view text) {
-  std::array<std::byte, 512> room{};
-  alloc::span_arena arena(room);
+  room_for<512> room;
+  alloc::arena arena(room.bytes);
   const auto r = uri::normalize(text, arena);
   return r ? std::string(*r) : std::string("<error>");
 }
@@ -200,8 +207,8 @@ TEST_CASE("uri: resolution refuses a base without a scheme and malformed referen
 }
 
 TEST_CASE("uri: resolution into a full arena is no_room, never a partial URI") {
-  std::array<std::byte, 8> room{};
-  alloc::span_arena arena(room);
+  room_for<16> room; // rfc_base and "g" take up to 25 bytes
+  alloc::arena arena(room.bytes);
   const auto r = uri::resolve(rfc_base, "g", arena);
   REQUIRE(!r.has_value());
   CHECK(r.error() == uri::outcome::no_room);
@@ -256,8 +263,7 @@ TEST_CASE("uri: normalization keeps a relative path's dot segments and refuses w
   CHECK_EQ(normalized("/a/%2E%2E/b"), std::string("/b"));  // %2E is '.' (6.2.2.2 first)
   CHECK_EQ(normalized("a:/.//b"), std::string("a:/.//b")); // stays unambiguous
   CHECK_EQ(normalized("http://a/ b"), std::string("<error>"));
-  std::array<std::byte, 4> room{};
-  alloc::span_arena arena(room);
+  alloc::arena arena(std::span<std::byte>{}); // no room, no memory
   const auto r = uri::normalize("http://a/", arena);
   REQUIRE(!r.has_value());
   CHECK(r.error() == uri::outcome::no_room);

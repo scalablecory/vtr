@@ -7,8 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <vtr/allocators/arena.hpp>
-#include <vtr/allocators/arena_ref.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/time_page.hpp>
@@ -228,9 +227,8 @@ TEST_CASE("time page: the handler writes the clock's status into the arena") {
       .status = [](const void*, web::time_status& out) noexcept { out = sample_status(); },
       .next_poll_s = [](const void*) noexcept -> std::uint32_t { return 1; }};
   clock.set_service(&hooks, nullptr);
-  alignas(16) std::byte bytes[web::time_page_max + 64]{};
-  vtr::alloc::span_arena region{bytes};
-  web::arena handle{vtr::alloc::arena_ref(region)};
+  alignas(16) std::byte bytes[vtr::alloc::arena::header_bytes + web::time_page_max + 64]{};
+  web::arena handle{bytes};
   const std::string_view page = web::time_status_page(clock, handle);
   CHECK(has_line(page, "pool pool.ntp.org: 2 of 4 sources"));
   CHECK(page.data() >= reinterpret_cast<const char*>(bytes) &&
@@ -245,9 +243,8 @@ TEST_CASE("time page: a full arena is a thrown out_of_space, not an empty page")
   };
   const vtr::timebase::leap_table leaps = vtr::timebase::leap_table::builtin();
   web::wall_clock clock(&raw::read, nullptr, leaps, 60);
-  alignas(16) std::byte bytes[16]{};
-  vtr::alloc::span_arena region{bytes};
-  web::arena handle{vtr::alloc::arena_ref(region)};
+  alignas(16) std::byte bytes[vtr::alloc::arena::header_bytes + 16]{};
+  web::arena handle{bytes};
   using page_fn = std::string_view (*)(web::wall_clock&, web::arena&);
   volatile page_fn page = &web::time_status_page;
   bool page_threw = false;

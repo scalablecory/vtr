@@ -1453,6 +1453,17 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 0114 step 3 self-review (2026-12-17):
+      - [ ] `tools/repeat.py N -- CMD`: rerun a flaky test, recording each run's load,
+            time and result.
+      - [ ] `mutate.py --grep-from OLD`: every spec entry whose `from` quotes OLD (with
+            `mutate.py stale` below).
+      - [ ] `plan.py add-sub "PARENT LINE" TEXT`: add a sibling sub-item at the right
+            depth.
+- [ ] From the 12g (e) TCP leases self-review (2026-12-17):
+      - [ ] `readme_image.py measure --diff`: separate drift already on main from the
+            branch's change.
+      - [ ] `footprint.py diff --symbols --match REGEX`.
 - [ ] From the 0114 step 2 self-review (2026-12-17):
       - [ ] `readme_image.py resolve`: settle a merge conflict in the generated image
             numbers by remeasuring and staging.
@@ -1472,7 +1483,9 @@ spaces). Ticked items stay as the record.
       - [ ] `mutate.py --rerun-failed LOG`: rerun the entries a log marked SURVIVED or
             INVALID.
       - [ ] `check.py test` warns before a build of more than about 300 steps, naming
-            what pulled the tree in; `check.py standalone NAME` outside the gate.
+            what pulled the tree in (the 12g (e) review: refuse above about 600 without
+            `--full`; `check.py list` marks image-building tests); `check.py standalone
+            NAME` outside the gate.
 - [ ] From the 12g arena self-review (2026-12-16):
       - [ ] An inline_count.py in tools/perf: the instructions in one function's body
             as compiled, for fast-path claims (with `linkers.py` above for choosing the

@@ -6,9 +6,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
-#include <vtr/allocators/arena_ref.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/json/bind.hpp>
 #include <vtr/timebase/timescale.hpp>
 #include <vtr/web/time_json.hpp>
@@ -17,7 +18,8 @@ namespace hello_twin {
 
 // `body` read as a time_reading, or nullopt when it is not one. Its strings borrow `body`.
 inline std::optional<vtr::web::time_reading> reading_of(const std::string& body) {
-  vtr::alloc::arena_ref no_store; // /now's strings have no escapes: nothing is decoded
+  // /now's strings have no escapes: nothing is decoded, so an arena with no room will do.
+  vtr::alloc::arena no_store(std::span<std::byte>{});
   auto got = vtr::json::read<vtr::web::time_reading>(std::string_view(body), no_store);
   if (!got.has_value())
     return std::nullopt;
