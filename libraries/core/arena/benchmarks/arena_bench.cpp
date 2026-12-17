@@ -52,16 +52,19 @@ template <class A>
   a.reset();
 }
 
-// The bare bump: an offset, a constant alignment, a bound check, the commit.
+// The bare bump, as the probe has it: a base, an offset and a capacity held in the object,
+// a constant alignment, a bound check, the commit.
 struct bare_adapter {
+  std::byte* base = region;
   std::size_t used = 0;
+  std::size_t cap = sizeof region;
   template <std::size_t Align>
   void* bump(std::size_t n) noexcept {
     const std::size_t start = (used + (Align - 1)) & ~(Align - 1);
-    if (start > sizeof region || n > sizeof region - start)
+    if (start > cap || n > cap - start)
       return nullptr;
     used = start + n;
-    return region + start;
+    return base + start;
   }
   void start() noexcept {}
   void* allocate_field() noexcept { return bump<alignof(field)>(sizeof(field)); }
@@ -128,7 +131,7 @@ void run(std::uint64_t iters) {
 BENCHMARK("arena: loop alone", iters) { run<none_adapter>(iters); }
 BENCHMARK("arena: rewind alone", iters) { run<rewind_adapter>(iters); }
 BENCHMARK("arena: bare offset bump", iters) { run<bare_adapter>(iters); }
-BENCHMARK("arena: alloc::arena", iters) { run<arena_adapter>(iters); }
+BENCHMARK("arena: alloc::arena allocate", iters) { run<arena_adapter>(iters); }
 BENCHMARK("arena: alloc::arena make<field>", iters) { run<make_adapter>(iters); }
 BENCHMARK("arena: span_arena inlined", iters) { run<span_adapter>(iters); }
 BENCHMARK("arena: span_arena through arena_ref", iters) { run<ref_adapter>(iters); }

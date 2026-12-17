@@ -127,3 +127,41 @@ example links nothing outside the arena's dependencies; the freestanding link pr
 links it on the no-OS presets.
 
 ## Benchmarks
+`arena_bench` runs decision 0114's probe cases (`research/arena-fast-path/arena_probe.cpp`)
+against the real class: each operation makes 8 field entries (32 bytes, alignment 8) and 8
+text copies (run-time sizes, alignment 1), then goes back to where it began. Instructions
+per allocation, counted under callgrind (`tools/perf/insn.py build/<preset>/vtr/arena/arena_bench
+--iterations 20000`: valgrind 3.22, 2026-12-16, Intel Core i7-4810MQ; a count the load does
+not change). The arena's cases subtract "rewind alone" (the loop with the arena's mark and
+rewind, 100.1 instructions an operation on clang), the others "loop alone" (37.1), each
+over 16:
+
+| Case | linux-clang (-O2) | linux-gcc (-Og) | the probe, clang-20 -O2 |
+|---|---|---|---|
+| `alloc::arena` allocate | 11.69 | 13.94 | 12.00 |
+| `alloc::arena` make<field> (zeroes the entry) | 14.25 | 17.94 | 15.06 |
+| bare offset bump | 15.25 | 16.38 | 15.25 |
+| `span_arena` inlined | 18.75 | 34.50 | 18.75 |
+| `span_arena` through `arena_ref` | 35.44 | 40.50 | 35.44 |
+
+The bare bump, `span_arena` and `arena_ref` match the probe exactly on clang. The arena's
+own cases count 0.3 and 0.8 fewer: the probe's stand-in reset its bump with one store
+each operation and was subtracted against the loop alone, where the class rewinds through
+`rewind` (out of line) and is subtracted against that rewind. The linux-gcc preset builds
+at -Og, not the probe's -O2: the adapters are not inlined into the loop there, which adds
+calls to every case; the arena's allocate is still inlined into them and its constant
+alignment folded.
+
+The inlined code (`llvm-objdump-20 -d` of the benchmark's loop). A 32-byte entry at
+alignment 8 is, on gcc, two loads, an add, an and, a subtract, a compare, a branch, an
+add (`lea`) and a store: 9 instructions, as 0114 counted; clang has the same with one
+register copy more (10), keeping the page's end for the text that follows. Text at
+alignment 1 with the fields in registers is a subtract, a compare, a branch, an add and a
+store: 5 on clang, as 0114 counted; gcc, which loads them in each adapter call, adds the
+two loads (7).
+
+The slow path, per operation (one allocation and a release): a page taken from a
+`buffer_pool` and given back, 289.1 instructions on clang (460.1 on gcc); an 8 KiB run
+from `default_pool`, 298.4 (421.2).
+
+Nanoseconds per operation (`tools/bench/collect.py`) wait for a quiet machine.
