@@ -70,6 +70,11 @@ benchmark runs; its timings are not numbers.
 
 ## 3. Before and after a change
 
+Before changing an allocator or pool, trace each of its `*_bench` loops through the new
+design on paper (which path each allocate and free takes, which counts cross a threshold):
+an alloc/free pair that empties a chunk, or a spare reset on every use, shows there before
+it costs a build.
+
 For a ratio or a before/after of a micro-benchmark, count instructions first: they do
 not depend on the machine's load. `tools/perf/insn.py BENCH [--filter T] [--by-function K]
 [--base OTHER]` gives callgrind instructions per operation (start-up subtracted), per
