@@ -158,12 +158,11 @@ bool stack::hook_v6_tcp_icmp_error(stack& s, const icmp6::error_info& e) noexcep
 std::uint32_t stack::index_hash6(const io::ipv6_address& local, std::uint16_t lport,
                                  const io::ipv6_address& remote,
                                  std::uint16_t rport) const noexcept {
-  std::byte m[36];
-  std::memcpy(m, local.bytes.data(), 16);
-  std::memcpy(m + 16, remote.bytes.data(), 16);
-  store_be16(m + 32, lport);
-  store_be16(m + 34, rport);
-  return static_cast<std::uint32_t>(random::siphash13(index_key_, m)); // as index_hash's
+  std::uint64_t w[5];
+  std::memcpy(w, local.bytes.data(), 16);
+  std::memcpy(w + 2, remote.bytes.data(), 16);
+  w[4] = std::uint64_t{lport} << 16 | rport;
+  return static_cast<std::uint32_t>(random::siphash13_words(index_key_, w)); // as index_hash's
 }
 
 stack::conn_slot* stack::find_conn6(const io::ipv6_address& local, std::uint16_t lport,

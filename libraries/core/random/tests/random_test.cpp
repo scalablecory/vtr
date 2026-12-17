@@ -53,7 +53,8 @@ TEST_CASE("random: siphash-1-3 reference vectors") {
   CHECK_EQ(ref13(8), 0x369095118d299a8eull);
   CHECK_EQ(ref13(15), 0xd320d86d2a519956ull);
   CHECK_EQ(ref13(63), 0x9d199062b7bbb3a8ull);
-  static_assert(random::siphash13(ref_key, {}) == 0xabac0158050fc4dcull);
+  constexpr std::uint64_t at_compile_time = random::siphash13(ref_key, {});
+  CHECK_EQ(at_compile_time, 0xabac0158050fc4dcull);
   const std::uint64_t w[2] = {0x0706050403020100ull, 0x0f0e0d0c0b0a0908ull};
   CHECK_EQ(random::siphash13_words(ref_key, w), 0xcc4fdd1a7d908b66ull); // ref13(16)
 }

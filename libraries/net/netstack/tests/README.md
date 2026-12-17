@@ -6,15 +6,19 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 ## netstack_test
 
 `tests/netstack_test.cpp` runs two or three simulated hosts on a shared segment
-(`simulation`'s `vtr/net/testing/sim_network.hpp`): the stream and datagram contract suites (also over loss,
-duplication, jitter and corruption), ARP and ICMP, hostile random frames, zero windows,
-refused and timed-out connects, slot recycling, keyed ISNs and ports.
+(`simulation`'s `vtr/net/testing/sim_network.hpp`): the stream and datagram contract
+suites (also over loss, duplication, jitter and corruption), ARP and ICMP, hostile random
+frames, zero windows, refused and timed-out connects, slot recycling, keyed ISNs and ports
+(an open skipping only a four-tuple a connection holds, the port shared with other
+destinations).
 
 ## netstack_ipv4_test
 
 `tests/ipv4_test_*.cpp` (`tests/ipv4_test.hpp` maps its sections to files) drives one host
 from a raw peer: reassembly in reverse order, overlap rejection, timeouts with ICMP time
-exceeded, slot eviction, fragments without reassembly, option handling, port unreachable
+exceeded, slot eviction, connections that complete while the accept backlog is full
+(accepted in order as it makes room with nothing more from their peers, reset when the
+listener closes), fragments without reassembly, option handling, port unreachable
 delivered to the sender's socket, the ICMP token bucket, forged ICMP errors outside the
 TCP window, path MTU discovery through a simulated router (fragmentation needed with and
 without the next-hop MTU, a black hole, forged errors, UDP, ageing back up), IGMP timers,
@@ -31,7 +35,10 @@ SYN, an eviction from a full chunk, `no_buffer_space` for an open). Through `slo
 alone: the lowest free slot, a chunk only when the held ones are full, no slot past the
 limit (a last chunk partly past it, a chunk under 32 slots), a refused chunk while free
 slots of held chunks are still served, trim keeping the lowest free chunk, generations
-that outlive a chunk given back, and the extra bytes after a chunk's slots.
+that outlive a chunk given back, the extra bytes after a chunk's slots, and a table of 157
+chunks taken, counted, trimmed and refilled through its bitmaps' summary levels.
+`bit_tree` alone, at sizes from 1 to 300,001 bits: the lowest and next clear bit, the
+padding past the size never returned, and a tree made full that finds a cleared bit.
 
 ## netstack_ipv6_test
 

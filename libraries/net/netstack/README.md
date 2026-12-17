@@ -553,8 +553,8 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
   discovery through a simulated router, IGMPv3 and its compatibility modes
   (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits, and
-  the connection chunks grown, given back and refused, through the stack and alone
-  (`tests/netstack_tables_test.cpp`).
+  the connection chunks grown, given back and refused, through the stack and alone, and
+  the chunks' bitmaps (`tests/netstack_tables_test.cpp`).
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
   SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4, with each connection's addresses.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
