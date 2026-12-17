@@ -138,8 +138,8 @@ std::size_t stack::lay_out_tcp(std::byte* run, std::size_t used, const stack_lim
   const std::size_t buckets = n.connections > std::numeric_limits<std::size_t>::max() / 4
                                   ? std::numeric_limits<std::size_t>::max()
                                   : std::bit_ceil(2 * n.connections);
-  auto conn_index = c.table<std::int32_t>(buckets);
-  auto timer_heap = c.table<std::uint32_t>(n.connections);
+  auto conn_index = c.table<index_entry>(buckets);
+  auto timer_heap = c.table<conn_slot*>(n.connections);
   auto due = c.table<std::uint32_t>(n.connections);
   if (out != nullptr) {
     out->conns = chunks(directory, bits, generations, out->conn_extra, out->chunk_source);

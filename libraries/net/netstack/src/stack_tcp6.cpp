@@ -155,14 +155,15 @@ bool stack::hook_v6_tcp_icmp_error(stack& s, const icmp6::error_info& e) noexcep
   return true;
 }
 
-std::size_t stack::index_hash6(const io::ipv6_address& local, std::uint16_t lport,
-                               const io::ipv6_address& remote, std::uint16_t rport) const noexcept {
+std::uint32_t stack::index_hash6(const io::ipv6_address& local, std::uint16_t lport,
+                                 const io::ipv6_address& remote,
+                                 std::uint16_t rport) const noexcept {
   std::byte m[36];
   std::memcpy(m, local.bytes.data(), 16);
   std::memcpy(m + 16, remote.bytes.data(), 16);
   store_be16(m + 32, lport);
   store_be16(m + 34, rport);
-  return static_cast<std::size_t>(random::siphash24(index_key_, m)) & (conn_index_.size() - 1);
+  return static_cast<std::uint32_t>(random::siphash24(index_key_, m));
 }
 
 stack::conn_slot* stack::find_conn6(const io::ipv6_address& local, std::uint16_t lport,
@@ -170,13 +171,15 @@ stack::conn_slot* stack::find_conn6(const io::ipv6_address& local, std::uint16_t
                                     bool finished_too) noexcept {
   // Through the 4-tuple index, as find_conn: per-packet work does not grow with the slots.
   // A finished connection still in its slot answers nothing (as find_conn): a segment for
-  // its four-tuple is reset, a new SYN finds the listener (RFC 9293 3.10.7.1).
-  if (conn_index_.empty())
-    return nullptr;
-  for (std::size_t i = index_hash6(local, lport, remote, rport); conn_index_[i] >= 0;
-       i = (i + 1) & (conn_index_.size() - 1)) {
-    auto& c = conns_[static_cast<std::uint32_t>(conn_index_[i])];
-    if (c.in_use && c.v6 && c.local.port() == lport && c.remote.port() == rport &&
+  // its four-tuple is reset, a new SYN finds the listener (RFC 9293 3.10.7.1). Reached only
+  // through the IPv6 TCP hooks: the index has buckets, and an indexed slot is in use.
+  const std::uint32_t tag = index_hash6(local, lport, remote, rport);
+  const std::size_t mask = conn_index_.size() - 1;
+  for (std::size_t i = tag & mask; conn_index_[i].slot >= 0; i = (i + 1) & mask) {
+    if (conn_index_[i].tag != tag)
+      continue; // another four-tuple: its slot is not read
+    auto& c = conns_[static_cast<std::uint32_t>(conn_index_[i].slot)];
+    if (c.v6 && c.local.port() == lport && c.remote.port() == rport &&
         addrs6(c).remote == remote && addrs6(c).local == local && (finished_too || !c.c.finished()))
       return &c;
   }

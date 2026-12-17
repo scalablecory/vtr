@@ -792,7 +792,7 @@ private:
     // `remote` hold only the ports; it is in the 4-tuple index under a hash of its IPv6
     // four-tuple (padding: no cost).
     bool v6 = false;
-    std::uint32_t index_home = 0; // its home bucket in the 4-tuple index
+    std::uint32_t index_tag = 0; // its entry's tag in the 4-tuple index (index_entry)
     wait_node* reader = nullptr;
     wait_node* writer = nullptr;
     tcp_stream::write_awaiter* write_op = nullptr; // the waiting writer, valid while `writer`
@@ -851,6 +851,13 @@ private:
     std::uint16_t mtu = 0; // 0: unused
     time::instant expires = time::instant::max();
   };
+  // A bucket of the 4-tuple index: a probe compares the tag and reads the slot only on a
+  // match. The tag is the low 32 bits of the four-tuple's keyed hash, so its home bucket is
+  // `tag & mask` (the index has at most 2^32 buckets) and removal reads no slot.
+  struct index_entry {
+    std::int32_t slot = -1; // a connection's slot number; -1: empty
+    std::uint32_t tag = 0;
+  };
   // The tables, carved from the run the protocol_stack takes (stack_tables.cpp).
   struct tables {
     // Given to lay_out_tcp: where the connection chunks come from, and each slot's extra
@@ -858,8 +865,8 @@ private:
     detail::slot_chunk_source chunk_source;
     std::size_t conn_extra = 0;
     detail::slot_chunks<conn_slot> conns; // its limit is the connection limit
-    std::span<std::int32_t> conn_index;   // a power of two, at least twice the limit
-    std::span<std::uint32_t> timer_heap;  // as many as the limit
+    std::span<index_entry> conn_index;    // a power of two, at least twice the limit
+    std::span<conn_slot*> timer_heap;     // as many as the limit
     std::span<std::uint32_t> due;         // as many as the limit (scratch for service_timers)
     std::span<listener_slot> listeners;
     std::span<udp_slot> udps;
@@ -1145,9 +1152,9 @@ private:
   // offset in the high half (as make_isn and make_ts_offset for IPv4).
   std::uint64_t isn_hash6(const io::ipv6_address& local, std::uint16_t lport,
                           const io::ipv6_address& remote, std::uint16_t rport) noexcept;
-  // The 4-tuple index's home bucket for an IPv6 four-tuple (keyed as index_hash).
-  std::size_t index_hash6(const io::ipv6_address& local, std::uint16_t lport,
-                          const io::ipv6_address& remote, std::uint16_t rport) const noexcept;
+  // The 4-tuple index's tag for an IPv6 four-tuple (keyed as index_hash).
+  std::uint32_t index_hash6(const io::ipv6_address& local, std::uint16_t lport,
+                            const io::ipv6_address& remote, std::uint16_t rport) const noexcept;
   // Sets up slot `idx` as an IPv6 connection between the two endpoints, indexed.
   conn_slot& setup_conn6(std::uint32_t idx, const io::ipv6_address& local, std::uint16_t lport,
                          const io::ipv6_address& remote, std::uint16_t rport) noexcept;
@@ -1247,12 +1254,13 @@ private:
   }
   // Connection lookup by 4-tuple through an open-addressing index keyed with SipHash (a
   // secret key, so remote peers cannot aim collisions), and connection timers in a binary
-  // heap: per-packet and per-poll work does not grow with the slot count.
-  std::size_t index_hash(io::ipv4_endpoint local, io::ipv4_endpoint remote) const noexcept;
+  // heap of slot pointers: per-packet and per-poll work does not grow with the slot count.
+  // index_hash: the four-tuple's tag (index_entry).
+  std::uint32_t index_hash(io::ipv4_endpoint local, io::ipv4_endpoint remote) const noexcept;
   void index_insert(conn_slot& c) noexcept;
-  // Into the index from bucket `home` (an IPv6 connection's, from index_hash6). The slot
-  // keeps it, so removal needs no hash of either family.
-  void index_insert_at(conn_slot& c, std::size_t home) noexcept;
+  // Into the index under `tag` (an IPv6 connection's, from index_hash6). The slot keeps it,
+  // so removal needs no hash of either family.
+  void index_insert_at(conn_slot& c, std::uint32_t tag) noexcept;
   void index_erase(conn_slot& c) noexcept;
   // The live connection for the 4-tuple (or, with `finished_too`, any indexed one).
   conn_slot* find_conn(io::ipv4_endpoint local, io::ipv4_endpoint remote,
@@ -1402,8 +1410,8 @@ private:
   static constexpr unsigned tcp_r1 = 3; // retransmissions before negative advice
   std::span<pending_frame> pending_;
   detail::slot_chunks<conn_slot> conns_; // owns its chunks; given back by destroy_tcp_tables
-  std::span<std::int32_t> conn_index_;   // slot numbers, -1 empty; set in the constructor
-  std::span<std::uint32_t> timer_heap_;
+  std::span<index_entry> conn_index_;    // set in the constructor
+  std::span<conn_slot*> timer_heap_;     // in use: every slot is in a held chunk
   std::span<std::uint32_t> due_;
   std::uint32_t heap_size_ = 0;
   std::span<listener_slot> listeners_;

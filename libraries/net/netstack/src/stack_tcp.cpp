@@ -445,11 +445,10 @@ void stack::release_conn(conn_slot& c) noexcept {
     note_deadline(time::instant{});
 }
 
-std::size_t stack::index_hash(io::ipv4_endpoint local, io::ipv4_endpoint remote) const noexcept {
+std::uint32_t stack::index_hash(io::ipv4_endpoint local, io::ipv4_endpoint remote) const noexcept {
   const std::uint64_t w[2] = {std::uint64_t{local.address().value} << 32 | remote.address().value,
                               std::uint64_t{local.port()} << 16 | remote.port()};
-  return static_cast<std::size_t>(random::siphash24_words(index_key_, w)) &
-         (conn_index_.size() - 1);
+  return static_cast<std::uint32_t>(random::siphash24_words(index_key_, w));
 }
 
 void stack::index_insert(conn_slot& c) noexcept {
@@ -457,14 +456,15 @@ void stack::index_insert(conn_slot& c) noexcept {
     index_insert_at(c, index_hash(c.local, c.remote));
 }
 
-void stack::index_insert_at(conn_slot& c, std::size_t home) noexcept {
+void stack::index_insert_at(conn_slot& c, std::uint32_t tag) noexcept {
   if (c.indexed)
     return;
-  c.index_home = static_cast<std::uint32_t>(home);
-  std::size_t i = home;
-  while (conn_index_[i] >= 0)
-    i = (i + 1) & (conn_index_.size() - 1); // never full: twice as many buckets as slots
-  conn_index_[i] = static_cast<std::int32_t>(c.index);
+  c.index_tag = tag;
+  const std::size_t mask = conn_index_.size() - 1;
+  std::size_t i = tag & mask;
+  while (conn_index_[i].slot >= 0)
+    i = (i + 1) & mask; // never full: twice as many buckets as slots
+  conn_index_[i] = {static_cast<std::int32_t>(c.index), tag};
   c.indexed = true;
 }
 
@@ -473,16 +473,14 @@ void stack::index_erase(conn_slot& c) noexcept {
     return;
   c.indexed = false;
   const auto me = static_cast<std::int32_t>(c.index);
-  std::size_t i = c.index_home;
-  while (conn_index_[i] != me)
-    i = (i + 1) & (conn_index_.size() - 1);
+  const std::size_t mask = conn_index_.size() - 1;
+  std::size_t i = c.index_tag & mask;
+  while (conn_index_[i].slot != me)
+    i = (i + 1) & mask;
   // Backward-shift deletion: move later entries of the run into the hole when their home
   // bucket allows it, so lookups never need tombstones.
-  for (std::size_t j = (i + 1) & (conn_index_.size() - 1);;
-       j = (j + 1) & (conn_index_.size() - 1)) {
-    if (conn_index_[j] < 0)
-      break;
-    const std::size_t home = conns_[static_cast<std::uint32_t>(conn_index_[j])].index_home;
+  for (std::size_t j = (i + 1) & mask; conn_index_[j].slot >= 0; j = (j + 1) & mask) {
+    const std::size_t home = conn_index_[j].tag & mask;
     // Movable if home is not in the cyclic range (i, j].
     const bool in_range = i <= j ? (home > i && home <= j) : (home > i || home <= j);
     if (!in_range) {
@@ -490,18 +488,20 @@ void stack::index_erase(conn_slot& c) noexcept {
       i = j;
     }
   }
-  conn_index_[i] = -1;
+  conn_index_[i] = {};
 }
 
 stack::conn_slot* stack::find_conn(io::ipv4_endpoint local, io::ipv4_endpoint remote,
                                    bool finished_too) noexcept {
-  if (conn_index_.empty())
-    return nullptr; // a stack without TCP connection slots
-  for (std::size_t i = index_hash(local, remote); conn_index_[i] >= 0;
-       i = (i + 1) & (conn_index_.size() - 1)) {
-    auto& c = conns_[static_cast<std::uint32_t>(conn_index_[i])];
-    if (c.in_use && !c.v6 && c.local == local && c.remote == remote &&
-        (finished_too || !c.c.finished()))
+  // Reached only through the TCP hooks: the index has buckets. An indexed slot is in use
+  // (release_conn takes it out first).
+  const std::uint32_t tag = index_hash(local, remote);
+  const std::size_t mask = conn_index_.size() - 1;
+  for (std::size_t i = tag & mask; conn_index_[i].slot >= 0; i = (i + 1) & mask) {
+    if (conn_index_[i].tag != tag)
+      continue; // another four-tuple: its slot is not read
+    auto& c = conns_[static_cast<std::uint32_t>(conn_index_[i].slot)];
+    if (!c.v6 && c.local == local && c.remote == remote && (finished_too || !c.c.finished()))
       return &c;
   }
   return nullptr;
@@ -518,7 +518,7 @@ void stack::set_timer(conn_slot& c, time::instant t) noexcept {
     if (t == time::instant::max())
       return;
     c.heap_pos = static_cast<std::int32_t>(heap_size_);
-    timer_heap_[heap_size_++] = c.index;
+    timer_heap_[heap_size_++] = &c;
     heap_up(static_cast<std::size_t>(c.heap_pos));
     return;
   }
@@ -527,10 +527,11 @@ void stack::set_timer(conn_slot& c, time::instant t) noexcept {
     const std::size_t last = --heap_size_;
     c.heap_pos = -1;
     if (pos != last) {
-      timer_heap_[pos] = timer_heap_[last];
-      conns_[timer_heap_[pos]].heap_pos = static_cast<std::int32_t>(pos);
+      conn_slot* moved = timer_heap_[last];
+      timer_heap_[pos] = moved;
+      moved->heap_pos = static_cast<std::int32_t>(pos);
       heap_up(pos);
-      heap_down(static_cast<std::size_t>(conns_[timer_heap_[pos]].heap_pos));
+      heap_down(static_cast<std::size_t>(moved->heap_pos));
     }
     return;
   }
@@ -540,14 +541,14 @@ void stack::set_timer(conn_slot& c, time::instant t) noexcept {
 
 void stack::heap_swap(std::size_t a, std::size_t b) noexcept {
   std::swap(timer_heap_[a], timer_heap_[b]);
-  conns_[timer_heap_[a]].heap_pos = static_cast<std::int32_t>(a);
-  conns_[timer_heap_[b]].heap_pos = static_cast<std::int32_t>(b);
+  timer_heap_[a]->heap_pos = static_cast<std::int32_t>(a);
+  timer_heap_[b]->heap_pos = static_cast<std::int32_t>(b);
 }
 
 void stack::heap_up(std::size_t i) noexcept {
   while (i > 0) {
     const std::size_t parent = (i - 1) / 2;
-    if (conns_[timer_heap_[parent]].timer_at <= conns_[timer_heap_[i]].timer_at)
+    if (timer_heap_[parent]->timer_at <= timer_heap_[i]->timer_at)
       break;
     heap_swap(i, parent);
     i = parent;
@@ -558,9 +559,9 @@ void stack::heap_down(std::size_t i) noexcept {
   for (;;) {
     const std::size_t l = 2 * i + 1, r = l + 1;
     std::size_t m = i;
-    if (l < heap_size_ && conns_[timer_heap_[l]].timer_at < conns_[timer_heap_[m]].timer_at)
+    if (l < heap_size_ && timer_heap_[l]->timer_at < timer_heap_[m]->timer_at)
       m = l;
-    if (r < heap_size_ && conns_[timer_heap_[r]].timer_at < conns_[timer_heap_[m]].timer_at)
+    if (r < heap_size_ && timer_heap_[r]->timer_at < timer_heap_[m]->timer_at)
       m = r;
     if (m == i)
       return;
