@@ -26,6 +26,9 @@ operation, device register): exhausted, failing once, failing forever, cancelled
 - Is the frame or the segment taken from its owner before the buffer to carry it exists?
 - Is a drop counted? Is a device wait bounded?
 - Is a timer armed or disarmed from a core other than its executor's (decision 0093)?
+- For each API that moves ownership (a take, an adopt, a release): what does each caller
+  still read after the transfer, and where does that memory live? Compare sibling callers
+  (http/1 against http2): a guard one has and the other lacks is a lead.
 
 **Lifetime.** A waiter or slot whose coroutine frame is destroyed while queued or
 completed; a buffer reused before terminal completion; a callback resuming from inside
