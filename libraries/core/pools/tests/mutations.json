@@ -57,15 +57,15 @@
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "  if (off % self.stride_ != 0 || off",
-  "to": "  if (false || off",
+  "from": "  if (off % self.stride_ != 0 || index",
+  "to": "  if (false || index",
   "test": "pools_paged_test",
   "filter": "releasing a foreign or misaligned pointer panics",
   "why": "a pointer inside a buffer but not at its start releases that buffer"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "|| off / self.stride_ >= home->count)",
+  "from": "|| index >= home->count)",
   "to": "|| false)",
   "test": "pools_paged_test",
   "filter": "a release past the slab's last buffer panics",
@@ -105,7 +105,7 @@
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "    detail::give_slab_record(record, record_bytes()); // nothing for null",
+  "from": "    detail::give_slab_record(record); // nothing for null",
   "to": "    (void)0;",
   "test": "pools_paged_test",
   "filter": "a refused large run gives its record back",
@@ -130,7 +130,7 @@
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "  detail::give_slab_record(s, record_bytes());",
+  "from": "  detail::give_slab_record(s);",
   "to": "  (void)0;",
   "test": "pools_paged_test",
   "filter": "a slab given back on another thread returns its record to its owner",
@@ -207,14 +207,6 @@
   "test": "pools_paged_test",
   "filter": "a small pool used and emptied holds one slab of a page or a few",
   "why": "every shared slab is 64 KiB, as before slabs were sized to the stride: a used NTP pool keeps 64 KiB"
- },
- {
-  "file": "libraries/core/pools/include/vtr/pools/paged_buffer_pool.hpp",
-  "from": "  [[nodiscard]] std::size_t record_bytes() const noexcept { return sizeof(slab) + per_slab_; }",
-  "to": "  [[nodiscard]] std::size_t record_bytes() const noexcept { return sizeof(slab) + 1; }",
-  "test": "pools_paged_test",
-  "filter": "the records of a pool's slabs do not overlap their state bytes",
-  "why": "a record holds one state byte, so a slab's state bytes run into the next record"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/paged_buffer_pool.hpp",

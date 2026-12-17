@@ -505,11 +505,11 @@ TEST_CASE("paged pools: a release past the slab's last buffer panics") {
     for (std::uint32_t i = 0; i < n; ++i)
       first.push_back(pool.try_acquire());
     auto r = first[0].detach();
-    // The record (the 48-byte header, then n state bytes) is a 64-byte block of the default
-    // pool: the byte after its state bytes is the block's padding. Made to read "leased", the
+    // The record (the 48-byte header, then n state bytes) has room for a page of 64-byte
+    // buffers' state bytes: the byte after this slab's is unused. Made to read "leased", the
     // pointer just past the slab's last buffer passes the state check: only the range check
     // refuses it.
-    REQUIRE(48 + n < 64);
+    REQUIRE(48 + n < vtr::detail::slab_record_bytes);
     static_cast<std::uint8_t*>(r.ctx)[48 + n] = 0x1e; // buffer_pool's leased_state
     r.release(r.ctx, first[n - 1].storage() + 2048);
     survived();

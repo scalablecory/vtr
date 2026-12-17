@@ -54,13 +54,17 @@ struct slab_stats {
 };
 
 namespace detail {
-// A slab's record from alloc::default_pool, or null; and its return. Out of line: one copy
-// for every paged pool in a program.
-[[gnu::noinline]] inline void* take_slab_record(std::size_t bytes) noexcept {
-  return alloc::default_pool::allocate(bytes, alloc::alignment);
+// A slab's record: its 48-byte header and a state byte for each of at most a page's worth of
+// the smallest buffers (paged_buffer_pool::slab_count), whatever the pool's stride: one size,
+// so default_pool's bucket is chosen at compile time.
+inline constexpr std::size_t slab_record_bytes = 48 + alloc::page_bytes / buffer_pool::alignment;
+// A slab's record from alloc::default_pool, or null; and its return (null: nothing). Out of
+// line: one copy for every paged pool in a program.
+[[gnu::noinline]] inline void* take_slab_record() noexcept {
+  return alloc::default_pool::allocate<slab_record_bytes, alloc::alignment>();
 }
-[[gnu::noinline]] inline void give_slab_record(void* record, std::size_t bytes) noexcept {
-  alloc::default_pool::deallocate(record, bytes, alloc::alignment);
+[[gnu::noinline]] inline void give_slab_record(void* record) noexcept {
+  alloc::default_pool::deallocate<slab_record_bytes, alloc::alignment>(record);
 }
 } // namespace detail
 
@@ -114,15 +118,14 @@ private:
     }
   };
 
-  // A record's bytes: the header and per_slab_ state bytes.
-  [[nodiscard]] std::size_t record_bytes() const noexcept { return sizeof(slab) + per_slab_; }
   // A slab's run from A: its buffers, nothing else.
   [[nodiscard]] std::size_t run_bytes() const noexcept { return std::size_t{stride_} * per_slab_; }
   static bool grow(buffer_pool& base) noexcept;
   static void release(void* ctx, std::byte* storage) noexcept;
   static void put(slab* home, std::byte* storage, std::uint8_t* state) noexcept;
   slab* take_slab() noexcept;
-  void give_slab(slab* s) noexcept;
+  // Out of line: release and the destructor both call it.
+  [[gnu::noinline]] void give_slab(slab* s) noexcept;
   static void link(slab*& head, slab* item) noexcept;
   static void unlink(slab*& head, slab* item) noexcept;
 
