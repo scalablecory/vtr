@@ -1,15 +1,15 @@
-// A coroutine handler that takes the request's arena, over arenas that are heap blocks
-// (block_arenas over malloc, the shape of http::default_arenas, whose default pool keeps
-// freed blocks and so hides a use after free from ASan). Under linux-asan a frame written
-// after its arena went back is a heap-use-after-free; on the other presets the cases
-// check what the source got back and when. web_coro_test has the same over a source that
-// counts.
+// A coroutine handler that takes the request's arena, over an arena_memory whose blocks
+// come from malloc (the default pool keeps freed blocks and so hides a use after free from
+// ASan). Under linux-asan a frame written after its block went back is a
+// heap-use-after-free; on the other presets the cases check what the memory got back and
+// when. web_coro_test has the same over a memory that counts and fails.
 #include <coroutine>
 #include <cstdlib>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <vtr/arena/arena.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
@@ -30,56 +30,69 @@ struct gate {
   void open() { std::exchange(waiting, {}).resume(); }
 };
 
+// Blocks from malloc, so ASan sees a freed one; counts what is out.
+struct malloc_blocks {
+  unsigned live = 0;  // blocks out now
+  unsigned freed = 0; // blocks given back
+  static void* take(void* ctx, std::size_t n, std::size_t align) noexcept {
+    ++static_cast<malloc_blocks*>(ctx)->live;
+    return std::aligned_alloc(align, (n + align - 1) / align * align);
+  }
+  static void give(void* ctx, void* p, std::size_t, std::size_t) noexcept {
+    auto* self = static_cast<malloc_blocks*>(ctx);
+    --self->live;
+    ++self->freed;
+    std::free(p);
+  }
+};
+
 struct state {
+  explicit state(vtr::alloc::arena_memory& memory) : kept(memory) {}
   gate wait;
-  vtr::alloc::owned_arena kept; // what `keeps` moved here
+  vtr::alloc::arena kept; // what `keeps` took
 };
 
 // Takes the arena into a local: the local ends before the frame does.
 web::handler_task<std::string_view> takes(state& s, const http::request& rq) {
-  vtr::alloc::owned_arena held = rq.take_arena();
+  (void)rq.arena().allocate(64, 8); // so that the arena holds a block
+  vtr::alloc::arena held(*rq.arena().memory());
+  rq.take_arena(held);
   co_await s.wait;
-  co_return held ? "taken\n" : "none\n";
+  co_return held.held() != 0 ? "taken\n" : "none\n";
 }
-// Takes it into a local and gives it back at once, then suspends in the arena.
+// Takes it into a local and gives it back at once, then suspends.
 web::handler_task<std::string_view> drops(state& s, const http::request& rq) {
-  rq.take_arena().release();
+  (void)rq.arena().allocate(64, 8);
+  {
+    vtr::alloc::arena held(*rq.arena().memory());
+    rq.take_arena(held);
+  }
   co_await s.wait;
   co_return "dropped\n";
 }
-// Moves it into the state, past the request.
+// Takes it into the state, past the request.
 web::handler_task<std::string_view> keeps(state& s, const http::request& rq) {
-  s.kept = rq.take_arena();
+  (void)rq.arena().allocate(64, 8);
+  rq.take_arena(s.kept);
   co_await s.wait;
   co_return "kept\n";
 }
 // Binds the request and never takes the arena.
 web::handler_task<std::string_view> leaves(state& s, const http::request& rq) {
+  (void)rq.arena().allocate(64, 8);
   co_await s.wait;
   co_return rq.head.method;
 }
 struct api : web::routes<web::get<"/take", takes>, web::get<"/drop", drops>,
                          web::get<"/keep", keeps>, web::get<"/leave", leaves>> {};
 
-// Blocks from malloc, so ASan sees a freed arena; counts what goes back.
-struct malloc_blocks {
-  unsigned* freed;
-  void* allocate(std::size_t n, std::size_t align) noexcept {
-    return std::aligned_alloc(align, (n + align - 1) / align * align);
-  }
-  void deallocate(void* p, std::size_t, std::size_t) noexcept {
-    ++*freed;
-    std::free(p);
-  }
-};
-
 vtr::task<void> await_answer(web::awaited_response& a) { co_await std::move(a); }
 
 // Serves `path` as a server would: the request and its arena outlive the answer, the
-// handler is resumed once after it suspends. Returns the body; `freed` counts the arenas
-// given back to the heap.
-std::string run(state& s, std::string_view path, unsigned& freed,
-                vtr::alloc::block_arenas<malloc_blocks>& source) {
+// handler is resumed once after it suspends. Returns the body; `request_held` is what the
+// request's arena held at its end.
+std::string run(state& s, std::string_view path, vtr::alloc::arena_memory& memory,
+                std::size_t* request_held) {
   web::router<api, state> r(s);
   http::request_head head{};
   head.method = "GET";
@@ -90,55 +103,75 @@ std::string run(state& s, std::string_view path, unsigned& freed,
   vtr::lease out = pool.try_acquire(http::response::header_room);
   std::string body;
   {
-    vtr::alloc::owned_arena arena(source, source.acquire());
+    vtr::alloc::arena arena(memory);
     http::response rs(out);
-    const http::request rq(head, {}, nullptr, &arena);
+    const http::request rq(head, {}, nullptr, arena);
     {
       web::awaited_response answer = r(rq, rs);
       vtr::task<void> w = await_answer(answer);
       w.handle().resume();
-      s.wait.open(); // the body ends: a local holder is destroyed before the frame
-      CHECK_EQ(freed, 0u);
+      s.wait.open(); // the body ends: a local arena is released before the frame ends
     }
-    CHECK_EQ(freed, 0u); // the request still holds it, or the state does
+    *request_held = arena.held();
   }
   body.assign(reinterpret_cast<const char*>(out.bytes().data()), out.size());
   return body;
 }
 
-} // namespace
-
-TEST_CASE("web: a coroutine handler's local holder of the arena does not free its frame") {
-  unsigned freed = 0;
-  vtr::alloc::block_arenas<malloc_blocks> source(32 * 1024, malloc_blocks{&freed});
-  state s;
-  CHECK_EQ(run(s, "/take", freed, source), "taken\n"sv);
-  CHECK_EQ(freed, 1u); // given back when the request ended
+// An arena_memory over `blocks`: pages of 1 KiB, so the frame and the handler's
+// allocation take blocks of their own.
+vtr::alloc::arena_memory memory_over(malloc_blocks& blocks) {
+  vtr::alloc::arena_memory m;
+  m.page_bytes = 1024;
+  m.take = &malloc_blocks::take;
+  m.give = &malloc_blocks::give;
+  m.ctx = &blocks;
+  return m;
 }
 
-TEST_CASE("web: a coroutine handler that gives the arena back at once still runs in it") {
-  unsigned freed = 0;
-  vtr::alloc::block_arenas<malloc_blocks> source(32 * 1024, malloc_blocks{&freed});
-  state s;
-  CHECK_EQ(run(s, "/drop", freed, source), "dropped\n"sv);
-  CHECK_EQ(freed, 1u);
+} // namespace
+
+TEST_CASE("web: a coroutine handler's local arena that took the request's does not free its "
+          "frame") {
+  malloc_blocks blocks;
+  vtr::alloc::arena_memory memory = memory_over(blocks);
+  state s(memory);
+  std::size_t request_held = 0;
+  CHECK_EQ(run(s, "/take", memory, &request_held), "taken\n"sv);
+  CHECK_EQ(request_held, 0u); // the handler's local had it
+  CHECK_EQ(blocks.live, 0u);
+  CHECK(blocks.freed >= 2u); // the frame's block and the request's
+}
+
+TEST_CASE("web: a coroutine handler that gives the arena back at once still runs") {
+  malloc_blocks blocks;
+  vtr::alloc::arena_memory memory = memory_over(blocks);
+  state s(memory);
+  std::size_t request_held = 0;
+  CHECK_EQ(run(s, "/drop", memory, &request_held), "dropped\n"sv);
+  CHECK_EQ(request_held, 0u);
+  CHECK_EQ(blocks.live, 0u);
 }
 
 TEST_CASE("web: a coroutine handler that never takes the arena leaves it with the request") {
-  unsigned freed = 0;
-  vtr::alloc::block_arenas<malloc_blocks> source(32 * 1024, malloc_blocks{&freed});
-  state s;
-  CHECK_EQ(run(s, "/leave", freed, source), "GET"sv);
-  CHECK_EQ(freed, 1u); // back with the request when its frame ended, freed with it
+  malloc_blocks blocks;
+  vtr::alloc::arena_memory memory = memory_over(blocks);
+  state s(memory);
+  std::size_t request_held = 0;
+  CHECK_EQ(run(s, "/leave", memory, &request_held), "GET"sv);
+  CHECK(request_held != 0u); // the handler's allocation, until the request ended
+  CHECK_EQ(blocks.live, 0u);
 }
 
 TEST_CASE("web: a coroutine handler that keeps the arena frees it when the state releases it") {
-  unsigned freed = 0;
-  vtr::alloc::block_arenas<malloc_blocks> source(32 * 1024, malloc_blocks{&freed});
-  state s;
-  CHECK_EQ(run(s, "/keep", freed, source), "kept\n"sv);
-  CHECK_EQ(freed, 0u);
-  CHECK(s.kept.allocate(64, 8) != nullptr); // the head and the frame's arena, still whole
+  malloc_blocks blocks;
+  vtr::alloc::arena_memory memory = memory_over(blocks);
+  state s(memory);
+  std::size_t request_held = 0;
+  CHECK_EQ(run(s, "/keep", memory, &request_held), "kept\n"sv);
+  CHECK_EQ(request_held, 0u);
+  CHECK_EQ(blocks.live, 1u); // the state's: the request's block, still whole
+  CHECK(s.kept.allocate(64, 8) != nullptr);
   s.kept.release();
-  CHECK_EQ(freed, 1u);
+  CHECK_EQ(blocks.live, 0u);
 }

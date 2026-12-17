@@ -13,7 +13,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/allocators/testing/arenas.hpp>
+#include <vtr/arena/testing/memory.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -108,12 +108,13 @@ struct scripted_reader {
 
 template <std::size_t Bytes>
 struct pull_fixture {
-  using arenas_t = vtr::alloc::testing::test_arenas<1, Bytes>;
+  // The request arena's memory: pages of `Bytes`, a larger block a run of its own.
+  using arenas_t = vtr::alloc::testing::test_memory;
   static constexpr std::uint32_t buffer_size = 2048;
 
   pull_fixture()
       : memory(vtr::buffer_pool::memory_required(buffer_size, 1)), pool(memory, buffer_size, 1),
-        source(std::make_unique<arenas_t>()) {}
+        source(std::make_unique<arenas_t>(nullptr, Bytes)) {}
 
   // `method /text` with `reader`'s body (declared `length` long, or chunked when 0) to
   // `r`, the router's answer run to its end: the status and body it wrote.
@@ -128,9 +129,9 @@ struct pull_fixture {
     head.content_length = length;
     http::body_stream stream(reader);
     vtr::http::detail::detach_state lent{nullptr, nullptr, 0, 0, 0, true, &stream};
-    vtr::alloc::owned_arena arena(*source, source->acquire());
+    vtr::alloc::arena arena(*source);
     reader.arena = arena;
-    http::request rq(head, {}, &lent, &arena);
+    http::request rq(head, {}, &lent, arena);
     vtr::lease out = pool.try_acquire(http::response::header_room);
     std::pair<std::uint16_t, std::string> answer;
     {
@@ -142,7 +143,7 @@ struct pull_fixture {
       const auto bytes = out.bytes();
       answer.second.assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
       varies = peek::varies(rs);
-      used = arena.mark().position;
+      used = arena.used();
       squat_intact = reader.squatted_intact(); // before the arena goes back
     }
     return answer;
@@ -229,15 +230,20 @@ TEST_CASE("web pull: a body route chosen by Accept says Vary once, though matche
   CHECK_EQ(f.varies, 1u);
 }
 
-TEST_CASE("web pull: a body the arena cannot hold is 413, the route not called") {
+TEST_CASE("web pull: a body the arena's memory refuses is 413, the route not called") {
   pull_fixture<8 * 1024> f;
   seen s;
   web::router<api, seen> r(s);
+  f.source->none = true;
   scripted_reader declared{.pieces = {pattern(4000, 'a'), pattern(6000, 'b')}};
   CHECK_EQ(f.send(r, "POST", declared, 10000).first, 413);
   CHECK_EQ(declared.reads, 0u); // refused on its declared length, before reading
+  // A chunked body that outgrows its page: the run it needs is refused.
+  f.source->none = false;
+  f.source->max_live = 1;
   scripted_reader chunked{.pieces = {pattern(4000, 'a'), pattern(6000, 'b')}};
   CHECK_EQ(f.send(r, "POST", chunked, 0).first, 413);
+  CHECK(chunked.reads > 0u);
   CHECK_EQ(s.posts, 0u);
   CHECK_EQ(r.stats().refused, 2u); // 413 counts with the other refusals
 }
@@ -289,7 +295,9 @@ TEST_CASE("web pull: a body given whole over a route's json_limit is 413") {
     head.host = "example.com";
     head.body = http::framing::length;
     head.content_length = body.size();
-    const http::request rq(head, std::as_bytes(std::span(body.data(), body.size())));
+    vtr::alloc::arena arena(std::span<std::byte>{}); // nothing to allocate from
+    const http::request rq(head, std::as_bytes(std::span(body.data(), body.size())), nullptr,
+                           arena);
     vtr::lease out = pool.try_acquire(http::response::header_room);
     http::response rs(out);
     (void)r(rq, rs); // given whole: answered within the call

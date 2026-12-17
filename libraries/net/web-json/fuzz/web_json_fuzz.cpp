@@ -1,8 +1,7 @@
 // Fuzzes the JSON binding with any bytes as a request body, and checks:
-// - through a router, a POST of a described type answers 201 (read), 400 (refused, with an
-//   RFC 9457 body that itself reads back as a problem with status 400 and a pointer that
-//   starts with "/" or is empty) or 413 (the arena full), and the arena is rewound after a
-//   refusal;
+// - through a router, a POST of a described type answers 201 (read), 400 (refused, with an RFC 9457
+//   body that itself reads back as a problem with status 400 and a pointer that starts with "/" or
+//   is empty) or 413 (the arena's memory refused), and the arena is rewound after a refusal;
 // - `json::read` of a type with every member kind, when it accepts the text, writes a text
 //   that reads back to a value that writes the same text (integers, doubles, strings with
 //   escapes and surrogate pairs, optionals, nesting and arrays round-trip);
@@ -17,7 +16,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/allocators/testing/arenas.hpp>
+#include <vtr/arena/testing/memory.hpp>
 #include <vtr/json/bind.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/web/json.hpp>
@@ -98,18 +97,21 @@ void through_router(std::string_view text) {
   static constexpr std::uint32_t buffer_size = 2048;
   std::vector<std::byte> memory(vtr::buffer_pool::memory_required(buffer_size, 1));
   vtr::buffer_pool pool(memory, buffer_size, 1);
-  auto source = std::make_unique<vtr::alloc::testing::test_arenas<1, 512>>();
+  // Every allocation a block of its own, at most eight at once: a body that decodes more
+  // strings than that is refused (413).
+  vtr::alloc::testing::test_memory source;
+  source.max_live = 8;
   const vtr::http::field type{"Content-Type", "application/json"};
   vtr::http::request_head head{};
   head.method = "POST";
   head.target = "/";
   head.fields = &type;
   head.field_count = 1;
-  vtr::alloc::owned_arena arena(*source, source->acquire());
+  vtr::alloc::arena arena(source);
   const vtr::http::request rq(
       head,
       std::span<const std::byte>(reinterpret_cast<const std::byte*>(text.data()), text.size()),
-      nullptr, &arena);
+      nullptr, arena);
   vtr::lease out = pool.try_acquire(vtr::http::response::header_room);
   vtr::http::response rs(out);
   web::router<api> app;
@@ -122,9 +124,9 @@ void through_router(std::string_view text) {
     const auto p = json::read<problem>(body, s);
     check(p.has_value() && p->status == 400 && p->title.view() == "Bad Request");
     check(!p->pointer.has_value() || p->pointer->empty() || p->pointer->front() == '/');
-    check(arena.mark().position == 0);
+    check(arena.used() == 0);
   } else if (rs.status == 413) {
-    check(arena.mark().position == 0);
+    check(arena.used() == 0);
   } else {
     check(rs.status == 200 && (body == "yes" || body == "no"));
   }

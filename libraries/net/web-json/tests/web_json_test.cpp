@@ -13,7 +13,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/allocators/testing/arenas.hpp>
+#include <vtr/arena/testing/memory.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/json.hpp>
@@ -118,7 +118,8 @@ struct answer {
 // A request with a body, sent straight to the router as the server would call it.
 struct fixture {
   static constexpr std::uint32_t buffer_size = 2048;
-  using arenas_t = vtr::alloc::testing::test_arenas<2, 2048>;
+  // The arenas' memory: every allocation a block of its own, so fail_at = k fails the k-th.
+  using arenas_t = vtr::alloc::testing::test_memory;
 
   fixture()
       : memory(vtr::buffer_pool::memory_required(buffer_size, 2)), pool(memory, buffer_size, 2),
@@ -142,9 +143,9 @@ struct fixture {
     const std::unique_ptr<std::byte[]> copy(new std::byte[body.empty() ? 1 : body.size()]);
     for (std::size_t i = 0; i < body.size(); ++i)
       copy[i] = static_cast<std::byte>(body[i]);
-    vtr::alloc::owned_arena arena(*source, source->acquire());
+    vtr::alloc::arena arena(*source);
     const vtr::http::request rq(head, std::span<const std::byte>(copy.get(), body.size()), nullptr,
-                                &arena);
+                                arena);
     vtr::lease out = pool.try_acquire(vtr::http::response::header_room);
     answer a;
     {
@@ -161,7 +162,7 @@ struct fixture {
         } else if (x.name == "Accept-Encoding") {
           a.accept_encoding = std::string(x.value);
         }
-      used = arena.mark().position;
+      used = arena.used();
     }
     return a;
   }

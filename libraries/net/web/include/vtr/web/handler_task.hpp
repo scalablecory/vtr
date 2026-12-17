@@ -13,8 +13,9 @@
 // otherwise), so the connection's frame does not carry the largest handler's, and the
 // frame is not elided into its awaiter: the type has no VTR_CORO_AWAIT_ELIDABLE. When the
 // arena cannot hold the frame the handler is not run and the request is answered 500, a
-// value. The frame is freed with the arena, when the request ends; destroying it frees
-// nothing.
+// value. The frame is freed with the arena, when the request ends (one that binds the
+// request: in an arena apart, given back once the frame is destroyed, below); destroying
+// it frees nothing.
 //
 // The router (router.hpp) binds the parameters, builds the task, and returns an
 // awaited_response, which the server awaits once (http's awaited handler kind): the task
@@ -25,11 +26,11 @@
 // Lifetimes: captures and queries are taken by value (a compile error otherwise), so they
 // live in the frame; state objects, the request, the response and the arena handle outlive
 // the task. Text a handler returns must outlive the frame: a view of state, of the request
-// or of the arena, never of a local. A handler that calls take_arena() on its request
-// gets a holder whose arena outlives the frame whatever the holder does: given back while
-// the frame lives (a local of the handler, destroyed before its frame), the arena goes
-// back when the request ends; kept past it (moved into state), when the holder gives it
-// back (detail::frame_arena). A coroutine the handler
+// or of the arena, never of a local. A handler that binds the request may take its arena
+// (take_arena) into an arena of its own, a local or one in state: its frame is then in an
+// arena apart, over the same memory, given back when the frame ends
+// (detail::frame_arena), so what the handler does with the request's arena never frees
+// the frame it runs in. A coroutine the handler
 // awaits takes its frame as coro's rules say: a vtr::task awaited at once is elided into
 // the handler's frame under Clang and comes from the default pool under GCC, unless it
 // takes an allocator argument (the request's arena, say).
@@ -43,6 +44,7 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/allocators/arena_ref.hpp>
+#include <vtr/arena/arena.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/async_frame.hpp>
 #include <vtr/http/server.hpp>
@@ -112,52 +114,55 @@ struct handler_promise_base : async_frame {
 template <class T>
 struct handler_promise;
 
-// The request's arena while a coroutine handler that binds `const http::request&` runs
-// from a frame in it, made in that arena by the router. The handler gets `inner`, the
-// request with its arena held by `lent`, whose holder gives it back through this source:
-// so a holder the handler takes (take_arena()) and gives back while its frame lives (a
-// local of the handler, destroyed before final_suspend) keeps the arena. frame_ended(),
-// after the frame is destroyed, returns the arena to the request it came from (the arena
-// goes back when that request ends), unless the handler's holder still holds it, whose
-// release then gives it back to its source. Never destroyed: the arena frees it.
-struct frame_arena {
-  using arena_type = alloc::owned_arena;
-  // Takes `from`'s arena (empty when it has none); `from` must outlive the frame.
-  explicit frame_arena(const http::request& from) noexcept
-      : from_(&from), real_(from.take_arena()), inner(from.with_arena(lent_)) {}
+// The frame of a coroutine handler that binds `const http::request&`, in an arena of its
+// own over the request arena's memory (`frame`, which holds this object too, made by
+// make()): the handler may take the request's arena (take_arena) into a local, which
+// gives it back before the frame ends, so the frame cannot live there. While the router
+// calls the handler, the request it binds is inner() over `frame`, so the frame's
+// operator new allocates there; handler_called() then makes it the request over its own
+// arena again (the same object: the frame's reference stays valid), so what the handler
+// allocates or takes is the request's. frame_ended(), after the frame is destroyed, gives
+// `frame` back, this object with it. Never destroyed otherwise.
+class frame_arena {
+public:
+  // A frame_arena in its own arena over `from`'s memory, or nullptr when that memory
+  // refuses or `from`'s arena has none; `from` must outlive the frame.
+  static frame_arena* make(const http::request& from) noexcept {
+    alloc::arena_memory* memory = from.arena().memory();
+    if (memory == nullptr)
+      return nullptr;
+    alloc::arena first(*memory);
+    void* at = first.allocate(sizeof(frame_arena), alignof(frame_arena));
+    if (at == nullptr)
+      return nullptr;
+    auto* made = ::new (at) frame_arena(from, *memory);
+    made->frame_.adopt(first); // the arena now holds the block this object is in
+    return made;
+  }
   frame_arena(const frame_arena&) = delete;
   frame_arena& operator=(const frame_arena&) = delete;
-
-  // An arena_source over `real_` only: it lends no other.
-  arena_type* acquire() noexcept { return nullptr; }
-  // A holder of `real_` gives it back: kept while the frame lives, else given back to its
-  // source (from a local first: this object is in the arena it frees).
-  void release(arena_type* arena) noexcept {
-    if (running_) {
-      given_back_ = true;
-      return;
-    }
-    alloc::owned_arena last = std::move(*arena);
-    last.release();
+  // The request the handler binds: over `frame` until handler_called(), then `from`'s.
+  [[nodiscard]] const http::request& inner() const noexcept {
+    return *std::launder(reinterpret_cast<const http::request*>(inner_));
   }
-  // The frame is destroyed (or was never made): the arena goes back to the request, unless
-  // a holder the handler took still holds it.
-  void frame_ended() noexcept {
-    running_ = false;
-    if (lent_ || given_back_)
-      from_->return_arena(std::move(real_));
-  }
+  // The arena the frame and the router's arena handle come from.
+  [[nodiscard]] alloc::arena& frame() noexcept { return frame_; }
+  // The handler's frame is made: inner() is now `from` itself (a copy over its arena).
+  void handler_called() noexcept { ::new (static_cast<void*>(inner_)) http::request(*from_); }
+  // The frame is destroyed (or was never made): every block of `frame` goes back, the one
+  // this object is in among them. Touches nothing after.
+  void frame_ended() noexcept { frame_.release(); }
 
 private:
-  const http::request* from_;              // where the arena came from and goes back to
-  alloc::owned_arena real_;                // the request's arena, from `from_`
-  alloc::owned_arena lent_{*this, &real_}; // `inner`'s, until the handler takes it
+  frame_arena(const http::request& from, alloc::arena_memory& memory) noexcept
+      : frame_(memory), from_(&from) {
+    ::new (static_cast<void*>(inner_)) http::request(from.with_arena(frame_));
+  }
+  static_assert(std::is_trivially_destructible_v<http::request>); // replaced, never destroyed
 
-  bool running_ = true;     // frame_ended() not yet called
-  bool given_back_ = false; // a holder released `real_` while running_
-
-public:
-  const http::request inner; // the request the handler binds
+  alloc::arena frame_;        // holds this object, the frame and the router's arena handle
+  const http::request* from_; // the request the handler is called for
+  alignas(http::request) std::byte inner_[sizeof(http::request)]; // inner()
 };
 
 } // namespace detail

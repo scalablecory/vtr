@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-web VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME web KIND portable DEPS core allocators uri http dns throw-trace ntp timebase charconv
+vtr_library(NAME web KIND portable DEPS core allocators arena uri http dns throw-trace ntp timebase charconv
   SOURCES src/negotiate.cpp src/respond.cpp src/error_page.cpp src/wall_clock.cpp
   src/time_page.cpp)
 vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)

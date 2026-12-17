@@ -8,7 +8,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/allocators/testing/arenas.hpp>
+#include <vtr/allocators/arena.hpp>
+#include <vtr/arena/testing/memory.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http2/client.hpp>
@@ -29,7 +30,7 @@ namespace {
 
 using stream_t = vtr::sim::legacy::stream;
 using client_t = http2::client<stream_t, vtr::exec::executor>;
-using arenas_t = vtr::alloc::testing::test_arenas<8, 16 * 1024>;
+using arenas_t = vtr::alloc::testing::test_memory; // the request arenas' memory
 
 // The application state the handlers see.
 struct app {
@@ -210,7 +211,7 @@ TEST_CASE("web over h2: plain and coroutine routes of one table on one connectio
   CHECK(f.world.now() - start < milliseconds(400)); // the two slow ones overlapped
   CHECK_EQ(f.state.runs, 2u);
   REQUIRE(f.run(close(c)));
-  REQUIRE(f.run_until([&] { return f.arenas->lent == f.arenas->returned; }, seconds(5)));
+  REQUIRE(f.run_until([&] { return f.arenas->live == 0; }, seconds(5)));
 }
 
 // Decisions 0028 and 0048: a prepared head's HPACK image decodes to the fields the server
@@ -283,7 +284,7 @@ TEST_CASE("web over h2: a server stop reaches what a coroutine handler awaits") 
   CHECK_EQ(b.body(0), "stopped\n"sv);
   CHECK(f.world.now() - stopped_at < seconds(1)); // not the minute it would have slept
   REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(10)));
-  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+  CHECK_EQ(f.arenas->live, 0u);
 }
 
 // RFC 9113 8.1: a server may answer before the request ends, then reset the stream with

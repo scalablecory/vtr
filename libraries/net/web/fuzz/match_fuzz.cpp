@@ -22,7 +22,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/allocators/testing/arenas.hpp>
+#include <vtr/arena/testing/memory.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/uri/percent.hpp>
 #include <vtr/web/router.hpp>
@@ -224,8 +224,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   static std::vector<std::byte> memory(vtr::buffer_pool::memory_required(2048, 1));
   static vtr::buffer_pool pool(memory, 2048, 1);
-  static auto* source = new vtr::alloc::testing::test_arenas<1, 1024>();
-  source->fail_at = fail_at;
+  // Every allocation a block of its own: the fail_at-th fails.
+  vtr::alloc::testing::test_memory source;
+  source.fail_at = fail_at;
   static web::router<api> router;
 
   vtr::http::request_head head{};
@@ -234,8 +235,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   head.host = rq.host;
   head.fields = rq.fields.data();
   head.field_count = static_cast<std::uint16_t>(rq.fields.size());
-  vtr::alloc::owned_arena arena(*source, source->acquire());
-  vtr::http::request hrq(head, {}, nullptr, &arena);
+  vtr::alloc::arena arena(source);
+  vtr::http::request hrq(head, {}, nullptr, arena);
   vtr::lease out = pool.try_acquire(vtr::http::response::header_room);
   check(!out.empty());
   vtr::http::response rs(out);

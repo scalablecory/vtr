@@ -134,7 +134,7 @@ TEST_CASE("web: an invalid escape in a capture is 400") {
 TEST_CASE("web: a decoded capture the arena cannot hold is 500, and nothing stays allocated") {
   fixture f;
   web::router<api> r;
-  f.source->fail_at = 1;
+  f.source->none = true;
   const auto a = f.send(r, "GET", "/users/caf%C3%A9");
   CHECK_EQ(a.status, 500);
   CHECK_EQ(a.body, "Internal Server Error\n"sv);
@@ -199,7 +199,7 @@ TEST_CASE("web: Allow lists the methods of every route the path matched") {
 TEST_CASE("web: a 405 whose path reached one leaf takes no arena for its Allow") {
   fixture f;
   web::router<api> r;
-  f.source->fail_at = 1; // the first allocation from the request's arena fails
+  f.source->none = true; // every allocation from the request's arena fails
   const auto a = f.send(r, "POST", "/");
   CHECK_EQ(a.status, 405);
   CHECK_EQ(a.allow, "GET, HEAD"sv);
@@ -243,7 +243,7 @@ TEST_CASE("web: only a table whose paths may reach two leaves builds an Allow at
   CHECK(!builds_unions<one_way_api>);
   fixture f;
   web::router<one_way_api> r;
-  f.source->fail_at = 1;
+  f.source->none = true;
   CHECK_EQ(f.send(r, "PUT", "/items").allow, "POST"sv);
   CHECK_EQ(f.send(r, "PUT", "/items/1").allow, "GET, HEAD"sv);
   CHECK_EQ(f.send(r, "PUT", "/files/a").allow, "GET, HEAD"sv);
@@ -256,7 +256,7 @@ TEST_CASE("web: only a table whose paths may reach two leaves builds an Allow at
 TEST_CASE("web: a union of leaves' Allow sets the arena cannot hold is 500") {
   fixture f;
   web::router<union_api> r;
-  f.source->fail_at = 1;
+  f.source->none = true;
   const auto a = f.send(r, "DELETE", "/jobs/run");
   CHECK_EQ(a.status, 500);
   CHECK(!a.has_allow);
@@ -346,7 +346,7 @@ TEST_CASE("web: * with a method other than OPTIONS is 400") {
 TEST_CASE("web: OPTIONS * takes no arena for its Allow") {
   fixture f;
   web::router<api> r;
-  f.source->fail_at = 1; // the first allocation from the request's arena fails
+  f.source->none = true; // every allocation from the request's arena fails
   const auto a = f.send(r, "OPTIONS", "*");
   CHECK_EQ(a.status, 200);
   CHECK_EQ(a.allow, "GET, PUT, HEAD"sv);
