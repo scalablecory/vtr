@@ -77,6 +77,8 @@ function, and against another build. Wall time then confirms it under the lock. 
 gap against a hand-written baseline, first give the baseline the same duties, or the gap
 measures the duties it skips. An estimate for a lookup path names how many lookups and
 probes per operation it assumes; a per-probe cost times a chain length is the number.
+A hot-path change to how memory is taken or given runs `insn.py --by-function --base` at
+its first benchmark build.
 
 End to end, over the web-app compositions:
 

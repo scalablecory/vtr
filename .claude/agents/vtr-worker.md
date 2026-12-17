@@ -43,6 +43,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 ## Designing the change
 
+- An owner direction quoted in `plan/rules.md` or the plan outranks a decision record's
+  text: a record step that conflicts with a later direction goes to the lead before it
+  is built.
 - When a decision the brief states cannot be built as stated, message the lead with the
   reason and your alternative before building the alternative, then carry on with work
   the answer does not change.

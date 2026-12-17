@@ -1844,7 +1844,8 @@ line), each part's absence still proven by a footprint gate.
               address"; main passed 4 of 4 then. Read the log by position (with
               `\r\n` normalized) and rerun 10 times under load.
         - [ ] Not rerun after the last merge of main into step 2: the http and http2
-              gates, the linux-gcc set, qemu-aarch64's QEMU runs.
+              gates and the linux-gcc set (qemu-aarch64's `hello_web_qemu` and `m1_uefi`
+              passed on main after the merge, 21.2 s and 27.7 s).
         - [x] The hosts' arena pages are taken on demand: no `buffer_pool`, heap pages
               of the host's size, the one spare kept in `arena_memory` (`keep_spare`,
               `spare_page`; 0114's answer on pool sizes), the rest given back at once.

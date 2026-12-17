@@ -145,6 +145,9 @@ under a line naming its old parent; `tools/lint/backlog.py` counts them.
 - From phase 13h, D7's "The header rule says how a split is checked":
   - [ ] Building the images at main as well is by hand (a `git switch` or a
         second worktree); a script that builds both and compares is open.
+- From the 0114 step 2 self-review:
+  - [ ] One serial-log reader shared by the QEMU tests (by position, `\r\n` normalized).
+  - [ ] Move the arena's spare tests out of `arena_test.cpp` into a file of their own.
 - From the 12g (i2) connection chunks self-review:
   - [ ] Split `netstack_tables_test.cpp` into a stack-level file and a `slot_chunks`
         file.
