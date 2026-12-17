@@ -6,6 +6,7 @@
 // names no NIC driver.
 #include <string_view>
 #include <vtr/core/panic.hpp>
+#include <vtr/web_host/limits_report.hpp>
 #include <vtr/web_host/uefi.hpp>
 #include <vtr/web_host/uefi_routes.hpp>
 
@@ -17,8 +18,8 @@ namespace {
 // Every pool takes slabs from the system pages as it is used and gives them back with one
 // spare (decision 0113 item 7), so an idle machine holds what it uses; the connection limit
 // and the stack's tables bound them, not the pools.
-paged_buffer_pool<> conn_buffers{16384};
-paged_buffer_pool<> resp_buffers{4096};
+paged_buffer_pool<> conn_buffers{conn_buffer_bytes};
+paged_buffer_pool<> resp_buffers{resp_buffer_bytes};
 // The request arenas' memory (web_host::arena_pages' policy): pages of the default size
 // from the heap, which takes them from the chunked page heap on demand, one spare kept.
 alloc::arena_memory arena_pages{.page_bytes = web_host::default_arena_page_bytes};
@@ -109,6 +110,14 @@ net::ipv6_config ipv6_config() noexcept {
 
 void print_no_stack() noexcept { platform::print("no memory for the network stack's tables\n"); }
 
+void print_bad_limits(const net::stack_limits& limits) noexcept {
+  platform::print("the network stack refuses its limits (%llu TCP connections, %llu listeners, "
+                  "%llu UDP sockets)\n",
+                  static_cast<unsigned long long>(limits.connections),
+                  static_cast<unsigned long long>(limits.listeners),
+                  static_cast<unsigned long long>(limits.udp_sockets));
+}
+
 template <class Host>
 started_machine<Host> finish_start(net::stack& st, io::mac_address mac) noexcept {
   st.enable_reassembly(reasm_pool);
@@ -168,6 +177,24 @@ void print_ready(const char* hostname, bool https) noexcept {
   const long long now = running != nullptr ? ms(running->ex.now()) : 0;
   platform::print("ready: %s.local serving %s at %lld ms since power-on\n", hostname,
                   https ? "HTTP and HTTPS" : "HTTP", now);
+}
+
+void print_limits(web_host::limits_report report) noexcept {
+  report.present = platform::info().conventional_bytes;
+  const auto kib = [](std::uint64_t bytes) {
+    return static_cast<unsigned long long>((bytes + 1023) / 1024);
+  };
+  // hello_qemu_test.py reads this line: change both.
+  platform::print("limits: %u connections, request head %u bytes; at worst %llu KiB (tables of "
+                  "%llu TCP connections %llu KiB, TCP buffers %llu KiB, HTTP %llu KiB, TLS %llu "
+                  "KiB) of %llu MiB of RAM\n",
+                  report.connections, static_cast<unsigned>(report.head_bytes), kib(report.total()),
+                  static_cast<unsigned long long>(report.tcp_connections), kib(report.tables),
+                  kib(report.tcp_buffers), kib(report.http), kib(report.tls),
+                  static_cast<unsigned long long>(report.present >> 20));
+  if (report.overcommitted())
+    platform::print("limits: at worst more than the RAM present: a connection past what memory "
+                    "holds is refused (a SYN dropped, a 503)\n");
 }
 
 fetcher& fetcher_for(machine& m, web_host::dns_hook reports) noexcept {

@@ -6,11 +6,13 @@
 // Applications include <vtr/web/https.hpp>, which adds the host's `run` for it; nothing of
 // this is instantiated in one that does not.
 //
-// The budget (connection_budget): `max_connections` are served at once over both
-// listeners, and each is guaranteed `listener_reserve` of them: a listener takes a
-// connection only if the other could still reach its reserve afterwards. So a flood on one
-// port (handshakes that never finish, slow requests) holds at most max_https_connections,
-// and the other port is never starved. A plain connection over the budget gets a 503 and is
+// The budget (connection_budget): the host's connection limit (web::connection_limit,
+// default_connection_limit without one) is served at once over both listeners, and each is
+// guaranteed `listener_reserve` of them, or a quarter of the limit when that is fewer: a
+// listener takes a connection only if the other could still reach its reserve afterwards.
+// So a flood on one port (handshakes that never finish, slow requests) holds at most the
+// limit less the reserve (max_https_connections at the default), and the other port is
+// never starved. A plain connection over the budget gets a 503 and is
 // closed (gracefully, as http::serve's); a TLS one is closed (nothing can be said before a
 // handshake).
 //
@@ -166,16 +168,23 @@ struct tls_versions {
 using tls_provider = tls::default_provider;
 using tls_signer = crypto::ecdsa_p256_sha256::signer;
 
-// The share of max_connections each listener is guaranteed.
+// The share of the connection limit each listener is guaranteed (at most a quarter of it:
+// reserve_for).
 inline constexpr unsigned listener_reserve = 8;
-static_assert(2 * listener_reserve <= max_connections);
+static_assert(4 * listener_reserve <= default_connection_limit);
 // The most TLS connections the default budget admits at once (so TLS slots held at once).
-inline constexpr unsigned max_https_connections = max_connections - listener_reserve;
+inline constexpr unsigned max_https_connections = default_connection_limit - listener_reserve;
+
+// The reserve of each listener under a limit of `connections`: listener_reserve, or a
+// quarter of the limit when that is fewer, so a small limit still serves both ports.
+constexpr unsigned reserve_for(unsigned connections) noexcept {
+  return connections / 4 < listener_reserve ? connections / 4 : listener_reserve;
+}
 
 // The connection budget shared by the plain (0) and TLS (1) listeners (the header comment).
 struct connection_budget {
   static constexpr unsigned plain = 0, secure = 1;
-  unsigned total = max_connections;
+  unsigned total = default_connection_limit;
   unsigned reserve = listener_reserve;
   std::array<unsigned, 2> active{}, peak{};
   std::array<std::uint64_t, 2> refused{};
@@ -334,6 +343,13 @@ public:
   // Where the handshakes are reported from now on (the host, once its event log is built).
   void report_to(const Reports& reports) noexcept { reports_ = reports; }
 
+  // Serves `connections` (1 or more) at once over both listeners, each guaranteed
+  // reserve_for(connections) of them: the host's connection limit. Before serve; without a
+  // call, default_connection_limit.
+  void limit_connections(unsigned connections) noexcept {
+    budget_.total = connections;
+    budget_.reserve = reserve_for(connections);
+  }
   [[nodiscard]] const connection_budget& budget() const noexcept { return budget_; }
   [[nodiscard]] const https_stats& stats() const noexcept { return stats_; }
   // TLS slots held now, one per TLS connection being served.

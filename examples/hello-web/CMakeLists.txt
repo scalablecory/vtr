@@ -20,10 +20,11 @@ if(TARGET hello_web_sim)
   # (twin_ipv6.cpp) on a dual-stack and an IPv6-only segment with a router and DHCPv6;
   # (twin_https.cpp) over HTTPS/1.1 and HTTPS/2 with the self-signed leaf checked;
   # (twin_mdns.cpp) found as vtr.local; (twin_json.cpp) items posted and read as JSON, and
-  # each refusal; (twin_link_local.cpp) with no DHCP, on a 169.254/16 address until a lease.
+  # each refusal; (twin_link_local.cpp) with no DHCP, on a 169.254/16 address until a lease;
+  # (twin_limits.cpp) under a small connection limit, and the limit's arithmetic.
   vtr_test(NAME hello_web_twin
     SOURCES sim/twin_test.cpp sim/twin_ipv6.cpp sim/twin_https.cpp sim/twin_mdns.cpp
-      sim/twin_json.cpp sim/twin_link_local.cpp
+      sim/twin_json.cpp sim/twin_link_local.cpp sim/twin_limits.cpp
     LABELS "sim"
     DEPS web dns netstack simulation executor pools dhcp6 mdns tls tls-stream crypto x509
       random http2 web-json)

@@ -30,8 +30,11 @@
 //   }
 //
 // Optional members, each found at compile time (absent, nothing of it is built):
-//   static constexpr net::stack_limits stack_limits   the stack's tables (default_limits
-//                                                     otherwise)
+//   static constexpr net::stack_protocols stack_protocols   the protocols the stack links
+//                                                     (protocols_of(default_limits) otherwise)
+//   static net::stack_limits stack_limits(const Args&... args) noexcept   the stack's tables,
+//                                                     at run time from run_services' arguments
+//                                                     (default_limits otherwise)
 //   static constexpr bool reports_ready = true         S prints its own ready line; the
 //                                                     host's, at the first lease, is not
 //   using dhcp_host = link_local_dhcp_host;          the DHCP client's host type, and so
@@ -64,6 +67,10 @@
 #include <vtr/random/generator.hpp>
 #include <vtr/web_host/arena_pages.hpp>
 
+namespace vtr::web_host {
+struct limits_report; // <vtr/web_host/limits_report.hpp>
+} // namespace vtr::web_host
+
 namespace vtr::web::uefi_host {
 
 // The stack's tables when the services name none; the TCP buffers below are every
@@ -77,6 +84,9 @@ inline constexpr net::stack_limits default_limits{.connections = 32,
                                                   .path_mtus = 8};
 inline constexpr std::uint32_t tcp_rx = 128 * 1024;
 inline constexpr std::uint32_t tcp_tx = net::default_tcp_buffer;
+// Each connection's input and response buffers (conn_pool, resp_pool).
+inline constexpr std::uint32_t conn_buffer_bytes = 16384;
+inline constexpr std::uint32_t resp_buffer_bytes = 4096;
 
 // The interrupt lines a NIC's start routes its vectors to: receive, and link-state changes.
 inline constexpr unsigned nic_line = 0;
@@ -222,8 +232,10 @@ buffer_pool& tx_buffers() noexcept;
 // are stable for one boot), and the reassembly pool, IPv4's too.
 net::ipv6_config ipv6_config() noexcept;
 // Says on the console that the stack could not be built (the system pages refused its
-// tables' run), for start's null.
+// tables' run; or print_bad_limits: `limits` are ones its protocols cannot use, a count past
+// its slot numbers), for start's null.
 void print_no_stack() noexcept;
+void print_bad_limits(const net::stack_limits& limits) noexcept;
 // What finish_start built: the machine and its DHCP client (both null when it failed).
 template <class Host>
 struct started_machine {
@@ -273,16 +285,15 @@ vtr::task<void> main_task(nic_machine<Nic, Host>& m, vtr::task<void> serving,
 }
 } // namespace detail
 
-// Brings the machine up on `Nic` with a stack of `Limits` and a DHCP client over `Host` (see
-// the header comment); null, with the reason on the console, when it cannot start. Called
-// once per image. The stack links the protocols `Limits` has entries for and is built with
-// `Limits` at run time, its tables and its connections' buffers from the system pages;
-// `Limits` is a template argument because the protocols linked are derived from it.
-template <class Nic, net::stack_limits Limits = default_limits, class Host = console_dhcp_host>
-nic_machine<Nic, Host>* start() noexcept {
-  using stack_type = net::protocol_stack<net::protocols_of(Limits)>;
-  static_assert(Limits.reassembly <= default_limits.reassembly,
-                "web host: the reassembly pool holds default_limits.reassembly datagrams");
+// Brings the machine up on `Nic` with a stack linking the protocols `P` and a DHCP client
+// over `Host` (see the header comment); null, with the reason on the console, when it cannot
+// start (the system pages refuse the tables, or `limits` are ones `P` cannot use). Called
+// once per image. The stack is built with `limits`, a run-time value, its tables and its
+// connections' buffers from the system pages as connections come.
+template <class Nic, net::stack_protocols P = net::protocols_of(default_limits),
+          class Host = console_dhcp_host>
+nic_machine<Nic, Host>* start(const net::stack_limits& limits) noexcept {
+  using stack_type = net::protocol_stack<P>;
   const nic_wiring* wiring = detail::start_platform();
   if (wiring == nullptr)
     return nullptr;
@@ -295,14 +306,17 @@ nic_machine<Nic, Host>* start() noexcept {
   alignas(stack_type) static std::byte stack_place[sizeof(stack_type)];
   stack_type* built = nullptr;
   try {
-    if constexpr (net::protocols_of(Limits).ipv6)
+    if constexpr (P.ipv6)
       built = ::new (stack_place)
-          stack_type(detail::stack_config(nic.device->mac()), Limits, detail::ipv6_config(),
+          stack_type(detail::stack_config(nic.device->mac()), limits, detail::ipv6_config(),
                      detail::stack_clock(), detail::tx_buffers(), tcp_buffers);
     else
       built =
-          ::new (stack_place) stack_type(detail::stack_config(nic.device->mac()), Limits,
+          ::new (stack_place) stack_type(detail::stack_config(nic.device->mac()), limits,
                                          detail::stack_clock(), detail::tx_buffers(), tcp_buffers);
+  } catch (const vtr::invalid_argument&) {
+    detail::print_bad_limits(limits);
+    return nullptr;
   } catch (const vtr::failure&) {
     detail::print_no_stack();
     return nullptr;
@@ -329,9 +343,16 @@ void run_loop(nic_machine<Nic, Host>& running, vtr::task<void> serving, io::canc
 
 namespace detail {
 template <class S>
-consteval net::stack_limits limits_of() noexcept {
-  if constexpr (requires { S::stack_limits; })
-    return S::stack_limits;
+consteval net::stack_protocols protocols_of() noexcept {
+  if constexpr (requires { S::stack_protocols; })
+    return S::stack_protocols;
+  else
+    return net::protocols_of(default_limits);
+}
+template <class S, class... Args>
+net::stack_limits limits_of(const Args&... args) noexcept {
+  if constexpr (requires { S::stack_limits(args...); })
+    return S::stack_limits(args...);
   else
     return default_limits;
 }
@@ -365,7 +386,8 @@ template <class S, class Nic, class... Args>
            }
 int run_services(Args&&... args) {
   using host_type = typename detail::dhcp_host_of<S>::type;
-  nic_machine<Nic, host_type>* m = start<Nic, detail::limits_of<S>(), host_type>();
+  nic_machine<Nic, host_type>* m =
+      start<Nic, detail::protocols_of<S>(), host_type>(detail::limits_of<S>(args...));
   if (m == nullptr)
     return 1;
   static S s(*m, std::forward<Args>(args)...);
@@ -393,5 +415,12 @@ net::legacy::tcp6_listener listen6_or_panic(net::stack& st, std::uint16_t port) 
 // 6762 9), never twice in a row for one name (the mDNS part calls it each time its name is
 // announced).
 void print_ready(const char* hostname, bool https) noexcept;
+
+// The boot report of a service set's limits (decision 0113 item 15): the connection and
+// request-head limits and the memory they imply at worst, by what holds it, beside the RAM
+// the firmware's map gave (`report.present` is set here), flagged when the worst case is
+// past it. Reported, not refused: memory is taken as connections come, and past it a
+// connection is refused as back-pressure (a SYN dropped, a 503).
+void print_limits(web_host::limits_report report) noexcept;
 
 } // namespace vtr::web::uefi_host

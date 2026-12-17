@@ -51,6 +51,7 @@ public:
         Context::listen(*context.env.stack, context.template option<option_type>().port);
     if (listener)
       listener_.emplace(std::move(*listener));
+    server_.limit_connections(context.connections);
     context.env.https = &server_.stats();
     context.env.https_budget = &server_.budget();
     if constexpr (Context::template has<web::h2>)

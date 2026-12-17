@@ -5,9 +5,12 @@
 // (http::serve, or the HTTPS part's server on both ports), and runs each option's part
 // beside it: a part is `option_part<Option, Context>`, which the option's header defines
 // (<vtr/web_host/host_https.hpp>, host_mdns.hpp, host_test_services.hpp), so an image that
-// passes no option holds no part's code. The stack's tables are default_limits plus every
-// option's needs (options.hpp), summed at compile time. With web::ipv6 the stack has IPv6
-// and every listener is a dual-stack one.
+// passes no option holds no part's code. The connection limit (web::connection_limit, or
+// web_host::default_connection_limit) is served at once over every port; the stack's
+// connection table holds it and each option's own connections, its other tables
+// default_limits plus every option's needs (options.hpp, stack_limits_for), at run time.
+// With web::ipv6 the stack has IPv6 and every listener is a dual-stack one. Once built, the
+// set prints its limits and the memory they imply at worst (print_limits).
 //
 // The application `App` is built after the parts, from (machine_type&, const set&,
 // state...), and gives `handler()`, the HTTP handler served. Optional members:
@@ -40,6 +43,7 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/web_host/application.hpp>
+#include <vtr/web_host/limits_report.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/request_log.hpp>
 #include <vtr/web_host/uefi.hpp>
@@ -89,6 +93,7 @@ struct part_context {
   machine_type& running;
   Frames& frames;
   std::tuple<const Options&...> options; // run's arguments: they outlive the set
+  unsigned connections;                  // the connection limit, served over every port
 
   // The set's option `O`.
   template <class O>
@@ -101,6 +106,14 @@ struct part_context {
 // header (the header comment).
 template <class Option, class Context>
 class option_part;
+
+// web::connection_limit's part: nothing of its own; the set serves the limit
+// (part_context::connections) and sizes the stack for it (stack_limits).
+template <class Context>
+class option_part<connection_limit, Context> {
+public:
+  explicit option_part(const Context&) noexcept {}
+};
 
 namespace detail {
 // The events type of the event-log part for `Option` over `Context` (void: no event log).
@@ -159,8 +172,16 @@ public:
   static constexpr bool has = context_type::template has<O>;
   static constexpr bool secure = context_type::secure;
   using listener_type = typename context_type::listener_type;
-  static constexpr net::stack_limits stack_limits =
-      web_host::with_needs(default_limits, web_host::needs_of<Options...>);
+  // The stack links what default_limits and the options' needs ask (IPv6 with web::ipv6);
+  // its tables, at run time, hold the connection limit and the options' own connections.
+  static constexpr net::stack_protocols stack_protocols =
+      net::protocols_of(web_host::with_needs(default_limits, web_host::needs_of<Options...>));
+  template <class... State>
+  static net::stack_limits stack_limits(std::tuple<const Options&...> options,
+                                        const State&... /*state*/) noexcept {
+    return web_host::stack_limits_for<Options...>(default_limits,
+                                                  web_host::connection_limit_of(options));
+  }
   static constexpr bool reports_ready = (detail::ready_reporter<part_type<Options>> || ...);
   using log_option = web_host::event_log_of<Options...>;
   using events_type = typename detail::events_of<log_option, context_type>::type;
@@ -171,7 +192,8 @@ public:
   // `running` lives as the image, and so do `options` (run never returns once serving).
   template <class... State>
   option_services(machine_type& running, std::tuple<const Options&...> options, State&&... state)
-      : machine_(&running), listener_(context_type::listen(running.stack, 80)),
+      : machine_(&running), connections_(web_host::connection_limit_of(options)),
+        listener_(context_type::listen(running.stack, 80)),
         parts_(context_of<Options>(running, options)...),
         app_(running, *this, std::forward<State>(state)...), cfg_(config_of(app_)),
         served_(app_.handler(), events()) {
@@ -196,6 +218,7 @@ public:
       std::get<part_type<mdns>>(parts_).watch_names(&https_part::named,
                                                     &std::get<https_part>(parts_));
     }
+    print_limits(limits_report());
   }
   option_services(const option_services&) = delete;
   option_services& operator=(const option_services&) = delete;
@@ -229,6 +252,26 @@ public:
   [[nodiscard]] part_type<O>& part() noexcept {
     return std::get<part_type<O>>(parts_);
   }
+  // The memory the set's limits imply at worst (limits_report.hpp), the RAM present unset:
+  // what the constructor prints. Every page run counted as the system page heap holds it
+  // (a power of two pages).
+  [[nodiscard]] web_host::limits_report limits_report() const noexcept {
+    web_host::memory_inputs in{.stack = machine_->stack.limits(),
+                               .connections = connections_,
+                               .head_bytes = cfg_.limits.max_head,
+                               .tcp_rx = tcp_rx,
+                               .tcp_tx = tcp_tx,
+                               .input_buffer = conn_buffer_bytes,
+                               .response_buffer = resp_buffer_bytes};
+    if constexpr (secure) {
+      in.tls_connections = connections_ - web_host::reserve_for(connections_);
+      in.tls_slot = part_type<typename context_type::https_type>::server_type::slot_bytes;
+    }
+    // The stack accepted these limits when it was built, so the count does not throw.
+    return web_host::report_limits<stack_protocols>(in, [](std::size_t bytes) -> std::size_t {
+      return alloc::page_bytes << alloc::page_order(bytes, net::stack::table_align);
+    });
+  }
   [[nodiscard]] frames_type& frames() noexcept {
     if constexpr (owns_frames)
       return frames_;
@@ -249,7 +292,7 @@ private:
 
   template <class O>
   context_type context_of(machine_type& running, std::tuple<const Options&...> options) noexcept {
-    return context_type{running, frames(), options};
+    return context_type{running, frames(), options, connections_};
   }
   static http::server_config config_of(const App& app) noexcept {
     if constexpr (requires { app.server_config(); })
@@ -303,11 +346,11 @@ private:
           listener_, served_.get(), cfg_, stats_, stop);
     else
       return http::serve(listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
-                         served_.get(), cfg_, stats_, web_host::max_connections, stop, frames(),
-                         arena_memory());
+                         served_.get(), cfg_, stats_, connections_, stop, frames(), arena_memory());
   }
 
   machine_type* machine_;
+  unsigned connections_; // served at once over every port (web::connection_limit)
   [[no_unique_address]] std::conditional_t<owns_frames, frames_type, no_frames> frames_{};
   listener_type listener_; // port 80, both families with web::ipv6
   http::server_stats stats_{};
