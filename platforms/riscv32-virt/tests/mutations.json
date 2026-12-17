@@ -1,0 +1,6 @@
+[
+ {"file": "platforms/riscv32-virt/link.ld", "from": "  __pages_start = __bss_end;", "to": "  __pages_start = __bss_end + 4096;", "test": "rv_constrained_qemu", "preset": "qemu-riscv32", "why": "the system pages start at the end of .bss, leaving no free RAM below them"},
+ {"file": "platforms/riscv32-virt/link.ld", "from": "  __pages_end = __stack_guard;", "to": "  __pages_end = __stack_guard - 4096;", "test": "rv_constrained_qemu", "preset": "qemu-riscv32", "why": "the system pages reach the stack's guard"},
+ {"file": "platforms/riscv32-virt/link.ld", "from": "  __pages_end = __stack_guard;", "to": "  __pages_end = __stack_bottom;", "test": "rv_constrained_qemu", "preset": "qemu-riscv32", "why": "the system pages stop at the stack's guard, not over it"},
+ {"file": "platforms/riscv32-virt/src/runtime.cpp", "from": "alloc::install_system_pages({__pages_start, frame_pool_bytes()});", "to": "alloc::install_system_pages({__pages_start, frame_pool_bytes() / 2});", "test": "rv_constrained_qemu", "preset": "qemu-riscv32", "why": "the page heap is given the whole region: the demo takes back all of it but the overhead"}
+]

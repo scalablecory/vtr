@@ -41,12 +41,19 @@ SECTIONS
     . = ALIGN(4);
     __bss_end = .;
   } > RAM
-  /* The main stack, its bottom the limit MSPLIM enforces (hal/cortex_m). */
-  .stack (NOLOAD) : ALIGN(8)
+  /* The main stack at the top of RAM, its bottom the limit MSPLIM enforces (hal/cortex_m),
+     so an overflow faults before it reaches the system pages below it. */
+  .stack ORIGIN(RAM) + LENGTH(RAM) - 16K (NOLOAD) :
   {
     __stack_bottom = .;
     . += 16K;
     __stack_top = .;
   } > RAM
+  /* The system pages (decision 0113 item 6): every byte from the end of .bss to the
+     bottom of the main stack, installed by src/runtime.cpp. */
+  __pages_start = __bss_end;
+  __pages_end = __stack_bottom;
+  __pages_bytes = __pages_end - __pages_start;
+  ASSERT(__pages_end >= __pages_start, "mps2-an505: .bss runs into the main stack")
   /DISCARD/ : { *(.comment) *(.note*) }
 }

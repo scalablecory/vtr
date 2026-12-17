@@ -3,8 +3,9 @@
 // its own vector table: the reset handler copies .data, clears .bss, runs the static
 // constructors, sets up the machine (hal/cortex_m: the NVIC, two CMSDK timers, the CMSDK
 // UART console, the main stack's limit) and calls the application's
-// `vtr::platform::app_main`. No heap, no MMU, no networking: coroutine frames come from
-// fixed pools sized here, and running out of them panics.
+// `vtr::platform::app_main`. No MMU, no networking: coroutine frames come from the default
+// pool over the system pages, every byte of RAM between .bss and the main stack, and
+// running out of them panics.
 #pragma once
 
 #include <cstddef>
@@ -27,19 +28,21 @@ using cortex_m::vformat;
 using cortex_m::vprint;
 using cortex_m::write;
 
+// The main stack's size, at the top of RAM: link.ld reserves it (change both).
 inline constexpr std::size_t main_stack_bytes = 16 * 1024;
 
 // --- coroutine frames -----------------------------------------------------------------------
-// The default pool (decision 0040) over a fixed region of system pages (src/runtime.cpp,
-// installed at reset): a composition needing more than the region holds panics at the
-// frame allocation that does not fit. The counters are the default pool's: blocks
-// allocated, those too large for a bucket (sent to pages: "fallbacks"), in use, and the
-// largest block taken, in bytes.
+// The default pool (decision 0040) over the system pages: one region, every byte of RAM from
+// the end of .bss to the bottom of the main stack (decision 0113 item 6; link.ld's symbols,
+// installed at reset by src/runtime.cpp): a composition needing more than the region holds
+// panics at the frame allocation that does not fit. The counters are the default pool's:
+// blocks allocated, those too large for a bucket (sent to pages: "fallbacks"), in use, and
+// the largest block taken, in bytes.
 struct frame_counters {
   std::size_t allocations = 0, fallbacks = 0, in_use = 0, largest = 0;
 };
 frame_counters default_frames() noexcept;
-// Bytes of the system pages' region, for footprint reports.
+// Bytes of the system pages' region: the RAM link.ld leaves free.
 std::size_t frame_pool_bytes() noexcept;
 
 // --- end of run -----------------------------------------------------------------------------

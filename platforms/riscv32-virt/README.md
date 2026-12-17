@@ -14,17 +14,20 @@ in `hal/riscv/README.md`.
 - `src/startup.cpp`:
   - `_start`: masks interrupts, installs the trap stack (`mscratch`) and the trap
     vector (`mtvec`), sets the main stack and jumps to C++;
-  - reset: copies .data, clears .bss, installs the page region, then calls
+  - reset: copies .data, clears .bss, installs the system pages, then calls
     `riscv::setup` with the board. The board is the NS16550 UART at 0x10000000 and the
     CLINT at 0x02000000 (`mtime`, hart 0's `mtimecmp` and `msip`, 10 MHz), with eight
     software interrupt lines and the stack guard. It then runs the static constructors,
     calls `app_main`, then `finish`.
-- `src/runtime.cpp`: the C memory functions, panic, `std::terminate`, and the 64 KiB page
-  region the default pool takes coroutine frames from (decision 0040).
+- `src/runtime.cpp`: the C memory functions, panic, `std::terminate`, and the system
+  pages the default pool takes coroutine frames from (decisions 0040 and 0113 item 6):
+  one region, every byte from the end of .bss to the stack's guard, from `link.ld`'s
+  symbols.
 - `link.ld`: code and read-only data at 0x80000000 (in place of the RP2350's flash).
-  Data, .bss, a 512-byte guard and a 16 KiB main stack are at 0x80400000; .data loads
-  with the code. RAM is limited to 512 KiB so that an image that links here fits the
-  RP2350's 520 KiB of SRAM.
+  Data and .bss start at 0x80400000; a 512-byte guard and the 16 KiB main stack take the
+  top of RAM, and the system pages (`__pages_start`, `__pages_end`, `__pages_bytes`) all
+  between. .data loads with the code. RAM is limited to 512 KiB so that an image that
+  links here fits the RP2350's 520 KiB of SRAM.
 - `include/vtr/platform/platform.hpp`: the arch-neutral names this profile has (`clock`,
   `interrupt_lines`, `idle_source`, `print`, `finish`, `default_frames`). It has no
   `entropy`, `memory()`, `mmio` or PCI.
@@ -42,12 +45,16 @@ Footprint gate: `rv_constrained_footprint`
 ## Ownership, interrupts, allocation
 
 - Nothing allocates after reset except coroutine frames, which come from the default
-  pool over the 64 KiB page region in 16 KiB arena chunks, as on `mps2-an505` (one CPU:
-  no atomic instruction in the pool or the page heap; `runtime.cpp` asserts it). When the
-  region is used up the next frame panics with "coroutine frame allocation failed";
-  `default_frames()` reports the pool's counters so a composition can size the region.
-- Traps run on the 2 KiB trap stack (`hal/riscv`), not the main stack. A main-stack
-  overflow faults in the PMP guard and is reported from the trap stack.
+  pool over the system pages in 16 KiB arena chunks, as on `mps2-an505` (one CPU: no
+  atomic instruction in the pool or the page heap; `runtime.cpp` asserts it). The pages
+  are all the RAM the image does not use for .data, .bss, the guard and the main stack
+  (503,808 bytes for `rv_constrained_demo`; `frame_pool_bytes()` gives it). When they are
+  used up the next frame panics with "coroutine frame allocation failed";
+  `default_frames()` reports the pool's counters.
+- The main stack is 16 KiB, at the top of RAM: `link.ld` reserves it and
+  `main_stack_bytes` names it; the system pages stop at its guard. Traps run on the 2 KiB
+  trap stack (`hal/riscv`), not the main stack. A main-stack overflow faults in the PMP
+  guard, before it reaches the pages below, and is reported from the trap stack.
 - `finish` exits QEMU through semihosting: status 33 for success, 35 for failure, as on
   the other platforms.
 
@@ -60,28 +67,32 @@ Footprint gate: `rv_constrained_footprint`
 - **QEMU's CPU is a superset of Hazard3.** It has extensions Hazard3 lacks. The images
   are compiled for Hazard3's ISA, but QEMU would run a hand-written instruction that the
   chip would trap.
-- **The page region is sized for the demo**, as on `mps2-an505`.
+- **The system pages never grow past the free RAM**, as on `mps2-an505`.
 
 ## Not supported
 
 Device interrupts other than through `route_device_lines` (the goldfish RTC is the one
-device a test drives; the UART's receive interrupt is not used), the FPU (Hazard3 has none: soft float),
-user mode, networking (virt's virtio-mmio devices are not driven), entropy (Hazard3 has
-no Zkr; the RP2350's TRNG is not modelled), the second hart, a heap, and booting on the
-RP2350 itself (phase 15).
+device a test drives; the UART's receive interrupt is not used), the FPU (Hazard3 has
+none: soft float), user mode, networking (virt's virtio-mmio devices are not driven),
+entropy (Hazard3 has no Zkr; the RP2350's TRNG is not modelled), the second hart, a heap,
+and booting on the RP2350 itself (phase 15).
 
 ## Verification
 
 - `rv_constrained_qemu`: two tickers sleep on the timer, a task receives ten lines
   raised through the software interrupt, and an idle wait with a line already pending
   returns at once. The loop must sleep on the timer: at least 7 timer interrupts, and
-  7 to 64 idle waits (17 on QEMU). Every frame goes back to the pool.
+  7 to 64 idle waits (17 on QEMU). Every frame goes back to the pool. The system pages
+  are the free RAM by the sections' symbols, and the page heap hands out all of it but
+  64 KiB of overhead.
 - `rv_plic_qemu`: the goldfish RTC's alarm (PLIC source 11, routed with
   `route_device_lines` to line 8) wakes a task three times, 30 ms after each arming; the
   source stays masked while the device asserts and the driver has not run, and is
   unmasked after; one device interrupt each, none spurious, a handful of idle waits.
 - `rv_overflow_qemu` (unbounded recursion faults in the guard, reported as a stack
-  overflow) and `rv_frames_qemu` (4096 awaits exhaust the page region): exit status 35.
+  overflow) and `rv_frames_qemu` (an await for every 64 bytes of the system pages
+  exhausts them): exit status 35. The mutations of the region's bounds:
+  `tests/mutations.json`.
 - `rv_constrained_footprint`: the image holds `vtr::riscv`, the platform, the executor
   and the allocators. It holds no other machine, no firmware, no heap allocator and no
   static constructors.
@@ -103,5 +114,6 @@ development host, so these are emulator costs, comparable only between runs on o
 
 A clock read costs more than on `mps2-an505` because QEMU computes `mtime` from its
 virtual clock on every read. Image size (`rv_constrained_demo`, MinSizeRel): 17,368
-bytes of text, 300 of data and 100,984 of .bss (the 64 KiB page region, the stacks).
+bytes of text, 300 of data and 100,984 of .bss (then the 64 KiB page region and the
+stacks; the region is now the RAM after .bss, decision 0113 item 6: to be measured again).
 The Cortex-M demo has 14,802 bytes of text.
