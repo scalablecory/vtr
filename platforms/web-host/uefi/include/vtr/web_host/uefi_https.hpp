@@ -96,6 +96,7 @@ public:
         server_(
             &https_server_for<typename Context::frames_type, reports_type, versions_type,
                               listener_type>(context.running, credentials_of(context, identity_))) {
+    server_->limit_connections(context.connections);
     if constexpr (self_signed)
       print_identity(*identity_);
     else if constexpr (Context::template has<mdns>)

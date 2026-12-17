@@ -27,9 +27,9 @@ using tls_signer = vtr::web_host::tls_signer;
 template <class Listener>
 using https_server = vtr::web_host::https_server<Listener, frame_pools>;
 
-// The budget is the host's (max_connections over both listeners); the app's plaintext
-// builds serve the same number on one.
-static_assert(vtr::web_host::max_connections == max_http_connections);
+// The budget is the host's (default_connection_limit over both listeners); the app's
+// plaintext builds serve the same number on one.
+static_assert(vtr::web_host::default_connection_limit == max_http_connections);
 inline constexpr unsigned max_https_connections = vtr::web_host::max_https_connections;
 inline constexpr unsigned listener_reserve = vtr::web_host::listener_reserve;
 

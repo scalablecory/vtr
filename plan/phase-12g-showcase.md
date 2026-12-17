@@ -1774,8 +1774,9 @@ line), each part's absence still proven by a footprint gate.
             (2026-12-16).
       - [x] Slot numbers and handles are 32-bit (done in (i2)): connections and listeners
             up to 2^31 - 1, UDP sockets up to 2^32 - 2, routes unbounded.
-      - [ ] The UEFI host's `start<>` still takes its limits as a template argument, and
-            its TCP buffer memory is a static array sized from them, until (e) and (i4).
+      - [x] The UEFI host's `start<Nic, P, Host>(limits)` takes its limits at run time (done
+            in (i4)): a service set gives its protocols as a constant and its limits from
+            its arguments; its TCP buffers are leases from paged pools (done in (e)).
     - [x] (i2) Connection slots in chunks: `detail::slot_chunks` (`slot_chunks.hpp`), a
           directory sized to the limit in the run, chunks of up to 32 slots and their
           IPv6 addresses one page run each from the stack's page source, the lowest free
@@ -1857,12 +1858,35 @@ line), each part's absence still proven by a footprint gate.
             first whose probe went unanswered (was the longest closed), so each silent
             list is appended, not sorted; decided by Claude under the delegation
             (2026-12-16), recorded in 0113 and noted in 0064.
-    - [ ] (i4) The configured limit, after (b) and (e): `web::connection_limit` among
-          `web::run`'s host options (absent: the host's documented default); the image
-          prints its configured connection and request-head limits at boot and the
-          memory they imply at worst; whether an overcommitted configuration is refused
-          or only reported, decided and recorded in 0113; the twin passes a small limit;
-          the README and the showcase say how an image sets its connections.
+    - [x] (i4) The configured limit: `web::connection_limit{N}` among `web::run`'s host
+          options on every host (`web_host::connection_limit_of`; absent,
+          `default_connection_limit`, 32; 0 panics), the HTTP server's and the HTTPS
+          budget's total (each port's reserve `reserve_for(N)`); the UEFI host's
+          `start<Nic, P, Host>(limits)` takes the stack's limits at run time (N plus each
+          option's connections, `stack_limits_for`). At boot the image prints `limits: 32
+          connections, request head 8192 bytes; at worst 8914 KiB (...) of 215 MiB of
+          RAM` (hello_web on kvm-x86_64; `stack::bytes_at_limit` for the tables,
+          `web_host::report_limits`), and a second line past the RAM present: an
+          overcommitted configuration is reported, not refused (decided by Claude under
+          the delegation, 2026-12-16, recorded in 0113 item 15, "Step (i4) as built").
+          The twin passes a limit of 4 (`environment::connections`): a fourth plain
+          connection is answered 503 and closed, then served once one ends
+          (`sim/twin_limits.cpp`, 5 cases; `hello_web_qemu` checks the boot line). The
+          web-host README ("The connection limit"), hello-web's and the showcase say how
+          an image sets it. `footprint.py diff --symbols` against main, hello_web:
+          kvm-x86_64 .text +1,312, .rodata +384, .bss +0 (symbols +1,263); qemu-aarch64
+          .text +0, .rodata +432, .data +8, .bss +0 (symbols +940). Mutation entries in
+          `examples/hello-web/tests/mutations.json` and
+          `libraries/net/netstack/tests/mutations.json`.
+      - [ ] A UEFI image reads no start-up configuration (load options), so its limit is
+            set when it is built, in the application's `run` call (as its arena page size,
+            (j)); the Linux host has no command-line flag for it either.
+      - [ ] No test passes `web::connection_limit` to the Linux host: its plain and HTTPS
+            servers read the option (`plain_server`, `secure_server`) but only the default
+            is exercised (`hello_web_linux`).
+      - [ ] The worst case counts each connection's request head at its limit in the
+            arena, not a handler's frames or a body it pulls (those grow with the
+            handler, not the configuration).
   - [ ] (j) One arena type (the owner, 2026-12-16: "an arena should be a single type. an
         arena itself does not need a template parameter. and similarly, whatever uses an
         arena should really only use the single arena type ... the arena should pull from
@@ -1960,7 +1984,8 @@ line), each part's absence still proven by a footprint gate.
               mark it took", each with a mutation entry.
         - [ ] The UEFI host's arena page size is `default_arena_page_bytes` alone: the
               UEFI hosts read no load options or other start-up configuration, so an
-              option there needs that mechanism first.
+              option there needs that mechanism first ((i4) found none either: its
+              connection limit is set in the application's `run` call).
         - [x] hello_minimal's growth of .text +2,224 and .bss +29 on kvm-x86_64
               (`allocate_more` 828, `default_give` 595, `default_take` 462 at step 5) is
               the request arena's pages: the UEFI host's `arena_pages` memory takes heap

@@ -8,7 +8,11 @@
 // image cannot start (1); the image then halts. Host options (decision 0104,
 // <vtr/web_host/options.hpp>) may be passed among the state, in any order: web::https
 // (<vtr/web/https.hpp>), web::mdns (<vtr/web/mdns.hpp>, which then prints the ready line
-// once the name is announced) and web::test_services (<vtr/web/test_services.hpp>).
+// once the name is announced), web::test_services (<vtr/web/test_services.hpp>) and
+// web::connection_limit (<vtr/web_host/options.hpp>: the connections served at once, and so
+// the stack's connection table; the image reads no start-up options, so the application's
+// run call is where an image sets it). At boot the image prints its connection and
+// request-head limits and the memory they imply at worst (uefi_host::print_limits).
 #pragma once
 
 #include <tuple>
