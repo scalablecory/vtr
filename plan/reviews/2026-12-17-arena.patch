@@ -1,0 +1,260 @@
+diff --git a/libraries/core/arena/tests/arena_test.cpp b/libraries/core/arena/tests/arena_test.cpp
+index 428f68da..88d8653c 100644
+--- a/libraries/core/arena/tests/arena_test.cpp
++++ b/libraries/core/arena/tests/arena_test.cpp
+@@ -743,3 +743,131 @@ TEST_CASE("arena: test_memory fails its k-th take, every take, or past max_live"
+   CHECK_EQ(mem.live_bytes, 0u);
+   CHECK_EQ(mem.memory().stats.refusals, 2u);
+ }
++
++// ---------------------------------------------------------------- review repros
++
++namespace {
++// A give that forwards to test_memory's and counts: other hooks over the same heap.
++void (*forwarded_give)(void*, void*, std::size_t, std::size_t) noexcept = nullptr;
++int other_gives = 0;
++void counting_give(void* ctx, void* p, std::size_t bytes, std::size_t align) noexcept {
++  ++other_gives;
++  forwarded_give(ctx, p, bytes, align);
++}
++} // namespace
++
++TEST_CASE("arena: an empty arena's first allocation above sixteen from the spare is aligned") {
++  test_memory mem(nullptr, 2048);
++  mem.memory().keep_spare = true;
++  {
++    arena a(mem);
++    REQUIRE(a.allocate(10, 8) != nullptr);
++  }
++  {
++    arena b(mem);
++    for (int i = 0; i < 4; ++i) { // the spare's room starts on 16, so some start misses 64
++      void* p = b.allocate(10, 64);
++      REQUIRE(p != nullptr);
++      CHECK(aligned_to(p, 64));
++      b.release();
++    }
++  }
++  mem.memory().spare.drain();
++}
++
++TEST_CASE("arena: an empty arena's first request larger than the spare's room is a run") {
++  test_memory mem(nullptr, 2048);
++  mem.memory().keep_spare = true;
++  {
++    arena a(mem);
++    REQUIRE(a.allocate(10, 8) != nullptr);
++  }
++  {
++    arena b(mem);
++    REQUIRE(b.allocate(4000, 8) != nullptr);
++    CHECK_EQ(b.held(), header + 4000);
++    CHECK(mem.memory().spare.page != nullptr); // still kept
++  }
++  mem.memory().spare.drain();
++  CHECK_EQ(mem.live, 0u);
++}
++
++TEST_CASE("arena: a spare kept under another give goes back through it, from either take") {
++  test_memory mem(nullptr, 2048);
++  mem.memory().keep_spare = true;
++  forwarded_give = mem.memory().give;
++  other_gives = 0;
++  {
++    arena a(mem);
++    REQUIRE(a.allocate(10, 8) != nullptr);
++  }
++  mem.memory().give = &counting_give;
++  { // an empty arena's first take
++    arena b(mem);
++    REQUIRE(b.allocate(10, 8) != nullptr);
++    CHECK_EQ(mem.takes, 2u); // not the spare
++    CHECK_EQ(other_gives, 0);
++    CHECK_EQ(mem.gives, 1u); // the spare, through the give it was kept with
++  }
++  mem.memory().give = forwarded_give;
++  { // a page after a run: take_page's check
++    arena c(mem);
++    REQUIRE(c.allocate(5000, 8) != nullptr);
++    REQUIRE(c.allocate(10, 8) != nullptr);
++    CHECK_EQ(mem.takes, 4u); // the run and a fresh page
++  }
++  mem.memory().spare.drain();
++  CHECK_EQ(mem.live, 0u);
++}
++
++TEST_CASE("arena: a zero-byte allocation at a larger alignment takes no room in a page") {
++  vtr::fixed_buffer_pool<1024, 1> pool;
++  test_memory mem(&pool);
++  arena a(mem);
++  void* p = a.allocate(1, 1);
++  REQUIRE(p != nullptr);
++  CHECK(a.allocate(0, 16) != nullptr);
++  CHECK_EQ(a.used(), 1u);   // README: "a zero-byte allocation never fails and takes no room"
++  CHECK(a.extend(p, 1, 2)); // p is still the newest allocation
++}
++
++TEST_CASE("arena: shrinking an allocation made before a mark leaves the mark usable") {
++  // The header lists what ends a position (a rewind to an earlier one, release, reset,
++  // adopt); shrink is not among them, yet rewind asserts to.cur <= cur_. Either rewind
++  // accepts it (this case) or the header says shrink past a mark ends it.
++  CHECK(!panics([] {
++    vtr::fixed_buffer_pool<1024, 1> pool;
++    test_memory mem(&pool);
++    arena a(mem);
++    void* p = a.allocate(100, 8);
++    const arena::position m = a.mark();
++    (void)a.shrink(p, 100, 10);
++    a.rewind(m);
++  }));
++}
++
++TEST_CASE("arena: a position from before a release panics even when its newest block's "
++          "address is reused") {
++  // The stale-position check walks the block list by address: a run taken after the
++  // release at the address of the mark's newest block passes it, and rewind restores a
++  // current page that went back to the pool.
++  const auto stale_rewind = [](bool check_reuse) {
++    vtr::fixed_buffer_pool<1024, 2> pool;
++    test_memory mem(&pool);
++    arena a(mem);
++    if (a.allocate(8, 8) == nullptr || a.allocate(5000, 8) == nullptr) // a page, then a run
++      return false;
++    const arena::position m = a.mark(); // the run is the newest block, the page current
++    a.release();                        // the page to the pool, the run to the heap
++    if (a.allocate(5000, 8) == nullptr) // a run of the same size: the heap reuses it
++      return false;
++    if (check_reuse)
++      return a.mark().blocks == m.blocks;
++    a.rewind(m); // must panic: the position was taken before release()
++    void* inside = a.allocate(8, 8);
++    // Not reached when the rewind panics: the arena hands out a free pool buffer.
++    return pool.available() == 2 && inside != nullptr;
++  };
++  REQUIRE(stale_rewind(true)); // the address is reused here
++  CHECK(panics([&] { (void)stale_rewind(false); }));
++}
+diff --git a/libraries/net/http/tests/http_entries_test.cpp b/libraries/net/http/tests/http_entries_test.cpp
+index 58545651..3e72780f 100644
+--- a/libraries/net/http/tests/http_entries_test.cpp
++++ b/libraries/net/http/tests/http_entries_test.cpp
+@@ -264,9 +264,11 @@ struct arena_thrower {
+   std::string seen, target;
+   void operator()(const http::request& rq, http::response& rs) {
+     (void)rs;
+-    if (rq.path() == "/taken") {
++    if (rq.path() == "/taken" || rq.path() == "/taken-then-allocated") {
+       alloc::arena local(*rq.arena().memory());
+       rq.take_arena(local);
++      if (rq.path() == "/taken-then-allocated") // the request's arena holds a block again
++        (void)rq.arena().allocate(8, 8);
+       throw std::runtime_error("taken");
+     }
+     auto* text = static_cast<char*>(rq.arena().allocate(16, 1));
+@@ -293,6 +295,22 @@ TEST_CASE("http: a handler that took the arena and threw gives on_failure an emp
+   CHECK_EQ(memory.gives, memory.takes);
+ }
+ 
++TEST_CASE("http: a handler that took the arena, allocated from the request's again and threw "
++          "gives on_failure an empty head") {
++  // failed_head tells a taken arena by held() == 0: the allocation after the take makes it
++  // hand on_failure the head whose bytes the unwinding freed.
++  fixture_t<arena_thrower> f;
++  test_memory memory;
++  f.h.memory = &memory;
++  std::string reply;
++  REQUIRE(f.run(
++      exchange_with(f, memory, "GET /taken-then-allocated HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
++  CHECK_EQ(count(reply, "HTTP/1.1 500 Internal Server Error"), 1u);
++  CHECK(f.h.seen == "taken");
++  CHECK(f.h.target.empty());
++  CHECK_EQ(memory.gives, memory.takes);
++}
++
+ TEST_CASE("http: a request's arena goes back only after the catch: on_failure reads the "
+           "arena and the exception is destroyed before it is released") {
+   fixture_t<arena_thrower> f;
+diff --git a/libraries/net/http2/tests/http2_adapter_test.cpp b/libraries/net/http2/tests/http2_adapter_test.cpp
+index 8406979e..a7879c68 100644
+--- a/libraries/net/http2/tests/http2_adapter_test.cpp
++++ b/libraries/net/http2/tests/http2_adapter_test.cpp
+@@ -8,6 +8,7 @@
+ #include <cstdint>
+ #include <cstring>
+ #include <optional>
++#include <stdexcept>
+ #include <string>
+ #include <vector>
+ #include <vtr/arena/testing/memory.hpp>
+@@ -520,6 +521,14 @@ struct arena_probe {
+       rq.take_arena(kept);
+       kept_head = rq.head;
+     }
++    if (rq.path() == "/early" || rq.path() == "/early-throw") {
++      // Takes the request's arena into a local, released when the block ends or the throw
++      // unwinds it: the head (in that arena) is gone after.
++      alloc::arena local(*rq.arena().memory());
++      rq.take_arena(local);
++      if (rq.path() == "/early-throw")
++        throw std::runtime_error("taken");
++    }
+     if (rq.path() == "/big") {
+       static const std::string big(60000, 'z');
+       rs.write(big);
+@@ -527,6 +536,12 @@ struct arena_probe {
+     }
+     rs.write("ok");
+   }
++  // The size of the target on_failure saw (only its size: its bytes may be gone).
++  std::size_t failed_target_size = SIZE_MAX;
++  void on_failure(const http::request_head& head, const std::exception* what) noexcept {
++    (void)what;
++    failed_target_size = head.target.size();
++  }
+ };
+ 
+ sim::legacy::stream serve_with(fixture& f, arena_probe& h, test_memory& memory) {
+@@ -683,6 +698,43 @@ TEST_CASE("h2 twin: a handler that takes the request's arena keeps its fields af
+   CHECK_EQ(memory.live, 0u);
+ }
+ 
++TEST_CASE("h2 twin: a HEAD request whose handler frees the arena it took is answered without "
++          "content") {
++  // The server reads the method after the handler: the head is in the arena the handler
++  // took and freed (the test memory overwrites a block given back).
++  fixture f;
++  test_memory memory;
++  arena_probe h{memory};
++  auto s = serve_with(f, h, memory);
++  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
++  const http2::client_request rq[] = {{.method = "HEAD", .authority = "h", .path = "/early"}};
++  slot sl;
++  http2::client_response rs[] = {sl.r};
++  bool ok = false;
++  REQUIRE(f.run(exchange(c, rq, rs, &ok)));
++  CHECK_EQ(rs[0].status, 200);
++  CHECK_EQ(rs[0].body_size, 0u); // HEAD: no content
++  REQUIRE(f.run(close(c)));
++}
++
++TEST_CASE("h2 twin: a handler that took the arena into a local and threw gives on_failure an "
++          "empty head") {
++  // As http/1's failed_head: the head went with the arena the unwinding freed.
++  fixture f;
++  test_memory memory;
++  arena_probe h{memory};
++  auto s = serve_with(f, h, memory);
++  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
++  const http2::client_request rq[] = {{.authority = "h", .path = "/early-throw"}};
++  slot sl;
++  http2::client_response rs[] = {sl.r};
++  bool ok = false;
++  REQUIRE(f.run(exchange(c, rq, rs, &ok)));
++  CHECK_EQ(rs[0].status, 500);
++  CHECK_EQ(h.failed_target_size, 0u);
++  REQUIRE(f.run(close(c)));
++}
++
+ TEST_CASE("h2 twin: a request's arena is given back while its response's body is still "
+           "being sent") {
+   fixture f;

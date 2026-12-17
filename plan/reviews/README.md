@@ -80,6 +80,7 @@ phase 13h by backlog item).
 | [2026-12-15-throw-trace-linux.md](2026-12-15-throw-trace-linux.md) | Phase 13j: `hal/linux/throw-trace-linux`, throw-trace's capture on Linux by interposition | 2026-12-15 | 2 (TTL-) | 0 |
 | [2026-12-15-web-json.md](2026-12-15-web-json.md) | Phase 12g: `libraries/net/web-json` and `json`'s typed binding (fields, bounded, read, write) (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 6 (WJR-) | 0 |
 | [2026-12-16-web-routing-perf.md](2026-12-16-web-routing-perf.md) | Phase 12d: `web`'s routing as fast as hand-written dispatch: where the time goes per request, and the changes ranked | 2026-12-16 | 8 (WRP-) | 3: WRP-5, 8 (phase 12d); WRP-3 (tools) |
+| [2026-12-17-arena.md](2026-12-17-arena.md) | Phase 12g: `libraries/core/arena` (`alloc::arena`, `arena_memory`, the spare page) and the request-arena hand-off in `http`, `http2` and `web` (repros: `.patch` and `-mutations.json` beside it) | 2026-12-17 | 10 (ARR-) | 10: ARR-1 to 10 (phase 12g) |
 <!-- end generated -->
 
 ## How the open findings are counted
