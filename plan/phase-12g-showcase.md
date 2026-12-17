@@ -1724,6 +1724,11 @@ line), each part's absence still proven by a footprint gate.
             `netstack_bench --filter "1,000,000"` on the before binary (main plus the
             bench, commit eb7d69c9) and the after binary (this branch), both linux-clang;
             the README's table holds the unquiet numbers.
+      - [ ] A SYN at an empty table went from 3,186 to 6,260 ns (unquiet, load 10):
+            confirm it in the quiet run; if it holds, find the cause (`insn.py
+            --by-function` on the empty-table SYN: SipHash-1-3, `classify`, the lists)
+            and recover it.
+      - [ ] The `kvm-x86_64-1core` set was not run on (i3).
       - [ ] Still linear in their own limits: `ephemeral_port`'s UDP-socket and listener
             scans; closing a listener (a walk of the table, once per listener); and, not
             per SYN or open, `stats()` (it sums every connection's counters), the path
