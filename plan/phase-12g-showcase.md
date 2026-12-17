@@ -1611,10 +1611,10 @@ line), each part's absence still proven by a footprint gate.
         libraries/core/pools/tests/mutations.json; `pools_bench` acquire and release 65.4
         instructions against `fixed_buffer_pool`'s 61.1 (`insn.py`, linux-clang).
     - [x] The paged pool's code measured in hello_web and shrunk: the record path out of
-          line (`take_record`), one slab form (every header a record, the constructor's fit
-          loop gone, the constructor `constexpr`); in hello_web on kvm-x86_64 `take_slab`
-          1,011 to 583, the constructor 222 to 0, `take_record` +524 (`footprint.py diff
-          --symbols` against main, 2026-12-17).
+          line (`take_record`), one slab form (every header a record, the constructor's
+          fit loop gone, the constructor `constexpr`); in hello_web on kvm-x86_64
+          `take_slab` 1,011 to 583, the constructor 222 to 0, `take_record` +524
+          (`footprint.py diff --symbols` against main, 2026-12-17).
       - [ ] The paged pool's own members in hello_web are still 2,152 bytes on kvm-x86_64
             and 1,656 on qemu-aarch64 (`take_slab` 583, `take_record` 524, `release` 467,
             `give_slab` 257, `grow` 178, the destructor 143 on x86-64) against 0113 item
@@ -1624,43 +1624,44 @@ line), each part's absence still proven by a footprint gate.
             linux-clang); acquire and release are 65.5 against 65.4.
     - [ ] A second release after the buffer's slab went back reads freed memory; it is
           caught only while the slab is held (a named hazard in the pools CHANGELOG).
-  - [x] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a
-        send pool (`net::tcp_pools`) instead of `tcp_memory`; `tcp_memory_needed` removed;
-        a refused lease drops the SYN (`tcp_syn_dropped`, or a cookie) or ends an active
-        open with `no_buffer_space`, reclaiming and evicting nothing;
-        `tcp_memory` gone from every composition (the UEFI web host,
-        `examples/web-app/kernel.cpp`, `linux_tap.cpp`, `rpi.cpp`, the board twins,
-        `examples/multiqueue-http/uefi.cpp` and its twin), the simulator's hosts and the
-        fuzz targets, each composition's pools `paged_buffer_pool`s over the system pages.
-        A slot keeps its buffers as a lease's parts (`detail::held_buffer`, 24 bytes each),
-        so 32 IPv6 slots stay in one 64 KiB chunk (65,408 bytes, asserted). Tests:
-        `netstack_ipv4_test`'s `tests/netstack_buffers_test.cpp`; 8 mutation entries, all
-        killed. Measured against main (`footprint.py diff --symbols`): hello_web .bss
-        -7,077,888 on kvm-x86_64 and qemu-aarch64, .text +3,456 and +2,048 (symbols
-        +3,760 and +3,028 without `tcp_memory`: `paged_buffer_pool<>`'s members, about
-        2.3 KB, are new to these images, and `alloc_conn` +628); hello_minimal .bss
-        -4,718,592 on both, .text +3,440 and +2,048. `insn.py` (linux-clang): a pure ACK
-        1,439.1 instructions before and after; a SYN at an empty table of 1,000,000 slots
-        6,456.5 against 6,249.3 (+3.3%, the two leases taken and returned).
+  - [x] (e) TCP buffers as leases (0113 item 8): the stack takes a receive pool and a send
+        pool (`net::tcp_pools`) instead of `tcp_memory`; `tcp_memory_needed` removed; a
+        refused lease drops the SYN (`tcp_syn_dropped`, or a cookie) or ends an active
+        open with `no_buffer_space`, reclaiming and evicting nothing; `tcp_memory` gone
+        from every composition (the UEFI web host, `examples/web-app/kernel.cpp`,
+        `linux_tap.cpp`, `rpi.cpp`, the board twins, `examples/multiqueue-http/uefi.cpp`
+        and its twin), the simulator's hosts and the fuzz targets, each composition's
+        pools `paged_buffer_pool`s over the system pages. A slot keeps its buffers as a
+        lease's parts (`detail::held_buffer`, 24 bytes each), so 32 IPv6 slots stay in one
+        64 KiB chunk (65,408 bytes, asserted). Tests: `netstack_ipv4_test`'s
+        `tests/netstack_buffers_test.cpp`; 8 mutation entries, all killed. Measured
+        against main (`footprint.py diff --symbols`): hello_web .bss -7,077,888 on
+        kvm-x86_64 and qemu-aarch64, .text +3,456 and +2,048 (symbols +3,760 and +3,028
+        without `tcp_memory`: `paged_buffer_pool<>`'s members, about 2.3 KB, are new to
+        these images, and `alloc_conn` +628); hello_minimal .bss -4,718,592 on both, .text
+        +3,440 and +2,048. `insn.py` (linux-clang): a pure ACK 1,439.1 instructions before
+        and after; a SYN at an empty table of 1,000,000 slots 6,456.5 against 6,249.3
+        (+3.3%, the two leases taken and returned).
     - [ ] `netstack_bench` has no benchmark of a data segment, so the brief's
           before-and-after of one was not taken.
-    - [x] The SYN's lease cost looked at after the shrink (`insn.py --by-function`
-          against netstack_bench built before (e), linux-clang, 2026-12-17): 6,457.7
-          against 6,249.2 instructions (+3.3%), of which `paged_buffer_pool::release` 87.9
-          (two leases back per connection), `alloc_conn` +55 (two acquires),
-          `release_conn` +24 and `~conn_slot` +13; `find_conn` -43. An acquire and release
-          is 4.4 instructions over a fixed pool's, so nothing beyond the pool's per-lease
-          cost was found to recover; the shrink left the SYN unchanged (6,456.5 before it).
-  - [x] (f) The web hosts' and examples' static pools are paged pools (0113 item 13's list,
-        and multicore-http, multiqueue-http, multiqueue-echo, https, sntp-tool and the
-        AArch64 kernel demos): no `fixed_buffer_pool` under `platforms/` or `examples/`
-        outside simulations and tests; the TLS slots (`https_server`'s 985,456-byte array)
-        taken from the heap per admitted connection and given back when it ends, a refused
-        one closing the connection (`slot_refusals`; m1_sim_https's "a refused TLS slot
-        closes the connection and leaks nothing", two mutation entries, both killed). An
-        idle hello_web's .bss holds no pool: .bss 3,768,357 to 548,901 bytes on kvm-x86_64
-        and 3,850,400 to 626,848 on qemu-aarch64, hello_minimal 2,699,329 to 516,161 and
-        2,781,361 to 594,097 (`footprint.py diff --symbols` against main, 2026-12-17), in
+    - [x] The SYN's lease cost looked at after the shrink (`insn.py --by-function` against
+          netstack_bench built before (e), linux-clang, 2026-12-17): 6,457.7 against
+          6,249.2 instructions (+3.3%), of which `paged_buffer_pool::release` 87.9 (two
+          leases back per connection), `alloc_conn` +55 (two acquires), `release_conn` +24
+          and `~conn_slot` +13; `find_conn` -43. An acquire and release is 4.4
+          instructions over a fixed pool's, so nothing beyond the pool's per-lease cost
+          was found to recover; the shrink left the SYN unchanged (6,456.5 before it).
+  - [x] (f) The web hosts' and examples' static pools are paged pools (0113 item 13's
+        list, and multicore-http, multiqueue-http, multiqueue-echo, https, sntp-tool and
+        the AArch64 kernel demos): no `fixed_buffer_pool` under `platforms/` or
+        `examples/` outside simulations and tests; the TLS slots (`https_server`'s
+        985,456-byte array) taken from the heap per admitted connection and given back
+        when it ends, a refused one closing the connection (`slot_refusals`;
+        m1_sim_https's "a refused TLS slot closes the connection and leaks nothing", two
+        mutation entries, both killed). An idle hello_web's .bss holds no pool: .bss
+        3,768,357 to 548,901 bytes on kvm-x86_64 and 3,850,400 to 626,848 on qemu-aarch64,
+        hello_minimal 2,699,329 to 516,161 and 2,781,361 to 594,097
+        (`footprint.py diff --symbols` against main, 2026-12-17), in
         `examples/hello-web/README.md` and the showcase. The Pi twins run the image's
         pools, so they refuse a starved pool slabs (`rpi_app.hpp`'s page-source
         parameter).
