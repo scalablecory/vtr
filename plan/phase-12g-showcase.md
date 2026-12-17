@@ -1762,6 +1762,10 @@ line), each part's absence still proven by a footprint gate.
           took a simulated host's frames until the pool came back empty, which a growing
           pool never does (25 GB resident before the kill); it refuses the host pages
           first. The simulation README names the hazard.
+    - [ ] Since (g) the twins' frame shortage case ("coroutine frame classes empty") is
+          gone with `frame_pool_set`: a refused frame is now a refused `default_pool`
+          page, which no web-app twin case drives. Restore it under the refusing
+          allocator with the case below.
     - [ ] The web-app twins (`m1_sim*`) are not run under the refusing allocator: their
           application pools are the boards' (`board_nic.hpp`, `board_gem.hpp` hold
           `fixed_buffer_pool`s; the Pi boards' `twin_pages` refuses a starved pool only),
