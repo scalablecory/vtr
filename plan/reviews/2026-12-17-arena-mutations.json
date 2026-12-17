@@ -5,7 +5,7 @@
     "to": "  if (blocks_ == nullptr && memory_ != nullptr && align - 1 < fast_align &&",
     "test": "arena_test",
     "filter": "an empty arena's first request larger than the spare's room is a run",
-    "why": "unreachable (finding R7): allocate() serves every zero-byte request at an alignment of at most fast_align inline (at <= end_), so allocate_slow never sees n == 0 with a small alignment",
+    "why": "unreachable (finding ARR-7): allocate() serves every zero-byte request at an alignment of at most fast_align inline (at <= end_), so allocate_slow never sees n == 0 with a small alignment",
     "expect": "survives",
     "needs_patch": true
   },
@@ -51,7 +51,7 @@
     "to": "  if (page == nullptr ||",
     "test": "arena_test",
     "filter": "a heap page given back is the memory's spare",
-    "why": "test gap (finding R6): no test keeps a spare and then gives the memory a pool, so whether an empty arena over a pool takes the heap spare is unobserved",
+    "why": "test gap (finding ARR-6): no test keeps a spare and then gives the memory a pool, so whether an empty arena over a pool takes the heap spare is unobserved",
     "expect": "survives"
   }
 ]

@@ -1,8 +1,8 @@
 diff --git a/libraries/core/arena/tests/arena_test.cpp b/libraries/core/arena/tests/arena_test.cpp
-index 54336149..ff16756e 100644
+index 428f68da..88d8653c 100644
 --- a/libraries/core/arena/tests/arena_test.cpp
 +++ b/libraries/core/arena/tests/arena_test.cpp
-@@ -728,3 +728,131 @@ TEST_CASE("arena: test_memory fails its k-th take, every take, or past max_live"
+@@ -743,3 +743,131 @@ TEST_CASE("arena: test_memory fails its k-th take, every take, or past max_live"
    CHECK_EQ(mem.live_bytes, 0u);
    CHECK_EQ(mem.memory().stats.refusals, 2u);
  }
@@ -135,10 +135,10 @@ index 54336149..ff16756e 100644
 +  CHECK(panics([&] { (void)stale_rewind(false); }));
 +}
 diff --git a/libraries/net/http/tests/http_entries_test.cpp b/libraries/net/http/tests/http_entries_test.cpp
-index 8d4dbc74..d39e3a5a 100644
+index 58545651..3e72780f 100644
 --- a/libraries/net/http/tests/http_entries_test.cpp
 +++ b/libraries/net/http/tests/http_entries_test.cpp
-@@ -261,9 +261,11 @@ struct arena_thrower {
+@@ -264,9 +264,11 @@ struct arena_thrower {
    std::string seen, target;
    void operator()(const http::request& rq, http::response& rs) {
      (void)rs;
@@ -151,7 +151,7 @@ index 8d4dbc74..d39e3a5a 100644
        throw std::runtime_error("taken");
      }
      auto* text = static_cast<char*>(rq.arena().allocate(16, 1));
-@@ -290,6 +292,22 @@ TEST_CASE("http: a handler that took the arena and threw gives on_failure an emp
+@@ -293,6 +295,22 @@ TEST_CASE("http: a handler that took the arena and threw gives on_failure an emp
    CHECK_EQ(memory.gives, memory.takes);
  }
  
@@ -175,7 +175,7 @@ index 8d4dbc74..d39e3a5a 100644
            "arena and the exception is destroyed before it is released") {
    fixture_t<arena_thrower> f;
 diff --git a/libraries/net/http2/tests/http2_adapter_test.cpp b/libraries/net/http2/tests/http2_adapter_test.cpp
-index 72964beb..4101a622 100644
+index 8406979e..a7879c68 100644
 --- a/libraries/net/http2/tests/http2_adapter_test.cpp
 +++ b/libraries/net/http2/tests/http2_adapter_test.cpp
 @@ -8,6 +8,7 @@
@@ -185,8 +185,8 @@ index 72964beb..4101a622 100644
 +#include <stdexcept>
  #include <string>
  #include <vector>
- #include <vtr/allocators/testing/arenas.hpp>
-@@ -521,6 +522,14 @@ struct arena_probe {
+ #include <vtr/arena/testing/memory.hpp>
+@@ -520,6 +521,14 @@ struct arena_probe {
        rq.take_arena(kept);
        kept_head = rq.head;
      }
@@ -201,7 +201,7 @@ index 72964beb..4101a622 100644
      if (rq.path() == "/big") {
        static const std::string big(60000, 'z');
        rs.write(big);
-@@ -528,6 +537,12 @@ struct arena_probe {
+@@ -527,6 +536,12 @@ struct arena_probe {
      }
      rs.write("ok");
    }
@@ -214,7 +214,7 @@ index 72964beb..4101a622 100644
  };
  
  sim::legacy::stream serve_with(fixture& f, arena_probe& h, test_memory& memory) {
-@@ -687,6 +702,43 @@ TEST_CASE("h2 twin: a handler that takes the request's arena keeps its fields af
+@@ -683,6 +698,43 @@ TEST_CASE("h2 twin: a handler that takes the request's arena keeps its fields af
    CHECK_EQ(memory.live, 0u);
  }
  
