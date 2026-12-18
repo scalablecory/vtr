@@ -1452,6 +1452,9 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the server-sent events self-review (2026-12-17):
+      - [ ] `source_lint.py` reports an unparenthesized `requires` clause itself, not
+            findings on untouched lines after it.
 - [ ] From the 12g request counts self-review (2026-12-17):
       - [ ] `check.py gate` checks the generated indexes first (a stale decision index
             failed a three-minute gate).

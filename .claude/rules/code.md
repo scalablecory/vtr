@@ -39,6 +39,9 @@ Advice, but for the bullets that name their check.
   eight copies of that frame. Funnel the cases into one await, and build the response in
   plain functions. `tools/frames/frames.py check` holds a component to its budgets
   (`http`'s `tests/frames.json`).
+- A feature added to a shared hot function behind `if constexpr` adds branches; it does
+  not restructure the existing code, or a build without the feature changes too. Diff the
+  unselected image's footprint before testing.
 - A compile-time choice between two awaits is two statements under `if constexpr`, not an
   immediately invoked lambda that returns the awaitable, whose tables cost bytes for the
   branch never taken.

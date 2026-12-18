@@ -142,7 +142,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   refuses and names the running one's PID: wait for that run's completion notice.
 - Background jobs: a long build, test, mutation spec or soak runs with
   `run_in_background`, one job per command, its output to a file, under no timeout
-  shorter than its `--estimate`; act on its completion notice. No watch loops, polling,
+  shorter than its `--estimate`; act on its completion notice. A foreground command the
+  harness moves to the background is the same: end the turn and act on the notice.
+  No watch loops, polling,
   or waits on `pgrep -f` or on a marker in an output file (other workers run the same
   commands, and a job that never prints the marker leaves the loop running for good).
   When a turn ends while a job runs, say which job and that the report is still to come.
