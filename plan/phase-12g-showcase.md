@@ -1678,6 +1678,25 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
       `start_watch`; nine mutation entries in `web`'s spec, all killed.
       - [ ] An events route's path is literal (no captures, no predicates); an escaped
         spelling of it is answered 404 by its stand-in handler rather than streamed.
+      - [ ] Handlers that `co_yield` events (the owner, 2026-12-17), beside
+        `event_writer::send()`: an events handler's task type whose `yield_value` sends
+        the event (it calls `send()` behind the scenes and suspends until the send
+        completes, so back-pressure holds), and which also allows `co_await` in the same
+        handler (a timer, a fetch, a queue between events). An amendment to 0117 first,
+        settling:
+        - the task type (a `web::event_task`, or `handler_task` grown to yield) and
+          what a yield takes: a string as `data`, or an `event` with name, id and
+          retry, or the handler's own type formatted through its JSON mapping;
+        - how the client's leaving ends it: the next yield or await returns at once and
+          the coroutine is destroyed at its next suspension, its frame from the
+          request's arena as `handler_task`'s;
+        - errors: a throw between yields ends the stream (no status line to change
+          after the head) and is counted; `stop()` stays for a handler that polls;
+        - the cost: a table without a yielding handler carries none of it (a footprint
+          gate), and the frame is measured against the `send()` form.
+        Tests: a handler that awaits a timer between yields, a client that leaves
+        mid-stream, a throw after the first event, on HTTP/1.1 and HTTP/2; mutation
+        entries. The dashboard's `/log` handler is written this way if it reads better.
     - [x] Decision 0117 (auto-accepted): a handler that picks its kind per request
       (`streams(head)`) in `http` and `http2`, so the router runs `web::events` routes on
       the existing streaming path and every other route as today; `text/event-stream`,
