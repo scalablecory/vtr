@@ -143,7 +143,11 @@ Components:
   is not quiet, `--unlocked` takes a draft, captioned as one), boots the image in the lab,
   drives HTTP/1.1 and HTTP/2 traffic (`h2.py`, a minimal HTTP/2 client), takes the QEMU
   display with QMP's `screendump`, renders `/fail`'s and `/fail/plain`'s pages in a
-  headless browser, and writes them under `examples/hello-web/docs/` through `png.py`
+  headless browser, loads the dashboard (`/`) live in headless Chromium over its DevTools
+  pipe (`cdp.py`, standard library only: waits until the page's script has filled each
+  panel, drives requests the server panel and the log then show, and fails on any script
+  exception, console error or failed request), and writes them under
+  `examples/hello-web/docs/` through `png.py`
   (indexed when it can be, then the first PNG optimizer found: oxipng, zopflipng, optipng;
   none refuses). Dev tools (decision 0111): oxipng from `cargo install --locked oxipng`
   (rustup's cargo; the binary lands in `~/.cargo/bin`, or with `--root ~/.local` in
@@ -151,9 +155,11 @@ Components:
   (`npx playwright install chromium` puts `chromium_headless_shell-*` in
   `~/.cache/ms-playwright`) or `firefox`. The event log's animation is written by `gif.py`
   (no GIF tool needed). Tests `tools/tests/test_screenshots.py`,
-  `test_screenshots_png.py`, `test_screenshots_gif.py` and `test_screenshots_h2.py`
-  (fixtures, no QEMU), mutations `tools/tests/screenshots_mutations.json`, 99: 98 killed,
-  and the run's traffic start (recorded only under QEMU) kept as an expected survivor.
+  `test_screenshots_png.py`, `test_screenshots_gif.py`, `test_screenshots_h2.py`,
+  `test_screenshots_cdp.py` (against a stand-in browser, `fake_cdp_browser.py`) and
+  `test_screenshots_dashboard.py` (the real page and scripts in headless Chromium against
+  a local stand-in for the image; about 25 s) (fixtures, no QEMU), mutations
+  `tools/tests/screenshots_mutations.json`.
 - [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
   output (`qemu_run.py`: targets, flags, exit protocol).
 - `testing/`, `bench/`: the in-tree test harness and benchmark harness.

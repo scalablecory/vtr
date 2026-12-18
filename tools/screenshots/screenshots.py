@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Takes hello-web's screenshots (showcases/hello-web.md, the root README's teaser) from the booted
 image, not drawn: the event log on the QEMU display (an animated GIF from boot through the traffic,
-and its last frame as a PNG), and the error page for GET /fail and /fail/plain as a headless browser
-shows it. Writes them under examples/hello-web/docs/ with docs/README.md captioning each with what
-it shows and the build it came from.
+and its last frame as a PNG), the error page for GET /fail and /fail/plain as a headless browser
+shows it, and the dashboard at GET / live in headless Chromium. Writes them under
+examples/hello-web/docs/ with docs/README.md captioning each with what it shows and the build it
+came from.
 
 usage: tools/screenshots/screenshots.py [--image IMG] [--no-build] [--out DIR]
                                         [--display WxH] [--interval S] [--page-width PX]
+                                        [--dashboard-width PX] [--dashboard-wait S]
 
 To retake them (after a change to what they show: the event log's lines or colors, the status line,
-the error page, the routes): run it with no arguments (about a minute), look at the pictures, and
+the error page, the dashboard, the routes): run it with no arguments (about five minutes, most of
+it the dashboard's stability charts waiting on NTP), look at the pictures, and
 commit them with docs/README.md. It builds hello_web on kvm-x86_64 (--image IMG and --no-build use
 an image already built), then takes the measurement lock (tools/perf/lock.py: the 1-minute load
 under --max-load, 1.0, and no build running, waiting up to --wait seconds, 60, else it refuses with
@@ -27,7 +30,13 @@ QEMU's RTC follows the host's clock, so it is usually a slew), then drives TRAFF
 then its requests), JSON GETs and POSTs, a 404, a 400 and the two failing routes. Then, the console
 quiet, the last screendump; and each failing route's page (fetched as text/html during the traffic)
 rendered by headless Chromium (Playwright's, in ~/.cache/ms-playwright) or else `firefox --headless`
-at --page-width pixels, cropped to its content.
+at --page-width pixels, cropped to its content. Last, the dashboard: GET / loaded live in headless
+Chromium (driven over its DevTools pipe, cdp.py) --dashboard-width pixels wide, waited on until the
+page's script has filled each panel (PANELS: the clock, the NTP sources, both stability charts,
+the server panel and LOG_LINES lines of the log over SSE; up to --dashboard-wait seconds, 240: the
+charts need three NTP polls 64 s apart), then DASHBOARD_TRAFFIC driven and waited on until the
+server panel and the log show it, and the page taken whole. Any script exception, console error,
+failed request or status of 400 or more on the page fails the run, naming each.
 
 The GIF is written by gif.py, exact (the screen's colors are its color table), each frame
 the rectangle that changed, played faster than the run took (BOOT_SPEED until the traffic
@@ -37,8 +46,9 @@ the last frame held LAST_FRAME_CS, looping; over MAX_GIF_BYTES it refuses (take 
 less often). Every PNG is written indexed when it has at most 256 colors, then optimized
 losslessly by the first of oxipng, zopflipng and optipng found (tools/README.md says how
 to get oxipng); with none the run refuses before booting. Needs chronyd, dnsmasq, KVM and
-QEMU (as hello_web_qemu does). Its tests: tools/tests/test_screenshots.py,
-test_screenshots_png.py, test_screenshots_gif.py and test_screenshots_h2.py (on fixtures;
+QEMU (as hello_web_qemu does), and Playwright's headless Chromium shell for the dashboard. Its
+tests: tools/tests/test_screenshots.py, test_screenshots_png.py, test_screenshots_gif.py,
+test_screenshots_h2.py, test_screenshots_cdp.py and test_screenshots_dashboard.py (on fixtures;
 no QEMU run).
 """
 import argparse
@@ -60,6 +70,7 @@ import json
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
+import cdp  # noqa: E402
 import gif  # noqa: E402
 import h2  # noqa: E402
 import png  # noqa: E402
@@ -108,7 +119,7 @@ TRAFFIC = [
     ('h2', [('GET', '/items/4', None, 200, None), ('GET', '/ntp', None, 200, None),
             ('GET', '/cert', None, 200, None)]),
     ('h1', ('POST', '/items', {'name': 7}, 400, None)),
-    ('h2', [('GET', '/', None, 200, None), ('GET', '/now', None, 200, None)]),
+    ('h2', [('GET', '/stability', None, 200, None), ('GET', '/now', None, 200, None)]),
     ('h1', ('GET', '/fail/plain', None, 500, 'fail-plain.html')),
     ('h2', [('GET', '/items/0', None, 200, None)]),
     ('h1', ('GET', '/now', None, 200, None)),
@@ -132,6 +143,40 @@ SHOTS = [
     ('error-page-fail-plain.png', 'fail-plain.html',
      'GET /fail/plain: an exception of the application\'s own type, its what() with <, & '
      'and " escaped, and the trace of its throw.'),
+    ('dashboard.png', 'dashboard',
+     'GET / in headless Chromium after the traffic: the dashboard\'s clock and NTP sources '
+     'from /ntp, the clock\'s stability (ADEV, MDEV and TDEV) from /stability, the server '
+     'panel from /metrics.js and /metrics, and the live log streamed over SSE from /log, '
+     'each panel filled by the page\'s own script.'),
+]
+
+# The dashboard's panels, each true once the page's script has filled it from its route
+# (dashboard.html, metrics.js, log.js): a panel the script marked stale is not filled; the
+# stability charts are filled once each has a point (a circle: the first estimate is one
+# averaging time, whose line has no length).
+PANELS = '''(() => {
+const $ = i => document.getElementById(i), fresh = i => $(i).className == '';
+return {
+ clock: fresh('clock') && !/^(\\u2026|no time yet)/.test($('c').textContent.trim()),
+ ntp: fresh('ntp') && $('s').querySelectorAll('td').length > 0,
+ stability: fresh('stab') && $('t').textContent != '' &&
+   !!$('a').querySelector('circle') && !!$('d').querySelector('circle'),
+ server: fresh('srv') && $('u').textContent != '' && $('m').rows.length > 0,
+ log: fresh('log') && $('l').children.length >= %d};
+})()'''
+LOG_LINES = 3  # the log panel's lines over SSE before it counts as filled
+# What each panel shows, for a run whose panels did not fill: its id, (stale) when the
+# script marked it so, and the start of its text.
+PANEL_TEXT = ("[...document.querySelectorAll('section')].map(s => s.id + "
+              "(s.className ? ' (' + s.className + ')' : '') + ' ' + "
+              "JSON.stringify(s.innerText.replace(/\\s+/g, ' ').trim().slice(0, 60)))"
+              ".join(', ')")
+# The requests driven while the page is open, so its server panel's counts and its log
+# move: as TRAFFIC's steps, over HTTP/1.1.
+DASHBOARD_TRAFFIC = [
+    ('h1', ('GET', '/items/1', None, 200, None)),
+    ('h1', ('POST', '/items', {'name': 'from the dashboard run'}, 201, None)),
+    ('h1', ('GET', '/now', None, 200, None)),
 ]
 
 
@@ -155,6 +200,11 @@ def parse_args(argv):
                     help='seconds between the animation\'s screendumps (default: 0.25)')
     ap.add_argument('--page-width', type=int, default=760,
                     help='the browser\'s width for the error page, in pixels')
+    ap.add_argument('--dashboard-width', type=int, default=800,
+                    help='the browser\'s width for the dashboard, in pixels')
+    ap.add_argument('--dashboard-wait', type=float, default=240,
+                    help='seconds for the dashboard\'s panels to fill (default: 240: the '
+                    'stability charts need three NTP polls, 64 s apart)')
     ap.add_argument('--max-load', type=float, default=1.0,
                     help='the 1-minute load the lock waits to fall under (default: 1.0)')
     ap.add_argument('--wait', type=float, default=60,
@@ -270,13 +320,19 @@ def captions(shots, build, display, page_width, day, sizes, load):
     return '\n'.join(lines) + '\n'
 
 
-def browser():
-    """The headless browser's command maker: f(html, png, width, height) -> argv; or None."""
+def headless_shell():
+    """Playwright's headless Chromium shell, the newest installed, or None."""
     shells = sorted(glob.glob(os.path.expanduser(
         '~/.cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell')))
-    if shells:
+    return shells[-1] if shells else None
+
+
+def browser():
+    """The headless browser's command maker: f(html, png, width, height) -> argv; or None."""
+    shell = headless_shell()
+    if shell:
         return lambda html, out, w, h: [
-            shells[-1], '--no-sandbox', '--hide-scrollbars', '--force-device-scale-factor=1',
+            shell, '--no-sandbox', '--hide-scrollbars', '--force-device-scale-factor=1',
             '--window-size=%d,%d' % (w, h), '--screenshot=' + out, 'file://' + html]
     firefox = shutil.which('firefox')
     if firefox:
@@ -296,6 +352,40 @@ def render_page(make, html, out, width, run=subprocess.run):
     w, h, rgb = png.read_png(shot)
     os.remove(shot)
     return png.crop(w, h, rgb, png.content_box(w, h, rgb, 12))
+
+
+def shoot_dashboard(page, url, width, timeout, h1_request, log=print):
+    """The dashboard at URL in PAGE (a cdp.Browser): loaded, each of PANELS filled within
+    TIMEOUT seconds, DASHBOARD_TRAFFIC driven through H1_REQUEST, then the server panel and
+    the log waited on until they show it, and the page taken WIDTH pixels wide as PNG
+    bytes. A RuntimeError naming every error the page had (a script exception, a console
+    error, a failed or refused request), or the panels not filled."""
+    page.attach()
+    try:
+        page.navigate(url)
+        started = time.monotonic()
+        page.wait_until(PANELS % LOG_LINES, timeout)
+        log('screenshots: the dashboard\'s panels filled in %.1f s; driving its traffic' %
+            (time.monotonic() - started))
+        server, lines = page.evaluate(
+            "[document.getElementById('m').textContent, "
+            "document.getElementById('l').children.length]")
+        drive(DASHBOARD_TRAFFIC, h1_request, None)
+        page.wait_until(
+            "({server: document.getElementById('m').textContent != %s, "
+            "log: document.getElementById('l').children.length >= %d})"
+            % (json.dumps(server), lines + len(DASHBOARD_TRAFFIC)), 20)
+    except RuntimeError as e:
+        failure = 'the dashboard: %s; its panels: %s' % (e, page.evaluate(PANEL_TEXT))
+    else:
+        failure = None
+    errors = page.errors()
+    if errors:
+        failure = '%sthe dashboard had %d errors:\n  %s' % (
+            failure + '; ' if failure else '', len(errors), '\n  '.join(errors))
+    if failure:
+        raise RuntimeError(failure)
+    return page.screenshot(width)
 
 
 def save(picture, path, optimizer, log=print):
@@ -380,9 +470,10 @@ def animation_frames(pictures, delays, speeds, last_cs):
     return colors, frames
 
 
-def boot(lab, args, plain, tmp):
+def boot(lab, args, plain, tmp, shell):
     """One boot of the image: its frames from the display's first picture through
-    TRAFFIC, the quiet screen's last picture and the bodies kept, or None when the console
+    TRAFFIC, the quiet screen's last picture, the bodies kept and the dashboard's PNG
+    (taken by SHELL, the headless Chromium shell, as shoot_dashboard does), or None when the console
     has no line for NTP's first adjustment (the move to NTP's time is in the pictures: boot
     again)."""
     out = lab.qemu_run.output_file()
@@ -425,6 +516,10 @@ def boot(lab, args, plain, tmp):
                 break
         else:
             raise RuntimeError('the console never went quiet for a screendump')
+        # The display is taken: the browser's own requests may scroll the log from here.
+        with cdp.Browser(shell, args.dashboard_width, 600, os.path.join(tmp, 'profile')) as page:
+            kept['dashboard'] = shoot_dashboard(page, 'http://%s/' % addr, args.dashboard_width,
+                                                args.dashboard_wait, Http1(addr).request)
         return {'kept': kept, 'frames': recorder.frames, 'end': ended, 'last': ppm,
                 'traffic': traffic}
     except (RuntimeError, OSError) as e:
@@ -465,9 +560,10 @@ def take(args, optimizer):
     import hello_qemu_test as lab  # the lab's helpers, its netns, ntp_peer and qemu_run
     st = lab.qemu_run.screen_text_module()
     plain = lambda text: st.SGR.sub('', text)  # noqa: E731
-    make = browser()
-    if make is None:
-        raise RuntimeError('no headless browser: Playwright\'s Chromium or firefox')
+    make, shell = browser(), headless_shell()
+    if shell is None:
+        raise RuntimeError('no headless Chromium shell (the dashboard is driven over its '
+                           'DevTools pipe): `npx playwright install chromium`')
     lab.netns.reexec_in_netns(mount=True)
     lab.netns.setup_tap('tap0', lab.HOST_ADDR + '/24')
     lab.ntp_peer.own_run_chrony()
@@ -480,7 +576,7 @@ def take(args, optimizer):
     try:
         for attempt in range(ATTEMPTS):
             tmp = tempfile.mkdtemp(prefix='vtr-shots-')
-            run = boot(lab, args, plain, tmp)
+            run = boot(lab, args, plain, tmp, shell)
             if run:
                 break
             print('screenshots: no line for NTP\'s first adjustment: booting again')
@@ -499,6 +595,12 @@ def take(args, optimizer):
             continue
         if source == 'display':
             picture = png.read_ppm(run['last'])
+        elif source == 'dashboard':
+            shot = os.path.join(tmp, name)
+            with open(shot, 'wb') as f:
+                f.write(run['kept'][source])
+            w, h, rgb = png.read_png(shot)
+            picture = png.crop(w, h, rgb, png.content_box(w, h, rgb, 12))
         else:
             html = os.path.join(tmp, source)
             with open(html, 'w') as f:

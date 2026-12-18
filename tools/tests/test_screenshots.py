@@ -93,6 +93,10 @@ class TrafficTest(unittest.TestCase):
         kinds = [kind for kind, _ in shots.TRAFFIC]
         self.assertTrue(all(a != b for a, b in zip(kinds, kinds[1:])), kinds)
 
+    def test_no_http2_request_asks_json_of_the_index(self):
+        # Http2 asks every route for JSON: `/` answers only text or HTML, so 406.
+        self.assertEqual([r for r in self.requests('h2') if r[1] == '/'], [])
+
     def test_http2_sends_several_requests_at_once(self):
         self.assertTrue(any(k == 'h2' and len(what) >= 2 for k, what in shots.TRAFFIC))
 
