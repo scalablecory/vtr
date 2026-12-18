@@ -76,11 +76,14 @@ class option_part<event_log_at<Min>, Context> {
 
 public:
   // The serial console, paced: the drain suspends while the UART's FIFO is full
-  // (<vtr/log/paced.hpp>), so a line never holds the only core for its transmit time.
-  using console_type = log::paced_console<platform::serial_console, exec::executor, rtc>;
+  // (<vtr/log/paced.hpp>), so a line never holds the only core for its transmit time. With
+  // web::live_log it formats through a log::text_target, as the feed's sink does, so the
+  // image holds one console formatter, not two.
+  using console_type = std::conditional_t<
+      live, log::paced_console<platform::serial_console, exec::executor, rtc, log::text_target>,
+      log::paced_console<platform::serial_console, exec::executor, rtc>>;
   using grid_sink_type = std::conditional_t<rtc, text_grid::marked_log_sink, text_grid::log_sink>;
-  using feed_sinks =
-      web_host::feed_sinks<live, rtc, console_type, display_out<grid_sink_type>>;
+  using feed_sinks = web_host::feed_sinks<live, rtc, console_type, display_out<grid_sink_type>>;
   using sinks_type = typename feed_sinks::type;
   using events_type = web_host::host_events<event_log_at<Min>, sinks_type, rtc>;
 

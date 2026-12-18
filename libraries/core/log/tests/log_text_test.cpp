@@ -403,6 +403,27 @@ TEST_CASE("log console: a line goes out whole in console_chunk pieces") {
   CHECK(f.text.ends_with("6789\n"));
 }
 
+TEST_CASE("log console: through a text_target, the line goes to the target it was made over, "
+          "a copy's too") {
+  std::string text, other;
+  int writes = 0, other_writes = 0;
+  string_out out{&text, &writes};
+  string_out elsewhere{&other, &other_writes};
+  log::text_target target(out);
+  log::text_target copy(target);        // the copy constructor, not the one over an output
+  target = log::text_target(elsewhere); // the copy still writes to `out`
+  using console = log::console_sink<log::text_target>;
+  manual_clock clock;
+  log::logger<log::config, log::sinks<console>> lg(
+      time::clock_ref(clock),
+      log::sinks<console>(console(copy, {.colors = false, .uptime_origin = {}})));
+  lg.info<log::cat::app, "hello {n}">(7u);
+  lg.drain_some(1);
+  CHECK_EQ(text, std::string("+0.000 I app  hello 7\n"));
+  CHECK_EQ(writes, 1);
+  CHECK(other.empty());
+}
+
 TEST_CASE("log console: SGR codes for the palette") {
   static_assert(log::sgr_foreground(0) == 30);
   static_assert(log::sgr_foreground(7) == 37);

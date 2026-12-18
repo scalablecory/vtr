@@ -1361,13 +1361,26 @@ line), each part's absence still proven by a footprint gate.
           stream. The twin's stalled case therefore drives `log_stream` over a scripted
           writer that stalls, not over TCP.
         - [ ] The option costs `hello_web` +83,760 B of symbols on kvm-x86_64
-          (`footprint.py diff --symbols --base main`; .text +84,560). About half is
-          `http`'s and `http2`'s streaming paths, which any events route pulls in. About
-          27 KB is a second instantiation of log's console formatter (`console_sink`,
-          `write_timestamp`, `write_message` and the rest) over the feed's output. The
-          serial console's output type differs, so the two cannot share one copy. An
-          output type both console sinks share, chosen at run time, would remove that
-          copy. Not measured on qemu-aarch64.
+          (`footprint.py diff --symbols --base main`; .text +84,560), about 57,750 B once
+          the second console formatter is gone (the sub-item below; 83,760 less its
+          26,005, not measured as one diff). Most of what is left is `http`'s and
+          `http2`'s streaming paths, which any events route pulls in.
+          - [x] One console formatter: with `web::live_log` the UEFI host's
+            `paced_console` and `log_feed_sink` both format through `log::text_target`
+            (an output chosen at run time), so `console_sink` and the message formatter
+            are instantiated once. `footprint.py diff --symbols --base main hello_web`:
+            kvm-x86_64 −25,766 B (with the paced restart's +239: −26,005 for this
+            change), qemu-aarch64 −21,012 B (+144: −21,156). An image without the
+            live log keeps the window output it had: no image links the paced console
+            without `web::live_log` today, so the zero cost holds by type identity, not
+            by a diff. The serial path pays an indirect call per `console_chunk`
+            bytes: `insn.py` on linux-clang's `log_bench`, a console line into an
+            out-of-line output (the paced window's shape) 3,548.5 instructions, through a
+            `text_target` 3,550.5. An inlined output takes 3,024.4, but no host's console
+            is one.
+          - [ ] The Linux host's stderr console and the feed's sink are still two
+            instantiations (`console_sink<fd_out>` and `console_sink<text_target>`):
+            Linux processes are not size-bound, so the change stopped at the images.
         - [ ] A streamed request is logged with the unspecified peer: the servers do not
           pass a streaming handler its peer.
         - [ ] The line's time is the console's (uptime, then UTC once NTP sets the clock),

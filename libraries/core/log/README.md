@@ -39,7 +39,10 @@ API: `vtr/log/logger.hpp` (`logger`, `config`, `valid`, `logger_stats`),
 (`sink`, `writing_sink`, `sending_sink`, `sinks`), `vtr/log/drain.hpp` (`drain`),
 `vtr/log/console.hpp` (`console_sink`), `vtr/log/paced.hpp` (`paced_console`,
 `paced_port`), `vtr/log/recording.hpp` (`recording_sink`),
-`vtr/log/text.hpp` (`write_message`, `format_message`).
+`vtr/log/text.hpp` (`write_message`, `format_message`, `text_target`). Two sinks of one
+program that both format through a `text_target` (`console_sink<log::text_target>`,
+`paced_console<..., log::text_target>`) share one copy of the formatter, at an indirect
+call per `console_chunk` bytes.
 
 ```cpp
 using console = log::console_sink<x86_64::serial_console>;
@@ -68,14 +71,15 @@ Footprint gate: `log_footprint`.
 - `include/vtr/log/logger.hpp`: `config`, `valid`, `logger_stats`, `logger` and its
   contracts; `detail/logger_impl.hpp`: the push and the drain's merge.
 - `include/vtr/log/drain.hpp`: the drain task and `drain_scheduler`.
-- `include/vtr/log/text.hpp`: the formatting of fields and messages, `buffer_out`;
+- `include/vtr/log/text.hpp`: the formatting of fields and messages, `buffer_out`,
+  `text_target` (an output chosen at run time);
   `detail/text_impl.hpp`: the bodies (UTF-8 checks, reals, durations).
 - `include/vtr/log/console.hpp`: `console_options`, `console_sink`, and the line's parts
   another sink draws the same way (text-grid's `log_sink`): `write_timestamp`,
   `write_approximate_timestamp`, `approximate_flag`, `line_clock` (the offset in force
   when a record was logged), `category_columns`.
 - `include/vtr/log/paced.hpp`: `paced_port`, `paced_console` (a UART's console as a
-  sending sink), `stall_drains`.
+  sending sink), `stall_drains`, `line_restarts`.
 - `include/vtr/log/recording.hpp`: `recording_sink<N>`.
 
 ## Ownership, cancellation, allocation
@@ -162,15 +166,16 @@ wraps, fan-out, a sink that logs), `tests/log_text_test.cpp`
 (reals against `std::to_chars` and over every exponent, durations, escaping of controls and of
 a backslash (reversible), a cut sequence, malformed UTF-8, C1 and bidi controls, the
 grammar, console lines, a marked console's approximate UTC, a record logged before a
-change of the wall clock printed as logged, a pre-1970 instant, colours, chunks),
-`tests/log_drain_test.cpp` (wake on a record without a timer, the waker guard, the batch yield, stop,
-sending sinks awaited, failure pause, drops while a send waits),
-`tests/log_paced_test.cpp` (13 cases over a UART model: a FIFO's worth per drain time with
-the core free, CR LF, a long line in windows, a slow UART not cut, a line a synchronous
-write ended sent again whole (a long one from its first window; not when only its end was
-left), a line cut by a stuck FIFO, by more than `line_restarts` synchronous writes or by
-stop, the notice and its count, a moved sink, lines
-printed as logged though the wall clock was set during their send),
+change of the wall clock printed as logged, a pre-1970 instant, colours, chunks, a
+`text_target` and its copy), `tests/log_drain_test.cpp` (wake on a record without a
+timer, the waker guard, the batch yield, stop, sending sinks awaited, failure pause, drops
+while a send waits), `tests/log_paced_test.cpp` (14 cases over a UART model: a FIFO's
+worth per drain time with the core free, CR LF, a long line in windows, a slow UART not
+cut, a line a synchronous write ended sent again whole (a long one from its first window;
+not when only its end was left), a line cut by a stuck FIFO, by more than `line_restarts`
+synchronous writes or by stop, the notice and its count, a moved sink (over its window and
+over a `text_target`), lines printed as logged though the wall clock was set during their
+send),
 `tests/log_cores_test.cpp` (the merge and its ties, per-core drop reports, two producer
 threads against the drain), `log_refused_0` to `_7` (malformed templates and argument
 counts do not compile), and `log_call_site_footprint` (a compiled-out call is no larger
@@ -186,3 +191,8 @@ to 1.06, `tools/bench/collect.py --runs 5 log_bench`, fastest median of five:
 | an enabled call (clock, two fields into the ring), drained to a null sink | 8.3 |
 | the same call with its level compiled out | 0.4 |
 | a call and its console line (fields formatted, a request path escaped) | 376.5 |
+
+Instructions per operation (`tools/perf/insn.py`, linux-clang, 2026-12-18; a count, not a
+time): a call and its console line 3,024.4; the same line into an output called out of line
+(the paced console's window) 3,548.5; through a `text_target` over that output 3,550.5.
+Wall-clock numbers for the last two are not taken yet.

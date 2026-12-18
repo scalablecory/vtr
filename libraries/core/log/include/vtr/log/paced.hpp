@@ -103,22 +103,30 @@ struct window_ref {
   void write(std::string_view piece) noexcept { window->write(piece); }
 };
 
+// The outputs a paced console renders through: its window directly, or a text_target.
+template <class O>
+concept paced_output = std::same_as<O, window_ref> || std::same_as<O, text_target>;
+
 } // namespace detail
 
 // A sending sink that prints each record as the console sink does, on `Port`, paced by
 // `Sched`'s timers (the header comment). With `Marks`, it can print an approximate UTC.
-template <paced_port Port, io::timer_service Sched, bool Marks = false>
+// `Out` is the console sink's output: by default the window itself; with `text_target`,
+// the console sink is `console_sink<text_target, Marks>`, one instantiation shared with
+// any other sink of the program that formats through a text_target (a call through a
+// pointer per `console_chunk` bytes instead of a direct one).
+template <paced_port Port, io::timer_service Sched, bool Marks = false,
+          detail::paced_output Out = detail::window_ref>
 class paced_console {
 public:
   // `sched` must outlive the sink; the sends run on its core.
   paced_console(Port port, Sched& sched, console_options opts) noexcept
-      : port_(static_cast<Port&&>(port)), sched_(&sched),
-        console_(detail::window_ref{&window_}, opts) {}
+      : port_(static_cast<Port&&>(port)), sched_(&sched), console_(window_out(), opts) {}
   // Moved only while no send runs (a sink is built, then placed in its logger).
   paced_console(paced_console&& other) noexcept
       : port_(static_cast<Port&&>(other.port_)), sched_(other.sched_), console_(other.console_),
         cut_(other.cut_), unreported_(other.unreported_) {
-    console_.out().window = &window_;
+    console_.out() = window_out();
   }
   paced_console& operator=(paced_console&&) = delete;
 
@@ -145,18 +153,25 @@ private:
   // Renders the next part to send into window_: the notice while `notice`, else the line's
   // bytes from `from`.
   void render(const record& rec, bool notice, std::size_t from) noexcept;
+  // The console sink's output over this sink's window_.
+  Out window_out() noexcept {
+    if constexpr (std::same_as<Out, text_target>)
+      return text_target(window_);
+    else
+      return Out{&window_};
+  }
 
   Port port_;
   Sched* sched_;
-  detail::line_window window_;                      // the part being sent; render fills it
-  console_sink<detail::window_ref, Marks> console_; // renders into window_
-  std::uint64_t cut_ = 0;        // lines cut short since construction; send counts them
-  std::uint64_t unreported_ = 0; // of those, not yet in a notice; a notice sent clears it
+  detail::line_window window_;       // the part being sent; render fills it
+  console_sink<Out, Marks> console_; // renders into window_
+  std::uint64_t cut_ = 0;            // lines cut short since construction; send counts them
+  std::uint64_t unreported_ = 0;     // of those, not yet in a notice; a notice sent clears it
 };
 
-template <paced_port Port, io::timer_service Sched, bool Marks>
-void paced_console<Port, Sched, Marks>::render(const record& rec, bool notice,
-                                               std::size_t from) noexcept {
+template <paced_port Port, io::timer_service Sched, bool Marks, detail::paced_output Out>
+void paced_console<Port, Sched, Marks, Out>::render(const record& rec, bool notice,
+                                                    std::size_t from) noexcept {
   window_.reset(from);
   if (!notice) {
     console_.write(rec);
@@ -169,8 +184,9 @@ void paced_console<Port, Sched, Marks>::render(const record& rec, bool notice,
   window_.write(unreported_ == 1 ? " console line cut short\n" : " console lines cut short\n");
 }
 
-template <paced_port Port, io::timer_service Sched, bool Marks>
-vtr::task<void> paced_console<Port, Sched, Marks>::send(const record& rec, io::cancel_token stop) {
+template <paced_port Port, io::timer_service Sched, bool Marks, detail::paced_output Out>
+vtr::task<void> paced_console<Port, Sched, Marks, Out>::send(const record& rec,
+                                                             io::cancel_token stop) {
   bool notice = unreported_ != 0;
   std::size_t from = 0;
   unsigned idle = 0;

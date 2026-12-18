@@ -86,8 +86,9 @@ public:
 
   // Starts the next line, over the oldest the ring holds.
   void begin() noexcept { slot(next_).size = 0; }
-  // Adds `piece` to the line begun; what passes line_bytes is cut.
-  void add(std::string_view piece) noexcept {
+  // Adds `piece` to the line begun; what passes line_bytes is cut. (So the feed is a
+  // log::text_out, which the sink's text_target writes to.)
+  void write(std::string_view piece) noexcept {
     entry& e = slot(next_);
     for (const char c : piece) {
       if (e.size == line_bytes)
@@ -169,12 +170,12 @@ private:
   entry& slot(std::uint64_t seq) noexcept { return entries_[seq % capacity_]; }
   [[nodiscard]] std::size_t ring_bytes() const noexcept { return sizeof(entry) * capacity_; }
 
-  std::uint32_t capacity_;  // lines the ring holds
-  entry* entries_;          // the ring, from the heap; line `seq` at seq % capacity_
-  std::uint64_t next_ = 0;  // lines written; advanced by commit
-  std::uint32_t streams_ = 0;  // open streams; changed by reader
-  std::uint64_t dropped_ = 0;  // lines streams skipped; added to by reader::skipped
-  sync::wait_list waiters_; // the streams waiting for a line
+  std::uint32_t capacity_;    // lines the ring holds
+  entry* entries_;            // the ring, from the heap; line `seq` at seq % capacity_
+  std::uint64_t next_ = 0;    // lines written; advanced by commit
+  std::uint32_t streams_ = 0; // open streams; changed by reader
+  std::uint64_t dropped_ = 0; // lines streams skipped; added to by reader::skipped
+  sync::wait_list waiters_;   // the streams waiting for a line
 };
 
 // The event name of a line of level `lvl`.

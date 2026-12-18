@@ -292,7 +292,11 @@ TEST_CASE("log paced: a UART slower than fifo_drain is not cut while it takes by
   CHECK(f.uart.sent.ends_with(" end\r\n"));
 }
 
-TEST_CASE("log paced: a moved sink renders into its own window") {
+namespace {
+// What a paced console of type `Paced`, moved before its first send, puts on the UART for
+// one line.
+template <class Paced>
+std::string sent_by_moved() {
   manual_clock clock;
   uart_model uart{&clock};
   uart.instant = true;
@@ -303,10 +307,20 @@ TEST_CASE("log paced: a moved sink renders into its own window") {
   recorder.info<log::cat::app, "hello from the drain's core">();
   recorder.drain_some(1);
   const log::record& rec = recorder.sinks().get<0>()[0];
-  paced first(uart_port{&uart}, ex, {.colors = false});
-  paced moved(static_cast<paced&&>(first)); // `first` stays alive: its window is not used
+  Paced first(uart_port{&uart}, ex, {.colors = false});
+  Paced moved(static_cast<Paced&&>(first)); // `first` stays alive: its window is not used
   io::cancel_source stop;
   ex.spawn(moved.send(rec, stop.token()), "send");
   settle(ex);
-  CHECK_EQ(uart.sent, std::string(hello_line));
+  return uart.sent;
+}
+} // namespace
+
+TEST_CASE("log paced: a moved sink renders into its own window") {
+  CHECK_EQ(sent_by_moved<paced>(), std::string(hello_line));
+}
+
+TEST_CASE("log paced: through a text_target, a moved sink renders into its own window") {
+  using shared = log::paced_console<uart_port, exec::executor, false, log::text_target>;
+  CHECK_EQ(sent_by_moved<shared>(), std::string(hello_line));
 }
