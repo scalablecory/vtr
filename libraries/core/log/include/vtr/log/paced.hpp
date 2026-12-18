@@ -14,10 +14,16 @@
 // bytes at a time, into a window of the sink's own, as many times as it has chunks: no line
 // is too long, and nothing allocates.
 //
+// A synchronous write that ends a line during its send (the port says the line is no
+// longer unfinished: a host's print, such as a certificate printed when an address changes,
+// while the line waits for the FIFO) leaves the part sent as a fragment above its own text;
+// the line then goes out again from its start, after it, at most `line_restarts` times (a
+// line whose only part left was its end is not sent again: the write ended it).
+//
 // A line is cut short, its rest dropped and counted (`cut_lines`), when the port takes no
 // byte for `stall_drains` drain times in a row (a UART that never drains: absent, gated,
-// or flow-controlled by a stopped reader), when a synchronous write ended it (the port says
-// the line is no longer unfinished), or when `stop` ends the send. Before the next line
+// or flow-controlled by a stopped reader), when synchronous writes end it more than
+// `line_restarts` times, or when `stop` ends the send. Before the next line
 // that goes out, the sink writes the notice "log: N console lines cut short" (preceded by
 // a newline when the cut line is still open); a line whose notice cannot go out is cut too.
 //
@@ -42,6 +48,11 @@ namespace vtr::log {
 // Drain times in a row without a byte taken after which a line is cut: a UART that sends
 // at its rate takes a byte every drain time, so four is a stuck one, not a slow one.
 inline constexpr unsigned stall_drains = 4;
+
+// Times a line that synchronous writes ended is sent again from its start before it is cut
+// (the header comment): a host's prints for one event (an address, then the certificate
+// reissued for it) end a line once or twice; prints that keep coming are cut, not chased.
+inline constexpr unsigned line_restarts = 2;
 
 // A transmitter a paced console can write without waiting (the header comment).
 template <class P>
@@ -163,15 +174,17 @@ vtr::task<void> paced_console<Port, Sched, Marks>::send(const record& rec, io::c
   bool notice = unreported_ != 0;
   std::size_t from = 0;
   unsigned idle = 0;
+  unsigned restarts = 0;
   bool open = false; // part of this line went out, and not its end
   for (;;) {
     render(rec, notice, from);
     const std::string_view part = window_.held();
     std::size_t at = 0;
     bool cut = false;
+    bool ended = false; // a synchronous write ended the line before its end went out
     while (at < part.size()) {
-      if (open && !port_.line_unfinished()) { // a synchronous write ended the line
-        cut = true;
+      if (open && !port_.line_unfinished()) {
+        ended = true;
         break;
       }
       const std::size_t took = port_.write_some(part.substr(at));
@@ -190,6 +203,20 @@ vtr::task<void> paced_console<Port, Sched, Marks>::send(const record& rec, io::c
       if (stop.requested()) {
         cut = true;
         break;
+      }
+    }
+    if (ended) { // the line again from its start, unless only its end was left
+      open = false;
+      // A message's own control characters are escaped (vtr/log/text.hpp): CR and LF are
+      // the line's end.
+      const bool only_end_left =
+          part.substr(at).find_first_not_of("\r\n") == std::string_view::npos;
+      if (!only_end_left && restarts == line_restarts)
+        cut = true;
+      else if (!only_end_left) {
+        ++restarts;
+        from = 0;
+        continue;
       }
     }
     if (cut) {

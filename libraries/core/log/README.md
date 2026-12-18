@@ -116,6 +116,9 @@ the wait, and unregistered however the wait ends.
   port's baud rate: 1.39 ms for 16 bytes at 115,200). A UART that sends at its rate takes
   a byte every drain time, so four is one that is stuck (absent, gated, or held by flow
   control), not a slow one; the line costs the drain at most that long, not the core.
+- `line_restarts` (2): the paced console sends a line that synchronous writes ended again
+  from its start at most that many times, then cuts it: a host's prints for one event end
+  it once or twice, and prints that keep coming are not chased.
 - The paced console renders a line `console_chunk` bytes at a time into a window of its
   own, once per chunk: no line is too long for it.
 - Frames: `drain` is one frame for the logger's life; a sending sink adds `deliver_all`'s
@@ -137,8 +140,11 @@ the wait, and unregistered however the wait ends.
   the drain yields: such a device belongs behind a sending sink that suspends while it is
   busy, as `paced_console` does for a UART.
 - The paced console's lines and a synchronous write on the same UART (a start-up print, a
-  panic) share it: the port ends the paced line with a newline before the write, and the
-  rest of the line is cut. The paced console takes `fifo_drain` from the port, not from
+  host's print when an address changes, a panic) share it: the port ends the paced line
+  with a newline before the write, so the part already sent stays on the console as a
+  fragment, and the line goes out again whole after the write (up to `line_restarts`
+  times; then it is cut). A reader of the console sees the fragment as a line of its own
+  that the whole line follows. The paced console takes `fifo_drain` from the port, not from
   the UART's real rate: at a faster rate it asks again late, at a slower one early.
 
 ## Not supported
@@ -159,9 +165,11 @@ grammar, console lines, a marked console's approximate UTC, a record logged befo
 change of the wall clock printed as logged, a pre-1970 instant, colours, chunks),
 `tests/log_drain_test.cpp` (wake on a record without a timer, the waker guard, the batch yield, stop,
 sending sinks awaited, failure pause, drops while a send waits),
-`tests/log_paced_test.cpp` (10 cases over a UART model: a FIFO's worth per drain time with
-the core free, CR LF, a long line in windows, a slow UART not cut, a line cut by a stuck
-FIFO, by a synchronous write or by stop, the notice and its count, a moved sink, lines
+`tests/log_paced_test.cpp` (13 cases over a UART model: a FIFO's worth per drain time with
+the core free, CR LF, a long line in windows, a slow UART not cut, a line a synchronous
+write ended sent again whole (a long one from its first window; not when only its end was
+left), a line cut by a stuck FIFO, by more than `line_restarts` synchronous writes or by
+stop, the notice and its count, a moved sink, lines
 printed as logged though the wall clock was set during their send),
 `tests/log_cores_test.cpp` (the merge and its ties, per-core drop reports, two producer
 threads against the drain), `log_refused_0` to `_7` (malformed templates and argument

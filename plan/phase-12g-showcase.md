@@ -1377,10 +1377,19 @@ line), each part's absence still proven by a footprint gate.
         `EventSource` on `/log` that colours the console's SGR codes and keeps the last 200
         lines; `hello_web_twin` serves it and finds it on the page; `hello_web_qemu` reads
         `/log.js` and the first three events of `/log` over HTTP and HTTPS.
-        - [ ] `hello_web_qemu` fails when the console line it cuts short ("log: 1 console
-          line cut short", seen once a run at boot while the certificate prints) is the
-          mDNS address line `ula_advertised` looks for; one run of three failed so. The
-          cut predates the live log.
+        - [x] `hello_web_qemu` no longer loses the mDNS address line `ula_advertised` looks
+          for. The cause: when the SLAAC address became usable, the host printed "IPv6
+          address A at T ms" and the certificate reissued for it synchronously, while the
+          paced console was sending the line the same change logged ("vtr.local advertises
+          ... (A added)"). The port ends a paced line before a synchronous write, and
+          `paced_console` cut the rest ("log: 1 console line cut short"). Now it sends
+          such a line again from its start after the write, at most `line_restarts` (2)
+          times, then cuts it (`log_paced_test`, 3 new cases; 8 mutations killed). The
+          part sent before the write stays on the console as a fragment line.
+          `hello_web` +239 B (`paced_console::send`). `hello_web_qemu` on kvm-x86_64: 10
+          of 10 passed after the fix. Before it, 13 of 13 passed here, so the runs do not
+          show the failure rate. The cause is the console of a failed run in the live-log
+          worker's session.
     - [ ] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
       client in the twin reads log records in order, with a reader that stalls; the
       README and `showcases/hello-web.md` gain a screenshot of the dashboard (part

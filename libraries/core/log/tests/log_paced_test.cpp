@@ -1,7 +1,8 @@
 // The paced console on the drain, over a model of a UART's transmitter and a clock the test
 // moves: it sends what the FIFO takes and leaves the core while it is full, ends lines in
-// CR LF, renders a long line in windows, and cuts a line (counted, then a notice) when the
-// FIFO never drains, when a synchronous write ends it, or when the drain stops.
+// CR LF, renders a long line in windows, sends a line a synchronous write ended again from
+// its start, and cuts a line (counted, then a notice) when the FIFO never drains, when
+// synchronous writes end it more than line_restarts times, or when the drain stops.
 #include "log_fixture.hpp"
 
 #include <cstddef>
@@ -171,20 +172,69 @@ TEST_CASE("log paced: the notice counts every line cut since the last one") {
   CHECK(f.uart.sent.ends_with("cut short\r\n+0.000 I app  three\r\n+0.000 I app  four\r\n"));
 }
 
-TEST_CASE("log paced: a synchronous write during a line ends it; the rest is cut") {
+TEST_CASE("log paced: a synchronous write during a line ends it; the line goes out again whole "
+          "after it") {
   fixture f;
   f.lg.info<log::cat::app, "hello from the drain's core">();
   settle(f.ex); // 16 bytes out, the send paused
-  f.uart.print("panic: stop\n");
+  f.uart.print("IPv6 address fd00::1\n");
+  f.run();
+  CHECK_EQ(f.sink().cut_lines(), 0u);
+  CHECK_EQ(f.uart.sent, std::string(hello_line.substr(0, 16)) + "\r\nIPv6 address fd00::1\n" +
+                            std::string(hello_line));
+  CHECK(!f.uart.open);
+}
+
+TEST_CASE("log paced: a line longer than the window that a synchronous write ends in its "
+          "second window goes out again from its start") {
+  fixture f;
+  f.uart.depth = log::console_chunk; // the first window in one write
+  f.lg.info<log::cat::app, "a long line: 0123456789 0123456789 0123456789 0123456789 0123456789 "
+                           "0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 "
+                           "0123456789 0123456789 end">();
+  settle(f.ex); // the first window
+  f.uart.depth = 16;
+  f.clock.at = f.ex.next_timer();
+  settle(f.ex); // a FIFO's worth of the second
+  const std::string fragment = f.uart.sent;
+  CHECK(fragment.size() > log::console_chunk);
+  f.uart.print("print\n");
+  f.uart.depth = 1000; // the rest at once
+  f.run();
+  CHECK_EQ(f.sink().cut_lines(), 0u);
+  CHECK(f.uart.sent.starts_with(fragment + "\r\nprint\n+0.000 I app  a long line: 0123456789 "));
+  CHECK(f.uart.sent.ends_with(" end\r\n"));
+}
+
+TEST_CASE("log paced: synchronous writes that end a line more than line_restarts times cut it") {
+  fixture f;
+  f.lg.info<log::cat::app, "hello from the drain's core">();
+  std::string want;
+  for (unsigned i = 0; i <= log::line_restarts; ++i) {
+    settle(f.ex); // the line's first 16 bytes out, again
+    f.uart.print("print\n");
+    want += std::string(hello_line.substr(0, 16)) + "\r\nprint\n";
+    f.clock.at = f.ex.next_timer(); // the FIFO is empty again
+  }
   f.run();
   CHECK_EQ(f.sink().cut_lines(), 1u);
-  CHECK_EQ(f.uart.sent, std::string(hello_line.substr(0, 16)) + "\r\npanic: stop\n");
+  CHECK_EQ(f.uart.sent, want);
   f.instant();
   f.lg.info<log::cat::app, "after">();
   f.run();
-  CHECK_EQ(f.uart.sent, std::string(hello_line.substr(0, 16)) +
-                            "\r\npanic: stop\nlog: 1 console line cut short\r\n"
-                            "+0.000 I app  after\r\n");
+  CHECK_EQ(f.uart.sent, want + "log: 1 console line cut short\r\n+0.000 I app  after\r\n");
+}
+
+TEST_CASE("log paced: a synchronous write when only the line's end was left does not send it "
+          "again") {
+  fixture f;
+  f.uart.depth = hello_line.size() - 2; // all but CR LF
+  f.lg.info<log::cat::app, "hello from the drain's core">();
+  settle(f.ex);
+  f.uart.print("print\n");
+  f.run();
+  CHECK_EQ(f.sink().cut_lines(), 0u);
+  CHECK_EQ(f.uart.sent, std::string(hello_line.substr(0, hello_line.size() - 2)) + "\r\nprint\n");
 }
 
 TEST_CASE("log paced: a line longer than the window goes out whole") {
