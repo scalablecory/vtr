@@ -5,7 +5,7 @@
 body{font:14px system-ui,sans-serif;margin:1em;background:#f6f7f9;color:#222}
 h1{font-size:1.3em}section{background:#fff;border-radius:6px;padding:.6em 1em;margin:.6em 0}
 h2{font-size:1em;margin:.2em 0}table{border-collapse:collapse}
-td,th{padding:2px 8px;text-align:right}th{color:#666;font-weight:normal}
+td,th{padding:2px 8px;text-align:right}#m td{text-align:left}th{color:#666;font-weight:normal}
 .stale{opacity:.45}svg{background:#fff}text{font-size:10px;fill:#666}
 </style></head><body>
 <h1>vtr hello-web</h1>
@@ -36,6 +36,7 @@ let s='';for(let e=y0;e<=y1;e++)s+=`<text x="2" y="${Y(10**e)+3}">1e${e}</text>`
 s+=`<text x="${L}" y="${H-4}">tau ${f(10**x0,0)} s … ${f(10**x1,0)} s, ${unit}</text>`;
 keys.forEach((k,i)=>{const c=['#2a6fdb','#d9534f'][i],q=pts.filter(v=>v[k]>0);
 s+=`<polyline fill="none" stroke="${c}" points="${q.map(v=>X(v.tau_s)+','+Y(v[k])).join(' ')}"/>`
++q.map(v=>`<circle r="2" fill="${c}" cx="${X(v.tau_s)}" cy="${Y(v[k])}"/>`).join('')
 +`<text x="${W-60}" y="${14+12*i}" style="fill:${c}">${k}</text>`});
 el.innerHTML=s}
 async function ntp(){try{const n=await get('/ntp'),t=n.time||{},y=n.system||{};
