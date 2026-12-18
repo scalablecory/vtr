@@ -36,6 +36,7 @@
 #include <vtr/text_grid/log_sink.hpp>
 #include <vtr/web_host/event_log.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
+#include <vtr/web_host/log_feed_sink.hpp>
 #include <vtr/web_host/ntp_option.hpp>
 #include <vtr/web_host/uefi_services.hpp>
 
@@ -70,21 +71,27 @@ struct display_out {
 template <log::level Min, class Context>
 class option_part<event_log_at<Min>, Context> {
   static constexpr bool rtc = Context::template has<ntp>;
+  // With web::live_log: the feed, and its sink after the display's.
+  static constexpr bool live = Context::template has<live_log>;
 
 public:
   // The serial console, paced: the drain suspends while the UART's FIFO is full
   // (<vtr/log/paced.hpp>), so a line never holds the only core for its transmit time.
   using console_type = log::paced_console<platform::serial_console, exec::executor, rtc>;
   using grid_sink_type = std::conditional_t<rtc, text_grid::marked_log_sink, text_grid::log_sink>;
-  using sinks_type = log::sinks<console_type, display_out<grid_sink_type>>;
+  using feed_sinks =
+      web_host::feed_sinks<live, rtc, console_type, display_out<grid_sink_type>>;
+  using sinks_type = typename feed_sinks::type;
   using events_type = web_host::host_events<event_log_at<Min>, sinks_type, rtc>;
 
-  explicit option_part(const Context& context) noexcept
-      : running_(&context.running),
+  // Throws: `out_of_space` with web::live_log, when the page heap has no room for its ring.
+  explicit option_part(const Context& context) noexcept(!live)
+      : running_(&context.running), feed_(context.running.ex, live_records(context)),
         events_(detail::stack_clock(),
-                sinks_type(console_type(platform::serial_console{}, context.running.ex,
-                                        {.colors = true, .uptime_origin = time::instant{}}),
-                           display_out<grid_sink_type>{open_display()})) {
+                feed_sinks::make(feed_, time::instant{},
+                                 console_type(platform::serial_console{}, context.running.ex,
+                                              {.colors = true, .uptime_origin = time::instant{}}),
+                                 display_out<grid_sink_type>{open_display()})) {
     if constexpr (rtc)
       holdover_ = time::seconds(context.template option<ntp>().holdover_s);
   }
@@ -132,8 +139,24 @@ public:
   }
 
   [[nodiscard]] events_type& events() noexcept { return events_; }
+  // With web::live_log: the feed the application's view shows (the set, once it is built).
+  [[nodiscard]] web::log_feed& feed() noexcept
+    requires live
+  {
+    return feed_;
+  }
 
 private:
+  // The ring's lines with web::live_log (its option's), else none.
+  static std::uint32_t live_records(const Context& context) noexcept {
+    if constexpr (live)
+      return context.template option<live_log>().records;
+    else {
+      (void)context;
+      return 0;
+    }
+  }
+
   // The display's grid and sink over the firmware's framebuffer, or null (the console says
   // which). Called once, while the part is built.
   grid_sink_type* open_display() noexcept {
@@ -164,7 +187,9 @@ private:
   typename Context::machine_type* running_;
   std::optional<text_grid::grid> grid_; // the display's grid; open_display sets it
   std::optional<grid_sink_type> sink_;  // its log sink; likewise
-  events_type events_;                  // after the sink, which it writes to
+  // With web::live_log: the feed, before the sinks that write it.
+  [[no_unique_address]] typename feed_sinks::feed_type feed_;
+  events_type events_; // after the sink, which it writes to
   struct no_view {};
   struct no_holdover {};
   // With web::ntp: its holdover, past which the status line says so; set at construction.

@@ -1338,16 +1338,41 @@ line), each part's absence still proven by a footprint gate.
       12d's server-sent events item, pulled forward; a slow or stalled reader is
       bounded (a per-stream queue that drops the oldest records and says so), never
       holds a buffer the logger waits on, and its cancellation frees its slot.
-      - [ ] Not started. What it now has: `web::events` and `event_writer` (decision 0117,
-        built). What it needs: the host's handler wrapper (`logged_handler`, and the
-        request counter) forwarding `streams(head)` and `stream()`, so a host serving a
-        table with an events route serves it as `http`'s mixed kind (today the wrapper
-        has only the awaited call); a `log::sink` that fans each record out to a bounded
-        queue per open stream (drop the oldest, then a "dropped N" event; `write` never
-        waits; a stream's end unlinks its queue); the host option that opts `/log` in on
-        the Linux, UEFI and simulated hosts; the page's log panel from a script route of
-        its own; a twin SSE client in order and a stalled one; `hello_web_qemu` reading
-        events.
+      - [x] The wrapper: `web_host::logged_handler` forwards `streams(head)` and
+        `stream()` when its handler is mixed, and reports a streamed request when its
+        stream ends; `hello_web_events_twin` streams `/ticks` through it.
+        `footprint.py diff --symbols --base main hello_web -p kvm-x86_64`: +0.
+      - [x] The feed and `/log` (decision 0116 amendment A2): `web::live_log{}` on the
+        Linux, UEFI and simulated hosts, `web::log_feed` (one ring of lines formatted as
+        the console colours them, a position per stream, a "dropped" event with the count
+        a stream skipped, the logger never waiting), `web::log_stream`, and
+        `event_writer::send(span)` (a batch per flush). `hello_web_events_twin`: a TCP
+        client reads the records in order, coloured and named by level; a stalled writer
+        gets `dropped 16` while 20 lines are logged; a client that goes frees its slot.
+        `hello_web_footprint_live_log` requires it in `hello_web`,
+        `hello_minimal_footprint_no_ntp` forbids it.
+        - [ ] A reader stalled at the TCP level is not shown in the twin: its 8 fixed
+          response buffers run out first. Each flush's buffer stays held until the peer
+          acknowledges it, so a stream sending faster than the ACKs come back uses them
+          all. The stream's next write then fails (`response_stream::ensure_buffer`),
+          which ends the stream instead of making it wait, and pipelined requests on
+          other connections get 503 "no response buffer". Decision 0117 item 5 says a
+          stream holds "at most one response buffer"; that holds per send, not per
+          stream. The twin's stalled case therefore drives `log_stream` over a scripted
+          writer that stalls, not over TCP.
+        - [ ] The option costs `hello_web` +83,760 B of symbols on kvm-x86_64
+          (`footprint.py diff --symbols --base main`; .text +84,560). About half is
+          `http`'s and `http2`'s streaming paths, which any events route pulls in. About
+          27 KB is a second instantiation of log's console formatter (`console_sink`,
+          `write_timestamp`, `write_message` and the rest) over the feed's output. The
+          serial console's output type differs, so the two cannot share one copy. An
+          output type both console sinks share, chosen at run time, would remove that
+          copy. Not measured on qemu-aarch64.
+        - [ ] A streamed request is logged with the unspecified peer: the servers do not
+          pass a streaming handler its peer.
+        - [ ] The line's time is the console's (uptime, then UTC once NTP sets the clock),
+          and there is no `id:`, so a client that reconnects gets the ring again from its
+          oldest line.
     - [ ] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
       client in the twin reads log records in order, with a reader that stalls; the
       README and `showcases/hello-web.md` gain a screenshot of the dashboard (part

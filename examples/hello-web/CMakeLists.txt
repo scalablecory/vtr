@@ -312,6 +312,12 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
     --require "::metrics_of" --require "server_metrics" --require "request_counter")
   set_tests_properties(hello_web_footprint_metrics PROPERTIES
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+  # web::live_log (decision 0116 amendment A2): the feed's sink and the /log stream.
+  add_test(NAME hello_web_footprint_live_log COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
+    --require "log_feed_sink<" --require "log_stream")
+  set_tests_properties(hello_web_footprint_live_log PROPERTIES
+    LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   # web::mdns and web::ipv6: the UEFI image links the responder, the IPv6 half of the
   # stack (netstack's list, netstack_ipv6_linked shows its names match), the DHCPv6
   # client and the part that watches the addresses; the Linux host links the responder and

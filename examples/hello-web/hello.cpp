@@ -6,6 +6,7 @@
 #include <vtr/web/ipv6.hpp>
 #include <vtr/web/json.hpp>
 #include <vtr/web/link_local.hpp>
+#include <vtr/web/live_log.hpp>
 #include <vtr/web/log.hpp>
 #include <vtr/web/mdns.hpp>
 #include <vtr/web/metrics.hpp>
@@ -101,6 +102,7 @@ using api = web::routes<
   web::get<"/stability", web::stability_json>,
   web::get<"/metrics", web::metrics_json>,
   web::get<"/metrics.js", metrics_panel>,
+  web::events<"/log", web::log_stream>,
   web::get<"/cert", web::tls_identity_page>,
   web::get<"/fail", fail>,
   web::get<"/fail/plain", fail_plain>
@@ -119,6 +121,7 @@ int vtr::platform::app_main() noexcept {
     web::ipv6{},
     web::link_local{},
     web::error_page{},
-    web::event_log{}
+    web::event_log{},
+    web::live_log{}
   );
 }

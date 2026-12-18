@@ -14,7 +14,7 @@ Names: include `<vtr/web_host/...>` (`common/include`, `linux/include`, `uefi/in
 
 Untrusted input: none of its own (the network's input is parsed by the libraries it composes, each fuzzed there; the Linux host reads only the kernel's netlink messages and the local `/etc/resolv.conf`).
 
-Footprint gate: `hello_web_footprint_ntp`, `hello_web_footprint_stability`, `hello_web_footprint_metrics`, `hello_minimal_footprint_no_ntp`.
+Footprint gate: `hello_web_footprint_ntp`, `hello_web_footprint_stability`, `hello_web_footprint_metrics`, `hello_web_footprint_live_log`, `hello_minimal_footprint_no_ntp`.
 
 | Host | Include dir | Preset | What it wires |
 |---|---|---|---|
@@ -74,6 +74,7 @@ options from the state.
 | `web::stability{}` (with `ntp`) | `<vtr/web/stability.hpp>` | the NTP service keeps each slew's offset as a phase sample and ADEV, MDEV and TDEV over eight octave averaging times (decision 0116), which `web::stability_json` answers through the host view | all |
 | `web::metrics{}` | `<vtr/web/metrics.hpp>` | the host's counters at `/metrics` as one JSON document (decision 0116 amendment A1): uptime, the HTTP server's and the router's, the handler's answers by HTTP version and status class (`request_counter` on the served handler), the TLS part's with `https`, and the native stack's IP and TCP (UEFI and the twin; not Linux, whose kernel owns them), the DHCP client's (UEFI, the only host that runs one), and the mDNS responder's with `mdns`, which `web::metrics_json` answers through the host view | all |
 | `web::event_log{}` (`event_log_at<level>`) | `<vtr/web/log.hpp>` | logs each request, DNS answer, TLS handshake, lease and carrier change (below) | all |
+| `web::live_log{.records = 64}` | `<vtr/web/live_log.hpp>` | with `event_log`, the log's lines as server-sent events at an events route of `web::log_stream` (decision 0116 amendment A2): one ring of `records` lines formatted as the console colours them, a position per stream, a stream that falls behind the ring sent one `dropped` event with how many it skipped; the logger never waits | all |
 | `web::connection_limit{N}` | `<vtr/web_host/options.hpp>` (every `run` includes it) | serves N connections at once over every port, 32 without it (below); 0 panics | all |
 
 ```cpp
@@ -418,6 +419,14 @@ an image on this host for a file that calls `run_services` itself.
   `fill_requests`.
 - `{linux,sim,uefi}/include/vtr/web_host/host_metrics.hpp`: each host's part for
   `web::metrics` (none on Linux; an empty part on the twin and UEFI).
+- `common/include/vtr/web/live_log.hpp`: `web::live_log` (the option), `web::log_feed`
+  (the ring of formatted lines and the streams' wait), `web::log_stream` (the `/log`
+  events route's handler) (decision 0116 amendment A2).
+- `common/include/vtr/web_host/log_feed_sink.hpp`: `log_feed_sink`, the log sink that
+  prints into the feed as the console does, and `feed_sinks`, how an event-log part adds
+  it only with `web::live_log`.
+- `{linux,sim,uefi}/include/vtr/web_host/host_live_log.hpp`: each host's part for
+  `web::live_log` (none on Linux; an empty part on the twin and UEFI).
 - `common/include/vtr/web_host/hook_signal.hpp`: `hook_signal`, a part's wait that a host
   hook ends, with no timer firing.
 - `common/include/vtr/web_host/https.hpp`: `web::https`, `web::tls_credentials`,

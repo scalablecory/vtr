@@ -30,11 +30,12 @@ if(VTR_BUILD_TESTS AND TARGET hello_minimal)
   # web::ntp (decision 0108 items 8 to 12): no NTP client or pool, no wall clock, no status
   # page, and on UEFI no RTC read that seeds the clock; nor web::stability's record
   # (decision 0116 item 6); nor, without web::stability and web::metrics, the host view or
-  # the metrics hook or the requests' counter (amendment A1).
+  # the metrics hook or the requests' counter (amendment A1); nor web::live_log's feed and
+  # stream (amendment A2).
   set(minimal_no_ntp --forbid "vtr::ntp::" --forbid "ntp_service" --forbid "wall_clock"
     --forbid "time_status_page" --forbid "rtc_seconds" --forbid "clock_stability"
     --forbid "host_view" --forbid "metrics_of" --forbid "server_metrics"
-    --forbid "request_counter")
+    --forbid "request_counter" --forbid "log_feed" --forbid "log_stream")
   # web::event_log (decision 0108 item 23): no logger, sink or host events; the parts report
   # to web_host::no_reports, whose calls are empty (no events_reports).
   set(minimal_no_log --forbid "vtr::log::" --forbid "host_events" --forbid "logged_handler"

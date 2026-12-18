@@ -289,18 +289,21 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
   (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged once,
   an events route (`/ticks`) streamed through the host's logged handler, its events in
-  order and the request logged once when its stream ends, the fetcher's lookup, a TLS
-  handshake and a refused one in the log, the status line's kiss timed on a clock the test
-  sets (kept while not synchronized, then `status_kiss_shown` from its arrival), a console
-  line's time as it was when logged (the RTC's, marked, though NTP's came before the
-  console printed it); on Linux the realtime clock's Date on both schemes, and `/fetch` by
-  name over IPv4 though the name has an AAAA record. `hello_web_events6_linux`, the same
-  program built with `HELLO_EVENTS_IPV6` (`hello_web_events6`, Linux alone: it passes
-  `web::ipv6`): the fetch asks AAAA through resolv.conf's IPv6 server and connects over
-  IPv6, and to the A record's address when IPv6 refuses. `hello_web_events_refused_0` to
-  `_2` (`tests/events_refused.cpp`, compile-only): `host_events` takes a sink with the
-  two-argument UTC setters or none, and refuses one whose `set_utc_offset` or
-  `set_approximate_utc_offset` takes the offset alone.
+  order and the request logged once when its stream ends, the live log (`/log`, with
+  `web::live_log`) streaming each record in order as the console colours it, a stalled
+  reader told `dropped N` while the logger runs on, a gone client's slot freed, the
+  fetcher's lookup, a TLS handshake and a refused one in the log, the status line's kiss
+  timed on a clock the test sets (kept while not synchronized, then `status_kiss_shown`
+  from its arrival), a console line's time as it was when logged (the RTC's, marked,
+  though NTP's came before the console printed it); on Linux the realtime clock's Date on
+  both schemes, and `/fetch` by name over IPv4 though the name has an AAAA record.
+  `hello_web_events6_linux`, the same program built with `HELLO_EVENTS_IPV6`
+  (`hello_web_events6`, Linux alone: it passes `web::ipv6`): the fetch asks AAAA through
+  resolv.conf's IPv6 server and connects over IPv6, and to the A record's address when
+  IPv6 refuses. `hello_web_events_refused_0` to `_2` (`tests/events_refused.cpp`,
+  compile-only): `host_events` takes a sink with the two-argument UTC setters or none, and
+  refuses one whose `set_utc_offset` or `set_approximate_utc_offset` takes the offset
+  alone.
 - `hello_web_link_local_qemu` (`tests/link_local_qemu_test.py`, labels netns and qemu):
   the image with no DHCP server, its console's and event log's link-local lines, the
   address as vtr.local by the in-tree mDNS querier and GET / on it; then dnsmasq, whose

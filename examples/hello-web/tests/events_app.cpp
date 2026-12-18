@@ -7,10 +7,12 @@
 //                 through the host's fetcher (502 when the fetch fails)
 //   /fetch/fail   an awaited route that throws once its fetch ends
 //   /ticks        an events route (web::events): three events, then the stream's end
+//   /log          the live log (web::live_log, a ring of 8 lines)
 //
 // So its twin (sim/events_twin_test.cpp) sees an awaited answer logged once with its status
 // or its throw, an events route streamed through the host's logged handler and logged when
-// its stream ends, the fetcher's DNS answers logged, and the TLS handshakes logged; and on
+// its stream ends, the live log in order, past a stalled reader and freed when its client
+// goes, the fetcher's DNS answers logged, and the TLS handshakes logged; and on
 // Linux, without web::ntp, every response's Date is the realtime clock's, and a fetch goes
 // over IPv4 though the name has an AAAA record (hello_web_events_linux). Built with
 // HELLO_EVENTS_IPV6 (hello_web_events6, Linux only) it passes web::ipv6 too: its fetch asks
@@ -24,6 +26,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/web/events.hpp>
 #include <vtr/web/https.hpp>
+#include <vtr/web/live_log.hpp>
 #include <vtr/web/log.hpp>
 #ifdef HELLO_EVENTS_IPV6
 #include <vtr/web/ipv6.hpp>
@@ -60,7 +63,11 @@ vtr::task<void> ticks(web::event_writer& events) {
 }
 
 using api = web::routes<web::get<"/", hello>, web::get<"/fetch", fetch>,
-                        web::get<"/fetch/fail", fetch_fail>, web::events<"/ticks", ticks>>;
+                        web::get<"/fetch/fail", fetch_fail>, web::events<"/ticks", ticks>,
+                        web::events<"/log", web::log_stream>>;
+
+// The live log's ring: the smallest, so a stream falls behind a burst of a few requests.
+constexpr web::live_log live{.records = 2};
 
 int vtr::platform::app_main() noexcept {
   namespace credentials = web_app::credentials;
@@ -76,9 +83,9 @@ int vtr::platform::app_main() noexcept {
   const web::connection_limit limit{8};
 #ifdef HELLO_EVENTS_IPV6
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
-                       web::event_log{}, web::ipv6{}, limit);
+                       web::event_log{}, live, web::ipv6{}, limit);
 #else
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
-                       web::event_log{}, limit);
+                       web::event_log{}, live, limit);
 #endif
 }

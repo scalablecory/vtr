@@ -173,6 +173,16 @@ public:
     (void)event_size(event);
     return ops_->send(out_, event_detail::pieces::of(event));
   }
+  // Sends `events` in order with one flush, so a burst holds one response buffer rather than
+  // one per event, and waits until they are sent: as send does. Their views, and the span,
+  // must stay valid until the await ends.
+  // Throws: `invalid_argument` when an event's name or id would start a line, before
+  // anything is written (event_size).
+  vtr::task<bool> send(std::span<const server_event> events) {
+    for (const server_event& event : events)
+      (void)event_size(event);
+    return ops_->send_all(out_, events);
+  }
   // Sends `text` as a comment (a keep-alive the client ignores), as send does.
   vtr::task<bool> comment(std::string_view text) {
     return ops_->send(out_, event_detail::pieces::comment(text));
@@ -187,6 +197,7 @@ public:
 private:
   struct ops {
     vtr::task<bool> (*send)(void* out, event_detail::pieces what);
+    vtr::task<bool> (*send_all)(void* out, std::span<const server_event> events);
     io::cancel_token (*stop)(const void* out) noexcept;
   };
   // Writes every piece into the response, then flushes it: one write call site and one
@@ -200,12 +211,25 @@ private:
         co_return false;
     co_return co_await to.flush();
   }
+  // Writes each event's pieces, then flushes once.
+  template <class Out>
+  static vtr::task<bool> send_all_to(void* out, std::span<const server_event> events) {
+    Out& to = *static_cast<Out*>(out);
+    std::string_view piece;
+    for (const server_event& event : events) {
+      event_detail::pieces what = event_detail::pieces::of(event);
+      while (what.next(piece))
+        if (!co_await to.write(piece))
+          co_return false;
+    }
+    co_return co_await to.flush();
+  }
   template <class Out>
   static io::cancel_token stop_of(const void* out) noexcept {
     return static_cast<const Out*>(out)->stop();
   }
   template <class Out>
-  static constexpr ops ops_for{&send_to<Out>, &stop_of<Out>};
+  static constexpr ops ops_for{&send_to<Out>, &send_all_to<Out>, &stop_of<Out>};
 
   void* out_;
   const ops* ops_;

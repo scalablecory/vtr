@@ -12,6 +12,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   GET route streamed as `text/event-stream` through `event_writer` (`send`, `comment`,
   `retry`, `stop`); a router whose table holds one is `http`'s mixed handler
   (`streams`, `stream`). A table without one compiles as before.
+- `event_writer::send(std::span<const server_event>)` (decision 0116 amendment A2): several
+  events with one flush, so a burst holds one response buffer instead of one per event.
 
 - `web::html` (`vtr/web/html.hpp`, decision 0116 item 2): static HTML text as a handler
   result, 200 with `Content-Type: text/html; charset=utf-8`, a 500 when it does not fit

@@ -1,12 +1,13 @@
 // What a handler reads of the host (decision 0116 amendment A1): `web::host_view`, a state
 // object the application binds into its router after its own state and the clock, only when
-// the host options have web::stability or web::metrics (web_host::view_for). It holds two
-// hooks, each a function and the context it reads, which the host sets once its parts are
-// built: the NTP service's stability record (web::stability, <vtr/web/stability.hpp>) and
-// the host's counters (web::metrics, <vtr/web/metrics.hpp>). A hook the host did not set
-// answers false and leaves `out` unchanged, so a handler of an option the application did
-// not pass answers 404. An application with neither option binds no view: none of this is
-// in its program.
+// the host options have web::stability, web::metrics or web::live_log (web_host::view_for).
+// It holds two hooks, each a function and the context it reads, which the host sets once its
+// parts are built: the NTP service's stability record (web::stability,
+// <vtr/web/stability.hpp>) and the host's counters (web::metrics, <vtr/web/metrics.hpp>);
+// and the live log's feed (web::live_log, <vtr/web/live_log.hpp>, amendment A2). A hook the
+// host did not set answers false and leaves `out` unchanged, so a handler of an option the
+// application did not pass answers 404; a feed it did not set is null. An application with
+// none of the options binds no view: none of this is in its program.
 #pragma once
 
 #include <type_traits>
@@ -16,8 +17,10 @@ namespace vtr::web {
 
 struct clock_stability; // <vtr/web/stability.hpp>
 struct server_metrics;  // <vtr/web/metrics.hpp>
+class log_feed;         // <vtr/web/live_log.hpp>
 struct stability;       // the host options, by the same headers
 struct metrics;
+struct live_log;
 
 // The host's hooks a handler reads (the header comment). Neither copied nor moved: the
 // router refers to it.
@@ -55,6 +58,11 @@ public:
     metrics_ = fill;
     metrics_ctx_ = ctx;
   }
+  // `feed` (the event-log part's) must outlive the view.
+  void show_live_log(log_feed& feed) noexcept { feed_ = &feed; }
+
+  // The live log's feed; null without web::live_log.
+  [[nodiscard]] log_feed* live_log() const noexcept { return feed_; }
 
 private:
   // Each hook and its context: null until the host sets them (show_*), set at most once.
@@ -62,19 +70,22 @@ private:
   const void* stability_ctx_ = nullptr;
   fill_fn<server_metrics> metrics_ = nullptr;
   const void* metrics_ctx_ = nullptr;
+  log_feed* feed_ = nullptr; // the live log's; set by show_live_log
 };
 
 } // namespace vtr::web
 
 namespace vtr::web_host {
 
-// No host view: the application passed neither web::stability nor web::metrics.
+// No host view: the application passed none of web::stability, web::metrics and
+// web::live_log.
 struct no_view {};
 
 // The view an application with host options `Options...` binds (the header comment).
 template <class... Options>
 using view_for = std::conditional_t<has_option<web::stability, Options...> ||
-                                        has_option<web::metrics, Options...>,
+                                        has_option<web::metrics, Options...> ||
+                                        has_option<web::live_log, Options...>,
                                     web::host_view, no_view>;
 
 } // namespace vtr::web_host

@@ -207,6 +207,10 @@ public:
       started_ = running.ex.now();
       app_.view().show_metrics(&metrics_of, this);
     }
+    if constexpr (has<web::live_log>) { // the event log's feed, to the view
+      static_assert(!std::is_void_v<log_option>, "web::live_log needs web::event_log");
+      app_.view().show_live_log(std::get<part_type<log_option>>(parts_).feed());
+    }
     if constexpr (secure)
       std::get<part_type<typename context_type::https_type>>(parts_).connect(app_);
     if constexpr (!std::is_void_v<log_option>) {

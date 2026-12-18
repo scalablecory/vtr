@@ -1,7 +1,8 @@
 # 0116: hello-web's dashboard: the page, its routes, and what each opts into
 
 - Status: auto-accepted (items 1 to 7 implemented 2026-12-17); amendment A1 (item 8)
-  auto-accepted (implemented 2026-12-17); item 9 open
+  auto-accepted (implemented 2026-12-17); amendment A2 (item 9) auto-accepted (implemented
+  2026-12-18)
 - Date: 2026-12-17
 - Phase: 12g
 - Governs: `examples/hello-web/`, `libraries/net/web/`, `platforms/web-host/`,
@@ -191,6 +192,39 @@ dashboard on top of them. Constraints from the tree:
     and the document's writer (`server_metrics`) and the counter (`request_counter`) in
     `hello_web`; `hello_minimal_footprint_no_ntp` (no option) forbids the three and
     `host_view`.
+
+- **A2. The live log (item 9 settled, 2026-12-18).**
+  - *The option and the route.* `web::live_log{.records = 64}` (`<vtr/web/live_log.hpp>`,
+    a host option that needs nothing of the stack and needs `web::event_log`) and
+    `web::log_stream`, the handler of an events route (decision 0117):
+    `web::events<"/log", web::log_stream>`. The route takes the host view, which the
+    option adds to `view_for`'s list; the view gains a pointer, `live_log()`, null without
+    the option (the stream then ends at once).
+  - *One ring, a position per stream.* The event-log part owns a `web::log_feed`: a ring of
+    `records` lines of at most 320 bytes, formatted once, from the heap. Its sink
+    (`web_host::log_feed_sink`, after the host's other sinks) prints each record into the
+    ring as `log::console_sink` prints it with colours, and takes the host's UTC offsets
+    as the console does. Each stream keeps only its position: a per-stream queue of
+    copies would cost a copy per stream per line for the same bound. The bound per stream
+    is the ring: a stream more than `records` lines behind skips to the oldest line held
+    and first sends one event `dropped` whose data is how many it skipped.
+  - *The logger never waits.* The sink writes over the oldest line and wakes the waiting
+    streams through `sync::wait_list` (posted to the executor, never resumed inside the
+    drain). A stream copies the lines it sends out of the ring, so the ring may move on
+    while the send waits.
+  - *The event.* One event per record, named for the level (`debug` to `error`), its data
+    the console's line with its ANSI SGR sequences (the time, the level's letter, the
+    category, the message); a page renders or strips them.
+  - *Bursts.* A stream sends up to four lines (and the `dropped` event) with one flush,
+    through `event_writer::send(span)`, which decision 0117 gains here: a flush per line
+    held a response buffer per line until the peer acknowledged it, and a burst took the
+    twin's eight.
+  - *The slot.* A stream holds a waiter while it waits and its batch's copies in its frame;
+    the client's going (the writer's stop) ends the wait and the stream, and both go back.
+  - *The wrapper.* `web_host::logged_handler` forwards `streams()` and `stream()` when its
+    handler is mixed, and reports a streamed request when its stream ends (no peer).
+  - *The footprint gate.* `hello_web_footprint_live_log` requires `log_feed` in
+    `hello_web`; `hello_minimal_footprint_no_ntp` forbids it.
 
 ## Consequences
 

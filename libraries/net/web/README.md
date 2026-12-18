@@ -189,7 +189,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `include/vtr/web/event_format.hpp`: `server_event`, `format_event`, `format_comment`,
   `format_retry`: the event stream's lines for server-sent events (decision 0117 item 4).
 - `include/vtr/web/events.hpp`: `events` (a GET route streamed as server-sent events) and
-  `event_writer` (`send`, `comment`, `retry`, `stop`), decision 0117 items 2, 3, 5 and 6.
+  `event_writer` (`send`, one event or several with one flush; `comment`, `retry`,
+  `stop`), decision 0117 items 2, 3, 5 and 6, and decision 0116 amendment A2.
 - `include/vtr/web/negotiate.hpp`: Accept ranges and weights, media types.
 - `include/vtr/web/handler_task.hpp`: `handler_task`, its promise (the frame from the
   request's arena), `awaited_response`.
