@@ -1402,10 +1402,9 @@ line), each part's absence still proven by a footprint gate.
           oldest line.
           - [ ] Larger than a sweep fix: `log_stream` cannot see Last-Event-ID, since
             `event_writer` carries no request field; the router would pass it from the
-            head. Before that, check the head's lifetime while a streamed request runs: its
-            field values are views into the connection's `in` buffer, which http's drop
-            watcher (`start_watch`) gives back to the pool when its read fails, so a view
-            kept past that (or read after it) may dangle. The ids themselves are cheap: the
+            head (its field values outlive the drop watcher: http copies the head's bytes
+            into the request's arena before parsing, `server_head.hpp`'s `copy_into`, and
+            the arena lives until the request ends). The ids themselves are cheap: the
             feed's sequence numbers, a resume at Last-Event-ID + 1 when the ring still
             holds it, else the "dropped" event as now.
       - [x] The page's log panel: `log.js` at `/log.js` (embedded as `metrics.js` is), an

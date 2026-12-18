@@ -1452,6 +1452,10 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the small-items sweep self-review (2026-12-18):
+      - [ ] `mutate.py --survivors [--grep]` lists the expected survivors citing a plan
+            item.
+      - [ ] `rewrap.py` keeps a new plan item's hanging indent.
 - [ ] From the console cut self-review (2026-12-18):
       - [ ] `hello_qemu_test.py` streams its console to a file, so a ctest timeout
             leaves it (two aarch64 timeouts left nothing).
