@@ -83,7 +83,8 @@ confirmed to produce that output. A brief asking a test to show a failure path c
 line that handles that failure today, so it does not ask for what the design forbids (a
 refused frame panics). After a merge that changes the dashboard's page, its scripts or
 `/`, run `tools/screenshots/screenshots.py --unlocked` (about 5 minutes) before pushing. A
-measured input is named by its benchmark. A sweep brief leaves out items whose plan text
+measured input is named by its benchmark. A brief offering a fallback asks the worker to
+size every part before starting the first. A sweep brief leaves out items whose plan text
 gives a cost over the tier. A flaky-test brief asks for the failed run's console (from a
 transcript or saved log) and a deterministic reproduction, not a pass count. A footprint
 check of a program without a feature names one that links the code it changes (`nm`

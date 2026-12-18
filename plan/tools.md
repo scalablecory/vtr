@@ -1452,6 +1452,9 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the buffer ring growth self-review (2026-12-18):
+      - [ ] `insn.py --base-rev REV` builds the base binary itself.
+      - [ ] `check.py` prints a built target's binary path.
 - [ ] From the uring exchange self-review (2026-12-18):
       - [ ] `mutate.py` gives each entry a timeout, so a mutant that hangs is killed fast.
       - [ ] `check.py gate` goes on past a deps failure that is only a stale `PLAN.md`.

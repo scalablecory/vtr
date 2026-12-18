@@ -38,7 +38,7 @@ its marker and hanging indent.
   the worker checks it first.
 - Run `tools/plan.py write` as the last step before any commit touching a phase file
   (an edit after it leaves `PLAN.md` stale; a worker whose harness refuses it says so in
-  its report, and the lead runs it at the merge): it regenerates
+  its report; the lead asks the owner before running what a worker was refused): it regenerates
   `PLAN.md`'s "What's left" section (a line per open phase, so two branches conflict
   there only when both tick in one phase), and `ci.sh deps` fails when it is stale. A
   conflict there is resolved by taking either side and running it again, never by hand:
