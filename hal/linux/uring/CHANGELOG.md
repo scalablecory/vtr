@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `buffer_ring` takes buffers from its pool as receives need them, not all when made:
+  `buffer_ring_config::spare` (2 by default) are kept in the kernel's ring ahead of
+  receives, a receive that finds it empty takes one more from the pool, and a released
+  buffer goes back to the pool once the ring holds twice `spare`. `entries` is now the
+  most buffers the ring holds (its registered slots). New counts `acquired`, `returned`,
+  `published` and `ready`, and `held()`; `wait_for_buffer`'s `seen` is
+  `stats().published`, and `wait_for_release` waits for the next release alone. The
+  constructor's `out_of_space` is for `spare` buffers, not `entries`.
+
 - `tcp_exchange_stream` (`vtr/uring/exchange.hpp`): a TCP socket under decision 0054's
   stream contract (`io::stream`, `io::abortable`), made from a connected `tcp_stream`,
   receiving through a `buffer_ring` (`vtr/uring/buffer_ring.hpp`,

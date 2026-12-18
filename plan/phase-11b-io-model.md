@@ -86,9 +86,15 @@ machine. The steps are file 08's, "The I/O prototype".
   - [ ] The server native on the contract, parsing with `request_parser` over the
         reader's leases, with each reader refill policy (carry, append, adjacent), is not
         built; with it the idle-memory drop and the cost against both rows above.
-  - [ ] `buffer_ring` takes all its buffers from the pool up front, against "pools take
-        pages on demand": decide its growth (a second buffer group, or another way)
-        before the native server builds on it.
+  - [x] `buffer_ring` takes its buffers from the pool on demand: it registers `entries`
+        slots (16 bytes each, the most buffers it holds) and keeps `spare` buffers in the
+        kernel's ring, taking one more when a receive leaves fewer or finds it empty, and
+        giving a released buffer back to the pool once the ring holds twice `spare`; a
+        receive waits only when the pool gives none or every slot holds a buffer
+        (`uring_exchange_test`, 4 cases). Numbers in the write-up (`10-prototype.md`,
+        "The buffer ring's growth").
+    - [ ] Past the kernel's 32,768 slots a ring cannot grow; a second buffer group
+          (receives switched to it) would lift that, and is not built.
   - [ ] Incremental buffer rings (`IOU_PBUF_RING_INC`, the adjacent refill: the installed
         kernel header lacks the flag) and multishot receive are not used.
   - [ ] `seam_iterator`'s pointer fast path for the +3.6% split cost is not tried.

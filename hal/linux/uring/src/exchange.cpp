@@ -21,9 +21,9 @@ struct exchange_state : buffer_waiter {
   ring::table_type::slot* recv_slot = nullptr; // the receive in flight
   ring::table_type::slot* send_slot = nullptr; // the front write's send in flight
   ring::table_type::slot* kick_slot = nullptr; // the NOP in flight
-  std::uint64_t recycled_seen = 0; // the buffer ring's recycled count when recv was submitted
-  io::error read_failure{};        // a receive failed: reads after the queue end with it
-  io::error write_failure{};       // a send failed: the writes after it end with it
+  std::uint64_t published_seen = 0; // the buffer ring's published count when recv was submitted
+  io::error read_failure{};         // a receive failed: reads after the queue end with it
+  io::error write_failure{};        // a send failed: the writes after it end with it
   exchange_stats stats;
   unsigned in_event = 0;      // completion handlers of this state running (nested)
   bool eof = false;           // the peer's output ended after what is queued
@@ -69,7 +69,7 @@ bool post_recv(exchange_state& st) noexcept {
     return false;
   e->flags = IOSQE_BUFFER_SELECT;
   e->buf_group = st.bufs->group();
-  st.recycled_seen = st.bufs->stats().recycled;
+  st.published_seen = st.bufs->stats().published;
   ++st.stats.recvs;
   return true;
 }
@@ -225,7 +225,7 @@ void on_recv(void* ctx, std::int64_t res) noexcept {
       st.eof = true;
     } else if (res == -ENOBUFS) {
       if (!st.closed && st.reader != nullptr && !st.read_canceled) {
-        if (st.bufs->wait_for_buffer(st, st.recycled_seen)) {
+        if (st.bufs->wait_for_buffer(st, st.published_seen)) {
           ++st.stats.buffer_waits;
           return;
         }
@@ -267,7 +267,7 @@ void retry_recv(buffer_waiter* w) noexcept {
   if (st.reader != nullptr && !st.read_canceled && !st.closed && post_recv(st))
     return;
   if (!kick(st)) // try again at the next buffer
-    (void)st.bufs->wait_for_buffer(st, st.bufs->stats().recycled);
+    st.bufs->wait_for_release(st);
 }
 
 // Has what waits on `st` end from an event: a kick, or, with no slot free for one, the
@@ -276,7 +276,7 @@ void end_from_event(exchange_state& st) noexcept {
   if (kick(st))
     buffer_ring::stop_waiting(st);
   else
-    (void)st.bufs->wait_for_buffer(st, st.bufs->stats().recycled);
+    st.bufs->wait_for_release(st);
 }
 
 } // namespace
