@@ -172,6 +172,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   page larger than the response buffer is a 500; decision 0116 item 2).
 - `include/vtr/web/script.hpp`: `script`, static JavaScript as a handler result
   (text/javascript, as `html`; decision 0116 amendment A1).
+- `include/vtr/web/event_format.hpp`: `server_event`, `format_event`, `format_comment`,
+  `format_retry`: the event stream's lines for server-sent events (decision 0117 item 4).
 - `include/vtr/web/negotiate.hpp`: Accept ranges and weights, media types.
 - `include/vtr/web/handler_task.hpp`: `handler_task`, its promise (the frame from the
   request's arena), `awaited_response`.
@@ -368,6 +370,9 @@ conversion boundary in this component.
   every delimiter), none for an empty location, a 500 for each kind of byte no
   URI-reference holds (CR LF, space, control, raw non-ASCII, a cut or non-hex escape, '"',
   '<', '\') and for no room, a body type's 500 (5 cases);
+- `web_event_format_test`: the event stream's lines (data split at LF, CR and CRLF, a
+  name and an id, an empty id), a name or id that would start a line refused before a
+  byte is written, a buffer one short, comments and `retry` (7 cases);
   over HTTP/2 in `web_h2_test`.
 - `web_bind_test`: each binding, query defaults and refusals (control bytes included),
   `takes_any_bytes`, the arena's rewind (a rejected route's run given back before the

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `vtr/web/event_format.hpp` (decision 0117 item 4): the event stream's framing for
+  server-sent events, `format_event` (`event:`, `id:`, a `data:` line per line of the
+  data, the dispatching blank line), `format_comment` and `format_retry`; a name or id
+  that would start a line is refused with `invalid_argument`. The route that writes them
+  (`web::events`, decision 0117 items 1 to 3, 5 and 6) is not built yet.
+
 - `web::html` (`vtr/web/html.hpp`, decision 0116 item 2): static HTML text as a handler
   result, 200 with `Content-Type: text/html; charset=utf-8`, a 500 when it does not fit
   the response buffer. `web::script` (`vtr/web/script.hpp`, decision 0116 amendment A1):

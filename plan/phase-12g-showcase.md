@@ -1339,7 +1339,7 @@ line), each part's absence still proven by a footprint gate.
       bounded (a per-stream queue that drops the oldest records and says so), never
       holds a buffer the logger waits on, and its cancellation frees its slot.
       - [ ] Not started: it waits on 12d's server-sent events item (decision 0116
-        item 9).
+        item 9; decision 0117, of which only the framing is built).
     - [ ] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
       client in the twin reads log records in order, with a reader that stalls; the
       README and `showcases/hello-web.md` gain a screenshot of the dashboard (part
@@ -1652,6 +1652,21 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
 
 - From phase 12d, web: the high-level framework (routing, middleware, service lifecycle):
   - [ ] server-sent events;
+    - [x] Decision 0117 (proposed): a handler that picks its kind per request
+      (`streams(head)`) in `http` and `http2`, so the router runs `web::events` routes on
+      the existing streaming path and every other route as today; `text/event-stream`,
+      chunked on HTTP/1.1, DATA frames on HTTP/2; the framing; back-pressure by awaiting
+      each event's send; `event_writer::stop()` on the client's going.
+    - [x] The framing (item 4): `<vtr/web/event_format.hpp>`, `format_event` (`event:`,
+      `id:`, a `data:` line per line split at LF, CR and CRLF, the dispatching blank
+      line), `format_comment`, `format_retry`; a name or id that would start a line, or
+      an id with NUL, refused with `invalid_argument` before a byte is written.
+      `web_event_format_test` (7 cases), six entries in `web`'s `tests/mutations.json`,
+      all killed.
+    - [ ] Not built: items 1 to 3, 5 and 6 (the mixed handler in `http` and `http2`, the
+      `web::events` route and `event_writer`, the peer watch while the handler waits),
+      their twin and QEMU tests and their footprint gates (a table without an events
+      route unchanged). The live log view (part (i)) waits on them.
 - From phase 12d, the host compositions and vtr_app (L):
   - [ ] The UEFI host's `lease_resolver` before a lease (`no_servers` at once) has no
     test; `hello_web_qemu` exercises it after the lease only.
