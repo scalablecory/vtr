@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Phase 11b's prototype of decision 0054, beside `byte_stream` (nothing changes for its
+  users): `stream.hpp` (`stream`, `buffer_source`, `abortable`), `stream_ops.hpp` (the
+  operation awaiters an implementation builds on), `reader.hpp`, `send_ring.hpp`,
+  `stream_adapters.hpp` (`byte_stream_as_stream`, `stream_as_byte_stream`), and
+  `testing/stream_exchange_contract.hpp`, the contract suite with "no byte touched after
+  completion" and the abandon panics.
 - Breaking, 13j E8's sweep: every contract fixture is converted, so the suites lose their
   unconverted branches and `testing/report.hpp` its `converted_fixture` (a fixture's
   `throws_failures` means nothing now). The packet suite needs `fail_device()` unless the

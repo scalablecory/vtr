@@ -166,7 +166,9 @@ TEST_CASE("async-io stream ops: an abandoned operation panics, ended or not") {
     vtr::fixed_buffer_pool<64, 4> pool;
     queue_state state(pool);
     queue_stream s(state);
-    auto dropped = s.write(bytes_of("x")); // pending at its destruction
+    // Pending at its destruction, never awaited (a read: a pending write is also still
+    // linked into the stream's list, whose hook would panic on its own).
+    auto dropped = s.read();
   }));
   CHECK(vtr::testing::panics([] {
     vtr::fixed_buffer_pool<64, 4> pool;
@@ -323,6 +325,7 @@ struct parse_seen {
   bool short_end = true;
   error thrown{};
   bool at_end = false;
+  std::uint32_t free_after_consume = 0;
 };
 
 vtr::task<void> parse_head(queue_stream& s, parse_seen& out) {
@@ -332,6 +335,7 @@ vtr::task<void> parse_head(queue_stream& s, parse_seen& out) {
   out.needed = *co_await in.need(6);
   out.window = std::string(chars_of(in.window()));
   in.consume(in.window().size());
+  out.free_after_consume = s.buffers().available();
   out.short_end = *co_await in.need(1);
   out.at_end = in.at_end();
   try {
@@ -365,6 +369,7 @@ TEST_CASE("async-io reader: until() finds a delimiter cut by a buffer seam; need
   state.poll();
   CHECK(seen.needed);
   CHECK_EQ(seen.window, std::string("body!!"));
+  CHECK_EQ(seen.free_after_consume, 8u); // a consumed buffer goes back at once
   state.feed_end();
   state.poll();
   CHECK(!seen.short_end); // the end came first

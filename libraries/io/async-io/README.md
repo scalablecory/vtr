@@ -40,6 +40,18 @@ Every header is in `include/vtr/io/`; the library is header-only.
   helpers: a converted stream, socket or block device in the old form, every failure a
   value, for callers not yet converted.
 - `stream_util.hpp`: `write_all`, `send_owned` and `write_all_gather` over any stream.
+- `stream.hpp`: decision 0054's `stream` (owned-lease reads, lent writes issued at the
+  call and completed in order), `buffer_source` and `abortable`; a prototype beside
+  `byte_stream`, which keeps working unchanged.
+- `stream_ops.hpp`: `lent_write`, `lease_read`, `write_list` and the `read_awaiter` and
+  `write_awaiter` a `stream` implementation builds on through an issue and cancel policy:
+  issue at the call, the token, the abandon panic.
+- `reader.hpp`: `io::reader`, the contiguous window a parser sits on over any `stream`
+  (`fill`, `need`, `until`, `consume`, `take`), and `reader_stats`.
+- `send_ring.hpp`: `io::send_ring`, one lease used as a ring of slices lent to
+  outstanding writes.
+- `stream_adapters.hpp` (bodies in `detail/stream_adapters_impl.hpp`):
+  `byte_stream_as_stream` and `stream_as_byte_stream`, each concept over the other.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
 - `testing/report.hpp`: result reporting for the contract suites and
   `VTR_CONTRACT_THROWS`.
@@ -49,6 +61,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   implementation's tests run.
 - `testing/socket_source_contract.hpp`, `testing/stream_source_contract.hpp`: the suites
   for sources of fresh datagram sockets and of TCP connections.
+- `testing/stream_exchange_contract.hpp` (cases in `testing/detail/stream_exchange_cases.hpp`):
+  the contract suite of `stream`, with its panic cases.
 - `testing/scripted_stream.hpp`: a byte-stream test double driven one operation at a time.
 - `testing/failing.hpp`: I/O objects whose every operation fails at once, to test that a
   retry loop suspends on failure (`failing_block_device` and `failing_packet_device`
@@ -75,6 +89,11 @@ the write options of decision 0027) and `vtr/io/error.hpp` (`io::error`, `result
   stream source suites by `dns_test` (native stack) and `uring_test` (kernel sockets).
 - `testing/scripted_stream.hpp` is a test double, not an implementation of the
   contract.
+- The `stream` prototype (decision 0054, phase 11b): the simulator's `exchange_stream`
+  implements it natively and passes `testing/stream_exchange_contract.hpp`; the suite
+  also passes on `sim::stream` through `byte_stream_as_stream`, and the byte-stream
+  suite on `exchange_stream` through `stream_as_byte_stream` (`simulation_exchange_test`).
+  No library uses it yet.
 - Example: `examples/async_io_example.cpp`.
 
 ## Ownership and lifetime
@@ -94,6 +113,11 @@ concept, with the class (4.n) behind each choice. In short:
 | every operation | `canceled` (4.5), `no_buffer_space` (4.4) | |
 | `byte_stream` read, write, `write_owned`, `write_gather` | bytes; 0 at end of stream (4.2) | `connection_failure` (reset, aborted, timed out: 4.6); `state_conflict` (`closed`) pending at `close()`, after it, or a write after the shutdown (R10); `invalid_argument`; `io_failure` |
 | `byte_stream::shutdown_write()` | returns `void` | `state_conflict` (`closed`) on a closed stream |
+| `stream` read, write (`stream.hpp`) | a lease, empty at the end; a write's `outcome<void>` | as `byte_stream`'s; an abandoned or second outstanding read, or an operation abandoned while outstanding, panics |
+| `reader` fill, need, until; take | `false`/0 at the end or at `max`; `take`'s `no_buffer_space` | `invalid_argument` for a size over the stream's buffer size or an empty delimiter; the stream's |
+| `send_ring::room` | the room | `invalid_argument` for 0 or more than the ring |
+| `byte_stream_as_stream` read, write | a read's `no_buffer_space` when the source is empty | B's kinds; `connection_failure` (`connection_aborted`) behind a write cut partway; `io_failure` when B's write takes nothing |
+| `stream_as_byte_stream` read, write | as `byte_stream`'s | `invalid_argument` for a read lease with no room; `state_conflict` (`closed`); S's kinds |
 | `stream_listener::accept` | the stream; `closed` (the listener's end, 4.2); `connection_aborted`, `connection_reset` (R3) | `io_failure` |
 | `datagram_socket` receive, send | info, size; ICMP-derived `connection_refused`, `host_unreachable`, `network_unreachable` (4.3, forgeable) | `invalid_argument` (`message_too_long`); `state_conflict` (`closed`); `io_failure` |
 | `packet_device` receive, `try_transmit` | size; a malformed frame is delivered (4.3); `message_too_long` for a frame longer than the lease (4.3) | `io_failure` once the device failed, the code kept (`not_connected` for a removed USB function); `state_conflict` (`closed`) once stopped; `invalid_argument` for a frame it cannot carry (`frame_fits`: an 802.1Q-tagged frame of the MTU fits) or a lease it cannot use (`raise_packet_failure`) |
@@ -169,6 +193,11 @@ Single core; no atomics.
   sleep awaiter). `write_all` and `send_owned` are coroutines of one frame each (from the
   allocator passed as `std::allocator_arg, a`, its type a template argument, else the
   default pool).
+- The `stream` prototype: `stream_ops.hpp`'s awaiters and `reader::fill` take no frame;
+  `reader::need` and `reader::until` are a frame each (the default frame allocator);
+  `byte_stream_as_stream` drives its writes from one detached frame per run of queued
+  writes; `reader::take` of part of the window copies into a buffer of the stream's
+  source. The reader's window is at most one buffer.
 
 ## Timers: arming cannot fail
 `timer_service` (`vtr/io/timer.hpp`) is `now()`, `sleep_until(at, token)` and a
@@ -229,6 +258,18 @@ the table records is what the loop does next.
   the device serving the next one, and a failed device (`fail_device()`) must throw
   `io_failure` (`failed_device_throws`). `async_io_legacy_test` covers
   `legacy_block_device` and `failing_block_device`.
+- The `stream` prototype: `tests/async_io_stream_test.cpp` (13 cases, over the
+  test-driven `tests/queue_stream.hpp`) covers `stream_ops.hpp` (a write placed at the
+  call, failure kinds against values, a token canceled before the call, local read
+  cancel, close, the abandon panics pending and ended-unresumed), `send_ring` (wrap,
+  `room()` waits and throws) and `reader` (the join policies, `until()` across a seam and
+  at `max`, `need()`, `take()`). `tests/async_io_adapters_test.cpp` (12 cases) covers
+  `byte_stream_as_stream` over `testing/scripted_stream.hpp` (order, short writes, a
+  write failed partway or whole, a write taking nothing, cancel, the empty source, the
+  panics) and `stream_as_byte_stream` (leftover, early throws, lent writes, shutdown).
+  Their mutations are in `tests/mutations.json`; three defensive lines keep their
+  mutants (`"expect": "survives"`, the reason in each `why`). The contract suite runs in
+  `simulation_exchange_test`.
 
 ## Benchmarks
 

@@ -121,6 +121,17 @@ TEST_CASE("async-io byte_stream_as_stream: a write that failed whole leaves the 
   CHECK(after.done && after.thrown == error{});
 }
 
+TEST_CASE("async-io byte_stream_as_stream: a byte stream write that takes nothing is an "
+          "io_failure") {
+  vtr::fixed_buffer_pool<64, 4> pool;
+  as_stream s(scripted{}, pool);
+  ended stuck;
+  vtr::start_detached(write_of(s, "stuck", {}, stuck));
+  s.inner().complete_write(0);
+  s.inner().poll();
+  CHECK(stuck.done && stuck.thrown == error::io_failure); // not a retry without end
+}
+
 TEST_CASE("async-io byte_stream_as_stream: a write canceled before its turn sends nothing") {
   vtr::fixed_buffer_pool<64, 4> pool;
   as_stream s(scripted{}, pool);
