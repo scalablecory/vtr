@@ -10,13 +10,15 @@
 //    "routes":{"not_found":3,"method_not_allowed":0,"not_acceptable":1,"bad_request":0,
 //              "refused":0,"failures":2},
 //    "tls":{"handshakes":12,"failures":1,"slot_refusals":0},
-//    "ip":{...},"tcp":{...}}
+//    "ip":{...},"tcp":{...},"dhcp":{...},"mdns":{...}}
 //
 // `uptime_s` is the host's executor time since the server was built; `http` the HTTP
 // server's counters (http::server_stats; over HTTPS too, which shares them), `routes` the
 // router's refusals (web::router_stats); `tls` the HTTPS part's (with web::https); `ip` and
 // `tcp` the native stack's (net::stack_stats: the UEFI host and the twin; the Linux host's
-// kernel stack gives none). An object is absent when the host has no source for it, so a
+// kernel stack gives none); `dhcp` the DHCPv4 client's (dhcp::client_stats: the UEFI host,
+// the only one that runs one); `mdns` the responder's (mdns::responder_stats, with
+// web::mdns). An object is absent when the host has no source for it, so a
 // client reads the objects it knows. Without web::metrics the handler answers 404. An
 // application that does not include this has none of it.
 #pragma once
@@ -88,6 +90,32 @@ struct tcp_metrics {
       &tcp_metrics::reset_by_peer, "syn_dropped", &tcp_metrics::syn_dropped);
 };
 
+// The DHCPv4 client's exchanges and lease events (dhcp::client_stats, which says what each
+// counts).
+struct dhcp_metrics {
+  std::uint64_t discovers = 0, offers = 0, requests = 0, acks = 0, naks = 0, renewals = 0,
+                rebinds = 0, expirations = 0, addresses_lost = 0;
+  static constexpr auto json = vtr::json::fields(
+      "discovers", &dhcp_metrics::discovers, "offers", &dhcp_metrics::offers, "requests",
+      &dhcp_metrics::requests, "acks", &dhcp_metrics::acks, "naks", &dhcp_metrics::naks, "renewals",
+      &dhcp_metrics::renewals, "rebinds", &dhcp_metrics::rebinds, "expirations",
+      &dhcp_metrics::expirations, "addresses_lost", &dhcp_metrics::addresses_lost);
+};
+
+// The mDNS responder's queries, answers and name events (mdns::responder_stats, which says
+// what each counts).
+struct mdns_metrics {
+  std::uint64_t queries = 0, answered_multicast = 0, answered_unicast = 0, probes = 0,
+                announcements = 0, conflicts = 0, malformed = 0, rate_limited = 0,
+                send_failures = 0;
+  static constexpr auto json = vtr::json::fields(
+      "queries", &mdns_metrics::queries, "answered_multicast", &mdns_metrics::answered_multicast,
+      "answered_unicast", &mdns_metrics::answered_unicast, "probes", &mdns_metrics::probes,
+      "announcements", &mdns_metrics::announcements, "conflicts", &mdns_metrics::conflicts,
+      "malformed", &mdns_metrics::malformed, "rate_limited", &mdns_metrics::rate_limited,
+      "send_failures", &mdns_metrics::send_failures);
+};
+
 // The host's counters as /metrics answers them (the header comment).
 struct server_metrics {
   double uptime_s = 0.0;
@@ -96,10 +124,12 @@ struct server_metrics {
   std::optional<tls_metrics> tls;
   std::optional<ip_metrics> ip;
   std::optional<tcp_metrics> tcp;
-  static constexpr auto json =
-      vtr::json::fields("uptime_s", &server_metrics::uptime_s, "http", &server_metrics::http,
-                        "routes", &server_metrics::routes, "tls", &server_metrics::tls, "ip",
-                        &server_metrics::ip, "tcp", &server_metrics::tcp);
+  std::optional<dhcp_metrics> dhcp;
+  std::optional<mdns_metrics> mdns;
+  static constexpr auto json = vtr::json::fields(
+      "uptime_s", &server_metrics::uptime_s, "http", &server_metrics::http, "routes",
+      &server_metrics::routes, "tls", &server_metrics::tls, "ip", &server_metrics::ip, "tcp",
+      &server_metrics::tcp, "dhcp", &server_metrics::dhcp, "mdns", &server_metrics::mdns);
 };
 
 // A handler: the host's counters as JSON, or 404 when the host shows none (no

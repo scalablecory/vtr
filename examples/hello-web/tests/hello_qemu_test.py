@@ -407,11 +407,15 @@ def check_dashboard(addr, tls):
         return 'GET /stability: %r' % ((got[0], got[1][:200]),)
     stability = got[1]
     # /metrics (amendment A1): the native stack's counters too, and the TLS part's, the
-    # handshakes counting this one over HTTPS.
+    # handshakes counting this one over HTTPS; the DHCP client's, with the lease it holds
+    # acknowledged; the mDNS responder's, with its name probed and announced.
     got = _get(addr, '/metrics', tls, {'Accept': 'application/json'})
     found = re.match(r'\{"uptime_s":[0-9.e+-]+,"http":\{"connections":(\d+),.*"requests":(\d+),'
                      r'.*"routes":\{.*\},"tls":\{"handshakes":(\d+),.*\},"ip":\{"rx_frames":'
-                     r'[1-9]\d*,.*\},"tcp":\{"segments_in":[1-9]\d*,.*\}\}$', got[1])
+                     r'[1-9]\d*,.*\},"tcp":\{"segments_in":[1-9]\d*,.*\},'
+                     r'"dhcp":\{"discovers":[1-9]\d*,"offers":[1-9]\d*,"requests":[1-9]\d*,'
+                     r'"acks":[1-9]\d*,[^{}]*\},"mdns":\{"queries":\d+,[^{}]*"probes":[1-9]\d*,'
+                     r'"announcements":[1-9]\d*,[^{}]*\}\}$', got[1])
     if got[0] != 200 or not found or int(found.group(2)) < 2 or \
             (tls and int(found.group(3)) < 1):
         return 'GET /metrics: %r' % ((got[0], got[1][:300]),)

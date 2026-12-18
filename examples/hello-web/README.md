@@ -25,14 +25,15 @@ poll, offset, delay, jitter, kisses and selection state, as chrony's `tracking` 
 `/stability`, the clock's ADEV, MDEV and TDEV at eight averaging times as JSON
 (`web::stability{}`: the NTP service keeps each slew's offset as a phase sample,
 `libraries/time/stability/`), `/metrics`, the host's counters as JSON (`web::metrics{}`,
-decision 0116 amendment A1: uptime, the HTTP server's and the router's, TLS handshakes,
-and on the native stack its IP and TCP counters), which the dashboard's server panel shows
-through `/metrics.js` (`metrics.js`, embedded as the page is), `/cert`, the fingerprint
-and key pin of the certificate the host made, and two routes that fail: `/fail`, a
-coroutine, awaits a task (`ship`) whose call to `take` raises a `vtr::failure`, which
-`fail` wraps in its own `order_failed` (`std::throw_with_nested`), `/fail/plain` throws an
-exception of its own whose what() holds markup. Responses carry Date once NTP set the
-clock (not from the RTC's time: nothing checked it).
+decision 0116 amendment A1: uptime, the HTTP server's and the router's, TLS handshakes, on
+the native stack its IP and TCP counters, the DHCP client's on UEFI and the mDNS
+responder's), which the dashboard's server panel shows through `/metrics.js`
+(`metrics.js`, embedded as the page is), `/cert`, the fingerprint and key pin of the
+certificate the host made, and two routes that fail: `/fail`, a coroutine, awaits a task
+(`ship`) whose call to `take` raises a `vtr::failure`, which `fail` wraps in its own
+`order_failed` (`std::throw_with_nested`), `/fail/plain` throws an exception of its own
+whose what() holds markup. Responses carry Date once NTP set the clock (not from the RTC's
+time: nothing checked it).
 
 ### The error page
 
@@ -211,14 +212,14 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   type or none, 406 for neither; the stability record's ADEV, MDEV and TDEV against a
   series' exact values, a step, a poll change and a bad offset; `/stability` empty before
   the first slew, then with its deviations; `/metrics` (`sim/twin_metrics.cpp`, the
-  fixture in `sim/twin.hpp`) with the server's, the router's, the TLS part's and the
-  stack's counters, its uptime against the simulated clock, `/metrics.js` as JavaScript,
-  and a view with no hooks answering 404; `/now` 503 with
-  Retry-After and no Date until the first step, then the servers' time within a second as
-  JSON (its quality, stratum, offset and age) and Date on every response; 503 while the
-  name is NXDOMAIN (the lookups backing off); `/ntp` with four distinct sources from a
-  pool of six, as text for no Accept, curl's and a browser's, as JSON when preferred (its
-  members and units checked against the status), 406 for neither, each with
+  fixture in `sim/twin.hpp`) with the server's, the router's, the TLS part's, the stack's
+  and the mDNS responder's counters, the DHCP fill, its uptime against the simulated
+  clock, `/metrics.js` as JavaScript, and a view with no hooks answering 404; `/now` 503
+  with Retry-After and no Date until the first step, then the servers' time within a
+  second as JSON (its quality, stratum, offset and age) and Date on every response; 503
+  while the name is NXDOMAIN (the lookups backing off); `/ntp` with four distinct sources
+  from a pool of six, as text for no Accept, curl's and a browser's, as JSON when
+  preferred (its members and units checked against the status), 406 for neither, each with
   `Vary: Accept`; DENY and RSTR sources, an unreachable one and a falseticker each
   replaced from the pool; a server that sends RATE to the client's initial burst kept,
   polled a step slower and refusing nothing more for an hour, the kiss logged once and
@@ -233,10 +234,10 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   and its NXDOMAIN, the pool's sources, kiss, replacement, step and selection, the status
   line before and after the clock is set (its offset after a step under a millisecond, the
   server it was made from), a lone source's DENY kiss on it, a RATE kiss on it for
-  `status_kiss_shown`, and a server or kiss its columns cannot hold left out; an
-  RTC two seconds slow (its time on `/now` and the status line, no Date, then NTP's and
-  the move from it), one right (a slew, no step), one failing and one implausible (no time
-  until NTP's), and past the holdover (40 cases, `router_stats::no_room == 0` in each).
+  `status_kiss_shown`, and a server or kiss its columns cannot hold left out; an RTC two
+  seconds slow (its time on `/now` and the status line, no Date, then NTP's and the move
+  from it), one right (a slew, no step), one failing and one implausible (no time until
+  NTP's), and past the holdover (40 cases, `router_stats::no_room == 0` in each).
   `sim/twin_ipv6.cpp` (12 cases): a dual-stack and an IPv6-only segment, a router
   advertising the prefix and a DHCPv6 server (`sim/ipv6_link.hpp`): the SLAAC address and
   DHCPv6's DNS server, GET over IPv6 and over IPv4 to the one listener, the pool's AAAA
@@ -268,10 +269,10 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   whole; 507 once the eight slots are full; nothing kept after a refusal; three seeds of
   link faults. `sim/twin_limits.cpp` (5 cases): under a limit of 4 passed by the twin,
   three plain connections held at once (a quarter kept for HTTPS), a fourth answered 503
-  with Retry-After and closed, the held ones then served and the next one too; the
-  default without a limit; `web::connection_limit` among the options or the default, 0
-  panicking, each port's reserve; the stack's limits for a limit and the options; the
-  memory the boot line reports, and its flag past the RAM present.
+  with Retry-After and closed, the held ones then served and the next one too; the default
+  without a limit; `web::connection_limit` among the options or the default, 0 panicking,
+  each port's reserve; the stack's limits for a limit and the options; the memory the boot
+  line reports, and its flag past the RAM present.
 - `hello_web_memory` (`sim/memory_test.cpp`): hello.cpp's table served as the hosts
   serve it, over simulated streams; per request the arena's pages and heap runs, from the
   default pool the router's `pull_body` frame and the connection's frames (exact under
@@ -314,23 +315,23 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   NTP's time within 2 s as JSON, its offset within 2 s and its age under a day, with Date
   (the RTC's, `"quality":"rtc"` alone, before, without Date, when the run asks before NTP
   set the clock; the log's lines stamped `~` until then), `/ntp` with the IPv6 source,
-  `/metrics` over HTTP and HTTPS (the stack's counters, a handshake over HTTPS); the
-  SLAAC address from the console, GET / with curl -6 to it, vtr.local's AAAA records
-  holding it and its A record the lease, asked over IPv4 and IPv6; with chronyd and
-  dnsmasq stopped, `/now` still the time (holdover), and one ready line by vtr.local on
-  the console; DNS-SD's `_http._tcp` and `_https._tcp` by dig; the printed fingerprint the
-  served certificate's, reissued for the SLAAC address, verifying for the leased one; the
-  routes through curl pinning the key over HTTP/1.1 and HTTP/2, over IPv4 and IPv6,
-  `/cert`, POST /items as JSON over each version (201, read back), a bad item (400 and its
-  problem) and a text body (415), then over Python's TLS; each handshake's log line with
-  its ALPN; it prints the ready time since power-on (kvm-x86_64: 7 to 17 s on a loaded
-  machine, most of it OVMF and the link). On a display (q35's VGA at 1280x800, AArch64's
-  ramfb at 800x600) the event log's lines are on the console and the QMP screendump
-  equals, pixel for pixel, the grid those coloured lines draw
-  (`tools/test-runner/screen_text.py --console`), its status line read back from the
-  pixels and matched (naming chronyd's address as its server wherever the display's
-  columns hold it: q35's VGA, not the 100 of AArch64's ramfb); `--save-screen PNG` or
-  `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed twice.
+  `/metrics` over HTTP and HTTPS (the stack's counters, a handshake over HTTPS, the DHCP
+  lease acknowledged, the mDNS name probed and announced); the SLAAC address from the
+  console, GET / with curl -6 to it, vtr.local's AAAA records holding it and its A record
+  the lease, asked over IPv4 and IPv6; with chronyd and dnsmasq stopped, `/now` still the
+  time (holdover), and one ready line by vtr.local on the console; DNS-SD's `_http._tcp`
+  and `_https._tcp` by dig; the printed fingerprint the served certificate's, reissued for
+  the SLAAC address, verifying for the leased one; the routes through curl pinning the key
+  over HTTP/1.1 and HTTP/2, over IPv4 and IPv6, `/cert`, POST /items as JSON over each
+  version (201, read back), a bad item (400 and its problem) and a text body (415), then
+  over Python's TLS; each handshake's log line with its ALPN; it prints the ready time
+  since power-on (kvm-x86_64: 7 to 17 s on a loaded machine, most of it OVMF and the
+  link). On a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the event log's
+  lines are on the console and the QMP screendump equals, pixel for pixel, the grid those
+  coloured lines draw (`tools/test-runner/screen_text.py --console`), its status line read
+  back from the pixels and matched (naming chronyd's address as its server wherever the
+  display's columns hold it: q35's VGA, not the 100 of AArch64's ramfb);
+  `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed twice.
 - `hello_web_report_qemu` (kvm-x86_64 17 s, qemu-aarch64 22 s): `hello_web_qemu`'s run
   on `hello_web_report` without a display, then its memory report after 3 s idle: the
   page heap's gauge with pages held, the default pool's chunks held and given back, and a
@@ -362,8 +363,8 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
 - `hello_web_linux` (`tests/hello_linux_test.py`, label netns): the Linux process in an
   unprivileged network namespace with its own mounts (resolv.conf naming dnsmasq on
   127.0.0.1, chronyd named pool.ntp.org); `/now` 503 then the time within 2 s, `/ntp` as
-  text and as JSON (Vary: Accept), `/metrics` with no `ip` or `tcp`; the
-  routes, each with a Date field, over HTTP and over HTTPS from the same table, the
+  text and as JSON (Vary: Accept), `/metrics` with `mdns` and no `ip`, `tcp` or `dhcp`;
+  the routes, each with a Date field, over HTTP and over HTTPS from the same table, the
   certificate the printed one, naming 127.0.0.1, curl pinning its key over HTTP/1.1 and
   HTTP/2 (`tests/self_signed_check.py`), `/cert`, and the same POSTs as on QEMU; `/fail`'s
   and `/fail/plain`'s pages with their traces by function name, each then `/` again;

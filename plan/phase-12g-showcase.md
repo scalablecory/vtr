@@ -1309,9 +1309,24 @@ line), each part's absence still proven by a footprint gate.
         counts requests in total; `http2::server_stats` and the router's refusals are
         all there is), so it needs a count per status where the response is written, in
         `http` and `http2`, or a counting wrapper beside `logged_handler`.
-      - [ ] DHCP and mDNS events: the UEFI host's DHCP client and the mDNS part keep
-        counters the metrics hook does not read yet (`fill_dhcp`, `fill_mdns` to add,
-        as `fill_stack`).
+        - [ ] Not started; what a look found: a count in `http` and `http2` adds fields and
+          code to every server, with or without `web::metrics`, so the wrapper is the
+          pay-for-use shape. `logged_handler` (`request_log.hpp`) already reports each
+          answered request's head (`version_major`, 2 from `http2`) and status to an
+          `Events`, and each host picks `served_handler<Handler, Events>` with `Events`
+          void without `web::event_log`; a counting `Events` (counts per version and
+          status class, forwarding to the event log's when there is one) chosen only with
+          `web::metrics`, plus `fill_requests`, would do it on all three hosts. What it
+          cannot see: answers the server makes itself (a parse refusal, a refused
+          connection, the 500 after a throw is `request_failed`), which `http`'s
+          `bad_requests` and the router's refusals already count.
+      - [x] DHCP and mDNS events in `/metrics`: a `dhcp` object from the DHCPv4 client's
+        counters on UEFI (the only host that runs one) and an `mdns` object from the
+        responder's with `web::mdns` on all three hosts (`fill_dhcp`, `fill_mdns` in
+        `metrics_fill.hpp`), shown by the server panel as rows of their own. The twin
+        (`sim/twin_metrics.cpp`: the mDNS counters as the part keeps them, the DHCP fill
+        on counters of the client's shape), `hello_web_qemu` (kvm-x86_64: a lease
+        acknowledged, the name probed and announced) and `hello_web_linux` check it.
       - [ ] The memory gauges (page heap, each pool's pages and leases, the request
         arenas): `hello_web_report`'s pools gauge is compiled only under
         `VTR_WEB_HOST_MEMORY_REPORT` on UEFI (`memory_report.hpp`, a list the pools

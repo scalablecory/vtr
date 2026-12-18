@@ -262,7 +262,8 @@ def check_time():
             [s.get('server') for s in report.get('sources', [])] != ['127.0.0.1:123']):
         return 'GET /ntp as JSON: %r' % ((status, vary, doc),)
     # /metrics (decision 0116 amendment A1): the server's, the router's and the TLS part's
-    # counters; the kernel owns TCP/IP, so no ip or tcp object.
+    # counters and the mDNS responder's; the kernel owns TCP/IP and DHCP, so no ip, tcp or
+    # dhcp object.
     status, doc, _ = get(8080, '/metrics', accept='application/json')
     try:
         counters = json.loads(doc)
@@ -273,7 +274,8 @@ def check_time():
             counters.get('http', {}).get('requests', 0) < 3 or
             'not_found' not in counters.get('routes', {}) or
             'handshakes' not in counters.get('tls', {}) or
-            'ip' in counters or 'tcp' in counters):
+            'probes' not in counters.get('mdns', {}) or
+            'ip' in counters or 'tcp' in counters or 'dhcp' in counters):
         return 'GET /metrics: %r' % ((status, doc),)
     # /stability through the same view (web::stability's hook, set by the run).
     status, record, _ = get(8080, '/stability', accept='application/json')

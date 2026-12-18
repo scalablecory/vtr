@@ -2,7 +2,8 @@
 // with web::metrics sets the host view's metrics hook to a function of its own (`metrics_of`,
 // which reads its counters where they live), and that calls these for the objects it has a
 // source for. Each takes its counters by any type with their members' names
-// (http::server_stats, web::router_stats, web_host::https_stats, net::stack_stats), and
+// (http::server_stats, web::router_stats, web_host::https_stats, net::stack_stats,
+// dhcp::client_stats, mdns::responder_stats), and
 // fills `Metrics` (web::server_metrics), so this header names none of their libraries and
 // the hosts include it before <vtr/web/metrics.hpp> defines the document. Called only by a
 // host with the option: a program without it has none of this.
@@ -64,6 +65,36 @@ void fill_stack(Metrics& out, const Stack& stack) noexcept {
   out.tcp->timed_out = stack.tcp_timed_out;
   out.tcp->reset_by_peer = stack.tcp_reset_by_peer;
   out.tcp->syn_dropped = stack.tcp_syn_dropped;
+}
+
+// `dhcp` from the DHCPv4 client's counters (dhcp::client_stats).
+template <class Metrics, class Dhcp>
+void fill_dhcp(Metrics& out, const Dhcp& dhcp) noexcept {
+  out.dhcp.emplace();
+  out.dhcp->discovers = dhcp.discovers;
+  out.dhcp->offers = dhcp.offers;
+  out.dhcp->requests = dhcp.requests;
+  out.dhcp->acks = dhcp.acks;
+  out.dhcp->naks = dhcp.naks;
+  out.dhcp->renewals = dhcp.renewals;
+  out.dhcp->rebinds = dhcp.rebinds;
+  out.dhcp->expirations = dhcp.expirations;
+  out.dhcp->addresses_lost = dhcp.addresses_lost;
+}
+
+// `mdns` from the mDNS responder's counters (mdns::responder_stats).
+template <class Metrics, class Mdns>
+void fill_mdns(Metrics& out, const Mdns& mdns) noexcept {
+  out.mdns.emplace();
+  out.mdns->queries = mdns.queries;
+  out.mdns->answered_multicast = mdns.answered_multicast;
+  out.mdns->answered_unicast = mdns.answered_unicast;
+  out.mdns->probes = mdns.probes;
+  out.mdns->announcements = mdns.announcements;
+  out.mdns->conflicts = mdns.conflicts;
+  out.mdns->malformed = mdns.malformed;
+  out.mdns->rate_limited = mdns.rate_limited;
+  out.mdns->send_failures = mdns.send_failures;
 }
 
 } // namespace vtr::web_host

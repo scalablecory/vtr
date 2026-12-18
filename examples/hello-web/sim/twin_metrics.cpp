@@ -7,6 +7,9 @@
 #include <hello_web/metrics_js.hpp>
 #include <string>
 #include <string_view>
+#include <vtr/json/bind.hpp>
+#include <vtr/json/writer.hpp>
+#include <vtr/mdns/responder.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/metrics.hpp>
 #include <vtr/web/stability.hpp>
@@ -50,7 +53,10 @@ TEST_CASE("hello-web twin: /metrics answers the server's, the router's, the TLS 
                       R"("tx_dropped":\d+,"bad_ip":0,"fragments_dropped":0,"icmp_echo":0\},)"
                       R"("tcp":\{"segments_in":\d+,"segments_out":\d+,"retransmissions":\d+,)"
                       R"("resets_sent":\d+,"closed":\d+,"timed_out":0,"reset_by_peer":\d+,)"
-                      R"("syn_dropped":0\}\}$)"));
+                      R"("syn_dropped":0\},)"
+                      R"("mdns":\{"queries":\d+,"answered_multicast":\d+,)"
+                      R"("answered_unicast":\d+,"probes":\d+,"announcements":\d+,)"
+                      R"("conflicts":0,"malformed":0,"rate_limited":\d+,"send_failures":0\}\}$)"));
   // The two requests before, and this one, which is being answered.
   CHECK(member(doc.body, "connections") >= 3);
   CHECK(member(doc.body, "requests") >= 3);
@@ -59,6 +65,71 @@ TEST_CASE("hello-web twin: /metrics answers the server's, the router's, the TLS 
   CHECK(member(doc.body, "tx_frames") > 0);
   CHECK(member(doc.body, "segments_in") > 0);
   CHECK(member(doc.body, "segments_out") > 0);
+}
+
+TEST_CASE("hello-web twin: /metrics answers the mDNS responder's counters as the part keeps "
+          "them") {
+  twin t;
+  REQUIRE(t.started == 0);
+  // Long enough for the responder to probe and announce its name.
+  (void)t.sim.run_until([] { return false; }, seconds(10));
+  const auto doc = t.request("/metrics");
+  REQUIRE(t.env.mdns != nullptr);
+  const vtr::mdns::responder_stats& kept = *t.env.mdns;
+  REQUIRE(kept.probes > 0);
+  REQUIRE(kept.announcements > 0);
+  const auto at = doc.body.find("\"mdns\":");
+  REQUIRE(at != std::string::npos);
+  const std::string mdns = doc.body.substr(at);
+  CHECK_EQ(member(mdns, "queries"), static_cast<double>(kept.queries));
+  CHECK_EQ(member(mdns, "answered_multicast"), static_cast<double>(kept.answered_multicast));
+  CHECK_EQ(member(mdns, "answered_unicast"), static_cast<double>(kept.answered_unicast));
+  CHECK_EQ(member(mdns, "probes"), static_cast<double>(kept.probes));
+  CHECK_EQ(member(mdns, "announcements"), static_cast<double>(kept.announcements));
+  CHECK_EQ(member(mdns, "conflicts"), static_cast<double>(kept.conflicts));
+  CHECK_EQ(member(mdns, "malformed"), static_cast<double>(kept.malformed));
+  CHECK_EQ(member(mdns, "rate_limited"), static_cast<double>(kept.rate_limited));
+  CHECK_EQ(member(mdns, "send_failures"), static_cast<double>(kept.send_failures));
+}
+
+TEST_CASE("hello-web twin: /metrics' dhcp object carries each DHCP client counter to its "
+          "member") {
+  // The twin runs no DHCP client (it sets the lease), so the UEFI host's fill is checked on
+  // counters named as dhcp::client_stats names them, each a distinct value (the UEFI images
+  // build the fill over the client's own type).
+  struct {
+    std::uint64_t discovers = 0, offers = 0, requests = 0, acks = 0, naks = 0, renewals = 0,
+                  rebinds = 0, expirations = 0, addresses_lost = 0;
+  } kept;
+  kept.discovers = 1;
+  kept.offers = 2;
+  kept.requests = 3;
+  kept.acks = 4;
+  kept.naks = 5;
+  kept.renewals = 6;
+  kept.rebinds = 7;
+  kept.expirations = 8;
+  kept.addresses_lost = 9;
+  vtr::web::server_metrics out;
+  vtr::web_host::fill_dhcp(out, kept);
+  REQUIRE(out.dhcp.has_value());
+  CHECK_EQ(out.dhcp->discovers, 1u);
+  CHECK_EQ(out.dhcp->offers, 2u);
+  CHECK_EQ(out.dhcp->requests, 3u);
+  CHECK_EQ(out.dhcp->acks, 4u);
+  CHECK_EQ(out.dhcp->naks, 5u);
+  CHECK_EQ(out.dhcp->renewals, 6u);
+  CHECK_EQ(out.dhcp->rebinds, 7u);
+  CHECK_EQ(out.dhcp->expirations, 8u);
+  CHECK_EQ(out.dhcp->addresses_lost, 9u);
+  CHECK(!out.mdns.has_value());
+  char buf[256];
+  vtr::json::writer writer{vtr::json::buffer_sink{buf}};
+  vtr::json::write(writer, *out.dhcp);
+  REQUIRE(writer.complete());
+  CHECK_EQ(std::string(writer.out().view()),
+           R"({"discovers":1,"offers":2,"requests":3,"acks":4,"naks":5,"renewals":6,)"
+           R"("rebinds":7,"expirations":8,"addresses_lost":9})");
 }
 
 TEST_CASE("hello-web twin: /metrics' uptime counts the host's time since the server started") {

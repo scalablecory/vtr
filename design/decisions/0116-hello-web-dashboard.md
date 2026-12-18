@@ -154,11 +154,14 @@ dashboard on top of them. Constraints from the tree:
     `http::server_stats` (over HTTPS too, which the plain server's counters share);
     `routes` the router's refusals (`web::router_stats`); `tls` the HTTPS part's
     (`web_host::https_stats`, with `web::https`); `ip` and `tcp` the native stack's
-    (`net::stack_stats`, on the UEFI host and the twin; the Linux host's kernel stack
-    has none to give). DHCP, mDNS, requests by HTTP version and status class, and the
-    memory gauges (the page heap, each pool's pages and leases, the request arenas, today
-    `hello_web_report`'s) are later objects of the same document, each added with its
-    source, so a client reads the objects it knows and ignores the rest.
+    (`net::stack_stats`, on the UEFI host and the twin; the Linux host's kernel stack has
+    none to give); `dhcp` the DHCPv4 client's (`dhcp::client_stats`, on the UEFI host, the
+    only one that runs one) and `mdns` the responder's (`mdns::responder_stats`, with
+    `web::mdns`), filled by `fill_dhcp` and `fill_mdns`. Requests by HTTP version and
+    status class, and the memory gauges (the page heap, each pool's pages and leases, the
+    request arenas, today `hello_web_report`'s) are later objects of the same document,
+    each added with its source, so a client reads the objects it knows and ignores the
+    rest.
   - *The fill.* Each host's set (the twin's bundle, the UEFI `option_services`, the Linux
     run's `linux_host::metrics_source`) keeps the start time only with `web::metrics`
     and sets the view's metrics hook to its own `metrics_of`, which reads its counters

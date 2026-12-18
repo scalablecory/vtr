@@ -408,7 +408,8 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     return std::get<option_part<O, context_type>>(options_parts);
   }
   // The view's metrics hook (`self` is this), with web::metrics: the server's, the router's,
-  // the HTTPS part's and the stack's counters, read now.
+  // the HTTPS part's, the stack's and the mDNS part's counters, read now (no DHCP client:
+  // the twin sets the lease).
   static void metrics_of(const void* self, web::server_metrics& out) noexcept {
     const auto* built = static_cast<const bundle*>(self);
     const environment& env = *built->home;
@@ -416,6 +417,9 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     if (env.https != nullptr)
       web_host::fill_tls(out, *env.https);
     web_host::fill_stack(out, env.stack->stats());
+    if constexpr (context_type::template has<mdns>)
+      web_host::fill_mdns(out,
+                          std::get<option_part<mdns, context_type>>(built->options_parts).stats());
   }
 
   struct not_metered {};
