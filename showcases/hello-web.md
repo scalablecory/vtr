@@ -21,6 +21,7 @@ build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 
 ```cpp
 #include <hello_web/dashboard.hpp>
+#include <hello_web/log_js.hpp>
 #include <hello_web/metrics_js.hpp>
 #include <vtr/web/h2.hpp>
 #include <vtr/web/html.hpp>
@@ -28,6 +29,7 @@ build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 #include <vtr/web/ipv6.hpp>
 #include <vtr/web/json.hpp>
 #include <vtr/web/link_local.hpp>
+#include <vtr/web/live_log.hpp>
 #include <vtr/web/log.hpp>
 #include <vtr/web/mdns.hpp>
 #include <vtr/web/metrics.hpp>
@@ -59,6 +61,10 @@ web::html dashboard() {
 
 web::script metrics_panel() {
   return {hello_web::metrics_js};
+}
+
+web::script log_panel() {
+  return {hello_web::log_js};
 }
 
 web::result<item, web::not_found_t> find(store& db, std::uint32_t id) {
@@ -123,6 +129,8 @@ using api = web::routes<
   web::get<"/stability", web::stability_json>,
   web::get<"/metrics", web::metrics_json>,
   web::get<"/metrics.js", metrics_panel>,
+  web::events<"/log", web::log_stream>,
+  web::get<"/log.js", log_panel>,
   web::get<"/cert", web::tls_identity_page>,
   web::get<"/fail", fail>,
   web::get<"/fail/plain", fail_plain>
@@ -141,7 +149,8 @@ int vtr::platform::app_main() noexcept {
     web::ipv6{},
     web::link_local{},
     web::error_page{},
-    web::event_log{}
+    web::event_log{},
+    web::live_log{}
   );
 }
 ```
@@ -201,6 +210,15 @@ answers by HTTP version and status class, the TLS handshakes, and on the native 
 image and the twin) its IP and TCP counters, as one JSON document the server panel draws
 as a table (decision 0116 amendment A1). Both options reach their handler through
 `web::host_view`, which the host binds into the router only when one of them is passed.
+
+**`web::live_log{}`** streams the event log to the page as it happens (decision 0116
+amendment A2). `web::events<"/log", web::log_stream>` is a server-sent events route: each
+log record becomes one event named for its level, its data the line as the console prints
+it, ANSI colours included, which the page's log panel ([log.js](../examples/hello-web/log.js),
+at `/log.js`) turns into coloured text. The host keeps one ring of recent lines, formatted
+once, and each open stream reads it at its own pace: the logger never waits for a stream,
+and a stream that falls a ring's length behind is told how many lines it missed (a
+`dropped` event) and goes on from the oldest line the ring still holds.
 
 **`find`** shows typed path captures and typed results. The `{id}` in `/items/{id}` takes
 its type from `find`'s parameter, so `/items/abc` and `/items/-1` are answered `400 Bad

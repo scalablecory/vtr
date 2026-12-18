@@ -14,7 +14,9 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    time), then NTP's, "synchronized" with its stratum, offset and age, within 2 s of the
    host's, and a Date field; GET /ntp shows the source and at most one step (the clock
    started at the firmware's RTC); GET / for a browser is the dashboard (dashboard.html,
-   text/html), GET /stability its JSON record and GET /metrics the host's counters;
+   text/html), GET /stability its JSON record, GET /metrics the host's counters, GET
+   /log.js the log panel's script, and GET /log the live log's first events (each named
+   for its level, its data a console line);
 3. chronyd and dnsmasq stopped: GET /now is still NTP's time (the clock's holdover).
 
 With --memory-report (hello_web_report_qemu, on hello_web_report: hello.cpp with the UEFI
@@ -422,9 +424,54 @@ def check_dashboard(addr, tls):
     if got[0] != 200 or not found or int(found.group(2)) < 2 or \
             (tls and int(found.group(3)) < 1):
         return 'GET /metrics: %r' % ((got[0], got[1][:300]),)
-    print('hello_qemu: GET / is the dashboard (%d bytes); /stability %s; /metrics %s' %
-          (len(page.encode('utf-8')), stability[:60], got[1][:80]))
+    metrics = got[1]
+    got = _get(addr, '/log.js', tls)
+    if got[0] != 200 or "new EventSource('/log')" not in got[1] or \
+            got[2].getheader('Content-Type') != 'text/javascript; charset=utf-8':
+        return 'GET /log.js: %r' % ((got[0], got[1][:80]),)
+    events = read_log(addr, tls, LOG_EVENTS)
+    if isinstance(events, str):
+        return events
+    print('hello_qemu: GET / is the dashboard (%d bytes); /stability %s; /metrics %s; /log %r' %
+          (len(page.encode('utf-8')), stability[:60], metrics[:80], events[0]))
     return None
+
+
+# How many events check_dashboard reads from /log: the ring holds the boot's lines by then.
+LOG_EVENTS = 3
+# An event of the live log (amendment A2): named for its level, its data a console line.
+LOG_EVENT = re.compile(r'event:(debug|info|notice|warning|error)\ndata:([^\n]+)\n\n')
+
+
+def read_log(addr, tls, count):
+    """The first `count` events of GET /log (text/event-stream, chunked), as (name, data)
+    pairs, the stream then closed by this side; or why not."""
+    if tls is None:
+        c = http.client.HTTPConnection(addr, 80, timeout=20)
+    else:
+        c = http.client.HTTPSConnection(addr, 443, timeout=20, context=tls)
+        raw = socket.create_connection((addr, 443), timeout=20)
+        c.sock = tls.wrap_socket(raw, server_hostname=addr)
+    try:
+        c.request('GET', '/log', headers={'Host': 'vtr.local', 'Accept': 'text/event-stream'})
+        r = c.getresponse()
+        if r.status != 200 or r.getheader('Content-Type') != 'text/event-stream':
+            return 'GET /log: %r %r' % (r.status, r.getheader('Content-Type'))
+        text = ''
+        while len(LOG_EVENT.findall(text)) < count:
+            line = r.readline()
+            if not line:
+                return 'GET /log ended after %r' % text[:300]
+            text += line.decode('utf-8', 'replace')
+        events = LOG_EVENT.findall(text)
+        if not text.startswith('event:') or len(text) != sum(
+                len(m.group(0)) for m in LOG_EVENT.finditer(text)):
+            return 'GET /log: not only level events: %r' % text[:300]
+        return events
+    except (OSError, http.client.HTTPException) as e:
+        return 'GET /log: %s' % e
+    finally:
+        c.close()
 
 
 def check_fail(addr, error_page):

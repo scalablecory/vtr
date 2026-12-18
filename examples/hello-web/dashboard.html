@@ -15,6 +15,8 @@ td,th{padding:2px 8px;text-align:right}th{color:#666;font-weight:normal}
 <svg id="a" width="360" height="200"></svg>
 <svg id="d" width="360" height="200"></svg></section>
 <section id="srv"><h2>Server</h2><div id="u"></div><table id="m"></table></section>
+<section id="log"><h2>Log</h2><pre id="l" style="max-height:20em;overflow:auto;margin:0">
+</pre></section>
 <script>
 const $=i=>document.getElementById(i),
 f=(v,d=3)=>v==null?'–':Math.abs(v)<1e-3&&v?v.toExponential(2):(+v).toFixed(d),
@@ -48,4 +50,4 @@ $('t').textContent=`series ${s.series}, ${s.samples} samples every ${s.tau0_s||'
 chart($('a'),p,['adev','mdev'],'dimensionless');chart($('d'),p,['tdev_s'],'seconds');
 $('stab').className=''}catch(e){$('stab').className='stale'}}
 function tick(){ntp();stab()}tick();setInterval(tick,5000);
-</script><script src="/metrics.js"></script></body></html>
+</script><script src="/metrics.js"></script><script src="/log.js"></script></body></html>

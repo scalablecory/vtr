@@ -28,8 +28,11 @@ poll, offset, delay, jitter, kisses and selection state, as chrony's `tracking` 
 decision 0116 amendment A1: uptime, the HTTP server's and the router's, the answers by
 HTTP version and status class, TLS handshakes, on the native stack its IP and TCP
 counters, the DHCP client's on UEFI and the mDNS responder's), which the dashboard's
-server panel shows through `/metrics.js` (`metrics.js`, embedded as the page is), `/cert`,
-the fingerprint and key pin of the certificate the host made, and two routes that fail:
+server panel shows through `/metrics.js` (`metrics.js`, embedded as the page is), `/log`,
+the live log as server-sent events (`web::live_log{}`, amendment A2: each console line as
+an event named for its level, "dropped" with the count a stalled reader missed), which the
+log panel shows through `/log.js` (`log.js`, embedded the same way), `/cert`, the
+fingerprint and key pin of the certificate the host made, and two routes that fail:
 `/fail`, a coroutine, awaits a task (`ship`) whose call to `take` raises a `vtr::failure`,
 which `fail` wraps in its own `order_failed` (`std::throw_with_nested`), `/fail/plain`
 throws an exception of its own whose what() holds markup. Responses carry Date once NTP
@@ -215,14 +218,14 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   fixture in `sim/twin.hpp`) with the server's, the router's, the TLS part's, the stack's
   and the mDNS responder's counters, the answers by version and status class (a throw as
   5xx; HTTP/1.1 and HTTP/2 rows in `sim/twin_https.cpp`), the DHCP fill, its uptime
-  against the simulated clock, `/metrics.js` as JavaScript, and a view with no hooks
-  answering 404; `/now` 503 with Retry-After and no Date until the first step, then the
-  servers' time within a second as JSON (its quality, stratum, offset and age) and Date on
-  every response; 503 while the name is NXDOMAIN (the lookups backing off); `/ntp` with
-  four distinct sources from a pool of six, as text for no Accept, curl's and a browser's,
-  as JSON when preferred (its members and units checked against the status), 406 for
-  neither, each with `Vary: Accept`; DENY and RSTR sources, an unreachable one and a
-  falseticker each replaced from the pool; a server that sends RATE to the client's
+  against the simulated clock, `/metrics.js` and `/log.js` as JavaScript, and a view with
+  no hooks answering 404; `/now` 503 with Retry-After and no Date until the first step,
+  then the servers' time within a second as JSON (its quality, stratum, offset and age)
+  and Date on every response; 503 while the name is NXDOMAIN (the lookups backing off);
+  `/ntp` with four distinct sources from a pool of six, as text for no Accept, curl's and
+  a browser's, as JSON when preferred (its members and units checked against the status),
+  406 for neither, each with `Vary: Accept`; DENY and RSTR sources, an unreachable one and
+  a falseticker each replaced from the pool; a server that sends RATE to the client's
   initial burst kept, polled a step slower and refusing nothing more for an hour, the kiss
   logged once and counted on `/ntp` (its row's own poll and kiss in the text); with one
   server and no RTC, the Linux host's case, right after the step of years `/now`'s offset
@@ -322,12 +325,13 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   (the RTC's, `"quality":"rtc"` alone, before, without Date, when the run asks before NTP
   set the clock; the log's lines stamped `~` until then), `/ntp` with the IPv6 source,
   `/metrics` over HTTP and HTTPS (the stack's counters, a handshake over HTTPS, the DHCP
-  lease acknowledged, the mDNS name probed and announced); the SLAAC address from the
-  console, GET / with curl -6 to it, vtr.local's AAAA records holding it and its A record
-  the lease, asked over IPv4 and IPv6; with chronyd and dnsmasq stopped, `/now` still the
-  time (holdover), and one ready line by vtr.local on the console; DNS-SD's `_http._tcp`
-  and `_https._tcp` by dig; the printed fingerprint the served certificate's, reissued for
-  the SLAAC address, verifying for the leased one; the routes through curl pinning the key
+  lease acknowledged, the mDNS name probed and announced), `/log.js` and the first events
+  of `/log` over each (named for their levels); the SLAAC address from the console, GET /
+  with curl -6 to it, vtr.local's AAAA records holding it and its A record the lease,
+  asked over IPv4 and IPv6; with chronyd and dnsmasq stopped, `/now` still the time
+  (holdover), and one ready line by vtr.local on the console; DNS-SD's `_http._tcp` and
+  `_https._tcp` by dig; the printed fingerprint the served certificate's, reissued for the
+  SLAAC address, verifying for the leased one; the routes through curl pinning the key
   over HTTP/1.1 and HTTP/2, over IPv4 and IPv6, `/cert`, POST /items as JSON over each
   version (201, read back), a bad item (400 and its problem) and a text body (415), then
   over Python's TLS; each handshake's log line with its ALPN; it prints the ready time

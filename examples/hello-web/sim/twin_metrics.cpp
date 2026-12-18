@@ -1,9 +1,11 @@
 // hello-web's twin: /metrics (decision 0116 amendment A1), the host's counters as JSON
 // through the host view the simulated host binds for web::metrics, and the dashboard's
-// panel script at /metrics.js. The fixture is twin.hpp's.
+// panel script at /metrics.js, and the log panel's at /log.js (amendment A2). The fixture is
+// twin.hpp's.
 #include <cstdint>
 #include <cstdio>
 #include <hello_web/dashboard.hpp>
+#include <hello_web/log_js.hpp>
 #include <hello_web/metrics_js.hpp>
 #include <string>
 #include <string_view>
@@ -213,6 +215,19 @@ TEST_CASE("hello-web twin: the metrics panel's script is served as JavaScript an
   CHECK_EQ(js.body, hello_web::metrics_js);
   CHECK(hello_web::metrics_js.find("get('/metrics')") != std::string_view::npos);
   CHECK(hello_web::dashboard.find(R"(<script src="/metrics.js">)") != std::string_view::npos);
+}
+
+TEST_CASE("hello-web twin: the log panel's script is served as JavaScript and the page "
+          "loads it") {
+  twin t;
+  REQUIRE(t.started == 0);
+  const auto js = t.request("/log.js");
+  CHECK_EQ(js.code, 200);
+  CHECK_EQ(js.field("Content-Type"), "text/javascript; charset=utf-8");
+  CHECK_EQ(js.body, hello_web::log_js);
+  CHECK(hello_web::log_js.find("new EventSource('/log')") != std::string_view::npos);
+  CHECK(hello_web::dashboard.find(R"(<script src="/log.js">)") != std::string_view::npos);
+  CHECK(hello_web::dashboard.find(R"(<pre id="l")") != std::string_view::npos);
 }
 
 TEST_CASE("hello-web twin: a host view with no hooks set answers 404 for /metrics and "

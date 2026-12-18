@@ -1,4 +1,5 @@
 #include <hello_web/dashboard.hpp>
+#include <hello_web/log_js.hpp>
 #include <hello_web/metrics_js.hpp>
 #include <vtr/web/h2.hpp>
 #include <vtr/web/html.hpp>
@@ -38,6 +39,10 @@ web::html dashboard() {
 
 web::script metrics_panel() {
   return {hello_web::metrics_js};
+}
+
+web::script log_panel() {
+  return {hello_web::log_js};
 }
 
 web::result<item, web::not_found_t> find(store& db, std::uint32_t id) {
@@ -103,6 +108,7 @@ using api = web::routes<
   web::get<"/metrics", web::metrics_json>,
   web::get<"/metrics.js", metrics_panel>,
   web::events<"/log", web::log_stream>,
+  web::get<"/log.js", log_panel>,
   web::get<"/cert", web::tls_identity_page>,
   web::get<"/fail", fail>,
   web::get<"/fail/plain", fail_plain>

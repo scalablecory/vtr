@@ -1332,7 +1332,7 @@ line), each part's absence still proven by a footprint gate.
         enter at construction); moving it under `web::metrics` means the pool list
         becomes the option's (a registry each pool joins only with the option), not
         started.
-    - [ ] A live log view: the page shows the event log of part (d) as it happens,
+    - [x] A live log view: the page shows the event log of part (d) as it happens,
       streamed by server-sent events (`text/event-stream`) through a `log::sink` that
       fans records out to the open streams, color-coded as on the console. It needs
       12d's server-sent events item, pulled forward; a slow or stalled reader is
@@ -1373,6 +1373,14 @@ line), each part's absence still proven by a footprint gate.
         - [ ] The line's time is the console's (uptime, then UTC once NTP sets the clock),
           and there is no `id:`, so a client that reconnects gets the ring again from its
           oldest line.
+      - [x] The page's log panel: `log.js` at `/log.js` (embedded as `metrics.js` is), an
+        `EventSource` on `/log` that colours the console's SGR codes and keeps the last 200
+        lines; `hello_web_twin` serves it and finds it on the page; `hello_web_qemu` reads
+        `/log.js` and the first three events of `/log` over HTTP and HTTPS.
+        - [ ] `hello_web_qemu` fails when the console line it cuts short ("log: 1 console
+          line cut short", seen once a run at boot while the certificate prints) is the
+          mDNS address line `ula_advertised` looks for; one run of three failed so. The
+          cut predates the live log.
     - [ ] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
       client in the twin reads log records in order, with a reader that stalls; the
       README and `showcases/hello-web.md` gain a screenshot of the dashboard (part

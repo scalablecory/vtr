@@ -32,6 +32,20 @@ inline constexpr std::string_view metrics_js = R\"vtrpage(@metrics_js_text@)vtrp
 static_assert(metrics_js.size() <= 3584, \"metrics.js: at most 3,584 bytes (decision 0116)\");
 } // namespace hello_web
 " @ONLY)
+# The log panel's script (decision 0116 amendment A2): log.js embedded as
+# <hello_web/log_js.hpp> (hello_web::log_js), served at /log.js, bounded as the page is.
+set(log_js ${CMAKE_CURRENT_SOURCE_DIR}/log.js)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${log_js})
+file(READ ${log_js} log_js_text)
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/hello_web/log_js.hpp CONTENT
+  "// Generated from examples/hello-web/log.js by its CMakeLists.txt: edit the script.
+#pragma once
+#include <string_view>
+namespace hello_web {
+inline constexpr std::string_view log_js = R\"vtrpage(@log_js_text@)vtrpage\";
+static_assert(log_js.size() <= 3584, \"log.js: at most 3,584 bytes (decision 0116)\");
+} // namespace hello_web
+" @ONLY)
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)
 # TRACES: hello.cpp passes web::error_page, which shows the trace of every throw (the
 # capture linked on every host) and names its functions (exported symbols on Linux).
