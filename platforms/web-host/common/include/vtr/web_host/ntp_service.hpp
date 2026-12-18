@@ -29,6 +29,11 @@
 #include <vtr/web_host/ntp_option.hpp>
 #include <vtr/web_host/reports.hpp>
 
+namespace vtr::web {
+struct clock_stability; // <vtr/web/stability.hpp>
+struct stability;       // <vtr/web/stability.hpp>, the host option
+} // namespace vtr::web
+
 namespace vtr::web_host {
 
 // What the service heard from the client and the pool.
@@ -43,12 +48,29 @@ struct ntp_events {
   std::uint8_t stepped_stratum = 0;
 };
 
+// No stability record: the application did not pass web::stability.
+struct no_stability {};
+
+// The service's stability record: `no_stability`, or with web::stability (`Records`)
+// web_host::clock_stability_record, which <vtr/web_host/clock_stability.hpp> defines.
+template <bool Records>
+struct stability_record_for {
+  using type = no_stability;
+};
+template <>
+struct stability_record_for<true>;
+
 // The service over the host's socket source `Sockets` (a legacy source: open() gives an
 // io::result of a datagram socket), timers `Timers` and resolver `Resolver` (what
-// dns::named_pool takes), reporting to `Reports`. Built once and never moved: the client,
-// the pool and the clock refer to each other and to it.
-template <class Sockets, class Timers, class Resolver, class Reports = no_reports>
+// dns::named_pool takes), reporting to `Reports`, keeping the clock's stability in
+// `Stability` (decision 0116 item 6: `no_stability`, or a type with `slewed(offset_s,
+// poll_log2)`, `stepped()` and `fill(web::clock_stability&)`). Built once and never moved:
+// the client, the pool and the clock refer to each other and to it.
+template <class Sockets, class Timers, class Resolver, class Reports = no_reports,
+          class Stability = no_stability>
 class ntp_service {
+  static constexpr bool records = !std::is_same_v<Stability, no_stability>;
+
 public:
   using socket_type = typename Sockets::socket_type;
   using endpoint = typename socket_type::endpoint_type;
@@ -150,6 +172,13 @@ private:
     } else {
       ++self->events_.slews;
     }
+    // A slew's offset is one phase sample at the system poll; a step starts a new series.
+    if constexpr (records) {
+      if (a.what == ntp::adjustment::kind::stepped)
+        self->stability_.stepped();
+      else if (a.what == ntp::adjustment::kind::slewed)
+        self->stability_.slewed(engine.system_offset(), engine.poll());
+    }
     // The clock's offset now (the combined offset, less the step when it stepped: about
     // zero), not the adjustment's size, which the report carries; the stratum, 0 when there
     // is none. Then the wall time the clock gives now, if it gives one (a refused or held
@@ -225,7 +254,17 @@ private:
     const std::int64_t s = ((due - now).ns + 999'999'999) / 1'000'000'000;
     return s > 0xffff'ffff ? 0xffff'ffffu : static_cast<std::uint32_t>(s);
   }
-  static constexpr web::wall_clock::service_hooks hooks{&status_of, &next_poll_s};
+  // /stability's values (wall_clock::stability), with a record only.
+  static void stability_of(const void* ctx, web::clock_stability& out) noexcept {
+    static_cast<const ntp_service*>(ctx)->stability_.fill(out);
+  }
+  static constexpr auto stability_hook() noexcept {
+    if constexpr (records)
+      return &stability_of;
+    else
+      return decltype(web::wall_clock::service_hooks::stability){nullptr};
+  }
+  static constexpr web::wall_clock::service_hooks hooks{&status_of, &next_poll_s, stability_hook()};
 
   Timers* timers_;
   web::ntp option_;
@@ -239,6 +278,8 @@ private:
   ntp::pool_stats pool_stats_{};
   ntp_events events_{};
   [[no_unique_address]] Reports reports_{}; // set by report_to
+  // The clock's stability, fed by `adjusted` (empty without web::stability).
+  [[no_unique_address]] Stability stability_{};
   client_type client_;
   name_type name_;
   pool_type pool_keeper_;

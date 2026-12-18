@@ -168,6 +168,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   `query_is`; the route option `json_limit`.
 - `include/vtr/web/results.hpp`: `status`, `status_of`, the named statuses,
   `unavailable`, `result`.
+- `include/vtr/web/html.hpp`: `html`, static HTML text as a handler result (text/html; a
+  page larger than the response buffer is a 500; decision 0116 item 2).
 - `include/vtr/web/negotiate.hpp`: Accept ranges and weights, media types.
 - `include/vtr/web/handler_task.hpp`: `handler_task`, its promise (the frame from the
   request's arena), `awaited_response`.
@@ -376,7 +378,7 @@ conversion boundary in this component.
   refuses it, a failed body left to the server, a route without a body answered unread, a
   body route chosen by Accept saying Vary once though matched twice, and a `json_limit`: a
   declared length over it refused before a byte is read, a chunked body as soon as it
-  passes it, a body given whole, exactly the limit taken (11 cases).
+  passes it, a body given whole, exactly the limit taken (12 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
   field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and
   its timeout decided per get, a stop, no arena room, a refused target, an empty pool

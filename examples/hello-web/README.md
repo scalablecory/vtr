@@ -4,27 +4,32 @@ The walk-through of hello.cpp, its pictures, its image's size and how a request 
 are the [hello-web showcase](../../showcases/hello-web.md); this file is the builds and
 the tests.
 
-The one-screen REST hello world: `hello.cpp` (85 lines, 65 of them code: blank lines and
-includes aside) serves, over HTTP and over HTTPS with HTTP/1.1 and HTTP/2, a greeting,
-items by id as JSON (404 for an unknown one), `POST /items` reading an item as JSON into
-one of eight fixed slots (`web-json`, decision 0110: 201 with the item and its id, 415 for
-another media type, 400 with an RFC 9457 problem naming the bad member, 413 past the
-server's body limit, 507 when the slots are full), `/now`, the time of day as JSON with
-where it comes from (`web::ntp("pool.ntp.org")`, decision 0108 amendment A4;
-`vtr/web/time_json.hpp`): `"quality":"synchronized"` with the stratum, the last
-adjustment's offset and the seconds since it, or `"past_holdover"` with the same; before
-NTP's first adjustment the RTC's time, `"quality":"rtc"` and nothing more, on a host with
-one; 503 with Retry-After, the seconds to the next poll, while there is no time at all),
-`/ntp`, the NTP service's state (offset, jitter, frequency, stratum, root delay and
-dispersion, and per source its reach, poll, offset, delay, jitter, kisses and selection
-state, as chrony's `tracking` and `sources` show them): text, or the same
-`web::time_status` as JSON when the client prefers `application/json` (two routes
-negotiated by Accept, each answer with `Vary: Accept`), `/cert`, the fingerprint and key
-pin of the certificate the host made, and two routes that fail: `/fail`, a coroutine,
-awaits a task (`ship`) whose call to `take` raises a `vtr::failure`, which `fail` wraps in
-its own `order_failed` (`std::throw_with_nested`), `/fail/plain` throws an exception of
-its own whose what() holds markup. Responses carry Date once NTP set the clock (not from
-the RTC's time: nothing checked it).
+The one-screen REST hello world: `hello.cpp` (114 lines, 86 of them code: blank lines and
+includes aside) serves, over HTTP and over HTTPS with HTTP/1.1 and HTTP/2, a greeting, or
+for a browser (a client that prefers `text/html`) the dashboard, `dashboard.html` embedded
+in the build (decision 0116: the clock, the NTP sources and the clock's stability as
+charts, refreshed every 5 s from the JSON routes), items by id as JSON (404 for an unknown
+one), `POST /items` reading an item as JSON into one of eight fixed slots (`web-json`,
+decision 0110: 201 with the item and its id, 415 for another media type, 400 with an RFC
+9457 problem naming the bad member, 413 past the server's body limit, 507 when the slots
+are full), `/now`, the time of day as JSON with where it comes from
+(`web::ntp("pool.ntp.org")`, decision 0108 amendment A4; `vtr/web/time_json.hpp`):
+`"quality":"synchronized"` with the stratum, the last adjustment's offset and the seconds
+since it, or `"past_holdover"` with the same; before NTP's first adjustment the RTC's
+time, `"quality":"rtc"` and nothing more, on a host with one; 503 with Retry-After, the
+seconds to the next poll, while there is no time at all), `/ntp`, the NTP service's state
+(offset, jitter, frequency, stratum, root delay and dispersion, and per source its reach,
+poll, offset, delay, jitter, kisses and selection state, as chrony's `tracking` and
+`sources` show them): text, or the same `web::time_status` as JSON when the client prefers
+`application/json` (two routes negotiated by Accept, each answer with `Vary: Accept`),
+`/stability`, the clock's ADEV, MDEV and TDEV at eight averaging times as JSON
+(`web::stability{}`: the NTP service keeps each slew's offset as a phase sample,
+`libraries/time/stability/`), `/cert`, the fingerprint and key pin of the certificate the
+host made, and two routes that fail: `/fail`, a coroutine, awaits a task (`ship`) whose
+call to `take` raises a `vtr::failure`, which `fail` wraps in its own `order_failed`
+(`std::throw_with_nested`), `/fail/plain` throws an exception of its own whose what()
+holds markup. Responses carry Date once NTP set the clock (not from the RTC's time:
+nothing checked it).
 
 ### The error page
 
@@ -198,7 +203,11 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
 
 - `hello_web_twin` (`sim/twin_test.cpp`): hello.cpp on the simulated host with a scripted
   DNS server answering pool.ntp.org four addresses at a time, rotated, and simulated NTP
-  servers (`sim/ntp_servers.hpp`, ntp's own server): the routes; `/now` 503 with
+  servers (`sim/ntp_servers.hpp`, ntp's own server): the routes; `/` the dashboard for a
+  client that prefers HTML, byte for byte, the greeting for one that asks for text, any
+  type or none, 406 for neither; the stability record's ADEV, MDEV and TDEV against a
+  series' exact values, a step, a poll change and a bad offset; `/stability` empty before
+  the first slew, then with its deviations; `/now` 503 with
   Retry-After and no Date until the first step, then the servers' time within a second as
   JSON (its quality, stratum, offset and age) and Date on every response; 503 while the
   name is NXDOMAIN (the lookups backing off); `/ntp` with four distinct sources from a
@@ -221,7 +230,7 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   `status_kiss_shown`, and a server or kiss its columns cannot hold left out; an
   RTC two seconds slow (its time on `/now` and the status line, no Date, then NTP's and
   the move from it), one right (a slew, no step), one failing and one implausible (no time
-  until NTP's), and past the holdover (35 cases, `router_stats::no_room == 0` in each).
+  until NTP's), and past the holdover (40 cases, `router_stats::no_room == 0` in each).
   `sim/twin_ipv6.cpp` (12 cases): a dual-stack and an IPv6-only segment, a router
   advertising the prefix and a DHCPv6 server (`sim/ipv6_link.hpp`): the SLAAC address and
   DHCPv6's DNS server, GET over IPv6 and over IPv4 to the one listener, the pool's AAAA

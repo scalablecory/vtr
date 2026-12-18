@@ -49,8 +49,11 @@ public:
   using base_type = dns::resolver<sockets_type, exec::executor, 4>;
   using lookup_type = std::conditional_t<dual, web_host::listed_resolver<base_type, reports_type>,
                                          lease_resolver<base_type, reports_type>>;
-  using service_type =
-      web_host::ntp_service<sockets_type, exec::executor, lookup_type, reports_type>;
+  // With web::stability the service keeps the clock's stability record (decision 0116).
+  using stability_type =
+      typename web_host::stability_record_for<Context::template has<web::stability>>::type;
+  using service_type = web_host::ntp_service<sockets_type, exec::executor, lookup_type,
+                                             reports_type, stability_type>;
   explicit option_part(const Context& context)
       : running_(&context.running), sockets_(source(context.running.stack)),
         base_(sockets_, context.running.ex, resolver_pool_,
@@ -162,6 +165,16 @@ private:
                                            web_host::rtc_seed, web_host::no_rtc_seed> seed_{};
   // With web::ipv6: the IPv6 part's view (DHCPv6's DNS servers), set by use_ipv6.
   [[no_unique_address]] std::conditional_t<dual, const web_host::ipv6_view*, no_view> view_{};
+};
+
+// web::stability's part (<vtr/web/stability.hpp>): nothing of its own; the NTP part's
+// service keeps the record.
+template <class Context>
+class option_part<web::stability, Context> {
+  static_assert(Context::template has<web::ntp>, "web::stability needs web::ntp in the same set");
+
+public:
+  explicit option_part(const Context&) noexcept {}
 };
 
 } // namespace vtr::web::uefi_host

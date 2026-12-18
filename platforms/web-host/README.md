@@ -14,7 +14,7 @@ Names: include `<vtr/web_host/...>` (`common/include`, `linux/include`, `uefi/in
 
 Untrusted input: none of its own (the network's input is parsed by the libraries it composes, each fuzzed there; the Linux host reads only the kernel's netlink messages and the local `/etc/resolv.conf`).
 
-Footprint gate: `hello_web_footprint_ntp`, `hello_minimal_footprint_no_ntp`.
+Footprint gate: `hello_web_footprint_ntp`, `hello_web_footprint_stability`, `hello_minimal_footprint_no_ntp`.
 
 | Host | Include dir | Preset | What it wires |
 |---|---|---|---|
@@ -68,6 +68,7 @@ options from the state.
 | `web::link_local{}` (`.after`, 10 s) | `<vtr/web/link_local.hpp>` | an IPv4 link-local address (RFC 3927, decision 0112, below) when no lease has come for `.after`, dropped when one arrives; DHCP keeps trying with the BROADCAST flag set; on Linux nothing (the OS owns the addresses) | all (UEFI: `vtr_app(... LINK_LOCAL)`) |
 | `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own; on Linux the run refuses to start (exit 1, the reason on stderr) without the right to listen on them | all |
 | `web::ntp("pool.ntp.org")` | `<vtr/web/ntp.hpp>` | the time from NTP (decision 0108 items 8 to 12): up to `.servers` (4) sources from the name as a pool, replaced when unreachable, refused or unselected (`ntp::pool`), polled by `ntp::full_client` on one UDP socket, disciplining `web::wall_clock` (a handler's state, the router's Date); `.holdover_s` (1 day) | all |
+| `web::stability{}` (with `ntp`) | `<vtr/web/stability.hpp>` | the NTP service keeps each slew's offset as a phase sample and ADEV, MDEV and TDEV over eight octave averaging times (decision 0116), which `web::stability_json` answers | all |
 | `web::event_log{}` (`event_log_at<level>`) | `<vtr/web/log.hpp>` | logs each request, DNS answer, TLS handshake, lease and carrier change (below) | all |
 | `web::connection_limit{N}` | `<vtr/web_host/options.hpp>` (every `run` includes it) | serves N connections at once over every port, 32 without it (below); 0 panics | all |
 
@@ -395,7 +396,12 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/mdns_option.hpp`: `web::mdns`.
 - `common/include/vtr/web_host/ntp_option.hpp`: `web::ntp`, `web::ntp_settings`.
 - `common/include/vtr/web_host/ntp_service.hpp`: `ntp_service`, the NTP client, pool and
-  clock over a host's sockets, timers and resolver; `ntp_events`.
+  clock over a host's sockets, timers and resolver; `ntp_events`; `no_stability`,
+  `stability_record_for`.
+- `common/include/vtr/web_host/clock_stability.hpp`: `clock_stability_record`, the
+  service's ADEV, MDEV and TDEV over each slew's offset, with `web::stability`.
+- `common/include/vtr/web/stability.hpp`: `web::stability` (the option),
+  `web::clock_stability`, `web::stability_point`, `web::stability_json` (decision 0116).
 - `common/include/vtr/web_host/hook_signal.hpp`: `hook_signal`, a part's wait that a host
   hook ends, with no timer firing.
 - `common/include/vtr/web_host/https.hpp`: `web::https`, `web::tls_credentials`,

@@ -1,0 +1,134 @@
+# 0116: hello-web's dashboard: the page, its routes, and what each opts into
+
+- Status: auto-accepted (items 1 to 7 implemented 2026-12-17; items 8 and 9 open)
+- Date: 2026-12-17
+- Phase: 12g
+- Governs: `examples/hello-web/`, `libraries/net/web/`, `platforms/web-host/`,
+  `showcases/hello-web.md`, `tests/hello-minimal/`
+
+## Context
+
+Plan 12g part (i) (the owner, 2026-12-17): `/` serves a static page whose script reads the
+showcase's own JSON routes, so hello-web shows a website built on the libraries, not only
+REST routes. Decision 0108 settled hello-web's parts (a) to (f); this record adds the
+dashboard on top of them. Constraints from the tree:
+
+- Strict pay-for-use: each new route or source is an argument to `web::run` (a host
+  option or a state object), so `hello_web`'s footprint gates price each, and a program
+  that does not pass it links none of it.
+- A handler's body is written into the response buffer (`http::response::write`), 4,096
+  bytes on the UEFI host (`uefi_host::resp_buffer_bytes`) less the head's room
+  (`http::response::header_room`, 512); a larger body is a 500. 12d's static files on
+  `fat` are not needed for one page.
+- `/` answers "Hello from vtr!" today, and some 40 tests and examples read it.
+- `libraries/time/stability/` computes ADEV, MDEV and TDEV exactly over a uniformly
+  spaced phase series (`stability::history`, `streaming.hpp`); the NTP service hears each
+  of the discipline's updates (`ntp_service::adjusted`) at the system poll interval.
+
+## Alternatives
+
+- **The page's asset.** (a) A raw string literal in a header written by hand: no build
+  step, but the page is edited inside C++ quoting. (b) `#embed`: GCC 14 lacks it. (c) A
+  header generated at configure time from examples/hello-web/dashboard.html (CMake's
+  `file(READ)` into a raw string, the file a configure dependency): the page stays a plain
+  HTML file a browser opens; chosen.
+- **Serving it at `/`.** (a) Replace the greeting: every test of `/` changes, and a
+  client with no Accept gets HTML. (b) Negotiate, as `/ntp` does (`web::accepts`): the
+  greeting for `text/plain` first, the page for `text/html`. A browser rates `text/html`
+  above `*/*`, so it gets the page; curl and the tests, which send `*/*` or no Accept,
+  keep the greeting. Chosen.
+- **Where the stability record lives.** (a) A state object the application passes and the
+  host connects to the NTP service at start, as `connect_identity` does: the service then
+  needs a pointer and a test on every update in every image with `web::ntp`, opted in or
+  not. (b) A host option, `web::stability{}`, which makes the NTP service's type carry the
+  record (a template parameter, empty otherwise), and the handler reaches it through the
+  wall clock's service hooks, as `/ntp`'s status does. Without the option the service has
+  no field, no call and no code; the hooks table, one per image with `web::ntp`, has one
+  more null entry. Chosen: the one entry is 8 bytes of read-only data, the only cost
+  outside the opt-in (item 6).
+- **Sampling.** Stability estimators need samples spaced uniformly. (a) A timer that
+  samples the last offset every fixed interval repeats one measurement between polls and
+  makes the short taus meaningless. (b) One sample per discipline update (a slew), with
+  tau0 the system poll interval at that update; a step or a change of the poll interval
+  starts a new series. Chosen: each sample is a real measurement, and the series is
+  uniform within its tau0.
+
+## Decision
+
+- **1. The page.** examples/hello-web/dashboard.html is one HTML file with its style and
+  script inline, no external resource. CMake generates `<hello_web/dashboard.hpp>` from it
+  at configure time (`hello_web::dashboard`, a `std::string_view`), on the include path of
+  every hello-web build (the Linux process, the images, `hello_web_sim`); editing the file
+  reconfigures. The build refuses a page over 3,584 bytes (a `static_assert` in the
+  generated header) (the UEFI response buffer less the head's room), so it always fits one
+  buffered response on every host and HTTP version.
+- **2. `web::html`.** `<vtr/web/html.hpp>` (in `web`): a handler result holding a
+  `std::string_view` of static text, written as 200 with `Content-Type: text/html;
+  charset=utf-8` (a `body_writer`). A program that does not include it has none of it.
+- **3. The index route.** hello.cpp routes `/` twice: `web::get<"/", hello,
+  web::accepts<"text/plain">>` then `web::get<"/", dashboard,
+  web::accepts<"text/html">>`; `dashboard()` returns `web::html{hello_web::dashboard}`.
+  Every other route is unchanged.
+- **4. The script.** Plain JavaScript in the page: every 5 s it fetches `/ntp` and
+  `/stability` with `Accept: application/json` (and later parts' routes, items 8 and 9),
+  and redraws its panels in place: the clock (time, quality, stratum, offset), the
+  system's NTP state, a row per source, and a log-log chart of ADEV, MDEV and TDEV
+  against tau drawn as inline SVG. A route that fails leaves its panel marked stale; the
+  page never reloads.
+- **5. `/stability` and its JSON.** `web::stability_json(web::wall_clock&)`, a handler in
+  `<vtr/web/stability.hpp>` (web-host's common headers), answers:
+
+  ```json
+  {"tau0_s":64,"samples":37,"series":2,
+   "points":[{"tau_s":64,"adev":1.2e-9,"mdev":1.1e-9,"tdev_s":4.5e-8,"terms":35}, ...]}
+  ```
+
+  `tau0_s` is the current series' sample interval (the system poll interval, seconds),
+  `samples` its sample count, `series` how many series have started (a step or a poll
+  change starts one). `points` has one row per averaging factor m = 1, 2, 4, ..., 128 (tau
+  = m tau0) with ADEV and MDEV (dimensionless) and TDEV (seconds), each absent until it
+  has a term; `terms` is ADEV's term count. Before the first sample `tau0_s` is absent and
+  `points` empty (`{"samples":0,"series":0,"points":[]}`). Without `web::stability` the
+  handler answers 404 (a table that routes it without the option still compiles and serves
+  the rest).
+- **6. `web::stability{}`, the opt-in.** A host option (`web::host_option`, needs
+  nothing of the host) in `<vtr/web/stability.hpp>`, valid only beside `web::ntp`. With it
+  each host's NTP part builds `ntp_service` with `web_host::clock_stability` as its
+  `Stability` parameter (`<vtr/web_host/clock_stability.hpp>`): a 512-entry
+  `stability::history<1>` (phase in nanoseconds) and the `adev`, `mdev` and `tdev`
+  estimators over 8 octave factors, about 13 KB in the service. Each slew pushes the
+  discipline's combined offset (`engine.system_offset()`, rounded to whole nanoseconds);
+  a step, or an update at a poll interval other than the series', clears the history and
+  the sums and starts a series. Without the option the parameter is an empty type: no
+  field, no call. `web::wall_clock::service_hooks` gains a `stability` entry, null
+  without the option, which `wall_clock::stability(out)` calls.
+- **7. The footprint gates.** `hello_web_footprint_stability` requires
+  `clock_stability_record` and the service's `stability_of` in `hello_web`;
+  `hello_minimal_footprint_no_ntp` (no `web::ntp`) forbids `clock_stability`.
+- **8. The metrics route (later step).** `web::metrics{}`, a host option, routes the
+  host's counters and gauges as one JSON document at `/metrics`: requests by version and
+  status, TLS handshakes and failures, connections open and refused, the TCP and IP
+  counters, DHCP and mDNS events, uptime, and the memory gauges (the page heap, each
+  pool's pages and leases, the request arenas), the pools gauge `hello_web_report` prints
+  today among them. Its shape is settled when it is built, in an amendment here.
+- **9. The live log (later step).** `/log`, server-sent events through a `log::sink` that
+  fans records out to the open streams, each with a bounded queue that drops its oldest
+  records and says so; it waits on 12d's server-sent events item.
+
+## Consequences
+
+- Browsers get the dashboard at `/`; every client that asked for the greeting still gets
+  it, so no existing test changes.
+- The page is capped at 3,584 bytes: its script stays small and hand-written. A larger
+  page needs a forwarded body (a retained buffer, `http::response::forward`) or 12d's
+  static files; revisit then.
+- An image with `web::ntp` and without `web::stability` carries 8 more bytes of
+  read-only data (the hooks entry).
+- The stability chart restarts after a step or a poll change; at the usual poll of
+  1,024 s the longest tau (m = 128) needs a day and a half of slews.
+
+## Evidence
+
+- `uefi_host::resp_buffer_bytes` and `http::response::header_room`, read 2026-12-17.
+- `stability::estimator::span()`: MDEV and TDEV need 3m + 1 entries; m = 128 needs 385,
+  so a 512-entry ring.

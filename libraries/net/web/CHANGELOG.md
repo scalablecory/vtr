@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::html` (`vtr/web/html.hpp`, decision 0116 item 2): static HTML text as a handler
+  result, 200 with `Content-Type: text/html; charset=utf-8`, a 500 when it does not fit
+  the response buffer. `wall_clock::service_hooks` gains `stability` and the clock
+  `stability(out)`, the NTP service's stability record when the host keeps one (null
+  otherwise; decision 0116 item 6).
+
 - `web::arena` is `alloc::arena` (decision 0114 item 4): a handler's `web::arena&` is the
   request's arena itself, and its marks rewind (the `arena_handle` it was, and the copy of
   it the router made in the arena for a coroutine handler, are gone). The binders,

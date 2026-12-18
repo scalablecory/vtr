@@ -1268,31 +1268,57 @@ line), each part's absence still proven by a footprint gate.
     routes, and which parts they opt into. Each new route or source is an argument to
     `web::run`, so `hello_web`'s footprint gates still price each part and hello.cpp
     stays one screen.
-    - [ ] The page: one HTML file with its script and style, served from the image
-      (embedded; 12d's static files on `fat` are not needed), working on every HTTP
-      version hello-web serves, refreshing its panels from the JSON routes below
-      without a reload.
-    - [ ] Time panels: the NTP state `/ntp` already gives (servers, offset, delay,
-      jitter, stratum, the clock's source and quality), plus the clock's stability:
-      ADEV and TDEV (and MDEV) over a range of averaging times, from
-      `libraries/time/stability/`, fed from the NTP offsets the host already takes, as
-      a JSON route and a chart.
+    - [x] Decision 0116 (proposed): the page embedded from `dashboard.html` at configure
+      time, `/` negotiated (the greeting for text or any type, the page for a client that
+      prefers HTML), `/stability`'s JSON, and `web::stability{}` as the opt-in.
+    - [x] The page: `examples/hello-web/dashboard.html`, one HTML file with its script and
+      style, embedded in every build (`<hello_web/dashboard.hpp>`, at most 3,584 bytes so
+      it fits one response buffer) and answered as `web::html` to a client that prefers
+      HTML, over HTTP/1.1, HTTPS and HTTP/2 alike; its script refreshes its panels from
+      `/ntp` and `/stability` every 5 s without a reload. `hello_web_twin` checks it byte
+      for byte and the negotiation; `hello_web_qemu` on kvm-x86_64 over HTTP and HTTPS.
+      - [ ] Not run in a browser: no screenshot yet (the Tests item below).
+    - [x] Time panels: the clock and the NTP state from `/ntp`'s JSON (servers, state,
+      reach, stratum, offset, delay, jitter, the clock's quality, frequency and poll),
+      and the clock's stability: `web::stability{}` keeps each slew's offset as a phase
+      sample (tau0 the system poll; a step or a poll change starts a series) and ADEV,
+      MDEV and TDEV at eight octave averaging times (`libraries/time/stability/`), at
+      `/stability` as JSON and on the page as two log-log charts.
+      `hello_web_footprint_stability` prices it.
+      - [ ] An image with `web::ntp` and without `web::stability` carries 8 bytes more
+        read-only data (the hooks' null entry, decision 0116 item 6); no image of that
+        shape exists to gate it.
     - [ ] Server metrics panels: every counter the host collects (requests by version
       and status, TLS handshakes and failures, connections open and refused, the TCP
       and IP counters, DHCP and mDNS events, uptime) and the memory gauges (page heap,
       each pool's pages and leases, the request arenas), as one JSON route. The
       pools gauge now in the separate `hello_web_report` image moves into this part,
       opt-in, with its cost on the footprint gate.
+      - [ ] Not started. Found: the counters live in four places a handler cannot reach
+        today (`web::router_stats` in the application, `http::server_stats` and the
+        stack's TCP and IP counters in each host's environment, the NTP service's
+        `ntp_events`), and the pools gauge is compiled only under
+        `VTR_WEB_HOST_MEMORY_REPORT` on UEFI (`memory_report.hpp`). The router binds
+        only the host's clock and fetcher (`application.hpp`, `router_of`), so a
+        `web::metrics{}` option needs a third host-bound object (a `host_metrics` view
+        each host fills), or a hook on a bound object as `/stability` uses; decision
+        0116 item 8 leaves the shape to an amendment.
     - [ ] A live log view: the page shows the event log of part (d) as it happens,
       streamed by server-sent events (`text/event-stream`) through a `log::sink` that
       fans records out to the open streams, color-coded as on the console. It needs
       12d's server-sent events item, pulled forward; a slow or stalled reader is
       bounded (a per-stream queue that drops the oldest records and says so), never
       holds a buffer the logger waits on, and its cancellation frees its slot.
+      - [ ] Not started: it waits on 12d's server-sent events item (decision 0116
+        item 9).
     - [ ] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
       client in the twin reads log records in order, with a reader that stalls; the
       README and `showcases/hello-web.md` gain a screenshot of the dashboard (part
       (g)'s tools).
+      - [x] The page and `/stability` on the twin and on `hello_web_qemu` (kvm-x86_64,
+        HTTP and HTTPS).
+      - [ ] `/metrics` and the SSE client wait on their parts; no screenshot of the
+        dashboard yet (part (g)'s tools drive a headless browser: not run).
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,

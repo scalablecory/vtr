@@ -1,6 +1,23 @@
 # hello-web: the one-screen REST hello world (hello.cpp) on every web host
 # (platforms/web-host): a Linux process on io_uring, a UEFI image, and its simulated twin.
 include(${VTR_ROOT}/cmake/vtr-app.cmake)
+# The dashboard (decision 0116 item 1): dashboard.html embedded as <hello_web/dashboard.hpp>
+# (hello_web::dashboard), regenerated when the file changes, for every target here. A page
+# over 3,584 bytes (the UEFI host's response buffer less the head's room) is refused, so it
+# fits one buffered response on every host.
+set(dashboard_html ${CMAKE_CURRENT_SOURCE_DIR}/dashboard.html)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${dashboard_html})
+file(READ ${dashboard_html} dashboard_text)
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/hello_web/dashboard.hpp CONTENT
+  "// Generated from examples/hello-web/dashboard.html by its CMakeLists.txt: edit the page.
+#pragma once
+#include <string_view>
+namespace hello_web {
+inline constexpr std::string_view dashboard = R\"vtrpage(@dashboard_text@)vtrpage\";
+static_assert(dashboard.size() <= 3584, \"dashboard.html: at most 3,584 bytes (decision 0116)\");
+} // namespace hello_web
+" @ONLY)
+include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)
 # TRACES: hello.cpp passes web::error_page, which shows the trace of every throw (the
 # capture linked on every host) and names its functions (exported symbols on Linux).
 # EVENT_LOG and DISPLAY: hello.cpp passes web::event_log (decision 0108 item 25): the log's
@@ -13,12 +30,14 @@ include(${VTR_ROOT}/cmake/vtr-app.cmake)
 # web-json: hello.cpp's item is JSON in and out (decision 0108 items 1 to 7).
 # LINK_LOCAL: hello.cpp passes web::link_local (decision 0112): an IPv4 link-local address
 # when DHCP gives none, on UEFI and in the twin.
-vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json TRACES EVENT_LOG DISPLAY LINK_LOCAL)
+# stability: hello.cpp passes web::stability (decision 0116 item 6), the clock's ADEV, MDEV
+# and TDEV at /stability.
+vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json stability TRACES EVENT_LOG DISPLAY LINK_LOCAL)
 # A test image: hello.cpp unchanged, built with VTR_WEB_HOST_MEMORY_REPORT 1, so the UEFI
 # host prints the system pages' gauge and each pool's buffers held on a connection to TCP
 # port 11 (platforms/web-host/common/include/vtr/web_host/memory_report.hpp). The shipped
 # image has none of it.
-vtr_app(NAME hello_web_report SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json HOSTS uefi TRACES EVENT_LOG DISPLAY LINK_LOCAL)
+vtr_app(NAME hello_web_report SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json stability HOSTS uefi TRACES EVENT_LOG DISPLAY LINK_LOCAL)
 if(TARGET hello_web_report)
   target_compile_definitions(hello_web_report PRIVATE VTR_WEB_HOST_MEMORY_REPORT=1)
 endif()
@@ -262,6 +281,13 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
     --require "vtr::ntp::full_client<" --require "vtr::ntp::pool<" --require "ntp_service<"
     --require "wall_clock::now" --require "time_status_page" ${hello_rtc})
   set_tests_properties(hello_web_footprint_ntp PROPERTIES
+    LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+  # web::stability (decision 0116 item 6): the NTP service over the stability record, its
+  # hook, and the estimators' code.
+  add_test(NAME hello_web_footprint_stability COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
+    --require "clock_stability_record" --require "stability_of")
+  set_tests_properties(hello_web_footprint_stability PROPERTIES
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   # web::mdns and web::ipv6: the UEFI image links the responder, the IPv6 half of the
   # stack (netstack's list, netstack_ipv6_linked shows its names match), the DHCPv6

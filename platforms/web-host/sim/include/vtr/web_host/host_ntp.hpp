@@ -41,8 +41,11 @@ public:
       std::conditional_t<dual, dns::resolver<sockets_type, exec::executor, 4>, resolver_type>;
   using lookup_type = std::conditional_t<dual, web_host::listed_resolver<base_type, reports_type>,
                                          web_host::reported_t<resolver_type, reports_type>>;
-  using service_type =
-      web_host::ntp_service<sockets_type, exec::executor, lookup_type, reports_type>;
+  // With web::stability the service keeps the clock's stability record (decision 0116).
+  using stability_type =
+      typename web_host::stability_record_for<Context::template has<web::stability>>::type;
+  using service_type = web_host::ntp_service<sockets_type, exec::executor, lookup_type,
+                                             reports_type, stability_type>;
 
   explicit option_part(const Context& context)
       : env_(&context.env), ex_(context.env.ex), sockets_(source(*context.env.stack)),
@@ -178,6 +181,16 @@ private:
   service_type service_;                   // after the resolver it refers to
   std::optional<web_host::rtc_seed> seed_; // how the clock was seeded; empty: no RTC
   web_host::hook_signal served_;           // the hooks' signal: a DNS server may have come
+};
+
+// web::stability's part (<vtr/web/stability.hpp>): nothing of its own; the NTP part's
+// service keeps the record.
+template <class Context>
+class option_part<web::stability, Context> {
+  static_assert(Context::template has<web::ntp>, "web::stability needs web::ntp in the same set");
+
+public:
+  explicit option_part(const Context&) noexcept {}
 };
 
 } // namespace vtr::web::sim_host

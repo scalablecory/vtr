@@ -60,6 +60,7 @@ struct h2;         // <vtr/web/h2.hpp>
 struct mdns;       // <vtr/web/mdns.hpp>
 struct ipv6;       // <vtr/web/ipv6.hpp>
 struct link_local; // <vtr/web/link_local.hpp>
+struct stability;  // <vtr/web/stability.hpp>
 
 namespace linux_host {
 // A resolver over IPv4 sockets (the NTP part's without web::ipv6), and one over dual-stack
@@ -260,12 +261,18 @@ struct no_ntp_part {
   void report_to(const Reports& /*reports*/) noexcept {}
 };
 // The NTP part for host clock `Clock` (web_host::clock_for) reporting to `Reports`, over
-// dual-stack sockets with web::ipv6 (`V6`): <vtr/web_host/host_ntp.hpp> gives
-// web::wall_clock's.
-template <class Clock, class Reports, bool V6>
+// dual-stack sockets with web::ipv6 (`V6`), keeping the clock's stability with
+// web::stability (`Stable`): <vtr/web_host/host_ntp.hpp> gives web::wall_clock's.
+template <class Clock, class Reports, bool V6, bool Stable>
 struct ntp_part_for {
   using type = no_ntp_part;
 };
+// Whether `Options` (std::tuple<const Options&...>, split_options's) has web::stability.
+template <class Options>
+inline constexpr bool stable_in = false;
+template <class... Options>
+inline constexpr bool stable_in<std::tuple<const Options&...>> =
+    web_host::has_option<stability, Options...>;
 
 // No mDNS part: the application did not pass web::mdns.
 struct no_mdns_part {
@@ -349,7 +356,9 @@ int run_with(Server& server, const Options& options, State&&... state) {
   using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
   using log_type = typename log_part_for<LogOption>::type;
   using reports_type = web_host::reports_for<typename log_type::events_type>;
-  using ntp_type = typename ntp_part_for<Clock, reports_type, V6>::type;
+  using ntp_type = typename ntp_part_for<Clock, reports_type, V6, stable_in<Options>>::type;
+  static_assert(!stable_in<Options> || !std::is_same_v<ntp_type, no_ntp_part>,
+                "web::stability needs web::ntp in the same set");
   // A server that makes its own certificate names the label mDNS answers for (`named`).
   constexpr bool named = Mdns && requires { requires Server::self_signed; };
   using mdns_type = typename mdns_part_for<Mdns, reports_type, V6, named>::type;
@@ -456,11 +465,11 @@ int run(Args&&... args) {
               std::is_same_v<Options, ntp> || std::is_same_v<Options, mdns> ||
               std::is_same_v<Options, ipv6> || std::is_same_v<Options, link_local> ||
               std::is_same_v<Options, test_services> || std::is_same_v<Options, connection_limit> ||
-              web_host::event_log_option<Options>) &&
+              std::is_same_v<Options, stability> || web_host::event_log_option<Options>) &&
              ...),
             "web::run on Linux: of the host options, web::https, web::h2, web::ntp, "
-            "web::mdns, web::ipv6, web::test_services, web::connection_limit and "
-            "web::event_log are served here, web::link_local accepted");
+            "web::stability, web::mdns, web::ipv6, web::test_services, web::connection_limit "
+            "and web::event_log are served here, web::link_local accepted");
         using https_type = web_host::https_of<Options...>;
         constexpr bool h2_too = web_host::has_option<h2, Options...>;
         constexpr bool v6 = web_host::has_option<ipv6, Options...>;
