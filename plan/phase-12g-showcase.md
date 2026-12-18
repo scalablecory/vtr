@@ -1652,6 +1652,9 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
 
 - From phase 12d, web: the high-level framework (routing, middleware, service lifecycle):
   - [ ] server-sent events;
+    - [ ] The rest is a worker task of its own: first the per-request handler kind
+      (`streams(head)`) in both `http` and `http2` (each server picks one kind per type
+      today), then the route, `event_writer`, the peer watch, tests and gates.
     - [x] Decision 0117 (proposed): a handler that picks its kind per request
       (`streams(head)`) in `http` and `http2`, so the router runs `web::events` routes on
       the existing streaming path and every other route as today; `text/event-stream`,

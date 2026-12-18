@@ -100,6 +100,8 @@ baseline run's log shows: read the log before choosing.
 - A test loop that takes from a pool until it is empty asserts a bound on what it holds
   (a panic past N leases): under a growing pool, or a mutant that stops refusing, it
   otherwise runs until memory is gone.
+- A mutation of a `json::fields` entry changes the key string, not the member pointer
+  (a renamed member breaks a compile-time check: INVALID).
 - A `static_assert` states the invariant's bound (`<=`), not today's value (`==`): an
   equality makes every mutant of the constants it reads fail to compile (INVALID).
 - A concept's refusal is tested at run time (`CHECK(!concept<T>)`), not by
