@@ -4,11 +4,12 @@ The walk-through of hello.cpp, its pictures, its image's size and how a request 
 are the [hello-web showcase](../../showcases/hello-web.md); this file is the builds and
 the tests.
 
-The one-screen REST hello world: `hello.cpp` (124 lines, 92 of them code: blank lines and
+The one-screen REST hello world: `hello.cpp` (139 lines, 102 of them code: blank lines and
 includes aside) serves, over HTTP and over HTTPS with HTTP/1.1 and HTTP/2, a greeting, or
-for a browser (a client that prefers `text/html`) the dashboard, `dashboard.html` embedded
-in the build (decision 0116: the clock, the NTP sources and the clock's stability as
-charts, refreshed every 5 s from the JSON routes), items by id as JSON (404 for an unknown
+for a browser (a client that prefers `text/html`) the dashboard, `dashboard.html` and its
+clock and chart script `/dashboard.js` embedded in the build (decision 0116: the clock,
+the NTP sources and the clock's stability as charts, refreshed every 5 s from the JSON
+routes), items by id as JSON (404 for an unknown
 one), `POST /items` reading an item as JSON into one of eight fixed slots (`web-json`,
 decision 0110: 201 with the item and its id, 415 for another media type, 400 with an RFC
 9457 problem naming the bad member, 413 past the server's body limit, 507 when the slots

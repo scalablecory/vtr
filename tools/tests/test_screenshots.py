@@ -405,5 +405,17 @@ class LockedRunTest(unittest.TestCase):
         self.assertEqual(shots.parse_args([]).wait, 60)
 
 
+class ConsoleSnapshotTest(unittest.TestCase):
+    def test_reading_preserves_the_childs_file_position(self):
+        with tempfile.TemporaryFile(mode='w+') as out:
+            out.write('certificate: ready\r\nclock: synchronized\n')
+            out.flush()
+            out.seek(5)
+            position = out.tell()
+            self.assertEqual(shots.console_text(out),
+                             'certificate: ready\nclock: synchronized\n')
+            self.assertEqual(out.tell(), position)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,5 +1,5 @@
 """tools/screenshots/screenshots.py's dashboard run, shoot_dashboard, in Playwright's headless
-Chromium shell against examples/hello-web/dashboard.html, metrics.js and log.js served by a
+Chromium shell against examples/hello-web/dashboard.html and its scripts served by a
 local stand-in for the image (its JSON routes and /log's event stream from fixtures): the
 panels counted filled only when the page's script has filled them, the traffic seen on the
 server panel and the log, and every error on the page failing the run. Needs the shell
@@ -53,6 +53,7 @@ class Image:
                  lines=('info boot', 'error GET /fail threw: 500', 'info ntp')):
         self.routes = dict({'/ntp': NTP, '/stability': STABILITY}, **(routes or {}))
         self.files = {'/': (APP / 'dashboard.html').read_bytes(),
+                      '/dashboard.js': (APP / 'dashboard.js').read_bytes(),
                       '/metrics.js': (APP / 'metrics.js').read_bytes(),
                       '/log.js': (APP / 'log.js').read_bytes()}
         self.files.update(files or {})
@@ -163,19 +164,19 @@ class DashboardTest(unittest.TestCase):
 
     def test_the_log_needs_its_lines(self):
         with self.assertRaisesRegex(RuntimeError, r'not filled after 2 s: log; its panels: '
-                                    r'.*log "Log one one"$'):
+                                    r'.*log "04 Live event log one one"$'):
             self.shoot(Image(lines=['info one'] * (shots.LOG_LINES - 1)), 2)
 
     def test_a_log_stream_that_ends_is_stale_whatever_it_showed(self):
         image = Image()
         image.log_ends = True
         with self.assertRaisesRegex(RuntimeError, r'not filled after 2 s: log; its panels: '
-                                    r'.*log \(stale\) "Log boot GET /fail threw: 500 ntp"(;|$)'):
+                                    r'.*log \(stale\) "04 Live event log boot GET /fail threw: 500 ntp"(;|$)'):
             self.shoot(image, 2)
 
     def test_a_route_that_fails_marks_its_panel_and_is_reported(self):
         with self.assertRaisesRegex(RuntimeError, r'(?s)not filled after 2 s: stability; '
-                                    r'its panels: .*stab \(stale\) "Stability.*; the dashboard '
+                                    r'its panels: .*stab \(stale\) "02 Stability.*; the dashboard '
                                     r'had \d+ errors:.*HTTP 503: http://\S+/stability'):
             self.shoot(Image(routes={'/stability': 503}), 2)
 

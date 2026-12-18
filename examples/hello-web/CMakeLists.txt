@@ -47,6 +47,19 @@ static_assert(log_js.size() <= 3584, \"log.js: at most 3,584 bytes (decision 011
 } // namespace hello_web
 " @ONLY)
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)
+# Clock and chart script, separate from the styled page; the same response bound.
+set(dashboard_js ${CMAKE_CURRENT_SOURCE_DIR}/dashboard.js)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${dashboard_js})
+file(READ ${dashboard_js} dashboard_js_text)
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/hello_web/dashboard_js.hpp CONTENT
+  "// Generated from examples/hello-web/dashboard.js: edit the script.
+#pragma once
+#include <string_view>
+namespace hello_web {
+inline constexpr std::string_view dashboard_js = R\"vtrpage(@dashboard_js_text@)vtrpage\";
+static_assert(dashboard_js.size() <= 3584, \"dashboard.js: at most 3,584 bytes (decision 0116)\");
+} // namespace hello_web
+" @ONLY)
 # TRACES: hello.cpp passes web::error_page, which shows the trace of every throw (the
 # capture linked on every host) and names its functions (exported symbols on Linux).
 # EVENT_LOG and DISPLAY: hello.cpp passes web::event_log (decision 0108 item 25): the log's

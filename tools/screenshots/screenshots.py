@@ -399,8 +399,10 @@ def save(picture, path, optimizer, log=print):
 
 
 def console_text(out):
-    out.seek(0)
-    return out.read()
+    # The child's stdout shares this file offset. Read a snapshot without seeking:
+    # a concurrent append between seek and read could otherwise leave us at EOF.
+    return os.pread(out.fileno(), os.fstat(out.fileno()).st_size, 0).decode(
+        errors='replace').replace('\r\n', '\n').replace('\r', '\n')
 
 
 def wait_for(out, pattern, timeout, plain):

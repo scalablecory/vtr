@@ -14,6 +14,6 @@ const l=$('l');l.append(d);while(l.childNodes.length>200)l.firstChild.remove();
 l.scrollTop=l.scrollHeight}
 const feed=new EventSource('/log');
 for(const n of['debug','info','notice','warning','error'])
-feed.addEventListener(n,e=>logLine(e.data));
+feed.addEventListener(n,e=>{if(typeof e.data=='string')logLine(e.data)});
 feed.addEventListener('dropped',e=>logLine(`… ${e.data} lines dropped`));
 feed.onerror=()=>{if(feed.readyState!=1)$('log').className='stale'};feed.onopen=()=>$('log').className='';

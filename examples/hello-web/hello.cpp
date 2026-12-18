@@ -1,4 +1,5 @@
 #include <hello_web/dashboard.hpp>
+#include <hello_web/dashboard_js.hpp>
 #include <hello_web/log_js.hpp>
 #include <hello_web/metrics_js.hpp>
 #include <vtr/web/h2.hpp>
@@ -35,6 +36,10 @@ std::string_view hello() {
 
 web::html dashboard() {
   return {hello_web::dashboard};
+}
+
+web::script dashboard_panel() {
+  return {hello_web::dashboard_js};
 }
 
 web::script metrics_panel() {
@@ -99,6 +104,7 @@ struct oops : std::exception {
 using api = web::routes<
   web::get<"/", hello, web::accepts<"text/plain">>,
   web::get<"/", dashboard, web::accepts<"text/html">>,
+  web::get<"/dashboard.js", dashboard_panel>,
   web::get<"/items/{id}", find>,
   web::post<"/items", add>,
   web::get<"/now", now>,

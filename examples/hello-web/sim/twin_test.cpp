@@ -13,6 +13,7 @@
 #include <dlfcn.h>
 #include <expected>
 #include <hello_web/dashboard.hpp>
+#include <hello_web/dashboard_js.hpp>
 #include <limits>
 #include <optional>
 #include <regex>
@@ -192,8 +193,12 @@ TEST_CASE("hello-web twin: / is the dashboard for a client that prefers HTML, th
     CHECK_EQ(page.body, hello_web::dashboard);
   }
   // The page reads the routes it names.
-  CHECK(hello_web::dashboard.find("get('/ntp')") != std::string_view::npos);
-  CHECK(hello_web::dashboard.find("get('/stability')") != std::string_view::npos);
+  const auto script = t.request("/dashboard.js");
+  CHECK_EQ(script.code, 200);
+  CHECK_EQ(script.field("Content-Type"), "text/javascript; charset=utf-8");
+  CHECK_EQ(script.body, hello_web::dashboard_js);
+  CHECK(hello_web::dashboard_js.find("get('/ntp')") != std::string_view::npos);
+  CHECK(hello_web::dashboard_js.find("get('/stability')") != std::string_view::npos);
   CHECK_EQ(t.request_accepting("/", "image/png").code, 406);
 }
 

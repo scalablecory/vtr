@@ -21,6 +21,7 @@ build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 
 ```cpp
 #include <hello_web/dashboard.hpp>
+#include <hello_web/dashboard_js.hpp>
 #include <hello_web/log_js.hpp>
 #include <hello_web/metrics_js.hpp>
 #include <vtr/web/h2.hpp>
@@ -57,6 +58,10 @@ std::string_view hello() {
 
 web::html dashboard() {
   return {hello_web::dashboard};
+}
+
+web::script dashboard_panel() {
+  return {hello_web::dashboard_js};
 }
 
 web::script metrics_panel() {
@@ -121,6 +126,7 @@ struct oops : std::exception {
 using api = web::routes<
   web::get<"/", hello, web::accepts<"text/plain">>,
   web::get<"/", dashboard, web::accepts<"text/html">>,
+  web::get<"/dashboard.js", dashboard_panel>,
   web::get<"/items/{id}", find>,
   web::post<"/items", add>,
   web::get<"/now", now>,
@@ -186,8 +192,10 @@ body.
 
 **`dashboard`** returns the page a browser gets at `/`: `web::html` over
 `hello_web::dashboard`, which the build makes from
-[dashboard.html](../examples/hello-web/dashboard.html), one static file with its style and
-script (decision 0116). `/` has two routes told apart by `web::accepts`, as `/ntp` has:
+[dashboard.html](../examples/hello-web/dashboard.html), one static file with its style.
+**`dashboard_panel`** serves its clock and chart script at `/dashboard.js`
+([dashboard.js](../examples/hello-web/dashboard.js)), keeping each asset within one
+response buffer (decision 0116). `/` has two routes told apart by `web::accepts`, as `/ntp` has:
 curl and the tests, which accept anything or name no type, get the greeting first; a
 browser, which rates `text/html` above everything else, gets the page. Its script reads
 the showcase's own JSON routes every five seconds and redraws in place: the clock and the
@@ -220,7 +228,7 @@ once, and each open stream reads it at its own pace: the logger never waits for 
 and a stream that falls a ring's length behind is told how many lines it missed (a
 `dropped` event) and goes on from the oldest line the ring still holds.
 
-<img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters and the live event log" width="560">
+<img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters and the live event log" width="760">
 
 *The dashboard in headless Chromium, served by the booted image under QEMU a few minutes
 after boot: the clock synchronized to the lab's NTP server, the stability charts' first
