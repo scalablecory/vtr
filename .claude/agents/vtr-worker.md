@@ -218,6 +218,7 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   the components whose library code changed; a test-only edit runs that component's tests
   on linux-gcc and linux-clang. A forced one-line edit in an off-limits component's tests
   (a dead variable `-Werror` now rejects) is made and reported.
+- A decision record names code symbols only after the first build has fixed their shape.
 - Before committing a change to hello.cpp or a decision record, run
   `readme_image.py sources` and `decisions.py check` (the quoted code blocks and Governs
   lines `ci.sh deps` checks). `check.py test NAME "TEXT"` filters by a plain substring,

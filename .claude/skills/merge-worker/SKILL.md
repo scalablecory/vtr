@@ -81,7 +81,8 @@ example path is marked as a guess when a record names the real one. An example o
 is measured against the width rule the brief states. A test named to check new output is
 confirmed to produce that output. A brief asking a test to show a failure path cites the
 line that handles that failure today, so it does not ask for what the design forbids (a
-refused frame panics). A size target names `footprint.py diff --symbols` against the merge
+refused frame panics). A "bytes gone" target names an image that has the shape it
+describes. A size target names `footprint.py diff --symbols` against the merge
 base: the footprint gates only forbid and require symbols. A requested log or status line
 names the getter whose value fills it, and for a line with a width budget the worker
 reports its worst case in columns before the design. Plan items are anchored by their

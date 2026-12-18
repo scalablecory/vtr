@@ -1452,6 +1452,11 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 12g metrics self-review (2026-12-17):
+      - [ ] `mutate.py --only new` skips entries already run in this tree (or takes
+            `--last N`): one added entry reran 17, about 23 minutes.
+      - [ ] `source_lint.py` reads a member function's trailing `requires` clause
+            without losing the access section that follows.
 - [ ] From the 12g dashboard self-review (2026-12-17):
       - [ ] A check that hello-web's README line count matches `hello.cpp`.
       - [ ] `tools/cmake_tests.py` reads `string(LENGTH)`, or `mutate.py` names what
