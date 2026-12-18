@@ -1305,21 +1305,20 @@ line), each part's absence still proven by a footprint gate.
         `/metrics.js` (`metrics.js`, `web::script`). `hello_web_footprint_metrics`
         prices it; the twin (`sim/twin_metrics.cpp`), `hello_web_qemu` (kvm-x86_64,
         HTTP and HTTPS) and `hello_web_linux` check it.
-      - [ ] Requests by HTTP version and status class: no counter exists (the server
-        counts requests in total; `http2::server_stats` and the router's refusals are
-        all there is), so it needs a count per status where the response is written, in
-        `http` and `http2`, or a counting wrapper beside `logged_handler`.
-        - [ ] Not started; what a look found: a count in `http` and `http2` adds fields and
-          code to every server, with or without `web::metrics`, so the wrapper is the
-          pay-for-use shape. `logged_handler` (`request_log.hpp`) already reports each
-          answered request's head (`version_major`, 2 from `http2`) and status to an
-          `Events`, and each host picks `served_handler<Handler, Events>` with `Events`
-          void without `web::event_log`; a counting `Events` (counts per version and
-          status class, forwarding to the event log's when there is one) chosen only with
-          `web::metrics`, plus `fill_requests`, would do it on all three hosts. What it
-          cannot see: answers the server makes itself (a parse refusal, a refused
-          connection, the 500 after a throw is `request_failed`), which `http`'s
-          `bad_requests` and the router's refusals already count.
+      - [x] Requests by HTTP version and status class: `/metrics`' `requests` object
+        (`"http1"` and `"http2"`, each `1xx` to `5xx`) from `web_host::request_counter`
+        (`request_counts.hpp`, decision 0116 amendment A1), a `request_events` the host
+        serves its handler through (`logged_handler`) only with `web::metrics`,
+        forwarding to the event log's events when there is one; a handler's throw counts
+        as 5xx. On the Linux, UEFI and simulated hosts. `hello_web_footprint_metrics`
+        requires `request_counter`, `hello_minimal_footprint_no_ntp` forbids it; the twin
+        (`sim/twin_metrics.cpp`: the cells, a throwing route as 5xx;
+        `sim/twin_https.cpp`: HTTP/1.1 and HTTP/2 rows over both schemes),
+        `hello_web_qemu` (kvm-x86_64) and `hello_web_linux` check it; the server panel
+        shows it as a row.
+        - [ ] What it cannot see: answers the server makes itself (a parse refusal, a
+          connection refused at the limit), which `http`'s `bad_requests` and `refused`
+          count; they are not split by version.
       - [x] DHCP and mDNS events in `/metrics`: a `dhcp` object from the DHCPv4 client's
         counters on UEFI (the only host that runs one) and an `mdns` object from the
         responder's with `web::mdns` on all three hosts (`fill_dhcp`, `fill_mdns` in

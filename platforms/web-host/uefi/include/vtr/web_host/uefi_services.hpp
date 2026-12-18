@@ -46,6 +46,7 @@
 #include <vtr/web_host/limits_report.hpp>
 #include <vtr/web_host/metrics_fill.hpp>
 #include <vtr/web_host/options.hpp>
+#include <vtr/web_host/request_counts.hpp>
 #include <vtr/web_host/request_log.hpp>
 #include <vtr/web_host/uefi.hpp>
 
@@ -198,7 +199,7 @@ public:
         listener_(context_type::listen(running.stack, 80)),
         parts_(context_of<Options>(running, options)...),
         app_(running, *this, std::forward<State>(state)...), cfg_(config_of(app_)),
-        served_(app_.handler(), events()) {
+        counter_(events()), served_(app_.handler(), web_host::served_events(counter_, events())) {
     (void)options;                     // unused when there is no option
     if constexpr (has<web::stability>) // the NTP service's record, to the application's view
       std::get<part_type<web::ntp>>(parts_).service().show_stability(app_.view());
@@ -308,6 +309,7 @@ private:
     const auto* self = static_cast<const option_services*>(set);
     web_host::fill_http(out, self->machine_->ex.now() - self->started_, self->stats_,
                         self->app_.router_stats());
+    web_host::fill_requests(out, self->counter_.counts());
     if constexpr (secure)
       web_host::fill_tls(
           out,
@@ -385,8 +387,11 @@ private:
   std::tuple<part_type<Options>...> parts_; // before the application, which reads them
   App app_;
   http::server_config cfg_;
-  // The application's handler, or with web::event_log that handler with each request logged.
-  web_host::served_handler<handler_type, events_type> served_;
+  // With web::metrics, the requests by version and status class; else empty.
+  [[no_unique_address]] web_host::request_counter_for<metered, events_type> counter_;
+  // The application's handler, or with web::metrics or web::event_log that handler with each
+  // request counted or logged.
+  web_host::served_handler<handler_type, web_host::served_events_for<metered, events_type>> served_;
   // With web::metrics: when the set was built, /metrics' uptime_s counts from (set once).
   [[no_unique_address]] std::conditional_t<metered, time::instant, not_metered> started_{};
 };

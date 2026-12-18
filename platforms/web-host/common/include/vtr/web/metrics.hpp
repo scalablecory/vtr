@@ -9,18 +9,19 @@
 //            "timeouts":0,"handler_failures":2,"no_buffer":0,"arena_refusals":0},
 //    "routes":{"not_found":3,"method_not_allowed":0,"not_acceptable":1,"bad_request":0,
 //              "refused":0,"failures":2},
+//    "requests":{"http1":{"1xx":0,"2xx":80,"3xx":0,"4xx":4,"5xx":2},"http2":{...}},
 //    "tls":{"handshakes":12,"failures":1,"slot_refusals":0},
 //    "ip":{...},"tcp":{...},"dhcp":{...},"mdns":{...}}
 //
-// `uptime_s` is the host's executor time since the server was built; `http` the HTTP
-// server's counters (http::server_stats; over HTTPS too, which shares them), `routes` the
-// router's refusals (web::router_stats); `tls` the HTTPS part's (with web::https); `ip` and
-// `tcp` the native stack's (net::stack_stats: the UEFI host and the twin; the Linux host's
-// kernel stack gives none); `dhcp` the DHCPv4 client's (dhcp::client_stats: the UEFI host,
-// the only one that runs one); `mdns` the responder's (mdns::responder_stats, with
-// web::mdns). An object is absent when the host has no source for it, so a
-// client reads the objects it knows. Without web::metrics the handler answers 404. An
-// application that does not include this has none of it.
+// `uptime_s` is the host's executor time since the server was built; `http` the HTTP server's
+// counters (http::server_stats; over HTTPS too, which shares them), `routes` the router's refusals
+// (web::router_stats); `requests` the handler's answers by HTTP version and status class
+// (web_host::request_counter: every host); `tls` the HTTPS part's (with web::https); `ip` and `tcp`
+// the native stack's (net::stack_stats: the UEFI host and the twin; the Linux host's kernel stack
+// gives none); `dhcp` the DHCPv4 client's (dhcp::client_stats: the UEFI host, the only one that
+// runs one); `mdns` the responder's (mdns::responder_stats, with web::mdns). An object is absent
+// when the host has no source for it, so a client reads the objects it knows. Without web::metrics
+// the handler answers 404. An application that does not include this has none of it.
 #pragma once
 
 #include <cstdint>
@@ -59,6 +60,22 @@ struct route_metrics {
                         &route_metrics::method_not_allowed, "not_acceptable",
                         &route_metrics::not_acceptable, "bad_request", &route_metrics::bad_request,
                         "refused", &route_metrics::refused, "failures", &route_metrics::failures);
+};
+
+// One HTTP version's answered requests by status class (web_host::request_counts).
+struct status_classes {
+  std::uint64_t c1xx = 0, c2xx = 0, c3xx = 0, c4xx = 0, c5xx = 0;
+  static constexpr auto json = vtr::json::fields(
+      "1xx", &status_classes::c1xx, "2xx", &status_classes::c2xx, "3xx", &status_classes::c3xx,
+      "4xx", &status_classes::c4xx, "5xx", &status_classes::c5xx);
+};
+
+// The handler's answers by HTTP version (web_host::request_counter: what the router and its
+// routes answered, a throw as 5xx).
+struct request_metrics {
+  status_classes http1, http2;
+  static constexpr auto json =
+      vtr::json::fields("http1", &request_metrics::http1, "http2", &request_metrics::http2);
 };
 
 // The HTTPS part's handshakes (web_host::https_stats).
@@ -121,6 +138,7 @@ struct server_metrics {
   double uptime_s = 0.0;
   http_metrics http;
   route_metrics routes;
+  std::optional<request_metrics> requests;
   std::optional<tls_metrics> tls;
   std::optional<ip_metrics> ip;
   std::optional<tcp_metrics> tcp;
@@ -128,8 +146,9 @@ struct server_metrics {
   std::optional<mdns_metrics> mdns;
   static constexpr auto json = vtr::json::fields(
       "uptime_s", &server_metrics::uptime_s, "http", &server_metrics::http, "routes",
-      &server_metrics::routes, "tls", &server_metrics::tls, "ip", &server_metrics::ip, "tcp",
-      &server_metrics::tcp, "dhcp", &server_metrics::dhcp, "mdns", &server_metrics::mdns);
+      &server_metrics::routes, "requests", &server_metrics::requests, "tls", &server_metrics::tls,
+      "ip", &server_metrics::ip, "tcp", &server_metrics::tcp, "dhcp", &server_metrics::dhcp, "mdns",
+      &server_metrics::mdns);
 };
 
 // A handler: the host's counters as JSON, or 404 when the host shows none (no
@@ -145,3 +164,4 @@ inline result<server_metrics, not_found_t> metrics_json(host_view& host) noexcep
 
 #include <vtr/web_host/host_metrics.hpp>
 #include <vtr/web_host/metrics_fill.hpp>
+#include <vtr/web_host/request_counts.hpp>

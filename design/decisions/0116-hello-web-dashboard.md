@@ -157,11 +157,23 @@ dashboard on top of them. Constraints from the tree:
     (`net::stack_stats`, on the UEFI host and the twin; the Linux host's kernel stack has
     none to give); `dhcp` the DHCPv4 client's (`dhcp::client_stats`, on the UEFI host, the
     only one that runs one) and `mdns` the responder's (`mdns::responder_stats`, with
-    `web::mdns`), filled by `fill_dhcp` and `fill_mdns`. Requests by HTTP version and
-    status class, and the memory gauges (the page heap, each pool's pages and leases, the
-    request arenas, today `hello_web_report`'s) are later objects of the same document,
-    each added with its source, so a client reads the objects it knows and ignores the
-    rest.
+    `web::mdns`), filled by `fill_dhcp` and `fill_mdns`; `requests` the handler's answers
+    by HTTP version and status class (below). The memory gauges (the page heap, each
+    pool's pages and leases, the request arenas, today `hello_web_report`'s) are a later
+    object of the same document, added with its source, so a client reads the objects it
+    knows and ignores the rest.
+  - *Requests by version and status.* `"requests":{"http1":{"1xx":0,"2xx":80,"3xx":0,
+    "4xx":4,"5xx":2},"http2":{...}}`, after `routes`. A count in `http` and `http2` would
+    add fields and code to every server, with or without the option, so the count is a
+    `web_host::request_counter<Events>` (`<vtr/web_host/request_counts.hpp>`): a
+    `request_events` that counts each report of `logged_handler` by the head's
+    `version_major` (2 from `http2`) and the status's class, a handler's throw as 5xx,
+    then passes the report on to the event log's events (none without `web::event_log`).
+    A host with `web::metrics` serves its handler through `logged_handler` over the
+    counter; without it the counter is an empty `no_request_counter` and the served
+    handler is what it was. Not counted: the answers the server makes itself (a parse
+    refusal, a connection refused at the limit), which `http`'s `bad_requests` and
+    `refused` count.
   - *The fill.* Each host's set (the twin's bundle, the UEFI `option_services`, the Linux
     run's `linux_host::metrics_source`) keeps the start time only with `web::metrics`
     and sets the view's metrics hook to its own `metrics_of`, which reads its counters
@@ -176,8 +188,9 @@ dashboard on top of them. Constraints from the tree:
     forwarded body (`http::response::forward`) was the alternative: it needs a retained
     buffer per page on every host for one page, and still one cap per response.
   - *The footprint gate.* `hello_web_footprint_metrics` requires the hook (`metrics_of`)
-    and the document's writer (`server_metrics`) in `hello_web`;
-    `hello_minimal_footprint_no_ntp` (no option) forbids both and `host_view`.
+    and the document's writer (`server_metrics`) and the counter (`request_counter`) in
+    `hello_web`; `hello_minimal_footprint_no_ntp` (no option) forbids the three and
+    `host_view`.
 
 ## Consequences
 

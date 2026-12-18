@@ -408,10 +408,13 @@ def check_dashboard(addr, tls):
     stability = got[1]
     # /metrics (amendment A1): the native stack's counters too, and the TLS part's, the
     # handshakes counting this one over HTTPS; the DHCP client's, with the lease it holds
-    # acknowledged; the mDNS responder's, with its name probed and announced.
+    # acknowledged; the mDNS responder's, with its name probed and announced; the requests
+    # by version and status class, with this test's earlier 200s over HTTP/1.1.
     got = _get(addr, '/metrics', tls, {'Accept': 'application/json'})
     found = re.match(r'\{"uptime_s":[0-9.e+-]+,"http":\{"connections":(\d+),.*"requests":(\d+),'
-                     r'.*"routes":\{.*\},"tls":\{"handshakes":(\d+),.*\},"ip":\{"rx_frames":'
+                     r'.*"routes":\{[^{}]*\},"requests":\{"http1":\{"1xx":0,"2xx":[1-9]\d*,'
+                     r'"3xx":\d+,"4xx":\d+,"5xx":\d+\},"http2":\{[^{}]*\}\},'
+                     r'"tls":\{"handshakes":(\d+),.*\},"ip":\{"rx_frames":'
                      r'[1-9]\d*,.*\},"tcp":\{"segments_in":[1-9]\d*,.*\},'
                      r'"dhcp":\{"discovers":[1-9]\d*,"offers":[1-9]\d*,"requests":[1-9]\d*,'
                      r'"acks":[1-9]\d*,[^{}]*\},"mdns":\{"queries":\d+,[^{}]*"probes":[1-9]\d*,'

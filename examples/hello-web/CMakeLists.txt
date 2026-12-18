@@ -305,11 +305,11 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
     --require "clock_stability_record" --require "stability_of")
   set_tests_properties(hello_web_footprint_stability PROPERTIES
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
-  # web::metrics (decision 0116 amendment A1): the host's hook that fills /metrics, and the
-  # handler's JSON writer for the document.
+  # web::metrics (decision 0116 amendment A1): the host's hook that fills /metrics, the
+  # handler's JSON writer for the document, and the requests' counter on the served handler.
   add_test(NAME hello_web_footprint_metrics COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
-    --require "::metrics_of" --require "server_metrics")
+    --require "::metrics_of" --require "server_metrics" --require "request_counter")
   set_tests_properties(hello_web_footprint_metrics PROPERTIES
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   # web::mdns and web::ipv6: the UEFI image links the responder, the IPv6 half of the
