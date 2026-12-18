@@ -73,6 +73,23 @@ machine. The steps are file 08's, "The I/O prototype".
 - [ ] `uring::tcp_stream` on the contract with a buffer ring, then the `http` server on
       it: through the adapter first, then natively, with each refill policy. Measure the
       cost per request, the system calls, and the memory per idle connection.
+  - [x] `uring::tcp_exchange_stream` on the contract over a provided-buffer ring
+        (`uring::buffer_ring`, the refill being the lease's release), passing
+        `stream_exchange_contract` over loopback (`uring_exchange_test`); the `http`
+        server unchanged on it through `io::stream_as_byte_stream`, passing the interop
+        tests (`http_interop_exchange`, `http_pipeline_interop_exchange`). Numbers in the
+        write-up (`10-prototype.md`, step 3).
+  - [ ] Through the adapter a request costs more than on `tcp_stream`: 6,700.2 against
+        6,246.2 instructions (+7.3%, `insn.py`, client included), 13,462 to 13,778
+        against 12,937 to 13,038 ns; system calls are equal (2 `io_uring_enter`, 4 SQEs a
+        request) and an idle connection still holds its 16 KiB buffer, plus 208 bytes.
+  - [ ] The server native on the contract, parsing with `request_parser` over the
+        reader's leases, with each reader refill policy (carry, append, adjacent), is not
+        built; with it the idle-memory drop and the cost against both rows above.
+  - [ ] Incremental buffer rings (`IOU_PBUF_RING_INC`, the adjacent refill: the installed
+        kernel header lacks the flag) and multishot receive are not used.
+  - [ ] `seam_iterator`'s pointer fast path for the +3.6% split cost is not tried.
+  - [ ] Adversarial review of `tcp_exchange_stream` and `buffer_ring`: not run.
 - [ ] A TLS record adapter over it, using phase 10's record code.
 - [ ] Parts counting in `buffer_pool` and `lease::split_front`, benchmarked against
       `basic_slice` and `std::shared_ptr`.

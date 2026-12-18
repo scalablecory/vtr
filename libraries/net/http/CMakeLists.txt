@@ -82,6 +82,16 @@ if(TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http_hello>)
   set_tests_properties(http_interop PROPERTIES TIMEOUT 60 LABELS "build-target:http_hello")
 endif()
+# The same server on uring::tcp_exchange_stream (decision 0054) through
+# io::stream_as_byte_stream; the interop tests run against it too.
+vtr_example(NAME http_hello_exchange SOURCES examples/hello_exchange.cpp DEPS http uring executor pools)
+if(TARGET http_hello_exchange AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
+  add_test(NAME http_interop_exchange COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http_hello_exchange>)
+  set_tests_properties(http_interop_exchange PROPERTIES TIMEOUT 60
+    LABELS "build-target:http_hello_exchange")
+endif()
+vtr_benchmark(NAME http_uring_bench SOURCES benchmarks/uring_server_bench.cpp DEPS http uring executor pools)
 vtr_example(NAME http_pipeline_client SOURCES examples/pipeline_client.cpp DEPS http uring executor sync pools)
 if(TARGET http_pipeline_client AND TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   add_test(NAME http_pipeline_interop COMMAND ${Python3_EXECUTABLE}
@@ -89,4 +99,11 @@ if(TARGET http_pipeline_client AND TARGET http_hello AND VTR_BUILD_TESTS AND VTR
     $<TARGET_FILE:http_pipeline_client> $<TARGET_FILE:http_hello>)
   set_tests_properties(http_pipeline_interop PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77
     LABELS "build-target:http_pipeline_client;build-target:http_hello")
+endif()
+if(TARGET http_pipeline_client AND TARGET http_hello_exchange AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
+  add_test(NAME http_pipeline_interop_exchange COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/pipeline_interop_test.py
+    $<TARGET_FILE:http_pipeline_client> $<TARGET_FILE:http_hello_exchange>)
+  set_tests_properties(http_pipeline_interop_exchange PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77
+    LABELS "build-target:http_pipeline_client;build-target:http_hello_exchange")
 endif()
