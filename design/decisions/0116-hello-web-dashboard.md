@@ -1,6 +1,6 @@
 # 0116: hello-web's dashboard: the page, its routes, and what each opts into
 
-- Status: proposed
+- Status: auto-accepted (items 1 to 7 implemented 2026-12-17; items 8 and 9 open)
 - Date: 2026-12-17
 - Phase: 12g
 - Governs: `examples/hello-web/`, `platforms/web-host/`, `libraries/net/web/`
@@ -54,12 +54,12 @@ dashboard on top of them. Constraints from the tree:
 
 ## Decision
 
-- **1. The page.** examples/hello-web/dashboard.html is one HTML file with its style
-  and script inline, no external resource. CMake generates
-  `<hello_web/dashboard.hpp>` from it at configure time (`hello_web::dashboard`, a
-  `std::string_view`), on the include path of every hello-web build (the Linux process,
-  the images, `hello_web_sim`); editing the file reconfigures. The build refuses a page
-  over 3,584 bytes (the UEFI response buffer less the head's room), so it always fits one
+- **1. The page.** examples/hello-web/dashboard.html is one HTML file with its style and
+  script inline, no external resource. CMake generates `<hello_web/dashboard.hpp>` from it
+  at configure time (`hello_web::dashboard`, a `std::string_view`), on the include path of
+  every hello-web build (the Linux process, the images, `hello_web_sim`); editing the file
+  reconfigures. The build refuses a page over 3,584 bytes (a `static_assert` in the
+  generated header) (the UEFI response buffer less the head's room), so it always fits one
   buffered response on every host and HTTP version.
 - **2. `web::html`.** `<vtr/web/html.hpp>` (in `web`): a handler result holding a
   `std::string_view` of static text, written as 200 with `Content-Type: text/html;
@@ -84,11 +84,12 @@ dashboard on top of them. Constraints from the tree:
 
   `tau0_s` is the current series' sample interval (the system poll interval, seconds),
   `samples` its sample count, `series` how many series have started (a step or a poll
-  change starts one). `points` has one row per averaging factor m = 1, 2, 4, ..., 128
-  (tau = m tau0) with ADEV and MDEV (dimensionless) and TDEV (seconds), each absent until
-  it has a term; `terms` is ADEV's term count. `tau0_s` and `points` are absent before the
-  first sample. Without `web::stability` the handler answers 404 (a table that routes it
-  without the option still compiles and serves the rest).
+  change starts one). `points` has one row per averaging factor m = 1, 2, 4, ..., 128 (tau
+  = m tau0) with ADEV and MDEV (dimensionless) and TDEV (seconds), each absent until it
+  has a term; `terms` is ADEV's term count. Before the first sample `tau0_s` is absent and
+  `points` empty (`{"samples":0,"series":0,"points":[]}`). Without `web::stability` the
+  handler answers 404 (a table that routes it without the option still compiles and serves
+  the rest).
 - **6. `web::stability{}`, the opt-in.** A host option (`web::host_option`, needs
   nothing of the host) in `<vtr/web/stability.hpp>`, valid only beside `web::ntp`. With it
   each host's NTP part builds `ntp_service` with `web_host::clock_stability` as its
@@ -101,8 +102,8 @@ dashboard on top of them. Constraints from the tree:
   field, no call. `web::wall_clock::service_hooks` gains a `stability` entry, null
   without the option, which `wall_clock::stability(out)` calls.
 - **7. The footprint gates.** `hello_web_footprint_stability` requires
-  `web_host::clock_stability` in `hello_web`; `hello_minimal_footprint_no_ntp` (no
-  `web::ntp`) and the web-app images forbid it.
+  `clock_stability_record` and the service's `stability_of` in `hello_web`;
+  `hello_minimal_footprint_no_ntp` (no `web::ntp`) forbids `clock_stability`.
 - **8. The metrics route (later step).** `web::metrics{}`, a host option, routes the
   host's counters and gauges as one JSON document at `/metrics`: requests by version and
   status, TLS handshakes and failures, connections open and refused, the TCP and IP

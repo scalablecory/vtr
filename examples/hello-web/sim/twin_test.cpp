@@ -397,8 +397,9 @@ TEST_CASE("hello-web twin: the stability record's ADEV, MDEV and TDEV are the se
   CHECK(empty.points.empty());
   // A phase alternating +-1 us at a 64 s poll: every ADEV term at m = 1 is +-4 us, so
   // AVAR(64 s) = (4e-6)^2 / (2 * 64^2); MDEV at m = 1 is ADEV; TDEV(m = 1) = tau MDEV / sqrt 3.
+  // The offsets are 0.4 ns short of a microsecond: rounded to whole nanoseconds, +-1000.
   for (int i = 0; i < 9; ++i)
-    record.slewed(i % 2 == 0 ? 1e-6 : -1e-6, 6);
+    record.slewed(i % 2 == 0 ? 0.9999996e-6 : -0.9999996e-6, 6);
   web::clock_stability out;
   record.fill(out);
   CHECK_EQ(out.series, 1u);

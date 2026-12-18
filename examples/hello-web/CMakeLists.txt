@@ -8,16 +8,13 @@ include(${VTR_ROOT}/cmake/vtr-app.cmake)
 set(dashboard_html ${CMAKE_CURRENT_SOURCE_DIR}/dashboard.html)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${dashboard_html})
 file(READ ${dashboard_html} dashboard_text)
-string(LENGTH "${dashboard_text}" dashboard_bytes)
-if(dashboard_bytes GREATER 3584)
-  message(FATAL_ERROR "examples/hello-web/dashboard.html: ${dashboard_bytes} bytes, over 3584")
-endif()
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/hello_web/dashboard.hpp CONTENT
   "// Generated from examples/hello-web/dashboard.html by its CMakeLists.txt: edit the page.
 #pragma once
 #include <string_view>
 namespace hello_web {
 inline constexpr std::string_view dashboard = R\"vtrpage(@dashboard_text@)vtrpage\";
+static_assert(dashboard.size() <= 3584, \"dashboard.html: at most 3,584 bytes (decision 0116)\");
 } // namespace hello_web
 " @ONLY)
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)

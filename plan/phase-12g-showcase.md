@@ -1294,16 +1294,31 @@ line), each part's absence still proven by a footprint gate.
       each pool's pages and leases, the request arenas), as one JSON route. The
       pools gauge now in the separate `hello_web_report` image moves into this part,
       opt-in, with its cost on the footprint gate.
+      - [ ] Not started. Found: the counters live in four places a handler cannot reach
+        today (`web::router_stats` in the application, `http::server_stats` and the
+        stack's TCP and IP counters in each host's environment, the NTP service's
+        `ntp_events`), and the pools gauge is compiled only under
+        `VTR_WEB_HOST_MEMORY_REPORT` on UEFI (`memory_report.hpp`). The router binds
+        only the host's clock and fetcher (`application.hpp`, `router_of`), so a
+        `web::metrics{}` option needs a third host-bound object (a `host_metrics` view
+        each host fills), or a hook on a bound object as `/stability` uses; decision
+        0116 item 8 leaves the shape to an amendment.
     - [ ] A live log view: the page shows the event log of part (d) as it happens,
       streamed by server-sent events (`text/event-stream`) through a `log::sink` that
       fans records out to the open streams, color-coded as on the console. It needs
       12d's server-sent events item, pulled forward; a slow or stalled reader is
       bounded (a per-stream queue that drops the oldest records and says so), never
       holds a buffer the logger waits on, and its cancellation frees its slot.
+      - [ ] Not started: it waits on 12d's server-sent events item (decision 0116
+        item 9).
     - [ ] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
       client in the twin reads log records in order, with a reader that stalls; the
       README and `showcases/hello-web.md` gain a screenshot of the dashboard (part
       (g)'s tools).
+      - [x] The page and `/stability` on the twin and on `hello_web_qemu` (kvm-x86_64,
+        HTTP and HTTPS).
+      - [ ] `/metrics` and the SSE client wait on their parts; no screenshot of the
+        dashboard yet (part (g)'s tools drive a headless browser: not run).
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
