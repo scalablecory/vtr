@@ -1370,7 +1370,8 @@ line), each part's absence still proven by a footprint gate.
             (an output chosen at run time), so `console_sink` and the message formatter
             are instantiated once. `footprint.py diff --symbols --base main hello_web`:
             kvm-x86_64 −25,766 B (with the paced restart's +239: −26,005 for this
-            change), qemu-aarch64 −21,012 B (+144: −21,156). An image without the
+            change), qemu-aarch64 −21,012 B (+144: −21,156); `hello_web.efi` 1,451,008
+            → 1,424,896 bytes (`readme_image.py measure`). An image without the
             live log keeps the window output it had: no image links the paced console
             without `web::live_log` today, so the zero cost holds by type identity, not
             by a diff. The serial path pays an indirect call per `console_chunk`
@@ -1403,6 +1404,12 @@ line), each part's absence still proven by a footprint gate.
           of 10 passed after the fix. Before it, 13 of 13 passed here, so the runs do not
           show the failure rate. The cause is the console of a failed run in the live-log
           worker's session.
+          - [ ] `hello_web_qemu` on qemu-aarch64 timed out at its 120 s limit twice in a
+            row through `check.py test` with both changes in, printing nothing (ctest
+            keeps a timed-out test's output). The next six runs passed in 20 to 22 s:
+            one run directly, one under `ctest -V`, four through `check.py test`. Main's
+            last run passed in 21.8 s. Cause not found. The next timeout needs its
+            console; the test prints it only when it fails itself, not when ctest kills it.
     - [ ] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
       client in the twin reads log records in order, with a reader that stalls; the
       README and `showcases/hello-web.md` gain a screenshot of the dashboard (part
