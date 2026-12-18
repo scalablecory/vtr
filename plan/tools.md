@@ -1456,6 +1456,8 @@ spaces). Ticked items stay as the record.
       - [ ] `insn.py` refuses a filter matching several benchmarks, or gains an exact
             name option.
       - [ ] `mutate.py --only failed` reruns the last run's survivors and invalid entries.
+      - [ ] `mutate.py --relocate` fixes entries whose quoted line moved in its file
+            (11b step 2 self-review).
 - [ ] From the small-items sweep self-review (2026-12-18):
       - [ ] `mutate.py --survivors [--grep]` lists the expected survivors citing a plan
             item.

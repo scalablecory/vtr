@@ -81,23 +81,23 @@ example path is marked as a guess when a record names the real one. An example o
 is measured against the width rule the brief states. A test named to check new output is
 confirmed to produce that output. A brief asking a test to show a failure path cites the
 line that handles that failure today, so it does not ask for what the design forbids (a
-refused frame panics). A sweep brief leaves out items whose plan text gives a cost over
-the tier. A flaky-test brief asks for the failed run's console (from a transcript or saved
-log) and a deterministic reproduction, not a pass count. A footprint check of a program
-without a feature names one that links the code it changes (`nm` first). A brief whose
-goal step sits behind library changes puts the goal in its own worker, or orders it first
-where it can stand alone. A "bytes gone" target names an image that has the shape it
-describes. A size target names `footprint.py diff --symbols` against the merge base: the
-footprint gates only forbid and require symbols. A requested log or status line names the
-getter whose value fills it, and for a line with a width budget the worker reports its
-worst case in columns before the design. Plan items are anchored by their quoted first
-line (with its parent when it repeats), never a line number, and destinations by the
-receiving phase's section heading; a brief that cites plan line numbers tells the worker
-to merge main first. A brief that deletes a public API asks for its caller count and a
-stop point before the deletion, and the lead `git grep`s the users before writing it, so
-the scope it states is the real one (`frame_pool_set` held every web-app frame, not only
-mDNS's). A brief resting on an owner decision made on numbers asks for them retaken
-against the current base.
+refused frame panics). A measured input is named by its benchmark. A sweep brief leaves
+out items whose plan text gives a cost over the tier. A flaky-test brief asks for the
+failed run's console (from a transcript or saved log) and a deterministic reproduction,
+not a pass count. A footprint check of a program without a feature names one that links
+the code it changes (`nm` first). A brief whose goal step sits behind library changes puts
+the goal in its own worker, or orders it first where it can stand alone. A "bytes gone"
+target names an image that has the shape it describes. A size target names
+`footprint.py diff --symbols` against the merge base: the footprint gates only forbid and
+require symbols. A requested log or status line names the getter whose value fills it, and
+for a line with a width budget the worker reports its worst case in columns before the
+design. Plan items are anchored by their quoted first line (with its parent when it
+repeats), never a line number, and destinations by the receiving phase's section heading;
+a brief that cites plan line numbers tells the worker to merge main first. A brief that
+deletes a public API asks for its caller count and a stop point before the deletion, and
+the lead `git grep`s the users before writing it, so the scope it states is the real one
+(`frame_pool_set` held every web-app frame, not only mDNS's). A brief resting on an owner
+decision made on numbers asks for them retaken against the current base.
 
 **Other workers.**
 - The busy list: every other running worker's item and the components, files and types
