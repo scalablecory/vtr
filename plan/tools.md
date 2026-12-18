@@ -1452,6 +1452,10 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 12g dashboard self-review (2026-12-17):
+      - [ ] A check that hello-web's README line count matches `hello.cpp`.
+      - [ ] `tools/cmake_tests.py` reads `string(LENGTH)`, or `mutate.py` names what
+            it cannot read.
 - [ ] From the plan reorganization self-review (2026-12-17):
       - [ ] `plan.py move --batch FILE`: every move in one pass, no driver script.
       - [ ] `plan.py move --prune`: drop the "From" bullets and headings a move empties.

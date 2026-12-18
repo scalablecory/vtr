@@ -218,6 +218,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   the components whose library code changed; a test-only edit runs that component's tests
   on linux-gcc and linux-clang. A forced one-line edit in an off-limits component's tests
   (a dead variable `-Werror` now rejects) is made and reported.
+- Before committing a change to hello.cpp or a decision record, run
+  `readme_image.py sources` and `decisions.py check` (the quoted code blocks and Governs
+  lines `ci.sh deps` checks). `check.py test NAME "TEXT"` filters by a plain substring,
+  not a glob or a list.
 - After each library's first commit, and before the first gate: `tools/ci.sh deps` once
   (every gate runs it), then `gate NAME --only release,lint` (README fields, `valid()`,
   the CHANGELOG's hazard names, clang-tidy; a minute at most). After a gate fails, fix and

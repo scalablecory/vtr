@@ -1319,6 +1319,12 @@ line), each part's absence still proven by a footprint gate.
         HTTP and HTTPS).
       - [ ] `/metrics` and the SSE client wait on their parts; no screenshot of the
         dashboard yet (part (g)'s tools drive a headless browser: not run).
+      - [ ] Before `/metrics`: the page is 3,196 of its 3,584 bytes, so the metrics and
+        log panels need a forwarded body or a separate script route; the route needs
+        an object the host binds into the router (the stability hook moves onto it,
+        removing its 8 bytes from images without `web::stability`); the twin's
+        `twin_test.cpp` is near its size limit, so its cases go in a new file with the
+        fixture in a header.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
