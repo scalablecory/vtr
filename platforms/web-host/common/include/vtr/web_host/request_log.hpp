@@ -1,6 +1,7 @@
 // The host's wrapper around an application's handler that reports each request (decision
 // 0108 item 24): `logged_handler<Handler, Events>` is an http handler of the same kind as
-// `Handler` (buffered, or awaited: web::router's), which calls it and then tells `Events`
+// `Handler` (buffered, awaited, or mixed: web::router's; a mixed handler's streamed
+// requests are reported when their stream ends), which calls it and then tells `Events`
 // what was asked, by whom, and what was answered:
 //
 //   events.request(head, peer, status, took)   the response's status; `took` from the call
@@ -25,6 +26,7 @@
 #include <exception>
 #include <type_traits>
 #include <utility>
+#include <vtr/coro/task.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/time/time.hpp>
@@ -50,11 +52,12 @@ struct request_seen {
 };
 
 // Reports one request when it is destroyed: the response's status when finish() was
-// called, a failure otherwise (the handler's call or await ended by a throw).
-template <class Events>
+// called, a failure otherwise (the handler's call or await ended by a throw). `Response`
+// is http::response, or a streamed request's response_stream (its status field).
+template <class Events, class Response = http::response>
 class request_report {
 public:
-  request_report(Events& events, const request_seen& seen, const http::response& rs) noexcept
+  request_report(Events& events, const request_seen& seen, const Response& rs) noexcept
       : events_(&events), seen_(&seen), rs_(&rs) {}
   request_report(const request_report&) = delete;
   request_report& operator=(const request_report&) = delete;
@@ -74,7 +77,7 @@ public:
 private:
   Events* events_;
   const request_seen* seen_;
-  const http::response* rs_;
+  const Response* rs_;
   bool finished_ = false;   // the handler returned; set by finish
   bool handed_off_ = false; // set by hand_off: this one reports nothing
 };
@@ -141,6 +144,27 @@ public:
   // As above, from a peer the stream does not know: the unspecified address.
   decltype(auto) operator()(const http::request& rq, http::response& rs) {
     return (*this)(rq, rs, io::ipv6_address{});
+  }
+
+  // A mixed handler stays one (http::mixed_handler): the requests `Handler` streams are
+  // streamed through stream() below. Only a wrapper over a mixed handler has these.
+  bool streams(const http::request_head& head) const noexcept
+    requires(http::mixed_handler<Handler>)
+  {
+    return handler_->streams(head);
+  }
+  // Streams as `Handler` does, and reports the request when its stream ends: the status
+  // the stream sent (a failure when it ended by a throw), `took` the stream's whole life,
+  // from the unspecified peer (the servers give a streamed request none).
+  // Throws: what the handler throws (reported as a failure first).
+  template <class Body, class Out>
+  vtr::task<void> stream(const http::request_head& head, Body& body, Out& out)
+    requires(http::mixed_handler<Handler>)
+  {
+    const detail::request_seen seen{&head, io::ipv6_address{}, events_->now()};
+    detail::request_report<Events, Out> report(*events_, seen, out);
+    co_await handler_->stream(head, body, out);
+    report.finish();
   }
 
   void on_failure(const http::request_head& head, const std::exception* thrown) noexcept

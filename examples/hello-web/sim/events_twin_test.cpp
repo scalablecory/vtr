@@ -22,6 +22,7 @@
 #include <vtr/tls/client.hpp>
 #include <vtr/tls_stream/stream.hpp>
 #include <vtr/web/https.hpp>
+#include <vtr/web/live_log.hpp>
 #include <vtr/web_host/event_log.hpp>
 #include <vtr/x509/certificate.hpp>
 
@@ -275,6 +276,27 @@ TEST_CASE("hello-web events twin: an awaited route that throws is logged once, a
   CHECK_EQ(t.lines("I http 10.0.0.4 GET / ").size(), 1u);
 }
 
+TEST_CASE("hello-web events twin: an events route streams through the logged handler, and is "
+          "logged when its stream ends") {
+  twin t;
+  const auto got = t.request("/ticks");
+  CHECK_EQ(got.code, 200);
+  // Each event one chunk (web::event_writer's send flushes it).
+  const auto first = got.body.find("13\r\nevent:tick\ndata:1\n\n\r\n");
+  const auto second = got.body.find("13\r\nevent:tick\ndata:2\n\n\r\n");
+  const auto third = got.body.find("13\r\nevent:tick\ndata:3\n\n\r\n");
+  REQUIRE(first != std::string::npos);
+  CHECK(first < second);
+  CHECK(second < third);
+  CHECK(third != std::string::npos);
+  std::vector<std::string> streamed;
+  for (std::string& line : t.lines("I http "))
+    if (line.find(" GET /ticks HTTP/1.1 200 ") != std::string::npos)
+      streamed.push_back(std::move(line));
+  CHECK_EQ(streamed.size(), 1u);
+  CHECK(t.lines("E http ").empty()); // not also as a throw
+}
+
 TEST_CASE("hello-web events twin: the fetcher's lookup is logged with the address it found") {
   twin t;
   CHECK_EQ(t.request("/fetch").code, 200);
@@ -491,4 +513,158 @@ TEST_CASE("hello-web events twin: the status line's kiss stays while not synchro
   clock.at = came + web_host::status_kiss_shown;
   CHECK_EQ(shown(), 0u);
   (void)events.logger().drain_some(8);
+}
+
+// --- the live log (web::live_log at /log, a ring of 8 lines) ------------------------------
+
+namespace {
+
+// Connects to port 80 and asks for /log; the stream into `out` (none when either fails).
+task<void> open_log(net::stack& client, buffer_pool& pool,
+                    std::optional<net::legacy::tcp_stream>* out) {
+  net::legacy::tcp_stream_source streams(net::tcp_stream_source{&client});
+  auto s = co_await streams.connect({addr(2), 80}, {});
+  if (!s)
+    co_return;
+  if ((co_await io::write_all(*s, request_of(pool, "/log"), {}, io::write_option::flush)).status)
+    out->emplace(std::move(*s));
+}
+
+// Reads `s` into `text` until it holds `marker` (`found` set) or the stream ends.
+task<void> read_until(net::legacy::tcp_stream& s, buffer_pool& pool, std::string* text,
+                      std::string marker, bool* found) {
+  while (text->find(marker) == std::string::npos) {
+    auto c = co_await s.read(pool.try_acquire(), {});
+    if (!c.status || *c.status == 0)
+      co_return;
+    const auto b = c.buffer.bytes();
+    text->append(reinterpret_cast<const char*>(b.data()), b.size());
+  }
+  *found = true;
+}
+
+
+} // namespace
+
+TEST_CASE("hello-web events twin: the live log streams each record in order, as the console "
+          "colours it, named by its level") {
+  twin t;
+  std::optional<net::legacy::tcp_stream> log;
+  REQUIRE(t.sim.run(open_log(t.sim.hosts[3]->net, t.client_pool, &log), seconds(10)));
+  REQUIRE(log.has_value());
+  CHECK_EQ(t.request("/a").code, 404);
+  CHECK_EQ(t.request("/b").code, 404);
+  CHECK_EQ(t.request("/c").code, 404);
+  std::string text;
+  bool found = false;
+  REQUIRE(t.sim.run(read_until(*log, t.client_pool, &text, "GET /c ", &found), seconds(10)));
+  REQUIRE(found);
+  const auto a = text.find("GET /a ");
+  const auto b = text.find("GET /b ");
+  const auto c = text.find("GET /c ");
+  REQUIRE(a != std::string::npos);
+  CHECK(a < b);
+  CHECK(b < c);
+  // Each a notice (404), its line the console's: the level's letter and the category in
+  // their colours.
+  const auto line = text.rfind("event:notice\ndata:", c);
+  REQUIRE(line != std::string::npos);
+  CHECK(text.find("\x1b[96mN\x1b[0m", line) < c);
+  CHECK_EQ(t.env.live_log->streams(), 1u);
+  CHECK_EQ(t.env.live_log->dropped(), 0u);
+}
+
+namespace {
+
+// A stream's response as a client that stops reading sees it: writes collect into `text`;
+// a flush while `stalled` waits until release() (the client reads again) or the stop.
+struct stalled_out {
+  explicit stalled_out(exec::executor& ex) : resumed(ex) {}
+  vtr::task<bool> write(std::string_view piece) {
+    text.append(piece);
+    co_return true;
+  }
+  vtr::task<bool> flush() {
+    ++flushes;
+    if (stalled)
+      (void)co_await resumed.wait(stop_source.token());
+    co_return !stop_source.token().requested();
+  }
+  [[nodiscard]] io::cancel_token stop() const noexcept {
+    return const_cast<io::cancel_source&>(stop_source).token();
+  }
+  void release() noexcept {
+    stalled = false;
+    resumed.set();
+  }
+  std::string text;
+  bool stalled = true;
+  unsigned flushes = 0;
+  sync::event resumed;
+  io::cancel_source stop_source;
+};
+
+// Logs line `n` into `feed` as the sink does: begin, the text, commit.
+void log_line(web::log_feed& feed, unsigned n) {
+  feed.begin();
+  const std::string text = "line " + std::to_string(n) + "\n";
+  feed.add(text);
+  feed.commit(log::level::info);
+}
+
+// log_stream over `out` and `view`, as the router runs it.
+task<void> stream_to(stalled_out& out, web::host_view& view) {
+  web::event_writer writer(out);
+  co_await web::log_stream(writer, view);
+}
+
+} // namespace
+
+TEST_CASE("hello-web events twin: a stalled live-log reader gets dropped N while the logger "
+          "keeps logging") {
+  twin t;
+  web::log_feed feed(t.sim.ex, 4);
+  web::host_view view;
+  view.show_live_log(feed);
+  stalled_out out(t.sim.ex);
+  log_line(feed, 0);
+  t.sim.ex.spawn(stream_to(out, view));
+  // The stream sends line 0 and stalls in its flush; meanwhile the logger writes 20 more.
+  (void)t.sim.run_until([&] { return out.flushes == 1; }, seconds(1));
+  REQUIRE(out.flushes == 1u);
+  for (unsigned n = 1; n <= 20; ++n)
+    log_line(feed, n); // never waits: the ring takes each over the oldest
+  CHECK_EQ(feed.next(), 21u);
+  out.release();
+  (void)t.sim.run_until([&] { return out.text.find("data:line 20\n") != std::string::npos; },
+                        seconds(1));
+  // Line 0, then the 16 lines the ring lost as one event, then the four it holds, in order.
+  CHECK_EQ(out.text, "event:info\ndata:line 0\n\n"
+                     "event:dropped\ndata:16\n\n"
+                     "event:info\ndata:line 17\n\nevent:info\ndata:line 18\n\n"
+                     "event:info\ndata:line 19\n\nevent:info\ndata:line 20\n\n");
+  CHECK_EQ(feed.dropped(), 16u);
+  CHECK_EQ(out.flushes, 2u); // the dropped event and four lines in one flush
+  CHECK_EQ(feed.streams(), 1u);
+  out.stop_source.request_cancel();
+  (void)t.sim.run_until([&] { return feed.streams() == 0; }, seconds(1));
+  CHECK_EQ(feed.streams(), 0u);
+}
+
+TEST_CASE("hello-web events twin: a live-log stream whose client goes frees its slot") {
+  twin t;
+  std::optional<net::legacy::tcp_stream> log;
+  REQUIRE(t.sim.run(open_log(t.sim.hosts[3]->net, t.client_pool, &log), seconds(10)));
+  REQUIRE(log.has_value());
+  CHECK_EQ(t.request("/a").code, 404); // a line to read
+  std::string text;
+  bool found = false;
+  REQUIRE(t.sim.run(read_until(*log, t.client_pool, &text, "GET /a ", &found), seconds(10)));
+  REQUIRE(found);
+  CHECK_EQ(t.env.live_log->streams(), 1u);
+  log.reset(); // the client goes while the stream waits for a line
+  (void)t.sim.run_until([&] { return t.env.live_log->streams() == 0; }, seconds(10));
+  CHECK_EQ(t.env.live_log->streams(), 0u);
+  // The stream's request is logged once it ends.
+  CHECK_EQ(t.lines("I http :: GET /log HTTP/1.1 200 ").size(), 1u);
 }

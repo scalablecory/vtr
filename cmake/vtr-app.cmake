@@ -20,7 +20,8 @@
 # test that shows them sets ENABLE_EXPORTS on its executable and calls vtr_trace_names.
 # Without it the program has none of the capture, no table and exports nothing of its own.
 # EVENT_LOG, for SOURCES that include <vtr/web/log.hpp> (decision 0108 item 25):
-# each build gets the event log's components (log; log-linux on Linux; text-grid on UEFI),
+# each build gets the event log's components (log and sync, the live log's feed; log-linux on
+# Linux; text-grid on UEFI),
 # which only an application passing web::event_log links code of. DISPLAY, for one that
 # passes it: the UEFI image links the display's entry (vtr::platform-display, which finds
 # the firmware's framebuffer before boot services end); an image without it shows the log
@@ -37,7 +38,7 @@ function(vtr_app)
   set(host ${VTR_ROOT}/platforms/web-host)
   set(option_deps "") # the native hosts' (sim, UEFI) components for the flags' options
   if(A_EVENT_LOG)
-    list(APPEND option_deps log)
+    list(APPEND option_deps log sync) # sync: the live log's feed (header-only)
   endif()
   if(A_LINK_LOCAL)
     list(APPEND option_deps linklocal)
@@ -49,7 +50,7 @@ function(vtr_app)
     if("linux" IN_LIST A_HOSTS)
       set(linux_log_deps "")
       if(A_EVENT_LOG)
-        set(linux_log_deps log log-linux)
+        set(linux_log_deps log log-linux sync)
       endif()
       # throw-trace-linux for hosted_symbols' header (its appended-table reader, header-only:
       # nothing of it links unless the error page names it).

@@ -157,6 +157,8 @@ struct environment {
   // Set by run when the application asks for the event log: what the host logged, drained
   // by its task on `ex` (the last log_records records).
   const vtr::log::recording_sink<log_records>* log = nullptr;
+  // Set by run when the application asks for the live log too (web::live_log): its feed.
+  const web::log_feed* live_log = nullptr;
   // Likewise: the status line a display would show now (web_host::format_status), written
   // into `out`, through `status_line(status_part, out)`.
   std::string_view (*status_line)(const void* part, std::span<char> out) noexcept = nullptr;
@@ -330,6 +332,10 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     if constexpr (metered) { // the counters, to the view, timed from now
       started = env.ex->now();
       app.view().show_metrics(&metrics_of, this);
+    }
+    if constexpr (context_type::template has<web::live_log>) { // the event log's feed, to the view
+      static_assert(!std::is_void_v<log_option>, "web::live_log needs web::event_log");
+      app.view().show_live_log(part<log_option>().feed());
     }
     if constexpr (!std::is_void_v<log_option>) {
       const web_host::reports_for<events_type> reports{events()};

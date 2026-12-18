@@ -189,7 +189,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `include/vtr/web/event_format.hpp`: `server_event`, `format_event`, `format_comment`,
   `format_retry`: the event stream's lines for server-sent events (decision 0117 item 4).
 - `include/vtr/web/events.hpp`: `events` (a GET route streamed as server-sent events) and
-  `event_writer` (`send`, `comment`, `retry`, `stop`), decision 0117 items 2, 3, 5 and 6.
+  `event_writer` (`send`, one event or several with one flush; `comment`, `retry`,
+  `stop`), decision 0117 items 2, 3, 5 and 6, and decision 0116 amendment A2.
 - `include/vtr/web/negotiate.hpp`: Accept ranges and weights, media types.
 - `include/vtr/web/handler_task.hpp`: `handler_task`, its promise (the frame from the
   request's arena), `awaited_response`.
@@ -396,11 +397,11 @@ conversion boundary in this component.
   name and an id, an empty id), a name or id that would start a line refused before a
   byte is written, a buffer one short, comments and `retry` (7 cases);
 - `web_events_test`: events routes through `http`'s connection: the stream's head and
-  lines, chunked; each send's await ending with no response buffer held; the table's
-  other routes, 405 and 404 as before; a HEAD's head alone; the writer's stop at the
-  client's half-close and reset; a send after the client went false; a name that would
-  start a line refused before a byte; only a table with one a mixed handler (9 cases);
-  over HTTP/2 in `web_h2_test`.
+  lines, chunked; each send's await ending with no response buffer held; the table's other
+  routes, 405 and 404 as before; a HEAD's head alone; the writer's stop at the client's
+  half-close and reset; a send after the client went false; a name that would start a line
+  refused before a byte, alone and in a batch; only a table with one a mixed handler (10
+  cases); over HTTP/2 in `web_h2_test`.
 - `web_bind_test`: each binding, query defaults and refusals (control bytes included),
   `takes_any_bytes`, the arena's rewind (a rejected route's run given back before the
   request ends, a handler's own mark and rewind), results, response overflow, lambdas,

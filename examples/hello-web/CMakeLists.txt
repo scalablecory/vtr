@@ -32,6 +32,20 @@ inline constexpr std::string_view metrics_js = R\"vtrpage(@metrics_js_text@)vtrp
 static_assert(metrics_js.size() <= 3584, \"metrics.js: at most 3,584 bytes (decision 0116)\");
 } // namespace hello_web
 " @ONLY)
+# The log panel's script (decision 0116 amendment A2): log.js embedded as
+# <hello_web/log_js.hpp> (hello_web::log_js), served at /log.js, bounded as the page is.
+set(log_js ${CMAKE_CURRENT_SOURCE_DIR}/log.js)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${log_js})
+file(READ ${log_js} log_js_text)
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/hello_web/log_js.hpp CONTENT
+  "// Generated from examples/hello-web/log.js by its CMakeLists.txt: edit the script.
+#pragma once
+#include <string_view>
+namespace hello_web {
+inline constexpr std::string_view log_js = R\"vtrpage(@log_js_text@)vtrpage\";
+static_assert(log_js.size() <= 3584, \"log.js: at most 3,584 bytes (decision 0116)\");
+} // namespace hello_web
+" @ONLY)
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)
 # TRACES: hello.cpp passes web::error_page, which shows the trace of every throw (the
 # capture linked on every host) and names its functions (exported symbols on Linux).
@@ -311,6 +325,12 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
     --require "::metrics_of" --require "server_metrics" --require "request_counter")
   set_tests_properties(hello_web_footprint_metrics PROPERTIES
+    LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+  # web::live_log (decision 0116 amendment A2): the feed's sink and the /log stream.
+  add_test(NAME hello_web_footprint_live_log COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
+    --require "log_feed_sink<" --require "log_stream")
+  set_tests_properties(hello_web_footprint_live_log PROPERTIES
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   # web::mdns and web::ipv6: the UEFI image links the responder, the IPv6 half of the
   # stack (netstack's list, netstack_ipv6_linked shows its names match), the DHCPv6

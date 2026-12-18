@@ -283,6 +283,16 @@ inline constexpr bool metered_in = false;
 template <class... Options>
 inline constexpr bool metered_in<std::tuple<const Options&...>> =
     web_host::has_option<metrics, Options...>;
+// The lines web::live_log's feed keeps (its option's), or 0 without it.
+template <class... Options>
+std::uint32_t live_records(const std::tuple<const Options&...>& options) noexcept {
+  if constexpr (web_host::has_option<live_log, Options...>)
+    return std::get<const live_log&>(options).records;
+  else {
+    (void)options;
+    return 0;
+  }
+}
 
 // No metrics: the application did not pass web::metrics.
 struct no_metrics {};
@@ -365,27 +375,36 @@ struct view_in<std::tuple<const Options&...>> {
   using type = web_host::view_for<Options...>;
 };
 
-// The event log on stderr, for web::event_log (<vtr/web_host/host_log.hpp>).
-template <class Option>
+// The event log on stderr, for web::event_log, and with web::live_log (`Live`) its feed
+// (<vtr/web_host/host_log.hpp>).
+template <class Option, bool Live>
 class log_part;
 // No event log: nothing logged, nothing linked.
 struct no_log_part {
   using events_type = void;
-  explicit no_log_part(time::clock_ref /*clock*/) noexcept {}
+  no_log_part(time::clock_ref /*clock*/, exec::executor& /*ex*/,
+              std::uint32_t /*records*/) noexcept {}
   void start(exec::executor& /*ex*/, io::cancel_token /*stop*/) noexcept {}
   void flush() noexcept {}
   [[nodiscard]] const void* events() const noexcept { return nullptr; }
 };
-// The log part for an event-log option (void: none).
-template <class Option>
+// The log part for an event-log option (void: none), with the live log's feed when `Live`.
+template <class Option, bool Live>
 struct log_part_for {
-  using type = log_part<Option>;
+  using type = log_part<Option, Live>;
 };
 // No event-log option: no part.
-template <>
-struct log_part_for<void> {
+template <bool Live>
+struct log_part_for<void, Live> {
+  static_assert(!Live, "web::live_log needs web::event_log");
   using type = no_log_part;
 };
+// Whether `Options` (as stable_in's) has web::live_log.
+template <class Options>
+inline constexpr bool live_in = false;
+template <class... Options>
+inline constexpr bool live_in<std::tuple<const Options&...>> =
+    web_host::has_option<live_log, Options...>;
 
 // What every run shares: the ring, the executor, the HTTP listener on settings.port (dual-stack
 // with web::ipv6: `V6`), the fetcher's parts when the table takes one, the NTP part with web::ntp
@@ -404,7 +423,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
       requires(const typename application_type::router_type& r) { r.unix_time(); },
       "the router has the host's wall clock, so responses carry Date");
   using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
-  using log_type = typename log_part_for<LogOption>::type;
+  using log_type = typename log_part_for<LogOption, live_in<Options>>::type;
   using reports_type = web_host::reports_for<typename log_type::events_type>;
   using ntp_type = typename ntp_part_for<Clock, reports_type, V6, stable_in<Options>>::type;
   static_assert(!stable_in<Options> || !std::is_same_v<ntp_type, no_ntp_part>,
@@ -427,7 +446,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
   uring::monotonic_clock clock;
   web_host::arena_pages pages(settings.arena_page_bytes); // outlives every connection
   exec::executor ex{time::clock_ref(clock)};
-  log_type log{time::clock_ref(clock)};
+  log_type log(time::clock_ref(clock), ex, live_records(options));
   auto listener = listen_on<V6>(ring, settings.port);
   if (!listener) {
     std::fprintf(stderr, "cannot listen on port %u\n", unsigned{settings.port});
@@ -479,6 +498,8 @@ int run_with(Server& server, const Options& options, State&&... state) {
     metered = {&ex, ex.now(), &server, &app, &counter, &names};
     app.view().show_metrics(&metrics_type::metrics_of, &metered);
   }
+  if constexpr (live_in<Options>)
+    app.view().show_live_log(log.feed()); // the event log's feed, to the view
   if constexpr (requires { server.connect(app); })
     server.connect(app); // the application's web::tls_identity, if it passed one
   served_type served(app.handler(), web_host::served_events(counter, log.events()));
@@ -515,7 +536,8 @@ struct server_for<void, H2, Reports, V6> {
 // events, or none).
 template <class... Options>
 using reports_of = web_host::reports_for<
-    typename log_part_for<web_host::event_log_of<Options...>>::type::events_type>;
+    typename log_part_for<web_host::event_log_of<Options...>,
+                          web_host::has_option<live_log, Options...>>::type::events_type>;
 
 } // namespace linux_host
 
@@ -532,11 +554,12 @@ int run(Args&&... args) {
               std::is_same_v<Options, ipv6> || std::is_same_v<Options, link_local> ||
               std::is_same_v<Options, test_services> || std::is_same_v<Options, connection_limit> ||
               std::is_same_v<Options, stability> || std::is_same_v<Options, metrics> ||
-              web_host::event_log_option<Options>) &&
+              std::is_same_v<Options, live_log> || web_host::event_log_option<Options>) &&
              ...),
             "web::run on Linux: of the host options, web::https, web::h2, web::ntp, "
             "web::stability, web::metrics, web::mdns, web::ipv6, web::test_services, "
-            "web::connection_limit and web::event_log are served here, web::link_local "
+            "web::connection_limit, web::event_log and web::live_log are served here, "
+            "web::link_local "
             "accepted");
         using https_type = web_host::https_of<Options...>;
         constexpr bool h2_too = web_host::has_option<h2, Options...>;

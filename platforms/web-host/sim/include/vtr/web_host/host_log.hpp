@@ -16,6 +16,7 @@
 #include <vtr/web/app.hpp>
 #include <vtr/web_host/event_log.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
+#include <vtr/web_host/log_feed_sink.hpp>
 #include <vtr/web_host/ntp_option.hpp>
 
 namespace vtr::web::sim_host {
@@ -26,16 +27,23 @@ namespace vtr::web::sim_host {
 template <log::level Min, class Context>
 class option_part<event_log_at<Min>, Context> {
   static constexpr bool rtc = Context::template has<ntp>;
+  // With web::live_log: the feed, and its sink after the recording.
+  static constexpr bool live = Context::template has<live_log>;
 
 public:
   using recording_type = log::recording_sink<log_records>;
-  using sinks_type = log::sinks<recording_type>;
+  using feed_sinks = web_host::feed_sinks<live, rtc, recording_type>;
+  using sinks_type = typename feed_sinks::type;
   using events_type = web_host::host_events<event_log_at<Min>, sinks_type, rtc>;
 
-  explicit option_part(const Context& context) noexcept
-      : env_(&context.env),
-        events_(time::clock_ref(*context.env.ex), sinks_type(recording_type{})) {
+  // Throws: `out_of_space` with web::live_log, when the page heap has no room for its ring.
+  explicit option_part(const Context& context) noexcept(!live)
+      : env_(&context.env), feed_(*context.env.ex, live_records(context)),
+        events_(time::clock_ref(*context.env.ex),
+                feed_sinks::make(feed_, time::instant{}, recording_type{})) {
     context.env.log = &events_.logger().sinks().template get<0>();
+    if constexpr (live)
+      context.env.live_log = &feed_;
     context.env.status_line = &status_of;
     context.env.status_part = this;
     if constexpr (rtc)
@@ -50,6 +58,12 @@ public:
   }
 
   [[nodiscard]] events_type& events() noexcept { return events_; }
+  // With web::live_log: the feed the application's view shows (the set, once it is built).
+  [[nodiscard]] web::log_feed& feed() noexcept
+    requires live
+  {
+    return feed_;
+  }
 
   // With web::ipv6: the IPv6 part's view, whose global address the status line shows when
   // there is no IPv4 one (the set, once every part is built).
@@ -77,7 +91,18 @@ private:
                                    self->events_.ntp_status(now), v6, marks, out.size());
   }
 
+  // The ring's lines with web::live_log (its option's), else none.
+  static std::uint32_t live_records(const Context& context) noexcept {
+    if constexpr (live)
+      return context.template option<live_log>().records;
+    else {
+      (void)context;
+      return 0;
+    }
+  }
+
   environment* env_;
+  [[no_unique_address]] typename feed_sinks::feed_type feed_; // before the sinks that write it
   events_type events_;
   struct no_holdover {};
   // With web::ntp: its holdover, past which the status line says so; set at construction.
