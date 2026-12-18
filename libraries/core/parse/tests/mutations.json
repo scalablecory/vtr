@@ -1,0 +1,42 @@
+[
+ {
+  "file": "libraries/core/parse/include/vtr/parse/seam.hpp",
+  "from": "if (s == status::need_more && p != end) { // a decision straddles the seam",
+  "to": "if (false) {",
+  "test": "parse_seam_test",
+  "filter": "runs the seam iterator for the undecided bytes only",
+  "why": "a decision across a seam runs the seam iterator"
+ },
+ {
+  "file": "libraries/core/parse/include/vtr/parse/seam.hpp",
+  "from": "inline bool yield_now(const seam_iterator& it) noexcept { return it.crossed(); }",
+  "to": "inline bool yield_now(const seam_iterator& it) noexcept { return (void)it, false; }",
+  "test": "parse_seam_test",
+  "filter": "runs the seam iterator for the undecided bytes only",
+  "why": "the seam iterator yields once past the seam, so pointers take over"
+ },
+ {
+  "file": "libraries/core/parse/include/vtr/parse/kernel.hpp",
+  "from": "_mm_cmpeq_epi8(bytes, _mm_set1_epi8(0x7f)));",
+  "to": "_mm_cmpeq_epi8(bytes, _mm_set1_epi8(0x7e)));",
+  "test": "parse_seam_test",
+  "filter": "the vector scans find what the byte loop finds",
+  "why": "the SSE2 field-value scan stops at DEL"
+ },
+ {
+  "file": "libraries/core/parse/include/vtr/parse/kernel.hpp",
+  "from": "return _mm_or_si128(_mm_cmpeq_epi8(_mm_min_epu8(bytes, _mm_set1_epi8(0x20)), bytes),",
+  "to": "return _mm_or_si128(_mm_cmpeq_epi8(_mm_min_epu8(bytes, _mm_set1_epi8(0x1f)), bytes),",
+  "test": "parse_seam_test",
+  "filter": "the vector scans find what the byte loop finds",
+  "why": "the SSE2 target scan stops at SP"
+ },
+ {
+  "file": "libraries/core/parse/include/vtr/parse/testing/check_splits.hpp",
+  "from": "if (input.size() >= three_way_below)",
+  "to": "if ((void)three_way_below, true)",
+  "test": "parse_seam_test",
+  "filter": "check_splits reports the first split",
+  "why": "a short input is also cut three ways"
+ }
+]

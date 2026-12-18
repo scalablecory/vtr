@@ -1,0 +1,92 @@
+# parse
+
+Status: experimental (0.1.0).
+
+Names: target `vtr::parse`, include `<vtr/parse/...>`, namespace `vtr::parse`.
+
+Parsing over a sequence of buffers with a parser written once: a kernel is a synchronous
+function template over an iterator, run over pointers into one buffer for speed and, for
+the few bytes of a decision that straddle two buffers, over a seam iterator that crosses
+them. It holds no stream, no coroutine and no buffer type, and no protocol: the kernels
+are their protocols' (`http`'s request head).
+
+- A kernel's vocabulary: `status`, `yield_now`, `available`, `peek`, `distance`,
+  `span_of`, and `find` over byte classes (SSE2 or NEON blocks over pointers).
+- The seam iterator, and `run_segments`, the wrapper that runs a kernel over a list of
+  buffers: pointers in each, the seam iterator only for a decision across a seam.
+- `testing::check_splits`: a kernel's result over every two-way (and three-way) split of
+  an input, compared with the whole input's.
+- `testing::line_kernel`: a small kernel (CR LF lines) for tests, examples and benchmarks.
+
+API: `vtr/parse/kernel.hpp` (`status`, `find`), `vtr/parse/seam.hpp` (`seam_iterator`,
+`run_segments`), `vtr/parse/testing/check_splits.hpp`, `vtr/parse/testing/lines.hpp`.
+
+```cpp
+const std::span<const char> buffers[] = {first, second}; // cut anywhere
+vtr::parse::testing::line_kernel kernel;                  // any kernel: run(It&, End, Sink&)
+vtr::parse::testing::line_counter sink;
+vtr::parse::position at;
+const vtr::parse::status s = vtr::parse::run_segments(kernel, buffers, sink, at);
+```
+
+Example: `examples/lines.cpp` (lines cut inside a line and between a CR and its LF,
+parsed across the cuts).
+
+Untrusted input: none (the kernels are their protocols', each fuzzed there:
+`http_request_parser_fuzz` for the HTTP/1.1 request head).
+Footprint gate: `parse_footprint`.
+
+## Files
+- `include/vtr/parse/kernel.hpp`: the kernel contract, the pointer helpers, the byte
+  classes and `find`.
+- `include/vtr/parse/seam.hpp`: `seam_iterator`, its helpers, `position` and
+  `run_segments`.
+- `include/vtr/parse/testing/check_splits.hpp`: `check_splits`.
+- `include/vtr/parse/testing/lines.hpp`: `line_kernel` and `line_counter`.
+
+## Ownership, cancellation, allocation
+
+Nothing here holds a buffer or allocates (`check_splits`, a test helper, copies each part
+of its input to the heap). A kernel's sink gets views into the caller's buffers
+(`span_of`), valid as long as those buffers are; a sink that keeps a token cut by a seam
+copies it (`http`'s request builder copies into the request's arena). Nothing suspends;
+there is nothing to cancel.
+
+### Errors
+
+Nothing throws (every call is `noexcept` but `run_segments`, which passes on what a
+kernel throws, and `check_splits`, which passes on `std::bad_alloc` and what its callable
+throws). A kernel that asks `span_of` for a span across a seam is broken, and panics.
+
+## Limits and frames
+
+No limits of its own: a kernel's lookahead is its own (`available`). No coroutine
+frames.
+
+## Known hazards
+
+- A kernel's views from a split input point into every buffer the input touched: a stream
+  that recycles a buffer once its bytes are consumed must hold them while the views are
+  used. `run_segments` does not hold them.
+
+## Not supported
+
+- The copy-and-recall and carry-into-headroom seam strategies: the seam iterator only.
+- Vector scans that read into slop past a buffer's end: every scan stops at `end`.
+- Kernels for HTTP/2 frame headers and QUIC integers.
+
+## Verification
+
+- `parse_seam_test` (7 cases): the vector scans against the byte loop at every length
+  and offset, the byte classes, the seam iterator, a small kernel's seam runs (only the
+  undecided bytes), `run_segments`' stopping points, and `check_splits` on a kernel that
+  agrees and on one that does not.
+- `parse_example_runs`: the example's lines and seam work.
+- The HTTP/1.1 request kernel's tests are `http`'s (`http_request_parser_test`).
+- Mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+`parse_bench`: the line kernel over 4 KiB of 64-byte lines whole and cut at a moving
+offset, and the field-value scan alone. The request head kernel's numbers are `http`'s
+(`http_bench`).

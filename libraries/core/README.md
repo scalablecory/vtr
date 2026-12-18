@@ -24,6 +24,7 @@ decision records behind it.
 | [`fmath`](fmath/README.md) | Freestanding double-precision math with stated accuracy |
 | [`linalg`](linalg/README.md) | Fixed-size dense linear algebra in double precision |
 | [`charconv`](charconv/README.md) | Numbers to and from decimal text, exactly: integers of every width, doubles correctly rounded and shortest |
+| [`parse`](parse/README.md) | Parsers written once as kernels over an iterator: pointers into one buffer, a seam iterator across buffers, `check_splits` |
 | [`unwind`](unwind/README.md) | The DWARF unwinder no-OS images throw through: `.eh_frame` rows, the search table, two-phase raise |
 | [`throw-trace`](throw-trace/README.md) | The stack trace of a failure raised with `vtr::raise`, captured at the raise and found by the catch |
 | [`cxxabi`](cxxabi/README.md) | The C++ runtime no-OS images throw and catch with: personality routine, LSDA, `__cxa_*`, per-core exception pool |
@@ -34,7 +35,7 @@ decision records behind it.
 
 ```text
 core       <- buffer, pools, allocators, core-cache, coro, time, random, telemetry, wide,
-              charconv
+              charconv, parse
 buffer     <- pools
 allocators <- coro
 allocators, buffer, pools <- arena
