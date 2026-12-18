@@ -1393,9 +1393,21 @@ line), each part's absence still proven by a footprint gate.
             Linux processes are not size-bound, so the change stopped at the images.
         - [ ] A streamed request is logged with the unspecified peer: the servers do not
           pass a streaming handler its peer.
+          - [ ] Larger than a sweep fix: the streaming kind's `stream(head, body, out)` has
+            no peer form; both servers' call sites (http's `stream_request`, http2's
+            `run_streaming`), `http::peer.hpp`'s dispatch, `logged_handler`'s forwarding and
+            http's frame budgets change together.
         - [ ] The line's time is the console's (uptime, then UTC once NTP sets the clock),
           and there is no `id:`, so a client that reconnects gets the ring again from its
           oldest line.
+          - [ ] Larger than a sweep fix: `log_stream` cannot see Last-Event-ID, since
+            `event_writer` carries no request field; the router would pass it from the
+            head. Before that, check the head's lifetime while a streamed request runs: its
+            field values are views into the connection's `in` buffer, which http's drop
+            watcher (`start_watch`) gives back to the pool when its read fails, so a view
+            kept past that (or read after it) may dangle. The ids themselves are cheap: the
+            feed's sequence numbers, a resume at Last-Event-ID + 1 when the ring still
+            holds it, else the "dropped" event as now.
       - [x] The page's log panel: `log.js` at `/log.js` (embedded as `metrics.js` is), an
         `EventSource` on `/log` that colours the console's SGR codes and keeps the last 200
         lines; `hello_web_twin` serves it and finds it on the page; `hello_web_qemu` reads
