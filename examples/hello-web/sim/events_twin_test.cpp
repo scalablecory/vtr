@@ -28,6 +28,7 @@
 
 #include "../../web-app/test_credentials.hpp"
 #include "logged.hpp"
+#include "tls_client.hpp"
 
 using namespace vtr;
 using namespace vtr::time;
@@ -69,61 +70,12 @@ task<void> upstream(net::legacy::tcp_listener& listener, buffer_pool& pool, exec
   }
 }
 
-// What the client saw: the status code (0: no response), the body, and for HTTPS whether
-// the handshake completed.
-struct reply {
-  int code = 0;
-  std::string body;
-  bool handshake = false;
-};
-
-// The response's status and body from its whole text.
-void parse_reply(const std::string& text, reply* out) {
-  if (text.size() < 12 || !text.starts_with("HTTP/1.1 "))
-    return;
-  out->code = std::stoi(text.substr(9, 3));
-  const auto blank = text.find("\r\n\r\n");
-  out->body = blank == std::string::npos ? std::string{} : text.substr(blank + 4);
-}
-
-// `path` as a request with Connection: close in a buffer of `pool`.
-vtr::lease request_of(buffer_pool& pool, const std::string& path) {
-  const std::string request =
-      "GET " + path + " HTTP/1.1\r\nHost: vtr.local\r\nConnection: close\r\n\r\n";
-  vtr::lease req = pool.try_acquire();
-  std::memcpy(req.append(static_cast<std::uint32_t>(request.size())).data(), request.data(),
-              request.size());
-  return req;
-}
-
-// Reads `s` to its end into `text`.
-template <class Stream>
-task<void> read_all(Stream& s, buffer_pool& pool, std::string* text) {
-  for (;;) {
-    auto c = co_await s.read(pool.try_acquire(), {});
-    if (!c.status || *c.status == 0)
-      co_return;
-    const auto b = c.buffer.bytes();
-    text->append(reinterpret_cast<const char*>(b.data()), b.size());
-  }
-}
-
-// GET `path` over plain HTTP on port 80.
-task<void> get(net::stack& client, buffer_pool& pool, std::string path, reply* out) {
-  net::legacy::tcp_stream_source streams(net::tcp_stream_source{&client});
-  auto s = co_await streams.connect({addr(2), 80}, {});
-  if (!s)
-    co_return;
-  if (!(co_await io::write_all(*s, request_of(pool, path), {}, io::write_option::flush)).status)
-    co_return;
-  std::string text;
-  co_await read_all(*s, pool, &text);
-  parse_reply(text, out);
-}
-
-using provider = tls::default_provider;
-using authenticator = tls::x509_authenticator<provider::schemes>;
-using client_config = tls::client_config<provider, authenticator>;
+using hello_tls::get;
+using hello_tls::get_secure;
+using hello_tls::read_all;
+using hello_tls::reply;
+using hello_tls::request_of;
+using authenticator = tls::x509_authenticator<hello_tls::provider::schemes>;
 
 // Wall time in the simulation: a fixed start plus the virtual time, inside the test
 // certificates' validity.
@@ -134,58 +86,15 @@ struct virtual_wall_clock {
   }
 };
 
-// The client's TLS: a DRBG from a fixed seed, the wall clock, the test root, `name` asked.
-// Mirrored in sim/twin_https.cpp (client_tls): change both.
-struct client_tls {
-  explicit client_tls(exec::executor& ex) : entropy(0x636c74), clock{&ex} {}
-  random::seeded_source entropy;
-  crypto::hmac_drbg drbg =
-      *crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(entropy)});
-  virtual_wall_clock clock;
-  x509::certificate anchors[1] = {
+// The test root, the client's one trust anchor: parsed once, alive to the program's end.
+std::span<const x509::certificate> test_root() {
+  static const x509::certificate anchors[1] = {
       *x509::parse_trust_anchor(std::as_bytes(std::span(web_app::credentials::root)))};
-  authenticator auth{anchors};
-  client_config cfg{.random = drbg,
-                    .clock = tls::clock_ref(clock),
-                    .authenticator = auth,
-                    .server_name = "vtr.local"};
-  // One connection's TLS memory.
-  std::array<std::byte, tls::max_record> in{};
-  std::array<std::byte, 8192> out{};
-  std::array<std::byte, 4096> plain{};
-  std::array<std::byte, 8192> storage{}; // the server's Certificate, reassembled
-};
-
-// GET `path` over HTTPS on port 443: the handshake, the request, the response read to the
-// server's close. Mirrored in sim/twin_https.cpp (get_secure): change both.
-task<void> get_secure(net::stack& client, buffer_pool& pool, client_tls& tls_side, std::string path,
-                      reply* out) {
-  auto s = co_await net::legacy::tcp_connect(client, {addr(2), 443}, {});
-  if (!s)
-    co_return;
-  using conn_type = tls::client<provider>;
-  conn_type conn(tls_side.cfg, tls_side.storage);
-  tls::stream_state<conn_type, net::tcp_stream> state(
-      conn, std::move(*s),
-      tls::stream_buffers{.in = tls_side.in, .out = tls_side.out, .plain = tls_side.plain});
-  bool shaken = false;
-  try {
-    shaken = co_await state.handshake({});
-  } catch (const vtr::failure&) {
-    shaken = false;
-  }
-  out->handshake = shaken;
-  if (shaken) {
-    io::legacy_stream<decltype(state.handle())> hs(state.handle());
-    if ((co_await hs.write(request_of(pool, path), {}, io::write_option::flush)).status) {
-      std::string text;
-      co_await read_all(hs, pool, &text);
-      parse_reply(text, out);
-    }
-  }
-  state.close();
-  co_await state.quiesce();
+  return anchors;
 }
+
+// The client's TLS (tls_client.hpp): the test root, the wall clock.
+using client_tls = hello_tls::client_tls<authenticator, virtual_wall_clock>;
 
 struct twin {
   explicit twin(std::uint64_t seed = 1, sim::link_config link = {})
@@ -218,7 +127,8 @@ struct twin {
   }
   reply request_secure(std::string path) {
     reply out;
-    REQUIRE(sim.run(get_secure(sim.hosts[3]->net, client_pool, *tls_side, std::move(path), &out),
+    REQUIRE(sim.run(get_secure(sim.hosts[3]->net, client_pool, *tls_side,
+                               io::ipv4_endpoint{addr(2), 443}, std::move(path), &out),
                     seconds(120)));
     return out;
   }
@@ -243,7 +153,7 @@ struct twin {
   fixed_buffer_pool<4096, 32> upstream_pool, client_pool;
   web::sim_host::environment env;
   net::testing::sim_network sim;
-  std::optional<client_tls> tls_side{std::in_place, sim.ex};
+  std::optional<client_tls> tls_side{std::in_place, sim.ex, authenticator{test_root()}};
   std::optional<net::udp_socket> dns_socket;
   std::optional<net::legacy::tcp_listener> listener;
   dns::testing::server_script script;

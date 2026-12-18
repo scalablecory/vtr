@@ -1099,9 +1099,11 @@ line), each part's absence still proven by a footprint gate.
       over IPv4 and IPv6 on HTTP/1.1 and HTTP/2, and the handshake log lines.
       `hello_web_footprint_https` requires the TLS server, DRBG, issuer, HTTP/2 and
       `/cert` in `hello_web`.
-      - [ ] The TLS client helpers (connect, handshake, pinned GET over HTTP/1.1 and
-        HTTP/2) are mirrored between `sim/twin_https.cpp` and `sim/events_twin_test.cpp`:
-        extract one shared helper.
+      - [x] The client helpers `sim/twin_https.cpp` and `sim/events_twin_test.cpp` mirrored
+        (the reply, the plain GET, the TLS client state, connect, handshake, the GET over
+        HTTPS/1.1) are one copy in `sim/tls_client.hpp`, its authenticator and clock each
+        test's own; HTTP/2's GET was never mirrored and stays in `twin_https.cpp`.
+        `hello_web_twin` and `hello_web_events_twin` on linux-gcc and linux-clang.
       - [ ] Rerun the older entries of examples/hello-web/tests/mutations.json (the NTP,
         event-log and IPv6 ones, about 45) that `mutate.py --spec ... --since main`
         selected only because the twin's sources changed; the fold reran the 34 whose
