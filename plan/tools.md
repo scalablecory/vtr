@@ -1452,6 +1452,11 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the dashboard screenshot self-review (2026-12-18):
+      - [ ] A stand-in test of `screenshots.py`'s whole run, so a route change that
+            breaks its traffic fails a test.
+      - [ ] `screenshots.py --dashboard-only --hold S` boots the image and keeps it up
+            for probing.
 - [ ] From the 11b stream prototype self-review (2026-12-18):
       - [ ] `insn.py` refuses a filter matching several benchmarks, or gains an exact
             name option.
