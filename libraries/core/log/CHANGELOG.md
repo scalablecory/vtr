@@ -4,6 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `text_target` (`vtr/log/text.hpp`): an output chosen at run time, an object and its
+  write function. `paced_console` takes an output parameter `Out` (its window, as before,
+  by default; or `text_target`), so a program whose other console sink formats through a
+  `text_target` holds one instantiation of `console_sink` and the message formatter
+  instead of two.
+
+- `paced_console` sends a line that a synchronous write ended (a host's print during the
+  line's send) again from its start after the write, up to `line_restarts` times, instead
+  of cutting it: the line is on the console whole, after a fragment of it. Before, the
+  rest was cut, so a host print at the moment of an event (the certificate reissued for a
+  new address) could drop that event's log line. Hazard: "The paced console's lines and a
+  synchronous write on the same UART" (the fragment).
+
 - A line shows the time as it was when its record was logged: `set_utc_offset`,
   `set_approximate_utc_offset` and `clear_utc_offset` take the logger clock's instant of
   the change (`console_sink`, `paced_console`), and a record logged before it prints with

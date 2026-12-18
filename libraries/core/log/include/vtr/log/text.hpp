@@ -21,7 +21,8 @@
 // well-formed UTF-8 included, is written as is. The template itself is the program's,
 // and is not escaped.
 //
-// An output is any type with `void write(std::string_view) noexcept`.
+// An output is any type with `void write(std::string_view) noexcept`; `text_target` is one
+// chosen at run time.
 #pragma once
 
 #include <concepts>
@@ -61,6 +62,27 @@ private:
   std::span<char> out_;
   std::size_t used_ = 0;
   std::size_t lost_ = 0;
+};
+
+// An output chosen at run time: an object and the function that writes to it. Formatters
+// over it (console_sink, write_message) are instantiated once for every target it
+// stands for, at an indirect call per piece written; two sinks with different targets
+// that both use it share that code.
+class text_target {
+public:
+  // `object` must outlive this. Not another text_target: that one is copied.
+  template <text_out O>
+    requires(!std::same_as<O, text_target>)
+  explicit text_target(O& object) noexcept : object_(&object), write_(&write_to<O>) {}
+  void write(std::string_view piece) noexcept { write_(object_, piece); }
+
+private:
+  template <class O>
+  static void write_to(void* object, std::string_view piece) noexcept {
+    static_cast<O*>(object)->write(piece);
+  }
+  void* object_;                                    // the target, an `O`
+  void (*write_)(void*, std::string_view) noexcept; // write_to<O>
 };
 
 // Writes `value` in decimal.

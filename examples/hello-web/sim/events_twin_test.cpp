@@ -543,7 +543,6 @@ task<void> read_until(net::legacy::tcp_stream& s, buffer_pool& pool, std::string
   *found = true;
 }
 
-
 } // namespace
 
 TEST_CASE("hello-web events twin: the live log streams each record in order, as the console "
@@ -608,7 +607,7 @@ struct stalled_out {
 void log_line(web::log_feed& feed, unsigned n) {
   feed.begin();
   const std::string text = "line " + std::to_string(n) + "\n";
-  feed.add(text);
+  feed.write(text);
   feed.commit(log::level::info);
 }
 

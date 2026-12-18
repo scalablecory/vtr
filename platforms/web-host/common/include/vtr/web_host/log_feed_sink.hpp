@@ -22,7 +22,8 @@ template <bool Marks>
 class log_feed_sink {
 public:
   log_feed_sink(web::log_feed& feed, time::instant uptime_origin) noexcept
-      : feed_(&feed), console_(feed_out{&feed}, {.colors = true, .uptime_origin = uptime_origin}) {}
+      : feed_(&feed),
+        console_(log::text_target(feed), {.colors = true, .uptime_origin = uptime_origin}) {}
 
   void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
     console_.set_utc_offset(utc_minus_monotonic, since);
@@ -39,13 +40,10 @@ public:
   }
 
 private:
-  // The console's output: the feed's line being written.
-  struct feed_out {
-    web::log_feed* feed;
-    void write(std::string_view piece) noexcept { feed->add(piece); }
-  };
   web::log_feed* feed_;
-  log::console_sink<feed_out, Marks> console_;
+  // Writes the feed's line being written, through a text_target: a host whose console
+  // formats through one too (the UEFI host's paced_console) shares this sink's formatter.
+  log::console_sink<log::text_target, Marks> console_;
 };
 
 // Without web::live_log: no feed.

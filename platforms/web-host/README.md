@@ -423,8 +423,10 @@ an image on this host for a file that calls `run_services` itself.
   (the ring of formatted lines and the streams' wait), `web::log_stream` (the `/log`
   events route's handler) (decision 0116 amendment A2).
 - `common/include/vtr/web_host/log_feed_sink.hpp`: `log_feed_sink`, the log sink that
-  prints into the feed as the console does, and `feed_sinks`, how an event-log part adds
-  it only with `web::live_log`.
+  prints into the feed as the console does (through a `log::text_target`; with
+  `web::live_log` the UEFI host's paced console formats through one too, so the image
+  holds one console formatter), and `feed_sinks`, how an event-log part adds it only
+  with `web::live_log`.
 - `{linux,sim,uefi}/include/vtr/web_host/host_live_log.hpp`: each host's part for
   `web::live_log` (none on Linux; an empty part on the twin and UEFI).
 - `common/include/vtr/web_host/hook_signal.hpp`: `hook_signal`, a part's wait that a host

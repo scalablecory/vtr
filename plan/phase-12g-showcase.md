@@ -1361,13 +1361,27 @@ line), each part's absence still proven by a footprint gate.
           stream. The twin's stalled case therefore drives `log_stream` over a scripted
           writer that stalls, not over TCP.
         - [ ] The option costs `hello_web` +83,760 B of symbols on kvm-x86_64
-          (`footprint.py diff --symbols --base main`; .text +84,560). About half is
-          `http`'s and `http2`'s streaming paths, which any events route pulls in. About
-          27 KB is a second instantiation of log's console formatter (`console_sink`,
-          `write_timestamp`, `write_message` and the rest) over the feed's output. The
-          serial console's output type differs, so the two cannot share one copy. An
-          output type both console sinks share, chosen at run time, would remove that
-          copy. Not measured on qemu-aarch64.
+          (`footprint.py diff --symbols --base main`; .text +84,560), about 57,750 B once
+          the second console formatter is gone (the sub-item below; 83,760 less its
+          26,005, not measured as one diff). Most of what is left is `http`'s and
+          `http2`'s streaming paths, which any events route pulls in.
+          - [x] One console formatter: with `web::live_log` the UEFI host's
+            `paced_console` and `log_feed_sink` both format through `log::text_target`
+            (an output chosen at run time), so `console_sink` and the message formatter
+            are instantiated once. `footprint.py diff --symbols --base main hello_web`:
+            kvm-x86_64 −25,766 B (with the paced restart's +239: −26,005 for this
+            change), qemu-aarch64 −21,012 B (+144: −21,156); `hello_web.efi` 1,451,008
+            → 1,424,896 bytes (`readme_image.py measure`). An image without the
+            live log keeps the window output it had: no image links the paced console
+            without `web::live_log` today, so the zero cost holds by type identity, not
+            by a diff. The serial path pays an indirect call per `console_chunk`
+            bytes: `insn.py` on linux-clang's `log_bench`, a console line into an
+            out-of-line output (the paced window's shape) 3,548.5 instructions, through a
+            `text_target` 3,550.5. An inlined output takes 3,024.4, but no host's console
+            is one.
+          - [ ] The Linux host's stderr console and the feed's sink are still two
+            instantiations (`console_sink<fd_out>` and `console_sink<text_target>`):
+            Linux processes are not size-bound, so the change stopped at the images.
         - [ ] A streamed request is logged with the unspecified peer: the servers do not
           pass a streaming handler its peer.
         - [ ] The line's time is the console's (uptime, then UTC once NTP sets the clock),
@@ -1377,10 +1391,25 @@ line), each part's absence still proven by a footprint gate.
         `EventSource` on `/log` that colours the console's SGR codes and keeps the last 200
         lines; `hello_web_twin` serves it and finds it on the page; `hello_web_qemu` reads
         `/log.js` and the first three events of `/log` over HTTP and HTTPS.
-        - [ ] `hello_web_qemu` fails when the console line it cuts short ("log: 1 console
-          line cut short", seen once a run at boot while the certificate prints) is the
-          mDNS address line `ula_advertised` looks for; one run of three failed so. The
-          cut predates the live log.
+        - [x] `hello_web_qemu` no longer loses the mDNS address line `ula_advertised` looks
+          for. The cause: when the SLAAC address became usable, the host printed "IPv6
+          address A at T ms" and the certificate reissued for it synchronously, while the
+          paced console was sending the line the same change logged ("vtr.local advertises
+          ... (A added)"). The port ends a paced line before a synchronous write, and
+          `paced_console` cut the rest ("log: 1 console line cut short"). Now it sends
+          such a line again from its start after the write, at most `line_restarts` (2)
+          times, then cuts it (`log_paced_test`, 3 new cases; 8 mutations killed). The
+          part sent before the write stays on the console as a fragment line.
+          `hello_web` +239 B (`paced_console::send`). `hello_web_qemu` on kvm-x86_64: 10
+          of 10 passed after the fix. Before it, 13 of 13 passed here, so the runs do not
+          show the failure rate. The cause is the console of a failed run in the live-log
+          worker's session.
+          - [ ] `hello_web_qemu` on qemu-aarch64 timed out at its 120 s limit twice in a
+            row through `check.py test` with both changes in, printing nothing (ctest
+            keeps a timed-out test's output). The next six runs passed in 20 to 22 s:
+            one run directly, one under `ctest -V`, four through `check.py test`. Main's
+            last run passed in 21.8 s. Cause not found. The next timeout needs its
+            console; the test prints it only when it fails itself, not when ctest kills it.
     - [ ] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
       client in the twin reads log records in order, with a reader that stalls; the
       README and `showcases/hello-web.md` gain a screenshot of the dashboard (part
