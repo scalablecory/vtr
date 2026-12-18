@@ -275,6 +275,27 @@ TEST_CASE("hello-web events twin: an awaited route that throws is logged once, a
   CHECK_EQ(t.lines("I http 10.0.0.4 GET / ").size(), 1u);
 }
 
+TEST_CASE("hello-web events twin: an events route streams through the logged handler, and is "
+          "logged when its stream ends") {
+  twin t;
+  const auto got = t.request("/ticks");
+  CHECK_EQ(got.code, 200);
+  // Each event one chunk (web::event_writer's send flushes it).
+  const auto first = got.body.find("13\r\nevent:tick\ndata:1\n\n\r\n");
+  const auto second = got.body.find("13\r\nevent:tick\ndata:2\n\n\r\n");
+  const auto third = got.body.find("13\r\nevent:tick\ndata:3\n\n\r\n");
+  REQUIRE(first != std::string::npos);
+  CHECK(first < second);
+  CHECK(second < third);
+  CHECK(third != std::string::npos);
+  std::vector<std::string> streamed;
+  for (std::string& line : t.lines("I http "))
+    if (line.find(" GET /ticks HTTP/1.1 200 ") != std::string::npos)
+      streamed.push_back(std::move(line));
+  CHECK_EQ(streamed.size(), 1u);
+  CHECK(t.lines("E http ").empty()); // not also as a throw
+}
+
 TEST_CASE("hello-web events twin: the fetcher's lookup is logged with the address it found") {
   twin t;
   CHECK_EQ(t.request("/fetch").code, 200);

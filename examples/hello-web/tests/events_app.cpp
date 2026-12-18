@@ -6,9 +6,11 @@
 //   /fetch        an awaited route: the Date of upstream.test's answer, found by name
 //                 through the host's fetcher (502 when the fetch fails)
 //   /fetch/fail   an awaited route that throws once its fetch ends
+//   /ticks        an events route (web::events): three events, then the stream's end
 //
 // So its twin (sim/events_twin_test.cpp) sees an awaited answer logged once with its status
-// or its throw, the fetcher's DNS answers logged, and the TLS handshakes logged; and on
+// or its throw, an events route streamed through the host's logged handler and logged when
+// its stream ends, the fetcher's DNS answers logged, and the TLS handshakes logged; and on
 // Linux, without web::ntp, every response's Date is the realtime clock's, and a fetch goes
 // over IPv4 though the name has an AAAA record (hello_web_events_linux). Built with
 // HELLO_EVENTS_IPV6 (hello_web_events6, Linux only) it passes web::ipv6 too: its fetch asks
@@ -19,6 +21,8 @@
 #include <span>
 #include <string_view>
 #include <vtr/core/failure.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/web/events.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/log.hpp>
 #ifdef HELLO_EVENTS_IPV6
@@ -47,8 +51,16 @@ web::handler_task<std::string_view> fetch_fail(web::fetcher& net, web::arena& ar
   vtr::raise<vtr::state_conflict>(vtr::errc::closed);
 }
 
+// Three events ("tick" 1 to 3), then the stream's end.
+vtr::task<void> ticks(web::event_writer& events) {
+  constexpr std::string_view counts[] = {"1", "2", "3"};
+  for (const std::string_view count : counts)
+    if (!co_await events.send({.data = count, .name = "tick"}))
+      co_return;
+}
+
 using api = web::routes<web::get<"/", hello>, web::get<"/fetch", fetch>,
-                        web::get<"/fetch/fail", fetch_fail>>;
+                        web::get<"/fetch/fail", fetch_fail>, web::events<"/ticks", ticks>>;
 
 int vtr::platform::app_main() noexcept {
   namespace credentials = web_app::credentials;

@@ -277,36 +277,37 @@ host's sinks and reports to it through `web_host::host_events` (`event_log.hpp`)
 request with its peer's address (a mapped IPv4 one as IPv4), its status and time
 (`logged_handler` around the application's handler, which asks the servers for the peer:
 `http::peer_handler`; info below 400, notice for 4xx, warning for 5xx, error when the
-handler threw), the line fitted to a 100-column console with an IPv6 peer by cutting a
-long method and then the path (`request_line.hpp`), each DNS answer of the NTP service's
-and the fetcher's resolvers (`reported_resolver`, `lease_resolver`), each TLS handshake
-and its failure, the NTP pool's sources added and replaced, each source's state change and
-kiss, each step and slew of the clock, each mDNS state change and before it the change of
-addresses that caused it, as every address the responder now advertises and what changed
-("vtr.local advertises A, B (A added)", a warning for "(C lost)" and "advertises no
-address"; the responder's observer, `native_mdns.hpp`), fitted to the console with the
-change in full and the rest of the set as "and N more" (`address_line.hpp`), with
-`web::link_local` (UEFI and the twin) each change of the link-local address ("link-local
-address A bound", "given up for a lease", "given up", and a warning for "lost to a
-conflict"), and on UEFI the lease and the carrier. The sinks: on Linux the console on
-stderr, coloured on a terminal unless `NO_COLOR` is set, written without ever blocking the
-server (`fd_out::never_blocking`: a reader that stalls costs dropped lines, counted and
-noted in the log once it reads again; the host ignores SIGPIPE, so a reader that goes
-costs the same); on UEFI the serial console coloured and paced (`log::paced_console`: the
-drain writes what the UART's FIFO takes and suspends while it is full, so a line never
-holds the only core for its transmit time), and the GOP display when the firmware gives
-one (`text_grid::log_sink`, with a status line of the address, the time, requests, the
-clock's offset after the last NTP adjustment and the server it was made from, and a recent
-kiss-o'-death (`status_line.hpp`; the server and the kiss as the grid's columns allow;
-only a host with `web::ntp` keeps them), painted at most once per
-50 ms, a bounded pass at a time); in the twin a `log::recording_sink` the test reads
-through `environment::log`. Each line's time is UTC once web::ntp's clock is set
-(`HH:MM:SS.mmm`), on every sink that shows one, and the status line's time likewise
-(`HH:MM:SS UTC`): the NTP service reports the clock's UTC after each adjustment
-(`ntp_wall_time`). Before that, on a host whose NTP part seeds the clock from an RTC (the
-UEFI and simulated hosts), the RTC's time, marked approximate (`~HH:MM:SS.cc`,
-`~HH:MM:SS UTC`; `ntp_rtc_time`, decision 0108 amendment A4); the uptime `+S.mmm` with
-neither. The mark is chosen at compile time (`host_events<..., true>`,
+handler threw; a request an events route streams is reported when its stream ends, with no
+peer, which the servers do not give a streamed request), the line fitted to a 100-column
+console with an IPv6 peer by cutting a long method and then the path (`request_line.hpp`),
+each DNS answer of the NTP service's and the fetcher's resolvers (`reported_resolver`,
+`lease_resolver`), each TLS handshake and its failure, the NTP pool's sources added and
+replaced, each source's state change and kiss, each step and slew of the clock, each mDNS
+state change and before it the change of addresses that caused it, as every address the
+responder now advertises and what changed ("vtr.local advertises A, B (A added)", a
+warning for "(C lost)" and "advertises no address"; the responder's observer,
+`native_mdns.hpp`), fitted to the console with the change in full and the rest of the set
+as "and N more" (`address_line.hpp`), with `web::link_local` (UEFI and the twin) each
+change of the link-local address ("link-local address A bound", "given up for a lease",
+"given up", and a warning for "lost to a conflict"), and on UEFI the lease and the
+carrier. The sinks: on Linux the console on stderr, coloured on a terminal unless
+`NO_COLOR` is set, written without ever blocking the server (`fd_out::never_blocking`: a
+reader that stalls costs dropped lines, counted and noted in the log once it reads again;
+the host ignores SIGPIPE, so a reader that goes costs the same); on UEFI the serial
+console coloured and paced (`log::paced_console`: the drain writes what the UART's FIFO
+takes and suspends while it is full, so a line never holds the only core for its transmit
+time), and the GOP display when the firmware gives one (`text_grid::log_sink`, with a
+status line of the address, the time, requests, the clock's offset after the last NTP
+adjustment and the server it was made from, and a recent kiss-o'-death (`status_line.hpp`;
+the server and the kiss as the grid's columns allow; only a host with `web::ntp` keeps
+them), painted at most once per 50 ms, a bounded pass at a time); in the twin a
+`log::recording_sink` the test reads through `environment::log`. Each line's time is UTC
+once web::ntp's clock is set (`HH:MM:SS.mmm`), on every sink that shows one, and the
+status line's time likewise (`HH:MM:SS UTC`): the NTP service reports the clock's UTC
+after each adjustment (`ntp_wall_time`). Before that, on a host whose NTP part seeds the
+clock from an RTC (the UEFI and simulated hosts), the RTC's time, marked approximate
+(`~HH:MM:SS.cc`, `~HH:MM:SS UTC`; `ntp_rtc_time`, decision 0108 amendment A4); the uptime
+`+S.mmm` with neither. The mark is chosen at compile time (`host_events<..., true>`,
 `console_sink<Out, true>`, `text_grid::marked_log_sink`), so a host without web::ntp
 builds the plain sinks. `dns`, `http`, `ntp`, `mdns` and `tls` do not depend on `log`:
 each part that reports takes a `Reports` parameter (`reports.hpp`): `no_reports`, whose
@@ -628,11 +629,11 @@ the image's life.
   `examples/hello-web/tests/mutations.json`.
 - The event log: `hello_web_twin` (levels, a throw, DNS answers and failures, the NTP
   pool, kisses, step and selection, the status line before and after synchronizing, the
-  RTC seed and its failures), `hello_web_events_twin` (an awaited answer and throw, the
-  fetcher's lookups, a TLS handshake and its failure), `hello_web_linux` (stderr plain on
-  a pipe, coloured on a pty, plain with `NO_COLOR`, the NTP lines),
-  `hello_web_events_linux` (the realtime Date without `web::ntp`, the TLS line, the HTTPS
-  budget under a limit of 8), `hello_web_qemu` (the console's lines, and the screendump
-  equal to them pixel for pixel with the status line read back, on q35's VGA and AArch64's
-  ramfb). The report calls' cost without the log: none, by `footprint.py diff --symbols`
-  (`examples/hello-web/README.md`).
+  RTC seed and its failures), `hello_web_events_twin` (an awaited answer and throw, an
+  events route streamed through `logged_handler`, the fetcher's lookups, a TLS handshake
+  and its failure), `hello_web_linux` (stderr plain on a pipe, coloured on a pty, plain
+  with `NO_COLOR`, the NTP lines), `hello_web_events_linux` (the realtime Date without
+  `web::ntp`, the TLS line, the HTTPS budget under a limit of 8), `hello_web_qemu` (the
+  console's lines, and the screendump equal to them pixel for pixel with the status line
+  read back, on q35's VGA and AArch64's ramfb). The report calls' cost without the log:
+  none, by `footprint.py diff --symbols` (`examples/hello-web/README.md`).
