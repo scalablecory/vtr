@@ -86,6 +86,9 @@ machine. The steps are file 08's, "The I/O prototype".
   - [ ] The server native on the contract, parsing with `request_parser` over the
         reader's leases, with each reader refill policy (carry, append, adjacent), is not
         built; with it the idle-memory drop and the cost against both rows above.
+  - [ ] `buffer_ring` takes all its buffers from the pool up front, against "pools take
+        pages on demand": decide its growth (a second buffer group, or another way)
+        before the native server builds on it.
   - [ ] Incremental buffer rings (`IOU_PBUF_RING_INC`, the adjacent refill: the installed
         kernel header lacks the flag) and multishot receive are not used.
   - [ ] `seam_iterator`'s pointer fast path for the +3.6% split cost is not tried.

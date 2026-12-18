@@ -1452,6 +1452,9 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the uring exchange self-review (2026-12-18):
+      - [ ] `mutate.py` gives each entry a timeout, so a mutant that hangs is killed fast.
+      - [ ] `check.py gate` goes on past a deps failure that is only a stale `PLAN.md`.
 - [ ] From the dashboard screenshot self-review (2026-12-18):
       - [ ] A stand-in test of `screenshots.py`'s whole run, so a route change that
             breaks its traffic fails a test.
