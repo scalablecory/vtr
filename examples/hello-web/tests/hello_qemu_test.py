@@ -13,7 +13,8 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    image's NTP clock is set from chronyd (503 with Retry-After instead while there is no
    time), then NTP's, "synchronized" with its stratum, offset and age, within 2 s of the
    host's, and a Date field; GET /ntp shows the source and at most one step (the clock
-   started at the firmware's RTC);
+   started at the firmware's RTC); GET / for a browser is the dashboard (dashboard.html,
+   text/html) and GET /stability its JSON record;
 3. chronyd and dnsmasq stopped: GET /now is still NTP's time (the clock's holdover).
 
 With --memory-report (hello_web_report_qemu, on hello_web_report: hello.cpp with the UEFI
@@ -264,8 +265,9 @@ def get(addr, path, tls=None, fields=()):
     return got[0], got[1], {f: (got[2].getheader(f) if got[2] else None) for f in fields}
 
 
-def _get(addr, path, tls):
-    """(status, body, response) of GET path, or (None, error, None)."""
+def _get(addr, path, tls, headers=None):
+    """(status, body, response) of GET path, with `headers` beside Host, or (None, error,
+    None)."""
     if tls is None:
         c = http.client.HTTPConnection(addr, 80, timeout=20)
     else:
@@ -275,7 +277,7 @@ def _get(addr, path, tls):
             # The self-signed certificate names the leased address: verified as that.
             raw = socket.create_connection((addr, 443), timeout=20)
             c.sock = tls.wrap_socket(raw, server_hostname=addr)
-        c.request('GET', path, headers={'Host': 'vtr.local'})
+        c.request('GET', path, headers={'Host': 'vtr.local', **(headers or {})})
         r = c.getresponse()
         return r.status, r.read().decode('utf-8', 'replace'), r
     except (OSError, http.client.HTTPException) as e:
@@ -384,6 +386,28 @@ PAGE_NAMED = {
                                + APP % ('0', r'fail_plain\(\)\+0x[0-9a-f]+'), re.M),
                     re.compile(re.escape(LEGEND))),
 }
+
+# The page the image embeds (decision 0116 item 1).
+DASHBOARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'dashboard.html')
+
+
+def check_dashboard(addr, tls):
+    """GET / for a browser (Accept: text/html first) is the dashboard, byte for byte, as
+    text/html; GET /stability is its JSON record: why not, or None."""
+    with open(DASHBOARD, encoding='utf-8') as f:
+        page = f.read()
+    browser = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+    got = _get(addr, '/', tls, {'Accept': browser})
+    if got[0] != 200 or got[1] != page or got[2].getheader('Content-Type') != \
+            'text/html; charset=utf-8':
+        return 'GET / for a browser: %r, not the dashboard' % ((got[0], got[1][:80]),)
+    got = _get(addr, '/stability', tls, {'Accept': 'application/json'})
+    if got[0] != 200 or not re.match(r'\{("tau0_s":[0-9.e+-]+,)?"samples":\d+,"series":\d+,'
+                                     r'"points":\[', got[1]):
+        return 'GET /stability: %r' % ((got[0], got[1][:200]),)
+    print('hello_qemu: GET / is the dashboard (%d bytes); /stability %s' %
+          (len(page.encode('utf-8')), got[1][:60]))
+    return None
 
 
 def check_fail(addr, error_page):
@@ -948,7 +972,7 @@ def main():
             raise RuntimeError(fail_problem)
         synced = time.monotonic()
         for scheme in schemes:
-            time_problem = check_time(addr, scheme, source)
+            time_problem = check_time(addr, scheme, source) or check_dashboard(addr, scheme)
             if time_problem:
                 raise RuntimeError(time_problem)
         print('hello_qemu: the clock set %.1f s after the routes' % (time.monotonic() - synced))

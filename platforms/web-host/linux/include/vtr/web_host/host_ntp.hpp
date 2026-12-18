@@ -30,15 +30,17 @@ namespace vtr::web::linux_host {
 // With web::ipv6 (`V6`) the sockets are dual-stack: the resolver asks every name server of
 // resolv.conf (an IPv4 one at its mapped address; decision 0108 item 33), the pool takes
 // AAAA records, then A records mapped when there is no AAAA (dns::named_pool), and the
-// sources are polled over either family.
-template <class Reports, bool V6>
+// sources are polled over either family. With web::stability (`Stable`) the service keeps the
+// clock's stability record (decision 0116).
+template <class Reports, bool V6, bool Stable>
 class ntp_part {
 public:
   using sockets_type =
       std::conditional_t<V6, uring::legacy::udp6_socket_source, uring::legacy::udp_socket_source>;
   using base_type = std::conditional_t<V6, resolver6_type, resolver_type>;
   using lookup_type = web_host::reported_t<base_type, Reports>;
-  using service_type = web_host::ntp_service<sockets_type, exec::executor, lookup_type, Reports>;
+  using service_type = web_host::ntp_service<sockets_type, exec::executor, lookup_type, Reports,
+                                             typename web_host::stability_record_for<Stable>::type>;
 
   // `ring`, `ex` and the option among `options` must outlive this.
   template <class... Options>
@@ -106,9 +108,9 @@ private:
 };
 
 // The part for web::ntp's clock, dual-stack with web::ipv6 (`V6`).
-template <class Reports, bool V6>
-struct ntp_part_for<web::wall_clock, Reports, V6> {
-  using type = ntp_part<Reports, V6>;
+template <class Reports, bool V6, bool Stable>
+struct ntp_part_for<web::wall_clock, Reports, V6, Stable> {
+  using type = ntp_part<Reports, V6, Stable>;
 };
 
 } // namespace vtr::web::linux_host

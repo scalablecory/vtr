@@ -6,11 +6,14 @@
 // the client, 10 and up are the NTP servers. hello.cpp passes web::event_log: the host's
 // events are in the environment's recording.
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <dlfcn.h>
 #include <expected>
+#include <hello_web/dashboard.hpp>
+#include <limits>
 #include <optional>
 #include <regex>
 #include <string>
@@ -23,6 +26,8 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/timebase/instant.hpp>
 #include <vtr/web/app.hpp>
+#include <vtr/web/stability.hpp>
+#include <vtr/web_host/clock_stability.hpp>
 #include <vtr/web_host/ntp_service.hpp>
 #include <vtr/web_host/status_line.hpp>
 
@@ -354,6 +359,109 @@ TEST_CASE("hello-web twin: the greeting and the items answer, an unknown item is
   CHECK_EQ(t.request("/items/7").code, 404);
   CHECK_EQ(t.request("/nowhere").code, 404);
   CHECK(t.env.fetches == nullptr); // no route takes a fetcher
+}
+
+TEST_CASE("hello-web twin: / is the dashboard for a client that prefers HTML, the greeting for "
+          "one that asks for text, any type or none") {
+  twin t;
+  REQUIRE(t.started == 0);
+  for (const char* accept : {"", "*/*", "text/plain", "text/html;q=0.5, text/plain"}) {
+    const auto hi = t.request_accepting("/", accept);
+    CHECK_EQ(hi.code, 200);
+    CHECK(hi.field("Content-Type").starts_with("text/plain"));
+    CHECK_EQ(hi.field("Vary"), "Accept");
+    CHECK_EQ(hi.body, "Hello from vtr!\n"sv);
+  }
+  for (const char* accept :
+       {"text/html", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}) {
+    const auto page = t.request_accepting("/", accept);
+    CHECK_EQ(page.code, 200);
+    CHECK_EQ(page.field("Content-Type"), "text/html; charset=utf-8");
+    CHECK_EQ(page.field("Vary"), "Accept");
+    CHECK_EQ(page.body, hello_web::dashboard);
+  }
+  // The page reads the routes it names.
+  CHECK(hello_web::dashboard.find("get('/ntp')") != std::string_view::npos);
+  CHECK(hello_web::dashboard.find("get('/stability')") != std::string_view::npos);
+  CHECK_EQ(t.request_accepting("/", "image/png").code, 406);
+}
+
+TEST_CASE("hello-web twin: the stability record's ADEV, MDEV and TDEV are the series' exact "
+          "values; a step, a new poll interval or a bad offset starts or skips as it says") {
+  web_host::clock_stability_record record;
+  web::clock_stability empty;
+  record.fill(empty);
+  CHECK_EQ(empty.series, 0u);
+  CHECK_EQ(empty.samples, 0u);
+  CHECK(!empty.tau0_s.has_value());
+  CHECK(empty.points.empty());
+  // A phase alternating +-1 us at a 64 s poll: every ADEV term at m = 1 is +-4 us, so
+  // AVAR(64 s) = (4e-6)^2 / (2 * 64^2); MDEV at m = 1 is ADEV; TDEV(m = 1) = tau MDEV / sqrt 3.
+  for (int i = 0; i < 9; ++i)
+    record.slewed(i % 2 == 0 ? 1e-6 : -1e-6, 6);
+  web::clock_stability out;
+  record.fill(out);
+  CHECK_EQ(out.series, 1u);
+  CHECK_EQ(out.samples, 9u);
+  REQUIRE(out.tau0_s.has_value());
+  CHECK_EQ(*out.tau0_s, 64.0);
+  REQUIRE(out.points.size() == web::clock_stability::factors);
+  const double adev = 4e-6 / std::sqrt(2.0 * 64.0 * 64.0);
+  CHECK_EQ(out.points[0].tau_s, 64.0);
+  CHECK_EQ(out.points[0].terms, 7u);
+  REQUIRE(out.points[0].adev.has_value());
+  CHECK(std::abs(*out.points[0].adev - adev) < adev * 1e-12);
+  REQUIRE(out.points[0].mdev.has_value());
+  CHECK(std::abs(*out.points[0].mdev - adev) < adev * 1e-12);
+  REQUIRE(out.points[0].tdev_s.has_value());
+  const double tdev = 64.0 * adev / std::sqrt(3.0);
+  CHECK(std::abs(*out.points[0].tdev_s - tdev) < tdev * 1e-12);
+  CHECK_EQ(out.points[7].tau_s, 64.0 * 128);
+  CHECK(!out.points[7].adev.has_value()); // 9 samples: no term at m = 128
+  CHECK_EQ(out.points[7].terms, 0u);
+  // An offset that is not a phase sample is dropped.
+  record.slewed(std::numeric_limits<double>::quiet_NaN(), 6);
+  record.slewed(1e6, 6);
+  record.slewed(1e-6, 18);
+  web::clock_stability same;
+  record.fill(same);
+  CHECK_EQ(same.samples, 9u);
+  // A new poll interval starts a series at its tau0.
+  record.slewed(0.0, 7);
+  web::clock_stability polled;
+  record.fill(polled);
+  CHECK_EQ(polled.series, 2u);
+  CHECK_EQ(polled.samples, 1u);
+  CHECK_EQ(*polled.tau0_s, 128.0);
+  CHECK(!polled.points[0].adev.has_value());
+  // A step: the next slew starts a series, at the same interval too.
+  record.stepped();
+  web::clock_stability stepped;
+  record.fill(stepped);
+  CHECK_EQ(stepped.samples, 0u);
+  record.slewed(0.0, 7);
+  record.fill(stepped);
+  CHECK_EQ(stepped.series, 3u);
+  CHECK_EQ(stepped.samples, 1u);
+}
+
+TEST_CASE("hello-web twin: /stability answers the record as JSON, empty before the first slew, "
+          "then with ADEV, MDEV and TDEV once the series has terms") {
+  twin t(1, {}, four);
+  REQUIRE(t.started == 0);
+  const auto before = t.request("/stability");
+  CHECK_EQ(before.code, 200);
+  CHECK_EQ(before.field("Content-Type"), "application/json");
+  CHECK_EQ(before.body, R"({"samples":0,"series":0,"points":[]})"sv);
+  REQUIRE(t.synchronize());
+  REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= 6; }, seconds(3600)));
+  const auto doc = t.request("/stability");
+  CHECK_EQ(doc.code, 200);
+  CHECK(has(doc.body, R"(^\{"tau0_s":\d+,"samples":\d+,"series":\d+,"points":\[)"
+                      R"(\{"tau_s":\d+,"adev":[-0-9.e]+,"mdev":[-0-9.e]+,"tdev_s":[-0-9.e]+,)"
+                      R"("terms":\d+\},)"));
+  // The longest averaging time has no term yet: its deviations are absent.
+  CHECK(has(doc.body, R"(\{"tau_s":\d+,"terms":0\}\]\}$)"));
 }
 
 TEST_CASE("hello-web twin: the request arenas take pages of the host's size and give them all "

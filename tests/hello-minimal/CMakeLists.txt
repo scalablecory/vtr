@@ -28,9 +28,10 @@ if(VTR_BUILD_TESTS AND TARGET hello_minimal)
   # web::link_local (decision 0112): no agent or engine, no part, no ARP rewrite.
   set(minimal_no_link_local --forbid "vtr::linklocal::" --forbid "native_link_local")
   # web::ntp (decision 0108 items 8 to 12): no NTP client or pool, no wall clock, no status
-  # page, and on UEFI no RTC read that seeds the clock.
+  # page, and on UEFI no RTC read that seeds the clock; nor web::stability's record
+  # (decision 0116 item 6).
   set(minimal_no_ntp --forbid "vtr::ntp::" --forbid "ntp_service" --forbid "wall_clock"
-    --forbid "time_status_page" --forbid "rtc_seconds")
+    --forbid "time_status_page" --forbid "rtc_seconds" --forbid "clock_stability")
   # web::event_log (decision 0108 item 23): no logger, sink or host events; the parts report
   # to web_host::no_reports, whose calls are empty (no events_reports).
   set(minimal_no_log --forbid "vtr::log::" --forbid "host_events" --forbid "logged_handler"

@@ -155,6 +155,23 @@ the memory items will ever take.
 **`hello`** returns text. A `std::string_view` becomes a `200 OK` with a `text/plain`
 body.
 
+**`dashboard`** returns the page a browser gets at `/`: `web::html` over
+`hello_web::dashboard`, which the build makes from
+[dashboard.html](../examples/hello-web/dashboard.html), one static file with its style and
+script (decision 0116). `/` has two routes told apart by `web::accepts`, as `/ntp` has:
+curl and the tests, which accept anything or name no type, get the greeting first; a
+browser, which rates `text/html` above everything else, gets the page. Its script reads
+the showcase's own JSON routes every five seconds and redraws in place: the clock and the
+NTP sources from `/ntp`, and the clock's stability from `/stability` as two log-log charts
+(ADEV and MDEV, and TDEV, against the averaging time). The page has no server-side
+templating and no other files; the build refuses one larger than a response buffer.
+
+**`web::stability{}`** asks the NTP service to keep the clock's stability: each slew's
+offset is a sample of the clock's phase error, spaced by the poll interval, and
+`libraries/time/stability/` keeps ADEV, MDEV and TDEV over eight octave averaging times
+exactly in integers as the samples come. `web::stability_json` answers them; a step or a
+new poll interval starts a new series. Leave the option out and none of it is linked.
+
 **`find`** shows typed path captures and typed results. The `{id}` in `/items/{id}` takes
 its type from `find`'s parameter, so `/items/abc` and `/items/-1` are answered `400 Bad
 Request` before `find` runs. The return type, `web::result<item, web::not_found_t>`,

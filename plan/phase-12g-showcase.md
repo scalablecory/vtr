@@ -1268,15 +1268,26 @@ line), each part's absence still proven by a footprint gate.
     routes, and which parts they opt into. Each new route or source is an argument to
     `web::run`, so `hello_web`'s footprint gates still price each part and hello.cpp
     stays one screen.
-    - [ ] The page: one HTML file with its script and style, served from the image
-      (embedded; 12d's static files on `fat` are not needed), working on every HTTP
-      version hello-web serves, refreshing its panels from the JSON routes below
-      without a reload.
-    - [ ] Time panels: the NTP state `/ntp` already gives (servers, offset, delay,
-      jitter, stratum, the clock's source and quality), plus the clock's stability:
-      ADEV and TDEV (and MDEV) over a range of averaging times, from
-      `libraries/time/stability/`, fed from the NTP offsets the host already takes, as
-      a JSON route and a chart.
+    - [x] Decision 0116 (proposed): the page embedded from `dashboard.html` at configure
+      time, `/` negotiated (the greeting for text or any type, the page for a client that
+      prefers HTML), `/stability`'s JSON, and `web::stability{}` as the opt-in.
+    - [x] The page: `examples/hello-web/dashboard.html`, one HTML file with its script and
+      style, embedded in every build (`<hello_web/dashboard.hpp>`, at most 3,584 bytes so
+      it fits one response buffer) and answered as `web::html` to a client that prefers
+      HTML, over HTTP/1.1, HTTPS and HTTP/2 alike; its script refreshes its panels from
+      `/ntp` and `/stability` every 5 s without a reload. `hello_web_twin` checks it byte
+      for byte and the negotiation; `hello_web_qemu` on kvm-x86_64 over HTTP and HTTPS.
+      - [ ] Not run in a browser: no screenshot yet (the Tests item below).
+    - [x] Time panels: the clock and the NTP state from `/ntp`'s JSON (servers, state,
+      reach, stratum, offset, delay, jitter, the clock's quality, frequency and poll),
+      and the clock's stability: `web::stability{}` keeps each slew's offset as a phase
+      sample (tau0 the system poll; a step or a poll change starts a series) and ADEV,
+      MDEV and TDEV at eight octave averaging times (`libraries/time/stability/`), at
+      `/stability` as JSON and on the page as two log-log charts.
+      `hello_web_footprint_stability` prices it.
+      - [ ] An image with `web::ntp` and without `web::stability` carries 8 bytes more
+        read-only data (the hooks' null entry, decision 0116 item 6); no image of that
+        shape exists to gate it.
     - [ ] Server metrics panels: every counter the host collects (requests by version
       and status, TLS handshakes and failures, connections open and refused, the TCP
       and IP counters, DHCP and mDNS events, uptime) and the memory gauges (page heap,
