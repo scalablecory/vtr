@@ -41,7 +41,8 @@ int run(Args&&... args) {
       []<class... Options, class... State>(std::tuple<const Options&...> options,
                                            State&&... state) {
         using app_type =
-            uefi_host::route_app<Api, web_host::clock_for<Options...>, std::decay_t<State>...>;
+            uefi_host::route_app<Api, web_host::clock_for<Options...>,
+                                 web_host::view_for<Options...>, std::decay_t<State>...>;
         using set = uefi_host::option_services<app_type, uefi_host::virtio_nic, Options...>;
         return uefi_host::run_services<set, uefi_host::virtio_nic>(options,
                                                                    std::forward<State>(state)...);

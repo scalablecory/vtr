@@ -1285,24 +1285,39 @@ line), each part's absence still proven by a footprint gate.
       MDEV and TDEV at eight octave averaging times (`libraries/time/stability/`), at
       `/stability` as JSON and on the page as two log-log charts.
       `hello_web_footprint_stability` prices it.
-      - [ ] An image with `web::ntp` and without `web::stability` carries 8 bytes more
-        read-only data (the hooks' null entry, decision 0116 item 6); no image of that
-        shape exists to gate it.
+      - [x] The stability hook is on `web::host_view` (decision 0116 amendment A1), bound
+        only with `web::stability` or `web::metrics`: the NTP service's hooks table is
+        16 bytes, not 24, on kvm-x86_64 `hello_web` (`footprint.py diff --symbols --base
+        4ebcdbc7`); an image with neither option binds no view (hello-minimal's gate
+        forbids `host_view`).
     - [ ] Server metrics panels: every counter the host collects (requests by version
       and status, TLS handshakes and failures, connections open and refused, the TCP
       and IP counters, DHCP and mDNS events, uptime) and the memory gauges (page heap,
       each pool's pages and leases, the request arenas), as one JSON route. The
       pools gauge now in the separate `hello_web_report` image moves into this part,
       opt-in, with its cost on the footprint gate.
-      - [ ] Not started. Found: the counters live in four places a handler cannot reach
-        today (`web::router_stats` in the application, `http::server_stats` and the
-        stack's TCP and IP counters in each host's environment, the NTP service's
-        `ntp_events`), and the pools gauge is compiled only under
-        `VTR_WEB_HOST_MEMORY_REPORT` on UEFI (`memory_report.hpp`). The router binds
-        only the host's clock and fetcher (`application.hpp`, `router_of`), so a
-        `web::metrics{}` option needs a third host-bound object (a `host_metrics` view
-        each host fills), or a hook on a bound object as `/stability` uses; decision
-        0116 item 8 leaves the shape to an amendment.
+      - [x] `web::metrics{}` and `/metrics` (decision 0116 amendment A1) on the Linux,
+        UEFI and simulated hosts through `web::host_view`: uptime, the HTTP server's
+        counters (connections, active, refused, requests, bad requests, timeouts,
+        handler failures, no buffer, arena refusals), the router's refusals, the TLS
+        part's handshakes, failures and slot refusals, and on UEFI and the twin the
+        native stack's IP and TCP counters; the page's server panel from
+        `/metrics.js` (`metrics.js`, `web::script`). `hello_web_footprint_metrics`
+        prices it; the twin (`sim/twin_metrics.cpp`), `hello_web_qemu` (kvm-x86_64,
+        HTTP and HTTPS) and `hello_web_linux` check it.
+      - [ ] Requests by HTTP version and status class: no counter exists (the server
+        counts requests in total; `http2::server_stats` and the router's refusals are
+        all there is), so it needs a count per status where the response is written, in
+        `http` and `http2`, or a counting wrapper beside `logged_handler`.
+      - [ ] DHCP and mDNS events: the UEFI host's DHCP client and the mDNS part keep
+        counters the metrics hook does not read yet (`fill_dhcp`, `fill_mdns` to add,
+        as `fill_stack`).
+      - [ ] The memory gauges (page heap, each pool's pages and leases, the request
+        arenas): `hello_web_report`'s pools gauge is compiled only under
+        `VTR_WEB_HOST_MEMORY_REPORT` on UEFI (`memory_report.hpp`, a list the pools
+        enter at construction); moving it under `web::metrics` means the pool list
+        becomes the option's (a registry each pool joins only with the option), not
+        started.
     - [ ] A live log view: the page shows the event log of part (d) as it happens,
       streamed by server-sent events (`text/event-stream`) through a `log::sink` that
       fans records out to the open streams, color-coded as on the console. It needs
@@ -1317,14 +1332,14 @@ line), each part's absence still proven by a footprint gate.
       (g)'s tools).
       - [x] The page and `/stability` on the twin and on `hello_web_qemu` (kvm-x86_64,
         HTTP and HTTPS).
-      - [ ] `/metrics` and the SSE client wait on their parts; no screenshot of the
-        dashboard yet (part (g)'s tools drive a headless browser: not run).
-      - [ ] Before `/metrics`: the page is 3,196 of its 3,584 bytes, so the metrics and
-        log panels need a forwarded body or a separate script route; the route needs
-        an object the host binds into the router (the stability hook moves onto it,
-        removing its 8 bytes from images without `web::stability`); the twin's
-        `twin_test.cpp` is near its size limit, so its cases go in a new file with the
-        fixture in a header.
+      - [x] `/metrics` and `/metrics.js` on the twin, `hello_web_qemu` (kvm-x86_64, HTTP
+        and HTTPS) and `hello_web_linux`.
+      - [ ] The SSE client waits on its part; no screenshot of the dashboard yet (part
+        (g)'s tools drive a headless browser: not run), and the server panel's script
+        has not run in a browser.
+      - [x] Before `/metrics`: the page grows by separate script routes (amendment A1);
+        the host view is bound into the router; the twin's fixture is in `sim/twin.hpp`
+        and the metrics cases in `sim/twin_metrics.cpp`.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,

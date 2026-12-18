@@ -44,6 +44,7 @@
 #include <utility>
 #include <vtr/web_host/application.hpp>
 #include <vtr/web_host/limits_report.hpp>
+#include <vtr/web_host/metrics_fill.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/request_log.hpp>
 #include <vtr/web_host/uefi.hpp>
@@ -171,6 +172,7 @@ public:
   template <class O>
   static constexpr bool has = context_type::template has<O>;
   static constexpr bool secure = context_type::secure;
+  static constexpr bool metered = has<web::metrics>;
   using listener_type = typename context_type::listener_type;
   // The stack links what default_limits and the options' needs ask (IPv6 with web::ipv6);
   // its tables, at run time, hold the connection limit and the options' own connections.
@@ -197,7 +199,13 @@ public:
         parts_(context_of<Options>(running, options)...),
         app_(running, *this, std::forward<State>(state)...), cfg_(config_of(app_)),
         served_(app_.handler(), events()) {
-    (void)options; // unused when there is no option
+    (void)options;                     // unused when there is no option
+    if constexpr (has<web::stability>) // the NTP service's record, to the application's view
+      std::get<part_type<web::ntp>>(parts_).service().show_stability(app_.view());
+    if constexpr (metered) { // the counters, to the view, timed from now
+      started_ = running.ex.now();
+      app_.view().show_metrics(&metrics_of, this);
+    }
     if constexpr (secure)
       std::get<part_type<typename context_type::https_type>>(parts_).connect(app_);
     if constexpr (!std::is_void_v<log_option>) {
@@ -291,6 +299,20 @@ public:
 private:
   static constexpr bool owns_frames = !std::is_same_v<frames_type, alloc::default_pool>;
   struct no_frames {};
+  struct not_metered {};
+
+  // The view's metrics hook (`set` is this), with web::metrics: the server's, the router's,
+  // the HTTPS part's and the native stack's counters, read now.
+  static void metrics_of(const void* set, web::server_metrics& out) noexcept {
+    const auto* self = static_cast<const option_services*>(set);
+    web_host::fill_http(out, self->machine_->ex.now() - self->started_, self->stats_,
+                        self->app_.router_stats());
+    if constexpr (secure)
+      web_host::fill_tls(
+          out,
+          std::get<part_type<typename context_type::https_type>>(self->parts_).server().stats());
+    web_host::fill_stack(out, self->machine_->stack.stats());
+  }
 
   template <class O>
   context_type context_of(machine_type& running, std::tuple<const Options&...> options) noexcept {
@@ -361,6 +383,8 @@ private:
   http::server_config cfg_;
   // The application's handler, or with web::event_log that handler with each request logged.
   web_host::served_handler<handler_type, events_type> served_;
+  // With web::metrics: when the set was built, /metrics' uptime_s counts from (set once).
+  [[no_unique_address]] std::conditional_t<metered, time::instant, not_metered> started_{};
 };
 
 } // namespace vtr::web::uefi_host

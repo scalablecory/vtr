@@ -43,8 +43,6 @@
 
 namespace vtr::web {
 
-struct clock_stability; // <vtr/web/stability.hpp> (platforms/web-host), with web::stability
-
 // Where a reading's time comes from (the header comment).
 enum class time_quality : std::uint8_t {
   rtc,           // the RTC's, from the seed: not synchronized, so no offset, stratum or age
@@ -108,8 +106,6 @@ public:
   struct service_hooks {
     void (*status)(const void* ctx, time_status& out) noexcept = nullptr;
     std::uint32_t (*next_poll_s)(const void* ctx) noexcept = nullptr;
-    // The clock's stability, with web::stability only (decision 0116 item 6).
-    void (*stability)(const void* ctx, clock_stability& out) noexcept = nullptr;
   };
 
   // `raw` read with `raw_ctx`; `leaps` must outlive the clock. `holdover_s`: how long after
@@ -129,14 +125,6 @@ public:
   [[nodiscard]] time_status status() const noexcept;
   // Seconds until the service's next request, at least 1: a 503's Retry-After.
   [[nodiscard]] std::uint32_t next_poll_s() const noexcept;
-  // The service's stability record into `out` (<vtr/web/stability.hpp>); false, with `out`
-  // unchanged, when the host runs no record (no web::stability).
-  bool stability(clock_stability& out) const noexcept {
-    if (hooks_ == nullptr || hooks_->stability == nullptr)
-      return false;
-    hooks_->stability(hooks_ctx_, out);
-    return true;
-  }
 
   // For the host's NTP service only:
   // The disciplined clock as TAI: what the full client reads (ntp's tai_clock).

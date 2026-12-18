@@ -6,9 +6,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `web::html` (`vtr/web/html.hpp`, decision 0116 item 2): static HTML text as a handler
   result, 200 with `Content-Type: text/html; charset=utf-8`, a 500 when it does not fit
-  the response buffer. `wall_clock::service_hooks` gains `stability` and the clock
-  `stability(out)`, the NTP service's stability record when the host keeps one (null
-  otherwise; decision 0116 item 6).
+  the response buffer. `web::script` (`vtr/web/script.hpp`, decision 0116 amendment A1):
+  static JavaScript as a handler result, the same with `text/javascript`. The clock's
+  stability is read through web-host's `web::host_view`, not the clock: the
+  `wall_clock::service_hooks` entry and `wall_clock::stability` that held it are removed.
 
 - `web::arena` is `alloc::arena` (decision 0114 item 4): a handler's `web::arena&` is the
   request's arena itself, and its marks rewind (the `arena_handle` it was, and the copy of

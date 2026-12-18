@@ -13,8 +13,10 @@
 // row per averaging factor m = 1, 2, 4, ..., 128 (tau = m tau0) once the series has a
 // sample: ADEV and MDEV (dimensionless) and TDEV (seconds) over the series (NIST SP 1065,
 // computed exactly by `libraries/time/stability/`), each absent until it has a term;
-// `terms` is ADEV's term count. Without web::stability the handler answers 404. An
-// application that does not include this has no stability code.
+// `terms` is ADEV's term count. The handler reads the record through the host view
+// (<vtr/web/host_view.hpp>, amendment A1), which the host binds with this option; without
+// web::stability it answers 404. An application that does not include this has no
+// stability code.
 #pragma once
 
 #include <cstddef>
@@ -22,9 +24,9 @@
 #include <optional>
 #include <vtr/json/bounded.hpp>
 #include <vtr/json/fields.hpp>
+#include <vtr/web/host_view.hpp>
 #include <vtr/web/json.hpp>
 #include <vtr/web/results.hpp>
-#include <vtr/web/wall_clock.hpp>
 #include <vtr/web_host/options.hpp>
 
 namespace vtr::web {
@@ -59,9 +61,9 @@ struct clock_stability {
 
 // A handler: the clock's stability record as JSON, or 404 when the host keeps none (no
 // web::stability).
-inline result<clock_stability, not_found_t> stability_json(wall_clock& clock) noexcept {
+inline result<clock_stability, not_found_t> stability_json(host_view& host) noexcept {
   clock_stability out;
-  if (!clock.stability(out))
+  if (!host.stability(out))
     return not_found();
   return out;
 }

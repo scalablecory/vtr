@@ -1,0 +1,69 @@
+// How a host fills /metrics (decision 0116 amendment A1, <vtr/web/metrics.hpp>): each host
+// with web::metrics sets the host view's metrics hook to a function of its own (`metrics_of`,
+// which reads its counters where they live), and that calls these for the objects it has a
+// source for. Each takes its counters by any type with their members' names
+// (http::server_stats, web::router_stats, web_host::https_stats, net::stack_stats), and
+// fills `Metrics` (web::server_metrics), so this header names none of their libraries and
+// the hosts include it before <vtr/web/metrics.hpp> defines the document. Called only by a
+// host with the option: a program without it has none of this.
+#pragma once
+
+#include <vtr/time/time.hpp>
+
+namespace vtr::web_host {
+
+// `uptime_s` from `up`, `http` from the HTTP server's counters (`server`) and `routes` from
+// the router's (`router`): what every host has.
+template <class Metrics, class Server, class Router>
+void fill_http(Metrics& out, time::duration up, const Server& server,
+               const Router& router) noexcept {
+  out.uptime_s = static_cast<double>(up.ns) / 1e9;
+  out.http = {.connections = server.connections,
+              .active = server.active,
+              .refused = server.rejected_connections,
+              .requests = server.requests,
+              .bad_requests = server.bad_requests,
+              .timeouts = server.timeouts,
+              .handler_failures = server.handler_failures,
+              .no_buffer = server.no_buffer,
+              .arena_refusals = server.arena_refusals};
+  out.routes = {.not_found = router.not_found,
+                .method_not_allowed = router.method_not_allowed,
+                .not_acceptable = router.not_acceptable,
+                .bad_request = router.bad_request,
+                .refused = router.refused,
+                .failures = router.failures};
+}
+
+// `tls` from the HTTPS part's counters (web_host::https_stats).
+template <class Metrics, class Tls>
+void fill_tls(Metrics& out, const Tls& tls) noexcept {
+  out.tls.emplace();
+  out.tls->handshakes = tls.handshakes;
+  out.tls->failures = tls.handshake_failures;
+  out.tls->slot_refusals = tls.slot_refusals;
+}
+
+// `ip` and `tcp` from the native stack's counters (net::stack_stats).
+template <class Metrics, class Stack>
+void fill_stack(Metrics& out, const Stack& stack) noexcept {
+  out.ip.emplace();
+  out.ip->rx_frames = stack.rx_frames;
+  out.ip->tx_frames = stack.tx_frames;
+  out.ip->rx_dropped = stack.rx_dropped;
+  out.ip->tx_dropped = stack.tx_dropped;
+  out.ip->bad_ip = stack.bad_ip;
+  out.ip->fragments_dropped = stack.fragments_dropped;
+  out.ip->icmp_echo = stack.icmp_echo;
+  out.tcp.emplace();
+  out.tcp->segments_in = stack.tcp_segments_in;
+  out.tcp->segments_out = stack.tcp_segments_out;
+  out.tcp->retransmissions = stack.tcp_retransmissions;
+  out.tcp->resets_sent = stack.tcp_resets_sent;
+  out.tcp->closed = stack.tcp_closed;
+  out.tcp->timed_out = stack.tcp_timed_out;
+  out.tcp->reset_by_peer = stack.tcp_reset_by_peer;
+  out.tcp->syn_dropped = stack.tcp_syn_dropped;
+}
+
+} // namespace vtr::web_host

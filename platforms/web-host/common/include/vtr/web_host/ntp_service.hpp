@@ -24,15 +24,11 @@
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/time/time.hpp>
+#include <vtr/web/host_view.hpp>
 #include <vtr/web/wall_clock.hpp>
 #include <vtr/web_host/memory_report.hpp>
 #include <vtr/web_host/ntp_option.hpp>
 #include <vtr/web_host/reports.hpp>
-
-namespace vtr::web {
-struct clock_stability; // <vtr/web/stability.hpp>
-struct stability;       // <vtr/web/stability.hpp>, the host option
-} // namespace vtr::web
 
 namespace vtr::web_host {
 
@@ -120,6 +116,12 @@ public:
   }
   [[nodiscard]] const ntp::pool_stats& pool_stats() const noexcept { return pool_stats_; }
   [[nodiscard]] const ntp_events& events() const noexcept { return events_; }
+  // With web::stability: `view` reads this service's stability record from now on (the
+  // host, once the application is built; the service must outlive the view).
+  void show_stability(web::host_view& view) const noexcept {
+    static_assert(records, "show_stability: the service keeps no record (no web::stability)");
+    view.show_stability(&stability_of, this);
+  }
 
 private:
   static std::int64_t raw_ns(const void* timers) noexcept {
@@ -254,17 +256,11 @@ private:
     const std::int64_t s = ((due - now).ns + 999'999'999) / 1'000'000'000;
     return s > 0xffff'ffff ? 0xffff'ffffu : static_cast<std::uint32_t>(s);
   }
-  // /stability's values (wall_clock::stability), with a record only.
+  // /stability's values (web::host_view::stability), with a record only.
   static void stability_of(const void* ctx, web::clock_stability& out) noexcept {
     static_cast<const ntp_service*>(ctx)->stability_.fill(out);
   }
-  static constexpr auto stability_hook() noexcept {
-    if constexpr (records)
-      return &stability_of;
-    else
-      return decltype(web::wall_clock::service_hooks::stability){nullptr};
-  }
-  static constexpr web::wall_clock::service_hooks hooks{&status_of, &next_poll_s, stability_hook()};
+  static constexpr web::wall_clock::service_hooks hooks{&status_of, &next_poll_s};
 
   Timers* timers_;
   web::ntp option_;

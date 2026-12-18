@@ -78,6 +78,12 @@ public:
   }
 
   [[nodiscard]] web::wall_clock* clock() noexcept { return &service_.clock(); }
+  // With web::stability: the service's record to the application's view (run_with).
+  void show_stability(web::host_view& view) const noexcept
+    requires Stable
+  {
+    service_.show_stability(view);
+  }
   // Spawns the client's polls and the pool's upkeep on `ex` until `stop`.
   void start(exec::executor& ex, io::cancel_token stop) {
     ex.spawn(service_.poll(stop));
