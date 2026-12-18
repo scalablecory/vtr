@@ -52,6 +52,8 @@ struct no_reports {
   template <class... Args>
   void ntp_adjusted(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
+  void ntp_ensemble(const Args&... /*unused*/) const noexcept {}
+  template <class... Args>
   void ntp_wall_time(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
   void ntp_association(const Args&... /*unused*/) const noexcept {}
@@ -93,6 +95,10 @@ struct events_reports {
   template <class... Args>
   void ntp_adjusted(const Args&... args) const noexcept {
     events->ntp_adjusted(args...);
+  }
+  template <class... Args>
+  void ntp_ensemble(const Args&... args) const noexcept {
+    events->ntp_ensemble(args...);
   }
   template <class... Args>
   void ntp_wall_time(const Args&... args) const noexcept {

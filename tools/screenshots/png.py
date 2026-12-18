@@ -237,14 +237,17 @@ def find_optimizer(which=shutil.which, home=os.path.expanduser):
     return None
 
 
-def optimize(path, optimizer, run=subprocess.run):
+def optimize(path, optimizer, run=subprocess.run, fast=False):
     """Runs OPTIMIZER ((name, executable), from find_optimizer) on PATH in place, and
-    checks the pixels are unchanged: (bytes before, bytes after). Raises RuntimeError when
+    checks the pixels are unchanged: (bytes before, bytes after). FAST uses oxipng's
+    balanced compression instead of expensive Zopfli. Raises RuntimeError when
     the optimizer fails or changed what the picture shows."""
     name, exe = optimizer
     before_size = os.path.getsize(path)
     before = read_png(path)
     command = dict(OPTIMIZERS)[name](exe, str(path))
+    if fast and name == 'oxipng':
+        command = [exe, '-q', '-o', '2', '--strip', 'all', str(path)]
     done = run(command, capture_output=True, text=True)
     if done.returncode != 0:
         raise RuntimeError('%s failed on %s: %s' % (name, path, done.stderr.strip()))

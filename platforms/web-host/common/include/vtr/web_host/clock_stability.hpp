@@ -1,11 +1,12 @@
 // The NTP service's stability record with web::stability (decision 0116 item 6;
 // <vtr/web/stability.hpp> declares the option and the JSON it fills): the disciplined
-// clock's phase error, one sample per slew (the discipline's combined offset, in whole
+// clock's phase error, one actual slew per nominal poll interval (combined offset, in whole
 // nanoseconds), in a ring of `ring` samples, with ADEV, MDEV and TDEV over
 // `clock_stability::factors` octave averaging factors (`libraries/time/stability/`,
-// streaming and exact). The samples are spaced by the system poll interval at their slew
-// (tau0); a step, or a slew at another poll interval, clears the ring and the sums and
-// starts a series, so every series is uniformly spaced. About 13 KB, in the service.
+// streaming and exact). Monotonic arrival times must match the nominal system poll
+// interval (tau0) within 1%; earlier burst or other-source updates are ignored. A missing
+// interval, backwards time, step or poll change starts a fresh series. No measurement is
+// repeated or interpolated. Estimates use nominal tau0 with this bounded timing tolerance.
 #pragma once
 
 #include <array>
@@ -14,6 +15,7 @@
 #include <span>
 #include <vtr/stability/history.hpp>
 #include <vtr/stability/streaming.hpp>
+#include <vtr/time/time.hpp>
 #include <vtr/web/stability.hpp>
 #include <vtr/web_host/ntp_service.hpp>
 
@@ -36,12 +38,26 @@ public:
   // A slew: `offset_s`, the combined offset the discipline applied, measured at system poll
   // exponent `poll_log2` (log2 s, 0 to 17: RFC 5905's range). A new interval starts a
   // series; an offset that is not finite, or beyond a day, is not a phase sample and is
-  // dropped.
-  void slewed(double offset_s, int poll_log2) noexcept {
+  // dropped. `now` is the measurement callback's monotonic executor time.
+  void slewed(double offset_s, int poll_log2, time::instant now) noexcept {
     if (!(offset_s > -max_offset_s && offset_s < max_offset_s) || poll_log2 < 0 || poll_log2 > 17)
       return;
-    if (history_.count() == 0 || poll_log2 != poll_log2_)
+    if (history_.count() == 0 || poll_log2 != poll_log2_) {
       start(poll_log2);
+    } else {
+      const auto interval = time::seconds(std::int64_t{1} << poll_log2);
+      const time::duration tolerance{interval.ns / 100};
+      if (now < last_sample_) {
+        start(poll_log2);
+      } else {
+        const auto elapsed = now - last_sample_;
+        if (elapsed < interval - tolerance)
+          return;
+        if (elapsed > interval + tolerance)
+          start(poll_log2);
+      }
+    }
+    last_sample_ = now;
     const double ns = offset_s * 1e9;
     history_.push(static_cast<std::int64_t>(ns < 0 ? ns - 0.5 : ns + 0.5));
     adev_.update(history_);
@@ -97,6 +113,7 @@ private:
   tdev_type tdev_{stability::octaves<factors>(), 1};
   int poll_log2_ = 0;        // the current series' poll exponent (tau0 = 2^poll_log2_ s)
   std::uint64_t series_ = 0; // series started
+  time::instant last_sample_{};
 };
 
 // With web::stability the NTP service's record is this one (ntp_service.hpp).

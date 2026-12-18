@@ -16,7 +16,8 @@
 //   tls   handshake(name, alpn),                 each HTTPS handshake, from https_server
 //         handshake_failed(has_alert, alert, from_peer)
 //   ntp   ntp_adjusted(adjustment, offset, stratum)   the NTP service's (web::ntp) clock
-//         ntp_association(event, server)         a source's state change or kiss
+//         ntp_association(event, server)         a successful query, state change or kiss
+//         ntp_ensemble(refined, count, offset, frequency) acquisition and later refinement
 //         ntp_pool(replaced, server, why)        a source added from the pool or replaced
 //         ntp_seeded(seed)                       the time from the RTC, or why none
 //         ntp_rtc_time(unix_ns)                  (no line) lines and status show it, "~"
@@ -218,11 +219,13 @@ public:
 
   void answered(const char* name, std::uint16_t type, const dns::result& answer) noexcept {
     const std::string_view asked = name != nullptr ? std::string_view(name) : std::string_view();
-    if (answer.code == dns::status::ok && answer.count > 0 && type == dns::type_a)
-      lg_.template info<log::cat::dns, "{name} → {addr}">(asked, answer.v4(0));
-    else if (answer.code == dns::status::ok && answer.count > 0 && type == dns::type_aaaa)
-      lg_.template info<log::cat::dns, "{name} → {addr}">(asked, answer.v6(0));
-    else if (answer.code == dns::status::no_data) // the name has none of this family: no fault
+    if (answer.code == dns::status::ok && answer.count > 0 && type == dns::type_a) {
+      for (std::size_t i = 0; i < answer.count; ++i)
+        lg_.template info<log::cat::dns, "{name} → {addr}">(asked, answer.v4(i));
+    } else if (answer.code == dns::status::ok && answer.count > 0 && type == dns::type_aaaa) {
+      for (std::size_t i = 0; i < answer.count; ++i)
+        lg_.template info<log::cat::dns, "{name} → {addr}">(asked, answer.v6(i));
+    } else if (answer.code == dns::status::no_data) // the name has none of this family: no fault
       lg_.template info<log::cat::dns, "{name}: {answer}">(asked, describe(answer.code));
     else
       lg_.template warning<log::cat::dns, "{name}: {answer}">(asked, describe(answer.code));
@@ -303,8 +306,19 @@ public:
       break;
     }
   }
+  void ntp_ensemble(bool refined, std::size_t sources, double offset_s, double frequency) noexcept {
+    lg_.template info<log::cat::ntp, "ensemble {phase}: {sources} contributors, offset {offset}, "
+                                     "frequency correction {frequency} ppb">(
+        refined ? std::string_view("refined") : std::string_view("acquired"), sources,
+        time::duration{static_cast<std::int64_t>(offset_s * 1e9)},
+        static_cast<std::int64_t>(frequency * 1e9));
+  }
   void ntp_association(const ntp::association_event& event,
                        const io::ipv6_endpoint& server) noexcept {
+    if (event.what == ntp::association_event::kind::queried) {
+      at_server<log::level::info, "{server} queried">(server);
+      return;
+    }
     if (event.what == ntp::association_event::kind::kiss) {
       const std::uint32_t kiss = event.kiss_code;
       if constexpr (Rtc) {

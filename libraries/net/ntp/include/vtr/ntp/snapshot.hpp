@@ -82,10 +82,11 @@ struct sync_snapshot {
 // An association event, given to full_client's `on_event` (decision 0108 item 24): an
 // association's state changed (`from` to `to`; a server added is from `unused`, one
 // removed to `unused`), or its server sent a kiss-o'-death (`kiss_code`: RATE, DENY,
-// RSTR or another, RFC 5905 7.4; DENY and RSTR also change its state to `refused`).
+// RSTR or another, RFC 5905 7.4; DENY and RSTR also change its state to `refused`), or a
+// request was successfully sent (`queried`, only `association` is meaningful).
 struct association_event {
-  // Which event: a state change, or a kiss.
-  enum class kind : std::uint8_t { state, kiss };
+  // Which event: a state change, a kiss, or a successfully sent request.
+  enum class kind : std::uint8_t { state, kiss, queried };
   kind what = kind::state;
   std::size_t association = 0;
   source_state from = source_state::unused, to = source_state::unused;

@@ -463,5 +463,21 @@
   "test": "ntp_full_test",
   "filter": "after a step the frequency correction runs from the step",
   "why": "the last event stays on the old time: the next advance applies the frequency error over the step's span too"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/full_client.hpp",
+  "from": "            if (stats_->sent != before && ep_[i] == queried_server)",
+  "to": "            if (ep_[i] == queried_server)",
+  "test": "ntp_full_client_test",
+  "filter": "queried events count successful sends",
+  "why": "failed sends and skipped polls falsely report actual server queries"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/full_client.hpp",
+  "from": "            if (stats_->sent != before && ep_[i] == queried_server)",
+  "to": "            if (stats_->sent != before)",
+  "test": "ntp_full_client_test",
+  "filter": "a replaced slot cannot attribute an old pending send",
+  "why": "an old endpoint's delayed send is attributed to its replacement peer"
  }
 ]

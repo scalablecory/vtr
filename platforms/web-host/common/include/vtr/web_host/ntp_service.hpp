@@ -56,12 +56,12 @@ struct stability_record_for {
 template <>
 struct stability_record_for<true>;
 
-// The service over the host's socket source `Sockets` (a legacy source: open() gives an
-// io::result of a datagram socket), timers `Timers` and resolver `Resolver` (what
-// dns::named_pool takes), reporting to `Reports`, keeping the clock's stability in
-// `Stability` (decision 0116 item 6: `no_stability`, or a type with `slewed(offset_s,
-// poll_log2)`, `stepped()` and `fill(web::clock_stability&)`). Built once and never moved:
-// the client, the pool and the clock refer to each other and to it.
+// The service over the host's socket source `Sockets` (a legacy source: open() gives an io::result
+// of a datagram socket), timers `Timers` and resolver `Resolver` (what dns::named_pool takes),
+// reporting to `Reports`, keeping the clock's stability in `Stability` (decision 0116 item 6:
+// `no_stability`, or a type with `slewed(offset_s, poll_log2, monotonic_time)`, `stepped()` and
+// `fill(web::clock_stability&)`). Built once and never moved: the client, the pool and the clock
+// refer to each other and to it.
 template <class Sockets, class Timers, class Resolver, class Reports = no_reports,
           class Stability = no_stability>
 class ntp_service {
@@ -76,7 +76,34 @@ public:
     [[nodiscard]] ntp::instant tai_now() const noexcept { return clock->tai_now(); }
   };
   using client_type = ntp::full_client<socket_type, Timers, clock_ref, web::ntp::max_servers>;
-  using name_type = dns::named_pool<Resolver>;
+  // Reserve one slot for the optional local clock; remaining slots are pool members.
+  // Both names keep their own DNS identity and use the same selection algorithm.
+  class name_type {
+  public:
+    name_type(Resolver& resolver, const web::ntp& option)
+        : primary_(resolver, option.name, ntp::port), local_(resolver, option.local, ntp::port),
+          has_local_(option.local != nullptr) {}
+    vtr::task<std::optional<dns::located_set>> resolve_all(std::span<endpoint> out,
+                                                           io::cancel_token stop) {
+      std::optional<dns::located_set> local;
+      if (has_local_ && !out.empty())
+        local = co_await local_.resolve_all(out.first(1), stop);
+      const std::size_t n = local ? local->count : 0;
+      auto pool = co_await primary_.resolve_all(out.subspan(n), stop);
+      if (!local)
+        co_return pool;
+      if (pool) {
+        local->count += pool->count;
+        if (pool->expires < local->expires)
+          local->expires = pool->expires;
+      }
+      co_return local;
+    }
+
+  private:
+    dns::named_pool<Resolver> primary_, local_;
+    bool has_local_;
+  };
   using pool_type = ntp::pool<client_type, name_type, Timers, web::max_replaced_sources>;
   // status_of writes a row of time_status::sources per association.
   static_assert(web::ntp::max_servers <= web::max_time_sources,
@@ -89,7 +116,7 @@ public:
       : timers_(&timers), option_(option), clock_(&raw_ns, &timers, leaps_, option.holdover_s),
         socket_(open_or_panic(sockets)),
         client_(socket_, timers, ref_, leaps_, pool_, engine_config(seed), client_stats_),
-        name_(resolver, option.name, ntp::port),
+        name_(resolver, option),
         pool_keeper_(client_, name_, timers, pool_config(option), pool_stats_) {
     clock_.set_service(&hooks, this);
     report_pool("ntp", pool_);
@@ -179,7 +206,7 @@ private:
       if (a.what == ntp::adjustment::kind::stepped)
         self->stability_.stepped();
       else if (a.what == ntp::adjustment::kind::slewed)
-        self->stability_.slewed(engine.system_offset(), engine.poll());
+        self->stability_.slewed(engine.system_offset(), engine.poll(), self->timers_->now());
     }
     // The clock's offset now (the combined offset, less the step when it stepped: about
     // zero), not the adjustment's size, which the report carries; the stratum, 0 when there
@@ -189,13 +216,46 @@ private:
       self->reports_.ntp_adjusted(a, engine.system_offset(), stratum ? *stratum : std::uint8_t{0});
       if (const auto wall = self->clock_.now())
         self->reports_.ntp_wall_time(wall->unix_ns);
+      self->report_ensemble(a);
+    }
+  }
+  // Report measured multi-source acquisition, then one later poll's refinement.
+  void report_ensemble(const ntp::adjustment& adjustment) noexcept {
+    if (adjustment.what == ntp::adjustment::kind::stepped) {
+      ensemble_sources_ = 0;
+      ensemble_refined_ = false;
+      return;
+    }
+    if (adjustment.what != ntp::adjustment::kind::slewed)
+      return;
+    const auto snapshot = client_.snapshot();
+    std::size_t count = 0;
+    for (const auto& source : snapshot.sources)
+      if (source.state == ntp::source_state::selected ||
+          source.state == ntp::source_state::combined)
+        ++count;
+    if (count < 2)
+      return;
+    const auto now = timers_->now();
+    const bool acquired = ensemble_sources_ == 0;
+    if (!acquired &&
+        (ensemble_refined_ ||
+         now - ensemble_at_ < time::seconds(std::int64_t{1} << client_.state().poll())))
+      return;
+    reports_.ntp_ensemble(!acquired, count, client_.state().system_offset(),
+                          snapshot.system.frequency);
+    if (acquired) {
+      ensemble_at_ = now;
+      ensemble_sources_ = count;
+    } else {
+      ensemble_refined_ = true;
     }
   }
   static void heard(void* ctx, const ntp::association_event& e) noexcept {
     auto* self = static_cast<ntp_service*>(ctx);
     if (e.what == ntp::association_event::kind::kiss)
       ++self->events_.kisses;
-    else {
+    else if (e.what == ntp::association_event::kind::state) {
       ++self->events_.states;
       self->events_.last_to = e.to;
     }
@@ -273,6 +333,9 @@ private:
   ntp::full_client_stats client_stats_{};
   ntp::pool_stats pool_stats_{};
   ntp_events events_{};
+  std::size_t ensemble_sources_ = 0;
+  time::instant ensemble_at_{};
+  bool ensemble_refined_ = false;
   [[no_unique_address]] Reports reports_{}; // set by report_to
   // The clock's stability, fed by `adjusted` (empty without web::stability).
   [[no_unique_address]] Stability stability_{};

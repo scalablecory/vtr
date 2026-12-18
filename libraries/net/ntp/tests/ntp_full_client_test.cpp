@@ -193,7 +193,8 @@ void on_event(void* ctx, const ntp::association_event& e) noexcept {
   log->servers.push_back((*log->client)->server(e.association));
 }
 
-task<void> run_events_client(fixture& f, std::size_t servers, event_log* log, client_t** out) {
+task<void> run_events_client(fixture& f, std::size_t servers, event_log* log, client_t** out,
+                             bool close_socket = false) {
   auto cs =
       sim::legacy::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
   VTR_ASSERT(cs.has_value());
@@ -202,6 +203,8 @@ task<void> run_events_client(fixture& f, std::size_t servers, event_log* log, cl
     VTR_ASSERT(c.add_server(fixture::server_ep(i), 0x0a000101u + static_cast<std::uint32_t>(i)));
   *out = &c;
   log->client = out;
+  if (close_socket)
+    cs->close();
   (void)co_await c.run(&on_adjust_events, &on_event, log, f.stop.token());
   *out = nullptr;
 }
@@ -231,6 +234,8 @@ struct late_send_socket {
   sim::legacy::datagram_socket* s;
   exec::executor* ex;
   std::uint64_t state = 0x9e3779b97f4a7c15u;
+  void (*replace)(void*) noexcept = nullptr;
+  void* replace_context = nullptr;
 
   auto receive_from(vtr::lease l, io::cancel_token t = {}) {
     return s->receive_from(std::move(l), t);
@@ -251,6 +256,11 @@ private:
   vtr::task<io::completion<std::size_t>> send_late(vtr::lease l, io::ipv4_endpoint to,
                                                    io::cancel_token t) {
     auto c = co_await s->send_to(std::move(l), to, t);
+    if (replace != nullptr) {
+      auto callback = replace;
+      replace = nullptr;
+      callback(replace_context);
+    }
     std::int64_t lag = 50'000;
     if (next() % 4 == 0)
       lag += static_cast<std::int64_t>(next() % 400'000);
@@ -261,6 +271,45 @@ private:
 static_assert(io::datagram_socket<late_send_socket>);
 
 using late_client_t = ntp::full_client<late_send_socket, exec::executor, client_clock, 8>;
+
+struct replacement_events {
+  late_client_t* client = nullptr;
+  std::vector<io::ipv4_endpoint> queried;
+};
+void replace_during_send(void* context) noexcept {
+  auto& events = *static_cast<replacement_events*>(context);
+  events.client->remove_server(0);
+  VTR_ASSERT(events.client->add_server(fixture::server_ep(1)).has_value());
+}
+void replacement_event(void* context, const ntp::association_event& event) noexcept {
+  auto& events = *static_cast<replacement_events*>(context);
+  if (event.what == ntp::association_event::kind::queried)
+    events.queried.push_back(events.client->server(event.association));
+}
+task<void> run_replacing_client(fixture& f, replacement_events& events) {
+  auto socket =
+      sim::legacy::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
+  VTR_ASSERT(socket.has_value());
+  late_send_socket delayed{&*socket, &f.ex};
+  late_client_t client(delayed, f.ex, f.cclock, leaps, f.pool, f.ecfg, f.stats);
+  VTR_ASSERT(client.add_server(fixture::server_ep(0)).has_value());
+  events.client = &client;
+  delayed.replace = &replace_during_send;
+  delayed.replace_context = &events;
+  (void)co_await client.run(nullptr, &replacement_event, &events, f.stop.token());
+  events.client = nullptr;
+}
+
+TEST_CASE("full client: a replaced slot cannot attribute an old pending send to its new peer") {
+  fixture f;
+  replacement_events events;
+  f.ex.spawn(run_replacing_client(f, events));
+  REQUIRE(f.run_until([&] { return f.stats.sent >= 2; }, time::seconds(10)));
+  CHECK_EQ(events.queried.size(), 1u);
+  REQUIRE(!events.queried.empty());
+  CHECK(events.queried.front() == fixture::server_ep(1));
+  f.finish();
+}
 
 struct estimate_log {
   fixture* f;
@@ -496,6 +545,35 @@ TEST_CASE("full client: on_event reports state changes, a DENY kiss and a remove
   f.finish();
 }
 
+TEST_CASE("full client: queried events count successful sends, never failed or skipped polls") {
+  for (int mode = 0; mode < 3; ++mode) {
+    fixture f;
+    std::vector<vtr::lease> held;
+    if (mode == 2)
+      for (int i = 0; i < 16; ++i)
+        held.push_back(f.pool.try_acquire());
+    event_log log{.adjust = {&f}, .events = {}, .client = nullptr, .servers = {}};
+    client_t* client = nullptr;
+    f.ex.spawn(run_events_client(f, 1, &log, &client, mode == 1));
+    (void)f.run_until([] { return false; }, time::seconds(10));
+    std::size_t queries = 0;
+    for (std::size_t i = 0; i < log.events.size(); ++i)
+      if (log.events[i].what == ntp::association_event::kind::queried) {
+        ++queries;
+        CHECK_EQ(log.events[i].association, 0u);
+        CHECK(log.servers[i] == fixture::server_ep(0));
+      }
+    CHECK_EQ(queries, f.stats.sent);
+    if (mode == 0)
+      CHECK(queries > 0);
+    else {
+      CHECK_EQ(queries, 0u);
+      CHECK(mode == 1 ? f.stats.socket_errors > 0 : f.stats.no_buffer > 0);
+    }
+    f.finish();
+  }
+}
+
 TEST_CASE("full client: a server added in a removed one's slot is reported from unused, even "
           "in the same state") {
   fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
@@ -513,7 +591,8 @@ TEST_CASE("full client: a server added in a removed one's slot is reported from 
   (void)f.run_until([&] { return log.events.size() > heard; }, time::seconds(30));
   bool reported = false;
   for (std::size_t k = heard; k < log.events.size(); ++k)
-    if (log.events[k].association == 0 && log.servers[k] == fixture::server_ep(5)) {
+    if (log.events[k].what == ntp::association_event::kind::state &&
+        log.events[k].association == 0 && log.servers[k] == fixture::server_ep(5)) {
       CHECK(log.events[k].from == ntp::source_state::unused);
       CHECK(log.events[k].to == ntp::source_state::pending);
       reported = true;

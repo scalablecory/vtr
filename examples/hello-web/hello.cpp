@@ -126,7 +126,7 @@ int vtr::platform::app_main() noexcept {
     web::tls_identity{},
     web::https{},
     web::h2{},
-    web::ntp("pool.ntp.org"),
+    web::ntp("pool.ntp.org", {.local = "time.local"}),
     web::stability{},
     web::metrics{},
     web::mdns("vtr"),
