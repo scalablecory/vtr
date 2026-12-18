@@ -288,13 +288,16 @@ struct no_metrics {};
 // With web::metrics: what the host view's metrics hook reads, built by run_with once the
 // application is (every pointer outlives it): the executor's clock and the start, the
 // server's counters (`Server`: plain_server, or the HTTPS server, whose handshakes count
-// too) and the router's (`App`). The kernel's TCP/IP counters are not read: no ip or tcp.
-template <class Server, class App>
+// too), the router's (`App`) and, with web::mdns, the responder's (`Names`, the mDNS part;
+// no_mdns_part has no counters). The kernel's TCP/IP counters are not read: no ip or tcp;
+// nor is a DHCP client's, as the host runs none.
+template <class Server, class App, class Names>
 struct metrics_source {
   const exec::executor* ex;
   time::instant started;
   const Server* server;
   App* app;
+  const Names* names;
 
   static void metrics_of(const void* ctx, web::server_metrics& out) noexcept {
     const auto* self = static_cast<const metrics_source*>(ctx);
@@ -302,6 +305,8 @@ struct metrics_source {
                         self->app->stats());
     if constexpr (requires { self->server->tls_stats(); })
       web_host::fill_tls(out, self->server->tls_stats());
+    if constexpr (requires { self->names->stats(); })
+      web_host::fill_mdns(out, self->names->stats());
   }
 };
 
@@ -457,10 +462,11 @@ int run_with(Server& server, const Options& options, State&&... state) {
   if constexpr (stable_in<Options>)
     time.show_stability(app.view()); // the NTP service's record, to the application's view
   using metrics_type =
-      std::conditional_t<metered_in<Options>, metrics_source<Server, application_type>, no_metrics>;
+      std::conditional_t<metered_in<Options>, metrics_source<Server, application_type, mdns_type>,
+                         no_metrics>;
   [[maybe_unused]] metrics_type metered{};
   if constexpr (metered_in<Options>) { // the counters, to the view, timed from now
-    metered = {&ex, ex.now(), &server, &app};
+    metered = {&ex, ex.now(), &server, &app, &names};
     app.view().show_metrics(&metrics_type::metrics_of, &metered);
   }
   if constexpr (requires { server.connect(app); })

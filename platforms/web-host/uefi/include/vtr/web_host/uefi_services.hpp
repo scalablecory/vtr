@@ -302,7 +302,8 @@ private:
   struct not_metered {};
 
   // The view's metrics hook (`set` is this), with web::metrics: the server's, the router's,
-  // the HTTPS part's and the native stack's counters, read now.
+  // the HTTPS part's, the native stack's, the DHCP client's and the mDNS part's counters,
+  // read now.
   static void metrics_of(const void* set, web::server_metrics& out) noexcept {
     const auto* self = static_cast<const option_services*>(set);
     web_host::fill_http(out, self->machine_->ex.now() - self->started_, self->stats_,
@@ -312,6 +313,9 @@ private:
           out,
           std::get<part_type<typename context_type::https_type>>(self->parts_).server().stats());
     web_host::fill_stack(out, self->machine_->stack.stats());
+    web_host::fill_dhcp(out, self->machine_->dhcp.stats());
+    if constexpr (has<mdns>)
+      web_host::fill_mdns(out, std::get<part_type<mdns>>(self->parts_).stats());
   }
 
   template <class O>
