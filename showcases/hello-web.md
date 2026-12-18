@@ -220,6 +220,16 @@ once, and each open stream reads it at its own pace: the logger never waits for 
 and a stream that falls a ring's length behind is told how many lines it missed (a
 `dropped` event) and goes on from the oldest line the ring still holds.
 
+<img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters and the live event log" width="560">
+
+*The dashboard in headless Chromium, served by the booted image under QEMU a few minutes
+after boot: the clock synchronized to the lab's NTP server, the stability charts' first
+averaging time (they grow one octave at a time as NTP polls every 64 s), the server's
+counters after the traffic of the event log above, and the log panel's last lines over
+`/log`, the page's own polling among them. The run fails on any script error or failed
+request on the page. Taken by `tools/screenshots/screenshots.py`; the build is in
+[examples/hello-web/docs/README.md](../examples/hello-web/docs/README.md).*
+
 **`find`** shows typed path captures and typed results. The `{id}` in `/items/{id}` takes
 its type from `find`'s parameter, so `/items/abc` and `/items/-1` are answered `400 Bad
 Request` before `find` runs. The return type, `web::result<item, web::not_found_t>`,

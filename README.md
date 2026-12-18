@@ -73,6 +73,15 @@ The x86-64 image, `hello_web.efi`, is **1,424,896 bytes**:
 [what is in it](showcases/hello-web.md#what-is-in-the-image).
 <!-- end generated -->
 
+<img src="examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters and the live event log" width="400">
+
+*What a browser gets at `/` from the booted image under QEMU: one static page whose script
+reads the image's own routes, the clock and NTP state from `/ntp`, the clock's stability
+from `/stability`, the counters from `/metrics`, and the event log streamed live over
+server-sent events from `/log`. Taken in headless Chromium by
+`tools/screenshots/screenshots.py`; the build is in
+[docs/README.md](examples/hello-web/docs/README.md).*
+
 **[The hello-web showcase](showcases/hello-web.md)** has the whole file and what each
 part does, the error pages, the size of each part of the image, and how prepared
 responses and per-request arenas serve a request. [All showcases](showcases/README.md).

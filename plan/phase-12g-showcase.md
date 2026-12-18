@@ -1286,7 +1286,22 @@ line), each part's absence still proven by a footprint gate.
       HTML, over HTTP/1.1, HTTPS and HTTP/2 alike; its script refreshes its panels from
       `/ntp` and `/stability` every 5 s without a reload. `hello_web_twin` checks it byte
       for byte and the negotiation; `hello_web_qemu` on kvm-x86_64 over HTTP and HTTPS.
-      - [ ] Not run in a browser: no screenshot yet (the Tests item below).
+      - [x] Run in a browser: `tools/screenshots/screenshots.py` loads `/` from the booted
+        image (kvm-x86_64) in headless Chromium over its DevTools pipe (`cdp.py`), waits
+        by the page's DOM until each panel is filled, drives requests, and fails on any
+        script exception, console error or failed request
+        (`tools/tests/test_screenshots_dashboard.py` runs the page and its scripts against
+        a local stand-in). Its first run found three defects, fixed: the log panel stayed
+        stale while its stream was open (an "error" log line also fires `onerror`), the
+        stability charts drew nothing for one averaging time (a polyline of one point;
+        each point is now a circle too), and the server panel's table ran past the page's
+        width (each object's counters now share one wrapping cell). `dashboard.html` is
+        3,560 bytes of its 3,584.
+        - [ ] `web::log_stream` names an error line's event "error", which `EventSource`
+          also delivers to `onerror`, so any client that marks a stream down on `onerror`
+          misreads the first E line; `log.js` tells them apart by `readyState`. Another
+          name for the level's event (decision 0116 amendment A2) would spare every client
+          the trap.
     - [x] Time panels: the clock and the NTP state from `/ntp`'s JSON (servers, state,
       reach, stratum, offset, delay, jitter, the clock's quality, frequency and poll),
       and the clock's stability: `web::stability{}` keeps each slew's offset as a phase
@@ -1430,7 +1445,7 @@ line), each part's absence still proven by a footprint gate.
             one run directly, one under `ctest -V`, four through `check.py test`. Main's
             last run passed in 21.8 s. Cause not found. The next timeout needs its
             console; the test prints it only when it fails itself, not when ctest kills it.
-    - [ ] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
+    - [x] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
       client in the twin reads log records in order, with a reader that stalls; the
       README and `showcases/hello-web.md` gain a screenshot of the dashboard (part
       (g)'s tools).
@@ -1438,9 +1453,13 @@ line), each part's absence still proven by a footprint gate.
         HTTP and HTTPS).
       - [x] `/metrics` and `/metrics.js` on the twin, `hello_web_qemu` (kvm-x86_64, HTTP
         and HTTPS) and `hello_web_linux`.
-      - [ ] The SSE client waits on its part; no screenshot of the dashboard yet (part
-        (g)'s tools drive a headless browser: not run), and the server panel's script
-        has not run in a browser.
+      - [x] The SSE client: `hello_web_events_twin` reads `/log`'s records in order and
+        stalls a reader (the live log view's sub-items above, where the stall at the TCP
+        level stays open). The dashboard's screenshot,
+        `examples/hello-web/docs/dashboard.png`, taken from the booted image in headless
+        Chromium by `tools/screenshots/screenshots.py` with every panel filled and no
+        error on the page, the server panel's and the log panel's scripts included; in the
+        README and `showcases/hello-web.md`.
       - [x] Before `/metrics`: the page grows by separate script routes (amendment A1);
         the host view is bound into the router; the twin's fixture is in `sim/twin.hpp`
         and the metrics cases in `sim/twin_metrics.cpp`.
