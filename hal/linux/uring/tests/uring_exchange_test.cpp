@@ -25,9 +25,10 @@ void print(const io::testing::report& rep) {
                  rep.suite_case ? rep.suite_case : "?", rep.expr, rep.line);
 }
 
-// Runs the ring until `done` or the limit; false on the limit.
+// Runs the ring until `done` or the limit; false on the limit (each case takes milliseconds
+// on loopback: a stall fails well inside mutate.py's timeout).
 template <class Done>
-bool pump(uring::ring& r, Done done, time::duration limit = time::seconds(20)) {
+bool pump(uring::ring& r, Done done, time::duration limit = time::seconds(5)) {
   const auto end = uring::monotonic_clock{}.now() + limit;
   while (!done()) {
     if (uring::monotonic_clock{}.now() > end)
@@ -124,6 +125,15 @@ task<void> send_one(uring::tcp_exchange_stream& from, uring::tcp_exchange_stream
 task<void> read_later(uring::tcp_exchange_stream& s, std::optional<io::outcome<lease>>& out,
                       io::cancel_token token = {}) {
   out.emplace(co_await s.read(token));
+}
+
+// A read that close() ends: `closed` once it threw state_conflict (closed).
+task<void> read_closed(uring::tcp_exchange_stream& s, bool& closed) {
+  try {
+    (void)co_await s.read();
+  } catch (const vtr::state_conflict& e) {
+    closed = e.is(vtr::errc::closed);
+  }
 }
 
 task<void> write_text(uring::tcp_exchange_stream& w, const char* chars) {
@@ -255,6 +265,21 @@ TEST_CASE("uring exchange: a read canceled while it waits for a buffer ends canc
   right.close();
 }
 
+TEST_CASE("uring exchange: close ends a read whose receive is in the kernel") {
+  exchange_fixture f;
+  std::optional<std::pair<uring::tcp_exchange_stream, uring::tcp_exchange_stream>> pair;
+  REQUIRE(f.run(make_pair(f, pair)));
+  auto& [left, right] = *pair;
+  bool closed = false;
+  start_detached(read_closed(right, closed));
+  (void)pump(f.ring, [] { return false; }, time::milliseconds(30)); // the receive is submitted
+  CHECK_EQ(right.stats().recvs, 1u);
+  right.close();
+  CHECK(!closed); // ended from the receive's completion, not inside close()
+  REQUIRE(pump(f.ring, [&] { return closed; }));
+  left.close();
+}
+
 TEST_CASE("uring buffer_ring: refuses a bad config, a short pool and a group taken") {
   uring::sized_ring<> ring;
   REQUIRE(ring.init().has_value());
@@ -264,8 +289,8 @@ TEST_CASE("uring buffer_ring: refuses a bad config, a short pool and a group tak
   bool refused = false;
   try {
     make(ring, pool, {.entries = 3}); // not a power of two
-  } catch (const vtr::invalid_argument&) {
-    refused = true;
+  } catch (const vtr::invalid_argument& e) {
+    refused = e.is(vtr::errc::invalid_argument); // by the config's check, not the kernel's
   }
   CHECK(refused);
   refused = false;
