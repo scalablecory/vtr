@@ -1,15 +1,22 @@
-// What every host's mDNS part shares beside the responder (decision 0104): the ports it
-// advertises, the watch that gives the HTTPS part the name it answers for, and the observer
-// that reports the responder's state and address changes to
-// the host's event log (reports.hpp). The native stack's part (native_mdns.hpp) and the
-// Linux host's (linux/include/vtr/web_host/host_mdns.hpp) use it; it names no stack.
+// What every host's mDNS part shares beside the responder (decision 0104): the ports it advertises
+// and each instance's TXT record, the watch that gives the HTTPS part the name it answers for, and
+// the observer that reports the responder's state and address changes to the host's event log
+// (reports.hpp). The native stack's part (native_mdns.hpp) and the Linux host's
+// (linux/include/vtr/web_host/host_mdns.hpp) use it; it names no stack.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 #include <vtr/mdns/responder.hpp>
 
 namespace vtr::web_host {
+
+// The TXT record of each instance both parts advertise: "path=/" (RFC 6763 6.3), as
+// examples/web-app's.
+inline constexpr std::byte path_txt[] = {std::byte{6},   std::byte{'p'}, std::byte{'a'},
+                                         std::byte{'t'}, std::byte{'h'}, std::byte{'='},
+                                         std::byte{'/'}};
 
 // The ports the responder advertises: HTTP's, and HTTPS's when the table is served on it
 // (0: not).

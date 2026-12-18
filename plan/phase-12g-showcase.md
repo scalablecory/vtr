@@ -1653,9 +1653,9 @@ line), each part's absence still proven by a footprint gate.
     - [ ] The test-services refusal takes its reason from `errno` after uring's throw
       (the failure carries no errno): a uring listen that reports its errno would make
       it exact.
-    - [ ] `path_txt` is copied between the common `native_mdns.hpp` and the Linux
-      `host_mdns.hpp` (each marked "mirrored in ...: change both"): one copy in
-      `mdns_reports.hpp` serves both.
+    - [x] One `path_txt` in `mdns_reports.hpp` serves the common `native_mdns.hpp` and the
+      Linux `host_mdns.hpp` (the two mirrored copies removed). `hello_web_twin` and
+      `hello_web_mdns_linux` on linux-gcc and linux-clang, `hello_web_qemu` on kvm-x86_64.
     - [x] Found by the hello-web gate on linux-asan: `hello_web_footprint_error_page`
       failed there, since ASan's interceptors
       (`___interceptor___cxa_rethrow_primary_exception`) matched its `--forbid
