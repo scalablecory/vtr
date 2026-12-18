@@ -20,7 +20,9 @@ build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 ## The whole application
 
 ```cpp
+#include <hello_web/dashboard.hpp>
 #include <vtr/web/h2.hpp>
+#include <vtr/web/html.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/ipv6.hpp>
 #include <vtr/web/json.hpp>
@@ -28,6 +30,7 @@ build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 #include <vtr/web/log.hpp>
 #include <vtr/web/mdns.hpp>
 #include <vtr/web/ntp.hpp>
+#include <vtr/web/stability.hpp>
 #include <vtr/web/time_json.hpp>
 
 namespace web = vtr::web;
@@ -45,6 +48,10 @@ struct store {
 
 std::string_view hello() {
   return "Hello from vtr!\n";
+}
+
+web::html dashboard() {
+  return {hello_web::dashboard};
 }
 
 web::result<item, web::not_found_t> find(store& db, std::uint32_t id) {
@@ -99,12 +106,14 @@ struct oops : std::exception {
 }
 
 using api = web::routes<
-  web::get<"/", hello>,
+  web::get<"/", hello, web::accepts<"text/plain">>,
+  web::get<"/", dashboard, web::accepts<"text/html">>,
   web::get<"/items/{id}", find>,
   web::post<"/items", add>,
   web::get<"/now", now>,
   web::get<"/ntp", web::time_status_page, web::accepts<"text/plain">>,
   web::get<"/ntp", web::time_status_json, web::accepts<"application/json">>,
+  web::get<"/stability", web::stability_json>,
   web::get<"/cert", web::tls_identity_page>,
   web::get<"/fail", fail>,
   web::get<"/fail/plain", fail_plain>
@@ -117,6 +126,7 @@ int vtr::platform::app_main() noexcept {
     web::https{},
     web::h2{},
     web::ntp("pool.ntp.org"),
+    web::stability{},
     web::mdns("vtr"),
     web::ipv6{},
     web::link_local{},
@@ -129,7 +139,7 @@ int vtr::platform::app_main() noexcept {
 Its build is one line:
 
 ```cmake
-vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json TRACES EVENT_LOG DISPLAY LINK_LOCAL)
+vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json stability TRACES EVENT_LOG DISPLAY LINK_LOCAL)
 ```
 
 ## Reading it top to bottom

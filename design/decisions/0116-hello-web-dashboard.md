@@ -3,7 +3,8 @@
 - Status: auto-accepted (items 1 to 7 implemented 2026-12-17; items 8 and 9 open)
 - Date: 2026-12-17
 - Phase: 12g
-- Governs: `examples/hello-web/`, `platforms/web-host/`, `libraries/net/web/`
+- Governs: `examples/hello-web/`, `libraries/net/web/`, `platforms/web-host/`,
+  `showcases/hello-web.md`, `tests/hello-minimal/`
 
 ## Context
 
