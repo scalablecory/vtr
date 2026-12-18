@@ -1,7 +1,8 @@
-// HTTP/1.1 parsing costs: a browser-sized request head through head_parser (with the scans
-// the build selected), the scans alone in both versions over a 4 KiB head, and chunked
-// decoding; and a whole request through the server (parse, handler, response head and
-// body, write) on an in-memory stream whose operations complete at once.
+// HTTP/1.1 parsing costs: a browser-sized request head through head_parser (with the scans the
+// build selected) and through request_parser, whole and split at each offset, the scans alone in
+// both versions over a 4 KiB head, and chunked decoding; and a whole request through the server
+// (parse, handler, response head and body, write) on an in-memory stream whose operations complete
+// at once.
 #include <cstring>
 #include <string>
 #include <vtr/arena/arena.hpp>
@@ -10,6 +11,7 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/http/detail/scan.hpp>
 #include <vtr/http/parser.hpp>
+#include <vtr/http/request_parser.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 
@@ -56,6 +58,65 @@ BENCHMARK("http: parse a 480-byte browser request head", n) {
     bench::do_not_optimize(p.feed({browser_get.data(), browser_get.size()}, lim, h, entries));
     bench::do_not_optimize(h.field_count);
     entries.rewind(start);
+  }
+}
+
+// The browser head through head_parser split in two at every offset in turn (offset i mod
+// the head's size plus one): the first part fed, then the whole, as a connection buffer
+// grows. A run of a multiple of (size + 1) iterations is the mean over the offsets.
+BENCHMARK("http: browser head, head_parser, split at each offset", n) {
+  http::limits lim;
+  static alloc::testing::room_for<8192> room;
+  alloc::arena entries(room.bytes);
+  const alloc::arena::position start = entries.mark();
+  const std::size_t size = browser_get.size();
+  for (std::uint64_t i = 0; i < n; ++i) {
+    const std::size_t cut = static_cast<std::size_t>(i % (size + 1));
+    http::head_parser p;
+    http::request_head h;
+    bench::do_not_optimize(p.feed({browser_get.data(), cut}, lim, h, entries));
+    bench::do_not_optimize(p.feed({browser_get.data(), size}, lim, h, entries));
+    bench::do_not_optimize(h.field_count);
+    entries.rewind(start);
+  }
+}
+
+// The same head through request_parser (vtr/http/request_parser.hpp), the parse kernel:
+// whole, then cut at each offset in turn into two buffers that are not adjacent in memory
+// (two copies of the head), so a token the cut splits is copied into the arena as a seam
+// in a stream's buffers makes it.
+BENCHMARK("http: browser head, request_parser, whole", n) {
+  http::limits lim;
+  static alloc::testing::room_for<8192> room;
+  alloc::arena arena(room.bytes);
+  const alloc::arena::position start = arena.mark();
+  for (std::uint64_t i = 0; i < n; ++i) {
+    http::request_head h;
+    http::request_parser p(h, lim, arena);
+    std::size_t consumed = 0;
+    bench::do_not_optimize(p.feed({browser_get.data(), browser_get.size()}, consumed));
+    bench::do_not_optimize(h.field_count);
+    arena.rewind(start);
+  }
+}
+
+BENCHMARK("http: browser head, request_parser, split at each offset", n) {
+  http::limits lim;
+  static alloc::testing::room_for<8192> room;
+  alloc::arena arena(room.bytes);
+  const alloc::arena::position start = arena.mark();
+  const std::string other = browser_get; // the second buffer: another allocation
+  const std::size_t size = browser_get.size();
+  for (std::uint64_t i = 0; i < n; ++i) {
+    const std::size_t cut = static_cast<std::size_t>(i % (size + 1));
+    const std::span<const char> buffers[] = {{browser_get.data(), cut},
+                                             {other.data() + cut, size - cut}};
+    http::request_head h;
+    http::request_parser p(h, lim, arena);
+    parse::position at;
+    bench::do_not_optimize(p.feed(buffers, at));
+    bench::do_not_optimize(h.field_count);
+    arena.rewind(start);
   }
 }
 

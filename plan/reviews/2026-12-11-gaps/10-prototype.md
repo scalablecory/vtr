@@ -132,7 +132,113 @@ borrowed lease, the stream a span. The reader is given pool buffers.
   `drained` and `abort(code)`.
 - `send_ring` has one producer. Several writers (a hole file 08 lists) are not handled.
 
+## Step 2: the parse library and the request head as a kernel
+
+### What landed
+
+- `libraries/core/parse` (header-only): `kernel.hpp` (the vocabulary a kernel is written
+  in: `status`, `yield_now`, `available`, `peek`, `distance`, `span_of`, and `find` over
+  byte classes, 16-byte SSE2 or NEON blocks over pointers), `seam.hpp` (`seam_iterator`
+  and `run_segments`, the wrapper), `testing/check_splits.hpp`, and `testing/lines.hpp`, a
+  CR LF line kernel for its own tests, example and benchmark.
+- In `http`, beside `head_parser` (file 07 does not say where the HTTP kernel lives):
+  `vtr/http/request_parser.hpp` with `request_kernel` (the grammar),
+  `request_builder` (the sink that makes a `request_head`) and `request_parser` (the two
+  together). The server still parses with `head_parser`.
+- The builder follows the owner's directions: a token cut by a seam is copied into the
+  request's arena (no `max_head` scratch span), one in a buffer stays a view, and the
+  arena is the one `alloc::arena`.
+- Equality with `head_parser`: `http_request_parser_test` (14 cases) runs well-formed
+  heads, each refusal, the order of refusals, the entries' room and the 435 files of the
+  parser fuzz corpus through both, whole and in every two-way split (three-way for the
+  short ones) and a byte per buffer, comparing every field of the result and every
+  refusal's status and reason. `http_request_parser_fuzz` does the same on fuzzed input
+  (whole, two hash-derived cuts, a byte per buffer).
+- Adapted from the I/O prototype's ad-hoc branch (`io-prototype`, steps 2 and 4), which
+  had built the same and been measured against an older `head_parser`.
+
+### Numbers
+
+`http_bench`, linux-clang (clang 20, optimized), recorded 2026-12-18 on an Intel Core
+i7-4810MQ. The head is the benchmark's browser head: 456 bytes, not the 480 its case's
+name says. Split: cut in two at each offset in turn, the mean over all 457 offsets.
+`head_parser` is fed the first part and then the whole, as a connection buffer grows;
+`request_parser` gets two buffers that are not adjacent in memory, a seam. Instructions
+from `tools/perf/insn.py` (callgrind, 4,570 iterations: ten passes over the offsets);
+wall time the fastest of three runs of `--iterations 457000 --repeat 5` (median of five
+each) under the measurement lock at a 1-minute load of 0.86 to 0.87.
+
+| Case | `head_parser` | `request_parser` | change |
+|---|---|---|---|
+| whole, instructions | 5,713.3 | 5,620.3 | -1.6% |
+| split at each offset, instructions | 5,828.8 | 6,039.7 | +3.6% |
+| whole, ns | 634.2 | 574.8 | -9.4% |
+| split at each offset, ns | 700.6 | 672.5 | -4.0% |
+
+- **Within noise, or better, in wall time**, whole and split. The plan's 763 ns is from
+  2026-12-07; today's `head_parser` takes 634.2 ns on the same head.
+- **Split, the kernel takes 3.6% more instructions** than `head_parser` split the same
+  way, while taking 4.0% less time. `head_parser`'s second call rescans three bytes; the
+  kernel's split costs 419 instructions over its whole parse: `run_segments` (96), the
+  second `run()` call (62), the value and name steps ending at a buffer's end (74 and 16),
+  and the copy of the cut token into the arena (`join_copy` 62, `memcpy`). The seam
+  iterator's instantiation runs for 13.
+- Against the prototype branch's measurement (an older `head_parser`, 7,627
+  instructions), today's `head_parser` is 25% cheaper; the kernel kept pace because its
+  entries now grow in place (`arena::extend`) from a first block of at least eight.
+- `hello_web` (kvm-x86_64) against main: +0 in every section, 0 symbols differ
+  (`footprint.py diff --symbols`): the image parses with `head_parser` and links none of
+  the kernel.
+- Not measured: the worst single offset (only the mean over every offset).
+
+### Design questions found, and what was chosen
+
+1. **Where the kernel lives.** File 07 says only that `http` joins a split field name. The
+   kernel is in `http` (`request_parser.hpp`) over `http`'s own `request_head`, `field`
+   and `limits`; `parse` holds no protocol.
+2. **The order of refusals.** One pass meets faults in input order; `head_parser`
+   refuses by its own order (too large first, then a request-line error, then the entry
+   budget, then a field error, then the whole head's checks).
+   - Chosen: the kernel records the first error, finishes the head in a per-byte skip
+     state and refuses by that order, so the results are equal.
+   - Open: whether the replacement keeps that order or refuses at the first error, which
+     is simpler and cheaper on bad input but answers some heads with several faults with
+     another status. To settle when step 3 replaces `head_parser`.
+3. **Field entries.** `head_parser` counts the field lines first and takes one run of
+   exactly that many entries; a single pass cannot.
+   - Chosen: blocks that double, the first sized from the bytes after the request line
+     (between 8 and 16 entries), grown in place with `arena::extend` while they are the
+     arena's newest allocation, and by one entry when the doubled block does not fit. A
+     whole head under a tight arena needs exactly the room `head_parser` needs.
+   - Consequence: a split head's copies come from the same arena, so it needs more room
+     than a whole one; under an arena that cannot grow, a split head can be refused (431)
+     where `head_parser` would not be. With an arena that takes pages (every server
+     composition) this does not arise.
+4. **The copies of split tokens.** A token whose pieces are adjacent in memory (a buffer
+   fed as it grows) stays a view; otherwise it is copied into the arena, in a run that
+   doubles and grows in place while it is the newest allocation. A head within `max_head`
+   copies at most four times its bytes.
+5. **No slop.** The kernel's scans stop at the end of their buffer (a byte loop for the
+   last part block); `head_parser`'s value scan reads into the rest of the head with a
+   masked load. File 08's question 4 is not needed for speed here: the kernel is as fast
+   whole without it.
+6. **`fields_ahead`.** The first entry block's size is a hint the kernel gives only over
+   pointers (the bytes after the request line in its buffer); over the seam iterator it
+   gives none, and the block takes the smallest size.
+7. **Two ways to feed it.** `feed(span, consumed)` for one contiguous buffer that may grow
+   (the server's connection buffer today) and `feed(buffers, at)` for a list of buffers
+   (a reader's held leases, step 3). `rebase` moves every view when a caller moves the
+   bytes (a window carried into the next buffer, or the head copied into the arena).
+8. **The benchmark's head is 456 bytes**, not the 480 its name and the plan say.
+
+### Not built in this step
+
+- The kernel over `io::reader` and held leases; the server on it (step 3).
+- Kernels for an HTTP/2 frame header and a QUIC integer (file 08's "later").
+- The copy-and-recall and carry-into-headroom strategies (the owner chose the seam
+  iterator, 2026-12-16).
+
 ## Next
 
-Step 2: the `parse` library (kernel helpers, the seam iterator, `check_splits`) with the
-HTTP/1.1 request head as a kernel, measured against today's parser.
+Step 3: `uring::tcp_stream` on the contract with a buffer ring, then the `http` server on
+it, parsing with `request_parser` in place of `head_parser`.

@@ -6,7 +6,7 @@ library (decision 0048), which reuses this one's handler types; HTTP/3 in Phase 
 Names: target `vtr::http`, include `<vtr/http/...>`, namespace `vtr::http`.
 
 HTTP client and server, intended to stand on its own on conventional operating systems. The
-library depends only on `core`, `coro`, `time`, `buffer`, `pools`, `charconv` and the
+library depends only on `core`, `coro`, `time`, `buffer`, `pools`, `charconv`, `parse` and the
 `async-io` concepts: no executor, TCP, `uring`, TLS or platform code.
 
 - `vtr/http/parser.hpp` (`src/parser.cpp`): sans-I/O request head parser, chunked decoder
@@ -18,6 +18,12 @@ library depends only on `core`, `coro`, `time`, `buffer`, `pools`, `charconv` an
   scans (head terminator, line ends, field values, request target) have SIMD (SSE2 on
   x86-64, NEON on AArch64) and portable versions (`vtr/http/detail/scan.hpp`; `VTR_HTTP_NO_SIMD` forces portable), compared by a
   differential fuzz target.
+- `vtr/http/request_parser.hpp` (`src/request_parser.cpp`): the request head as a `parse`
+  kernel, in one pass: over one buffer, a buffer that grows, or a list of buffers cut
+  anywhere (the seam iterator decides the few bytes across a cut; a token the cut splits is
+  copied into the request's arena, a token in one buffer stays a view). It gives
+  `head_parser`'s result and refusals for every input and every cut. The server still
+  parses with `head_parser`.
 - `vtr/http/prepared.hpp` (decision 0028): prepared header sets, fields validated and
   serialized once. `prepare(lambda)` and `prepare_response<status>(lambda)` run at compile
   time (the result is exactly a static byte array; an invalid field, or one the connection
@@ -166,7 +172,7 @@ empty while the clock is not set; `http::dated_handler`) gets a `Date` field on 
 response it has a time for; without one, `Date` is omitted (RFC 9110 6.6.1). The Linux
 web apps have one, the bootable image has one only with an NTP-disciplined clock.
 
-Untrusted input: request heads and bodies from clients, and response heads, bodies and trailers from servers, fuzzed by its own targets (`http_parser_fuzz`, `http_chunked_fuzz`, `http_scan_fuzz`, `http_response_fuzz`, `http_pipeline_fuzz`)
+Untrusted input: request heads and bodies from clients, and response heads, bodies and trailers from servers, fuzzed by its own targets (`http_parser_fuzz`, `http_request_parser_fuzz`, `http_chunked_fuzz`, `http_scan_fuzz`, `http_response_fuzz`, `http_pipeline_fuzz`)
 Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_footprint_uefi`
 
 ## Files
@@ -174,6 +180,13 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 - `include/vtr/http/parser.hpp`: the sans-I/O parsers: `head_parser` and `request_head`,
   `chunked_decoder`, `response_parser` and `response_head`, trailers, `limits`, and the
   token, reason-phrase and HTTP-date helpers.
+- `include/vtr/http/request_parser.hpp`: `request_kernel`, `request_builder`,
+  `request_parser`, `refusal` and the `request_sink` concept: the request head as a parse
+  kernel.
+- `include/vtr/http/detail/request_kernel.hpp`: the kernel's run() and one step per state
+  (part of `request_parser.hpp`).
+- `include/vtr/http/detail/request_builder.hpp`: the builder's per-token calls, inline in
+  the kernel's pointer path (part of `request_parser.hpp`).
 - `include/vtr/http/peer.hpp`: `peer_handler` and `peer_stream`: a handler callable as
   `h(rq, rs, peer)` gets the connection's remote address from both servers when the stream
   has `peer_endpoint()` (an IPv4 peer mapped); every other call is `h(rq, rs)`, unchanged.
@@ -207,6 +220,11 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 - `include/vtr/http/detail/scan.hpp`: the head parser's byte scans, portable, SSE2 and
   NEON (`VTR_HTTP_NO_SIMD` selects the portable ones).
 - `src/parser.cpp`: the request head, chunked, trailer and response parsers.
+- `src/request_parser.cpp`: the request builder off the kernel's path: the special fields,
+  the whole head's checks, the entries' blocks, the copy of a token cut by a seam, rebase.
+- `include/vtr/http/detail/field_rules.hpp`: the field rules both request parsers apply
+  (whitespace, list elements, decimal lengths, Host characters), included only by the two
+  sources.
 
 ## Ownership, cancellation, allocation
 Each connection takes one buffer from `conn_pool` for its whole life (its capacity bounds
@@ -390,6 +408,12 @@ pooling or name resolution (the composition connects the stream).
   pipelined responses held and sent together (not when the next request is incomplete).
 - `tests/http_scan_test.cpp` (`http_scan_test`): the scans against their portable versions
   at every alignment, and the line count past the 255 blocks its SIMD counters hold.
+- `tests/http_request_parser_test.cpp` (`http_request_parser_test`, 14 cases):
+  `request_parser` against `head_parser` (`fuzz/request_oracle.hpp`) on well-formed heads,
+  each refusal, the order of refusals, the entries' room and the parser fuzz corpus, whole
+  and in every two-way split (three-way for the short ones) and a byte per buffer; and the
+  copies of tokens cut by seams, views of adjacent pieces, rebase, the entries' moves and
+  a growing buffer. `http_request_parser_fuzz` is the same comparison on fuzzed input.
 - `http_frames`: each server coroutine's frame against its budget in `tests/frames.json`
   (`tools/frames/frames.py check` on `http_test`'s DWARF; linux-gcc and linux-clang);
   `http_frames_awaited` the same for the awaited kind (`tests/frames_awaited.json`).
@@ -677,3 +701,25 @@ than one for eight coroutines); `http_bench` "eight pipelined GETs per read" che
 server's one send per eight responses. The interop test reports 60 requests from eight
 coroutines over loopback in 24 sends to Python's http.server and 18 to the vtr server
 (a count, not a timing; it varies with scheduling).
+
+`request_parser` against `head_parser`, 2026-12-18, same machine, linux-clang (clang 20,
+optimized), on the browser head (456 bytes, whatever the case's name says). Split: cut in
+two at each offset in turn and the mean over all 457 offsets; `head_parser` is fed the
+first part and then the whole (a growing buffer), `request_parser` two buffers that are not
+adjacent in memory (a seam). Instructions from `tools/perf/insn.py` (callgrind, 4,570
+iterations, ten passes over the offsets); wall time the fastest of three runs of
+`http_bench --iterations 457000 --repeat 5` (median of five each) under the measurement
+lock at a 1-minute load of 0.86 to 0.87:
+
+| Case | `head_parser` | `request_parser` | change |
+|---|---|---|---|
+| whole, instructions | 5,713.3 | 5,620.3 | -1.6% |
+| split at each offset, instructions | 5,828.8 | 6,039.7 | +3.6% |
+| whole, ns | 634.2 | 574.8 | -9.4% |
+| split at each offset, ns | 700.6 | 672.5 | -4.0% |
+
+Where the split's 419 extra instructions go (`--by-function`, against the whole parse):
+`run_segments` (96 a head), the kernel's `run()` called twice (62 more) and its value and
+name steps (74 and 16 more: a token ended by the buffer, not its delimiter), and the copy
+of the token the cut splits into the arena (`join_copy` 62, `memcpy`); the seam iterator's
+own instantiation runs for 13.

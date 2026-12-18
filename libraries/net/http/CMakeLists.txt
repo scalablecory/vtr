@@ -3,7 +3,7 @@ project(vtr-http VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME http KIND portable DEPS core allocators arena coro time async-io pools buffer charconv
-  SOURCES src/parser.cpp)
+  parse SOURCES src/parser.cpp src/request_parser.cpp)
 vtr_test(NAME http_test SOURCES tests/http_test.cpp DEPS http executor simulation)
 # Each server coroutine's frame against its budget (tests/frames.json), read from
 # http_test's DWARF, for the compiler and build type of linux-gcc and linux-clang only:
@@ -42,6 +42,13 @@ vtr_test(NAME http_failure_test SOURCES tests/http_failure_test.cpp DEPS http ex
 vtr_test(NAME http_prepared_test SOURCES tests/http_prepared_test.cpp DEPS http)
 vtr_test(NAME http_date_test SOURCES tests/http_date_test.cpp DEPS http)
 vtr_test(NAME http_scan_test SOURCES tests/http_scan_test.cpp DEPS http)
+# request_parser against head_parser: its cases and the parser fuzz corpus (which is also
+# the request parser fuzz target's seeds), each whole and in every split.
+vtr_test(NAME http_request_parser_test SOURCES tests/http_request_parser_test.cpp DEPS http parse)
+if(TARGET http_request_parser_test)
+  target_compile_definitions(http_request_parser_test PRIVATE
+    VTR_HTTP_CORPUS="${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus")
+endif()
 vtr_test(NAME http_client_test SOURCES tests/http_client_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_pipeline_test SOURCES tests/http_pipeline_test.cpp DEPS http executor simulation sync)
 # A prepared set with an invalid or owned field must not compile: each case is compiled
@@ -51,7 +58,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     add_test(NAME http_prepared_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
       -I${VTR_ROOT}/libraries/core/allocators/include -I${VTR_ROOT}/libraries/core/core/include
-      -I${VTR_ROOT}/libraries/core/arena/include
+      -I${VTR_ROOT}/libraries/core/arena/include -I${VTR_ROOT}/libraries/core/parse/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/http_prepared_refused.cpp)
     if(NOT n EQUAL 0)
       set_tests_properties(http_prepared_refused_${n} PROPERTIES
@@ -61,6 +68,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   endforeach()
 endif()
 vtr_fuzz(NAME http_parser_fuzz SOURCES fuzz/parser_fuzz.cpp DEPS http CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_fuzz(NAME http_request_parser_fuzz SOURCES fuzz/request_parser_fuzz.cpp DEPS http parse CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME http_scan_fuzz SOURCES fuzz/scan_fuzz.cpp DEPS http CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/scan_corpus)
 vtr_fuzz(NAME http_response_fuzz SOURCES fuzz/response_fuzz.cpp DEPS http CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/response_corpus)
 vtr_fuzz(NAME http_chunked_fuzz SOURCES fuzz/chunked_fuzz.cpp DEPS http CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/chunked_corpus)
