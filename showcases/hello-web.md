@@ -197,10 +197,10 @@ new poll interval starts a new series. Leave the option out and none of it is li
 
 **`web::metrics{}`** shows what the host counts: `web::metrics_json` answers `/metrics`
 with the uptime, the HTTP server's connections and requests, the router's refusals, the
-TLS handshakes, and on the native stack (the image and the twin) its IP and TCP counters,
-as one JSON document the server panel draws as a table (decision 0116 amendment A1). Both
-options reach their handler through `web::host_view`, which the host binds into the
-router only when one of them is passed.
+answers by HTTP version and status class, the TLS handshakes, and on the native stack (the
+image and the twin) its IP and TCP counters, as one JSON document the server panel draws
+as a table (decision 0116 amendment A1). Both options reach their handler through
+`web::host_view`, which the host binds into the router only when one of them is passed.
 
 **`find`** shows typed path captures and typed results. The `{id}` in `/items/{id}` takes
 its type from `find`'s parameter, so `/items/abc` and `/items/-1` are answered `400 Bad
