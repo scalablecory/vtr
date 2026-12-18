@@ -1,7 +1,7 @@
 # 0116: hello-web's dashboard: the page, its routes, and what each opts into
 
 - Status: auto-accepted (items 1 to 7 implemented 2026-12-17); amendment A1 (item 8)
-  proposed; item 9 open
+  auto-accepted (implemented 2026-12-17); item 9 open
 - Date: 2026-12-17
 - Phase: 12g
 - Governs: `examples/hello-web/`, `libraries/net/web/`, `platforms/web-host/`,
