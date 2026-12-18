@@ -215,6 +215,18 @@ TEST_CASE("hello-web events twin: the fetcher's lookup is logged with the addres
   CHECK_EQ(found[0], "I dns upstream.test → 10.0.0.3"sv);
 }
 
+TEST_CASE("hello-web events twin: the fetcher's resolver follows the lease's DNS server") {
+  twin t;
+  REQUIRE(t.started == 0);
+  t.env.dns_server = {}; // the lease given up: no DNS server
+  t.env.address_changed();
+  CHECK_EQ(t.request("/fetch").code, 502);
+  t.env.dns_server = addr(1); // bound again
+  t.env.address_changed();
+  CHECK_EQ(t.request("/fetch").code, 200);
+  CHECK_EQ(t.lines("I dns upstream.test → 10.0.0.3").size(), 1u);
+}
+
 TEST_CASE("hello-web events twin: an HTTPS handshake is logged with its ALPN") {
   twin t;
   // Given credentials, the host made no self-signed identity: the client's chain is the test

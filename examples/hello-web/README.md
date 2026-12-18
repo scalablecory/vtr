@@ -295,11 +295,12 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   order and the request logged once when its stream ends, the live log (`/log`, with
   `web::live_log`) streaming each record in order as the console colours it, a stalled
   reader told `dropped N` while the logger runs on, a gone client's slot freed, the
-  fetcher's lookup, a TLS handshake and a refused one in the log, the status line's kiss
-  timed on a clock the test sets (kept while not synchronized, then `status_kiss_shown`
-  from its arrival), a console line's time as it was when logged (the RTC's, marked,
-  though NTP's came before the console printed it); on Linux the realtime clock's Date on
-  both schemes, and `/fetch` by name over IPv4 though the name has an AAAA record.
+  fetcher's lookup and its resolver following the lease's DNS server (given up, bound
+  again), a TLS handshake and a refused one in the log, the status line's kiss timed on a
+  clock the test sets (kept while not synchronized, then `status_kiss_shown` from its
+  arrival), a console line's time as it was when logged (the RTC's, marked, though NTP's
+  came before the console printed it); on Linux the realtime clock's Date on both schemes,
+  and `/fetch` by name over IPv4 though the name has an AAAA record.
   `hello_web_events6_linux`, the same program built with `HELLO_EVENTS_IPV6`
   (`hello_web_events6`, Linux alone: it passes `web::ipv6`): the fetch asks AAAA through
   resolv.conf's IPv6 server and connects over IPv6, and to the A record's address when

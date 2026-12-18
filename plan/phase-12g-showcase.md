@@ -134,9 +134,12 @@ line), each part's absence still proven by a footprint gate.
       one-second wait for a server went too); the Linux part has no lease and starts at
       once. The twin's lease is `environment::address_changed`; `hello_web_twin`'s "before
       its lease NTP takes no timer wakeups".
+      - [x] The fetcher's resolver following the twin's lease runs: `hello_web_events_twin`
+        "the fetcher's resolver follows the lease's DNS server" (given up: `/fetch` 502;
+        bound again: 200), its mutant killed; the count of servers given on a lease given
+        up is an expected survivor (a query to 0.0.0.0 fails too).
       - [ ] The sim part without web::ipv6 (its environment's DNS server followed on the
-        hook) and the fetcher's resolver following the twin's lease are compiled, not run:
-        no twin passes web::ntp without web::ipv6, or a fetcher with a lease change.
+        hook) is compiled, not run: no twin passes web::ntp without web::ipv6.
       - [x] On UEFI each hook alone gets a test: `hello_web_qemu`'s lab gives both the
         lease's and DHCPv6's DNS server, so removing either hook's notify survives (two
         `"expect": "survives"` entries in `examples/hello-web/tests/mutations.json`); a
