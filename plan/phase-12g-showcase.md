@@ -134,9 +134,12 @@ line), each part's absence still proven by a footprint gate.
       one-second wait for a server went too); the Linux part has no lease and starts at
       once. The twin's lease is `environment::address_changed`; `hello_web_twin`'s "before
       its lease NTP takes no timer wakeups".
+      - [x] The fetcher's resolver following the twin's lease runs: `hello_web_events_twin`
+        "the fetcher's resolver follows the lease's DNS server" (given up: `/fetch` 502;
+        bound again: 200), its mutant killed; the count of servers given on a lease given
+        up is an expected survivor (a query to 0.0.0.0 fails too).
       - [ ] The sim part without web::ipv6 (its environment's DNS server followed on the
-        hook) and the fetcher's resolver following the twin's lease are compiled, not run:
-        no twin passes web::ntp without web::ipv6, or a fetcher with a lease change.
+        hook) is compiled, not run: no twin passes web::ntp without web::ipv6.
       - [x] On UEFI each hook alone gets a test: `hello_web_qemu`'s lab gives both the
         lease's and DHCPv6's DNS server, so removing either hook's notify survives (two
         `"expect": "survives"` entries in `examples/hello-web/tests/mutations.json`); a
@@ -201,8 +204,9 @@ line), each part's absence still proven by a footprint gate.
         http2_peer_test, the twins (10.0.0.4 in every line; an IPv6 peer compressed and a
         mapped one as IPv4; a long path of backslashes cut; a long method cut),
         `hello_web_linux` (127.0.0.1), `hello_web_qemu` (the lab's addresses).
-      - [ ] A pulling HTTP/2 handler that asks for the peer is untested (an expected
-        survivor in `libraries/net/http2/tests/mutations.json`).
+      - [x] A pulling HTTP/2 handler that asks for the peer gets it: `http2_peer_test`'s
+        "a pulling handler that asks for the peer gets its address", which kills the
+        former expected survivor in `libraries/net/http2/tests/mutations.json`.
       - [x] In the retaken GIF: retaken 2026-12-16 at load 0.56, each request line names
         192.168.100.1.
     - [x] `/now`'s offset and time since the last sync: `/now` is a JSON object (the
@@ -1052,12 +1056,15 @@ line), each part's absence still proven by a footprint gate.
             from the NTP part's list) killed there, where `hello_web_qemu` lets it
             survive.
       - [ ] HTTP/3 listeners per family, with (d)'s HTTP/3.
-      - [ ] Untested on QEMU since hello_web passes `web::ipv6`: the UEFI lease
-            resolver's report to the event log (`uefi_routes.hpp`; no image passes
-            `web::event_log` without `web::ipv6`, none fetches), and the UEFI set's
-            `ipv6_changed` to the responder (the lab's RA comes while it still probes);
-            both kept in `mutations.json` as expected survivors, the simulated set's
-            same wiring killed in the twin.
+      - [x] The UEFI lease resolver's report to the event log is tested hosted: the
+            resolver moved to the common `lease_resolver.hpp` (over any host), and
+            `hello_web_lease_resolver` kills its report mutant, no longer an expected
+            survivor. Still no image passes `web::event_log` without `web::ipv6` or
+            fetches, so no QEMU test reaches it in an image.
+      - [ ] Untested on QEMU since hello_web passes `web::ipv6`: the UEFI set's
+            `ipv6_changed` to the responder (the lab's RA comes while it still probes),
+            kept in `mutations.json` as an expected survivor, the simulated set's same
+            wiring killed in the twin.
   - [x] (f) One example, everything at once (the owner, 2026-12-14). When (c)'s TLS
     and (e)'s mDNS are both in hello.cpp, the separate `hello_web_https`
     (examples/hello-web/https/) and `hello_web_mdns` (examples/hello-web/mdns/)
@@ -1098,9 +1105,11 @@ line), each part's absence still proven by a footprint gate.
       over IPv4 and IPv6 on HTTP/1.1 and HTTP/2, and the handshake log lines.
       `hello_web_footprint_https` requires the TLS server, DRBG, issuer, HTTP/2 and
       `/cert` in `hello_web`.
-      - [ ] The TLS client helpers (connect, handshake, pinned GET over HTTP/1.1 and
-        HTTP/2) are mirrored between `sim/twin_https.cpp` and `sim/events_twin_test.cpp`:
-        extract one shared helper.
+      - [x] The client helpers `sim/twin_https.cpp` and `sim/events_twin_test.cpp` mirrored
+        (the reply, the plain GET, the TLS client state, connect, handshake, the GET over
+        HTTPS/1.1) are one copy in `sim/tls_client.hpp`, its authenticator and clock each
+        test's own; HTTP/2's GET was never mirrored and stays in `twin_https.cpp`.
+        `hello_web_twin` and `hello_web_events_twin` on linux-gcc and linux-clang.
       - [ ] Rerun the older entries of examples/hello-web/tests/mutations.json (the NTP,
         event-log and IPv6 ones, about 45) that `mutate.py --spec ... --since main`
         selected only because the twin's sources changed; the fold reran the 34 whose
@@ -1384,9 +1393,21 @@ line), each part's absence still proven by a footprint gate.
             Linux processes are not size-bound, so the change stopped at the images.
         - [ ] A streamed request is logged with the unspecified peer: the servers do not
           pass a streaming handler its peer.
+          - [ ] Larger than a sweep fix: the streaming kind's `stream(head, body, out)` has
+            no peer form; both servers' call sites (http's `stream_request`, http2's
+            `run_streaming`), `http::peer.hpp`'s dispatch, `logged_handler`'s forwarding and
+            http's frame budgets change together.
         - [ ] The line's time is the console's (uptime, then UTC once NTP sets the clock),
           and there is no `id:`, so a client that reconnects gets the ring again from its
           oldest line.
+          - [ ] Larger than a sweep fix: `log_stream` cannot see Last-Event-ID, since
+            `event_writer` carries no request field; the router would pass it from the
+            head. Before that, check the head's lifetime while a streamed request runs: its
+            field values are views into the connection's `in` buffer, which http's drop
+            watcher (`start_watch`) gives back to the pool when its read fails, so a view
+            kept past that (or read after it) may dangle. The ids themselves are cheap: the
+            feed's sequence numbers, a resume at Last-Event-ID + 1 when the ring still
+            holds it, else the "dropped" event as now.
       - [x] The page's log panel: `log.js` at `/log.js` (embedded as `metrics.js` is), an
         `EventSource` on `/log` that colours the console's SGR codes and keeps the last 200
         lines; `hello_web_twin` serves it and finds it on the page; `hello_web_qemu` reads
@@ -1653,9 +1674,9 @@ line), each part's absence still proven by a footprint gate.
     - [ ] The test-services refusal takes its reason from `errno` after uring's throw
       (the failure carries no errno): a uring listen that reports its errno would make
       it exact.
-    - [ ] `path_txt` is copied between the common `native_mdns.hpp` and the Linux
-      `host_mdns.hpp` (each marked "mirrored in ...: change both"): one copy in
-      `mdns_reports.hpp` serves both.
+    - [x] One `path_txt` in `mdns_reports.hpp` serves the common `native_mdns.hpp` and the
+      Linux `host_mdns.hpp` (the two mirrored copies removed). `hello_web_twin` and
+      `hello_web_mdns_linux` on linux-gcc and linux-clang, `hello_web_qemu` on kvm-x86_64.
     - [x] Found by the hello-web gate on linux-asan: `hello_web_footprint_error_page`
       failed there, since ASan's interceptors
       (`___interceptor___cxa_rethrow_primary_exception`) matched its `--forbid
@@ -1771,8 +1792,10 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
       `web_event_format_test` (7 cases), six entries in `web`'s `tests/mutations.json`,
       all killed.
 - From phase 12d, the host compositions and vtr_app (L):
-  - [ ] The UEFI host's `lease_resolver` before a lease (`no_servers` at once) has no
-    test; `hello_web_qemu` exercises it after the lease only.
+  - [x] The UEFI host's `lease_resolver` before a lease answers `no_servers` at once,
+    without asking, and reports it: `hello_web_lease_resolver` (4 cases, hosted, over a
+    scripted lease and resolver; the resolver is now the common `lease_resolver.hpp`),
+    with five killed mutants in `examples/hello-web/tests/mutations.json`.
 - From phase 13j, "Logical stack traces, T1 to T10" (the owner, 2026-12-14; T4, T5, T7,
   T8 and T10 stay in 13j, M8):
   - [ ] T1. The async frame header and the boundary chain (0107 items 1 to 3):

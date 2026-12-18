@@ -159,12 +159,6 @@ private:
     return c;
   }
 
-  // The TXT record of each instance: "path=/" (RFC 6763 6.3), as examples/web-app's.
-  // Mirrored in linux/include/vtr/web_host/host_mdns.hpp: change both.
-  static constexpr std::byte path_txt[] = {std::byte{6},   std::byte{'p'}, std::byte{'a'},
-                                           std::byte{'t'}, std::byte{'h'}, std::byte{'='},
-                                           std::byte{'/'}};
-
   // Queries in, answers out; the largest message fits. From the system pages on first use.
   paged_buffer_pool<> pool_{2048};
   socket_type socket_; // port 5353

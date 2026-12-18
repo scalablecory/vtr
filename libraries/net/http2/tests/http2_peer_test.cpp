@@ -1,7 +1,7 @@
-// The connection's peer given to a handler that asks for it (vtr/http/peer.hpp), over
-// HTTP/2: a buffered and an awaited handler callable as h(rq, rs, peer) get the remote
-// end's address when the connection's stream has peer_endpoint(), and are called as
-// h(rq, rs) over one without it. Over simulated streams (adapter_fixture.hpp).
+// The connection's peer given to a handler that asks for it (vtr/http/peer.hpp), over HTTP/2: a
+// buffered, an awaited and a pulling handler callable as h(rq, rs, peer) get the remote end's
+// address when the connection's stream has peer_endpoint(), and are called as h(rq, rs) over one
+// without it. Over simulated streams (adapter_fixture.hpp).
 #include "adapter_fixture.hpp"
 #include <coroutine>
 #include <string>
@@ -55,6 +55,13 @@ struct peer_echo_awaited {
   }
 };
 
+// As peer_echo_awaited, pulling its body (http::pulling_handler): called at the request's
+// HEADERS, on the stream's pulled path.
+struct peer_echo_pulling : peer_echo_awaited {
+  static constexpr bool pulls_body = true;
+};
+static_assert(http::pulling_handler<peer_echo_pulling>);
+
 const io::ipv6_endpoint v6_peer{io::ipv6_address::from_groups(0xfd00, 0x76, 0x74, 0, 0, 0, 0, 9),
                                 40000};
 
@@ -87,6 +94,13 @@ TEST_CASE("h2: a buffered handler that asks for the peer gets its address") {
 
 TEST_CASE("h2: an awaited handler that asks for the peer gets its address") {
   fixture_t<peer_echo_awaited> f;
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
+  CHECK_EQ(get_body(f, peer_known(std::move(server), v6_peer), client),
+           std::string("peer fd00:76:74::9"));
+}
+
+TEST_CASE("h2: a pulling handler that asks for the peer gets its address") {
+  fixture_t<peer_echo_pulling> f;
   auto [client, server] = sim::legacy::make_stream_pair(f.b);
   CHECK_EQ(get_body(f, peer_known(std::move(server), v6_peer), client),
            std::string("peer fd00:76:74::9"));

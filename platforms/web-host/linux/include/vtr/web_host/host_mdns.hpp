@@ -109,9 +109,9 @@ public:
     }
     refresh(false);
     std::size_t count = 0;
-    services_[count++] = {option_->name, "_http._tcp", ports.http, path_txt};
+    services_[count++] = {option_->name, "_http._tcp", ports.http, web_host::path_txt};
     if (ports.https != 0)
-      services_[count++] = {option_->name, "_https._tcp", ports.https, path_txt};
+      services_[count++] = {option_->name, "_https._tcp", ports.https, web_host::path_txt};
     const observer_type observer = observer_of(mdns_ready_line{ports.http, ports.https});
     if constexpr (V6)
       responder_.emplace(*socket_, ex, pool_, &address_of,
@@ -253,12 +253,6 @@ private:
     c.address_poll = time::duration::zero(); // refresh calls address_changed
     return c;
   }
-
-  // The TXT record of each instance: "path=/" (RFC 6763 6.3). Mirrored in
-  // common/include/vtr/web_host/native_mdns.hpp: change both.
-  static constexpr std::byte path_txt[] = {std::byte{6},   std::byte{'p'}, std::byte{'a'},
-                                           std::byte{'t'}, std::byte{'h'}, std::byte{'='},
-                                           std::byte{'/'}};
 
   const mdns* option_;
   uring::ring* ring_ = nullptr; // open's

@@ -14,6 +14,7 @@
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/web_host/application.hpp>
+#include <vtr/web_host/lease_resolver.hpp>
 #include <vtr/web_host/reports.hpp>
 #include <vtr/web_host/uefi.hpp>
 
@@ -23,44 +24,9 @@ namespace uefi_host {
 
 using base_resolver = dns::resolver<net::legacy::udp_socket_source, exec::executor, 4>;
 
-// A resolver that follows the lease: before each lookup it gives `Resolver` the lease's
-// DNS server when that changed, and answers no_servers without asking when there is none.
-// Each answer is reported to `Reports`.
+// A resolver that follows the host's lease (<vtr/web_host/lease_resolver.hpp>).
 template <class Resolver, class Reports>
-class lease_resolver {
-public:
-  using endpoint = typename Resolver::endpoint;
-  // `resolver` and `host` must outlive this.
-  lease_resolver(Resolver& resolver, const console_dhcp_host& host) noexcept
-      : resolver_(&resolver), host_(&host) {}
-
-  // Where the answers go from now on (the host, once its event log is built).
-  void report_to(const Reports& reports) noexcept { reports_ = reports; }
-
-  // As Resolver::resolve, with the server from the current lease.
-  vtr::task<dns::result> resolve(const char* name, std::uint16_t type, io::cancel_token stop) {
-    const io::ipv4_address server = host_->dns_server();
-    if (server != current_) {
-      current_ = server;
-      const io::ipv4_endpoint to{server, dns::server_port};
-      resolver_->set_servers(server == io::ipv4_address{} ? std::span<const io::ipv4_endpoint>{}
-                                                          : std::span(&to, 1));
-    }
-    dns::result answer;
-    if (server == io::ipv4_address{})
-      answer.code = dns::status::no_servers;
-    else
-      answer = co_await resolver_->resolve(name, type, stop);
-    reports_.answered(name, type, answer);
-    co_return answer;
-  }
-
-private:
-  Resolver* resolver_;
-  const console_dhcp_host* host_;
-  io::ipv4_address current_{};              // the server last given to the resolver
-  [[no_unique_address]] Reports reports_{}; // set by report_to
-};
+using lease_resolver = web_host::lease_resolver<Resolver, console_dhcp_host, Reports>;
 
 // The fetcher's resolver: its answers reported through a hook, since web::fetcher's type
 // cannot depend on the options.

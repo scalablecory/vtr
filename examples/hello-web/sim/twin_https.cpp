@@ -42,6 +42,7 @@
 #include "logged.hpp"
 #include "now_json.hpp"
 #include "ntp_servers.hpp"
+#include "tls_client.hpp"
 
 using namespace vtr;
 using namespace vtr::time;
@@ -50,62 +51,13 @@ using std::string_view_literals::operator""sv;
 
 namespace {
 
-// What the client saw: the status code (0: no response), the head, the body, and for
-// HTTPS whether the handshake completed and the protocol ALPN chose.
-struct reply {
-  int code = 0;
-  std::string head;
-  std::string body;
-  bool handshake = false;
-  std::string alpn;
-};
-
-// The response's status, head and body from its whole text.
-void parse_reply(const std::string& text, reply* out) {
-  if (text.size() < 12 || !text.starts_with("HTTP/1.1 "))
-    return;
-  out->code = std::stoi(text.substr(9, 3));
-  const auto blank = text.find("\r\n\r\n");
-  out->head = text.substr(0, blank == std::string::npos ? text.size() : blank + 2);
-  out->body = blank == std::string::npos ? std::string{} : text.substr(blank + 4);
-}
-
-// `path` as a request with Connection: close in a buffer of `pool`.
-vtr::lease request_of(buffer_pool& pool, const std::string& path) {
-  const std::string request =
-      "GET " + path + " HTTP/1.1\r\nHost: vtr.local\r\nConnection: close\r\n\r\n";
-  vtr::lease req = pool.try_acquire();
-  std::memcpy(req.append(static_cast<std::uint32_t>(request.size())).data(), request.data(),
-              request.size());
-  return req;
-}
-
-// Reads `s` to its end into `text`.
-template <class Stream>
-task<void> read_all(Stream& s, buffer_pool& pool, std::string* text) {
-  for (;;) {
-    auto c = co_await s.read(pool.try_acquire(), {});
-    if (!c.status || *c.status == 0)
-      co_return;
-    const auto b = c.buffer.bytes();
-    text->append(reinterpret_cast<const char*>(b.data()), b.size());
-  }
-}
-
-// GET `path` over plain HTTP on port 80.
-task<void> get(net::stack& client, buffer_pool& pool, std::string path, reply* out) {
-  net::legacy::tcp_stream_source streams(net::tcp_stream_source{&client});
-  auto s = co_await streams.connect({addr(2), 80}, {});
-  if (!s)
-    co_return;
-  if (!(co_await io::write_all(*s, request_of(pool, path), {}, io::write_option::flush)).status)
-    co_return;
-  std::string text;
-  co_await read_all(*s, pool, &text);
-  parse_reply(text, out);
-}
-
-using provider = tls::default_provider;
+using hello_tls::connect_to;
+using hello_tls::get;
+using hello_tls::get_secure;
+using hello_tls::handshake;
+using hello_tls::provider;
+using hello_tls::reply;
+using hello_tls::stream_to;
 
 // Accepts the server's leaf by its key's pin (`sha256//` and the base64 of the SHA-256 of
 // its SubjectPublicKeyInfo, curl's --pinnedpubkey), whatever its names: the host's
@@ -138,82 +90,14 @@ struct pinned_authenticator {
     return leaf->key;
   }
 };
-using client_config = tls::client_config<provider, pinned_authenticator>;
 
 constexpr std::string_view alpn_h2[] = {"h2"};
 constexpr std::string_view alpn_h3[] = {"h3"};
 
-// The client's TLS: a DRBG from a fixed seed, the pin, no ALPN unless a test sets one.
-struct client_tls {
-  explicit client_tls(exec::executor& ex) : entropy(0x636c74), clock{&ex} {}
-  random::seeded_source entropy;
-  crypto::hmac_drbg drbg =
-      *crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(entropy)});
-  web_host::uptime_clock<exec::executor> clock;
-  pinned_authenticator auth;
-  client_config cfg{.random = drbg,
-                    .clock = tls::clock_ref(clock),
-                    .authenticator = auth,
-                    .server_name = "vtr.local"};
-  // One connection's TLS memory.
-  std::array<std::byte, tls::max_record> in{};
-  std::array<std::byte, 8192> out{};
-  std::array<std::byte, 4096> plain{};
-  std::array<std::byte, 8192> storage{}; // the server's Certificate, reassembled
-};
-
-using conn_type = tls::client<provider, pinned_authenticator>;
-
-// A TCP connection to `to`, over IPv4 or IPv6, and the stream TLS runs over.
-auto connect_to(net::stack& client, io::ipv4_endpoint to) {
-  return net::legacy::tcp_connect(client, to, {});
-}
-auto connect_to(net::stack& client, io::ipv6_endpoint to) {
-  return net::legacy::tcp6_connect(client, to, {});
-}
-template <class Endpoint>
-using stream_to = std::conditional_t<std::is_same_v<Endpoint, io::ipv6_endpoint>, net::tcp6_stream,
-                                     net::tcp_stream>;
-
-// The handshake, a failure counted as not completed.
-template <class State>
-task<bool> handshake(State& state) {
-  bool shaken = false;
-  try {
-    shaken = co_await state.handshake({});
-  } catch (const vtr::failure&) {
-    shaken = false;
-  }
-  co_return shaken;
-}
-
-// GET `path` over HTTPS on `to` as HTTP/1.1: the handshake, the request, the response read
-// to the server's close.
-template <class Endpoint>
-task<void> get_secure(net::stack& client, buffer_pool& pool, client_tls& tls_side, Endpoint to,
-                      std::string path, reply* out) {
-  auto s = co_await connect_to(client, to);
-  if (!s)
-    co_return;
-  conn_type conn(tls_side.cfg, tls_side.storage);
-  tls::stream_state<conn_type, stream_to<Endpoint>> state(
-      conn, std::move(*s),
-      tls::stream_buffers{.in = tls_side.in, .out = tls_side.out, .plain = tls_side.plain});
-  out->handshake = co_await handshake(state);
-  out->alpn = std::string(conn.alpn());
-  if (out->handshake) {
-    io::legacy_stream<decltype(state.handle())> hs(state.handle());
-    auto sent =
-        co_await hs.write(request_of(pool, path), io::cancel_token{}, io::write_option::flush);
-    if (sent.status) {
-      std::string text;
-      co_await read_all(hs, pool, &text);
-      parse_reply(text, out);
-    }
-  }
-  state.close();
-  co_await state.quiesce();
-}
+// The client's TLS (tls_client.hpp): the pin, the host's uptime clock.
+using client_tls =
+    hello_tls::client_tls<pinned_authenticator, web_host::uptime_clock<exec::executor>>;
+using conn_type = client_tls::connection;
 
 // GETs `paths` over HTTPS on `to` as HTTP/2 (ALPN "h2"), one stream each on one
 // connection: their replies in `out` (in order), `alpn` what the server chose. A path with
@@ -420,7 +304,7 @@ struct twin {
   std::optional<rival_responder> rival;
   std::optional<net::legacy::udp_socket_source> sockets;
   std::optional<resolver_type> resolver; // after the sockets it opens from
-  std::optional<client_tls> tls_side{std::in_place, sim.ex};
+  std::optional<client_tls> tls_side{std::in_place, sim.ex, pinned_authenticator{}};
   std::optional<net::udp_socket> dns_socket;
   dns::testing::server_script script;
   io::cancel_source stop;

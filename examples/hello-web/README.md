@@ -295,11 +295,12 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   order and the request logged once when its stream ends, the live log (`/log`, with
   `web::live_log`) streaming each record in order as the console colours it, a stalled
   reader told `dropped N` while the logger runs on, a gone client's slot freed, the
-  fetcher's lookup, a TLS handshake and a refused one in the log, the status line's kiss
-  timed on a clock the test sets (kept while not synchronized, then `status_kiss_shown`
-  from its arrival), a console line's time as it was when logged (the RTC's, marked,
-  though NTP's came before the console printed it); on Linux the realtime clock's Date on
-  both schemes, and `/fetch` by name over IPv4 though the name has an AAAA record.
+  fetcher's lookup and its resolver following the lease's DNS server (given up, bound
+  again), a TLS handshake and a refused one in the log, the status line's kiss timed on a
+  clock the test sets (kept while not synchronized, then `status_kiss_shown` from its
+  arrival), a console line's time as it was when logged (the RTC's, marked, though NTP's
+  came before the console printed it); on Linux the realtime clock's Date on both schemes,
+  and `/fetch` by name over IPv4 though the name has an AAAA record.
   `hello_web_events6_linux`, the same program built with `HELLO_EVENTS_IPV6`
   (`hello_web_events6`, Linux alone: it passes `web::ipv6`): the fetch asks AAAA through
   resolv.conf's IPv6 server and connects over IPv6, and to the A record's address when
@@ -406,7 +407,9 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   to eth1, the name probed again after a link flap, and the refusal (exit 1, the line
   naming CAP_NET_BIND_SERVICE) when setpriv drops the capability.
   `hello_web_interface` (`tests/interface_test.cpp`, 6 cases): the host's reading of
-  rtnetlink link messages.
+  rtnetlink link messages. `hello_web_lease_resolver` (`tests/lease_resolver_test.cpp`, 4
+  cases): the UEFI host's lease resolver over a scripted lease, before a lease (no_servers
+  without asking, reported), after one and after it is given up.
 - Footprint gates, what `hello_web` selects: `hello_web_footprint_https` (the TLS server,
   the DRBG, the host's server, HTTP/2's server and `/cert`, and no TLS client),
   `_mdns_ipv6` (on UEFI the responder, the DHCPv6 client, the address watch and the
