@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `examples/hello_exchange.cpp` (`http_hello_exchange`), the server unchanged on
+  `uring::tcp_exchange_stream` (decision 0054) through `io::stream_as_byte_stream`
+  (`examples/exchange_listener.hpp`), with the interop tests run against it
+  (`http_interop_exchange`, `http_pipeline_interop_exchange`), and `http_uring_bench`, the
+  server end to end over io_uring loopback on either stream.
 - Added: `request_parser` (`vtr/http/request_parser.hpp`), the request head as a `parse`
   kernel in one pass, over one buffer, a growing buffer or a list of buffers cut anywhere;
   a token cut by a seam is copied into the request's arena. It gives `head_parser`'s result

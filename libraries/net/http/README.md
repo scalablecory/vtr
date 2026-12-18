@@ -481,7 +481,10 @@ pooling or name resolution (the composition connects the stream).
 - `tests/interop_test.py` (`http_interop`): `examples/hello.cpp` on io_uring sockets
   against curl (chunked upload, connection reuse, HEAD), Python `http.client` and raw
   pipelining. The M1 web-app tests repeat this over the native stack on TAP and QEMU, and
-  check Date per composition.
+  check Date per composition. `http_interop_exchange` and `http_pipeline_interop_exchange`
+  run the same and the pipelined client's test against `examples/hello_exchange.cpp`: the
+  server unchanged on `uring::tcp_exchange_stream` (decision 0054) through
+  `io::stream_as_byte_stream` (`examples/exchange_listener.hpp`).
 
 ## Benchmarks
 `benchmarks/http_bench.cpp`, linux-clang (optimized), i7-4810MQ at 2.8 GHz, 2026-12-07
@@ -497,6 +500,24 @@ stream: parse, handler, response, flush):
 | chunked decode, 64 KiB in 4 KiB chunks | 6868 ns | |
 | request round trip in memory, minimal GET, keep-alive | | 334 ns |
 | request round trip in memory, 480-byte browser GET, keep-alive | | 944 ns |
+
+`benchmarks/uring_server_bench.cpp` (`http_uring_bench`): the server end to end over
+io_uring loopback TCP, one keep-alive GET and its 115-byte response at a time, the client
+in the same ring and loop (its cost is in both counts). 2026-12-18, i7-4810MQ, linux-clang;
+wall time the median of 5 under the machine lock at a 1-minute load of 0.62 to 0.65, three
+runs; instructions from `tools/perf/insn.py` (5,000 requests, load 0.68). System calls are
+the ring's own counts per request, both ends together.
+
+| Server's stream | ns per request | instructions | `io_uring_enter` | SQEs |
+|---|---|---|---|---|
+| `uring::tcp_stream` | 12,937 to 13,038 | 6,246.2 | 2.000 | 4.000 |
+| `uring::tcp_exchange_stream` through `stream_as_byte_stream` | 13,462 to 13,778 | 6,700.2 | 2.000 | 4.000 |
+
+Idle (`VTR_HTTP_IDLE=1`, 32 keep-alive connections waiting in their first read): both hold
+one 16 KiB connection buffer and one ring slot each; the exchange stream adds 208 heap
+bytes (its state) and holds no buffer-ring buffer. Through the adapter the server still
+reads into its own connection buffer, so the idle drop waits for the server on the
+contract natively.
 
 Profiled 2026-12-09 against picohttpparser and llhttp (callgrind on
 `benchmarks/compare/http-parser`): a tenth of the parse was `valid_host` searching the

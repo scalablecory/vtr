@@ -238,7 +238,102 @@ each) under the measurement lock at a 1-minute load of 0.86 to 0.87.
 - The copy-and-recall and carry-into-headroom strategies (the owner chose the seam
   iterator, 2026-12-16).
 
+## Step 3: the io_uring stream on the contract, and the server on it through the adapter
+
+### What landed
+
+- In `uring` (`hal/linux/uring`), beside the byte-stream sockets, which are unchanged:
+  - `buffer_ring.hpp`: `buffer_ring`, a provided-buffer ring
+    (`IORING_REGISTER_PBUF_RING`). It takes its buffers from a `buffer_pool` once and
+    lends a filled one to the reader as a lease, whose release puts it back into the
+    kernel's ring under the same id ("recycle on release": the ring holds every buffer no
+    reader holds). A receive that finds the ring empty waits for one to come back.
+  - `exchange.hpp`: `tcp_exchange_stream`, `io::stream` and `io::abortable`, made from a
+    connected `tcp_stream`. A read with nothing queued submits one single-shot
+    `IORING_OP_RECV` with `IOSQE_BUFFER_SELECT`; writes are sent from the writer's bytes,
+    one `IORING_OP_SEND` at a time in issue order. Its policies use `stream_ops.hpp`'s
+    awaiters unchanged.
+  - `uring_exchange_test` (17 cases): step 1's `stream_exchange_contract` (13 cases and
+    the 3 panics) over loopback, then an idle read holding no buffer, a read waiting on
+    an empty ring and served when a buffer comes back, a read canceled while it waits,
+    close ending a receive in the kernel, the ring's refusals and its panic when
+    destroyed with a lease out. 14 mutation entries, 13 killed, one expected survivor.
+- In `http`: `examples/hello_exchange.cpp` and `examples/exchange_listener.hpp`, the
+  server unchanged on `tcp_exchange_stream` through `io::stream_as_byte_stream`. curl,
+  Python's client, raw pipelining and the smuggling attempt (`http_interop_exchange`) and
+  the pipelined client's test (`http_pipeline_interop_exchange`) pass against it.
+  `benchmarks/uring_server_bench.cpp` (`http_uring_bench`) runs the server end to end on
+  either stream.
+- `hello_web` (kvm-x86_64) is unchanged against main (`footprint.py diff --symbols`): no
+  image links `uring`.
+
+### Numbers
+
+`http_uring_bench`, linux-clang, recorded 2026-12-18 on an Intel Core i7-4810MQ. One
+operation is one keep-alive `GET /` and its 115-byte response, one at a time, the client
+(a plain `uring::tcp_stream`) in the same ring and loop: its cost is in both counts. Wall
+time: median of 5 under the machine lock, three runs, 1-minute load 0.62 to 0.65.
+Instructions: `tools/perf/insn.py`, 5,000 requests, load 0.68. System calls: the ring's
+own counts per request (`ring_stats`), both ends.
+
+| Server's stream | ns per request | instructions | `io_uring_enter` | SQEs | CQEs |
+|---|---|---|---|---|---|
+| `tcp_stream` (today) | 12,937 to 13,038 | 6,246.2 | 2.000 | 4.000 | 4.000 |
+| `tcp_exchange_stream` through the adapter | 13,462 to 13,778 | 6,700.2 | 2.000 | 4.000 | 4.000 |
+
+- **Through the adapter: +7.3% instructions, +3.5% to +6.0% time.** The adapter copies
+  each received lease into the server's connection buffer, and the exchange stream adds
+  its completion handlers; by function the extra is spread (`write_all` through the
+  adapter 190, `op_table::complete` 190, the copy). The verdict's "no regression in cost
+  per request" is for the server native on the contract, which is not built yet.
+- **System calls: unchanged**, 2 enters and 4 SQEs per request for client and server
+  together: the single-shot receive with a buffer ring is one SQE as the receive into a
+  lease was, and sends stay one each.
+- **Memory per idle connection** (32 keep-alive connections waiting in their first read,
+  `VTR_HTTP_IDLE=1`): both hold one 16 KiB connection buffer and one ring slot; the
+  exchange stream adds its 208-byte state (heap) and holds no buffer-ring buffer. Through
+  the adapter the server still reads into its own buffer, so the drop (16 KiB to about
+  208 bytes) needs the server native.
+
+### Design questions found, and what was chosen
+
+1. **When a buffer goes back to the kernel.** Decision 0053 says the source refills; it
+   does not say when. Chosen: the ring's own lease release puts the buffer back at once,
+   under the same id, so the ring never touches the pool after it is made and a waiting
+   stream is told then. The cost: a ring's buffers are fixed at its size (entries), taken
+   from the pool up front, where the owner's direction is pools that take pages on
+   demand; growing it would mean registering a second ring (another group).
+2. **Several sends in flight.** Two sends on one socket can be reordered by the kernel
+   when the first must wait for room. Chosen: one send at a time, the next submitted from
+   the previous one's completion. Linked SQEs would keep the order with several in
+   flight, at the cost of a broken chain on a short send.
+3. **Ending an operation from an event.** The contract forbids resuming a coroutine
+   inside the call that issued or canceled an operation. A read canceled while it waits
+   for a buffer, a queued write canceled, and operations pending at close have no
+   completion of their own: the stream submits an `IORING_OP_NOP` and ends them from its
+   completion. With every slot of the ring taken none can be submitted; the read then ends
+   at the next returned buffer (a hazard in the README).
+4. **A canceled write the kernel sent whole.** On loopback a send completes before the
+   cancel reaches it. Chosen: a write whose token was canceled before the call sends
+   nothing (checked at issue); a write canceled later that the kernel took whole is a
+   success.
+5. **A receive's buffer after close.** A receive that completes with data after close
+   puts its buffer straight back; the stream state outlives the handle until its last
+   operation in the kernel ended (`new`/`delete`, 208 bytes).
+6. **A stream from a connected socket.** `tcp_exchange_stream` takes the descriptor of a
+   `tcp_stream` (`release()`), so accept and connect are today's. A listener of its own
+   (multishot accept) waits for "accept, connect, listeners ... under the new shape".
+
+### Not built in this step
+
+- The server native on the contract, parsing with `request_parser` over the reader's held
+  leases, and with it the reader refill policies (carry, append, adjacent) and the idle
+  memory drop.
+- Incremental buffer rings (`IOU_PBUF_RING_INC`, the "adjacent" refill; the installed
+  kernel header lacks the flag) and multishot receive.
+- `seam_iterator`'s pointer fast path for step 2's +3.6% split cost.
+
 ## Next
 
-Step 3: `uring::tcp_stream` on the contract with a buffer ring, then the `http` server on
-it, parsing with `request_parser` in place of `head_parser`.
+The server native on the contract, with `request_parser`, measured against both rows
+above; then the TLS record adapter (file 08's step 5).
