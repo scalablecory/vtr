@@ -63,22 +63,22 @@ says where they are now. Where the two differ:
   bring-up, which no hardware milestone names.
 - M19 is phase 14, in two parts: on QEMU, then on instances.
 
-- **M5: the hello-web showcase.** Phase 12g's hello-web item, every part, closed by
-  part (i), the live dashboard page; its error-page items; the Linux host's ctest; and
-  what those need from other phases: 11's HTTP/3 and the QUIC it rests on, 11b's
-  prototype and verdict (before HTTP/3) and its IPv6 on the hosted sockets, 12d's
-  server-sent events and the `web` items hello.cpp uses, 13j's T1, T2, T3, T6 and T9,
-  and the clock-stability statistics (13, `libraries/time/stability/`) the dashboard
-  shows. Reached when hello-web serves the dashboard on every host it builds for, its
-  tests pass on the outer tier, and `tools/ci.sh status last-line` passes (that run also
-  stands for M4's).
-- **M6: hello-web performance.** hello-web and every library on its path made as fast
-  and as small as the design allows, measured: 12g's open cost and pool items (the
-  frame-refusal fix included), 12d's routing speed, 11b's stream contract, buffer rings
-  and multishot receive, 11's benchmarks and single-protocol footprint checks, and the
-  showcase's numbers (requests per second per HTTP version, latency, image size, memory
-  at idle and under load) recorded on each host. Reached when every open cost item on
-  the path is closed or its gap is accepted by the owner.
+- **M5: the hello-web showcase.** Phase 12g's hello-web item, every part, closed by part
+  (i), the live dashboard page; its error-page items; the Linux host's ctest; and what
+  those need from other phases: 11's HTTP/3 and the QUIC it rests on, 11b's prototype,
+  verdict and the contract's adoption (before HTTP/3, the owner, 2026-12-17) and its IPv6
+  on the hosted sockets, 12d's server-sent events and the `web` items hello.cpp uses,
+  13j's T1, T2, T3, T6 and T9, and the clock-stability statistics (13,
+  `libraries/time/stability/`) the dashboard shows. Reached when hello-web serves the
+  dashboard on every host it builds for, its tests pass on the outer tier, and
+  `tools/ci.sh status last-line` passes (that run also stands for M4's).
+- **M6: hello-web performance.** hello-web and every library on its path made as fast and
+  as small as the design allows, measured: 12g's open cost and pool items (the
+  frame-refusal fix included), 12d's routing speed, buffer rings and multishot receive on
+  the stream contract (adopted in M5, before HTTP/3), 11's benchmarks and single-protocol
+  footprint checks, and the showcase's numbers (requests per second per HTTP version,
+  latency, image size, memory at idle and under load) recorded on each host. Reached when
+  every open cost item on the path is closed or its gap is accepted by the owner.
 - **M7: encrypted DNS in hello-web.** 11's EDNS(0), DNS over TLS, DNS over HTTPS and DNS
   over QUIC, used by hello-web's resolver (NTP server names among them) and shown on its
   dashboard.

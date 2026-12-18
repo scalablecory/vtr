@@ -68,6 +68,15 @@ machine. The steps are file 08's, "The I/O prototype".
       noise of the hand-written parser. Otherwise 0053 stands alone, and the parsing
       design is judged separately.
 
+## The contract, before HTTP/3
+
+Adopted ahead of phase 11's HTTP/3, so HTTP/3 is written once on the contract that
+stands (the owner, 2026-12-17).
+
+- From phase 12h, The I/O path (the owner, 2026-12-17):
+  - [ ] The contract as accepted, across the simulator, `uring` and the native stack
+        (GAP-28, GAP-30).
+
 ## IPv6 on the hosted sockets
 
 - [x] IPv6 on the hosted sockets: `uring`'s TCP and UDP over `sockaddr_in6`. The Linux

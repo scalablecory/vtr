@@ -809,8 +809,6 @@ merge base).
 ## The I/O path
 
 - From phase 11b, After the verdict:
-  - [ ] The contract as accepted, across the simulator, `uring` and the native stack
-        (GAP-28, GAP-30).
   - [ ] io_uring provided buffer rings and multishot receive (GAP-26):
     - `IORING_REGISTER_PBUF_RING` over the pool's memory, with headroom;
     - single-shot `IOSQE_BUFFER_SELECT` first, then multishot with a bounded queue that

@@ -44,7 +44,7 @@ Last updated: 2026-12-17. What changed is in [plan/history.md](plan/history.md).
 | [9](plan/done/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | Done (closed 2026-12-13); what its review left is in phase 10 |
 | [10](plan/done/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | Done (closed 2026-12-14, the owner); M4 declared 2026-12-13. Its leftovers moved to 12b, 12c, 13g, 13k and 15 |
 | [11](plan/phase-11-http2-http3.md) | HTTP/2's remainder, QUIC and HTTP/3, for hello-web (**M5**) | Host, QEMU | In progress: `http2` and `quic` landed (the QUIC review's findings fixed); HTTP/2 over TLS (ALPN h2) and QUIC over the TLS library (interop with aioquic) landed and reviewed (findings fixed, one partial); HTTP/3 is open and waits for 11b's verdict. Its DNS, cost, pool and WebSocket items moved to 11d, 12h and 11e (2026-12-17) |
-| [11b](plan/phase-11b-io-model.md) | One I/O model: the stream contract judged on a prototype (decisions 0053 and 0054), and IPv6 on the hosted sockets (**M5**) | Host | In progress: IPv6 on the hosted sockets landed (two gaps open); the prototype comes before phase 11's HTTP/3. The contract's adoption, buffer rings and multishot moved to 12h (2026-12-17) |
+| [11b](plan/phase-11b-io-model.md) | One I/O model: the stream contract judged on a prototype (decisions 0053 and 0054) and adopted, and IPv6 on the hosted sockets (**M5**) | Host | In progress: IPv6 on the hosted sockets landed (two gaps open); the prototype, the verdict and the contract's adoption come before phase 11's HTTP/3 (the owner, 2026-12-17). Buffer rings and multishot moved to 12h |
 | [11c](plan/phase-11c-io-backends.md) | More I/O backends: Linux epoll (M18) | Host | Not started (split from 11b, 2026-12-13); its Windows items moved to 13g (2026-12-17) |
 | [11d](plan/phase-11d-encrypted-dns.md) | Encrypted DNS in hello-web: EDNS(0), DNS over TLS, HTTPS and QUIC, used by its resolver and shown on its dashboard (**M7**) | Host, QEMU | Not started (split from 11, 2026-12-17) |
 | [11e](plan/phase-11e-http-after-showcase.md) | Pooled connections across HTTP versions with Happy Eyeballs and Alt-Svc, WebSockets, BBR (M18) | Host | Not started (split from 11, 2026-12-17) |
@@ -55,7 +55,7 @@ Last updated: 2026-12-17. What changed is in [plan/history.md](plan/history.md).
 | [12e](plan/phase-12e-transactional-store.md) | A transactional store: files, ordered collections and embedding collections in one optimistic transaction (M18) | Host, QEMU | Not started (added 2026-12-13; the design is decided in [design/txstore.md](design/txstore.md), the decision record is its first item) |
 | [12f](plan/phase-12f-proxies.md) | Proxies: one connection factory concept for direct, SOCKS5 and HTTP CONNECT connects (each a stream), proxy servers, and the `http` client on the factory (M18) | Host, QEMU | Started (added 2026-12-14, the owner): decision 0106 drafted and the owner's answers recorded |
 | [12g](plan/phase-12g-showcase.md) | The hello-web showcase: one example with every HTTP version, NTP time, JSON in and out, IPv6 and mDNS, a self-signed certificate, the event log on the console and display, and the error page with async frames, closed by a live dashboard; with what it takes from 12d and 13j (**M5**; first in the order) | Host, QEMU | In progress: the font, the `log` library, the text grid and the UEFI display (x86-64, AArch64) landed; next the display sink, NTP pools and the `/ntp` page (added 2026-12-14, the owner). Its pool and cost items moved to 12h (2026-12-17) |
-| [12h](plan/phase-12h-showcase-performance.md) | hello-web performance: pools and arenas on demand, the stream contract adopted with buffer rings and multishot, routing and head costs, benchmarks, the showcase's numbers on each host (**M6**) | Host, QEMU | Started (split from 12g, 12d, 11, 11b and 13k, 2026-12-17): decision 0113's items (a) to (h) and the routing-speed work landed; (i), (j) and the rest open |
+| [12h](plan/phase-12h-showcase-performance.md) | hello-web performance: pools and arenas on demand, buffer rings and multishot on the adopted stream contract, routing and head costs, benchmarks, the showcase's numbers on each host (**M6**) | Host, QEMU | Started (split from 12g, 12d, 11, 11b and 13k, 2026-12-17): decision 0113's items (a) to (h) and the routing-speed work landed; (i), (j) and the rest open |
 | [13](plan/phase-13-precision-time.md) | Precision time, the network protocols: a multi-source NTP client that converges like chrony or better, NTP interleaved mode, NTPv5, NTS, PTP (M18) | Host, QEMU | In progress: the full NTP client and oscillator statistics landed; PPS, GNSS and the disciplining twin moved to 13e (2026-12-17) |
 | [13b](plan/done/phase-13b-emulated-devices.md) | Boards on emulation: the boot path, the devices the compositions use (USB, SD, GEM, Intel NICs) and the M1 app on QEMU `raspi3b`, `xlnx-zcu102` and `q35` (**M5**, with 13f) | Host, QEMU | Items complete (2026-12-13): the M1 app on raspi3b (Pi 3B, Zero 2 W, the 3B's LAN9514 build), xlnx-zcu102's GEM and q35's e1000e and igb, each with its twin and footprint gate; gaps moved to 13f and 15. Done (closed 2026-12-14, the owner: its last-line and review conditions are M5's own) |
 | [13h](plan/phase-13h-workability.md) | Agent workability: the agent-workability review's findings (AW-1 to AW-44) as work, in waves that fan out across agents: true documents, the instructions restructured, checks and ratchets, structural code work, measuring (M18; its driver correctness questions moved to 13f) | Host | In progress (added 2026-12-13, the owner): waves A to C, the header splits (storage, drivers, network protocols), five tool batches and `tools/plan.py` landed; its standing tool requests and splits moved to `plan/tools.md` and `plan/upkeep.md` (2026-12-14) |
@@ -90,7 +90,7 @@ row over ticked items is marked here.
   - HTTP/2 with HPACK, flow control, stream limits and prioritization. (3 open sub-items)
   - Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): (1 open sub-item)
   - quic: transport, streams, recovery, congestion control, migration. (6 open sub-items)
-- [11b](plan/phase-11b-io-model.md): 7 open, 2 open sub-items, 1 ticked (the first 3 of 8 below)
+- [11b](plan/phase-11b-io-model.md): 8 open, 2 open sub-items, 1 ticked (the first 3 of 9 below)
   - The stream concept, io::reader, io::send_ring, and adapters to and from...
   - A parse library (kernel helpers, the seam iterator, check_splits) with the...
   - uring::tcp_stream on the contract with a buffer ring, then the http server...
@@ -128,7 +128,7 @@ row over ticked items is marked here.
   - hello-web, the full demo (the owner, 2026-12-14): (56 open sub-items)
   - (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2): (6 open sub-items)
   - (ticked) (c) names in an image (decision 0107 item 10; 13j's T9): (1 open sub-item)
-- [12h](plan/phase-12h-showcase-performance.md): 21 open, 49 open sub-items, 93 ticked (the first 3 of 22 below)
+- [12h](plan/phase-12h-showcase-performance.md): 20 open, 49 open sub-items, 93 ticked (the first 3 of 21 below)
   - The showcase's numbers, recorded on each host hello-web builds for:
   - Pools draw pages on demand (the owner, 2026-12-16; plan/rules.md, "Pools... (38 open sub-items)
   - The router's pull_body frame (216 to 224 bytes) comes from the default pool...
@@ -279,8 +279,8 @@ left --milestone MN` lists what a milestone has left. The owner's priority of
      changing.
 - Within the later milestones:
   - **M6 (12h):** the showcase's numbers first, as the baseline; then the pool items
-    (i) and (j) in decisions 0113's and 0114's order; the stream contract as accepted
-    (after 11b's verdict), buffer rings and multishot; routing and head costs; then the
+    (i) and (j) in decisions 0113's and 0114's order; buffer rings and multishot (the
+    contract itself is adopted in 11b, before HTTP/3); routing and head costs; then the
     numbers again.
   - **M7 (11d):** EDNS(0) and DNS over TLS, then DNS over HTTPS and QUIC, then
     hello-web's resolver and its dashboard panel.
