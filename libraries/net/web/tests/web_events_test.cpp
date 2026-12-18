@@ -1,11 +1,12 @@
-// Server-sent events routes (events.hpp, decision 0117) served by http's connection over
-// simulated streams with a virtual clock: the event stream's head and framing, chunked;
-// the table's other routes and refusals as before; a HEAD; back-pressure (each send sent
-// before its await ends); the writer's stop at the client's half-close and reset; a send
-// after the client went; a field that would start a line refused. The run loop and
-// exchanges are mirrored in libraries/net/http/tests/http_fixture.hpp: change both.
+// Server-sent events routes (events.hpp, decision 0117) served by http's connection over simulated
+// streams with a virtual clock: the event stream's head and framing, chunked; the table's other
+// routes and refusals as before; a HEAD; back-pressure (each send sent before its await ends); the
+// writer's stop at the client's half-close and reset; a send after the client went; a field that
+// would start a line refused, alone or in a batch. The run loop and exchanges are mirrored in
+// libraries/net/http/tests/http_fixture.hpp: change both.
 #include <cstddef>
 #include <cstring>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vtr/coro/detached.hpp>
@@ -84,9 +85,22 @@ vtr::task<void> bad(web::event_writer& events, feed& f) {
   co_return;
 }
 
+// A batch whose second event's id would start a line: refused before the first is written.
+vtr::task<void> bad_batch(web::event_writer& events, feed& f) {
+  ++f.calls;
+  const web::server_event batch[] = {{.data = "fine"}, {.data = "x", .id = "1\r2"}};
+  try {
+    (void)events.send(std::span<const web::server_event>(batch));
+  } catch (const vtr::invalid_argument&) {
+    f.refused = true;
+  }
+  co_return;
+}
+
 using api =
     web::routes<web::get<"/", hello>, web::events<"/numbers", numbers>, web::events<"/idle", idle>,
-                web::events<"/flood", flood>, web::events<"/bad", bad>>;
+                web::events<"/flood", flood>, web::events<"/bad", bad>,
+                web::events<"/bad_batch", bad_batch>>;
 using router_t = web::router<api, feed>;
 
 struct fixture {
@@ -270,6 +284,15 @@ TEST_CASE("web events: an event whose name would start a line is refused before 
   fixture f;
   std::string reply;
   REQUIRE(f.run(exchange(f, "GET /bad HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK(f.state.refused);
+  CHECK_EQ(dechunk(reply), ""sv);
+}
+
+TEST_CASE("web events: a batch with an event whose id would start a line is refused before "
+          "a byte") {
+  fixture f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f, "GET /bad_batch HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
   CHECK(f.state.refused);
   CHECK_EQ(dechunk(reply), ""sv);
 }
