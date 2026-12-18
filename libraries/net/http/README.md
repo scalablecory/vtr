@@ -222,8 +222,9 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 - `src/parser.cpp`: the request head, chunked, trailer and response parsers.
 - `src/request_parser.cpp`: the request builder off the kernel's path: the special fields,
   the whole head's checks, the entries' blocks, the copy of a token cut by a seam, rebase.
-- `src/field_rules.hpp`: the field rules both request parsers apply (whitespace, list
-  elements, decimal lengths, Host characters), private to `src/`.
+- `include/vtr/http/detail/field_rules.hpp`: the field rules both request parsers apply
+  (whitespace, list elements, decimal lengths, Host characters), included only by the two
+  sources.
 
 ## Ownership, cancellation, allocation
 Each connection takes one buffer from `conn_pool` for its whole life (its capacity bounds
@@ -700,3 +701,25 @@ than one for eight coroutines); `http_bench` "eight pipelined GETs per read" che
 server's one send per eight responses. The interop test reports 60 requests from eight
 coroutines over loopback in 24 sends to Python's http.server and 18 to the vtr server
 (a count, not a timing; it varies with scheduling).
+
+`request_parser` against `head_parser`, 2026-12-18, same machine, linux-clang (clang 20,
+optimized), on the browser head (456 bytes, whatever the case's name says). Split: cut in
+two at each offset in turn and the mean over all 457 offsets; `head_parser` is fed the
+first part and then the whole (a growing buffer), `request_parser` two buffers that are not
+adjacent in memory (a seam). Instructions from `tools/perf/insn.py` (callgrind, 4,570
+iterations, ten passes over the offsets); wall time the fastest of three runs of
+`http_bench --iterations 457000 --repeat 5` (median of five each) under the measurement
+lock at a 1-minute load of 0.86 to 0.87:
+
+| Case | `head_parser` | `request_parser` | change |
+|---|---|---|---|
+| whole, instructions | 5,713.3 | 5,620.3 | -1.6% |
+| split at each offset, instructions | 5,828.8 | 6,039.7 | +3.6% |
+| whole, ns | 634.2 | 574.8 | -9.4% |
+| split at each offset, ns | 700.6 | 672.5 | -4.0% |
+
+Where the split's 419 extra instructions go (`--by-function`, against the whole parse):
+`run_segments` (96 a head), the kernel's `run()` called twice (62 more) and its value and
+name steps (74 and 16 more: a token ended by the buffer, not its delimiter), and the copy
+of the token the cut splits into the arena (`join_copy` 62, `memcpy`); the seam iterator's
+own instantiation runs for 13.

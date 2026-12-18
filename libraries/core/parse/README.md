@@ -89,4 +89,15 @@ frames.
 
 `parse_bench`: the line kernel over 4 KiB of 64-byte lines whole and cut at a moving
 offset, and the field-value scan alone. The request head kernel's numbers are `http`'s
-(`http_bench`).
+(`http_bench`). Recorded 2026-12-18, Intel Core i7-4810MQ, linux-clang (clang 20,
+optimized); instructions from `tools/perf/insn.py` (callgrind, 2,000 iterations), wall
+time the median of 5 under the measurement lock at a 1-minute load of 0.88:
+
+| Case | instructions | ns |
+|---|---|---|
+| CR LF lines, 4 KiB whole | 20,941.8 | 2,846.6 |
+| CR LF lines, 4 KiB split at a moving offset | 21,843.1 | 2,903.4 |
+| find a field value's end, 4 KiB (SSE2) | 4,106.7 | 336.0 |
+
+The line kernel scans for CR a byte at a time (its byte class has no vector form): it is
+a test kernel, not a fast one.

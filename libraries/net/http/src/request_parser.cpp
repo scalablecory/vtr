@@ -5,9 +5,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <vtr/http/detail/field_rules.hpp>
 #include <vtr/http/request_parser.hpp>
-
-#include "field_rules.hpp"
 
 namespace vtr::http {
 namespace {

@@ -53,10 +53,23 @@ machine. The steps are file 08's, "The I/O prototype".
         handled.
   - [ ] Whether a read that completed and was dropped unawaited should panic: it loses
         its data silently now (the write-up's question 1).
-- [ ] A `parse` library (kernel helpers, the seam iterator, `check_splits`) with the
-      HTTP/1.1 request head as a kernel. It must stay within noise of today's parser (763
-      ns for a 480-byte head), unsplit and split at every offset. The owner decided
-      against a coroutine kernel.
+- [x] A `parse` library (`libraries/core/parse`: kernel helpers, the seam iterator,
+      `run_segments`, `check_splits`) with the HTTP/1.1 request head as a kernel
+      (`http::request_parser`, beside `head_parser`; no coroutine kernel, as the owner
+      decided). It gives `head_parser`'s result and refusals on its cases, the parser fuzz
+      corpus and fuzzed input, whole, in every split and a byte per buffer
+      (`http_request_parser_test`, `http_request_parser_fuzz`). Wall time per head is
+      below `head_parser`'s whole and split at every offset; the numbers are in the
+      write-up (`plan/reviews/2026-12-11-gaps/10-prototype.md`, step 2).
+  - [ ] Split at every offset, the kernel takes more instructions than `head_parser`
+        split the same way: 6,039.7 against 5,828.8 a head (+3.6%, `insn.py`, the mean
+        over the 457 offsets of `http_bench`'s 456-byte head), though 4.0% less time
+        (672.5 against 700.6 ns); whole it is 5,620.3 against 5,713.3 (-1.6%), 574.8
+        against 634.2 ns.
+  - [ ] The worst offset alone is not measured, only the mean over every offset.
+  - [ ] Kernels for an HTTP/2 frame header and a QUIC integer (file 08's "later") are not
+        written.
+  - [ ] Adversarial review of `parse` and `request_parser`: not run.
 - [ ] `uring::tcp_stream` on the contract with a buffer ring, then the `http` server on
       it: through the adapter first, then natively, with each refill policy. Measure the
       cost per request, the system calls, and the memory per idle connection.

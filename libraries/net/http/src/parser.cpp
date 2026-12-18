@@ -3,10 +3,9 @@
 #include <new>
 #include <vtr/arena/arena.hpp>
 #include <vtr/charconv/integer.hpp>
+#include <vtr/http/detail/field_rules.hpp>
 #include <vtr/http/detail/scan.hpp>
 #include <vtr/http/parser.hpp>
-
-#include "field_rules.hpp"
 
 namespace vtr::http {
 namespace {

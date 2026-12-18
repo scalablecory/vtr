@@ -1,7 +1,8 @@
-// The field rules both request parsers apply (parser.cpp's head_parser and
-// request_parser.cpp's request_builder): optional whitespace, list elements, decimal lengths
-// and the Host field's characters. Private to src/: each source that includes it gets its own
-// copy, with internal linkage, so an image that links only one parser carries only its copy.
+// The field rules both request parsers apply (src/parser.cpp's head_parser and
+// src/request_parser.cpp's request_builder): optional whitespace, list elements, decimal
+// lengths and the Host field's characters. For those two sources only, no header includes
+// it: each gets its own copy, with internal linkage, so an image that links only one parser
+// carries only its copy.
 #pragma once
 
 #include <cstdint>
