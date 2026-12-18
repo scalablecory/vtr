@@ -302,10 +302,16 @@ landed. `web`'s static files are the first application that uses phase 12's stor
         costs it the prepared head. Instead the handler declares the fields, and the
         router folds them into the heads it already derives from the handler's
         result type (`detail::text_head<Code>`, `codes_of`), at compile time:
-        - the declaration is the handler's, never the route's: on its result type (a
-          result wrapper or alias carrying the fields, read like `codes_of` reads its
-          statuses), or a `fields()` member of a handler object; a decision record
-          picks one, with the case of a handler whose fields differ by status;
+        - the declaration is the handler's, never the route's: the fields are part of
+          its return type (the owner, 2026-12-17), read like `codes_of` reads its
+          statuses. The type stays short to write: the handler returns `auto` and
+          builds the value with a function template whose fields are template
+          arguments (in the shape of `return web::with_fields<{"Cache-Control",
+          "no-store"}>(body);`), so the fields live in the type and the value holds
+          only the body (no bytes for the fields). A decision record settles the
+          spelling, a handler whose fields differ by status or by return path (every
+          `return` of an `auto` function deduces one type), and the error a handler
+          gets when a field is refused;
         - the fields are checked when compiled (as `prepared_head` checks a set),
           refusing what the connection owns and `Content-Type`, which stays the
           body's;
