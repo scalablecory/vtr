@@ -1,0 +1,149 @@
+{
+  "mode": "live-ntp-relay",
+  "captured_utc": "2026-12-18T15:41:19.358682+00:00",
+  "transport": [
+    {
+      "name": "time.local",
+      "address": "192.168.0.103",
+      "requests": 6,
+      "responses": 6,
+      "dropped": 0
+    },
+    {
+      "name": "pool.ntp.org",
+      "address": "107.161.86.210",
+      "requests": 6,
+      "responses": 6,
+      "dropped": 0
+    },
+    {
+      "name": "pool.ntp.org",
+      "address": "45.55.126.202",
+      "requests": 6,
+      "responses": 6,
+      "dropped": 0
+    },
+    {
+      "name": "pool.ntp.org",
+      "address": "24.63.87.46",
+      "requests": 6,
+      "responses": 6,
+      "dropped": 0
+    }
+  ],
+  "ntp": {
+    "name": "pool.ntp.org",
+    "wanted": 4,
+    "time": {
+      "time": "2026-12-18T15:41:19.049Z",
+      "quality": "synchronized",
+      "stratum": 2,
+      "offset_s": 0.00017332884065890535,
+      "since_sync_s": 8.503717623
+    },
+    "system": {
+      "synchronized": true,
+      "stratum": 2,
+      "leap": 0,
+      "poll_log2_s": 6,
+      "offset_s": 0.00017332884065890535,
+      "jitter_s": 0.002595262831579023,
+      "frequency_ppm": -11.637134768625266,
+      "root_delay_s": 0.0017166782636195421,
+      "root_dispersion_s": 0.1922069415450096,
+      "since_update_s": 8.503625792012604,
+      "system_peer": 0,
+      "sources": 4,
+      "steps": 1,
+      "updates": 9
+    },
+    "sources": [
+      {
+        "server": "192.168.0.103:123",
+        "state": "selected",
+        "reach": 63,
+        "stratum": 1,
+        "leap": 0,
+        "poll_log2_s": 6,
+        "offset_s": -0.0010117201943556657,
+        "delay_s": 0.001701419566029697,
+        "dispersion_s": 0.18900538211103823,
+        "jitter_s": 0.0011578642149871132,
+        "root_delay_s": 1.52587890625e-05,
+        "root_dispersion_s": 1.52587890625e-05,
+        "sent": 6,
+        "accepted": 6,
+        "kisses": 0,
+        "since_added_s": 142.609058897
+      },
+      {
+        "server": "107.161.86.210:123",
+        "state": "outlier",
+        "reach": 63,
+        "stratum": 2,
+        "leap": 0,
+        "poll_log2_s": 6,
+        "offset_s": 0.0051420118868507995,
+        "delay_s": 0.05336428267042339,
+        "dispersion_s": 0.18907662489406366,
+        "jitter_s": 0.002594438483435177,
+        "root_delay_s": 0.00164794921875,
+        "root_dispersion_s": 0.0002288818359375,
+        "sent": 6,
+        "accepted": 6,
+        "kisses": 0,
+        "since_added_s": 142.609058897
+      },
+      {
+        "server": "24.63.87.46:123",
+        "state": "combined",
+        "reach": 63,
+        "stratum": 2,
+        "leap": 0,
+        "poll_log2_s": 6,
+        "offset_s": -0.001374882692155504,
+        "delay_s": 0.0950955967533595,
+        "dispersion_s": 0.1892376143041865,
+        "jitter_s": 0.0023688544202025894,
+        "root_delay_s": 0.0003814697265625,
+        "root_dispersion_s": 9.1552734375e-05,
+        "sent": 6,
+        "accepted": 6,
+        "kisses": 0,
+        "since_added_s": 142.609058897
+      },
+      {
+        "server": "45.55.126.202:123",
+        "state": "combined",
+        "reach": 63,
+        "stratum": 2,
+        "leap": 0,
+        "poll_log2_s": 6,
+        "offset_s": 0.0031192271979634083,
+        "delay_s": 0.07636623002639925,
+        "dispersion_s": 0.18905319948517643,
+        "jitter_s": 0.002128739242527902,
+        "root_delay_s": 0.006439208984375,
+        "root_dispersion_s": 0.0009002685546875,
+        "sent": 6,
+        "accepted": 6,
+        "kisses": 0,
+        "since_added_s": 142.609058897
+      }
+    ],
+    "replaced": [],
+    "pool": {
+      "lookups": 1,
+      "lookup_failures": 0,
+      "added": 4,
+      "replaced_unreachable": 0,
+      "replaced_refused": 0,
+      "replaced_unselected": 0,
+      "duplicates": 0,
+      "held_out": 0,
+      "short_answers": 0,
+      "unheld": 0,
+      "blocked": 0
+    }
+  }
+}
