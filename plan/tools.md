@@ -1452,6 +1452,10 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 11b stream prototype self-review (2026-12-18):
+      - [ ] `insn.py` refuses a filter matching several benchmarks, or gains an exact
+            name option.
+      - [ ] `mutate.py --only failed` reruns the last run's survivors and invalid entries.
 - [ ] From the small-items sweep self-review (2026-12-18):
       - [ ] `mutate.py --survivors [--grep]` lists the expected survivors citing a plan
             item.

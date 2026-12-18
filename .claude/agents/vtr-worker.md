@@ -221,6 +221,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   on linux-gcc and linux-clang. A forced one-line edit in an off-limits component's tests
   (a dead variable `-Werror` now rejects) is made and reported.
 - A decision record names code symbols only after the first build has fixed their shape.
+- Run the release and lint steps of each component that gained a file right after its
+  first commit, before writing mutation entries.
 - New code an image links builds on that image's preset first (the hosted builds miss
   what the image lacks, such as `operator new`). After editing a library header, run
   `mutate.py --check-spec` on every spec, not only your own: a duplicated line makes
