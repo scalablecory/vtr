@@ -33,6 +33,12 @@
 //     a handler that stops reading stops the sender (TCP flow control does the rest); the
 //     response is written in pieces, chunked when its length is not declared, each write
 //     awaiting the transport.
+// A handler that is awaited and also has `stream()` and `streams(head)` (mixed_handler,
+// decision 0117 item 1) picks per request: the requests `streams` claims take the streaming
+// path, the others the awaited (or pulling) one. Its streamed request's
+// response_stream::stop() is requested when the server stops or, for a request without a
+// body, when the peer closes or resets while the handler streams (the same watch as an
+// awaited request's).
 // A handler with a `unix_time()` member (seconds since 1970 from a wall clock, as
 // std::int64_t, or as std::optional<std::int64_t> empty while the clock is not set:
 // `dated_handler`, parser.hpp) gets a Date field on every response it has a time for (RFC
@@ -230,6 +236,16 @@ private:
 // stream). A compile-time choice: a server whose handler does not pull has none of it.
 template <class H>
 concept pulling_handler = requires { requires H::pulls_body; };
+
+// A handler that picks its kind per request (decision 0117 item 1): with an awaited call
+// operator and a streaming kind's `stream(head, body, out)` too, the server asks
+// `streams(head)` once the head is parsed, and serves the request by the streaming kind's
+// path when it says true, by the awaited (or pulling) path otherwise. A server whose
+// handler has no `streams` compiles neither the choice nor a second path. http2 reuses it.
+template <class H>
+concept mixed_handler = requires(const H& h, const request_head& head) {
+  { h.streams(head) } noexcept -> std::same_as<bool>;
+};
 
 namespace detail {
 // What a request needs to give its buffer away (filled by the connection), and the body
@@ -568,10 +584,16 @@ public:
 private:
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
 
-  static constexpr bool streaming =
+  static constexpr bool has_stream =
       requires(Handler& h, const request_head& hd, body_reader& b, response_stream& w) {
         { h.stream(hd, b, w) } -> std::same_as<vtr::task<void>>;
       };
+  // Awaited, and streaming for the requests `streams(head)` claims (mixed_handler).
+  static constexpr bool mixed = has_stream && mixed_handler<Handler> &&
+                                requires(Handler& h, const request& rq, response& rs) {
+                                  { h(rq, rs) } -> awaited_result;
+                                };
+  static constexpr bool streaming = has_stream && !mixed;
   // The buffered handler's call returns an awaitable (the header comment's second kind).
   static constexpr bool awaited =
       !streaming && requires(Handler& h, const request& rq, response& rs) {
@@ -689,6 +711,17 @@ private:
                      io::cancel_token stop) noexcept;
   vtr::task<bool> stream_request(vtr::lease& in, std::size_t head_size, request_head& head,
                                  io::cancel_token stop);
+  // A mixed handler's streamed request (decision 0117 item 6): its stop is the server's or
+  // the peer's drop; a request without a body is watched for that drop (watch_peer, reading
+  // into `in`'s spare room) while the handler streams. Set by start_watch before the
+  // handler, ended by the handler's caller (`quit`, then `finished`).
+  struct streamed_watch {
+    std::optional<io::linked_cancel_source> stop; // the handler's: response_stream::stop()
+    io::cancel_source quit;                       // ends the watch
+    vtr::task<void> task;                         // watch_peer, while it runs
+  };
+  // Throws what the watch's frame allocation throws (inside the handler's catch).
+  void start_watch(vtr::lease& in, const request_head& head);
   // The handler threw (decision 0096 item 19); called inside the catch, so it never
   // suspends: counts it and calls the handler's on_failure, when it has one, with the
   // exception (nullptr for one not derived from std::exception). on_failure and
@@ -751,6 +784,8 @@ private:
   bool abort_ = false;      // a streaming handler threw after its head: finish() resets
   io::cancel_token stop_{}; // run()'s, for the sends
   vtr::lease held_;         // responses waiting to leave with the next one
+  // A mixed handler's streamed request's stop and peer watch (only a mixed handler's).
+  [[no_unique_address]] std::conditional_t<mixed, streamed_watch, not_pulled> watch_{};
 };
 
 } // namespace vtr::http

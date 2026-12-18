@@ -6,7 +6,10 @@
 // route (a parameter read from the body, bind.hpp) makes it a pulling handler
 // (http::pulling_handler): the server calls it after the head, and the body of a request a
 // body route takes is pulled into the request's arena before its parameters bind; a table
-// without one instantiates none of that.
+// without one instantiates none of that. A table with an events route (events.hpp,
+// decision 0117) makes it http's mixed handler (http::mixed_handler): awaited, with
+// streams(head) claiming the GET and HEAD requests to an events route's path and stream()
+// running that route's handler over an event_writer; a table without one has neither.
 //
 //   store db;
 //   web::router<api, store> app(db);   // api: a web::routes<...> table
@@ -152,6 +155,24 @@ private:
   vtr::task<void> task_; // the pulling task, owned; empty when ready
 };
 
+// An events route's writer and handler (<vtr/web/events.hpp>, which a table with one
+// includes): declared here so the router can tell an events route from another and
+// stream it without this header including the writer.
+class event_writer;
+namespace detail {
+template <auto Fn>
+struct event_route;
+template <class H>
+struct is_event_route : std::false_type {};
+template <auto Fn>
+struct is_event_route<event_route<Fn>> : std::true_type {};
+// `T`, as a type that depends on `D` (so a template names it only when instantiated).
+template <class T, class D>
+struct dependent {
+  using type = T;
+};
+} // namespace detail
+
 // A route as a log names it: "GET" and "/todos/{id}" (static strings).
 struct route_name {
   std::string_view method, path;
@@ -169,6 +190,14 @@ class router {
   // Whether a route binds a body parameter (bind.hpp): the router then pulls the body.
   static constexpr bool body_routes = []<std::size_t... I>(std::index_sequence<I...>) {
     return (detail::reads_body<typename table::template at<I>::traits::args>::value || ...);
+  }(std::make_index_sequence<table::count>{});
+  // Whether route I is an events route (events.hpp), and whether any is: the router is then
+  // http's mixed handler (streams, stream).
+  template <std::size_t I>
+  static constexpr bool event_at =
+      detail::is_event_route<std::remove_cvref_t<decltype(table::template at<I>::handler)>>::value;
+  static constexpr bool event_routes = []<std::size_t... I>(std::index_sequence<I...>) {
+    return (event_at<I> || ...);
   }(std::make_index_sequence<table::count>{});
   // What a dispatch builds a coroutine route's task into (nothing without such a route).
   using pending = std::conditional_t<table::coroutines, awaited_response, detail::no_pending>;
@@ -240,7 +269,8 @@ public:
         }
       }
       return pulled_response(pull_body(rq, rs));
-    } else if constexpr (table::coroutines) {
+    } else if constexpr (table::coroutines || event_routes) {
+      // (An events table is awaited, as http's mixed kind needs; ready when not coroutine.)
       awaited_response out;
       dispatch(rq, rs, out);
       return out;
@@ -272,6 +302,40 @@ public:
 
   [[nodiscard]] const router_stats& stats() const noexcept { return stats_; }
 
+  // An events table's choice of kind per request (http::mixed_handler, decision 0117 item
+  // 2): true for a GET or HEAD whose target's path (origin-form, or absolute-form's) is an
+  // events route's, as written. Only a router whose table has an events route has it.
+  bool streams(const http::request_head& head) const noexcept
+    requires(event_routes)
+  {
+    return event_index(head) != table::count;
+  }
+
+  // Streams an events route's request (http's streaming kind, for the requests streams()
+  // claims): the event stream's head sent at once, then the route's handler called with an
+  // event_writer over `out` and its state objects; a HEAD gets the head alone. Throws what
+  // the handler throws (the server's boundary: on_failure names the route).
+  template <class Body, class Out>
+  vtr::task<void> stream(const http::request_head& head, Body& body, Out& out)
+    requires(event_routes)
+  {
+    (void)body; // a GET's: none
+    const std::size_t at = event_index(head);
+    current_ = static_cast<std::uint16_t>(at);
+    out.content_type = "text/event-stream";
+    (void)out.add_field("Cache-Control", "no-cache");
+    const bool head_only = head.method == "HEAD";
+    const bool sent = co_await out.flush();
+    if (!sent || head_only)
+      co_return;
+    typename detail::dependent<event_writer, Out>::type writer(out);
+    vtr::task<void> run;
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+      (void)((at == I ? (run = start_events<I>(writer), true) : false) || ...);
+    }(std::make_index_sequence<table::count>{});
+    co_await std::move(run);
+  }
+
   // The first date_source state's time of day; only a router over one has this member, so
   // the server sends Date only then (and only while an optional one has a time).
   [[nodiscard]] auto unix_time() const noexcept
@@ -293,6 +357,45 @@ public:
   }
 
 private:
+  // The index of the events route a GET or HEAD `head` asks for (streams()), or
+  // table::count.
+  static std::size_t event_index(const http::request_head& head) noexcept {
+    if (head.method != "GET" && head.method != "HEAD")
+      return table::count;
+    std::string_view path = head.target;
+    if (path.empty() || path.front() != '/') {
+      const auto t = uri::split_absolute_target(path);
+      if (!t.has_value())
+        return table::count;
+      path = t->path.empty() ? std::string_view("/") : t->path;
+    } else {
+      path = path.substr(0, path.find('?'));
+    }
+    std::size_t found = table::count;
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+      (void)(((event_at<I> && path == table::template at<I>::path) ? (found = I, true) : false) ||
+             ...);
+    }(std::make_index_sequence<table::count>{});
+    return found;
+  }
+  // Route I's events handler called with `writer` and the state objects its parameters
+  // after the writer name (by type); an empty task for a route that is not an events route.
+  template <std::size_t I, class Writer>
+  vtr::task<void> start_events(Writer& writer) {
+    if constexpr (event_at<I>) {
+      return call_events(table::template at<I>::handler.stream, writer);
+    } else {
+      (void)writer;
+      return {};
+    }
+  }
+  template <class... A>
+  using events_fn = vtr::task<void> (*)(event_writer&, A...);
+  template <class Writer, class... A>
+  vtr::task<void> call_events(events_fn<A...> fn, Writer& writer) {
+    return fn(writer, std::get<std::remove_cvref_t<A>&>(states_)...);
+  }
+
   // A body-route table's request: matched once; when the route chosen binds a body, the body
   // is pulled into the request's arena (read_whole) and the request matched again with it
   // (the same route: matching reads only the head), else answered by that first dispatch.

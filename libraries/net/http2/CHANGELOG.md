@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: http's mixed handler kind (`http::mixed_handler`, decision 0117 item 1), chosen
+  per request at its HEADERS; `response_stream::stop()`. A handler without `streams`
+  compiles as before.
+
 - Fixed: the server read a request's head after a handler that took the stream's arena
   had freed it (a use-after-free): whether the request is HEAD is read when its HEADERS
   arrive (for the answer and a streaming response's dropped writes), a take is recorded

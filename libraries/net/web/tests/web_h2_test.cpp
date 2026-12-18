@@ -18,6 +18,7 @@
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/web/events.hpp>
 #include <vtr/web/router.hpp>
 
 #include "text_body.hpp"
@@ -69,6 +70,14 @@ struct api : web::routes<web::get<"/slow", slow>, web::get<"/fails", fails>,
                          web::get<"/waits", waits>, web::get<"/plain", plain>> {};
 
 using router_t = web::router<api, app>;
+
+// An events route (events.hpp) beside a plain one: two events, then the stream ends.
+vtr::task<void> ticks(web::event_writer& events, app& a) {
+  ++a.runs;
+  (void)co_await events.send({.data = "1"});
+  (void)co_await events.send({.data = "2", .name = "tick"});
+}
+struct events_api : web::routes<web::get<"/plain", plain>, web::events<"/ticks", ticks>> {};
 
 // /plain's answer and a 404, written by handlers that bind the response (no prepared head).
 void bound_plain(vtr::http::response& rs) { (void)rs.write("plain\n"); }
@@ -319,5 +328,22 @@ TEST_CASE("web over h2: a body over the json_limit is 413, then the stream reset
   batch again({"/plain-missing"});
   REQUIRE(f.run(exchange(c, again))); // the connection goes on
   CHECK_EQ(again.rs[0].status, 404);
+  REQUIRE(f.run(close(c)));
+}
+
+TEST_CASE("web over h2: an events route streams text/event-stream beside a plain route") {
+  fixture f;
+  web::router<events_api, app> r(f.state);
+  auto s = f.serve(r);
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  batch b({"/ticks", "/plain"});
+  REQUIRE(f.run(exchange(c, b)));
+  CHECK(b.ok);
+  CHECK(b.head(0).starts_with("200\ncontent-type: text/event-stream\n"));
+  CHECK(b.head(0).find("cache-control: no-cache\n") != std::string::npos);
+  CHECK(b.head(0).find("content-length") == std::string::npos);
+  CHECK_EQ(b.body(0), "data:1\n\nevent:tick\ndata:2\n\n"sv);
+  CHECK_EQ(b.body(1), "plain\n"sv);
+  CHECK_EQ(f.state.runs, 1u);
   REQUIRE(f.run(close(c)));
 }

@@ -1,7 +1,6 @@
 # 0117: Server-sent events in web: a streamed route, its framing, and its cancellation
 
-- Status: proposed; item 4 auto-accepted (implemented 2026-12-17); items 1 to 3, 5 and 6
-  not built
+- Status: auto-accepted (implemented 2026-12-17, before the owner could accept it)
 - Date: 2026-12-17
 - Phase: 12g
 - Governs: `libraries/net/web/`, `libraries/net/http/`, `libraries/net/http2/`
@@ -60,6 +59,14 @@ bound.
   `stream()`, which runs the matched route; a table without one has neither, so its
   servers compile as today. The router's refusals (404, 405, 406) stay on the awaited
   path.
+  As built: an events route is `route<"GET", Path, detail::event_route<fn>{}>`, so the
+  table's trie matches its path and refuses other methods (405 with Allow) as for any
+  route; its path is literal and it takes no predicates, so its handler's arguments after
+  the writer are state objects bound by type (a capture has nothing to bind). streams()
+  compares the target's path as written; an escaped spelling of it reaches the table's
+  stand-in handler, a 404. A router with an events route is awaited even without a
+  coroutine route (its operator() returns a ready awaited_response), since the mixed kind
+  is an awaited one.
 - **3. The response.** `event_writer` sets 200 with `Content-Type: text/event-stream`
   and `Cache-Control: no-cache` and no length: chunked on HTTP/1.1, delimited by close on
   HTTP/1.0, DATA frames on HTTP/2. A HEAD to an events route gets the head alone.
@@ -87,6 +94,9 @@ bound.
   A handler awaits its source with that token, so an idle stream ends when its client
   does, not at its next write; a write after the client went returns false and the
   handler returns. Returning ends the response (the last chunk, END_STREAM).
+  As built: the token is `event_writer::stop()`, over the servers'
+  `response_stream::stop()`; on HTTP/1.1 the watch runs for a mixed handler's streamed
+  request without a body (`connection::start_watch`), as for an awaited one.
 - **7. No fuzz target.** The route reads no input beyond the request head, which the
   servers' parsers already fuzz; the writer only formats.
 

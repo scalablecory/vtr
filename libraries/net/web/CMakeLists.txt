@@ -20,6 +20,7 @@ vtr_test(NAME web_pull_test SOURCES tests/web_pull_test.cpp DEPS web)
 # went back is reported.
 vtr_test(NAME web_arena_test SOURCES tests/web_arena_test.cpp DEPS web)
 vtr_test(NAME web_serve_test SOURCES tests/web_serve_test.cpp DEPS web executor simulation)
+vtr_test(NAME web_events_test SOURCES tests/web_events_test.cpp DEPS web executor simulation)
 # The same kind of table served by http2's server (one table for every version).
 # web_version_refused.cpp's case 0 (it compiles) is built here too, so it has a compile
 # command with http2's headers (clang-tidy reads it) and is held to -Werror.
@@ -38,7 +39,8 @@ vtr_example(NAME web_example SOURCES examples/web_example.cpp DEPS web RUN FOOTP
 # error handler, so none of their code (negotiation, media types, case-blind compares; the
 # awaited response, the handler promise; the error page, the boundary's failure_response,
 # throw-trace's capture) is in it; nor is the NTP clock, its status page or the 503 writer
-# (no route returns web::unavailable); and none of web's files has a static
+# (no route returns web::unavailable), nor an events route's writer, nor http's choice of
+# kind and peer watch for one; and none of web's files has a static
 # initializer (a sanitizer's runtime has its own, so the name is the file's). A composition
 # without web (http's example) holds none of it.
 if(TARGET web_example AND VTR_BUILD_TESTS)
@@ -49,7 +51,8 @@ if(TARGET web_example AND VTR_BUILD_TESTS)
     --forbid "handler_promise" --forbid "finish_route" --forbid "frame_arena"
     --forbid "write_error_page" --forbid "failure_response" --forbid "__wrap___cxa_"
     --forbid "throw_trace" --forbid "vtr::ntp::" --forbid "wall_clock" --forbid "format_status"
-    --forbid "time_status_page" --forbid "write_unavailable"
+    --forbid "time_status_page" --forbid "write_unavailable" --forbid "event_writer"
+    --forbid "start_events" --forbid "event_index" --forbid "start_watch"
     --forbid "_GLOBAL__sub_I_(web_example|negotiate|respond|error_page|wall_clock|time_page)")
   set_tests_properties(web_footprint_unused PROPERTIES LABELS "footprint;build-target:web_example"
     TIMEOUT 60)

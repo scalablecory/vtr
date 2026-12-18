@@ -26,6 +26,7 @@ endif()
 # The awaited kind's connection (its own instantiation) against tests/frames_awaited.json.
 vtr_test(NAME http_awaited_test SOURCES tests/http_awaited_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_pulled_test SOURCES tests/http_pulled_test.cpp DEPS http executor simulation)
+vtr_test(NAME http_mixed_test SOURCES tests/http_mixed_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_heads_test SOURCES tests/http_heads_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_always_fields_test SOURCES tests/http_always_fields_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_peer_test SOURCES tests/http_peer_test.cpp DEPS http executor simulation)

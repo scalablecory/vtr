@@ -1338,8 +1338,16 @@ line), each part's absence still proven by a footprint gate.
       12d's server-sent events item, pulled forward; a slow or stalled reader is
       bounded (a per-stream queue that drops the oldest records and says so), never
       holds a buffer the logger waits on, and its cancellation frees its slot.
-      - [ ] Not started: it waits on 12d's server-sent events item (decision 0116
-        item 9; decision 0117, of which only the framing is built).
+      - [ ] Not started. What it now has: `web::events` and `event_writer` (decision 0117,
+        built). What it needs: the host's handler wrapper (`logged_handler`, and the
+        request counter) forwarding `streams(head)` and `stream()`, so a host serving a
+        table with an events route serves it as `http`'s mixed kind (today the wrapper
+        has only the awaited call); a `log::sink` that fans each record out to a bounded
+        queue per open stream (drop the oldest, then a "dropped N" event; `write` never
+        waits; a stream's end unlinks its queue); the host option that opts `/log` in on
+        the Linux, UEFI and simulated hosts; the page's log panel from a script route of
+        its own; a twin SSE client in order and a stalled one; `hello_web_qemu` reading
+        events.
     - [ ] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
       client in the twin reads log records in order, with a reader that stalls; the
       README and `showcases/hello-web.md` gain a screenshot of the dashboard (part
@@ -1651,11 +1659,26 @@ that this phase holds all of M5's showcase work. Phase 11 (HTTP/3 and QUIC) and 
 prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay there.
 
 - From phase 12d, web: the high-level framework (routing, middleware, service lifecycle):
-  - [ ] server-sent events;
-    - [ ] The rest is a worker task of its own: first the per-request handler kind
-      (`streams(head)`) in both `http` and `http2` (each server picks one kind per type
-      today), then the route, `event_writer`, the peer watch, tests and gates.
-    - [x] Decision 0117 (proposed): a handler that picks its kind per request
+  - [x] server-sent events: decision 0117 built whole (`web::events`, `event_writer`,
+    `http::mixed_handler` in `http` and `http2`, the peer watch).
+    - [x] The per-request handler kind (item 1): `http::mixed_handler`, a handler with an
+      awaited call, `stream()` and `streams(head)`, served per request by the streaming
+      or the awaited (or pulling) path in `http` and `http2`; `response_stream::stop()`
+      (HTTP/1.1: a streamed request without a body watched for the peer's drop; HTTP/2:
+      RST_STREAM, the connection's end). A handler without `streams` compiles as before:
+      `footprint.py diff --symbols --base main` on `hello_minimal` and `hello_web`,
+      kvm-x86_64 and qemu-aarch64, +0 bytes, 0 names differ. `http_mixed_test` (5 cases),
+      four "h2 mixed" cases in `http2_streaming_test`; nine mutation entries, all killed.
+    - [x] The route (items 2, 3, 5, 6): `<vtr/web/events.hpp>`, `web::events<Path, fn>`
+      and `event_writer` (`send`, `comment`, `retry`, `stop`): `text/event-stream`,
+      `Cache-Control: no-cache`, chunked on HTTP/1.1 and DATA on HTTP/2, each send awaited
+      until sent, the head alone for HEAD, the stop at the client's half-close, reset or
+      RST_STREAM. `web_events_test` (9 cases), a case in `web_h2_test`;
+      `web_footprint_unused` forbids `event_writer`, `start_events`, `event_index` and
+      `start_watch`; nine mutation entries in `web`'s spec, all killed.
+      - [ ] An events route's path is literal (no captures, no predicates); an escaped
+        spelling of it is answered 404 by its stand-in handler rather than streamed.
+    - [x] Decision 0117 (auto-accepted): a handler that picks its kind per request
       (`streams(head)`) in `http` and `http2`, so the router runs `web::events` routes on
       the existing streaming path and every other route as today; `text/event-stream`,
       chunked on HTTP/1.1, DATA frames on HTTP/2; the framing; back-pressure by awaiting
@@ -1666,10 +1689,6 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
       an id with NUL, refused with `invalid_argument` before a byte is written.
       `web_event_format_test` (7 cases), six entries in `web`'s `tests/mutations.json`,
       all killed.
-    - [ ] Not built: items 1 to 3, 5 and 6 (the mixed handler in `http` and `http2`, the
-      `web::events` route and `event_writer`, the peer watch while the handler waits),
-      their twin and QEMU tests and their footprint gates (a table without an events
-      route unchanged). The live log view (part (i)) waits on them.
 - From phase 12d, the host compositions and vtr_app (L):
   - [ ] The UEFI host's `lease_resolver` before a lease (`no_servers` at once) has no
     test; `hello_web_qemu` exercises it after the lease only.
