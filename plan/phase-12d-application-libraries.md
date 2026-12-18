@@ -295,6 +295,25 @@ landed. `web`'s static files are the first application that uses phase 12's stor
     - [ ] `--host uefi-aarch64` is not booted by a test (its command line is unit-tested):
       add `run_serve_uefi` to the `qemu-aarch64` preset once a TCG boot fits its minute.
     - [x] The hello-web example's entry... (done: plan/done/phase-12d-application-libraries.md)
+  - [ ] Response fields a handler always sends, in its prepared heads (the owner,
+        2026-12-17: "based on handler, not part of routing. It is response, not
+        request"). Today a handler that always adds a field (`Cache-Control`, a
+        `Link`) must bind `http::response` and call `add_field` per request, which
+        costs it the prepared head. Instead the handler declares the fields, and the
+        router folds them into the heads it already derives from the handler's
+        result type (`detail::text_head<Code>`, `codes_of`), at compile time:
+        - the declaration is the handler's, never the route's: on its result type (a
+          result wrapper or alias carrying the fields, read like `codes_of` reads its
+          statuses), or a `fields()` member of a handler object; a decision record
+          picks one, with the case of a handler whose fields differ by status;
+        - the fields are checked when compiled (as `prepared_head` checks a set),
+          refusing what the connection owns and `Content-Type`, which stays the
+          body's;
+        - the heads stay in `router::prepared_heads`, so `http2` keeps an HPACK image
+          of each; two handlers declaring the same fields share one image;
+        - a table with no such handler carries none of it (a footprint gate), and a
+          test shows a declared field on HTTP/1.1 and HTTP/2 without the handler
+          binding the response.
   - [ ] filters on routes and groups, as a compile-time chain (S to M);
   - [ ] an OpenAPI document generated at compile time from the route types (M, optional);
   - [ ] static files on `fat`, with conditional (RFC 9110 13) and range (RFC 9110 14)
