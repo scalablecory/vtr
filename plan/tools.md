@@ -1452,6 +1452,10 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the 12g DHCP and mDNS metrics self-review (2026-12-17):
+      - [ ] `ci.sh deps` names the phase file that changed when `PLAN.md` is stale.
+      - [ ] The twin's DHCP metrics case copies `dhcp::client_stats`'s member names in a
+            local struct: a test that fails off the UEFI build when a name changes.
 - [ ] From the 12g metrics self-review (2026-12-17):
       - [ ] `mutate.py --only new` skips entries already run in this tree (or takes
             `--last N`): one added entry reran 17, about 23 minutes.
