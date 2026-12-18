@@ -201,8 +201,9 @@ line), each part's absence still proven by a footprint gate.
         http2_peer_test, the twins (10.0.0.4 in every line; an IPv6 peer compressed and a
         mapped one as IPv4; a long path of backslashes cut; a long method cut),
         `hello_web_linux` (127.0.0.1), `hello_web_qemu` (the lab's addresses).
-      - [ ] A pulling HTTP/2 handler that asks for the peer is untested (an expected
-        survivor in `libraries/net/http2/tests/mutations.json`).
+      - [x] A pulling HTTP/2 handler that asks for the peer gets it: `http2_peer_test`'s
+        "a pulling handler that asks for the peer gets its address", which kills the
+        former expected survivor in `libraries/net/http2/tests/mutations.json`.
       - [x] In the retaken GIF: retaken 2026-12-16 at load 0.56, each request line names
         192.168.100.1.
     - [x] `/now`'s offset and time since the last sync: `/now` is a JSON object (the
