@@ -118,9 +118,8 @@ public:
   [[nodiscard]] const ntp_events& events() const noexcept { return events_; }
   // With web::stability: `view` reads this service's stability record from now on (the
   // host, once the application is built; the service must outlive the view).
-  void show_stability(web::host_view& view) const noexcept
-    requires records
-  {
+  void show_stability(web::host_view& view) const noexcept {
+    static_assert(records, "show_stability: the service keeps no record (no web::stability)");
     view.show_stability(&stability_of, this);
   }
 
