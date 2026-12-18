@@ -220,6 +220,10 @@ public:
   }
   [[nodiscard]] bool started() const noexcept { return c_->body.head_sent; }
   [[nodiscard]] std::uint64_t written() const noexcept { return written_; }
+  // Requested at the stream's RST_STREAM, the connection's end and the server's stop (as
+  // http's response_stream::stop()): a handler waiting on a source of its own awaits it
+  // with this, so it ends when its client does.
+  [[nodiscard]] io::cancel_token stop() const noexcept { return stop_; }
 
   // For the connection's head: the fields added and the prepared sets.
   [[nodiscard]] std::span<const http::field> added() const noexcept {
@@ -437,8 +441,21 @@ void server_connection<Stream, Timers, Handler, Storage>::start_pulled(stream_ct
     c.head->body = http::framing::chunked;
   }
   detail::stream_run run;
-  if constexpr (streaming) {
+  // A mixed handler that does not pull bodies pulls a streamed request's only (on_request).
+  if constexpr (streaming || (mixed && !pulling)) {
     run = run_streaming(*this, c, wake_.stop);
+  } else if constexpr (mixed) { // and pulling: the kind chosen per request
+    if (streams_out(c)) {
+      run = run_streaming(*this, c, wake_.stop);
+    } else {
+      vtr::lease rb = resp_pool_->try_acquire();
+      if (rb.empty()) {
+        ++stats_->no_response_buffer;
+        refuse(c, 503);
+        return;
+      }
+      run = run_pulled(*this, c, std::move(rb), wake_.stop);
+    }
   } else {
     vtr::lease rb = resp_pool_->try_acquire();
     if (rb.empty()) {
@@ -601,6 +618,8 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 bool server_connection<Stream, Timers, Handler, Storage>::ends_after(const stream_ctx& c) noexcept {
   if constexpr (streaming)
     return c.body.end_after;
+  else if constexpr (mixed)
+    return !streams_out(c) || c.body.end_after;
   else
     return true;
 }

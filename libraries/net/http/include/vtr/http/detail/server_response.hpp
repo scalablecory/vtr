@@ -233,6 +233,15 @@ public:
   }
   [[nodiscard]] bool started() const noexcept { return started_; }
   [[nodiscard]] std::uint64_t written() const noexcept { return written_; }
+  // Requested when the server stops, and for a mixed handler's request without a body
+  // (mixed_handler) when the peer closes or resets while the handler streams: a handler
+  // that waits on a source of its own awaits it with this, so it ends when its client does.
+  [[nodiscard]] io::cancel_token stop() const noexcept {
+    if constexpr (mixed)
+      return c_->watch_.stop ? c_->watch_.stop->token() : c_->stop_;
+    else
+      return c_->stop_;
+  }
 
 private:
   friend class connection;

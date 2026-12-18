@@ -608,3 +608,119 @@ TEST_CASE("h2 pulling: a body over max_body is answered 413 instead of the handl
   REQUIRE(f.until([&] { return post.ended; }));
   CHECK_EQ(post.status, 413);
 }
+
+namespace {
+
+// A handler that picks its kind per request (http::mixed_handler): paths under /s/ stream,
+// the others are awaited and answer "awaited <path> <body bytes>" (the body buffered, or,
+// with `Pulls`, pulled). /s/now writes "streamed"; /s/wait writes "a", flushes, sleeps a
+// minute unless its stop comes first, then writes "b".
+template <bool Pulls>
+struct mixed_t {
+  static constexpr bool pulls_body = Pulls;
+  exec::executor* ex = nullptr;
+  int awaited_calls = 0, streamed_calls = 0;
+  bool stopped = false, ended = false;
+  bool streams(const http::request_head& head) const noexcept {
+    return head.target.starts_with("/s/");
+  }
+  vtr::task<void> operator()(const http::request& rq, http::response& rs) {
+    ++awaited_calls;
+    std::uint64_t n = rq.body.size();
+    if (http::body_stream* b = rq.streamed_body(); b != nullptr) {
+      for (;;) {
+        auto piece = co_await b->read();
+        if (!piece || piece->empty())
+          break;
+        n += piece->size();
+      }
+    }
+    (void)rs.write("awaited ");
+    (void)rs.write(rq.path());
+    (void)rs.write(" ");
+    (void)rs.write_number(n);
+  }
+  vtr::task<void> stream(const http::request_head& head, auto& body, auto& out) {
+    ++streamed_calls;
+    for (;;) {
+      auto piece = co_await body.read();
+      if (!piece || piece->empty())
+        break;
+    }
+    if (head.target == "/s/now") {
+      (void)co_await out.write(std::string_view("streamed"));
+    } else {
+      (void)co_await out.write(std::string_view("a"));
+      (void)co_await out.flush();
+      const auto slept = co_await ex->sleep_for(seconds(60), out.stop());
+      stopped = !slept.has_value();
+      (void)co_await out.write(std::string_view("b"));
+    }
+    ended = true;
+  }
+};
+using mixed_h = mixed_t<false>;
+
+} // namespace
+
+TEST_CASE("h2 mixed: a mixed handler streams the requests it claims and buffers the others") {
+  CHECK(http::mixed_handler<mixed_h>);
+  CHECK(!http::mixed_handler<streaming_h>);
+  stream_fixture<mixed_h> f;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& post = open(st, "POST", "/a", 100);
+  peer_stream& now = open(st, "GET", "/s/now", 0);
+  REQUIRE(f.until([&] { return post.ended && now.ended; }));
+  CHECK_EQ(text(post), "awaited /a 100");
+  CHECK_EQ(text(now), "streamed");
+  CHECK_EQ(f.h.awaited_calls, 1);
+  CHECK_EQ(f.h.streamed_calls, 1);
+}
+
+TEST_CASE("h2 mixed: a mixed handler that pulls bodies streams the requests it claims and pulls "
+          "the others' bodies") {
+  stream_fixture<mixed_t<true>> f;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& post = open(st, "POST", "/a", 300000);
+  peer_stream& now = open(st, "GET", "/s/now", 0);
+  REQUIRE(f.until([&] { return post.ended && now.ended; }));
+  CHECK_EQ(text(post), "awaited /a 300000");
+  CHECK_EQ(text(now), "streamed");
+  CHECK_EQ(f.h.streamed_calls, 1);
+}
+
+TEST_CASE("h2 mixed: a streamed request's stop is requested at its RST_STREAM") {
+  stream_fixture<mixed_h> f;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& wait = open(st, "GET", "/s/wait", 0);
+  REQUIRE(f.until([&] { return wait.got == "a"; }));
+  CHECK(!f.h.stopped);
+  const instant reset_at = f.w.now();
+  f.peer->c.reset(wait.id, http2::error_code::cancel);
+  wait.reset = true;
+  st.wake();
+  REQUIRE(f.until([&] { return f.h.ended; }));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - reset_at < seconds(1));
+  peer_stream& next = open(st, "GET", "/x", 0); // the connection goes on
+  REQUIRE(f.until([&] { return next.ended; }));
+  CHECK_EQ(text(next), "awaited /x 0");
+}
+
+TEST_CASE("h2 mixed: a streamed request's stop is requested when the peer closes") {
+  stream_fixture<mixed_h> f;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& wait = open(st, "GET", "/s/wait", 0);
+  REQUIRE(f.until([&] { return wait.got == "a"; }));
+  const instant closed_at = f.w.now();
+  f.pump_stop.request_cancel();
+  REQUIRE(f.until([&] { return st.closed; }));
+  f.client->close();
+  REQUIRE(f.until([&] { return f.h.ended; }));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - closed_at < seconds(1));
+}

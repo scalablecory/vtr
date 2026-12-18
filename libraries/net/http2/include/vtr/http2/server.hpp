@@ -24,6 +24,11 @@
 //     response_stream&)`, its task started at the request's HEADERS, as an awaited one's.
 //     The body comes as its DATA arrives (detail/server_stream.hpp has the readers'
 //     contracts); the response's head goes out with its first piece or flush.
+// A handler that is awaited and also streams (http::mixed_handler, decision 0117 item 1) is
+// asked `streams(head)` at each request's HEADERS: a request it claims is served as the
+// streaming kind's, the others as the awaited (or pulling) kind's. A streamed request's
+// response_stream::stop() is requested at the stream's RST_STREAM, the connection's end
+// and the server's stop.
 // A pulled body (the pulling and streaming kinds) is held in at most body_buffers conn_pool
 // buffers per stream: the stream window advertised is at most that many input buffers'
 // worth, the connection window is given back as DATA arrives and the stream's only as the
@@ -255,10 +260,17 @@ public:
 private:
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
   // The handler streams (the header comment's third kind).
-  static constexpr bool streaming =
+  static constexpr bool has_stream =
       requires(Handler& h, const http::request_head& hd, body_reader& b, response_stream& w) {
         { h.stream(hd, b, w) } -> std::same_as<vtr::task<void>>;
       };
+  // Awaited, and streaming for the requests `streams(head)` claims (http::mixed_handler,
+  // the header comment's last paragraph on kinds).
+  static constexpr bool mixed = has_stream && http::mixed_handler<Handler> &&
+                                requires(Handler& h, const http::request& rq, response& rs) {
+                                  { h(rq, rs) } -> http::awaited_result;
+                                };
+  static constexpr bool streaming = has_stream && !mixed;
   // The handler's call returns an awaitable (the header comment's second kind).
   static constexpr bool awaited =
       !streaming && requires(Handler& h, const http::request& rq, response& rs) {
@@ -266,8 +278,12 @@ private:
       };
   // An awaited handler that pulls the body (http::pulling_handler).
   static constexpr bool pulling = awaited && http::pulling_handler<Handler>;
-  // A body pulled by its handler as it arrives, which starts at the request's HEADERS.
-  static constexpr bool pulled = streaming || pulling;
+  // A body pulled by its handler as it arrives, which starts at the request's HEADERS: every
+  // request's, or (mixed, not pulling) a streamed request's only (pulls_body).
+  static constexpr bool pulled = streaming || pulling || mixed;
+  // Responses written by a streaming handler: every stream's, or a mixed handler's streamed
+  // requests' (streams_out).
+  static constexpr bool streamed = streaming || mixed;
   // Each stream's handler runs as a task of its own.
   static constexpr bool tasked = awaited || streaming;
   // An awaited handler's task, while it runs and until the connection answers for it. The
@@ -326,7 +342,23 @@ private:
     bool taken = false;
     [[no_unique_address]] std::conditional_t<tasked, running, not_running> run{};
     [[no_unique_address]] std::conditional_t<pulled, pulled_state, not_running> body{};
+    // A mixed handler's choice for this request (streams(head)), made when its head is stored.
+    [[no_unique_address]] std::conditional_t<mixed, bool, not_running> streams = {};
   };
+  // Whether the stream's handler writes its response through a response_stream.
+  static bool streams_out(const slot_state& c) noexcept {
+    if constexpr (mixed)
+      return c.streams;
+    else
+      return streaming;
+  }
+  // Whether the stream's body is pulled (body_reader) rather than buffered.
+  static bool pulls_body(const slot_state& c) noexcept {
+    if constexpr (mixed && !pulling)
+      return c.streams;
+    else
+      return pulled;
+  }
   // A stream slot: its state, and the request's arena over the connection's memory (its
   // head, trailers, the handler's), empty but for a request in the slot that kept it.
   struct stream_ctx : slot_state {
@@ -457,6 +489,7 @@ private:
   bool write_head(std::uint32_t id, std::uint16_t status, stream_ctx* c, const R* rs,
                   const std::uint64_t* length, bool end) noexcept;
   void on_trailers(const event& ev) noexcept;
+  void buffered_trailers(stream_ctx* entry, const event& ev) noexcept;
   void complete(stream_ctx& sc) noexcept;
   void refuse(stream_ctx& sc, std::uint16_t status) noexcept;
   // Copies the request's head into the slot's arena (c.head); the status to answer with

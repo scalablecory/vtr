@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: the mixed handler kind (`mixed_handler`, decision 0117 item 1): an awaited
+  handler with `stream()` and `streams(head)` is served by the streaming path for the
+  requests it claims, by the awaited (or pulling) path otherwise; its streamed request
+  without a body is watched for the peer's drop. `response_stream::stop()`. A handler
+  without `streams` compiles as before.
+
 - Fixed: `on_failure` and `failure_response` got the real head, whose bytes the unwinding
   had freed, when a handler took the request's arena and then allocated from it again:
   the connection now records the take (`request::take_arena` sets a flag the server

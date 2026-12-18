@@ -232,8 +232,8 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
-  "from": "    entry->head->trailer_fields = trailers.data();\n    entry->head->trailer_count = static_cast<std::uint16_t>(trailers.size());\n    complete(*entry);",
-  "to": "    entry->head->trailer_fields = nullptr;\n    entry->head->trailer_count = static_cast<std::uint16_t>(trailers.size());\n    complete(*entry);",
+  "from": "  entry->head->trailer_fields = trailers.data();\n  entry->head->trailer_count = static_cast<std::uint16_t>(trailers.size());\n  complete(*entry);",
+  "to": "  entry->head->trailer_fields = nullptr;\n  entry->head->trailer_count = static_cast<std::uint16_t>(trailers.size());\n  complete(*entry);",
   "test": "http2_adapter_test",
   "why": "a request's trailers do not reach the handler",
   "filter": "live in an arena over the composition's memory"
@@ -280,16 +280,16 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
-  "from": "    if (!http::copy_fields(entry->arena, ev.fields, trailers)) {\n      ++stats_->arena_refusals;\n      refuse(*entry, 503);",
-  "to": "    if (http::copy_fields(entry->arena, ev.fields, trailers) && false) {\n      ++stats_->arena_refusals;\n      refuse(*entry, 503);",
+  "from": "  if (!http::copy_fields(entry->arena, ev.fields, trailers)) {\n    ++stats_->arena_refusals;\n    refuse(*entry, 503);",
+  "to": "  if (http::copy_fields(entry->arena, ev.fields, trailers) && false) {\n    ++stats_->arena_refusals;\n    refuse(*entry, 503);",
   "test": "http2_adapter_test",
   "why": "trailers the arena's memory refused are dropped instead of answered 503",
   "filter": "a refusal of the arena's memory at any part of a request"
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
-  "from": "      ++stats_->arena_refusals;\n      refuse(*entry, 503);",
-  "to": "      ++stats_->arena_refusals;\n      refuse(*entry, 431);",
+  "from": "    ++stats_->arena_refusals;\n    refuse(*entry, 503);",
+  "to": "    ++stats_->arena_refusals;\n    refuse(*entry, 431);",
   "test": "http2_adapter_test",
   "why": "trailers the arena's memory refused are answered as fields over the limits (431), not 503",
   "filter": "a refusal of the arena's memory at any part of a request"
@@ -557,5 +557,11 @@
  {"file": "libraries/net/http2/include/vtr/http2/server.hpp", "from": "    return c.taken ? taken : *c.head;", "to": "    return c.taken && false ? taken : *c.head;", "test": "http2_streaming_test", "filter": "a handler that took the arena into a local and threw gives on_failure", "why": "a streaming handler's on_failure reads the head the unwinding freed"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "      into.adopt(c_->arena);\n      c_->taken = true;", "to": "      into.adopt(c_->arena);\n      (void)0;", "test": "http2_streaming_test", "filter": "a handler that took the arena into a local and threw gives on_failure", "why": "a streaming take at once is not recorded: on_failure reads the head the unwinding freed"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "      take_into_->adopt(c_->arena);\n      c_->taken = true;", "to": "      take_into_->adopt(c_->arena);\n      (void)0;", "test": "http2_streaming_test", "filter": "a handler that took the arena into a local and threw gives on_failure", "why": "a streaming take at the body's end is not recorded: on_failure reads the head the unwinding freed"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (entry->taken) {", "to": "    if (entry->taken && false) {", "test": "http2_adapter_test", "filter": "a pulling handler that took the arena before its body's end", "preset": "linux-asan", "why": "the trailers are written into the head the handler's take freed (a use-after-free only ASan sees)"}
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (entry->taken) {", "to": "    if (entry->taken && false) {", "test": "http2_adapter_test", "filter": "a pulling handler that took the arena before its body's end", "preset": "linux-asan", "why": "the trailers are written into the head the handler's take freed (a use-after-free only ASan sees)"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    entry->streams = h_->streams(*entry->head);", "to": "    entry->streams = false;", "test": "http2_streaming_test", "filter": "a mixed handler streams the requests it claims and buffers", "why": "a mixed handler's claimed request is served by the awaited path"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "c == nullptr || !pulls_body(*c)) {", "to": "c == nullptr) {", "test": "http2_streaming_test", "filter": "a mixed handler streams the requests it claims and buffers", "why": "a mixed handler's buffered request's DATA goes to the pulled store, which no reader takes"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    if (streams_out(c)) {", "to": "    if (false && streams_out(c)) {", "test": "http2_streaming_test", "filter": "a mixed handler that pulls bodies streams", "why": "a mixed pulling handler's claimed request is started as a pulled one"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_tasks.hpp", "from": "      if (streams_out(c)) {", "to": "      if (false && streams_out(c)) {", "test": "http2_streaming_test", "filter": "a mixed handler streams the requests it claims and buffers", "why": "a streamed request's end is answered as an awaited one's"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    return !streams_out(c) || c.body.end_after;", "to": "    return true;", "test": "http2_streaming_test", "filter": "a streamed request's stop is requested at its RST_STREAM", "why": "a streamed response's first DATA ends its stream"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "  [[nodiscard]] io::cancel_token stop() const noexcept { return stop_; }", "to": "  [[nodiscard]] io::cancel_token stop() const noexcept { return {}; }", "test": "http2_streaming_test", "filter": "a streamed request's stop is requested at its RST_STREAM", "why": "response_stream::stop() is never requested: the handler sleeps on after the reset"}
 ]

@@ -80,9 +80,16 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
     co_return false;
   }
   bool keep = false;
-  if constexpr (streaming)
+  if constexpr (streaming) {
     keep = co_await stream_request(in, parser.head_size(), head, stop);
-  else if constexpr (pulling)
+  } else if constexpr (mixed) { // decision 0117 item 1: the kind chosen per request
+    if (h_->streams(head))
+      keep = co_await stream_request(in, parser.head_size(), head, stop);
+    else if constexpr (pulling)
+      keep = co_await pulled_request(in, parser.head_size(), head, stop);
+    else
+      keep = co_await buffered_request(in, parser.head_size(), head, stop);
+  } else if constexpr (pulling)
     keep = co_await pulled_request(in, parser.head_size(), head, stop);
   else
     keep = co_await buffered_request(in, parser.head_size(), head, stop);
@@ -447,6 +454,18 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::watch_peer(vtr::lea
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+void connection<Stream, Timers, Handler, Frames>::start_watch(vtr::lease& in,
+                                                              const request_head& head) {
+  watch_.stop.emplace(stop_);
+  // As respond_awaited's: a request with a body is not watched (a failed read would give
+  // `in`, and the body the handler reads there, back to the pool).
+  if (head.body == framing::none && in.tailroom() != 0) {
+    watch_.task = watch_peer(in, watch_.stop->source(), watch_.quit.token());
+    watch_.task.handle().resume(); // runs to its read
+  }
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 auto connection<Stream, Timers, Handler, Frames>::finish_reply(
     vtr::lease& in, vtr::lease& out, response& rs, const detail::detach_state& ds, bool threw,
     bool is_head, bool keep_alive, const body_read& b, io::cancel_token stop) noexcept -> reply {
@@ -509,6 +528,8 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   // catch only records: the 500 or the reset comes after it.
   bool threw = false;
   try {
+    if constexpr (mixed)
+      start_watch(in, head);
     co_await h_->stream(head, body, out);
   } catch (const std::exception& e) {
     threw = true;
@@ -516,6 +537,19 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   } catch (...) {
     threw = true;
     handler_failed(head, nullptr);
+  }
+  if constexpr (mixed) {
+    if (watch_.task.valid()) {
+      watch_.quit.request_cancel();
+      co_await finished{watch_.task};
+      watch_.task = {};
+      if (in.empty()) { // the read failed and its buffer went back: the connection ends
+        last_ = true;
+        out.keep_ = false;
+      }
+    }
+    watch_.stop.reset();
+    watch_.quit.reset();
   }
   // A take_arena() still waiting for the body's end lapses: its target may be gone, and
   // the rest of the body is drained below with the arena still the connection's.

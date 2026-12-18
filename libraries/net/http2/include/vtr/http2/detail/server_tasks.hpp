@@ -87,20 +87,24 @@ void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcep
       c.clear();
       continue;
     }
-    if constexpr (streaming) {
-      // Its response went out through its writer (or is still going: fill_output's
-      // response_done releases it); a failure before the head is answered here.
-      if (c.body.answer != 0 && out_.tailroom() < response_room + 64)
-        continue; // after the flush
-      std::exchange(c.run.task, {}).destroy();
-      c.body.posted.reset();
-      if (c.body.reset && !c.sent)
-        reset_response(c);
-      if (c.body.answer != 0 && !c.sent)
-        refuse(c, c.body.answer); // may release `c`
-      else if (c.sent)
-        release(c.id);
-    } else {
+    if constexpr (streamed) {
+      if (streams_out(c)) {
+        // Its response went out through its writer (or is still going: fill_output's
+        // response_done releases it); a failure before the head is answered here.
+        if (c.body.answer != 0 && out_.tailroom() < response_room + 64)
+          continue; // after the flush
+        std::exchange(c.run.task, {}).destroy();
+        c.body.posted.reset();
+        if (c.body.reset && !c.sent)
+          reset_response(c);
+        if (c.body.answer != 0 && !c.sent)
+          refuse(c, c.body.answer); // may release `c`
+        else if (c.sent)
+          release(c.id);
+        continue;
+      }
+    }
+    if constexpr (!streaming) { // an awaited (or pulling) handler's response
       if (out_.tailroom() < response_room + 64)
         continue; // after the flush
       const std::coroutine_handle<> task = std::exchange(c.run.task, {});

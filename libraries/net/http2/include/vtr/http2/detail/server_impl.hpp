@@ -141,7 +141,7 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
       break;
     if constexpr (tasked) {
       wake_.woken = false;
-      if constexpr (streaming)
+      if constexpr (streamed)
         take_posts(); // what does not fit waits for the flush below
       answer_ended();
     }
@@ -216,6 +216,12 @@ bool server_connection<Stream, Timers, Handler, Storage>::on_event(const event& 
     break;
   case event_kind::data:
     if constexpr (pulled) {
+      if constexpr (mixed && !pulling) { // a request not streamed has its body buffered
+        if (const stream_ctx* c = ctx(ev.stream); c == nullptr || !pulls_body(*c)) {
+          on_data(ev);
+          break;
+        }
+      }
       c_->consume_connection(ev.data.size()); // stored or dropped: the connection goes on
       return store_data(ev.stream, ev.data, ev.end_stream);
     } else {
@@ -264,9 +270,17 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
     refuse(*entry, status);
     return;
   }
-  if constexpr (pulled) { // the handler starts now, and pulls the body as it arrives
-    start_pulled(*entry);
+  if constexpr (mixed) // decision 0117 item 1: the kind chosen per request
+    entry->streams = h_->streams(*entry->head);
+  if constexpr (pulled && !(mixed && !pulling)) { // the handler starts now, and pulls the body
+    start_pulled(*entry);                         // as it arrives
   } else {
+    if constexpr (pulled) { // mixed: a streamed request's handler starts now, as above
+      if (pulls_body(*entry)) {
+        start_pulled(*entry);
+        return;
+      }
+    }
     if (ev.end_stream) { // no body
       call_handler(ev.stream, {}, entry);
       return;
@@ -422,6 +436,12 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 void server_connection<Stream, Timers, Handler, Storage>::on_trailers(const event& ev) noexcept {
   stream_ctx* entry = ctx(ev.stream);
   if constexpr (pulled) {
+    if constexpr (mixed && !pulling) { // a request it does not stream has a buffered body
+      if (entry != nullptr && !pulls_body(*entry)) {
+        buffered_trailers(entry, ev);
+        return;
+      }
+    }
     // The body's end: its trailers in the request's arena for the reader to see (the body
     // failed: 431 when they are over the limits, 503 when the arena's memory refuses).
     if (!entry)
@@ -451,24 +471,31 @@ void server_connection<Stream, Timers, Handler, Storage>::on_trailers(const even
     entry->head->trailer_count = static_cast<std::uint16_t>(trailers.size());
     wake_reader(*entry);
   } else {
-    if (!entry || entry->answered || entry->req.empty())
-      return;
-    entry->request_done = true;
-    std::span<const http::field> trailers;
-    if (ev.too_large || ev.fields.size() > UINT16_MAX) {
-      ++stats_->too_large;
-      refuse(*entry, 431);
-      return;
-    }
-    if (!http::copy_fields(entry->arena, ev.fields, trailers)) {
-      ++stats_->arena_refusals;
-      refuse(*entry, 503);
-      return;
-    }
-    entry->head->trailer_fields = trailers.data();
-    entry->head->trailer_count = static_cast<std::uint16_t>(trailers.size());
-    complete(*entry);
+    buffered_trailers(entry, ev);
   }
+}
+
+// A buffered body's trailers: into the request's arena, then the handler called.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::buffered_trailers(
+    stream_ctx* entry, const event& ev) noexcept {
+  if (!entry || entry->answered || entry->req.empty())
+    return;
+  entry->request_done = true;
+  std::span<const http::field> trailers;
+  if (ev.too_large || ev.fields.size() > UINT16_MAX) {
+    ++stats_->too_large;
+    refuse(*entry, 431);
+    return;
+  }
+  if (!http::copy_fields(entry->arena, ev.fields, trailers)) {
+    ++stats_->arena_refusals;
+    refuse(*entry, 503);
+    return;
+  }
+  entry->head->trailer_fields = trailers.data();
+  entry->head->trailer_count = static_cast<std::uint16_t>(trailers.size());
+  complete(*entry);
 }
 
 // The request's END_STREAM after a body: the handler is called with the head from the

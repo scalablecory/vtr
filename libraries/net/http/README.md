@@ -104,7 +104,8 @@ library depends only on `core`, `coro`, `time`, `buffer`, `pools`, `charconv` an
   `research/protocols/compliance/rfc9110.md` and `rfc9112.md`.
 
 Three handler kinds, chosen at compile time (only the chosen one is instantiated; the
-bootable web app's footprint gate forbids the streaming code):
+bootable web app's footprint gate forbids the streaming code), and a mixed one that picks
+between two per request:
 - **Buffered**, `void operator()(const request&, response&)`: the whole body in the
   connection buffer, trailers in `request::trailers()`, the response built in one buffer.
   `request::detach(retention_budget&)` keeps the request buffer past the call without a
@@ -150,6 +151,15 @@ bootable web app's footprint gate forbids the streaming code):
   of full buffers do not); `http_test` counts the sends per response.
   `100 Continue` goes out only when the handler first reads; an unread body is drained
   (or the connection closed if the client still waits for 100).
+  `out.stop()` is the token a handler waiting on a source of its own awaits with: the
+  server's stop, and for a mixed handler's request (below) the peer's drop too.
+- **Mixed** (`mixed_handler`, decision 0117 item 1): an awaited handler that also has
+  `stream()` and `bool streams(const request_head&) const noexcept` is asked once the
+  head is parsed; a request it claims takes the streaming path, the others the awaited (or
+  pulling) one. While it streams a request without a body, the connection watches the
+  peer as for an awaited request (`watch_peer`), and its end or a failed read requests
+  `out.stop()`. `web`'s router is one when its table holds an events route; a handler
+  without `streams` compiles neither the choice nor the watch.
 
 A handler with `unix_time()` (a wall clock: `std::int64_t`, or `std::optional<std::int64_t>`
 empty while the clock is not set; `http::dated_handler`) gets a `Date` field on every
@@ -388,6 +398,10 @@ pooling or name resolution (the composition connects the stream).
   response buffer (503), frames from the allocator given; the peer watch: a half-close or
   a reset stops the handler, a request with a body is not watched, `detach()` refused
   while watched.
+- `tests/http_mixed_test.cpp` (`http_mixed_test`, 5 cases): the mixed kind: requests
+  served by the kind `streams(head)` picks, pipelined in order; a streamed request's
+  `out.stop()` requested at the peer's half-close, its reset and the server's stop; a
+  streamed request with a body not watched.
 - `tests/http_pulled_test.cpp` (`http_pulled_test`): the pulling kind: a body many times
   the connection buffer (length and chunked), a slow reader, an unread body drained and
   the next request served, 413 mid-body and before the call, the peer closing mid-body,
