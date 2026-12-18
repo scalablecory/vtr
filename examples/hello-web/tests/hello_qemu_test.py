@@ -14,7 +14,7 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    time), then NTP's, "synchronized" with its stratum, offset and age, within 2 s of the
    host's, and a Date field; GET /ntp shows the source and at most one step (the clock
    started at the firmware's RTC); GET / for a browser is the dashboard (dashboard.html,
-   text/html) and GET /stability its JSON record;
+   text/html), GET /stability its JSON record and GET /metrics the host's counters;
 3. chronyd and dnsmasq stopped: GET /now is still NTP's time (the clock's holdover).
 
 With --memory-report (hello_web_report_qemu, on hello_web_report: hello.cpp with the UEFI
@@ -405,8 +405,18 @@ def check_dashboard(addr, tls):
     if got[0] != 200 or not re.match(r'\{("tau0_s":[0-9.e+-]+,)?"samples":\d+,"series":\d+,'
                                      r'"points":\[', got[1]):
         return 'GET /stability: %r' % ((got[0], got[1][:200]),)
-    print('hello_qemu: GET / is the dashboard (%d bytes); /stability %s' %
-          (len(page.encode('utf-8')), got[1][:60]))
+    stability = got[1]
+    # /metrics (amendment A1): the native stack's counters too, and the TLS part's, the
+    # handshakes counting this one over HTTPS.
+    got = _get(addr, '/metrics', tls, {'Accept': 'application/json'})
+    found = re.match(r'\{"uptime_s":[0-9.e+-]+,"http":\{"connections":(\d+),.*"requests":(\d+),'
+                     r'.*"routes":\{.*\},"tls":\{"handshakes":(\d+),.*\},"ip":\{"rx_frames":'
+                     r'[1-9]\d*,.*\},"tcp":\{"segments_in":[1-9]\d*,.*\}\}$', got[1])
+    if got[0] != 200 or not found or int(found.group(2)) < 2 or \
+            (tls and int(found.group(3)) < 1):
+        return 'GET /metrics: %r' % ((got[0], got[1][:300]),)
+    print('hello_qemu: GET / is the dashboard (%d bytes); /stability %s; /metrics %s' %
+          (len(page.encode('utf-8')), stability[:60], got[1][:80]))
     return None
 
 

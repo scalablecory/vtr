@@ -21,6 +21,7 @@ build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 
 ```cpp
 #include <hello_web/dashboard.hpp>
+#include <hello_web/metrics_js.hpp>
 #include <vtr/web/h2.hpp>
 #include <vtr/web/html.hpp>
 #include <vtr/web/https.hpp>
@@ -29,7 +30,9 @@ build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 #include <vtr/web/link_local.hpp>
 #include <vtr/web/log.hpp>
 #include <vtr/web/mdns.hpp>
+#include <vtr/web/metrics.hpp>
 #include <vtr/web/ntp.hpp>
+#include <vtr/web/script.hpp>
 #include <vtr/web/stability.hpp>
 #include <vtr/web/time_json.hpp>
 
@@ -52,6 +55,10 @@ std::string_view hello() {
 
 web::html dashboard() {
   return {hello_web::dashboard};
+}
+
+web::script metrics_panel() {
+  return {hello_web::metrics_js};
 }
 
 web::result<item, web::not_found_t> find(store& db, std::uint32_t id) {
@@ -114,6 +121,8 @@ using api = web::routes<
   web::get<"/ntp", web::time_status_page, web::accepts<"text/plain">>,
   web::get<"/ntp", web::time_status_json, web::accepts<"application/json">>,
   web::get<"/stability", web::stability_json>,
+  web::get<"/metrics", web::metrics_json>,
+  web::get<"/metrics.js", metrics_panel>,
   web::get<"/cert", web::tls_identity_page>,
   web::get<"/fail", fail>,
   web::get<"/fail/plain", fail_plain>
@@ -127,6 +136,7 @@ int vtr::platform::app_main() noexcept {
     web::h2{},
     web::ntp("pool.ntp.org"),
     web::stability{},
+    web::metrics{},
     web::mdns("vtr"),
     web::ipv6{},
     web::link_local{},
@@ -174,13 +184,23 @@ browser, which rates `text/html` above everything else, gets the page. Its scrip
 the showcase's own JSON routes every five seconds and redraws in place: the clock and the
 NTP sources from `/ntp`, and the clock's stability from `/stability` as two log-log charts
 (ADEV and MDEV, and TDEV, against the averaging time). The page has no server-side
-templating and no other files; the build refuses one larger than a response buffer.
+templating; the build refuses one larger than a response buffer, so each further panel's
+script is a file of its own: **`metrics_panel`** answers `/metrics.js`
+([metrics.js](../examples/hello-web/metrics.js)) as `web::script`, and the page loads it
+for its server panel.
 
 **`web::stability{}`** asks the NTP service to keep the clock's stability: each slew's
 offset is a sample of the clock's phase error, spaced by the poll interval, and
 `libraries/time/stability/` keeps ADEV, MDEV and TDEV over eight octave averaging times
 exactly in integers as the samples come. `web::stability_json` answers them; a step or a
 new poll interval starts a new series. Leave the option out and none of it is linked.
+
+**`web::metrics{}`** shows what the host counts: `web::metrics_json` answers `/metrics`
+with the uptime, the HTTP server's connections and requests, the router's refusals, the
+TLS handshakes, and on the native stack (the image and the twin) its IP and TCP counters,
+as one JSON document the server panel draws as a table (decision 0116 amendment A1). Both
+options reach their handler through `web::host_view`, which the host binds into the
+router only when one of them is passed.
 
 **`find`** shows typed path captures and typed results. The `{id}` in `/items/{id}` takes
 its type from `find`'s parameter, so `/items/abc` and `/items/-1` are answered `400 Bad

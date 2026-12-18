@@ -159,10 +159,11 @@ dashboard on top of them. Constraints from the tree:
     memory gauges (the page heap, each pool's pages and leases, the request arenas, today
     `hello_web_report`'s) are later objects of the same document, each added with its
     source, so a client reads the objects it knows and ignores the rest.
-  - *The fill.* `web_host::metrics_source` (`<vtr/web_host/metrics_source.hpp>`) holds
-    pointers to the counters above and the start time, built by each host only with
-    `web::metrics`; its `fill` is the view's hook. Without the option no source, no hook,
-    no code.
+  - *The fill.* Each host's set (the twin's bundle, the UEFI `option_services`, the Linux
+    run's `linux_host::metrics_source`) keeps the start time only with `web::metrics`
+    and sets the view's metrics hook to its own `metrics_of`, which reads its counters
+    where they live through `<vtr/web_host/metrics_fill.hpp>`'s `fill_http`, `fill_tls`
+    and `fill_stack`. Without the option no start time, no hook, no code.
   - *How the page grows.* The page stays one buffered response; each further panel's
     script is a separate embedded asset (examples/hello-web/metrics.js, at most 3,584
     bytes, `<hello_web/metrics_js.hpp>`) served at its own route as `web::script`
@@ -171,9 +172,9 @@ dashboard on top of them. Constraints from the tree:
     `/metrics` every 5 s and is marked stale when the route fails (404 included). A
     forwarded body (`http::response::forward`) was the alternative: it needs a retained
     buffer per page on every host for one page, and still one cap per response.
-  - *The footprint gate.* `hello_web_footprint_metrics` requires
-    `web_host::metrics_source::fill` in `hello_web`; hello-minimal's gate (no option)
-    forbids it and `host_view`.
+  - *The footprint gate.* `hello_web_footprint_metrics` requires the hook (`metrics_of`)
+    and the document's writer (`server_metrics`) in `hello_web`;
+    `hello_minimal_footprint_no_ntp` (no option) forbids both and `host_view`.
 
 ## Consequences
 

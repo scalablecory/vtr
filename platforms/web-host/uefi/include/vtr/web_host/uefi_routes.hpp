@@ -94,6 +94,8 @@ public:
   route_app(machine& running, Services& set, Args&&... state)
       : app_(fetcher_of(running, set), clock_of(set), std::forward<Args>(state)...) {}
 
+  // The router's counters (web::metrics reads them).
+  [[nodiscard]] const web::router_stats& router_stats() const noexcept { return app_.stats(); }
   // The host view (web_host::application::view), with web::stability or web::metrics.
   [[nodiscard]] View& view() noexcept
     requires application_type::viewed

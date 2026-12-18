@@ -45,6 +45,7 @@
 #include <vtr/web_host/application.hpp>
 #include <vtr/web_host/arena_pages.hpp>
 #include <vtr/web_host/hosted_symbols.hpp>
+#include <vtr/web_host/metrics_fill.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/reported_resolver.hpp>
 #include <vtr/web_host/request_log.hpp>
@@ -241,14 +242,16 @@ struct plain_server {
   vtr::task<void> serve(uring::ring& ring, exec::executor& ex, Listener& listener, Router& router,
                         alloc::arena_memory& memory, io::cancel_source& stop) {
     const http::server_config cfg = web_host::server_config();
-    http::server_stats stats;
     ex.spawn(watch_signals(ring, stop));
-    co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats, connections_,
+    co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats_, connections_,
                          stop.token(), vtr::default_frames, memory);
   }
+  // The server's counters (web::metrics reads them).
+  [[nodiscard]] const http::server_stats& server_stats() const noexcept { return stats_; }
 
 private:
-  unsigned connections_; // served at once (web::connection_limit, or the default)
+  unsigned connections_;       // served at once (web::connection_limit, or the default)
+  http::server_stats stats_{}; // the server's, while serve runs
 };
 
 // No NTP part: the application did not pass web::ntp.
@@ -273,6 +276,34 @@ inline constexpr bool stable_in = false;
 template <class... Options>
 inline constexpr bool stable_in<std::tuple<const Options&...>> =
     web_host::has_option<stability, Options...>;
+// Whether `Options` (as stable_in's) has web::metrics.
+template <class Options>
+inline constexpr bool metered_in = false;
+template <class... Options>
+inline constexpr bool metered_in<std::tuple<const Options&...>> =
+    web_host::has_option<metrics, Options...>;
+
+// No metrics: the application did not pass web::metrics.
+struct no_metrics {};
+// With web::metrics: what the host view's metrics hook reads, built by run_with once the
+// application is (every pointer outlives it): the executor's clock and the start, the
+// server's counters (`Server`: plain_server, or the HTTPS server, whose handshakes count
+// too) and the router's (`App`). The kernel's TCP/IP counters are not read: no ip or tcp.
+template <class Server, class App>
+struct metrics_source {
+  const exec::executor* ex;
+  time::instant started;
+  const Server* server;
+  App* app;
+
+  static void metrics_of(const void* ctx, web::server_metrics& out) noexcept {
+    const auto* self = static_cast<const metrics_source*>(ctx);
+    web_host::fill_http(out, self->ex->now() - self->started, self->server->server_stats(),
+                        self->app->stats());
+    if constexpr (requires { self->server->tls_stats(); })
+      web_host::fill_tls(out, self->server->tls_stats());
+  }
+};
 
 // No mDNS part: the application did not pass web::mdns.
 struct no_mdns_part {
@@ -425,6 +456,13 @@ int run_with(Server& server, const Options& options, State&&... state) {
   }();
   if constexpr (stable_in<Options>)
     time.show_stability(app.view()); // the NTP service's record, to the application's view
+  using metrics_type =
+      std::conditional_t<metered_in<Options>, metrics_source<Server, application_type>, no_metrics>;
+  [[maybe_unused]] metrics_type metered{};
+  if constexpr (metered_in<Options>) { // the counters, to the view, timed from now
+    metered = {&ex, ex.now(), &server, &app};
+    app.view().show_metrics(&metrics_type::metrics_of, &metered);
+  }
   if constexpr (requires { server.connect(app); })
     server.connect(app); // the application's web::tls_identity, if it passed one
   served_type served(app.handler(), log.events());
@@ -477,11 +515,13 @@ int run(Args&&... args) {
               std::is_same_v<Options, ntp> || std::is_same_v<Options, mdns> ||
               std::is_same_v<Options, ipv6> || std::is_same_v<Options, link_local> ||
               std::is_same_v<Options, test_services> || std::is_same_v<Options, connection_limit> ||
-              std::is_same_v<Options, stability> || web_host::event_log_option<Options>) &&
+              std::is_same_v<Options, stability> || std::is_same_v<Options, metrics> ||
+              web_host::event_log_option<Options>) &&
              ...),
             "web::run on Linux: of the host options, web::https, web::h2, web::ntp, "
-            "web::stability, web::mdns, web::ipv6, web::test_services, web::connection_limit "
-            "and web::event_log are served here, web::link_local accepted");
+            "web::stability, web::metrics, web::mdns, web::ipv6, web::test_services, "
+            "web::connection_limit and web::event_log are served here, web::link_local "
+            "accepted");
         using https_type = web_host::https_of<Options...>;
         constexpr bool h2_too = web_host::has_option<h2, Options...>;
         constexpr bool v6 = web_host::has_option<ipv6, Options...>;

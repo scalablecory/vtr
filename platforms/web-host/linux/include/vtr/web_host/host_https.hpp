@@ -115,9 +115,8 @@ public:
   vtr::task<void> serve(uring::ring& ring, exec::executor& ex, listener_type<V6>& listener,
                         Router& router, alloc::arena_memory& memory, io::cancel_source& stop) {
     const http::server_config cfg = web_host::server_config();
-    http::server_stats stats;
     ex.spawn(watch_signals(ring, stop));
-    co_await server_->serve(listener, *listener_, ex, ex, conn_pool, resp_pool, router, cfg, stats,
+    co_await server_->serve(listener, *listener_, ex, ex, conn_pool, resp_pool, router, cfg, stats_,
                             stop.token(), vtr::default_frames, memory);
     // With HTTP/2, the connections it served, the most connection buffers one of them
     // held at once, and the most the shared pool had leased at once (it grows as used: no
@@ -132,6 +131,10 @@ public:
       std::fflush(stdout);
     }
   }
+  // The server's and the handshakes' counters (web::metrics reads them; the second only
+  // after open).
+  [[nodiscard]] const http::server_stats& server_stats() const noexcept { return stats_; }
+  [[nodiscard]] const web_host::https_stats& tls_stats() const noexcept { return server_->stats(); }
 
 private:
   // web::mdns's label among `options`, or nullptr when the set has none.
@@ -186,6 +189,7 @@ private:
   [[no_unique_address]] std::conditional_t<self_signed, web_host::self_signed*, no_identity>
       identity_{};
   server_type* server_ = nullptr;
+  http::server_stats stats_{}; // both ports' requests, while serve runs
 };
 
 // web::https: the secure server, with HTTP/2 when the set has web::h2.

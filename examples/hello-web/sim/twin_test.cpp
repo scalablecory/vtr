@@ -35,6 +35,7 @@
 #include "logged.hpp"
 #include "now_json.hpp"
 #include "ntp_servers.hpp"
+#include "twin.hpp"
 
 using namespace vtr;
 using namespace vtr::time;
@@ -45,13 +46,15 @@ using hello_twin::unix_ms_of;
 using net::testing::addr;
 using std::string_view_literals::operator""sv;
 
-namespace {
+using hello_twin::converse;
+using hello_twin::four;
+using hello_twin::has;
+using hello_twin::reply;
+using hello_twin::reply_mode;
+using hello_twin::rtc_reading;
+using hello_twin::twin;
 
-// Whether `page` has lines matching `pattern` (ECMAScript, `^` and `$` at each line).
-bool has(const std::string& page, const char* pattern) {
-  return std::regex_search(page,
-                           std::regex(pattern, std::regex::ECMAScript | std::regex::multiline));
-}
+namespace {
 
 // /fail's page as hello_web_qemu checks it (examples/hello-web/tests/hello_qemu_test.py,
 // PAGE_NAMED: change both), named and classed by the name table appended to the test
@@ -95,77 +98,6 @@ bool take_offset_is_dladdrs(const std::string& page) {
          pc - reinterpret_cast<std::uintptr_t>(info.dli_saddr) == offset;
 }
 
-// What the client saw: the status code (0: no response), the head and the body.
-struct reply {
-  int code = 0;
-  std::string head;
-  std::string body;
-  [[nodiscard]] bool has_field(std::string_view name) const {
-    return head.find("\r\n" + std::string(name) + ": ") != std::string::npos;
-  }
-  [[nodiscard]] std::string field(std::string_view name) const {
-    const std::string key = "\r\n" + std::string(name) + ": ";
-    const auto at = head.find(key);
-    if (at == std::string::npos)
-      return {};
-    const auto from = at + key.size();
-    return head.substr(from, head.find("\r\n", from) - from);
-  }
-};
-
-// GET `path` from the application, Connection: close, with `fields` ("Name: value\r\n"
-// lines) if any, the response read to its end.
-task<void> get(net::stack& client, buffer_pool& pool, std::string path, reply* out,
-               std::string fields = {}) {
-  net::legacy::tcp_stream_source streams(net::tcp_stream_source{&client});
-  auto s = co_await streams.connect({addr(2), 80}, {});
-  if (!s)
-    co_return;
-  const std::string request =
-      "GET " + path + " HTTP/1.1\r\nHost: hello\r\n" + fields + "Connection: close\r\n\r\n";
-  vtr::lease req = pool.try_acquire();
-  std::memcpy(req.append(static_cast<std::uint32_t>(request.size())).data(), request.data(),
-              request.size());
-  if (!(co_await io::write_all(*s, std::move(req), {}, io::write_option::flush)).status)
-    co_return;
-  std::string text;
-  vtr::lease in = pool.try_acquire();
-  for (;;) {
-    auto c = co_await s->read(std::move(in), {});
-    in = std::move(c.buffer);
-    if (!c.status || *c.status == 0)
-      break;
-    text.append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
-  }
-  if (text.size() < 12 || !text.starts_with("HTTP/1.1 "))
-    co_return;
-  out->code = std::stoi(text.substr(9, 3));
-  const auto blank = text.find("\r\n\r\n");
-  out->head = text.substr(0, blank == std::string::npos ? text.size() : blank + 2);
-  out->body = blank == std::string::npos ? std::string{} : text.substr(blank + 4);
-}
-
-// Sends `text` (one or more requests, the last with Connection: close) on one connection
-// and reads to its end: the raw responses.
-task<void> converse(net::stack& client, buffer_pool& pool, std::string text, std::string* out) {
-  net::legacy::tcp_stream_source streams(net::tcp_stream_source{&client});
-  auto s = co_await streams.connect({addr(2), 80}, {});
-  if (!s)
-    co_return;
-  vtr::lease req = pool.try_acquire();
-  std::memcpy(req.append(static_cast<std::uint32_t>(text.size())).data(), text.data(), text.size());
-  if (!(co_await io::write_all(*s, std::move(req), {}, io::write_option::flush)).status)
-    co_return;
-  vtr::lease in = pool.try_acquire();
-  for (;;) {
-    auto c = co_await s->read(std::move(in), {});
-    in = std::move(c.buffer);
-    if (!c.status || *c.status == 0)
-      break;
-    out->append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
-  }
-}
-
 // The offset a status line shows ("-1.234 ms"), between "offset " and "  synced"; empty when
 // it shows none.
 std::string status_offset(const std::string& line) {
@@ -197,127 +129,6 @@ std::string selected_server(const web::time_status& st) {
     }
   return {};
 }
-
-// The application host's RTC (environment::rtc): its reading, or why there is none.
-using rtc_reading = std::expected<std::int64_t, std::string_view>;
-
-struct twin {
-  // `rtc`: the application host's real-time clock; none by default (an unseeded clock).
-  // `leased` false: the host starts without a DNS server, as an image before its lease;
-  // lease() and give_up() then stand for DHCP. `arena_page`: the request arenas' page size
-  // (the host option).
-  explicit twin(std::uint64_t seed = 1, sim::link_config link = {},
-                std::initializer_list<ntp_role> roles = {},
-                std::optional<rtc_reading> rtc = std::nullopt, bool leased = true,
-                std::uint32_t arena_page = web_host::default_arena_page_bytes)
-      : env(random::key{seed, 2}), sim(seed, link) {
-    env.rtc = rtc;
-    env.arena_page_bytes = arena_page;
-    sim.add_host(1);
-    sim.add_host(2);
-    sim.add_host(4);
-    dns_socket.emplace(sim.hosts[0]->net.udp_bind(dns::server_port));
-    sim.ex.spawn(dns::testing::serve(*dns_socket, dns_pool, script, stop.token()));
-    if (roles.size() != 0)
-      servers.emplace(sim, script, 10, roles, servers_stop.token());
-    env.stack = &sim.hosts[1]->net;
-    env.ex = &sim.ex;
-    if (leased)
-      env.dns_server = addr(1);
-    env.stop = stop.token();
-    web::sim_host::current = &env;
-    started = vtr::platform::app_main();
-    web::sim_host::current = nullptr;
-  }
-  ~twin() {
-    stop.request_cancel();
-    // Every task (the server, its connections, the NTP service, the DNS and NTP servers)
-    // ends before the pools their leases come from.
-    (void)sim.run_until([&] { return sim.ex.stats().live_tasks == 0; }, seconds(60));
-  }
-  reply request(std::string path) { return request_accepting(std::move(path), {}); }
-  // GET `path` with `Accept: accept` (none when empty).
-  reply request_accepting(std::string path, const std::string& accept) {
-    reply out;
-    std::string fields = accept.empty() ? std::string{} : "Accept: " + accept + "\r\n";
-    REQUIRE(sim.run(get(sim.hosts[2]->net, client_pool, std::move(path), &out, std::move(fields)),
-                    seconds(120)));
-    CHECK_EQ(env.router->no_room, 0u); // every handler's frame fit its arena
-    return out;
-  }
-  // The servers' time now, in Unix milliseconds.
-  [[nodiscard]] std::int64_t servers_ms() const {
-    return hello_twin::start_unix * 1000 + sim.ex.now().ns / 1'000'000;
-  }
-  // The simulated DHCP: a lease bound with host 1 as its DNS server and the application's
-  // address `address`, or given up (neither), then the host's hook.
-  void lease(io::ipv4_address address = addr(2)) {
-    sim.hosts[1]->net.configure(with_address(address));
-    env.dns_server = addr(1);
-    env.address_changed();
-  }
-  void give_up() {
-    sim.hosts[1]->net.configure(with_address(io::ipv4_address{}));
-    env.dns_server = {};
-    env.address_changed();
-  }
-  [[nodiscard]] ip::interface_config with_address(io::ipv4_address address) const {
-    ip::interface_config c = sim.hosts[1]->net.interface();
-    c.address = address;
-    return c;
-  }
-  // Timers the network's executor fired while running `span` with nothing asked.
-  std::uint64_t timers_fired_in(duration span) {
-    const std::uint64_t before = sim.ex.stats().timers_fired;
-    (void)sim.run_until([] { return false; }, span);
-    return sim.ex.stats().timers_fired - before;
-  }
-  // Runs until the clock is set (the service's first step), at most `limit`.
-  bool synchronize(duration limit = seconds(120)) {
-    return sim.run_until([&] { return env.ntp->steps > 0; }, limit);
-  }
-  // The NTP servers stop answering (their hosts stay): the clock gets no more adjustments.
-  void silence_servers() { servers_stop.source().request_cancel(); }
-  [[nodiscard]] web::time_status status() const { return env.clock->status(); }
-  // The status line a display would show now, on a display 128 columns wide (1024 pixels),
-  // or 160 with `wide` (1280).
-  std::string status_line(bool wide = false) {
-    std::array<char, 160> out{};
-    return std::string(
-        env.status_line(env.status_part, std::span(out).first(wide ? out.size() : 128)));
-  }
-  // What the event log recorded so far (the drain given a millisecond to run), each as
-  // "LEVEL CATEGORY MESSAGE".
-  std::vector<std::string> logged() {
-    (void)sim.run_until([] { return false; }, milliseconds(1));
-    return hello_twin::logged_lines(env.log);
-  }
-  // The first recorded line that starts with `prefix`, or empty.
-  std::string logged_line(std::string_view prefix) {
-    for (const std::string& line : logged())
-      if (line.starts_with(prefix))
-        return line;
-    return {};
-  }
-
-  // The pools and the environment (which owns the application's pools) before the
-  // network: its stacks hold buffers until they are destroyed.
-  fixed_buffer_pool<2048, 4> dns_pool;
-  fixed_buffer_pool<4096, 32> client_pool;
-  web::sim_host::environment env;
-  hello_twin::twin_network sim; // IPv6 on every host (hello.cpp passes web::ipv6), no router
-  std::optional<net::udp_socket> dns_socket;
-  dns::testing::server_script script;
-  io::cancel_source stop;
-  // The NTP servers' stop: `stop`, or earlier silence_servers().
-  io::linked_cancel_source servers_stop{stop.token()};
-  std::optional<hello_twin::basic_ntp_servers<hello_twin::twin_network>> servers;
-  int started = -1;
-};
-
-using reply_mode = dns::testing::server_script::reply;
-constexpr std::initializer_list<ntp_role> four = {ntp_role::answer, ntp_role::answer,
-                                                  ntp_role::answer, ntp_role::answer};
 
 } // namespace
 

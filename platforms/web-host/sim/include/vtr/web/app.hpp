@@ -45,6 +45,7 @@
 #include <vtr/web_host/application.hpp>
 #include <vtr/web_host/arena_pages.hpp>
 #include <vtr/web_host/hosted_symbols.hpp>
+#include <vtr/web_host/metrics_fill.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/reported_resolver.hpp>
 #include <vtr/web_host/request_log.hpp>
@@ -310,6 +311,7 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   using events_type = typename events_of<log_option, context_type>::type;
   using served_type = web_host::served_handler<typename application_type::router_type, events_type>;
   static constexpr bool secure = context_type::secure;
+  static constexpr bool metered = context_type::template has<web::metrics>;
 
   template <class... Args>
   bundle(environment& env, std::tuple<const Options&...> options, Args&&... args)
@@ -321,6 +323,10 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     (void)options;                                            // unused when there is no option
     if constexpr (context_type::template has<web::stability>) // the record, to the view
       part<web::ntp>().service().show_stability(app.view());
+    if constexpr (metered) { // the counters, to the view, timed from now
+      started = env.ex->now();
+      app.view().show_metrics(&metrics_of, this);
+    }
     if constexpr (!std::is_void_v<log_option>) {
       const web_host::reports_for<events_type> reports{events()};
       std::apply([&](auto&... part) { (report_to(part, reports), ...); }, options_parts);
@@ -401,7 +407,18 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   option_part<O, context_type>& part() noexcept {
     return std::get<option_part<O, context_type>>(options_parts);
   }
+  // The view's metrics hook (`self` is this), with web::metrics: the server's, the router's,
+  // the HTTPS part's and the stack's counters, read now.
+  static void metrics_of(const void* self, web::server_metrics& out) noexcept {
+    const auto* built = static_cast<const bundle*>(self);
+    const environment& env = *built->home;
+    web_host::fill_http(out, env.ex->now() - built->started, built->stats, built->app.stats());
+    if (env.https != nullptr)
+      web_host::fill_tls(out, *env.https);
+    web_host::fill_stack(out, env.stack->stats());
+  }
 
+  struct not_metered {};
   environment* home;    // the one run built this on, which owns it
   unsigned connections; // served at once over every port: env.connections, else the options'
   fixed_buffer_pool<16384, 8> conn_pool;
@@ -414,6 +431,8 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   http::server_config cfg = web_host::server_config();
   http::server_stats stats;
   served_type served; // the router, or the router with each request logged
+  // With web::metrics: when the bundle was built, /metrics' uptime_s counts from (set once).
+  [[no_unique_address]] std::conditional_t<metered, time::instant, not_metered> started{};
 };
 
 // The accept loop, owning its listener: the listener closes when the server stops.

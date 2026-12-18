@@ -4,7 +4,7 @@ The walk-through of hello.cpp, its pictures, its image's size and how a request 
 are the [hello-web showcase](../../showcases/hello-web.md); this file is the builds and
 the tests.
 
-The one-screen REST hello world: `hello.cpp` (114 lines, 86 of them code: blank lines and
+The one-screen REST hello world: `hello.cpp` (124 lines, 92 of them code: blank lines and
 includes aside) serves, over HTTP and over HTTPS with HTTP/1.1 and HTTP/2, a greeting, or
 for a browser (a client that prefers `text/html`) the dashboard, `dashboard.html` embedded
 in the build (decision 0116: the clock, the NTP sources and the clock's stability as
@@ -24,12 +24,15 @@ poll, offset, delay, jitter, kisses and selection state, as chrony's `tracking` 
 `application/json` (two routes negotiated by Accept, each answer with `Vary: Accept`),
 `/stability`, the clock's ADEV, MDEV and TDEV at eight averaging times as JSON
 (`web::stability{}`: the NTP service keeps each slew's offset as a phase sample,
-`libraries/time/stability/`), `/cert`, the fingerprint and key pin of the certificate the
-host made, and two routes that fail: `/fail`, a coroutine, awaits a task (`ship`) whose
-call to `take` raises a `vtr::failure`, which `fail` wraps in its own `order_failed`
-(`std::throw_with_nested`), `/fail/plain` throws an exception of its own whose what()
-holds markup. Responses carry Date once NTP set the clock (not from the RTC's time:
-nothing checked it).
+`libraries/time/stability/`), `/metrics`, the host's counters as JSON (`web::metrics{}`,
+decision 0116 amendment A1: uptime, the HTTP server's and the router's, TLS handshakes,
+and on the native stack its IP and TCP counters), which the dashboard's server panel shows
+through `/metrics.js` (`metrics.js`, embedded as the page is), `/cert`, the fingerprint
+and key pin of the certificate the host made, and two routes that fail: `/fail`, a
+coroutine, awaits a task (`ship`) whose call to `take` raises a `vtr::failure`, which
+`fail` wraps in its own `order_failed` (`std::throw_with_nested`), `/fail/plain` throws an
+exception of its own whose what() holds markup. Responses carry Date once NTP set the
+clock (not from the RTC's time: nothing checked it).
 
 ### The error page
 
@@ -207,7 +210,10 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   client that prefers HTML, byte for byte, the greeting for one that asks for text, any
   type or none, 406 for neither; the stability record's ADEV, MDEV and TDEV against a
   series' exact values, a step, a poll change and a bad offset; `/stability` empty before
-  the first slew, then with its deviations; `/now` 503 with
+  the first slew, then with its deviations; `/metrics` (`sim/twin_metrics.cpp`, the
+  fixture in `sim/twin.hpp`) with the server's, the router's, the TLS part's and the
+  stack's counters, its uptime against the simulated clock, `/metrics.js` as JavaScript,
+  and a view with no hooks answering 404; `/now` 503 with
   Retry-After and no Date until the first step, then the servers' time within a second as
   JSON (its quality, stratum, offset and age) and Date on every response; 503 while the
   name is NXDOMAIN (the lookups backing off); `/ntp` with four distinct sources from a
@@ -307,7 +313,8 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   and the image line), each then a request on that connection and on a new one; `/now`
   NTP's time within 2 s as JSON, its offset within 2 s and its age under a day, with Date
   (the RTC's, `"quality":"rtc"` alone, before, without Date, when the run asks before NTP
-  set the clock; the log's lines stamped `~` until then), `/ntp` with the IPv6 source; the
+  set the clock; the log's lines stamped `~` until then), `/ntp` with the IPv6 source,
+  `/metrics` over HTTP and HTTPS (the stack's counters, a handshake over HTTPS); the
   SLAAC address from the console, GET / with curl -6 to it, vtr.local's AAAA records
   holding it and its A record the lease, asked over IPv4 and IPv6; with chronyd and
   dnsmasq stopped, `/now` still the time (holdover), and one ready line by vtr.local on
@@ -355,7 +362,7 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
 - `hello_web_linux` (`tests/hello_linux_test.py`, label netns): the Linux process in an
   unprivileged network namespace with its own mounts (resolv.conf naming dnsmasq on
   127.0.0.1, chronyd named pool.ntp.org); `/now` 503 then the time within 2 s, `/ntp` as
-  text and as JSON (Vary: Accept); the
+  text and as JSON (Vary: Accept), `/metrics` with no `ip` or `tcp`; the
   routes, each with a Date field, over HTTP and over HTTPS from the same table, the
   certificate the printed one, naming 127.0.0.1, curl pinning its key over HTTP/1.1 and
   HTTP/2 (`tests/self_signed_check.py`), `/cert`, and the same POSTs as on QEMU; `/fail`'s

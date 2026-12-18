@@ -40,6 +40,8 @@ using api = web::routes<
   web::get<"/ntp", web::time_status_page, web::accepts<"text/plain">>,
   web::get<"/ntp", web::time_status_json, web::accepts<"application/json">>,
   web::get<"/stability", web::stability_json>,
+  web::get<"/metrics", web::metrics_json>,
+  web::get<"/metrics.js", metrics_panel>,
   web::get<"/cert", web::tls_identity_page>,
   web::get<"/fail", fail>,
   web::get<"/fail/plain", fail_plain>
@@ -53,6 +55,7 @@ int vtr::platform::app_main() noexcept {
     web::h2{},
     web::ntp("pool.ntp.org"),
     web::stability{},
+    web::metrics{},
     web::mdns("vtr"),
     web::ipv6{},
     web::link_local{},

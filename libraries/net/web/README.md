@@ -170,6 +170,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   `unavailable`, `result`.
 - `include/vtr/web/html.hpp`: `html`, static HTML text as a handler result (text/html; a
   page larger than the response buffer is a 500; decision 0116 item 2).
+- `include/vtr/web/script.hpp`: `script`, static JavaScript as a handler result
+  (text/javascript, as `html`; decision 0116 amendment A1).
 - `include/vtr/web/negotiate.hpp`: Accept ranges and weights, media types.
 - `include/vtr/web/handler_task.hpp`: `handler_task`, its promise (the frame from the
   request's arena), `awaited_response`.

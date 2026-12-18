@@ -1,0 +1,117 @@
+// What an application includes to show the host's counters (decision 0116 amendment A1):
+// `web::metrics{}`, a host option `web::run<Api>(...)` takes, with which the host binds the
+// host view (<vtr/web/host_view.hpp>) and fills it from its counters
+// (<vtr/web_host/metrics_fill.hpp>); and `web::metrics_json`, a handler that answers them
+// as one JSON document (web-json):
+//
+//   {"uptime_s":812.5,
+//    "http":{"connections":31,"active":1,"refused":0,"requests":96,"bad_requests":0,
+//            "timeouts":0,"handler_failures":2,"no_buffer":0,"arena_refusals":0},
+//    "routes":{"not_found":3,"method_not_allowed":0,"not_acceptable":1,"bad_request":0,
+//              "refused":0,"failures":2},
+//    "tls":{"handshakes":12,"failures":1,"slot_refusals":0},
+//    "ip":{...},"tcp":{...}}
+//
+// `uptime_s` is the host's executor time since the server was built; `http` the HTTP
+// server's counters (http::server_stats; over HTTPS too, which shares them), `routes` the
+// router's refusals (web::router_stats); `tls` the HTTPS part's (with web::https); `ip` and
+// `tcp` the native stack's (net::stack_stats: the UEFI host and the twin; the Linux host's
+// kernel stack gives none). An object is absent when the host has no source for it, so a
+// client reads the objects it knows. Without web::metrics the handler answers 404. An
+// application that does not include this has none of it.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <vtr/json/fields.hpp>
+#include <vtr/web/host_view.hpp>
+#include <vtr/web/json.hpp>
+#include <vtr/web/results.hpp>
+#include <vtr/web_host/options.hpp>
+
+namespace vtr::web {
+
+// The host option (the header comment): needs nothing of the stack.
+struct metrics {
+  static constexpr web_host::option_needs needs{};
+};
+
+// The HTTP server's counters (http::server_stats, which says what each counts).
+struct http_metrics {
+  std::uint64_t connections = 0, active = 0, refused = 0, requests = 0, bad_requests = 0,
+                timeouts = 0, handler_failures = 0, no_buffer = 0, arena_refusals = 0;
+  static constexpr auto json = vtr::json::fields(
+      "connections", &http_metrics::connections, "active", &http_metrics::active, "refused",
+      &http_metrics::refused, "requests", &http_metrics::requests, "bad_requests",
+      &http_metrics::bad_requests, "timeouts", &http_metrics::timeouts, "handler_failures",
+      &http_metrics::handler_failures, "no_buffer", &http_metrics::no_buffer, "arena_refusals",
+      &http_metrics::arena_refusals);
+};
+
+// The router's refusals (web::router_stats, which says what each counts).
+struct route_metrics {
+  std::uint64_t not_found = 0, method_not_allowed = 0, not_acceptable = 0, bad_request = 0,
+                refused = 0, failures = 0;
+  static constexpr auto json =
+      vtr::json::fields("not_found", &route_metrics::not_found, "method_not_allowed",
+                        &route_metrics::method_not_allowed, "not_acceptable",
+                        &route_metrics::not_acceptable, "bad_request", &route_metrics::bad_request,
+                        "refused", &route_metrics::refused, "failures", &route_metrics::failures);
+};
+
+// The HTTPS part's handshakes (web_host::https_stats).
+struct tls_metrics {
+  std::uint64_t handshakes = 0, failures = 0, slot_refusals = 0;
+  static constexpr auto json =
+      vtr::json::fields("handshakes", &tls_metrics::handshakes, "failures", &tls_metrics::failures,
+                        "slot_refusals", &tls_metrics::slot_refusals);
+};
+
+// The native stack's frame and IP counters (net::stack_stats).
+struct ip_metrics {
+  std::uint64_t rx_frames = 0, tx_frames = 0, rx_dropped = 0, tx_dropped = 0, bad_ip = 0,
+                fragments_dropped = 0, icmp_echo = 0;
+  static constexpr auto json = vtr::json::fields(
+      "rx_frames", &ip_metrics::rx_frames, "tx_frames", &ip_metrics::tx_frames, "rx_dropped",
+      &ip_metrics::rx_dropped, "tx_dropped", &ip_metrics::tx_dropped, "bad_ip", &ip_metrics::bad_ip,
+      "fragments_dropped", &ip_metrics::fragments_dropped, "icmp_echo", &ip_metrics::icmp_echo);
+};
+
+// The native stack's TCP counters, summed over every connection (net::stack_stats).
+struct tcp_metrics {
+  std::uint64_t segments_in = 0, segments_out = 0, retransmissions = 0, resets_sent = 0, closed = 0,
+                timed_out = 0, reset_by_peer = 0, syn_dropped = 0;
+  static constexpr auto json = vtr::json::fields(
+      "segments_in", &tcp_metrics::segments_in, "segments_out", &tcp_metrics::segments_out,
+      "retransmissions", &tcp_metrics::retransmissions, "resets_sent", &tcp_metrics::resets_sent,
+      "closed", &tcp_metrics::closed, "timed_out", &tcp_metrics::timed_out, "reset_by_peer",
+      &tcp_metrics::reset_by_peer, "syn_dropped", &tcp_metrics::syn_dropped);
+};
+
+// The host's counters as /metrics answers them (the header comment).
+struct server_metrics {
+  double uptime_s = 0.0;
+  http_metrics http;
+  route_metrics routes;
+  std::optional<tls_metrics> tls;
+  std::optional<ip_metrics> ip;
+  std::optional<tcp_metrics> tcp;
+  static constexpr auto json =
+      vtr::json::fields("uptime_s", &server_metrics::uptime_s, "http", &server_metrics::http,
+                        "routes", &server_metrics::routes, "tls", &server_metrics::tls, "ip",
+                        &server_metrics::ip, "tcp", &server_metrics::tcp);
+};
+
+// A handler: the host's counters as JSON, or 404 when the host shows none (no
+// web::metrics).
+inline result<server_metrics, not_found_t> metrics_json(host_view& host) noexcept {
+  server_metrics out;
+  if (!host.metrics(out))
+    return not_found();
+  return out;
+}
+
+} // namespace vtr::web
+
+#include <vtr/web_host/host_metrics.hpp>
+#include <vtr/web_host/metrics_fill.hpp>
