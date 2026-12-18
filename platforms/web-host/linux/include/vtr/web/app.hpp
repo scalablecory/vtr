@@ -48,6 +48,7 @@
 #include <vtr/web_host/metrics_fill.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/reported_resolver.hpp>
+#include <vtr/web_host/request_counts.hpp>
 #include <vtr/web_host/request_log.hpp>
 
 namespace vtr::platform {
@@ -288,21 +289,24 @@ struct no_metrics {};
 // With web::metrics: what the host view's metrics hook reads, built by run_with once the
 // application is (every pointer outlives it): the executor's clock and the start, the
 // server's counters (`Server`: plain_server, or the HTTPS server, whose handshakes count
-// too), the router's (`App`) and, with web::mdns, the responder's (`Names`, the mDNS part;
+// too), the router's (`App`), the requests by version and status (`Counter`, a
+// web_host::request_counter) and, with web::mdns, the responder's (`Names`, the mDNS part;
 // no_mdns_part has no counters). The kernel's TCP/IP counters are not read: no ip or tcp;
 // nor is a DHCP client's, as the host runs none.
-template <class Server, class App, class Names>
+template <class Server, class App, class Counter, class Names>
 struct metrics_source {
   const exec::executor* ex;
   time::instant started;
   const Server* server;
   App* app;
+  const Counter* requests;
   const Names* names;
 
   static void metrics_of(const void* ctx, web::server_metrics& out) noexcept {
     const auto* self = static_cast<const metrics_source*>(ctx);
     web_host::fill_http(out, self->ex->now() - self->started, self->server->server_stats(),
                         self->app->stats());
+    web_host::fill_requests(out, self->requests->counts());
     if constexpr (requires { self->server->tls_stats(); })
       web_host::fill_tls(out, self->server->tls_stats());
     if constexpr (requires { self->names->stats(); })
@@ -409,8 +413,11 @@ int run_with(Server& server, const Options& options, State&&... state) {
   constexpr bool named = Mdns && requires { requires Server::self_signed; };
   using mdns_type = typename mdns_part_for<Mdns, reports_type, V6, named>::type;
   using services_type = typename services_part_for<Services, V6>::type;
-  using served_type = web_host::served_handler<typename application_type::router_type,
-                                               typename log_type::events_type>;
+  using counter_type =
+      web_host::request_counter_for<metered_in<Options>, typename log_type::events_type>;
+  using served_type = web_host::served_handler<
+      typename application_type::router_type,
+      web_host::served_events_for<metered_in<Options>, typename log_type::events_type>>;
   install_signals();
   uring::sized_ring<> ring;
   if (!ring.init()) {
@@ -461,17 +468,20 @@ int run_with(Server& server, const Options& options, State&&... state) {
   }();
   if constexpr (stable_in<Options>)
     time.show_stability(app.view()); // the NTP service's record, to the application's view
+  // With web::metrics, the requests by version and status; else empty.
+  counter_type counter(log.events());
   using metrics_type =
-      std::conditional_t<metered_in<Options>, metrics_source<Server, application_type, mdns_type>,
+      std::conditional_t<metered_in<Options>,
+                         metrics_source<Server, application_type, counter_type, mdns_type>,
                          no_metrics>;
   [[maybe_unused]] metrics_type metered{};
   if constexpr (metered_in<Options>) { // the counters, to the view, timed from now
-    metered = {&ex, ex.now(), &server, &app, &names};
+    metered = {&ex, ex.now(), &server, &app, &counter, &names};
     app.view().show_metrics(&metrics_type::metrics_of, &metered);
   }
   if constexpr (requires { server.connect(app); })
     server.connect(app); // the application's web::tls_identity, if it passed one
-  served_type served(app.handler(), log.events());
+  served_type served(app.handler(), web_host::served_events(counter, log.events()));
   print_serving<V6>("http", listener->local_endpoint().port());
   server.announce();
   std::fflush(stdout);

@@ -25,15 +25,15 @@ poll, offset, delay, jitter, kisses and selection state, as chrony's `tracking` 
 `/stability`, the clock's ADEV, MDEV and TDEV at eight averaging times as JSON
 (`web::stability{}`: the NTP service keeps each slew's offset as a phase sample,
 `libraries/time/stability/`), `/metrics`, the host's counters as JSON (`web::metrics{}`,
-decision 0116 amendment A1: uptime, the HTTP server's and the router's, TLS handshakes, on
-the native stack its IP and TCP counters, the DHCP client's on UEFI and the mDNS
-responder's), which the dashboard's server panel shows through `/metrics.js`
-(`metrics.js`, embedded as the page is), `/cert`, the fingerprint and key pin of the
-certificate the host made, and two routes that fail: `/fail`, a coroutine, awaits a task
-(`ship`) whose call to `take` raises a `vtr::failure`, which `fail` wraps in its own
-`order_failed` (`std::throw_with_nested`), `/fail/plain` throws an exception of its own
-whose what() holds markup. Responses carry Date once NTP set the clock (not from the RTC's
-time: nothing checked it).
+decision 0116 amendment A1: uptime, the HTTP server's and the router's, the answers by
+HTTP version and status class, TLS handshakes, on the native stack its IP and TCP
+counters, the DHCP client's on UEFI and the mDNS responder's), which the dashboard's
+server panel shows through `/metrics.js` (`metrics.js`, embedded as the page is), `/cert`,
+the fingerprint and key pin of the certificate the host made, and two routes that fail:
+`/fail`, a coroutine, awaits a task (`ship`) whose call to `take` raises a `vtr::failure`,
+which `fail` wraps in its own `order_failed` (`std::throw_with_nested`), `/fail/plain`
+throws an exception of its own whose what() holds markup. Responses carry Date once NTP
+set the clock (not from the RTC's time: nothing checked it).
 
 ### The error page
 
@@ -213,22 +213,23 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   series' exact values, a step, a poll change and a bad offset; `/stability` empty before
   the first slew, then with its deviations; `/metrics` (`sim/twin_metrics.cpp`, the
   fixture in `sim/twin.hpp`) with the server's, the router's, the TLS part's, the stack's
-  and the mDNS responder's counters, the DHCP fill, its uptime against the simulated
-  clock, `/metrics.js` as JavaScript, and a view with no hooks answering 404; `/now` 503
-  with Retry-After and no Date until the first step, then the servers' time within a
-  second as JSON (its quality, stratum, offset and age) and Date on every response; 503
-  while the name is NXDOMAIN (the lookups backing off); `/ntp` with four distinct sources
-  from a pool of six, as text for no Accept, curl's and a browser's, as JSON when
-  preferred (its members and units checked against the status), 406 for neither, each with
-  `Vary: Accept`; DENY and RSTR sources, an unreachable one and a falseticker each
-  replaced from the pool; a server that sends RATE to the client's initial burst kept,
-  polled a step slower and refusing nothing more for an hour, the kiss logged once and
-  counted on `/ntp` (its row's own poll and kiss in the text); with one server and no RTC,
-  the Linux host's case, right after the step of years `/now`'s offset is what the step
-  left and `/ntp`'s JSON says synchronized; slews after the step; three seeds of loss,
-  duplication and reordering; a stop ending the service; `/fail`'s page with its trace
-  naming the raise and `take`, no frame marked, and at least three awaited coroutines
-  after it, then the next request served on that connection and on a new one;
+  and the mDNS responder's counters, the answers by version and status class (a throw as
+  5xx; HTTP/1.1 and HTTP/2 rows in `sim/twin_https.cpp`), the DHCP fill, its uptime
+  against the simulated clock, `/metrics.js` as JavaScript, and a view with no hooks
+  answering 404; `/now` 503 with Retry-After and no Date until the first step, then the
+  servers' time within a second as JSON (its quality, stratum, offset and age) and Date on
+  every response; 503 while the name is NXDOMAIN (the lookups backing off); `/ntp` with
+  four distinct sources from a pool of six, as text for no Accept, curl's and a browser's,
+  as JSON when preferred (its members and units checked against the status), 406 for
+  neither, each with `Vary: Accept`; DENY and RSTR sources, an unreachable one and a
+  falseticker each replaced from the pool; a server that sends RATE to the client's
+  initial burst kept, polled a step slower and refusing nothing more for an hour, the kiss
+  logged once and counted on `/ntp` (its row's own poll and kiss in the text); with one
+  server and no RTC, the Linux host's case, right after the step of years `/now`'s offset
+  is what the step left and `/ntp`'s JSON says synchronized; slews after the step; three
+  seeds of loss, duplication and reordering; a stop ending the service; `/fail`'s page
+  with its trace naming the raise and `take`, no frame marked, and at least three awaited
+  coroutines after it, then the next request served on that connection and on a new one;
   `/fail/plain` escaped in HTML and as is in text, its trace naming `fail_plain()`; the
   event log's lines: each request at its level, a throw as an error, the pool's DNS answer
   and its NXDOMAIN, the pool's sources, kiss, replacement, step and selection, the status

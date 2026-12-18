@@ -1305,21 +1305,20 @@ line), each part's absence still proven by a footprint gate.
         `/metrics.js` (`metrics.js`, `web::script`). `hello_web_footprint_metrics`
         prices it; the twin (`sim/twin_metrics.cpp`), `hello_web_qemu` (kvm-x86_64,
         HTTP and HTTPS) and `hello_web_linux` check it.
-      - [ ] Requests by HTTP version and status class: no counter exists (the server
-        counts requests in total; `http2::server_stats` and the router's refusals are
-        all there is), so it needs a count per status where the response is written, in
-        `http` and `http2`, or a counting wrapper beside `logged_handler`.
-        - [ ] Not started; what a look found: a count in `http` and `http2` adds fields and
-          code to every server, with or without `web::metrics`, so the wrapper is the
-          pay-for-use shape. `logged_handler` (`request_log.hpp`) already reports each
-          answered request's head (`version_major`, 2 from `http2`) and status to an
-          `Events`, and each host picks `served_handler<Handler, Events>` with `Events`
-          void without `web::event_log`; a counting `Events` (counts per version and
-          status class, forwarding to the event log's when there is one) chosen only with
-          `web::metrics`, plus `fill_requests`, would do it on all three hosts. What it
-          cannot see: answers the server makes itself (a parse refusal, a refused
-          connection, the 500 after a throw is `request_failed`), which `http`'s
-          `bad_requests` and the router's refusals already count.
+      - [x] Requests by HTTP version and status class: `/metrics`' `requests` object
+        (`"http1"` and `"http2"`, each `1xx` to `5xx`) from `web_host::request_counter`
+        (`request_counts.hpp`, decision 0116 amendment A1), a `request_events` the host
+        serves its handler through (`logged_handler`) only with `web::metrics`,
+        forwarding to the event log's events when there is one; a handler's throw counts
+        as 5xx. On the Linux, UEFI and simulated hosts. `hello_web_footprint_metrics`
+        requires `request_counter`, `hello_minimal_footprint_no_ntp` forbids it; the twin
+        (`sim/twin_metrics.cpp`: the cells, a throwing route as 5xx;
+        `sim/twin_https.cpp`: HTTP/1.1 and HTTP/2 rows over both schemes),
+        `hello_web_qemu` (kvm-x86_64) and `hello_web_linux` check it; the server panel
+        shows it as a row.
+        - [ ] What it cannot see: answers the server makes itself (a parse refusal, a
+          connection refused at the limit), which `http`'s `bad_requests` and `refused`
+          count; they are not split by version.
       - [x] DHCP and mDNS events in `/metrics`: a `dhcp` object from the DHCPv4 client's
         counters on UEFI (the only host that runs one) and an `mdns` object from the
         responder's with `web::mdns` on all three hosts (`fill_dhcp`, `fill_mdns` in
@@ -1340,7 +1339,7 @@ line), each part's absence still proven by a footprint gate.
       bounded (a per-stream queue that drops the oldest records and says so), never
       holds a buffer the logger waits on, and its cancellation frees its slot.
       - [ ] Not started: it waits on 12d's server-sent events item (decision 0116
-        item 9).
+        item 9; decision 0117, of which only the framing is built).
     - [ ] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
       client in the twin reads log records in order, with a reader that stalls; the
       README and `showcases/hello-web.md` gain a screenshot of the dashboard (part
@@ -1653,6 +1652,21 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
 
 - From phase 12d, web: the high-level framework (routing, middleware, service lifecycle):
   - [ ] server-sent events;
+    - [x] Decision 0117 (proposed): a handler that picks its kind per request
+      (`streams(head)`) in `http` and `http2`, so the router runs `web::events` routes on
+      the existing streaming path and every other route as today; `text/event-stream`,
+      chunked on HTTP/1.1, DATA frames on HTTP/2; the framing; back-pressure by awaiting
+      each event's send; `event_writer::stop()` on the client's going.
+    - [x] The framing (item 4): `<vtr/web/event_format.hpp>`, `format_event` (`event:`,
+      `id:`, a `data:` line per line split at LF, CR and CRLF, the dispatching blank
+      line), `format_comment`, `format_retry`; a name or id that would start a line, or
+      an id with NUL, refused with `invalid_argument` before a byte is written.
+      `web_event_format_test` (7 cases), six entries in `web`'s `tests/mutations.json`,
+      all killed.
+    - [ ] Not built: items 1 to 3, 5 and 6 (the mixed handler in `http` and `http2`, the
+      `web::events` route and `event_writer`, the peer watch while the handler waits),
+      their twin and QEMU tests and their footprint gates (a table without an events
+      route unchanged). The live log view (part (i)) waits on them.
 - From phase 12d, the host compositions and vtr_app (L):
   - [ ] The UEFI host's `lease_resolver` before a lease (`no_servers` at once) has no
     test; `hello_web_qemu` exercises it after the lease only.

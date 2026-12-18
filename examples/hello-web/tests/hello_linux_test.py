@@ -273,6 +273,8 @@ def check_time():
             not counters.get('uptime_s', 0) > 0 or
             counters.get('http', {}).get('requests', 0) < 3 or
             'not_found' not in counters.get('routes', {}) or
+            not counters.get('requests', {}).get('http1', {}).get('2xx', 0) >= 2 or
+            '5xx' not in counters.get('requests', {}).get('http2', {}) or
             'handshakes' not in counters.get('tls', {}) or
             'probes' not in counters.get('mdns', {}) or
             'ip' in counters or 'tcp' in counters or 'dhcp' in counters):

@@ -48,6 +48,7 @@
 #include <vtr/web_host/metrics_fill.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/reported_resolver.hpp>
+#include <vtr/web_host/request_counts.hpp>
 #include <vtr/web_host/request_log.hpp>
 
 namespace vtr::platform {
@@ -309,9 +310,11 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   using context_type = part_context<Options...>;
   using log_option = web_host::event_log_of<Options...>;
   using events_type = typename events_of<log_option, context_type>::type;
-  using served_type = web_host::served_handler<typename application_type::router_type, events_type>;
   static constexpr bool secure = context_type::secure;
   static constexpr bool metered = context_type::template has<web::metrics>;
+  using counter_type = web_host::request_counter_for<metered, events_type>;
+  using served_type = web_host::served_handler<typename application_type::router_type,
+                                               web_host::served_events_for<metered, events_type>>;
 
   template <class... Args>
   bundle(environment& env, std::tuple<const Options&...> options, Args&&... args)
@@ -319,7 +322,8 @@ struct bundle<Api, std::tuple<Options...>, State...> {
                                                      : web_host::connection_limit_of(options)),
         pages(env.arena_page_bytes), parts(env),
         options_parts(context_of<Options>(env, options)...),
-        app(pointer(parts), clock(), std::forward<Args>(args)...), served(app.handler(), events()) {
+        app(pointer(parts), clock(), std::forward<Args>(args)...), counter(events()),
+        served(app.handler(), web_host::served_events(counter, events())) {
     (void)options;                                            // unused when there is no option
     if constexpr (context_type::template has<web::stability>) // the record, to the view
       part<web::ntp>().service().show_stability(app.view());
@@ -414,6 +418,7 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     const auto* built = static_cast<const bundle*>(self);
     const environment& env = *built->home;
     web_host::fill_http(out, env.ex->now() - built->started, built->stats, built->app.stats());
+    web_host::fill_requests(out, built->counter.counts());
     if (env.https != nullptr)
       web_host::fill_tls(out, *env.https);
     web_host::fill_stack(out, env.stack->stats());
@@ -434,7 +439,9 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   application_type app;
   http::server_config cfg = web_host::server_config();
   http::server_stats stats;
-  served_type served; // the router, or the router with each request logged
+  // With web::metrics, the requests by version and status class; else empty.
+  [[no_unique_address]] counter_type counter;
+  served_type served; // the router, or the router with each request counted or logged
   // With web::metrics: when the bundle was built, /metrics' uptime_s counts from (set once).
   [[no_unique_address]] std::conditional_t<metered, time::instant, not_metered> started{};
 };

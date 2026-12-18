@@ -1,0 +1,111 @@
+# 0117: Server-sent events in web: a streamed route, its framing, and its cancellation
+
+- Status: proposed; item 4 auto-accepted (implemented 2026-12-17); items 1 to 3, 5 and 6
+  not built
+- Date: 2026-12-17
+- Phase: 12g
+- Governs: `libraries/net/web/`, `libraries/net/http/`, `libraries/net/http2/`
+
+## Context
+
+hello-web's live log (decision 0116 item 9) needs a route that answers with an event
+stream (`text/event-stream`, WHATWG HTML 9.2) and keeps writing as records arrive. `web`'s
+routes are awaited handlers: the router (`web::router`) is the server's one handler, and
+`http` and `http2` buffer an awaited handler's whole response until its await ends
+(`web`'s README, "Not supported": a coroutine handler that streams its response). Both
+servers already have a third kind, the streaming handler (`task<void> stream(const
+request_head&, body_reader&, response_stream&)`), whose writes await the transport
+(back-pressure), chunked on HTTP/1.1 without a declared length and DATA frames on HTTP/2;
+but a server picks one kind per handler type at compile time, so a router cannot be
+awaited for most routes and streaming for one.
+
+The owner's directions bind the shape: bodies stream with flow control as back-pressure,
+and whole-body buffering only when the handler asks; strict pay-for-use (a table with no
+event route has none of this); no buffer a reader can make the writer wait on without
+bound.
+
+## Alternatives
+
+- **A response that can flush mid-await.** `http::response` gains a flush hook (a
+  function and its context) the awaited path sets, so a route writes, flushes, writes.
+  Every server's response grows by the hook and both servers' awaited paths gain a
+  second sending mode; the hook is there in every program, with or without an event
+  route. Refused: not pay-for-use, and a second streaming path beside the one that
+  exists.
+- **The host splits the handler.** The host serves a streaming wrapper that sends event
+  routes to their writer and everything else through a buffered adapter over the router.
+  The adapter re-implements what the servers do for a buffered request (the body into
+  the buffer, the response's framing, Date, the error page) for every request, event
+  route or not. Refused: a second request path to test and keep equal to the servers'.
+- **A handler that picks its kind per request (chosen).** A handler that is awaited and
+  also has `stream()` and `streams(head)` is asked after the head; the server takes the
+  existing streaming path for a request it claims and the awaited path otherwise. Both
+  paths exist already; only a handler that has `streams` instantiates the choice.
+
+## Decision
+
+- **1. The per-request kind, in `http` and `http2`.** A handler with an awaited call
+  operator, a `stream(head, body, out)` member as the streaming kind's, and
+  `bool streams(const request_head&) const noexcept` is a mixed handler (a concept in
+  `<vtr/http/server.hpp>`, which `http2` reuses). After the head is parsed the
+  connection calls `streams(head)`: true takes the streaming kind's path for that request
+  (`stream_request` in `http`, the stream task in `http2`), false the awaited (or
+  pulling) path, as today. A handler without `streams` is served as it is now: no
+  branch, no second path compiled.
+- **2. The route.** `web::events<"/log", fn>` (a route kind, in a header of its own in
+  `web`) takes a GET whose handler is `vtr::task<void> fn(web::event_writer&, args...)`,
+  with the same bound arguments as other routes (state, the host view, captures). A
+  router whose table holds one or more `events` routes has `streams(head)` (true for a
+  request that matches an events route's method and path, and for nothing else) and
+  `stream()`, which runs the matched route; a table without one has neither, so its
+  servers compile as today. The router's refusals (404, 405, 406) stay on the awaited
+  path.
+- **3. The response.** `event_writer` sets 200 with `Content-Type: text/event-stream`
+  and `Cache-Control: no-cache` and no length: chunked on HTTP/1.1, delimited by close on
+  HTTP/1.0, DATA frames on HTTP/2. A HEAD to an events route gets the head alone.
+- **4. Framing (WHATWG HTML 9.2.6, the event stream's interpretation).** The writer
+  formats, never parses (`<vtr/web/event_format.hpp>`: `format_event`,
+  `format_comment`, `format_retry`):
+  - an event: an `event:` line when its name is not empty, an `id:` line when an id is
+    given, then the data split at each LF, CR or CRLF into one `data:` line per line (an
+    empty data is one `data:` line), then a blank line, which dispatches it. A name or id
+    holding LF or CR, or an id holding NUL (the client ignores such an id), is refused
+    (`invalid_argument`) before anything is written: a field cannot inject a line.
+  - a comment: `:` and the text, one line per line, no dispatch (a keep-alive or a note
+    the client ignores).
+  - `retry:` and the milliseconds, the client's reconnection time.
+  Each line ends with LF. The stream starts with no byte-order mark.
+- **5. Back-pressure.** Each call formats into the response's buffer and is sent before
+  the call's await ends (`write`, then `flush`): a writer that is not sent cannot go
+  on, so the server never holds more than one response buffer for an event stream,
+  whatever the reader's pace. A producer that must not wait (a logger) puts a bounded
+  queue in front of the writer; that queue is the producer's, not `web`'s.
+- **6. Cancellation.** `event_writer::stop()` is a cancel token that fires when the
+  client goes: on HTTP/1.1 when the connection's peer closes or resets while the handler
+  waits (the server's peer watch, as an awaited request without a body has it), on
+  HTTP/2 at the stream's RST_STREAM or the connection's end, and when the server stops.
+  A handler awaits its source with that token, so an idle stream ends when its client
+  does, not at its next write; a write after the client went returns false and the
+  handler returns. Returning ends the response (the last chunk, END_STREAM).
+- **7. No fuzz target.** The route reads no input beyond the request head, which the
+  servers' parsers already fuzz; the writer only formats.
+
+## Consequences
+
+- An events route holds its connection (HTTP/1.1) or one stream (HTTP/2) for as long as
+  the client listens: the connection limit counts it. A browser's EventSource
+  reconnects on its own after an end; `retry` sets its delay.
+- The mixed handler's connection coroutine has both paths: its frame is the larger of
+  the two kinds' plus the choice, paid only by a table with an events route.
+- A handler that throws after the head went out resets the stream, as any streaming
+  handler's failure does (decision 0096 item 19); before, it is the bare 500 (no error
+  page: `failure_response` is the buffered kinds').
+
+## Evidence
+
+- WHATWG HTML Living Standard, 9.2 Server-sent events (9.2.5 parsing an event stream,
+  9.2.6 interpreting it): the line rules item 4 states.
+- `http::connection::stream_request` and `response_stream`
+  (`libraries/net/http/include/vtr/http/detail/server_head.hpp`, `server_response.hpp`),
+  `http2`'s `server_connection::response_stream`, and the kinds' selection in
+  `server.hpp` of both, read 2026-12-17.

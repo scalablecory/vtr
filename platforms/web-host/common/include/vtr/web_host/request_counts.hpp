@@ -1,0 +1,128 @@
+// Requests by HTTP version and status class for /metrics (decision 0116 amendment A1):
+// `request_counter<Events>` is a web_host::request_events (request_log.hpp) that counts each
+// answered request by its head's `version_major` (1, or 2 from http2) and its status's class
+// (1xx to 5xx), then passes the report on to the event log's `Events` (void: no event log).
+// A request whose handler threw counts as 5xx, the 500 the server answers. A host with
+// web::metrics serves its handler through logged_handler over a request_counter (with or
+// without web::event_log); without the option it builds a no_request_counter, which holds
+// nothing and leaves the handler as the event log has it, so none of this is compiled.
+//
+// What it cannot see: answers the server makes itself (a request the parser refuses, a
+// connection refused at the limit), which http::server_stats' `bad_requests` and
+// `rejected_connections` count, and answers the router makes before a route (404, 405,
+// 406), which web::router_stats counts and which do reach this as statuses.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+#include <vtr/http/server.hpp>
+#include <vtr/io/address.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::web_host {
+
+// The counts: one row per HTTP version (index 0 HTTP/1.x, 1 HTTP/2), one column per status
+// class (index 0 for 1xx to 4 for 5xx).
+struct request_counts {
+  std::array<std::array<std::uint64_t, 5>, 2> by_version{};
+
+  // Counts one answer of `status` over HTTP `version_major`: a version over 1 is HTTP/2's
+  // row; a status under 100 is 1xx's column and one over 599 5xx's (servers write neither).
+  void count(std::uint8_t version_major, std::uint16_t status) noexcept {
+    const std::size_t row = version_major >= 2 ? 1 : 0;
+    std::size_t column = status / 100;
+    column = column < 1 ? 0 : (column > 5 ? 4 : column - 1);
+    ++by_version[row][column];
+  }
+};
+
+// The request reports of a host with web::metrics (the header comment): counts, then passes
+// each report to `*inner` (the event log's events). `inner` must outlive it.
+template <class Events>
+class request_counter {
+public:
+  explicit request_counter(Events* inner) noexcept : inner_(inner) {}
+
+  void request(const http::request_head& head, const io::ipv6_address& peer, std::uint16_t status,
+               time::duration took) noexcept {
+    counts_.count(head.version_major, status);
+    inner_->request(head, peer, status, took);
+  }
+  void request_failed(const http::request_head& head, const io::ipv6_address& peer,
+                      time::duration took) noexcept {
+    counts_.count(head.version_major, 500);
+    inner_->request_failed(head, peer, took);
+  }
+  [[nodiscard]] time::instant now() const noexcept { return inner_->now(); }
+  [[nodiscard]] const request_counts& counts() const noexcept { return counts_; }
+
+private:
+  Events* inner_;
+  request_counts counts_; // added to by request and request_failed
+};
+
+// With web::metrics and no event log: counts alone, and no clock (`took` is not read).
+template <>
+class request_counter<void> {
+public:
+  explicit request_counter(const void* /*no events*/) noexcept {}
+
+  void request(const http::request_head& head, const io::ipv6_address& /*peer*/,
+               std::uint16_t status, time::duration /*took*/) noexcept {
+    counts_.count(head.version_major, status);
+  }
+  void request_failed(const http::request_head& head, const io::ipv6_address& /*peer*/,
+                      time::duration /*took*/) noexcept {
+    counts_.count(head.version_major, 500);
+  }
+  [[nodiscard]] time::instant now() const noexcept { return time::instant{}; }
+  [[nodiscard]] const request_counts& counts() const noexcept { return counts_; }
+
+private:
+  request_counts counts_; // added to by request and request_failed
+};
+
+// Without web::metrics: nothing; the handler is served over the event log's events as is.
+struct no_request_counter {
+  explicit no_request_counter(const void* /*events*/) noexcept {}
+};
+
+// The counter of a host with (`Counted`) or without web::metrics over the event log's
+// `Events` (void: no event log).
+template <bool Counted, class Events>
+using request_counter_for =
+    std::conditional_t<Counted, request_counter<Events>, no_request_counter>;
+// What a host's served_handler reports to: the counter, or the event log's events.
+template <bool Counted, class Events>
+using served_events_for = std::conditional_t<Counted, request_counter<Events>, Events>;
+
+// The pointer a host's served_handler takes: the counter with web::metrics, else `events`.
+template <class Events>
+request_counter<Events>* served_events(request_counter<Events>& counter,
+                                       const void* /*events*/) noexcept {
+  return &counter;
+}
+template <class Pointer>
+Pointer served_events(no_request_counter& /*counter*/, Pointer events) noexcept {
+  return events;
+}
+
+// `requests` of /metrics from `counts` (Metrics: web::server_metrics).
+template <class Metrics>
+void fill_requests(Metrics& out, const request_counts& counts) noexcept {
+  const auto row = [&](std::size_t version) {
+    const auto& counted = counts.by_version[version];
+    return decltype(out.requests->http1){.c1xx = counted[0],
+                                         .c2xx = counted[1],
+                                         .c3xx = counted[2],
+                                         .c4xx = counted[3],
+                                         .c5xx = counted[4]};
+  };
+  out.requests.emplace();
+  out.requests->http1 = row(0);
+  out.requests->http2 = row(1);
+}
+
+} // namespace vtr::web_host

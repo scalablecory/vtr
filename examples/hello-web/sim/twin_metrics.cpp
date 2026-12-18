@@ -48,6 +48,8 @@ TEST_CASE("hello-web twin: /metrics answers the server's, the router's, the TLS 
                       R"("handler_failures":0,"no_buffer":0,"arena_refusals":0\},)"
                       R"("routes":\{"not_found":1,"method_not_allowed":0,"not_acceptable":0,)"
                       R"("bad_request":0,"refused":0,"failures":0\},)"
+                      R"("requests":\{"http1":\{"1xx":0,"2xx":1,"3xx":0,"4xx":1,"5xx":0\},)"
+                      R"("http2":\{"1xx":0,"2xx":0,"3xx":0,"4xx":0,"5xx":0\}\},)"
                       R"("tls":\{"handshakes":0,"failures":0,"slot_refusals":0\},)"
                       R"("ip":\{"rx_frames":\d+,"tx_frames":\d+,"rx_dropped":\d+,)"
                       R"("tx_dropped":\d+,"bad_ip":0,"fragments_dropped":0,"icmp_echo":0\},)"
@@ -130,6 +132,56 @@ TEST_CASE("hello-web twin: /metrics' dhcp object carries each DHCP client counte
   CHECK_EQ(std::string(writer.out().view()),
            R"({"discovers":1,"offers":2,"requests":3,"acks":4,"naks":5,"renewals":6,)"
            R"("rebinds":7,"expirations":8,"addresses_lost":9})");
+}
+
+TEST_CASE("hello-web twin: /metrics counts a route that throws as a 5xx answer") {
+  twin t;
+  REQUIRE(t.started == 0);
+  CHECK_EQ(t.request("/fail").code, 500);
+  CHECK_EQ(t.request("/fail/plain").code, 500);
+  CHECK_EQ(t.request("/items/2").code, 200);
+  const auto doc = t.request("/metrics");
+  CHECK(doc.body.find(R"("requests":{"http1":{"1xx":0,"2xx":1,"3xx":0,"4xx":0,"5xx":2},)") !=
+        std::string::npos);
+}
+
+TEST_CASE("hello-web twin: the request counter files each version and status class in its "
+          "own cell") {
+  vtr::web_host::request_counter<void> counter(nullptr);
+  vtr::http::request_head head;
+  const vtr::io::ipv6_address peer{};
+  const auto answer = [&](std::uint8_t version, std::uint16_t status) {
+    head.version_major = version;
+    counter.request(head, peer, status, {});
+  };
+  answer(1, 101);
+  answer(1, 204);
+  answer(1, 304);
+  answer(1, 499);
+  answer(1, 599);
+  answer(2, 100);
+  answer(2, 200);
+  answer(3, 301); // a later version counts as HTTP/2's row
+  answer(2, 404);
+  answer(1, 99);  // under 100: 1xx
+  answer(1, 600); // over 599: 5xx
+  head.version_major = 2;
+  counter.request_failed(head, peer, {});
+  vtr::web::server_metrics out;
+  vtr::web_host::fill_requests(out, counter.counts());
+  REQUIRE(out.requests.has_value());
+  const auto& one = out.requests->http1;
+  const auto& two = out.requests->http2;
+  CHECK_EQ(one.c1xx, 2u);
+  CHECK_EQ(one.c2xx, 1u);
+  CHECK_EQ(one.c3xx, 1u);
+  CHECK_EQ(one.c4xx, 1u);
+  CHECK_EQ(one.c5xx, 2u);
+  CHECK_EQ(two.c1xx, 1u);
+  CHECK_EQ(two.c2xx, 1u);
+  CHECK_EQ(two.c3xx, 1u);
+  CHECK_EQ(two.c4xx, 1u);
+  CHECK_EQ(two.c5xx, 1u);
 }
 
 TEST_CASE("hello-web twin: /metrics' uptime counts the host's time since the server started") {
