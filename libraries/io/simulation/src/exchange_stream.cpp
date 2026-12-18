@@ -138,7 +138,8 @@ std::pair<exchange_end*, exchange_end*> make_exchange_ends(io_backend& backend,
                                                            vtr::buffer_pool& first_pool,
                                                            vtr::buffer_pool& second_pool,
                                                            exchange_config cfg) {
-  VTR_ASSERT(cfg.receive_buffers >= 1);
+  VTR_ASSERT(cfg.valid());
+  VTR_ASSERT(cfg.headroom < first_pool.buffer_size() && cfg.headroom < second_pool.buffer_size());
   auto* x = backend.make<exchange_end>();
   auto* y = backend.make<exchange_end>();
   x->sim = y->sim = &backend.w();

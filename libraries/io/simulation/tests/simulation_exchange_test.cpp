@@ -298,3 +298,11 @@ TEST_CASE("sim exchange: the reader finds a head's end across buffers cut at ran
     reader.close();
   }
 }
+
+TEST_CASE("sim exchange: a config refuses a negative latency and an empty receive queue") {
+  CHECK(sim::exchange_config{}.valid());
+  CHECK(sim::exchange_config{.latency = time::duration::zero()}.valid());
+  CHECK(!sim::exchange_config{.latency = time::microseconds(-1)}.valid());
+  CHECK(!sim::exchange_config{.receive_buffers = 0}.valid());
+  CHECK(sim::exchange_config{.receive_buffers = 1}.valid());
+}

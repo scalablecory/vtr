@@ -30,6 +30,12 @@ struct exchange_config {
   std::uint32_t max_chunk = 0;
   std::uint32_t receive_buffers = 8; // the receive queue's bound, in buffers (at least 1)
   std::uint32_t headroom = 0;        // headroom of each received buffer
+
+  // Refuses a negative latency and an empty receive queue (make_exchange_pair asserts it,
+  // and that each pool's buffers are larger than the headroom).
+  [[nodiscard]] bool valid() const noexcept {
+    return latency >= vtr::time::duration::zero() && receive_buffers >= 1;
+  }
 };
 
 // What one end counted.
