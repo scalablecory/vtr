@@ -55,6 +55,29 @@ configuration items use phase 12's `fat` and 13f's raw flash (M8).
     - a persistent configuration store on `fat` and on raw flash;
     - an ACME client (RFC 8555; needs `json`, JWS and the HTTPS client), so a device
       can provision its own certificate.
+  - [ ] Certificates from Let's Encrypt in the web framework (the owner, 2026-12-17). A
+    decision record first. Parts:
+    - an `acme` library (RFC 8555): account key and registration, orders,
+      authorizations, the HTTP-01 challenge (RFC 8555 8.3) answered by the host's own
+      server on port 80, finalization with a CSR (x509's writer), and download; JWS
+      signing (RFC 7515) with the account key; the nonce, retry and rate-limit rules
+      (`Retry-After`, `badNonce`); tested against a local ACME server (Pebble, Let's
+      Encrypt's test server) and its fuzzed parsers per the untrusted-input rule;
+    - `web::run` takes ACME in place of the self-signed certificate (an option beside
+      `web::https`, naming the domain and directory URL; staging by default): the host
+      serves the challenge, starts HTTPS with the issued certificate, and renews before
+      expiry (RFC 8555's `renewalInfo`, ARI, when offered; otherwise at two thirds of
+      its life);
+    - certificate events: a subscription other parts take (the TLS server's
+      configuration, an HTTP/3 listener, the dashboard), each told when a certificate
+      is issued, renewed or fails, so a new certificate takes effect without a
+      restart and live connections finish on the old one;
+    - persistence: the account key, the certificate and its chain cached in the
+      configuration store above, so a reboot loads them and fetches only when renewal
+      is due or the cache is missing or invalid; the private keys stored as the store's
+      secrets rule says;
+    - the no-OS hosts need a wall clock before validating (NTP, part (b)) and entropy
+      for the keys; a test of the whole flow on the twin and on QEMU against Pebble.
 - [ ] `telemetry` histograms and tracing (architecture sections 5 and 12; GAP-7).
         Latency distributions can't be built from counters alone, and the soak and
         overload items below want them.
