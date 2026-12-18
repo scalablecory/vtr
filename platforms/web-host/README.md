@@ -476,8 +476,11 @@ an image on this host for a file that calls `run_services` itself.
 - `uefi/include/vtr/web_host/uefi_https.hpp`: `image_entropy`, `https_server_for` (the
   image's server, its DRBG and clock), `self_signed_for`, `print_identity` and the HTTPS
   part (its reissue on `address_changed`).
-- `uefi/include/vtr/web_host/uefi_routes.hpp`: `route_app`, `lease_resolver`,
-  `fetcher_for`, whatever the NIC.
+- `uefi/include/vtr/web_host/uefi_routes.hpp`: `route_app`, `lease_resolver` over the
+  console's DHCP host, `fetcher_for`, whatever the NIC.
+- `common/include/vtr/web_host/lease_resolver.hpp`: `lease_resolver`, a resolver that
+  follows a lease's DNS server (no_servers without one), over any host; tested hosted by
+  `hello_web_lease_resolver`.
 - `uefi/include/vtr/web_host/uefi.hpp`: the NIC contract (`nic_wiring`, `started_nic`),
   the machine and `nic_machine`, `start`, the console's DHCP host, the run loop,
   `run_services` and its hooks, `listen_or_panic`, `print_ready`.

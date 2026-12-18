@@ -1053,12 +1053,15 @@ line), each part's absence still proven by a footprint gate.
             from the NTP part's list) killed there, where `hello_web_qemu` lets it
             survive.
       - [ ] HTTP/3 listeners per family, with (d)'s HTTP/3.
-      - [ ] Untested on QEMU since hello_web passes `web::ipv6`: the UEFI lease
-            resolver's report to the event log (`uefi_routes.hpp`; no image passes
-            `web::event_log` without `web::ipv6`, none fetches), and the UEFI set's
-            `ipv6_changed` to the responder (the lab's RA comes while it still probes);
-            both kept in `mutations.json` as expected survivors, the simulated set's
-            same wiring killed in the twin.
+      - [x] The UEFI lease resolver's report to the event log is tested hosted: the
+            resolver moved to the common `lease_resolver.hpp` (over any host), and
+            `hello_web_lease_resolver` kills its report mutant, no longer an expected
+            survivor. Still no image passes `web::event_log` without `web::ipv6` or
+            fetches, so no QEMU test reaches it in an image.
+      - [ ] Untested on QEMU since hello_web passes `web::ipv6`: the UEFI set's
+            `ipv6_changed` to the responder (the lab's RA comes while it still probes),
+            kept in `mutations.json` as an expected survivor, the simulated set's same
+            wiring killed in the twin.
   - [x] (f) One example, everything at once (the owner, 2026-12-14). When (c)'s TLS
     and (e)'s mDNS are both in hello.cpp, the separate `hello_web_https`
     (examples/hello-web/https/) and `hello_web_mdns` (examples/hello-web/mdns/)
@@ -1774,8 +1777,10 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
       `web_event_format_test` (7 cases), six entries in `web`'s `tests/mutations.json`,
       all killed.
 - From phase 12d, the host compositions and vtr_app (L):
-  - [ ] The UEFI host's `lease_resolver` before a lease (`no_servers` at once) has no
-    test; `hello_web_qemu` exercises it after the lease only.
+  - [x] The UEFI host's `lease_resolver` before a lease answers `no_servers` at once,
+    without asking, and reports it: `hello_web_lease_resolver` (4 cases, hosted, over a
+    scripted lease and resolver; the resolver is now the common `lease_resolver.hpp`),
+    with five killed mutants in `examples/hello-web/tests/mutations.json`.
 - From phase 13j, "Logical stack traces, T1 to T10" (the owner, 2026-12-14; T4, T5, T7,
   T8 and T10 stay in 13j, M8):
   - [ ] T1. The async frame header and the boundary chain (0107 items 1 to 3):

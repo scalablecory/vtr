@@ -406,7 +406,9 @@ real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
   to eth1, the name probed again after a link flap, and the refusal (exit 1, the line
   naming CAP_NET_BIND_SERVICE) when setpriv drops the capability.
   `hello_web_interface` (`tests/interface_test.cpp`, 6 cases): the host's reading of
-  rtnetlink link messages.
+  rtnetlink link messages. `hello_web_lease_resolver` (`tests/lease_resolver_test.cpp`, 4
+  cases): the UEFI host's lease resolver over a scripted lease, before a lease (no_servers
+  without asking, reported), after one and after it is given up.
 - Footprint gates, what `hello_web` selects: `hello_web_footprint_https` (the TLS server,
   the DRBG, the host's server, HTTP/2's server and `/cert`, and no TLS client),
   `_mdns_ipv6` (on UEFI the responder, the DHCPv6 client, the address watch and the

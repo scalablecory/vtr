@@ -187,6 +187,15 @@ endif()
 # web::mdns without web::ipv6. Discard and chargen served, refused without
 # CAP_NET_BIND_SERVICE; the mDNS part's notices with no interface to answer on.
 vtr_app(NAME hello_web_services SOURCES tests/services_app.cpp DEPS mdns HOSTS linux)
+# The UEFI host's lease resolver over a scripted lease and resolver
+# (tests/lease_resolver_test.cpp; the header is the common one, so it runs hosted).
+if(NOT VTR_FREESTANDING)
+  vtr_test(NAME hello_web_lease_resolver SOURCES tests/lease_resolver_test.cpp DEPS dns executor)
+  if(TARGET hello_web_lease_resolver)
+    target_include_directories(hello_web_lease_resolver PRIVATE
+      ${VTR_ROOT}/platforms/web-host/common/include)
+  endif()
+endif()
 # The Linux host's reading of rtnetlink link messages (tests/interface_test.cpp).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT VTR_FREESTANDING)
   vtr_test(NAME hello_web_interface SOURCES tests/interface_test.cpp DEPS mdns async-io)
