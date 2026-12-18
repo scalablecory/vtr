@@ -7,8 +7,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `vtr/web/event_format.hpp` (decision 0117 item 4): the event stream's framing for
   server-sent events, `format_event` (`event:`, `id:`, a `data:` line per line of the
   data, the dispatching blank line), `format_comment` and `format_retry`; a name or id
-  that would start a line is refused with `invalid_argument`. The route that writes them
-  (`web::events`, decision 0117 items 1 to 3, 5 and 6) is not built yet.
+  that would start a line is refused with `invalid_argument`.
+- `vtr/web/events.hpp` (decision 0117 items 2, 3, 5 and 6): `web::events<Path, fn>`, a
+  GET route streamed as `text/event-stream` through `event_writer` (`send`, `comment`,
+  `retry`, `stop`); a router whose table holds one is `http`'s mixed handler
+  (`streams`, `stream`). A table without one compiles as before.
 
 - `web::html` (`vtr/web/html.hpp`, decision 0116 item 2): static HTML text as a handler
   result, 200 with `Content-Type: text/html; charset=utf-8`, a 500 when it does not fit

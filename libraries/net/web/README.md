@@ -110,6 +110,20 @@ struct api : web::routes<web::get<"/", hello>,
 web::router<api, store> app(db); // an http::handler: http::serve(..., app, ...)
 ```
 
+An events route (`<vtr/web/events.hpp>`, decision 0117) streams server-sent events: its
+handler takes a `web::event_writer&` and the state objects it names, and the router
+becomes `http`'s mixed handler, streaming only the GET and HEAD requests to that path
+(chunked on HTTP/1.1, DATA frames on HTTP/2). Each `send` is awaited until it is sent
+(back-pressure), and `stop()` fires when the client goes or the server stops:
+
+```cpp
+vtr::task<void> ticks(web::event_writer& events, clock_app& app) {
+  while (co_await events.send({.data = "tick"}))
+    (void)co_await app.ex->sleep_for(seconds(1), events.stop());
+}
+using api = web::routes<web::get<"/", hello>, web::events<"/ticks", ticks>>;
+```
+
 A coroutine handler (decision 0102) takes `web::arena&` or `const http::request&`, whose
 arena holds its frame, and its captures and queries by value:
 
@@ -174,6 +188,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   (text/javascript, as `html`; decision 0116 amendment A1).
 - `include/vtr/web/event_format.hpp`: `server_event`, `format_event`, `format_comment`,
   `format_retry`: the event stream's lines for server-sent events (decision 0117 item 4).
+- `include/vtr/web/events.hpp`: `events` (a GET route streamed as server-sent events) and
+  `event_writer` (`send`, `comment`, `retry`, `stop`), decision 0117 items 2, 3, 5 and 6.
 - `include/vtr/web/negotiate.hpp`: Accept ranges and weights, media types.
 - `include/vtr/web/handler_task.hpp`: `handler_task`, its promise (the frame from the
   request's arena), `awaited_response`.
@@ -276,6 +292,10 @@ conversion boundary in this component.
   compile error when exceeded.
 - The trie and the route information are constant data; a router object holds its state
   references and its counters (`router_stats`, the last route).
+- An events route: the router's `stream()` frame and the route handler's frame per
+  stream, and one frame per `event_writer` send while it is awaited, each from
+  `vtr::task`'s allocation (`vtr/coro/frame.hpp`); the server holds at most one response
+  buffer for the stream.
 - Per request, on the stack: one view per trie level, the fields and query parameters the
   predicates read, and a few words of bookkeeping.
 - Coroutine frames: one per coroutine handler call, in the request's arena (when the
@@ -332,7 +352,9 @@ conversion boundary in this component.
 ## Not supported
 
 - A coroutine handler that streams its response: the response is buffered until it
-  finishes.
+  finishes. An events route (`web::events`) is the one streamed route kind.
+- An events route with captures, predicates or a body: its path is literal, and a GET or
+  HEAD takes it only spelled as written (an escaped spelling is answered 404).
 - Capture type annotations in the pattern (`{id:u32}`): refused as an invalid capture
   name; the type is the handler's parameter.
 - Group filters (before and after a group's handlers).
@@ -373,6 +395,11 @@ conversion boundary in this component.
 - `web_event_format_test`: the event stream's lines (data split at LF, CR and CRLF, a
   name and an id, an empty id), a name or id that would start a line refused before a
   byte is written, a buffer one short, comments and `retry` (7 cases);
+- `web_events_test`: events routes through `http`'s connection: the stream's head and
+  lines, chunked; each send's await ending with no response buffer held; the table's
+  other routes, 405 and 404 as before; a HEAD's head alone; the writer's stop at the
+  client's half-close and reset; a send after the client went false; a name that would
+  start a line refused before a byte; only a table with one a mixed handler (9 cases);
   over HTTP/2 in `web_h2_test`.
 - `web_bind_test`: each binding, query defaults and refusals (control bytes included),
   `takes_any_bytes`, the arena's rewind (a rejected route's run given back before the
@@ -416,7 +443,7 @@ conversion boundary in this component.
   server's stop reaching an awaiting handler, a prepared head decoding to the fields
   written without it, `web::created`'s Location after the 201 head and its refusals, a
   body over a `json_limit` answered 413 and its stream reset with NO_ERROR before the
-  client sent it all (6 cases).
+  client sent it all, an events route's stream as DATA beside a plain route (7 cases).
 - `web_error_test`: error handlers through `http`'s boundary: the default page's kind,
   code, domain, escaped what() and named trace as HTML, plain text by Accept, a
   std::exception with the trace of its throw, one never thrown (no trace), a non-std
