@@ -1,6 +1,7 @@
 # 0116: hello-web's dashboard: the page, its routes, and what each opts into
 
-- Status: auto-accepted (items 1 to 7 implemented 2026-12-17; items 8 and 9 open)
+- Status: auto-accepted (items 1 to 7 implemented 2026-12-17); amendment A1 (item 8)
+  proposed; item 9 open
 - Date: 2026-12-17
 - Phase: 12g
 - Governs: `examples/hello-web/`, `libraries/net/web/`, `platforms/web-host/`,
@@ -114,6 +115,64 @@ dashboard on top of them. Constraints from the tree:
 - **9. The live log (later step).** `/log`, server-sent events through a `log::sink` that
   fans records out to the open streams, each with a bounded queue that drops its oldest
   records and says so; it waits on 12d's server-sent events item.
+
+## Amendments
+
+- **A1. `/metrics`, the host view, and how the page grows (item 8 settled, 2026-12-17).**
+  - *The host view.* `web::host_view` (`<vtr/web/host_view.hpp>`, web-host's common
+    headers) is what a handler takes by reference to read what the host keeps: two hooks,
+    each a function and its context, `stability(out)` and `metrics(out)`, false with `out`
+    unchanged when the host set none. The application holds one and binds it into the
+    router after its state objects and the clock (before the fetcher) only when the host
+    options have `web::stability` or `web::metrics` (`web_host::view_for<Options...>`; no
+    view otherwise, as `no_clock`). The host sets the hooks once the set is built: the NTP
+    service's record for `web::stability`, the host's counters for `web::metrics`.
+  - *Stability moves onto it.* `wall_clock::service_hooks::stability` and
+    `wall_clock::stability` are removed; `web::stability_json` takes `web::host_view&`. An
+    image with neither option binds no view and has no hooks entry: item 6's 8 bytes of
+    read-only data are gone. An image with one option carries the other's empty hook (two
+    null pointers in the application), a cost inside an opt-in.
+  - *The option and the route.* `web::metrics{}` (`<vtr/web/metrics.hpp>`, a host option
+    that needs nothing of the stack) and `web::metrics_json(web::host_view&)`, 404 without
+    the option. The document, each object present when the host has its source:
+
+    ```json
+    {"uptime_s":812.5,
+     "http":{"connections":31,"active":1,"refused":0,"requests":96,"bad_requests":0,
+             "timeouts":0,"handler_failures":2,"no_buffer":0,"arena_refusals":0},
+     "routes":{"not_found":3,"method_not_allowed":0,"not_acceptable":1,"bad_request":0,
+               "refused":0,"failures":2},
+     "tls":{"handshakes":12,"failures":1,"slot_refusals":0},
+     "ip":{"rx_frames":900,"tx_frames":880,"rx_dropped":0,"tx_dropped":0,"bad_ip":0,
+           "fragments_dropped":0,"icmp_echo":2},
+     "tcp":{"segments_in":700,"segments_out":690,"retransmissions":1,"resets_sent":0,
+            "closed":30,"timed_out":0,"reset_by_peer":0,"syn_dropped":0}}
+    ```
+
+    `uptime_s` is the host's executor time since the server started; `http` is
+    `http::server_stats` (over HTTPS too, which the plain server's counters share);
+    `routes` the router's refusals (`web::router_stats`); `tls` the HTTPS part's
+    (`web_host::https_stats`, with `web::https`); `ip` and `tcp` the native stack's
+    (`net::stack_stats`, on the UEFI host and the twin; the Linux host's kernel stack
+    has none to give). DHCP, mDNS, requests by HTTP version and status class, and the
+    memory gauges (the page heap, each pool's pages and leases, the request arenas, today
+    `hello_web_report`'s) are later objects of the same document, each added with its
+    source, so a client reads the objects it knows and ignores the rest.
+  - *The fill.* `web_host::metrics_source` (`<vtr/web_host/metrics_source.hpp>`) holds
+    pointers to the counters above and the start time, built by each host only with
+    `web::metrics`; its `fill` is the view's hook. Without the option no source, no hook,
+    no code.
+  - *How the page grows.* The page stays one buffered response; each further panel's
+    script is a separate embedded asset (examples/hello-web/metrics.js, at most 3,584
+    bytes, `<hello_web/metrics_js.hpp>`) served at its own route as `web::script`
+    (`<vtr/web/script.hpp>` in `web`: 200 with `text/javascript; charset=utf-8`, as
+    `web::html`). The page loads it with `<script src="/metrics.js">`; its panel polls
+    `/metrics` every 5 s and is marked stale when the route fails (404 included). A
+    forwarded body (`http::response::forward`) was the alternative: it needs a retained
+    buffer per page on every host for one page, and still one cap per response.
+  - *The footprint gate.* `hello_web_footprint_metrics` requires
+    `web_host::metrics_source::fill` in `hello_web`; hello-minimal's gate (no option)
+    forbids it and `host_view`.
 
 ## Consequences
 
