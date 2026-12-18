@@ -6,43 +6,14 @@
 #include <vtr/http/detail/scan.hpp>
 #include <vtr/http/parser.hpp>
 
+#include "field_rules.hpp"
+
 namespace vtr::http {
 namespace {
 
 constexpr bool is_vchar_or_obs(unsigned char c) noexcept { return (c >= 0x21 && c != 0x7f); }
 constexpr bool is_field_value_char(unsigned char c) noexcept {
   return c == ' ' || c == '\t' || is_vchar_or_obs(c);
-}
-
-std::string_view trim_ows(std::string_view v) noexcept {
-  while (!v.empty() && (v.front() == ' ' || v.front() == '\t'))
-    v.remove_prefix(1);
-  while (!v.empty() && (v.back() == ' ' || v.back() == '\t'))
-    v.remove_suffix(1);
-  return v;
-}
-
-// Calls fn(token) for each comma-separated list element (empty elements skipped).
-template <class F>
-void each_list_item(std::string_view v, F&& fn) noexcept {
-  while (!v.empty()) {
-    const auto comma = v.find(',');
-    fn(trim_ows(v.substr(0, comma)));
-    if (comma == std::string_view::npos)
-      break;
-    v.remove_prefix(comma + 1);
-  }
-}
-
-// At most 19 digits, leading zeros included: every such text fits 64 bits, and a longer
-// one is refused rather than read.
-bool parse_decimal(std::string_view v, std::uint64_t& out) noexcept {
-  if (v.size() > 19)
-    return false;
-  const auto value = charconv::to_integer<std::uint64_t>(v);
-  if (value.has_value())
-    out = *value;
-  return value.has_value();
 }
 
 // The field lines in `lines` (from the first field line to the end of the section): its
@@ -163,28 +134,6 @@ head_state head_parser::too_large(std::string_view head, const limits& lim) noex
     return fail(414, "request target too long");
   return fail(431, "request head too large");
 }
-
-namespace {
-// RFC 9110 7.2: Host = uri-host [ ":" port ], uri-host a reg-name, IPv4 or IP literal.
-// A table, as for tchar: the search through the punctuation per character was a tenth of
-// the parse time (callgrind, 2026-12-09).
-struct host_table {
-  bool t[256];
-  constexpr host_table() noexcept : t{} {
-    for (int c = 0; c < 256; ++c)
-      t[c] = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-    for (char c : std::string_view("-._~%!$&'()*+,;=:[]"))
-      t[static_cast<unsigned char>(c)] = true;
-  }
-};
-constexpr host_table host_chars{};
-bool valid_host(std::string_view h) noexcept {
-  for (char c : h)
-    if (!host_chars.t[static_cast<unsigned char>(c)])
-      return false;
-  return true;
-}
-} // namespace
 
 // request-line = method SP request-target SP HTTP-version
 head_state head_parser::request_line(std::string_view line, request_head& out) noexcept {

@@ -8,6 +8,7 @@
 #include <vtr/parse/seam.hpp>
 #include <vtr/parse/testing/check_splits.hpp>
 #include <vtr/parse/testing/lines.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -102,6 +103,23 @@ TEST_CASE("parse: the seam iterator crosses empty buffers, counts, and says when
   // Constructed at the end of a buffer, it stands at the next byte.
   const parse::seam_iterator at_end(buffers, 0, buffers[0].data() + 2);
   CHECK(*at_end == 'c');
+}
+
+TEST_CASE("parse: a span across a seam is a broken kernel's, and panics") {
+  // Through a volatile pointer, so the compiler cannot see the precondition fail.
+  std::span<const char> (*volatile span_of)(const parse::seam_iterator&,
+                                            const parse::seam_iterator&) = parse::span_of;
+  const std::span<const char> buffers[] = {std::string_view("ab"), std::string_view("cd")};
+  const parse::seam_iterator first(buffers, 0, buffers[0].data());
+  parse::seam_iterator in_first = first, past_seam = first;
+  ++in_first;
+  ++past_seam;
+  ++past_seam;
+  ++past_seam;
+  using vtr::testing::panics;
+  CHECK_EQ(span_of(first, in_first).size(), std::size_t{1});
+  CHECK(!panics([&] { (void)span_of(first, first); }));
+  CHECK(panics([&] { (void)span_of(first, past_seam); }));
 }
 
 TEST_CASE("parse: a kernel over a seam runs the seam iterator for the undecided bytes only") {

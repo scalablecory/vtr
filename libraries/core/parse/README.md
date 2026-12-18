@@ -77,10 +77,10 @@ frames.
 
 ## Verification
 
-- `parse_seam_test` (7 cases): the vector scans against the byte loop at every length
-  and offset, the byte classes, the seam iterator, a small kernel's seam runs (only the
-  undecided bytes), `run_segments`' stopping points, and `check_splits` on a kernel that
-  agrees and on one that does not.
+- `parse_seam_test` (8 cases): the vector scans against the byte loop at every length and
+  offset, the byte classes, the seam iterator, the panic of a span across a seam, a small
+  kernel's seam runs (only the undecided bytes), `run_segments`' stopping points, and
+  `check_splits` on a kernel that agrees and on one that does not.
 - `parse_example_runs`: the example's lines and seam work.
 - The HTTP/1.1 request kernel's tests are `http`'s (`http_request_parser_test`).
 - Mutations: `tests/mutations.json`.

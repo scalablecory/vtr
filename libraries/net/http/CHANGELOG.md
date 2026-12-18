@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `request_parser` (`vtr/http/request_parser.hpp`), the request head as a `parse`
+  kernel in one pass, over one buffer, a growing buffer or a list of buffers cut anywhere;
+  a token cut by a seam is copied into the request's arena. It gives `head_parser`'s result
+  and refusals for every input and every cut (`http_request_parser_test`,
+  `http_request_parser_fuzz`). The server still uses `head_parser`. The field rules both
+  parsers apply moved to `src/field_rules.hpp`, unchanged. `http` now depends on `parse`.
+
 - Added: the mixed handler kind (`mixed_handler`, decision 0117 item 1): an awaited
   handler with `stream()` and `streams(head)` is served by the streaming path for the
   requests it claims, by the awaited (or pulling) path otherwise; its streamed request
