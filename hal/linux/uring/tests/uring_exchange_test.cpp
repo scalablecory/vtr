@@ -1,7 +1,8 @@
 // tcp_exchange_stream (decision 0054's stream contract over loopback TCP, receiving through
 // a buffer_ring): the contract suite (stream_exchange_contract.hpp) and its panics, then
 // what only the buffer ring shows: an idle connection holds no buffer, a read waits for
-// one when the ring is empty, and the ring's refusals.
+// one when the ring is full and empty or the pool is dry, the ring's growth from its pool
+// and what it gives back, and its refusals.
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/testing/stream_exchange_contract.hpp>
@@ -10,6 +11,7 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/uring/exchange.hpp>
 
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <optional>
@@ -242,7 +244,7 @@ TEST_CASE("uring exchange: a read waits while the buffer ring is empty, then get
 }
 
 TEST_CASE("uring exchange: a read canceled while it waits for a buffer ends canceled") {
-  exchange_fixture f({.entries = 1});
+  exchange_fixture f({.entries = 1, .spare = 1});
   std::optional<std::pair<uring::tcp_exchange_stream, uring::tcp_exchange_stream>> pair;
   REQUIRE(f.run(make_pair(f, pair)));
   auto& [left, right] = *pair;
@@ -295,6 +297,13 @@ TEST_CASE("uring buffer_ring: refuses a bad config, a short pool and a group tak
   CHECK(refused);
   refused = false;
   try {
+    make(ring, pool, {.entries = 2, .spare = 4}); // more spare buffers than slots
+  } catch (const vtr::invalid_argument& e) {
+    refused = e.is(vtr::errc::invalid_argument);
+  }
+  CHECK(refused);
+  refused = false;
+  try {
     make(ring, pool, {.entries = 2, .headroom = 2048}); // no room after the headroom
   } catch (const vtr::invalid_argument&) {
     refused = true;
@@ -302,13 +311,13 @@ TEST_CASE("uring buffer_ring: refuses a bad config, a short pool and a group tak
   CHECK(refused);
   refused = false;
   try {
-    make(ring, pool, {.entries = 16}); // the pool has 8
+    make(ring, pool, {.entries = 16, .spare = 16}); // the pool has 8
   } catch (const vtr::out_of_space&) {
     refused = true;
   }
   CHECK(refused);
   CHECK_EQ(pool.available(), 8u); // every buffer it took went back
-  uring::buffer_ring kept(ring, pool, {.group = 3, .entries = 4});
+  uring::buffer_ring kept(ring, pool, {.group = 3, .entries = 4, .spare = 4});
   refused = false;
   try {
     make(ring, pool, {.group = 3, .entries = 4});
@@ -329,4 +338,100 @@ TEST_CASE("uring buffer_ring: destroying it while a reader holds a buffer panics
     pair.reset();
     f.bufs.reset();
   }));
+}
+
+TEST_CASE("uring buffer_ring: takes buffers from its pool as receives need them, then gives "
+          "the surplus back") {
+  exchange_fixture f({.entries = 32, .spare = 2});
+  CHECK_EQ(f.bufs->held(), 2u); // the spare ones, not the 32 slots
+  CHECK_EQ(f.pool.available(), 62u);
+  std::optional<std::pair<uring::tcp_exchange_stream, uring::tcp_exchange_stream>> pair;
+  REQUIRE(f.run(make_pair(f, pair)));
+  auto& [left, right] = *pair;
+  std::array<lease, 8> held;
+  for (lease& one : held)
+    REQUIRE(f.run(send_one(left, right, "data", one)));
+  CHECK_EQ(right.stats().recvs, 8u); // each receive found a buffer: the ring kept 2 ready
+  CHECK_EQ(right.stats().buffer_waits, 0u);
+  CHECK_EQ(f.bufs->stats().out, 8u);
+  CHECK_EQ(f.bufs->stats().ready, 2u);
+  CHECK_EQ(f.bufs->stats().acquired, 10u);
+  for (lease& one : held)
+    one.reset();
+  CHECK_EQ(f.bufs->stats().recycled, 2u); // back into the ring up to twice spare
+  CHECK_EQ(f.bufs->stats().returned, 6u); // the rest back to the pool
+  CHECK_EQ(f.bufs->held(), 4u);
+  CHECK_EQ(f.pool.available(), 60u);
+  left.close();
+  right.close();
+}
+
+TEST_CASE("uring buffer_ring: with no spare, a receive that finds the ring empty takes a "
+          "buffer from the pool, and an idle ring holds none") {
+  exchange_fixture f({.entries = 2, .spare = 0});
+  CHECK_EQ(f.bufs->held(), 0u);
+  std::optional<std::pair<uring::tcp_exchange_stream, uring::tcp_exchange_stream>> pair;
+  REQUIRE(f.run(make_pair(f, pair)));
+  auto& [left, right] = *pair;
+  for (const char* word : {"one", "two", "three"}) { // more rounds than slots: ids are reused
+    lease got;
+    REQUIRE(f.run(send_one(left, right, word, got)));
+    CHECK_EQ(got.size(), std::strlen(word));
+    got.reset();
+    CHECK_EQ(f.bufs->held(), 0u); // given back to the pool at once
+  }
+  CHECK_EQ(right.stats().recvs, 6u); // each read: the receive that found none, and the retry
+  CHECK_EQ(right.stats().buffer_waits, 0u);
+  CHECK_EQ(f.bufs->stats().acquired, 3u);
+  CHECK_EQ(f.bufs->stats().returned, 3u);
+  CHECK_EQ(f.pool.available(), 64u);
+  left.close();
+  right.close();
+}
+
+TEST_CASE("uring buffer_ring: with the pool dry, a read waits, and a released buffer serves "
+          "it rather than going back to the pool") {
+  exchange_fixture f({.entries = 32, .spare = 0});
+  std::optional<std::pair<uring::tcp_exchange_stream, uring::tcp_exchange_stream>> pair;
+  REQUIRE(f.run(make_pair(f, pair)));
+  auto& [left, right] = *pair;
+  lease first;
+  REQUIRE(f.run(send_one(left, right, "one", first)));
+  std::array<lease, 64> hog; // the rest of the pool, taken from under the ring
+  std::size_t hogged = 0;
+  for (lease got = f.pool.try_acquire(); !got.empty(); got = f.pool.try_acquire()) {
+    REQUIRE(hogged < hog.size());
+    hog[hogged++] = std::move(got);
+  }
+  CHECK_EQ(hogged, 63u);
+  std::optional<io::outcome<lease>> got;
+  start_detached(read_later(right, got));
+  REQUIRE(f.run(write_text(left, "two")));
+  REQUIRE(pump(f.ring, [&] { return right.stats().buffer_waits == 1; }));
+  CHECK(!got.has_value());
+  CHECK_EQ(f.bufs->stats().waits, 1u);
+  first.reset(); // with a read waiting it goes back into the ring
+  REQUIRE(pump(f.ring, [&] { return got.has_value(); }));
+  REQUIRE(got->has_value());
+  CHECK(std::memcmp((*got)->bytes().data(), "two", 3) == 0);
+  CHECK_EQ(f.bufs->stats().recycled, 1u);
+  got.reset();
+  for (lease& one : hog)
+    one.reset();
+  left.close();
+  right.close();
+}
+
+TEST_CASE("uring buffer_ring: spare buffers past one block of ids are taken when made and all "
+          "go back when destroyed") {
+  uring::sized_ring<> ring;
+  REQUIRE(ring.init().has_value());
+  fixed_buffer_pool<256, 128> pool;
+  {
+    uring::buffer_ring made(ring, pool, {.entries = 128, .spare = 100});
+    CHECK_EQ(made.held(), 100u);
+    CHECK_EQ(made.stats().ready, 100u);
+    CHECK_EQ(pool.available(), 28u);
+  }
+  CHECK_EQ(pool.available(), 128u);
 }

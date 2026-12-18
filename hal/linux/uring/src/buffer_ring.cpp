@@ -19,19 +19,11 @@ buffer_ring::buffer_ring(ring& owner, vtr::buffer_pool& source, buffer_ring_conf
   if (map == MAP_FAILED)
     io::raise_failure(from_errno(errno));
   shared_ = static_cast<::io_uring_buf_ring*>(map);
-  entries_ = new (std::nothrow) entry[cfg.entries];
-  if (entries_ == nullptr) {
+  const std::uint32_t chunks = (cfg.entries + chunk_entries - 1) / chunk_entries;
+  chunks_ = new (std::nothrow) entry* [chunks] {};
+  if (chunks_ == nullptr) {
     unwind();
     io::raise_failure(io::error::no_buffer_space);
-  }
-  for (; taken_from_pool_ < cfg.entries; ++taken_from_pool_) {
-    vtr::lease buffer = source.try_acquire();
-    if (buffer.empty()) {
-      unwind();
-      io::raise_failure(io::error::no_buffer_space);
-    }
-    const auto raw = buffer.detach();
-    entries_[taken_from_pool_] = {this, raw.storage, raw.release, raw.ctx, raw.capacity};
   }
   ::io_uring_buf_reg reg{};
   reg.ring_addr = reinterpret_cast<std::uint64_t>(shared_);
@@ -44,8 +36,12 @@ buffer_ring::buffer_ring(ring& owner, vtr::buffer_pool& source, buffer_ring_conf
     io::raise_failure(r == -EINVAL ? io::error::unsupported : from_errno(-r));
   }
   registered_ = true;
-  for (std::uint32_t id = 0; id < cfg.entries; ++id)
-    publish(static_cast<std::uint16_t>(id));
+  for (std::uint32_t i = 0; i < cfg.spare; ++i) {
+    if (!grow()) {
+      unwind();
+      io::raise_failure(io::error::no_buffer_space);
+    }
+  }
 }
 
 buffer_ring::~buffer_ring() {
@@ -62,37 +58,82 @@ void buffer_ring::unwind() noexcept {
     (void)ring_->register_resource(IORING_UNREGISTER_PBUF_RING, &reg, 1);
     registered_ = false;
   }
-  for (std::uint32_t i = 0; i < taken_from_pool_; ++i) {
-    const entry& e = entries_[i];
-    vtr::lease back(e.storage, e.capacity, e.release, e.ctx); // returns it to the pool
+  if (chunks_ != nullptr) {
+    for (std::uint32_t id = 0; id < minted_; ++id) {
+      const entry& e = at(id);
+      if (e.storage != nullptr)
+        vtr::lease back(e.storage, e.capacity, e.release, e.ctx); // returns it to the pool
+    }
+    for (std::uint32_t c = 0; c * chunk_entries < minted_; ++c)
+      delete[] chunks_[c];
+    delete[] chunks_;
+    chunks_ = nullptr;
   }
-  taken_from_pool_ = 0;
-  delete[] entries_;
-  entries_ = nullptr;
+  minted_ = 0;
+  stats_.ready = 0;
   if (shared_ != nullptr)
     ::munmap(shared_, shared_size_);
   shared_ = nullptr;
 }
 
+bool buffer_ring::grow() noexcept {
+  std::uint32_t id = free_ids_;
+  if (id == no_id) {
+    if (minted_ == cfg_.entries)
+      return false; // every slot holds a buffer
+    if (minted_ % chunk_entries == 0) {
+      entry*& chunk = chunks_[minted_ / chunk_entries];
+      chunk = new (std::nothrow) entry[chunk_entries];
+      if (chunk == nullptr)
+        return false;
+    }
+    id = minted_++;
+    at(id) = {.owner = this, .id = static_cast<std::uint16_t>(id)};
+  } else {
+    free_ids_ = at(id).next_free;
+  }
+  entry& e = at(id);
+  vtr::lease buffer = source_->try_acquire();
+  if (buffer.empty()) { // the id goes back on the free list
+    e.next_free = free_ids_;
+    free_ids_ = static_cast<std::uint16_t>(id);
+    return false;
+  }
+  const auto raw = buffer.detach();
+  e.storage = raw.storage;
+  e.release = raw.release;
+  e.ctx = raw.ctx;
+  e.capacity = raw.capacity;
+  ++stats_.acquired;
+  publish(static_cast<std::uint16_t>(id));
+  return true;
+}
+
 void buffer_ring::publish(std::uint16_t id) noexcept {
-  const entry& e = entries_[id];
+  const entry& e = at(id);
   ::io_uring_buf& slot = shared_->bufs[tail_ & (cfg_.entries - 1)];
   slot.addr = reinterpret_cast<std::uint64_t>(e.storage + cfg_.headroom);
   slot.len = e.capacity - cfg_.headroom;
   slot.bid = id;
   ++tail_;
+  ++stats_.published;
+  ++stats_.ready;
   // The kernel reads the entry once it sees the tail: release orders the entry before it.
   std::atomic_ref<std::uint16_t>(shared_->tail).store(tail_, std::memory_order_release);
 }
 
 vtr::lease buffer_ring::take(std::uint16_t id, std::uint32_t size) noexcept {
-  VTR_ASSERT(id < cfg_.entries);
-  entry& e = entries_[id];
+  VTR_ASSERT(id < minted_);
+  entry& e = at(id);
+  VTR_ASSERT(e.storage != nullptr);
   ++stats_.taken;
   ++stats_.out;
+  --stats_.ready;
   vtr::lease buffer(e.storage, e.capacity, &recycle, &e);
   buffer.clear(cfg_.headroom);
   buffer.commit(size);
+  if (stats_.ready < cfg_.spare)
+    (void)grow(); // the next receive finds one; a dry pool is met at its ENOBUFS
   return buffer;
 }
 
@@ -100,18 +141,27 @@ void buffer_ring::recycle(void* ctx, std::byte*) noexcept {
   auto* e = static_cast<entry*>(ctx);
   buffer_ring& self = *e->owner;
   --self.stats_.out;
+  if (self.stats_.ready >= 2 * self.cfg_.spare && self.waiters_.empty()) {
+    vtr::lease back(e->storage, e->capacity, e->release, e->ctx); // returns it to the pool
+    e->storage = nullptr;
+    e->next_free = self.free_ids_;
+    self.free_ids_ = e->id;
+    ++self.stats_.returned;
+    return;
+  }
   ++self.stats_.recycled;
-  self.publish(static_cast<std::uint16_t>(e - self.entries_));
+  self.publish(e->id);
   if (buffer_waiter* w = self.waiters_.pop_front())
     w->retry(w);
 }
 
 bool buffer_ring::wait_for_buffer(buffer_waiter& waiter, std::uint64_t seen) noexcept {
-  if (stats_.recycled != seen)
+  if (stats_.published != seen)
     return false; // one came back after the kernel found the ring empty: retry now
+  if (grow())
+    return false; // the pool gave one
   ++stats_.waits;
-  if (!waiter.linked())
-    waiters_.push_back(waiter);
+  wait_for_release(waiter);
   return true;
 }
 

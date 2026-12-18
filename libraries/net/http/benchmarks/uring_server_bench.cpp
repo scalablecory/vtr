@@ -176,11 +176,13 @@ void report_idle(path p) {
   const double slots = static_cast<double>(f.ring.table().in_use() - slots_before);
   std::fprintf(stderr,
                "idle %s: %.0f heap bytes, %.2f connection buffers of %u bytes, %u buffer-ring "
-               "buffers held, %.2f ring slots (both ends), per connection (%u connections)\n",
+               "buffers held by readers, %.2f ring slots (both ends), per connection (%u "
+               "connections); the buffer ring holds %u buffers of %u bytes from its pool\n",
                path_name(p), heap / idle_connections,
                static_cast<double>(conn_before - f.conn_pool.available()) / idle_connections,
                f.conn_pool.buffer_size(), f.buffers ? f.buffers->stats().out : 0u,
-               slots / idle_connections, idle_connections);
+               slots / idle_connections, idle_connections, f.buffers ? f.buffers->held() : 0u,
+               f.receive_pool.buffer_size());
 }
 
 void report() {
