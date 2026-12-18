@@ -1302,6 +1302,11 @@ line), each part's absence still proven by a footprint gate.
           misreads the first E line; `log.js` tells them apart by `readyState`. Another
           name for the level's event (decision 0116 amendment A2) would spare every client
           the trap.
+        - [ ] The screenshot's stability charts hold one averaging time (64 s), a lone
+          point each: the first estimate needs three polls (the panels filled 190 s after
+          the console traffic), and each further octave doubles that. The x axis then
+          reads "tau 64 s … 65 s". A chart worth showing needs a run of about ten
+          minutes, or a lab NTP poll below the image's 64 s minimum.
     - [x] Time panels: the clock and the NTP state from `/ntp`'s JSON (servers, state,
       reach, stratum, offset, delay, jitter, the clock's quality, frequency and poll),
       and the clock's stability: `web::stability{}` keeps each slew's offset as a phase
