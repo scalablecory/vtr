@@ -54,7 +54,8 @@ struct op_payload {
   ::socklen_t addrlen = 0;
   alignas(::cmsghdr) unsigned char control[64]{};
   // Called for every terminal completion before the slot is completed (accounting hooks,
-  // used for fire-and-forget transmits).
+  // used for fire-and-forget transmits). The slot's `flags` hold the CQE's flags by then
+  // (a selected buffer's id: IORING_CQE_F_BUFFER).
   void (*on_terminal)(void* ctx, std::int64_t res) noexcept = nullptr;
   void* ctx = nullptr;
   bool cancel_wanted = false; // a cancel found the SQ full; retried by poll() and wait()
@@ -135,6 +136,10 @@ public:
     hook_ = hook;
     hook_ctx_ = ctx;
   }
+
+  // io_uring_register(2) with `opcode` on the ring: 0, or the negated errno. For the
+  // backend's own registered resources (buffer_ring), after init.
+  int register_resource(unsigned opcode, void* arg, unsigned count) noexcept;
 
   table_type& table() noexcept { return table_; }
   // The IORING_SETUP_* flags the kernel accepted, and its IORING_FEAT_* features (after init).

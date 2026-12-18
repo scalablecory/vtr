@@ -193,6 +193,11 @@ ring::~ring() {
     ::close(fd_);
 }
 
+int ring::register_resource(unsigned opcode, void* arg, unsigned count) noexcept {
+  const long r = ::syscall(__NR_io_uring_register, fd_, opcode, arg, count);
+  return r < 0 ? -errno : static_cast<int>(r);
+}
+
 bool ring::reserve_sqes(unsigned n) noexcept {
   if (local_tail_ - load_acquire(sq_head_) + n > sq_entries_)
     flush();
@@ -337,8 +342,10 @@ bool ring::reap() noexcept {
         c.res = static_cast<std::int32_t>(s->payload.link_res);
       // (a first CQE without F_MORE: no notification follows; terminal as it is)
     }
-    if (s && s->payload.on_terminal)
+    if (s && s->payload.on_terminal) {
+      s->flags = c.flags;
       s->payload.on_terminal(s->payload.ctx, c.res);
+    }
     if (auto h = table_.complete(id, c.res, c.flags))
       h.resume();
   }

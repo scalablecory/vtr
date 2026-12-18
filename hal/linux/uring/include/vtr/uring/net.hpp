@@ -39,6 +39,9 @@ public:
   // Cancels operations still using the descriptor (they complete with an error), then
   // closes it.
   void close() noexcept;
+  // Gives the descriptor up without closing it (-1 when there is none); the caller then
+  // owns it. Only with no operation in flight on it.
+  [[nodiscard]] int release() noexcept { return std::exchange(fd_, -1); }
   [[nodiscard]] int fd() const noexcept { return fd_; }
   [[nodiscard]] ring& owner() const noexcept { return *r_; }
   [[nodiscard]] bool valid() const noexcept { return fd_ >= 0; }
@@ -136,6 +139,9 @@ public:
   void abort() noexcept;
   [[nodiscard]] int fd() const noexcept { return h_.fd(); }
   [[nodiscard]] endpoint_type peer_endpoint() const noexcept;
+  // Gives up the socket without closing it (to a tcp_exchange_stream); -1 when closed.
+  // Only with no operation in flight; the stream is closed afterwards.
+  [[nodiscard]] int release() noexcept { return h_.release(); }
 
 private:
   send_params params(io::write_option o) noexcept {

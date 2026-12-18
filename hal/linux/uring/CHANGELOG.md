@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `tcp_exchange_stream` (`vtr/uring/exchange.hpp`): a TCP socket under decision 0054's
+  stream contract (`io::stream`, `io::abortable`), made from a connected `tcp_stream`,
+  receiving through a `buffer_ring` (`vtr/uring/buffer_ring.hpp`,
+  `IORING_REGISTER_PBUF_RING`): an idle connection's receive holds no buffer, a received
+  buffer is the reader's lease and goes back into the kernel's ring when dropped, a
+  receive that finds the ring empty waits for a buffer to come back. Writes are sent from
+  the writer's bytes, one send at a time in issue order. `uring_exchange_test` runs
+  async-io's `stream_exchange_contract` over loopback. New hazards: "An exchange stream's
+  operation that must end from an event waits for a ring slot", "An exchange stream's
+  write cut partway breaks its output". The library now depends on `pools`.
+- `ring::register_resource` (io_uring_register for the backend's own resources);
+  `op_payload::on_terminal` runs with the slot's `flags` holding the CQE's;
+  `fd_handle::release` and `tcp_stream::release` give the socket up without closing it.
+
 - `udp6_socket_source` and `tcp6_stream_source` (`net6.hpp`, and their legacy forms): a
   dual-stack resolver's sockets and a dual-stack `dns::connector`'s connections, as the
   native stack's; `uring_ipv6_test` runs the socket and stream source contracts over ::1

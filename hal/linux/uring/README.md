@@ -13,6 +13,9 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
   takes, all data transfer through the ring.
 - The same over IPv6, dual-stack as the native stack's: IPv4 peers seen as mapped
   addresses, a wildcard port taken in both families.
+- A TCP stream under decision 0054's contract (`io::stream`), receiving through a
+  provided-buffer ring (decision 0053), so an idle connection holds no buffer; beside the
+  byte-stream sockets, which are unchanged.
 - A doorbell any thread rings to wake the core that owns a ring (decision 0029).
 - A TAP as a packet device, plain or with the kernel's segmentation offload.
 - A file or block device as an `io::block_device` (decision 0051).
@@ -21,7 +24,8 @@ API: `vtr/uring/ring.hpp` (`ring`, `sized_ring`, `monotonic_clock`), `vtr/uring/
 (`tcp_stream`, `tcp_listener`, `connect`, `udp_socket`, `udp_socket_source`,
 `tcp_stream_source`), `vtr/uring/net6.hpp` (`tcp6_stream`, `tcp6_listener`, `connect` to
 an `io::ipv6_endpoint`, `udp6_socket`, `udp6_socket_source`, `tcp6_stream_source`),
-`vtr/uring/doorbell.hpp` (`doorbell`),
+`vtr/uring/buffer_ring.hpp` (`buffer_ring`), `vtr/uring/exchange.hpp`
+(`tcp_exchange_stream`), `vtr/uring/doorbell.hpp` (`doorbell`),
 `vtr/uring/tap.hpp` (`tap_device`, `segmenting_tap_device`), `vtr/uring/block.hpp`
 (`block_file`). Each header opens with its contract.
 
@@ -50,6 +54,11 @@ selects it (the M1 TAP image keeps `tap_device`).
 - `include/vtr/uring/legacy.hpp`: the TCP types, `listen`, `connect`, the UDP socket, its
   source and `bind` (each in both families) in the form from before decision 0096
   (`uring::legacy`), for callers not yet converted.
+- `include/vtr/uring/buffer_ring.hpp`: `buffer_ring`, a provided-buffer ring
+  (`IORING_REGISTER_PBUF_RING`) over buffers from a pool, refilled as readers release
+  them, and its config and counts.
+- `include/vtr/uring/exchange.hpp`: `tcp_exchange_stream`, a TCP socket under the
+  `io::stream` contract, and its operation policies.
 - `include/vtr/uring/tap.hpp`: `tap_device` and `segmenting_tap_device`, a TAP as a
   packet device.
 - `include/vtr/uring/block.hpp`: `block_file`, a file or block device as an
@@ -65,11 +74,21 @@ selects it (the M1 TAP image keeps `tap_device`).
 - `src/block.cpp`: `block_file::open` (statx without glibc's wrapper) and the block
   operations.
 - `src/doorbell.cpp`: opening and ringing the doorbell.
+- `src/buffer_ring.cpp`: registering the buffer ring, handing a filled buffer out as a
+  lease, putting it back on release, and the streams waiting for one.
+- `src/exchange.cpp`: the exchange stream's state, its receive, send and NOP
+  completions, close and abort.
 
 ## Ownership and lifetime
 Each operation owns its lease in a ring slot until the terminal CQE, even if the awaiting
 coroutine is destroyed. Closing a socket cancels its operations. The ring must outlive its
 sockets; destroying the ring waits for outstanding operations.
+
+A `tcp_exchange_stream`'s state is allocated with it and freed once the handle is gone
+and its last operation in the kernel ended; a write's bytes stay the writer's and are sent
+from where they are. A received buffer is the reader's lease and goes back into the
+`buffer_ring` when dropped. The `buffer_ring` must outlive its streams, their operations
+and its leases (destroying it with a lease out panics), and the ring the buffer ring.
 
 ## Cancellation
 Token cancellation submits `ASYNC_CANCEL`; the operation completes with `error::canceled`
@@ -141,6 +160,19 @@ The IPv6 sockets (`net6.hpp`) throw and keep as values what their IPv4 counterpa
 with the same guarantees; a dual-stack `listen` or `bind` to the unspecified address also
 throws `state_conflict` (`address_in_use`) when the port is taken in IPv4 alone.
 
+`tcp_exchange_stream` throws and keeps as values what `vtr/io/stream.hpp` says: reads and
+writes throw `connection_failure` (`connection_reset` from the peer's reset or a send to
+a peer gone; `connection_aborted` for a write behind one cut partway), `state_conflict`
+(`closed`) for an operation pending at `close()` or issued after it, or a write after the
+shutdown write, and `io_failure` for another errno; `canceled`, `no_buffer_space` (no slot
+or SQE: nothing sent) and the end of the stream (an empty lease) stay values. A read
+waits for a buffer rather than failing. A write that threw may have sent part of its
+bytes. Making one throws `std::bad_alloc` (the `tcp_stream` keeps its socket) or
+`state_conflict` (`closed`) for a closed `tcp_stream`. `buffer_ring`'s constructor throws
+`invalid_argument` (a bad config, `unsupported` on a kernel without buffer rings),
+`out_of_space` (the pool ran out), `state_conflict` (`exists`, the group id taken) or
+`io_failure`, everything it took given back first.
+
 The TAP devices are converted (`io::packet_device`'s comment, `vtr/io/packet.hpp`). A
 receive throws from its awaiter's `await_resume`, the lease back in its pool first:
 `io_failure` for a failed read (`EBADFD` once the interface was deleted under the
@@ -168,6 +200,11 @@ Fixed limits: 1024 operations in flight per ring (the next fails with
 family's address (a `sockaddr_in6`, 12 bytes more than an IPv4 one). Frames: socket
 operations are awaiters and take none; `uring::connect` is one coroutine frame, in either
 family.
+
+A `buffer_ring` takes its `entries` buffers from its pool once, when made, and an array of
+`entries` small records (`new[]`) and an mmapped ring of 16 bytes per entry. A
+`tcp_exchange_stream` allocates its state (`new`) when made; it holds no buffer while no
+data waits for its reader, and a receive or send uses one ring slot while in flight.
 
 ## Known hazards
 - **Kernel failures are not injected in tests.** `io_uring_setup`, `mmap`, socket and
@@ -204,6 +241,15 @@ family.
   which comes only when the bytes leave the socket: toward a peer that never reads, the
   lease and its slot stay taken until the stream is closed and the peer goes. After a
   failed zero-copy send the lease comes back empty (details under "Not supported").
+
+- **An exchange stream's operation that must end from an event waits for a ring slot.**
+  A read canceled while it waits for a buffer, a queued write canceled, and operations
+  pending at close end from the completion of a NOP the stream submits. With every slot
+  of the ring taken, none is submitted: the read then ends when a buffer comes back to
+  the buffer ring, the write when the send ahead of it completes.
+- **An exchange stream's write cut partway breaks its output**: a write canceled after
+  part of it was sent ends `canceled`, and the writes after it throw
+  `connection_failure` (`connection_aborted`); close the stream.
 
 ## Pay-for-use
 Separate library; nothing else depends on it except Linux composition roots.
@@ -250,6 +296,10 @@ Separate library; nothing else depends on it except Linux composition roots.
 - Zero copy over a real NIC and registered buffers (which mainly serve zero-copy sends)
   are measured on phase 14's cloud hosts: this machine has no NIC to measure them on
   (loopback says nothing about either).
+- On `tcp_exchange_stream`: multishot and incremental receives (`IOU_PBUF_RING_INC`,
+  the "adjacent" refill: the installed kernel header lacks the flag), several sends in
+  flight (one at a time keeps their order), `MSG_MORE` for writes issued with `none`,
+  an exchange listener (a stream is made from an accepted `tcp_stream`), and IPv6.
 - Unix sockets, and files other than as block devices (`block_file`): no byte-granular
   file I/O, no discard.
 - On the IPv6 sockets: multicast (no group join), the hop limit (no `set_hop_limit`), an
@@ -270,7 +320,11 @@ the file system refuses it; writes at the right offset; a file shrunk under it g
 short read, and `RLIMIT_FSIZE` half-way through a write giving a short write, both thrown
 `io_failure` with the lease back; refusals, each with its kind: a file under one block,
 block sizes that are not a power of two or under 512, a transfer limit of 0, a character
-device, a missing file, the partial last block, writes when read-only). Mutations:
+device, a missing file, the partial last block, writes when read-only),
+`uring_exchange_test` (16 cases: decision 0054's stream contract and its panics over
+loopback through `tcp_exchange_stream`; an idle read holding no buffer; a read waiting
+while the buffer ring is empty and served when a buffer comes back; a read canceled while
+it waits; the buffer ring's refusals and its panic when destroyed with a lease out). Mutations:
 `tests/mutations.json`, each killed but two whose `why` says why they survive (a cancel
 the kernel cuts short only under load; set_ttl's closed check, equivalent because the
 closed handle's EBADF maps to `closed`).
