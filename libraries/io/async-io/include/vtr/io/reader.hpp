@@ -1,0 +1,251 @@
+// io::reader: the contiguous window a parser sits on, over any stream.hpp `stream`
+// (decision 0054 item 17; the review's 07-parsing.md, "The wrapper and its strategies").
+//
+// The window is the received bytes not yet consumed, always contiguous. fill() reads once
+// from the stream and joins the new buffer to the window by the cheaper copy: when the
+// window is empty the new buffer becomes the window (no copy); otherwise the window is
+// carried into the new buffer's headroom when it has room and the window is the smaller
+// side, or the new bytes are appended behind the window (after moving the window to the
+// front of its buffer when that makes room). The window never grows past one buffer: when
+// it fills its buffer, the rest of the new buffer waits for the next fill. need() and
+// until() therefore refuse a size over the stream's buffer size.
+//
+// consume() drops bytes from the front, releasing a buffer as soon as nothing of it is in
+// the window; take() hands bytes out as a lease, without a copy when it takes the whole
+// window, else copied into a buffer from the stream's source (until decision 0053's
+// counted parts make a split free).
+//
+// One coroutine uses a reader at a time; it holds no lock and resumes nothing itself. The
+// stream must outlive it. need() and until() are coroutines (a frame each, from the
+// default frame allocator); fill() is an awaiter with no frame of its own.
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <new>
+#include <span>
+#include <utility>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/io/stream.hpp>
+
+namespace vtr::io {
+
+// What a reader counted: the cost of keeping its window contiguous.
+struct reader_stats {
+  std::uint64_t reads = 0;          // buffers the stream returned
+  std::uint64_t carried_bytes = 0;  // window bytes copied into a new buffer's headroom
+  std::uint64_t appended_bytes = 0; // new bytes copied behind the window
+  std::uint64_t moved_bytes = 0;    // window bytes moved to the front of their buffer
+  std::uint64_t taken_copies = 0;   // take() calls that copied
+};
+
+// The window over stream S (the header comment).
+template <stream S>
+class reader {
+  using inner_read = decltype(std::declval<S&>().read(cancel_token{}));
+
+public:
+  class fill_awaiter;
+
+  // `from` must outlive the reader.
+  explicit reader(S& from) noexcept : s_(&from) {}
+  reader(const reader&) = delete;
+  reader& operator=(const reader&) = delete;
+
+  // The unconsumed bytes; valid until the next fill(), consume() or take().
+  [[nodiscard]] std::span<const std::byte> window() const noexcept { return window_.bytes(); }
+  // Whether the stream ended (everything after the window is gone).
+  [[nodiscard]] bool at_end() const noexcept { return eof_ && held_.empty(); }
+  [[nodiscard]] const reader_stats& stats() const noexcept { return stats_; }
+
+  // Reads once from the stream (or joins bytes an earlier fill could not fit) and joins
+  // them to the window. Completes with true when it joined bytes or the window is full,
+  // false at the end of the stream; `canceled` (and the stream's other values) as values.
+  // Throws: what the stream's read throws.
+  fill_awaiter fill(cancel_token token = {}) { return {*this, token}; }
+
+  // Waits until the window holds at least `count` bytes. True; false when the stream ended
+  // first (the window holds what remains). Throws: invalid_argument when `count` is over the
+  // stream's buffer size; what the stream's read throws.
+  vtr::task<outcome<bool>> need(std::size_t count, cancel_token token = {});
+
+  // Waits until the window holds `delimiter` within its first `max` bytes. The length up
+  // to and including the delimiter; 0 when the stream ended, or `max` bytes came, without
+  // it (window().size() says which). Throws: invalid_argument for an empty delimiter or a
+  // `max` over the stream's buffer size; what the stream's read throws.
+  vtr::task<outcome<std::size_t>> until(std::span<const std::byte> delimiter, std::size_t max,
+                                        cancel_token token = {});
+
+  // Drops the first `count` window bytes (count <= window().size()).
+  void consume(std::size_t count) noexcept {
+    VTR_ASSERT(count <= window_.size());
+    window_.trim_front(static_cast<std::uint32_t>(count));
+    if (window_.size() == 0)
+      window_ = std::move(held_); // empty when nothing is held: the buffer goes back
+  }
+
+  // The first min(max, window().size()) bytes as a lease of their own, consumed from the
+  // window: the window's own buffer when that is all of it, else a copy into a buffer from
+  // the stream's source. An empty window gives an empty lease. `no_buffer_space` (a value)
+  // when the copy found the source empty.
+  outcome<vtr::lease> take(std::size_t max) {
+    const std::size_t n = std::min<std::size_t>(max, window_.size());
+    if (n == 0)
+      return vtr::lease{};
+    if (n == window_.size()) {
+      vtr::lease whole = std::move(window_);
+      window_ = std::move(held_);
+      return whole;
+    }
+    vtr::lease copy = s_->buffers().try_acquire(0);
+    if (copy.empty())
+      return std::unexpected(error::no_buffer_space);
+    VTR_ASSERT(n <= copy.tailroom());
+    std::memcpy(copy.append(static_cast<std::uint32_t>(n)).data(), window_.bytes().data(), n);
+    ++stats_.taken_copies;
+    consume(n);
+    return copy;
+  }
+
+private:
+  void join() noexcept;
+  void check_size(std::size_t size) const;
+
+  S* s_;
+  vtr::lease window_; // holds the window as its active region
+  vtr::lease held_;   // bytes read but not joined: the window filled its buffer
+  reader_stats stats_;
+  bool eof_ = false; // the stream returned its end
+};
+
+// One read of the stream, joined into the window (reader::fill).
+template <stream S>
+class reader<S>::fill_awaiter {
+public:
+  fill_awaiter(reader& owner, cancel_token token) : reader_(&owner) {
+    if (!owner.held_.empty() || owner.eof_)
+      return; // join what is held, or report the end: no read
+    ::new (static_cast<void*>(&inner_)) inner_read(owner.s_->read(token));
+    engaged_ = true;
+  }
+  fill_awaiter(const fill_awaiter&) = delete;
+  fill_awaiter& operator=(const fill_awaiter&) = delete;
+  ~fill_awaiter() {
+    if (engaged_)
+      inner_.~inner_read();
+  }
+
+  bool await_ready() { return !engaged_ || inner_.await_ready(); }
+  decltype(auto) await_suspend(std::coroutine_handle<> awaiting) {
+    return inner_.await_suspend(awaiting);
+  }
+  // Throws: what the stream's read throws.
+  outcome<bool> await_resume() {
+    reader& owner = *reader_;
+    if (engaged_) {
+      outcome<vtr::lease> got = inner_.await_resume();
+      if (!got)
+        return std::unexpected(got.error());
+      if (got->empty()) {
+        owner.eof_ = true;
+        return false;
+      }
+      ++owner.stats_.reads;
+      owner.held_ = std::move(*got);
+    } else if (owner.held_.empty()) {
+      return false; // the end was reached before
+    }
+    owner.join();
+    return true;
+  }
+
+private:
+  reader* reader_;
+  union {
+    inner_read inner_; // the stream's read, while engaged_
+  };
+  bool engaged_ = false; // inner_ holds a read
+};
+
+template <stream S>
+void reader<S>::join() noexcept {
+  vtr::lease& in = held_;
+  const std::uint32_t have = window_.size();
+  if (have == 0) {
+    window_ = std::move(in);
+    return;
+  }
+  // Carry: the window is the smaller side and fits the new buffer's headroom.
+  if (have <= in.headroom() && have < in.size()) {
+    std::memcpy(in.prepend(have).data(), window_.bytes().data(), have);
+    stats_.carried_bytes += have;
+    window_ = std::move(in);
+    return;
+  }
+  // Append, moving the window to the front of its buffer first when that makes room.
+  if (window_.tailroom() < in.size() && window_.headroom() != 0) {
+    std::memmove(window_.storage(), window_.bytes().data(), have);
+    window_.set_region(0, have);
+    stats_.moved_bytes += have;
+  }
+  const std::uint32_t n = std::min(in.size(), window_.tailroom());
+  std::memcpy(window_.append(n).data(), in.bytes().data(), n);
+  stats_.appended_bytes += n;
+  in.trim_front(n);
+  if (in.size() == 0)
+    in.reset();
+}
+
+template <stream S>
+void reader<S>::check_size(std::size_t size) const {
+  if (size > s_->buffers().buffer_size())
+    vtr::raise<vtr::invalid_argument>(error::invalid_argument);
+}
+
+template <stream S>
+vtr::task<outcome<bool>> reader<S>::need(std::size_t count, cancel_token token) {
+  check_size(count);
+  while (window_.size() < count) {
+    const std::size_t had = window_.size();
+    outcome<bool> more = co_await fill(token);
+    if (!more)
+      co_return std::unexpected(more.error());
+    if (!*more)
+      co_return false;
+    if (window_.size() == had) // its buffer is full and smaller than `count`
+      vtr::raise<vtr::invalid_argument>(error::invalid_argument);
+  }
+  co_return true;
+}
+
+template <stream S>
+vtr::task<outcome<std::size_t>> reader<S>::until(std::span<const std::byte> delimiter,
+                                                 std::size_t max, cancel_token token) {
+  if (delimiter.empty())
+    vtr::raise<vtr::invalid_argument>(error::invalid_argument);
+  check_size(max);
+  std::size_t from = 0; // where the delimiter may still start: earlier bytes were searched
+  for (;;) {
+    const std::span<const std::byte> w = window();
+    const auto at = std::search(w.begin() + static_cast<std::ptrdiff_t>(from), w.end(),
+                                delimiter.begin(), delimiter.end());
+    if (at != w.end()) {
+      const std::size_t end = static_cast<std::size_t>(at - w.begin()) + delimiter.size();
+      co_return end <= max ? end : 0;
+    }
+    if (w.size() >= max)
+      co_return std::size_t{0};
+    from = w.size() >= delimiter.size() ? w.size() - delimiter.size() + 1 : 0;
+    const std::size_t had = w.size();
+    outcome<bool> more = co_await fill(token);
+    if (!more)
+      co_return std::unexpected(more.error());
+    if (!*more || window_.size() == had) // ended, or its buffer is full below `max`
+      co_return std::size_t{0};
+  }
+}
+
+} // namespace vtr::io

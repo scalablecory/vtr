@@ -53,6 +53,7 @@ Two cautions for a reader who will act on it:
 | [07-parsing.md](07-parsing.md) | Parsing kernels written once, seams, wrapper strategies, the CRLF CRLF example, prior art | design; two correctness probes |
 | [08-next-steps.md](08-next-steps.md) | The prototype, recommended order, the owner's decisions so far, open questions, records to write | |
 | [09-testing.md](09-testing.md) | Testing against other projects' tests, known conformance and torture suites, and real peers (added last, at the owner's direction) | suite facts from memory; to verify |
+| [10-prototype.md](10-prototype.md) | The I/O prototype's write-up, step by step: what landed, the numbers, the design questions found and what was chosen | step 1 |
 
 Files 01 to 04 are the review as first written, kept as it was. Files 05 to 07 were
 rewritten at the end to state where the discussion ended, not how it got there.

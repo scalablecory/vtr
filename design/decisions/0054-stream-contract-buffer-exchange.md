@@ -1,12 +1,13 @@
 # 0054: The stream contract: stream-owned operations, buffers given on receive, bytes lent on send
 
-- Status: proposed (not built, not measured; to be accepted or dropped on the
-  prototype's numbers, see Evidence). The write half is the owner's specification of
-  2026-12-11; the read half and the rest are the proposal.
+- Status: proposed (the prototype's first step is built in async-io and the simulator, its
+  questions in `plan/reviews/2026-12-11-gaps/10-prototype.md`; to be accepted or dropped
+  on the prototype's numbers, see Evidence). The write half is the owner's specification
+  of 2026-12-11; the read half and the rest are the proposal.
 - Date: 2026-12-11
 - Phase: ad-hoc branch `gap-review`; would replace `io::byte_stream` of decision 0011
   and the stream parts of decision 0053
-- Governs: `libraries/io/async-io/`
+- Governs: `libraries/io/async-io/`, `libraries/io/simulation/`
 ## Context
 The owner (2026-12-11) asked for a best-in-class stream API that need not resemble
 the project's current one: one contract the HTTP client is written against, that TCP

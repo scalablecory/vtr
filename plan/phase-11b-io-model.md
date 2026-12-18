@@ -36,10 +36,23 @@ hosted sockets" goes earlier still, for 12g's (e): it does not wait for the verd
 On its own ad-hoc branch, measured against main with `tools/perf/ab.py` on a quiet
 machine. The steps are file 08's, "The I/O prototype".
 
-- [ ] The `stream` concept, `io::reader`, `io::send_ring`, and adapters to and from
-      `byte_stream` in `async-io`. The simulator's stream is built on them. The contract
-      suite is rewritten, including "no byte touched after completion" and "an abandoned
-      operation panics".
+- [x] The `stream` concept, `io::reader`, `io::send_ring`, and adapters to and from
+      `byte_stream` in `async-io`, beside `byte_stream`. The simulator's contract-native
+      stream (`sim::exchange_stream`) is built on them. The contract suite is rewritten
+      (`testing/stream_exchange_contract.hpp`), including "no byte touched after
+      completion" and "an abandoned operation panics". It passes natively, and through
+      the adapter on `sim::stream`; the old suite passes through the other adapter. The
+      write-up is `plan/reviews/2026-12-11-gaps/10-prototype.md`.
+  - [ ] `byte_stream_as_stream` completes a read with `no_buffer_space` when its source
+        is empty, where decision 0053 says a read waits for a buffer: `buffer_source` has
+        no awaitable acquire (file 05's `io::acquire`).
+  - [ ] `io::reader`'s window is at most one buffer: `need()` and `until()` refuse more
+        with `invalid_argument`. The direction that arenas grow beyond their buffer
+        through the heap is not built into the reader.
+  - [ ] `io::send_ring` has one producer; several writers (a hole listed below) are not
+        handled.
+  - [ ] Whether a read that completed and was dropped unawaited should panic: it loses
+        its data silently now (the write-up's question 1).
 - [ ] A `parse` library (kernel helpers, the seam iterator, `check_splits`) with the
       HTTP/1.1 request head as a kernel. It must stay within noise of today's parser (763
       ns for a 480-byte head), unsplit and split at every offset. The owner decided

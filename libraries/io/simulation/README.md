@@ -23,6 +23,11 @@ the same op-table ownership machinery as the io_uring backend.
 - `include/vtr/sim/backend.hpp`: `io_backend` (the op table), the slot result encoding,
   and `raising_ops` (a device policy in the form whose failures throw).
 - `include/vtr/sim/stream.hpp`: stream pairs, `stream` and `legacy::stream`.
+- `include/vtr/sim/exchange_stream.hpp`: `exchange_stream` and `make_exchange_pair`,
+  connected ends under decision 0054's `stream` (async-io's `stream.hpp`): reads take
+  the end's own buffers, writes are sent from the writer's lent bytes, each end's receive
+  queue bounded (`exchange_config`).
+- `src/exchange_stream.cpp`: the exchange ends' state, delivery, cancel and close.
 - `include/vtr/sim/devices.hpp`: datagram networks and sockets (`datagram_socket`,
   `legacy::datagram_socket`), Ethernet segments and packet ports; includes the two above.
 - `src/devices.cpp`: the simulated devices' operations, delivery and faults.
@@ -139,6 +144,12 @@ frames (`world::run` drives the task it is given; it is not a coroutine).
   suspension, abandonment, late completions, pool exhaustion as no-buffer; the same seed
   gives the same trace and another seed differs, and a stream's trace does not depend on
   what ran earlier in the process.
+- `tests/simulation_exchange_test.cpp` (`simulation_exchange_test`, 20 cases): async-io's
+  `stream` contract suite and its panic cases on `exchange_stream`, also with writes cut
+  at random under a queue of 3; the suite on `stream` through `byte_stream_as_stream`, and
+  the byte-stream suite on `exchange_stream` through `stream_as_byte_stream`; the queue
+  bound stopping a writer, an empty source holding deliveries, replay from a seed, and
+  `io::reader` finding a head's end across buffers cut at random; `exchange_config::valid`.
 - Every network test in the repository runs on it, including the simulated M1
   composition (`m1_sim*`).
 
@@ -152,3 +163,15 @@ machine is shared). Reproduce with `tools/bench/collect.py simulation_bench`.
 |---|---|
 | schedule and run one event | 38.2 |
 | rng next | 1.3 |
+
+The stream benchmarks (one 1 KiB write and its read, through one event), in instructions
+per operation: `tools/perf/insn.py`, 2,000 iterations, 2026-12-18, the same machine at a
+load average of 0.80. Measured with linux-clang. The comparison is in
+`plan/reviews/2026-12-11-gaps/10-prototype.md`.
+
+| Benchmark (`simulation stream: 1 KiB transfer, ...`) | instructions |
+|---|---|
+| `sim::stream native` | 3280.7 |
+| `exchange_stream native` | 1332.2 |
+| `sim::stream through byte_stream_as_stream` | 3762.4 |
+| `exchange_stream through stream_as_byte_stream` | 1687.2 |

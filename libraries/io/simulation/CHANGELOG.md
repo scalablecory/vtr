@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `sim::exchange_stream` (`exchange_stream.hpp`, `make_exchange_pair`): the simulator's
+  stream under decision 0054's contract (phase 11b's prototype), its receive queue bound
+  and receive buffers from a source of each end's own. `sim::stream` is unchanged.
 - `sim::faulty_allocator<A>` (decision 0113 item 11): an allocator of the family over `A`
   that refuses runs with a seeded probability, after a count or beyond a page limit until
   `recover()`, and counts the runs and pages it holds. A simulated host's frame and
