@@ -1452,6 +1452,12 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the console cut self-review (2026-12-18):
+      - [ ] `hello_qemu_test.py` streams its console to a file, so a ctest timeout
+            leaves it (two aarch64 timeouts left nothing).
+      - [ ] A script that searches session transcripts and saved logs for a console
+            around a pattern.
+      - [ ] `tools/perf/insn.py` is executable.
 - [ ] From the live log self-review (2026-12-18):
       - [ ] `readme_image.py sources` names both differing lines.
 - [ ] From the server-sent events self-review (2026-12-17):
