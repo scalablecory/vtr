@@ -133,6 +133,7 @@ record needs only its file; the record holds the full status.
 | [0112](0112-ipv4-link-local-addresses.md) | IPv4 link-local addresses: an opt-in host option over a sans-I/O core | auto-accepted |
 | [0113](0113-pages-on-demand.md) | Pools take pages on demand | auto-accepted |
 | [0114](0114-one-arena-type.md) | One arena type | auto-accepted |
+| [0115](0115-response-fields-in-result-types.md) | Response fields a handler always sends, on its result type's alternatives | accepted |
 
 Proposed, waiting on the owner (3): [0053](0053-io-buffer-sources.md), [0054](0054-stream-contract-buffer-exchange.md), [0082](0082-connectable-streaming-filters.md).
 <!-- end generated -->
