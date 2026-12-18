@@ -102,7 +102,8 @@ dashboard on top of them. Constraints from the tree:
   a step, or an update at a poll interval other than the series', clears the history and
   the sums and starts a series. Without the option the parameter is an empty type: no
   field, no call. `web::wall_clock::service_hooks` gains a `stability` entry, null
-  without the option, which `wall_clock::stability(out)` calls.
+  without the option, which `wall_clock::stability(out)` calls. (Replaced by amendment
+  A1: the hook is on `web::host_view`, and `stability_json` takes the view.)
 - **7. The footprint gates.** `hello_web_footprint_stability` requires
   `clock_stability_record` and the service's `stability_of` in `hello_web`;
   `hello_minimal_footprint_no_ntp` (no `web::ntp`) forbids `clock_stability`.

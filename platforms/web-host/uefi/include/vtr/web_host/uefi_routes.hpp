@@ -82,16 +82,24 @@ fetcher& fetcher_for(machine& running, web_host::dns_hook reports) noexcept;
 
 // `Api` over `State...`: the application `run` gives its service set (option_services,
 // <vtr/web_host/uefi_services.hpp>), with the NTP part's clock when `Clock` is
-// web::wall_clock (web_host::clock_for) and the fetcher when a route takes one.
-template <class Api, class Clock, class... State>
+// web::wall_clock (web_host::clock_for), the host view when `View` is web::host_view
+// (web_host::view_for: the set sets its hooks) and the fetcher when a route takes one.
+template <class Api, class Clock, class View, class... State>
 class route_app {
 public:
-  using application_type = web_host::application<Api, fetcher, Clock, State...>;
+  using application_type = web_host::application<Api, fetcher, Clock, View, State...>;
 
   // `running` and `set` live as the image.
   template <class Services, class... Args>
   route_app(machine& running, Services& set, Args&&... state)
       : app_(fetcher_of(running, set), clock_of(set), std::forward<Args>(state)...) {}
+
+  // The host view (web_host::application::view), with web::stability or web::metrics.
+  [[nodiscard]] View& view() noexcept
+    requires application_type::viewed
+  {
+    return app_.view();
+  }
 
   [[nodiscard]] typename application_type::router_type& handler() noexcept {
     return app_.handler();

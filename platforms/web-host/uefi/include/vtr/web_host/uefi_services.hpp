@@ -197,7 +197,9 @@ public:
         parts_(context_of<Options>(running, options)...),
         app_(running, *this, std::forward<State>(state)...), cfg_(config_of(app_)),
         served_(app_.handler(), events()) {
-    (void)options; // unused when there is no option
+    (void)options;                     // unused when there is no option
+    if constexpr (has<web::stability>) // the NTP service's record, to the application's view
+      std::get<part_type<web::ntp>>(parts_).service().show_stability(app_.view());
     if constexpr (secure)
       std::get<part_type<typename context_type::https_type>>(parts_).connect(app_);
     if constexpr (!std::is_void_v<log_option>) {

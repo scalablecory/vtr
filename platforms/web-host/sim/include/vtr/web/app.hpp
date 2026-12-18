@@ -302,7 +302,8 @@ void report_to(Part& part, const Reports& reports) noexcept {
 template <class Api, class... Options, class... State>
 struct bundle<Api, std::tuple<Options...>, State...> {
   using clock_type = web_host::clock_for<Options...>;
-  using application_type = web_host::application<Api, fetcher, clock_type, State...>;
+  using application_type =
+      web_host::application<Api, fetcher, clock_type, web_host::view_for<Options...>, State...>;
   using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
   using context_type = part_context<Options...>;
   using log_option = web_host::event_log_of<Options...>;
@@ -317,7 +318,9 @@ struct bundle<Api, std::tuple<Options...>, State...> {
         pages(env.arena_page_bytes), parts(env),
         options_parts(context_of<Options>(env, options)...),
         app(pointer(parts), clock(), std::forward<Args>(args)...), served(app.handler(), events()) {
-    (void)options; // unused when there is no option
+    (void)options;                                            // unused when there is no option
+    if constexpr (context_type::template has<web::stability>) // the record, to the view
+      part<web::ntp>().service().show_stability(app.view());
     if constexpr (!std::is_void_v<log_option>) {
       const web_host::reports_for<events_type> reports{events()};
       std::apply([&](auto&... part) { (report_to(part, reports), ...); }, options_parts);

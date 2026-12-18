@@ -309,12 +309,21 @@ struct services_part_for {
 };
 
 // The application over `State...` with host clock `Clock`: with web::ntp the NTP clock is
-// the Date source; without it, the realtime clock, bound after the state.
-template <class Api, class Clock, class... State>
+// the Date source; without it, the realtime clock, bound after the state. `View` is the
+// host view (web_host::view_for).
+template <class Api, class Clock, class View, class... State>
 using application_for =
     std::conditional_t<std::is_same_v<Clock, web_host::no_clock>,
-                       web_host::application<Api, fetcher, Clock, State..., realtime_clock>,
-                       web_host::application<Api, fetcher, Clock, State...>>;
+                       web_host::application<Api, fetcher, Clock, View, State..., realtime_clock>,
+                       web_host::application<Api, fetcher, Clock, View, State...>>;
+// The host view of `Options` (std::tuple<const Options&...>, split_options's).
+template <class Options>
+struct view_in;
+// The view of a tuple of options.
+template <class... Options>
+struct view_in<std::tuple<const Options&...>> {
+  using type = web_host::view_for<Options...>;
+};
 
 // The event log on stderr, for web::event_log (<vtr/web_host/host_log.hpp>).
 template <class Option>
@@ -349,7 +358,8 @@ struct log_part_for<void> {
 template <class Api, class Clock, class LogOption, bool V6, bool Mdns, bool Services, class Server,
           class Options, class... State>
 int run_with(Server& server, const Options& options, State&&... state) {
-  using application_type = application_for<Api, Clock, std::decay_t<State>...>;
+  using application_type =
+      application_for<Api, Clock, typename view_in<Options>::type, std::decay_t<State>...>;
   static_assert(
       requires(const typename application_type::router_type& r) { r.unix_time(); },
       "the router has the host's wall clock, so responses carry Date");
@@ -413,6 +423,8 @@ int run_with(Server& server, const Options& options, State&&... state) {
     else
       return application_type(fetch, time.clock(), std::forward<State>(state)..., realtime_clock{});
   }();
+  if constexpr (stable_in<Options>)
+    time.show_stability(app.view()); // the NTP service's record, to the application's view
   if constexpr (requires { server.connect(app); })
     server.connect(app); // the application's web::tls_identity, if it passed one
   served_type served(app.handler(), log.events());

@@ -24,8 +24,11 @@ Footprint gate: `hello_web_footprint_ntp`, `hello_web_footprint_stability`, `hel
 
 `common/include/vtr/web_host/application.hpp` is what they share: the state objects kept
 for the server's life, the router over them with the NTP clock bound after them with
-`web::ntp` (`clock_for`) and `web::fetcher` bound last only when a route takes one
-(`web::binds_state`), and the server's settings. Each host names `web::fetcher` as
+`web::ntp` (`clock_for`), then the host view `web::host_view` with `web::stability` or
+`web::metrics` (`view_for`: the hooks a handler reads the stability record and the
+counters through, set by the host once its parts are built; decision 0116 amendment A1),
+and `web::fetcher` bound last only when a route takes one (`web::binds_state`), and the
+server's settings. Each host names `web::fetcher` as
 `web::basic_fetcher` over its own resolver, connector and timers. With `web::ntp` (below)
 the NTP clock, `web::wall_clock`, is the Date source on every host, and no Date is sent
 until it is set. Without it the Linux host passes its realtime clock as the last state
@@ -348,6 +351,8 @@ an image on this host for a file that calls `run_services` itself.
 ## Files
 
 - `common/include/vtr/web_host/application.hpp`: `application`, `server_config()`.
+- `common/include/vtr/web/host_view.hpp`: `web::host_view`, the hooks a handler reads the
+  host through; `view_for`, `no_view`.
 - `common/include/vtr/web_host/arena_pages.hpp`: `arena_pages` (the request arenas'
   `alloc::arena_memory`: heap pages on demand, one spare), `default_arena_page_bytes`.
 - `common/include/vtr/web_host/limits.hpp`: `default_connection_limit`.
