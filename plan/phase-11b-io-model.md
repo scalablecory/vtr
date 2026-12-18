@@ -85,7 +85,15 @@ machine. The steps are file 08's, "The I/O prototype".
         request) and an idle connection still holds its 16 KiB buffer, plus 208 bytes.
   - [ ] The server native on the contract, parsing with `request_parser` over the
         reader's leases, with each reader refill policy (carry, append, adjacent), is not
-        built; with it the idle-memory drop and the cost against both rows above.
+        built; with it the idle-memory drop and the cost against both rows above. What it
+        needs: `http::server`'s connection, head, body and pipelining paths
+        (`server.hpp`, `detail/server_head.hpp`, `detail/server_body.hpp`) read leases
+        into one connection buffer and parse with `head_parser`; the native path reads
+        through `io::reader` (whose window is at most one buffer, so a head over the ring's
+        buffer size needs the reader's arena growth first) and gives bodies and pipelined
+        bytes from the reader's held leases. The adjacent policy needs
+        `IOU_PBUF_RING_INC` (Linux 6.12; the running 7.0 kernel has it, the installed
+        header does not define it).
   - [x] `buffer_ring` takes its buffers from the pool on demand: it registers `entries`
         slots (16 bytes each, the most buffers it holds) and keeps `spare` buffers in the
         kernel's ring, taking one more when a receive leaves fewer or finds it empty, and
@@ -93,6 +101,9 @@ machine. The steps are file 08's, "The I/O prototype".
         receive waits only when the pool gives none or every slot holds a buffer
         (`uring_exchange_test`, 4 cases). Numbers in the write-up (`10-prototype.md`,
         "The buffer ring's growth").
+    - [ ] Through the adapter a request costs 23 instructions more with the growth:
+          6,723.2 against 6,700.2 (+0.3%, `insn.py`; wall time within noise), the
+          top-up check in `take()` and the counts.
     - [ ] Past the kernel's 32,768 slots a ring cannot grow; a second buffer group
           (receives switched to it) would lift that, and is not built.
   - [ ] Incremental buffer rings (`IOU_PBUF_RING_INC`, the adjacent refill: the installed

@@ -333,6 +333,54 @@ own counts per request (`ring_stats`), both ends.
   kernel header lacks the flag) and multishot receive.
 - `seam_iterator`'s pointer fast path for step 2's +3.6% split cost.
 
+## The buffer ring's growth
+
+### What landed
+
+`uring::buffer_ring` takes its buffers from the pool on demand, not all when made (the
+owner's direction: pools take pages on demand, limits elsewhere).
+
+- **What the kernel's interface allows.** A provided-buffer ring is registered with a
+  number of slots (16 bytes each, up to 32,768), and nothing requires a slot to hold a
+  buffer: the kernel picks from the entries between its head and the tail we publish, and
+  a buffer id is any 16-bit number. So the ring registers `entries` slots once (the most
+  buffers it can hold) and publishes buffers into them as it takes them from the pool. A
+  second buffer group is not needed below 32,768 buffers; it would cost a submission
+  switching groups and a receive that finds its group empty while the other has buffers.
+- **When it takes a buffer.** It keeps `spare` (2 by default) in the kernel's ring: made,
+  it takes `spare`; a take that leaves fewer takes one more; a receive that finds the
+  ring empty anyway (ENOBUFS, a burst) takes one more and is submitted again. A receive
+  waits only when the pool gives none or every slot holds a buffer.
+- **When it gives one back.** A released buffer goes back into the kernel's ring while it
+  holds fewer than twice `spare`, or while a stream waits; otherwise to the pool, its id
+  freed for the next growth. An idle ring holds at most twice `spare` buffers, and a
+  steady load takes nothing from the pool per receive (the hysteresis between `spare` and
+  twice `spare`).
+- Buffer ids' records come in blocks of 64, allocated when the first id of a block is
+  used; the table of blocks is one pointer per 64 slots.
+- `uring_exchange_test` gained 4 cases (growth and give-back, no spare, a dry pool, ids
+  past one block); 12 mutation entries, all killed.
+
+### Numbers
+
+`http_uring_bench`, linux-clang, 2026-12-18, Intel Core i7-4810MQ, 1-minute load 1.31 to
+1.50. Base: main at 84242a2b, built in a scratch worktree.
+
+| Server's stream | instructions, base | instructions, now | buffer-ring buffers from the pool, idle |
+|---|---|---|---|
+| `tcp_stream` | 6,246.2 | 6,246.2 (+0.0%) | none |
+| `tcp_exchange_stream` through the adapter | 6,700.2 | 6,723.2 (+0.3%) | 64 (256 KiB) before; 3 (12 KiB) now |
+
+- **+23 instructions a request** on the exchange path: the top-up check in `take()` and
+  the counts. Wall time is within noise: 14,479 to 15,114 ns now against 14,386 to
+  17,915 ns at base, three alternating runs of `--repeat 5` each under the machine lock
+  (`tools/perf/insn.py --iterations 5000` for the instructions).
+- **System calls unchanged**: 2 `io_uring_enter`, 4 SQEs and 4 CQEs a request, both ends.
+- **Idle**: with 32 idle keep-alive connections the ring holds 3 buffers of 4 KiB from
+  its pool, where it held all 64 from the start. Each connection still holds the server's
+  16 KiB connection buffer through the adapter, and its 208-byte stream state.
+- `hello_web` (kvm-x86_64) against main: no image links `uring`.
+
 ## Next
 
 The server native on the contract, with `request_parser`, measured against both rows
